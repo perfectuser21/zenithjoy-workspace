@@ -58,6 +58,7 @@ test('104 verifies an exact approved body at the provider before native send',as
  const {createBoundStandaloneOutreach}=await import('../standalone-outreach-tools.mjs');
  const {createHash}=await import('node:crypto');
  const approvedText='approved only';
+ const confirmedSend={sent:1,outcome:'sent',message_delta_verified:1};
  const digest=createHash('sha256').update(approvedText).digest('hex');
  const scope={task_id:'task',run_tag:'run104',workflow_key:'douyin_lead_outreach',profile:'cloud-phone-test',serial:'PHONE',line:'yuesheng',limit:1,
   source_commit:'a'.repeat(40),expected_account:'sender',company:{company_id:'company',tenant_id:'tenant',version:7,policy_id:'fixed'},
@@ -72,11 +73,20 @@ test('104 verifies an exact approved body at the provider before native send',as
    rpc:async()=>({ok:true,result:config}),
    phone:async request=>{actions.push(request.command);return {stdout:'douyin_id=sender\n'};},
    makeHandlers:({phone})=>({preflight:async()=>({outreach_policy_verified:1}),
-    send_dm:async()=>{await phone('private-message-send','sender','target',Buffer.from(text).toString('base64'));return {sent:1};},write_back:async()=>{}}),
+    send_dm:async()=>{await phone('private-message-send','sender','target',Buffer.from(text).toString('base64'));return confirmedSend;},
+    write_back:async()=>({written:1,outreach_readback_failures:0})}),
   });
   await tools.call('business',{operation:'preflight'});
-  if(text===approvedText)assert.deepEqual(await tools.call('business',{operation:'send_dm'}),{sent:1});
-  else await assert.rejects(tools.call('business',{operation:'send_dm'}),/OUTREACH_APPROVED_MESSAGE_MISMATCH/);
+  assert.equal(tools.readEvidence(),null);
+  if(text===approvedText){
+   assert.deepEqual(await tools.call('business',{operation:'send_dm'}),confirmedSend);
+   assert.equal(tools.readEvidence(),null);
+   await tools.call('business',{operation:'write_back'});
+   assert.deepEqual(tools.readEvidence(),{order_id:scope.outreach_scope.record_id,message_sha256:digest});
+  }else {
+   await assert.rejects(tools.call('business',{operation:'send_dm'}),/OUTREACH_APPROVED_MESSAGE_MISMATCH/);
+   assert.equal(tools.readEvidence(),null);
+  }
   assert.deepEqual(actions,text===approvedText?['account-current','private-message-send']:['account-current']);
  }
 });

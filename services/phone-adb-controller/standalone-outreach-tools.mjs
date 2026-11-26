@@ -90,5 +90,20 @@ export function createBoundStandaloneOutreach({scope,environment,assertAuthority
   state.account=expected_account;
   return native.preflight();
  };
- return {call:createStandaloneOutreachTools({handlers:{...native,preflight},approved,assertAuthority}),cleanup:native.cleanup};
+ let delivered=false, written=false;
+ const call=createStandaloneOutreachTools({handlers:{...native,preflight},approved,assertAuthority});
+ return {
+  async call(tool,input){
+   const result=await call(tool,input);
+   if(tool==='business'&&input.operation==='send_dm'){
+    delivered=result?.sent===1&&result.outcome==='sent'&&result.message_delta_verified===1;
+   }
+   if(tool==='business'&&input.operation==='write_back'){
+    written=result?.written===1&&result.outreach_readback_failures===0;
+   }
+   return result;
+  },
+  cleanup:native.cleanup,
+  readEvidence:()=>delivered&&written?{order_id:order.record_id,message_sha256:approval.message_sha256}:null,
+ };
 }

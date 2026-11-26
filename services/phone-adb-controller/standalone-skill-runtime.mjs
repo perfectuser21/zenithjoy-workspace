@@ -225,7 +225,8 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
     throw error;
    }
   }});
-  return {connectionPath:ipc.connectionPath,close,...(collectionTools?{readEvidence:collectionTools.readEvidence}:{})};
+  const evidenceTools=outreachTools??collectionTools;
+  return {connectionPath:ipc.connectionPath,close,...(evidenceTools?{readEvidence:evidenceTools.readEvidence}:{})};
  }catch(error){
   if(!unknown)revoke('STARTUP_UNKNOWN');await close();throw error;
  }
