@@ -80,3 +80,22 @@ test('104 verifies an exact approved body at the provider before native send',as
   assert.deepEqual(actions,text===approvedText?['account-current','private-message-send']:['account-current']);
  }
 });
+
+test('public 104 RPC only permits approved mutations on its frozen exact order',async()=>{
+ const {assertStandaloneOutreachRequest}=await import('../public-domain-pg.mjs');
+ const order={record_id:'recExample1',target_douyin_id:'target'};
+ const scope={task_id:'task',workflow_key:'douyin_lead_outreach',run_tag:'run104',line:'yuesheng',profile:'cloud',expected_account:'sender',outreach_scope:order};
+ const policy={kind:'outreach_policy',line:scope.line,profile:scope.profile,sender_douyin_id:'sender'};
+ assert.doesNotThrow(()=>assertStandaloneOutreachRequest(scope,policy));
+ const config={kind:'queue',request:{op:'company_config',step:'104',run:scope.run_tag,line:scope.line,limit:1}};
+ assert.doesNotThrow(()=>assertStandaloneOutreachRequest(scope,config));
+ assert.throws(()=>assertStandaloneOutreachRequest(scope,{...config,request:{...config.request,op:'discover'}}),/PUBLIC_DOMAIN_PG_SCOPE/);
+ const claim={kind:'outreach',request:{op:'claim_outreach',run:scope.run_tag,line:scope.line,limit:1,profile:scope.profile,sender_douyin_id:'sender',outreach_mode:'exact',outreach_scope:order}};
+ assert.throws(()=>assertStandaloneOutreachRequest(scope,claim),/PUBLIC_DOMAIN_PG_SCOPE/);
+ scope.outreach_approval={protocol:'standalone-outreach-approval/v1',task_id:scope.task_id,record_id:order.record_id,sender_douyin_id:'sender',target_douyin_id:'target',message_sha256:'a'.repeat(64),expires_at:new Date(Date.now()+30000).toISOString()};
+ assert.doesNotThrow(()=>assertStandaloneOutreachRequest(scope,claim));
+ assert.throws(()=>assertStandaloneOutreachRequest(scope,{...claim,request:{...claim.request,outreach_scope:{...order,record_id:'recOther'}}}),/PUBLIC_DOMAIN_PG_SCOPE/);
+ const prepare={kind:'outreach',request:{...claim.request,op:'prepare_outreach',id:order.record_id,target_douyin_id:'target',message_sha256:'a'.repeat(64)}};
+ assert.doesNotThrow(()=>assertStandaloneOutreachRequest(scope,prepare));
+ assert.throws(()=>assertStandaloneOutreachRequest(scope,{...prepare,request:{...prepare.request,message_sha256:'b'.repeat(64)}}),/PUBLIC_DOMAIN_PG_SCOPE/);
+});

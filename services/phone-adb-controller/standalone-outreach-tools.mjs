@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {createOutreachHandlers} from './leadgen-outreach.mjs';
-const {validateOutreachScope}=createRequire(import.meta.url)('./leadgen-outreach-scope.js');
+const {validateOutreachScope,matchesOutreachApproval}=createRequire(import.meta.url)('./leadgen-outreach-scope.js');
 
 const steps=['preflight','send_dm','write_back'];
 
@@ -42,17 +42,13 @@ export function createStandaloneOutreachTools({handlers,approved,assertAuthority
 
 
 export function createBoundStandaloneOutreach({scope,environment,assertAuthority,rpc,phone,makeHandlers=createOutreachHandlers}){
- const {workflow_key,task_id,run_tag,profile,serial,line,limit,company,expected_account,source_commit}=scope;
+ const {workflow_key,run_tag,profile,serial,line,limit,company,expected_account,source_commit}=scope;
  if(workflow_key!=='douyin_lead_outreach'||limit!==1||!company?.company_id
    ||typeof expected_account!=='string'||!expected_account||!/^[a-f0-9]{40}$/.test(source_commit??''))fail('BINDING');
  const order=structuredClone(validateOutreachScope(scope.outreach_scope,
   {company_id:company.company_id,run_tag,profile,serial,line_key:line}));
  const approval=scope.outreach_approval;
- const approved=approval?.protocol==='standalone-outreach-approval/v1'
-  &&approval.task_id===task_id&&approval.record_id===order.record_id
-  &&approval.sender_douyin_id===expected_account&&approval.target_douyin_id===order.target_douyin_id
-  &&/^[a-f0-9]{64}$/.test(approval.message_sha256??'')
-  &&Date.parse(approval.expires_at)>Date.now();
+ const approved=matchesOutreachApproval(scope)&&Date.parse(approval.expires_at)>Date.now();
  const env={...environment,WFR_TAG:run_tag,P:profile,SERIAL:serial,LEADGEN_LINE:line,
   LEADGEN_LIMIT:'1',LEADGEN_OUTREACH_MODE:'exact',LEADGEN_SEND:approved?'1':'0'};
  const state={source_commit,outreach_scope:order};
@@ -66,7 +62,7 @@ export function createBoundStandaloneOutreach({scope,environment,assertAuthority
  const queue=async(op,args={})=>{
   if(['claim_outreach','prepare_outreach'].includes(op))assertSend();
   if(op==='prepare_outreach'&&args.message_sha256!==approval.message_sha256)fail('APPROVED_MESSAGE_MISMATCH');
-  const response=await checkedRpc({kind:'queue',request:{...args,op,line,run:run_tag,limit:1}});
+  const response=await checkedRpc({kind:op==='company_config'?'queue':'outreach',request:{...args,op,line,run:run_tag,limit:1}});
   if(response?.ok!==true)fail('QUEUE_REPLY');
   return response.result;
  };

@@ -34,7 +34,7 @@ export function executionModeInput(env,{standalone=false}={}){
  transportPair(env,mode,env.WF_BRAIN_WORKFLOW,{environment:true});
  return mode;
 }
-export function executionTransportInput(env){return transportPair(env,executionModeInput(env),env.WF_BRAIN_WORKFLOW,{environment:true});}
+export function executionTransportInput(env,options){return transportPair(env,executionModeInput(env,options),env.WF_BRAIN_WORKFLOW,{environment:true});}
 export function frozenExecutionMode(snapshot){
  const mode=Object.hasOwn(snapshot,'execution_mode')?snapshot.execution_mode:'code';
  if(!['code','agent'].includes(mode)||mode==='agent'&&!agentWorkflows.has(snapshot.workflow_version?.payload?.key)&&!(snapshot.primary_host==='codex-exec-v1'&&snapshot.workflow_version?.payload?.key==='douyin_lead_outreach'))throw Error('EXECUTION_MODE_FROZEN_INVALID');
@@ -43,9 +43,10 @@ export function frozenExecutionMode(snapshot){
  return mode;
 }
 export function assertExecutionMode(snapshot,env){
- const mode=executionModeInput(env),frozen=frozenExecutionMode(snapshot);
+ const options={standalone:snapshot.primary_host==='codex-exec-v1'};
+ const mode=executionModeInput(env,options),frozen=frozenExecutionMode(snapshot);
  if(mode!==frozen)throw Error('EXECUTION_MODE_RESUME_MISMATCH');
- if(canonical(executionTransportInput(env))!==canonical(transportPair(snapshot,frozen,snapshot.workflow_version?.payload?.key)))throw Error('EXECUTION_TRANSPORT_RESUME_MISMATCH');
+ if(canonical(executionTransportInput(env,options))!==canonical(transportPair(snapshot,frozen,snapshot.workflow_version?.payload?.key)))throw Error('EXECUTION_TRANSPORT_RESUME_MISMATCH');
  return frozen;
 }
 export function assertExecutionTransport(snapshot,env){const mode=assertExecutionMode(snapshot,env);return transportPair(snapshot,mode,snapshot.workflow_version?.payload?.key);}

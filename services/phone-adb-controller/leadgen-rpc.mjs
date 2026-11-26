@@ -64,8 +64,10 @@ export async function handleRpc(input, deps = {}) {
   (deps.verify || verifyRpcSource)(input.source);
   let pool;
   const isPublic=publicDomainPgRequired(root);
-  if(isPublic&&['commander','commander_readback','activity_skill','activity_skill_authority','activity_skill_stop','outreach','outreach_policy'].includes(input.kind))throw Error('RPC_PUBLIC_DOMAIN_OPERATION_REFUSED');
-  if(isPublic&&!deps.pool)await verifyPublicDomainTask({runtimeRoot:root});
+  if(isPublic&&['commander','commander_readback','activity_skill','activity_skill_authority','activity_skill_stop'].includes(input.kind))throw Error('RPC_PUBLIC_DOMAIN_OPERATION_REFUSED');
+  if(isPublic&&['outreach','outreach_policy'].includes(input.kind)
+   &&(deps.pool||!input.source.files.some(file=>file.path==='standalone-outreach-tools.mjs')))throw Error('RPC_PUBLIC_DOMAIN_OPERATION_REFUSED');
+  if(isPublic&&!deps.pool)await verifyPublicDomainTask({runtimeRoot:root,input});
   const fixedPool=isPublic&&!deps.pool?loadPublicDomainPg({runtimeRoot:root,input}):null;
   const getPool=()=>fixedPool||require('./leadgen-db-connect.js').getPool();
   try {

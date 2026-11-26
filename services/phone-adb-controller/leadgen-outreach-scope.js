@@ -29,4 +29,13 @@ function matchesOutbox(scope,row){
   &&String(p?.target_douyin_id||'').toLowerCase()===scope.target_douyin_id.toLowerCase();
 }
 
-module.exports={validateOutreachScope,resolveOutreachMode,matchesOutbox};
+function matchesOutreachApproval(scope){
+ const {outreach_approval:approval,outreach_scope:order}=scope;
+ return Boolean(approval?.protocol==='standalone-outreach-approval/v1'&&order&&typeof scope.task_id==='string'
+  &&approval.task_id===scope.task_id&&approval.record_id===order.record_id
+  &&approval.sender_douyin_id===scope.expected_account&&approval.target_douyin_id===order.target_douyin_id
+  &&typeof approval.message_sha256==='string'&&/^[a-f0-9]{64}$/.test(approval.message_sha256)
+  &&Number.isFinite(Date.parse(approval.expires_at)));
+}
+
+module.exports={validateOutreachScope,resolveOutreachMode,matchesOutbox,matchesOutreachApproval};
