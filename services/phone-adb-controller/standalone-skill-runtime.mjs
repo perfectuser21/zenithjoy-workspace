@@ -13,6 +13,7 @@ import {startCollectionLeafProducer} from './collection-leaf-producer.mjs';
 import {execInput,createRpc,safeExecutionDiagnostic} from './leadgen-client.mjs';
 import {createStandaloneSkillTools} from './standalone-skill-tools.mjs';
 import {createStandaloneScoringTools} from './standalone-scoring-tools.mjs';
+import {createBoundStandaloneOutreach} from './standalone-outreach-tools.mjs';
 import {createStandaloneCollectionTools} from './standalone-collection-tools.mjs';
 import {createStandaloneCommentObserver} from './standalone-comment-observer.mjs';
 import {serveStandaloneSkillTools,callStandaloneSkillTool} from './standalone-skill-ipc.mjs';
@@ -39,7 +40,7 @@ export function createStandalonePhoneProvider({root,environment,frozen,execute=e
   const result=await call(command,args);
   if(command==='account-current'){
    const accounts=[...result.stdout.matchAll(/^douyin_id=(.+)$/gm)].map(m=>m[1]);
-   if(accounts.length!==1||accounts[0]!==(frozen.discovery_phone_scope??frozen.collection_phone_scope)?.expected_account)fail('ACCOUNT');
+   if(accounts.length!==1||accounts[0]!==(frozen.discovery_phone_scope??frozen.collection_phone_scope??frozen.outreach_phone_scope)?.expected_account)fail('ACCOUNT');
   }
   return result;
  };
@@ -107,16 +108,16 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
  const dir=realpathSync(runDirectory),root=join(dir,'runtime'),frozen=readFrozen(dir),scope=standaloneScope(frozen),identity=frozen.standalone_skill;
  if(dir!==resolve(runDirectory)||realpathSync(root)!==root)fail('DIRECTORY');
  if(scope.workflow_key==='douyin_comment_scoring')return startStandaloneScoringRuntime({dir,root,frozen,scope,identity,environment,dependencies});
- const collection=scope.workflow_key==='douyin_video_processing';
- if(!collection&&scope.workflow_key!=='douyin_video_discovery')fail('DIRECTORY');
- const phoneScope=collection?frozen.collection_phone_scope:frozen.discovery_phone_scope;
+ const collection=scope.workflow_key==='douyin_video_processing',outreach=scope.workflow_key==='douyin_lead_outreach';
+ if(!collection&&!outreach&&scope.workflow_key!=='douyin_video_discovery')fail('DIRECTORY');
+ const phoneScope=outreach?frozen.outreach_phone_scope:collection?frozen.collection_phone_scope:frozen.discovery_phone_scope;
  const env={...environment,WF_HOME:root,WF_DEPLOYMENT_ROOT:root,WFR_RUN_DIR:dir,WF_BRAIN_TASK_ID:identity.task_id,WFR_RUN_ID:identity.run_id,WFR_TAG:scope.run_tag,WFR_ATTEMPT:'a1',P:scope.profile,SERIAL:scope.serial,LEADGEN_LINE:scope.line,LEADGEN_EXECUTION_MODE:'agent',WF_BRAIN_WORKFLOW:scope.workflow_key,
   WF_RUN_START_TS:String(scope.run_start_ts),WF_RUN_MAX_SECONDS:String(scope.run_max_seconds),DOUYIN_PHONE_ADB:join(root,'douyin-phone-adb'),ZJ_ADB_HOST_CONFIG:phoneScope.policy_binding.policy_path,ADB_SERVER_SOCKET:phoneScope.policy.endpoint,DOUYIN_ADB_PORT:String(phoneScope.policy.port??phoneScope.policy.endpoint.split(':').at(-1)),LEADGEN_MMV_DEVICE_RUNTIME:'1',ZJ_EXTERNAL_LEDGER:join(dir,'external-interactions.jsonl')};
  if(env.BRAIN_INTERNAL_TOKEN!==process.env.BRAIN_INTERNAL_TOKEN)fail('CREDENTIAL_CONTEXT');
  await (dependencies.bootstrap??verifyStandaloneBootstrap)({frozen,scope});
  if(present(join(dir,'standalone-host-started.json')))fail('HOST_ALREADY_STARTED');
  const hostPath=claimStandaloneHost({runId:identity.run_id,runDirectory:dir,frozen,registry:dependencies.hostRegistry}),unknownPath=hostPath.replace(/\.json$/,'.unknown.json');
- let lease,leaf,ipc,collectionTools,local=false,centralHeld=false,centralAttempted=false,unknown=false,revoked=false,revocationFailed=false,closing=false,closingPromise,cleanupActive=false;
+ let lease,leaf,ipc,collectionTools,outreachTools,local=false,centralHeld=false,centralAttempted=false,unknown=false,revoked=false,revocationFailed=false,closing=false,closingPromise,cleanupActive=false;
  const execute=dependencies.execute??execInput;
  // 只准专用测试注入故障；CLI不读取任何此类环境开关。默认失败立即终止专用宿主。
  const revoke=reason=>{
@@ -159,6 +160,12 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
    if(leafUnknown())revoke('LEAF_UNKNOWN');
    if(local&&!unknown){cleanupActive=true;try{await guard({cleanup:true});if(collectionTools)await collectionTools.stopRecording();desktop=await createStandalonePhoneProvider({root,environment:env,frozen,execute})({command:'return-safe-desktop',args:[],profile:scope.profile,owner:scope.run_tag});}catch(error){failed('DESKTOP_UNKNOWN',error);}finally{cleanupActive=false;}}
    if(collectionTools&&!unknown)try{await guard({cleanup:true});await collectionTools.releaseOwned();}catch(error){failed('COLLECTION_RELEASE_UNKNOWN',error);}
+   if(outreachTools&&!unknown){
+    cleanupActive=true;
+    try{await guard({cleanup:true});await outreachTools.cleanup();}
+    catch(error){failed('OUTREACH_RELEASE_UNKNOWN',error);}
+    finally{cleanupActive=false;}
+   }
    if(leaf)try{leaves=await leaf.seal();if(!leaves.requests_returned&&!leaves.empty_requests_returned)revoke('LEAF_SEAL_UNKNOWN');}catch(error){failed('LEAF_SEAL_FAILED',error);}
    if(local&&!unknown)try{
     await controller('lock-release-exact',[scope.run_tag]);const status=await controller('lock-status'),states=status.stdout.split('\n').filter(s=>s.startsWith('lock='));if(states.length!==1||states[0]!=='lock=free')fail('RELEASE_READBACK');local=false;
@@ -184,9 +191,9 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
   leaf=await (dependencies.producerFactory??startCollectionLeafProducer)({directory:join(dir,'standalone-leaves'),policy:phoneScope.policy,serial:scope.serial,deadlineMs:identity.cleanup_deadline_ms,admissionDeadlineMs:identity.cleanup_deadline_ms,env,assertAdmission:()=>guard({cleanup:cleanupActive})});Object.assign(env,leaf.env);
   const rpc=(dependencies.rpcFactory??createRpc)({frozen,local:true,environment:env,runContext:{run:scope.run_tag,run_id:identity.run_id,profile:scope.profile,line:scope.line}});
   const invokePhone=createStandalonePhoneProvider({root,environment:env,frozen,execute}),assertAuthority=()=>guard();
-  const phone=collection?async input=>{
+  const phone=collection||outreach?async input=>{
     try{return await invokePhone(input);}
-    catch(error){if(error?.code==='STANDALONE_NATIVE_COMMAND'||leafUnknown())revoke('TOOL_RESULT_UNKNOWN');throw error;}
+    catch(error){if(input.command==='private-message-send'||error?.code==='STANDALONE_NATIVE_COMMAND'||leafUnknown())revoke('TOOL_RESULT_UNKNOWN');throw error;}
   }:invokePhone;
   if(collection)collectionTools=createStandaloneCollectionTools({scope,assertAuthority,phone,rpc,evidenceRoot:phoneScope.evidence_root,
     commentObserver:createStandaloneCommentObserver({scope,evidenceRoot:phoneScope.evidence_root,root,frozen,phone,execute}),
@@ -204,7 +211,9 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
         return response.json();
       }});
     }});
-  const call=collectionTools?.call??createStandaloneSkillTools({frozen,assertAuthority,phone,rpc});
+  if(outreach)outreachTools=createBoundStandaloneOutreach({scope,environment:env,
+   assertAuthority:()=>guard({cleanup:cleanupActive}),phone,rpc});
+  const call=outreachTools?.call??collectionTools?.call??createStandaloneSkillTools({frozen,assertAuthority,phone,rpc});
   const ipcDirectory=join(dir,'standalone-ipc');mkdirSync(ipcDirectory,{mode:0o700});
   ipc=await (dependencies.ipcFactory??serveStandaloneSkillTools)({directory:ipcDirectory,call:async(op,input)=>{
    try{const result=await call(op,input);if(leafUnknown()){revoke('LEAF_UNKNOWN');fail('HOST_REVOKED');}return result;}

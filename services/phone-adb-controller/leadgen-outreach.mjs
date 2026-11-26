@@ -12,7 +12,7 @@ const one=(stdout,key)=>{const rows=stdout.split('\n').filter(s=>s.startsWith(ke
 const day=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('');};
 
 // 发送后的输出不能替代发送前永久预留；任一未知结果不得回收为可重发。
-export function createOutreachHandlers({env,state,phone,queue,rpc}) {
+export function createOutreachHandlers({env,state,phone,queue,rpc,allowReadOnlyPreflight=false}) {
  const {P:profile,WFR_TAG:run,LEADGEN_LINE:line}=env;
  const stateDir=join(env.HOME,'bin-harvest/state');let policy,order,prepared=false,receipt;
  const risk=()=>{
@@ -28,7 +28,8 @@ export function createOutreachHandlers({env,state,phone,queue,rpc}) {
   return Math.min(policy.daily_cap,actual);
  };
  const preflight=async()=>{
-  risk();if(Number(env.LEADGEN_LIMIT)!==1)throw Error('首版104必须显式单条范围');
+  if(!allowReadOnlyPreflight)risk();
+  if(Number(env.LEADGEN_LIMIT)!==1)throw Error('首版104必须显式单条范围');
   if(!/^[a-f0-9]{40}$/.test(state.source_commit||''))throw Error('触达正式来源证明缺失');
   const config=state.company_config;
   if(!config?.company_id||!config.version)throw Error('COMPANY_CONFIG_RECEIPT_MISSING');
@@ -41,7 +42,7 @@ export function createOutreachHandlers({env,state,phone,queue,rpc}) {
   policy=(await rpc({kind:'outreach_policy',line,profile,sender_douyin_id:state.account})).result;
   if(policy?.profile!==profile||policy.sender_douyin_id!==state.account||!Number.isSafeInteger(policy.daily_cap)||policy.daily_cap<1||!policy.template?.message)throw Error('触达账号或批准话术配置缺失');
   if(count().value>=cap())throw Error('账号日发送上限生效');
-  return {outreach_policy_verified:1,send_authorized:1,company_config:{company_id:config.company_id,tenant_id:config.tenant_id,version:config.version,product_ids:config.product_ids,policy_id:config.policy_id,script_id:policy.template.id,script_version:policy.template.version,sender_douyin_id:state.account}};
+  return {outreach_policy_verified:1,send_authorized:env.LEADGEN_SEND==='1'?1:0,company_config:{company_id:config.company_id,tenant_id:config.tenant_id,version:config.version,product_ids:config.product_ids,policy_id:config.policy_id,script_id:policy.template.id,script_version:policy.template.version,sender_douyin_id:state.account}};
  };
  const send_dm=async()=>{
   risk();if(!policy||!state.account)throw Error('触达尚未通过账号及批准话术预检');

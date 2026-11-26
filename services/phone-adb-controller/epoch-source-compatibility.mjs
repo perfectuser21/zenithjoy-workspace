@@ -2,7 +2,7 @@
 import {digest,canonical} from './runtime-definition.mjs';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,sha=/^[a-f0-9]{64}$/,commit=/^[a-f0-9]{40}$/;
 const need=v=>{if(!v)throw Object.assign(Error('EPOCH_SOURCE_COMPATIBILITY'),{code:'EPOCH_SOURCE_COMPATIBILITY'});};
-const same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope;
+const same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope??f.outreach_phone_scope;
 const pathValid=p=>typeof p==='string'&&p.split('/').every(v=>/^[A-Za-z0-9_.-]+$/.test(v)&&v!=='.'&&v!=='..');
 function sourceValid(s){return s&&commit.test(s.commit||'')&&s.files&&typeof s.files==='object'&&!Array.isArray(s.files)&&Object.keys(s.files).length>0&&Object.entries(s.files).every(([p,h])=>pathValid(p)&&sha.test(h||''));}
 export function epochSourceCompatibilityReference(frozen){
