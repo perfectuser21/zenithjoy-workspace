@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 const require_ = createRequire(import.meta.url);
 const lib = require_("../next-outreach-lib.js");
@@ -164,4 +165,28 @@ test("接线守卫：列表请求必须带 automatic_fields=true（飞书默认�
   const listCall = src.split("\n").find((l) => l.includes("/records?page_size="));
   assert.ok(listCall, "找不到列表请求");
   assert.match(listCall, /automatic_fields=true/);
+});
+
+
+for(const kind of ['claim','prepared','sent','rate_limited','restricted'])test('旧 done 必须原样保留受管原单 '+kind,async()=>{
+ const fields={'状态':'触达中','抖音号':'fixture123','回复结果':'[104 '+kind+':run1:'+'a'.repeat(40)+'] [managed-v2]'};
+ const route=routeOf('jinuo');
+ const argv=['node','next-outreach.js','done','recFAKEONLY123','rate_limited'];
+ let terminal,puts=0;
+ const source=readFileSync(new URL('../next-outreach.js',import.meta.url),'utf8');
+ runInNewContext(source,{
+  require(name){
+   if(name==='fs')return {readFileSync:()=>JSON.stringify({channels:{feishu:{accounts:{[route.account]:{appId:'fake',appSecret:'fake'}}}}})};
+   if(name==='./leadgen-outreach-orders.js')return {withOrderLock(_line,fn){terminal=fn();return terminal;}};
+   return createRequire(new URL('../next-outreach.js',import.meta.url))(name);
+  },
+  process:{argv},console:{log(){},error(){}},Buffer,
+  fetch:async(url,options)=>{
+   if(options?.method==='PUT')puts++;
+   return {json:async()=>url.includes('/auth/')?{tenant_access_token:'fake'}:{code:0,data:{record:{fields}}}};
+  },
+ });
+ await terminal.catch(()=>{});
+ assert.equal(puts,0);
+ assert.equal(lib.isStaleInflight({fields,last_modified_time:1},10000000,1000),false);
 });
