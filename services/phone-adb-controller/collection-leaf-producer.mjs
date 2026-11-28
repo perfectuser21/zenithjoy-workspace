@@ -190,9 +190,15 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
     localVersion.assertActive();
     if(pinnedClient(policy)!==binary)throw Error('COLLECTION_CLIENT_PIN_MISMATCH');
    }else if(typeof assertAdmission==='function'){
-    const after=await assertAdmission();
-    if(admittedEpoch!==undefined&&epochIdentity(after)!==admittedEpoch)throw Error('COLLECTION_LEAF_DEVICE_IDENTITY');
-    if(admittedUsb!==undefined&&usbIdentity(after)!==admittedUsb)throw Error('COLLECTION_LEAF_USB_IDENTITY');
+    try{
+     const after=await assertAdmission();
+     if(admittedEpoch!==undefined&&epochIdentity(after)!==admittedEpoch)throw Error('COLLECTION_LEAF_DEVICE_IDENTITY');
+     if(admittedUsb!==undefined&&usbIdentity(after)!==admittedUsb)throw Error('COLLECTION_LEAF_USB_IDENTITY');
+    }catch(error){
+     if(version)throw error;
+     // 退出证据已写入。复查失败会撤销后续执行能力，同时保留已收到的原生命令回执。
+     throw Object.assign(new Error(error instanceof Error?error.message:String(error),{cause:error}),{epochFenceLost:true});
+    }
    }
    return {ok:true,code:result.code??124,stdout:result.stdout.toString('base64'),stderr:result.stderr.toString('base64')};
   }catch(error){tainted=true;if(error.epochFenceLost){epochFenceLost=true;try{append({...entry,phase:'epoch_fence_lost',new_leaf_returned:entry?.request_returned===true});}catch{}}else{returnUnknown=true;try{append({...entry,phase:'unknown'});}catch{}}throw error;}finally{active--;}

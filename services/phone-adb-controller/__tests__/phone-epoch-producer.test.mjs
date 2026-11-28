@@ -18,6 +18,26 @@ test('failed pre-leaf epoch admission does not launch the client',{skip:process.
 test('post-leaf epoch drift preserves its real close facts and prevents any following leaf',{skip:process.platform!=='darwin'},async t=>{
  const f=await rig(t);let checks=0;const p=await startCollectionLeafProducer({...f.options,assertAdmission:async()=>{if(++checks===2)throw Object.assign(Error('EPOCH_FIXTURE_LOST'),{epochFenceLost:true});}});t.after(()=>p.close());assert.equal((await f.call(p)).ok,false);assert.equal((await f.call(p)).ok,false);const end=await p.seal();assert.equal(end.epoch_fence_lost,true);assert.equal(end.leaves.length,1);assert.equal(end.leaves[0].code,0);assert.equal(end.leaves[0].request_returned,true);assert.equal(end.requests_returned,true,'new native leaf returned; epoch safety is a separate failed premise');
 });
+test('a post-return admission timeout stops the producer and preserves the native return',{skip:process.platform!=='darwin'},async t=>{
+ const fixture=await rig(t);
+ let checks=0;
+ const producer=await startCollectionLeafProducer({...fixture.options,assertAdmission:async()=>{
+  if(++checks===2)throw Error('FIXTURE_POST_RETURN_ADMISSION_TIMEOUT');
+ }});
+ t.after(()=>producer.close());
+
+ assert.equal((await fixture.call(producer)).ok,false);
+ assert.equal((await fixture.call(producer)).ok,false);
+ assert.equal(checks,2);
+ assert.equal(readFileSync(fixture.marker,'utf8'),'called\n');
+
+ const receipt=await producer.seal();
+ assert.equal(receipt.complete,false);
+ assert.equal(receipt.leaves.length,1);
+ assert.equal(receipt.leaves[0].request_returned,true);
+ assert.equal(receipt.requests_returned,true);
+ assert.equal(receipt.epoch_fence_lost,true);
+});
 test('schema2 actual native client receives no Brain database or model credentials',{skip:process.platform!=='darwin'},async t=>{
  const f=await rig(t),p=await startCollectionLeafProducer({...f.options,env:{...f.options.env,BRAIN_INTERNAL_TOKEN:'fixture-only',DATABASE_URL:'fixture-only',OPENAI_API_KEY:'fixture-only'},assertAdmission:async()=>{}});t.after(()=>p.close());const reply=await f.call(p);assert.equal(reply.code,0,'private credentials must remain in the Code validator process');assert.equal((await p.seal()).complete,true);
 });
