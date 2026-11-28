@@ -76,7 +76,7 @@ function receiptValid(input,line,source){const r=input.receipt;
   const f=r.raw_evidence?.[key];if(f?.file!==input.run+'-a2-dm-1-'+suffix||!/^[a-f0-9]{64}$/.test(f.sha256||''))throw Error('触达原始证明不完整');
  }return r;
 }
-async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,lock=withOrderLock,eligibleOrders,pool,freezeCompanyConfig,reviewPolicy}={}){
+async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,lock=withOrderLock,eligibleOrders,pool,freezeCompanyConfig,reviewPolicy,authorizeWrite}={}){
  const route=routeOf(input.line),run=input.run;
  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(run||'')||!/^[a-f0-9]{40}$/.test(sourceCommit||''))throw Error('触达正式运行来源证明缺失');
  if(input.op==='claim_outreach')sender(route,input.profile,input.sender_douyin_id);
@@ -86,6 +86,7 @@ async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,
  if(['write_outreach','outreach_readback'].includes(input.op))receiptValid(input,route.key,sourceCommit);
  if(input.op!=='claim_outreach'&&!recordId(input.id))throw Error('触达原订单ID无效');
  const api=client||await orderClient(route);
+ const put=async(id,fields)=>{if(authorizeWrite)await authorizeWrite();return api.put(id,fields);};
  return lock(route.key,async()=>{
   if(input.op==='claim_outreach'){
    if(input.limit!==1)throw Error('触达必须显式首单范围');const all=await api.all();
@@ -103,13 +104,13 @@ async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,
    if(!rows.length)return [];
    const pick=rows[0],lead=lib.extractLead(pick.fields);
    const fields={'状态':'触达中','话术ID':p.template.id,'话术版本':p.template.version,'话术内容':p.template.message,'实际分发号':input.profile+'('+input.sender_douyin_id+')','回复结果':marker('claim',run,sourceCommit)};
-   await api.put(pick.record_id,fields);const back=await api.get(pick.record_id);
+   await put(pick.record_id,fields);const back=await api.get(pick.record_id);
    if(!back||Object.entries(fields).some(([key,v])=>txt(back.fields?.[key])!==v))throw Error('触达原订单预写读回不符');
    return [{id:pick.record_id,line_key:route.key,douyin_id:lead.dyid,profile_url:lead.profileUrl,sender_douyin_id:input.sender_douyin_id,script_id:p.template.id,script_version:p.template.version,message:p.template.message}];
   }
   const row=await api.get(input.id),f=row?.fields||{},reply=txt(f['回复结果']);
   if(input.op==='release_outreach'){
-   if(txt(f['状态'])==='触达中'&&reply===marker('claim',run,sourceCommit)){await api.put(input.id,{'状态':'待触达','回复结果':'[104 清场释放未准备订单:'+run+']'});return {released:1};}
+   if(txt(f['状态'])==='触达中'&&reply===marker('claim',run,sourceCommit)){await put(input.id,{'状态':'待触达','回复结果':'[104 清场释放未准备订单:'+run+']'});return {released:1};}
    return {released:0};
   }
   if(input.op==='prepare_outreach'){
@@ -125,7 +126,7 @@ async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,
     assertOutreachWindow(settings);
     if(settings&&(!Number.isSafeInteger(input.previous_attempts)||input.previous_attempts<0||input.previous_attempts>=settings.daily_cap))throw Error('OUTREACH_DAILY_CAP_OR_COUNT_INVALID');
    }
-   const prepared=marker('prepared',run,sourceCommit);await api.put(input.id,{'回复结果':prepared});const back=await api.get(input.id);
+   const prepared=marker('prepared',run,sourceCommit);await put(input.id,{'回复结果':prepared});const back=await api.get(input.id);
    if(txt(back?.fields?.['回复结果'])!==prepared||!same(back?.fields||{}))throw Error('触达永久预留回执未知');
    return {prepared:true,order:{id:input.id}};
   }
@@ -135,7 +136,7 @@ async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,
   const expected={'状态':receipt.outcome==='sent'?'已触达':'触达受阻','发送状态':receipt.outcome==='sent'?'已发送':'发送失败','成功触达':receipt.outcome==='sent'?'待确认':'否','回复结果':final};
   if(input.op==='write_outreach'){
    if(reply!==marker('prepared',run,sourceCommit)||!identity)throw Error('触达写回与原订单永久预留不符');
-   await api.put(input.id,{...expected,'触达时间':new Date(Date.now()+8*3600e3).toISOString().replace('T',' ').slice(0,16)+'(UTC+8)'});return {written:true,id:input.id};
+   await put(input.id,{...expected,'触达时间':new Date(Date.now()+8*3600e3).toISOString().replace('T',' ').slice(0,16)+'(UTC+8)'});return {written:true,id:input.id};
   }
   if(input.op==='outreach_readback'){const verified=identity&&Object.entries(expected).every(([k,v])=>txt(f[k])===v);return {verified,failures:verified?0:1};}
   throw Error('触达未知原订单操作');

@@ -438,13 +438,21 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
       }});
       return expectedSha?{text:transcript,receipt}:transcript;
     }});
+  let outreachRpc=rpc;
+  if(outreach&&localUsb){
+   const relay=(dependencies.rpcFactory??createRpc)({frozen,managedOutreach:true,environment:env,
+    runContext:{run:scope.run_tag,run_id:identity.run_id,profile:scope.profile,line:scope.line}});
+   outreachRpc=(request,options)=>request.kind==='outreach'
+    ?relay({...request,managed_outreach:{task_id:identity.task_id,run_id:identity.run_id,lease_version:usbTransport.lease_version}},options)
+    :rpc(request,options);
+  }
   if(outreach)outreachTools=createBoundStandaloneOutreach({scope,environment:env,
    assertAuthority:async()=>{
     const cleanup=cleanupActive;
     await guard({cleanup});
     await lease.verifyHeld();
     checkHost(cleanup);
-   },phone,rpc});
+   },phone,rpc:outreachRpc});
   const call=outreachTools?.call??collectionTools?.call??createStandaloneSkillTools({frozen,assertAuthority,phone,rpc});
   const ipcDirectory=join(dir,'standalone-ipc');mkdirSync(ipcDirectory,{mode:0o700});
   ipc=await (dependencies.ipcFactory??serveStandaloneSkillTools)({directory:ipcDirectory,call:async(op,input)=>{

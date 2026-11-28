@@ -155,16 +155,19 @@ export function rpcSource(frozen) {
   }) };
 }
 
-export function createRpc({ frozen, execute = execInput, local = false, runContext, environment=process.env } = {}) {
+export function createRpc({ frozen, execute = execInput, local = false, runContext, managedOutreach=false, environment=process.env } = {}) {
   const source = rpcSource(frozen);
   if(runContext)source.execution={...runContext};
   if(frozen.deployment.environment&&frozen.deployment.environment!=='production'
     &&(!/^[a-f0-9]{40}$/.test(source.commit)||frozen.deployment.environment!==`staging:${source.commit}`))throw Error('候选RPC缺固定SHA或环境版本不符');
   const peerRoot=frozen.deployment.environment?.startsWith('staging:')
     ?`~/.local/share/zenithjoy/phone-candidates/${source.commit}/runtime`:'~/.openclaw/leadgen-scripts';
+  if(managedOutreach&&local)throw Error('RPC_OUTREACH_RELAY_SCOPE');
+  const brainEnv=managedOutreach?' && source ~/.credentials/brain.env || exit 1':'';
   const peer=frozen.runtime_transport;
   const transport=peer?['-o',`HostName=${peer.ssh_hostname}`,'-o',`HostKeyAlias=${peer.ssh_hostkey_alias}`]:[];
   return async (body, { timeoutMs = 180000 } = {}) => {
+    if(managedOutreach&&(body.kind!=='outreach'||!body.managed_outreach))throw Error('RPC_OUTREACH_RELAY_SCOPE');
     const deadline=Date.now()+timeoutMs;
     const send=async(payload,maxMs=timeoutMs)=>{
       const remaining=Math.min(maxMs,deadline-Date.now());
@@ -175,7 +178,7 @@ export function createRpc({ frozen, execute = execInput, local = false, runConte
           {input:JSON.stringify({...payload,source}),timeoutMs:remaining,env:environment});
         else result=await execute('ssh',['-o','BatchMode=yes','-o','ConnectTimeout=15',
           '-o','ServerAliveInterval=5','-o','ServerAliveCountMax=2',...transport,'mmv',
-          `set -a; source ~/.credentials/zenithjoy-db.env; set +a; export NODE_PATH="$HOME/.openclaw/leadgen-scripts/node_modules:$HOME/.openclaw/node_modules"; cd ${peerRoot} && node leadgen-rpc.mjs`],
+          `set -a; source ~/.credentials/zenithjoy-db.env${brainEnv}; set +a; export NODE_PATH="$HOME/.openclaw/leadgen-scripts/node_modules:$HOME/.openclaw/node_modules"; cd ${peerRoot} && node leadgen-rpc.mjs`],
           {input:JSON.stringify({...payload,source}),timeoutMs:remaining,env:environment});
       }catch(error){
         // 进程已关闭才可恢复；不把源码/数据库明确错误当网络抖动。

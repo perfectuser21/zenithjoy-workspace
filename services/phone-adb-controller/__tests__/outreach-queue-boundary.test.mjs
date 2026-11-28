@@ -120,3 +120,27 @@ test('原Feishu悬空回收不得重排104永久prepared；大小写别名视同
  assert.equal(lib.isStaleInflight(prepared,10000000,1000),false);
  assert.equal(lib.recipientReserved([prepared],'abc123'),true);
 });
+
+test('M4 转发订单与旧入口争用同一把锁，租约失效后两个入口可安全交接',async()=>{
+ const f=fakeOriginalOrders();
+ const input={...f.input,op:'claim_outreach'};
+ let atWrite,release;
+ const insideLock=new Promise(resolve=>{atWrite=resolve;});
+ const lostLease=new Promise(resolve=>{release=resolve;});
+ try{
+  const relayed=queueRequest(input,{...f.deps,authorizeWrite:async()=>{
+   atWrite();
+   await lostLease;
+   throw Error('RPC_OUTREACH_AUTHORITY_LOST');
+  }});
+  const rejected=assert.rejects(relayed,/RPC_OUTREACH_AUTHORITY_LOST/);
+  await Promise.race([insideLock,rejected.then(()=>assert.fail('未到达锁内写入授权检查'))]);
+  try{
+   await assert.rejects(queueRequest(input,f.deps),/锁忙/);
+   assert.equal(f.rows[0].fields['状态'],'待触达');
+  }finally{release();}
+  await rejected;
+  const [order]=await queueRequest(input,f.deps);
+  assert.equal(order.id,f.rows[0].record_id);
+ }finally{release();f.clean();}
+});

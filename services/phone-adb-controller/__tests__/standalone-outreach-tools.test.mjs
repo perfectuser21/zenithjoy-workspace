@@ -111,3 +111,45 @@ test('public 104 RPC only permits approved mutations on its frozen exact order',
  assert.doesNotThrow(()=>assertStandaloneOutreachRequest(scope,prepare));
  assert.throws(()=>assertStandaloneOutreachRequest(scope,{...prepare,request:{...prepare.request,message_sha256:'b'.repeat(64)}}),/PUBLIC_DOMAIN_PG_SCOPE/);
 });
+
+test('统一订单入口重新核验 Brain 的本轮原单、定义、正文和设备租约',async()=>{
+ const {randomUUID}=await import('node:crypto');
+ const {digest}=await import('../runtime-definition.mjs');
+ const {verifyManagedOutreachRelay}=await import('../public-domain-pg.mjs');
+ const task_id=randomUUID(),run_id=randomUUID(),task_run_id=randomUUID(),run_binding_id=randomUUID();
+ const workflow_id=randomUUID(),workflow_definition_version_id=randomUUID(),release_id=randomUUID(),observation_id=randomUUID();
+ const company={company_id:randomUUID(),tenant_id:randomUUID(),version:1,policy_id:'frozen'};
+ const source='a'.repeat(40),run='outreach-fixture',profile='usb-fixture',serial='USB-FIXTURE',line='yuesheng';
+ const order={record_id:'recExample1',target_douyin_id:'recipient'};
+ const approval={protocol:'standalone-outreach-approval/v1',task_id,record_id:order.record_id,
+  sender_douyin_id:'sender',target_douyin_id:'recipient',message_sha256:'b'.repeat(64),expires_at:new Date(Date.now()+60_000).toISOString()};
+ const scope={task_id,workflow_key:'douyin_lead_outreach',source_commit:source,run_tag:run,profile,serial,line,
+  expected_account:'sender',machine_id:'xian-mac-m4',company,outreach_scope:order,outreach_approval:approval};
+ const skill={name:'douyin-leadgen-direct',version:'1',path:'skill/SKILL.md',source_commit:source,sha256:'c'.repeat(64)};
+ const claimed_at=new Date().toISOString(),claimer='fixture-worker';
+ const identity={protocol:'codex-exec-v1',task_id,run_id,task_run_id,claimer,claimed_at,machine_id:scope.machine_id,
+  profile_sha256:'d'.repeat(64),skill,scope_sha256:digest(scope),company,approved_keywords:[],run_binding:{
+   run_binding_id,workflow_id,workflow_definition_version_id,attempt_key:task_id+':1',
+   activities:{send_dm:{reference_id:randomUUID(),activity_id:randomUUID(),activity_definition_version_id:randomUUID()}},
+  }};
+ const task={id:task_id,status:'in_progress',claimed_by:claimer,claimed_at,payload:{execution_mode:'standalone-skill',skill,scope},
+  result:{codex_skill_direct:identity,standalone_outreach_approval:approval}};
+ const definition={binding:{id:run_binding_id,run_id,task_run_id,source_kind:'internal',workflow_id,workflow_definition_version_id,release_id,observation_id,
+  actor:claimer,attempt_key:task_id+':1'},release:{id:release_id,target:'xian-m4',environment:'staging:'+source},
+  workflow:{source_commit:source,payload:{key:scope.workflow_key}}};
+ const reconciliation={links:{task_id,task_run_id},task_run:{id:task_run_id,task_id,run_id,status:'running',ended_at:null,
+  context:{source:'standalone-skill',executor_kind:'codex-exec-v1',executor:claimer,claimed_at,skill,scope}}};
+ const locks={success:true,locks:[{device_name:serial,locked_by:task_id,lease_version:'12',expired:false,expires_at:new Date(Date.now()+60_000).toISOString()}]};
+ const records=new Map([[ '/api/brain/tasks/'+task_id,task],['/api/brain/runs/'+run_id+'/definition',definition],
+  ['/api/brain/runs/'+run_id+'/reconciliation',reconciliation],['/api/brain/device-locks',locks]]);
+ const input={kind:'outreach',managed_outreach:{task_id,run_id,lease_version:'12'},
+  source:{commit:source,execution:{run,run_id,profile,line}},
+  request:{op:'claim_outreach',line,run,limit:1,profile,sender_douyin_id:'sender',outreach_mode:'exact',
+   outreach_scope:order,message_sha256:approval.message_sha256}};
+ const verify=(value=input)=>verifyManagedOutreachRelay({input:value,environment:'staging:'+source,read:async key=>{assert.ok(records.has(key));return records.get(key);}});
+ assert.deepEqual(await verify(),scope);
+ await assert.rejects(verify({...input,request:{...input.request,message_sha256:'f'.repeat(64)}}),/PUBLIC_DOMAIN_PG_SCOPE/);
+ await assert.rejects(verify({...input,managed_outreach:{...input.managed_outreach,lease_version:'13'}}),/PUBLIC_DOMAIN_PG_SCOPE/);
+ reconciliation.task_run.status='completed';
+ await assert.rejects(verify(),/PUBLIC_DOMAIN_PG_SCOPE/);
+});
