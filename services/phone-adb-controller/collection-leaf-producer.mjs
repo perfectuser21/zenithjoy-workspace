@@ -1,11 +1,13 @@
 // 父进程独占实际ADB进程与账；wrapper只可请求命令，不可提交started/exit证明。
 import {spawn} from 'node:child_process';
-import {createServer} from 'node:net';
+import {createConnection,createServer} from 'node:net';
+import {once} from 'node:events';
 import {mkdirSync,readFileSync,realpathSync,statSync,appendFileSync,chmodSync,unlinkSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {epochTransportSerial} from './device-epoch-fence-reference.mjs';
+import {adbRequest,createShellV2Decoder} from './adb-shell-v2-protocol.mjs';
 const sandbox='/usr/bin/sandbox-exec';
 // 精确复用PR2147 ccfcbfb7 wf-v2-processes.py的单叶子边界，绝不套在允许fork的父shell。
 const profile='(version 1)(allow default)(deny process-fork)';
@@ -28,6 +30,46 @@ async function run(command,args,env,timeoutMs,onStart=()=>{},beforeSpawn=()=>{})
   p.once('close',(code,signal)=>{clearTimeout(timer);clearTimeout(force);if(startError){reject(startError);return;}resolve({code,signal,tainted,stdout:Buffer.concat(chunks[0]),stderr:Buffer.concat(chunks[1])});});
  });
 }
+// A transport ID identifies a device only within the server that assigned it.
+async function runUsbTap({port,transportId,coordinates,deadlineMs,admit,start}){
+ const failure=()=>Error('COLLECTION_USB_TAP_CONNECTION');
+ const socket=createConnection({host:'127.0.0.1',port:Number(port)});
+ const closed=once(socket,'close').catch(()=>{});
+ const chunks=socket[Symbol.asyncIterator]();
+ let buffer=Buffer.alloc(0);
+ const timer=setTimeout(()=>socket.destroy(failure()),Math.max(1,deadlineMs-Date.now()));
+ async function expectOkay(){
+  while(buffer.length<4){
+   const {done,value}=await chunks.next();
+   if(done)throw failure();
+   buffer=Buffer.concat([buffer,value]);
+  }
+  if(buffer.subarray(0,4).toString()!=='OKAY')throw failure();
+  buffer=buffer.subarray(4);
+ }
+ try{
+  await once(socket,'connect');
+  start(process.pid);
+  if(socket.destroyed||socket.readableEnded||Date.now()>=deadlineMs)throw failure();
+  socket.write(adbRequest('host:transport-id:'+transportId));
+  await expectOkay();
+  await admit();
+  // A restarted server cannot take over this socket.
+  if(socket.destroyed||socket.readableEnded||Date.now()>=deadlineMs)throw failure();
+  socket.write(adbRequest('shell,v2,raw:input tap '+coordinates.join(' ')));
+  await expectOkay();
+  const decoder=createShellV2Decoder();
+  decoder.push(buffer);
+  for(let next=await chunks.next();!next.done;next=await chunks.next())decoder.push(next.value);
+  const {exit_code:code,stdout,stderr}=decoder.finish();
+  return {code,signal:null,tainted:false,stdout,stderr};
+ }finally{
+  clearTimeout(timer);
+  socket.destroy();
+  await closed;
+ }
+}
+
 const prelaunchExpired=new WeakSet();
 export const isPrelaunchExpired=error=>prelaunchExpired.has(error);
 export async function startCollectionLeafProducer({directory,policy,serial,deadlineMs,admissionDeadlineMs,env=process.env,assertAdmission,beginLocalVersion,parentEpochAdmission=false,parentUsbAdmission=false}){
@@ -74,6 +116,9 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
   const argv=request.argv,version=argv.length===1&&argv[0]==='version';
   if(!version&&(argv.length<7||JSON.stringify(argv.slice(0,6))!==JSON.stringify(['-H','127.0.0.1','-P',endpoint[1],'-s',serial])||!['get-state','shell','exec-out','pull'].includes(argv[6])))throw Error('COLLECTION_LEAF_COMMAND_REFUSED');
   if(pinnedClient(policy)!==binary)throw Error('COLLECTION_CLIENT_PIN_MISMATCH');
+  const usbTap=parentUsbAdmission&&argv[6]==='shell'&&argv[7]==='input'&&argv[8]==='tap';
+  if(usbTap&&(argv.length!==11||!argv.slice(9).every(value=>/^(?:0|[1-9]\d{0,5})$/.test(value))))
+   throw Error('COLLECTION_LEAF_COMMAND_REFUSED');
   active++;
   let entry;
   try{
@@ -95,12 +140,20 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
    }
    if(sealed||Date.now()>=deadlineMs)throw Error('COLLECTION_LEAF_CLOSED_OR_BUSY');
    if(pinnedClient(policy)!==binary)throw Error('COLLECTION_CLIENT_PIN_MISMATCH');
-   entry={sequence:leaves.length+1,argv_sha256:sha(JSON.stringify(transportArgv)),intent_at:Date.now(),boundary:'darwin-sandbox-deny-process-fork-v1'};leaves.push(entry);
+   entry={sequence:leaves.length+1,argv_sha256:sha(JSON.stringify(transportArgv)),intent_at:Date.now(),boundary:usbTap?'xian-usb-pinned-adb-socket-v1':'darwin-sandbox-deny-process-fork-v1'};leaves.push(entry);
    append({...entry,phase:'intent'});
    const sandboxProfile=localVersion?localVersionProfile:profile;
    const childEnv=localVersion?{}:{...clean,ADB_SERVER_SOCKET:policy.endpoint};
    const processDeadline=localVersion?Math.min(deadlineMs,localVersion.deadlineMs):deadlineMs;
-   const result=await run(sandbox,['-p',sandboxProfile,binary,...transportArgv],childEnv,processDeadline-Date.now(),pid=>{entry.pid=pid;entry.started_at=Date.now();append({...entry,phase:'started'});},assertActive);
+   const start=pid=>{entry.pid=pid;entry.started_at=Date.now();append({...entry,phase:'started'});};
+   const result=usbTap
+    ?await runUsbTap({port:endpoint[1],transportId:proof.transport_id,coordinates:argv.slice(9),deadlineMs:processDeadline,start,
+      async admit(){
+       const beforeTap=await assertAdmission();
+       assertActive();
+       if(usbIdentity(beforeTap)!==admittedUsb)throw Error('COLLECTION_LEAF_USB_IDENTITY');
+      }})
+    :await run(sandbox,['-p',sandboxProfile,binary,...transportArgv],childEnv,processDeadline-Date.now(),start,assertActive);
    entry.ended_at=Date.now();entry.code=result.code;entry.signal=result.signal;entry.tainted=result.tainted;
    // This is a lifecycle proof from our nofork child close, not business success.
    const dumpCrashReturned=result.code===137&&result.signal===null&&!result.tainted&&result.stderr.length===0
