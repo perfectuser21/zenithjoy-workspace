@@ -12,7 +12,7 @@ const one=(stdout,key)=>{const rows=stdout.split('\n').filter(s=>s.startsWith(ke
 const day=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('');};
 
 // 发送后的输出不能替代发送前永久预留；任一未知结果不得回收为可重发。
-export function createOutreachHandlers({env,state,phone,queue,rpc,allowReadOnlyPreflight=false}) {
+export function createOutreachHandlers({env,state,phone,queue,rpc,allowReadOnlyPreflight=false,approvedMessageSha256}) {
  const {P:profile,WFR_TAG:run,LEADGEN_LINE:line}=env;
  const stateDir=join(env.HOME,'bin-harvest/state');let policy,order,prepared=false,receipt;
  const risk=()=>{
@@ -41,12 +41,14 @@ export function createOutreachHandlers({env,state,phone,queue,rpc,allowReadOnlyP
   if(sender?.douyin_id!==state.account||sender.device_serial!==env.SERIAL)throw Error(`COMPANY_ACCOUNT_IDENTITY_MISMATCH: profile=${profile} expected_device=${sender?.device_serial||'missing'} actual_device=${env.SERIAL||'missing'} expected_sender=${sender?.douyin_id||'missing'} actual_sender=${state.account||'missing'}`);
   policy=(await rpc({kind:'outreach_policy',line,profile,sender_douyin_id:state.account})).result;
   if(policy?.profile!==profile||policy.sender_douyin_id!==state.account||!Number.isSafeInteger(policy.daily_cap)||policy.daily_cap<1||!policy.template?.message)throw Error('触达账号或批准话术配置缺失');
+  if(approvedMessageSha256!==undefined&&sha(policy.template.message)!==approvedMessageSha256)throw Error('OUTREACH_APPROVED_MESSAGE_MISMATCH');
   if(count().value>=cap())throw Error('账号日发送上限生效');
   return {outreach_policy_verified:1,send_authorized:env.LEADGEN_SEND==='1'?1:0,company_config:{company_id:config.company_id,tenant_id:config.tenant_id,version:config.version,product_ids:config.product_ids,policy_id:config.policy_id,script_id:policy.template.id,script_version:policy.template.version,sender_douyin_id:state.account}};
  };
  const send_dm=async()=>{
   risk();if(!policy||!state.account)throw Error('触达尚未通过账号及批准话术预检');
-  const rows=await queue('claim_outreach',{profile,sender_douyin_id:state.account,outreach_mode:state.outreach_mode,outreach_scope:state.outreach_scope});
+  const rows=await queue('claim_outreach',{profile,sender_douyin_id:state.account,outreach_mode:state.outreach_mode,outreach_scope:state.outreach_scope,
+   ...(approvedMessageSha256===undefined?{}:{message_sha256:approvedMessageSha256})});
   if(rows.length!==1) return {status:'skipped',reason:'没有符合合同的未发送订单',sent:0,messages_sent_while_paused:0};
   [order]=rows;
   if(order.sender_douyin_id!==state.account||order.line_key!==policy.line_key||order.script_id!==policy.template.id||order.script_version!==policy.template.version||order.message!==policy.template.message)throw Error('领单与批准快照不符');

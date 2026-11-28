@@ -122,9 +122,10 @@ export function assertStandaloneOutreachRequest(scope,input){
  if(input.kind!=='outreach'||!q||q.run!==scope.run_tag||q.line!==scope.line||q.limit!==1)fail();
  if(['claim_outreach','prepare_outreach'].includes(q.op)){
   if(!outreachScope.matchesOutreachApproval(scope)||!(Date.parse(approval.expires_at)>Date.now())||q.profile!==scope.profile
-   ||q.sender_douyin_id!==scope.expected_account||q.outreach_mode!=='exact'||canonical(q.outreach_scope)!==canonical(order))fail();
+   ||q.sender_douyin_id!==scope.expected_account||q.outreach_mode!=='exact'||canonical(q.outreach_scope)!==canonical(order)
+   ||q.message_sha256!==approval.message_sha256)fail();
   if(q.op==='claim_outreach')return;
-  if(q.target_douyin_id!==order.target_douyin_id||q.message_sha256!==approval.message_sha256)fail();
+  if(q.target_douyin_id!==order.target_douyin_id)fail();
  }else if(['write_outreach','outreach_readback'].includes(q.op)){
   const r=q.receipt;
   if(!outreachScope.matchesOutreachApproval(scope)||r?.outreach_mode!=='exact'||canonical(r.outreach_scope)!==canonical(order)

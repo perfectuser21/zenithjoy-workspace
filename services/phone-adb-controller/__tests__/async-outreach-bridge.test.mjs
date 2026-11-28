@@ -192,8 +192,15 @@ test('旧 score → 新 mark 的唯一订单可由独立 104 run 领单并准备
  const reviewPolicy=(...args)=>require('../leadgen-queue.js').reviewBoundComment(...args,{judgePolicy:policyDeps.judgePolicy});
  const eligible=(route,all,input)=>bridge.eligibleOrders(route,all,input,{pool,freezeCompanyConfig:async()=>policySnapshot,reviewPolicy});
  const sourceCommit='a'.repeat(40),run='contact104',profile='legacy',sender_douyin_id='sender987';
- const claimed=await orders.outreachRequest({op:'claim_outreach',line:'jinuo',run,limit:1,profile,sender_douyin_id,outreach_scope:scopeFor(row)},
-  {sourceCommit,client,lock:async(_line,fn)=>fn(),eligibleOrders:eligible,policy:async()=>({template:{id:'approved',version:'B',message:'你好，请查看资料'}})});
+ const claim={op:'claim_outreach',line:'jinuo',run,limit:1,profile,sender_douyin_id,outreach_scope:scopeFor(row)};
+ const approved='你好，请查看资料';
+ const approvedSha=require('node:crypto').createHash('sha256').update(approved).digest('hex');
+ const dependencies={sourceCommit,client,lock:async(_line,fn)=>fn(),eligibleOrders:eligible,
+  policy:async()=>({template:{id:'approved',version:'B',message:approved}})};
+ const initial=structuredClone(record.fields);
+ await assert.rejects(orders.outreachRequest({...claim,message_sha256:'0'.repeat(64)},dependencies),/OUTREACH_APPROVED_MESSAGE_MISMATCH/);
+ assert.deepEqual(record.fields,initial);
+ const claimed=await orders.outreachRequest({...claim,message_sha256:approvedSha},dependencies);
  assert.equal(claimed.length,1);assert.equal(claimed[0].id,row.feishu_record_id);
  const prepared=await orders.outreachRequest({op:'prepare_outreach',line:'jinuo',run,id:claimed[0].id,profile,sender_douyin_id,outreach_scope:scopeFor(row),
   script_id:claimed[0].script_id,script_version:claimed[0].script_version,message_sha256:require('crypto').createHash('sha256').update(claimed[0].message).digest('hex'),

@@ -95,6 +95,7 @@ async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,
    if(scope&&!qualified.has(scope.record_id))throw Error('OUTREACH_SCOPE_QUALIFICATION_NOT_VERIFIED');
    if(!qualified.size)return [];
    const p=await policy(input,{pool});
+   if(input.message_sha256!==undefined&&hash(p.template.message)!==input.message_sha256)throw Error('OUTREACH_APPROVED_MESSAGE_MISMATCH');
    const reserved=lib.reservedRecipientSet(all);
    const rows=target.filter(r=>qualified.has(r.record_id)&&txt(r.fields?.['状态'])==='待触达'&&lib.classifyPending(r.fields)==='ok'&&lib.gradeAllowed(lib.leadGrade(r.fields),route.outreachGrades)&&!reserved.has(lib.extractLead(r.fields).dyid.toLowerCase()));
    if(scope&&(!rows.length||lib.extractLead(rows[0].fields).dyid.toLowerCase()!==scope.target_douyin_id.toLowerCase()))throw Error('OUTREACH_SCOPE_ORDER_NOT_READY');

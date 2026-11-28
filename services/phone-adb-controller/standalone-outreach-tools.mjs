@@ -60,8 +60,10 @@ export function createBoundStandaloneOutreach({scope,environment,assertAuthority
   return rpc(request);
  };
  const queue=async(op,args={})=>{
-  if(['claim_outreach','prepare_outreach'].includes(op))assertSend();
-  if(op==='prepare_outreach'&&args.message_sha256!==approval.message_sha256)fail('APPROVED_MESSAGE_MISMATCH');
+  if(['claim_outreach','prepare_outreach'].includes(op)){
+   assertSend();
+   if(args.message_sha256!==approval.message_sha256)fail('APPROVED_MESSAGE_MISMATCH');
+  }
   const response=await checkedRpc({kind:op==='company_config'?'queue':'outreach',request:{...args,op,line,run:run_tag,limit:1}});
   if(response?.ok!==true)fail('QUEUE_REPLY');
   return response.result;
@@ -76,7 +78,8 @@ export function createBoundStandaloneOutreach({scope,environment,assertAuthority
   await assertAuthority();
   return (await phone({command,args,profile,owner:run_tag})).stdout;
  };
- const native=makeHandlers({env,state,phone:invokePhone,queue,rpc:checkedRpc,allowReadOnlyPreflight:!approved});
+ const native=makeHandlers({env,state,phone:invokePhone,queue,rpc:checkedRpc,allowReadOnlyPreflight:!approved,
+  approvedMessageSha256:approved?approval.message_sha256:undefined});
  const preflight=async()=>{
   const config=await queue('company_config',{step:'104'});
   if(['company_id','tenant_id','version','policy_id'].some(key=>company[key]!==config?.[key]))fail('COMPANY_MISMATCH');
