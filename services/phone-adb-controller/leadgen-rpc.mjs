@@ -1,5 +1,5 @@
 import {readPublicDomainSamplingProof} from './public-domain-sampling.mjs';
-import {publicDomainPgRequired,loadPublicDomainPg,verifyPublicDomainTask,verifyPublicDomainCompany,standaloneAgentScoringContext,standaloneCollectionClaimScope} from './public-domain-pg.mjs';
+import {publicDomainPgRequired,loadPublicDomainPg,verifyPublicDomainTask,verifyPublicDomainCompany,verifyPublicDomainCompanyBinding,verifyManagedOutreachRelay,standaloneAgentScoringContext,standaloneCollectionClaimScope} from './public-domain-pg.mjs';
 // mmv执行端：每次请求先核固定发布SHA及完整声明文件，再允许队列或模型动作。
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
+import { hostname } from 'node:os';
+import { deploymentTarget } from './runtime-host.mjs';
 const root = dirname(fileURLToPath(import.meta.url));
 const exec = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -64,13 +66,27 @@ export async function handleRpc(input, deps = {}) {
   (deps.verify || verifyRpcSource)(input.source);
   let pool;
   const isPublic=publicDomainPgRequired(root);
-  if(isPublic&&['commander','commander_readback','activity_skill','activity_skill_authority','activity_skill_stop','outreach','outreach_policy'].includes(input.kind))throw Error('RPC_PUBLIC_DOMAIN_OPERATION_REFUSED');
-  if(isPublic&&!deps.pool)await verifyPublicDomainTask({runtimeRoot:root});
+  let relayedOutreach,authorizeWrite;
+  if(Object.hasOwn(input,'managed_outreach')){
+    const deployment=JSON.parse(readFileSync(resolve(root,'deployment-manifest.json'),'utf8'));
+    if(isPublic||deployment.target!=='mmv'||deploymentTarget(hostname())!=='mmv')throw Error('RPC_OUTREACH_AUTHORITY_HOST');
+    const {readBrain}=await import('./device-epoch-fence-review.mjs');
+    authorizeWrite=()=>verifyManagedOutreachRelay({input,environment:deployment.environment,read:readBrain});
+    relayedOutreach=await authorizeWrite();
+  }
+  if(isPublic&&['commander','commander_readback','activity_skill','activity_skill_authority','activity_skill_stop'].includes(input.kind))throw Error('RPC_PUBLIC_DOMAIN_OPERATION_REFUSED');
+  if(isPublic&&['outreach','outreach_policy'].includes(input.kind)
+   &&(deps.pool||!input.source.files.some(file=>file.path==='standalone-outreach-tools.mjs')))throw Error('RPC_PUBLIC_DOMAIN_OPERATION_REFUSED');
+  if(isPublic&&!deps.pool)await verifyPublicDomainTask({runtimeRoot:root,input});
   const fixedPool=isPublic&&!deps.pool?loadPublicDomainPg({runtimeRoot:root,input}):null;
   const getPool=()=>fixedPool||require('./leadgen-db-connect.js').getPool();
   try {
     if(fixedPool)await verifyPublicDomainCompany({runtimeRoot:root,pool:fixedPool});
-    if(input.kind==='outreach'){pool=deps.pool||getPool();return {ok:true,result:await require('./leadgen-outreach-orders.js').outreachRequest(input.request,{sourceCommit:input.source.commit,pool})};}
+    if(relayedOutreach){
+      pool=getPool();
+      await verifyPublicDomainCompanyBinding({company:relayedOutreach.company,scope:relayedOutreach,pool,runTag:relayedOutreach.run_tag});
+    }
+    if(input.kind==='outreach'){pool??=deps.pool||getPool();return {ok:true,result:await require('./leadgen-outreach-orders.js').outreachRequest(input.request,{sourceCommit:input.source.commit,pool,authorizeWrite,managedOutreach:isPublic||Boolean(relayedOutreach)})};}
     if(input.kind==='outreach_policy'){pool=deps.pool||getPool();return {ok:true,result:await require('./leadgen-outreach-orders.js').outreachPolicy(input,{pool})};}
     if(input.kind==='resolve_share_link')return {ok:true,result:await resolveCopiedShareLink(input.url,{execute:deps.resolveExec||exec})};
     if(['activity_skill','activity_skill_authority','activity_skill_stop'].includes(input.kind)){

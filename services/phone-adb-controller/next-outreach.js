@@ -41,7 +41,8 @@ require('./leadgen-outreach-orders.js').withOrderLock(ROUTE.key,async () => {
     const [,,, rid, result, noteB64] = process.argv;
     const protectedRow=await (await fetch(`https://open.feishu.cn/open-apis/bitable/v1/apps/${B}/tables/${LEADS}/records/${rid}`,{headers:H})).json();
     if(protectedRow.code!==0)throw Error('order readback unavailable');
-    if(/^\[104 prepared:/.test(txt(protectedRow.data?.record?.fields?.['回复结果'])))throw Error('104 prepared order requires its own exact receipt');
+    const originalReply=protectedRow.data?.record?.fields?.['回复结果'];
+    if(lib.isManagedOutreachMarker(originalReply)||/^\[104 prepared:/.test(txt(originalReply)))throw Error('104 reserved order requires its own exact receipt');
     const note = noteB64 ? Buffer.from(noteB64, "base64").toString() : "";
     const now = new Date(Date.now()+8*3600e3).toISOString().replace("T"," ").slice(0,16)+"(UTC+8)";
     let fields;

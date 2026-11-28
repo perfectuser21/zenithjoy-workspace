@@ -12,9 +12,10 @@ const one=(stdout,key)=>{const rows=stdout.split('\n').filter(s=>s.startsWith(ke
 const day=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('');};
 
 // 发送后的输出不能替代发送前永久预留；任一未知结果不得回收为可重发。
-export function createOutreachHandlers({env,state,phone,queue,rpc}) {
+export function createOutreachHandlers({env,state,phone,queue,rpc,allowReadOnlyPreflight=false,approvedMessageSha256}) {
  const {P:profile,WFR_TAG:run,LEADGEN_LINE:line}=env;
  const stateDir=join(env.HOME,'bin-harvest/state');let policy,order,prepared=false,receipt;
+ const receiptVersion=approvedMessageSha256===undefined?1:2;
  const risk=()=>{
   if(env.LEADGEN_SEND!=='1')throw Error('本批私信未授权，保持暂停');
   if(existsSync(join(stateDir,`dm-paused-${profile}.flag`))||existsSync(join(stateDir,`dm-halt-${profile}-${day()}.txt`)))throw Error('账号风险暂停标记生效');
@@ -28,7 +29,8 @@ export function createOutreachHandlers({env,state,phone,queue,rpc}) {
   return Math.min(policy.daily_cap,actual);
  };
  const preflight=async()=>{
-  risk();if(Number(env.LEADGEN_LIMIT)!==1)throw Error('首版104必须显式单条范围');
+  if(!allowReadOnlyPreflight)risk();
+  if(Number(env.LEADGEN_LIMIT)!==1)throw Error('首版104必须显式单条范围');
   if(!/^[a-f0-9]{40}$/.test(state.source_commit||''))throw Error('触达正式来源证明缺失');
   const config=state.company_config;
   if(!config?.company_id||!config.version)throw Error('COMPANY_CONFIG_RECEIPT_MISSING');
@@ -40,12 +42,14 @@ export function createOutreachHandlers({env,state,phone,queue,rpc}) {
   if(sender?.douyin_id!==state.account||sender.device_serial!==env.SERIAL)throw Error(`COMPANY_ACCOUNT_IDENTITY_MISMATCH: profile=${profile} expected_device=${sender?.device_serial||'missing'} actual_device=${env.SERIAL||'missing'} expected_sender=${sender?.douyin_id||'missing'} actual_sender=${state.account||'missing'}`);
   policy=(await rpc({kind:'outreach_policy',line,profile,sender_douyin_id:state.account})).result;
   if(policy?.profile!==profile||policy.sender_douyin_id!==state.account||!Number.isSafeInteger(policy.daily_cap)||policy.daily_cap<1||!policy.template?.message)throw Error('触达账号或批准话术配置缺失');
+  if(approvedMessageSha256!==undefined&&sha(policy.template.message)!==approvedMessageSha256)throw Error('OUTREACH_APPROVED_MESSAGE_MISMATCH');
   if(count().value>=cap())throw Error('账号日发送上限生效');
-  return {outreach_policy_verified:1,send_authorized:1,company_config:{company_id:config.company_id,tenant_id:config.tenant_id,version:config.version,product_ids:config.product_ids,policy_id:config.policy_id,script_id:policy.template.id,script_version:policy.template.version,sender_douyin_id:state.account}};
+  return {outreach_policy_verified:1,send_authorized:env.LEADGEN_SEND==='1'?1:0,company_config:{company_id:config.company_id,tenant_id:config.tenant_id,version:config.version,product_ids:config.product_ids,policy_id:config.policy_id,script_id:policy.template.id,script_version:policy.template.version,sender_douyin_id:state.account}};
  };
  const send_dm=async()=>{
   risk();if(!policy||!state.account)throw Error('触达尚未通过账号及批准话术预检');
-  const rows=await queue('claim_outreach',{profile,sender_douyin_id:state.account,outreach_mode:state.outreach_mode,outreach_scope:state.outreach_scope});
+  const rows=await queue('claim_outreach',{profile,sender_douyin_id:state.account,outreach_mode:state.outreach_mode,outreach_scope:state.outreach_scope,
+   ...(approvedMessageSha256===undefined?{}:{message_sha256:approvedMessageSha256})});
   if(rows.length!==1) return {status:'skipped',reason:'没有符合合同的未发送订单',sent:0,messages_sent_while_paused:0};
   [order]=rows;
   if(order.sender_douyin_id!==state.account||order.line_key!==policy.line_key||order.script_id!==policy.template.id||order.script_version!==policy.template.version||order.message!==policy.template.message)throw Error('领单与批准快照不符');
@@ -66,6 +70,10 @@ export function createOutreachHandlers({env,state,phone,queue,rpc}) {
   if(resolve(typed)!==join(base,basename(typed))||basename(typed)!==eid+'-typed.xml')throw Error('私信输入原始证据越界');
   const evidence={typed,sent:raw,risk:one(stdout,'risk_ui_evidence'),send_foreground:one(stdout,'send_foreground_evidence'),risk_foreground:one(stdout,'risk_foreground_evidence')};
   const suffixes={typed:'typed.xml',sent:'sent.xml',risk:'risk.xml',send_foreground:'send-foreground.txt',risk_foreground:'risk-foreground.txt'};
+  if(receiptVersion===2){
+   suffixes.before_tap='before-tap.xml';
+   evidence.before_tap=join(base,eid+'-'+suffixes.before_tap);
+  }
   const target=join(env.WFR_RUN_DIR,'outreach-evidence');mkdirSync(target,{recursive:true,mode:0o700});
   const stored={};for(const [key,path]of Object.entries(evidence)){
    if(resolve(path)!==join(base,basename(path))||basename(path)!==eid+'-'+suffixes[key])throw Error('私信原始证据身份越界');
@@ -74,7 +82,7 @@ export function createOutreachHandlers({env,state,phone,queue,rpc}) {
   }
   // 独立解析归档原件，stdout的delta=true不能替代原始XML；这里只读，不操作手机。
   const verify=spawnSync(env.PYTHON_BIN||'python3',['-c',`import sys,re,xml.etree.ElementTree as E
-root,msg,expected=sys.argv[1:]
+root,msg,expected,version=sys.argv[1:]
 def rows(name):
  r=E.parse(root+'/'+name).getroot()
  if r.tag!='hierarchy': raise ValueError('hierarchy')
@@ -82,6 +90,13 @@ def rows(name):
 def inp(n): return n.get('resource-id')=='com.ss.android.ugc.aweme:id/msg_et' and n.get('class')=='android.widget.EditText'
 before=rows('${eid}-typed.xml'); ins=[n for n in before if inp(n)]
 if len(ins)!=1 or ins[0].get('text')!=msg or any(n.get('text')==msg and not inp(n) for n in before): raise ValueError('historical bubble')
+if version=='2':
+ before_tap=rows('${eid}-before-tap.xml')
+ send=[n for n in before_tap if n.get('content-desc')=='发送']
+ fields=[n for n in before_tap if inp(n)]
+ if len(fields)!=1 or fields[0].get('text')!=msg or fields[0].get('focused')!='true' or fields[0].get('package')!='com.ss.android.ugc.aweme': raise ValueError('before-tap input')
+ if any(n.get('text')==msg and not inp(n) for n in before_tap): raise ValueError('before-tap historical bubble')
+ if len(send)!=1 or any(send[0].get(k)!=v for k,v in {'package':'com.ss.android.ugc.aweme','clickable':'true','enabled':'true'}.items()) or not send[0].get('bounds'): raise ValueError('before-tap send control')
 out=[]
 for name in ['${eid}-sent.xml','${eid}-risk.xml']:
  ns=rows(name); txt=' '.join(n.get('text','')+' '+n.get('content-desc','') for n in ns)
@@ -96,10 +111,10 @@ for name in ['${eid}-send-foreground.txt','${eid}-risk-foreground.txt']:
  if packages!=['com.ss.android.ugc.aweme']: raise ValueError('foreground')
 actual='rate_limited' if 'rate_limited' in out else 'restricted' if 'restricted' in out else 'sent'
 if actual!=expected: raise ValueError('outcome mismatch')
-print('verified')`,target,order.message,outcome],{encoding:'utf8',timeout:5000,maxBuffer:4096});
+print('verified')`,target,order.message,outcome,String(receiptVersion)],{encoding:'utf8',timeout:5000,maxBuffer:4096});
   if(verify.status!==0||verify.stdout.trim()!=='verified')throw Error('归档私信原始证明独立核验失败');
   if(outcome==='rate_limited')writeFileSync(join(stateDir,`dm-halt-${profile}-${day()}.txt`),eid,{mode:0o600});
-  receipt={version:1,company_config:{company_id:state.company_config.company_id,tenant_id:state.company_config.tenant_id,version:state.company_config.version,product_ids:state.company_config.product_ids,policy_id:state.company_config.policy_id},outreach_mode:state.outreach_mode,outreach_scope:state.outreach_scope,source_commit:state.source_commit,line:policy.line_key,run,profile,id:order.id,sender_douyin_id:state.account,target_douyin_id:order.douyin_id,profile_url:order.profile_url,script_id:order.script_id,script_version:order.script_version,message_sha256:sha(order.message),outcome,delivery_verified:false,message_delta_verified:true,raw_evidence:stored,typed_evidence_file:stored.typed.file,typed_evidence_sha256:stored.typed.sha256,evidence_file:stored.sent.file,evidence_sha256:stored.sent.sha256};
+  receipt={version:receiptVersion,company_config:{company_id:state.company_config.company_id,tenant_id:state.company_config.tenant_id,version:state.company_config.version,product_ids:state.company_config.product_ids,policy_id:state.company_config.policy_id},outreach_mode:state.outreach_mode,outreach_scope:state.outreach_scope,source_commit:state.source_commit,line:policy.line_key,run,profile,id:order.id,sender_douyin_id:state.account,target_douyin_id:order.douyin_id,profile_url:order.profile_url,script_id:order.script_id,script_version:order.script_version,message_sha256:sha(order.message),outcome,delivery_verified:false,message_delta_verified:true,raw_evidence:stored,typed_evidence_file:stored.typed.file,typed_evidence_sha256:stored.typed.sha256,evidence_file:stored.sent.file,evidence_sha256:stored.sent.sha256};
   writeFileSync(join(env.WFR_RUN_DIR,`${run}-outreach-receipt.json`),JSON.stringify(receipt),{mode:0o600});
   return {sent:outcome==='sent'?1:0,messages_sent:outcome==='sent'?1:0,orders_prepared:1,attempted:1,outcome,message_delta_verified:1,delivery_result_verified:1,order_selection_verified:1,messages_sent_while_paused:0,delivery_verified:false};
  };

@@ -24,10 +24,14 @@ function packagedImport(paths){
   assert.equal(run.status,0,run.stderr);
  }finally{rmSync(folder,{recursive:true,force:true});}
 }
-for(const list of ['MMV_JS_FILES','DEVICE_NODE_FILES','RPC_FILES'])test('正式'+list+'打包后可真实加载Caller全部本地依赖',()=>{
- const deploy=readFileSync(join(root,'deploy.sh'),'utf8'),body=deploy.match(new RegExp('^'+list+'=\\(([\\s\\S]*?)\\)','m'))?.[1];
- assert.ok(body,'missing deploy package '+list);
- packagedImport(body.replace(/#[^\n]*/g,'').trim().split(/\s+/));
+for(const lists of [['MMV_JS_FILES'],['DEVICE_NODE_FILES','DEVICE_CTL_FILES'],['RPC_FILES']])test('正式'+lists.join('+')+'打包后可真实加载Caller全部本地依赖',()=>{
+ const deploy=readFileSync(join(root,'deploy.sh'),'utf8');
+ const paths=lists.flatMap(list=>{
+  const body=deploy.match(new RegExp('^'+list+'=\\(([\\s\\S]*?)\\)','m'))?.[1];
+  assert.ok(body,'missing deploy package '+list);
+  return body.replace(/#[^\n]*/g,'').trim().split(/\s+/);
+ });
+ packagedImport([...new Set(paths)]);
 });
 
 import {collectMethods} from '../../../scripts/product-map/leadgen-methods.mjs';

@@ -467,3 +467,182 @@ test('102 设备状态读回包含受管 ADB 的后置身份复核，并服从�
   await assert.rejects(readStandaloneCallRegistry({...args,execute:async()=>({code:0,stdout:'mCallState=0\nmCallState=2\n'})}),/DEVICE_CONTEXT/);
   await assert.rejects(readStandaloneCallRegistry({...args,execute:async()=>{throw Error('EXECUTION_DEADLINE');}}),/DEVICE_CONTEXT_TIMEOUT/);
 });
+
+for(const approved of [false,true])test(`104 checks the central lease before operations (approved=${approved})`,async()=>{
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
+ const {standaloneScope}=await import('../standalone-skill-authority.mjs');
+ const {digest}=await import('../runtime-definition.mjs');
+ const {default:{routeOf}}=await import('../line-routes.js');
+ const f=await runtimeFixture();
+ try{
+  const frozen=f.frozen,input=frozen.agent_input,company=frozen.standalone_skill.company,route=routeOf(input.line);
+  input.workflow_key='douyin_lead_outreach';input.discovery_filters=null;
+  frozen.workflow_version.payload.key=input.workflow_key;
+  frozen.outreach_phone_scope={...frozen.discovery_phone_scope,source_commit:frozen.deployment.source_commit};
+  delete frozen.discovery_phone_scope;
+  frozen.outreach_scope={schema_version:1,record_id:'recExample104',comment_id:'comment104',company_id:company.company_id,
+   source_run:'source102',mark_run:'mark103',target_douyin_id:'test-target',line_key:input.line,
+   run_tag:input.run_tag,profile:input.profile,serial:input.serial};
+  const sender='77980009922',message='example only';
+  const order=frozen.outreach_scope;
+  if(approved)frozen.outreach_approval={
+   protocol:'standalone-outreach-approval/v1',task_id:f.task,record_id:order.record_id,
+   sender_douyin_id:sender,target_douyin_id:order.target_douyin_id,
+   message_sha256:digest(Buffer.from(message)),expires_at:new Date(Date.now()+60_000).toISOString(),
+  };
+  frozen.standalone_skill.approved_keywords=[];
+  frozen.standalone_skill.scope=standaloneScope(frozen);
+  frozen.standalone_skill.scope_sha256=digest(frozen.standalone_skill.scope);
+  delete frozen.snapshot_sha256;
+  frozen.snapshot_sha256=digest(frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(frozen));
+  let accountReads=0;
+  f.dependencies.execute=async(c,args)=>{
+   if(args.includes('account-current')){
+    accountReads++;
+    return {code:0,stdout:'douyin_id='+sender+'\n'};
+   }
+   assert.ok(!args.includes('private-message-send'));
+   return f.execute(c,args);
+  };
+  const calls=[];
+  let centralValid=true;
+  const leaseFactory=f.dependencies.leaseFactory;
+  f.dependencies.leaseFactory=options=>({
+   ...leaseFactory(options),
+   verifyHeld:async()=>{
+    if(!centralValid)throw Error('CENTRAL_LOCK_EXPIRED');
+    return {locked_by:f.task};
+   },
+  });
+  f.dependencies.rpcFactory=()=>async request=>{
+   calls.push(request.request?.op??request.kind);
+   if(request.kind==='outreach_policy')return {ok:true,result:{line_key:input.line,profile:input.profile,sender_douyin_id:sender,daily_cap:1,
+    template:{id:'script',version:'B',message}}};
+   if(request.request?.op==='claim_outreach')return {ok:true,result:[{
+    id:order.record_id,line_key:input.line,douyin_id:order.target_douyin_id,sender_douyin_id:sender,
+    script_id:'script',script_version:'B',message,profile_url:'https://www.douyin.com/user/fixture',
+   }]};
+   if(request.request?.op==='prepare_outreach'){
+    centralValid=false;
+    return {ok:true,result:{prepared:true,order:{id:order.record_id}}};
+   }
+   return {ok:true,result:{...company,runtime_config:{
+    contact_rules:{ssot:'feishu',feishu_base:route.base,orders_table:route.lead,approved_scripts_table:route.script},
+    platform_accounts:[{profile:input.profile,device_serial:input.serial,douyin_id:'77980009922',verification_status:'verified',enabled:true}],
+   }}};
+  };
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,environment:{...process.env,HOME:f.dir},dependencies:f.dependencies});
+  const inspected=await f.dispatch('inspect',{});
+  assert.deepEqual(inspected,{stage:'104',business_operations:['preflight','send_dm','write_back'],send_approved:approved});
+  centralValid=false;
+  await assert.rejects(f.dispatch('business',{operation:'preflight'}),/CENTRAL_LOCK_EXPIRED/);
+  assert.deepEqual(calls,[]);
+  assert.equal(accountReads,0);
+  centralValid=true;
+  const preflight=await f.dispatch('business',{operation:'preflight'});
+  assert.equal(preflight.outreach_policy_verified,1);
+  assert.equal(preflight.send_authorized,Number(approved));
+  await assert.rejects(f.dispatch('business',{operation:'send_dm'}),approved?/CENTRAL_LOCK_EXPIRED/:/OUTREACH_SEND_NOT_APPROVED/);
+  const expected=['company_config','outreach_policy'];
+  if(approved)expected.push('claim_outreach','prepare_outreach');
+  assert.deepEqual(calls,expected);
+  assert.equal(accountReads,1);
+  centralValid=true;
+  const cleanup=await host.close();
+  assert.equal(cleanup.central_released,true);
+  assert.equal(cleanup.local_released,true);
+ }finally{f.cleanup();}
+});
+
+test('only the managed 104 phone provider can request the guarded private-message CLI', async()=>{
+ const {createStandalonePhoneProvider}=await import('../standalone-skill-runtime.mjs');
+ const base=fixture(),calls=[];
+ const execute=async(_path,args,{env})=>{
+  calls.push({args,marker:env.DOUYIN_MANAGED_OUTREACH});
+  return {code:0,stdout:''};
+ };
+ const invoke=createStandalonePhoneProvider({...base,environment:{DOUYIN_MANAGED_OUTREACH:'1'},execute});
+ const call={profile:base.frozen.agent_input.profile,owner:base.frozen.agent_input.run_tag,args:[]};
+ await assert.rejects(invoke({...call,command:'private-message-send'}),/STANDALONE_NATIVE_SCOPE/);
+ assert.deepEqual(calls,[]);
+ const outreach={...base,frozen:{...base.frozen,agent_input:{...base.frozen.agent_input,workflow_key:'douyin_lead_outreach'}}};
+ const send=createStandalonePhoneProvider({...outreach,execute});
+ await send({...call,command:'private-message-send'});
+ assert.equal(calls[0].marker,'1');
+ assert.deepEqual(calls[0].args.slice(2,5),['--lock-owner',call.owner,'private-message-send']);
+ await invoke({...call,command:'close-app'});
+ assert.equal(calls[1].marker,undefined);
+ const cleanup=createStandalonePhoneProvider({...outreach,execute,isCleanup:()=>true});
+ await assert.rejects(cleanup({...call,command:'private-message-send'}),/STANDALONE_NATIVE_SCOPE/);
+ assert.equal(calls.length,2);
+});
+
+for(const changed of ['none','transport','lease'])test(`registered M4 USB pins transport and lease generation (changed=${changed})`,async()=>{
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
+ const {digest}=await import('../runtime-definition.mjs');
+ const f=await runtimeFixture();
+ try{
+  const spec=f.frozen.discovery_phone_scope;
+  spec.target='xian-m4';
+  f.frozen.standalone_skill.machine_id='xian-mac-m4';
+  spec.policy={schema_version:1,endpoint:'tcp:127.0.0.1:5037',host_id:'xian-m4',transport:'usb'};
+  delete spec.policy_binding;
+  const registry='runtime/config/collection-phone-hosts.json';
+  const raw=JSON.stringify({version:1,hosts:[{...spec,workflow_keys:[f.frozen.agent_input.workflow_key]}]});
+  f.fs.mkdirSync(f.path.join(f.dir,'runtime','config'));
+  f.fs.writeFileSync(f.path.join(f.dir,registry),raw);
+  f.frozen.files[registry]=digest(Buffer.from(raw));
+  delete f.frozen.snapshot_sha256;
+  f.frozen.snapshot_sha256=digest(f.frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(f.frozen));
+  let transport='42',leaseVersion='10',admit;
+  const leaseFactory=f.dependencies.leaseFactory;
+  f.dependencies.leaseFactory=opts=>{
+   assert.equal(opts.pinVersion,true);
+   return {...leaseFactory(opts),verifyHeld:async()=>({
+    locked_by:f.task,device_name:spec.serial,expires_at:new Date(Date.now()+60_000).toISOString(),lease_version:leaseVersion,
+   })};
+  };
+  f.dependencies.captureUsbDaemon=()=>({pid:123,identity:'sandbox'});
+  f.dependencies.verifyUsbDaemon=expected=>assert.equal(expected.pid,123);
+  f.dependencies.readUsbInventory=async({operation,scope,readAuthority})=>{
+   assert.equal(operation,'inventory');
+   assert.deepEqual((await readAuthority()).scope,scope);
+   return {wire_complete:true,socket_closed:true,peer_eof:true,pending:0,
+    response:spec.serial+'\tdevice usb:1-2.1 transport_id:'+transport+'\n'};
+  };
+  const producerFactory=f.dependencies.producerFactory;
+  f.dependencies.producerFactory=options=>{
+   assert.equal(options.parentUsbAdmission,true);
+   admit=options.assertAdmission;
+   return producerFactory(options);
+  };
+  const startup=[];
+  f.dependencies.execute=async(cmd,args,{env})=>{
+   startup.push({endpoint:env.ADB_SERVER_SOCKET,mmv:env.LEADGEN_MMV_DEVICE_RUNTIME,policy:env.ZJ_ADB_HOST_CONFIG,proxy:env.WFR_COLLECTION_POLICY_FILE});
+   return f.execute(cmd,args);
+  };
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,environment:{
+   ...process.env,LEADGEN_MMV_DEVICE_RUNTIME:'1',ZJ_ADB_HOST_CONFIG:'/stale/cloud-policy.json',
+  },dependencies:f.dependencies});
+  assert.equal((await admit()).transport_id,'42');
+  if(changed==='transport'){
+   transport='43';
+   await assert.rejects(admit(),/STANDALONE_NATIVE_USB_TRANSPORT_CHANGED/);
+  }
+  if(changed==='lease'){
+   leaseVersion='11';
+   await assert.rejects(admit(),/STANDALONE_NATIVE_USB_LEASE_CHANGED/);
+  }
+  const cleanup=await host.close();
+  assert.equal(cleanup.local_released,changed==='none');
+  assert.equal(cleanup.central_released,changed==='none');
+  assert.equal(cleanup.native_return_unknown,changed!=='none');
+  assert.ok(startup.length>0);
+  const privatePolicy=f.path.join(f.dir,'usb-native-policy.json');
+  for(const seen of startup)assert.deepEqual(seen,{endpoint:'tcp:127.0.0.1:5037',mmv:undefined,policy:privatePolicy,proxy:privatePolicy});
+  assert.deepEqual(JSON.parse(f.fs.readFileSync(privatePolicy)),spec.policy);
+  assert.equal(f.fs.statSync(privatePolicy).mode&0o777,0o600);
+ }finally{f.cleanup();}
+});

@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {existsSync,mkdtempSync,rmSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import {createOutreachHandlers} from '../leadgen-outreach.mjs';
+import {createBoundStandaloneOutreach} from '../standalone-outreach-tools.mjs';
 
 const require=createRequire(import.meta.url);
 const route=require('../line-routes.js').routeOf('jinuo');
@@ -37,5 +39,40 @@ test('104普通模式预检及空队列保持原skipped语义，不要求精确s
   assert.equal(result.status,'skipped');
   assert.equal(input.outreach_mode,'company_queue');
   assert.equal(input.outreach_scope,null);
+ }finally{f.clean();}
+});
+
+test('104 现行话术变更后在领单和扣额度前拒绝旧批准正文',async()=>{
+ const f=fixture('exact');
+ const sender=f.state.account;
+ const order=f.scope;
+ const task='approved-task';
+ const messageSha256=createHash('sha256').update('另一篇已批准正文').digest('hex');
+ const operations=[];
+ try{
+  const tools=createBoundStandaloneOutreach({
+   scope:{task_id:task,workflow_key:'douyin_lead_outreach',run_tag:order.run_tag,
+    profile:order.profile,serial:order.serial,line:order.line_key,limit:1,source_commit:f.state.source_commit,
+    company:f.state.company_config,expected_account:sender,outreach_scope:order,
+    outreach_approval:{protocol:'standalone-outreach-approval/v1',task_id:task,record_id:order.record_id,
+     sender_douyin_id:sender,target_douyin_id:order.target_douyin_id,message_sha256:messageSha256,
+     expires_at:new Date(Date.now()+30_000).toISOString()}},
+   environment:f.env,
+   assertAuthority:async()=>{},
+   rpc:async request=>{
+    operations.push(request.request?.op??request.kind);
+    if(request.kind==='queue')return {ok:true,result:f.state.company_config};
+    if(request.kind==='outreach_policy')return f.rpc();
+    throw Error('不应领取或准备原订单');
+   },
+   phone:async request=>{
+    operations.push(request.command);
+    assert.equal(request.command,'account-current');
+    return {stdout:'douyin_id='+sender+'\n'};
+   },
+  });
+  await assert.rejects(tools.call('business',{operation:'preflight'}),/OUTREACH_APPROVED_MESSAGE_MISMATCH/);
+  assert.deepEqual(operations,['company_config','account-current','outreach_policy']);
+  assert.equal(existsSync(join(f.home,'bin-harvest/state')),false);
  }finally{f.clean();}
 });

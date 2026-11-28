@@ -1,3 +1,4 @@
+import outreachScope from './leadgen-outreach-scope.js';
 // 独立 Codex 任务身份；不会注册旧 Runner 身份或授予手机资源。
 import {digest,canonical,validateAgentInput} from './runtime-definition.mjs';
 import {lstatSync,realpathSync,openSync,fstatSync,readFileSync,closeSync,constants} from 'node:fs';
@@ -28,15 +29,25 @@ export function validateStandaloneIdentity(identity){
  return structuredClone(standaloneIdentityProjection(identity));
 }
 export function standaloneScope(frozen){
- const p=validateStandaloneIdentity(frozen.standalone_skill),input=validateAgentInput(frozen.agent_input),spec=frozen.discovery_phone_scope??frozen.collection_phone_scope,scoring=input.workflow_key==='douyin_comment_scoring';
+ const p=validateStandaloneIdentity(frozen.standalone_skill),input=validateAgentInput(frozen.agent_input,{standalone:true}),spec=frozen.discovery_phone_scope??frozen.collection_phone_scope??frozen.outreach_phone_scope,scoring=input.workflow_key==='douyin_comment_scoring';
+ const outreach=input.workflow_key==='douyin_lead_outreach';
  if(frozen.public_domain!==undefined||frozen.execution_mode!=='agent'||frozen.primary_host!=='codex-exec-v1'||frozen.execution_transport!==undefined||frozen.max_turns!==undefined
   ||input.workflow_key==='douyin_video_discovery'&&!p.approved_keywords.length
   ||input.execution_transport!==undefined||input.task_id!==p.task_id||input.workflow_key!==frozen.workflow_version?.payload?.key
   ||input.run_tag!==frozen.run_identity?.tag
+  ||(outreach?(input.limit!==1||!frozen.outreach_phone_scope||frozen.discovery_phone_scope!==undefined||frozen.collection_phone_scope!==undefined):frozen.outreach_phone_scope!==undefined)
   ||(scoring?(input.profile!=='mmv-scoring'||input.serial!=='none'||frozen.discovery_phone_scope!==undefined||frozen.collection_phone_scope!==undefined):(!spec||input.profile!==spec.profile||input.serial!==spec.serial))
   ||!commit.test(frozen.deployment?.source_commit||'')||frozen.files?.[p.skill.path]!==p.skill.sha256
   ||Date.now()>=(input.run_start_ts+input.run_max_seconds)*1000)fail();
- return {...input,approved_keywords:p.approved_keywords,source_commit:frozen.deployment.source_commit,expected_account:scoring?'none':spec.expected_account,company:p.company,machine_id:p.machine_id};
+ const result={...input,approved_keywords:p.approved_keywords,source_commit:frozen.deployment.source_commit,expected_account:scoring?'none':spec.expected_account,company:p.company,machine_id:p.machine_id};
+ if(outreach){
+  if(!spec.expected_account||spec.source_commit!==result.source_commit)fail();
+  result.outreach_scope=outreachScope.validateOutreachScope(frozen.outreach_scope,
+   {run_tag:input.run_tag,profile:input.profile,serial:input.serial,line_key:input.line,company_id:p.company.company_id});
+  result.order_id=result.outreach_scope.record_id;
+  if(frozen.outreach_approval!==undefined)result.outreach_approval=frozen.outreach_approval;
+ }
+ return result;
 }
 function scopeWithTaskId(requested,taskId){
  return requested&&typeof requested==='object'&&!Array.isArray(requested)?{...requested,...(!Object.hasOwn(requested,'task_id')?{task_id:taskId}:{})}:null;
@@ -58,6 +69,7 @@ export function standaloneTaskProjectionMatches(task,identity,scope){
   const taskScope=scopeWithTaskId(requested,task.id);
   return task.id===p.task_id&&task.status==='in_progress'&&task.claimed_by===p.claimer&&task.claimed_at===p.claimed_at
    &&task.payload?.execution_mode==='standalone-skill'&&canonical(taskScope)===canonical(scope)
+   &&(scope.outreach_approval===undefined||canonical(task.result?.standalone_outreach_approval)===canonical(scope.outreach_approval))
    &&canonical(task.payload.skill)===canonical(p.skill)&&digest(scope)===p.scope_sha256&&canonical(c)===canonical(p);
  }catch{return false;}
 }

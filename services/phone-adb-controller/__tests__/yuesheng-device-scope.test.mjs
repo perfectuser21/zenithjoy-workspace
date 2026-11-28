@@ -28,7 +28,11 @@ test('fixed M4 e6 source can freeze exact 101 and 102 scopes without borrowing 4
  assert.deepEqual(collect.policy.forbidden_ports,[5041,5042]);
  const discover=defaultDiscoveryPhoneScope({root,env:{...env,WF_BRAIN_WORKFLOW:'douyin_video_discovery'}});assert.ok(discover,'e6 requires a fixed 101 template');assert.equal(discover.serial,'e6c7ef34');
  assert.equal(defaultCollectionPhoneScope({root,env:{...env,SERIAL:'ANGYVB4311010223'}}),undefined);
- assert.equal(defaultCollectionPhoneScope({root,env:{...env,WFR_HOSTKEY:'mmv'},workflowKey:'douyin_lead_outreach'}),undefined);
+ const outreach=defaultCollectionPhoneScope({root,env,workflowKey:'douyin_lead_outreach'});
+ assert.equal(outreach?.target,'xian-m4');
+ assert.equal(outreach.serial,'e6c7ef34');
+ assert.equal(outreach.policy.transport,'usb');
+ assert.equal(defaultCollectionPhoneScope({root,env:{...env,SERIAL:'ANGYVB4311010223'},workflowKey:'douyin_lead_outreach'}),undefined);
 }));
 
 const cloud={target:'mmv',profile:'cloud-phone-test',serial:'47.100.213.173:10001'};

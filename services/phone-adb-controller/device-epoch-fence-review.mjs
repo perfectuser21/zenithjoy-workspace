@@ -15,14 +15,27 @@ import {readReleaseProof} from './device-epoch-fence-central.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});};
 
-export function readOldDaemon({home=userInfo().homedir,endpoint,policy}){
+export function readOldDaemon({home=userInfo().homedir,endpoint,policy},{
+ run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',env:{PATH:'/usr/bin:/bin:/usr/sbin',LANG:'C',LC_ALL:'C',TZ:'UTC'},timeout:5000,stdio:['ignore','pipe','pipe']}),
+}={}){
  const port=endpoint.match(/^tcp:127\.0\.0\.1:([1-9]\d{0,4})$/)?.[1];need(port,'OLD_DAEMON_ENDPOINT');
- const run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',env:{PATH:'/usr/bin:/bin:/usr/sbin',LANG:'C',LC_ALL:'C',TZ:'UTC'},timeout:5000,stdio:['ignore','pipe','pipe']});
  const raw=run('/usr/sbin/lsof',['-nP','-a','-iTCP:'+port,'-sTCP:LISTEN','-Fpun']),pids=[...raw.matchAll(/^p([1-9]\d*)$/gm)].map(m=>Number(m[1])),uids=[...raw.matchAll(/^u([0-9]+)$/gm)].map(m=>Number(m[1]));need(pids.length===1&&uids.length===1&&uids[0]===process.getuid()&&raw.includes('n127.0.0.1:'+port+'\n'),'OLD_DAEMON_LISTENER');
  const pid=pids[0],start=run('/bin/ps',['-p',String(pid),'-o','lstart=']).trim(),command=run('/bin/ps',['-p',String(pid),'-o','command=']).trim(),images=run('/usr/sbin/lsof',['-a','-p',String(pid),'-d','txt','-Fn']);
- need(start&&/^adb -L tcp:(?:localhost|127\.0\.0\.1):[1-9]\d* fork-server server --reply-fd [0-9]+$/.test(command)&&command.includes(':'+port+' fork-server')&&realpathSync(policy.adb_bin)===policy.adb_realpath&&images.split('\n').includes('n'+policy.adb_realpath),'OLD_DAEMON_IDENTITY');
+ const forkServer=/^adb -L tcp:(?:localhost|127\.0\.0\.1):[1-9]\d* fork-server server --reply-fd [0-9]+$/.test(command)
+  &&command.includes(':'+port+' fork-server');
+ const localUsb=policy.schema_version===1&&policy.host_id==='xian-m4'&&policy.transport==='usb'&&policy.endpoint===endpoint;
+ const foregroundServer=localUsb&&[policy.adb_bin,policy.adb_realpath].some(binary=>command===binary+' -L tcp:'+port+' server nodaemon');
+ need(start&&(forkServer||foregroundServer)&&realpathSync(policy.adb_bin)===policy.adb_realpath
+  &&images.split('\n').includes('n'+policy.adb_realpath),'OLD_DAEMON_IDENTITY');
  const executableSha=sha(bytes(policy.adb_realpath));need(executableSha===policy.adb_sha256,'OLD_DAEMON_BINARY');
- return {pid,uid:uids[0],start_identity:start,command,endpoint,executable:policy.adb_realpath,executable_sha256:executableSha,policy_path:join(home,'.config/zenithjoy/adb-service.json'),policy_sha256:sha(bytes(join(home,'.config/zenithjoy/adb-service.json')))};
+ const policyPath=join(home,'.config/zenithjoy/adb-service.json'),installed=bytes(policyPath);
+ if(localUsb){
+  const actual=JSON.parse(installed);
+  for(const field of ['schema_version','host_id','transport','endpoint','adb_bin','forbidden_ports'])
+   need(canonical(actual[field])===canonical(policy[field]),'OLD_DAEMON_POLICY');
+ }
+ return {pid,uid:uids[0],start_identity:start,command,endpoint,executable:policy.adb_realpath,
+  executable_sha256:executableSha,policy_path:policyPath,policy_sha256:sha(installed)};
 }
 export function validateReviewFacts(f,releaseReceipt){
  const {maintenance:m,original:o,state:s,central:c,execution:e,quarantine:q,local:l,config:cfg}=f,p=m?.payload,id=s?.identity;

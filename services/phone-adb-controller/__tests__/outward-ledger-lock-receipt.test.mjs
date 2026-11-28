@@ -394,3 +394,42 @@ test('内层停止未知标记写失败仍执行原强停，stderr保留unknown�
   assert.ok(Date.now() - started < 20000, '写标记失败不可抢先return而遗留原bounded子进程');
   assert.equal(taps(ctx).length, 1);
 });
+
+test("受管 104 私信 CLI 只在持有精确锁时进入参数校验", async () => {
+  const args = ["private-message-send", "sender", "recipient", "dGVzdA=="];
+  const managed = { DOUYIN_MANAGED_OUTREACH: "1", DOUYIN_BYPASS_REPORT: "off" };
+
+  const noOwner = setup();
+  const unowned = await run(noOwner, args, { ...managed, HOME: noOwner.dir }, { owner: null });
+  assert.match(unowned.err, /managed outreach requires exact lock owner/);
+  assert.equal(readFileSync(join(noOwner.state, "calls.log"), "utf8"), "");
+
+  const wrongOwner = setup({ lockOwner: "another-run" });
+  const refused = await run(wrongOwner, args, { ...managed, HOME: wrongOwner.dir });
+  assert.match(refused.err, /required lock owner does not match current lock/);
+  assert.equal(readFileSync(join(wrongOwner.state, "calls.log"), "utf8"), "");
+
+  const quarantined = setup();
+  writeFileSync(join(quarantined.lock, "standalone_quarantined"), RUN);
+  const heldForReview = await run(quarantined, args, { ...managed, HOME: quarantined.dir });
+  assert.match(heldForReview.err, /managed outreach lock requires review/);
+  assert.equal(readFileSync(join(quarantined.state, "calls.log"), "utf8"), "");
+
+  const correctOwner = setup({ lockOwner: null });
+  const env = { ...managed, HOME: correctOwner.dir };
+  const acquired = await run(correctOwner, ["lock-acquire-new", RUN], env, { owner: null });
+  assert.equal(acquired.code, 0, acquired.err);
+  assert.match(acquired.out, /lock=acquired/);
+  assert.equal(readFileSync(join(correctOwner.lock, "standalone_review_required"), "utf8"), RUN + "\n");
+  const valid = await run(correctOwner, args, env);
+  assert.equal(valid.code, 2);
+  assert.match(valid.err, /usage: douyin-phone-adb.*private-message-send/);
+  assert.equal(readFileSync(join(correctOwner.state, "calls.log"), "utf8"), "");
+  assert.deepEqual(taps(correctOwner), []);
+  assert.equal(readFileSync(join(correctOwner.lock, "owner"), "utf8"), RUN + "\n");
+
+  const unbound = setup();
+  const ordinary = await run(unbound, args, { DOUYIN_MANAGED_OUTREACH: "" });
+  assert.match(ordinary.err, /required lock owner is unsupported for this command/);
+  assert.equal(readFileSync(join(unbound.state, "calls.log"), "utf8"), "");
+});

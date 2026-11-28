@@ -76,10 +76,10 @@ function reseal(x){
  const raw=JSON.stringify(f.deployment);writeFileSync(join(x.sourceRoot,'deployment-manifest.json'),raw,{mode:0o600});f.files['runtime/deployment-manifest.json']=digest(raw);
  delete f.snapshot_sha256;f.snapshot_sha256=digest(f);
 }
-function originalShape(x,flow){
+function originalShape(x,flow,shape=original125Shapes[flow]){
  const f=x.frozen,w=f.workflow_version,prototype=structuredClone(f.activities[0].version);
  w.payload.key=flow;delete w.payload.contract.recovery;
- f.activities=original125Shapes[flow].map(([key,phase,max_duration_s,heartbeat_s],i)=>{
+ f.activities=shape.map(([key,phase,max_duration_s,heartbeat_s],i)=>{
   const av=structuredClone(prototype);av.id=uuid(100+i);av.activity_id=uuid(200+i);av.payload.activity_id=av.activity_id;
   const c=av.payload.contract;c.key=key;c.order=i+1;c.budget={max_duration_s,heartbeat_s};
   c.runtime={phase,entry:'leadgen-activity.sh',args:'WORKFLOW_KEY ACTIVITY_KEY PROFILE SERIAL LINE RUN_TAG'};sign(av);
@@ -226,6 +226,45 @@ for(const [phone,serial,account] of [['xiaolongxia','ANGYVB4311010223','90915521
  }finally{rmSync(x.sourceRoot,{recursive:true,force:true});}
 });
 
+test('104 standalone profile requires an explicitly registered USB sender identity',async()=>{
+ const {buildStandaloneSkillProfile}=await import(source.href),flow='douyin_lead_outreach';
+ const x=originalShape(await fixture(),flow,[
+  ['preflight','setup',300,60],['send_dm','source',1500,60],['write_back','batch_end',1500,60],['cleanup','finalize',120,30],
+ ]);
+ try{
+  const f=x.frozen,relative='config/collection-phone-hosts.json';
+  const {hosts}=JSON.parse(readFileSync(new URL('../'+relative,import.meta.url)));
+  const row=structuredClone(hosts.find(h=>h.target==='xian-m4'&&h.profile==='yueshengyun-work'));
+  x.resources={machine:'xian-mac-m4',profile:row.profile,serial:row.serial,line:'yuesheng',account:row.expected_account};
+  f.deployment.target=f.release.target=x.observation.payload.target='xian-m4';
+  const entry='standalone-skill-runtime.mjs',content='export const startStandaloneSkillRuntime=()=>{};';
+  writeFileSync(join(x.sourceRoot,entry),content,{mode:0o600});
+  f.deployment.files.push({deployed_path:entry,content_sha256:digest(content)});
+  writeFileSync(x.env.DOUYIN_PHONE_REGISTRY,'profile\tserial\tmodel\twidth\theight\tenabled\n'+row.profile+'\t'+row.serial+'\tFixture\t720\t1280\ttrue\n');
+  mkdirSync(join(x.sourceRoot,'config'),{recursive:true});
+  const register=workflows=>{
+   const raw=JSON.stringify({version:1,hosts:[{...row,workflow_keys:workflows}]});
+   writeFileSync(join(x.sourceRoot,relative),raw,{mode:0o600});
+   f.deployment.files=f.deployment.files.filter(file=>file.deployed_path!==relative);
+   f.deployment.files.push({deployed_path:relative,content_sha256:digest(raw)});
+   f.outreach_phone_scope={...structuredClone(row),workflow_keys:[...workflows]};
+   reseal(x);
+  };
+  x.standaloneSkill={name:'douyin-leadgen-direct',path:'skill/douyin-leadgen-direct/SKILL.md',sha256:'b'.repeat(64),source_commit:'c'.repeat(40),version:'0.1.0'};
+  delete x.commander;
+  register(row.workflow_keys);
+  const {profile}=buildStandaloneSkillProfile(x),cfg=profile.domain_adapter.config;
+  assert.equal(cfg.resources.machine,'xian-mac-m4');
+  assert.equal(cfg.snapshot.outreach_phone_scope.policy.transport,'usb');
+  assert.equal(cfg.env.ADB_SERVER_SOCKET,'tcp:127.0.0.1:5037');
+  assert.throws(()=>buildStandaloneSkillProfile({...x,resources:{...x.resources,account:'borrowed'}}),/PHONE_RESOURCE/);
+  f.outreach_phone_scope.evidence_root='/tmp/unregistered-outreach';reseal(x);
+  assert.throws(()=>buildStandaloneSkillProfile(x),/PHONE_RESOURCE/);
+  register(['douyin_video_processing']);
+  assert.throws(()=>buildStandaloneSkillProfile(x),/PHONE_RESOURCE/);
+ }finally{rmSync(x.sourceRoot,{recursive:true,force:true});}
+});
+
 test('103 public preparation consumes committed queue without a parent run',async()=>{
  const {buildPublicDomainProfile}=await import(source.href),{preparePublicDomainSnapshot}=await import('../public-domain-snapshot.mjs'),x=await fixture();
  try{
@@ -362,4 +401,17 @@ test('独立 101 接受发布内登记的 Mac Studio 设备并拒绝借用其他
  assert.equal(matchesStandalonePhone([row],resources,{...scope,policy:{...scope.policy,schema_version:1}}),false);
  assert.equal(matchesStandalonePhone([],resources,scope),false);
  assert.equal(matchesStandalonePhone([row,row],resources,scope),false);
+});
+
+test('104 only accepts a managed phone registered for outreach with the exact account',async()=>{
+ const {matchesStandalonePhone}=await import('../public-domain-profile.mjs');
+ const resources={profile:'cloud',serial:'PHONE',account:'sender'};
+ const policy={schema_version:2,instance_id:'guarded',host_id:'mmv',transport:'tcp',adb_bin:'/fixed/adb',adb_realpath:'/fixed/adb',adb_sha256:'a'.repeat(64)};
+ const scope={target:'mmv',profile:resources.profile,serial:resources.serial,expected_account:resources.account,evidence_root:'/fixed/evidence',policy};
+ const registration={...scope,workflow_keys:['douyin_video_discovery']};
+ assert.equal(matchesStandalonePhone([registration],resources,scope,'douyin_lead_outreach'),false);
+ registration.workflow_keys.push('douyin_lead_outreach');
+ assert.equal(matchesStandalonePhone([registration],resources,scope,'douyin_lead_outreach'),true);
+ assert.equal(matchesStandalonePhone([registration],{...resources,account:'another'},scope,'douyin_lead_outreach'),false);
+ assert.equal(matchesStandalonePhone([registration],resources,{...scope,policy:{...policy,schema_version:1}},'douyin_lead_outreach'),false);
 });

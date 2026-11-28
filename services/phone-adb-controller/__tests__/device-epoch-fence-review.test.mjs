@@ -127,3 +127,31 @@ test('epoch review keeps four required fields while accepting an optional exact-
  const {validateReviewFacts}=await load(),f=facts();f.local.standalone_quarantined=f.local.owner;assert.doesNotThrow(()=>validateReviewFacts(f));
  for(const change of [v=>v.local.standalone_quarantined='other\n',v=>delete v.local.pid,v=>v.local.unrecognized_flag='anything']){const bad=structuredClone(f);change(bad);assert.throws(()=>validateReviewFacts(bad),/LOCAL_QUARANTINE/);}
 });
+
+test('设备身份读取接受已登记 USB 主机的固定前台 ADB 启动方式',async t=>{
+ const {mkdtempSync,realpathSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs');
+ const {join}=await import('node:path');
+ const {tmpdir}=await import('node:os');
+ const {createHash}=await import('node:crypto');
+ const {readOldDaemon}=await load();
+ const home=mkdtempSync(join(realpathSync(tmpdir()),'usb-daemon-review-'));
+ t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const adb=join(home,'adb'),config=join(home,'.config','zenithjoy','adb-service.json');
+ writeFileSync(adb,'exact executable bytes',{mode:0o700});
+ mkdirSync(join(home,'.config','zenithjoy'),{recursive:true});
+ const policy={schema_version:1,host_id:'xian-m4',transport:'usb',endpoint:'tcp:127.0.0.1:5037',
+  adb_bin:adb,adb_realpath:adb,adb_sha256:createHash('sha256').update('exact executable bytes').digest('hex'),forbidden_ports:[5041,5042]};
+ writeFileSync(config,JSON.stringify(policy),{mode:0o600});
+ let command=adb+' -L tcp:5037 server nodaemon';
+ const run=(_bin,args)=>{
+  if(args.includes('-Fpun'))return 'p101\nu'+process.getuid()+'\nn127.0.0.1:5037\n';
+  if(args.includes('lstart='))return 'Sat Nov 28 21:00:00 2026';
+  if(args.includes('command='))return command;
+  return 'n'+adb+'\n';
+ };
+ const input={home,endpoint:policy.endpoint,policy};
+ assert.equal(readOldDaemon(input,{run}).command,command);
+ assert.throws(()=>readOldDaemon({...input,policy:{...policy,host_id:'mmv',transport:'tcp'}},{run}),/OLD_DAEMON_IDENTITY/);
+ command=adb+' -L tcp:5038 server nodaemon';
+ assert.throws(()=>readOldDaemon(input,{run}),/OLD_DAEMON_IDENTITY/);
+});

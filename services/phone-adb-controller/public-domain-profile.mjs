@@ -55,7 +55,7 @@ export function buildStandaloneSkillProfile(options={}){
 }
 // 新 Mac Studio 手机必须同时满足发布内手机身份及受保护的托管实例。
 export function matchesStandalonePhone(hosts, resources, scope, workflow='douyin_video_discovery'){
- if(!['douyin_video_discovery','douyin_video_processing'].includes(workflow))return false;
+ if(!['douyin_video_discovery','douyin_video_processing','douyin_lead_outreach'].includes(workflow))return false;
  const rows=Array.isArray(hosts)?hosts.filter(row=>row.target==='mmv'&&row.profile===resources.profile
   &&row.serial===resources.serial&&row.expected_account===resources.account
   &&row.workflow_keys?.includes(workflow)):[];
@@ -78,18 +78,21 @@ function buildProfile({sourceRoot,frozen,observation,gate,resources,company,comm
  need(gate?.deployed===true&&gate.actual_matches===true&&gate.current_observation_id===observation.id
   &&Array.isArray(gate.gaps)&&gate.gaps.length===0,'OBSERVATION_GATE');
  checkedVersion(w,d.source_commit);need(r.payload.workflows.some(v=>same(v,w)),'WORKFLOW_RELEASE');
- need(['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(w.payload.key),'WORKFLOW');
+ const outreach=w.payload.key==='douyin_lead_outreach';
+ need(['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(w.payload.key)
+  ||outreach&&standaloneSkill&&!phoneExecution,'WORKFLOW');
  const refs=w.payload.activities;need(Array.isArray(refs)&&refs.length&&refs.length===f.activities?.length,'ACTIVITIES');
  const target=({'us-mac-m4':'mmv','xian-mac-m4':'xian-m4'})[resources?.machine];
  need(target&&r.target===target&&resources.line&&resources.profile&&resources.serial&&resources.account,'RESOURCE');
  if(w.payload.key==='douyin_comment_scoring')need(resources.profile==='mmv-scoring'&&resources.serial==='none','SCORING_RESOURCE');
- const phoneScope=w.payload.key==='douyin_video_discovery'?f.discovery_phone_scope:f.collection_phone_scope;
+ const phoneScope=outreach?f.outreach_phone_scope:w.payload.key==='douyin_video_discovery'?f.discovery_phone_scope:f.collection_phone_scope;
  const registeredStandalonePhone=Boolean(target==='mmv'&&!phoneExecution&&standaloneSkill
-   &&['douyin_video_discovery','douyin_video_processing'].includes(w.payload.key)
+   &&['douyin_video_discovery','douyin_video_processing','douyin_lead_outreach'].includes(w.payload.key)
    &&!(resources.profile==='cloud-phone-test'&&resources.serial==='47.100.213.173:10001'&&resources.account==='77980009922'));
  if(w.payload.key!=='douyin_comment_scoring'&&target==='mmv'&&!phoneExecution&&!registeredStandalonePhone)
   need(resources.profile==='cloud-phone-test'&&resources.serial==='47.100.213.173:10001'&&resources.account==='77980009922','PHONE_RESOURCE');
  need(UUID.test(company?.company_id||'')&&UUID.test(company?.tenant_id||'')&&Number.isSafeInteger(company.version)&&company.version>0&&company.policy_id,'COMPANY');
+ if(outreach)need((registeredStandalonePhone||target==='xian-m4')&&phoneScope&&!f.discovery_phone_scope&&!f.collection_phone_scope,'OUTREACH_PHONE_RESOURCE');
  const files={};
  for(const row of d.files||[]){need(!Object.hasOwn(files,row.deployed_path),'DUPLICATE_FILE');file(sourceRoot,row.deployed_path,row.content_sha256);files[row.deployed_path]=row.content_sha256;}
  for(const [path,hash] of Object.entries(f.files||{}))if(path.startsWith('runtime/')){const name=path.slice(8);file(sourceRoot,name,hash);need(!files[name]||files[name]===hash,'FROZEN_FILE');files[name]=hash;}
@@ -101,10 +104,10 @@ function buildProfile({sourceRoot,frozen,observation,gate,resources,company,comm
   need(matchesStandalonePhone(hosts,resources,phoneScope,w.payload.key),'PHONE_RESOURCE');
  }
  if(target==='xian-m4'&&w.payload.key!=='douyin_comment_scoring'){
-  const scope=f[w.payload.key==='douyin_video_discovery'?'discovery_phone_scope':'collection_phone_scope'];
+  const scope=phoneScope;
   const path='config/collection-phone-hosts.json';need(files[path],'PHONE_REGISTRY');
   const rows=JSON.parse(file(sourceRoot,path,files[path])).hosts?.filter(h=>h.target===target&&h.profile===resources.profile&&h.serial===resources.serial&&h.expected_account===resources.account&&h.workflow_keys?.includes(w.payload.key));
-  need(rows?.length===1&&scope&&['target','profile','serial','expected_account'].every(k=>scope[k]===rows[0][k])&&same(scope.policy,rows[0].policy)&&scope.policy.schema_version===1&&scope.policy.transport==='usb'&&scope.policy.endpoint==='tcp:127.0.0.1:5037','PHONE_RESOURCE');
+  need(rows?.length===1&&scope&&['target','profile','serial','expected_account'].every(k=>scope[k]===rows[0][k])&&(!outreach||scope.evidence_root===rows[0].evidence_root)&&same(scope.policy,rows[0].policy)&&scope.policy.schema_version===1&&scope.policy.transport==='usb'&&scope.policy.endpoint==='tcp:127.0.0.1:5037','PHONE_RESOURCE');
  }
  const manifest=JSON.parse(file(sourceRoot,'deployment-manifest.json',files['deployment-manifest.json']));need(same(manifest,d),'DEPLOYMENT_FILE');
  const pg=preflightPgDeployment({runtimeRoot:sourceRoot,sourceCommit:d.source_commit});
@@ -174,7 +177,7 @@ function buildProfile({sourceRoot,frozen,observation,gate,resources,company,comm
  if(remote){template.phone_peer_ssh=freezePhonePeerSsh();template.phone_execution=remote;for(const key of ['discovery_phone_scope','collection_phone_scope','preflight_profile'])if(remote.snapshot[key])template[key]=clone(remote.snapshot[key]);}
  if(!remote&&w.payload.key!=='douyin_comment_scoring')template.preflight_profile=freezePreflightProfile({env:{...env,P:resources.profile,SERIAL:resources.serial}});
  if(w.payload.key!=='douyin_comment_scoring'){
-  const scope=template.discovery_phone_scope||template.collection_phone_scope;
+  const scope=template.discovery_phone_scope||template.collection_phone_scope||template.outreach_phone_scope;
   if(scope){
    domainEnv.DOUYIN_ADB_PORT=scope.policy.endpoint.split(':').at(-1);domainEnv.ADB_SERVER_SOCKET=scope.policy.endpoint;
    if(target==='mmv'&&!remote)domainEnv.LEADGEN_MMV_DEVICE_RUNTIME='1';else delete domainEnv.LEADGEN_MMV_DEVICE_RUNTIME;

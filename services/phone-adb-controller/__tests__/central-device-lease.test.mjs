@@ -67,8 +67,8 @@ test('中央Task读取与租约POST失败保留有限阶段码和原cause，每�
  }
 });
 
-function fixture({busy=false,offline=false,projectId='68ca6b4f-5e53-4ccf-a2aa-874e5c32bbe6',expectedProjectId}={}){
-  const calls=[];let owner=busy?'another-task':null,expires=null;
+function fixture({busy=false,offline=false,projectId='68ca6b4f-5e53-4ccf-a2aa-874e5c32bbe6',expectedProjectId,pinVersion=false}={}){
+  const calls=[];let leaseVersion=0,owner=busy?'another-task':null,expires=null;
   const fetcher=async(url,options={})=>{
     const path=new URL(url).pathname;calls.push({path,body:options.body?JSON.parse(options.body):null});
     if(offline)throw Error('offline');
@@ -76,18 +76,19 @@ function fixture({busy=false,offline=false,projectId='68ca6b4f-5e53-4ccf-a2aa-87
     if(path.endsWith('/acquire')){
       const {device_name,locked_by}=JSON.parse(options.body);
       if(owner&&owner!==locked_by)return json(200,{acquired:false,locked_by:owner,expires_at:expires});
-      owner=locked_by;expires=new Date(Date.now()+60*60*1000).toISOString();
-      return json(200,{acquired:true,lock:{device_name,locked_by:owner,expires_at:expires}});
+      owner=locked_by;expires=new Date(Date.now()+60*60*1000).toISOString();leaseVersion++;
+      return json(200,{acquired:true,lock:{device_name,locked_by:owner,expires_at:expires,lease_version:String(leaseVersion)}});
     }
     if(path.endsWith('/release')){
-      if(owner!==JSON.parse(options.body).locked_by)return json(409,{success:false});
+      const body=JSON.parse(options.body);
+      if(owner!==body.locked_by||(body.expected_lease_version!==undefined&&body.expected_lease_version!==String(leaseVersion)))return json(409,{success:false});
       owner=null;expires=null;return json(200,{success:true,released:{device_name:'SERIAL',locked_by:null}});
     }
     if(path.endsWith('/tasks/'+TASK))return json(200,{id:TASK,status:'in_progress',project_id:projectId,payload:{workflow_key:'douyin_video_processing',device_serial:'SERIAL',company_line:'jinuo',source_commit:'a'.repeat(40),run_tag:'run'}});
-    return json(200,{success:true,locks:[{device_name:'SERIAL',locked_by:owner,expires_at:expires}]});
+    return json(200,{success:true,locks:[{device_name:'SERIAL',locked_by:owner,expires_at:expires,lease_version:String(leaseVersion)}]});
   };
-  const lease=createCentralDeviceLease({brainUrl:'http://brain.test:5221',token:'fixture-token',deviceName:'SERIAL',taskId:TASK,runId:'run__a1',fetcher,expectedProjectId});
-  return {lease,calls,get owner(){return owner;},setOffline:v=>{offline=v;},setOwner:v=>{owner=v;}};
+  const lease=createCentralDeviceLease({brainUrl:'http://brain.test:5221',token:'fixture-token',deviceName:'SERIAL',taskId:TASK,runId:'run__a1',fetcher,expectedProjectId,pinVersion});
+  return {lease,calls,get owner(){return owner;},setOffline:v=>{offline=v;},setOwner:v=>{owner=v;},replaceVersion:()=>{leaseVersion++;}};
 }
 
 test('原子获取后精确读回，同 Task 续租，再按 owner 释放并读回',async()=>{
@@ -212,4 +213,22 @@ test('中央 Task/run 关联进入 Brain span 证据，可由 runs include=spans
   const scope={dir,binding:{run_id:runId},frozen:{deployment:{source_commit:sourceCommit}},env:{WF_BRAIN_WORKFLOW:'douyin_video_processing',WF_BRAIN_TASK_ID:TASK,SERIAL:'SERIAL'}};
   assert.equal(centralDeviceLockEvidence({...scope,stage:'preflight',artifact:{result:{central_lock_task_id:TASK,central_lock_run_id:runId}}}).released,false);
   assert.equal(centralDeviceLockEvidence({...scope,stage:'cleanup',artifact:{result:{central_lock_task_id:TASK,central_lock_run_id:runId,central_lock_released:1}}}).released,true);
+});
+
+test('绑定租约版本后，同 Task 重新领锁也不能让旧运行继续或释放新租约',async()=>{
+ const f=fixture({pinVersion:true});
+ assert.equal((await f.lease.acquire()).lease_version,'1');
+ f.replaceVersion();
+ await assert.rejects(f.lease.verifyHeld(),/CENTRAL_LOCK_VERSION_MISMATCH/);
+ await assert.rejects(f.lease.release(),/CENTRAL_LOCK_UNKNOWN/);
+ assert.equal(f.owner,TASK);
+ assert.equal(f.calls.find(c=>c.path.endsWith('/release')).body.expected_lease_version,'1');
+});
+
+test('绑定租约版本后，正常收尾只释放当时取得的版本',async()=>{
+ const f=fixture({pinVersion:true});
+ await f.lease.acquire();
+ await f.lease.release();
+ assert.equal(f.owner,null);
+ assert.equal(f.calls.find(c=>c.path.endsWith('/release')).body.expected_lease_version,'1');
 });

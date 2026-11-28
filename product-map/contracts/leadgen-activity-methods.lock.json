@@ -271,7 +271,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -295,13 +295,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "dca206a4198b4c9be7407af71275425d190304778ee2c3ae914cc2d95ba7df12",
+      "code_digest": "11bc86b45996f739e51a5743335a8d8df5ee8da670754a50b701571881c0f816",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "517a81bb0802d30f094dd236c3ed093c59afaa38300beb9d24cd221b338f91d0",
-        "current_code_digest": "dca206a4198b4c9be7407af71275425d190304778ee2c3ae914cc2d95ba7df12"
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "dca206a4198b4c9be7407af71275425d190304778ee2c3ae914cc2d95ba7df12",
+        "current_code_digest": "11bc86b45996f739e51a5743335a8d8df5ee8da670754a50b701571881c0f816"
       }
     },
     "douyin_video_processing.preflight": {
@@ -602,7 +602,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -626,7 +626,14 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f"
+      "code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
+      "code_compatibility": {
+        "kind": "internal_compatible",
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
+        "current_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0"
+      }
     },
     "douyin_video_processing.dedup": {
       "activity_version": "3.3.5",
@@ -926,7 +933,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -950,7 +957,14 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
+      "code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
+      "code_compatibility": {
+        "kind": "internal_compatible",
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
+        "current_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0"
+      },
       "method_compatibility": {
         "kind": "contract_preserving",
         "reason": "受管能力明确公布时组合开页和原生复制取链，仍核验同轮授权 VID、原生作者、自家号和认领回执，保留来源、租约、失败未决及原件交付。旧宿主沿用原取链入口，独立资格证明仍消费认领后真实 current-video-link 回执。",
@@ -1242,7 +1256,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -1287,13 +1301,13 @@
           "sha256": "14aebd4617fc98bf3fb0a148bb00fb8fcc3b47e00890423cb715b34d31a4b47a"
         }
       ],
-      "code_digest": "71f1238b5ddce43a572eb0c942a60b619ec7ebd4ee7810710b71b77dc03c974d",
+      "code_digest": "3a9f1f28fa5c6c7dc2e74f69f9972a9b54ac5239be04a9be82495b86546c393c",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "d5603bd2be1f8726cd9a43729a3c66da9753418976bea47e865deebcd835f5e6",
-        "current_code_digest": "71f1238b5ddce43a572eb0c942a60b619ec7ebd4ee7810710b71b77dc03c974d"
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "71f1238b5ddce43a572eb0c942a60b619ec7ebd4ee7810710b71b77dc03c974d",
+        "current_code_digest": "3a9f1f28fa5c6c7dc2e74f69f9972a9b54ac5239be04a9be82495b86546c393c"
       }
     },
     "douyin_video_processing.collection": {
@@ -1594,7 +1608,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -1618,13 +1632,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
+      "code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "dba3833fcf77870e8c0fe0bf335d5101f6116961abaad0c91ad11566adc7645e",
-        "current_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f"
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
+        "current_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0"
       }
     },
     "douyin_video_processing.cleanup": {
@@ -1925,7 +1939,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -1949,13 +1963,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
+      "code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "dba3833fcf77870e8c0fe0bf335d5101f6116961abaad0c91ad11566adc7645e",
-        "current_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f"
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
+        "current_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0"
       }
     },
     "douyin_comment_scoring.scoring": {
@@ -1995,7 +2009,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-bridge.js",
           "revision": "contract",
-          "sha256": "21036ea7ad0bb18ca70ab00bab536a70f2a01e578df3527ad1faeb27d1a8af35"
+          "sha256": "16b8f9ea0086d1df6f7ba78adbc66be2070ba8fe1b0d6ce5bb583585e6c56cc1"
         },
         {
           "kind": "code",
@@ -2268,7 +2282,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -2292,13 +2306,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "fe5c2feb28ecf402439cc889c1859ea1577d7cc18ad86ed241866853957008f2",
+      "code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "050612d0b85327e9e221d97bd62c1af12cfba7c0856a71e9fec63b5aa74f1b83",
-        "current_code_digest": "fe5c2feb28ecf402439cc889c1859ea1577d7cc18ad86ed241866853957008f2"
+        "reason": "独立核对 812bc4be9：订单范围模块只增 104 审批绑定判定，触达桥只增 104 按已确认原订单反查的入口，103 的评分、配送和读回实现保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "fe5c2feb28ecf402439cc889c1859ea1577d7cc18ad86ed241866853957008f2",
+        "current_code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b"
       }
     },
     "douyin_comment_scoring.mark_leads": {
@@ -2338,7 +2352,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-bridge.js",
           "revision": "contract",
-          "sha256": "21036ea7ad0bb18ca70ab00bab536a70f2a01e578df3527ad1faeb27d1a8af35"
+          "sha256": "16b8f9ea0086d1df6f7ba78adbc66be2070ba8fe1b0d6ce5bb583585e6c56cc1"
         },
         {
           "kind": "code",
@@ -2611,7 +2625,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -2635,13 +2649,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "fe5c2feb28ecf402439cc889c1859ea1577d7cc18ad86ed241866853957008f2",
+      "code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "050612d0b85327e9e221d97bd62c1af12cfba7c0856a71e9fec63b5aa74f1b83",
-        "current_code_digest": "fe5c2feb28ecf402439cc889c1859ea1577d7cc18ad86ed241866853957008f2"
+        "reason": "独立核对 812bc4be9：订单范围模块只增 104 审批绑定判定，触达桥只增 104 按已确认原订单反查的入口，103 的评分、配送和读回实现保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "fe5c2feb28ecf402439cc889c1859ea1577d7cc18ad86ed241866853957008f2",
+        "current_code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b"
       }
     },
     "douyin_lead_outreach.preflight": {
@@ -2935,7 +2949,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -2959,13 +2973,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
+      "code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "339844135b369b95a8c787967719d4033a28a63293ff83db65c4b23122c4ef36",
-        "current_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227"
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
+        "current_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350"
       }
     },
     "douyin_lead_outreach.send_dm": {
@@ -3259,7 +3273,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -3283,13 +3297,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
+      "code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "339844135b369b95a8c787967719d4033a28a63293ff83db65c4b23122c4ef36",
-        "current_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227"
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
+        "current_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350"
       }
     },
     "douyin_lead_outreach.write_back": {
@@ -3583,7 +3597,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -3607,13 +3621,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
+      "code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "339844135b369b95a8c787967719d4033a28a63293ff83db65c4b23122c4ef36",
-        "current_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227"
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
+        "current_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350"
       }
     },
     "douyin_lead_outreach.cleanup": {
@@ -3907,7 +3921,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-outreach-scope.js",
           "revision": "contract",
-          "sha256": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7"
+          "sha256": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56"
         },
         {
           "kind": "code",
@@ -3931,13 +3945,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
+      "code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "同一只读范围和事实协议，已识别的瞬态故障在旧池关闭后重试一次，已有判定、写入和 Activity 契约保持。",
-        "reviewed_by": "codex-cloud102-checker-pg",
-        "previous_code_digest": "339844135b369b95a8c787967719d4033a28a63293ff83db65c4b23122c4ef36",
-        "current_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227"
+        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
+        "reviewed_by": "codex:/root/review_102_latency_candidate",
+        "previous_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
+        "current_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350"
       }
     }
   },
