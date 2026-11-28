@@ -92,7 +92,7 @@ function buildProfile({sourceRoot,frozen,observation,gate,resources,company,comm
  if(w.payload.key!=='douyin_comment_scoring'&&target==='mmv'&&!phoneExecution&&!registeredStandalonePhone)
   need(resources.profile==='cloud-phone-test'&&resources.serial==='47.100.213.173:10001'&&resources.account==='77980009922','PHONE_RESOURCE');
  need(UUID.test(company?.company_id||'')&&UUID.test(company?.tenant_id||'')&&Number.isSafeInteger(company.version)&&company.version>0&&company.policy_id,'COMPANY');
- if(outreach)need(registeredStandalonePhone&&phoneScope&&!f.discovery_phone_scope&&!f.collection_phone_scope,'OUTREACH_PHONE_RESOURCE');
+ if(outreach)need((registeredStandalonePhone||target==='xian-m4')&&phoneScope&&!f.discovery_phone_scope&&!f.collection_phone_scope,'OUTREACH_PHONE_RESOURCE');
  const files={};
  for(const row of d.files||[]){need(!Object.hasOwn(files,row.deployed_path),'DUPLICATE_FILE');file(sourceRoot,row.deployed_path,row.content_sha256);files[row.deployed_path]=row.content_sha256;}
  for(const [path,hash] of Object.entries(f.files||{}))if(path.startsWith('runtime/')){const name=path.slice(8);file(sourceRoot,name,hash);need(!files[name]||files[name]===hash,'FROZEN_FILE');files[name]=hash;}
@@ -104,10 +104,10 @@ function buildProfile({sourceRoot,frozen,observation,gate,resources,company,comm
   need(matchesStandalonePhone(hosts,resources,phoneScope,w.payload.key),'PHONE_RESOURCE');
  }
  if(target==='xian-m4'&&w.payload.key!=='douyin_comment_scoring'){
-  const scope=f[w.payload.key==='douyin_video_discovery'?'discovery_phone_scope':'collection_phone_scope'];
+  const scope=phoneScope;
   const path='config/collection-phone-hosts.json';need(files[path],'PHONE_REGISTRY');
   const rows=JSON.parse(file(sourceRoot,path,files[path])).hosts?.filter(h=>h.target===target&&h.profile===resources.profile&&h.serial===resources.serial&&h.expected_account===resources.account&&h.workflow_keys?.includes(w.payload.key));
-  need(rows?.length===1&&scope&&['target','profile','serial','expected_account'].every(k=>scope[k]===rows[0][k])&&same(scope.policy,rows[0].policy)&&scope.policy.schema_version===1&&scope.policy.transport==='usb'&&scope.policy.endpoint==='tcp:127.0.0.1:5037','PHONE_RESOURCE');
+  need(rows?.length===1&&scope&&['target','profile','serial','expected_account'].every(k=>scope[k]===rows[0][k])&&(!outreach||scope.evidence_root===rows[0].evidence_root)&&same(scope.policy,rows[0].policy)&&scope.policy.schema_version===1&&scope.policy.transport==='usb'&&scope.policy.endpoint==='tcp:127.0.0.1:5037','PHONE_RESOURCE');
  }
  const manifest=JSON.parse(file(sourceRoot,'deployment-manifest.json',files['deployment-manifest.json']));need(same(manifest,d),'DEPLOYMENT_FILE');
  const pg=preflightPgDeployment({runtimeRoot:sourceRoot,sourceCommit:d.source_commit});
