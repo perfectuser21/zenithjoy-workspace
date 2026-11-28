@@ -275,7 +275,8 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
    transport_id:ids[0].slice(13),usb_path:paths[0].slice(4),daemon_sha256:digest(usbDaemon),lease_version:central.lease_version};
   if(usbTransport&&digest(usbTransport)!==digest(current))fail('USB_TRANSPORT_CHANGED');
   usbTransport??=current;
-  return usbTransport;
+  if(!validLease(rechecked))fail('USB_CENTRAL');
+  return {...usbTransport,lease_expires_at_ms:Date.parse(rechecked.expires_at)};
  };
  const guard=async({cleanup=false}={})=>{
   checkHost(cleanup);

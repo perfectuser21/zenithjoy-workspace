@@ -148,7 +148,7 @@ test('父进程将 USB 静态序列请求绑定到核验过的 transport ID',{sk
  const {startCollectionLeafProducer}=await import('../collection-leaf-producer.mjs');
  const serial='USB-ONLY',port=f.policy.endpoint.split(':').at(-1);
  const proof={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint:f.policy.endpoint,
-  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64),lease_version:'10'};
+  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64),lease_version:'10',lease_expires_at_ms:Date.now()+10000};
  const producer=await startCollectionLeafProducer({directory:f.dir,policy:f.policy,
   serial,deadlineMs:Date.now()+10000,env:{...process.env,LEAF_FIXTURE_CALLS:f.calls},
   parentUsbAdmission:true,assertAdmission:async()=>proof});
@@ -174,7 +174,7 @@ test('USB 真控制器经冻结 Python 代理把设备命令交给已核验的 t
  const registry=join(f.dir,'phone-profiles.tsv');
  writeFileSync(registry,'fixture\tNO-DEVICE\tdevice\t720\t1280\n',{mode:0o600});
  const proof={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint:f.policy.endpoint,
-  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64),lease_version:'10'};
+  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64),lease_version:'10',lease_expires_at_ms:Date.now()+10000};
  const producer=await startCollectionLeafProducer({directory:f.dir,policy:f.policy,
   serial,deadlineMs:Date.now()+15000,env:{...process.env,LEAF_FIXTURE_CALLS:f.calls},
   parentUsbAdmission:true,assertAdmission:async()=>proof});
@@ -201,7 +201,7 @@ test('USB 真控制器经冻结 Python 代理把设备命令交给已核验的 t
  }finally{await producer.close();}
 });
 
-for(const failure of ['none','daemon-replaced','lease-replaced','socket-lost','return-lost'])test('USB 点击在已绑定的连接上执行 '+failure,{skip:process.platform!=='darwin'},async t=>{
+for(const failure of ['none','daemon-replaced','lease-replaced','lease-expired','socket-lost','return-lost'])test('USB 点击在已绑定的连接上执行 '+failure,{skip:process.platform!=='darwin'},async t=>{
  const requests=[];let connections=0,checks=0;
  const f=await fixture(t,socket=>{
   connections++;
@@ -227,13 +227,14 @@ for(const failure of ['none','daemon-replaced','lease-replaced','socket-lost','r
  const {startCollectionLeafProducer}=await import('../collection-leaf-producer.mjs');
  const serial='USB-ONLY',port=f.policy.endpoint.split(':').at(-1);
  const proof={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint:f.policy.endpoint,
-  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64),lease_version:'10'};
+  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64),lease_version:'10',lease_expires_at_ms:Date.now()+10000};
  const producer=await startCollectionLeafProducer({directory:f.dir,policy:f.policy,
   serial,deadlineMs:Date.now()+10000,env:{...process.env,LEAF_FIXTURE_CALLS:f.calls},
   parentUsbAdmission:true,assertAdmission:async()=>{
    checks++;
    if(failure==='daemon-replaced'&&checks>1)return {...proof,daemon_sha256:'a'.repeat(64)};
    if(failure==='lease-replaced'&&checks>1)return {...proof,lease_version:'11'};
+   if(failure==='lease-expired'&&checks>1)return {...proof,lease_expires_at_ms:Date.now()-1};
    return proof;
   }});
  try{

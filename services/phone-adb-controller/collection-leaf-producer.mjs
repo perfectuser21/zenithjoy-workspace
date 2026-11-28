@@ -53,9 +53,10 @@ async function runUsbTap({port,transportId,coordinates,deadlineMs,admit,start}){
   if(socket.destroyed||socket.readableEnded||Date.now()>=deadlineMs)throw failure();
   socket.write(adbRequest('host:transport-id:'+transportId));
   await expectOkay();
-  await admit();
+  const leaseExpiresAt=await admit();
   // A restarted server cannot take over this socket.
   if(socket.destroyed||socket.readableEnded||Date.now()>=deadlineMs)throw failure();
+  if(!Number.isSafeInteger(leaseExpiresAt)||Date.now()>=leaseExpiresAt)throw Error('COLLECTION_LEAF_USB_LEASE_EXPIRED');
   socket.write(adbRequest('shell,v2,raw:input tap '+coordinates.join(' ')));
   await expectOkay();
   const decoder=createShellV2Decoder();
@@ -152,6 +153,7 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
        const beforeTap=await assertAdmission();
        assertActive();
        if(usbIdentity(beforeTap)!==admittedUsb)throw Error('COLLECTION_LEAF_USB_IDENTITY');
+       return beforeTap.lease_expires_at_ms;
       }})
     :await run(sandbox,['-p',sandboxProfile,binary,...transportArgv],childEnv,processDeadline-Date.now(),start,assertActive);
    entry.ended_at=Date.now();entry.code=result.code;entry.signal=result.signal;entry.tainted=result.tainted;
