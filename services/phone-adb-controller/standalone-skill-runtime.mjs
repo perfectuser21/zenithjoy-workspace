@@ -370,7 +370,12 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
       return expectedSha?{text:transcript,receipt}:transcript;
     }});
   if(outreach)outreachTools=createBoundStandaloneOutreach({scope,environment:env,
-   assertAuthority:()=>guard({cleanup:cleanupActive}),phone,rpc});
+   assertAuthority:async()=>{
+    const cleanup=cleanupActive;
+    await guard({cleanup});
+    await lease.verifyHeld();
+    checkHost(cleanup);
+   },phone,rpc});
   const call=outreachTools?.call??collectionTools?.call??createStandaloneSkillTools({frozen,assertAuthority,phone,rpc});
   const ipcDirectory=join(dir,'standalone-ipc');mkdirSync(ipcDirectory,{mode:0o700});
   ipc=await (dependencies.ipcFactory??serveStandaloneSkillTools)({directory:ipcDirectory,call:async(op,input)=>{

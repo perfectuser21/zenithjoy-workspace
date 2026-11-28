@@ -468,7 +468,7 @@ test('102 设备状态读回包含受管 ADB 的后置身份复核，并服从�
   await assert.rejects(readStandaloneCallRegistry({...args,execute:async()=>{throw Error('EXECUTION_DEADLINE');}}),/DEVICE_CONTEXT_TIMEOUT/);
 });
 
-test('104 uses the shared guarded host for read-only preflight and withholds send', async()=>{
+for(const approved of [false,true])test(`104 checks the central lease before operations (approved=${approved})`,async()=>{
  const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
  const {standaloneScope}=await import('../standalone-skill-authority.mjs');
  const {digest}=await import('../runtime-definition.mjs');
@@ -483,22 +483,50 @@ test('104 uses the shared guarded host for read-only preflight and withholds sen
   frozen.outreach_scope={schema_version:1,record_id:'recExample104',comment_id:'comment104',company_id:company.company_id,
    source_run:'source102',mark_run:'mark103',target_douyin_id:'test-target',line_key:input.line,
    run_tag:input.run_tag,profile:input.profile,serial:input.serial};
+  const sender='77980009922',message='example only';
+  const order=frozen.outreach_scope;
+  if(approved)frozen.outreach_approval={
+   protocol:'standalone-outreach-approval/v1',task_id:f.task,record_id:order.record_id,
+   sender_douyin_id:sender,target_douyin_id:order.target_douyin_id,
+   message_sha256:digest(Buffer.from(message)),expires_at:new Date(Date.now()+60_000).toISOString(),
+  };
   frozen.standalone_skill.approved_keywords=[];
   frozen.standalone_skill.scope=standaloneScope(frozen);
   frozen.standalone_skill.scope_sha256=digest(frozen.standalone_skill.scope);
   delete frozen.snapshot_sha256;
   frozen.snapshot_sha256=digest(frozen);
   f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(frozen));
+  let accountReads=0;
   f.dependencies.execute=async(c,args)=>{
-   if(args.includes('account-current'))return {code:0,stdout:'douyin_id=77980009922\n'};
+   if(args.includes('account-current')){
+    accountReads++;
+    return {code:0,stdout:'douyin_id='+sender+'\n'};
+   }
    assert.ok(!args.includes('private-message-send'));
    return f.execute(c,args);
   };
   const calls=[];
+  let centralValid=true;
+  const leaseFactory=f.dependencies.leaseFactory;
+  f.dependencies.leaseFactory=options=>({
+   ...leaseFactory(options),
+   verifyHeld:async()=>{
+    if(!centralValid)throw Error('CENTRAL_LOCK_EXPIRED');
+    return {locked_by:f.task};
+   },
+  });
   f.dependencies.rpcFactory=()=>async request=>{
-   calls.push(request.kind==='queue'?request.request.op:request.kind);
-   if(request.kind==='outreach_policy')return {ok:true,result:{profile:input.profile,sender_douyin_id:'77980009922',daily_cap:1,
-    template:{id:'script',version:1,message:'example only'}}};
+   calls.push(request.request?.op??request.kind);
+   if(request.kind==='outreach_policy')return {ok:true,result:{line_key:input.line,profile:input.profile,sender_douyin_id:sender,daily_cap:1,
+    template:{id:'script',version:'B',message}}};
+   if(request.request?.op==='claim_outreach')return {ok:true,result:[{
+    id:order.record_id,line_key:input.line,douyin_id:order.target_douyin_id,sender_douyin_id:sender,
+    script_id:'script',script_version:'B',message,profile_url:'https://www.douyin.com/user/fixture',
+   }]};
+   if(request.request?.op==='prepare_outreach'){
+    centralValid=false;
+    return {ok:true,result:{prepared:true,order:{id:order.record_id}}};
+   }
    return {ok:true,result:{...company,runtime_config:{
     contact_rules:{ssot:'feishu',feishu_base:route.base,orders_table:route.lead,approved_scripts_table:route.script},
     platform_accounts:[{profile:input.profile,device_serial:input.serial,douyin_id:'77980009922',verification_status:'verified',enabled:true}],
@@ -506,12 +534,21 @@ test('104 uses the shared guarded host for read-only preflight and withholds sen
   };
   const host=await startStandaloneSkillRuntime({runDirectory:f.dir,environment:{...process.env,HOME:f.dir},dependencies:f.dependencies});
   const inspected=await f.dispatch('inspect',{});
-  assert.deepEqual(inspected,{stage:'104',business_operations:['preflight','send_dm','write_back'],send_approved:false});
+  assert.deepEqual(inspected,{stage:'104',business_operations:['preflight','send_dm','write_back'],send_approved:approved});
+  centralValid=false;
+  await assert.rejects(f.dispatch('business',{operation:'preflight'}),/CENTRAL_LOCK_EXPIRED/);
+  assert.deepEqual(calls,[]);
+  assert.equal(accountReads,0);
+  centralValid=true;
   const preflight=await f.dispatch('business',{operation:'preflight'});
   assert.equal(preflight.outreach_policy_verified,1);
-  assert.equal(preflight.send_authorized,0);
-  await assert.rejects(f.dispatch('business',{operation:'send_dm'}),/OUTREACH_SEND_NOT_APPROVED/);
-  assert.deepEqual(calls,['company_config','outreach_policy']);
+  assert.equal(preflight.send_authorized,Number(approved));
+  await assert.rejects(f.dispatch('business',{operation:'send_dm'}),approved?/CENTRAL_LOCK_EXPIRED/:/OUTREACH_SEND_NOT_APPROVED/);
+  const expected=['company_config','outreach_policy'];
+  if(approved)expected.push('claim_outreach','prepare_outreach');
+  assert.deepEqual(calls,expected);
+  assert.equal(accountReads,1);
+  centralValid=true;
   const cleanup=await host.close();
   assert.equal(cleanup.central_released,true);
   assert.equal(cleanup.local_released,true);
