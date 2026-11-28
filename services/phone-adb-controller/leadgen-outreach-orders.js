@@ -70,9 +70,11 @@ async function orderClient(route,{env=process.env,fetcher=fetch,read=fs.readFile
 }
 function marker(kind,run,source){return `[104 ${kind}:${run}:${source}]`;}
 function receiptValid(input,line,source){const r=input.receipt;
- if(!r||r.version!==1||r.line!==line||r.run!==input.run||r.id!==input.id||r.source_commit!==source||!recordId(r.id)||!validId(r.profile)||!validId(r.sender_douyin_id)||!validId(r.target_douyin_id)||!r.script_id||!['A1','A2','B'].includes(r.script_version)||!/^https:\/\/(?:v|www)\.douyin\.com\/[A-Za-z0-9._/-]+$/.test(r.profile_url||'')||!/^[a-f0-9]{64}$/.test(r.message_sha256||'')||r.message_delta_verified!==true||r.delivery_verified!==false||!['sent','restricted','rate_limited'].includes(r.outcome))throw Error('触达本轮原始证明缺失或不符');
+ if(!r||![1,2].includes(r.version)||r.line!==line||r.run!==input.run||r.id!==input.id||r.source_commit!==source||!recordId(r.id)||!validId(r.profile)||!validId(r.sender_douyin_id)||!validId(r.target_douyin_id)||!r.script_id||!['A1','A2','B'].includes(r.script_version)||!/^https:\/\/(?:v|www)\.douyin\.com\/[A-Za-z0-9._/-]+$/.test(r.profile_url||'')||!/^[a-f0-9]{64}$/.test(r.message_sha256||'')||r.message_delta_verified!==true||r.delivery_verified!==false||!['sent','restricted','rate_limited'].includes(r.outcome))throw Error('触达本轮原始证明缺失或不符');
  if(resolveOutreachMode(r.outreach_mode,r.outreach_scope)==='exact')validateOutreachScope(r.outreach_scope,{record_id:r.id,line_key:line,run_tag:r.run,profile:r.profile,target_douyin_id:r.target_douyin_id,company_id:r.company_config?.company_id});
- for(const [key,suffix]of Object.entries({typed:'typed.xml',sent:'sent.xml',risk:'risk.xml',send_foreground:'send-foreground.txt',risk_foreground:'risk-foreground.txt'})){
+ const suffixes={typed:'typed.xml',sent:'sent.xml',risk:'risk.xml',send_foreground:'send-foreground.txt',risk_foreground:'risk-foreground.txt'};
+ if(r.version===2)suffixes.before_tap='before-tap.xml';
+ for(const [key,suffix]of Object.entries(suffixes)){
   const f=r.raw_evidence?.[key];if(f?.file!==input.run+'-a2-dm-1-'+suffix||!/^[a-f0-9]{64}$/.test(f.sha256||''))throw Error('触达原始证明不完整');
  }return r;
 }

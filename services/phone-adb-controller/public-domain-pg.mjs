@@ -167,7 +167,7 @@ export function assertStandaloneOutreachRequest(scope,input){
   if(q.target_douyin_id!==order.target_douyin_id)fail();
  }else if(['write_outreach','outreach_readback'].includes(q.op)){
   const r=q.receipt;
-  if(!outreachScope.matchesOutreachApproval(scope)||r?.outreach_mode!=='exact'||canonical(r.outreach_scope)!==canonical(order)
+  if(!outreachScope.matchesOutreachApproval(scope)||r?.version!==2||r.outreach_mode!=='exact'||canonical(r.outreach_scope)!==canonical(order)
    ||r.sender_douyin_id!==scope.expected_account||r.target_douyin_id!==order.target_douyin_id
    ||r.message_sha256!==approval.message_sha256)fail();
  }else if(q.op!=='release_outreach')fail();
