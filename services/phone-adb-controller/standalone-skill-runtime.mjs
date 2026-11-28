@@ -6,10 +6,12 @@ import {createRequire} from 'node:module';
 import {userInfo} from 'node:os';
 import {readFrozen,digest} from './runtime-definition.mjs';
 import {standaloneScope,standaloneTaskProjectionMatches,standaloneExecutionContextMatches,standaloneHostProofPaths,createStandaloneHostProof} from './standalone-skill-authority.mjs';
-import {readBrain} from './device-epoch-fence-review.mjs';
+import {readBrain,readOldDaemon} from './device-epoch-fence-review.mjs';
+import {hostOperation,parseDeviceInventory} from './device-epoch-fence-transport.mjs';
+import {randomUUID} from 'node:crypto';
 import {readStandaloneProducerHandoff} from './standalone-collection-origin.mjs';
 import {createVideoAuthorReader} from './standalone-video-author.mjs';
-import {canAuthorizeNativeFrame} from './device-epoch-fence-admission.mjs';
+import {canAuthorizeNativeFrame,readBoundAdbDaemon} from './device-epoch-fence-admission.mjs';
 import {createCentralDeviceLease} from './central-device-lease.mjs';
 import {startCollectionLeafProducer} from './collection-leaf-producer.mjs';
 import {execInput,createRpc,safeExecutionDiagnostic} from './leadgen-client.mjs';
@@ -171,9 +173,12 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
   WF_RUN_START_TS:String(scope.run_start_ts),WF_RUN_MAX_SECONDS:String(scope.run_max_seconds),DOUYIN_PHONE_ADB:join(root,'douyin-phone-adb'),ADB_SERVER_SOCKET:phoneScope.policy.endpoint,DOUYIN_ADB_PORT:String(phoneScope.policy.port??phoneScope.policy.endpoint.split(':').at(-1)),ZJ_EXTERNAL_LEDGER:join(dir,'external-interactions.jsonl')};
  const localUsb=phoneScope.target==='xian-m4'&&phoneScope.policy.schema_version===1
   &&phoneScope.policy.host_id==='xian-m4'&&phoneScope.policy.transport==='usb';
+ const usbPolicyPath=localUsb?join(dir,'usb-native-policy.json'):null;
+ const usbPolicy=localUsb?JSON.stringify(phoneScope.policy):null;
  if(localUsb){
   if(identity.machine_id!=='xian-mac-m4')fail('PHONE_ROUTE');
-  delete env.ZJ_ADB_HOST_CONFIG;
+  env.ZJ_ADB_HOST_CONFIG=usbPolicyPath;
+  env.WFR_COLLECTION_POLICY_FILE=usbPolicyPath;
   delete env.LEADGEN_MMV_DEVICE_RUNTIME;
  }else{
   const policyPath=phoneScope.policy_binding?.policy_path;
@@ -185,6 +190,7 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
  await (dependencies.bootstrap??verifyStandaloneBootstrap)({frozen,scope});
  if(present(join(dir,'standalone-host-started.json')))fail('HOST_ALREADY_STARTED');
  const hostPath=claimStandaloneHost({runId:identity.run_id,runDirectory:dir,frozen,registry:dependencies.hostRegistry}),unknownPath=hostPath.replace(/\.json$/,'.unknown.json');
+ if(localUsb)writeFileSync(usbPolicyPath,usbPolicy,{flag:'wx',mode:0o600});
  let lease,leaf,ipc,collectionTools,outreachTools,local=false,centralHeld=false,centralAttempted=false,unknown=false,revoked=false,revocationFailed=false,closing=false,closingPromise,cleanupActive=false;
  const execute=dependencies.execute??execInput;
  let localRenewAt = Infinity;
@@ -222,10 +228,57 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
   const actual=readFrozen(dir);if(actual.snapshot_sha256!==frozen.snapshot_sha256)fail('FROZEN_DRIFT');
   return actual;
  };
+ let usbDaemon,usbTransport;
+ const verifyUsbRoute=async(cleanup)=>{
+  const file=lstatSync(usbPolicyPath);
+  if(!file.isFile()||file.isSymbolicLink()||file.uid!==process.getuid()||(file.mode&0o777)!==0o600
+   ||readFileSync(usbPolicyPath,'utf8')!==usbPolicy)fail('USB_POLICY_CHANGED');
+  const endpoint=phoneScope.policy.endpoint,serial=scope.serial;
+  const central=await lease.verifyHeld();
+  checkHost(cleanup);
+  const validLease=c=>c?.device_name===serial&&c.locked_by===identity.task_id
+   &&Date.parse(c.expires_at)>Date.now()+1000;
+  if(!validLease(central))fail('USB_CENTRAL');
+  if(!usbDaemon){
+   const relative='config/collection-phone-hosts.json',policyPath=join(root,relative);
+   const raw=readFileSync(policyPath),expected=frozen.files['runtime/'+relative];
+   if(!expected||digest(raw)!==expected)fail('USB_REGISTRY');
+   const registry=JSON.parse(raw);
+   const rows=registry.hosts?.filter(row=>row.target===phoneScope.target&&row.profile===scope.profile&&
+    row.serial===serial&&row.expected_account===phoneScope.expected_account&&row.workflow_keys?.includes(scope.workflow_key));
+   if(registry.version!==1||rows?.length!==1||digest(rows[0].policy)!==digest(phoneScope.policy))fail('USB_REGISTRY');
+   usbDaemon=(dependencies.captureUsbDaemon??readOldDaemon)({endpoint,policy:phoneScope.policy});
+  }
+  const verifyDaemon=dependencies.verifyUsbDaemon??readBoundAdbDaemon;
+  verifyDaemon(usbDaemon);
+  const directory=join(dir,'usb-inventory-'+randomUUID()),target={endpoint,serial};
+  mkdirSync(directory,{mode:0o700});
+  const result=await (dependencies.readUsbInventory??hostOperation)({operation:'inventory',scope:target,directory,
+   checkOperationTime:()=>checkHost(cleanup),readAuthority:async()=>{
+    checkHost(cleanup);verifyDaemon(usbDaemon);
+    return {scope:target,authorized_action:'inventory',lease_until:central.expires_at};
+   }});
+  checkHost(cleanup);
+  if(!validLease(await lease.verifyHeld()))fail('USB_CENTRAL');
+  checkHost(cleanup);verifyDaemon(usbDaemon);
+  if(result.wire_complete!==true||result.socket_closed!==true||result.peer_eof!==true||result.pending!==0)fail('USB_INVENTORY');
+  const rows=parseDeviceInventory(result.response).filter(row=>row.serial===serial);
+  const properties=rows[0]?.properties?.split(/\s+/)??[];
+  const ids=properties.filter(v=>/^transport_id:[1-9]\d*$/.test(v));
+  const paths=properties.filter(v=>/^usb:[-0-9.]+$/.test(v));
+  if(rows.length!==1||rows[0].state!=='device'||ids.length!==1||paths.length!==1)fail('USB_TRANSPORT');
+  const current={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint,
+   transport_id:ids[0].slice(13),usb_path:paths[0].slice(4),daemon_sha256:digest(usbDaemon)};
+  if(usbTransport&&digest(usbTransport)!==digest(current))fail('USB_TRANSPORT_CHANGED');
+  usbTransport??=current;
+  return usbTransport;
+ };
  const guard=async({cleanup=false}={})=>{
   checkHost(cleanup);
   try{
-   return await (dependencies.guard??canAuthorizeNativeFrame)({root,frozen:readActiveSnapshot(),env,readBudget:{deadlineMs:phaseDeadline(cleanup)}});
+   const active=readActiveSnapshot();
+   if(localUsb)return await verifyUsbRoute(cleanup);
+   return await (dependencies.guard??canAuthorizeNativeFrame)({root,frozen:active,env,readBudget:{deadlineMs:phaseDeadline(cleanup)}});
   }catch(error){if(!unknown)revoke('ADMISSION_REJECTED');throw error;}
  };
  const beginLocalVersion=()=>{
@@ -318,7 +371,7 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
   leaf=await (dependencies.producerFactory??startCollectionLeafProducer)({
    directory:join(dir,'standalone-leaves'),policy:phoneScope.policy,serial:scope.serial,
    deadlineMs:identity.cleanup_deadline_ms,admissionDeadlineMs:identity.cleanup_deadline_ms,
-   env,assertAdmission:()=>guard({cleanup:cleanupActive}),beginLocalVersion,parentEpochAdmission:phoneScope.policy.schema_version===2,
+   env,assertAdmission:()=>guard({cleanup:cleanupActive}),beginLocalVersion,parentEpochAdmission:phoneScope.policy.schema_version===2,parentUsbAdmission:localUsb,
   });Object.assign(env,leaf.env);
   const rpc=(dependencies.rpcFactory??createRpc)({frozen,local:true,environment:env,runContext:{run:scope.run_tag,run_id:identity.run_id,profile:scope.profile,line:scope.line}});
   const invokePhone=createStandalonePhoneProvider({root,environment:env,frozen,execute,isCleanup:()=>cleanupActive,beforeCommand:renewLocalLease}),assertAuthority=()=>guard();

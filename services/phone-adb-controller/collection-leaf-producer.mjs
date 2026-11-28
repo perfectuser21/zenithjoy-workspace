@@ -30,10 +30,19 @@ async function run(command,args,env,timeoutMs,onStart=()=>{},beforeSpawn=()=>{})
 }
 const prelaunchExpired=new WeakSet();
 export const isPrelaunchExpired=error=>prelaunchExpired.has(error);
-export async function startCollectionLeafProducer({directory,policy,serial,deadlineMs,admissionDeadlineMs,env=process.env,assertAdmission,beginLocalVersion,parentEpochAdmission=false}){
+export async function startCollectionLeafProducer({directory,policy,serial,deadlineMs,admissionDeadlineMs,env=process.env,assertAdmission,beginLocalVersion,parentEpochAdmission=false,parentUsbAdmission=false}){
  const fenced=policy?.schema_version===2;
  if(fenced&&typeof assertAdmission!=='function')throw Error('COLLECTION_FENCED_ADMISSION_REQUIRED');
  if(parentEpochAdmission&&!fenced)throw Error('COLLECTION_PARENT_EPOCH_REQUIRES_FENCE');
+ if(parentUsbAdmission&&(policy?.schema_version!==1||policy.transport!=='usb'||typeof assertAdmission!=='function'))
+  throw Error('COLLECTION_PARENT_USB_REQUIRES_ADMISSION');
+ const usbIdentity=proof=>{
+  if(proof?.protocol!=='standalone-usb-admission/v1'||proof.authorized!==true||proof.serial!==serial||
+    proof.endpoint!==policy.endpoint||!/^[1-9]\d*$/.test(proof.transport_id||'')||
+    !/^[-0-9.]+$/.test(proof.usb_path||'')||!/^[a-f0-9]{64}$/.test(proof.daemon_sha256||''))
+   throw Error('COLLECTION_LEAF_USB_IDENTITY');
+  return JSON.stringify([proof.transport_id,proof.usb_path,proof.daemon_sha256]);
+ };
  const epochIdentity=proof=>{
   if(proof?.protocol!=='device-epoch-fence-admission/v1'||proof.authorized!==true||proof.serial!==serial||proof.endpoint!==policy.endpoint||proof.instance_id!==policy.instance_id)throw Error('COLLECTION_LEAF_DEVICE_IDENTITY');
   return JSON.stringify([proof.epoch_id,proof.task_id,proof.run_id,proof.source_commit,proof.adb_serial]);
@@ -75,7 +84,9 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
    if(localVersion)localVersion.assertActive();
    const proof=!localVersion&&typeof assertAdmission==='function'?await assertAdmission():undefined;
    const admittedEpoch=parentEpochAdmission&&!version?epochIdentity(proof):undefined;
+   const admittedUsb=parentUsbAdmission&&!version?usbIdentity(proof):undefined;
    let transportArgv=argv;
+   if(admittedUsb!==undefined)transportArgv=[...argv.slice(0,4),'-t',proof.transport_id,...argv.slice(6)];
    if(fenced&&!version&&proof?.adb_serial!==undefined){
     if(proof.authorized!==true||proof.serial!==serial||proof.endpoint!==policy.endpoint)throw Error('COLLECTION_LEAF_DEVICE_IDENTITY');
     const transport=epochTransportSerial({serial,adb_serial:proof.adb_serial});
@@ -112,6 +123,7 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
    }else if(typeof assertAdmission==='function'){
     const after=await assertAdmission();
     if(admittedEpoch!==undefined&&epochIdentity(after)!==admittedEpoch)throw Error('COLLECTION_LEAF_DEVICE_IDENTITY');
+    if(admittedUsb!==undefined&&usbIdentity(after)!==admittedUsb)throw Error('COLLECTION_LEAF_USB_IDENTITY');
    }
    return {ok:true,code:result.code??124,stdout:result.stdout.toString('base64'),stderr:result.stderr.toString('base64')};
   }catch(error){tainted=true;if(error.epochFenceLost){epochFenceLost=true;try{append({...entry,phase:'epoch_fence_lost',new_leaf_returned:entry?.request_returned===true});}catch{}}else{returnUnknown=true;try{append({...entry,phase:'unknown'});}catch{}}throw error;}finally{active--;}

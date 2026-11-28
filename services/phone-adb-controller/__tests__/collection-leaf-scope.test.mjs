@@ -7,6 +7,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
 const wrapper=new URL('../adb-managed-client.py',import.meta.url).pathname;
 
 async function fixture(t){
@@ -139,5 +140,63 @@ for(const result of ['valid','invalid-before','changed-after'])test('轻盈底�
   assert.equal(existsSync(f.calls),result!=='invalid-before');
   if(existsSync(f.calls))assert.equal(readFileSync(f.calls,'utf8').trim(),'-H 127.0.0.1 -P '+port+' -s '+locator+' get-state');
   assert.equal(snapshot.complete,result==='valid');
+ }finally{await producer.close();}
+});
+
+test('父进程将 USB 静态序列请求绑定到核验过的 transport ID',{skip:process.platform!=='darwin'},async t=>{
+ const f=await fixture(t);
+ const {startCollectionLeafProducer}=await import('../collection-leaf-producer.mjs');
+ const serial='USB-ONLY',port=f.policy.endpoint.split(':').at(-1);
+ const proof={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint:f.policy.endpoint,
+  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64)};
+ const producer=await startCollectionLeafProducer({directory:f.dir,policy:f.policy,
+  serial,deadlineMs:Date.now()+10000,env:{...process.env,LEAF_FIXTURE_CALLS:f.calls},
+  parentUsbAdmission:true,assertAdmission:async()=>proof});
+ try{
+  const result=await new Promise((resolve,reject)=>{
+   const peer=createConnection(producer.env.WFR_COLLECTION_LEAF_SOCKET);
+   let data='';
+   peer.on('error',reject);
+   peer.on('data',chunk=>data+=chunk);
+   peer.on('end',()=>resolve(JSON.parse(data)));
+   peer.on('connect',()=>peer.end(JSON.stringify({nonce:producer.env.WFR_COLLECTION_LEAF_NONCE,
+    argv:['-H','127.0.0.1','-P',port,'-s',serial,'get-state']})));
+  });
+  assert.equal(result.code,0);
+  assert.equal(readFileSync(f.calls,'utf8').trim(),'-H 127.0.0.1 -P '+port+' -t 42 get-state');
+ }finally{await producer.close();}
+});
+
+test('USB 真控制器经冻结 Python 代理把设备命令交给已核验的 transport',{skip:process.platform!=='darwin'},async t=>{
+ const f=await fixture(t);
+ const {startCollectionLeafProducer}=await import('../collection-leaf-producer.mjs');
+ const serial='NO-DEVICE',port=f.policy.endpoint.split(':').at(-1);
+ const registry=join(f.dir,'phone-profiles.tsv');
+ writeFileSync(registry,'fixture\tNO-DEVICE\tdevice\t720\t1280\n',{mode:0o600});
+ const proof={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint:f.policy.endpoint,
+  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64)};
+ const producer=await startCollectionLeafProducer({directory:f.dir,policy:f.policy,
+  serial,deadlineMs:Date.now()+15000,env:{...process.env,LEAF_FIXTURE_CALLS:f.calls},
+  parentUsbAdmission:true,assertAdmission:async()=>proof});
+ try{
+  const outcome=await new Promise(resolve=>{
+   const shell=new URL('../douyin-phone-adb',import.meta.url).pathname;
+   const child=spawn('/bin/zsh',[shell,'--profile','fixture','status'],{env:{
+    ...process.env,...producer.env,HOME:f.dir,...phoneLockFixtureEnv(registry,join(f.dir,'phone')),
+    ZJ_ADB_HOST_CONFIG:f.config,WFR_COLLECTION_POLICY_FILE:f.config,
+    ADB_SERVER_SOCKET:f.policy.endpoint,DOUYIN_ADB_PORT:port,
+   }});
+   let stdout='',stderr='';
+   child.stdout.on('data',chunk=>stdout+=chunk);
+   child.stderr.on('data',chunk=>stderr+=chunk);
+   child.on('close',code=>resolve({code,stdout,stderr}));
+  });
+  assert.equal(outcome.code,0,outcome.stderr);
+  assert.match(outcome.stdout,/NO-DEVICE device device/);
+  const nativeCalls=readFileSync(f.calls,'utf8').trim().split('\n').map(line=>line.trim()).filter(line=>line!=='version');
+  assert.deepEqual(nativeCalls,[
+   '-H 127.0.0.1 -P '+port+' -t 42 get-state',
+   '-H 127.0.0.1 -P '+port+' -t 42 shell getprop ro.product.model',
+  ]);
  }finally{await producer.close();}
 });
