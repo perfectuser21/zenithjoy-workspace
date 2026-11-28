@@ -4798,8 +4798,13 @@ if [[ -n "$LOCK_OWNER" && "$command" != (media-push|text-input|tap|tap-snapshot|
   fi
   "$PYTHON_BIN" "$PHONE_LOCK_HELPER" guard-check "$LOCK_ROOT/${SERIAL}.guard" || die 'guard ownership could not be verified'
   "$PYTHON_BIN" "$PHONE_LOCK_HELPER" owner-check "$LOCK_DIR/owner" "$LOCK_OWNER" || die 'required lock owner does not match current lock'
-  if [[ "$command" == private-message-send ]] && lock_requires_review; then
-    die 'managed outreach lock requires review'
+  if [[ "$command" == private-message-send ]]; then
+    [[ ! -e "$LOCK_DIR/standalone_quarantined" && ! -L "$LOCK_DIR/standalone_quarantined" ]] \
+      || die 'managed outreach lock requires review'
+    _managed_review="$LOCK_DIR/standalone_review_required"
+    [[ -f "$_managed_review" && ! -L "$_managed_review" && -O "$_managed_review" ]] \
+      && "$PYTHON_BIN" "$PHONE_LOCK_HELPER" owner-check "$_managed_review" "$LOCK_OWNER" \
+      || die 'managed outreach lock protection marker invalid'
   fi
   _owner_age="$(lock_age)"
   [[ "$_owner_age" == <-> ]] && (( _owner_age + 1000 < LOCK_TTL_SECONDS )) || die 'lock lease budget is insufficient'

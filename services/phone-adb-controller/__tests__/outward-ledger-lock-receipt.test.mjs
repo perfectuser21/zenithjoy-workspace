@@ -410,13 +410,18 @@ test("受管 104 私信 CLI 只在持有精确锁时进入参数校验", async (
   assert.equal(readFileSync(join(wrongOwner.state, "calls.log"), "utf8"), "");
 
   const quarantined = setup();
-  writeFileSync(join(quarantined.lock, "standalone_review_required"), RUN);
+  writeFileSync(join(quarantined.lock, "standalone_quarantined"), RUN);
   const heldForReview = await run(quarantined, args, { ...managed, HOME: quarantined.dir });
   assert.match(heldForReview.err, /managed outreach lock requires review/);
   assert.equal(readFileSync(join(quarantined.state, "calls.log"), "utf8"), "");
 
-  const correctOwner = setup();
-  const valid = await run(correctOwner, args, { ...managed, HOME: correctOwner.dir });
+  const correctOwner = setup({ lockOwner: null });
+  const env = { ...managed, HOME: correctOwner.dir };
+  const acquired = await run(correctOwner, ["lock-acquire-new", RUN], env, { owner: null });
+  assert.equal(acquired.code, 0, acquired.err);
+  assert.match(acquired.out, /lock=acquired/);
+  assert.equal(readFileSync(join(correctOwner.lock, "standalone_review_required"), "utf8"), RUN + "\n");
+  const valid = await run(correctOwner, args, env);
   assert.equal(valid.code, 2);
   assert.match(valid.err, /usage: douyin-phone-adb.*private-message-send/);
   assert.equal(readFileSync(join(correctOwner.state, "calls.log"), "utf8"), "");
