@@ -144,3 +144,32 @@ test('M4 转发订单与旧入口争用同一把锁，租约失效后两个入�
   assert.equal(order.id,f.rows[0].record_id);
  }finally{release();f.clean();}
 });
+
+test('受管永久预留不能从旧入口用 v1 回执写回',async()=>{
+ const f=fakeOriginalOrders();
+ try{
+  const managed={...f.deps,managedOutreach:true};
+  const [order]=await queueRequest({...f.input,op:'claim_outreach'},managed);
+  const prepare={...f.input,op:'prepare_outreach',id:order.id,script_id:order.script_id,script_version:order.script_version,
+   message_sha256:f.digest,target_douyin_id:order.douyin_id,profile_url:order.profile_url};
+  await assert.rejects(queueRequest(prepare,f.deps),/首次发送许可证/);
+  await queueRequest(prepare,managed);
+  const raw_evidence=Object.fromEntries(Object.entries({
+   typed:'typed.xml',sent:'sent.xml',risk:'risk.xml',send_foreground:'send-foreground.txt',risk_foreground:'risk-foreground.txt',
+  }).map(([key,suffix])=>[key,{file:f.input.run+'-a2-dm-1-'+suffix,sha256:'a'.repeat(64)}]));
+  const receipt={version:1,line:f.input.line,run:f.input.run,id:order.id,source_commit:f.source,profile:f.input.profile,
+   sender_douyin_id:f.input.sender_douyin_id,target_douyin_id:order.douyin_id,script_id:order.script_id,
+   script_version:order.script_version,profile_url:order.profile_url,message_sha256:f.digest,message_delta_verified:true,
+   delivery_verified:false,outcome:'sent',outreach_mode:'exact',outreach_scope:f.input.outreach_scope,
+   company_config:{company_id:f.input.outreach_scope.company_id},raw_evidence};
+  const write={...f.input,op:'write_outreach',id:order.id,receipt};
+  await assert.rejects(queueRequest(write,f.deps),/永久预留不符/);
+  assert.equal(f.rows[0].fields['状态'],'触达中');
+  receipt.version=2;
+  raw_evidence.before_tap={file:f.input.run+'-a2-dm-1-before-tap.xml',sha256:'a'.repeat(64)};
+  await assert.rejects(queueRequest(write,f.deps),/入口版本不符/);
+  await queueRequest(write,managed);
+  assert.equal(f.rows[0].fields['状态'],'已触达');
+  assert.equal((await queueRequest({...write,op:'outreach_readback'},managed)).verified,true);
+ }finally{f.clean();}
+});

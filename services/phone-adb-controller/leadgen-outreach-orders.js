@@ -68,7 +68,6 @@ async function orderClient(route,{env=process.env,fetcher=fetch,read=fs.readFile
   async put(id,fields){if(!recordId(id))throw Error('触达原订单ID无效');await api(base+'/'+id,{method:'PUT',body:JSON.stringify({fields})});}
  };
 }
-function marker(kind,run,source){return `[104 ${kind}:${run}:${source}]`;}
 function receiptValid(input,line,source){const r=input.receipt;
  if(!r||![1,2].includes(r.version)||r.line!==line||r.run!==input.run||r.id!==input.id||r.source_commit!==source||!recordId(r.id)||!validId(r.profile)||!validId(r.sender_douyin_id)||!validId(r.target_douyin_id)||!r.script_id||!['A1','A2','B'].includes(r.script_version)||!/^https:\/\/(?:v|www)\.douyin\.com\/[A-Za-z0-9._/-]+$/.test(r.profile_url||'')||!/^[a-f0-9]{64}$/.test(r.message_sha256||'')||r.message_delta_verified!==true||r.delivery_verified!==false||!['sent','restricted','rate_limited'].includes(r.outcome))throw Error('触达本轮原始证明缺失或不符');
  if(resolveOutreachMode(r.outreach_mode,r.outreach_scope)==='exact')validateOutreachScope(r.outreach_scope,{record_id:r.id,line_key:line,run_tag:r.run,profile:r.profile,target_douyin_id:r.target_douyin_id,company_id:r.company_config?.company_id});
@@ -78,14 +77,18 @@ function receiptValid(input,line,source){const r=input.receipt;
   const f=r.raw_evidence?.[key];if(f?.file!==input.run+'-a2-dm-1-'+suffix||!/^[a-f0-9]{64}$/.test(f.sha256||''))throw Error('触达原始证明不完整');
  }return r;
 }
-async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,lock=withOrderLock,eligibleOrders,pool,freezeCompanyConfig,reviewPolicy,authorizeWrite}={}){
+async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,lock=withOrderLock,eligibleOrders,pool,freezeCompanyConfig,reviewPolicy,authorizeWrite,managedOutreach=false}={}){
  const route=routeOf(input.line),run=input.run;
+ const receiptVersion=managedOutreach?2:1;
+ // Keep the established prefix so the legacy stale-order guard protects both forms.
+ const marker=kind=>`[104 ${kind}:${run}:${sourceCommit}]`+(managedOutreach?' [managed-v2]':'');
  if(!/^[a-zA-Z0-9_-]{1,64}$/.test(run||'')||!/^[a-f0-9]{40}$/.test(sourceCommit||''))throw Error('触达正式运行来源证明缺失');
  if(input.op==='claim_outreach')sender(route,input.profile,input.sender_douyin_id);
  const mode=['claim_outreach','prepare_outreach'].includes(input.op)?resolveOutreachMode(input.outreach_mode,input.outreach_scope):null;
  const scope=mode==='exact'
   ?validateOutreachScope(input.outreach_scope,{run_tag:run,profile:input.profile,line_key:route.key,...(input.op==='prepare_outreach'?{record_id:input.id,target_douyin_id:input.target_douyin_id}:{})}):null;
- if(['write_outreach','outreach_readback'].includes(input.op))receiptValid(input,route.key,sourceCommit);
+ const receipt=['write_outreach','outreach_readback'].includes(input.op)?receiptValid(input,route.key,sourceCommit):undefined;
+ if(receipt&&receipt.version!==receiptVersion)throw Error('触达回执与原订单入口版本不符');
  if(input.op!=='claim_outreach'&&!recordId(input.id))throw Error('触达原订单ID无效');
  const api=client||await orderClient(route);
  const put=async(id,fields)=>{if(authorizeWrite)await authorizeWrite();return api.put(id,fields);};
@@ -105,14 +108,14 @@ async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,
    rows.sort((a,b)=>(Number(b.fields['重复命中次数'])||0)-(Number(a.fields['重复命中次数'])||0)||lib.gradeRank(lib.leadGrade(a.fields))-lib.gradeRank(lib.leadGrade(b.fields)));
    if(!rows.length)return [];
    const pick=rows[0],lead=lib.extractLead(pick.fields);
-   const fields={'状态':'触达中','话术ID':p.template.id,'话术版本':p.template.version,'话术内容':p.template.message,'实际分发号':input.profile+'('+input.sender_douyin_id+')','回复结果':marker('claim',run,sourceCommit)};
+   const fields={'状态':'触达中','话术ID':p.template.id,'话术版本':p.template.version,'话术内容':p.template.message,'实际分发号':input.profile+'('+input.sender_douyin_id+')','回复结果':marker('claim')};
    await put(pick.record_id,fields);const back=await api.get(pick.record_id);
    if(!back||Object.entries(fields).some(([key,v])=>txt(back.fields?.[key])!==v))throw Error('触达原订单预写读回不符');
    return [{id:pick.record_id,line_key:route.key,douyin_id:lead.dyid,profile_url:lead.profileUrl,sender_douyin_id:input.sender_douyin_id,script_id:p.template.id,script_version:p.template.version,message:p.template.message}];
   }
   const row=await api.get(input.id),f=row?.fields||{},reply=txt(f['回复结果']);
   if(input.op==='release_outreach'){
-   if(txt(f['状态'])==='触达中'&&reply===marker('claim',run,sourceCommit)){await put(input.id,{'状态':'待触达','回复结果':'[104 清场释放未准备订单:'+run+']'});return {released:1};}
+   if(txt(f['状态'])==='触达中'&&reply===marker('claim')){await put(input.id,{'状态':'待触达','回复结果':'[104 清场释放未准备订单:'+run+']'});return {released:1};}
    return {released:0};
   }
   if(input.op==='prepare_outreach'){
@@ -122,26 +125,26 @@ async function outreachRequest(input,{sourceCommit,client,policy=outreachPolicy,
      :await require('./leadgen-outreach-bridge.js').reviewPreparedOrder(route,row,{pool,run,scope,freezeCompanyConfig,reviewPolicy});
    if(!policyReady)throw Error('POLICY_PREPARE_NOT_VERIFIED');
    const same=fields=>txt(fields['状态'])==='触达中'&&txt(fields['实际分发号'])===input.profile+'('+input.sender_douyin_id+')'&&txt(fields['话术ID'])===input.script_id&&txt(fields['话术版本'])===input.script_version&&hash(txt(fields['话术内容']))===input.message_sha256&&lib.extractLead(fields).dyid.toLowerCase()===String(input.target_douyin_id||'').toLowerCase()&&lib.extractLead(fields).profileUrl===input.profile_url;
-   if(reply!==marker('claim',run,sourceCommit)||!same(f))throw Error('触达无首次发送许可证或订单已变化');
+   if(reply!==marker('claim')||!same(f))throw Error('触达无首次发送许可证或订单已变化');
    if(pool){
     const settings=await readOutreachSettings(pool,route.key);
     assertOutreachWindow(settings);
     if(settings&&(!Number.isSafeInteger(input.previous_attempts)||input.previous_attempts<0||input.previous_attempts>=settings.daily_cap))throw Error('OUTREACH_DAILY_CAP_OR_COUNT_INVALID');
    }
-   const prepared=marker('prepared',run,sourceCommit);await put(input.id,{'回复结果':prepared});const back=await api.get(input.id);
+   const prepared=marker('prepared');await put(input.id,{'回复结果':prepared});const back=await api.get(input.id);
    if(txt(back?.fields?.['回复结果'])!==prepared||!same(back?.fields||{}))throw Error('触达永久预留回执未知');
    return {prepared:true,order:{id:input.id}};
   }
-  const receipt=receiptValid(input,route.key,sourceCommit);
+  if(!receipt)throw Error('触达未知原订单操作');
   const identity=txt(f['实际分发号'])===receipt.profile+'('+receipt.sender_douyin_id+')'&&lib.extractLead(f).dyid.toLowerCase()===receipt.target_douyin_id.toLowerCase()&&lib.extractLead(f).profileUrl===receipt.profile_url&&txt(f['话术ID'])===receipt.script_id&&txt(f['话术版本'])===receipt.script_version&&hash(txt(f['话术内容']))===receipt.message_sha256;
-  const final=marker(receipt.outcome,run,sourceCommit)+' '+receipt.message_sha256+' 送达未证';
+  const final=marker(receipt.outcome)+' '+receipt.message_sha256+' 送达未证';
   const expected={'状态':receipt.outcome==='sent'?'已触达':'触达受阻','发送状态':receipt.outcome==='sent'?'已发送':'发送失败','成功触达':receipt.outcome==='sent'?'待确认':'否','回复结果':final};
   if(input.op==='write_outreach'){
-   if(reply!==marker('prepared',run,sourceCommit)||!identity)throw Error('触达写回与原订单永久预留不符');
+   if(reply!==marker('prepared')||!identity)throw Error('触达写回与原订单永久预留不符');
    await put(input.id,{...expected,'触达时间':new Date(Date.now()+8*3600e3).toISOString().replace('T',' ').slice(0,16)+'(UTC+8)'});return {written:true,id:input.id};
   }
-  if(input.op==='outreach_readback'){const verified=identity&&Object.entries(expected).every(([k,v])=>txt(f[k])===v);return {verified,failures:verified?0:1};}
-  throw Error('触达未知原订单操作');
+  const verified=identity&&Object.entries(expected).every(([k,v])=>txt(f[k])===v);
+  return {verified,failures:verified?0:1};
  });
 }
 module.exports={outreachPolicy,outreachRequest,withOrderLock,receiptValid,orderClient};

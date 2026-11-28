@@ -86,7 +86,7 @@ export async function handleRpc(input, deps = {}) {
       pool=getPool();
       await verifyPublicDomainCompanyBinding({company:relayedOutreach.company,scope:relayedOutreach,pool,runTag:relayedOutreach.run_tag});
     }
-    if(input.kind==='outreach'){pool??=deps.pool||getPool();return {ok:true,result:await require('./leadgen-outreach-orders.js').outreachRequest(input.request,{sourceCommit:input.source.commit,pool,authorizeWrite})};}
+    if(input.kind==='outreach'){pool??=deps.pool||getPool();return {ok:true,result:await require('./leadgen-outreach-orders.js').outreachRequest(input.request,{sourceCommit:input.source.commit,pool,authorizeWrite,managedOutreach:isPublic||Boolean(relayedOutreach)})};}
     if(input.kind==='outreach_policy'){pool=deps.pool||getPool();return {ok:true,result:await require('./leadgen-outreach-orders.js').outreachPolicy(input,{pool})};}
     if(input.kind==='resolve_share_link')return {ok:true,result:await resolveCopiedShareLink(input.url,{execute:deps.resolveExec||exec})};
     if(['activity_skill','activity_skill_authority','activity_skill_stop'].includes(input.kind)){
