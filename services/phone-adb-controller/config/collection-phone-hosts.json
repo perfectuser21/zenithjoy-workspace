@@ -162,7 +162,8 @@
       },
       "workflow_keys": [
         "douyin_video_discovery",
-        "douyin_video_processing"
+        "douyin_video_processing",
+        "douyin_lead_outreach"
       ]
     },
     {

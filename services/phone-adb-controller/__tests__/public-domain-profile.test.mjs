@@ -252,7 +252,7 @@ test('104 standalone profile requires an explicitly registered USB sender identi
   };
   x.standaloneSkill={name:'douyin-leadgen-direct',path:'skill/douyin-leadgen-direct/SKILL.md',sha256:'b'.repeat(64),source_commit:'c'.repeat(40),version:'0.1.0'};
   delete x.commander;
-  register([flow]);
+  register(row.workflow_keys);
   const {profile}=buildStandaloneSkillProfile(x),cfg=profile.domain_adapter.config;
   assert.equal(cfg.resources.machine,'xian-mac-m4');
   assert.equal(cfg.snapshot.outreach_phone_scope.policy.transport,'usb');
