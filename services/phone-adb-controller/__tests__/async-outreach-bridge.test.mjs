@@ -498,6 +498,6 @@ test('104 resolves one committed delivery into exact input without claiming or m
   profile:{domain_adapter:{config:{workflow_key:'douyin_lead_outreach',primary_host:'codex-exec-v1',resources,company:policySnapshot}}},
   identity:{machine_id:'mmv',input:{order_id:row.feishu_record_id,run_tag:'contact104',profile:'legacy',serial:'PHONE1',line:'jinuo',
     outreach_scope:{...resolved,target_douyin_id:'another'}}},
- },{pool}),/PUBLIC_DOMAIN_OUTREACH_ORDER/);
+ },{pool,resolveConfirmedOutreachScope:bridge.resolveConfirmedOutreachScope}),/PUBLIC_DOMAIN_OUTREACH_ORDER/);
 
 });

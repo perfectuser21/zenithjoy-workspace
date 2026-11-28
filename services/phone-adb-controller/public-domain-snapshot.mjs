@@ -1,4 +1,3 @@
-import outreachBridge from './leadgen-outreach-bridge.js';
 import outreachScope from './leadgen-outreach-scope.js';
 import {freezePhonePeerSsh} from './official-phone-peer-transport.mjs';
 import {validatePhoneExecution} from './official-phone-execution.mjs';
@@ -81,13 +80,13 @@ export function freezeStandaloneSkillFiles({source,runDirectory,files,activitySk
  for(const {relative,bytes}of entries){const name='skill/'+relative,dest=join(runDirectory,name);mkdirSync(dirname(dest),{recursive:true,mode:0o700});privateWrite(dest,bytes);files[name]=hash(bytes);}
  if(plan)return {playbook:plan.playbook,manifest:plan.manifest,activities:plan.activities};
 }
-export async function prepareStandaloneOutreachSnapshot(options,{pool}){
+export async function prepareStandaloneOutreachSnapshot(options,{pool,resolveConfirmedOutreachScope}){
  const cfg=options.profile.domain_adapter.config;
  const identity=options.identity,input=identity?.input,resources=cfg.resources;
  if(cfg.workflow_key!=='douyin_lead_outreach'||cfg.primary_host!=='codex-exec-v1'||!input
   ||typeof input.order_id!=='string'||resources.machine!==identity.machine_id
   ||input.profile!==resources.profile||input.serial!==resources.serial||input.line!==resources.line)fail('OUTREACH_ORDER');
- const scope=await outreachBridge.resolveConfirmedOutreachScope(pool,{
+ const scope=await resolveConfirmedOutreachScope(pool,{
   line:resources.line,order_id:input.order_id,run:input.run_tag,profile:resources.profile,
   serial:resources.serial,company:cfg.company,
  });
