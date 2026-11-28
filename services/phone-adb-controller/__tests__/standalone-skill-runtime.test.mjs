@@ -517,3 +517,26 @@ test('104 uses the shared guarded host for read-only preflight and withholds sen
   assert.equal(cleanup.local_released,true);
  }finally{f.cleanup();}
 });
+
+test('only the managed 104 phone provider can request the guarded private-message CLI', async()=>{
+ const {createStandalonePhoneProvider}=await import('../standalone-skill-runtime.mjs');
+ const base=fixture(),calls=[];
+ const execute=async(_path,args,{env})=>{
+  calls.push({args,marker:env.DOUYIN_MANAGED_OUTREACH});
+  return {code:0,stdout:''};
+ };
+ const invoke=createStandalonePhoneProvider({...base,environment:{DOUYIN_MANAGED_OUTREACH:'1'},execute});
+ const call={profile:base.frozen.agent_input.profile,owner:base.frozen.agent_input.run_tag,args:[]};
+ await assert.rejects(invoke({...call,command:'private-message-send'}),/STANDALONE_NATIVE_SCOPE/);
+ assert.deepEqual(calls,[]);
+ const outreach={...base,frozen:{...base.frozen,agent_input:{...base.frozen.agent_input,workflow_key:'douyin_lead_outreach'}}};
+ const send=createStandalonePhoneProvider({...outreach,execute});
+ await send({...call,command:'private-message-send'});
+ assert.equal(calls[0].marker,'1');
+ assert.deepEqual(calls[0].args.slice(2,5),['--lock-owner',call.owner,'private-message-send']);
+ await invoke({...call,command:'close-app'});
+ assert.equal(calls[1].marker,undefined);
+ const cleanup=createStandalonePhoneProvider({...outreach,execute,isCleanup:()=>true});
+ await assert.rejects(cleanup({...call,command:'private-message-send'}),/STANDALONE_NATIVE_SCOPE/);
+ assert.equal(calls.length,2);
+});

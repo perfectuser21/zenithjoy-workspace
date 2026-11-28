@@ -88,6 +88,7 @@ export function createOfficialCliClosure({root,env,frozen,binding,taskId,assertA
    delete clean.WFR_COLLECTION_PARENT_EPOCH;
    delete clean.DOUYIN_MANAGED_VIDEO_OPEN;
    delete clean.DOUYIN_MANAGED_CURRENT_VIDEO_LINK;
+   delete clean.DOUYIN_MANAGED_OUTREACH;
    if(clean.DOUYIN_PHONE_LOCK_TEST_MODE==='1')throw fail('TEST_ENV');
    if(!Number.isFinite(options.timeoutMs??180000)||(options.timeoutMs??180000)<=0)throw fail('DEADLINE');
    clean.PYTHONNOUSERSITE='1';clean.PYTHONSAFEPATH='1';

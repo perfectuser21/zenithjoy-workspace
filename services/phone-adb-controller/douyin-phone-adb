@@ -4780,9 +4780,15 @@ fi
 
 # 独立任务（只读及带精确 owner 的 swipe）：在同一flock内检查原owner并执行整个命令，锁操作不能插队。
 # media-push / text-input / tap 类命令也用 --lock-owner 声明调用方 run，但只做持锁核对(require_held_lock)，不走 guard 包装。
+if [[ "$command" == private-message-send && "${DOUYIN_MANAGED_OUTREACH:-}" == 1 ]]; then
+  [[ -n "$LOCK_OWNER" ]] || die 'managed outreach requires exact lock owner'
+fi
 if [[ -n "$LOCK_OWNER" && "$command" != (media-push|text-input|tap|tap-snapshot|tap-evidence|locate-tap) ]]; then
   case "$command" in
     commenter-profile-card-link|commenter-identity|open-comments|open-app|account-current|account-visual-tap|snapshot-evidence|ui-evidence|close-app|return-safe-desktop|current-video-link|record-start|record-status|record-stop|record-extract-audio|native-audio-evidence|swipe|preflight|foreground|status|evidence-bundle|open-search|search-video-tab|search-time-layer|search-video-cards|open-video|back-to-results|on-search-results|detail-restored|back-evidence) ;;
+    private-message-send)
+      [[ "${DOUYIN_MANAGED_OUTREACH:-}" == 1 ]] || die 'required lock owner is unsupported for this command'
+      ;;
     *) die 'required lock owner is unsupported for this command';;
   esac
   source "${0:A:h}/phone-lock-lib.sh"
@@ -4792,6 +4798,9 @@ if [[ -n "$LOCK_OWNER" && "$command" != (media-push|text-input|tap|tap-snapshot|
   fi
   "$PYTHON_BIN" "$PHONE_LOCK_HELPER" guard-check "$LOCK_ROOT/${SERIAL}.guard" || die 'guard ownership could not be verified'
   "$PYTHON_BIN" "$PHONE_LOCK_HELPER" owner-check "$LOCK_DIR/owner" "$LOCK_OWNER" || die 'required lock owner does not match current lock'
+  if [[ "$command" == private-message-send ]] && lock_requires_review; then
+    die 'managed outreach lock requires review'
+  fi
   _owner_age="$(lock_age)"
   [[ "$_owner_age" == <-> ]] && (( _owner_age + 1000 < LOCK_TTL_SECONDS )) || die 'lock lease budget is insufficient'
 fi
@@ -5174,8 +5183,9 @@ case "$command" in
   private-message-send)
     [[ "$#" == 5 || "$#" == 6 ]] || die "usage: douyin-phone-adb --profile PROFILE private-message-send SENDER_DOUYIN_ID TARGET_DOUYIN_ID MESSAGE_B64 EVIDENCE_ID [PROFILE_URL]"
     check_target
-    # 私信不带 --lock-owner：持有者取本机锁 owner（读不到报 unknown），由 Brain 判是否关联 Brain 任务
-    pm_owner="unknown"; [[ -r "$LOCK_DIR/owner" ]] && pm_owner="$(<"$LOCK_DIR/owner")"
+    # 受管入口已用 guard 核对精确 owner。旧调用沿用本机锁归因。
+    pm_owner="${LOCK_OWNER:-unknown}"
+    if [[ -z "$LOCK_OWNER" && -r "$LOCK_DIR/owner" ]]; then pm_owner="$(<"$LOCK_DIR/owner")"; fi
     bypass_report phone_outward "$SERIAL" "${pm_owner:-unknown}" dm private-message-send
     send_private_message "$2" "$3" "$4" "$5" "${6:-}"
     ;;

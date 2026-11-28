@@ -49,6 +49,8 @@ export function createStandalonePhoneProvider({root,environment,frozen,execute=e
   const resolveLink=requestsAtomicVideoLink({command,args});
   const managedCollection=playback==='continuous_identity'&&fixed.workflow_key==='douyin_video_processing';
   if(resolveLink&&(!managedCollection||isCleanup()))fail('SCOPE');
+  const managedOutreach=command==='private-message-send';
+  if(managedOutreach&&(fixed.workflow_key!=='douyin_lead_outreach'||isCleanup()))fail('SCOPE');
   const call=async(op,values=[])=>{
    const cleanup=isCleanup(),phaseDeadline=frozen.standalone_skill?.[cleanup?'cleanup_deadline_ms':'deadline_ms'];
    if(beforeCommand)await beforeCommand(cleanup);
@@ -56,10 +58,12 @@ export function createStandalonePhoneProvider({root,environment,frozen,execute=e
    const remaining=phaseDeadline===undefined?limit:phaseDeadline-Date.now();
    if(remaining<=0)fail(cleanup?'CLEANUP_DEADLINE':'WORK_DEADLINE');
    let env=environment;
-   if(Object.hasOwn(env,'DOUYIN_MANAGED_CURRENT_VIDEO_LINK')){
+   if(Object.hasOwn(env,'DOUYIN_MANAGED_CURRENT_VIDEO_LINK')||Object.hasOwn(env,'DOUYIN_MANAGED_OUTREACH')){
     env={...env};
     delete env.DOUYIN_MANAGED_CURRENT_VIDEO_LINK;
+    delete env.DOUYIN_MANAGED_OUTREACH;
    }
+   if(managedOutreach)env={...env,DOUYIN_MANAGED_OUTREACH:'1'};
    if(managedCollection){
     if(op==='open-video')env={...env,DOUYIN_DETAIL_PLAYBACK:playback};
     if(op==='current-video-link'||resolveLink)env={...env,DOUYIN_DETAIL_PLAYBACK:playback,DOUYIN_MANAGED_CURRENT_VIDEO_LINK:'1'};
