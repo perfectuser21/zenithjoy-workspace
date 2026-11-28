@@ -168,7 +168,19 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
  if(!collection&&!outreach&&scope.workflow_key!=='douyin_video_discovery')fail('DIRECTORY');
  const phoneScope=outreach?frozen.outreach_phone_scope:collection?frozen.collection_phone_scope:frozen.discovery_phone_scope;
  const env={...environment,WF_HOME:root,WF_DEPLOYMENT_ROOT:root,WFR_RUN_DIR:dir,WF_BRAIN_TASK_ID:identity.task_id,WFR_RUN_ID:identity.run_id,WFR_TAG:scope.run_tag,WFR_ATTEMPT:'a1',P:scope.profile,SERIAL:scope.serial,LEADGEN_LINE:scope.line,LEADGEN_EXECUTION_MODE:'agent',WF_BRAIN_WORKFLOW:scope.workflow_key,
-  WF_RUN_START_TS:String(scope.run_start_ts),WF_RUN_MAX_SECONDS:String(scope.run_max_seconds),DOUYIN_PHONE_ADB:join(root,'douyin-phone-adb'),ZJ_ADB_HOST_CONFIG:phoneScope.policy_binding.policy_path,ADB_SERVER_SOCKET:phoneScope.policy.endpoint,DOUYIN_ADB_PORT:String(phoneScope.policy.port??phoneScope.policy.endpoint.split(':').at(-1)),LEADGEN_MMV_DEVICE_RUNTIME:'1',ZJ_EXTERNAL_LEDGER:join(dir,'external-interactions.jsonl')};
+  WF_RUN_START_TS:String(scope.run_start_ts),WF_RUN_MAX_SECONDS:String(scope.run_max_seconds),DOUYIN_PHONE_ADB:join(root,'douyin-phone-adb'),ADB_SERVER_SOCKET:phoneScope.policy.endpoint,DOUYIN_ADB_PORT:String(phoneScope.policy.port??phoneScope.policy.endpoint.split(':').at(-1)),ZJ_EXTERNAL_LEDGER:join(dir,'external-interactions.jsonl')};
+ const localUsb=phoneScope.target==='xian-m4'&&phoneScope.policy.schema_version===1
+  &&phoneScope.policy.host_id==='xian-m4'&&phoneScope.policy.transport==='usb';
+ if(localUsb){
+  if(identity.machine_id!=='xian-mac-m4')fail('PHONE_ROUTE');
+  delete env.ZJ_ADB_HOST_CONFIG;
+  delete env.LEADGEN_MMV_DEVICE_RUNTIME;
+ }else{
+  const policyPath=phoneScope.policy_binding?.policy_path;
+  if(typeof policyPath!=='string'||!policyPath)fail('PHONE_ROUTE');
+  env.ZJ_ADB_HOST_CONFIG=policyPath;
+  env.LEADGEN_MMV_DEVICE_RUNTIME='1';
+ }
  if(env.BRAIN_INTERNAL_TOKEN!==process.env.BRAIN_INTERNAL_TOKEN)fail('CREDENTIAL_CONTEXT');
  await (dependencies.bootstrap??verifyStandaloneBootstrap)({frozen,scope});
  if(present(join(dir,'standalone-host-started.json')))fail('HOST_ALREADY_STARTED');

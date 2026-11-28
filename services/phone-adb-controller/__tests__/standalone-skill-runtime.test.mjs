@@ -577,3 +577,31 @@ test('only the managed 104 phone provider can request the guarded private-messag
  await assert.rejects(cleanup({...call,command:'private-message-send'}),/STANDALONE_NATIVE_SCOPE/);
  assert.equal(calls.length,2);
 });
+
+test('registered M4 USB startup uses its frozen endpoint without a cloud fence binding',async()=>{
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
+ const {digest}=await import('../runtime-definition.mjs');
+ const f=await runtimeFixture();
+ try{
+  const spec=f.frozen.discovery_phone_scope;
+  spec.target='xian-m4';
+  f.frozen.standalone_skill.machine_id='xian-mac-m4';
+  spec.policy={schema_version:1,endpoint:'tcp:127.0.0.1:5037',host_id:'xian-m4',transport:'usb'};
+  delete spec.policy_binding;
+  delete f.frozen.snapshot_sha256;
+  f.frozen.snapshot_sha256=digest(f.frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(f.frozen));
+  const startup=[];
+  f.dependencies.execute=async(cmd,args,{env})=>{
+   startup.push({endpoint:env.ADB_SERVER_SOCKET,mmv:env.LEADGEN_MMV_DEVICE_RUNTIME,policy:env.ZJ_ADB_HOST_CONFIG});
+   return f.execute(cmd,args);
+  };
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,environment:{
+   ...process.env,LEADGEN_MMV_DEVICE_RUNTIME:'1',ZJ_ADB_HOST_CONFIG:'/stale/cloud-policy.json',
+  },dependencies:f.dependencies});
+  const cleanup=await host.close();
+  assert.equal(cleanup.local_released,true);
+  assert.ok(startup.length>0);
+  for(const seen of startup)assert.deepEqual(seen,{endpoint:'tcp:127.0.0.1:5037',mmv:undefined,policy:undefined});
+ }finally{f.cleanup();}
+});
