@@ -148,7 +148,7 @@ test('父进程将 USB 静态序列请求绑定到核验过的 transport ID',{sk
  const {startCollectionLeafProducer}=await import('../collection-leaf-producer.mjs');
  const serial='USB-ONLY',port=f.policy.endpoint.split(':').at(-1);
  const proof={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint:f.policy.endpoint,
-  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64)};
+  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64),lease_version:'10'};
  const producer=await startCollectionLeafProducer({directory:f.dir,policy:f.policy,
   serial,deadlineMs:Date.now()+10000,env:{...process.env,LEAF_FIXTURE_CALLS:f.calls},
   parentUsbAdmission:true,assertAdmission:async()=>proof});
@@ -174,7 +174,7 @@ test('USB 真控制器经冻结 Python 代理把设备命令交给已核验的 t
  const registry=join(f.dir,'phone-profiles.tsv');
  writeFileSync(registry,'fixture\tNO-DEVICE\tdevice\t720\t1280\n',{mode:0o600});
  const proof={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint:f.policy.endpoint,
-  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64)};
+  usb_path:'1-2.1',transport_id:'42',daemon_sha256:'b'.repeat(64),lease_version:'10'};
  const producer=await startCollectionLeafProducer({directory:f.dir,policy:f.policy,
   serial,deadlineMs:Date.now()+15000,env:{...process.env,LEAF_FIXTURE_CALLS:f.calls},
   parentUsbAdmission:true,assertAdmission:async()=>proof});

@@ -578,7 +578,7 @@ test('only the managed 104 phone provider can request the guarded private-messag
  assert.equal(calls.length,2);
 });
 
-for(const replaced of [false,true])test(`registered M4 USB pins the starting transport (replaced=${replaced})`,async()=>{
+for(const changed of ['none','transport','lease'])test(`registered M4 USB pins transport and lease generation (changed=${changed})`,async()=>{
  const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
  const {digest}=await import('../runtime-definition.mjs');
  const f=await runtimeFixture();
@@ -596,11 +596,14 @@ for(const replaced of [false,true])test(`registered M4 USB pins the starting tra
   delete f.frozen.snapshot_sha256;
   f.frozen.snapshot_sha256=digest(f.frozen);
   f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(f.frozen));
-  let transport='42',admit;
+  let transport='42',leaseVersion='10',admit;
   const leaseFactory=f.dependencies.leaseFactory;
-  f.dependencies.leaseFactory=opts=>({...leaseFactory(opts),verifyHeld:async()=>({
-   locked_by:f.task,device_name:spec.serial,expires_at:new Date(Date.now()+60_000).toISOString(),
-  })});
+  f.dependencies.leaseFactory=opts=>{
+   assert.equal(opts.pinVersion,true);
+   return {...leaseFactory(opts),verifyHeld:async()=>({
+    locked_by:f.task,device_name:spec.serial,expires_at:new Date(Date.now()+60_000).toISOString(),lease_version:leaseVersion,
+   })};
+  };
   f.dependencies.captureUsbDaemon=()=>({pid:123,identity:'sandbox'});
   f.dependencies.verifyUsbDaemon=expected=>assert.equal(expected.pid,123);
   f.dependencies.readUsbInventory=async({operation,scope,readAuthority})=>{
@@ -624,13 +627,18 @@ for(const replaced of [false,true])test(`registered M4 USB pins the starting tra
    ...process.env,LEADGEN_MMV_DEVICE_RUNTIME:'1',ZJ_ADB_HOST_CONFIG:'/stale/cloud-policy.json',
   },dependencies:f.dependencies});
   assert.equal((await admit()).transport_id,'42');
-  if(replaced){
+  if(changed==='transport'){
    transport='43';
    await assert.rejects(admit(),/STANDALONE_NATIVE_USB_TRANSPORT_CHANGED/);
   }
+  if(changed==='lease'){
+   leaseVersion='11';
+   await assert.rejects(admit(),/STANDALONE_NATIVE_USB_LEASE_CHANGED/);
+  }
   const cleanup=await host.close();
-  assert.equal(cleanup.local_released,!replaced);
-  assert.equal(cleanup.native_return_unknown,replaced);
+  assert.equal(cleanup.local_released,changed==='none');
+  assert.equal(cleanup.central_released,changed==='none');
+  assert.equal(cleanup.native_return_unknown,changed!=='none');
   assert.ok(startup.length>0);
   const privatePolicy=f.path.join(f.dir,'usb-native-policy.json');
   for(const seen of startup)assert.deepEqual(seen,{endpoint:'tcp:127.0.0.1:5037',mmv:undefined,policy:privatePolicy,proxy:privatePolicy});

@@ -39,9 +39,10 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
  const usbIdentity=proof=>{
   if(proof?.protocol!=='standalone-usb-admission/v1'||proof.authorized!==true||proof.serial!==serial||
     proof.endpoint!==policy.endpoint||!/^[1-9]\d*$/.test(proof.transport_id||'')||
-    !/^[-0-9.]+$/.test(proof.usb_path||'')||!/^[a-f0-9]{64}$/.test(proof.daemon_sha256||''))
+    !/^[-0-9.]+$/.test(proof.usb_path||'')||!/^[a-f0-9]{64}$/.test(proof.daemon_sha256||'')||
+    typeof proof.lease_version!=='string'||!/^[1-9]\d{0,9}$/.test(proof.lease_version))
    throw Error('COLLECTION_LEAF_USB_IDENTITY');
-  return JSON.stringify([proof.transport_id,proof.usb_path,proof.daemon_sha256]);
+  return JSON.stringify([proof.transport_id,proof.usb_path,proof.daemon_sha256,proof.lease_version]);
  };
  const epochIdentity=proof=>{
   if(proof?.protocol!=='device-epoch-fence-admission/v1'||proof.authorized!==true||proof.serial!==serial||proof.endpoint!==policy.endpoint||proof.instance_id!==policy.instance_id)throw Error('COLLECTION_LEAF_DEVICE_IDENTITY');

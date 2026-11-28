@@ -237,8 +237,10 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
   const central=await lease.verifyHeld();
   checkHost(cleanup);
   const validLease=c=>c?.device_name===serial&&c.locked_by===identity.task_id
+   &&typeof c.lease_version==='string'&&/^[1-9]\d{0,9}$/.test(c.lease_version)
    &&Date.parse(c.expires_at)>Date.now()+1000;
   if(!validLease(central))fail('USB_CENTRAL');
+  if(usbTransport&&usbTransport.lease_version!==central.lease_version)fail('USB_LEASE_CHANGED');
   if(!usbDaemon){
    const relative='config/collection-phone-hosts.json',policyPath=join(root,relative);
    const raw=readFileSync(policyPath),expected=frozen.files['runtime/'+relative];
@@ -259,7 +261,9 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
     return {scope:target,authorized_action:'inventory',lease_until:central.expires_at};
    }});
   checkHost(cleanup);
-  if(!validLease(await lease.verifyHeld()))fail('USB_CENTRAL');
+  const rechecked=await lease.verifyHeld();
+  if(!validLease(rechecked))fail('USB_CENTRAL');
+  if(rechecked.lease_version!==central.lease_version)fail('USB_LEASE_CHANGED');
   checkHost(cleanup);verifyDaemon(usbDaemon);
   if(result.wire_complete!==true||result.socket_closed!==true||result.peer_eof!==true||result.pending!==0)fail('USB_INVENTORY');
   const rows=parseDeviceInventory(result.response).filter(row=>row.serial===serial);
@@ -268,7 +272,7 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
   const paths=properties.filter(v=>/^usb:[-0-9.]+$/.test(v));
   if(rows.length!==1||rows[0].state!=='device'||ids.length!==1||paths.length!==1)fail('USB_TRANSPORT');
   const current={protocol:'standalone-usb-admission/v1',authorized:true,serial,endpoint,
-   transport_id:ids[0].slice(13),usb_path:paths[0].slice(4),daemon_sha256:digest(usbDaemon)};
+   transport_id:ids[0].slice(13),usb_path:paths[0].slice(4),daemon_sha256:digest(usbDaemon),lease_version:central.lease_version};
   if(usbTransport&&digest(usbTransport)!==digest(current))fail('USB_TRANSPORT_CHANGED');
   usbTransport??=current;
   return usbTransport;
@@ -360,7 +364,7 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
   })().catch(error=>{if(!unknown)revoke('CLOSE_UNKNOWN');throw error;});
  };
  try{
-  lease=(dependencies.leaseFactory??createCentralDeviceLease)({brainUrl:env.BRAIN_URL||'http://127.0.0.1:5221',token:env.BRAIN_INTERNAL_TOKEN,deviceName:scope.serial,taskId:identity.task_id,runId:identity.run_id,runSeconds:scope.run_max_seconds});
+  lease=(dependencies.leaseFactory??createCentralDeviceLease)({brainUrl:env.BRAIN_URL||'http://127.0.0.1:5221',token:env.BRAIN_INTERNAL_TOKEN,deviceName:scope.serial,taskId:identity.task_id,runId:identity.run_id,runSeconds:scope.run_max_seconds,pinVersion:localUsb});
   writeFileSync(join(dir,'standalone-host-started.json'),JSON.stringify({task_id:identity.task_id,run_id:identity.run_id,pid:process.pid,started_at:new Date().toISOString()}),{flag:'wx',mode:0o600});
   centralAttempted=true;await lease.acquire();centralHeld=true;
   const acquireStartedAt=Date.now();
