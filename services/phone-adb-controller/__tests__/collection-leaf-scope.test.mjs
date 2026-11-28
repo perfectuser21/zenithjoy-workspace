@@ -201,7 +201,18 @@ test('USB 真控制器经冻结 Python 代理把设备命令交给已核验的 t
  }finally{await producer.close();}
 });
 
-for(const failure of ['none','daemon-replaced','lease-replaced','lease-expired','socket-lost','return-lost'])test('USB 点击在已绑定的连接上执行 '+failure,{skip:process.platform!=='darwin'},async t=>{
+const usbWireCases=[
+ ...['none','daemon-replaced','lease-replaced','lease-expired','socket-lost','return-lost'].map(failure=>({name:'点击',failure,args:['input','tap','120','320'],command:'input tap 120 320'})),
+ ...[
+  {name:'输入法启用',args:['ime','enable','com.android.adbkeyboard/.AdbIME'],command:'ime enable com.android.adbkeyboard/.AdbIME'},
+  {name:'输入法切换',args:['ime','set','com.android.adbkeyboard/.AdbIME'],command:'ime set com.android.adbkeyboard/.AdbIME'},
+  {name:'清空输入',args:['am','broadcast','-a','ADB_CLEAR_TEXT'],command:'am broadcast -a ADB_CLEAR_TEXT'},
+  {name:'正文输入',args:['am','broadcast','-a','ADB_INPUT_B64','--es','msg','dGVzdA=='],command:'am broadcast -a ADB_INPUT_B64 --es msg dGVzdA=='},
+  {name:'页面跳转',args:['am','start','-a','android.intent.action.VIEW','-d','https://example.net/path?a=1&b=2'],command:"am start -a android.intent.action.VIEW -d 'https://example.net/path?a=1&b=2'"},
+ ].flatMap(action=>['none','daemon-replaced'].map(failure=>({...action,failure}))),
+];
+for(const {name,failure,args,command} of usbWireCases)test('USB '+name+'在已绑定的连接上执行 '+failure,{skip:process.platform!=='darwin'},async t=>{
+ const service='shell,v2,raw:'+command;
  const requests=[];let connections=0,checks=0;
  const f=await fixture(t,socket=>{
   connections++;
@@ -217,7 +228,7 @@ for(const failure of ['none','daemon-replaced','lease-replaced','lease-expired',
     if(request==='host:transport-id:42'){
      if(failure==='socket-lost'){socket.destroy();return;}
      socket.write('OKAY');
-    }else if(request==='shell,v2,raw:input tap 120 320'){
+    }else if(request===service){
      if(failure==='return-lost'){socket.end('OKAY');return;}
      socket.end(Buffer.concat([Buffer.from('OKAY'),Buffer.from([3,1,0,0,0,0])]));
     }else socket.destroy();
@@ -245,17 +256,17 @@ for(const failure of ['none','daemon-replaced','lease-replaced','lease-expired',
    peer.on('data',chunk=>data+=chunk);
    peer.on('end',()=>resolve(JSON.parse(data)));
    peer.on('connect',()=>peer.end(JSON.stringify({nonce:producer.env.WFR_COLLECTION_LEAF_NONCE,
-    argv:['-H','127.0.0.1','-P',port,'-s',serial,'shell','input','tap','120','320']})));
+    argv:['-H','127.0.0.1','-P',port,'-s',serial,'shell',...args]})));
   });
-  assert.ok(!existsSync(f.calls),'旧 adb CLI 不能在新连接上执行点击');
+  assert.ok(!existsSync(f.calls),'旧 adb CLI 不能在新连接上执行受保护的命令');
   assert.equal(connections,1,'发生断线也使用单一连接');
   if(failure==='none'){
    assert.equal(result.code,0);
-   assert.deepEqual(requests,['host:transport-id:42','shell,v2,raw:input tap 120 320']);
+   assert.deepEqual(requests,['host:transport-id:42',service]);
    assert.equal((await producer.seal()).requests_returned,true);
   }else{
    assert.equal(result.ok,false);
-   assert.deepEqual(requests,failure==='return-lost'?['host:transport-id:42','shell,v2,raw:input tap 120 320']:['host:transport-id:42']);
+   assert.deepEqual(requests,failure==='return-lost'?['host:transport-id:42',service]:['host:transport-id:42']);
    assert.equal((await producer.seal()).requests_returned,false);
   }
  }finally{await producer.close();}

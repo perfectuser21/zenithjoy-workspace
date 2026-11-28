@@ -74,6 +74,12 @@ else:
  xml='<node package="'+pkg+'" class="android.widget.FrameLayout" resource-id="" enabled="true"><node package="'+pkg+'" class="android.view.View" resource-id="'+pkg+':id/l+=" enabled="true" /><node package="'+pkg+'" class="android.widget.LinearLayout" resource-id="'+pkg+':id/d2_" enabled="true"><node package="'+pkg+'" class="androidx.recyclerview.widget.RecyclerView" resource-id="'+pkg+':id/v54" enabled="true">'+n('为保障用户沟通安全，未互相关注的陌生人违规消息可能会被处理，请遵守法律法规和社区规范',pkg+':id/sv_')+(n(${JSON.stringify(message)},'bubble') if s['sent'] else '')+'</node>'+input+'</node></node>'
  if s['text']:xml+=n(desc='发送',bounds='[1000,1600][1200,1733]',click='true')
  if s['mode']=='changed_chat' and s['layout']=='new':xml=xml.replace('为保障用户沟通安全','不同会话')
+ if eid.endswith('before-tap'):
+  if s['mode']=='late_chat_change':xml=xml.replace('为保障用户沟通安全','不同会话')
+  if s['mode']=='late_typed_change':xml=xml.replace(s['text'],'不同正文')
+  if s['mode']=='late_duplicate_send':xml+=n(desc='发送',bounds='[1000,1600][1200,1733]',click='true')
+  if s['mode']=='late_inactive_send':xml=xml.replace('clickable="true" content-desc="发送"','clickable="false" content-desc="发送"')
+
 out.write_text('<hierarchy>'+xml+'</hierarchy>')
 `);
   // 使用平台真实base64解码器；仅替换该flag，其他生产函数字节不改。
@@ -90,6 +96,15 @@ test('真实私信函数IME布局变化后用fresh坐标入焦再输入，保持
 });
 for(const mode of ['no_focus','unknown_focus','wrong_package','duplicate','changed_chat','foreground_changed'])test('IME后不可信输入必须在清空/输入/发送前拒绝 '+mode,()=>{
  const r=dmFocusFlow(mode);assert.notEqual(r.status,0);assert.ok(!r.calls.some(a=>a.includes('ADB_INPUT_B64')));assert.ok(!r.calls.some(a=>a.includes('ADB_CLEAR_TEXT')));assert.equal(r.state.sent,false);
+});
+
+for(const mode of ['late_chat_change','late_typed_change','late_duplicate_send','late_inactive_send'])test('点击前重新核验只允许当前会话唯一有效发送控件 '+mode,()=>{
+ const r=dmFocusFlow(mode);
+ assert.notEqual(r.status,0);
+ assert.ok(r.calls.some(a=>a.includes('ADB_INPUT_B64')),'故障必须发生在正文输入之后');
+ assert.ok(r.proof_files.includes('focus-case-before-tap.xml'));
+ assert.equal(r.state.sent,false);
+ assert.ok(!r.calls.some(a=>a.join(' ')==='input tap 1100 1666'));
 });
 
 // 原件回放而非假树推断：l+=和d2_是共同FrameLayout下的兄弟。

@@ -31,8 +31,8 @@ async function run(command,args,env,timeoutMs,onStart=()=>{},beforeSpawn=()=>{})
  });
 }
 // A transport ID identifies a device only within the server that assigned it.
-async function runUsbTap({port,transportId,coordinates,deadlineMs,admit,start}){
- const failure=()=>Error('COLLECTION_USB_TAP_CONNECTION');
+async function runUsbShell({port,transportId,command,deadlineMs,admit,start}){
+ const failure=()=>Error('COLLECTION_USB_SHELL_CONNECTION');
  const socket=createConnection({host:'127.0.0.1',port:Number(port)});
  const closed=once(socket,'close').catch(()=>{});
  const chunks=socket[Symbol.asyncIterator]();
@@ -57,7 +57,7 @@ async function runUsbTap({port,transportId,coordinates,deadlineMs,admit,start}){
   // A restarted server cannot take over this socket.
   if(socket.destroyed||socket.readableEnded||Date.now()>=deadlineMs)throw failure();
   if(!Number.isSafeInteger(leaseExpiresAt)||Date.now()>=leaseExpiresAt)throw Error('COLLECTION_LEAF_USB_LEASE_EXPIRED');
-  socket.write(adbRequest('shell,v2,raw:input tap '+coordinates.join(' ')));
+  socket.write(adbRequest('shell,v2,raw:'+command));
   await expectOkay();
   const decoder=createShellV2Decoder();
   decoder.push(buffer);
@@ -69,6 +69,21 @@ async function runUsbTap({port,transportId,coordinates,deadlineMs,admit,start}){
   socket.destroy();
   await closed;
  }
+}
+
+function usbShellCommand(argv){
+ if(argv[6]!=='shell')return undefined;
+ const [tool,action,...args]=argv.slice(7);
+ const tap=tool==='input'&&action==='tap';
+ const ime=tool==='ime'&&['enable','set'].includes(action);
+ const launch=tool==='am'&&action==='start';
+ const text=tool==='am'&&action==='broadcast'&&args[0]==='-a'&&['ADB_CLEAR_TEXT','ADB_INPUT_B64'].includes(args[1]);
+ if(!tap&&!ime&&!launch&&!text)return undefined;
+ if((tap&&(args.length!==2||!args.every(value=>/^(?:0|[1-9]\d{0,5})$/.test(value))))||
+    (ime&&(args.length!==1||!/^[-\w.$]+\/[-\w.$]+$/.test(args[0])))||
+    args.some(value=>/[^\x20-\x7e]/.test(value)))throw Error('COLLECTION_LEAF_COMMAND_REFUSED');
+ // Preserve argv boundaries for URLs, component names and text payloads.
+ return [tool,action,...args].map(value=>/^[-\w./:=+]+$/.test(value)?value:"'"+value.replaceAll("'","'\\''")+"'").join(' ');
 }
 
 const prelaunchExpired=new WeakSet();
@@ -117,9 +132,7 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
   const argv=request.argv,version=argv.length===1&&argv[0]==='version';
   if(!version&&(argv.length<7||JSON.stringify(argv.slice(0,6))!==JSON.stringify(['-H','127.0.0.1','-P',endpoint[1],'-s',serial])||!['get-state','shell','exec-out','pull'].includes(argv[6])))throw Error('COLLECTION_LEAF_COMMAND_REFUSED');
   if(pinnedClient(policy)!==binary)throw Error('COLLECTION_CLIENT_PIN_MISMATCH');
-  const usbTap=parentUsbAdmission&&argv[6]==='shell'&&argv[7]==='input'&&argv[8]==='tap';
-  if(usbTap&&(argv.length!==11||!argv.slice(9).every(value=>/^(?:0|[1-9]\d{0,5})$/.test(value))))
-   throw Error('COLLECTION_LEAF_COMMAND_REFUSED');
+  const usbCommand=parentUsbAdmission?usbShellCommand(argv):undefined;
   active++;
   let entry;
   try{
@@ -141,19 +154,19 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
    }
    if(sealed||Date.now()>=deadlineMs)throw Error('COLLECTION_LEAF_CLOSED_OR_BUSY');
    if(pinnedClient(policy)!==binary)throw Error('COLLECTION_CLIENT_PIN_MISMATCH');
-   entry={sequence:leaves.length+1,argv_sha256:sha(JSON.stringify(transportArgv)),intent_at:Date.now(),boundary:usbTap?'xian-usb-pinned-adb-socket-v1':'darwin-sandbox-deny-process-fork-v1'};leaves.push(entry);
+   entry={sequence:leaves.length+1,argv_sha256:sha(JSON.stringify(transportArgv)),intent_at:Date.now(),boundary:usbCommand?'xian-usb-pinned-adb-socket-v1':'darwin-sandbox-deny-process-fork-v1'};leaves.push(entry);
    append({...entry,phase:'intent'});
    const sandboxProfile=localVersion?localVersionProfile:profile;
    const childEnv=localVersion?{}:{...clean,ADB_SERVER_SOCKET:policy.endpoint};
    const processDeadline=localVersion?Math.min(deadlineMs,localVersion.deadlineMs):deadlineMs;
    const start=pid=>{entry.pid=pid;entry.started_at=Date.now();append({...entry,phase:'started'});};
-   const result=usbTap
-    ?await runUsbTap({port:endpoint[1],transportId:proof.transport_id,coordinates:argv.slice(9),deadlineMs:processDeadline,start,
+   const result=usbCommand
+    ?await runUsbShell({port:endpoint[1],transportId:proof.transport_id,command:usbCommand,deadlineMs:processDeadline,start,
       async admit(){
-       const beforeTap=await assertAdmission();
+       const beforeWrite=await assertAdmission();
        assertActive();
-       if(usbIdentity(beforeTap)!==admittedUsb)throw Error('COLLECTION_LEAF_USB_IDENTITY');
-       return beforeTap.lease_expires_at_ms;
+       if(usbIdentity(beforeWrite)!==admittedUsb)throw Error('COLLECTION_LEAF_USB_IDENTITY');
+       return beforeWrite.lease_expires_at_ms;
       }})
     :await run(sandbox,['-p',sandboxProfile,binary,...transportArgv],childEnv,processDeadline-Date.now(),start,assertActive);
    entry.ended_at=Date.now();entry.code=result.code;entry.signal=result.signal;entry.tainted=result.tainted;

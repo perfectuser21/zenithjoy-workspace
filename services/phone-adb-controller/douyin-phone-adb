@@ -2577,7 +2577,7 @@ send_private_message() {
   local expected_account_id target_douyin_id message_b64 evidence_id profile_url message current current_id
   local search_xml user_tab_line user_tab_center user_tab_x user_tab_y users_xml follow_line follow_bounds fx1 fy1 fx2 fy2 target_x target_y
   local profile_xml target_id_line observed_target_id dm_line dm_center dm_x dm_y chat_xml input_line input_center input_x input_y
-  local typed_xml typed_value before_path send_line send_center send_x send_y sent_xml sent_path send_outcome risk_xml risk_outcome send_fg risk_fg
+  local typed_xml typed_value before_path before_tap_xml send_line send_center send_x send_y sent_xml sent_path send_outcome risk_xml risk_outcome send_fg risk_fg
   expected_account_id="$1"
   target_douyin_id="$2"
   message_b64="$3"
@@ -2727,8 +2727,15 @@ send_private_message() {
   [[ "$typed_value" == "$message" ]] || die "private-message text readback did not exactly match approved text"
   _verify_private_message_delta "$typed_xml" "$typed_xml" "$message" before >/dev/null || die "private-message old bubble or unknown typed proof prevents send"
   before_path="$(snapshot_evidence "${evidence_id}-before-send")"
-  send_line="$(/usr/bin/grep -oE '<node[^>]+content-desc="发送"[^>]*>' "$typed_xml" | /usr/bin/head -1 || true)"
-  [[ -n "$send_line" && "$send_line" == *'clickable="true"'* ]] || die "verified send action was not found after exact text readback"
+  before_tap_xml="$EVIDENCE_ROOT/${evidence_id}-before-tap.xml"
+  ui_evidence "${evidence_id}-before-tap" >/dev/null
+  "$PYTHON_BIN" "$TEXT_INPUT_FOCUS_HELPER" douyin-dm-focused "$typed_xml" "$before_tap_xml" >/dev/null || die "private-message chat context changed before send"
+  typed_value="$(/usr/bin/xmllint --xpath 'string(//node[@resource-id="com.ss.android.ugc.aweme:id/msg_et"]/@text)' "$before_tap_xml" 2>/dev/null || true)"
+  [[ "$typed_value" == "$message" ]] || die "private-message text changed before send"
+  _verify_private_message_delta "$before_tap_xml" "$before_tap_xml" "$message" before >/dev/null || die "private-message duplicate or unknown input before send"
+  [[ "$(/usr/bin/xmllint --xpath 'count(//node[@content-desc="发送"])' "$before_tap_xml" 2>/dev/null || true)" == 1 ]] || die "private-message send action missing or ambiguous"
+  send_line="$(/usr/bin/xmllint --xpath '//node[@content-desc="发送" and @package="com.ss.android.ugc.aweme" and @clickable="true" and @enabled="true"]' "$before_tap_xml" 2>/dev/null || true)"
+  [[ -n "$send_line" ]] || die "private-message send action is not an enabled native control"
   send_center="$(node_center "$send_line")" || die "send action bounds could not be parsed"
   read send_x send_y <<< "$send_center"
   send_fg="$(foreground_package)"
@@ -2741,7 +2748,7 @@ send_private_message() {
   trap - EXIT INT TERM
   sent_xml="$EVIDENCE_ROOT/${evidence_id}-sent.xml"
   ui_evidence "${evidence_id}-sent" >/dev/null
-  send_outcome="$(_verify_private_message_delta "$typed_xml" "$sent_xml" "$message" after)" || die "send outcome is unknown because a new sent bubble was not verified"
+  send_outcome="$(_verify_private_message_delta "$before_tap_xml" "$sent_xml" "$message" after)" || die "send outcome is unknown because a new sent bubble was not verified"
   # 限制提示可能晚于首帧气泡，二次fresh读取失败不得宣布成功。
   wait_ms 1200
   risk_fg="$(foreground_package)"; _foreground_is_exact_douyin "$risk_fg" || die "private-message foreground changed before fresh risk proof"
@@ -2750,7 +2757,7 @@ send_private_message() {
   risk_fg="$(foreground_package)"; _foreground_is_exact_douyin "$risk_fg" || die "private-message foreground changed during fresh risk proof"
   print -- "$risk_fg" > "$EVIDENCE_ROOT/${evidence_id}-risk-foreground.txt"
   chmod 600 "$EVIDENCE_ROOT/${evidence_id}-risk-foreground.txt"
-  risk_outcome="$(_verify_private_message_delta "$typed_xml" "$risk_xml" "$message" risk)" || die "fresh private-message risk proof is unknown"
+  risk_outcome="$(_verify_private_message_delta "$before_tap_xml" "$risk_xml" "$message" risk)" || die "fresh private-message risk proof is unknown"
   [[ "$risk_outcome" == rate_limited || "$send_outcome" == rate_limited ]] && send_outcome=rate_limited
   [[ "$send_outcome" != rate_limited && "$risk_outcome" == restricted ]] && send_outcome=restricted
   sent_path="$(snapshot_evidence "${evidence_id}-sent")"
