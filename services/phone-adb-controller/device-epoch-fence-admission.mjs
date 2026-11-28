@@ -13,7 +13,7 @@ import {hostOperation,parseDeviceInventory} from './device-epoch-fence-transport
 import {runDiagnostic,readDiagnosticProof} from './device-epoch-fence-diagnostics.mjs';
 import {openFastAdbDaemonObservation} from './fast-adb-daemon-observation.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,sha=b=>createHash('sha256').update(b).digest('hex');
-const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});},same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope,identity=f=>f.standalone_skill??f.public_domain;
+const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});},same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope??f.outreach_phone_scope,identity=f=>f.standalone_skill??f.public_domain;
 function preserveVerifierDiagnostic(runDir,frozen,error){
  const descriptors=[];
  try{

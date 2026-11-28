@@ -1,3 +1,4 @@
+import outreachScope from './leadgen-outreach-scope.js';
 import {readFileSync,existsSync,realpathSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {readFrozen,canonical,digest,assertExecutionMode} from './runtime-definition.mjs';
@@ -15,8 +16,10 @@ function frozenDomain(frozen){
  return {p:frozen.public_domain,scope:null};
 }
 export function publicDomainPgRequired(runtimeRoot){const file=join(dirname(runtimeRoot),'run-definition.json');if(!existsSync(file))return false;const f=JSON.parse(readFileSync(file,'utf8'));return Boolean(f.public_domain||f.standalone_skill);}
-export async function verifyPublicDomainTask({runtimeRoot,env=process.env}){
- const {p,scope}=frozenDomain(readFrozen(dirname(runtimeRoot)));return readPublicDomainClaim({identity:p,scope,env});
+export async function verifyPublicDomainTask({runtimeRoot,input,env=process.env}){
+ const {p,scope}=frozenDomain(readFrozen(dirname(runtimeRoot)));
+ if(input&&(scope?.workflow_key==='douyin_lead_outreach'||['outreach','outreach_policy'].includes(input.kind)))assertStandaloneOutreachRequest(scope,input);
+ return readPublicDomainClaim({identity:p,scope,env});
 }
 export async function readPublicDomainClaim({identity:p,scope,env=process.env}){
  const b=p?.run_binding;
@@ -60,7 +63,8 @@ export function loadPublicDomainPg({runtimeRoot,input,env=process.env}){
  if(assertExecutionMode(frozen,env)!==env.LEADGEN_EXECUTION_MODE||p.task_id!==env.WF_BRAIN_TASK_ID||p.run_id!==env.WFR_RUN_ID||env.WFR_ATTEMPT!=='a1'
   ||!Number.isSafeInteger(p.cleanup_deadline_ms)||Date.now()>=p.cleanup_deadline_ms||frozen.run_identity?.run_id!==p.run_id
   ||input?.source?.commit!==frozen.deployment?.source_commit||b.workflow_definition_version_id!==frozen.workflow_version?.id
-  ||b.workflow_id!==frozen.workflow_version?.payload?.workflow_id||!['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(env.WF_BRAIN_WORKFLOW)
+  ||b.workflow_id!==frozen.workflow_version?.payload?.workflow_id||!(['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(env.WF_BRAIN_WORKFLOW)
+    ||scope?.workflow_key==='douyin_lead_outreach'&&env.WF_BRAIN_WORKFLOW==='douyin_lead_outreach')
   ||frozen.workflow_version.payload.key!==env.WF_BRAIN_WORKFLOW)fail();
  if(input.source.execution&&canonical(input.source.execution)!==canonical({run:env.WFR_TAG,run_id:p.run_id,profile:env.P,line:env.LEADGEN_LINE}))fail();
  const requestRun=input?.request?.run??input?.run,requestLine=input?.request?.line??input?.line;
@@ -99,4 +103,33 @@ export function standaloneCollectionClaimScope({runtimeRoot,input}){
   return {...scope,qualification_authority:{runDirectory,runIdentity:{task_id:p.task_id,run_id:p.run_id,run_tag:scope.run_tag,workflow:'102'}}};
  }
  return scope;
+}
+
+
+export function assertStandaloneOutreachRequest(scope,input){
+ if(scope?.workflow_key!=='douyin_lead_outreach'||!scope.outreach_scope)fail();
+ const order=scope.outreach_scope;
+ if(input.kind==='queue'){
+  const q=input.request;
+  if(q?.op!=='company_config'||q.step!=='104'||q.run!==scope.run_tag||q.line!==scope.line||q.limit!==1)fail();
+  return;
+ }
+ if(input.kind==='outreach_policy'){
+  if(input.line!==scope.line||input.profile!==scope.profile||input.sender_douyin_id!==scope.expected_account)fail();
+  return;
+ }
+ const q=input.request,approval=scope.outreach_approval;
+ if(input.kind!=='outreach'||!q||q.run!==scope.run_tag||q.line!==scope.line||q.limit!==1)fail();
+ if(['claim_outreach','prepare_outreach'].includes(q.op)){
+  if(!outreachScope.matchesOutreachApproval(scope)||!(Date.parse(approval.expires_at)>Date.now())||q.profile!==scope.profile
+   ||q.sender_douyin_id!==scope.expected_account||q.outreach_mode!=='exact'||canonical(q.outreach_scope)!==canonical(order))fail();
+  if(q.op==='claim_outreach')return;
+  if(q.target_douyin_id!==order.target_douyin_id||q.message_sha256!==approval.message_sha256)fail();
+ }else if(['write_outreach','outreach_readback'].includes(q.op)){
+  const r=q.receipt;
+  if(!outreachScope.matchesOutreachApproval(scope)||r?.outreach_mode!=='exact'||canonical(r.outreach_scope)!==canonical(order)
+   ||r.sender_douyin_id!==scope.expected_account||r.target_douyin_id!==order.target_douyin_id
+   ||r.message_sha256!==approval.message_sha256)fail();
+ }else if(q.op!=='release_outreach')fail();
+ if(q.id!==order.record_id)fail();
 }

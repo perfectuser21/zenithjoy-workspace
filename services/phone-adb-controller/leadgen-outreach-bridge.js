@@ -139,6 +139,29 @@ async function eligibleOrders(route,all,input,{pool,freezeCompanyConfig,reviewPo
 }
 module.exports.eligibleOrders=eligibleOrders;
 
+async function resolveConfirmedOutreachScope(pool,{line,order_id,run,profile,serial,company}){
+ const route=routeOf(line);
+ if(!pool||!/^rec[A-Za-z0-9]{6,40}$/.test(order_id??'')||!company?.company_id||!company.tenant_id
+   ||!Number.isSafeInteger(company.version)||!company.policy_id)throw Error('OUTREACH_ORDER_BINDING');
+ const {rows}=await pool.query("SELECT * FROM zenithjoy.leadgen_bridge_outbox WHERE line_key=$1 AND feishu_record_id=$2", [route.key,order_id]);
+ if(rows.length!==1)throw Error('OUTREACH_ORDER_BINDING');
+ const row=rows[0];
+ let intent;
+ try{
+  const binding=await collectionBinding(pool,row.payload?.line_key,row.payload?.comment_run,row.payload?.recipient_evidence);
+  intent=nativeIntent(row,{companyBinding:binding});
+ }
+ catch{throw Error('OUTREACH_ORDER_BINDING');}
+ const scope=validateOutreachScope({schema_version:1,record_id:order_id,comment_id:row.comment_id,
+  company_id:company.company_id,source_run:row.source_run,mark_run:row.run_tag,target_douyin_id:intent.target_douyin_id,
+  line_key:route.key,run_tag:run,profile,serial});
+ if(!matchesOutbox(scope,row)||!frozenQualification(intent,company)||!row.fields||digest(row.fields)!==row.fields_sha256
+  ||run===intent.run||run===intent.scoring_run)throw Error('OUTREACH_ORDER_BINDING');
+ return scope;
+}
+module.exports.resolveConfirmedOutreachScope=resolveConfirmedOutreachScope;
+
+
 async function reviewPreparedOrder(route,record,{pool,run,scope,freezeCompanyConfig,reviewPolicy}={}){
  if(!pool||!record?.record_id||!run)return false;
  if(scope)validateOutreachScope(scope,{record_id:record.record_id,line_key:route.key,run_tag:run});

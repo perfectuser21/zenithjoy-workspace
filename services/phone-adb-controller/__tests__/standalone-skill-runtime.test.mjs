@@ -467,3 +467,53 @@ test('102 设备状态读回包含受管 ADB 的后置身份复核，并服从�
   await assert.rejects(readStandaloneCallRegistry({...args,execute:async()=>({code:0,stdout:'mCallState=0\nmCallState=2\n'})}),/DEVICE_CONTEXT/);
   await assert.rejects(readStandaloneCallRegistry({...args,execute:async()=>{throw Error('EXECUTION_DEADLINE');}}),/DEVICE_CONTEXT_TIMEOUT/);
 });
+
+test('104 uses the shared guarded host for read-only preflight and withholds send', async()=>{
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
+ const {standaloneScope}=await import('../standalone-skill-authority.mjs');
+ const {digest}=await import('../runtime-definition.mjs');
+ const {default:{routeOf}}=await import('../line-routes.js');
+ const f=await runtimeFixture();
+ try{
+  const frozen=f.frozen,input=frozen.agent_input,company=frozen.standalone_skill.company,route=routeOf(input.line);
+  input.workflow_key='douyin_lead_outreach';input.discovery_filters=null;
+  frozen.workflow_version.payload.key=input.workflow_key;
+  frozen.outreach_phone_scope={...frozen.discovery_phone_scope,source_commit:frozen.deployment.source_commit};
+  delete frozen.discovery_phone_scope;
+  frozen.outreach_scope={schema_version:1,record_id:'recExample104',comment_id:'comment104',company_id:company.company_id,
+   source_run:'source102',mark_run:'mark103',target_douyin_id:'test-target',line_key:input.line,
+   run_tag:input.run_tag,profile:input.profile,serial:input.serial};
+  frozen.standalone_skill.approved_keywords=[];
+  frozen.standalone_skill.scope=standaloneScope(frozen);
+  frozen.standalone_skill.scope_sha256=digest(frozen.standalone_skill.scope);
+  delete frozen.snapshot_sha256;
+  frozen.snapshot_sha256=digest(frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(frozen));
+  f.dependencies.execute=async(c,args)=>{
+   if(args.includes('account-current'))return {code:0,stdout:'douyin_id=77980009922\n'};
+   assert.ok(!args.includes('private-message-send'));
+   return f.execute(c,args);
+  };
+  const calls=[];
+  f.dependencies.rpcFactory=()=>async request=>{
+   calls.push(request.kind==='queue'?request.request.op:request.kind);
+   if(request.kind==='outreach_policy')return {ok:true,result:{profile:input.profile,sender_douyin_id:'77980009922',daily_cap:1,
+    template:{id:'script',version:1,message:'example only'}}};
+   return {ok:true,result:{...company,runtime_config:{
+    contact_rules:{ssot:'feishu',feishu_base:route.base,orders_table:route.lead,approved_scripts_table:route.script},
+    platform_accounts:[{profile:input.profile,device_serial:input.serial,douyin_id:'77980009922',verification_status:'verified',enabled:true}],
+   }}};
+  };
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,environment:{...process.env,HOME:f.dir},dependencies:f.dependencies});
+  const inspected=await f.dispatch('inspect',{});
+  assert.deepEqual(inspected,{stage:'104',business_operations:['preflight','send_dm','write_back'],send_approved:false});
+  const preflight=await f.dispatch('business',{operation:'preflight'});
+  assert.equal(preflight.outreach_policy_verified,1);
+  assert.equal(preflight.send_authorized,0);
+  await assert.rejects(f.dispatch('business',{operation:'send_dm'}),/OUTREACH_SEND_NOT_APPROVED/);
+  assert.deepEqual(calls,['company_config','outreach_policy']);
+  const cleanup=await host.close();
+  assert.equal(cleanup.central_released,true);
+  assert.equal(cleanup.local_released,true);
+ }finally{f.cleanup();}
+});

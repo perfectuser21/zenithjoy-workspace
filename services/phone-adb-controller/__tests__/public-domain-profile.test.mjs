@@ -363,3 +363,16 @@ test('独立 101 接受发布内登记的 Mac Studio 设备并拒绝借用其他
  assert.equal(matchesStandalonePhone([],resources,scope),false);
  assert.equal(matchesStandalonePhone([row,row],resources,scope),false);
 });
+
+test('104 only accepts a managed phone registered for outreach with the exact account',async()=>{
+ const {matchesStandalonePhone}=await import('../public-domain-profile.mjs');
+ const resources={profile:'cloud',serial:'PHONE',account:'sender'};
+ const policy={schema_version:2,instance_id:'guarded',host_id:'mmv',transport:'tcp',adb_bin:'/fixed/adb',adb_realpath:'/fixed/adb',adb_sha256:'a'.repeat(64)};
+ const scope={target:'mmv',profile:resources.profile,serial:resources.serial,expected_account:resources.account,evidence_root:'/fixed/evidence',policy};
+ const registration={...scope,workflow_keys:['douyin_video_discovery']};
+ assert.equal(matchesStandalonePhone([registration],resources,scope,'douyin_lead_outreach'),false);
+ registration.workflow_keys.push('douyin_lead_outreach');
+ assert.equal(matchesStandalonePhone([registration],resources,scope,'douyin_lead_outreach'),true);
+ assert.equal(matchesStandalonePhone([registration],{...resources,account:'another'},scope,'douyin_lead_outreach'),false);
+ assert.equal(matchesStandalonePhone([registration],resources,{...scope,policy:{...policy,schema_version:1}},'douyin_lead_outreach'),false);
+});
