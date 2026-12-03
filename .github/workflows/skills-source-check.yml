@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '.skills-source.json'
+      - '.claude/skills/.skills-source.json'
       - 'scripts/*skills-source*'
       - '.github/actions/skills-source/**'
       - '.github/workflows/skills-source-check.yml'
@@ -23,3 +24,9 @@ jobs:
         uses: ./.github/actions/skills-source
         with:
           ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+      - name: Restore pinned coding skills
+        if: hashFiles('.claude/skills/.skills-source.json') != ''
+        env:
+          SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+        shell: bash
+        run: bash scripts/ensure-coding-skills-source.sh

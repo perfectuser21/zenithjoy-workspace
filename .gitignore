@@ -219,6 +219,8 @@ services/phone-adb-controller/commander/.admission.lock
 /.claude/skills/engine-ship/
 /.claude/skills/engine-pr-watchdog/
 /.claude/skills/scripts/ci-poll.sh
+/.claude/skills/.skills-source/
+/.claude/skills/.skills-source-state.json
 /.agents/skills/multi-platform-publish/SKILL.md
 /.agents/skills/multi-platform-publish/agents/openai.yaml
 /.agents/skills/multi-platform-publish/references/android-additional-modes.md
