@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: perfectuser21/cecelia
-          ref: 845c6ac6a8d78cc377fb6f04be5229cffc415b66
+          ref: 45270c24f2f94b25c2a0d3d9f667a0ca37c51ebc
           path: .ci-poteto
           persist-credentials: false
           sparse-checkout: scripts/ci/poteto-ci-recovery.mjs
