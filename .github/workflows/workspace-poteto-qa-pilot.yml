@@ -1,0 +1,97 @@
+name: Workspace Poteto 签名验收试点
+
+on:
+  workflow_run:
+    workflows: [L3 Code Gate]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  qualify:
+    # 仓库变量必须显式绑定一个 PR 和完整 HEAD，如 123@<40位SHA>。
+    if: >-
+      github.repository == 'perfectuser21/zenithjoy-workspace' &&
+      github.ref == 'refs/heads/main' &&
+      vars.POTETO_WORKSPACE_QA_PILOT != '' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      pr_number: ${{ steps.qualify.outputs.pr_number }}
+      head: ${{ steps.qualify.outputs.head }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/workflows/scripts/workspace-poteto-qa-trigger.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - id: qualify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POTETO_WORKSPACE_QA_PILOT: ${{ vars.POTETO_WORKSPACE_QA_PILOT }}
+        run: node .github/workflows/scripts/workspace-poteto-qa-trigger.mjs
+
+  sign:
+    needs: qualify
+    if: needs.qualify.outputs.pr_number != '' && needs.qualify.outputs.head != ''
+    concurrency:
+      group: workspace-poteto-qa-${{ needs.qualify.outputs.head }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: perfectuser21/cecelia
+          ref: 10e94d72a80d4db150a0911328c55250c7225917
+          path: .ci-poteto
+          persist-credentials: false
+          sparse-checkout: scripts/ci/poteto-merge-gate.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - uses: tailscale/github-action@4e4c49acaa9818630ce0bd7a564372c17e33fb4d # v2
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+      - name: 核验当前试点提交并写入签名状态
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
+          POTETO_PR_NUMBER: ${{ needs.qualify.outputs.pr_number }}
+          POTETO_EXPECTED_HEAD: ${{ needs.qualify.outputs.head }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { checkPotetoMergeCandidate } from './.ci-poteto/scripts/ci/poteto-merge-gate.mjs';
+          try {
+            const result = await checkPotetoMergeCandidate({
+              repo: process.env.GITHUB_REPOSITORY,
+              number: process.env.POTETO_PR_NUMBER,
+              expectedHead: process.env.POTETO_EXPECTED_HEAD,
+              githubToken: process.env.GH_TOKEN,
+              brainToken: process.env.CECELIA_INTERNAL_TOKEN,
+              independent: true,
+              launchQa: true,
+            });
+            console.log(JSON.stringify(result ?? { outcome: 'no_current_candidate' }));
+          } catch (error) {
+            const code = /^POTETO_MERGE_[A-Z_]+$/.test(error.message) ? error.message : 'POTETO_MERGE_FAILED';
+            console.error(`Workspace 试点签名验收未通过（${code}）`);
+            process.exitCode = 1;
+          }
+          NODE
