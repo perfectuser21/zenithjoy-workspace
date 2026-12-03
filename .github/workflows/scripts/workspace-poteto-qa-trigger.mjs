@@ -10,11 +10,11 @@ const workflowPath = '.github/workflows/ci-l3-code.yml';
 const sha = /^[a-f0-9]{40}$/;
 const pilotBinding = /^([1-9][0-9]{0,8})@([a-f0-9]{40})$/;
 
-function isSuccessfulL3Run(run, head) {
+function isCompletedL3Run(run, head, conclusion) {
   return Number.isSafeInteger(run?.id) && run.id > 0
     && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0
     && run.workflow_id === workflowId && run.path === workflowPath
-    && run.event === 'pull_request' && run.status === 'completed' && run.conclusion === 'success'
+    && run.event === 'pull_request' && run.status === 'completed' && run.conclusion === conclusion
     && run.repository?.full_name === repo && run.head_repository?.full_name === repo
     && run.head_sha === head && typeof run.head_branch === 'string'
     && run.head_branch.length > 0 && run.head_branch.length <= 255;
@@ -50,17 +50,17 @@ function isWorkflowBlob(file) {
   return file?.type === 'file' && file.path === workflowPath && sha.test(file.sha ?? '');
 }
 
-export async function qualifyWorkspaceQaPilot({ event, eventName, repository, ref, pilot, readGitHub }) {
+async function qualifyWorkspacePilot({ event, eventName, repository, ref, pilot, readGitHub }, conclusion) {
   const binding = pilotBinding.exec(pilot ?? '');
   if (!binding || eventName !== 'workflow_run' || ref !== 'refs/heads/main'
     || repository !== repo || event?.action !== 'completed' || event.repository?.full_name !== repo) return null;
   const prNumber = Number(binding[1]);
   const head = binding[2];
   const eventRun = event.workflow_run;
-  if (!isSuccessfulL3Run(eventRun, head) || !matchesAssociatedPilot(eventRun, prNumber, head)) return null;
+  if (!isCompletedL3Run(eventRun, head, conclusion) || !matchesAssociatedPilot(eventRun, prNumber, head)) return null;
 
   const liveRun = await readGitHub(`${apiPath}/actions/runs/${eventRun.id}`);
-  if (!isSuccessfulL3Run(liveRun, head) || liveRun.id !== eventRun.id
+  if (!isCompletedL3Run(liveRun, head, conclusion) || liveRun.id !== eventRun.id
     || liveRun.run_attempt !== eventRun.run_attempt || liveRun.head_branch !== eventRun.head_branch
     || !matchesAssociatedPilot(liveRun, prNumber, head)) return null;
 
@@ -71,7 +71,16 @@ export async function qualifyWorkspaceQaPilot({ event, eventName, repository, re
   const [baseWorkflow, headWorkflow] = await Promise.all([pull.base.sha, head].map(revision =>
     readGitHub(`${apiPath}/contents/${workflowPath}?ref=${revision}`)));
   if (!isWorkflowBlob(baseWorkflow) || !isWorkflowBlob(headWorkflow) || baseWorkflow.sha !== headWorkflow.sha) return null;
-  return { prNumber, head };
+  return { prNumber, head, runId: liveRun.id, runAttempt: liveRun.run_attempt };
+}
+
+export async function qualifyWorkspaceQaPilot(input) {
+  const matched = await qualifyWorkspacePilot(input, 'success');
+  return matched && { prNumber: matched.prNumber, head: matched.head };
+}
+
+export function qualifyWorkspaceRecoveryPilot(input) {
+  return qualifyWorkspacePilot(input, 'failure');
 }
 
 async function readGitHub(endpoint) {
@@ -88,21 +97,25 @@ async function readGitHub(endpoint) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
-    const qualified = await qualifyWorkspaceQaPilot({
+    const recover = process.argv[2] === 'recovery';
+    const qualify = recover ? qualifyWorkspaceRecoveryPilot : qualifyWorkspaceQaPilot;
+    const qualified = await qualify({
       event: JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8')),
       eventName: process.env.GITHUB_EVENT_NAME,
       repository: process.env.GITHUB_REPOSITORY,
       ref: process.env.GITHUB_REF,
-      pilot: process.env.POTETO_WORKSPACE_QA_PILOT,
+      pilot: recover ? process.env.POTETO_WORKSPACE_CI_RECOVERY_PILOT : process.env.POTETO_WORKSPACE_QA_PILOT,
       readGitHub,
     });
     if (qualified) {
-      await appendFile(process.env.GITHUB_OUTPUT, `pr_number=${qualified.prNumber}\nhead=${qualified.head}\n`);
+      const candidate = `pr_number=${qualified.prNumber}\nhead=${qualified.head}\n`;
+      const failure = recover ? `run_id=${qualified.runId}\nrun_attempt=${qualified.runAttempt}\n` : '';
+      await appendFile(process.env.GITHUB_OUTPUT, candidate + failure);
     } else {
-      console.log('当前事件不在签名验收试点范围内');
+      console.log('当前事件不在 Workspace 试点范围内');
     }
   } catch {
-    console.error('无法核验 Workspace L3 成功事件和试点 PR');
+    console.error('无法核验 Workspace L3 完成事件和试点 PR');
     process.exitCode = 1;
   }
 }
