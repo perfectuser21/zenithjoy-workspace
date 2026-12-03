@@ -7672,6 +7672,14 @@ tests:
     product: unclassified
     note: "验证 Workspace 试点只对获选 PR 的精确提交触发签名验收，拒绝外部仓库、CI 来源变化和分支漂移。由 L3 OpenClaw Scripts Test 执行。"
 
+  - id: workspace-poteto-ci-recovery
+    path: .github/workflows/scripts/__tests__/workspace-poteto-ci-recovery.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: unclassified
+    note: "验证授权 PR 的真实 L3 失败才进入续跑阶段，并阻止 Brain 请求转向同分支重开的其他 PR。由 L3 OpenClaw Scripts Test 执行。"
+
   - id: commander-unified-deployment
     path: services/phone-adb-controller/__tests__/deployment-unified.test.mjs
     type: integration

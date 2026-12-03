@@ -1,0 +1,115 @@
+name: Workspace Poteto CI 失败续跑试点
+
+on:
+  workflow_run:
+    workflows: [L3 Code Gate]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  qualify:
+    if: >-
+      github.repository == 'perfectuser21/zenithjoy-workspace' &&
+      github.ref == 'refs/heads/main' &&
+      vars.POTETO_WORKSPACE_CI_RECOVERY_PILOT != '' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      pr_number: ${{ steps.qualify.outputs.pr_number }}
+      head: ${{ steps.qualify.outputs.head }}
+      run_id: ${{ steps.qualify.outputs.run_id }}
+      run_attempt: ${{ steps.qualify.outputs.run_attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/workflows/scripts/workspace-poteto-qa-trigger.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - id: qualify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POTETO_WORKSPACE_CI_RECOVERY_PILOT: ${{ vars.POTETO_WORKSPACE_CI_RECOVERY_PILOT }}
+        run: node .github/workflows/scripts/workspace-poteto-qa-trigger.mjs recovery
+
+  recover:
+    needs: qualify
+    if: >-
+      needs.qualify.outputs.pr_number != '' && needs.qualify.outputs.head != '' &&
+      needs.qualify.outputs.run_id != '' && needs.qualify.outputs.run_attempt != ''
+    concurrency:
+      group: workspace-poteto-ci-recovery-${{ needs.qualify.outputs.head }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/workflows/scripts/workspace-poteto-ci-recovery.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: perfectuser21/cecelia
+          ref: 45270c24f2f94b25c2a0d3d9f667a0ca37c51ebc
+          path: .ci-poteto
+          persist-credentials: false
+          sparse-checkout: scripts/ci/poteto-ci-recovery.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - uses: tailscale/github-action@4e4c49acaa9818630ce0bd7a564372c17e33fb4d # v2
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+      - name: 唤醒本次失败对应的原任务
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
+          POTETO_PR_NUMBER: ${{ needs.qualify.outputs.pr_number }}
+          POTETO_EXPECTED_HEAD: ${{ needs.qualify.outputs.head }}
+          POTETO_L3_RUN: ${{ needs.qualify.outputs.run_id }}
+          POTETO_L3_ATTEMPT: ${{ needs.qualify.outputs.run_attempt }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises';
+          import { wakeQualifiedWorkspaceRecovery } from './.github/workflows/scripts/workspace-poteto-ci-recovery.mjs';
+          import { wakeManagedCiRecovery } from './.ci-poteto/scripts/ci/poteto-ci-recovery.mjs';
+          try {
+            const { workflow_run: run } = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            const result = await wakeQualifiedWorkspaceRecovery({
+              run,
+              binding: {
+                repo: process.env.GITHUB_REPOSITORY,
+                pr: Number(process.env.POTETO_PR_NUMBER),
+                head: process.env.POTETO_EXPECTED_HEAD,
+                run: Number(process.env.POTETO_L3_RUN),
+                attempt: Number(process.env.POTETO_L3_ATTEMPT),
+              },
+              wakeRecovery: wakeManagedCiRecovery,
+              githubToken: process.env.GH_TOKEN,
+              brainToken: process.env.CECELIA_INTERNAL_TOKEN,
+            });
+            console.log(JSON.stringify(result));
+          } catch (error) {
+            const code = /^POTETO_CI_RECOVERY_[A-Z_]+$/.test(error.message)
+              ? error.message : 'POTETO_CI_RECOVERY_UNCONFIRMED';
+            console.error(code);
+            process.exitCode = 1;
+          }
+          NODE
