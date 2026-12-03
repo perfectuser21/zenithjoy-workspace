@@ -3,6 +3,8 @@ import { pathToFileURL } from 'node:url';
 
 const repo = 'perfectuser21/zenithjoy-workspace';
 const apiPath = `repos/${repo}`;
+const apiBase = 'https://api.github.com/';
+const repoId = 1149378826;
 const workflowId = 248866843;
 const workflowPath = '.github/workflows/ci-l3-code.yml';
 const sha = /^[a-f0-9]{40}$/;
@@ -24,6 +26,26 @@ function isSameRepoPilot(pull, number, head, branch) {
     && pull.base?.repo?.full_name === repo && pull.base.ref === 'main' && sha.test(pull.base.sha ?? '');
 }
 
+function matchesKnownFields(object, expected) {
+  return Object.entries(expected).every(([key, value]) => object?.[key] == null || object[key] === value);
+}
+
+function matchesAssociatedPilot(run, number, head) {
+  const associations = run.pull_requests;
+  if (associations == null) return true;
+  if (!Array.isArray(associations)) return false;
+  if (associations.length === 0) return true;
+
+  // GitHub 的关联对象通常只有最小仓库数据，缺失字段由后续直接读取 PR 补证。
+  const expectedRepo = { id: repoId, url: `${apiBase}${apiPath}`, name: 'zenithjoy-workspace', full_name: repo };
+  const listedPilot = associations.filter(association => association?.number === number);
+  return listedPilot.length > 0 && listedPilot.every(association =>
+    matchesKnownFields(association.head, { sha: head, ref: run.head_branch })
+    && matchesKnownFields(association.base, { ref: 'main' })
+    && matchesKnownFields(association.head?.repo, expectedRepo)
+    && matchesKnownFields(association.base?.repo, expectedRepo));
+}
+
 function isWorkflowBlob(file) {
   return file?.type === 'file' && file.path === workflowPath && sha.test(file.sha ?? '');
 }
@@ -35,11 +57,12 @@ export async function qualifyWorkspaceQaPilot({ event, eventName, repository, re
   const prNumber = Number(binding[1]);
   const head = binding[2];
   const eventRun = event.workflow_run;
-  if (!isSuccessfulL3Run(eventRun, head)) return null;
+  if (!isSuccessfulL3Run(eventRun, head) || !matchesAssociatedPilot(eventRun, prNumber, head)) return null;
 
   const liveRun = await readGitHub(`${apiPath}/actions/runs/${eventRun.id}`);
   if (!isSuccessfulL3Run(liveRun, head) || liveRun.id !== eventRun.id
-    || liveRun.run_attempt !== eventRun.run_attempt || liveRun.head_branch !== eventRun.head_branch) return null;
+    || liveRun.run_attempt !== eventRun.run_attempt || liveRun.head_branch !== eventRun.head_branch
+    || !matchesAssociatedPilot(liveRun, prNumber, head)) return null;
 
   const pull = await readGitHub(`${apiPath}/pulls/${prNumber}`);
   if (!isSameRepoPilot(pull, prNumber, head, liveRun.head_branch)) return null;
@@ -54,7 +77,7 @@ export async function qualifyWorkspaceQaPilot({ event, eventName, repository, re
 async function readGitHub(endpoint) {
   const token = process.env.GH_TOKEN;
   if (!token) throw Error('缺少 GitHub 只读令牌');
-  const response = await fetch(`https://api.github.com/${endpoint}`, {
+  const response = await fetch(`${apiBase}${endpoint}`, {
     redirect: 'error',
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(10000),

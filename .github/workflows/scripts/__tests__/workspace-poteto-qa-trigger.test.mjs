@@ -53,6 +53,54 @@ test('同仓精确授权试点只接受当前 L3 成功 run，兼容 GitHub 空 
   assert.deepEqual(requests.sort(), Object.keys(files).sort());
 });
 
+function associatedPr() {
+  const repoRef = { id: 1149378826, name: 'zenithjoy-workspace', url: `https://api.github.com/repos/${repo}` };
+  return {
+    number: 2666,
+    head: { ref: 'cp-qa-pilot', sha: head, repo: { ...repoRef } },
+    base: { ref: 'main', sha: 'd'.repeat(40), repo: { ...repoRef } },
+  };
+}
+
+test('接受 GitHub 返回的同仓 PR 关联，以及省略、空或可空的关联字段', async () => {
+  const { qualifyWorkspaceQaPilot } = await implementation();
+  const cases = [
+    [undefined, null],
+    [[null, associatedPr()], [associatedPr(), { number: 2667 }]],
+    [[{ number: 2666, head: null, base: { ref: null, repo: null } }], []],
+  ];
+  for (const [eventAssociations, liveAssociations] of cases) {
+    const { input, eventRun, liveRun } = fixture();
+    if (eventAssociations === undefined) delete eventRun.pull_requests;
+    else eventRun.pull_requests = eventAssociations;
+    liveRun.pull_requests = liveAssociations;
+    assert.deepEqual(await qualifyWorkspaceQaPilot(input), { prNumber: 2666, head });
+  }
+});
+
+test('事件和 REST 读回的非空关联列表必须包含试点 PR，且已知字段不得冲突', async () => {
+  const { qualifyWorkspaceQaPilot } = await implementation();
+  for (const source of ['eventRun', 'liveRun']) {
+    for (const patch of [
+      pr => { pr.number = 2667; },
+      pr => { pr.head.sha = base; },
+      pr => { pr.head.ref = 'cp-drift'; },
+      pr => { pr.head.repo.id++; },
+      pr => { pr.head.repo.url = 'https://api.github.com/repos/other/zenithjoy-workspace'; },
+      pr => { pr.base.ref = 'staging'; },
+      pr => { pr.base.repo.name = 'other'; },
+      pr => { pr.base.repo.full_name = 'other/zenithjoy-workspace'; },
+    ]) {
+      const context = fixture();
+      const association = associatedPr();
+      patch(association);
+      context[source].pull_requests = [null, association];
+      assert.equal(await qualifyWorkspaceQaPilot(context.input), null);
+      assert.equal(context.requests.some(endpoint => endpoint.includes('/pulls/')), false);
+    }
+  }
+});
+
 test('变量为空或错误、fork、非主线和错误事件均不读取 API', async () => {
   const { qualifyWorkspaceQaPilot } = await implementation();
   for (const patch of [
@@ -137,4 +185,12 @@ test('试点入口只消费可信 workflow_run，签名阶段固定中央实现�
   assert.match(sign, /expectedHead: process\.env\.POTETO_EXPECTED_HEAD/);
   assert.match(sign, /independent: true,\s+launchQa: true/);
   assert.doesNotMatch(sign, /completedCi|pull-requests: write|contents: write|gh pr merge/);
+  const actions = [...source.matchAll(/^\s*- uses: (.+)@(\S+) # (v[24])$/gm)].map(([, name, ref, version]) => [name, ref, version]);
+  assert.deepEqual(actions, [
+    ['actions/checkout', '11d5960a326750d5838078e36cf38b85af677262', 'v4'],
+    ['actions/setup-node', '49933ea5288caeca8642d1e84afbd3f7d6820020', 'v4'],
+    ['actions/checkout', '11d5960a326750d5838078e36cf38b85af677262', 'v4'],
+    ['actions/setup-node', '49933ea5288caeca8642d1e84afbd3f7d6820020', 'v4'],
+    ['tailscale/github-action', '4e4c49acaa9818630ce0bd7a564372c17e33fb4d', 'v2'],
+  ]);
 });
