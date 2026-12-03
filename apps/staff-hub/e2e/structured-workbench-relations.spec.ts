@@ -159,10 +159,11 @@ test.describe('路③ S4 跨表关联链', () => {
     await expect(chip).toContainText('被跳转目标乙');
     await chip.click();
 
-    // 跳转到目标表该记录详情面板（关键元素可见）
+    // 除了地址变化，目标表还必须打开正确记录的详情。
+    await expect(page).toHaveURL(new RegExp(`/workbench/tables/${b.tableId}`));
     const panel = page.getByTestId('row-detail-panel');
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    await expect(page).toHaveURL(new RegExp(`/workbench/tables/${b.tableId}`));
+    await expect(panel.getByTestId(`detail-field-${b.titleFieldId}`)).toHaveValue('被跳转目标乙');
     await page.screenshot({ path: shot('02-relation-jump.png'), fullPage: true });
   });
 
