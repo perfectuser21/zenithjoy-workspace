@@ -49,3 +49,7 @@ ZenithJoy 是一个综合性的业务管理和自动化平台。技术栈详见�
 ## 技能维护源
 
 技能正文与参考资料只在 `perfectuser21/zenithjoy-skills` 维护。本仓 `.skills-source.json` 固定版本；首次使用运行 `bash scripts/ensure-skills-source.sh`（还原并验证），原路径为生成文件。修改技能应改中心仓后更新本仓版本引用，禁止把正文重新提交到本仓。运行实现仍在本仓。 开发任务启动时先运行 `bash scripts/ensure-coding-skills-source.sh`，用固定的中央快照加载开发、候选交付和 PR 跟进入口。
+
+## P-Stack 候选交付
+
+已登记的试点候选在 `L3 Code Gate` 通过后，由[签名验收试点](.github/workflows/workspace-poteto-qa-pilot.yml)启动独立验收。确认当前 PR 的完整提交 SHA 对应 `poteto/independent-e2e-v1` 通过，并在 Brain 原任务读取同一候选的独立签名回执。合并和分支收尾沿用仓库现有门禁及中央 PR 跟进流程。
