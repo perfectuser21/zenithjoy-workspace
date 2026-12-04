@@ -2563,7 +2563,7 @@
         "services/phone-adb-controller/leadgen-foundation/worker.mjs"
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
-      "method_revision": "f29979203ddf7a2c3f1d1a32c24a3362846a544f",
+      "method_revision": "cc4be8eaf78a77a6dfe4f3a22fefd10f3cfe9db9",
       "contract_sha256": "c408f967d03d8a114d9a3038f690f339b312ebb5a538749200dad29f929ee0a3",
       "discovery_variant": "lightweight-host-script-v1"
     },
