@@ -131,7 +131,7 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,
  try{
   const manifests={};let commanderSnapshot;
   for(const host of ['mmv','xian-m4']){
-   const directory=join(temp,host,'runtime');mkdirSync(directory,{recursive:true});
+   const directory=join(temp,host,'runtime');mkdirSync(directory,{recursive:true,mode:0o700});
    const release=plan.releases[host],manifest=materializeCandidate({root,sha,destination:directory,release});
    if(manifest.files.some(f=>f.deployed_path==='preflight-pg-lock.json')){
     const fixed=verifyPreflightPgLock(readDeploymentSource(root,sha,'package-lock.json'));
