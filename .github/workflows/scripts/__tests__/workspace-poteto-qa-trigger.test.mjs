@@ -262,7 +262,7 @@ test('签名入口只消费可信 workflow_run，签名阶段固定中央实现�
   assert.doesNotMatch(source, /POTETO_WORKSPACE_QA_PILOT/);
   assert.doesNotMatch(qualify, /secrets\.|statuses: write|workflow_dispatch:|merge_group:/);
   assert.match(sign, /needs\.qualify\.outputs\.pr_number != ''/);
-  assert.match(sign, /repository: perfectuser21\/cecelia\n\s+ref: 91dd032677a45b62fbff9e7d343f67d8d4b893c3/);
+  assert.match(sign, /repository: perfectuser21\/cecelia\n\s+ref: 4440f498d73665f38d8092758bec3c87f54d39a3/);
   assert.match(sign, /persist-credentials: false/);
   assert.match(sign, /checkPotetoMergeCandidate\(\{/);
   assert.match(sign, /number: process\.env\.POTETO_PR_NUMBER/);
