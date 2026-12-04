@@ -46,9 +46,9 @@ export async function readYueshengInstalledCandidate(sourceCommit, {
 
 const bindingHelper = fileURLToPath(new URL('./yuesheng-adb-daemon-binding.py', import.meta.url));
 
-async function readDaemonBinding(sourceCommit, routeName, expected = null) {
+export async function readDaemonBinding(sourceCommit, routeName, expected = null, helper = bindingHelper) {
   return new Promise((resolve, reject) => {
-    const child = execFile('/usr/bin/python3', ['-I', '-B', '-S', bindingHelper], {
+    const child = execFile('/usr/bin/python3', ['-I', '-B', '-S', helper], {
       env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' }, timeout: 15_000, maxBuffer: 65_536,
     }, (error, stdout) => {
       try {
