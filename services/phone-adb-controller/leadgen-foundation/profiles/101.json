@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "4245f74157b2cbfd8d34b8a4ad3d8fd7f486f56c2960bf02bfb1ab9b5369eb72"
+            "contract_digest": "fb83e385a3a04bf39729113f7ca432eae0b4bb2a5d17935c44c6ee2c9e6c2c7a"
           },
           "document": {
             "key": "preflight",
@@ -33,7 +33,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.6.4",
+            "version": "2.6.5",
             "required_host_tools": [
               "phone",
               "brain",
@@ -2563,8 +2563,8 @@
         "services/phone-adb-controller/leadgen-foundation/worker.mjs"
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
-      "method_revision": "6ef011a278eb4e58fef338e7aaa6400d60319cfb",
-      "contract_sha256": "08028bb35c99f91116ba874162a1aa85a6cb91a1413c0b96ab727f803e930ce8"
+      "method_revision": "f29979203ddf7a2c3f1d1a32c24a3362846a544f",
+      "contract_sha256": "c408f967d03d8a114d9a3038f690f339b312ebb5a538749200dad29f929ee0a3"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -2728,7 +2728,7 @@
       "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "668731795369b7e16a04b0d5492665a9e9669addb8619210cfe841f6b6f28627",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "f7a147873900216136fdaa7d5582c56d53ac54bc9c00b06ea08401f3af52443d",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "bfe169cd127363ef96868aaa31297ed449a668af95649ac80c613b5a3ca10ac5"
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f2721298fed75d1e633e44a5239c944d7c5f9d7b643239bfa29aaf837520a41e"
     }
   }
 }
