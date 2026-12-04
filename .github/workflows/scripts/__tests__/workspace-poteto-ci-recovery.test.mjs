@@ -30,6 +30,9 @@ function fixture() {
     reads.push(endpoint);
     const files = {
       [`repos/${repo}/actions/runs/${binding.run}`]: liveRun,
+      ['repos/' + repo + '/pulls?' + new URLSearchParams({
+        state: 'open', base: 'main', per_page: '2', head: 'perfectuser21:' + run.head_branch,
+      })]: [{ number: binding.pr }],
       [`repos/${repo}/pulls/${binding.pr}`]: pull,
       [`repos/${repo}/contents/${path}?ref=${base}`]: mainWorkflow,
       [`repos/${repo}/contents/${path}?ref=${head}`]: headWorkflow,
@@ -40,7 +43,7 @@ function fixture() {
   const input = {
     event: { action: 'completed', repository: { full_name: repo }, workflow_run: run },
     eventName: 'workflow_run', repository: repo, ref: 'refs/heads/main',
-    pilot: `${binding.pr}@${head}`, readGitHub,
+    readGitHub,
   };
   return { input, run, liveRun, pull, headWorkflow, reads };
 }
@@ -49,15 +52,15 @@ test('仅当前可信 L3 失败允许续跑，成功仍由签名验收入口消�
   const { qualifyWorkspaceQaPilot, qualifyWorkspaceRecoveryPilot } = await import('../workspace-poteto-qa-trigger.mjs');
   const current = fixture();
   assert.deepEqual(await qualifyWorkspaceRecoveryPilot(current.input), {
-    prNumber: binding.pr, head, runId: binding.run, runAttempt: binding.attempt,
+    prNumber: binding.pr, head, base, runId: binding.run, runAttempt: binding.attempt,
   });
   assert.equal(await qualifyWorkspaceQaPilot(current.input), null);
   for (const patch of [
-    ({ input }) => { input.pilot = ''; },
     ({ input }) => { input.ref = 'refs/heads/foreign'; },
     ({ run }) => { run.conclusion = 'success'; },
     ({ run }) => { run.head_repository = { full_name: 'other/fork' }; },
     ({ run }) => { run.workflow_id++; },
+    ({ run }) => { run.head_branch = 'feature/unmanaged-work'; },
     ({ run }) => { run.pull_requests = [{ number: 2667 }]; },
     ({ liveRun }) => { liveRun.conclusion = 'cancelled'; },
     ({ liveRun }) => { liveRun.run_attempt++; },
@@ -139,7 +142,7 @@ test('失败试点由工作流隔离权限和秘密，仅运行固定可信代�
   const source = readFileSync(new URL('../../workspace-poteto-ci-recovery-pilot.yml', import.meta.url), 'utf8');
   const [qualify, recover] = source.split(/^  recover:$/m);
   assert.match(qualify, /workflow_run:\n\s+workflows: \[L3 Code Gate\]\n\s+types: \[completed\]/);
-  assert.match(qualify, /vars\.POTETO_WORKSPACE_CI_RECOVERY_PILOT != ''/);
+  assert.doesNotMatch(source, /POTETO_WORKSPACE_CI_RECOVERY_PILOT/);
   assert.match(qualify, /github\.event\.workflow_run\.conclusion == 'failure'/);
   assert.doesNotMatch(qualify, /secrets\./);
   assert.match(qualify, /ref: \$\{\{ github\.sha \}\}/);
