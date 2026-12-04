@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "3add79826b10eab48ff2cf564377c7d74ab5a179edb818adbe3b8e1e85d30811"
+            "contract_digest": "4245f74157b2cbfd8d34b8a4ad3d8fd7f486f56c2960bf02bfb1ab9b5369eb72"
           },
           "document": {
             "key": "preflight",
@@ -205,7 +205,7 @@
             "inputs": [
               {
                 "type": "Device",
-                "source": "设备台账及原生 ADB 在线核验",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
                 "cardinality": "one",
                 "fields": [
                   "serial",
@@ -487,7 +487,7 @@
               "phase": "start",
               "requirement": {
                 "type": "Device",
-                "source": "设备台账及原生 ADB 在线核验",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
                 "cardinality": "one",
                 "fields": [
                   "serial",
@@ -2564,7 +2564,7 @@
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
       "method_revision": "cbae106696230b5f450cededaef1de5842456e1d",
-      "contract_sha256": "a97c6cbb7c9a5d09f9b56fcf0831cb272dd93ebe998269d19663e46d6021d10e",
+      "contract_sha256": "08028bb35c99f91116ba874162a1aa85a6cb91a1413c0b96ab727f803e930ce8",
       "checker_policy": "workflow_preflight_once"
     },
     "skill_runtime": {
@@ -2706,7 +2706,7 @@
       "services/phone-adb-controller/leadgen-authorization-intent.mjs": "063fe402c3068fefe6b43297cb24bd51b81769af66f613dc316883b9f901e5fa",
       "services/phone-adb-controller/leadgen-committed-partial.js": "e5b443ecf4b0c0f6ee4cd9580883539f267cf41609016bcba02b26e4ce51230b",
       "services/phone-adb-controller/leadgen-foundation/adapter.mjs": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00",
-      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "8e1dee4700e69f8e1a9a4b60bd778ec7e2bee3fcbd2521cd95386776b09784f1",
+      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9",
       "services/phone-adb-controller/leadgen-foundation/business-module-sources.mjs": "ef91ebc273866ffa7ae9f66fa0cafc7ff9b03a7db1163199ddd4a9c8f4eaf42f",
       "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98",
       "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c",

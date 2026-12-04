@@ -178,7 +178,7 @@ activities:
       agent: 获客采收员
     inputs:
       - type: Device
-        source: 设备台账及原生 ADB 在线核验
+        source: 本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。
         cardinality: one
         fields:
           - serial

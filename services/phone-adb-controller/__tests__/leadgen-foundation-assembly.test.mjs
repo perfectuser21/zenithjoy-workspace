@@ -51,6 +51,7 @@ for(const workflow of ['101','102','103','104'])test(`foundation ${workflow} rea
   assert.doesNotMatch(sourceTools,/顶层 `outputs`/);
   const tools=fs.readFileSync(path.join(a.profile.cwd,a.profile.skill_runtime.tools),'utf8');
   assert.ok(tools.startsWith(sourceTools));
+  assert.doesNotMatch(tools,/预检先拿租约/);
   assert.equal(a.receipt.files[a.profile.skill_runtime.tools],createHash('sha256').update(tools).digest('hex'));
   assert.match(tools,/顶层 `outputs`/);
   assert.match(tools,/`outputs` 的键是合同声明的对象类型/);
@@ -321,6 +322,12 @@ test('受管手机装配把运行凭据传给宿主子进程，冻结文件里�
   const c={...prepared.context,adb_epoch:{record_sha256:'a'.repeat(64)},foundation_state_root:root};
   const files=await assembleSources({context:c,profile:f.profile,contract:f.run.contract,input:f.run.input,
    hostRoot,identity:prepared.receipt.identity,bindingKey:f.run.input.binding_key,initializeProof:false});
+  assert.match(files['agent-tools.txt'],/预检先拿租约：.*Brain.*lock-acquire-new.*preflight/);
+  const preflight=f.run.contract.activities.find(activity=>activity.key==='preflight').acceptance;
+  const opening=preflight.criteria.find(criterion=>criterion.id==='inputs_0');
+  assert.match(opening.requirement.source,/预检结束验收/);
+  assert.ok(preflight.criteria.some(criterion=>criterion.phase==='end' &&
+   criterion.requirement?.probe==='pf_device_verified'));
   assert.match(files['tools.py'],/env=local_environment\(c\)/);
   assert.match(files['native-probe.py'],/"?'-s',c\['serial'\]/);
   for(const name of ['epoch_phone_environment.py','local_transport.py','tools.py','native-probe.py']){
