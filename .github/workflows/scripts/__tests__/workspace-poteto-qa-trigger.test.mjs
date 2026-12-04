@@ -13,7 +13,7 @@ const pullsForBranch = branch => 'repos/' + repo + '/pulls?' + new URLSearchPara
 });
 
 async function implementation() {
-  assert.ok(existsSync(moduleUrl), '必须用真实入口核对 L3 run 和试点 PR');
+  assert.ok(existsSync(moduleUrl), '必须用真实入口核对 L3 run 和当前 PR');
   return import(moduleUrl);
 }
 
@@ -21,6 +21,7 @@ function fixture(branch = 'cp-qa-pilot') {
   const eventRun = {
     id: 47050307406, run_attempt: 1, workflow_id: 248866843, path: workflowPath,
     event: 'pull_request', status: 'completed', conclusion: 'success',
+    created_at: '2026-12-03T10:00:01Z',
     repository: { full_name: repo }, head_repository: { full_name: repo },
     head_branch: branch, head_sha: head, pull_requests: [],
   };
@@ -28,6 +29,7 @@ function fixture(branch = 'cp-qa-pilot') {
   const liveRun = structuredClone(eventRun);
   const pull = {
     number: 2666, state: 'open', draft: false, merged: false,
+    created_at: '2026-12-03T10:00:00Z',
     base: { ref: 'main', sha: base, repo: { full_name: repo } },
     head: { ref: eventRun.head_branch, sha: head, repo: { full_name: repo } },
   };
@@ -51,28 +53,37 @@ function fixture(branch = 'cp-qa-pilot') {
 }
 
 test('无仓库变量时自动发现唯一当前同仓 PR，兼容 GitHub 空 pull_requests', async () => {
-  const { qualifyWorkspaceQaPilot } = await implementation();
+  const { qualifyWorkspaceQa } = await implementation();
   const { input, requests, files } = fixture();
-  assert.deepEqual(await qualifyWorkspaceQaPilot(input), { prNumber: 2666, head, base });
+  assert.deepEqual(await qualifyWorkspaceQa(input), { prNumber: 2666, head, base });
   assert.deepEqual(requests.sort(), Object.keys(files).sort());
 });
 
 test('签名接受正常的同仓 feature 分支，查询参数仍绑定原分支', async () => {
-  const { qualifyWorkspaceQaPilot } = await implementation();
+  const { qualifyWorkspaceQa } = await implementation();
   const branch = 'feature/workspace-check';
   const { input, requests } = fixture(branch);
-  assert.deepEqual(await qualifyWorkspaceQaPilot(input), { prNumber: 2666, head, base });
+  assert.deepEqual(await qualifyWorkspaceQa(input), { prNumber: 2666, head, base });
   assert.ok(requests.includes(pullsForBranch(branch)));
 });
 
 test('同分支不存在当前 PR 或有歧义时不读取任何候选', async () => {
-  const { qualifyWorkspaceQaPilot } = await implementation();
+  const { qualifyWorkspaceQa } = await implementation();
   for (const result of [[], [{ number: 2666 }, { number: 2667 }], [{ number: 0 }], null]) {
     const { input, requests, files, eventRun } = fixture();
     files[pullsForBranch(eventRun.head_branch)] = result;
-    assert.equal(await qualifyWorkspaceQaPilot(input), null);
+    assert.equal(await qualifyWorkspaceQa(input), null);
     assert.deepEqual(requests.sort(), ['repos/' + repo + '/actions/runs/' + eventRun.id, pullsForBranch(eventRun.head_branch)].sort());
   }
+});
+
+test('关联缺失时拒绝早于当前 PR 的旧运行，并保留同秒创建的有效运行', async () => {
+  const { qualifyWorkspaceQa } = await implementation();
+  const { input, pull, liveRun } = fixture();
+  pull.created_at = '2026-12-03T10:00:02Z';
+  assert.equal(await qualifyWorkspaceQa(input), null);
+  pull.created_at = liveRun.created_at;
+  assert.deepEqual(await qualifyWorkspaceQa(input), { prNumber: 2666, head, base });
 });
 
 function associatedPr() {
@@ -85,7 +96,7 @@ function associatedPr() {
 }
 
 test('接受 GitHub 返回的同仓 PR 关联，以及省略、空或可空的关联字段', async () => {
-  const { qualifyWorkspaceQaPilot } = await implementation();
+  const { qualifyWorkspaceQa } = await implementation();
   const cases = [
     [undefined, null],
     [[null, associatedPr()], [associatedPr()]],
@@ -96,12 +107,12 @@ test('接受 GitHub 返回的同仓 PR 关联，以及省略、空或可空的�
     if (eventAssociations === undefined) delete eventRun.pull_requests;
     else eventRun.pull_requests = eventAssociations;
     liveRun.pull_requests = liveAssociations;
-    assert.deepEqual(await qualifyWorkspaceQaPilot(input), { prNumber: 2666, head, base });
+    assert.deepEqual(await qualifyWorkspaceQa(input), { prNumber: 2666, head, base });
   }
 });
 
 test('事件和 REST 读回的非空关联列表必须唯一且与当前 PR 一致', async () => {
-  const { qualifyWorkspaceQaPilot } = await implementation();
+  const { qualifyWorkspaceQa } = await implementation();
   for (const source of ['eventRun', 'liveRun']) {
     for (const patch of [
       (pr, list) => { list.push({ number: 2667 }); },
@@ -120,14 +131,14 @@ test('事件和 REST 读回的非空关联列表必须唯一且与当前 PR 一�
       const associations = [null, association];
       patch(association, associations);
       context[source].pull_requests = associations;
-      assert.equal(await qualifyWorkspaceQaPilot(context.input), null);
+      assert.equal(await qualifyWorkspaceQa(context.input), null);
       assert.equal(context.requests.some(endpoint => endpoint.includes('/pulls/')), false);
     }
   }
 });
 
 test('fork、非主线和错误事件均不读取 API', async () => {
-  const { qualifyWorkspaceQaPilot } = await implementation();
+  const { qualifyWorkspaceQa } = await implementation();
   for (const patch of [
     ({ input }) => { input.ref = 'refs/heads/cp-untrusted'; },
     ({ input }) => { input.eventName = 'pull_request'; },
@@ -136,6 +147,7 @@ test('fork、非主线和错误事件均不读取 API', async () => {
     ({ eventRun }) => { eventRun.head_repository.full_name = 'third-party/workspace'; },
     ({ eventRun }) => { eventRun.event = 'push'; },
     ({ eventRun }) => { eventRun.status = 'in_progress'; },
+    ({ eventRun }) => { eventRun.created_at = null; },
     ({ eventRun }) => { eventRun.conclusion = 'failure'; },
     ({ eventRun }) => { eventRun.workflow_id++; },
     ({ eventRun }) => { eventRun.path = '.github/workflows/foreign.yml'; },
@@ -144,13 +156,13 @@ test('fork、非主线和错误事件均不读取 API', async () => {
   ]) {
     const context = fixture();
     patch(context);
-    assert.equal(await qualifyWorkspaceQaPilot(context.input), null);
+    assert.equal(await qualifyWorkspaceQa(context.input), null);
     assert.deepEqual(context.requests, []);
   }
 });
 
 test('拒绝 REST 读回的旧 attempt、分支漂移、fork 和实际未成功 run', async () => {
-  const { qualifyWorkspaceQaPilot } = await implementation();
+  const { qualifyWorkspaceQa } = await implementation();
   for (const change of [
     { run_attempt: 2 },
     { head_branch: 'cp-drift' },
@@ -160,21 +172,23 @@ test('拒绝 REST 读回的旧 attempt、分支漂移、fork 和实际未成功 
     { workflow_id: 42 },
     { path: '.github/workflows/foreign.yml' },
     { status: 'in_progress' },
+    { created_at: '2026-12-03T10:00:31Z' },
     { conclusion: 'failure' },
   ]) {
     const context = fixture();
     Object.assign(context.liveRun, change);
-    assert.equal(await qualifyWorkspaceQaPilot(context.input), null);
+    assert.equal(await qualifyWorkspaceQa(context.input), null);
   }
 });
 
 test('只读唯一 PR，拒绝当前提交、分支、仓库、主干或状态不一致', async () => {
-  const { qualifyWorkspaceQaPilot } = await implementation();
+  const { qualifyWorkspaceQa } = await implementation();
   for (const patch of [
     ({ pull }) => { pull.number = 2667; },
     ({ pull }) => { pull.state = 'closed'; },
     ({ pull }) => { pull.draft = true; },
     ({ pull }) => { pull.merged = true; },
+    ({ pull }) => { pull.created_at = null; },
     ({ pull }) => { pull.head.ref = 'cp-drift'; },
     ({ pull }) => { pull.head.sha = base; },
     ({ pull }) => { pull.head.repo.full_name = 'third-party/workspace'; },
@@ -187,12 +201,12 @@ test('只读唯一 PR，拒绝当前提交、分支、仓库、主干或状态�
   ]) {
     const context = fixture();
     patch(context);
-    assert.equal(await qualifyWorkspaceQaPilot(context.input), null);
+    assert.equal(await qualifyWorkspaceQa(context.input), null);
     assert.equal(context.requests.filter(endpoint => endpoint.includes('/pulls/')).length, 1);
   }
 });
 
-test('试点入口只消费可信 workflow_run，签名阶段固定中央实现与 PR 身份', () => {
+test('签名入口只消费可信 workflow_run，签名阶段固定中央实现与 PR 身份', () => {
   const source = readFileSync(new URL('../../workspace-poteto-qa-pilot.yml', import.meta.url), 'utf8');
   const [qualify, sign] = source.split(/^  sign:$/m);
   assert.match(qualify, /workflow_run:\n\s+workflows: \[L3 Code Gate\]\n\s+types: \[completed\]/);

@@ -1,4 +1,4 @@
-name: Workspace Poteto CI 失败续跑试点
+name: Workspace Poteto CI 失败续跑
 
 on:
   workflow_run:
@@ -12,7 +12,6 @@ jobs:
     if: >-
       github.repository == 'perfectuser21/zenithjoy-workspace' &&
       github.ref == 'refs/heads/main' &&
-      vars.POTETO_WORKSPACE_CI_RECOVERY_PILOT != '' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.full_name == github.repository
@@ -40,7 +39,6 @@ jobs:
       - id: qualify
         env:
           GH_TOKEN: ${{ github.token }}
-          POTETO_WORKSPACE_CI_RECOVERY_PILOT: ${{ vars.POTETO_WORKSPACE_CI_RECOVERY_PILOT }}
         run: node .github/workflows/scripts/workspace-poteto-qa-trigger.mjs recovery
 
   recover:

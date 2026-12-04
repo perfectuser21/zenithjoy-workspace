@@ -14,11 +14,13 @@ function fixture() {
   const run = {
     id: binding.run, run_attempt: binding.attempt, workflow_id: 248866843, path,
     event: 'pull_request', status: 'completed', conclusion: 'failure',
+    created_at: '2026-12-03T10:00:01Z',
     repository: { full_name: repo }, head_repository: { full_name: repo },
     head_branch: 'cp-recovery-pilot', head_sha: head, pull_requests: [],
   };
   const pull = {
     number: binding.pr, state: 'open', draft: false, merged: false,
+    created_at: '2026-12-03T10:00:00Z',
     base: { ref: 'main', sha: base, repo: { full_name: repo } },
     head: { ref: run.head_branch, sha: head, repo: { full_name: repo } },
   };
@@ -49,12 +51,12 @@ function fixture() {
 }
 
 test('仅当前可信 L3 失败允许续跑，成功仍由签名验收入口消费', async () => {
-  const { qualifyWorkspaceQaPilot, qualifyWorkspaceRecoveryPilot } = await import('../workspace-poteto-qa-trigger.mjs');
+  const { qualifyWorkspaceQa, qualifyWorkspaceRecovery } = await import('../workspace-poteto-qa-trigger.mjs');
   const current = fixture();
-  assert.deepEqual(await qualifyWorkspaceRecoveryPilot(current.input), {
+  assert.deepEqual(await qualifyWorkspaceRecovery(current.input), {
     prNumber: binding.pr, head, base, runId: binding.run, runAttempt: binding.attempt,
   });
-  assert.equal(await qualifyWorkspaceQaPilot(current.input), null);
+  assert.equal(await qualifyWorkspaceQa(current.input), null);
   for (const patch of [
     ({ input }) => { input.ref = 'refs/heads/foreign'; },
     ({ run }) => { run.conclusion = 'success'; },
@@ -66,12 +68,13 @@ test('仅当前可信 L3 失败允许续跑，成功仍由签名验收入口消�
     ({ liveRun }) => { liveRun.run_attempt++; },
     ({ liveRun }) => { liveRun.head_branch = 'cp-other'; },
     ({ pull }) => { pull.state = 'closed'; },
+    ({ pull }) => { pull.created_at = '2026-12-03T10:00:02Z'; },
     ({ pull }) => { pull.head.sha = base; },
     ({ headWorkflow }) => { headWorkflow.sha = base; },
   ]) {
     const current = fixture();
     patch(current);
-    assert.equal(await qualifyWorkspaceRecoveryPilot(current.input), null);
+    assert.equal(await qualifyWorkspaceRecovery(current.input), null);
   }
 });
 
@@ -138,7 +141,7 @@ test('出站边界拒绝五项身份中任一漂移，以及意外写入目标',
   }
 });
 
-test('失败试点由工作流隔离权限和秘密，仅运行固定可信代码', () => {
+test('失败续跑由工作流隔离权限和秘密，仅运行固定可信代码', () => {
   const source = readFileSync(new URL('../../workspace-poteto-ci-recovery-pilot.yml', import.meta.url), 'utf8');
   const [qualify, recover] = source.split(/^  recover:$/m);
   assert.match(qualify, /workflow_run:\n\s+workflows: \[L3 Code Gate\]\n\s+types: \[completed\]/);
