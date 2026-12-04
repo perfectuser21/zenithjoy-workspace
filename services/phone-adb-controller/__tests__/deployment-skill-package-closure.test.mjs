@@ -17,7 +17,7 @@ const roles=[
  {name:'DEVICE',files:()=>['DEVICE_SH_FILES','DEVICE_NODE_FILES','DEVICE_RPC_PROBE_FILES','DEVICE_PLAN_FILES','DEVICE_CTL_FILES'].flatMap(files),entries:['leadgen-handlers.mjs','leadgen-public-domain.mjs','official-child-host.mjs']},
  {name:'RPC',files:()=>files('RPC_FILES'),entries:['official-child-primitives.mjs','official-child-host.mjs','activity-skill-primary-broker.mjs']},
 ];
-const epochEntries=['device-epoch-fence-resume.mjs','device-epoch-fence-auth-reference.mjs','device-epoch-fence-resume-startup.mjs','device-epoch-fence-runtime.mjs'];
+const epochEntries=['foundation-epoch-run.mjs','device-epoch-fence-resume.mjs','device-epoch-fence-auth-reference.mjs','device-epoch-fence-resume-startup.mjs','device-epoch-fence-runtime.mjs'];
 for(const role of roles)test(`real ${role.name} deployment package imports the Skill-first entries with its own closure`,t=>{
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'skill-deploy-package-')));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
@@ -34,5 +34,5 @@ for(const role of roles)test(`real ${role.name} deployment package imports the S
  const imports=[...role.entries,...epochEntries].map(name=>pathToFileURL(join(directory,name)).href);
  const source=`for (const entry of ${JSON.stringify(imports)}) await import(entry);`;
  execFileSync(process.execPath,['--input-type=module','-e',source],{cwd:directory,env:{HOME:directory,PATH:process.env.PATH},stdio:'pipe',timeout:20000});
- for(const name of ['official-cli-quarantine.py','official-recording-observer.py','skills/leadgen-official-child-host.md','adb-private-auth.py','adb-private-supervisor.py'])assert.ok(names.includes(name)&&existsSync(join(directory,name)),`${role.name} omits fixed Skill support ${name}`);
+ for(const name of ['official-cli-quarantine.py','official-recording-observer.py','skills/leadgen-official-child-host.md','adb-private-auth.py','adb-private-supervisor.py','yuesheng-adb-daemon-binding.py'])assert.ok(names.includes(name)&&existsSync(join(directory,name)),`${role.name} omits fixed Skill support ${name}`);
 });
