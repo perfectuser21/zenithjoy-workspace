@@ -45,10 +45,8 @@ npm run dev
 
 ### 分支管理
 
-- `main` - 生产分支，稳定版本
-- `develop` - 开发分支，新功能集成
-- `feature/*` - 功能分支
-- `hotfix/*` - 紧急修复分支
+- `main` - 唯一合并目标
+- `cp-*` - 与原 Brain 任务绑定的隔离开发分支
 
 ### 提交规范
 
@@ -64,12 +62,13 @@ npm run dev
 
 ### 开发流程
 
-1. 从 `develop` 分支创建功能分支
-2. 开发并提交代码
-3. 创建 Pull Request 到 `develop`
-4. 代码审查和 CI 检查
-5. 合并到 `develop`
-6. 定期从 `develop` 合并到 `main` 发布
+1. 原 Brain 任务保存 Intent 和验收条款。
+2. 在与原任务绑定的隔离 `cp-*` 分支开发，并提交面向 `main` 的 Pull Request。
+3. Pull Request 运行真实 CI。
+4. 已登记候选在 L3 通过后进行独立签名验收。
+5. 从原 Brain 任务查询同一候选的独立签名回执。
+6. 签名验收结果与当前 PR 基线核对一致后，合并到 `main`。
+7. 读回原 Brain 任务，并清理远端分支收尾。
 
 ## 📚 文档
 
@@ -78,11 +77,7 @@ npm run dev
 
 ## 🤝 贡献指南
 
-1. Fork 本仓库
-2. 创建您的功能分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交您的更改 (`git commit -m 'feat: Add some AmazingFeature'`)
-4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 创建 Pull Request
+Workspace 开发统一使用上方 P-Stack 开发流程，不另设 `feature/*` 入口。
 
 ## 📄 许可证
 
