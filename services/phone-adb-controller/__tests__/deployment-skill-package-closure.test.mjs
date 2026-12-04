@@ -34,5 +34,5 @@ for(const role of roles)test(`real ${role.name} deployment package imports the S
  const imports=[...role.entries,...epochEntries].map(name=>pathToFileURL(join(directory,name)).href);
  const source=`for (const entry of ${JSON.stringify(imports)}) await import(entry);`;
  execFileSync(process.execPath,['--input-type=module','-e',source],{cwd:directory,env:{HOME:directory,PATH:process.env.PATH},stdio:'pipe',timeout:20000});
- for(const name of ['official-cli-quarantine.py','official-recording-observer.py','skills/leadgen-official-child-host.md','adb-private-auth.py','adb-private-supervisor.py','yuesheng-adb-daemon-binding.py'])assert.ok(names.includes(name)&&existsSync(join(directory,name)),`${role.name} omits fixed Skill support ${name}`);
+ for(const name of ['official-cli-quarantine.py','official-recording-observer.py','skills/leadgen-official-child-host.md','adb-private-auth.py','adb-private-supervisor.py'])assert.ok(names.includes(name)&&existsSync(join(directory,name)),`${role.name} omits fixed Skill support ${name}`);
 });

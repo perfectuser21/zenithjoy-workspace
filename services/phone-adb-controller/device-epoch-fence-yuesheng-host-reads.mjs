@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { readDiagnosticProof, runDiagnostic } from './device-epoch-fence-diagnostics.mjs';
 import { privateDirectory } from './device-epoch-fence-files.mjs';
 import { canonical, readPrivatePolicy } from './device-epoch-fence-reference.mjs';
-import { hostOperation, parseDeviceInventory } from './device-epoch-fence-transport.mjs';
+import { hostOperation, parseDeviceInventory, readDaemonBindingFromHelper } from './device-epoch-fence-transport.mjs';
 import { yueshengMigrationRoute as route } from './device-epoch-fence-yuesheng-readback.mjs';
 import { maintenanceBrainRequest } from './qualification-maintenance-brain.mjs';
 
@@ -47,22 +46,9 @@ export async function readYueshengInstalledCandidate(sourceCommit, {
 const bindingHelper = fileURLToPath(new URL('./yuesheng-adb-daemon-binding.py', import.meta.url));
 
 export async function readDaemonBinding(sourceCommit, routeName, expected = null, helper = bindingHelper) {
-  return new Promise((resolve, reject) => {
-    const child = execFile('/usr/bin/python3', ['-I', '-B', '-S', helper], {
-      env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' }, timeout: 15_000, maxBuffer: 65_536,
-    }, (error, stdout) => {
-      try {
-        need(!error, 'DAEMON_IDENTITY');
-        const value = JSON.parse(stdout);
-        const endpoint = routeName === 'old' ? route.old_endpoint : route.new_endpoint;
-        need(value?.endpoint === endpoint && value.kind === (routeName === 'old' ? 'external_existing' : 'managed')
-          && Number.isSafeInteger(value.child?.pid), 'DAEMON_IDENTITY');
-        resolve(value);
-      } catch { reject(Object.assign(Error('YUESHENG_MIGRATION_DAEMON_IDENTITY'), { code: 'YUESHENG_MIGRATION_DAEMON_IDENTITY' })); }
-    });
-    child.stdin.on('error', () => {});
-    child.stdin.end(canonical({ source_commit: sourceCommit, route: routeName, expected }));
-  });
+  const old = routeName === 'old';
+  return readDaemonBindingFromHelper({helper,sourceCommit,routeName,expected,
+    endpoint:old?route.old_endpoint:route.new_endpoint,kind:old?'external_existing':'managed'});
 }
 
 export async function createYueshengDaemonBinding({ sourceCommit }) {
