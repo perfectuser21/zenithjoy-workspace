@@ -141,6 +141,33 @@ test('出站边界拒绝五项身份中任一漂移，以及意外写入目标',
   }
 });
 
+test('中央有限等待结束时保留精确的未确认退出回执，未知故障仍报错', async () => {
+  const { wakeQualifiedWorkspaceRecovery } = await import('../workspace-poteto-ci-recovery.mjs');
+  const { run } = fixture();
+  const code = 'MANAGED_CI_RECOVERY_OLD_RUN_UNCONFIRMED';
+  for (const lastReceipt of [code, 'unavailable']) {
+    const posted = [];
+    const fetchFn = async (url, request) => {
+      assert.equal(url, brain);
+      posted.push(JSON.parse(request.body));
+      if (posted.length === 1 || lastReceipt === code) return Response.json({ code }, { status: 409 });
+      throw Error('network unavailable');
+    };
+    const wakeRecovery = async ({ fetchFn }) => {
+      const request = { method: 'POST', redirect: 'error', body: JSON.stringify(binding) };
+      for (const index of [1, 2]) {
+        const response = await fetchFn(brain, request).catch(() => null);
+        if (index === 1) assert.deepEqual(await response.json(), { code });
+      }
+      throw Error('POTETO_CI_RECOVERY_DEADLINE');
+    };
+    const wake = () => wakeQualifiedWorkspaceRecovery({ run, binding, wakeRecovery, fetchFn });
+    if (lastReceipt === code) assert.deepEqual(await wake(), { outcome: code });
+    else await assert.rejects(wake, /POTETO_CI_RECOVERY_DEADLINE/);
+    assert.deepEqual(posted, [binding, binding]);
+  }
+});
+
 test('失败续跑由工作流隔离权限和秘密，仅运行固定可信代码', () => {
   const source = readFileSync(new URL('../../workspace-poteto-ci-recovery-pilot.yml', import.meta.url), 'utf8');
   const [qualify, recover] = source.split(/^  recover:$/m);
