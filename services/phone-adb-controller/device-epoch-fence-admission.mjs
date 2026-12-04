@@ -276,6 +276,25 @@ export async function readPairedEpochFacts(readOld,readNew){
  return observations.map(result=>result.value);
 }
 
+const FOUNDATION_BRAIN_READ_CONCURRENCY=4;
+
+export async function readEpochBusinessInputs(paths, { foundation=false, readBudget, read=readBrain }={}) {
+ if(!foundation) return Promise.all(paths.map(path=>path===undefined?undefined:read(path,readBudget)));
+
+ // The same local Brain proxy serves task identity and release verification.
+ // A full Foundation snapshot must not open all of its connections at once.
+ const requests=paths.flatMap((path,index)=>path===undefined?[]:[{path,index}]);
+ const facts=Array(paths.length).fill(undefined);
+ for(let offset=0;offset<requests.length;offset+=FOUNDATION_BRAIN_READ_CONCURRENCY){
+  const batch=requests.slice(offset,offset+FOUNDATION_BRAIN_READ_CONCURRENCY);
+  const reads=await Promise.allSettled(batch.map(async ({path})=>await read(path,readBudget)));
+  const rejected=reads.find(result=>result.status==='rejected');
+  if(rejected)throw rejected.reason;
+  batch.forEach(({index},position)=>{facts[index]=reads[position].value;});
+ }
+ return facts;
+}
+
 export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includeCurrentAuthority=false}={}){
  let stage='scope';
  let daemonObservation;
@@ -296,20 +315,20 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  const cloudSuccessor=isCloudEpochSourceCompatibility(compatibilityRef);
  const readBusiness=async()=>{
   if(cloudSuccessor)return readCloud101BusinessFacts({frozen,record,readBudget});
-  const readReleaseGate=id=>{
+  const releaseGatePath=id=>{
    need(uuid.test(id??''),'EPOCH_CLEAN_AUTHORITY');
-   return readBrain('/api/brain/releases/'+id+'/gate',readBudget);
+   return '/api/brain/releases/'+id+'/gate';
   };
-  const [tv,definition,reconciliation,locks,review,original,workflowReleaseGate,routeReleaseGate,verifierReleaseGate,verifierReply]=await Promise.all([
-   readBrain('/api/brain/tasks/'+p.task_id,readBudget),readBrain('/api/brain/runs/'+p.run_id+'/definition',readBudget),
-   readBrain('/api/brain/runs/'+p.run_id+'/reconciliation',readBudget),readBrain('/api/brain/device-locks',readBudget),
-   compatibilityRef?readBrain('/api/brain/tasks/'+compatibilityRef.review_task_id,readBudget):undefined,
-   cloud?readBrain('/api/brain/tasks/'+record.original.task_id,readBudget):undefined,
-   foundationHost?readReleaseGate(frozen.release?.id):undefined,
-   foundationHost?readReleaseGate(record.migration?.release_id):undefined,
-   foundationHost&&p.verifier_release?readReleaseGate(p.verifier_release.release_id):undefined,
-   foundationHost&&p.verifier_release?readBrain('/api/brain/releases/'+p.verifier_release.release_id,readBudget):undefined,
-  ]);
+  const [tv,definition,reconciliation,locks,review,original,workflowReleaseGate,routeReleaseGate,verifierReleaseGate,verifierReply]=await readEpochBusinessInputs([
+   '/api/brain/tasks/'+p.task_id,'/api/brain/runs/'+p.run_id+'/definition',
+   '/api/brain/runs/'+p.run_id+'/reconciliation','/api/brain/device-locks',
+   compatibilityRef?'/api/brain/tasks/'+compatibilityRef.review_task_id:undefined,
+   cloud?'/api/brain/tasks/'+record.original.task_id:undefined,
+   foundationHost?releaseGatePath(frozen.release?.id):undefined,
+   foundationHost?releaseGatePath(record.migration?.release_id):undefined,
+   foundationHost&&p.verifier_release?releaseGatePath(p.verifier_release.release_id):undefined,
+   foundationHost&&p.verifier_release?'/api/brain/releases/'+p.verifier_release.release_id:undefined,
+  ],{foundation:Boolean(foundationHost),readBudget});
   const rows=locks.locks?.filter(r=>r.device_name===spec.serial);need(locks.success===true&&rows?.length===1,'EPOCH_CENTRAL_INVENTORY');
   const compatibilityReview=review?.task??review;let compatibilityDevelopment;
   if(compatibilityRef){
