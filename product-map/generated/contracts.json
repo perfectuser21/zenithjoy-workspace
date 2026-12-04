@@ -25,33 +25,33 @@
       }
     },
     "douyin_comment_scoring": {
-      "sha256": "1155bd6c9076d4a50efa3aee83268d1168e8f70e1a31074ed681a5402d30bf3b",
+      "sha256": "dc1a0268e68b472dc99d1c31d5fed8b3f831a384d7dcb121672d48668d149246",
       "activities": {
-        "scoring": "18af1c319a766a34be500f01822d6b1c6a367a3547cad1aafaa0cfcdca445899",
+        "scoring": "9f2ea7c2d89b5a34c6d94403aaad3a8fd6bae569b32bb6d93cbf732cf7becf9d",
         "mark_leads": "bd07ca9a9c339b9ebbbda59b1bc5137feab6376c9cb68b53e71a4f9fcc0f9937"
       }
     },
     "douyin_lead_outreach": {
-      "sha256": "98e149df03a201e03da9c4229eef225e1ab654e3940771377b1749de000fd0f4",
+      "sha256": "1d4f1a56bd8bdb03aba17994a5b08f11231c23445a406ab6acd895d764a87c61",
       "activities": {
-        "preflight": "8fc58fcc8748d00113b107ec95f8558b0c63e858c04d97b18d04f3737144c2f4",
+        "preflight": "f0c00e4401836d15e279b2077a262320da4b5665070900fc9c448b97184fec8e",
         "send_dm": "9d0020109a48337f6bf9a340cfc6cb66a84a0a7d121c7651a49c9585dec18726",
         "write_back": "5adde3f72ee3418560b91861f52ac76fe0e2a9f2406895f5885cf3f29ec3e1af",
         "cleanup": "7138d6d6a6b2849a175bd3f958aff3f556dfc4bbd21da6300ed4d099b86c5264"
       }
     },
     "douyin_video_discovery": {
-      "sha256": "4393654209e2c257dd6abf9aea5034ce17b830e7b690f202176ea36fd2fdaaaf",
+      "sha256": "e99d67ff0cf26b4ae5723894d11e850b515d8fce7c98874ebcfde628629bdf08",
       "activities": {
-        "preflight": "c067bdb73f1e142e76773aa0962653245728966b6f712105121a7f13f712ae2d",
-        "collect_videos": "22401f51d1b1c53d4604634aed1d4c4e379902b57592aad09fc8f43c7fd3e15e",
+        "preflight": "b54d17d2e4d991c02fdbed562ca2fcae183d6c84cda4f254b3da286995be72c7",
+        "collect_videos": "6eeab3ff53c6af97c7044bc72fd16442a2e4b3761e2b28ff700bc4c62e145e49",
         "cleanup": "cc36e0442f166e3556cdb5f3d33d86c9bb9b1517eb17dd6d2c3a491ae76b0fac"
       }
     },
     "douyin_video_processing": {
-      "sha256": "40caac999efe125b7f4a4552c1c661a34e93a01672dd4cf5191466596c80b7e3",
+      "sha256": "bb98de1ff13db4c27b3a6dfdbadc7f7d2b9f916bc5f9bcc64c7c039fe2dd5f2e",
       "activities": {
-        "preflight": "c067bdb73f1e142e76773aa0962653245728966b6f712105121a7f13f712ae2d",
+        "preflight": "b54d17d2e4d991c02fdbed562ca2fcae183d6c84cda4f254b3da286995be72c7",
         "dedup": "79b83dd7811c4ecfec88a4ef196e6757507c88e1bd4205ae818d25eae7d332b8",
         "qualification": "aaf9653ccc06d0cf8b870cdcd403181ba68a8b01305f63cd87eecda808c342a4",
         "collection": "62558fd89863b6422473ab6ff0cadbca17262156572e88a8c3c78aafc03e410c",
