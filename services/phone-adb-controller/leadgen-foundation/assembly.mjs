@@ -47,6 +47,48 @@ function localCredentials(files,c){
  files['tools.py']=t;
  const manifest=JSON.parse(files['activity-host-tools.json']);for(const name of Object.keys(manifest.sha256))manifest.sha256[name]=hash(files[name]);files['activity-host-tools.json']=JSON.stringify(manifest,null,2)+'\n';
 }
+function wireEpochPhoneEnvironment(files){
+ const source=String.raw`
+import json,os,pathlib,stat
+
+def epoch_phone_environment(c):
+    root=pathlib.Path(c['foundation_state_root'])
+    run=root/c['run_tag']
+    if run.resolve()!=run or not (run/'run-definition.json').is_file():
+        raise ValueError('EPOCH_RUN_PROOF_REQUIRED')
+    source=pathlib.Path(c['credentials']['brain'])
+    if not source.is_absolute() or source.resolve()!=source:
+        raise ValueError('EPOCH_BRAIN_CREDENTIAL_PATH')
+    fd=os.open(source,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'r',encoding='utf-8') as stream:
+        entry=os.fstat(stream.fileno())
+        if not stat.S_ISREG(entry.st_mode) or entry.st_uid!=os.getuid() or entry.st_mode&0o077 or entry.st_size>32768:
+            raise ValueError('EPOCH_BRAIN_CREDENTIAL_FILE')
+        values={}
+        for line in stream:
+            key,sep,raw=line.partition('=')
+            if sep and key in ('BRAIN_INTERNAL_TOKEN','CECELIA_INTERNAL_TOKEN') and key not in values:
+                raw=raw.strip()
+                try: values[key]=json.loads(raw)
+                except ValueError: values[key]=raw.strip("'\"")
+        token=values.get('BRAIN_INTERNAL_TOKEN') or values.get('CECELIA_INTERNAL_TOKEN')
+        if not isinstance(token,str) or not token or any(ch in token for ch in '\r\n\0'):
+            raise ValueError('EPOCH_BRAIN_CREDENTIAL_REQUIRED')
+    return {'WFR_RUN_DIR':str(run),'BRAIN_INTERNAL_TOKEN':token}
+`;
+ files['epoch_phone_environment.py']=source;
+ files['local_transport.py']='from epoch_phone_environment import epoch_phone_environment\n'+replaceRequired(files['local_transport.py'],
+  "return {**os.environ,'ZJ_ADB_HOST_CONFIG':p['adb_host_config'],'DOUYIN_PHONE_REGISTRY':p['phone_registry']}",
+  "return {**os.environ,**epoch_phone_environment(c),'ZJ_ADB_HOST_CONFIG':p['adb_host_config'],'DOUYIN_PHONE_REGISTRY':p['phone_registry']}");
+ files['tools.py']='from local_transport import local_environment\n'+files['tools.py'];
+ files['tools.py']=replaceRequired(files['tools.py'],'subprocess.run(ssh(c,approved),capture_output=True,text=True,',
+  'subprocess.run(ssh(c,approved),capture_output=True,text=True,env=local_environment(c),');
+ files['native-probe.py']=replaceRequired(files['native-probe.py'],"'-s',c['adb_serial'],'shell','getprop','ro.serialno'",
+  "'-s',c['serial'],'shell','getprop','ro.serialno'");
+ const manifest=JSON.parse(files['activity-host-tools.json']);
+ for(const name of Object.keys(manifest.sha256))manifest.sha256[name]=hash(files[name]);
+ files['activity-host-tools.json']=JSON.stringify(manifest,null,2)+'\n';
+}
 export function prepareProof(context,{initialize=false}={}){
  const file=context.verification.proof_manifest_path,identity={...context.tasks[context.assigned_workflow],workflow:context.assigned_workflow};
  if(fs.existsSync(file)){
@@ -101,6 +143,7 @@ export async function assembleSources({context:c,profile,contract,input,hostRoot
    localCredentials(files,c);
    if(workflow==='102')for(const [name,bytes]of Object.entries(sourceArchive(path.join(HERE,'sources/asr.json'))))files['asr-runtime/'+name]=bytes;
   }
+  if(c.adb_epoch!==undefined)wireEpochPhoneEnvironment(files);
   if(workflow!=='104'){
    Object.assign(files,businessModuleSources(c));
    files['business.mjs']=replaceRequired(files['business.mjs'],"createRequire(path.join(c.runtime_root,'package.json'))","createRequire(path.join(root,'business-runtime/package.json'))");
@@ -130,6 +173,9 @@ export async function assembleSources({context:c,profile,contract,input,hostRoot
    +'`outputs` 的键是合同声明的对象类型，值按 cardinality 提交单对象或数组；字段使用当前合同中的原名。把已核实的字段放进对象，禁止只写在提案顶层、解释文字或 metrics。\n'
    +'按工具实际回执填写 `evidence`：列出本次真实文件的相对路径及其用途，例如从工具响应 receipt 得到的 receipts/ 实际文件名。不要猜测路径或用旧运行证据；外部原件说明实际工具和证据标识。交付不齐时如实报告，独立 Checker 仍逐项核验。\n'
    +'收尾若契约需要本轮桌面截图，归位后、释放设备资源前，使用已注册的 snapshot-evidence 生成以本轮 run_tag 加连字符开头的原图，再用 fetch-native 归档到 native。用工具实际返回的路径交件。\n';
+  if(c.adb_epoch!==undefined&&workflow!=='103'){
+   files['agent-tools.txt']+='\n预检先拿租约：先用 Brain 确认冻结硬件编号的中央锁并为本轮领取，然后为 context.local_owner 执行 lock-acquire-new，确认两把锁都归本轮后再执行手机 preflight、读取前台或检查原生账号。开工检查使用冻结设备绑定。\n';
+  }
   if(workflow==='101')files['agent-tools.txt']+='\n本101冻结业务工具支持以下只读参数。discover_readback 加 include_handoff:true，返回该VID的真实持久 handoff（含comment_count和完整discovery_metrics）。'
    +'inspect_videos 加 include_discovery_protection:true，只读同一已取链VID的原前后保护字段、转写SHA256与 discovery_metrics_observed_at。保留原生 null，省略缺失不等于0。\n'
    +'invoke 返回 state=terminal、exit_code=0 和实际 evidence_ref 时，保留结果与回执名。在同一101宿主内，该 evidence_ref 的实际文件名对应独立Checker可读的 receipts/ 文件。'
@@ -176,12 +222,12 @@ export async function assembleSources({context:c,profile,contract,input,hostRoot
    files['checker-input/input.json']=canonical(request)+'\n';
   }
   const kernel=path.join(profile.runtimeRoot,'scripts/commander-workflow/skill-worker.mjs');
-  let exactEnv={};
+  let exactEnv=c.adb_epoch===undefined?{}:{WFR_RUN_DIR:path.join(c.foundation_state_root,c.run_tag)};
   if(workflow==='104'){
    const s=c.verification['104'],scope={record_id:s.record_id,comment_id:s.comment_id,company_id:c.company_id,source_run:s.source_102_run,mark_run:s.source_103_run,target_douyin_id:s.target_douyin_id,line_key:c.line};
    validateOutreachScope({schema_version:1,...scope,run_tag:c.tasks['104'].run_tag,profile:c.profile,serial:c.serial});
    files['outreach-scope.json']=JSON.stringify(scope,null,2)+'\n';
-   exactEnv={LEADGEN_OUTREACH_MODE:'exact',LEADGEN_OUTREACH_SCOPE_FILE:path.join(hostRoot,'outreach-scope.json'),WF_BRAIN_WORKFLOW:'douyin_lead_outreach',WFR_TAG:c.tasks['104'].run_tag,P:c.profile,SERIAL:c.serial,LEADGEN_LINE:c.line};
+   exactEnv={...exactEnv,LEADGEN_OUTREACH_MODE:'exact',LEADGEN_OUTREACH_SCOPE_FILE:path.join(hostRoot,'outreach-scope.json'),WF_BRAIN_WORKFLOW:'douyin_lead_outreach',WFR_TAG:c.tasks['104'].run_tag,P:c.profile,SERIAL:c.serial,LEADGEN_LINE:c.line};
   }
   const worker='await import('+JSON.stringify(pathToFileURL(kernel).href)+');\n';
   files['worker.mjs']=worker;

@@ -17,7 +17,7 @@ const roles=[
  {name:'DEVICE',files:()=>['DEVICE_SH_FILES','DEVICE_NODE_FILES','DEVICE_RPC_PROBE_FILES','DEVICE_PLAN_FILES','DEVICE_CTL_FILES'].flatMap(files),entries:['leadgen-handlers.mjs','leadgen-public-domain.mjs','official-child-host.mjs']},
  {name:'RPC',files:()=>files('RPC_FILES'),entries:['official-child-primitives.mjs','official-child-host.mjs','activity-skill-primary-broker.mjs']},
 ];
-const epochEntries=['device-epoch-fence-resume.mjs','device-epoch-fence-auth-reference.mjs','device-epoch-fence-resume-startup.mjs','device-epoch-fence-runtime.mjs'];
+const epochEntries=['foundation-epoch-run.mjs','device-epoch-fence-resume.mjs','device-epoch-fence-auth-reference.mjs','device-epoch-fence-resume-startup.mjs','device-epoch-fence-runtime.mjs'];
 for(const role of roles)test(`real ${role.name} deployment package imports the Skill-first entries with its own closure`,t=>{
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'skill-deploy-package-')));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));

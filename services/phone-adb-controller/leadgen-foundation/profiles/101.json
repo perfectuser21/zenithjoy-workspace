@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "3add79826b10eab48ff2cf564377c7d74ab5a179edb818adbe3b8e1e85d30811"
+            "contract_digest": "fb83e385a3a04bf39729113f7ca432eae0b4bb2a5d17935c44c6ee2c9e6c2c7a"
           },
           "document": {
             "key": "preflight",
@@ -33,7 +33,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.6.4",
+            "version": "2.6.5",
             "required_host_tools": [
               "phone",
               "brain",
@@ -205,7 +205,7 @@
             "inputs": [
               {
                 "type": "Device",
-                "source": "设备台账及原生 ADB 在线核验",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
                 "cardinality": "one",
                 "fields": [
                   "serial",
@@ -487,7 +487,7 @@
               "phase": "start",
               "requirement": {
                 "type": "Device",
-                "source": "设备台账及原生 ADB 在线核验",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
                 "cardinality": "one",
                 "fields": [
                   "serial",
@@ -2563,8 +2563,8 @@
         "services/phone-adb-controller/leadgen-foundation/worker.mjs"
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
-      "method_revision": "6ef011a278eb4e58fef338e7aaa6400d60319cfb",
-      "contract_sha256": "a97c6cbb7c9a5d09f9b56fcf0831cb272dd93ebe998269d19663e46d6021d10e"
+      "method_revision": "cc4be8eaf78a77a6dfe4f3a22fefd10f3cfe9db9",
+      "contract_sha256": "c408f967d03d8a114d9a3038f690f339b312ebb5a538749200dad29f929ee0a3"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -2702,10 +2702,10 @@
       "services/phone-adb-controller/judge-comment.js": "bb2e0c716756cd3d475320eb5baf2dae731a04ff50d58ee4c1f5c5e6ff97039b",
       "services/phone-adb-controller/leadgen-authorization-intent.mjs": "063fe402c3068fefe6b43297cb24bd51b81769af66f613dc316883b9f901e5fa",
       "services/phone-adb-controller/leadgen-committed-partial.js": "e5b443ecf4b0c0f6ee4cd9580883539f267cf41609016bcba02b26e4ce51230b",
-      "services/phone-adb-controller/leadgen-foundation/adapter.mjs": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d",
-      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f",
+      "services/phone-adb-controller/leadgen-foundation/adapter.mjs": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00",
+      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9",
       "services/phone-adb-controller/leadgen-foundation/business-module-sources.mjs": "ef91ebc273866ffa7ae9f66fa0cafc7ff9b03a7db1163199ddd4a9c8f4eaf42f",
-      "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f",
+      "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98",
       "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c",
       "services/phone-adb-controller/leadgen-foundation/checker-file-facts.mjs": "521537fe414e86694775e528cac63e64678c76eaa6b7053fb364a0afdf8851be",
       "services/phone-adb-controller/leadgen-foundation/context.mjs": "4e0eaa3b46827b06d77ad946beccb5a3f5309baeb414c731ed49f52b125ea5b3",
@@ -2728,7 +2728,7 @@
       "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "668731795369b7e16a04b0d5492665a9e9669addb8619210cfe841f6b6f28627",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "f7a147873900216136fdaa7d5582c56d53ac54bc9c00b06ea08401f3af52443d",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "bfe169cd127363ef96868aaa31297ed449a668af95649ac80c613b5a3ca10ac5"
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f2721298fed75d1e633e44a5239c944d7c5f9d7b643239bfa29aaf837520a41e"
     }
   }
 }

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,existsSync,writeFileSync,mkdirSync,symlinkSync,rmSync,chmodSync} from 'node:fs';
+import {readFileSync,existsSync,writeFileSync,mkdirSync,symlinkSync,rmSync,chmodSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {transportFixture} from './candidate-transport-fixture.mjs';
 test('中央等价边界：descriptor组件无冻结Activity绑定时零SSH零部署ACK',t=>{
@@ -40,6 +40,9 @@ test('权威 absent 首次安装原字节，所有SSH原语使用私有连接且
  const f=transportFixture(t),result=f.run('normal');assert.equal(result.ok,true,JSON.stringify(result));
  assert.equal(f.calls().filter(c=>c.archive).length,2);assertPrivateSsh(f.calls());
  for(const host of ['mmv','xian-m4']){
+  const runtime=join(base(f,host),f.revision,'runtime');
+  assert.equal(statSync(runtime).mode&0o777,0o700,'受管设备运行授权要求候选运行目录只对本人开放');
+  assert.equal(statSync(join(runtime,'deployment-manifest.json')).mode&0o777,0o600);
   assert.equal(readFileSync(join(base(f,host),f.revision,'runtime/transport-payload.bin')).length,270000);
   assert.ok(readFileSync(join(base(f,host),f.revision,'runtime/leadgen-outreach-scope.js')).includes('validateOutreachScope'),'候选必须携带 runtime-definition 的新依赖');
   assert.deepEqual(readFileSync(join(base(f,host),f.revision,'runtime/native-task-lease.mjs')),readFileSync(new URL('../native-task-lease.mjs',import.meta.url)),'两端冷collector必须收到实际runtime-definition静态依赖的原字节');

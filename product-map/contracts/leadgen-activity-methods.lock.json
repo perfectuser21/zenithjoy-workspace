@@ -131,14 +131,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -152,7 +152,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -295,26 +295,26 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "11bc86b45996f739e51a5743335a8d8df5ee8da670754a50b701571881c0f816",
+      "code_digest": "b235b44bc23bf2f920a6c2ee7997f4da301053d6bebd360d767920135cee7f36",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "dca206a4198b4c9be7407af71275425d190304778ee2c3ae914cc2d95ba7df12",
-        "current_code_digest": "11bc86b45996f739e51a5743335a8d8df5ee8da670754a50b701571881c0f816"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。搜索、筛选、链接和持久化交付沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "11bc86b45996f739e51a5743335a8d8df5ee8da670754a50b701571881c0f816",
+        "current_code_digest": "b235b44bc23bf2f920a6c2ee7997f4da301053d6bebd360d767920135cee7f36"
       }
     },
     "douyin_video_processing.preflight": {
-      "activity_version": "2.6.4",
-      "contract_digest": "3add79826b10eab48ff2cf564377c7d74ab5a179edb818adbe3b8e1e85d30811",
-      "method_version": "0.11.4",
+      "activity_version": "2.6.5",
+      "contract_digest": "fb83e385a3a04bf39729113f7ca432eae0b4bb2a5d17935c44c6ee2c9e6c2c7a",
+      "method_version": "0.11.5",
       "skill": {
         "name": "douyin-leadgen-activity-102-preflight",
-        "version": "0.11.4",
+        "version": "0.11.5",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md",
-        "sha256": "bfe169cd127363ef96868aaa31297ed449a668af95649ac80c613b5a3ca10ac5",
+        "sha256": "f2721298fed75d1e633e44a5239c944d7c5f9d7b643239bfa29aaf837520a41e",
         "support_files": [],
-        "content_digest": "34bc30f0ca5f1e55e8da5d6c56b927b582d8bfcd97c014a2d9b1f37819ed1430"
+        "content_digest": "061d98952e30f8bffc419263320786225be212db0af32304b7f984928652879b"
       },
       "code_bindings": [
         {
@@ -455,14 +455,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -483,7 +483,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -626,14 +626,7 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
-      "code_compatibility": {
-        "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
-        "current_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0"
-      }
+      "code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098"
     },
     "douyin_video_processing.dedup": {
       "activity_version": "3.3.5",
@@ -786,14 +779,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -814,7 +807,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -957,13 +950,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
+      "code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
-        "current_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。101 来源、视频判重和认领范围沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
+        "current_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098"
       },
       "method_compatibility": {
         "kind": "contract_preserving",
@@ -1109,14 +1102,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -1137,7 +1130,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -1301,13 +1294,13 @@
           "sha256": "14aebd4617fc98bf3fb0a148bb00fb8fcc3b47e00890423cb715b34d31a4b47a"
         }
       ],
-      "code_digest": "3a9f1f28fa5c6c7dc2e74f69f9972a9b54ac5239be04a9be82495b86546c393c",
+      "code_digest": "d75b50f5ad67007c6239bdb2f833eae63814efc63adad78ac7c6b5a3b46947d0",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "71f1238b5ddce43a572eb0c942a60b619ec7ebd4ee7810710b71b77dc03c974d",
-        "current_code_digest": "3a9f1f28fa5c6c7dc2e74f69f9972a9b54ac5239be04a9be82495b86546c393c"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。视频、录音转写和公司规则判定沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "3a9f1f28fa5c6c7dc2e74f69f9972a9b54ac5239be04a9be82495b86546c393c",
+        "current_code_digest": "d75b50f5ad67007c6239bdb2f833eae63814efc63adad78ac7c6b5a3b46947d0"
       }
     },
     "douyin_video_processing.collection": {
@@ -1461,14 +1454,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -1489,7 +1482,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -1632,13 +1625,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
+      "code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
-        "current_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。评论采集、原生身份、去重及持久化读回沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
+        "current_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098"
       }
     },
     "douyin_video_processing.cleanup": {
@@ -1792,14 +1785,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -1820,7 +1813,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -1963,13 +1956,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
+      "code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "51bf080195716e41516a0a67dd88e1adf6d46d0bd295df96431a3165ccc8697f",
-        "current_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。本轮资源归属、精确释放及未知状态保留沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
+        "current_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098"
       }
     },
     "douyin_comment_scoring.scoring": {
@@ -2142,14 +2135,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -2163,7 +2156,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -2306,13 +2299,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b",
+      "code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增 104 审批绑定判定，触达桥只增 104 按已确认原订单反查的入口，103 的评分、配送和读回实现保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "fe5c2feb28ecf402439cc889c1859ea1577d7cc18ad86ed241866853957008f2",
-        "current_code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。提交评论范围、评分政策和回写沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b",
+        "current_code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b"
       }
     },
     "douyin_comment_scoring.mark_leads": {
@@ -2485,14 +2478,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -2506,7 +2499,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -2649,13 +2642,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b",
+      "code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增 104 审批绑定判定，触达桥只增 104 按已确认原订单反查的入口，103 的评分、配送和读回实现保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "fe5c2feb28ecf402439cc889c1859ea1577d7cc18ad86ed241866853957008f2",
-        "current_code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。评分来源、独立资格和线索配送沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b",
+        "current_code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b"
       }
     },
     "douyin_lead_outreach.preflight": {
@@ -2809,14 +2802,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -2830,7 +2823,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -2973,13 +2966,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
+      "code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
-        "current_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。审批正文、原订单、发送账号及实体设备约束沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
+        "current_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787"
       }
     },
     "douyin_lead_outreach.send_dm": {
@@ -3133,14 +3126,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -3154,7 +3147,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -3297,13 +3290,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
+      "code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
-        "current_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。审批范围、原订单、单次发送和重复保护沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
+        "current_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787"
       }
     },
     "douyin_lead_outreach.write_back": {
@@ -3457,14 +3450,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -3478,7 +3471,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -3621,13 +3614,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
+      "code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
-        "current_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。原订单、发送证据、幂等回填和读回沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
+        "current_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787"
       }
     },
     "douyin_lead_outreach.cleanup": {
@@ -3781,14 +3774,14 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/adapter.mjs",
           "revision": "contract",
-          "sha256": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d"
+          "sha256": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f"
+          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
         },
         {
           "kind": "code",
@@ -3802,7 +3795,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs",
           "revision": "contract",
-          "sha256": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f"
+          "sha256": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98"
         },
         {
           "kind": "code",
@@ -3945,13 +3938,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
+      "code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立核对 812bc4be9：订单范围模块只增供受管 104 使用的审批绑定判定，三个既有导出、实现和输入输出保持原样。",
-        "reviewed_by": "codex:/root/review_102_latency_candidate",
-        "previous_code_digest": "b512870dcdff98534b21a524f1e5c15bdee709a8791789b0a272debb4420a227",
-        "current_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350"
+        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。资源归属、已发和未知动作的保留及释放条件沿用原合同。",
+        "reviewed_by": "codex:/root/authorization_review",
+        "previous_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
+        "current_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787"
       }
     }
   },
@@ -3959,34 +3952,34 @@
     "douyin_video_discovery": {
       "workflow_skill": {
         "name": "douyin-leadgen-101",
-        "version": "0.12.17",
+        "version": "0.12.18",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md",
-        "sha256": "35318f617ce6a373aa5fc4a4b66a6d583b0ea1d425db82f912aa3651f0c583b9",
+        "sha256": "db094a58aa91e67f96a23d42e0ee0bc8da07996f753acaac0b9803bd8680bbb2",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json",
-            "sha256": "d7acd19479556304592d46a2e5d478565e9a4cf5e7a1e1e808e200afcd698e42"
+            "sha256": "1a9a8d66ada7c6bb12a3c2639e077d9a898de727ab89a9530a24da79506908e8"
           }
         ],
-        "content_digest": "d2e65b107e4b1097de131e3ee0ed08ca7e22a72524d610a033427860c5f1e60e"
+        "content_digest": "e1584dc48ea1979ba384d8149079651a3d0586012be5903fab69d59c6ba1c964"
       },
       "commander_skill": {
         "name": "wf-douyin_video_discovery",
-        "version": "0.12.17",
+        "version": "0.12.18",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_video_discovery/SKILL.md",
-        "sha256": "ff4c48055691d33bcacd1572bebb8d9fedc557d978279cd279d134c1241b927c",
+        "sha256": "6d7a1c7f4268c9ea1a98e3d325232c19d23953e636673bf20e0aac424625cee3",
         "support_files": [],
-        "content_digest": "b09c945c16e07ca0e20fcd8b362982e64f5583dcfee9217523404d9965387d35"
+        "content_digest": "015967c873bb83387df08414c211bdd0d0c26e71528a83e776045cc864b3f751"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json",
-        "sha256": "d7acd19479556304592d46a2e5d478565e9a4cf5e7a1e1e808e200afcd698e42"
+        "sha256": "1a9a8d66ada7c6bb12a3c2639e077d9a898de727ab89a9530a24da79506908e8"
       },
       "activities": [
         {
           "activity_ref": "douyin_video_processing.preflight",
           "skill_name": "douyin-leadgen-activity-102-preflight",
-          "skill_version": "0.11.4",
+          "skill_version": "0.11.5",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
         },
         {
@@ -4006,34 +3999,34 @@
     "douyin_video_processing": {
       "workflow_skill": {
         "name": "douyin-leadgen-102",
-        "version": "0.13.29",
+        "version": "0.13.30",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md",
-        "sha256": "d3ea670cff62b53df3436f4b2de2042dfa26dff030cbc0413b506ed464a65f57",
+        "sha256": "d06314873cb7f39c56166966655bf50d5ef3a5b7c579a38d5aa576f7183e1607",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
-            "sha256": "7f4284cf85ad925f81ddd030dda742cde7db9a404f8f260bafdc1da7bad958fa"
+            "sha256": "a68ad4712436de5ddc628af6489376b3dd2ed727c8fe50eceabd24b470a42a97"
           }
         ],
-        "content_digest": "98f8aea0ac3bbe15fc35cf1b3208b657eee99c830c3ddc62761110d717b8fe90"
+        "content_digest": "23434ae4715da10797ea0d132eaea7fb901c72f4cfb6185be76c25523b065872"
       },
       "commander_skill": {
         "name": "wf-douyin_video_processing",
-        "version": "0.12.29",
+        "version": "0.12.30",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_video_processing/SKILL.md",
-        "sha256": "738e9bb8287906792cfb04aafe713556500d929748539b369ac484c766af400e",
+        "sha256": "2af7615c622e82f3c41ed385abe596473bb19ee2ca69a77652f9add306e08eae",
         "support_files": [],
-        "content_digest": "d091d18803a58f73c43497ea09ae7865a137c9f378418e1c8d9be5f3eaa3d4bf"
+        "content_digest": "f58a90b6b262c4f3e64b2d0760db0d5d722c2bde7e577e127d218c7dc08f7f9f"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
-        "sha256": "7f4284cf85ad925f81ddd030dda742cde7db9a404f8f260bafdc1da7bad958fa"
+        "sha256": "a68ad4712436de5ddc628af6489376b3dd2ed727c8fe50eceabd24b470a42a97"
       },
       "activities": [
         {
           "activity_ref": "douyin_video_processing.preflight",
           "skill_name": "douyin-leadgen-activity-102-preflight",
-          "skill_version": "0.11.4",
+          "skill_version": "0.11.5",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
         },
         {

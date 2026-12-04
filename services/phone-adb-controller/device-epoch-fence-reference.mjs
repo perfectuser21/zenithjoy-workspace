@@ -37,7 +37,8 @@ const cloudOriginal = {
 const cloudOld = 'tcp:127.0.0.1:5041', cloudNew = 'tcp:127.0.0.1:5042', cloudInstance = 'mmv-cloud-epoch2';
 const cleanTask = '8f5f6442-540f-48b6-9577-c21cd848aa02';
 const cleanSerial = 'B114E2190975', cleanLocator = '127.0.0.1:15555';
-const cleanOld = 'tcp:127.0.0.1:5044', cleanNew = 'tcp:127.0.0.1:5045', cleanInstance = 'mmv-yuesheng-direct';
+export const yueshengRetiredEndpoint = 'tcp:127.0.0.1:5044';
+const cleanNew = 'tcp:127.0.0.1:5045', cleanInstance = 'mmv-yuesheng-direct';
 const hex = /^[a-f0-9]{64}$/;
 const leaseFields = ['device_name', 'locked_by', 'locked_at', 'expires_at', 'lease_version'];
 const leaseVersion = value => typeof value === 'string' && /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= 4_294_967_295;
@@ -153,7 +154,7 @@ function validateCleanEpoch(record, home) {
   && uuid.test(resource.company?.company_id ?? '') && uuid.test(resource.company?.tenant_id ?? '')
   && Number.isSafeInteger(resource.company.version) && resource.company.version > 0 && typeof resource.company.policy_id === 'string'
   && resource.company.policy_id.trim().length > 0 && !Object.hasOwn(record, 'original_quarantine') && !Object.hasOwn(record, 'original'), 'EPOCH_CLEAN_SCOPE');
- need(old?.endpoint === cleanOld && old.daemon_binding?.endpoint === cleanOld && old.daemon_binding.kind === 'external_existing'
+ need(old?.endpoint === yueshengRetiredEndpoint && old.daemon_binding?.endpoint === yueshengRetiredEndpoint && old.daemon_binding.kind === 'external_existing'
   && next?.endpoint === cleanNew && next.instance_id === cleanInstance && next.daemon_binding?.endpoint === cleanNew
   && next.daemon_binding.kind === 'managed' && next.daemon_binding.startup?.source_commit === record.runtime_source?.commit
   && next.policy_path === join(home, '.config/zenithjoy/adb-instances', cleanInstance + '.json') && hex.test(next.policy_sha256 ?? '')
@@ -187,7 +188,7 @@ export function readYueshengEpochCompletion(record, { home = userInfo().homedir 
  const done = JSON.parse(completeRaw), observation = done?.observation;
  need(plan?.protocol === 'yuesheng-adb-migration-plan/v1' && plan.task_id === record.epoch_id && uuid.test(plan.pending_action_id ?? '')
   && plan.source_commit === record.runtime_source.commit && plan.release_id === m.release_id && plan.observation_id === m.observation_id
-  && plan.physical_serial === cleanSerial && plan.transport_serial === cleanLocator && plan.old_endpoint === cleanOld && plan.new_endpoint === cleanNew
+  && plan.physical_serial === cleanSerial && plan.transport_serial === cleanLocator && plan.old_endpoint === yueshengRetiredEndpoint && plan.new_endpoint === cleanNew
   && plan.new_instance_id === cleanInstance && same(plan.claim, release.scope.claim) && plan.lease?.expired === false
   && leaseFields.every(key => plan.lease[key] === release.expected[key]) && stored.plan_sha256 === m.plan_sha256
   && sha(plan) === m.plan_sha256 && stored.approval_sha256 === m.approval_sha256, 'EPOCH_CLEAN_JOURNAL');
@@ -196,7 +197,7 @@ export function readYueshengEpochCompletion(record, { home = userInfo().homedir 
   && observation.task_id === plan.task_id && observation.lease_version === plan.lease.lease_version && observation.source_commit === plan.source_commit
   && observation.release_id === plan.release_id && observation.observation_id === plan.observation_id
   && observation.physical_serial === cleanSerial && observation.transport_serial === cleanLocator
-  && observation.old_endpoint === cleanOld && observation.new_endpoint === cleanNew && hex.test(observation.readback_sha256 ?? '')
+  && observation.old_endpoint === yueshengRetiredEndpoint && observation.new_endpoint === cleanNew && hex.test(observation.readback_sha256 ?? '')
   && Date.parse(release.expected.locked_at) <= Date.parse(observation.before_at) && Date.parse(observation.before_at) < Date.parse(observation.after_at)
   && Date.parse(observation.after_at) < Date.parse(release.expected.expires_at), 'EPOCH_CLEAN_JOURNAL');
  return completionSha;

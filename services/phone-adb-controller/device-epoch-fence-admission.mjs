@@ -1,19 +1,20 @@
 // 新schema2每个phone IO的唯一fresh fence准入；不继承maintenance中央owner。
-import {join,dirname,resolve} from 'node:path';import {userInfo} from 'node:os';import {fileURLToPath,pathToFileURL} from 'node:url';
-import {lstatSync,readdirSync,realpathSync,mkdirSync,constants,openSync,fstatSync,readFileSync,writeSync,fsyncSync,closeSync} from 'node:fs';import {randomUUID,createHash} from 'node:crypto';import {execFileSync} from 'node:child_process';
+import {join,dirname,resolve,basename} from 'node:path';import {userInfo} from 'node:os';import {fileURLToPath} from 'node:url';
+import {lstatSync,readdirSync,realpathSync,mkdirSync,constants,openSync,fstatSync,readFileSync,writeSync,fsyncSync,closeSync} from 'node:fs';import {randomUUID,createHash} from 'node:crypto';import {execFileSync,spawnSync} from 'node:child_process';
 import {readBrain,reviewSource} from './device-epoch-fence-review.mjs';
 import {admissionFailure,epochErrorCode,projectEpochDiagnostic} from './epoch-admission-diagnostic.mjs';
-import {bytes,recordBytes,readPrivatePolicy,validateEpochRecord,freezeFenceReference,epochTransportSerial,isYueshengCleanEpoch,readYueshengEpochCompletion,isCloudExistingEpoch,readCloudExistingEpochCompletion} from './device-epoch-fence-reference.mjs';
+import {bytes,recordBytes,readPrivatePolicy,validateEpochRecord,freezeFenceReference,epochTransportSerial,isYueshengCleanEpoch,readYueshengEpochCompletion,isCloudExistingEpoch,readCloudExistingEpochCompletion,yueshengRetiredEndpoint} from './device-epoch-fence-reference.mjs';
 export {freezeFenceReference};
 import {readFrozen,digest,canonical,validateAgentInput} from './runtime-definition.mjs';
 import {publicDomainTaskProjectionMatches,readPublicCodePreflightLock} from './public-domain-authority.mjs';
 import {standaloneIdentityProjection,standaloneScope,standaloneTaskProjectionMatches,standaloneExecutionContextProjection,standaloneExecutionContextMatches,readStandaloneHostProof,standaloneHostProofPaths,standaloneLocalLockQuarantined} from './standalone-skill-authority.mjs';
 import {epochSourceCompatibilityReference,epochCompatibilityRecordScope,verifyEpochSourceCompatibility,compatibilityReviewProjection,isCloudEpochSourceCompatibility,verifyCloudEpochSuccessorDeployment,verifyCloudEpochSuccessorProjection} from './epoch-source-compatibility.mjs';
-import {hostOperation,parseDeviceInventory} from './device-epoch-fence-transport.mjs';
+import {hostOperation,parseDeviceInventory,readDaemonBindingFromHelper} from './device-epoch-fence-transport.mjs';
 import {runDiagnostic,readDiagnosticProof} from './device-epoch-fence-diagnostics.mjs';
 import {openFastAdbDaemonObservation} from './fast-adb-daemon-observation.mjs';
+import {privateDirectory} from './device-epoch-fence-files.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,sha=b=>createHash('sha256').update(b).digest('hex');
-const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});},same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope??f.outreach_phone_scope,identity=f=>f.standalone_skill??f.public_domain;
+const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});},same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope??f.outreach_phone_scope,identity=f=>f.standalone_skill??f.public_domain??f.foundation_worker;
 function preserveVerifierDiagnostic(runDir,frozen,error){
  const descriptors=[];
  try{
@@ -53,29 +54,136 @@ export function readBoundAdbDaemon(expected,{run=(bin,args)=>execFileSync(bin,ar
  for(const [path,hash]of Object.entries(expected.source_files||{}))need(sha(readBytes(path))===hash,'EPOCH_DAEMON_SOURCE');
  const start=run('/bin/ps',['-p',String(expected.pid),'-o','lstart=']).trim(),command=run('/bin/ps',['-p',String(expected.pid),'-o','command=']).trim(),images=run('/usr/sbin/lsof',['-a','-p',String(expected.pid),'-d','txt','-Fn']);need(start===expected.start_identity&&command===expected.command&&images.split('\n').includes('n'+expected.executable)&&sha(readBytes(expected.executable))===expected.executable_sha256&&sha(readBytes(expected.policy_path))===expected.policy_sha256,'EPOCH_DAEMON_IDENTITY');return structuredClone(expected);
 }
+// Never dial a retired service. An empty listener observation is distinct
+// from an empty ADB inventory and must be rechecked at every admission.
+export function readRetiredYueshengListener(route,{probe=spawnSync}={}){
+ const endpoint=yueshengRetiredEndpoint;
+ need(route?.endpoint===endpoint,'EPOCH_DAEMON_LISTENER');
+ const port=endpoint.split(':').at(-1);
+ const result=probe('/usr/sbin/lsof',['-nP','-a','-iTCP:'+port,'-sTCP:LISTEN','-Fpn'],{
+  encoding:'utf8',env:{PATH:'/usr/bin:/bin:/usr/sbin',LANG:'C',LC_ALL:'C'},timeout:3000,
+ });
+ need(!result.error&&!result.signal&&result.stderr===''&&typeof result.stdout==='string','EPOCH_DAEMON_LISTENER');
+ if(result.status===0&&result.stdout.trim())return null;
+ need(result.status===1&&result.stdout==='','EPOCH_DAEMON_LISTENER');
+ return {endpoint,listener_absent:true};
+}
+
+function retiredYueshengObservation(observation,route){
+ return route.endpoint===yueshengRetiredEndpoint&&same(observation,{endpoint:route.endpoint,listener_absent:true});
+}
+function foundationAuthorityProjection(value){
+ const task=value.task,runner=task.result.foundation_runner,run=runner.run;
+ const gate=g=>g&&{release_id:g.release_id,deployed:g.deployed,current_observation_id:g.current_observation_id};
+ return {
+  tenant_id:task.tenant_id,
+  protocol:task.payload?.commander_protocol,
+  workflow_key:task.payload?.workflow_key,
+  requested_machine_id:task.payload?.foundation_request?.machine_id,
+  runner:{task_id:runner.task_id,run_id:runner.run_id,machine_id:runner.machine_id,definition:runner.definition,
+   release:runner.release&&{id:runner.release.id,target:runner.release.target,environment:runner.release.environment}},
+  run:run&&{task_id:run.task_id,run_id:run.run_id,definition_sha256:run.definition_sha256,
+   runtime_revision:run.runtime_revision,deadline_ms:run.deadline_ms,run_tag:run.input?.run_tag},
+  workflowReleaseGate:gate(value.workflowReleaseGate),routeReleaseGate:gate(value.routeReleaseGate),
+  verifierReleaseGate:gate(value.verifierReleaseGate),
+ };
+}
 export function businessAuthorityProjection(value){
  const task=value.task,c=task?.result?.common_runner,b=value.binding,r=value.taskRun,l=value.central;
- return {task:{id:task?.id,status:task?.status,claimed_by:task?.claimed_by,claimed_at:task?.claimed_at,common_runner:c&&Object.fromEntries(['run_id','task_id','machine_id','profile_sha256','run_binding','mode'].map(k=>[k,c[k]])),...(task?.payload?.execution_mode==='standalone-skill'||task?.result?.codex_skill_direct?{standalone_payload:{execution_mode:task.payload?.execution_mode,scope:task.payload?.scope,skill:task.payload?.skill},codex_skill_direct:standaloneIdentityProjection(task.result?.codex_skill_direct)}:{})},binding:b&&{...Object.fromEntries(['id','run_id','source_kind','workflow_id','workflow_definition_version_id','attempt_key','task_run_id','release_id','observation_id'].map(k=>[k,b[k]])),runtime_snapshot_sha256:b.payload?.runtime_snapshot_sha256},links:value.links&&{task_id:value.links.task_id,task_run_id:value.links.task_run_id},task_run:r&&{...Object.fromEntries(['id','task_id','run_id','status','ended_at'].map(k=>[k,r[k]])),...(task?.payload?.execution_mode==='standalone-skill'||task?.result?.codex_skill_direct?{context:standaloneExecutionContextProjection(r.context)}:{})},central:l&&{device_name:l.device_name,locked_by:l.locked_by},...(value.compatibilityReview?{compatibility_review:compatibilityReviewProjection(value.compatibilityReview),compatibility_development:value.compatibilityDevelopment&&{id:value.compatibilityDevelopment.id,task_type:value.compatibilityDevelopment.task_type}}:{})};
+ return {...(task?.result?.foundation_runner?{foundation:foundationAuthorityProjection(value)}:{}),task:{id:task?.id,status:task?.status,claimed_by:task?.claimed_by,claimed_at:task?.claimed_at,common_runner:c&&Object.fromEntries(['run_id','task_id','machine_id','profile_sha256','run_binding','mode'].map(k=>[k,c[k]])),...(task?.payload?.execution_mode==='standalone-skill'||task?.result?.codex_skill_direct?{standalone_payload:{execution_mode:task.payload?.execution_mode,scope:task.payload?.scope,skill:task.payload?.skill},codex_skill_direct:standaloneIdentityProjection(task.result?.codex_skill_direct)}:{})},binding:b&&{...Object.fromEntries(['id','run_id','source_kind','workflow_id','workflow_definition_version_id','attempt_key','task_run_id','release_id','observation_id'].map(k=>[k,b[k]])),runtime_snapshot_sha256:b.payload?.runtime_snapshot_sha256},links:value.links&&{task_id:value.links.task_id,task_run_id:value.links.task_run_id},task_run:r&&{...Object.fromEntries(['id','task_id','run_id','status','ended_at'].map(k=>[k,r[k]])),...(task?.payload?.execution_mode==='standalone-skill'||task?.result?.codex_skill_direct?{context:standaloneExecutionContextProjection(r.context)}:{})},central:l&&{device_name:l.device_name,locked_by:l.locked_by},...(value.compatibilityReview?{compatibility_review:compatibilityReviewProjection(value.compatibilityReview),compatibility_development:value.compatibilityDevelopment&&{id:value.compatibilityDevelopment.id,task_type:value.compatibilityDevelopment.task_type}}:{})};
 }
+const deployedObservation=(gate,releaseId,observationId)=>gate?.deployed===true
+ &&gate.release_id===releaseId&&gate.current_observation_id===observationId;
+
+export function readFoundationHostProof({runDirectory,identity,spec}){
+ const {task_id,run_id,company}=identity;
+ need(uuid.test(task_id??'')&&uuid.test(run_id??'')&&basename(runDirectory)===run_id,'EPOCH_FOUNDATION_HOST');
+ const root=privateDirectory(runDirectory),bundle=privateDirectory(join(root,'bundle'));
+ const host=privateDirectory(join(privateDirectory(join(bundle,'.leadgen-run')),'host'));
+ const manifest=JSON.parse(recordBytes(join(root,'manifest.json')));
+ const run=manifest.run,profile=manifest.profile,workflow=profile?.leadgen?.workflow;
+ need(run?.task_id===task_id&&run.run_id===run_id&&run.input?.run_tag===run_id
+  &&run.definition_sha256===identity.definition_sha256&&run.runtime_revision===identity.runtime_revision
+  &&profile?.cwd===bundle&&/^[0-9]{3}$/.test(workflow??''),'EPOCH_FOUNDATION_HOST');
+ const receipt=JSON.parse(recordBytes(join(host,'leadgen-host-receipt.json')));
+ const rawContext=recordBytes(join(host,'context.json')),context=JSON.parse(rawContext);
+ need(receipt.schema==='leadgen-run-host/v1'&&receipt.status==='assembled_not_started'
+  &&receipt.identity?.task_id===task_id&&receipt.identity.run_id===run_id&&receipt.identity.workflow===workflow
+  &&receipt.files?.['context.json']===sha(rawContext),'EPOCH_FOUNDATION_HOST');
+ const task=context.tasks?.[workflow],owner='wf'+workflow+'-'+run_id;
+ need(context.root_task_id===task_id&&context.run_tag===run_id&&context.assigned_workflow===workflow
+  &&task?.task_id===task_id&&task.run_id===run_id&&task.run_tag===run_id&&context.local_owner===owner
+  &&context.transport==='local'&&context.company_id===company?.company_id&&context.tenant_id===company.tenant_id
+  &&context.profile===spec.profile&&context.serial===spec.serial
+  &&context.adb_host_config===spec.policy_binding?.policy_path
+  &&context.adb_host_config_sha256===spec.policy_binding?.policy_sha256,'EPOCH_FOUNDATION_HOST');
+ return {task_id,run_id,local_owner:owner,context_sha256:sha(rawContext)};
+}
+
+function foundationVerifierMatches(identity,source,spec,release,gate){
+ const pin=identity.verifier_release;
+ return pin&&/^[a-f0-9]{40}$/.test(pin.source_commit??'')&&source.commit===pin.source_commit
+  &&uuid.test(pin.release_id??'')&&uuid.test(pin.observation_id??'')
+  &&deployedObservation(gate,pin.release_id,pin.observation_id)
+  &&release?.id===pin.release_id&&release.target===spec.policy.host_id
+  &&release.environment==='staging:'+pin.source_commit
+  &&release.payload?.components?.some(c=>c.kind==='repo'&&c.repo==='perfectuser21/zenithjoy-workspace'&&c.revision===pin.source_commit);
+}
+
+function foundationTaskMatches(task, identity, binding, tag) {
+ const runner=task?.result?.foundation_runner, run=runner?.run, payload=task?.payload;
+ const expected=identity.definition;
+ const hash=/^[a-f0-9]{64}$/;
+ const workflowKey=payload?.workflow_key, machine=identity.machine_id;
+ if (!runner||!run||!expected||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(machine??'')
+  ||!/^[a-z][a-z0-9_]{0,99}$/.test(workflowKey??'')||!hash.test(identity.definition_sha256??'')
+  ||!hash.test(identity.runtime_revision??'')||!hash.test(expected.runtime_snapshot_sha256??'')) return false;
+ return task.id===identity.task_id&&task.status==='in_progress'&&task.claimed_by==='foundation:'+machine
+  &&task.tenant_id===identity.company.tenant_id&&payload.commander_protocol===identity.protocol
+  &&payload.foundation_request?.machine_id===machine&&runner.machine_id===machine
+  &&runner.task_id===identity.task_id&&runner.run_id===identity.run_id
+  &&runner.release?.id===binding.release_id&&runner.release.target===machine+'/'+workflowKey
+  &&runner.release.environment==='production'&&tag===identity.run_id
+  &&run.task_id===identity.task_id&&run.run_id===identity.run_id&&run.input?.run_tag===tag
+  &&run.definition_sha256===identity.definition_sha256&&run.runtime_revision===identity.runtime_revision
+  &&Number.isSafeInteger(run.deadline_ms)&&run.deadline_ms>Date.now()
+  &&['workflow_id','workflow_definition_version_id','attempt_key','release_id','observation_id','runtime_snapshot_sha256']
+   .every(key=>expected[key]===runner.definition?.[key]
+    &&expected[key]===(key==='runtime_snapshot_sha256'?binding.payload?.[key]:binding[key]));
+}
+
 export function verifyEpochFacts(f){
- const {record:r,frozen,task,binding:b,links,taskRun,central:c}=f,spec=phone(frozen),p=identity(frozen);validateEpochRecord(r,epochCompatibilityRecordScope(frozen));
+ const {record:r,frozen,task,binding:b,links,taskRun,central:c}=f,spec=phone(frozen),p=frozen.foundation_worker??identity(frozen);validateEpochRecord(r,epochCompatibilityRecordScope(frozen));
  const standalone=frozen.standalone_skill!==undefined,scope=standalone?standaloneScope(frozen):null;
+ const foundation=frozen.foundation_worker!==undefined;
+ need(!foundation||(!standalone&&!frozen.public_domain&&isYueshengCleanEpoch(r)),'EPOCH_BUSINESS_COMPANY');
  const officialChild=frozen.execution_mode==='agent'&&frozen.primary_host==='official-child-v1'&&frozen.execution_transport===undefined&&frozen.max_turns===undefined;
  if(officialChild){const input=validateAgentInput(frozen.agent_input);need(input.task_id===p?.task_id&&input.workflow_key===frozen.workflow_version?.payload?.key&&input.run_tag===frozen.run_identity?.tag&&input.profile===spec.profile&&input.serial===spec.serial,'EPOCH_AGENT_INPUT');}
- need((standalone?p?.protocol==='codex-exec-v1':(frozen.execution_mode==='code'||officialChild)&&p?.protocol==='workflow-domain/v1')&&uuid.test(p.task_id||'')&&uuid.test(p.run_id||'')&&same(r.resource.company,p.company),'EPOCH_BUSINESS_COMPANY');
+ const protocol=foundation?'commander-foundation-v1':standalone?'codex-exec-v1':'workflow-domain/v1';
+ need(p?.protocol===protocol&&(foundation||standalone||frozen.execution_mode==='code'||officialChild)
+  &&uuid.test(p.task_id||'')&&uuid.test(p.run_id||'')&&same(r.resource.company,p.company),'EPOCH_BUSINESS_COMPANY');
  need(b?.source_kind==='internal'&&b.id===p.run_binding.run_binding_id&&b.run_id===p.run_id&&b.workflow_id===p.run_binding.workflow_id&&b.workflow_definition_version_id===p.run_binding.workflow_definition_version_id&&b.attempt_key===p.run_binding.attempt_key&&b.release_id===frozen.release?.id&&b.observation_id===frozen.deployment.observation_id&&links?.task_id===p.task_id&&links.task_run_id===b.task_run_id,'EPOCH_BUSINESS_BINDING');
  need((!standalone||p.task_run_id===b.task_run_id&&standaloneExecutionContextMatches(taskRun?.context,p,scope))&&taskRun?.id===b.task_run_id&&taskRun.run_id===p.run_id&&taskRun.task_id===p.task_id&&taskRun.status==='running'&&taskRun.ended_at===null,'EPOCH_BUSINESS_TASK_RUN');
- const runtimeFiles=Object.fromEntries(Object.entries(frozen.files).filter(([name])=>name.startsWith('runtime/')).map(([name,hash])=>[name.slice(8),hash]));need(b.payload?.runtime_snapshot_sha256===digest(runtimeFiles),'EPOCH_RUNTIME_SNAPSHOT');
- const authority={identity:p,binding:{id:b.id,run_id:p.run_id,task_id:p.task_id,workflow_id:b.workflow_id,workflow_definition_version_id:b.workflow_definition_version_id,attempt_key:b.attempt_key,activities:p.run_binding.activities}};need(standalone?standaloneTaskProjectionMatches(task,p,scope):publicDomainTaskProjectionMatches(task,authority),'EPOCH_BUSINESS_TASK');
+ if(foundation){
+  need(foundationTaskMatches(task,p,b,frozen.run_identity.tag),'EPOCH_BUSINESS_TASK');
+ }else{
+  const runtimeFiles=Object.fromEntries(Object.entries(frozen.files).filter(([name])=>name.startsWith('runtime/')).map(([name,hash])=>[name.slice(8),hash]));
+  need(b.payload?.runtime_snapshot_sha256===digest(runtimeFiles),'EPOCH_RUNTIME_SNAPSHOT');
+  const authority={identity:p,binding:{id:b.id,run_id:p.run_id,task_id:p.task_id,workflow_id:b.workflow_id,workflow_definition_version_id:b.workflow_definition_version_id,attempt_key:b.attempt_key,activities:p.run_binding.activities}};
+  need(standalone?standaloneTaskProjectionMatches(task,p,scope):publicDomainTaskProjectionMatches(task,authority),'EPOCH_BUSINESS_TASK');
+ }
  need(c?.device_name===spec.serial&&c.locked_by===p.task_id&&c.expired!==true&&Date.parse(c.expires_at)>Date.now()+1000&&typeof c.lease_version==='string'&&/^[1-9][0-9]{0,9}$/.test(c.lease_version),'EPOCH_BUSINESS_CENTRAL');
- const transportSerial=epochTransportSerial(r.resource);
- need(same(f.oldDaemon,r.old_route)&&same(f.newDaemon,r.new_route)&&Array.isArray(f.oldInventory)
+ const clean=isYueshengCleanEpoch(r),transportSerial=epochTransportSerial(r.resource);
+ const oldMatches=same(f.oldDaemon,r.old_route)||(clean&&retiredYueshengObservation(f.oldDaemon,r.old_route));
+ need(oldMatches&&same(f.newDaemon,r.new_route)&&Array.isArray(f.oldInventory)
   &&!f.oldInventory.some(d=>d.serial===spec.serial||d.serial===transportSerial)
   &&f.newInventory?.length===1&&f.newInventory[0].serial===transportSerial&&f.newInventory[0].state==='device','EPOCH_LIVE_ROUTES');
  if(r.resource.adb_serial!==undefined)need(f.newHardwareSerial===spec.serial,'EPOCH_DEVICE_IDENTITY');
  const sourceCompatibility=frozen.epoch_source_compatibility;
- need(f.policySha256===r.new_route.policy_sha256&&f.policySha256===spec.policy_binding?.policy_sha256&&(sourceCompatibility?verifyEpochSourceCompatibility({frozen,record:r,recordSha256:f.recordSha256,source:f.source,reviewTask:f.compatibilityReview,developmentTask:f.compatibilityDevelopment}):same(f.source,r.runtime_source)&&f.source.commit===frozen.deployment.source_commit),'EPOCH_SOURCE_POLICY');
- const clean=isYueshengCleanEpoch(r);
+ const sourceMatches=foundation&&p.verifier_release?
+  foundationVerifierMatches(p,f.source,spec,f.verifierRelease,f.verifierReleaseGate):
+  (sourceCompatibility?verifyEpochSourceCompatibility({frozen,record:r,recordSha256:f.recordSha256,source:f.source,reviewTask:f.compatibilityReview,developmentTask:f.compatibilityDevelopment}):same(f.source,r.runtime_source)&&f.source.commit===frozen.deployment.source_commit);
+ need(f.policySha256===r.new_route.policy_sha256&&f.policySha256===spec.policy_binding?.policy_sha256&&sourceMatches,'EPOCH_SOURCE_POLICY');
  if(isCloudExistingEpoch(r)){
   const migration=r.cloud_migration,environment='staging:'+frozen.deployment.source_commit;
   const compatibility=frozen.epoch_source_compatibility,successor=isCloudEpochSourceCompatibility(compatibility);
@@ -98,12 +206,19 @@ export function verifyEpochFacts(f){
  }else if(clean){
   const originalReleaseMatches = r.migration.release_id === frozen.release?.id
     && r.migration.observation_id === frozen.deployment.observation_id;
-  // The source check above verifies any compatibility proof against this standalone task and candidate.
-  need(f.cleanCompletionSha256===r.migration.completion_sha256&&(sourceCompatibility?standalone:originalReleaseMatches)
+  // The device migration release and the workflow run's release have
+  // independent deployment observations. Both must still match Brain.
+  const releaseMatches=foundation?
+   deployedObservation(f.routeReleaseGate,r.migration.release_id,r.migration.observation_id)
+    &&deployedObservation(f.workflowReleaseGate,b.release_id,b.observation_id):
+   (sourceCompatibility?standalone:originalReleaseMatches);
+  need(f.cleanCompletionSha256===r.migration.completion_sha256&&releaseMatches
    &&(!standalone||r.resource.line===scope.line),'EPOCH_CLEAN_AUTHORITY');
  }else need(f.archive&&r.original_quarantine&&f.archive.dev===r.original_quarantine.dev&&f.archive.ino===r.original_quarantine.ino
   &&same(f.archive.fields,r.original_quarantine.fields),'EPOCH_LOCAL_HANDOFF');
- need(f.activeOwner===frozen.run_identity.tag+'\n'&&f.activeQuarantined===false,'EPOCH_LOCAL_HANDOFF');
+ const owner=foundation?f.foundationHost?.local_owner:frozen.run_identity.tag;
+ need((!foundation||(f.foundationHost?.task_id===p.task_id&&f.foundationHost?.run_id===p.run_id))
+  &&typeof owner==='string'&&f.activeOwner===owner+'\n'&&f.activeQuarantined===false,'EPOCH_LOCAL_HANDOFF');
  return {protocol:'device-epoch-fence-admission/v1',authorized:true,epoch_id:r.epoch_id,task_id:p.task_id,run_id:p.run_id,source_commit:f.source.commit,instance_id:r.new_route.instance_id,endpoint:r.new_route.endpoint,serial:spec.serial,...(r.resource.adb_serial===undefined?{}:{adb_serial:transportSerial}),old_route_absent:true,original_execution_stopped:false,android_internal:'not_attested'};
 }
 
@@ -171,18 +286,29 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  const cleanCompletionSha256=clean?readYueshengEpochCompletion(record):undefined;
  const cloudCompletion=cloud?readCloudExistingEpochCompletion(record):undefined;
  stage='policy';const policyRaw=readPrivatePolicy(spec.policy_binding.policy_path);need(same(JSON.parse(policyRaw),spec.policy)&&spec.policy_binding.policy_path===record.new_route.policy_path,'EPOCH_POLICY_PATH');
- stage='scope';const p=identity(frozen);need(env.WF_BRAIN_TASK_ID===p.task_id&&env.WFR_RUN_ID===p.run_id&&env.SERIAL===spec.serial,'EPOCH_ENV_BINDING');
+ stage='scope';const p=identity(frozen);need(p&&env.WF_BRAIN_TASK_ID===p.task_id&&env.WFR_RUN_ID===p.run_id&&env.SERIAL===spec.serial,'EPOCH_ENV_BINDING');
  const standaloneHost=frozen.standalone_skill?readStandaloneHostProof({frozen,runDirectory:env.WFR_RUN_DIR}):null;
+ const readFoundationHost=frozen.foundation_worker?
+  ()=>readFoundationHostProof({runDirectory:env.WFR_RUN_DIR,identity:p,spec}):null;
+ const foundationHost=readFoundationHost?.();
  const compatibilityRef=epochSourceCompatibilityReference(frozen);
  const transportSerial=epochTransportSerial(record.resource);
  const cloudSuccessor=isCloudEpochSourceCompatibility(compatibilityRef);
  const readBusiness=async()=>{
   if(cloudSuccessor)return readCloud101BusinessFacts({frozen,record,readBudget});
-  const [tv,definition,reconciliation,locks,review,original]=await Promise.all([
+  const readReleaseGate=id=>{
+   need(uuid.test(id??''),'EPOCH_CLEAN_AUTHORITY');
+   return readBrain('/api/brain/releases/'+id+'/gate',readBudget);
+  };
+  const [tv,definition,reconciliation,locks,review,original,workflowReleaseGate,routeReleaseGate,verifierReleaseGate,verifierReply]=await Promise.all([
    readBrain('/api/brain/tasks/'+p.task_id,readBudget),readBrain('/api/brain/runs/'+p.run_id+'/definition',readBudget),
    readBrain('/api/brain/runs/'+p.run_id+'/reconciliation',readBudget),readBrain('/api/brain/device-locks',readBudget),
    compatibilityRef?readBrain('/api/brain/tasks/'+compatibilityRef.review_task_id,readBudget):undefined,
-   cloud?readBrain('/api/brain/tasks/'+record.original.task_id,readBudget):undefined
+   cloud?readBrain('/api/brain/tasks/'+record.original.task_id,readBudget):undefined,
+   foundationHost?readReleaseGate(frozen.release?.id):undefined,
+   foundationHost?readReleaseGate(record.migration?.release_id):undefined,
+   foundationHost&&p.verifier_release?readReleaseGate(p.verifier_release.release_id):undefined,
+   foundationHost&&p.verifier_release?readBrain('/api/brain/releases/'+p.verifier_release.release_id,readBudget):undefined,
   ]);
   const rows=locks.locks?.filter(r=>r.device_name===spec.serial);need(locks.success===true&&rows?.length===1,'EPOCH_CENTRAL_INVENTORY');
   const compatibilityReview=review?.task??review;let compatibilityDevelopment;
@@ -192,7 +318,8 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
    const dev=await readBrain('/api/brain/tasks/'+developmentId,readBudget);compatibilityDevelopment=dev.task??dev;
   }
   return {task:tv.task??tv,binding:definition.binding,links:reconciliation.links,taskRun:reconciliation.task_run,central:rows[0],
-   ...(compatibilityRef?{compatibilityReview,compatibilityDevelopment}:{}),...(cloud?{originalTask:original?.task??original}:{})};
+   ...(compatibilityRef?{compatibilityReview,compatibilityDevelopment}:{}),...(cloud?{originalTask:original?.task??original}:{}),
+   ...(foundationHost?{workflowReleaseGate,routeReleaseGate,verifierReleaseGate,verifierRelease:verifierReply?.release}:{})};
  };
  stage='initial_business';const initial=await readBusiness();
  stage='source';const source=reviewSource({includeCloudIssuer:cloud});if(compatibilityRef)verifyEpochSourceCompatibility({frozen,record,recordSha256:sha(raw),source,reviewTask:initial.compatibilityReview,developmentTask:initial.compatibilityDevelopment});
@@ -205,10 +332,19 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  if(clean){
   const bindingRoot=join(userInfo().homedir,'.local/share/zenithjoy/phone-candidates',record.runtime_source.commit,'runtime');
   for(const [name,hash] of Object.entries(record.migration.binding_sha256))need(sha(bytes(join(bindingRoot,name)))===hash,'EPOCH_SOURCE_POLICY');
-  const bindingModule=pathToFileURL(join(bindingRoot,'device-epoch-fence-yuesheng-host-reads.mjs')).href;
-  const {createYueshengDaemonBinding}=await import(bindingModule);
-  const {bindDaemon}=await createYueshengDaemonBinding({sourceCommit:record.runtime_source.commit});
-  readDaemon=async route=>({...route,daemon_binding:await bindDaemon(route.daemon_binding)});
+  const helper=join(bindingRoot,'yuesheng-adb-daemon-binding.py');
+  readDaemon=async route=>{
+   const old=route.endpoint===record.old_route.endpoint;
+   if(old){
+    const retired=readRetiredYueshengListener(route);
+    if(retired)return retired;
+   }
+   const binding=await readDaemonBindingFromHelper({helper,sourceCommit:record.runtime_source.commit,
+    routeName:old?'old':'next',expected:route.daemon_binding,endpoint:route.endpoint,
+    kind:old?'external_existing':'managed'});
+   need(same(binding,route.daemon_binding),'EPOCH_DAEMON_IDENTITY');
+   return {...route,daemon_binding:binding};
+  };
  }
  let oldDaemon,newDaemon;
  if(clean){
@@ -224,7 +360,12 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  let oldInventory,newInventory;
  if(clean){
   stage='route_inventory_pair';
-  [oldInventory,newInventory]=await readPairedEpochFacts(()=>inventory(record.old_route,'old'),()=>inventory(record.new_route,'new'));
+  const readOldInventory=async()=>{
+   if(!retiredYueshengObservation(oldDaemon,record.old_route))return inventory(record.old_route,'old');
+   need(retiredYueshengObservation(await readDaemon(record.old_route),record.old_route),'EPOCH_LIVE_ROUTES');
+   return [];
+  };
+  [oldInventory,newInventory]=await readPairedEpochFacts(readOldInventory,()=>inventory(record.new_route,'new'));
  }else{
   stage='new_inventory';newInventory=await inventory(record.new_route,'new');
   stage='old_inventory';oldInventory=await inventory(record.old_route,'old');
@@ -257,7 +398,8 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  // 最终逐frame fresh身份读回，无跨frame缓存；旧serial重现由本次host原件直接拒绝。
  if(clean){
   stage='final_daemon_pair';
-  await readPairedEpochFacts(()=>readDaemon(record.old_route),()=>readDaemon(record.new_route));
+  const [finalOld,finalNew]=await readPairedEpochFacts(()=>readDaemon(record.old_route),()=>readDaemon(record.new_route));
+  need(same(finalOld,oldDaemon)&&same(finalNew,newDaemon),'EPOCH_ADMISSION_DRIFT');
  }else{
   stage='final_old_daemon';await readDaemon(record.old_route);
   stage='final_new_daemon';await readDaemon(record.new_route);
@@ -267,9 +409,10 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  if(clean)need(readYueshengEpochCompletion(record)===cleanCompletionSha256,'EPOCH_ADMISSION_DRIFT');
  if(cloud)need(same(readCloudExistingEpochCompletion(record),cloudCompletion),'EPOCH_ADMISSION_DRIFT');
  stage='final_facts';
+ if(readFoundationHost)need(same(foundationHost,readFoundationHost()),'EPOCH_FOUNDATION_HOST');
  if(standaloneHost)need(same(standaloneHost,readStandaloneHostProof({frozen,runDirectory:env.WFR_RUN_DIR})),'EPOCH_STANDALONE_IDENTITY');
  const local=readEpochLocalHandoff({runDirectory:env.WFR_RUN_DIR,lockPath:activeLock,frozen,record,standaloneHost});
- const proof=verifyEpochFacts({record,recordSha256:sha(raw),frozen,...fresh,oldDaemon,newDaemon,oldInventory,newInventory,newHardwareSerial,policySha256:sha(policyRaw),source,...(clean?{cleanCompletionSha256}:cloud?{cloudCompletion,cloudHardwareSerialSha256,cloudBootIdSha256}:{archive:archiveSnapshot(record)}),...local});
+ const proof=verifyEpochFacts({record,recordSha256:sha(raw),frozen,...fresh,oldDaemon,newDaemon,oldInventory,newInventory,newHardwareSerial,policySha256:sha(policyRaw),source,foundationHost,...(clean?{cleanCompletionSha256}:cloud?{cloudCompletion,cloudHardwareSerialSha256,cloudBootIdSha256}:{archive:archiveSnapshot(record)}),...local});
  if(readBudget!==undefined)need(Number.isSafeInteger(readBudget.deadlineMs)&&Date.now()<readBudget.deadlineMs,'EPOCH_ADMISSION_DEADLINE');
  if(cloudSuccessor&&includeCurrentAuthority)return {...proof,currentAuthority:{task:fresh.task,central:fresh.central}};
  return proof;

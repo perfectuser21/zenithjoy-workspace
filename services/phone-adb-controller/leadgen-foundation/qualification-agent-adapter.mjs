@@ -5,6 +5,7 @@ import {buildContext,hash,canonical,need,readHostConfiguration} from './context.
 import {verifyBoundContract} from './profile-contract.mjs';
 import {freezeHost,recoverHost} from './freeze.mjs';
 import {assembleSources,prepareProof} from './qualification-agent-assembly.mjs';
+import {factDependencies} from './checker-facts-runtime.mjs';
 function verifyProfile(profile){
  need(path.isAbsolute(profile.cwd)&&fs.realpathSync(profile.cwd)===profile.cwd,'PROFILE_ROOT');
  for(const [name,digest]of Object.entries(profile.files)){
@@ -40,6 +41,13 @@ export async function prepareLeadgenHost({profile,run,verifySource=async()=>{},e
  }else{
   const files=await assembleSources(assembly);
   receipt=freezeHost({directory:hostRoot,identity,files});expectedFiles=Object.fromEntries(Object.entries(files).map(([n,b])=>[n,hash(b)]));
+ }
+ if(context.adb_epoch!==undefined){
+  const name='foundation-epoch-run.mjs';
+  need(context.foundation_state_root&&context.verification.runtime_sha256[name],'EPOCH_RUNTIME_UNBOUND');
+  const runDirectory=path.join(context.foundation_state_root,run.run_id);
+  const {freezeFoundationEpochRun}=await import(pathToFileURL(path.join(context.runtime_root,name)));
+  await freezeFoundationEpochRun({runDirectory,run,context,read:endpoint=>factDependencies.brainGet(endpoint,context)});
  }
  if(workflow==='102'){
   // The emitted SDK must satisfy its original complete lock before a worker can act.

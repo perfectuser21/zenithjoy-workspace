@@ -327,3 +327,234 @@ test('两条路由同时发起并保留参数顺序，全部返回后才交付',
   release();
   assert.deepEqual(await read, ['旧', '新']);
 });
+
+test('通用 Worker 的设备准入必须校验真实认领、冻结 Run 与设备租约', async () => {
+ const {verifyEpochFacts}=await load(), {f}=cleanMigrationFixture();
+ const {public_domain:previous}=f.frozen;
+ const run={task_id:previous.task_id,run_id:previous.run_id,input:{run_tag:previous.run_id},
+  definition_sha256:'a'.repeat(64),runtime_revision:'b'.repeat(64),deadline_ms:Date.now()+60000};
+ // Brain records the workflow's release separately from the device migration's release.
+ f.binding.release_id=id('f');
+ f.binding.observation_id=id('c');
+ f.frozen.release.id=f.binding.release_id;
+ f.frozen.deployment.observation_id=f.binding.observation_id;
+ f.workflowReleaseGate={release_id:f.binding.release_id,deployed:true,current_observation_id:f.binding.observation_id};
+ f.routeReleaseGate={release_id:f.record.migration.release_id,deployed:true,current_observation_id:f.record.migration.observation_id};
+ const definition={workflow_id:f.binding.workflow_id,workflow_definition_version_id:f.binding.workflow_definition_version_id,
+  attempt_key:f.binding.attempt_key,release_id:f.binding.release_id,observation_id:f.binding.observation_id,
+  runtime_snapshot_sha256:f.binding.payload.runtime_snapshot_sha256};
+ const machine='mac-mini-m4-us';
+ f.frozen.foundation_worker={...previous,protocol:'commander-foundation-v1',machine_id:machine,
+  definition_sha256:run.definition_sha256,runtime_revision:run.runtime_revision,definition};
+ delete f.frozen.public_domain;
+ f.frozen.run_identity.tag=previous.run_id;
+ f.foundationHost={task_id:previous.task_id,run_id:previous.run_id,local_owner:'wf101-'+previous.run_id};
+ f.activeOwner=f.foundationHost.local_owner+'\n';
+ const key='douyin_video_discovery';
+ f.task.tenant_id=previous.company.tenant_id;
+ f.task.claimed_by='foundation:'+machine;
+ f.task.payload={commander_protocol:'commander-foundation-v1',workflow_key:key,foundation_request:{machine_id:machine}};
+ f.task.result={foundation_runner:{task_id:run.task_id,run_id:run.run_id,machine_id:machine,definition,run,
+  release:{id:definition.release_id,target:machine+'/'+key,environment:'production'}}};
+ assert.equal(verifyEpochFacts(f).authorized,true);
+ const upgraded=structuredClone(f);
+ const releasedSource='c'.repeat(40);
+ upgraded.source={...f.source,commit:releasedSource};
+ upgraded.frozen.discovery_phone_scope.policy.host_id='mmv';
+ upgraded.frozen.foundation_worker.verifier_release={release_id:id('8'),observation_id:id('9'),source_commit:releasedSource};
+ upgraded.verifierRelease={id:id('8'),target:'mmv',environment:'staging:'+releasedSource,
+  payload:{components:[{kind:'repo',repo:'perfectuser21/zenithjoy-workspace',revision:releasedSource}]}};
+ upgraded.verifierReleaseGate={release_id:id('8'),deployed:true,current_observation_id:id('9')};
+ assert.equal(verifyEpochFacts(upgraded).source_commit,releasedSource);
+ upgraded.verifierReleaseGate.deployed=false;
+ assert.throws(()=>verifyEpochFacts(upgraded),/EPOCH_SOURCE_POLICY/);
+ for(const mutate of [
+  v=>v.task.claimed_by='foundation:other-host',
+  v=>v.task.tenant_id=id('f'),
+  v=>v.task.result.foundation_runner.run.runtime_revision='0'.repeat(64),
+  v=>v.task.result.foundation_runner.release.target=machine+'/other-workflow',
+  v=>v.task.result.foundation_runner.definition.observation_id=id('a'),
+  v=>v.routeReleaseGate.deployed=false,
+  v=>v.routeReleaseGate.current_observation_id=id('c'),
+  v=>v.workflowReleaseGate.current_observation_id=id('d'),
+  v=>v.workflowReleaseGate.release_id=v.routeReleaseGate.release_id,
+  v=>v.links.task_id=id('b'),
+  v=>v.central.locked_by=id('c'),
+  v=>v.activeQuarantined=true,
+  v=>v.task.status='blocked',
+  v=>v.task.result.foundation_runner.run.deadline_ms=Date.now()-1,
+  v=>v.frozen.public_domain=previous,
+ ]) {
+  const rejected=structuredClone(f);
+  mutate(rejected);
+  assert.throws(()=>verifyEpochFacts(rejected));
+ }
+});
+
+test('已退役的旧端口以无监听实测证明替代旧进程，同时保留新设备身份校验', async () => {
+ const {readRetiredYueshengListener,verifyEpochFacts}=await load(),{f}=cleanMigrationFixture();
+ const read=options=>readRetiredYueshengListener(f.record.old_route,options);
+ f.oldDaemon=read({probe:()=>({status:1,stdout:'',stderr:''})});
+ assert.equal(verifyEpochFacts(f).authorized,true);
+ assert.equal(read({probe:()=>({status:0,stdout:'p123\nn127.0.0.1:5044\n',stderr:''})}),null);
+ for(const observation of [
+  {status:1,stdout:'',stderr:'permission denied'},
+  {status:1,stdout:'p123\n',stderr:''},
+  {status:0,stdout:'',stderr:''},
+  {status:null,stdout:'',stderr:''},
+ ]){
+  assert.throws(()=>read({probe:()=>observation}),/EPOCH_DAEMON_LISTENER/);
+ }
+ for(const mutate of [
+  v=>v.oldDaemon.endpoint='tcp:127.0.0.1:5042',
+  v=>v.oldInventory.push({serial:v.record.resource.serial,state:'offline'}),
+  v=>{v.newDaemon=structuredClone(v.newDaemon);v.newDaemon.daemon_binding.child.pid=42;},
+  v=>v.newHardwareSerial='other',
+ ]){
+  const rejected=structuredClone(f);
+  mutate(rejected);
+  assert.throws(()=>verifyEpochFacts(rejected));
+ }
+ const other=fixture();
+ other.oldDaemon=f.oldDaemon;
+ assert.throws(()=>verifyEpochFacts(other),/EPOCH_LIVE_ROUTES/);
+});
+
+test('通用 Worker 准入核对由 Brain 固定的 Run 与宿主的受保护配置', async () => {
+ const {readFoundationHostProof}=await load(),{f}=cleanMigrationFixture();
+ const fs=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const root=fs.mkdtempSync(join(fs.realpathSync(tmpdir()),'foundation-admission-'));
+ const p={...f.frozen.public_domain,definition_sha256:'a'.repeat(64),runtime_revision:'b'.repeat(64)};
+ const spec=f.frozen.discovery_phone_scope;
+ const runDir=join(root,p.run_id),bundle=join(runDir,'bundle'),workspace=join(bundle,'.leadgen-run','host');
+ fs.mkdirSync(workspace,{recursive:true,mode:0o700});
+ const manifest={run:{task_id:p.task_id,run_id:p.run_id,definition_sha256:p.definition_sha256,runtime_revision:p.runtime_revision,input:{run_tag:p.run_id}},
+  profile:{cwd:bundle,leadgen:{workflow:'101'}}};
+ const context={company_id:p.company.company_id,tenant_id:p.company.tenant_id,profile:spec.profile,serial:spec.serial,
+  adb_host_config:spec.policy_binding.policy_path,adb_host_config_sha256:spec.policy_binding.policy_sha256,
+  run_tag:p.run_id,root_task_id:p.task_id,assigned_workflow:'101',local_owner:'wf101-'+p.run_id,transport:'local',
+  tasks:{'101':{task_id:p.task_id,run_id:p.run_id,run_tag:p.run_id}}};
+ const hostReceipt={schema:'leadgen-run-host/v1',status:'assembled_not_started',identity:{task_id:p.task_id,run_id:p.run_id,workflow:'101'},
+  files:{'context.json':digest(JSON.stringify(context))}};
+ const write=(file,body)=>fs.writeFileSync(file,JSON.stringify(body),{mode:0o600});
+ try{
+  write(join(runDir,'manifest.json'),manifest);
+  write(join(workspace,'context.json'),context);
+  write(join(workspace,'leadgen-host-receipt.json'),hostReceipt);
+  const read=()=>readFoundationHostProof({runDirectory:runDir,identity:p,spec});
+  assert.equal(read().task_id,p.task_id);
+  const contextPath=join(workspace,'context.json');
+  write(contextPath,{...context,adb_host_config:'/other.json'});
+  assert.throws(read,/EPOCH_FOUNDATION_HOST/);
+  write(contextPath,context);
+  fs.chmodSync(contextPath,0o644);
+  assert.throws(read);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('通用 Worker 两次授权读回允许进度更新，拒绝任务和发布授权漂移', async () => {
+ const {businessAuthorityProjection}=await load();
+ const f=fixture();
+ const expected={task_id:f.task.id,run_id:f.taskRun.run_id,machine_id:'worker-one',
+  definition:{release_id:f.binding.release_id,observation_id:f.binding.observation_id},
+  run:{definition_sha256:'a'.repeat(64),runtime_revision:'b'.repeat(64),deadline_ms:100}};
+ f.task.result={foundation_runner:expected};
+ f.task.payload={workflow_key:'registered_demo',commander_protocol:'commander-foundation-v1',foundation_request:{machine_id:'worker-one'}};
+ f.workflowReleaseGate={release_id:f.binding.release_id,deployed:true,current_observation_id:f.binding.observation_id};
+ const before=businessAuthorityProjection(f);
+ const progress=structuredClone(f);
+ progress.task.result.foundation_runner.progress={completed:2};
+ progress.workflowReleaseGate.last_verified_observation_id=id('e');
+ assert.deepEqual(businessAuthorityProjection(progress),before);
+ for(const mutate of [
+  v=>v.task.result.foundation_runner.run.runtime_revision='c'.repeat(64),
+  v=>v.task.result.foundation_runner.definition.release_id=id('a'),
+  v=>v.task.payload.foundation_request.machine_id='different-host',
+  v=>v.workflowReleaseGate.deployed=false,
+ ]){
+  const rejected=structuredClone(f);
+  mutate(rejected);
+  assert.notDeepEqual(businessAuthorityProjection(rejected),before);
+ }
+});
+
+test('Worker 从 Brain 的已认领运行冻结设备授权，拒绝错租户和换发布', async () => {
+ const {buildFoundationEpochSnapshot}=await import('../foundation-epoch-run.mjs');
+ const {f}=cleanMigrationFixture(),previous=f.frozen.public_domain;
+ const {task_id,run_id,company}=previous;
+ const machine_id='mac-mini-m4-us',key='douyin_video_discovery';
+ const run={task_id,run_id,definition_sha256:'a'.repeat(64),runtime_revision:'b'.repeat(64),deadline_ms:Date.now()+30000,
+  input:{run_tag:run_id},contract:{workflow:key}};
+ const {binding}=f;
+ const definition={...binding,runtime_snapshot_sha256:binding.payload.runtime_snapshot_sha256};
+ const job={task_id,run_id,machine_id,run,definition,release:{id:binding.release_id,environment:'production',target:machine_id+'/'+key}};
+ const task={id:task_id,status:'in_progress',claimed_by:'foundation:'+machine_id,tenant_id:company.tenant_id,
+  payload:{commander_protocol:'commander-foundation-v1',workflow_key:key,foundation_request:{machine_id}},result:{foundation_runner:job}};
+ const spec=f.frozen.discovery_phone_scope;
+ const context={serial:spec.serial,profile:spec.profile,company_id:company.company_id,tenant_id:company.tenant_id};
+ const inputs={run,task,binding,context,record:f.record,spec,files:{'manifest.json':'a'.repeat(64)}};
+ const proof=buildFoundationEpochSnapshot(inputs);
+ assert.equal(proof.foundation_worker.run_id,run_id);
+ assert.equal(proof.release.id,binding.release_id);
+ assert.equal(proof.snapshot_sha256,digest(Object.fromEntries(Object.entries(proof).filter(([k])=>k!=='snapshot_sha256'))));
+ for(const mutate of [
+  v=>v.task.tenant_id=id('f'),
+  v=>v.record.resource.serial='other',
+  v=>v.binding.observation_id=id('a'),
+  v=>v.task.result.foundation_runner.release.target='other/'+key,
+  v=>v.task.result.foundation_runner.run.runtime_revision='c'.repeat(64),
+ ]){
+  const rejected=structuredClone(inputs);
+  rejected.task.result.foundation_runner.run=structuredClone(run);
+  mutate(rejected);
+  assert.throws(()=>buildFoundationEpochSnapshot(rejected));
+ }
+});
+
+test('受保护的运行授权落盘一次，恢复读回一致，拒绝用另一份授权覆盖', async () => {
+ const {freezeFoundationEpochRun}=await import('../foundation-epoch-run.mjs');
+ const fs=await import('node:fs'),{tmpdir}=await import('node:os'),{join,dirname}=await import('node:path');
+ const home=fs.mkdtempSync(join(fs.realpathSync(tmpdir()),'foundation-authority-'));
+ const put=(path,body)=>{
+  fs.mkdirSync(dirname(path),{recursive:true,mode:0o700});
+  fs.writeFileSync(path,typeof body==='string'?body:JSON.stringify(body),{mode:0o600});
+ };
+ try {
+  const {f,completionRaw,storedPlan}=cleanMigrationFixture(home),r=f.record,spec=f.frozen.discovery_phone_scope;
+  const source=f.frozen.public_domain,{task_id,run_id,company}=source;
+  const policy=JSON.stringify(spec.policy);
+  r.new_route.policy_sha256=digest(policy);
+  put(r.new_route.policy_path,policy);
+  const record=JSON.stringify(r);
+  put(join(home,'.local/share/zenithjoy/device-epoch-fences',r.resource.serial,r.epoch_id+'.json'),record);
+  for(const [name,body] of Object.entries({'plan.json':storedPlan,'central-release-result.json':r.migration.central_release,'complete.json':completionRaw}))
+   put(join(r.migration.journal_path,name),body);
+  const machine_id='mac-mini-m4-us',key='douyin_video_discovery';
+  const run={task_id,run_id,definition_sha256:'a'.repeat(64),runtime_revision:'b'.repeat(64),deadline_ms:Date.now()+30000,
+   input:{run_tag:run_id},contract:{workflow:key}};
+  const {binding}=f;
+  const definition={...binding,runtime_snapshot_sha256:binding.payload.runtime_snapshot_sha256};
+  const task={id:task_id,status:'in_progress',claimed_by:'foundation:'+machine_id,tenant_id:company.tenant_id,
+   payload:{commander_protocol:'commander-foundation-v1',workflow_key:key,foundation_request:{machine_id}},
+   result:{foundation_runner:{task_id,run_id,machine_id,run,definition,release:{id:binding.release_id,target:machine_id+'/'+key,environment:'production'}}}};
+  const runDirectory=join(home,run_id),bundle=join(runDirectory,'bundle'),host=join(bundle,'.leadgen-run','host');
+  const c={root_task_id:task_id,run_tag:run_id,local_owner:'wf101-'+run_id,transport:'local',assigned_workflow:'101',
+   tasks:{101:{task_id,run_id,run_tag:run_id}},company_id:company.company_id,tenant_id:company.tenant_id,
+   account:r.resource.expected_account,serial:r.resource.serial,adb_serial:r.resource.adb_serial,profile:r.resource.profile,line:r.resource.line,
+   adb_host_config:r.new_route.policy_path,adb_host_config_sha256:r.new_route.policy_sha256,
+   adb_epoch:{epoch_id:r.epoch_id,record_sha256:digest(record)}};
+  put(join(runDirectory,'manifest.json'),{run,profile:{cwd:bundle,leadgen:{workflow:'101'}}});
+  put(join(host,'context.json'),c);
+  put(join(host,'leadgen-host-receipt.json'),{schema:'leadgen-run-host/v1',status:'assembled_not_started',
+   identity:{task_id,run_id,workflow:'101'},files:{'context.json':digest(JSON.stringify(c))}});
+  const read=async endpoint=>endpoint==='/tasks/'+task_id?task:endpoint==='/runs/'+run_id+'/definition'?{binding}:assert.fail(endpoint);
+  const opts={home,runDirectory,run,context:c,read};
+  const [first,replay]=await Promise.all([freezeFoundationEpochRun(opts),freezeFoundationEpochRun(opts)]);
+  const path=join(runDirectory,'run-definition.json'),original=fs.readFileSync(path);
+  assert.deepEqual(first,replay);
+  assert.equal(fs.lstatSync(path).mode&0o777,0o600);
+  task.status='blocked';
+  await assert.rejects(()=>freezeFoundationEpochRun(opts),/FOUNDATION_EPOCH_RUN_AUTHORITY/);
+  assert.deepEqual(fs.readFileSync(path),original);
+ }finally{fs.rmSync(home,{recursive:true,force:true});}
+});

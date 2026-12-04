@@ -51,6 +51,7 @@ for(const workflow of ['101','102','103','104'])test(`foundation ${workflow} rea
   assert.doesNotMatch(sourceTools,/顶层 `outputs`/);
   const tools=fs.readFileSync(path.join(a.profile.cwd,a.profile.skill_runtime.tools),'utf8');
   assert.ok(tools.startsWith(sourceTools));
+  assert.doesNotMatch(tools,/预检先拿租约/);
   assert.equal(a.receipt.files[a.profile.skill_runtime.tools],createHash('sha256').update(tools).digest('hex'));
   assert.match(tools,/顶层 `outputs`/);
   assert.match(tools,/`outputs` 的键是合同声明的对象类型/);
@@ -310,4 +311,39 @@ test('现役 102 装配不包含 Agent 资格提交候选和工具入口',async(
   assert.match(proposed.runtimeDeps,/activityPolicy:snapshot/);
   assert.equal(fs.readFileSync(path.join(assembled.profile.cwd,'qualification/helper.mjs'),'utf8'),helper);
  }finally{fixture.close();}
+});
+
+test('受管手机装配把运行凭据传给宿主子进程，冻结文件里不含服务凭据',async()=>{
+ const {assembleSources}=await import('../leadgen-foundation/assembly.mjs');
+ const f=await foundationFixture('101');
+ try{
+  const prepared=await prepareLeadgenHost(f);
+  const hostRoot=prepared.profile.cwd,root=path.dirname(hostRoot);
+  const c={...prepared.context,adb_epoch:{record_sha256:'a'.repeat(64)},foundation_state_root:root};
+  const files=await assembleSources({context:c,profile:f.profile,contract:f.run.contract,input:f.run.input,
+   hostRoot,identity:prepared.receipt.identity,bindingKey:f.run.input.binding_key,initializeProof:false});
+  assert.match(files['agent-tools.txt'],/预检先拿租约：.*Brain.*lock-acquire-new.*preflight/);
+  const preflight=f.run.contract.activities.find(activity=>activity.key==='preflight').acceptance;
+  const opening=preflight.criteria.find(criterion=>criterion.id==='inputs_0');
+  assert.match(opening.requirement.source,/预检结束验收/);
+  assert.ok(preflight.criteria.some(criterion=>criterion.phase==='end' &&
+   criterion.requirement?.probe==='pf_device_verified'));
+  assert.match(files['tools.py'],/env=local_environment\(c\)/);
+  assert.match(files['native-probe.py'],/"?'-s',c\['serial'\]/);
+  for(const name of ['epoch_phone_environment.py','local_transport.py','tools.py','native-probe.py']){
+   const result=spawnSync('python3',['-c','import sys; compile(sys.stdin.read(), "<frozen>", "exec")'],
+    {input:files[name],encoding:'utf8'});
+   assert.equal(result.status,0,result.stderr);
+  }
+  const proofDirectory=path.join(root,c.run_tag);
+  fs.mkdirSync(proofDirectory,{mode:0o700});
+  fs.writeFileSync(path.join(proofDirectory,'run-definition.json'),'{}',{mode:0o600});
+  const credential=path.join(root,'fixture-credential.env');
+  fs.writeFileSync(credential,'CECELIA_INTERNAL_TOKEN=isolated-fixture-value\n',{mode:0o600});
+  const proof=spawnSync('python3',['-c',files['epoch_phone_environment.py']+
+   "\nimport sys\nauthority=epoch_phone_environment(json.loads(sys.stdin.read()))\nassert authority['BRAIN_INTERNAL_TOKEN']=='isolated-fixture-value'\n"],
+   {input:JSON.stringify({...c,credentials:{brain:credential}}),encoding:'utf8'});
+  assert.equal(proof.status,0,proof.stderr);
+  assert.ok(Object.values(files).every(v=>!Buffer.from(v).includes('isolated-fixture-value')));
+ }finally{f.close();}
 });
