@@ -4,6 +4,8 @@ on:
   workflow_run:
     workflows: [L3 Code Gate]
     types: [completed]
+  repository_dispatch:
+    types: [poteto-workspace-candidate-ready-v1]
 
 permissions: {}
 
@@ -12,9 +14,12 @@ jobs:
     if: >-
       github.repository == 'perfectuser21/zenithjoy-workspace' &&
       github.ref == 'refs/heads/main' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository) ||
+       (github.event_name == 'repository_dispatch' &&
+        github.event.client_payload.repo == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

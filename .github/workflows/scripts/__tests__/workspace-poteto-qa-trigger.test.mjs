@@ -11,6 +11,9 @@ const moduleUrl = new URL('../workspace-poteto-qa-trigger.mjs', import.meta.url)
 const pullsForBranch = branch => 'repos/' + repo + '/pulls?' + new URLSearchParams({
   state: 'open', base: 'main', per_page: '2', head: 'perfectuser21:' + branch,
 });
+const runsForHead = branch => 'repos/' + repo + '/actions/workflows/248866843/runs?' + new URLSearchParams({
+  branch, event: 'pull_request', head_sha: head, per_page: '1',
+});
 
 async function implementation() {
   assert.ok(existsSync(moduleUrl), '必须用真实入口核对 L3 run 和当前 PR');
@@ -84,6 +87,50 @@ test('关联缺失时拒绝早于当前 PR 的旧运行，并保留同秒创建�
   assert.equal(await qualifyWorkspaceQa(input), null);
   pull.created_at = liveRun.created_at;
   assert.deepEqual(await qualifyWorkspaceQa(input), { prNumber: 2666, head, base });
+});
+
+function lateCandidate() {
+  const context = fixture();
+  context.input.eventName = 'repository_dispatch';
+  context.input.event = {
+    action: 'poteto-workspace-candidate-ready-v1',
+    repository: { full_name: repo },
+    client_payload: { repo, pr: 2666, head },
+  };
+  context.files[runsForHead(context.eventRun.head_branch)] = { workflow_runs: [context.liveRun] };
+  return context;
+}
+
+test('候选晚于 L3 落账时重新发现该 PR 最新的可信成功运行', async () => {
+  const { qualifyWorkspaceQa } = await implementation();
+  const { input, requests, eventRun } = lateCandidate();
+  assert.deepEqual(await qualifyWorkspaceQa(input), { prNumber: 2666, head, base });
+  assert.ok(requests.includes(runsForHead(eventRun.head_branch)));
+  assert.ok(requests.includes('repos/' + repo + '/actions/runs/' + eventRun.id));
+});
+
+test('候选通知不接受冒充的仓、分支、提交和运行，也不抢进行中的 L3', async () => {
+  const { qualifyWorkspaceQa } = await implementation();
+  for (const patch of [
+    ({ input }) => { input.event.action = 'other-event'; },
+    ({ input }) => { input.event.client_payload.repo = 'other/workspace'; },
+    ({ input }) => { input.event.client_payload.pr = '2666'; },
+    ({ input }) => { input.event.client_payload.head = head.slice(0, 7); },
+    ({ input }) => { input.event.client_payload.head = base; },
+    ({ input }) => { input.event.client_payload.run = 47050307406; },
+    ({ input }) => { input.ref = 'refs/heads/cp-other'; },
+    ({ pull }) => { pull.draft = true; },
+    ({ liveRun }) => { liveRun.status = 'in_progress'; },
+    ({ liveRun }) => { liveRun.conclusion = 'failure'; },
+    ({ liveRun }) => { liveRun.workflow_id++; },
+    ({ liveRun }) => { liveRun.head_sha = base; },
+    ({ liveRun }) => { liveRun.head_branch = 'cp-other'; },
+    ({ eventRun, files }) => { files[runsForHead(eventRun.head_branch)] = { workflow_runs: [] }; },
+  ]) {
+    const context = lateCandidate();
+    patch(context);
+    assert.equal(await qualifyWorkspaceQa(context.input), null);
+  }
 });
 
 function associatedPr() {
@@ -210,6 +257,7 @@ test('签名入口只消费可信 workflow_run，签名阶段固定中央实现�
   const source = readFileSync(new URL('../../workspace-poteto-qa-pilot.yml', import.meta.url), 'utf8');
   const [qualify, sign] = source.split(/^  sign:$/m);
   assert.match(qualify, /workflow_run:\n\s+workflows: \[L3 Code Gate\]\n\s+types: \[completed\]/);
+  assert.match(qualify, /repository_dispatch:\n\s+types: \[poteto-workspace-candidate-ready-v1\]/);
   assert.match(qualify, /github\.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(source, /POTETO_WORKSPACE_QA_PILOT/);
   assert.doesNotMatch(qualify, /secrets\.|statuses: write|workflow_dispatch:|merge_group:/);

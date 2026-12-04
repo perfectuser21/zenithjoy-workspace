@@ -9,6 +9,12 @@ const path = '.github/workflows/ci-l3-code.yml';
 const github = `https://api.github.com/repos/${repo}/pulls`;
 const brain = 'http://100.79.41.61:5221/api/brain/internal/coding-merge/recover-ci';
 const binding = { repo, pr: 2666, head, run: 47050307406, attempt: 2 };
+const expectedRun = {
+  id: binding.run, run_attempt: binding.attempt, status: 'completed', event: 'pull_request',
+  conclusion: 'failure', workflow_id: 248866843, path,
+  repository: { full_name: repo }, head_repository: { full_name: repo },
+  head_branch: 'cp-recovery-pilot', head_sha: head,
+};
 
 function fixture() {
   const run = {
@@ -32,6 +38,9 @@ function fixture() {
     reads.push(endpoint);
     const files = {
       [`repos/${repo}/actions/runs/${binding.run}`]: liveRun,
+      ['repos/' + repo + '/actions/workflows/248866843/runs?' + new URLSearchParams({
+        branch: run.head_branch, event: 'pull_request', head_sha: head, per_page: '1',
+      })]: { workflow_runs: [liveRun] },
       ['repos/' + repo + '/pulls?' + new URLSearchParams({
         state: 'open', base: 'main', per_page: '2', head: 'perfectuser21:' + run.head_branch,
       })]: [{ number: binding.pr }],
@@ -54,7 +63,7 @@ test('仅当前可信 L3 失败允许续跑，成功仍由签名验收入口消�
   const { qualifyWorkspaceQa, qualifyWorkspaceRecovery } = await import('../workspace-poteto-qa-trigger.mjs');
   const current = fixture();
   assert.deepEqual(await qualifyWorkspaceRecovery(current.input), {
-    prNumber: binding.pr, head, base, runId: binding.run, runAttempt: binding.attempt,
+    prNumber: binding.pr, head, base, runId: binding.run, runAttempt: binding.attempt, run: expectedRun,
   });
   assert.equal(await qualifyWorkspaceQa(current.input), null);
   for (const patch of [
@@ -76,6 +85,23 @@ test('仅当前可信 L3 失败允许续跑，成功仍由签名验收入口消�
     patch(current);
     assert.equal(await qualifyWorkspaceRecovery(current.input), null);
   }
+});
+
+test('候选晚登记按实际失败任务而非通知内容找回原运行及 attempt', async () => {
+  const { qualifyWorkspaceRecovery } = await import('../workspace-poteto-qa-trigger.mjs');
+  const current = fixture();
+  current.input.eventName = 'repository_dispatch';
+  current.input.event = {
+    action: 'poteto-workspace-candidate-ready-v1', repository: { full_name: repo },
+    client_payload: { repo, pr: binding.pr, head },
+  };
+  const observed = await qualifyWorkspaceRecovery(current.input);
+  assert.equal(observed?.prNumber, binding.pr);
+  assert.equal(observed?.runId, binding.run);
+  assert.equal(observed?.runAttempt, binding.attempt);
+  assert.deepEqual(observed?.run, expectedRun);
+  current.liveRun.status = 'in_progress';
+  assert.equal(await qualifyWorkspaceRecovery(current.input), null);
 });
 
 test('中央客户端按分支选到重开 PR 时阻止唯一的 Brain 出站 POST', async () => {
@@ -172,6 +198,7 @@ test('失败续跑由工作流隔离权限和秘密，仅运行固定可信代�
   const source = readFileSync(new URL('../../workspace-poteto-ci-recovery-pilot.yml', import.meta.url), 'utf8');
   const [qualify, recover] = source.split(/^  recover:$/m);
   assert.match(qualify, /workflow_run:\n\s+workflows: \[L3 Code Gate\]\n\s+types: \[completed\]/);
+  assert.match(qualify, /repository_dispatch:\n\s+types: \[poteto-workspace-candidate-ready-v1\]/);
   assert.doesNotMatch(source, /POTETO_WORKSPACE_CI_RECOVERY_PILOT/);
   assert.match(qualify, /github\.event\.workflow_run\.conclusion == 'failure'/);
   assert.doesNotMatch(qualify, /secrets\./);
@@ -180,5 +207,7 @@ test('失败续跑由工作流隔离权限和秘密，仅运行固定可信代�
   assert.match(recover, /repository: perfectuser21\/cecelia\n\s+ref: [a-f0-9]{40}/);
   assert.match(recover, /wakeQualifiedWorkspaceRecovery\(/);
   assert.match(recover, /needs\.qualify\.outputs\.run_attempt/);
+  assert.match(recover, /JSON\.parse\(process\.env\.POTETO_L3_RUN_SOURCE\)/);
+  assert.doesNotMatch(recover, /actions: read|GITHUB_EVENT_PATH/);
   assert.doesNotMatch(source, /\bwrite:|: write|gh pr merge|github\.event\.workflow_run\.head_sha|workflow_dispatch:/);
 });

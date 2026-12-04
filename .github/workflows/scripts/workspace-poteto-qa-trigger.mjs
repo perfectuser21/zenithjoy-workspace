@@ -7,8 +7,11 @@ const apiBase = 'https://api.github.com/';
 const repoId = 1149378826;
 const workflowId = 248866843;
 const workflowPath = '.github/workflows/ci-l3-code.yml';
+const candidateEvent = 'poteto-workspace-candidate-ready-v1';
 const sha = /^[a-f0-9]{40}$/;
 const managedBranch = /^cp-[A-Za-z0-9_-]{1,120}$/;
+const validPr = number => Number.isSafeInteger(number) && number > 0 && number <= 999999999;
+const validBranch = branch => typeof branch === 'string' && branch.length > 0 && branch.length <= 255;
 
 function isCompletedL3Run(run, conclusion) {
   return Number.isSafeInteger(run?.id) && run.id > 0
@@ -17,8 +20,7 @@ function isCompletedL3Run(run, conclusion) {
     && run.workflow_id === workflowId && run.path === workflowPath
     && run.event === 'pull_request' && run.status === 'completed' && run.conclusion === conclusion
     && run.repository?.full_name === repo && run.head_repository?.full_name === repo
-    && sha.test(run.head_sha ?? '') && typeof run.head_branch === 'string'
-    && run.head_branch.length > 0 && run.head_branch.length <= 255;
+    && sha.test(run.head_sha ?? '') && validBranch(run.head_branch);
 }
 
 function isCurrentPull(pull, number, head, branch) {
@@ -52,10 +54,27 @@ function isWorkflowBlob(file) {
   return file?.type === 'file' && file.path === workflowPath && sha.test(file.sha ?? '');
 }
 
+async function readCandidateRun(event, readGitHub) {
+  const candidate = event.client_payload;
+  if (event.action !== candidateEvent || !candidate || Object.keys(candidate).sort().join(',') !== 'head,pr,repo'
+    || candidate.repo !== repo || !validPr(candidate.pr)
+    || typeof candidate.head !== 'string' || !sha.test(candidate.head)) return null;
+  const pull = await readGitHub(apiPath + '/pulls/' + candidate.pr);
+  const branch = pull?.head?.ref;
+  if (!validBranch(branch) || !isCurrentPull(pull, candidate.pr, candidate.head, branch)) return null;
+
+  const search = new URLSearchParams({ branch, event: 'pull_request', head_sha: candidate.head, per_page: '1' });
+  const report = await readGitHub(apiPath + '/actions/workflows/' + workflowId + '/runs?' + search);
+  if (!Array.isArray(report?.workflow_runs) || report.workflow_runs.length !== 1) return null;
+  const [run] = report.workflow_runs;
+  return run?.head_sha === candidate.head && run.head_branch === branch ? { pr: candidate.pr, run } : null;
+}
+
 async function qualifyWorkspaceL3({ event, eventName, repository, ref, readGitHub }, conclusion) {
-  if (eventName !== 'workflow_run' || ref !== 'refs/heads/main'
-    || repository !== repo || event?.action !== 'completed' || event.repository?.full_name !== repo) return null;
-  const eventRun = event.workflow_run;
+  if (ref !== 'refs/heads/main' || repository !== repo || event?.repository?.full_name !== repo) return null;
+  // A candidate notification is only a hint to find the current L3 source.
+  const notified = eventName === 'repository_dispatch' ? await readCandidateRun(event, readGitHub) : null;
+  const eventRun = eventName === 'workflow_run' && event.action === 'completed' ? event.workflow_run : notified?.run;
   if (!isCompletedL3Run(eventRun, conclusion)
     || (conclusion === 'failure' && !managedBranch.test(eventRun.head_branch))) return null;
   const { head_sha: head, head_branch: branch } = eventRun;
@@ -70,7 +89,7 @@ async function qualifyWorkspaceL3({ event, eventName, repository, ref, readGitHu
   const pulls = await readGitHub(apiPath + '/pulls?' + search);
   if (!Array.isArray(pulls) || pulls.length !== 1) return null;
   const prNumber = pulls[0]?.number;
-  if (!Number.isSafeInteger(prNumber) || prNumber < 1 || prNumber > 999999999
+  if (!validPr(prNumber) || (notified && prNumber !== notified.pr)
     || !matchesAssociatedPull(eventRun, prNumber, head)
     || !matchesAssociatedPull(liveRun, prNumber, head)) return null;
 
@@ -83,7 +102,7 @@ async function qualifyWorkspaceL3({ event, eventName, repository, ref, readGitHu
   const [baseWorkflow, headWorkflow] = await Promise.all([base, head].map(revision =>
     readGitHub(apiPath + '/contents/' + workflowPath + '?ref=' + revision)));
   if (!isWorkflowBlob(baseWorkflow) || !isWorkflowBlob(headWorkflow) || baseWorkflow.sha !== headWorkflow.sha) return null;
-  return { prNumber, head, base, runId: liveRun.id, runAttempt: liveRun.run_attempt };
+  return { prNumber, head, base, branch, runId: liveRun.id, runAttempt: liveRun.run_attempt };
 }
 
 export async function qualifyWorkspaceQa(input) {
@@ -91,8 +110,15 @@ export async function qualifyWorkspaceQa(input) {
   return matched && { prNumber: matched.prNumber, head: matched.head, base: matched.base };
 }
 
-export function qualifyWorkspaceRecovery(input) {
-  return qualifyWorkspaceL3(input, 'failure');
+export async function qualifyWorkspaceRecovery(input) {
+  const matched = await qualifyWorkspaceL3(input, 'failure');
+  if (!matched) return null;
+  const { prNumber, head, base, branch, runId, runAttempt } = matched;
+  return { prNumber, head, base, runId, runAttempt, run: {
+    id: runId, run_attempt: runAttempt, workflow_id: workflowId, path: workflowPath,
+    status: 'completed', event: 'pull_request', conclusion: 'failure',
+    repository: { full_name: repo }, head_repository: { full_name: repo }, head_branch: branch, head_sha: head,
+  } };
 }
 
 async function readGitHub(endpoint) {
@@ -120,7 +146,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     });
     if (qualified) {
       const candidate = `pr_number=${qualified.prNumber}\nhead=${qualified.head}\nbase=${qualified.base}\n`;
-      const failure = recover ? `run_id=${qualified.runId}\nrun_attempt=${qualified.runAttempt}\n` : '';
+      const failure = recover
+        ? `run_id=${qualified.runId}\nrun_attempt=${qualified.runAttempt}\nrun_source=${JSON.stringify(qualified.run)}\n` : '';
       await appendFile(process.env.GITHUB_OUTPUT, candidate + failure);
     } else {
       console.log('当前事件没有符合约束的 Workspace PR');
