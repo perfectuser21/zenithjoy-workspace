@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { MaterialStorage } from './material-storage';
 
 export type VideoResultArchive =
-  | { state: 'pending'; retryAt: number; expectedBytes?: number }
+  | { state: 'pending'; retryAt: number; expectedBytes?: number; providerUnavailableSince?: number }
   | { state: 'ready'; sizeBytes: number }
   | { state: 'unavailable' };
 
@@ -17,6 +17,18 @@ export class VideoResultInvalid extends Error {}
 
 export function videoResultKey(ownerHash: string, jobId: string): string {
   return `video-tools/${ownerHash}/results/${jobId.toLowerCase()}.mp4`;
+}
+
+export function videoResultUrlHasExpired(url: string, now: number): boolean {
+  try {
+    const source = new URL(url);
+    if (!/^[a-z0-9-]+\.(?:oss-[a-z0-9-]+|oss-accelerate)\.aliyuncs\.com$/.test(source.hostname) ||
+        !source.searchParams.has('OSSAccessKeyId') || !source.searchParams.has('Signature')) return false;
+    const expiry = source.searchParams.get('Expires');
+    return expiry !== null && /^\d{10}$/.test(expiry) && Number(expiry) * 1000 <= now;
+  } catch {
+    return false;
+  }
 }
 
 export async function* videoResponseChunks(body: ReadableStream<Uint8Array>) {
@@ -66,14 +78,29 @@ export async function saveVideoResult({
   try {
     const temporary = join(directory, 'result.mp4');
     let size = 0;
+    const header = Buffer.alloc(16);
+    let headerBytes = 0;
+    let fileTypeSize = 0;
     async function* bounded(chunks: AsyncIterable<Uint8Array>) {
       for await (const chunk of chunks) {
         size += chunk.length;
         if (size > MAX_RESULT_BYTES) throw new VideoResultInvalid('Provider result exceeds the storage limit');
+        if (headerBytes < header.length) {
+          const prefix = chunk.subarray(0, header.length - headerBytes);
+          header.set(prefix, headerBytes);
+          headerBytes += prefix.length;
+          if (headerBytes === header.length) {
+            fileTypeSize = header.readUInt32BE(0);
+            if (header.toString('ascii', 4, 8) !== 'ftyp' || fileTypeSize < header.length) {
+              throw new VideoResultInvalid('Provider result is not an MP4 video');
+            }
+          }
+        }
         yield chunk;
       }
     }
     await pipeline(videoResponseChunks(response.body), bounded, createWriteStream(temporary, { mode: 0o600, flags: 'wx' }));
+    if (headerBytes < header.length || fileTypeSize > size) throw new VideoResultInvalid('Provider result has a truncated MP4 header');
     if (!size || (contentLength !== undefined && contentLength !== size) ||
         (expectedBytes !== undefined && expectedBytes !== size)) {
       throw new Error('Provider result size does not match');

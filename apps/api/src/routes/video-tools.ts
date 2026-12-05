@@ -18,7 +18,7 @@ import { isCosConfigured, type MaterialStorage } from '../services/material-stor
 import { ToApisImageProvider, type CreativeImageProvider } from '../services/creative-image-provider';
 import { parseRemake, remakeAssets, compileRemake, type RemakeConfig } from '../services/wan-remake-workflow';
 import { createVideoProjectsRouter } from './video-projects';
-import { saveVideoResult, VideoResultInvalid, VideoResultUnavailable, videoResponseChunks, videoResultKey, type VideoResultArchive } from '../services/video-result-storage';
+import { saveVideoResult, VideoResultInvalid, VideoResultUnavailable, videoResponseChunks, videoResultKey, videoResultUrlHasExpired, type VideoResultArchive } from '../services/video-result-storage';
 
 type Kind = 'wan' | 'upscale';
 interface Job extends AliVideoTask {
@@ -35,6 +35,7 @@ const MAX_BYTES = 100 * 1024 * 1024;
 const UPLOAD_INTENT_TTL_SECONDS = 7200;
 const VIDEO_JOB_POLL_INTERVAL_MS = 14000;
 const VIDEO_RESULT_RETRY_MS = 30000;
+const VIDEO_RESULT_ACCESS_RETRY_WINDOW_MS = 5 * 60 * 1000;
 const AUTO_ARCHIVE_AGE_MS = 24 * 60 * 60 * 1000;
 const RESULT_UNAVAILABLE = '云端成片已不可用，暂时无法下载，请联系管理员核对原任务';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -497,6 +498,8 @@ export function createVideoToolsRouter(options: Options = {}): Router {
         const file = jobFile(ownerHash, id);
         const retryAt = Date.now() + resultRetryMs;
         const expectedBytes = job.result.expectedBytes;
+        let providerUnavailableSince = job.result.providerUnavailableSince;
+        let providerRejected = false;
         const archive = async (url: string | undefined) => saveVideoResult({
           storage: await getStorage(),
           key: videoResultKey(ownerHash, id),
@@ -515,20 +518,33 @@ export function createVideoToolsRouter(options: Options = {}): Router {
           try {
             sizeBytes = await archive(job.videoUrl);
           } catch (error) {
-            if (!(error instanceof VideoResultUnavailable) || !job.taskId) throw error;
+            if (!(error instanceof VideoResultUnavailable)) throw error;
+            providerRejected = true;
+            providerUnavailableSince ??= Date.now();
+            if (!job.taskId) throw error;
             const snapshot = await provider.fetchTask(job.kind, job.taskId);
             if (snapshot.status !== 'succeeded' || !snapshot.videoUrl || snapshot.videoUrl === job.videoUrl) throw error;
             job.videoUrl = snapshot.videoUrl;
+            providerRejected = false;
             sizeBytes = await archive(snapshot.videoUrl);
           }
           job.result = { state: 'ready', sizeBytes };
           delete job.videoUrl;
         } catch (error) {
-          if (error instanceof VideoResultUnavailable || error instanceof VideoResultInvalid) {
+          if (error instanceof VideoResultUnavailable) {
+            providerRejected = true;
+            providerUnavailableSince ??= Date.now();
+          }
+          const now = Date.now();
+          const accessRetryExhausted = providerRejected && (
+            !job.videoUrl || videoResultUrlHasExpired(job.videoUrl, now) ||
+            (providerUnavailableSince !== undefined && now - providerUnavailableSince >= VIDEO_RESULT_ACCESS_RETRY_WINDOW_MS)
+          );
+          if (error instanceof VideoResultInvalid || accessRetryExhausted) {
             job.result = { state: 'unavailable' };
           } else {
             const knownSize = job.result?.state === 'pending' ? job.result.expectedBytes : expectedBytes;
-            job.result = { state: 'pending', retryAt: Date.now() + resultRetryMs, expectedBytes: knownSize };
+            job.result = { state: 'pending', retryAt: now + resultRetryMs, expectedBytes: knownSize, providerUnavailableSince };
           }
         }
         await save(file, job);
