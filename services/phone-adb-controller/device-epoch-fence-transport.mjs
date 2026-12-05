@@ -2,20 +2,25 @@
 import {execFile} from 'node:child_process';
 import {Socket} from 'node:net';import {join,resolve} from 'node:path';
 import {lstatSync,realpathSync,readdirSync,openSync,fsyncSync,closeSync,constants} from 'node:fs';
+import {daemonBindingFailure} from './epoch-admission-diagnostic.mjs';
 import {digest as sha,canonical,writeAll} from './device-epoch-fence-reference.mjs';import {adbRequest,adbPayloadLength} from './adb-shell-v2-protocol.mjs';
 const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});};
 export function readDaemonBindingFromHelper({helper,sourceCommit,routeName,expected,endpoint,kind}){
  return new Promise((resolve,reject)=>{
-  const failure=()=>Object.assign(Error('YUESHENG_MIGRATION_DAEMON_IDENTITY'),{code:'YUESHENG_MIGRATION_DAEMON_IDENTITY'});
   const child=execFile('/usr/bin/python3',['-I','-B','-S',helper],{
    env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'},timeout:15000,maxBuffer:65536,
   },(error,stdout)=>{
-   if(error){reject(failure());return;}
-   try{
-    const value=JSON.parse(stdout);
-    if(value?.endpoint!==endpoint||value.kind!==kind||!Number.isSafeInteger(value.child?.pid))throw failure();
-    resolve(value);
-   }catch{reject(failure());}
+   if(error){
+    // The installed helper folds inner process errors into a nonzero result. Only Node's own timeout is identifiable here.
+    const timedOut=error.killed===true&&error.signal==='SIGTERM'&&error.code===null;
+    reject(daemonBindingFailure(timedOut?'timeout':'native_or_fs'));return;
+   }
+   let value;
+   try{value=JSON.parse(stdout);}catch{reject(daemonBindingFailure('invalid_json','json'));return;}
+   if(value?.endpoint!==endpoint||value?.kind!==kind||!Number.isSafeInteger(value?.child?.pid)){
+    reject(daemonBindingFailure('coded_guard'));return;
+   }
+   resolve(value);
   });
   child.stdin.on('error',()=>{});
   child.stdin.end(canonical({source_commit:sourceCommit,route:routeName,expected}));
