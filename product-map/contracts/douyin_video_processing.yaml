@@ -12,7 +12,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.12.30
+  version: 0.12.32
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -59,7 +59,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 2.6.5
+    version: 2.6.6
     required_host_tools: ["phone", "brain", "business", "native-readback"]
     delivery:
       schema:
@@ -231,7 +231,7 @@ activities:
       location: phone
       via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。
     budget:
-      max_duration_s: 900
+      max_duration_s: 1200
       heartbeat_s: 60
     resources:
       locks:
@@ -280,7 +280,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-preflight
-        version: 0.11.5
+        version: 0.11.7
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/activity-104-context.mjs

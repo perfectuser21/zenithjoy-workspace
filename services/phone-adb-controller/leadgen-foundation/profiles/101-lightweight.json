@@ -8,7 +8,7 @@
         "key": "preflight",
         "order": 1,
         "budget": {
-          "max_duration_s": 900,
+          "max_duration_s": 1200,
           "heartbeat_s": 60
         },
         "acceptance": {
@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "fb83e385a3a04bf39729113f7ca432eae0b4bb2a5d17935c44c6ee2c9e6c2c7a"
+            "contract_digest": "ecb56256a811c6e9a02f6cbe28a0d83608c2291ef9bc379a47c17a4b287ce730"
           },
           "document": {
             "key": "preflight",
@@ -33,7 +33,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.6.5",
+            "version": "2.6.6",
             "required_host_tools": [
               "phone",
               "brain",
@@ -285,7 +285,7 @@
               "via": "Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。"
             },
             "budget": {
-              "max_duration_s": 900,
+              "max_duration_s": 1200,
               "heartbeat_s": 60
             },
             "resources": {
@@ -2563,8 +2563,8 @@
         "services/phone-adb-controller/leadgen-foundation/worker.mjs"
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
-      "method_revision": "cc4be8eaf78a77a6dfe4f3a22fefd10f3cfe9db9",
-      "contract_sha256": "c408f967d03d8a114d9a3038f690f339b312ebb5a538749200dad29f929ee0a3",
+      "method_revision": "c60ddd6fdd361b975d51c713371abc045e4fd16f",
+      "contract_sha256": "ac24054beaf92284aed77951e8e8cf103ba9f28e2dcf0378cfdba888b4518828",
       "discovery_variant": "lightweight-host-script-v1"
     },
     "skill_runtime": {
@@ -2730,7 +2730,7 @@
       "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "668731795369b7e16a04b0d5492665a9e9669addb8619210cfe841f6b6f28627",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "f7a147873900216136fdaa7d5582c56d53ac54bc9c00b06ea08401f3af52443d",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f2721298fed75d1e633e44a5239c944d7c5f9d7b643239bfa29aaf837520a41e",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "52f071320f40ecb7f8cf16fdb6d776f9397db478fb27d45653bd5a70c1dfffcb",
       "services/phone-adb-controller/activity-commander.mjs": "10154be0a6490cb377dffd32b1d2fb866fb8c05237859efd3d0addbacbb123a6",
       "services/phone-adb-controller/activity-skill-broker-client.mjs": "a1d46916f0fa0bffe67521c1489de6caaa99433bd44450002b98349180b46dfd",
       "services/phone-adb-controller/activity-skill-broker.mjs": "a071c54adee3037868bf4fa451d5b3a6627104d5616d91b7e2fa500da710efb0",
@@ -2755,7 +2755,7 @@
       "services/phone-adb-controller/common-runner/activity-runtime.js": "be753499bf30cce6db4704200ce72cbea3f69c01883859f8b0e59f75e353595b",
       "services/phone-adb-controller/common-runner/runner-commander-bridge.js": "3f633c919ece66d69f818c3af96b2811c0942de923d8d7a8ad037b90fd9f8ec1",
       "services/phone-adb-controller/control-acceptance-tools.mjs": "0af8f177f7105068e7aa70f0dcb0419238d482b0b906b4446a590bd770261025",
-      "services/phone-adb-controller/device-epoch-fence-admission.mjs": "de47aeba754cba8f3c88b37013847dc30063464c120b3270a8e4f36c731e5826",
+      "services/phone-adb-controller/device-epoch-fence-admission.mjs": "05057cef67fca7e6ecbca6dae688904d5e6b84d9cf669c4d72d3d421cda537eb",
       "services/phone-adb-controller/device-epoch-fence-auth-reference.mjs": "9272d16ca799e5cd1e401c14ed59a613be1713c2cbe91e400ff5832c4dfe69d6",
       "services/phone-adb-controller/device-epoch-fence-central.mjs": "ca483f383b63194f86a60a43a7352f5639e895e97d2f92207a7087a54219077a",
       "services/phone-adb-controller/device-epoch-fence-controller.mjs": "d37ea08d39638f529910eec8492baf5dd0e528fac5f2d5ac24359a8babc7ac55",
@@ -2774,11 +2774,11 @@
       "services/phone-adb-controller/device-epoch-fence-runtime.mjs": "cba854cf0703250582bd3e7d89999e57cbf9a3f82f2a878abaad5e9e7527f628",
       "services/phone-adb-controller/device-epoch-fence-sdk31.mjs": "93e5e68ec8813c72471cf65785b8fdd8b3d5fdc83a572c434170ecccf4a1dbef",
       "services/phone-adb-controller/device-epoch-fence-stop-continuation.mjs": "53b29fc76b8e683bc669267b78bfa189eb4e18524f1d0fff7f0e21486531f0ec",
-      "services/phone-adb-controller/device-epoch-fence-transport.mjs": "a3d1fa7624913241759343c751754ffa4e7c77a50c55eea4811e27d124934b3d",
+      "services/phone-adb-controller/device-epoch-fence-transport.mjs": "dbf8949eef87e0b7c18de76d7004081a255fd7b9400747ba49b482f4a389a422",
       "services/phone-adb-controller/discovery-cleanup-readback.mjs": "328a2a2c7778b44eed1e5f03b39a6aeb56650e0ab053d279f418baba77f57738",
       "services/phone-adb-controller/discovery-metrics.js": "27c41477ed6bfa98fd5af63a41ffe81f602e00d0470259fbf5f2325c6242a29c",
       "services/phone-adb-controller/discovery-phone-scope.mjs": "282f30d58070c02c0adf8f63b4524501f141aff21b074136982f01b2a8e4f42e",
-      "services/phone-adb-controller/epoch-admission-diagnostic.mjs": "161f33bb41e15b5bd2628f00a5987e80ea2637c75ff15df4494d2c24c6412ab9",
+      "services/phone-adb-controller/epoch-admission-diagnostic.mjs": "7e8eff62cb2f02ef6bf0e821f8e68c792abf938ff6b0382bb879a33144e189ae",
       "services/phone-adb-controller/epoch-source-compatibility.mjs": "af6efa5e7d74e65216fda0e7ae7f90e8e2a19ceea660e455b552d9b68fe3fbe2",
       "services/phone-adb-controller/leadgen-client.mjs": "5ecbf96f369078d49f4265c67205dddbe89937435aa5e01641fd901b92f48300",
       "services/phone-adb-controller/leadgen-discovery.mjs": "42aef84a938a0e8e77c3bd596c2663866a0da823cf51525ac266ea7d647d44cf",
