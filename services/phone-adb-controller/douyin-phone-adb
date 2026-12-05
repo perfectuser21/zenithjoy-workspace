@@ -381,8 +381,81 @@ except (ET.ParseError,OSError):sys.exit(1)
 PYDOUYIN
 }
 
+_managed_ui_batch() (
+  local target="$1" scratch nonce remote program
+  [[ "$REMOTE_UI" == /sdcard/douyin-leadgen-ui-[A-Za-z0-9._-]##.xml ]] || return 3
+  scratch="$(/usr/bin/mktemp -d "${target:h}/.ui-wave.XXXXXXXX")" || return 3
+  trap '/bin/rm -rf "$scratch"' EXIT
+  trap 'exit 3' HUP INT TERM
+  nonce="${scratch:t}"
+  nonce="${nonce#.ui-wave.}"
+  [[ "$nonce" == [A-Za-z0-9]## ]] || return 3
+  remote="${REMOTE_UI:r}-$nonce.xml"
+  # The Android shell sees only a fixed readback program and this attempt's private file.
+  program="remote='$remote'; nonce='$nonce';"'
+    trap '\''rm -f "$remote"'\'' EXIT
+    rm -f "$remote" && [ ! -e "$remote" ] && [ ! -L "$remote" ] || exit 3
+    dump_rc=0; size=unknown; absent=0
+    dump_msg="$(uiautomator dump --compressed "$remote" 2>&1)" || dump_rc=$?
+    printf "%s\n" "$dump_msg" >&2
+    if [ "$dump_rc" -ne 137 ]; then
+      if measured="$(stat -c %s "$remote" 2>&1)"; then
+        case "$measured" in ""|*[!0-9]*) exit 3;; esac
+        [ -f "$remote" ] && [ ! -L "$remote" ] && [ "$measured" -le 5242880 ] || exit 3
+        size="$measured"
+      elif [ "$measured" = "stat: '\''$remote'\'': No such file or directory" ] \
+        && [ ! -e "$remote" ] && [ ! -L "$remote" ]; then
+        case "$dump_msg" in *"could not get idle state"*) absent=1;; esac
+      fi
+    fi
+    printf "ZJ_UI_V1 %s %s %s %s\n" "$nonce" "$dump_rc" "$size" "$absent"
+    if [ "$size" != unknown ] && [ "$size" -gt 0 ]; then cat "$remote" || exit 3; fi
+    printf "\nZJ_UI_END %s\n" "$nonce"
+  '
+  if ! "$ADB" -s "$SERIAL" shell -T "$program" >"$scratch/wire" 2>"$scratch/diagnostic"; then
+    /bin/cat "$scratch/diagnostic" >&2
+    return 3
+  fi
+  "$PYTHON_BIN" - "$scratch" "$target" "$nonce" <<'PYUIWAVE' || return 3
+import os
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+scratch, target = map(pathlib.Path, sys.argv[1:3])
+nonce = sys.argv[3].encode("ascii")
+wire = scratch / "wire"
+if wire.stat().st_size > 5 * 1024 * 1024 + 256:
+    sys.exit(1)
+header, _, raw = wire.read_bytes().partition(b"\n")
+marker = re.fullmatch(rb"ZJ_UI_V1 ([A-Za-z0-9]+) (0|[1-9][0-9]{0,2}) (unknown|0|[1-9][0-9]{0,7}) ([01])", header)
+end = b"\nZJ_UI_END " + nonce + b"\n"
+if not marker or marker[1] != nonce or not raw.endswith(end):
+    sys.exit(1)
+status, size, absent = marker.groups()[1:]
+body = raw[:-len(end)]
+if int(status) > 255 or len(body) != (0 if size == b"unknown" else int(size)):
+    sys.exit(1)
+if (status == b"137" or absent == b"1") and size != b"unknown":
+    sys.exit(1)
+if body:
+    try:
+        full_tree = ET.fromstring(body).tag == "hierarchy"
+    except ET.ParseError:
+        full_tree = False
+    if full_tree:
+        local = scratch / "tree"
+        with local.open("xb") as file:
+            file.write(body)
+        os.replace(local, target)
+print(b" ".join((status, size, absent)).decode("ascii"))
+PYUIWAVE
+  /bin/cat "$scratch/diagnostic"
+)
+
 _ui_evidence_wave() {
-  local evidence_id local_path dump_output remote_size dump_attempt dump_status policy="${2:-standard}" started elapsed fg focus_reader=foreground_package stat_output stat_status remote_absent absent_ack max_attempts=3 dump_crash_seen=0 remote_started remote_mtime
+  local evidence_id local_path dump_output remote_size dump_attempt dump_status policy="${2:-standard}" started elapsed fg focus_reader=foreground_package stat_output stat_status remote_absent absent_ack max_attempts=3 dump_crash_seen=0 remote_started remote_mtime batched readback
   evidence_id="$1"
   case "$policy" in standard|opportunistic-search-tab|account-entry|verified-seed-share|verified-seed-share-retry|paused-douyin|paused-detail|paused-agent) ;; *) return 2 ;; esac
   require_evidence_id "$evidence_id"
@@ -408,7 +481,14 @@ _ui_evidence_wave() {
   [[ "$policy" != (opportunistic-search-tab|account-entry|paused-agent) ]] || max_attempts=1
   for (( dump_attempt=1; dump_attempt<=max_attempts; dump_attempt++ )); do
     /bin/rm -f "$local_path"
-    "$ADB" -s "$SERIAL" shell rm -f "$REMOTE_UI" >/dev/null || return 3
+    batched=0
+    if [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" \
+      && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" \
+      && "$policy" == (standard|opportunistic-search-tab|paused-*) ]] && (( ! dump_crash_seen )); then
+      batched=1
+    else
+      "$ADB" -s "$SERIAL" shell rm -f "$REMOTE_UI" >/dev/null || return 3
+    fi
     if (( dump_crash_seen )); then
       absent_ack="$("$ADB" -s "$SERIAL" shell "if [ ! -e '$REMOTE_UI' ] && [ ! -L '$REMOTE_UI' ]; then printf '%s' 'REMOTE_UI_ABSENT_V1'; else exit 1; fi" 2>/dev/null)" || return 3
       [[ "$absent_ack" == REMOTE_UI_ABSENT_V1 ]] || return 3
@@ -419,7 +499,12 @@ _ui_evidence_wave() {
       started="$("$PYTHON_BIN" -c 'import time; print(time.monotonic_ns())')"
     fi
     dump_status=0
-    if dump_output="$("$ADB" -s "$SERIAL" shell uiautomator dump --compressed "$REMOTE_UI" 2>&1)"; then
+    if (( batched )); then
+      readback="$(_managed_ui_batch "$local_path")" || return 3
+      read -r dump_status remote_size remote_absent <<< "${readback%%$'\n'*}"
+      dump_output=""
+      [[ "$readback" != *$'\n'* ]] || dump_output="${readback#*$'\n'}"
+    elif dump_output="$("$ADB" -s "$SERIAL" shell uiautomator dump --compressed "$REMOTE_UI" 2>&1)"; then
       dump_status=0
     else
       dump_status=$?
@@ -438,22 +523,24 @@ _ui_evidence_wave() {
       fg="$(foreground_package)"
       _foreground_is_exact_douyin "$fg" || return 3
     fi
-    remote_absent=0
-    if [[ "$policy" == (paused-*|account-entry) && "$dump_attempt" == 1 ]]; then
-      stat_status=0
-      stat_output="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>&1)" || stat_status=$?
-      remote_size="$(print -r -- "$stat_output" | tr -d '\r')"
-      # Android缺文件stat不是大小0。ENOENT只允许再查同路径，不是absence证据。
-      if (( stat_status != 0 )) && [[ "$remote_size" == "stat: '$REMOTE_UI': No such file or directory" \
-          && "$dump_output" == *"could not get idle state"* && ! -e "$local_path" ]]; then
-        if absent_ack="$("$ADB" -s "$SERIAL" shell "if [ ! -e '$REMOTE_UI' ] && [ ! -L '$REMOTE_UI' ]; then printf '%s' 'REMOTE_UI_ABSENT_V1'; else exit 1; fi" 2>/dev/null)" \
-            && [[ "$absent_ack" == REMOTE_UI_ABSENT_V1 ]]; then
-          remote_absent=1
+    if (( ! batched )); then
+      remote_absent=0
+      if [[ "$policy" == (paused-*|account-entry) && "$dump_attempt" == 1 ]]; then
+        stat_status=0
+        stat_output="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>&1)" || stat_status=$?
+        remote_size="$(print -r -- "$stat_output" | tr -d '\r')"
+        # Android缺文件stat不是大小0。ENOENT只允许再查同路径，不是absence证据。
+        if (( stat_status != 0 )) && [[ "$remote_size" == "stat: '$REMOTE_UI': No such file or directory" \
+            && "$dump_output" == *"could not get idle state"* && ! -e "$local_path" ]]; then
+          if absent_ack="$("$ADB" -s "$SERIAL" shell "if [ ! -e '$REMOTE_UI' ] && [ ! -L '$REMOTE_UI' ]; then printf '%s' 'REMOTE_UI_ABSENT_V1'; else exit 1; fi" 2>/dev/null)" \
+              && [[ "$absent_ack" == REMOTE_UI_ABSENT_V1 ]]; then
+            remote_absent=1
+          fi
         fi
+        (( stat_status == 0 )) || remote_size=unknown
+      else
+        remote_size="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>/dev/null | tr -d '\r' || print -- unknown)"
       fi
-      (( stat_status == 0 )) || remote_size=unknown
-    else
-      remote_size="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>/dev/null | tr -d '\r' || print -- unknown)"
     fi
     if [[ "$policy" == account-entry ]] && (( dump_status == 0 && remote_absent == 1 )); then
       return 4  # 已证实无新 XML，无点击发生，允许交回 Agent 看截图。
@@ -464,7 +551,9 @@ _ui_evidence_wave() {
       return 4
     fi
     if [[ "$remote_size" == <-> ]] && (( remote_size > 0 )); then
-      "$ADB" -s "$SERIAL" pull "$REMOTE_UI" "$local_path" >/dev/null || { [[ "$policy" != paused-* ]] || return 3; }
+      if (( ! batched )); then
+        "$ADB" -s "$SERIAL" pull "$REMOTE_UI" "$local_path" >/dev/null || { [[ "$policy" != paused-* ]] || return 3; }
+      fi
       if [[ -s "$local_path" ]] \
         && /usr/bin/grep -q '<hierarchy' "$local_path" \
         && /usr/bin/grep -q '</hierarchy>' "$local_path" \

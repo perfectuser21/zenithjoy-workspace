@@ -12801,6 +12801,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "隔离实际 CLI 及本地 owner guard，替代 ADB 传输，验证单次受管取图、PNG 原子归档与旧 USB 路径。"
 
+  - id: managed-ui-evidence
+    path: services/phone-adb-controller/__tests__/managed-ui-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际 CLI 和 owner guard 配隔离 ADB 替身，验证一次取树与原始字节、动态退出码、错前台、同轮证据及旧 USB。"
+
   - id: lightweight-101-discovery
     path: services/phone-adb-controller/__tests__/lightweight-101-discovery.test.mjs
     type: integration
