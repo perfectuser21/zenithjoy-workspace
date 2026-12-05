@@ -81,8 +81,15 @@ def epoch_phone_environment(c):
   "return {**os.environ,'ZJ_ADB_HOST_CONFIG':p['adb_host_config'],'DOUYIN_PHONE_REGISTRY':p['phone_registry']}",
   "return {**os.environ,**epoch_phone_environment(c),'ZJ_ADB_HOST_CONFIG':p['adb_host_config'],'DOUYIN_PHONE_REGISTRY':p['phone_registry']}");
  files['tools.py']='from local_transport import local_environment\n'+files['tools.py'];
- files['tools.py']=replaceRequired(files['tools.py'],'subprocess.run(ssh(c,approved),capture_output=True,text=True,',
-  'subprocess.run(ssh(c,approved),capture_output=True,text=True,env=local_environment(c),');
+ files['tools.py']=replaceRequired(files['tools.py'],
+  '  return subprocess.run(ssh(c,approved),capture_output=True,text=True,timeout=min(420,remaining))',
+  `  if cmd=='open-app' and args==['open-app']:
+   # Startup only establishes foreground. The Activity separately reads the account.
+   result=subprocess.run(ssh(c,[*approved,'--foreground-only']),capture_output=True,text=True,env=local_environment(c),timeout=min(420,remaining))
+   if result.returncode==0 and result.stdout.strip()!='open_app=app_foreground':
+    return subprocess.CompletedProcess(result.args,2,result.stdout,result.stderr+'APP_FOREGROUND_UNVERIFIED\\n')
+   return result
+  return subprocess.run(ssh(c,approved),capture_output=True,text=True,env=local_environment(c),timeout=min(420,remaining))`);
  files['native-probe.py']=replaceRequired(files['native-probe.py'],"'-s',c['adb_serial'],'shell','getprop','ro.serialno'",
   "'-s',c['serial'],'shell','getprop','ro.serialno'");
  const manifest=JSON.parse(files['activity-host-tools.json']);
