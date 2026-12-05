@@ -181,7 +181,14 @@ def main(argv):
         if policy.get('schema_version') != 2 or not str(error).startswith((
                 'ADB_MANAGED_INSTANCE_TARGET_UNAVAILABLE', 'ADB_ROUTE_TARGET_UNAVAILABLE')):
             raise
-        transport_serial = verified_locator()
+        candidate = None
+        if not scoped and policy['transport'] == 'tcp':
+            devices = route.inspect_managed_host(policy)['devices']
+            if len(devices) == 1 and devices[0]['state'] == 'device':
+                # The live inventory supplies only a candidate. The final epoch proof
+                # still binds this exact address to the requested hardware before exec.
+                candidate = devices[0]['serial']
+        transport_serial = candidate or verified_locator()
         if transport_serial == serial:
             raise
         verify_target()
