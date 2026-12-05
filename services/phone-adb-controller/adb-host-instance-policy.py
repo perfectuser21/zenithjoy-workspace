@@ -19,7 +19,7 @@ REGISTRY = 'config/adb-host-instances.json'
 SOURCE_FILES = ('adb-host-instance-policy.py', 'adb-host-service.py', 'adb-existing-route.py', 'adb-managed-client.py', REGISTRY)
 POLICY_KEYS = {'schema_version', 'instance_id', 'host_id', 'transport', 'endpoint',
                'forbidden_ports', 'adb_bin', 'adb_realpath', 'adb_sha256'}
-STANDALONE_EPOCH_MAX_MS = 45_000
+MANAGED_EPOCH_MAX_MS = 45_000
 
 
 def need(value, code):
@@ -185,22 +185,29 @@ def frozen_verifier_identity(context, run, frozen):
     snapshot = frozen['snapshot_sha256']
     body = {key: value for key, value in frozen.items() if key != 'snapshot_sha256'}
     canonical = json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
-    standalone = 'standalone_skill' in body
-    identity = body['standalone_skill' if standalone else 'public_domain']
+    protocols = {'standalone_skill': 'codex-exec-v1', 'public_domain': 'workflow-domain/v1',
+                 'foundation_worker': 'commander-foundation-v1'}
+    modes = protocols.keys() & body.keys()
+    need(len(modes) == 1, 'DIAGNOSTIC_BINDING')
+    mode = next(iter(modes))
+    identity = body[mode]
     source = body['deployment']['source_commit']
-    scope = body.get('discovery_phone_scope') or body.get('collection_phone_scope')
+    verifier_source = identity['verifier_release']['source_commit'] if mode == 'foundation_worker' else source
+    scope = body.get('discovery_phone_scope') or body.get('collection_phone_scope') or body.get('outreach_phone_scope')
     uuid_pattern = r'[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}'
     need(isinstance(snapshot, str) and re.fullmatch('[a-f0-9]{64}', snapshot) and sha(canonical) == snapshot
-         and identity['protocol'] == ('codex-exec-v1' if standalone else 'workflow-domain/v1')
+         and identity['protocol'] == protocols[mode]
          and re.fullmatch(uuid_pattern, identity['run_id']) and re.fullmatch(uuid_pattern, identity['task_id'])
-         and source == context['manifest']['source_commit'] and re.fullmatch('[a-f0-9]{40}', source)
-         and scope['source_commit'] == source, 'DIAGNOSTIC_BINDING')
-    if standalone:
+         and verifier_source == context['manifest']['source_commit'] and re.fullmatch('[a-f0-9]{40}', verifier_source)
+         and re.fullmatch('[a-f0-9]{40}', source) and scope['source_commit'] == source, 'DIAGNOSTIC_BINDING')
+    if mode == 'standalone_skill':
         need('public_domain' not in body and body['execution_mode'] == 'agent' and body['primary_host'] == 'codex-exec-v1'
              and run.name == body['run_identity']['run_id'] == identity['run_id']
              and re.fullmatch('[A-Za-z0-9_-]{1,120}', body['run_identity']['tag'])
              and body['run_identity']['tag'] == body['agent_input']['run_tag']
              and body['agent_input']['task_id'] == identity['task_id'], 'DIAGNOSTIC_BINDING')
+    if mode == 'foundation_worker':
+        need(run.name == identity['run_id'], 'DIAGNOSTIC_BINDING')
     return identity, source, snapshot
 
 
@@ -273,15 +280,19 @@ def preserve_verifier_diagnostic(context, arguments, branch, returncode, stdout=
                 pass
 
 
-def standalone_verifier_deadline(context, arguments):
+def verifier_run(arguments):
     if len(arguments) != 3 or arguments[:2] != ['verify-epoch', '--run-dir']:
-        return None
+        return None, None
     run = Path(arguments[2])
     try:
         frozen = json.loads(read_file(run / 'run-definition.json', private=True))
     except (OSError, ValueError):
         # Legacy calls keep the original timeout and the fixed child remains the authority.
-        return None
+        return run, None
+    return run, frozen
+
+
+def standalone_verifier_deadline(context, run, frozen):
     if not isinstance(frozen, dict) or 'standalone_skill' not in frozen:
         return None
     try:
@@ -310,12 +321,32 @@ def standalone_verifier_deadline(context, arguments):
              and proof.get('run_id') == identity['run_id'] and proof.get('task_id') == identity['task_id']
              and type(pid) is int and pid > 0, 'EPOCH_AUTHORITY')
         phase = cleanup
-    return min(phase, int(time.time() * 1000) + STANDALONE_EPOCH_MAX_MS)
+    return min(phase, int(time.time() * 1000) + MANAGED_EPOCH_MAX_MS)
+
+
+def foundation_verifier_deadline(context, run, frozen):
+    if not isinstance(frozen, dict) or 'foundation_worker' not in frozen:
+        return None
+    try:
+        identity, _, _ = frozen_verifier_identity(context, run, frozen)
+        manifest = json.loads(read_file(run / 'manifest.json', private=True))
+        current = manifest['run']
+        deadline = current['deadline_ms']
+        need(all(current[key] == identity[key] for key in ('task_id', 'run_id', 'definition_sha256', 'runtime_revision'))
+             and all(re.fullmatch('[a-f0-9]{64}', identity[key]) for key in ('definition_sha256', 'runtime_revision'))
+             and current['input']['run_tag'] == identity['run_id']
+             and manifest['profile']['cwd'] == str(run / 'bundle')
+             and type(deadline) is int and 0 < deadline <= 9007199254740991, 'EPOCH_AUTHORITY')
+    except (KeyError, OSError, TypeError, ValueError):
+        raise ValueError('ADB_INSTANCE_EPOCH_AUTHORITY') from None
+    return min(deadline, int(time.time() * 1000) + MANAGED_EPOCH_MAX_MS)
 
 
 def verifier_answer(context, arguments, runner):
-    deadline = standalone_verifier_deadline(context, arguments)
-    child_arguments = arguments if deadline is None else [*arguments, '--read-deadline-ms', str(deadline)]
+    run, frozen = verifier_run(arguments)
+    standalone_deadline = standalone_verifier_deadline(context, run, frozen)
+    deadline = standalone_deadline if standalone_deadline is not None else foundation_verifier_deadline(context, run, frozen)
+    child_arguments = arguments if standalone_deadline is None else [*arguments, '--read-deadline-ms', str(standalone_deadline)]
     try:
         timeout = 15 if deadline is None else (deadline - time.time() * 1000) / 1000
         if timeout <= 0:
