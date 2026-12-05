@@ -138,7 +138,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -295,13 +295,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "30ca475b23121ed25ee66cc5305aa5e2e7e63390c189b057ba083e53da729e3f",
+      "code_digest": "7c7a3b4c01fab9a078575cbe80c2f5c1ddd2ceb7c095b5c156b425a3ec326b20",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "b235b44bc23bf2f920a6c2ee7997f4da301053d6bebd360d767920135cee7f36",
-        "current_code_digest": "30ca475b23121ed25ee66cc5305aa5e2e7e63390c189b057ba083e53da729e3f"
+        "previous_code_digest": "30ca475b23121ed25ee66cc5305aa5e2e7e63390c189b057ba083e53da729e3f",
+        "current_code_digest": "7c7a3b4c01fab9a078575cbe80c2f5c1ddd2ceb7c095b5c156b425a3ec326b20"
       }
     },
     "douyin_video_processing.preflight": {
@@ -462,7 +462,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -626,13 +626,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+      "code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
-        "current_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89"
+        "previous_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+        "current_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1"
       }
     },
     "douyin_video_processing.dedup": {
@@ -793,7 +793,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -957,13 +957,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+      "code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
-        "current_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89"
+        "previous_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+        "current_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1"
       },
       "method_compatibility": {
         "kind": "contract_preserving",
@@ -1116,7 +1116,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -1301,13 +1301,13 @@
           "sha256": "14aebd4617fc98bf3fb0a148bb00fb8fcc3b47e00890423cb715b34d31a4b47a"
         }
       ],
-      "code_digest": "155e138d6be90a9c203c26e7f8d9198843e01dc74bb7fef5fa572ebeb56b8a53",
+      "code_digest": "3a67ed40b5bc671ad01ae450f6d2f13a8886b9af28c74ad8f3079f2240416692",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "d75b50f5ad67007c6239bdb2f833eae63814efc63adad78ac7c6b5a3b46947d0",
-        "current_code_digest": "155e138d6be90a9c203c26e7f8d9198843e01dc74bb7fef5fa572ebeb56b8a53"
+        "previous_code_digest": "155e138d6be90a9c203c26e7f8d9198843e01dc74bb7fef5fa572ebeb56b8a53",
+        "current_code_digest": "3a67ed40b5bc671ad01ae450f6d2f13a8886b9af28c74ad8f3079f2240416692"
       }
     },
     "douyin_video_processing.collection": {
@@ -1468,7 +1468,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -1632,13 +1632,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+      "code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
-        "current_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89"
+        "previous_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+        "current_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1"
       }
     },
     "douyin_video_processing.cleanup": {
@@ -1799,7 +1799,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -1963,13 +1963,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+      "code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
-        "current_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89"
+        "previous_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+        "current_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1"
       }
     },
     "douyin_comment_scoring.scoring": {
@@ -2149,7 +2149,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -2306,13 +2306,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf",
+      "code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b",
-        "current_code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf"
+        "previous_code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf",
+        "current_code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b"
       }
     },
     "douyin_comment_scoring.mark_leads": {
@@ -2492,7 +2492,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -2649,13 +2649,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf",
+      "code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b",
-        "current_code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf"
+        "previous_code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf",
+        "current_code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b"
       }
     },
     "douyin_lead_outreach.preflight": {
@@ -2816,7 +2816,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -2973,13 +2973,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
+      "code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
-        "current_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd"
+        "previous_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
+        "current_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6"
       }
     },
     "douyin_lead_outreach.send_dm": {
@@ -3140,7 +3140,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -3297,13 +3297,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
+      "code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
-        "current_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd"
+        "previous_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
+        "current_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6"
       }
     },
     "douyin_lead_outreach.write_back": {
@@ -3464,7 +3464,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -3621,13 +3621,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
+      "code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
-        "current_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd"
+        "previous_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
+        "current_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6"
       }
     },
     "douyin_lead_outreach.cleanup": {
@@ -3788,7 +3788,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
@@ -3945,13 +3945,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
+      "code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
-        "current_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd"
+        "previous_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
+        "current_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6"
       }
     }
   },
