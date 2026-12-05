@@ -81,6 +81,42 @@ test('standalone CLI rejection preserves its own task/run diagnostic without old
   await assert.rejects(()=>main([...command.slice(0,-1),String(snapshot.standalone_skill.deadline_ms)]),/EPOCH_FROZEN_REFERENCE/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('Foundation CLI preserves its own safe diagnostic and rejects unsafe evidence destinations',async()=>{
+ const fs=await import('node:fs'),os=await import('node:os'),path=await import('node:path'),{main}=await load();
+ const parent=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'foundation-epoch-diagnostic-'));
+ const run=id('2'),task=id('3'),source='a'.repeat(40);
+ const dir=path.join(parent,run),evidence=path.join(dir,'epoch-fence-admission'),diagnostics=path.join(evidence,'diagnostics');
+ const body={files:{},deployment:{source_commit:source},foundation_worker:{protocol:'commander-foundation-v1',task_id:task,run_id:run},
+  discovery_phone_scope:{source_commit:source,policy:{schema_version:2}}};
+ const snapshot={...body,snapshot_sha256:digest(body)};
+ const invoke=()=>assert.rejects(()=>main(['verify-epoch','--run-dir',dir]),/EPOCH_FROZEN_REFERENCE/);
+ try{
+  fs.mkdirSync(dir,{mode:0o700});
+  const definition=path.join(dir,'run-definition.json');
+  fs.writeFileSync(definition,JSON.stringify(snapshot),{mode:0o600});
+  await invoke();
+  const first=path.join(diagnostics,'00.json');
+  assert.equal(fs.statSync(first).mode&0o777,0o600);
+  assert.equal(fs.statSync(diagnostics).mode&0o777,0o700);
+  const raw=fs.readFileSync(first,'utf8'),result=JSON.parse(raw);
+  assert.deepEqual([result.producer,result.task_id,result.run_id,result.source_commit,result.finite_error_code,result.epoch_diagnostic.stage],
+   ['node',task,run,source,'EPOCH_FROZEN_REFERENCE','record']);
+  await invoke();
+  assert.equal(fs.readFileSync(first,'utf8'),raw);
+  assert.deepEqual(fs.readdirSync(diagnostics).sort(),['00.json','01.json']);
+  fs.chmodSync(definition,0o644);
+  await invoke();
+  assert.deepEqual(fs.readdirSync(diagnostics).sort(),['00.json','01.json']);
+  fs.chmodSync(definition,0o600);
+  fs.chmodSync(diagnostics,0o755);
+  await invoke();
+  assert.deepEqual(fs.readdirSync(diagnostics).sort(),['00.json','01.json']);
+  fs.renameSync(diagnostics,path.join(parent,'outside'));
+  fs.symlinkSync(path.join(parent,'outside'),diagnostics);
+  await invoke();
+  assert.deepEqual(fs.readdirSync(path.join(parent,'outside')).sort(),['00.json','01.json']);
+ }finally{fs.rmSync(parent,{recursive:true,force:true});}
+});
 test('standalone scoring has no phone scope and never borrows a device account',async()=>{
  const {standaloneScope}=await import('../standalone-skill-authority.mjs'),{agentInput}=await import('../runtime-definition.mjs'),f=await standaloneFixture();
  delete f.frozen.discovery_phone_scope;f.frozen.workflow_version.payload.key='douyin_comment_scoring';
