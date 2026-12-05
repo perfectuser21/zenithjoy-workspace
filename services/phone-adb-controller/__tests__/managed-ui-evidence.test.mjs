@@ -218,3 +218,56 @@ test('受管标记在场时，账号和 verified-share 各自保留原专用读�
   ]);
   assert.equal(fs.readFileSync(path.join(f.evidence,'private.xml'),'utf8'),original);
 });
+
+test('受管 TCP 用完整树定位筛选时省掉入口截图，缺控件及旧路径保留截图',t=>{
+ const temp=fs.mkdtempSync(path.join(tmpdir(),'managed-filter-replay-'));
+ t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ const source=fs.readFileSync(new URL('../douyin-phone-adb',import.meta.url),'utf8');
+ const functions=['search_time_layer','results_controls_from_xml','_node_center_by_regex','filter_option_grid_index']
+  .map(name=>{
+   const start=source.indexOf('\n'+name+'() {');
+   assert.ok(start>=0,name);
+   return source.slice(start,source.indexOf('\n}\n',start)+2);
+  }).join('\n');
+ const adb=path.join(temp,'adb-managed-client.py'), trace=path.join(temp,'trace');
+ fs.writeFileSync(adb,'#!/bin/sh\nexit 0\n',{mode:0o700});
+ const tree=fs.readFileSync(new URL('./fixtures/real-search-results-tabbar.xml',import.meta.url),'utf8');
+ const sourceTree=path.join(temp,'source.xml');
+ const code=String.raw`
+ADB="$TMP_FIXTURE/adb-managed-client.py"
+PHONE_CONTROLLER_DIR="$TMP_FIXTURE"
+EVIDENCE_ROOT="$TMP_FIXTURE"
+DOUYIN_PACKAGE=com.ss.android.ugc.aweme
+SERIAL=fixture
+require_evidence_id() { :; }
+die() { print -u2 -- "$1"; exit 2; }
+foreground_package() { print -- com.ss.android.ugc.aweme; }
+_ui_evidence_wave() { /bin/cp "$TMP_FIXTURE/source.xml" "$EVIDENCE_ROOT/$1.xml"; print -r -- "$EVIDENCE_ROOT/$1.xml"; }
+snapshot_evidence() { print -r -- "$1" >> "$TRACE"; print -r -- "$EVIDENCE_ROOT/$1.png"; }
+locate_cached() { print -r -- "vision-$1" >> "$TRACE"; print -- '100 100'; }
+tap_filter_option() { :; }
+verify_filter_visual() { print -r -- "checked-$1" >> "$TRACE"; }
+locate_filter_action_button() { print -- '120 120'; }
+wait_ms() { :; }
+print_jpg_line() { :; }
+`+'\n'+functions+'\nsearch_time_layer six_months fixture-filter';
+ for(const [label,mode,input,expected] of [
+  ['managed tree','1',tree,[]],
+  ['managed visual','1',tree.replace(/<node[^>]*content-desc="筛选，按钮"[^>]*\/>/,''),['fixture-filter-pretab','vision-vtab','vision-fbtn']],
+  ['legacy tree','0',tree,['fixture-filter-pretab']],
+ ]){
+  fs.writeFileSync(sourceTree,input);
+  fs.writeFileSync(trace,'');
+  const run=spawnSync('/bin/zsh',['-c',code],{encoding:'utf8',timeout:5000,env:{
+   TMP_FIXTURE:temp,TRACE:trace,PATH:process.env.PATH,DOUYIN_MANAGED_NATIVE_UI:mode,
+   WFR_RUN_DIR:temp,ZJ_ADB_HOST_CONFIG:path.join(temp,'policy.json'),
+  }});
+  assert.equal(run.status,0,run.stderr);
+  assert.equal(fs.readFileSync(path.join(temp,'fixture-filter-pretab-guard.xml'),'utf8'),input,label);
+  const events=fs.readFileSync(trace,'utf8').trim().split('\n');
+  assert.deepEqual(events,[
+   ...expected,'fixture-filter-panel1','checked-panel','fixture-filter-selected','checked-selected',
+   'fixture-filter-results','checked-results',
+  ],label);
+ }
+});
