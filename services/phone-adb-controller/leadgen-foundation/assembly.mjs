@@ -89,6 +89,14 @@ def epoch_phone_environment(c):
    if result.returncode==0 and result.stdout.strip()!='open_app=app_foreground':
     return subprocess.CompletedProcess(result.args,2,result.stdout,result.stderr+'APP_FOREGROUND_UNVERIFIED\\n')
    return result
+  if key=='preflight' and cmd=='account-current':
+   account_args=[*approved,'--single-dump'] if len(args)==2 else approved
+   result=subprocess.run(ssh(c,account_args),capture_output=True,text=True,env=local_environment(c),timeout=min(420,remaining))
+   status=result.stdout.strip()
+   if result.returncode==0 and status in ('account_status=visual_required','account_status=own_profile_unverified'):
+    return {'exit_code':2,'stdout':result.stdout,'stderr':result.stderr,
+            'data':{'account_status':status.split('=',1)[1],'account_verified':False}}
+   return result
   return subprocess.run(ssh(c,approved),capture_output=True,text=True,env=local_environment(c),timeout=min(420,remaining))`);
  files['native-probe.py']=replaceRequired(files['native-probe.py'],"'-s',c['adb_serial'],'shell','getprop','ro.serialno'",
   "'-s',c['serial'],'shell','getprop','ro.serialno'");
@@ -182,6 +190,7 @@ export async function assembleSources({context:c,profile,contract,input,hostRoot
    +'收尾若契约需要本轮桌面截图，归位后、释放设备资源前，使用已注册的 snapshot-evidence 生成以本轮 run_tag 加连字符开头的原图，再用 fetch-native 归档到 native。用工具实际返回的路径交件。\n';
   if(c.adb_epoch!==undefined&&workflow!=='103'){
    files['agent-tools.txt']+='\n预检先拿租约：先用 Brain 确认冻结硬件编号的中央锁并为本轮领取，然后为 context.local_owner 执行 lock-acquire-new，确认两把锁都归本轮后再执行手机 preflight、读取前台或检查原生账号。开工检查使用冻结设备绑定。\n';
+   files['agent-tools.txt']+='预检 account-current 只填本轮 EID，宿主追加受管读取模式。回执 visual_required 或 own_profile_unverified 表示账号尚未核实，按原合同提交实际原因。\n';
   }
   if(workflow==='101')files['agent-tools.txt']+='\n本101冻结业务工具支持以下只读参数。discover_readback 加 include_handoff:true，返回该VID的真实持久 handoff（含comment_count和完整discovery_metrics）。'
    +'inspect_videos 加 include_discovery_protection:true，只读同一已取链VID的原前后保护字段、转写SHA256与 discovery_metrics_observed_at。保留原生 null，省略缺失不等于0。\n'

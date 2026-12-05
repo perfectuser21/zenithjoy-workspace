@@ -90,6 +90,14 @@ def bounded_command(argv, fd, owner_path=None, expected_owner=None):
         raise
 
 
+def account_evidence_run(owner):
+    if re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', owner):
+        return owner
+    # Foundation separates the exact lock owner from the Run UUID used by native evidence.
+    foundation = re.fullmatch(r'wf[0-9]{3}-(?i:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}))', owner)
+    return foundation[1] if foundation else None
+
+
 def guarded_command_budget(argv):
     # This selects a bound, not authority; the original guard/owner checks remain.
     controller = (len(argv) >= 7 and all(isinstance(v, str) and v for v in argv)
@@ -104,8 +112,9 @@ def guarded_command_budget(argv):
     account = (controller and len(argv) == 9 and argv[6] == 'account-current'
                and argv[8] in ('--single-dump', '--verify-own-profile')
                and re.fullmatch(r'[A-Za-z0-9_-]{1,80}', argv[3])
-               and re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', argv[5])
-               and argv[7].startswith(argv[5] + '-')
+               and (run := account_evidence_run(argv[5]))
+               and argv[7].startswith(run + '-')
+               and (run == argv[5] or len(argv[7]) > len(run) + 1)
                and re.fullmatch(r'[A-Za-z0-9_.-]{1,160}', argv[7]))
     open_and_link = (controller and len(argv) == 10 and argv[6] == 'open-video'
                      and argv[9] == '--resolve-link'
