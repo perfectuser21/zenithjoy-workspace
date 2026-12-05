@@ -414,9 +414,9 @@
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
-          "revision": "cb91c8cd290a8940647bf90ec3486d532d77c242",
+          "revision": "1fde80389ed529dc5535cbb44749f92018184979",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
-          "digest": "sha256:a12e7ee91fc565a8958cfd02af0fead347f156db8d0e641fbd600a5ef56eb6b9"
+          "digest": "sha256:a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
         },
         {
           "kind": "code",
