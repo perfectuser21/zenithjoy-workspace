@@ -497,7 +497,7 @@ for case in ('stale', 'stale-after-lock', 'changed', 'foreign-run', 'missing-loc
   assert.ok(preflight.criteria.some(criterion=>criterion.phase==='end' &&
    criterion.requirement?.probe==='pf_device_verified'));
   assert.match(files['tools.py'],/env=local_environment\(c\)/);
-  assert.match(files['native-probe.py'],/"?'-s',c\['serial'\]/);
+  assert.match(files['native-probe.py'],/'checker-native-readback'/);
   const launch = spawnSync('python3',['-c',`
 import ast, subprocess, sys, time
 from types import SimpleNamespace
