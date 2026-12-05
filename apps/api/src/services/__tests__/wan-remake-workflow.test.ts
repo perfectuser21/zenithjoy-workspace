@@ -14,6 +14,9 @@ vi.mock('../../auth', () => ({ auth: { api: { getSession: async ({ headers }: { 
   return id ? { user: { id, email: `${id}@example.com` } } : null;
 } } } }));
 
+const generatedResult = Uint8Array.from(Buffer.concat([
+  Buffer.from([0,0,0,20]), Buffer.from('ftypisom'), Buffer.alloc(4), Buffer.from('isomgenerated-result'),
+]));
 let directory: string;
 const submit = vi.fn<(input: WanVideoInput) => Promise<{taskId: string}>>(async () => ({ taskId: 'paid-task' }));
 const signed = vi.fn(async (key: string) => `https://test.cos.ap-guangzhou.myqcloud.com/${key}?renewed=yes`);
@@ -29,7 +32,7 @@ function app(resultWorkerIntervalMs?: number) {
     },
     provider: { getConfiguration: () => ({ wan: { configured: true }, upscale: { configured: true } }),
       submitWan: submit, fetchTask: async () => ({ status: 'succeeded', videoUrl: 'https://result.example.com/video.mp4' }),
-      downloadResult: async () => new Response('generated-result') } as never }));
+      downloadResult: async () => new Response(generatedResult) } as never }));
   return server;
 }
 async function asset(kind: 'image' | 'video', owner = 'alice', age = 0) {
@@ -70,7 +73,7 @@ it('canvas workflow compiles selected edits, preserves image numbering and downl
   const completed = await request(recovery).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=alice');
   expect(completed.body.status).toBe('succeeded');
   const download = await request(app()).get(`/api/video-tools/jobs/${result.body.id}/download`).set('Cookie', 'user=alice');
-  expect(download.status).toBe(200); expect(Buffer.from(download.body).toString()).toBe('generated-result');
+  expect(download.status).toBe(200); expect(Buffer.from(download.body)).toEqual(Buffer.from(generatedResult));
   expect((await request(server).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=bob')).status).toBe(404);
 });
 

@@ -1,6 +1,7 @@
 import express from 'express';
 import request from 'supertest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,11 +13,15 @@ vi.mock('../../auth', () => ({ auth: { api: { getSession: async ({headers}: {hea
   return id ? {user:{id,email:`${id}@example.com`}} : null;
 } } } }));
 
+const completedVideo = Uint8Array.from(Buffer.concat([
+  Buffer.from([0,0,0,20]), Buffer.from('ftypisom'), Buffer.alloc(4), Buffer.from('isomcompleted-video'),
+]));
+
 describe('video tools API smoke: staff upload, submit, resume and download', () => {
   let directory: string;
   let state: 'pending' | 'succeeded' | 'failed';
   let submissions: number;
-  const downloadResult=vi.fn<(url:string)=>Promise<Response>>(async()=>new Response('completed-video'));
+  const downloadResult=vi.fn<(url:string)=>Promise<Response>>(async()=>new Response(completedVideo));
   let storage: InMemoryMaterialStorage;
   let worker: AbortController;
   const makeApp = (resultWorkerIntervalMs?: number, configuredStorage = true) => {
@@ -41,7 +46,7 @@ describe('video tools API smoke: staff upload, submit, resume and download', () 
     state='pending';submissions=0;
     storage=new InMemoryMaterialStorage();
     worker=new AbortController();
-    downloadResult.mockReset();downloadResult.mockImplementation(async()=>new Response('completed-video'));
+    downloadResult.mockReset();downloadResult.mockImplementation(async()=>new Response(completedVideo));
     vi.stubEnv('STAFF_EMAILS','alice@example.com,bob@example.com');
   });
   afterEach(async()=>{worker.abort();vi.unstubAllEnvs();await rm(directory,{recursive:true,force:true});});
@@ -72,7 +77,7 @@ describe('video tools API smoke: staff upload, submit, resume and download', () 
     const result=await request(restarted).get(`${route}/download?download=1`).set('Cookie','user=alice');
     expect(result.status).toBe(200);
     expect(result.headers['content-disposition']).toContain('attachment');
-    expect(Buffer.from(result.body).toString()).toBe('completed-video');
+    expect(Buffer.from(result.body)).toEqual(Buffer.from(completedVideo));
     expect((await request(restarted).get(`${route}/preview`)).status).toBe(401);
     expect((await request(restarted).get(`${route}/preview`).set('Cookie','user=bob')).status).toBe(404);
     expect((await request(restarted).get(route).set('Cookie','user=alice')).body.videoUrl).toBe(`${route}/preview`);
@@ -93,6 +98,44 @@ describe('video tools API smoke: staff upload, submit, resume and download', () 
     expect(storage.putObject).toHaveBeenCalledTimes(2);
     expect(storage.putObject).toHaveBeenLastCalledWith(expect.objectContaining({acl:'private'}));
     expect(storage.size()).toBe(1);
+  });
+
+  it('retries a transient access rejection when the provider returns the same result URL',async()=>{
+    const app=makeApp(20);
+    downloadResult.mockResolvedValueOnce(new Response(null,{status:403}));
+    const created=await request(app).post('/api/video-tools/jobs').set('Cookie','user=alice').send({kind:'upscale',videoUrl:'https://source.example.com/video.mp4'});
+    const route=`/api/video-tools/jobs/${created.body.id}`;
+    state='succeeded';
+    await vi.waitFor(async()=>expect((await request(app).get(route).set('Cookie','user=alice')).body.status).toBe('succeeded'));
+    expect(downloadResult).toHaveBeenCalledTimes(2);
+    expect(submissions).toBe(1);
+    expect(storage.size()).toBe(1);
+  });
+
+  it('reports an unavailable result when repeated access denials outlast the retry window',async()=>{
+    const app=makeApp(20);
+    downloadResult.mockImplementation(async()=>new Response(null,{status:403}));
+    const created=await request(app).post('/api/video-tools/jobs').set('Cookie','user=alice').send({kind:'upscale',videoUrl:'https://source.example.com/video.mp4'});
+    const route=`/api/video-tools/jobs/${created.body.id}`;
+    const owner=createHash('sha256').update('alice').digest('hex');
+    const jobFile=join(directory,owner,`${created.body.id}.json`);
+    state='succeeded';
+    await vi.waitFor(async()=>{
+      const job=JSON.parse(await readFile(jobFile,'utf8'));
+      expect(job.result?.providerUnavailableSince).toEqual(expect.any(Number));
+    });
+    const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+5*60*1000+1000);
+    try {
+      await vi.waitFor(async()=>{
+        const status=await request(app).get(route).set('Cookie','user=alice');
+        expect(status.body).toMatchObject({status:'failed',resultStatus:'unavailable'});
+      });
+      expect((await request(app).get(`${route}/download`).set('Cookie','user=alice')).status).toBe(410);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(submissions).toBe(1);
+    expect(storage.size()).toBe(0);
   });
 
   it('adopts a verified upload after a restart without fetching the expired result again',async()=>{

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InMemoryMaterialStorage } from '../material-storage';
-import { saveVideoResult, VideoResultInvalid, VideoResultUnavailable, videoResultKey } from '../video-result-storage';
+import { saveVideoResult, VideoResultInvalid, VideoResultUnavailable, videoResultKey, videoResultUrlHasExpired } from '../video-result-storage';
 
 const ownerHash = 'a'.repeat(64);
 const jobId = '7a2f8896-4329-4fb7-af50-8cf66b6b3cbf';
 const key = videoResultKey(ownerHash, jobId);
-const video = new TextEncoder().encode('archived-result');
+const video = Uint8Array.from(Buffer.concat([
+  Buffer.from([0,0,0,20]), Buffer.from('ftypisom'), Buffer.alloc(4), Buffer.from('isomarchived-result'),
+]));
 
 function setup() {
   const storage = new InMemoryMaterialStorage();
@@ -57,6 +59,32 @@ describe('video result storage', () => {
     expect(fixture.storage.has(key)).toBe(false);
   });
 
+  it('checks the MP4 header across chunks without trusting the response MIME type', async () => {
+    const fixture = setup();
+    fixture.upstream.mockResolvedValueOnce(new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(video.slice(0, 6));
+        controller.enqueue(video.slice(6, 11));
+        controller.enqueue(video.slice(11));
+        controller.close();
+      },
+    }), { headers: { 'Content-Type': 'application/octet-stream' } }));
+
+    await expect(saveVideoResult(fixture)).resolves.toBe(video.byteLength);
+    expect(fixture.storage.read(key)).toEqual(Buffer.from(video));
+  });
+
+  it('rejects successful HTML responses masquerading as video', async () => {
+    const fixture = setup();
+    fixture.upstream.mockResolvedValueOnce(new Response('<html><body>Bad gateway</body></html>', {
+      headers: { 'Content-Type': 'video/mp4' },
+    }));
+
+    await expect(saveVideoResult(fixture)).rejects.toBeInstanceOf(VideoResultInvalid);
+    expect(fixture.recordSize).not.toHaveBeenCalled();
+    expect(fixture.storage.has(key)).toBe(false);
+  });
+
   it('never publishes a rejected provider response as a video', async () => {
     const fixture = setup();
     fixture.upstream.mockResolvedValueOnce(new Response('signed link expired', { status: 403 }));
@@ -65,6 +93,16 @@ describe('video result storage', () => {
 
     expect(fixture.recordSize).not.toHaveBeenCalled();
     expect(fixture.storage.has(key)).toBe(false);
+  });
+
+  it('only interprets explicit epoch expiration on an OSS signed result URL', () => {
+    const now = Date.parse('2026-12-05T00:00:00Z');
+    const signature = 'OSSAccessKeyId=fixture&Signature=fixture';
+    const oss = 'https://vigen-invi.oss-cn-shanghai.aliyuncs.com/result.mp4';
+    expect(videoResultUrlHasExpired(`${oss}?${signature}&Expires=${now / 1000 - 1}`, now)).toBe(true);
+    expect(videoResultUrlHasExpired(`${oss}?${signature}&Expires=${now / 1000 + 1}`, now)).toBe(false);
+    expect(videoResultUrlHasExpired(`${oss}?Expires=${now / 1000 - 1}`, now)).toBe(false);
+    expect(videoResultUrlHasExpired(`https://media.example.com/result.mp4?${signature}&Expires=${now / 1000 - 1}`, now)).toBe(false);
   });
 
   it('adopts a completed upload on restart only when HEAD matches the persisted size', async () => {
