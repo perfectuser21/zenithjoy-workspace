@@ -138,7 +138,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -295,13 +295,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "b7f10de5bd93c8a7022f7ac3c10b3101949e26b452ac1a7aedc6e6ce15b631d1",
+      "code_digest": "86e378d8a51303dbc0dc78fb21be580c03d0daad65311c8ab1a74ac063bbceca",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7c7a3b4c01fab9a078575cbe80c2f5c1ddd2ceb7c095b5c156b425a3ec326b20",
-        "current_code_digest": "b7f10de5bd93c8a7022f7ac3c10b3101949e26b452ac1a7aedc6e6ce15b631d1"
+        "previous_code_digest": "b7f10de5bd93c8a7022f7ac3c10b3101949e26b452ac1a7aedc6e6ce15b631d1",
+        "current_code_digest": "86e378d8a51303dbc0dc78fb21be580c03d0daad65311c8ab1a74ac063bbceca"
       }
     },
     "douyin_video_processing.preflight": {
@@ -462,7 +462,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -626,13 +626,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
+      "code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
-        "current_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe"
+        "previous_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
+        "current_code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d"
       }
     },
     "douyin_video_processing.dedup": {
@@ -793,7 +793,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -957,13 +957,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
+      "code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
-        "current_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe"
+        "previous_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
+        "current_code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d"
       },
       "method_compatibility": {
         "kind": "contract_preserving",
@@ -1116,7 +1116,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -1301,13 +1301,13 @@
           "sha256": "14aebd4617fc98bf3fb0a148bb00fb8fcc3b47e00890423cb715b34d31a4b47a"
         }
       ],
-      "code_digest": "66abe6c8695603deb8009a42e133c9d9e803d3743e47b6c3ab507be38e517109",
+      "code_digest": "058f77d6eb2f53e766c1c7c32480490a268bdd74719d00c8e364cea9a3379729",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "3a67ed40b5bc671ad01ae450f6d2f13a8886b9af28c74ad8f3079f2240416692",
-        "current_code_digest": "66abe6c8695603deb8009a42e133c9d9e803d3743e47b6c3ab507be38e517109"
+        "previous_code_digest": "66abe6c8695603deb8009a42e133c9d9e803d3743e47b6c3ab507be38e517109",
+        "current_code_digest": "058f77d6eb2f53e766c1c7c32480490a268bdd74719d00c8e364cea9a3379729"
       }
     },
     "douyin_video_processing.collection": {
@@ -1468,7 +1468,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -1632,13 +1632,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
+      "code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
-        "current_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe"
+        "previous_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
+        "current_code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d"
       }
     },
     "douyin_video_processing.cleanup": {
@@ -1799,7 +1799,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -1963,13 +1963,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
+      "code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
-        "current_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe"
+        "previous_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
+        "current_code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d"
       }
     },
     "douyin_comment_scoring.scoring": {
@@ -2149,7 +2149,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -2306,13 +2306,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13",
+      "code_digest": "08c46f3d8917cc79e8982df0ff660cd748e5cbefee74777a42c38aff532ceaa2",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b",
-        "current_code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13"
+        "previous_code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13",
+        "current_code_digest": "08c46f3d8917cc79e8982df0ff660cd748e5cbefee74777a42c38aff532ceaa2"
       }
     },
     "douyin_comment_scoring.mark_leads": {
@@ -2492,7 +2492,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -2649,13 +2649,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13",
+      "code_digest": "08c46f3d8917cc79e8982df0ff660cd748e5cbefee74777a42c38aff532ceaa2",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b",
-        "current_code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13"
+        "previous_code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13",
+        "current_code_digest": "08c46f3d8917cc79e8982df0ff660cd748e5cbefee74777a42c38aff532ceaa2"
       }
     },
     "douyin_lead_outreach.preflight": {
@@ -2816,7 +2816,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -2973,13 +2973,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
+      "code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
-        "current_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f"
+        "previous_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
+        "current_code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c"
       }
     },
     "douyin_lead_outreach.send_dm": {
@@ -3140,7 +3140,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -3297,13 +3297,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
+      "code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
-        "current_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f"
+        "previous_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
+        "current_code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c"
       }
     },
     "douyin_lead_outreach.write_back": {
@@ -3464,7 +3464,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -3621,13 +3621,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
+      "code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
-        "current_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f"
+        "previous_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
+        "current_code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c"
       }
     },
     "douyin_lead_outreach.cleanup": {
@@ -3788,7 +3788,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "a264c38cc6facf4e9c6c7206dd1c5f6f27caadb83d4ecc3fd81671f8754f0445"
+          "sha256": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c"
         },
         {
           "kind": "code",
@@ -3945,13 +3945,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
+      "code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
+        "reason": "受管预检复用已存在的账号读回模式及精确持有者预算。业务输入、自己的主页证据及独立验收合同保持一致。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
-        "current_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f"
+        "previous_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
+        "current_code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c"
       }
     }
   },
