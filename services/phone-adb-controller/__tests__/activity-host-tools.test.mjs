@@ -111,6 +111,32 @@ def call(name,op):
  except Exception as e:error=type(e).__name__+':'+str(e)
  gc.collect();f=target/'receipts'/(name+'.json')
  return {'rc':rc,'stdout':out.getvalue(),'error':error,'receipt':json.loads(f.read_text()) if f.exists() else None}
+if mode=='brain-lock-admission':
+ activity='preflight'
+ c.update(serial='device-1',central_owner='task')
+ (target/'context.json').write_text(json.dumps(c));(target/'input.json').write_text(json.dumps({'activity_key':activity,'identity':c['tasks'][workflow]}));os.environ['COMMANDER_ACTIVITY_KEY']=activity
+ journal=[];requests=[];original=m.atomic
+ def atomic(path,value):
+  journal.append([path.name,value['state']])
+  return original(path,value)
+ def brain(route,body=None):
+  requests.append([route,body])
+  if len(requests)>1:raise OSError('response unavailable after send')
+  return {'acquired':True}
+ m.atomic=atomic;m.brain=brain
+ def acquire(name,field):
+  sys.argv=['tools','brain',name,'device-locks/acquire',json.dumps({'device_name':'device-1',field:'task','ttl_minutes':90})]
+  out=io.StringIO();error=None;rc=None
+  try:
+   with contextlib.redirect_stdout(out):rc=m.main()
+  except Exception as e:error=type(e).__name__+':'+str(e)
+  gc.collect()
+  return {'rc':rc,'stdout':out.getvalue(),'error':error}
+ first=acquire('first','task_id');before=len(requests)
+ replay=acquire('first','task_id');second=acquire('corrected','locked_by')
+ uncertain=acquire('uncertain','locked_by');following=acquire('following','locked_by')
+ print(json.dumps({'first':first,'before':before,'replay':replay,'second':second,'uncertain':uncertain,'following':following,'requests':requests,'journal':journal,'instructions':(target/'TOOLS.txt').read_text()}))
+ sys.exit(0)
 if mode.startswith('diagnostic-'):
  raw=packet['diagnostic']['receipt'];original=raw['result'];args=list(raw['binding']['args']);c['tasks'][workflow]['run_tag']=raw['binding']['identity']['run_tag'];c['native_root']=packet['diagnostic']['native_root'];c['local_owner']='fixture-owner'
  # Keep the historical P4 fixture immutable; exercise its error format with today's admitted recording identity.
@@ -200,6 +226,22 @@ test('101 reopens a newly discovered canonical video while 102 retains its froze
  const processing=probe('reopen-video-scope','102');
  assert.ok(Array.isArray(processing.known));
  assert.equal(processing.discovered,'VIDEO_SCOPE');
+});
+test('shared host rejects central lock task_id before dispatch and keeps real uncertainty sealed',()=>{
+ const r=probe('brain-lock-admission');
+ assert.equal(r.before,0);
+ assert.deepEqual(r.journal.filter(([file])=>file==='first.json'),[['first.json','terminal']]);
+ assert.equal(r.first.rc,2,r.first.error);
+ const value=JSON.parse(r.first.stdout);
+ assert.equal(value.result.error,'LOCK_WRITE_SCOPE');
+ assert.equal(value.result.data.dispatched,false);
+ assert.equal(value.result.data.correction_requires_new_action_name,true);
+ assert.equal(r.replay.stdout,r.first.stdout);
+ assert.equal(r.second.rc,0,r.second.error);
+ assert.match(r.uncertain.error,/response unavailable after send/);
+ assert.match(r.following.error,/PRIOR_ACTION_UNKNOWN/);
+ assert.deepEqual(r.requests,Array(2).fill(['device-locks/acquire',{device_name:'device-1',locked_by:'task',ttl_minutes:90}]));
+ assert.match(r.instructions,/device-locks\/acquire.*"locked_by":"<context\.central_owner>"/);
 });
 test('real assembled collect host emits typed company_config rejection and only dispatches corrected new action',()=>{
  const r=probe();assert.equal(r.first.rc,2,r.first.error);const v=JSON.parse(r.first.stdout);

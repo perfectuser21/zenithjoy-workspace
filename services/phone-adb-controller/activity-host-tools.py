@@ -288,6 +288,7 @@ def instructions(ops, original, method=None):
     lines += [f'{key}允许操作：'+', '.join(values) for key, values in ops.items()]
     lines += ['101中company_config仅preflight调用；collect_videos使用已冻结公司政策，start checker已独立核验版本，不重新调用company_config。',
               '101的discover与discover_readback都必须传video.metrics：同一完整原始metrics对象。discover_readback使用原discover请求中的video及metrics，不只传video_id/video_url；不得重做已成功discover或自行补造metrics。',
+              'preflight领取中央设备锁：kind=brain，args=["device-locks/acquire", JSON字符串]。请求 JSON 为 {"device_name":"<context.serial>","locked_by":"<context.central_owner>","ttl_minutes":90}。填入冻结上下文的实际值，持有人字段必须叫 locked_by。',
               'ACTION_NAME是持久动作身份：同名同参数只读回。仅terminal且data.dispatched=false可按allowed_operations修正并使用新action_name；unknown不得换名重发。',
               '只按原合同和当前Skill交付证据，不修改合同、Skill、上下文、工具或Checker；是否通过仍由独立Checker判定。']
     if method and method.get('workflow') == '103' and 'score_input' in ops.get('scoring', []):
@@ -504,7 +505,14 @@ scope_rejection=_host.scope_rejection''')
     scope = replace_once(scope, 'def scoped_business(c,activity,i):', 'def scoped_business(c,activity,i,*,reject=ValueError):')
     start = scope.index('def scoped_business(')
     scope = scope[:start]+scope[start:].replace('raise ValueError(', 'raise reject(')
-    return patch_phone_access(tools, scope)
+    tools, scope = patch_phone_access(tools, scope)
+    tools = replace_once(tools, " started_at=time.time();atomic(action,", """ started_at=time.time()
+ if kind=='brain':
+  try:_host.typed.admit_tool_request(c,key,kind,args)
+  except PreDispatchRejected as error:
+   return emit_pre_dispatch_rejection(error,action=action,binding=bind,started_at=started_at,persist=atomic)
+ atomic(action,""")
+    return tools, scope
 
 
 
