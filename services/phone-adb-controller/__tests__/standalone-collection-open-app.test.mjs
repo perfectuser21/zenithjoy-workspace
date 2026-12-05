@@ -91,6 +91,7 @@ function accountHierarchyFixture(t, scenario) {
       partial-entry) if [ "$pulls" = 1 ]; then nodes='<node package="com.ss.android.ugc.aweme" text="feed"/>'; else nodes='${own}'; fi ;;
       navigate-own) if [ -e "$TAPPED" ]; then nodes='${own}'; else nodes='${me}'; fi ;;
       navigate-foreign) if [ -e "$TAPPED" ]; then nodes='${foreign}'; else nodes='${me}'; fi ;;
+      navigate-partial) if [ -e "$TAPPED" ]; then nodes='<node package="com.ss.android.ugc.aweme" text="抖音号：fixture-unverified"/>'; else nodes='${me}'; fi ;;
       initially-foreign) nodes='${foreign}' ;;
     esac
     printf '<hierarchy>%s</hierarchy>' "$nodes" > "$path" ;;
@@ -137,8 +138,8 @@ for (const [scenario, dump, tap] of [['already-own', 1, 0], ['navigate-own', 2, 
   });
 }
 
-for (const [scenario, dump, tap] of [['initially-foreign', 1, 0], ['navigate-foreign', 2, 1]]) {
-  test(`受管账号读取拒绝把他人主页当本人（${scenario}）`, t => {
+for (const [scenario, dump, tap] of [['initially-foreign', 1, 0], ['navigate-foreign', 2, 1], ['navigate-partial', 2, 1]]) {
+  test(`受管账号读取拒绝未证实的本人主页（${scenario}）`, t => {
     const fixture = accountHierarchyFixture(t, scenario);
     const result = fixture.readAccount('--single-dump');
     assert.equal(result.status, 2, result.stderr);
