@@ -198,10 +198,37 @@ print_jpg_line() {
   return 0
 }
 
+_capture_managed_snapshot_png() (
+  local target="$1" partial
+  /bin/mkdir -p "${target:h}" || return 1
+  # 先清同名旧件，失败或中断也不会被后续读图当成本次原件。
+  /bin/rm -f "$target" "${target:r}.jpg" || return 1
+  partial="$(/usr/bin/mktemp "${target:h}/.capture.XXXXXXXX")" || return 1
+  trap '/bin/rm -f "$partial"' EXIT
+  trap 'exit 1' HUP INT TERM
+  "$ADB" -s "$SERIAL" exec-out screencap -p > "$partial" || return 1
+  if ! _snapshot_matches_screen "$partial" require-image-data allow-rotation; then
+    print -u2 -- 'managed screenshot is incomplete or does not match the registered display size'
+    return 1
+  fi
+  /bin/mv -f "$partial" "$target"
+)
+
+_capture_snapshot_png() {
+  local target="$1"
+  if [[ "${DOUYIN_MANAGED_PNG_CAPTURE:-}" == 1 ]]; then
+    [[ "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" && -n "${ZJ_ADB_HOST_CONFIG:-}" \
+      && -n "${WFR_RUN_DIR:-}" ]] || die "managed screenshot requires the verified ADB run"
+    _capture_managed_snapshot_png "$target"
+    return
+  fi
+  "$ADB" -s "$SERIAL" shell screencap -p "$REMOTE_SHOT" || return 1
+  /bin/mkdir -p "${target:h}" || return 1
+  "$ADB" -s "$SERIAL" pull "$REMOTE_SHOT" "$target" >/dev/null
+}
+
 snapshot() {
-  "$ADB" -s "$SERIAL" shell screencap -p "$REMOTE_SHOT"
-  /bin/mkdir -p "${LOCAL_SHOT:h}"
-  "$ADB" -s "$SERIAL" pull "$REMOTE_SHOT" "$LOCAL_SHOT" >/dev/null
+  _capture_snapshot_png "$LOCAL_SHOT" || return 1
   jpeg_sidecar "$LOCAL_SHOT" >/dev/null || true
   print -- "$LOCAL_SHOT"
   print_jpg_line "$LOCAL_SHOT"
@@ -217,9 +244,7 @@ snapshot_evidence() {
   evidence_id="$1"
   require_evidence_id "$evidence_id"
   local_path="$EVIDENCE_ROOT/${evidence_id}.png"
-  "$ADB" -s "$SERIAL" shell screencap -p "$REMOTE_SHOT"
-  /bin/mkdir -p "$EVIDENCE_ROOT"
-  "$ADB" -s "$SERIAL" pull "$REMOTE_SHOT" "$local_path" >/dev/null
+  _capture_snapshot_png "$local_path" || return 1
   jpeg_sidecar "$local_path" >/dev/null || true
   # 只打印 PNG 路径：内部调用方用 $(snapshot_evidence ...) 取单行路径。
   # jpg= 行由命令层 snapshot_evidence_cmd / 复合命令的 *_jpg= 字段负责打印。
@@ -228,13 +253,13 @@ snapshot_evidence() {
 
 snapshot_evidence_cmd() {
   local shot
-  shot="$(snapshot_evidence "$1")"
+  shot="$(snapshot_evidence "$1")" || return 1
   print -- "$shot"
   print_jpg_line "$shot"
 }
 
 _snapshot_matches_screen() {
-  "$PYTHON_BIN" - "$1" "$SCREEN_W" "$SCREEN_H" "${2:-}" <<'PYSNAPSHOT'
+  "$PYTHON_BIN" - "$1" "$SCREEN_W" "$SCREEN_H" "${2:-}" "${3:-}" <<'PYSNAPSHOT'
 import struct
 import sys
 import zlib
@@ -243,7 +268,9 @@ with open(sys.argv[1], "rb") as image:
     header = image.read(24)
     if len(header) != 24 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
         sys.exit(1)
-    if struct.unpack(">II", header[16:24]) != tuple(map(int, sys.argv[2:4])):
+    actual_size = struct.unpack(">II", header[16:24])
+    registered_size = tuple(map(int, sys.argv[2:4]))
+    if actual_size != registered_size and not (sys.argv[5] == "allow-rotation" and actual_size == registered_size[::-1]):
         sys.exit(1)
     if sys.argv[4] == "require-image-data":
         # Android screencap produces a non-interlaced, 8-bit image.
@@ -269,6 +296,8 @@ with open(sys.argv[1], "rb") as image:
             if len(chunk) != length + 4 or zlib.crc32(kind + chunk[:length]) != int.from_bytes(chunk[length:], 'big'):
                 sys.exit(1)
             if kind == b'IEND':
+                if length or image.read(1):
+                    sys.exit(1)
                 break
             if kind == b'IDAT':
                 try:
