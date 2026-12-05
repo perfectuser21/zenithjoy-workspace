@@ -8,7 +8,7 @@
         "key": "preflight",
         "order": 1,
         "budget": {
-          "max_duration_s": 900,
+          "max_duration_s": 1200,
           "heartbeat_s": 60
         },
         "acceptance": {
@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "fb83e385a3a04bf39729113f7ca432eae0b4bb2a5d17935c44c6ee2c9e6c2c7a"
+            "contract_digest": "ecb56256a811c6e9a02f6cbe28a0d83608c2291ef9bc379a47c17a4b287ce730"
           },
           "document": {
             "key": "preflight",
@@ -33,7 +33,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.6.5",
+            "version": "2.6.6",
             "required_host_tools": [
               "phone",
               "brain",
@@ -285,7 +285,7 @@
               "via": "Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。"
             },
             "budget": {
-              "max_duration_s": 900,
+              "max_duration_s": 1200,
               "heartbeat_s": 60
             },
             "resources": {
@@ -3709,8 +3709,8 @@
         "services/phone-adb-controller/leadgen-foundation/worker.mjs"
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
-      "method_revision": "cc4be8eaf78a77a6dfe4f3a22fefd10f3cfe9db9",
-      "contract_sha256": "b26a24117e4494ae7b047641be36e1d437e4f63a629e859569e1a19e9cea30d3"
+      "method_revision": "c60ddd6fdd361b975d51c713371abc045e4fd16f",
+      "contract_sha256": "7fb9fb52bc1ced1ae4bec24f112f5e309ba7b11002ad32dd25ba42301115e538"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -3935,7 +3935,7 @@
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "f7a147873900216136fdaa7d5582c56d53ac54bc9c00b06ea08401f3af52443d",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "e8c5635c2dd9f28663295a5d394740fed7d65074785de9680a1e5d289a22d024",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "89f4ad5bf2e6af2b0819192dec760ec77973a079f04322958ce818787fd7d2ab",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f2721298fed75d1e633e44a5239c944d7c5f9d7b643239bfa29aaf837520a41e",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "52f071320f40ecb7f8cf16fdb6d776f9397db478fb27d45653bd5a70c1dfffcb",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "5a48455deb271b13e7a6231d4579ae48e1946137284dcdf9dd9524e844f01225",
       "services/phone-adb-controller/leadgen-foundation/collection-stop.mjs": "c243c9072af22e7946f9c36d1c72337979c4076fe36d72517d8d00ab5e231952",
       "services/phone-adb-controller/qualification-agent-candidate.mjs": "52e93e17de062e019e0bf2415579e04f0da6791b10b4cd0bd4a44c9fbadda573",
