@@ -1974,7 +1974,13 @@ search_time_layer() {
 
   [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || die "Douyin is not foreground"
   before_xml="$EVIDENCE_ROOT/${evidence_id}-before.xml"
-  snapshot_evidence "${evidence_id}-pretab" >/dev/null
+  local managed_ui=0
+  if [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" \
+    && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" ]]; then
+    managed_ui=1
+  else
+    snapshot_evidence "${evidence_id}-pretab" >/dev/null
+  fi
   pretab_xml="$EVIDENCE_ROOT/${evidence_id}-pretab-ui.xml"
   # 0912 前置校验 v2：Worker 曾在「我」个人主页上直接调本命令，点空+白烧四次重试。
   # v1 的 bug（当日已翻车实锤）：grep 了 snapshot_evidence 根本不会生成的 -pretab-ui.xml，
@@ -1984,6 +1990,7 @@ search_time_layer() {
   # 后续步骤本来就走视觉切视频 tab）。个人主页的树总是可读的，所以该抓的场景抓得住。
   if pretab_xml="$(_ui_evidence_wave "${evidence_id}-pretab-guard" 2>/dev/null)"; then
     if ! /usr/bin/grep -q 'text="综合"' "$pretab_xml" || ! /usr/bin/grep -q 'text="视频"' "$pretab_xml"; then
+      (( ! managed_ui )) || snapshot_evidence "${evidence_id}-pretab" >/dev/null
       die "not on a Douyin search results page (tab bar missing in readable UI tree); call open-search first"
     fi
   fi
@@ -1997,6 +2004,7 @@ search_time_layer() {
     fbtn_tree="$(print -- "$_ctrl" | /usr/bin/sed -n 's/^fbtn=//p')"
     coord_source="tree"
   else
+    (( ! managed_ui )) || snapshot_evidence "${evidence_id}-pretab" >/dev/null
     video_center="$(locate_cached vtab "顶部搜索结果标签栏中的「视频」标签" "${evidence_id}-vtab")" || die "video tab locate failed"
   fi
   print -u2 -- "coord_source=$coord_source"

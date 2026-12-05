@@ -98,6 +98,60 @@ def account_evidence_run(owner):
     return foundation[1] if foundation else None
 
 
+def guarded_budget_file(path, limit):
+    if not path.is_absolute() or path.resolve(strict=True) != path:
+        raise ValueError('invalid guarded budget source path')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise ValueError('unprotected guarded budget source')
+        contents = handle.read(limit + 1)
+        if not contents or len(contents) > limit:
+            raise ValueError('invalid guarded budget source size')
+        return contents
+
+
+def foundation_tcp_interaction(argv):
+    if (os.environ.get('DOUYIN_MANAGED_NATIVE_UI') != '1'
+            or os.environ.get('DOUYIN_MANAGED_PNG_CAPTURE') != '1'
+            or os.environ.get('WFR_COLLECTION_LEAF_SOCKET')
+            or os.environ.get('DOUYIN_MANAGED_OUTREACH') == '1'):
+        return False
+    command = argv[6]
+    if (command in ('private-message-send', 'account-switch', 'native-audio-evidence')
+            or command.startswith('record-')
+            or any(arg.split('=', 1)[0] in ('--outward', '--allow-repeat') for arg in argv[7:])):
+        return False
+    owner = argv[5]
+    run = account_evidence_run(owner) if owner.startswith('wf') else None
+    if not run or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', argv[3]):
+        return False
+    directory = Path(os.environ.get('WFR_RUN_DIR', ''))
+    try:
+        if not directory.is_absolute() or directory.name != run or directory.resolve(strict=True) != directory:
+            return False
+        info = directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            return False
+        frozen = json.loads(guarded_budget_file(directory / 'run-definition.json', 2 * 1024 * 1024))
+        identity = frozen['run_identity']
+        if (identity['run_id'] != run or identity['profile'] != argv[3]
+                or frozen['foundation_worker']['run_id'] != run):
+            return False
+        scope = frozen['discovery_phone_scope']
+        binding = scope['policy_binding']
+        config = Path(os.environ.get('ZJ_ADB_HOST_CONFIG', ''))
+        if str(config) != binding['policy_path']:
+            return False
+        raw = guarded_budget_file(config, 64 * 1024)
+        policy = json.loads(raw)
+        return (policy['schema_version'] == 2 and policy['transport'] == 'tcp'
+                and policy == scope['policy'] and hashlib.sha256(raw).hexdigest() == binding['policy_sha256'])
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return False
+
+
 def guarded_command_budget(argv):
     # This selects a bound, not authority; the original guard/owner checks remain.
     controller = (len(argv) >= 7 and all(isinstance(v, str) and v for v in argv)
@@ -135,6 +189,9 @@ def guarded_command_budget(argv):
     elif account:
         # Leave time to report or clean up before the 360-second outer command limit.
         cap = 340
+    elif controller and foundation_tcp_interaction(argv):
+        # Reserve 30 seconds before the Foundation host's 420-second limit.
+        cap = 390
     budget = int(os.environ.get('DOUYIN_GUARDED_COMMAND_TIMEOUT_SECONDS', str(cap)))
     if not 1 <= budget <= cap:
         print(f'guarded command budget must be 1..{cap} seconds', file=sys.stderr)
