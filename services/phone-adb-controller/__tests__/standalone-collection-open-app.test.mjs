@@ -148,6 +148,30 @@ for (const [scenario, dump, tap] of [['initially-foreign', 1, 0], ['navigate-for
   });
 }
 
+function frozenAccountReader() {
+  const source = readFileSync(controller, 'utf8');
+  const match = source.match(/^read_current_account\(\) \{[\s\S]*?^\}/m);
+  assert.ok(match, 'missing native account reader');
+  return match[0];
+}
+
+test('冻结受管账号单次读取边界可在独立沙箱核验', () => {
+  const accountReader = frozenAccountReader();
+  assert.match(accountReader, /if \[\[ "\$mode" != --single-dump && "\$\(foreground_package\)" != /);
+  assert.match(accountReader, /\[\[ "\$mode" != --single-dump \]\] \|\| break/);
+  assert.match(accountReader, /if \[\[ "\$mode" == --single-dump \]\]; then\n\s+_ui_evidence_wave "\$\{evidence_id\}-profile" account-entry .*\|\| die/);
+  assert.match(accountReader, /\[\[ -z "\$nickname" && "\$mode" != --single-dump \]\] \|\| break/);
+});
+
+test('冻结受管账号证据边界可在独立沙箱核验', () => {
+  const accountReader = frozenAccountReader();
+  assert.match(accountReader, /\[\[ "\$entry_package" == "\$DOUYIN_PACKAGE" \]\] \|\| die/);
+  assert.match(accountReader, /if \(\( entry_rc == 4 \)\); then\n\s+print -- 'account_status=visual_required'/);
+  assert.match(accountReader, /if \[\[ "\$mode" == --verify-own-profile \]\]; then\n\s+print -- 'account_status=own_profile_unverified'\n\s+return 0/);
+  assert.match(accountReader, /\[\[ "\$_kind" == own \]\] \|\| die [^\n]+\n\s+ident="\$\(extract_account_identity "\$profile_xml"\)"/);
+  assert.match(accountReader, /\[\[ -n "\$douyin_id" \]\] \|\| die/);
+});
+
 test('无模式调用仍按原方法重抓，显式只读复核模式不点「我」', t => {
   const legacy = accountHierarchyFixture(t, 'partial-entry');
   const readback = legacy.readAccount();
