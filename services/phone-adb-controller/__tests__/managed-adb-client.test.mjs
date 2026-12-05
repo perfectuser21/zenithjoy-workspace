@@ -1,12 +1,98 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {mkdtempSync,writeFileSync,readFileSync,rmSync,existsSync,chmodSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
 const client=new URL('../adb-managed-client.py',import.meta.url).pathname;
+
+function epochCalls(useCase) {
+  const fixture = String.raw`
+import importlib.util
+import json
+import sys
+from types import SimpleNamespace
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('managed_client', sys.argv[1])
+client = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(client)
+case = sys.argv[2]
+calls = []
+identity = 'fixture-hardware'
+locator = '127.0.0.1:15701'
+transport = 'usb' if case == 'usb' else 'tcp'
+target = identity if transport == 'usb' else locator
+policy = {
+    'schema_version': 2, 'transport': transport, 'port': 5045,
+    'endpoint': 'tcp:127.0.0.1:5045', 'adb_bin': sys.executable,
+    'adb_realpath': sys.executable,
+}
+
+def inspect(_policy):
+    calls.append('inventory')
+    return {'devices': [{'serial': target, 'state': 'device'}]}
+
+def select_route(serial, endpoint):
+    assert endpoint == policy['endpoint']
+    if serial not in {device['serial'] for device in inspect(policy)['devices']}:
+        raise ValueError('ADB_ROUTE_TARGET_UNAVAILABLE')
+
+def authorize(_policy, serial, run_dir):
+    assert (serial, run_dir) == (identity, '/fixture/run')
+    calls.append('full-epoch-proof')
+    if case == 'refused':
+        raise ValueError('EPOCH_BUSINESS_DRIFT')
+    if case == 'moved':
+        return {'adb_serial': '127.0.0.1:15702'}
+    return {'adb_serial': locator} if transport == 'tcp' else {}
+
+def execve(binary, args, env):
+    assert binary == sys.executable and env['ADB_SERVER_SOCKET'] == policy['endpoint']
+    calls.append(['execute', args[6]])
+
+instance = SimpleNamespace(verify_binary=lambda policy: None,
+    authorize_epoch=authorize, adb_environment=lambda environment: {})
+route = SimpleNamespace(read_host_policy=lambda: policy,
+    instance_module=lambda: instance, select_route=select_route, inspect_managed_host=inspect)
+with patch.dict(client.os.environ, {'ZJ_ADB_HOST_CONFIG': '/fixture/policy', 'WFR_RUN_DIR': '/fixture/run'}, clear=True), \
+     patch.object(client, 'route_module', return_value=route), \
+     patch.object(client, 'client_version', side_effect=lambda *args, **kwargs: calls.append('client-version')), \
+     patch.object(client.os, 'execve', side_effect=execve):
+    try:
+        client.main(['-s', identity, 'get-state'])
+    except ValueError as error:
+        calls.append(['refused', str(error)])
+print(json.dumps(calls))
+`;
+  const result = spawnSync('python3', ['-c', fixture, client, useCase], {encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test('云手机候选地址只触发一次执行前完整设备核验', () => {
+  const calls = epochCalls('cloud');
+  assert.equal(calls.filter(call => call === 'full-epoch-proof').length, 1);
+  assert.deepEqual(calls.slice(-3), ['client-version', 'full-epoch-proof', ['execute', '127.0.0.1:15701']]);
+});
+
+test('云手机候选地址漂移或中央权限核验拒绝时不执行设备调用', () => {
+  for (const [fixture, error] of [
+    ['moved', 'ADB_MANAGED_DEVICE_IDENTITY_CHANGED'],
+    ['refused', 'EPOCH_BUSINESS_DRIFT'],
+  ]) {
+    const calls = epochCalls(fixture);
+    assert.deepEqual(calls.slice(-3), ['client-version', 'full-epoch-proof', ['refused', error]]);
+    assert.ok(calls.every(call => call[0] !== 'execute'));
+  }
+});
+
+test('USB物理手机仍以原始设备标识做一次完整核验', () => {
+  const calls = epochCalls('usb');
+  assert.deepEqual(calls, ['inventory', 'client-version', 'full-epoch-proof', ['execute', 'fixture-hardware']]);
+});
 async function fixture(t,{version='0029',devices='SER1\tdevice\nSER2\tdevice\n'}={}){
  const dir=mkdtempSync(join(tmpdir(),'managed-adb-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const requests=[],sockets=new Set();

@@ -118,7 +118,8 @@ with tempfile.TemporaryDirectory() as d:
  os.environ['ZJ_ADB_HOST_CONFIG']=str(path)
  os.environ.pop('WFR_COLLECTION_LEAF_SOCKET',None)
  for k in ['ADB_SERVER_SOCKET','ANDROID_ADB_SERVER_PORT','ANDROID_ADB_SERVER_ADDRESS','DOUYIN_ADB_PORT']:os.environ.pop(k,None)
- m.route_module=lambda:SimpleNamespace(read_host_policy=lambda *_:p,instance_module=lambda:guard,select_route=select)
+ m.route_module=lambda:SimpleNamespace(read_host_policy=lambda *_:p,instance_module=lambda:guard,select_route=select,
+  inspect_managed_host=lambda _: {'devices':[{'serial':locator,'state':'device'}]})
  m.client_version=lambda *a,**kw:None
  m.os.execve=lambda binary,argv,env:calls.append(argv)
  m.main(['-s',hardware,'get-state'])
