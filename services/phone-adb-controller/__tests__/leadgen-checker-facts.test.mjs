@@ -1,5 +1,5 @@
 import test from'node:test';import assert from'node:assert/strict';
-import {readFacts}from'../leadgen-foundation/checker-facts.mjs';
+import {FACT_TOOL_DESCRIPTION,readFacts}from'../leadgen-foundation/checker-facts.mjs';
 const context={assigned_workflow:'102',line:'fixture-line',company_id:'fixture-company',tenant_id:'fixture-tenant',tasks:{102:{task_id:'task',run_id:'run',run_tag:'run'}},verification:{102:{video_ids:['7709208240869657011']}}};
 const request=(operation,args={})=>({identity:{task_id:'task',run_id:'run'},nonce:'fixture-nonce',context,operation,args});
 function database(rows=[]){const calls=[];return{calls,readAuthority:async()=>context,loadPool:async()=>({connect:async()=>({query:async(sql,args)=>{calls.push({sql,args});return{rows:sql.includes('current_database()')?[{database:'fixture',schema:'public',role:'readonly',transaction_read_only:'on',snapshot_at:'fixture'}]:sql.startsWith('SELECT')?rows:[]};},release(){calls.push({release:true});}}),end:async()=>calls.push({end:true})})};}
@@ -54,6 +54,38 @@ test('current company configuration remains visible before a run snapshot exists
  const db=database([{config_status:'disabled',config_version:34}]);
  const out=await readFacts(request('pg.rows',{relation:'company'}),db);assert.equal(out.status,'available');assert.equal(out.facts.rows[0].config_status,'disabled');
  const q=db.calls.find(x=>x.sql?.includes('tenant_company_profiles'));assert.deepEqual(q.args,['fixture-company','fixture-tenant']);assert.doesNotMatch(q.sql,/config_status\s*=/);
+});
+test('company account evidence points to actual nested fields without a business verdict', async () => {
+  const fields = [
+    'rows.company_id',
+    'rows.tenant_id',
+    'rows.config_status',
+    'rows.runtime_config.routing.line_key',
+    'rows.runtime_config.platform_accounts.profile',
+    'rows.runtime_config.platform_accounts.device_serial',
+    'rows.runtime_config.platform_accounts.douyin_id',
+    'rows.runtime_config.platform_accounts.enabled',
+    'rows.runtime_config.platform_accounts.verification_status',
+  ];
+  for (const field of fields) assert.ok(FACT_TOOL_DESCRIPTION.includes(field), field);
+  const account = {
+    profile: 'scope-profile', device_serial: 'scope-device', douyin_id: 'scope-account',
+    enabled: true, verification_status: 'verified',
+  };
+  const selected = {
+    company_id: context.company_id, tenant_id: context.tenant_id, config_status: 'enabled',
+    runtime_config: { routing: { line_key: context.line }, platform_accounts: [account] },
+  };
+  const row = structuredClone(selected);
+  row.runtime_config.platform_accounts[0].source_evidence = 'unrequested';
+  row.runtime_config.other = 'unrequested';
+  const db = database([row]);
+  const result = await readFacts(request('pg.rows', { relation: 'company', fields }), db);
+  assert.equal(result.status, 'available');
+  assert.deepEqual(result.facts, { rows: [selected] });
+  assert.equal(result.outcome, undefined);
+  const query = db.calls.find(call => call.sql.includes('tenant_company_profiles'));
+  assert.deepEqual(query.args, [context.company_id, context.tenant_id]);
 });
 test('PG evidence records actual connection identity and transaction read-only state',async()=>{
  const db=database();const out=await readFacts(request('pg.rows',{relation:'videos'}),db);
