@@ -47,6 +47,140 @@ function localCredentials(files,c){
  files['tools.py']=t;
  const manifest=JSON.parse(files['activity-host-tools.json']);for(const name of Object.keys(manifest.sha256))manifest.sha256[name]=hash(files[name]);files['activity-host-tools.json']=JSON.stringify(manifest,null,2)+'\n';
 }
+function wireAccountVisualTools(files){
+ files['tool_scope.py']=replaceRequired(files['tool_scope.py'],'def phone_args(c,activity,args):',String.raw`
+GUARDED.add('account-visual-tap')
+def account_visual_ids(c):
+ owner=c['local_owner']
+ return owner+'-account-view',owner+'-account-tap'
+
+def account_visual_phone(c,activity,args):
+ view,tap=account_visual_ids(c)
+ if args[0]=='snapshot-evidence' and args[1:]==[view]:
+  operation='snapshot'
+ elif args[0]=='account-visual-tap':
+  if len(args)!=5 or args[3:]!=[view,tap] or not all(re.fullmatch(r'[0-9]{1,5}',v) for v in args[1:3]):
+   raise ValueError('ACCOUNT_VISUAL_ARGUMENTS')
+  operation='tap'
+ else:return None
+ if activity!='preflight':raise ValueError('ACCOUNT_VISUAL_ACTIVITY_SCOPE')
+ return operation
+
+def phone_args(c,activity,args):`.trimStart());
+ files['tool_scope.py']=replaceRequired(files['tool_scope.py'],' if cmd in EIDS:',
+  " visual=account_visual_phone(c,activity,args)\n if cmd in EIDS and visual!='snapshot':");
+ files['tools.py']=replaceRequired(files['tools.py'],'from tool_scope import phone_args',
+  'from tool_scope import account_visual_ids,account_visual_phone,phone_args');
+ files['tools.py']=replaceRequired(files['tools.py'],'def main():',String.raw`
+def account_visual_admission(c,key,kind,args,root,identity,now,*,pending_tap=False):
+ view,_=account_visual_ids(c)
+ name=view+'.png'
+ if kind=='fetch-native' and args==[name]:
+  if key!='preflight':return 'NATIVE_FILE_SCOPE'
+  operation='fetch'
+ elif kind=='phone':
+  operation=account_visual_phone(c,key,args)
+ else:return None
+ if not operation:return None
+
+ # Called with the run receipt lock held. Use native dispatches for ordering.
+ def current(receipt):
+  b=receipt['binding'];data=receipt.get('result',{}).get('data')
+  if b['identity']!=identity or b['activity']!=key:return False
+  if pending_tap and receipt['state']=='unknown' and b['kind']=='phone' and b['args']==args:return False
+  return not (isinstance(data,dict) and data.get('dispatched') is False)
+ history=[read(file) for file in root.glob('*.json')]
+ history=sorted((r for r in history if current(r)),key=lambda r:r['started_at'])
+ phones=[r for r in history if r['binding']['kind']=='phone']
+ def is_phone(receipt,command):
+  return receipt['binding']['args'][0]==command
+ def result(receipt,exit_code):
+  value=receipt.get('result',{})
+  return value if receipt['state']=='terminal' and value.get('exit_code')==exit_code else {}
+ shots=[r for r in phones if r['binding']['args']==['snapshot-evidence',view]]
+ if operation=='snapshot':
+  if shots:return 'ACCOUNT_VISUAL_ALREADY_ATTEMPTED'
+  calls=[r for r in phones if is_phone(r,'account-current')]
+  if len(calls)!=1 or calls[0]!=phones[-1] or len(calls[0]['binding']['args'])!=2:
+   return 'ACCOUNT_VISUAL_TRIGGER_REQUIRED'
+  trigger=result(calls[0],2)
+  if trigger.get('stdout','').strip()!='account_status=visual_required' or trigger.get('data',{}).get('account_status')!='visual_required':
+   return 'ACCOUNT_VISUAL_TRIGGER_REQUIRED'
+  return None
+ if any(is_phone(r,'account-visual-tap') for r in phones):
+  return 'ACCOUNT_VISUAL_ALREADY_ATTEMPTED'
+ if len(shots)!=1 or shots[0]!=phones[-1] or not 0<=now-shots[0].get('ended_at',0)<=120:
+  return 'ACCOUNT_VISUAL_SNAPSHOT_REQUIRED'
+ shot=shots[0]
+ source=pathlib.Path(c['native_root'])/name
+ if result(shot,0).get('stdout','').splitlines()[:1]!=[str(source)]:
+  return 'ACCOUNT_VISUAL_SNAPSHOT_REQUIRED'
+ if operation=='fetch':return None
+
+ copies=[result(r,0).get('data',{}) for r in history
+         if r['binding']['kind']=='fetch-native' and r['binding']['args']==[name] and r['started_at']>=shot['ended_at']]
+ if not copies:return 'ACCOUNT_VISUAL_FETCH_REQUIRED'
+ data=copies[-1]
+ try:
+  _host.require_local_native_source(source,source.parent.resolve())
+  metadata=source.stat()
+  if data.get('remote_name')==name and data.get('mtime')==metadata.st_mtime and 0<=now-metadata.st_mtime<=120 and hashlib.sha256(source.read_bytes()).hexdigest()==data.get('sha256'):
+   return None
+ except (OSError,PreDispatchRejected):
+  pass
+ return 'ACCOUNT_VISUAL_FETCH_REQUIRED'
+
+def main():`.trimStart());
+ files['tools.py']=replaceRequired(files['tools.py'],
+  " and not (c['assigned_workflow']=='104' and name==c['local_owner']+'-outward-ledger.jsonl'):raise ValueError('NATIVE_FILE_SCOPE')",
+  " and not (c['assigned_workflow']=='104' and name==c['local_owner']+'-outward-ledger.jsonl') and not (key=='preflight' and args==[account_visual_ids(c)[0]+'.png']):raise ValueError('NATIVE_FILE_SCOPE')");
+ files['tools.py']=replaceRequired(files['tools.py'],' started_at=time.time()\n if kind==\'brain\':',String.raw` started_at=time.time()
+ refusal=account_visual_admission(c,key,kind,args,root,bind['identity'],started_at)
+ if refusal:
+  return emit_pre_dispatch_rejection(scope_rejection(refusal),action=action,binding=bind,started_at=started_at,persist=atomic)
+ if kind=='brain':`);
+ // Time spent checking both leases counts against the image deadline too.
+ files['tools.py']=replaceRequired(files['tools.py'],"  remaining=(phone_deadline(c,key,kind,args)-time.time()*1000)/1000",String.raw`  if cmd=='account-visual-tap':
+   refusal=account_visual_admission(c,key,kind,args,P/'receipts',c['tasks'][c['assigned_workflow']],time.time(),pending_tap=True)
+   if refusal:raise scope_rejection(refusal)
+  remaining=(phone_deadline(c,key,kind,args)-time.time()*1000)/1000`);
+}
+function wireManagedNativeReadback(source){
+ const start=source.indexOf(' env=local_environment(c);out={};cli=');
+ const end=source.indexOf(" root=pathlib.Path(c['native_root'])",start);
+ need(start>=0&&end>start&&source.slice(start,end).includes("'shell','getprop','ro.serialno'"),'SOURCE_LAYOUT');
+ // Leave a second for process startup and result transfer inside nativeRead's 35-second window.
+ const managed=String.raw` deadline=time.monotonic()+34
+ env=local_environment(c);out={};cli=c['phone_controller']
+ def remaining(ceiling):
+  budget=min(ceiling,deadline-time.monotonic())
+  if budget<=0:raise TimeoutError('NATIVE_READBACK_DEADLINE')
+  return budget
+ try:
+  r=run_command([cli,'--profile',c['profile'],'checker-native-readback'],capture_output=True,text=True,
+                timeout=remaining(30),env={**env,'DOUYIN_CHECKER_NATIVE_READBACK':'1'})
+  fields={}
+  if r.returncode==0:
+   for line in r.stdout.splitlines():
+    key,sep,value=line.partition('=')
+    if not sep or key in fields:raise ValueError('NATIVE_READBACK_FIELDS')
+    fields[key]=value
+   if not set(fields)<= {'profile','serial','hardware_serial','model','state','call_state','foreground'}:raise ValueError('NATIVE_READBACK_FIELDS')
+   if fields.get('profile')==c['profile'] and fields.get('serial')==fields.get('hardware_serial')==c['serial'] and fields.get('model') and fields.get('state')=='device':
+    if fields.get('call_state') not in {'idle','ringing','offhook','unknown'}:fields.pop('call_state',None)
+    match=re.search(r'([A-Za-z][A-Za-z0-9_.]+)/',fields.get('foreground',''))
+    if match:fields['foreground_package']=match.group(1)
+    out['preflight']=fields
+ except (OSError,ValueError,subprocess.TimeoutExpired):pass
+ try:
+  r=run_command([cli,'--profile',c['profile'],'lock-status'],capture_output=True,text=True,timeout=remaining(2),env=env)
+  if r.returncode==0:
+   out['local_lock']=dict(re.findall(r'(\w+)=([^\s]+)',r.stdout))
+ except (OSError,ValueError,subprocess.TimeoutExpired):pass
+`;
+ return replaceRequired(source.slice(0,start)+managed+source.slice(end),"text=True,timeout=5)",
+  "text=True,timeout=remaining(2))");
+}
 function wireEpochPhoneEnvironment(files){
  const source=String.raw`
 import json,os,pathlib,stat
@@ -98,8 +232,9 @@ def epoch_phone_environment(c):
             'data':{'account_status':status.split('=',1)[1],'account_verified':False}}
    return result
   return subprocess.run(ssh(c,approved),capture_output=True,text=True,env=local_environment(c),timeout=min(420,remaining))`);
- files['native-probe.py']=replaceRequired(files['native-probe.py'],"'-s',c['adb_serial'],'shell','getprop','ro.serialno'",
-  "'-s',c['serial'],'shell','getprop','ro.serialno'");
+ files['native-probe.py']=wireManagedNativeReadback(files['native-probe.py']);
+ files['tool_scope.py']=replaceRequired(files['tool_scope.py'],'def phone_args(c,activity,args):',
+  "def phone_args(c,activity,args):\n if args and args[0]=='checker-native-readback':raise ValueError('CHECKER_NATIVE_READBACK_SCOPE')");
  const manifest=JSON.parse(files['activity-host-tools.json']);
  for(const name of Object.keys(manifest.sha256))manifest.sha256[name]=hash(files[name]);
  files['activity-host-tools.json']=JSON.stringify(manifest,null,2)+'\n';
@@ -158,6 +293,9 @@ export async function assembleSources({context:c,profile,contract,input,hostRoot
    localCredentials(files,c);
    if(workflow==='102')for(const [name,bytes]of Object.entries(sourceArchive(path.join(HERE,'sources/asr.json'))))files['asr-runtime/'+name]=bytes;
   }
+  const managedAccountVisual=c.adb_epoch!==undefined&&c.transport==='local'&&profile.skill_runtime.activities.preflight?.skill===
+   'services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md';
+  if(managedAccountVisual)wireAccountVisualTools(files);
   if(c.adb_epoch!==undefined)wireEpochPhoneEnvironment(files);
   if(workflow!=='104'){
    Object.assign(files,businessModuleSources(c));
@@ -189,8 +327,11 @@ export async function assembleSources({context:c,profile,contract,input,hostRoot
    +'按工具实际回执填写 `evidence`：列出本次真实文件的相对路径及其用途，例如从工具响应 receipt 得到的 receipts/ 实际文件名。不要猜测路径或用旧运行证据；外部原件说明实际工具和证据标识。交付不齐时如实报告，独立 Checker 仍逐项核验。\n'
    +'收尾若契约需要本轮桌面截图，归位后、释放设备资源前，使用已注册的 snapshot-evidence 生成以本轮 run_tag 加连字符开头的原图，再用 fetch-native 归档到 native。用工具实际返回的路径交件。\n';
   if(c.adb_epoch!==undefined&&workflow!=='103'){
+   files['agent-tools.txt']=files['agent-tools.txt'].replace(
+    'account-current必须是最后一次设备操作，返回成功后',
+    '最后一次设备操作是成功的 account-current，随后');
    files['agent-tools.txt']+='\n预检先拿租约：先用 Brain 确认冻结硬件编号的中央锁并为本轮领取，然后为 context.local_owner 执行 lock-acquire-new，确认两把锁都归本轮后再执行手机 preflight、读取前台或检查原生账号。开工检查使用冻结设备绑定。\n';
-   files['agent-tools.txt']+='预检 account-current 只填本轮 EID，宿主追加受管读取模式。回执 visual_required 或 own_profile_unverified 表示账号尚未核实，按原合同提交实际原因。\n';
+   if(managedAccountVisual)files['agent-tools.txt']+='预检首次 account-current 只填本轮 EID，宿主追加受管读取模式。仅在调用终态明确返回 visual_required 且当前 Activity Skill 声明视觉分支时，使用 snapshot-evidence <local_owner>-account-view 并以 fetch-native 读取该次回执里的 PNG 文件名。看清当前本人入口后仅用 account-visual-tap X Y <local_owner>-account-view <local_owner>-account-tap 一次，再用 account-current EID --verify-own-profile 只读复核。取图、读图和点击用同一真实原件，截图完成后 120 秒内且期间没有其他设备动作。原图不可见、超时、终态未知或 own_profile_unverified 时，按原合同提交实际原因。\n';
   }
   if(workflow==='101')files['agent-tools.txt']+='\n本101冻结业务工具支持以下只读参数。discover_readback 加 include_handoff:true，返回该VID的真实持久 handoff（含comment_count和完整discovery_metrics）。'
    +'inspect_videos 加 include_discovery_protection:true，只读同一已取链VID的原前后保护字段、转写SHA256与 discovery_metrics_observed_at。保留原生 null，省略缺失不等于0。\n'

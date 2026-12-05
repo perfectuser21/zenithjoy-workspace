@@ -4839,6 +4839,55 @@ if [[ "$command" == current-video-link && ( "${DEVICE_SDK:-}" == 31 || "${DEVICE
   require_held_lock clipboard_nonce
 fi
 
+# 独立 Checker 只观察一次已验证 transport，避免每个字段重新走 epoch。
+if [[ "$command" == checker-native-readback ]]; then
+  [[ "$#" == 1 && -z "$LOCK_OWNER" && "${DOUYIN_CHECKER_NATIVE_READBACK:-}" == 1 \
+    && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" ]] || die 'checker native readback requires managed authority'
+  _readback="$("$PHONE_CONTROLLER_DIR/adb-managed-client.py" -s "$SERIAL" shell '
+    printf "%s\n" ZJ_READBACK_SERIAL
+    getprop ro.serialno || exit 1
+    printf "%s\n" ZJ_READBACK_MODEL
+    getprop ro.product.model || exit 1
+    printf "%s\n" ZJ_READBACK_CALLS
+    if calls="$(dumpsys telephony.registry 2>/dev/null)"; then
+      printf "%s\n" "$calls" | grep -F mCallState=
+    fi
+    printf "%s\n" ZJ_READBACK_WINDOWS
+    if windows="$(dumpsys window displays 2>/dev/null)"; then
+      printf "%s\n" "$windows" | grep -E "mCurrentFocus=|mFocusedApp="
+    fi
+    printf "%s\n" ZJ_READBACK_END
+  ')" || die 'checker native readback could not observe verified transport'
+  "$PYTHON_BIN" -c '
+import re
+import sys
+
+profile, serial, model = sys.argv[1:]
+lines = sys.stdin.read().splitlines()
+markers = [(i, line) for i, line in enumerate(lines) if line.startswith("ZJ_READBACK_")]
+expected = ["ZJ_READBACK_" + part for part in ("SERIAL", "MODEL", "CALLS", "WINDOWS", "END")]
+if [marker for _, marker in markers] != expected or markers[0][0] != 0 or markers[-1][0] != len(lines)-1:
+    sys.exit("checker native readback framing invalid")
+hardware, actual_model, calls, windows = [
+    lines[start+1:end] for (start, _), (end, _) in zip(markers, markers[1:])
+]
+if hardware != [serial] or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", serial) or actual_model != [model]:
+    sys.exit("checker native readback device or model mismatch")
+states = {line.strip().split("=", 1)[1] for line in calls if re.match(r"^\s*mCallState=", line)}
+call_state = "offhook" if "2" in states else "ringing" if "1" in states else "idle" if states == {"0"} else "unknown"
+for key, value in (("profile", profile), ("serial", serial), ("hardware_serial", hardware[0]),
+                   ("model", actual_model[0]), ("state", "device"), ("call_state", call_state)):
+    print(key+"="+value)
+for key in ("mCurrentFocus", "mFocusedApp"):
+    focus = {line.strip() for line in windows if line.strip().startswith(key+"=") and line.strip() != key+"=null"}
+    if focus:
+        if len(focus) == 1:
+            print("foreground="+next(iter(focus)))
+        break
+' "$PROFILE" "$SERIAL" "$MODEL" <<<"$_readback" || die 'checker native readback data invalid'
+  exit 0
+fi
+
 # 所有触设备分支先核既有server；纯本地分析/锁/账本命令不探设备。
 case "$command" in
   runtime-contract|lock-acquire|lock-acquire-new|lock-quarantine|lock-release|lock-release-exact|lock-status|lock-refresh|lock-reap|lock-cleanup|with-lock|outward-ledger|search-kw-matches|*-from-xml|on-search-results|detail-restored|on-user-profile|filter-panel-location|own-profile|profile-check|profile-grid-cards|resolve-sec-uid|record-status|record-extract-audio) ;;

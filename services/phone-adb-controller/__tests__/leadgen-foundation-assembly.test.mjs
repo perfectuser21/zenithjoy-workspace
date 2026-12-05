@@ -313,23 +313,191 @@ test('现役 102 装配不包含 Agent 资格提交候选和工具入口',async(
  }finally{fixture.close();}
 });
 
-test('受管手机装配把运行凭据传给宿主子进程，冻结文件里不含服务凭据',async()=>{
+for(const workflow of ['101','102'])test(`受管手机 ${workflow} 仅按本轮回执开放预检视觉路径，冻结文件不含服务凭据`,async()=>{
  const {assembleSources}=await import('../leadgen-foundation/assembly.mjs');
- const f=await foundationFixture('101');
+ const f=await foundationFixture(workflow);
  try{
+  if(workflow==='102'){
+   const stop=f.profile.skill_runtime.activities.collection.stop_checker;
+   stop.command=fs.realpathSync(process.execPath);
+   stop.command_sha256=createHash('sha256').update(fs.readFileSync(stop.command)).digest('hex');
+  }
   const prepared=await prepareLeadgenHost(f);
   const hostRoot=prepared.profile.cwd,root=path.dirname(hostRoot);
   const c={...prepared.context,adb_epoch:{record_sha256:'a'.repeat(64)},foundation_state_root:root};
   const files=await assembleSources({context:c,profile:f.profile,contract:f.run.contract,input:f.run.input,
    hostRoot,identity:prepared.receipt.identity,bindingKey:f.run.input.binding_key,initializeProof:false});
+  const replayRoot=path.join(f.root,'managed-preflight');
+  fs.mkdirSync(replayRoot,{mode:0o700});
+  for(const name of ['tools.py','tool_scope.py','local_transport.py','epoch_phone_environment.py','activity-host-tools.py','activity-tool-result.py']){
+   fs.writeFileSync(path.join(replayRoot,name),files[name]);
+  }
+  const replay=spawnSync('python3',['-c',String.raw`
+import contextlib, io, json, pathlib, shutil, subprocess, sys
+import tools
+
+c = json.load(sys.stdin)
+run = c['run_tag']
+owner = c['local_owner']
+view = owner + '-account-view'
+png = view + '.png'
+tap = ['account-visual-tap', '987', '1765', view, owner + '-account-tap']
+native = pathlib.Path(c['native_root'])
+native.mkdir()
+receipts = tools.P/'receipts'
+allowed = True
+key = 'preflight'
+mode = 'visual_required'
+case = ''
+native_calls = []
+lock_checks = []
+
+def authority(context):
+    lock_checks.append(context['local_owner'])
+    if not allowed:
+        raise ValueError('RESOURCE_AUTHORITY')
+    if case == 'stale-after-lock' and sys.argv[3] == 'account-visual-tap':
+        shot = receipts/'shot.json'
+        receipt = json.loads(shot.read_text())
+        receipt['ended_at'] -= 121
+        shot.write_text(json.dumps(receipt))
+
+def phone(argv, **kwargs):
+    assert argv[:4] == ['--profile', c['profile'], '--lock-owner', owner], argv
+    cmd, *args = argv[4:]
+    native_calls.append(cmd)
+    if cmd == 'account-current':
+        if args[-1] == '--verify-own-profile':
+            return subprocess.CompletedProcess(argv, 0, 'douyin_id=fixture\n', '')
+        assert args[-1] == '--single-dump'
+        if mode == 'unknown':
+            raise subprocess.TimeoutExpired(argv, 1)
+        if mode == 'timeout':
+            return subprocess.CompletedProcess(argv, 124, '', '')
+        return subprocess.CompletedProcess(argv, 0, 'account_status='+mode+'\n', '')
+    if cmd == 'snapshot-evidence':
+        (native/png).write_bytes(b'fixture-screenshot')
+        return subprocess.CompletedProcess(argv, 0, str(native/png)+'\n', '')
+    assert argv[4:] == tap, argv
+    if mode == 'tap-timeout':
+        return subprocess.CompletedProcess(argv, 124, '', '')
+    return subprocess.CompletedProcess(argv, 0, 'account_visual_tap=sent\n', '')
+
+tools.context = lambda: (c, key)
+tools.task_authority = lambda *args, **kwargs: None
+tools.resource_authority = authority
+tools.local_environment = lambda context: {}
+tools.ssh = lambda context, args: args
+tools.subprocess.run = phone
+
+def call(kind, name, args, expect=0, error=None):
+    sys.argv = ['tools.py', kind, name, *args]
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        try:
+            status = tools.main()
+        except ValueError as failure:
+            assert expect == 2 and str(failure) == error, (name, failure)
+            return
+    receipt = json.loads(output.getvalue())
+    assert status == expect, (name, receipt)
+    if error is not None:
+        assert receipt['result']['error'] == error, (name, receipt)
+        assert receipt['result']['data']['dispatched'] is False
+    return receipt
+
+def fresh():
+    shutil.rmtree(receipts, ignore_errors=True)
+    native_calls.clear()
+    lock_checks.clear()
+
+def initial():
+    return call('phone', 'account', ['account-current', run+'-account'], expect=2)
+
+def capture(name='shot'):
+    return call('phone', name, ['snapshot-evidence', view])
+
+def fetch():
+    return call('fetch-native', 'read-shot', [png])
+
+for mode in ('own_profile_unverified', 'timeout', 'unknown'):
+    fresh()
+    if mode == 'unknown':
+        call('phone', 'account', ['account-current', run+'-account'], 2, 'TOOL_TIMEOUT_UNKNOWN')
+        expected = 'PRIOR_ACTION_UNKNOWN'
+    else:
+        call('phone', 'account', ['account-current', run+'-account'], 124 if mode == 'timeout' else 2)
+        expected = 'ACCOUNT_VISUAL_TRIGGER_REQUIRED'
+    call('phone', 'shot', ['snapshot-evidence', view], 2, expected)
+    assert native_calls == ['account-current'], native_calls
+
+fresh()
+mode = 'visual_required'
+assert initial()['result']['data']['account_status'] == 'visual_required'
+key = 'cleanup'
+call('phone', 'wrong-activity', tap, 2, 'ACCOUNT_VISUAL_ACTIVITY_SCOPE')
+key = 'preflight'
+call('phone', 'wrong-owner', [*tap[:3], run+'-account-view', tap[4]], 2, 'ACCOUNT_VISUAL_ARGUMENTS')
+call('fetch-native', 'no-shot', [png], 2, 'ACCOUNT_VISUAL_SNAPSHOT_REQUIRED')
+capture()
+call('phone', 'shot-again', ['snapshot-evidence', view], 2, 'ACCOUNT_VISUAL_ALREADY_ATTEMPTED')
+call('phone', 'no-copy', tap, 2, 'ACCOUNT_VISUAL_FETCH_REQUIRED')
+local = pathlib.Path(fetch()['result']['data']['path'])
+assert local.read_bytes() == (native/png).read_bytes()
+sent = call('phone', 'tap', tap)
+assert call('phone', 'tap', tap) == sent
+call('phone', 'tap-again', tap, 2, 'ACCOUNT_VISUAL_ALREADY_ATTEMPTED')
+call('phone', 'verify', ['account-current', run+'-verify', '--verify-own-profile'])
+assert native_calls == ['account-current', 'snapshot-evidence', 'account-visual-tap', 'account-current'], native_calls
+assert len(lock_checks) == 4, lock_checks
+call('fetch-native', 'other-file', [owner+'-account-view.jpg'], 2, 'NATIVE_FILE_SCOPE')
+
+for case in ('stale', 'stale-after-lock', 'changed', 'foreign-run', 'missing-lock', 'tap-timeout', 'intervening'):
+    fresh()
+    initial()
+    capture()
+    fetch()
+    shot = receipts/'shot.json'
+    receipt = json.loads(shot.read_text())
+    if case == 'stale':
+        receipt['ended_at'] -= 121
+    elif case == 'changed':
+        (native/png).write_bytes(b'changed-screenshot')
+    elif case == 'foreign-run':
+        receipt['binding']['identity']['run_id'] = 'foreign'
+    elif case == 'missing-lock':
+        allowed = False
+    elif case == 'tap-timeout':
+        mode = 'tap-timeout'
+    elif case == 'intervening':
+        call('phone', 'retry-account', ['account-current', run+'-another'], 2)
+    shot.write_text(json.dumps(receipt))
+    if case == 'tap-timeout':
+        call('phone', 'timed-out-tap', tap, 124)
+        call('phone', 'second-tap', tap, 2, 'ACCOUNT_VISUAL_ALREADY_ATTEMPTED')
+        assert native_calls.count('account-visual-tap') == 1
+        mode = 'visual_required'
+        continue
+    call('phone', 'blocked-tap', tap, 2, {
+        'stale': 'ACCOUNT_VISUAL_SNAPSHOT_REQUIRED', 'stale-after-lock': 'ACCOUNT_VISUAL_SNAPSHOT_REQUIRED',
+        'changed': 'ACCOUNT_VISUAL_FETCH_REQUIRED',
+        'foreign-run': 'ACCOUNT_VISUAL_SNAPSHOT_REQUIRED', 'missing-lock': 'RESOURCE_AUTHORITY',
+        'intervening': 'ACCOUNT_VISUAL_SNAPSHOT_REQUIRED',
+    }[case])
+    assert 'account-visual-tap' not in native_calls, (case, native_calls)
+    allowed = True
+`],{cwd:replayRoot,input:JSON.stringify(c),env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'},encoding:'utf8'});
+  assert.equal(replay.status,0,replay.stderr);
   assert.match(files['agent-tools.txt'],/预检先拿租约：.*Brain.*lock-acquire-new.*preflight/);
+  assert.match(files['agent-tools.txt'],/visual_required.*Activity Skill.*snapshot-evidence.*fetch-native.*account-visual-tap.*--verify-own-profile/);
+  assert.match(files['agent-tools.txt'],/最后一次设备操作是成功的 account-current/);
   const preflight=f.run.contract.activities.find(activity=>activity.key==='preflight').acceptance;
   const opening=preflight.criteria.find(criterion=>criterion.id==='inputs_0');
   assert.match(opening.requirement.source,/预检结束验收/);
   assert.ok(preflight.criteria.some(criterion=>criterion.phase==='end' &&
    criterion.requirement?.probe==='pf_device_verified'));
   assert.match(files['tools.py'],/env=local_environment\(c\)/);
-  assert.match(files['native-probe.py'],/"?'-s',c\['serial'\]/);
+  assert.match(files['native-probe.py'],/'checker-native-readback'/);
   const launch = spawnSync('python3',['-c',`
 import ast, subprocess, sys, time
 from types import SimpleNamespace
@@ -365,6 +533,10 @@ reply = (0, 'nickname=own\\ndouyin_id=bound-account\\nevidence=fixture-run-accou
 accepted = account()
 assert (accepted.returncode, accepted.stdout, accepted.stderr) == reply
 assert calls == ['lease', ['--profile','cloud','--lock-owner','fixture-owner','account-current','fixture-run-account','--single-dump']], calls
+calls.clear()
+verify_own_profile = lambda: scope['invoke']({}, 'preflight', 'phone', ['account-current','fixture-run-own','--verify-own-profile'])
+assert verify_own_profile().returncode == 0
+assert calls == ['lease', ['--profile','cloud','--lock-owner','fixture-owner','account-current','fixture-run-own','--verify-own-profile']], calls
 for status in ('visual_required','own_profile_unverified'):
     reply = (0, 'account_status='+status+'\\n', 'native detail')
     refused = account()

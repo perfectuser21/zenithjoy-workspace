@@ -2563,7 +2563,7 @@
         "services/phone-adb-controller/leadgen-foundation/worker.mjs"
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
-      "method_revision": "c60ddd6fdd361b975d51c713371abc045e4fd16f",
+      "method_revision": "a54d569055f0d533fa51303bcba26ab4e1af4c3a",
       "contract_sha256": "ac24054beaf92284aed77951e8e8cf103ba9f28e2dcf0378cfdba888b4518828",
       "discovery_variant": "lightweight-host-script-v1"
     },
@@ -2705,7 +2705,7 @@
       "services/phone-adb-controller/leadgen-authorization-intent.mjs": "063fe402c3068fefe6b43297cb24bd51b81769af66f613dc316883b9f901e5fa",
       "services/phone-adb-controller/leadgen-committed-partial.js": "e5b443ecf4b0c0f6ee4cd9580883539f267cf41609016bcba02b26e4ce51230b",
       "services/phone-adb-controller/leadgen-foundation/adapter.mjs": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00",
-      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "a23cec5ffc923cb5bde920646db7045960cef858b84303694c21ae50d886214c",
+      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d",
       "services/phone-adb-controller/leadgen-foundation/business-module-sources.mjs": "ef91ebc273866ffa7ae9f66fa0cafc7ff9b03a7db1163199ddd4a9c8f4eaf42f",
       "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98",
       "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e",
@@ -2730,7 +2730,7 @@
       "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "668731795369b7e16a04b0d5492665a9e9669addb8619210cfe841f6b6f28627",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "f7a147873900216136fdaa7d5582c56d53ac54bc9c00b06ea08401f3af52443d",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "52f071320f40ecb7f8cf16fdb6d776f9397db478fb27d45653bd5a70c1dfffcb",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "677be0b6d3622edd78c8239fb42670b2397c547c45d1f6b29f4d602d5e073cf1",
       "services/phone-adb-controller/activity-commander.mjs": "10154be0a6490cb377dffd32b1d2fb866fb8c05237859efd3d0addbacbb123a6",
       "services/phone-adb-controller/activity-skill-broker-client.mjs": "a1d46916f0fa0bffe67521c1489de6caaa99433bd44450002b98349180b46dfd",
       "services/phone-adb-controller/activity-skill-broker.mjs": "a071c54adee3037868bf4fa451d5b3a6627104d5616d91b7e2fa500da710efb0",

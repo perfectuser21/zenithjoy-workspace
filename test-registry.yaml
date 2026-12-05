@@ -12783,6 +12783,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "正式每run装配、冻结身份与来源、恢复拒覆盖；四 profile 的通用 Checker 合同与事实入口；隔离读回替身，不声明生产验收"
 
+  - id: leadgen-native-readback
+    path: services/phone-adb-controller/__tests__/leadgen-native-readback.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "通用独立 Checker 在同一受管连接只读设备事实，覆盖错设备、缺字段、预算耗尽和旧 USB 路径。"
+
   - id: lightweight-101-discovery
     path: services/phone-adb-controller/__tests__/lightweight-101-discovery.test.mjs
     type: integration
