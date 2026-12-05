@@ -559,7 +559,7 @@ assert (unknown.returncode, unknown.stdout, unknown.stderr) == reply
   const credential=path.join(root,'fixture-credential.env');
   fs.writeFileSync(credential,'CECELIA_INTERNAL_TOKEN=isolated-fixture-value\n',{mode:0o600});
   const proof=spawnSync('python3',['-c',files['epoch_phone_environment.py']+
-   "\nimport sys\nauthority=epoch_phone_environment(json.loads(sys.stdin.read()))\nassert authority['BRAIN_INTERNAL_TOKEN']=='isolated-fixture-value'\n"],
+   "\nimport sys\nauthority=epoch_phone_environment(json.loads(sys.stdin.read()))\nassert authority['BRAIN_INTERNAL_TOKEN']=='isolated-fixture-value'\nassert authority['DOUYIN_MANAGED_PNG_CAPTURE']=='1'\n"],
    {input:JSON.stringify({...c,credentials:{brain:credential}}),encoding:'utf8'});
   assert.equal(proof.status,0,proof.stderr);
   assert.ok(Object.values(files).every(v=>!Buffer.from(v).includes('isolated-fixture-value')));

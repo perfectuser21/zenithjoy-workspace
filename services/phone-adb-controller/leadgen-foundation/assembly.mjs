@@ -208,7 +208,7 @@ def epoch_phone_environment(c):
         token=values.get('BRAIN_INTERNAL_TOKEN') or values.get('CECELIA_INTERNAL_TOKEN')
         if not isinstance(token,str) or not token or any(ch in token for ch in '\r\n\0'):
             raise ValueError('EPOCH_BRAIN_CREDENTIAL_REQUIRED')
-    return {'WFR_RUN_DIR':str(run),'BRAIN_INTERNAL_TOKEN':token}
+    return {'WFR_RUN_DIR':str(run),'BRAIN_INTERNAL_TOKEN':token,'DOUYIN_MANAGED_PNG_CAPTURE':'1'}
 `;
  files['epoch_phone_environment.py']=source;
  files['local_transport.py']='from epoch_phone_environment import epoch_phone_environment\n'+replaceRequired(files['local_transport.py'],
