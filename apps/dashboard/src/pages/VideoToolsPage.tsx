@@ -4,13 +4,16 @@ import { ArrowLeft, ArrowUpRight, CheckCircle2, Download, Film, Loader2, Sparkle
 
 type Kind = 'wan' | 'upscale';
 type JobStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'canceled' | 'unknown';
-interface Job { id: string; kind: Kind; status: JobStatus; videoUrl?: string; error?: string; createdAt: string }
+interface Job { id: string; kind: Kind; status: JobStatus; resultStatus?: 'saving' | 'unavailable'; videoUrl?: string; error?: string; createdAt: string }
 interface UploadedMedia { id: string; url: string; kind: 'image' | 'video'; name: string }
 interface Configuration { wan: { configured: boolean }; upscale: { configured: boolean }; uploads: { configured: boolean } }
 interface UploadProgress { phase: 'preparing' | 'uploading' | 'checking'; name: string; index: number; count: number; loaded: number; total: number }
 const BASE = '/api/video-tools';
 const TERMINAL = new Set<JobStatus>(['succeeded', 'failed', 'canceled', 'unknown']);
 const STATUS: Record<JobStatus, string> = { pending: '排队中', running: '处理中', succeeded: '已完成', failed: '处理失败', canceled: '已取消', unknown: '状态未知' };
+const resultLabel = (job: Job) => job.resultStatus === 'saving'
+  ? '保存成片中'
+  : job.resultStatus === 'unavailable' ? '成片不可下载' : STATUS[job.status];
 const field = 'mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -225,16 +228,15 @@ export default function VideoToolsPage({ kind }: { kind: Kind }) {
           <p className="mt-3 text-center text-xs leading-5 text-slate-400">提交后会产生处理费用。任务已提交时无需重复操作。</p>
         </form>
         <section aria-label="处理结果" className="flex min-h-[480px] flex-col rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-800">
-          <div className="mb-5 flex items-center justify-between"><h2 className="font-semibold">{isWan ? '生成结果' : '超分结果'}</h2>{job && <span className={`rounded-full px-3 py-1 text-xs ${job.status === 'succeeded' ? 'bg-emerald-50 text-emerald-700' : job.status === 'failed' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{STATUS[job.status]}</span>}</div>
+          <div className="mb-5 flex items-center justify-between"><h2 className="font-semibold">{isWan ? '生成结果' : '超分结果'}</h2>{job && <span className={`rounded-full px-3 py-1 text-xs ${job.status === 'succeeded' ? 'bg-emerald-50 text-emerald-700' : job.status === 'failed' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{resultLabel(job)}</span>}</div>
           {job?.status === 'succeeded' && job.videoUrl ? <>
             <video data-testid="video-result" src={job.videoUrl} controls preload="metadata" className="aspect-video w-full rounded-xl bg-slate-950" />
             <div className="mt-5 flex items-center justify-between"><span className="flex items-center gap-2 text-sm text-emerald-600"><CheckCircle2 size={17} />视频已准备好</span><a href={`${BASE}/jobs/${encodeURIComponent(job.id)}/download?download=1`} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white dark:bg-violet-600"><Download size={16} />下载视频</a></div>
-            <p className="mt-3 text-xs text-slate-400">请及时下载保存成片，结果链接可能过期。</p>
-          </> : <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-6 py-14 text-center dark:border-slate-700 dark:bg-slate-900/50">{pending ? <Loader2 size={38} className="mb-4 animate-spin text-violet-500" /> : <Film size={38} className="mb-4 text-slate-300" />}<p className="text-sm font-medium">{pending ? '视频正在制作中' : job?.status === 'failed' ? '本次处理失败' : job?.status === 'canceled' ? '任务已取消' : job?.status === 'unknown' ? '任务状态未知' : '你的下一支视频，从这里开始'}</p><p className="mt-2 max-w-xs text-xs leading-6 text-slate-400">{job?.error || (pending ? '通常需要几分钟。可以离开页面，稍后从任务记录查看结果。' : job?.status === 'unknown' ? '任务可能已过期，请联系管理员确认。' : '完成左侧设置并提交后，结果会出现在这里。')}</p></div>}
+          </> : <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-6 py-14 text-center dark:border-slate-700 dark:bg-slate-900/50">{pending ? <Loader2 size={38} className="mb-4 animate-spin text-violet-500" /> : <Film size={38} className="mb-4 text-slate-300" />}<p className="text-sm font-medium">{job?.resultStatus === 'saving' ? '视频已生成，正在保存成片' : job?.resultStatus === 'unavailable' ? '成片暂不可下载' : pending ? '视频正在制作中' : job?.status === 'failed' ? '本次处理失败' : job?.status === 'canceled' ? '任务已取消' : job?.status === 'unknown' ? '任务状态未知' : '你的下一支视频，从这里开始'}</p><p className="mt-2 max-w-xs text-xs leading-6 text-slate-400">{job?.error || (pending ? '通常需要几分钟。可以离开页面，稍后从任务记录查看结果。' : job?.status === 'unknown' ? '任务可能已过期，请联系管理员确认。' : '完成左侧设置并提交后，结果会出现在这里。')}</p></div>}
           {pollError && <div role="alert" className="mt-4 text-sm text-amber-700">{pollError}<button type="button" className="ml-2 underline" onClick={() => setPollRevision(value => value + 1)}>重新查询</button></div>}
         </section>
       </div>
-      <section className="mt-7"><h2 className="mb-3 text-sm font-semibold">我的任务记录</h2>{jobs.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{jobs.map(item => <button key={item.id} type="button" onClick={() => { setJob(item); setPollError(''); }} className={`rounded-xl border bg-white p-4 text-left text-sm dark:bg-slate-800 ${job?.id === item.id ? 'border-violet-400' : 'border-slate-200 dark:border-slate-700'}`}><span className="flex items-center justify-between"><span>{isWan ? '视频生成' : '视频超分'}</span><span className="text-xs text-slate-500">{STATUS[item.status]}</span></span><span className="mt-2 block text-xs text-slate-400">{new Date(item.createdAt).toLocaleString('zh-CN')}</span></button>)}</div> : <p className="text-sm text-slate-400">还没有任务，完成第一次创作后会显示在这里。</p>}</section>
+      <section className="mt-7"><h2 className="mb-3 text-sm font-semibold">我的任务记录</h2>{jobs.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{jobs.map(item => <button key={item.id} type="button" onClick={() => { setJob(item); setPollError(''); }} className={`rounded-xl border bg-white p-4 text-left text-sm dark:bg-slate-800 ${job?.id === item.id ? 'border-violet-400' : 'border-slate-200 dark:border-slate-700'}`}><span className="flex items-center justify-between"><span>{isWan ? '视频生成' : '视频超分'}</span><span className="text-xs text-slate-500">{resultLabel(item)}</span></span><span className="mt-2 block text-xs text-slate-400">{new Date(item.createdAt).toLocaleString('zh-CN')}</span></button>)}</div> : <p className="text-sm text-slate-400">还没有任务，完成第一次创作后会显示在这里。</p>}</section>
     </div>
   );
 }

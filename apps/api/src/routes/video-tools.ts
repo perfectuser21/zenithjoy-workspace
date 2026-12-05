@@ -18,19 +18,25 @@ import { isCosConfigured, type MaterialStorage } from '../services/material-stor
 import { ToApisImageProvider, type CreativeImageProvider } from '../services/creative-image-provider';
 import { parseRemake, remakeAssets, compileRemake, type RemakeConfig } from '../services/wan-remake-workflow';
 import { createVideoProjectsRouter } from './video-projects';
+import { saveVideoResult, VideoResultInvalid, VideoResultUnavailable, videoResponseChunks, videoResultKey, type VideoResultArchive } from '../services/video-result-storage';
 
 type Kind = 'wan' | 'upscale';
 interface Job extends AliVideoTask {
   id: string; kind: Kind; createdAt: string; taskId?: string; clientRequestId?: string;
   prompt?: string; lastPolledAt?: number; requestHash?: string; referenceHash?: string; remake?: RemakeConfig;
+  result?: VideoResultArchive;
 }
 interface Asset { id: string; url: string; kind: 'image' | 'video'; name: string; width: number; height: number; duration: number; size: number; fps: number; createdAt: string }
 interface UploadIntent { id: string; key: string; name: string; size: number; createdAt: string }
 interface StaffRequest extends Request { videoStaffId?: string }
-interface Options { provider?: AliVideoProvider; directory?: string; storage?: MaterialStorage; imageProvider?: CreativeImageProvider; imageFetch?: typeof fetch }
+interface Options { provider?: AliVideoProvider; directory?: string; storage?: MaterialStorage; imageProvider?: CreativeImageProvider; imageFetch?: typeof fetch; resultFetch?: typeof fetch; resultWorkerIntervalMs?: number; resultWorkerSignal?: AbortSignal; resultRetryMs?: number }
 interface ImageJob { id: string; status: 'pending'|'succeeded'|'failed'|'unknown'; createdAt: string; clientRequestId?: string; taskId?: string; asset?: Asset; error?: string; requestHash?: string }
 const MAX_BYTES = 100 * 1024 * 1024;
 const UPLOAD_INTENT_TTL_SECONDS = 7200;
+const VIDEO_JOB_POLL_INTERVAL_MS = 14000;
+const VIDEO_RESULT_RETRY_MS = 30000;
+const AUTO_ARCHIVE_AGE_MS = 24 * 60 * 60 * 1000;
+const RESULT_UNAVAILABLE = '云端成片已不可用，暂时无法下载，请联系管理员核对原任务';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function fail(status: number, message: string): never { throw Object.assign(new Error(message), { status }); }
@@ -67,13 +73,14 @@ function publicUrl(value: unknown): string {
 }
 
 function view(job: Job) {
-  const visible = { ...job };
-  delete visible.taskId;
-  delete visible.clientRequestId;
-  delete visible.lastPolledAt;
-  delete visible.requestHash;
-  delete visible.referenceHash;
-  return visible;
+  const { id, kind, createdAt, prompt, remake } = job;
+  const visible = { id, kind, createdAt, prompt, remake };
+  if (job.status !== 'succeeded') return { ...visible, status: job.status, error: job.error };
+  if (job.result?.state === 'ready') {
+    return { ...visible, status: 'succeeded', videoUrl: `/api/video-tools/jobs/${encodeURIComponent(id)}/preview` };
+  }
+  if (job.result?.state === 'unavailable') return { ...visible, status: 'failed', resultStatus: 'unavailable', error: RESULT_UNAVAILABLE };
+  return { ...visible, status: 'running', resultStatus: 'saving' };
 }
 async function load<T>(file: string, root: string): Promise<T | null> {
   const fullPath = resolve(file);
@@ -109,7 +116,12 @@ export function createVideoToolsRouter(options: Options = {}): Router {
     finally { release(); if (locks.get(key) === queued) locks.delete(key); }
   }
   const ownerDir = (req: StaffRequest) => join(directory, hash(req.videoStaffId!));
-  const jobPath = (req: StaffRequest, id: string) => join(ownerDir(req), `${id.replace(/[^a-zA-Z0-9-]/g, '')}.json`);
+  const jobFile = (ownerHash: string, id: string) => join(directory, ownerHash, `${id}.json`);
+  const jobPath = (req: StaffRequest, id: string) => jobFile(hash(req.videoStaffId!), id);
+  const jobLock = (ownerHash: string, id: string) => `job:${ownerHash}:${id}`;
+  const resultTransfers = new Set<string>();
+  const resultRetryMs = options.resultRetryMs ?? VIDEO_RESULT_RETRY_MS;
+  const resultFetch = options.resultFetch ?? fetch;
   let storage = options.storage;
   const uploadsConfigured = () => Boolean(storage) || isCosConfigured();
   async function getStorage() {
@@ -364,8 +376,9 @@ export function createVideoToolsRouter(options: Options = {}): Router {
       const duplicate = body.clientRequestId && history.find(j => j.clientRequestId === body.clientRequestId);
       if (duplicate) { if (duplicate.referenceHash ? duplicate.referenceHash!==referenceHash : duplicate.requestHash && duplicate.requestHash!==requestHash) return fail(409, duplicate.referenceHash ? '参数已变化，请点击生成新版本' : '旧任务的参数或素材地址已变化，无法确认与原任务一致，请先核对历史记录再生成新版本'); res.status(202).json(view(duplicate)); return; }
       if (!provider.getConfiguration()[kind].configured) return fail(503, '服务尚未配置，请联系管理员');
+      if (!uploadsConfigured()) throw new AliVideoProviderError('RESULT_STORAGE_UNCONFIGURED', '成片存储尚未配置，暂时无法提交新任务', 503);
       const active = history.filter(j => ['pending', 'running'].includes(j.status));
-      const refreshed = await Promise.all(active.map(job => refreshJob(req, job.id)));
+      const refreshed = await Promise.all(active.map(job => refreshJob(hash(req.videoStaffId!), job.id)));
       if (refreshed.filter(j => ['pending', 'running'].includes(j.status)).length >= 2) return fail(429, '已有两个任务处理中，请等待完成后再提交');
       if (remake) {
         const urls: string[] = [];
@@ -422,47 +435,219 @@ export function createVideoToolsRouter(options: Options = {}): Router {
   }));
   router.get('/jobs', wrap(async (req, res) => {
     await locks.get(`submit:${req.videoStaffId}`);
+    const ownerHash = hash(req.videoStaffId!);
     const history = (await jobs(req)).slice(0, 100);
-    const current = await Promise.all(history.map(j => ['pending', 'running'].includes(j.status) ? refreshJob(req,j.id) : j));
+    const current = await Promise.all(history.map(job => shouldRefresh(job, Date.now(), true)
+      ? refreshJob(ownerHash, job.id)
+      : job));
     res.json({ jobs: current.map(view) });
   }));
-  async function refreshJob(req: StaffRequest, id: string): Promise<Job> {
-    return serialized(`job:${req.videoStaffId}:${id}`, async () => {
-    const job = await load<Job>(jobPath(req, id), directory);
-    if (!job) return fail(404, '任务不存在或无权访问');
-    if (['pending', 'running'].includes(job.status)) {
-      if (!job.taskId) {
-        if (Date.now() - Date.parse(job.createdAt) > 120000) {
-          job.status = 'unknown'; job.error = '提交状态无法确认，请联系管理员核对，避免重复计费';
-          await save(jobPath(req, job.id), job);
-        }
-      } else if (Date.now() - (job.lastPolledAt ?? 0) >= 14000) {
-        const snapshot = await provider.fetchTask(job.kind, job.taskId);
-        Object.assign(job, snapshot, { lastPolledAt: Date.now() });
-        if (job.status !== 'succeeded') delete job.videoUrl;
-        if (job.status === 'succeeded' && !job.videoUrl) { job.status = 'failed'; job.error = '服务未返回视频结果，请联系管理员'; }
-        await save(jobPath(req, job.id), job);
-      }
+
+  function shouldRefresh(job: Job, now: number, requested = false): boolean {
+    if (job.status === 'pending' || job.status === 'running') {
+      return job.taskId ? now - (job.lastPolledAt ?? 0) >= VIDEO_JOB_POLL_INTERVAL_MS : requested;
     }
+    return job.status === 'succeeded' && !job.result &&
+      (requested || now - Date.parse(job.createdAt) <= AUTO_ARCHIVE_AGE_MS);
+  }
+
+  async function readJob(ownerHash: string, id: string): Promise<Job> {
+    const job = await load<Job>(jobFile(ownerHash, id), directory);
+    if (!job) return fail(404, '任务不存在或无权访问');
     return job;
+  }
+
+  async function refreshJob(ownerHash: string, id: string): Promise<Job> {
+    const key = jobLock(ownerHash, id);
+    if (resultTransfers.has(key)) return readJob(ownerHash, id);
+    return serialized(key, async () => {
+      const job = await readJob(ownerHash, id);
+      if (!shouldRefresh(job, Date.now(), true)) return job;
+      if (job.status !== 'succeeded') {
+        if (!job.taskId) {
+          if (Date.now() - Date.parse(job.createdAt) <= 120000) return job;
+          job.status = 'unknown';
+          job.error = '提交状态无法确认，请联系管理员核对，避免重复计费';
+        } else {
+          const snapshot = await provider.fetchTask(job.kind, job.taskId);
+          Object.assign(job, snapshot, { lastPolledAt: Date.now() });
+          if (snapshot.status !== 'succeeded') delete job.videoUrl;
+          if (snapshot.status === 'succeeded' && !snapshot.videoUrl) {
+            job.status = 'failed';
+            job.error = '服务未返回视频结果，请联系管理员';
+          }
+        }
+      }
+      if (job.status === 'succeeded') {
+        job.result = job.videoUrl ? { state: 'pending', retryAt: 0 } : { state: 'unavailable' };
+      }
+      await save(jobFile(ownerHash, id), job);
+      return job;
     });
   }
+
+  async function archiveJob(ownerHash: string, id: string) {
+    const lock = jobLock(ownerHash, id);
+    if (resultTransfers.has(lock)) return;
+    resultTransfers.add(lock);
+    try {
+      await serialized(lock, async () => {
+        const job = await readJob(ownerHash, id);
+        if (job.status !== 'succeeded' || job.result?.state !== 'pending' || job.result.retryAt > Date.now()) return;
+        const file = jobFile(ownerHash, id);
+        const retryAt = Date.now() + resultRetryMs;
+        const expectedBytes = job.result.expectedBytes;
+        const archive = async (url: string | undefined) => saveVideoResult({
+          storage: await getStorage(),
+          key: videoResultKey(ownerHash, id),
+          expectedBytes,
+          recordSize: async size => {
+            job.result = { state: 'pending', retryAt, expectedBytes: size };
+            await save(file, job);
+          },
+          upstream: async () => {
+            if (!url) throw new VideoResultUnavailable('No provider result URL');
+            return provider.downloadResult(publicUrl(url));
+          },
+        });
+        try {
+          let sizeBytes: number;
+          try {
+            sizeBytes = await archive(job.videoUrl);
+          } catch (error) {
+            if (!(error instanceof VideoResultUnavailable) || !job.taskId) throw error;
+            const snapshot = await provider.fetchTask(job.kind, job.taskId);
+            if (snapshot.status !== 'succeeded' || !snapshot.videoUrl || snapshot.videoUrl === job.videoUrl) throw error;
+            job.videoUrl = snapshot.videoUrl;
+            sizeBytes = await archive(snapshot.videoUrl);
+          }
+          job.result = { state: 'ready', sizeBytes };
+          delete job.videoUrl;
+        } catch (error) {
+          if (error instanceof VideoResultUnavailable || error instanceof VideoResultInvalid) {
+            job.result = { state: 'unavailable' };
+          } else {
+            const knownSize = job.result?.state === 'pending' ? job.result.expectedBytes : expectedBytes;
+            job.result = { state: 'pending', retryAt: Date.now() + resultRetryMs, expectedBytes: knownSize };
+          }
+        }
+        await save(file, job);
+      });
+    } finally {
+      resultTransfers.delete(lock);
+    }
+  }
+
+  async function sweepVideoJobs() {
+    const now = Date.now();
+    const polls: Array<{ ownerHash: string; id: string; due: number }> = [];
+    const archives: typeof polls = [];
+    const owners = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    for (const owner of owners) {
+      if (!owner.isDirectory() || !/^[a-f0-9]{64}$/.test(owner.name)) continue;
+      const files = await readdir(join(directory, owner.name), { withFileTypes: true });
+      for (const file of files) {
+        if (!file.isFile() || !file.name.endsWith('.json')) continue;
+        const id = file.name.slice(0, -5);
+        if (!uuid.test(id) || resultTransfers.has(jobLock(owner.name, id))) continue;
+        const job = await load<Job>(jobFile(owner.name, id), directory).catch(() => null);
+        if (!job || job.id !== id) continue;
+        if (shouldRefresh(job, now)) {
+          polls.push({ ownerHash: owner.name, id, due: job.lastPolledAt ?? Date.parse(job.createdAt) });
+        } else if (job.status === 'succeeded' && job.result?.state === 'pending' && job.result.retryAt <= now) {
+          archives.push({ ownerHash: owner.name, id, due: job.result.retryAt || Date.parse(job.createdAt) });
+        }
+      }
+    }
+    archives.sort((a, b) => a.due - b.due);
+    for (const item of archives.slice(0, Math.max(0, 2 - resultTransfers.size))) {
+      void archiveJob(item.ownerHash, item.id).catch(() => {
+        console.error('[video-tools] Could not persist result archive', { jobId: item.id });
+      });
+    }
+    polls.sort((a, b) => a.due - b.due);
+    await Promise.all(polls.slice(0, 4).map(async item => {
+      try { await refreshJob(item.ownerHash, item.id); }
+      catch {
+        const lock = jobLock(item.ownerHash, item.id);
+        await serialized(lock, async () => {
+          const job = await readJob(item.ownerHash, item.id);
+          if (job.status !== 'pending' && job.status !== 'running') return;
+          job.lastPolledAt = Date.now();
+          await save(jobFile(item.ownerHash, item.id), job);
+        });
+      }
+    }));
+  }
+
+  // The API compose files run one writer per environment with a separate durable job mount.
+  // Share its job locks with HTTP reads, including when the browser closes.
+  if (options.resultWorkerIntervalMs) {
+    let sweeping = false;
+    const timer = setInterval(() => {
+      if (sweeping) return;
+      sweeping = true;
+      void sweepVideoJobs().catch(() => {
+        console.error('[video-tools] Could not scan durable video jobs');
+      }).finally(() => { sweeping = false; });
+    }, options.resultWorkerIntervalMs);
+    timer.unref();
+    if (options.resultWorkerSignal?.aborted) clearInterval(timer);
+    else options.resultWorkerSignal?.addEventListener('abort', () => clearInterval(timer), { once: true });
+  }
+
   async function getJob(req: StaffRequest) {
     if (!uuid.test(req.params.id)) return fail(404, '任务不存在或无权访问');
     await locks.get(`submit:${req.videoStaffId}`);
-    return refreshJob(req,req.params.id);
+    return refreshJob(hash(req.videoStaffId!), req.params.id);
   }
+
+  async function resultResponse(req: StaffRequest, job: Job, range?: string) {
+    if (job.result?.state === 'unavailable') return fail(410, RESULT_UNAVAILABLE);
+    if (job.result?.state !== 'ready') return fail(409, job.status === 'succeeded'
+      ? '视频已生成，成片正在保存，请稍后下载'
+      : '视频尚未生成成功，暂时无法下载');
+    const key = videoResultKey(hash(req.videoStaffId!), job.id);
+    const url = await (await getStorage()).getSignedUrl(key, 600);
+    return resultFetch(url, {
+      redirect: 'error', signal: AbortSignal.timeout(600000),
+      ...(range ? { headers: { Range: range } } : {}),
+    });
+  }
+
   router.get('/jobs/:id', wrap(async (req, res) => res.json(view(await getJob(req)))));
-  router.get('/jobs/:id/download', wrap(async (req, res) => {
-    const job = await getJob(req);
-    if (job.status !== 'succeeded' || !job.videoUrl) return fail(409, '视频尚未生成成功，暂时无法下载');
-    const upstream = await provider.downloadResult(publicUrl(job.videoUrl));
-    if (!upstream.ok || !upstream.body) return fail(410, '结果链接已失效，请联系管理员核对原任务');
-    res.setHeader('Content-Type', 'video/mp4');
-    res.setHeader('Content-Disposition', `attachment; filename="${job.kind}-${job.id}.mp4"`);
-    res.setHeader('Cache-Control', 'private, no-store');
-    await pipeline(Readable.fromWeb(upstream.body as never), res);
-  }));
+  function serveResult(attachment: boolean) {
+    return wrap(async (req, res) => {
+      const job = await getJob(req);
+      const range = req.get('Range');
+      if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) return fail(416, '视频读取范围无效');
+      const upstream = await resultResponse(req, job, range);
+      if (upstream.status === 416) {
+        const contentRange = upstream.headers.get('Content-Range');
+        if (contentRange) res.setHeader('Content-Range', contentRange);
+        await upstream.body?.cancel().catch(() => undefined);
+        return fail(416, '视频读取范围无效');
+      }
+      if (!upstream.ok || !upstream.body) {
+        await upstream.body?.cancel().catch(() => undefined);
+        return fail(502, '成片暂时无法读取，请稍后重试');
+      }
+      res.status(upstream.status === 206 ? 206 : 200);
+      for (const header of ['Content-Length', 'Content-Range', 'Accept-Ranges']) {
+        const value = upstream.headers.get(header);
+        if (value) res.setHeader(header, value);
+      }
+      res.setHeader('Content-Type', 'video/mp4');
+      if (attachment) res.setHeader('Content-Disposition', `attachment; filename="${job.kind}-${job.id}.mp4"`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      await pipeline(videoResponseChunks(upstream.body), res);
+    });
+  }
+  router.get('/jobs/:id/preview', serveResult(false));
+  router.get('/jobs/:id/download', serveResult(true));
   // Business workflow uses the same authenticated staff ownership and durable assets as Wan jobs.
   router.use('/projects', createVideoProjectsRouter({
     directory,
@@ -482,14 +667,17 @@ export function createVideoToolsRouter(options: Options = {}): Router {
       await save(assetPath(req, id), asset);
       return asset;
     },
-    job: async (req, id) => { if (!uuid.test(id)) return fail(404, '任务不存在或无权访问'); const job=await refreshJob(req,id);return {...view(job),clientRequestId:job.clientRequestId}; },
+    job: async (req, id) => { if (!uuid.test(id)) return fail(404, '任务不存在或无权访问'); const job=await refreshJob(hash(req.videoStaffId!),id);return {...view(job),clientRequestId:job.clientRequestId}; },
     findJob: async (req, clientRequestId) => {
       await locks.get(`submit:${req.videoStaffId}`);
       const existing = (await jobs(req)).find(job => job.clientRequestId === clientRequestId);
-      if(!existing)return undefined;const job=await refreshJob(req,existing.id);return {...view(job),clientRequestId:job.clientRequestId};
+      if(!existing)return undefined;const job=await refreshJob(hash(req.videoStaffId!),existing.id);return {...view(job),clientRequestId:job.clientRequestId};
     },
-    download: async (url, result) => {
-      if (result) return provider.downloadResult(publicUrl(url));
+    downloadResult: async (req, id) => {
+      if (!uuid.test(id)) return fail(404, '任务不存在或无权访问');
+      return resultResponse(req, await readJob(hash(req.videoStaffId!), id));
+    },
+    download: async url => {
       const source = new URL(url);
       if (source.protocol !== 'https:' || source.username || source.password || source.port || !/^[a-z0-9-]+\.cos\.[a-z0-9-]+\.myqcloud\.com$/.test(source.hostname)) return fail(503, '素材存储地址配置无效，请联系管理员');
       return fetch(source.href, { redirect: 'error', signal: AbortSignal.timeout(120000) });

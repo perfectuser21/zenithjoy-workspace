@@ -21,6 +21,7 @@ export interface PutObjectInput {
   /** 本地临时文件路径。大文件走磁盘不走内存——2GB 进内存会直接把进程打爆。 */
   filePath: string;
   contentType?: string;
+  acl?: 'private';
 }
 
 /** HEAD 结果。对象不存在时返回 null，绝不用 0 或 undefined 蒙混。 */
