@@ -84,6 +84,35 @@ test('101 和 102 的冻结预检复用同一完工报告及账号必需原件',
   }
 });
 
+test('共享预检外层截止保留已测账号读回和独立验收的时间', () => {
+  const discoveryKey = 'douyin_video_discovery';
+  const processingKey = 'douyin_video_processing';
+  const readContract = key => parse(readFileSync(resolve(root, `product-map/contracts/${key}.yaml`), 'utf8'));
+  const discovery = readContract(discoveryKey);
+  const processing = readContract(processingKey);
+  const { budget } = processing.activities.find(activity => activity.key === 'preflight');
+  assert.ok(discovery.activities.some(activity => activity.ref === `${processingKey}.preflight`));
+
+  // ca765b64 left 278.2 s of its frozen 900 s deadline for account-current.
+  const observedBeforeAccountMs = 900_000 - 278_200;
+  const nativeAccountLimitMs = 340_000;
+  const independentEvidenceLimitMs = 120_000;
+  const heartbeatReserveMs = budget.heartbeat_s * 1_000;
+  const minimumBudgetMs = observedBeforeAccountMs + nativeAccountLimitMs
+    + independentEvidenceLimitMs + heartbeatReserveMs;
+  assert.ok(budget.max_duration_s * 1_000 >= minimumBudgetMs,
+    `冻结预检预算 ${budget.max_duration_s * 1_000} ms 短于已测前置步骤及账号取证所需 ${minimumBudgetMs} ms`);
+  assert.deepEqual(budget, { max_duration_s: 1_200, heartbeat_s: 60 });
+
+  for (const id of ['101', '102', '101-lightweight', '101-single-check']) {
+    const file = resolve(root, `services/phone-adb-controller/leadgen-foundation/profiles/${id}.json`);
+    const { contract } = JSON.parse(readFileSync(file, 'utf8'));
+    const preflight = contract.activities.find(activity => activity.key === 'preflight');
+    assert.deepEqual(preflight.budget, budget, `${id} 执行预算`);
+    assert.deepEqual(preflight.acceptance.document.budget, budget, `${id} 验收预算`);
+  }
+});
+
 test('共享预检的定时闸不误写成手动活动条件', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_processing.yaml'), 'utf8'));
   const preflight = doc.activities.find(activity => activity.key === 'preflight');
