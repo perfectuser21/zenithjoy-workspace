@@ -115,6 +115,12 @@ test('公共受管截图在原 owner guard 内只做一次原生取图，保留 
   assert.match(wrongOwner.stderr,/required lock owner does not match/);
   assert.deepEqual(wrongOwner.calls,[]);
   assert.deepEqual(fs.readFileSync(f.pngFile),f.original);
+
+  const missingRun = f.call('good',{WFR_RUN_DIR:''});
+  assert.notEqual(missingRun.status,0);
+  assert.match(missingRun.stderr,/managed screenshot requires the verified ADB run/);
+  assert.deepEqual(missingRun.calls,['-s fixture-hardware get-state']);
+  assert.deepEqual(fs.readFileSync(f.pngFile),f.original);
 });
 
 test('受管截图拒绝不完整和错尺寸，不给旧图或未完成文件提供成品路径', t => {
