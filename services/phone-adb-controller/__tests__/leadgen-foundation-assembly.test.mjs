@@ -330,6 +330,37 @@ test('受管手机装配把运行凭据传给宿主子进程，冻结文件里�
    criterion.requirement?.probe==='pf_device_verified'));
   assert.match(files['tools.py'],/env=local_environment\(c\)/);
   assert.match(files['native-probe.py'],/"?'-s',c\['serial'\]/);
+  const launch = spawnSync('python3',['-c',`
+import ast, subprocess, sys, time
+from types import SimpleNamespace
+
+source = ast.parse(sys.stdin.read())
+invoke = next(node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == 'invoke')
+calls = []
+def controller(argv, **options):
+    calls.append(argv)
+    return subprocess.CompletedProcess(argv, *reply)
+
+scope = {
+    'READ': set(), 'time': time, 'subprocess': SimpleNamespace(run=controller, CompletedProcess=subprocess.CompletedProcess),
+    'phone_args': lambda context, key, args: ['--profile','cloud','--lock-owner','fixture-owner',*args],
+    'resource_authority': lambda context: calls.append('lease'),
+    'phone_deadline': lambda *args: time.time()*1000 + 10000,
+    'ssh': lambda context, args: args,
+    'local_environment': lambda context: {},
+}
+exec(compile(ast.Module(body=[invoke],type_ignores=[]), '<host>', 'exec'), scope)
+start = lambda: scope['invoke']({}, 'preflight', 'phone', ['open-app'])
+reply = (0, 'open_app=app_foreground\\n', '')
+assert start().returncode == 0
+assert calls == ['lease', ['--profile','cloud','--lock-owner','fixture-owner','open-app','--foreground-only']], calls
+reply = (0, 'open_app=foreground_timeout\\n', '')
+assert start().returncode != 0
+reply = (124, '', 'NATIVE_INNER_EXECUTION_TERMINATION_UNKNOWN')
+assert start().returncode == 124
+assert start().stderr == reply[2]
+`],{input:files['tools.py'],encoding:'utf8'});
+  assert.equal(launch.status,0,launch.stderr);
   for(const name of ['epoch_phone_environment.py','local_transport.py','tools.py','native-probe.py']){
    const result=spawnSync('python3',['-c','import sys; compile(sys.stdin.read(), "<frozen>", "exec")'],
     {input:files[name],encoding:'utf8'});
