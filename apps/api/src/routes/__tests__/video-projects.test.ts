@@ -37,7 +37,7 @@ async function setup() {
  const asset={id:sourceId,kind:'video' as const,name:'source.mp4',url:'https://owned.example/source.mp4',width:640,height:360,duration:5,fps:30,size:6};
  type Job=Awaited<ReturnType<Parameters<typeof createVideoProjectsRouter>[0]['job']>>;
  const jobs:Record<string,Record<string,unknown>>={};
- const downloadResult=vi.fn(async (_req:express.Request,_id:string)=>new Response('video'));
+ const downloadResult=vi.fn<(request: express.Request, jobId: string) => Promise<Response>>(async () => new Response('video'));
  const app=express();app.use(express.json());app.use((req,_res,next)=>{(req as express.Request & {videoStaffId?:string}).videoStaffId=String(req.headers['x-test-user']||'alice');next();});
  app.use('/projects',createVideoProjectsRouter({directory,asset:async(_req,id)=>{if(id!==sourceId&&id!==assetId) throw Object.assign(new Error('无权访问'),{status:404});return{...asset,id};},store:async()=>({...asset,id:assetId}),job:async(_req,id)=>{if(!jobs[id]) throw Object.assign(new Error('不存在'),{status:404});return jobs[id] as unknown as Job;},findJob:async(_req,id)=>Object.values(jobs).find(job=>job.clientRequestId===id) as unknown as Job|undefined,download:async()=>new Response('video'),downloadResult}));
  app.use((err:Error & {status?:number},_req:express.Request,res:express.Response,next:express.NextFunction)=>{if(res.headersSent)return next(err);res.status(err.status||500).json({error:err.message});});

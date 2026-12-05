@@ -11,7 +11,7 @@ function setup() {
   const storage = new InMemoryMaterialStorage();
   const upload = vi.spyOn(storage, 'putObject');
   const upstream = vi.fn(async () => new Response(video));
-  const recordSize = vi.fn(async (_size: number) => {});
+  const recordSize = vi.fn<(size: number) => Promise<void>>(async () => {});
   return { storage, upload, upstream, recordSize, key };
 }
 
