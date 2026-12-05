@@ -258,14 +258,45 @@ export async function readEpochDeviceIdentity({query, scope, directory, readBudg
   return proof.stdout.toString('utf8').replace(/\r?\n$/, '');
 }
 
-export function readEpochLocalHandoff({runDirectory,lockPath,frozen,record,standaloneHost}){
+const reviewMarker='standalone_review_required';
+function foundationFreshLockMatches({lockPath,frozen,foundationHost,names,activeOwner}){
+ const identity=frozen.foundation_worker,serial=phone(frozen)?.serial,owner=foundationHost.local_owner;
+ if(identity?.protocol!=='commander-foundation-v1'||foundationHost.task_id!==identity.task_id
+  ||foundationHost.run_id!==identity.run_id||!uuid.test(identity.task_id??'')||!uuid.test(identity.run_id??'')
+  ||!/^wf[0-9]{3}-[a-f0-9-]{36}$/.test(owner??'')||owner.slice(6)!==identity.run_id
+  ||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(serial??'')||basename(lockPath)!==serial+'.lock'
+  ||activeOwner!==owner+'\n'||!names.includes(reviewMarker)
+  ||standaloneLocalLockQuarantined(frozen,names.filter(name=>name!==reviewMarker)))return false;
+
+ const claimRoot=join(dirname(lockPath),'standalone-claims'),claimDirectory=join(claimRoot,serial);
+ const claim=join(claimDirectory,owner),expected=Buffer.from(owner+'\n');
+ const safeDirectory=path=>{
+  const info=lstatSync(path);
+  need(info.isDirectory()&&!info.isSymbolicLink()&&realpathSync(path)===path
+   &&info.uid===process.getuid()&&!(info.mode&0o022),'EPOCH_LOCAL_HANDOFF');
+  return info;
+ };
+ try{
+  const before=safeDirectory(lockPath);
+  safeDirectory(claimRoot);safeDirectory(claimDirectory);
+  if(!bytes(join(lockPath,reviewMarker)).equals(expected)||!readPrivatePolicy(claim).equals(expected)
+   ||!bytes(join(lockPath,'owner')).equals(expected))return false;
+  const after=safeDirectory(lockPath),currentNames=readdirSync(lockPath);
+  return before.dev===after.dev&&before.ino===after.ino&&before.ctimeMs===after.ctimeMs
+   &&same([...names].sort(),currentNames.sort());
+ }catch{return false;}
+}
+
+export function readEpochLocalHandoff({runDirectory,lockPath,frozen,record,standaloneHost,foundationHost}){
  if(isCloudExistingEpoch(record)&&isCloudEpochSourceCompatibility(frozen.epoch_source_compatibility)){
   try{return {activeOwner:readPublicCodePreflightLock({runDirectory,lockPath,frozen}),activeQuarantined:false};}
   catch{need(false,'EPOCH_LOCAL_HANDOFF');}
  }
  const names=readdirSync(lockPath);
- const marker=standaloneHost&&names.includes('standalone_review_required')?bytes(join(lockPath,'standalone_review_required')).toString():undefined;
- return {activeOwner:bytes(join(lockPath,'owner')).toString(),activeQuarantined:standaloneLocalLockQuarantined(frozen,names,marker)};
+ const activeOwner=bytes(join(lockPath,'owner')).toString();
+ if(foundationHost)return {activeOwner,activeQuarantined:!foundationFreshLockMatches({lockPath,frozen,foundationHost,names,activeOwner})};
+ const marker=standaloneHost&&names.includes(reviewMarker)?bytes(join(lockPath,reviewMarker)).toString():undefined;
+ return {activeOwner,activeQuarantined:standaloneLocalLockQuarantined(frozen,names,marker)};
 }
 
 // Both observations are read-only. Drain the peer even if one route rejects.
@@ -411,7 +442,7 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  stage='final_facts';
  if(readFoundationHost)need(same(foundationHost,readFoundationHost()),'EPOCH_FOUNDATION_HOST');
  if(standaloneHost)need(same(standaloneHost,readStandaloneHostProof({frozen,runDirectory:env.WFR_RUN_DIR})),'EPOCH_STANDALONE_IDENTITY');
- const local=readEpochLocalHandoff({runDirectory:env.WFR_RUN_DIR,lockPath:activeLock,frozen,record,standaloneHost});
+ const local=readEpochLocalHandoff({runDirectory:env.WFR_RUN_DIR,lockPath:activeLock,frozen,record,standaloneHost,foundationHost});
  const proof=verifyEpochFacts({record,recordSha256:sha(raw),frozen,...fresh,oldDaemon,newDaemon,oldInventory,newInventory,newHardwareSerial,policySha256:sha(policyRaw),source,foundationHost,...(clean?{cleanCompletionSha256}:cloud?{cloudCompletion,cloudHardwareSerialSha256,cloudBootIdSha256}:{archive:archiveSnapshot(record)}),...local});
  if(readBudget!==undefined)need(Number.isSafeInteger(readBudget.deadlineMs)&&Date.now()<readBudget.deadlineMs,'EPOCH_ADMISSION_DEADLINE');
  if(cloudSuccessor&&includeCurrentAuthority)return {...proof,currentAuthority:{task:fresh.task,central:fresh.central}};
