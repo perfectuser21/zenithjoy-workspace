@@ -138,7 +138,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -295,13 +295,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "4577ab586586b4259cc3aaeeb93f9f70126a7e73eba0117cf641e41c0f8ad5ae",
+      "code_digest": "3e4e494998039f70f30cc90fe7325ba02a54252309a91488d7052d6c58108180",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "86e378d8a51303dbc0dc78fb21be580c03d0daad65311c8ab1a74ac063bbceca",
-        "current_code_digest": "4577ab586586b4259cc3aaeeb93f9f70126a7e73eba0117cf641e41c0f8ad5ae"
+        "previous_code_digest": "4577ab586586b4259cc3aaeeb93f9f70126a7e73eba0117cf641e41c0f8ad5ae",
+        "current_code_digest": "3e4e494998039f70f30cc90fe7325ba02a54252309a91488d7052d6c58108180"
       }
     },
     "douyin_video_processing.preflight": {
@@ -462,7 +462,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -626,7 +626,14 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b",
+      "code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091",
+      "code_compatibility": {
+        "kind": "internal_compatible",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b",
+        "current_code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091"
+      },
       "method_compatibility": {
         "kind": "contract_preserving",
         "reason": "只接入界面树不可用时的受管截图定位，最终账号仍须由本人页原生证据确认，原输入及输出契约不变。",
@@ -794,7 +801,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -958,13 +965,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b",
+      "code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d",
-        "current_code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b"
+        "previous_code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b",
+        "current_code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091"
       },
       "method_compatibility": {
         "kind": "contract_preserving",
@@ -1117,7 +1124,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -1302,13 +1309,13 @@
           "sha256": "14aebd4617fc98bf3fb0a148bb00fb8fcc3b47e00890423cb715b34d31a4b47a"
         }
       ],
-      "code_digest": "f418dd0a1278a0d74f85e85fa9e850b8619a64b78c580e6e66b949ddac963276",
+      "code_digest": "fe1978073981aee5ae524a5156f00822218144f48bc3857e09d83690cec72af4",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "058f77d6eb2f53e766c1c7c32480490a268bdd74719d00c8e364cea9a3379729",
-        "current_code_digest": "f418dd0a1278a0d74f85e85fa9e850b8619a64b78c580e6e66b949ddac963276"
+        "previous_code_digest": "f418dd0a1278a0d74f85e85fa9e850b8619a64b78c580e6e66b949ddac963276",
+        "current_code_digest": "fe1978073981aee5ae524a5156f00822218144f48bc3857e09d83690cec72af4"
       }
     },
     "douyin_video_processing.collection": {
@@ -1469,7 +1476,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -1633,13 +1640,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b",
+      "code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d",
-        "current_code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b"
+        "previous_code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b",
+        "current_code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091"
       }
     },
     "douyin_video_processing.cleanup": {
@@ -1800,7 +1807,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -1964,13 +1971,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b",
+      "code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "8d50b1be8ee7ca9ce0b7ccc8aebd86303a4e4025c159b7e56f8e5d74eaec686d",
-        "current_code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b"
+        "previous_code_digest": "202f9a8bbf874fc3605c3f25a38af7ca9545ec23089ced229ce5383be08ea02b",
+        "current_code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091"
       }
     },
     "douyin_comment_scoring.scoring": {
@@ -2150,7 +2157,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -2307,13 +2314,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "d8b78b435ba8740e431e63fcb086577ab7466887f1d4b8f56b3a37bc51134c27",
+      "code_digest": "679e88797b1929b96d00a309483fbe1847003b00719a6d322576f977b784c58b",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "08c46f3d8917cc79e8982df0ff660cd748e5cbefee74777a42c38aff532ceaa2",
-        "current_code_digest": "d8b78b435ba8740e431e63fcb086577ab7466887f1d4b8f56b3a37bc51134c27"
+        "previous_code_digest": "d8b78b435ba8740e431e63fcb086577ab7466887f1d4b8f56b3a37bc51134c27",
+        "current_code_digest": "679e88797b1929b96d00a309483fbe1847003b00719a6d322576f977b784c58b"
       }
     },
     "douyin_comment_scoring.mark_leads": {
@@ -2493,7 +2500,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -2650,13 +2657,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "d8b78b435ba8740e431e63fcb086577ab7466887f1d4b8f56b3a37bc51134c27",
+      "code_digest": "679e88797b1929b96d00a309483fbe1847003b00719a6d322576f977b784c58b",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "08c46f3d8917cc79e8982df0ff660cd748e5cbefee74777a42c38aff532ceaa2",
-        "current_code_digest": "d8b78b435ba8740e431e63fcb086577ab7466887f1d4b8f56b3a37bc51134c27"
+        "previous_code_digest": "d8b78b435ba8740e431e63fcb086577ab7466887f1d4b8f56b3a37bc51134c27",
+        "current_code_digest": "679e88797b1929b96d00a309483fbe1847003b00719a6d322576f977b784c58b"
       }
     },
     "douyin_lead_outreach.preflight": {
@@ -2817,7 +2824,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -2974,13 +2981,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b",
+      "code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c",
-        "current_code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b"
+        "previous_code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b",
+        "current_code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563"
       }
     },
     "douyin_lead_outreach.send_dm": {
@@ -3141,7 +3148,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -3298,13 +3305,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b",
+      "code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c",
-        "current_code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b"
+        "previous_code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b",
+        "current_code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563"
       }
     },
     "douyin_lead_outreach.write_back": {
@@ -3465,7 +3472,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -3622,13 +3629,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b",
+      "code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c",
-        "current_code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b"
+        "previous_code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b",
+        "current_code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563"
       }
     },
     "douyin_lead_outreach.cleanup": {
@@ -3789,7 +3796,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "09b48535069f21d24c4e53741c132b2961f88db628221ce7a82101a9e0ceae0d"
+          "sha256": "a2cbb4abd2b5e461043201a5b57ceef9cf60cf652a98d6c12a59708c91ea534d"
         },
         {
           "kind": "code",
@@ -3946,13 +3953,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b",
+      "code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "只更新共用预检工具的请求与凭证绑定，原 Activity 输入、执行方法与验收标准保持原契约。",
+        "reason": "独立设备事实改用同一受验证连接一次只读观察，沿用原有业务方法、证据字段、验收及资源边界。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "6e1cdd0640a94fa4df0d8fa8ab8cfb0f1fe06b372a467b407bcbaa2be6d8e78c",
-        "current_code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b"
+        "previous_code_digest": "2f10c150ebdd74873658cc04cc26f24a71c4fb9d0c98e4a1d533570bb7fb6f5b",
+        "current_code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563"
       }
     }
   },

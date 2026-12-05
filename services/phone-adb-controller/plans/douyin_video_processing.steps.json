@@ -2,7 +2,7 @@
   "version": 1,
   "capability": "douyin_video_processing",
   "brain_workflow_key": "douyin_video_processing",
-  "contract_sha256": "f06bf2a57f2ac5fcbb4e12572141768949a13b2156ad6217297e1f83cdd44747",
+  "contract_sha256": "8d050fda6d8bcd08e01c4ae0165451b39c41aa5a9bbb2aa09d34749b805477b8",
   "promotion": {
     "min_consecutive_pass": 20
   },
