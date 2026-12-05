@@ -115,8 +115,12 @@ test('共享预检外层截止保留已测账号读回和独立验收的时间',
 });
 
 test('共享预检的冻结只读工具向开工Checker提供公司账号原字段', () => {
+  const platform = 'rows.runtime_config.platform_accounts.platform';
+  const profileField = 'rows.runtime_config.platform_accounts.profile';
+  const expectedDescription = FACT_TOOL_DESCRIPTION.replace(profileField, `${platform}、${profileField}`);
   const accountProjection = [
-    'rows.runtime_config.platform_accounts.profile',
+    platform,
+    profileField,
     'rows.runtime_config.platform_accounts.device_serial',
     'rows.runtime_config.platform_accounts.douyin_id',
     'rows.runtime_config.platform_accounts.enabled',
@@ -130,7 +134,7 @@ test('共享预检的冻结只读工具向开工Checker提供公司账号原字�
       assert.ok(description.includes(field), `${id} 冻结的 Checker 工具说明缺少 ${field}`);
     }
     assert.ok(Buffer.byteLength(description) <= 4_096, `${id} 的工具说明超过传输字节上限`);
-    assert.equal(description, FACT_TOOL_DESCRIPTION, `${id} 的冻结说明与现有只读提供器不一致`);
+    assert.equal(description, expectedDescription, `${id} 的冻结说明与现有只读提供器不一致`);
   }
 });
 
