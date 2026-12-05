@@ -221,6 +221,43 @@ with tempfile.TemporaryDirectory() as d:
   assert not diagnostic_rows(target)
 `));
 
+test('通用 Worker 的设备核验复用原运行的有界预算和私有诊断',()=>py(diagnosticSetup+String.raw`
+import subprocess
+with tempfile.TemporaryDirectory() as d:
+ r,p,path=fixture(d);i=load(r,'adb-host-instance-policy')
+ value,digest=frozen_run(r)
+ del value['snapshot_sha256'],value['public_domain']
+ identity={'protocol':'commander-foundation-v1','task_id':TASK,'run_id':RUN,'definition_sha256':'c'*64,
+           'runtime_revision':'d'*64,'verifier_release':{'source_commit':'b'*40}}
+ value['foundation_worker']=identity
+ run_dir=r/RUN;run_dir.mkdir(mode=0o700)
+ frozen=run_dir/'run-definition.json'
+ frozen.write_text(json.dumps({**value,'snapshot_sha256':digest(value)}));frozen.chmod(0o600)
+ manifest=run_dir/'manifest.json'
+ body={'run':{'task_id':TASK,'run_id':RUN,'input':{'run_tag':RUN},'runtime_revision':'d'*64,
+              'definition_sha256':'c'*64,'deadline_ms':1060000},'profile':{'cwd':str(run_dir/'bundle')}}
+ manifest.write_text(json.dumps(body));manifest.chmod(0o600)
+ context={'node':{'path':'/fixed/node'},'module':'/fixed/verifier.mjs','manifest':{'source_commit':'b'*40},'env':{}}
+ command=['verify-epoch','--run-dir',str(run_dir)]
+ i.time.time=lambda:1000
+ def finish(args,**kw):
+  assert args[2:]==command and kw['timeout']==45, kw['timeout']
+  i.time.time=lambda:1016
+  return subprocess.CompletedProcess(args,0,b'{"authorized":true}',b'')
+ assert i.verifier_answer(context,command,finish)['authorized'] is True
+ i.time.time=lambda:1056
+ def timeout(args,**kw):
+  assert kw['timeout']==4, kw['timeout']
+  raise subprocess.TimeoutExpired(args,4,b'RAW_PRIVATE_FAILURE')
+ rejected(lambda:i.verifier_answer(context,command,timeout),'ADB_INSTANCE_VERIFIER_TIMEOUT')
+ assert safe_diagnostic(diagnostic_rows(run_dir)[0])['fold_branch']=='timeout'
+ i.time.time=lambda:1060
+ def forbidden(*_a,**_kw): raise AssertionError('NO_LATE_PROCESS')
+ rejected(lambda:i.verifier_answer(context,command,forbidden),'ADB_INSTANCE_VERIFIER_TIMEOUT')
+ body['run']['task_id']=RUN;manifest.write_text(json.dumps(body))
+ rejected(lambda:i.verifier_answer(context,command,forbidden),'ADB_INSTANCE_EPOCH_AUTHORITY')
+`));
+
 for(const branch of ['timeout','nonzero_allowlisted','nonzero_unrecognized','nonzero_private','stdout_limit','json_invalid','not_object','not_authorized'])test('Python原epoch verifier保留有限fold原件且原拒绝不变 '+branch,()=>py(diagnosticSetup+String.raw`
 import subprocess
 with tempfile.TemporaryDirectory() as d:
