@@ -56,6 +56,30 @@ test('guarded interactive account verification completes at 300s without expandi
  }
 });
 
+test('Foundation account verification gets the existing 340s budget only for its bound run evidence',()=>{
+ const run='dd9fd7d9-903e-4a0f-835e-4591091e65e1';
+ const prefix=['/bin/zsh',ctl,'--profile','wuying_android14','--lock-owner'];
+ for(const workflow of ['101','102']){
+  const owner='wf'+workflow+'-'+run;
+  for(const mode of ['--single-dump','--verify-own-profile']){
+   const managed=[...prefix,owner,'account-current',run+'-account',mode];
+   const result=simulated(managed);
+   assert.deepEqual({code:result.code,elapsed:result.elapsed,killed:result.killed},{code:0,elapsed:300,killed:false});
+   assert.equal(simulated(managed,'341').code,2);
+   for(const invalid of [
+    managed.slice(0,-1),
+    [...managed,'extra'],
+    managed.map((v,i)=>i===5?'wf101-':v),
+    managed.map((v,i)=>i===5?'wc101-'+run:v),
+    managed.map((v,i)=>i===7?'a09fd7d9-903e-4a0f-835e-4591091e65e1-account':v),
+    managed.map((v,i)=>i===7?owner+'-account':v),
+    managed.map((v,i)=>i===8?'--unknown':v),
+    [...prefix,'wf101-00000000-0000-0000-0000-000000000000','account-current','00000000-0000-0000-0000-000000000000-account',mode],
+   ])assert.equal(simulated(invalid,'281').code,2,JSON.stringify(invalid));
+  }
+ }
+});
+
 test('real Python guard gives only exact managed open and link a 690-second limit',()=>{
  const owner='dd9fd7d9-903e-4a0f-835e-4591091e65e1';
  const managed=['/bin/zsh',ctl,'--profile','wuying_android14','--lock-owner',owner,'open-video','7681632828384394202',owner+'-dedup','--resolve-link'];

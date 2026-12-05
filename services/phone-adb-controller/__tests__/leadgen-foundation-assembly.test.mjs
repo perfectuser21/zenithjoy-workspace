@@ -359,6 +359,21 @@ assert start().returncode != 0
 reply = (124, '', 'NATIVE_INNER_EXECUTION_TERMINATION_UNKNOWN')
 assert start().returncode == 124
 assert start().stderr == reply[2]
+calls.clear()
+account = lambda: scope['invoke']({}, 'preflight', 'phone', ['account-current','fixture-run-account'])
+reply = (0, 'nickname=own\\ndouyin_id=bound-account\\nevidence=fixture-run-account-profile.xml\\n', '')
+accepted = account()
+assert (accepted.returncode, accepted.stdout, accepted.stderr) == reply
+assert calls == ['lease', ['--profile','cloud','--lock-owner','fixture-owner','account-current','fixture-run-account','--single-dump']], calls
+for status in ('visual_required','own_profile_unverified'):
+    reply = (0, 'account_status='+status+'\\n', 'native detail')
+    refused = account()
+    assert refused['exit_code'] == 2
+    assert refused['data'] == {'account_status':status,'account_verified':False}
+    assert refused['stdout'] == reply[1] and refused['stderr'] == reply[2]
+reply = (124, '', 'guard timeout')
+unknown = account()
+assert (unknown.returncode, unknown.stdout, unknown.stderr) == reply
 `],{input:files['tools.py'],encoding:'utf8'});
   assert.equal(launch.status,0,launch.stderr);
   for(const name of ['epoch_phone_environment.py','local_transport.py','tools.py','native-probe.py']){
