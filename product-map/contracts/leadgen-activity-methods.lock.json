@@ -298,10 +298,10 @@
       "code_digest": "b7f10de5bd93c8a7022f7ac3c10b3101949e26b452ac1a7aedc6e6ce15b631d1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "30ca475b23121ed25ee66cc5305aa5e2e7e63390c189b057ba083e53da729e3f",
-        "current_code_digest": "7c7a3b4c01fab9a078575cbe80c2f5c1ddd2ceb7c095b5c156b425a3ec326b20"
+        "previous_code_digest": "7c7a3b4c01fab9a078575cbe80c2f5c1ddd2ceb7c095b5c156b425a3ec326b20",
+        "current_code_digest": "b7f10de5bd93c8a7022f7ac3c10b3101949e26b452ac1a7aedc6e6ce15b631d1"
       }
     },
     "douyin_video_processing.preflight": {
@@ -629,10 +629,10 @@
       "code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
-        "current_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1"
+        "previous_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
+        "current_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe"
       }
     },
     "douyin_video_processing.dedup": {
@@ -960,10 +960,10 @@
       "code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
-        "current_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1"
+        "previous_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
+        "current_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe"
       },
       "method_compatibility": {
         "kind": "contract_preserving",
@@ -1304,10 +1304,10 @@
       "code_digest": "66abe6c8695603deb8009a42e133c9d9e803d3743e47b6c3ab507be38e517109",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "155e138d6be90a9c203c26e7f8d9198843e01dc74bb7fef5fa572ebeb56b8a53",
-        "current_code_digest": "3a67ed40b5bc671ad01ae450f6d2f13a8886b9af28c74ad8f3079f2240416692"
+        "previous_code_digest": "3a67ed40b5bc671ad01ae450f6d2f13a8886b9af28c74ad8f3079f2240416692",
+        "current_code_digest": "66abe6c8695603deb8009a42e133c9d9e803d3743e47b6c3ab507be38e517109"
       }
     },
     "douyin_video_processing.collection": {
@@ -1635,10 +1635,10 @@
       "code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
-        "current_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1"
+        "previous_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
+        "current_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe"
       }
     },
     "douyin_video_processing.cleanup": {
@@ -1966,10 +1966,10 @@
       "code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
-        "current_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1"
+        "previous_code_digest": "7fe5740f7358184848904a93c8100bb5acb9c073e2f981a412e193c8fb652bd1",
+        "current_code_digest": "103c7e4f626914106326570a29815fbd62aab95fa1587ef5c931f0f7eb7769fe"
       }
     },
     "douyin_comment_scoring.scoring": {
@@ -2309,10 +2309,10 @@
       "code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf",
-        "current_code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b"
+        "previous_code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b",
+        "current_code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13"
       }
     },
     "douyin_comment_scoring.mark_leads": {
@@ -2652,10 +2652,10 @@
       "code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf",
-        "current_code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b"
+        "previous_code_digest": "553c4837c70b1be16a7c33624a007682ff0e372f925de4aa80fb49fe23b4f38b",
+        "current_code_digest": "507299e56873d7a359658456058723870ab863e3e886b3bf34ef7bd4f99add13"
       }
     },
     "douyin_lead_outreach.preflight": {
@@ -2976,10 +2976,10 @@
       "code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
-        "current_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6"
+        "previous_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
+        "current_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f"
       }
     },
     "douyin_lead_outreach.send_dm": {
@@ -3300,10 +3300,10 @@
       "code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
-        "current_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6"
+        "previous_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
+        "current_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f"
       }
     },
     "douyin_lead_outreach.write_back": {
@@ -3624,10 +3624,10 @@
       "code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
-        "current_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6"
+        "previous_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
+        "current_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f"
       }
     },
     "douyin_lead_outreach.cleanup": {
@@ -3948,10 +3948,10 @@
       "code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "受管宿主复用既有启动到前台的调用。设备、锁和业务账号证据仍按原归属分别核验，原活动交付和外部副作用不变。",
+        "reason": "共享宿主将既有中央锁参数校验提到发出请求前，明确记录未派发的拒绝。有效请求及实际派发后的未知保护仍沿用原合同。",
         "reviewed_by": "headed:codex-foundation-5045",
-        "previous_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
-        "current_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6"
+        "previous_code_digest": "2d3ce7b1d86831261321b15ab0977ed14534a2d90dfd31473c858521eaed2eb6",
+        "current_code_digest": "a6cc754d85c217f0f0fb09bfa7fb02ffad78042304e14987edf7bff3a15e3e6f"
       }
     }
   },
