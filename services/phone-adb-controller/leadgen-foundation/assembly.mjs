@@ -145,6 +145,42 @@ def main():`.trimStart());
    if refusal:raise scope_rejection(refusal)
   remaining=(phone_deadline(c,key,kind,args)-time.time()*1000)/1000`);
 }
+function wireManagedNativeReadback(source){
+ const start=source.indexOf(' env=local_environment(c);out={};cli=');
+ const end=source.indexOf(" root=pathlib.Path(c['native_root'])",start);
+ need(start>=0&&end>start&&source.slice(start,end).includes("'shell','getprop','ro.serialno'"),'SOURCE_LAYOUT');
+ // Leave a second for process startup and result transfer inside nativeRead's 35-second window.
+ const managed=String.raw` deadline=time.monotonic()+34
+ env=local_environment(c);out={};cli=c['phone_controller']
+ def remaining(ceiling):
+  budget=min(ceiling,deadline-time.monotonic())
+  if budget<=0:raise TimeoutError('NATIVE_READBACK_DEADLINE')
+  return budget
+ try:
+  r=run_command([cli,'--profile',c['profile'],'checker-native-readback'],capture_output=True,text=True,
+                timeout=remaining(30),env={**env,'DOUYIN_CHECKER_NATIVE_READBACK':'1'})
+  fields={}
+  if r.returncode==0:
+   for line in r.stdout.splitlines():
+    key,sep,value=line.partition('=')
+    if not sep or key in fields:raise ValueError('NATIVE_READBACK_FIELDS')
+    fields[key]=value
+   if not set(fields)<= {'profile','serial','hardware_serial','model','state','call_state','foreground'}:raise ValueError('NATIVE_READBACK_FIELDS')
+   if fields.get('profile')==c['profile'] and fields.get('serial')==fields.get('hardware_serial')==c['serial'] and fields.get('model') and fields.get('state')=='device':
+    if fields.get('call_state') not in {'idle','ringing','offhook','unknown'}:fields.pop('call_state',None)
+    match=re.search(r'([A-Za-z][A-Za-z0-9_.]+)/',fields.get('foreground',''))
+    if match:fields['foreground_package']=match.group(1)
+    out['preflight']=fields
+ except (OSError,ValueError,subprocess.TimeoutExpired):pass
+ try:
+  r=run_command([cli,'--profile',c['profile'],'lock-status'],capture_output=True,text=True,timeout=remaining(2),env=env)
+  if r.returncode==0:
+   out['local_lock']=dict(re.findall(r'(\w+)=([^\s]+)',r.stdout))
+ except (OSError,ValueError,subprocess.TimeoutExpired):pass
+`;
+ return replaceRequired(source.slice(0,start)+managed+source.slice(end),"text=True,timeout=5)",
+  "text=True,timeout=remaining(2))");
+}
 function wireEpochPhoneEnvironment(files){
  const source=String.raw`
 import json,os,pathlib,stat
@@ -196,8 +232,9 @@ def epoch_phone_environment(c):
             'data':{'account_status':status.split('=',1)[1],'account_verified':False}}
    return result
   return subprocess.run(ssh(c,approved),capture_output=True,text=True,env=local_environment(c),timeout=min(420,remaining))`);
- files['native-probe.py']=replaceRequired(files['native-probe.py'],"'-s',c['adb_serial'],'shell','getprop','ro.serialno'",
-  "'-s',c['serial'],'shell','getprop','ro.serialno'");
+ files['native-probe.py']=wireManagedNativeReadback(files['native-probe.py']);
+ files['tool_scope.py']=replaceRequired(files['tool_scope.py'],'def phone_args(c,activity,args):',
+  "def phone_args(c,activity,args):\n if args and args[0]=='checker-native-readback':raise ValueError('CHECKER_NATIVE_READBACK_SCOPE')");
  const manifest=JSON.parse(files['activity-host-tools.json']);
  for(const name of Object.keys(manifest.sha256))manifest.sha256[name]=hash(files[name]);
  files['activity-host-tools.json']=JSON.stringify(manifest,null,2)+'\n';
