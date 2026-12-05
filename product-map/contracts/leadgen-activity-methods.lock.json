@@ -138,7 +138,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -295,13 +295,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "29e7f19cfe9757e040e450637468c68d07b69a94ee0189ce62e38a90f32db077",
+      "code_digest": "00e28b114ea876e1fec362b6ae732268c1a2f8ef2b9c04d60271f84260baa3f4",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "3e4e494998039f70f30cc90fe7325ba02a54252309a91488d7052d6c58108180",
-        "current_code_digest": "29e7f19cfe9757e040e450637468c68d07b69a94ee0189ce62e38a90f32db077"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "29e7f19cfe9757e040e450637468c68d07b69a94ee0189ce62e38a90f32db077",
+        "current_code_digest": "00e28b114ea876e1fec362b6ae732268c1a2f8ef2b9c04d60271f84260baa3f4"
       }
     },
     "douyin_video_processing.preflight": {
@@ -462,7 +462,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -626,13 +626,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204",
+      "code_digest": "6adf731e68b1c69ac357e2a713dfdb1c95ab7e349108471ea7b58f85c92bb6e1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091",
-        "current_code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204",
+        "current_code_digest": "6adf731e68b1c69ac357e2a713dfdb1c95ab7e349108471ea7b58f85c92bb6e1"
       },
       "method_compatibility": {
         "kind": "contract_preserving",
@@ -801,7 +801,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -965,13 +965,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204",
+      "code_digest": "6adf731e68b1c69ac357e2a713dfdb1c95ab7e349108471ea7b58f85c92bb6e1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091",
-        "current_code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204",
+        "current_code_digest": "6adf731e68b1c69ac357e2a713dfdb1c95ab7e349108471ea7b58f85c92bb6e1"
       },
       "method_compatibility": {
         "kind": "contract_preserving",
@@ -1124,7 +1124,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -1309,13 +1309,13 @@
           "sha256": "14aebd4617fc98bf3fb0a148bb00fb8fcc3b47e00890423cb715b34d31a4b47a"
         }
       ],
-      "code_digest": "261247cba1a5123bd9b286358549de0dd3d807d96451aa1c2ab59bd3ef705dfd",
+      "code_digest": "512757c1ef3834a9662cc12d8c3a908e36354c4ab928fcba284027da12a0d17c",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "fe1978073981aee5ae524a5156f00822218144f48bc3857e09d83690cec72af4",
-        "current_code_digest": "261247cba1a5123bd9b286358549de0dd3d807d96451aa1c2ab59bd3ef705dfd"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "261247cba1a5123bd9b286358549de0dd3d807d96451aa1c2ab59bd3ef705dfd",
+        "current_code_digest": "512757c1ef3834a9662cc12d8c3a908e36354c4ab928fcba284027da12a0d17c"
       }
     },
     "douyin_video_processing.collection": {
@@ -1476,7 +1476,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -1640,13 +1640,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204",
+      "code_digest": "6adf731e68b1c69ac357e2a713dfdb1c95ab7e349108471ea7b58f85c92bb6e1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091",
-        "current_code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204",
+        "current_code_digest": "6adf731e68b1c69ac357e2a713dfdb1c95ab7e349108471ea7b58f85c92bb6e1"
       }
     },
     "douyin_video_processing.cleanup": {
@@ -1807,7 +1807,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -1971,13 +1971,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204",
+      "code_digest": "6adf731e68b1c69ac357e2a713dfdb1c95ab7e349108471ea7b58f85c92bb6e1",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "a81d68d61ca9070c82df02123e4ba7e1b2e0f368f22dd44aea27c12608cca091",
-        "current_code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "c7b055f5b69e905d285680565e5373921d6182ae6bde71a57947169026206204",
+        "current_code_digest": "6adf731e68b1c69ac357e2a713dfdb1c95ab7e349108471ea7b58f85c92bb6e1"
       }
     },
     "douyin_comment_scoring.scoring": {
@@ -2157,7 +2157,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -2314,13 +2314,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "25e374da1b3d5fa3117f342e848c4eac966ba818372433fa8e86715dfa59ae3b",
+      "code_digest": "19e64c66fca033e8234b3b6ece14561fe0e81c184b105f7f309dc1cfe840cf7e",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "679e88797b1929b96d00a309483fbe1847003b00719a6d322576f977b784c58b",
-        "current_code_digest": "25e374da1b3d5fa3117f342e848c4eac966ba818372433fa8e86715dfa59ae3b"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "25e374da1b3d5fa3117f342e848c4eac966ba818372433fa8e86715dfa59ae3b",
+        "current_code_digest": "19e64c66fca033e8234b3b6ece14561fe0e81c184b105f7f309dc1cfe840cf7e"
       }
     },
     "douyin_comment_scoring.mark_leads": {
@@ -2500,7 +2500,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -2657,13 +2657,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "25e374da1b3d5fa3117f342e848c4eac966ba818372433fa8e86715dfa59ae3b",
+      "code_digest": "19e64c66fca033e8234b3b6ece14561fe0e81c184b105f7f309dc1cfe840cf7e",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "679e88797b1929b96d00a309483fbe1847003b00719a6d322576f977b784c58b",
-        "current_code_digest": "25e374da1b3d5fa3117f342e848c4eac966ba818372433fa8e86715dfa59ae3b"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "25e374da1b3d5fa3117f342e848c4eac966ba818372433fa8e86715dfa59ae3b",
+        "current_code_digest": "19e64c66fca033e8234b3b6ece14561fe0e81c184b105f7f309dc1cfe840cf7e"
       }
     },
     "douyin_lead_outreach.preflight": {
@@ -2824,7 +2824,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -2981,13 +2981,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5",
+      "code_digest": "0051567088a489d7e9637f8564c23ab8c2e0eb6e79f897dbf7bc9a1462081d42",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563",
-        "current_code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5",
+        "current_code_digest": "0051567088a489d7e9637f8564c23ab8c2e0eb6e79f897dbf7bc9a1462081d42"
       }
     },
     "douyin_lead_outreach.send_dm": {
@@ -3148,7 +3148,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -3305,13 +3305,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5",
+      "code_digest": "0051567088a489d7e9637f8564c23ab8c2e0eb6e79f897dbf7bc9a1462081d42",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563",
-        "current_code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5",
+        "current_code_digest": "0051567088a489d7e9637f8564c23ab8c2e0eb6e79f897dbf7bc9a1462081d42"
       }
     },
     "douyin_lead_outreach.write_back": {
@@ -3472,7 +3472,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -3629,13 +3629,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5",
+      "code_digest": "0051567088a489d7e9637f8564c23ab8c2e0eb6e79f897dbf7bc9a1462081d42",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563",
-        "current_code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5",
+        "current_code_digest": "0051567088a489d7e9637f8564c23ab8c2e0eb6e79f897dbf7bc9a1462081d42"
       }
     },
     "douyin_lead_outreach.cleanup": {
@@ -3796,7 +3796,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/assembly.mjs",
           "revision": "contract",
-          "sha256": "b9da7087753a93f57024436697a2a12939cb4e1f2322d54f094bd66b129b5f82"
+          "sha256": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383"
         },
         {
           "kind": "code",
@@ -3953,13 +3953,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5",
+      "code_digest": "0051567088a489d7e9637f8564c23ab8c2e0eb6e79f897dbf7bc9a1462081d42",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "通用截图在原有受管设备与锁边界内改用一次原生取图，业务方法、截图原件格式与验收合同一致。",
-        "reviewed_by": "worker:codex-managed-capture",
-        "previous_code_digest": "4a34ec91ba3f8cd741506c52312ad0993a543ec5db87c3b1c49260cf5136c563",
-        "current_code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5"
+        "reason": "共用受管截图与原生 UI 树保留同轮原件、设备锁和业务验收，合并两条只读取证优化。",
+        "reviewed_by": "worker:codex-managed-ui",
+        "previous_code_digest": "4bb8e35ef66e1b916073e5bd8b8b895b006bb686aaca49c40bb0fcc01ab7dbb5",
+        "current_code_digest": "0051567088a489d7e9637f8564c23ab8c2e0eb6e79f897dbf7bc9a1462081d42"
       }
     }
   },

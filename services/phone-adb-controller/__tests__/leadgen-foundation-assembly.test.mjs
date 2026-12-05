@@ -555,11 +555,11 @@ assert (unknown.returncode, unknown.stdout, unknown.stderr) == reply
   }
   const proofDirectory=path.join(root,c.run_tag);
   fs.mkdirSync(proofDirectory,{mode:0o700});
-  fs.writeFileSync(path.join(proofDirectory,'run-definition.json'),'{}',{mode:0o600});
+  fs.writeFileSync(path.join(proofDirectory,'run-definition.json'),JSON.stringify({discovery_phone_scope:{policy:{transport:'tcp'}}}),{mode:0o600});
   const credential=path.join(root,'fixture-credential.env');
   fs.writeFileSync(credential,'CECELIA_INTERNAL_TOKEN=isolated-fixture-value\n',{mode:0o600});
   const proof=spawnSync('python3',['-c',files['epoch_phone_environment.py']+
-   "\nimport sys\nauthority=epoch_phone_environment(json.loads(sys.stdin.read()))\nassert authority['BRAIN_INTERNAL_TOKEN']=='isolated-fixture-value'\nassert authority['DOUYIN_MANAGED_PNG_CAPTURE']=='1'\n"],
+   "\nimport sys\nc=json.loads(sys.stdin.read())\nauthority=epoch_phone_environment(c)\nassert authority['BRAIN_INTERNAL_TOKEN']=='isolated-fixture-value'\nassert authority['DOUYIN_MANAGED_PNG_CAPTURE']=='1'\nassert authority['DOUYIN_MANAGED_NATIVE_UI']=='1'\nrecord=pathlib.Path(authority['WFR_RUN_DIR'])/'run-definition.json'\nrecord.write_text(json.dumps({'discovery_phone_scope':{'policy':{'transport':'usb'}}}))\nauthority=epoch_phone_environment(c)\nassert authority['DOUYIN_MANAGED_PNG_CAPTURE']=='1'\nassert authority['DOUYIN_MANAGED_NATIVE_UI']=='0'\n"],
    {input:JSON.stringify({...c,credentials:{brain:credential}}),encoding:'utf8'});
   assert.equal(proof.status,0,proof.stderr);
   assert.ok(Object.values(files).every(v=>!Buffer.from(v).includes('isolated-fixture-value')));
