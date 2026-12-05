@@ -37,14 +37,15 @@ async function setup() {
  const asset={id:sourceId,kind:'video' as const,name:'source.mp4',url:'https://owned.example/source.mp4',width:640,height:360,duration:5,fps:30,size:6};
  type Job=Awaited<ReturnType<Parameters<typeof createVideoProjectsRouter>[0]['job']>>;
  const jobs:Record<string,Record<string,unknown>>={};
+ const downloadResult=vi.fn(async (_req:express.Request,_id:string)=>new Response('video'));
  const app=express();app.use(express.json());app.use((req,_res,next)=>{(req as express.Request & {videoStaffId?:string}).videoStaffId=String(req.headers['x-test-user']||'alice');next();});
- app.use('/projects',createVideoProjectsRouter({directory,asset:async(_req,id)=>{if(id!==sourceId&&id!==assetId) throw Object.assign(new Error('无权访问'),{status:404});return{...asset,id};},store:async()=>({...asset,id:assetId}),job:async(_req,id)=>{if(!jobs[id]) throw Object.assign(new Error('不存在'),{status:404});return jobs[id] as unknown as Job;},findJob:async(_req,id)=>Object.values(jobs).find(job=>job.clientRequestId===id) as unknown as Job|undefined,download:async()=>new Response('video')}));
+ app.use('/projects',createVideoProjectsRouter({directory,asset:async(_req,id)=>{if(id!==sourceId&&id!==assetId) throw Object.assign(new Error('无权访问'),{status:404});return{...asset,id};},store:async()=>({...asset,id:assetId}),job:async(_req,id)=>{if(!jobs[id]) throw Object.assign(new Error('不存在'),{status:404});return jobs[id] as unknown as Job;},findJob:async(_req,id)=>Object.values(jobs).find(job=>job.clientRequestId===id) as unknown as Job|undefined,download:async()=>new Response('video'),downloadResult}));
  app.use((err:Error & {status?:number},_req:express.Request,res:express.Response,next:express.NextFunction)=>{if(res.headersSent)return next(err);res.status(err.status||500).json({error:err.message});});
  const created=await request(app).post('/projects').send({sourceAssetId:sourceId,name:'测试视频'});
  expect(created.status).toBe(202);
  const project=await waitForProcessing(app,created.body.id,'splitting');
  expect(project.status,project.error).toBe('review');
- return{app,project,jobs};
+ return{app,project,jobs,downloadResult};
 }
 async function patchSegment(app:express.Express,url:string,body:Record<string,unknown>) {
  const project=(await request(app).get(url.split('/segments/')[0])).body;
@@ -69,6 +70,18 @@ describe('video project ownership and approval workflow',()=>{
   const changed=await patchSegment(app,url,{remake:{referenceAssetId:assetId,productMode:'keep',background:true,backgroundDescription:'森林',face:false},useOriginal:false,clientRequestId:randomUUID()});
   expect(changed.status).toBe(200);expect(changed.body.segments[0]).toMatchObject({approved:false,useOriginal:false});expect(changed.body.segments[0].jobId).toBeUndefined();
  });
+ it('assembles an approved generated segment from its stored job identity',async()=>{
+  const{app,project,jobs,downloadResult}=await setup();
+  await request(app).patch(`/projects/${project.id}`).send({confirmed:true});
+  jobs[jobId]={id:jobId,status:'succeeded',videoUrl:`/api/video-tools/jobs/${jobId}/preview`,remake:{referenceAssetId:assetId,productMode:'keep',background:true,backgroundDescription:'海边',face:false}};
+  const segment=`/projects/${project.id}/segments/${project.segments[0].id}`;
+  expect((await patchSegment(app,segment,{jobId,useOriginal:false,approved:true})).status).toBe(200);
+  expect((await request(app).post(`/projects/${project.id}/assemble`).send({})).status).toBe(202);
+  const current=await waitForProcessing(app,project.id,'assembling');
+  expect(current.status).toBe('completed');
+  expect(downloadResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({videoStaffId:'alice'}),jobId);
+ });
+
  it('retains paid task history when selecting the original and refuses destructive re-splitting',async()=>{
   const{app,project,jobs}=await setup();await request(app).patch(`/projects/${project.id}`).send({confirmed:true});
   const url=`/projects/${project.id}/segments/${project.segments[0].id}`;

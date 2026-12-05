@@ -77,6 +77,32 @@ describe('员工视频工具', () => {
     expect(fetchMock.mock.calls.every(([, options]) => options?.credentials === 'include')).toBe(true);
   });
 
+  it('任务记录区分成片保存中和可下载，保存后使用站内权限地址', async () => {
+    const original = fetchMock.getMockImplementation()!;
+    const job = { id: 'job-1', kind: 'upscale', createdAt: '2026-10-28T00:00:00Z' };
+    let finishSaving = (_: Response) => {};
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url.endsWith('/jobs') && !init?.method) {
+        return response({ jobs: [{ ...job, status: 'running', resultStatus: 'saving' }] });
+      }
+      if (url.endsWith('/jobs/job-1')) {
+        return new Promise<Response>(resolve => { finishSaving = resolve; });
+      }
+      return original(url, init);
+    });
+    render(<MemoryRouter><VideoUpscalePage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /视频超分.*保存成片中/ }));
+    await screen.findByText('视频已生成，正在保存成片');
+    expect(screen.queryByRole('link', { name: '下载视频' })).not.toBeInTheDocument();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/jobs/job-1'))).toBe(true));
+    await act(async () => finishSaving(response({
+      ...job, status: 'succeeded', videoUrl: '/api/video-tools/jobs/job-1/preview',
+    })));
+    expect(await screen.findByRole('link', { name: '下载视频' }))
+      .toHaveAttribute('href', '/api/video-tools/jobs/job-1/download?download=1');
+    expect(screen.getByTestId('video-result')).toHaveAttribute('src', '/api/video-tools/jobs/job-1/preview');
+  });
+
   it('生成失败显示原因且不把原素材当作成功视频', async () => {
     const original = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => url.endsWith('/jobs/job-1')
