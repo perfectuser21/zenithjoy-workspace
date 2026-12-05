@@ -159,7 +159,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -295,13 +295,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "b235b44bc23bf2f920a6c2ee7997f4da301053d6bebd360d767920135cee7f36",
+      "code_digest": "30ca475b23121ed25ee66cc5305aa5e2e7e63390c189b057ba083e53da729e3f",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。搜索、筛选、链接和持久化交付沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "11bc86b45996f739e51a5743335a8d8df5ee8da670754a50b701571881c0f816",
-        "current_code_digest": "b235b44bc23bf2f920a6c2ee7997f4da301053d6bebd360d767920135cee7f36"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "b235b44bc23bf2f920a6c2ee7997f4da301053d6bebd360d767920135cee7f36",
+        "current_code_digest": "30ca475b23121ed25ee66cc5305aa5e2e7e63390c189b057ba083e53da729e3f"
       }
     },
     "douyin_video_processing.preflight": {
@@ -490,7 +490,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -626,7 +626,14 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098"
+      "code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
+      "code_compatibility": {
+        "kind": "internal_compatible",
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
+        "current_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89"
+      }
     },
     "douyin_video_processing.dedup": {
       "activity_version": "3.3.5",
@@ -814,7 +821,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -950,13 +957,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
+      "code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。101 来源、视频判重和认领范围沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
-        "current_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
+        "current_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89"
       },
       "method_compatibility": {
         "kind": "contract_preserving",
@@ -1137,7 +1144,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -1294,13 +1301,13 @@
           "sha256": "14aebd4617fc98bf3fb0a148bb00fb8fcc3b47e00890423cb715b34d31a4b47a"
         }
       ],
-      "code_digest": "d75b50f5ad67007c6239bdb2f833eae63814efc63adad78ac7c6b5a3b46947d0",
+      "code_digest": "155e138d6be90a9c203c26e7f8d9198843e01dc74bb7fef5fa572ebeb56b8a53",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。视频、录音转写和公司规则判定沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "3a9f1f28fa5c6c7dc2e74f69f9972a9b54ac5239be04a9be82495b86546c393c",
-        "current_code_digest": "d75b50f5ad67007c6239bdb2f833eae63814efc63adad78ac7c6b5a3b46947d0"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "d75b50f5ad67007c6239bdb2f833eae63814efc63adad78ac7c6b5a3b46947d0",
+        "current_code_digest": "155e138d6be90a9c203c26e7f8d9198843e01dc74bb7fef5fa572ebeb56b8a53"
       }
     },
     "douyin_video_processing.collection": {
@@ -1489,7 +1496,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -1625,13 +1632,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
+      "code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。评论采集、原生身份、去重及持久化读回沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
-        "current_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
+        "current_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89"
       }
     },
     "douyin_video_processing.cleanup": {
@@ -1820,7 +1827,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -1956,13 +1963,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
+      "code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。本轮资源归属、精确释放及未知状态保留沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "c3eac733dd3bda1f75976de197f9394e9e400b69a9cd088b7a8050f66fe824f0",
-        "current_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "e2b5aa4954c78522e5bf7d97758c01be3e2f3ece8988ee71c7c4af5aab969098",
+        "current_code_digest": "edca9ab9635bb89b1c83b008f8a3e24828c6abddbaaba7a93aae06224697eb89"
       }
     },
     "douyin_comment_scoring.scoring": {
@@ -2163,7 +2170,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -2299,13 +2306,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b",
+      "code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。提交评论范围、评分政策和回写沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b",
-        "current_code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b",
+        "current_code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf"
       }
     },
     "douyin_comment_scoring.mark_leads": {
@@ -2506,7 +2513,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -2642,13 +2649,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b",
+      "code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。评分来源、独立资格和线索配送沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "5d076127b1e7fe9138cf935abd3da428093066f6c6f65cc20be1ef4d8c7af30b",
-        "current_code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "b56f4f3a5821e0a451f4598ebf78c56d53d8bb30cb03648759b2209b6375886b",
+        "current_code_digest": "531c273d34bf6c5fd38fca3af779f2f44bee68d42b5d1cd357401f13ec0e7ecf"
       }
     },
     "douyin_lead_outreach.preflight": {
@@ -2830,7 +2837,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -2966,13 +2973,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
+      "code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。审批正文、原订单、发送账号及实体设备约束沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
-        "current_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
+        "current_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd"
       }
     },
     "douyin_lead_outreach.send_dm": {
@@ -3154,7 +3161,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -3290,13 +3297,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
+      "code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。审批范围、原订单、单次发送和重复保护沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
-        "current_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
+        "current_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd"
       }
     },
     "douyin_lead_outreach.write_back": {
@@ -3478,7 +3485,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -3614,13 +3621,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
+      "code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。原订单、发送证据、幂等回填和读回沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
-        "current_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
+        "current_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd"
       }
     },
     "douyin_lead_outreach.cleanup": {
@@ -3802,7 +3809,7 @@
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs",
           "revision": "contract",
-          "sha256": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c"
+          "sha256": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e"
         },
         {
           "kind": "code",
@@ -3938,13 +3945,13 @@
           "sha256": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8"
         }
       ],
-      "code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
+      "code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd",
       "code_compatibility": {
         "kind": "internal_compatible",
-        "reason": "独立复核 b3c89f00a。宿主变更限于本轮凭据、设备访问通道和同一运行的只读验签。资源归属、已发和未知动作的保留及释放条件沿用原合同。",
-        "reviewed_by": "codex:/root/authorization_review",
-        "previous_code_digest": "62ecad73b7e3f79b30acf5a2d93a880079da399e1c9efc8b4a1b14abbdc5f350",
-        "current_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787"
+        "reason": "只更新只读证据工具字段说明，保留公司和租户授权、原始数据和独立判定。",
+        "reviewed_by": "headed:codex-foundation-5045",
+        "previous_code_digest": "bf24ac636094e2805e5a26dd4dd0c8819f428c73cc3a0ff9af9c41ff8039a787",
+        "current_code_digest": "7f9bae9723a1569a082244a6bc61b5d867246d550406c4045d92ebebcf0756fd"
       }
     }
   },
