@@ -1,5 +1,6 @@
 import test from'node:test';import assert from'node:assert/strict';
-import {FACT_TOOL_DESCRIPTION,readFacts}from'../leadgen-foundation/checker-facts.mjs';
+import {readFileSync}from'node:fs';
+import {readFacts}from'../leadgen-foundation/checker-facts.mjs';
 const context={assigned_workflow:'102',line:'fixture-line',company_id:'fixture-company',tenant_id:'fixture-tenant',tasks:{102:{task_id:'task',run_id:'run',run_tag:'run'}},verification:{102:{video_ids:['7709208240869657011']}}};
 const request=(operation,args={})=>({identity:{task_id:'task',run_id:'run'},nonce:'fixture-nonce',context,operation,args});
 function database(rows=[]){const calls=[];return{calls,readAuthority:async()=>context,loadPool:async()=>({connect:async()=>({query:async(sql,args)=>{calls.push({sql,args});return{rows:sql.includes('current_database()')?[{database:'fixture',schema:'public',role:'readonly',transaction_read_only:'on',snapshot_at:'fixture'}]:sql.startsWith('SELECT')?rows:[]};},release(){calls.push({release:true});}}),end:async()=>calls.push({end:true})})};}
@@ -61,15 +62,18 @@ test('company account evidence points to actual nested fields without a business
     'rows.tenant_id',
     'rows.config_status',
     'rows.runtime_config.routing.line_key',
+    'rows.runtime_config.platform_accounts.platform',
     'rows.runtime_config.platform_accounts.profile',
     'rows.runtime_config.platform_accounts.device_serial',
     'rows.runtime_config.platform_accounts.douyin_id',
     'rows.runtime_config.platform_accounts.enabled',
     'rows.runtime_config.platform_accounts.verification_status',
   ];
-  for (const field of fields) assert.ok(FACT_TOOL_DESCRIPTION.includes(field), field);
+  const { profile } = JSON.parse(readFileSync(new URL('../leadgen-foundation/profiles/101.json', import.meta.url), 'utf8'));
+  const { description } = profile.skill_runtime.activities.preflight.checker.evidence.provider;
+  for (const field of fields) assert.ok(description.includes(field), field);
   const account = {
-    profile: 'scope-profile', device_serial: 'scope-device', douyin_id: 'scope-account',
+    platform: 'douyin', profile: 'scope-profile', device_serial: 'scope-device', douyin_id: 'scope-account',
     enabled: true, verification_status: 'verified',
   };
   const selected = {

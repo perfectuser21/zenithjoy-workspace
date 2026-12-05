@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parse } from 'yaml';
 import { runProbes } from '../../../services/phone-adb-controller/verify-step.mjs';
+import { FACT_TOOL_DESCRIPTION } from '../../../services/phone-adb-controller/leadgen-foundation/checker-facts.mjs';
 
 const { loadChecks } = createRequire(import.meta.url)('../../../services/phone-adb-controller/checks/probes-lib.js');
 
@@ -110,6 +111,30 @@ test('共享预检外层截止保留已测账号读回和独立验收的时间',
     const preflight = contract.activities.find(activity => activity.key === 'preflight');
     assert.deepEqual(preflight.budget, budget, `${id} 执行预算`);
     assert.deepEqual(preflight.acceptance.document.budget, budget, `${id} 验收预算`);
+  }
+});
+
+test('共享预检的冻结只读工具向开工Checker提供公司账号原字段', () => {
+  const platform = 'rows.runtime_config.platform_accounts.platform';
+  const profileField = 'rows.runtime_config.platform_accounts.profile';
+  const expectedDescription = FACT_TOOL_DESCRIPTION.replace(profileField, `${platform}、${profileField}`);
+  const accountProjection = [
+    platform,
+    profileField,
+    'rows.runtime_config.platform_accounts.device_serial',
+    'rows.runtime_config.platform_accounts.douyin_id',
+    'rows.runtime_config.platform_accounts.enabled',
+    'rows.runtime_config.platform_accounts.verification_status',
+  ];
+  for (const id of ['101', '102', '101-lightweight', '101-single-check']) {
+    const file = resolve(root, `services/phone-adb-controller/leadgen-foundation/profiles/${id}.json`);
+    const { profile } = JSON.parse(readFileSync(file, 'utf8'));
+    const { description } = profile.skill_runtime.activities.preflight.checker.evidence.provider;
+    for (const field of accountProjection) {
+      assert.ok(description.includes(field), `${id} 冻结的 Checker 工具说明缺少 ${field}`);
+    }
+    assert.ok(Buffer.byteLength(description) <= 4_096, `${id} 的工具说明超过传输字节上限`);
+    assert.equal(description, expectedDescription, `${id} 的冻结说明与现有只读提供器不一致`);
   }
 });
 
