@@ -3,7 +3,7 @@
   "activities": {
     "douyin_video_discovery.collect_videos": {
       "activity_version": "5.6.6",
-      "contract_digest": "44544a36dd316767d413668bc2837894248d07e47e2eb49c027dc08095332ee3",
+      "contract_digest": "6cd3c65a4d510d067d009c660d63a32b0ea244171f6716424426cfb6d20acdcc",
       "method_version": "0.13.8",
       "skill": {
         "name": "douyin-leadgen-activity-101-collect-videos",
@@ -18,7 +18,7 @@
     },
     "douyin_video_processing.preflight": {
       "activity_version": "2.6.8",
-      "contract_digest": "d1067c980f7de3b9335591c6ba380b6bee8e32a13d278623e411cde5b5917315",
+      "contract_digest": "ede0c7e1f393db54e1b2fd8ecdd5d04cb2766891a9ab72c37e3269ec5f44c9ec",
       "method_version": "0.12.4",
       "skill": {
         "name": "douyin-leadgen-activity-102-preflight",
