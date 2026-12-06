@@ -383,6 +383,7 @@ export const digest=value=>createHash('sha256').update(JSON.stringify(value,cano
   const write=(file,value)=>fs.writeFileSync(file,JSON.stringify(value),{mode:0o600});
   function deliver(outputs,verified,{manifestIdentity=identity,archiveDigest,proposalEvidence=sourceEvidence}={}){
     write(path.join(dir,'proposal.json'),{outputs,evidence:proposalEvidence});
+    fs.chmodSync(path.join(dir,'proposal.json'),0o644);
     write(path.join(dir,'handoff/manifest.json'),{
       format:'activity-handoff/v1',identity:manifestIdentity,
       binding_sha256:archiveDigest??canonicalDigest({identity,delivery,payload:{outputs,evidence:proposalEvidence}}),

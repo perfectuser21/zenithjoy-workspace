@@ -3,6 +3,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {freezeBinding,isRecord,requireBinding,safeEntry} from './binding.mjs';
+import {readActivityOutput,requireActivityOutputUnchanged,verifiedDelivery} from './activity-output.mjs';
 
 const controlKeys=['run_tag','line_key','action_id','execution_attempt','checker_feedback','recovery_mode'];
 const keyPattern=/^[a-zA-Z0-9_-]{1,100}$/;
@@ -67,7 +68,7 @@ export async function createRuntime(options) {
   requireBinding(kernel.registeredActivityProtocol===1,'kernel_protocol_required');
   evidenceRoot(profile.cwd);
   const proof=freezeBinding({profile,run,environment:options.environment??process.env});
-  const activities=new Map();
+  const activities=new Map(), handoffs=new WeakMap();
   for(const [key,{activity,spec,group}] of specs) {
     const business=pick(run.input.business,spec.context_keys);
     const base={run_tag:run.run_id,binding_key:run.input.binding_key,business,...proof};
@@ -89,13 +90,49 @@ export async function createRuntime(options) {
     const target=forActivity(activity);
     return target.runtime[method](target.activity,target.scopedInput(input),settings);
   };
+  async function projectOutput(target,input,settings,raw) {
+    if(!verifiedDelivery(target.activity,raw))return raw;
+    try {
+      const {digest:canonicalDigest}=await import(pathToFileURL(path.join(profile.runtimeRoot,'src/orchestrator/commander-decision.js')));
+      const {outputs,source}=readActivityOutput({profile,run,activity:target.activity,identity:settings.identity,
+        input,result:raw,canonicalDigest});
+      const result={...raw,outputs};
+      handoffs.set(result,{raw,source,canonicalDigest,resultHash:canonicalDigest(result),
+        activity:target.activity.key,action:settings.identity.action_id});
+      return result;
+    }catch(error) {
+      error.executionStopped=raw.execution_stopped===true;
+      if(raw.external_effect!==undefined)error.externalEffect=raw.external_effect;
+      throw error;
+    }
+  }
   return {
-    executeActivity:delegate('executeActivity'),
-    inspectActivity:delegate('inspectActivity'),
+    async executeActivity(activity,input,settings){
+      const target=forActivity(activity), scoped=target.scopedInput(input);
+      return await projectOutput(target,scoped,settings,await target.runtime.executeActivity(target.activity,scoped,settings));
+    },
+    async inspectActivity(activity,input,settings){
+      const target=forActivity(activity), scoped=target.scopedInput(input);
+      const observed=await target.runtime.inspectActivity(target.activity,scoped,settings);
+      if(observed?.state!=='completed'||observed.execution_stopped!==true)return observed;
+      return {...observed,result:await projectOutput(target,scoped,settings,observed.result)};
+    },
     inspectActivityStop:delegate('inspectActivityStop'),
-    checkActivity(activity,result,settings){
-      const target=forActivity(activity);
-      return target.runtime.checkActivity(target.activity,result,{...settings,input:target.scopedInput(settings.input)});
+    async checkActivity(activity,result,settings){
+      const target=forActivity(activity), input=target.scopedInput(settings.input);
+      if(settings.phase!=='end')return await target.runtime.checkActivity(target.activity,result,{...settings,input});
+      const handoff=handoffs.get(result);
+      if(!handoff){
+        requireBinding(!verifiedDelivery(target.activity,result),'handoff_result_unbound');
+        return await target.runtime.checkActivity(target.activity,result,{...settings,input});
+      }
+      requireBinding(handoff.activity===target.activity.key&&handoff.action===input.action_id,'handoff_result_unbound');
+      requireBinding(handoff.canonicalDigest(result)===handoff.resultHash,'handoff_result_drift');
+      requireActivityOutputUnchanged(handoff.source);
+      // The kernel admission requires the exact original result object and checks its digest.
+      const checked=await target.runtime.checkActivity(target.activity,handoff.raw,{...settings,input});
+      requireActivityOutputUnchanged(handoff.source);
+      return checked;
     },
   };
 }
