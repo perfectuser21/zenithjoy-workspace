@@ -13053,6 +13053,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "租户、评分来源和有限的数据操作"
 
+  - id: phone-registered-outreach-preflight
+    path: services/phone-adb-controller/__tests__/registered-outreach-preflight.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "原单逐字批准、当前设备账、当日额度与拒绝无来源的触达预检"
+
   - id: phone-registered-managed-order
     path: services/phone-adb-controller/__tests__/registered-managed-order.test.mjs
     type: integration
