@@ -48,6 +48,25 @@ test('四个正式包的每个 Activity 均可由严格的交付校验器编译�
   assert.deepEqual(issues, []);
 });
 
+test('设备双锁判据按当前授权分别查询宿主和 Brain 的同一台设备', () => {
+  let reports = 0;
+  for (const [key, document] of Object.entries(documents)) {
+    const registration = document.implementation.foundation_registration;
+    for (const slot of document.activities) {
+      const [owner, activity] = slot.ref ? slot.ref.split('.') : [key, slot.key];
+      const source = documents[owner].activities.find(candidate => candidate.key === activity);
+      const facts = source.delivery.report.facts;
+      if (!facts?.central) continue;
+      assert.equal(facts.central.operation, 'brain.device_lock', key + '.' + activity);
+      assert.deepEqual(facts.central.args, {});
+      assert.ok(registration.activities[activity].evidence_kinds.includes('brain.device_lock'));
+      if (facts.native) assert.equal(facts.native.operation, 'phone_lease');
+      reports++;
+    }
+  }
+  assert.equal(reports, 6);
+});
+
 test('评论与公司取证声明使用业务库返回的字段，单笔批准只开放给触达预检', () => {
   const processing = documents.douyin_video_processing;
   const outreach = documents.douyin_lead_outreach;
