@@ -139,6 +139,56 @@ test('Actor 只读本轮冻结派单、期限、进度和授权设备双锁，�
   await assert.rejects(invoke({...await requestFor(activity),args:['brain.task']}),/capability_source_drift/);
 });
 
+test('预检和采集 Actor 获双授权才交本轮中央锁；外部 owner 的原值只留独立 Checker',async t=>{
+  const {options}=await fixture(t),{profile,run,environment}=options;
+  const {cwd}=profile;
+  const slots=Object.values(profile.skill_runtime.activities);
+  const keys=['preflight','collect_videos','scoring','fact_ungranted'];
+  for(const entry of ['run-facts.mjs','facts.mjs','binding.mjs']){
+    const original=fs.readFileSync(new URL('../registered-activity/'+entry,import.meta.url));
+    fs.writeFileSync(path.join(cwd,entry),original);
+    profile.files[entry]=digest(original);
+  }
+  const stub=`export function readFact({kind,args,binding,activityKey}) {
+    if(kind!=='brain.device_lock'||Object.keys(args).length)throw Error('unexpected fact scope');
+    const facts={device_name:'station-a',locked_by:activityKey==='collect_videos'?'foreign-raw-owner':binding.task_id,
+      lease_version:'12',expires_at:'2026-12-06T12:00:00Z',task_id:binding.task_id,run_id:binding.run_id,expired:false};
+    return {status:'available',source:'brain:device-locks',facts};
+  }`;
+  fs.writeFileSync(path.join(cwd,'central-fact.mjs'),stub);
+  profile.files['central-fact.mjs']=digest(stub);
+  Object.assign(profile.registered_activity.capabilities,{run_read_fact:'run-facts.mjs','brain.device_lock':'central-fact.mjs'});
+  profile.skill_runtime.host_tools.kinds.push('run_read_fact');
+  profile.skill_runtime.activities=Object.fromEntries(keys.map((key,index)=>[key,{
+    ...slots[0],capability_kinds:index===2?['station_observe']:['run_read_fact'],
+    evidence_kinds:index===3?[]:['brain.device_lock']
+  }]));
+  run.contract.activities=keys.map(key=>({key,acceptance:{document:{required_host_tools:profile.skill_runtime.activities[key].capability_kinds}},
+    runtime:{entry:adapter,executor_kind:'agent'}}));
+  const {freezeBinding}=await import('../registered-activity/binding.mjs');
+  const context=freezeBinding({profile,run,environment});
+  const {task_id,run_id}=run;
+  const read=async (activity,args=['brain.device_lock'])=>{
+    const inputFile=path.join(cwd,activity+'.json');
+    fs.writeFileSync(inputFile,JSON.stringify({activity_key:activity,identity:{task_id,run_id,activity_key:activity},context}));
+    return invoke({cwd,inputFile,kind:'run_read_fact',actionName:'central-read',args});
+  };
+  const preflight=(await read('preflight')).result;
+  assert.equal(preflight.source,'brain:device-locks');
+  assert.deepEqual(preflight.facts,{device_name:'station-a',locked_by:task_id,lease_version:'12',
+    expires_at:'2026-12-06T12:00:00Z',task_id,run_id,expired:false,central_ownership:'own'});
+  const collection=(await read('collect_videos')).result;
+  assert.equal(collection.facts.central_ownership,'foreign');
+  assert.equal(collection.facts.locked_by,undefined);
+  assert.equal(collection.facts.run_id,run_id);
+  assert.ok(!JSON.stringify(collection).includes('foreign-raw-owner'));
+  const checker=await readFact({cwd,request:{identity:{task_id,run_id,activity:'collect_videos'},context,operation:'brain.device_lock',args:{}}});
+  assert.equal(checker.facts.locked_by,'foreign-raw-owner');
+  await assert.rejects(read('scoring'),/capability_grant/);
+  await assert.rejects(read('fact_ungranted'),/capability_grant/);
+  await assert.rejects(read('preflight',['brain.device_lock','other-device']),/actor_fact_args/);
+});
+
 test('Actor 工具授权不能替代当前 Activity 的事实授权',async t=>{
   const {options,activity}=await fixture(t),{profile,run}=options;
   const source=fs.readFileSync(new URL('../registered-activity/run-facts.mjs',import.meta.url));
