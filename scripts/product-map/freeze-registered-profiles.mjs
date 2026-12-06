@@ -61,7 +61,7 @@ export async function freezeRegisteredProfiles({root, workflows}) {
             const files = [...await localDependencies(root, provider.entry), ...provider.assets];
             providers.set(provider.entry, {entry: provider.entry, files});
           }
-          capabilities[kind] = providers.get(provider.entry);
+          capabilities[kind] = {...providers.get(provider.entry), usage: catalog.fact_usage?.[kind]};
         }
       }
     }

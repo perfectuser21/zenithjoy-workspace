@@ -25,8 +25,7 @@ function resolveSlot(documents, workflow, slot) {
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
   const definition = documents[workflow];
   const registration = definition.implementation.foundation_registration;
-  const checkerProvider = {command: '@node', entry: prefix + 'facts.mjs', timeout_ms: 120000,
-    description: '按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。'};
+  const checkerProvider = {command: '@node', entry: prefix + 'facts.mjs', timeout_ms: 120000};
   const required = new Set(), methods = new Set(), contractActivities = [], activities = {};
   for (const [index, slot] of definition.activities.entries()) {
     const {source, acceptance, key, skill} = resolveSlot(documents, workflow, slot);
@@ -42,8 +41,9 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
     const facts = Object.values(source.delivery?.report?.facts ?? {});
     requireValue(facts.every(fact => config.evidence_kinds.includes(fact.operation)), 'UNAVAILABLE_REPORT_FACT');
     methods.add(skill);
+    const description=config.evidence_kinds.map(kind=>[kind,capabilities[kind].usage].filter(Boolean).join(' ')).join('\n');
     const checker = {mode: 'agent', timeout_ms: 300000,
-      evidence: {roots: ['registered-evidence'], provider: checkerProvider}};
+      evidence: {roots: ['registered-evidence'], provider: {...checkerProvider, description}}};
     if (config.checker_phase_policy) checker.phase_policy = config.checker_phase_policy;
     activities[key] = {skill, capability_kinds: source.required_host_tools, evidence_kinds: config.evidence_kinds,
       context_keys: config.context_keys, handoff_keys: [...new Set(source.inputs.map(input => input.type))], checker, allow_empty: source.failure.empty_ok.length > 0};
@@ -62,6 +62,7 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   const kinds = [...new Set(Object.values(activities).flatMap(activity => activity.capability_kinds))].sort();
   const profile = {adapter: registeredAdapter, commander: {provider: 'codex', model: registration.model},
     registered_activity: {resource_scope: registration.resource_scope, binding_env_prefix: registration.binding_env_prefix, capabilities: modules,
+      ...(registration.task_field_grants ? {task_field_grants: registration.task_field_grants} : {}),
       ...(registration.resource_identity_fields ? {resource_identity_fields: registration.resource_identity_fields} : {})},
     skill_source: {repository: lock.repository, revision: lock.revision},
     skill_runtime: {control_dir: 'control', tool_isolation: 'registered_only', tools: prefix + 'tools.txt',
@@ -75,6 +76,7 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
   requireValue(document.schema_version === 1 && contract.workflow === workflow && profile.adapter === registeredAdapter &&
     profile.files[profile.adapter] && !profile.leadgen, 'ENTRY');
   const registration = source.implementation.foundation_registration;
+  requireValue(same(profile.registered_activity.task_field_grants ?? {},registration.task_field_grants ?? {}), 'TASK_FIELD_GRANTS');
   requireValue(profile.registered_activity.resource_scope === registration.resource_scope &&
     profile.registered_activity.binding_env_prefix === registration.binding_env_prefix &&
     same(profile.registered_activity.resource_identity_fields, registration.resource_identity_fields), 'RESOURCE_SCOPE');

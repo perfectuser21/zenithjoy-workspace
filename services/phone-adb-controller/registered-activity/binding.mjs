@@ -14,6 +14,12 @@ export function safeEntry(entry) {
     entry.split('/').every(part=>/^[a-zA-Z0-9_.-]+$/.test(part) && !['.','..'].includes(part));
 }
 const bindingName='registered-activity-binding.json';
+export function privateFile(file) {
+  if (typeof file!=='string' || !path.isAbsolute(file) || fs.realpathSync(file)!==file) throw Error('BUSINESS_CREDENTIAL_PATH');
+  const stat=fs.lstatSync(file);
+  if (!stat.isFile() || stat.nlink!==1 || stat.uid!==process.getuid() || (stat.mode&0o077)) throw Error('BUSINESS_CREDENTIAL_MODE');
+  return file;
+}
 function protectedBytes(file) {
   requireBinding(typeof file==='string' && path.isAbsolute(file) && fs.realpathSync(file)===file,'resource_path');
   const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
@@ -52,8 +58,7 @@ function publish(file,record) {
   requireBinding(isDeepStrictEqual(JSON.parse(previous),record),'run_binding_conflict');
   return digest(previous);
 }
-function identityEvidence(cwd,runId,fields,resource) {
-  if(fields===undefined)return {};
+function projectResource(fields,resource) {
   requireBinding(isRecord(fields) && Object.keys(fields).length>0,'identity_fields');
   const exposed={};
   for(const [name,candidates] of Object.entries(fields)) {
@@ -67,6 +72,20 @@ function identityEvidence(cwd,runId,fields,resource) {
       !path.isAbsolute(value),'identity_value');
     exposed[name]=value;
   }
+  return exposed;
+}
+export function readResourceAssignment(cwd,binding,fields) {
+  const resource=projectResource(fields,binding.resource);
+  const ref=path.join('registered-evidence',binding.run_id,'identity.json');
+  const bytes=protectedBytes(path.join(cwd,ref));
+  requireBinding(isDeepStrictEqual(JSON.parse(bytes),resource),'resource_identity_drift');
+  return {source:'registered_host_binding',machine_id:binding.machine_id,binding_key:binding.binding_key,
+    registered_binding_sha256:binding.registered_binding_sha256,host_config_sha256:binding.host_config_sha256,
+    resource_identity_ref:ref,resource_sha256:digest(bytes),resource};
+}
+function identityEvidence(cwd,runId,fields,resource) {
+  if(fields===undefined)return {};
+  const exposed=projectResource(fields,resource);
   const folder=path.join(cwd,'registered-evidence',runId);
   try {fs.mkdirSync(folder,{mode:0o700});} catch(error) {if(error.code!=='EEXIST')throw error;}
   const stat=fs.lstatSync(folder);
@@ -112,5 +131,5 @@ export async function loadCapability({cwd,identity,activityKey,kind,context,role
   const provider=await import(pathToFileURL(file));
   const handler=role==='facts'?provider.readFact:provider.invokeCapability;
   requireBinding(typeof handler==='function','capability_handler');
-  return {handler,binding:{...binding,resource,binding_key:authority.binding_key,resource_scope:authority.resource_scope,machine_id:authority.machine_id}};
+  return {handler,binding:{...binding,resource,registered_binding_sha256:digest(bytes),host_config_sha256:authority.sha256,binding_key:authority.binding_key,resource_scope:authority.resource_scope,machine_id:authority.machine_id}};
 }

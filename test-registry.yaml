@@ -13008,6 +13008,15 @@ tests:
     note: "采集入口复用条件与Skill一致；实际原件技术读取拒绝错VID/run/hash，不替代通用Agent实测"
   - {"id":"materials-notion-projection-contract","path":"apps/api/scripts/tests/test_materials_projection.py","type":"contract","ci":"L3","status":"active","product":"组织素材库只读投影","note":"ci-l3-code.yml api-scripts-test 无条件Python unittest discovery；只验证既有投影范围、业务源只读、组织边界与Brain回执，不代表真实部署。"}
 
+  - id: phone-registered-task-facts
+    path: services/phone-adb-controller/__tests__/registered-task-facts.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "核对同一正式派单的归属、版本、资源绑定、期限和按活动授权的读回字段"
+
   - id: phone-registered-activity-runtime
     path: services/phone-adb-controller/__tests__/registered-activity-runtime.test.mjs
     type: integration

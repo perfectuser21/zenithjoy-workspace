@@ -143,7 +143,20 @@ test('冻结资源选择的公开身份字段并直接指明当前受管回执�
   assert.equal(input.host_receipt_dir,'control/'+options.run.run_id+'/actions/clock/host-tools');
   const file=path.join(options.profile.cwd,input.resource_identity_ref);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)),{selected_device:'station-a'});
+  const {loadCapability,readResourceAssignment}=await import('../registered-activity/binding.mjs');
+  const request={cwd:options.profile.cwd,identity:{task_id:options.run.task_id,run_id:options.run.run_id,activity:key},
+    activityKey:key,kind:'station.read',context:input,role:'facts'};
+  const {binding}=await loadCapability(request);
+  const fields=options.profile.registered_activity.resource_identity_fields;
+  const proof=readResourceAssignment(request.cwd,binding,fields);
+  assert.equal(proof.machine_id,'test');
+  assert.equal(proof.binding_key,'station');
+  assert.equal(proof.registered_binding_sha256,input.registered_binding_sha256);
+  assert.equal(proof.resource_sha256,digest(fs.readFileSync(file)));
+  assert.equal(proof.resource_identity_ref,input.resource_identity_ref);
+  assert.deepEqual(proof.resource,{selected_device:'station-a'});
   fs.writeFileSync(file,'{}');
+  assert.throws(()=>readResourceAssignment(request.cwd,binding,fields),/resource_identity_drift/);
   await assert.rejects(createRuntime(options),/binding_conflict/);
 });
 test('本轮身份事实只来自原 manifest，按当前 Activity 字段范围交付',async t=>{
@@ -156,6 +169,8 @@ test('本轮身份事实只来自原 manifest，按当前 Activity 字段范围�
   const response=await readRun(call);
   assert.deepEqual(response.facts.business,{city:'西安'});
   assert.equal(response.facts.workflow,'weather');
+  assert.equal(response.facts.deadline_ms,options.run.deadline_ms);
+  assert.equal(response.facts.binding_key,'station');
   await assert.rejects(readRun({...call,args:{task_id:'elsewhere'}}),/fact_scope/);
 });
 test('宿主回执索引核对本轮动作绑定和终态原始输出，不接收跨 Activity 指定路径',async t=>{
