@@ -4,6 +4,7 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {pathToFileURL} from 'node:url';
 import {digest,isRecord,requireBinding,safeEntry} from './binding.mjs';
+import {readFact as readRegisteredFact} from './facts.mjs';
 const pick=(value,keys)=>Object.fromEntries(keys.filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]));
 function file(name) {
   requireBinding(fs.realpathSync(name)===name,'fact_path');
@@ -77,4 +78,42 @@ export async function readFact({kind,args,binding,activityKey,cwd}) {
   const keys=['activity_key','action_id','attempt','phase','kind','status','started_at_ms','ended_at_ms'];
   return available(path.relative(cwd,path.join(root,'ledger')),{...identity,as_of_ms:snapshot.as_of_ms,
     attempts:snapshot.attempts.map(row=>pick(row,keys)),observations:snapshot.observations.map(row=>pick(row,keys))});
+}
+
+// The Actor may request only these parameterless facts. The dispatcher has
+// already checked the Actor tool grant. The fact gateway checks the same
+// activity's separate fact grant and frozen provider source.
+const actorOperations=new Set(['run.identity','brain.task','run.progress','phone_lease']);
+
+function ownLeaseFacts(facts,taskId) {
+  const central=facts.central_owner;
+  const local=facts.local_owner;
+  const localRead=typeof facts.local==='string'?facts.local:'';
+  const centralOwnership=central===null?'free':central===taskId?'own':
+    typeof central==='string'&&central.length>0?'foreign':'unknown';
+  const localOwnership=localRead==='lock=free'&&local===null?'free':
+    typeof local==='string'&&local.length>0&&localRead.startsWith('lock=held owner='+local+' ')?
+      local===facts.expected_local_owner?'own':'foreign':'unknown';
+  const stale=/(?:^| )stale=(true|false)(?: |$)/.exec(localRead)?.[1];
+  return {...pick(facts,['profile','serial','expected_local_owner','central_version','expires_at']),
+    central_ownership:centralOwnership,local_ownership:localOwnership,
+    ...(centralOwnership==='own'?{central_owner:central}:{}),
+    ...(localOwnership==='own'?{local_owner:local}:{}),
+    ...(stale===undefined?{}:{local_stale:stale==='true'})};
+}
+
+export async function invokeCapability({kind,args,binding,activityKey,identity,cwd}) {
+  requireBinding(kind==='run_read_fact'&&Array.isArray(args)&&args.length===1&&actorOperations.has(args[0]),'actor_fact_args');
+  const [operation]=args;
+  const result=await readRegisteredFact({cwd,request:{
+    identity:{task_id:identity.task_id,run_id:identity.run_id,activity:activityKey},
+    context:{registered_binding_sha256:binding.registered_binding_sha256},
+    operation,args:{}
+  }});
+  if(result.status!=='available')return result;
+  if(operation==='phone_lease')return {...result,facts:ownLeaseFacts(result.facts,binding.task_id)};
+  if(operation==='run.identity')return {...result,facts:pick(result.facts,[
+    'task_id','run_id','workflow','binding_key','deadline_ms','cleanup_deadline_ms'
+  ])};
+  return result;
 }
