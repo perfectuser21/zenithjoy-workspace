@@ -63,3 +63,47 @@ test('daemon observer preserves finite rejection causes without accepting mismat
   syncBuiltinESMExports();
  }
 });
+
+test('一次只读清单沿用同轮建连前的准入，写入前和读完后仍核验', async t => {
+ const {hostOperation}=await load();
+ for (const revokeAt of [0, 1, 2]) {
+  const serial='192.0.2.31:10001', raw=serial+' device transport_id:1\n';
+  const server=await fixture(raw);
+  const directory=mkdtempSync(join(realpathSync(tmpdir()),'bound-inventory-'));
+  t.after(async()=>{await server.close();rmSync(directory,{recursive:true,force:true});});
+  const scope={endpoint:server.endpoint,serial};
+  const authority={scope,lease_until:new Date(Date.now()+60000).toISOString(),authorized_action:'inventory'};
+  let freshReads=0;
+  const receipt=await hostOperation({
+   operation:'inventory',scope,directory,inventoryConnectAuthority:authority,
+   readAuthority:async()=>{
+    freshReads++;
+    if(freshReads===revokeAt)throw Object.assign(Error('HOST_AUTHORITY'),{code:'HOST_AUTHORITY'});
+    return authority;
+   },
+  });
+  assert.equal(receipt.wire_complete,revokeAt===0);
+  assert.equal(freshReads,revokeAt || 2);
+  assert.equal(server.requests.length,revokeAt===1?0:1);
+ }
+});
+
+test('清单建连依据限于当前端点和有效租约，只读凭据不能用于修改连接',async t=>{
+ const {hostOperation}=await load(),server=await fixture();
+ t.after(()=>server.close());
+ const scope={endpoint:server.endpoint,serial:'test-device'};
+ const valid={scope,lease_until:new Date(Date.now()+60000).toISOString(),authorized_action:'inventory'};
+ for(const [operation,inventoryConnectAuthority] of [
+  ['connect',valid],['disconnect',valid],
+  ['inventory',{...valid,scope:{...scope,serial:'other'}}],
+  ['inventory',{...valid,lease_until:new Date(0).toISOString()}],
+ ]){
+  const directory=mkdtempSync(join(realpathSync(tmpdir()),'reject-inventory-'));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  let reads=0;
+  await assert.rejects(hostOperation({operation,scope,directory,inventoryConnectAuthority,
+   readAuthority:async()=>{reads++;return valid;}}),/HOST_AUTHORITY/);
+  assert.equal(reads,0);
+ }
+ assert.deepEqual(server.requests,[]);
+});

@@ -388,7 +388,20 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  }
  const activeLock=join(userInfo().homedir,'.local/share/zenithjoy/phone-locks',spec.serial+'.lock');
  stage='evidence_root';const evidenceRoot=join(env.WFR_RUN_DIR,'epoch-fence-admission');try{mkdirSync(evidenceRoot,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}const rs=lstatSync(evidenceRoot);need(rs.isDirectory()&&!rs.isSymbolicLink()&&realpathSync(evidenceRoot)===evidenceRoot&&(rs.mode&0o777)===0o700&&rs.uid===process.getuid(),'EPOCH_EVIDENCE_ROOT');const directory=join(evidenceRoot,randomUUID());mkdirSync(directory,{mode:0o700});
- async function inventory(route,label){const out=join(directory,label);mkdirSync(out,{mode:0o700});const scope={endpoint:route.endpoint,serial:spec.serial};const result=await hostOperation({operation:'inventory',scope,directory:out,readAuthority:async()=>{await readDaemon(route);return {scope,authorized_action:'inventory',lease_until:initial.central.expires_at};}});need(result.wire_complete,'EPOCH_HOST_INVENTORY');return parseDeviceInventory(result.response);}
+ async function inventory(route,label,observedDaemon){
+  const out=join(directory,label);
+  mkdirSync(out,{mode:0o700});
+  const scope={endpoint:route.endpoint,serial:spec.serial};
+  const authority={scope,authorized_action:'inventory',lease_until:initial.central.expires_at};
+  if(observedDaemon!==undefined)need(same(observedDaemon,route),'EPOCH_DAEMON_IDENTITY');
+  const result=await hostOperation({
+   operation:'inventory',scope,directory:out,
+   inventoryConnectAuthority:observedDaemon===undefined?undefined:authority,
+   readAuthority:async()=>{await readDaemon(route);return authority;},
+  });
+  need(result.wire_complete,'EPOCH_HOST_INVENTORY');
+  return parseDeviceInventory(result.response);
+ }
  let oldInventory,newInventory;
  if(clean){
   stage='route_inventory_pair';
@@ -397,7 +410,7 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
    need(retiredYueshengObservation(await readDaemon(record.old_route),record.old_route),'EPOCH_LIVE_ROUTES');
    return [];
   };
-  [oldInventory,newInventory]=await readPairedEpochFacts(readOldInventory,()=>inventory(record.new_route,'new'));
+  [oldInventory,newInventory]=await readPairedEpochFacts(readOldInventory,()=>inventory(record.new_route,'new',foundationHost?newDaemon:undefined));
  }else{
   stage='new_inventory';newInventory=await inventory(record.new_route,'new');
   stage='old_inventory';oldInventory=await inventory(record.old_route,'old');

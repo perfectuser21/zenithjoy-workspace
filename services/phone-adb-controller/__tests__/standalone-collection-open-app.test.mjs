@@ -157,10 +157,10 @@ function frozenAccountReader() {
 
 test('冻结受管账号单次读取边界可在独立沙箱核验', () => {
   const accountReader = frozenAccountReader();
-  assert.match(accountReader, /if \[\[ "\$mode" != --single-dump && "\$\(foreground_package\)" != /);
+  assert.match(accountReader, /if \[\[ -z "\$mode" && "\$\(foreground_package\)" != /);
   assert.match(accountReader, /\[\[ "\$mode" != --single-dump \]\] \|\| break/);
   assert.match(accountReader, /if \[\[ "\$mode" == --single-dump \]\]; then\n\s+_ui_evidence_wave "\$\{evidence_id\}-profile" account-entry .*\|\| die/);
-  assert.match(accountReader, /\[\[ -z "\$nickname" && "\$mode" != --single-dump \]\] \|\| break/);
+  assert.match(accountReader, /\[\[ -z "\$nickname" && -z "\$mode" \]\] \|\| break/);
 });
 
 test('冻结受管账号证据边界可在独立沙箱核验', () => {
@@ -183,7 +183,7 @@ test('无模式调用仍按原方法重抓，显式只读复核模式不点「�
   const onlyRead = verify.readAccount('--verify-own-profile');
   assert.equal(onlyRead.status, 0, onlyRead.stderr);
   assert.equal(onlyRead.stdout.trim(), 'account_status=own_profile_unverified');
-  assert.deepEqual(verify.commandCounts(), { foreground: 2, dump: 1, tap: 0 });
+  assert.deepEqual(verify.commandCounts(), { foreground: 1, dump: 1, tap: 0 });
 });
 
 test('账号视觉操作拒绝未取证、非「我」区域及错前台，复核失败不会再点', t => {
