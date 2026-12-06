@@ -2566,6 +2566,12 @@
         "visual_observe": "services/phone-adb-controller/registered-activity/visual-observation.mjs"
       },
       "resource_identity_fields": {
+        "host": [
+          "host"
+        ],
+        "line": [
+          "line"
+        ],
         "profile": [
           "profile"
         ],
@@ -2830,11 +2836,14 @@
       "services/phone-adb-controller/activity-104-runtime.mjs": "8e96a8b53e833e2cc3f41670e65fe3a7bc5b897ca79fe464eca392634da776c8",
       "services/phone-adb-controller/activity-104-state.mjs": "05e5fca0f8981bf24de5bc10a5c4c3cc296b439aebda3a32ac46fff30f81260a",
       "services/phone-adb-controller/activity-host-pg.mjs": "bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79",
+      "services/phone-adb-controller/adb-shell-v2-protocol.mjs": "1e8b07c7ad2d009e9ad0c302a4d3e3443507bbf986a91184d9898d7e240f6400",
       "services/phone-adb-controller/brain-authority-get.mjs": "d4f49f28a1dedd81560fc13fb292b22ab617d194a1e681785724762429a63b75",
       "services/phone-adb-controller/commander-owner-lock.mjs": "89f9f755966013bae18e7a8df98fae1550dce109c2a9b0b19473f9d3bb6b76aa",
       "services/phone-adb-controller/company-config-lib.js": "e1b62c57b660d8381db8283c6683ef28b56515d68cf638bb39d7aa506cef36ab",
       "services/phone-adb-controller/device-epoch-fence-reference.mjs": "70a78b1ff89861f9a46afb293811876f6e601e2ccf1980d96904714f8352d462",
+      "services/phone-adb-controller/device-epoch-fence-transport.mjs": "dbf8949eef87e0b7c18de76d7004081a255fd7b9400747ba49b482f4a389a422",
       "services/phone-adb-controller/dm-rate-ramp-lib.js": "5b9e272e1e623d632b2b42429d0f3586af20cf2764d365f774de44a5915e50e6",
+      "services/phone-adb-controller/epoch-admission-diagnostic.mjs": "7e8eff62cb2f02ef6bf0e821f8e68c792abf938ff6b0382bb879a33144e189ae",
       "services/phone-adb-controller/leadgen-authorization-intent.mjs": "0b6e68395c723083bdc23cbe3ae944d095c0352c5b602b1f88bfe4871d14a63e",
       "services/phone-adb-controller/line-routes.js": "417a41a1b6ad29837b1ae8499278b608f86aa37642da903b3d0756b092d9ac01",
       "services/phone-adb-controller/next-outreach-lib.js": "1f513c5a59f45977fef5363c60d32b330a150fb1350db97c91d722848686f747",
@@ -2873,10 +2882,10 @@
       "services/phone-adb-controller/registered-activity/visual-observation.mjs": "a389d57d002c8c2b2c6e122195fed81fff6c9c91fbfb37e1adb00dd84a9a282f",
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
       "services/phone-adb-controller/registered-activity/visual-self-tab.mjs": "1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa",
-      "services/phone-adb-controller/registered-phone-evidence.mjs": "2b87f32985f078d7822200357f6e0a6b47a30b2be8bb6519b4994d77ad90122d",
-      "services/phone-adb-controller/registered-phone-lease.mjs": "9eca1450a43e2d93fb224a7810071e0c4a353e95d3b5b943a9b8fac01c313215",
+      "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
+      "services/phone-adb-controller/registered-phone-lease.mjs": "b9c57a1a55da3b6bbfd487ecbd067cf18ea4b97de8244aad19917e33dcbd87c1",
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
-      "services/phone-adb-controller/registered-phone-tools.mjs": "0f8a4142c250c90b6c02097f23d4c58e0153aaae0f1e0358f4ba3951bc6750af",
+      "services/phone-adb-controller/registered-phone-tools.mjs": "cc1becbcf5b1e01eda5ef32b27c12ee8ca5c6fe6ecfd5de8eb010721e383d314",
       "services/phone-adb-controller/registered-self-tab.py": "2b8370a3763d3461ad1174bed0806d9f98ba2265b7e2bb617756bbe50b98d4da",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "183af77084348a20ef4c47cb31c3678c99484ee07622c585144febf015977e17",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "64e7fcf09b7ab5cb83a5cf6e8c17d190a84fe6c73f97d9787e6cb488d44bbb06",
