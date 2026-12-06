@@ -44,7 +44,9 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(policy,/复用仅替代入口重复取链/);
  for(const field of ['原生 UID','完整正文','真实主页 URL','recipientEvidence','返回同一评论页的原件'])assert.ok(policy.includes(field),field);
  assert.match(skill,/返回同一视频的同一条评论.*核完整正文和昵称/);
- assert.match(skill,/重新核同一真实 UID 和昵称/);
+ assert.match(skill,/tree_first.*phone_open_pasted_profile.*profile_link\.result.*随后读取新树核账号/);
+ assert.match(skill,/以新截图再次核相同完整账号、昵称和个人主页.*reopen_action,reopened_profile_action/);
+ assert.match(skill,/原路返回核同一行，再回原视频核真实 VID/);
  assert.ok(binding.capability_kinds.includes('comment_commit'));
  assert.ok(binding.capability_kinds.includes('phone_open_pasted_profile'));
 });
