@@ -2,7 +2,7 @@
   "version": 1,
   "capability": "douyin_comment_scoring",
   "brain_workflow_key": "douyin_comment_scoring",
-  "contract_sha256": "8924b80656667f1f92b7a42a076e3d61cf9b6eb141fd45fbb682faf43f7fdc88",
+  "contract_sha256": "e1873e2ffaa790f005ad7bc3aec9eab71a2d321e2a44fe57df7e7ce5603690dc",
   "promotion": {
     "min_consecutive_pass": 20
   },

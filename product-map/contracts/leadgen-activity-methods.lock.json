@@ -18,7 +18,7 @@
     },
     "douyin_video_processing.preflight": {
       "activity_version": "2.6.8",
-      "contract_digest": "ede0c7e1f393db54e1b2fd8ecdd5d04cb2766891a9ab72c37e3269ec5f44c9ec",
+      "contract_digest": "535f49a67fd19aee94c076261efe5f8815b5b3075d4c096195388ac2ff617e61",
       "method_version": "0.12.4",
       "skill": {
         "name": "douyin-leadgen-activity-102-preflight",
