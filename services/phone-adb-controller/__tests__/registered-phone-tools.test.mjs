@@ -47,7 +47,7 @@ function testLease(t) {
   return {binding,host,state,tmp};
 }
 test('手机预检回执携带宿主校验过的 Task、Run 及锁持有人',async t=>{
-  const {binding,host,tmp}=testLease(t);
+  const {binding,host,state,tmp}=testLease(t);
   const {task_id,run_id}=binding;
   binding.deadline_ms=Date.now()+30000;
   const controller=path.join(tmp,'controller');
@@ -74,7 +74,11 @@ esac
   }
   const request={kind:'phone_preflight',identity:{task_id,run_id},binding,activityKey:'preflight',actionName:'preflight-proof',args:[],cwd:tmp};
   await assert.rejects(invokeCapability({...request,identity:{task_id:randomUUID(),run_id}}),/IDENTITY/);
+  await assert.rejects(invokeCapability({...request,identity:{task_id,run_id:randomUUID()}}),/IDENTITY/);
+  assert.equal(state.acquires,0);
+  assert.equal(fs.existsSync(lock),false);
   const result=await invokeCapability(request);
+  assert.equal(state.acquires,1);
   assert.deepEqual({task_id:result.task_id,run_id:result.run_id,owner:result.owner},{task_id,run_id,owner:host.owner});
 });
 
