@@ -111,6 +111,22 @@
       ]
     },
     {
+      "entry": "services/phone-adb-controller/registered-activity/outreach-preflight-facts.mjs",
+      "tools": [
+        "outreach_preflight_read"
+      ],
+      "facts": [
+        "outreach.approval",
+        "outreach.risk"
+      ],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json",
+        "services/phone-adb-controller/outreach-order-lock.py"
+      ]
+    },
+    {
       "entry": "services/phone-adb-controller/registered-activity/managed-order-tools.mjs",
       "tools": [
         "order_claim",
@@ -196,6 +212,8 @@
     "pg.rows": "args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。",
     "phone_lease": "空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。",
     "run.progress": "空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。",
-    "host.receipts": "空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"
+    "host.receipts": "空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。",
+    "outreach.approval": "空参数。独立读本原单、发送主体、批准正文摘要及一次限额，claimed 表示此意图是否已有占位。",
+    "outreach.risk": "空参数。核公司暂停和时段、同日设备尝试数与剩余额度。任一来源不足返回具体缺项，ready 必须为真才可继续。"
   }
 }
