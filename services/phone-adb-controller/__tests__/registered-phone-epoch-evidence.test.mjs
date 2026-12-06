@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import * as evidence from '../registered-phone-evidence.mjs';
+import {inspectLease,phoneHost} from '../registered-phone-lease.mjs';
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const json=value=>JSON.stringify(value)+'\n';
@@ -86,4 +87,49 @@ test('不把旧 epoch、其它硬件/Task/locator、过期或篡改原件当成�
   }
   const foreign={...f.frozen,foundation_worker:{...f.frozen.foundation_worker,run_id:randomUUID()}};
   await assert.rejects(evidence.withEpochPreflightObservation(f.binding,foreign,async()=>{throw Error('unexpected device IO');}),/PREFLIGHT_EPOCH/);
+});
+
+test('epoch 冷开工与工作期结束后可只读本机锁及中央占用，不生成授权、不调用 ADB',async t=>{
+  const {binding}=fixture(t),context=binding.resource.context;
+  const root=path.dirname(binding.run_directory),file=path.join(root,'calls');
+  const controller=path.join(root,'phone-controller');
+  const zero=path.join(root,'fixture-data');
+  const credentials=path.join(root,'credentials');
+  const centralOwner=randomUUID(),localOwner='registered-'+randomUUID();
+  fs.writeFileSync(zero,'pinned',{mode:0o600});
+  fs.writeFileSync(credentials,'BRAIN_INTERNAL_TOKEN=fixture',{mode:0o600});
+  fs.writeFileSync(controller,`#!/bin/sh
+[ "$#" -eq 3 ] && [ "$1" = "--profile" ] && [ "$2" = fixture ] && [ "$3" = "lock-status" ] && [ -z "$WFR_RUN_DIR" ] || exit 1
+printf '%s\n' "$3" >> "${file}"
+printf '%s\n' 'lock=held owner=${localOwner} age=2s stale=false'
+`,{mode:0o700});
+  Object.assign(context,{transport:'local',runtime_root:root,profile:'fixture',phone_controller:controller,
+    phone_registry:zero,adb_host_config:zero,python:zero,credentials:{brain:credentials}});
+  for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+    context[key+'_sha256']=digest(fs.readFileSync(context[key]));
+  }
+  binding.cleanup_deadline_ms=Date.now()+60000;
+  let reads=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.match(url,/\/device-locks$/);
+    assert.equal(options.method,'GET');
+    reads++;
+    return {ok:true,json:async()=>({success:true,locks:[{device_name:context.serial,locked_by:centralOwner,lease_version:4,
+      expires_at:new Date(Date.now()+10000).toISOString()}]})};
+  });
+  const definition=path.join(binding.run_directory,'run-definition.json');
+  const runtimeRoot=evidence.runRoot(binding);
+  t.after(()=>fs.rmSync(runtimeRoot,{recursive:true,force:true}));
+  assert.throws(()=>phoneHost(binding),/run-definition/);
+  const cold=await inspectLease(binding);
+  assert.equal(cold.central_owner,centralOwner);
+  assert.equal(cold.local_owner,localOwner);
+  assert.ok(!fs.existsSync(definition));
+  binding.deadline_ms=Date.now()-1000;
+  fs.writeFileSync(definition,json({foundation_worker:{task_id:binding.task_id,run_id:binding.run_id}}),{mode:0o600});
+  assert.equal((await inspectLease(binding)).central_owner,centralOwner);
+  assert.equal(reads,2);
+  assert.equal(fs.readFileSync(file,'utf8'),'lock-status\nlock-status\n');
+  binding.cleanup_deadline_ms=Date.now()-1000;
+  await assert.rejects(inspectLease(binding),/DEADLINE/);
 });
