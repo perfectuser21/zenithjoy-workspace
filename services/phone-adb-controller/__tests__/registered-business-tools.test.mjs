@@ -53,3 +53,34 @@ test('新授权按能力绑定；旧调用方仍需原有评分活动身份',asy
  assert.equal(isAgentScoreIdentity(registered,'score_submit'),true);
  assert.equal(isAgentScoreIdentity(registered,'score_input'),false);
 });
+
+test('超长公司原件保留冻结身份，有界逐页取回同一政策原文，不改变小快照',async()=>{
+ const account={profile:'phone',enabled:true,verification_status:'verified',device_serial:'serial',douyin_id:'owned'};
+ const profile={...input,binding:{...binding,resource:{...binding.resource,context:{...binding.resource.context,profile:'phone',serial:'serial',account:'owned'}}}};
+ const longText=('搜索😀"\\\n').repeat(10000);
+ const snapshot={...company,wiki:{guide:'指南'},runtime_config:{...company.runtime_config,platform_accounts:[account],
+   search_strategy:{items:[{term:longText}]}}};
+ const call=createCompanyTools(deps({freeze:async()=>snapshot}));
+ const observe=(params,req=profile)=>call({...req,kind:'company_snapshot',args:params?[JSON.stringify(params)]:[]});
+ const small=await createCompanyTools(deps({freeze:async()=>company}))({...input,kind:'company_snapshot',args:[]});
+ assert.deepEqual(small.runtime_config,company.runtime_config);
+ const summary=await observe();
+ assert.ok(Buffer.byteLength(JSON.stringify({result:summary}))<=32768);
+ assert.equal(summary.device_binding.douyin_id,'owned');
+ assert.ok(summary.snapshot_fields.runtime_config.includes('search_strategy'));
+ assert.equal(summary.policy_id,company.policy_id);
+ let text='',offset=0;
+ do{
+   const p=await observe({path:['runtime_config','search_strategy','items',0,'term'],offset});
+   assert.equal(p.run_id,profile.identity.run_id);
+   assert.ok(Buffer.byteLength(JSON.stringify({result:p}))<=32768);
+   assert.equal(p.view.offset,offset);
+   text+=p.view.text;offset=p.view.next_offset;
+ }while(offset!==null);
+ assert.equal(JSON.parse(text),longText);
+ for(const bad of [{path:['company_id']},{path:['wiki','__proto__']},{path:['wiki','missing']},{path:['runtime_config','search_strategy','items',1]},
+    {path:['wiki'],offset:-1},{path:['wiki'],offset:999999},{path:['wiki'],company_id:other}, {offset:1}]){
+   await assert.rejects(observe(bad));
+ }
+ await assert.rejects(observe({path:['wiki']},{...profile,identity:{...profile.identity,run_id:other}}));
+});

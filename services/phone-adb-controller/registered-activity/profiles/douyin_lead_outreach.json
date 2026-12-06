@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_lead_outreach.yaml",
             "activity_ref": "douyin_lead_outreach.preflight",
-            "contract_digest": "3890f03288e10d144b8bee9770051402267e1d0dce19b83a99304e082f99d75b"
+            "contract_digest": "ffe9df8ad16a29e09b8be8aabe7726b040636032561793c9fc6ea517d13d2a2d"
           },
           "document": {
             "key": "preflight",
@@ -32,7 +32,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "5.3.4",
+            "version": "5.3.5",
             "required_host_tools": [
               "phone_preflight",
               "phone_open_app",
@@ -43,7 +43,9 @@
               "company_snapshot",
               "order_read",
               "visual_observe",
-              "phone_open_self"
+              "phone_open_self",
+              "run_read_fact",
+              "outreach_preflight_read"
             ],
             "delivery": {
               "schema": {
@@ -100,7 +102,7 @@
                     "args": {}
                   },
                   "central": {
-                    "operation": "phone_lease",
+                    "operation": "brain.device_lock",
                     "args": {}
                   },
                   "identity": {
@@ -109,6 +111,14 @@
                   },
                   "host": {
                     "operation": "host.receipts",
+                    "args": {}
+                  },
+                  "approval": {
+                    "operation": "outreach.approval",
+                    "args": {}
+                  },
+                  "risk": {
+                    "operation": "outreach.risk",
                     "args": {}
                   },
                   "company": {
@@ -123,9 +133,9 @@
                         "rows.tenant_id",
                         "rows.config_version",
                         "rows.config_status",
-                        "rows.version_snapshot.runtime_config.policy_id",
-                        "rows.version_snapshot.runtime_config.contact_rules",
-                        "rows.version_snapshot.runtime_config.platform_accounts"
+                        "rows.runtime_config.policy_id",
+                        "rows.runtime_config.contact_rules",
+                        "rows.runtime_config.platform_accounts"
                       ]
                     }
                   },
@@ -158,6 +168,8 @@
                   "postconditions_1": [
                     "company",
                     "order",
+                    "approval",
+                    "risk",
                     "native",
                     "submitted"
                   ],
@@ -741,7 +753,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_lead_outreach.yaml",
             "activity_ref": "douyin_lead_outreach.send_dm",
-            "contract_digest": "dff656b0657861d48e2117c15cbc00e85b1c1caf3cd2cca4031afe2e831cd3b5"
+            "contract_digest": "3939e3d1303355e4cec12999e47e4966002f92176675b21ec3f9169e9d55cef8"
           },
           "document": {
             "key": "send_dm",
@@ -757,7 +769,7 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "6.1.5",
+            "version": "6.1.6",
             "required_host_tools": [
               "order_read",
               "order_prepare",
@@ -785,6 +797,9 @@
                     },
                     "anyOf": [
                       {
+                        "properties": {
+                          "OutreachOrder": true
+                        },
                         "required": [
                           "OutreachOrder"
                         ]
@@ -858,9 +873,9 @@
                         "rows.tenant_id",
                         "rows.config_version",
                         "rows.config_status",
-                        "rows.version_snapshot.runtime_config.policy_id",
-                        "rows.version_snapshot.runtime_config.contact_rules",
-                        "rows.version_snapshot.runtime_config.platform_accounts"
+                        "rows.runtime_config.policy_id",
+                        "rows.runtime_config.contact_rules",
+                        "rows.runtime_config.platform_accounts"
                       ]
                     }
                   },
@@ -1467,7 +1482,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_lead_outreach.yaml",
             "activity_ref": "douyin_lead_outreach.write_back",
-            "contract_digest": "173457bcdc5ee767e6c5eb75e3d22b3074dda4b15c9e26ae52990768c4d88949"
+            "contract_digest": "17e8e1109d639b511c1594732e065a0fa5d4211c6a8e83f89748737ae59f8ce4"
           },
           "document": {
             "key": "write_back",
@@ -1483,7 +1498,7 @@
               "current_skill_verified": false
             },
             "order": 3,
-            "version": "4.1.3",
+            "version": "4.1.4",
             "required_host_tools": [
               "order_read",
               "order_writeback"
@@ -1551,7 +1566,6 @@
                         "rows.douyin_id",
                         "rows.nickname",
                         "rows.profile_url",
-                        "rows.intent_grade",
                         "rows.dup_hit_count",
                         "rows.status",
                         "rows.send_status",
@@ -1985,7 +1999,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_lead_outreach.yaml",
             "activity_ref": "douyin_lead_outreach.cleanup",
-            "contract_digest": "823bf4154029c22607b4dea7681df0f9961671977ac9aabc41b232e9d3f9affa"
+            "contract_digest": "4b445e3a61c97be7ff8811c5cee3b7ee3ac5e484766da21cc8e18a35e7c9fe57"
           },
           "document": {
             "key": "cleanup",
@@ -2001,13 +2015,14 @@
               "current_skill_verified": false
             },
             "order": 4,
-            "version": "3.5.3",
+            "version": "3.5.4",
             "required_host_tools": [
               "phone_foreground",
               "phone_back",
               "phone_release",
               "order_release",
-              "order_read"
+              "order_read",
+              "run_read_fact"
             ],
             "delivery": {
               "schema": {
@@ -2030,6 +2045,10 @@
                     },
                     "anyOf": [
                       {
+                        "properties": {
+                          "Device": true,
+                          "Run": true
+                        },
                         "required": [
                           "Device",
                           "Run"
@@ -2072,7 +2091,7 @@
                     "args": {}
                   },
                   "central": {
-                    "operation": "phone_lease",
+                    "operation": "brain.device_lock",
                     "args": {}
                   },
                   "host": {
@@ -2515,6 +2534,8 @@
       "resource_scope": "104",
       "binding_env_prefix": "LEADGEN",
       "capabilities": {
+        "brain.device_lock": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "brain.task": "services/phone-adb-controller/registered-activity/task-facts.mjs",
         "company_snapshot": "services/phone-adb-controller/registered-activity/company-tools.mjs",
         "host.receipts": "services/phone-adb-controller/registered-activity/run-facts.mjs",
         "order.read": "services/phone-adb-controller/registered-activity/order-read-tools.mjs",
@@ -2523,6 +2544,9 @@
         "order_read": "services/phone-adb-controller/registered-activity/order-read-tools.mjs",
         "order_release": "services/phone-adb-controller/registered-activity/managed-order-tools.mjs",
         "order_writeback": "services/phone-adb-controller/registered-activity/managed-order-tools.mjs",
+        "outreach.approval": "services/phone-adb-controller/registered-activity/outreach-preflight-facts.mjs",
+        "outreach.risk": "services/phone-adb-controller/registered-activity/outreach-preflight-facts.mjs",
+        "outreach_preflight_read": "services/phone-adb-controller/registered-activity/outreach-preflight-facts.mjs",
         "outward_send_evidence": "services/phone-adb-controller/registered-activity/managed-send-once.mjs",
         "outward_send_once": "services/phone-adb-controller/registered-activity/managed-send-once.mjs",
         "pg.rows": "services/phone-adb-controller/registered-activity/company-tools.mjs",
@@ -2538,10 +2562,17 @@
         "phone_tree": "services/phone-adb-controller/registered-phone-tools.mjs",
         "run.identity": "services/phone-adb-controller/registered-activity/run-facts.mjs",
         "run.progress": "services/phone-adb-controller/registered-activity/run-facts.mjs",
+        "run_read_fact": "services/phone-adb-controller/registered-activity/run-facts.mjs",
         "vision.receipt": "services/phone-adb-controller/registered-activity/visual-observation.mjs",
         "visual_observe": "services/phone-adb-controller/registered-activity/visual-observation.mjs"
       },
       "resource_identity_fields": {
+        "host": [
+          "host"
+        ],
+        "line": [
+          "line"
+        ],
         "profile": [
           "profile"
         ],
@@ -2565,7 +2596,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "c419cbacffe54e529725b2a0e6319f2b4312b3c9"
+      "revision": "8144f6ed0355e165a913055ed32a21e1f968366c"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -2591,6 +2622,7 @@
           "order_read",
           "order_release",
           "order_writeback",
+          "outreach_preflight_read",
           "outward_send_once",
           "phone_back",
           "phone_foreground",
@@ -2600,6 +2632,7 @@
           "phone_release",
           "phone_screenshot",
           "phone_tree",
+          "run_read_fact",
           "visual_observe"
         ],
         "timeout_ms": 420000,
@@ -2621,15 +2654,22 @@
             "company_snapshot",
             "order_read",
             "visual_observe",
-            "phone_open_self"
+            "phone_open_self",
+            "run_read_fact",
+            "outreach_preflight_read"
           ],
           "evidence_kinds": [
+            "brain.task",
+            "outreach.approval",
+            "outreach.risk",
+            "run.identity",
+            "run.progress",
             "phone_lease",
+            "brain.device_lock",
             "phone_artifact",
             "pg.rows",
             "order.read",
             "vision.receipt",
-            "run.identity",
             "host.receipts"
           ],
           "context_keys": [
@@ -2651,7 +2691,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "phone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\norder.read\nvision.receipt\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\noutreach.approval 空参数。独立读本原单、发送主体、批准正文摘要及一次限额，claimed 表示此意图是否已有占位。\noutreach.risk 空参数。核公司暂停和时段、同日设备尝试数与剩余额度。任一来源不足返回具体缺项，ready 必须为真才可继续。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\norder.read\nvision.receipt\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"
               }
             }
           },
@@ -2701,7 +2741,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "order.read\noutward_send_evidence\nvision.receipt\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\norder.read\noutward_send_evidence\nvision.receipt\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2740,7 +2780,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "order.read\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\norder.read\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2754,13 +2794,17 @@
             "phone_back",
             "phone_release",
             "order_release",
-            "order_read"
+            "order_read",
+            "run_read_fact"
           ],
           "evidence_kinds": [
+            "brain.task",
+            "run.identity",
+            "run.progress",
             "phone_lease",
+            "brain.device_lock",
             "order.read",
-            "host.receipts",
-            "run.progress"
+            "host.receipts"
           ],
           "context_keys": [
             "scope",
@@ -2781,7 +2825,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "phone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\norder.read\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。\norder.read\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2795,10 +2839,15 @@
       "services/phone-adb-controller/activity-104-runtime.mjs": "8e96a8b53e833e2cc3f41670e65fe3a7bc5b897ca79fe464eca392634da776c8",
       "services/phone-adb-controller/activity-104-state.mjs": "05e5fca0f8981bf24de5bc10a5c4c3cc296b439aebda3a32ac46fff30f81260a",
       "services/phone-adb-controller/activity-host-pg.mjs": "bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79",
+      "services/phone-adb-controller/adb-shell-v2-protocol.mjs": "1e8b07c7ad2d009e9ad0c302a4d3e3443507bbf986a91184d9898d7e240f6400",
+      "services/phone-adb-controller/brain-authority-get.mjs": "d4f49f28a1dedd81560fc13fb292b22ab617d194a1e681785724762429a63b75",
       "services/phone-adb-controller/commander-owner-lock.mjs": "89f9f755966013bae18e7a8df98fae1550dce109c2a9b0b19473f9d3bb6b76aa",
       "services/phone-adb-controller/company-config-lib.js": "e1b62c57b660d8381db8283c6683ef28b56515d68cf638bb39d7aa506cef36ab",
+      "services/phone-adb-controller/device-epoch-fence-reference.mjs": "70a78b1ff89861f9a46afb293811876f6e601e2ccf1980d96904714f8352d462",
+      "services/phone-adb-controller/device-epoch-fence-transport.mjs": "dbf8949eef87e0b7c18de76d7004081a255fd7b9400747ba49b482f4a389a422",
       "services/phone-adb-controller/dm-rate-ramp-lib.js": "5b9e272e1e623d632b2b42429d0f3586af20cf2764d365f774de44a5915e50e6",
-      "services/phone-adb-controller/leadgen-authorization-intent.mjs": "063fe402c3068fefe6b43297cb24bd51b81769af66f613dc316883b9f901e5fa",
+      "services/phone-adb-controller/epoch-admission-diagnostic.mjs": "7e8eff62cb2f02ef6bf0e821f8e68c792abf938ff6b0382bb879a33144e189ae",
+      "services/phone-adb-controller/leadgen-authorization-intent.mjs": "0b6e68395c723083bdc23cbe3ae944d095c0352c5b602b1f88bfe4871d14a63e",
       "services/phone-adb-controller/line-routes.js": "417a41a1b6ad29837b1ae8499278b608f86aa37642da903b3d0756b092d9ac01",
       "services/phone-adb-controller/next-outreach-lib.js": "1f513c5a59f45977fef5363c60d32b330a150fb1350db97c91d722848686f747",
       "services/phone-adb-controller/order-record-client.js": "aaff979ea658fed47aaff30028d6d4d7e71c8448779f2e5056ff557610b91460",
@@ -2806,40 +2855,46 @@
       "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
       "services/phone-adb-controller/preflight-pg-dependencies.mjs": "d9c101fe49b159447d77099dcc2d746d251d53943c174f73e12ca25608110f11",
       "services/phone-adb-controller/preflight-pg-lock.json": "8c32bcc3e4ad614b4ccec2969078ba3e6bd3dfc2a597a698365a3234de698c41",
-      "services/phone-adb-controller/registered-activity/adapter.mjs": "6a6248a0c0f78803d7d4655a08962c611aeb5c7cee8d3ac3699751040b278df7",
+      "services/phone-adb-controller/registered-activity/activity-output.mjs": "914945c5ac2b803a3b9f19eb39607a024c270f4b36bcdb306d8956bb5d8d697a",
+      "services/phone-adb-controller/registered-activity/adapter.mjs": "b676710f17b40d2a53818d8d9c064cedcf2e92cbf9b4ad5216caeb31e7b45ea7",
       "services/phone-adb-controller/registered-activity/binding.mjs": "abdcc366d210fd6b179c770324e8cc4d75fefa0250fb434995badf0da2447cdc",
+      "services/phone-adb-controller/registered-activity/brain-read.mjs": "2ad2994442b1d9b4fa5e557b5bcace8d057a2d2535fc3597763af415958a5ee2",
       "services/phone-adb-controller/registered-activity/business-facts.mjs": "e3acfd8aa35ae6513bced8faa05039e271e0662fb9c92f302627e9e3c45bc56f",
       "services/phone-adb-controller/registered-activity/business-scope.mjs": "7abee24421776a4d05aedca804cd2b7b274e7b1a90c871a7ae9b20544d3628fd",
-      "services/phone-adb-controller/registered-activity/company-tools.mjs": "c79745f4d7fef254983f72184cb8a507d40bc5767813bb19db927ba515f4cb3b",
+      "services/phone-adb-controller/registered-activity/company-tools.mjs": "67a08592ae651964468aef5d2db1df8df6124e031c13b31eae1bb65971f33740",
       "services/phone-adb-controller/registered-activity/data-provider.mjs": "7db5c4af9a2d8fada857149a165875da6041c69f81a1e36bdfae08b37ddf113d",
       "services/phone-adb-controller/registered-activity/facts.mjs": "ee94d5fb22028cb94c5a97312febacb25c2ff04bdb428c4ffae1c1d7287ded1d",
       "services/phone-adb-controller/registered-activity/field-projection.mjs": "12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9",
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
-      "services/phone-adb-controller/registered-activity/managed-order-authority.mjs": "387c0642bc2d3ed01e39ba5584ba19c38e2f4fa3dd4cf7364a35fed7753a6b1c",
+      "services/phone-adb-controller/registered-activity/managed-order-authority.mjs": "66efb9debe36773ba9015e028f6c1c876aee6521d847deabd00d3704ddf472b4",
       "services/phone-adb-controller/registered-activity/managed-order-tools.mjs": "0c478e25b64943bad88bf32c67141efb90ce16f048df12ecdc48ac956690588a",
       "services/phone-adb-controller/registered-activity/managed-send-once.mjs": "ebcb707f6de2c61dd3a5386eb28bd8df877acabfa115c36fff48bead996e39fc",
       "services/phone-adb-controller/registered-activity/managed-send-ui.py": "b382ba29233becd096d09360b3e04ca7ab9ba4d2ca0f38d6397920bf9dc6ab7c",
       "services/phone-adb-controller/registered-activity/managed-visual-ui.mjs": "874dec1029e23b065975d73180bfb9b90e73839c9fda781173158aa45f855582",
       "services/phone-adb-controller/registered-activity/order-read-tools.mjs": "a5de5a310d86b90cef17eae7415aad9cbf9cb45f2665a6d5dc65a95351c2771c",
       "services/phone-adb-controller/registered-activity/order-record-access.mjs": "4ad15e3a5bc6f28f24a8c468c83dded80b113ce275584c83d6aef999544316eb",
+      "services/phone-adb-controller/registered-activity/outreach-approval-scope.mjs": "08138fa765a55e68fbedfd9c61dcd16697d1dc5679aedd637e85634aa222ce03",
+      "services/phone-adb-controller/registered-activity/outreach-day-read.mjs": "ec7171c3d60073bacc74cd248ec3b2fe56e26cb43b12a5ab25d115f16d746df2",
+      "services/phone-adb-controller/registered-activity/outreach-preflight-facts.mjs": "0d303170730e902b48038e45862777df96279adc60269cb1f4bfbd9fee200b5f",
       "services/phone-adb-controller/registered-activity/qualification-budget.mjs": "d56571de7a24a9d06204b006a175b85678695e571e8d114974b6ce1c974751f0",
-      "services/phone-adb-controller/registered-activity/run-facts.mjs": "9e672ed7fe27554bb287f8f978ce240877caed14252982b38d65f5dac720ac4f",
-      "services/phone-adb-controller/registered-activity/tools.txt": "0c6a13bf185adfb6a34917251336fde534bf424c1e5294dad1aac578de229ce9",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "e6af86ab72fad22915f0e1656f8f4b9cae62a21c68bfbe8d1ca67ea5fe9bd103",
+      "services/phone-adb-controller/registered-activity/task-facts.mjs": "b3e21ffdb3e22bf8e1015d746f6638816270e79794c051a5649f5780a8045fa8",
+      "services/phone-adb-controller/registered-activity/tools.txt": "f323584fc782d7b7617d60d58ed244704f3d7988d02ca638cd6fc0b4b0e15942",
       "services/phone-adb-controller/registered-activity/visual-checker.mjs": "44e6b0a030dbfa48c6b840b1437ef5ed1310fb5225e873c17de3af4a43a60171",
       "services/phone-adb-controller/registered-activity/visual-comment-fields.mjs": "3ff5349007458f0b3daeab6439f2a2160160d7b7512541fe26997ce095f0e822",
       "services/phone-adb-controller/registered-activity/visual-dm-fields.mjs": "ff409b7a1aeba81433b0ea6ada63cdb826eeabc361cba5d347f8ae1f22021b4b",
       "services/phone-adb-controller/registered-activity/visual-observation.mjs": "a389d57d002c8c2b2c6e122195fed81fff6c9c91fbfb37e1adb00dd84a9a282f",
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
       "services/phone-adb-controller/registered-activity/visual-self-tab.mjs": "1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa",
-      "services/phone-adb-controller/registered-phone-evidence.mjs": "2b87f32985f078d7822200357f6e0a6b47a30b2be8bb6519b4994d77ad90122d",
-      "services/phone-adb-controller/registered-phone-lease.mjs": "9eca1450a43e2d93fb224a7810071e0c4a353e95d3b5b943a9b8fac01c313215",
+      "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
+      "services/phone-adb-controller/registered-phone-lease.mjs": "1e5b82c962e2f4c369cd0780d96a068ffa75cf2fc00b47a7378880e2a17205ca",
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
-      "services/phone-adb-controller/registered-phone-tools.mjs": "0f8a4142c250c90b6c02097f23d4c58e0153aaae0f1e0358f4ba3951bc6750af",
+      "services/phone-adb-controller/registered-phone-tools.mjs": "9b45f0e380af3d955c9d25eb44544c084f7fda41a2c3369a001e1dedafe3f45f",
       "services/phone-adb-controller/registered-self-tab.py": "2b8370a3763d3461ad1174bed0806d9f98ba2265b7e2bb617756bbe50b98d4da",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "94894c6ccdccad6d80d710cb1069ffddfa743a863614ce4b0248a700a1aef62c",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "3ba2ae98f4afc320ce6adcb92837a5000b25b837caea7926af9547e0b2ea9e88",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "6c8a45890510daefbfca1d23c921a5d18b4a11ff584b7fda20a6fa0bd57cc4a2",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md": "a74087c207de926d5439581d018b48c873051f30cdebc6753dfa308968462c0c",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "183af77084348a20ef4c47cb31c3678c99484ee07622c585144febf015977e17",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "64e7fcf09b7ab5cb83a5cf6e8c17d190a84fe6c73f97d9787e6cb488d44bbb06",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "393fe8479b12f9942c5ba1520c4e63ddb2907190e088b02193abf8e8a9646751",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md": "a5702219016bf4b57e847bd3d1b3a3c90e36e915d8acc5fab77a12c1d90e0b95",
       "services/phone-adb-controller/text-input-focus.py": "b2f002de89f4b5f2d1d3444923e624881a2c0bdcf4ead266a411f765de918905"
     }
   }

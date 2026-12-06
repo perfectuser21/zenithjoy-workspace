@@ -80,3 +80,16 @@ for(const stage of ['before_publish','after_publish'])test('真实子进程中�
  const p=spawn(process.execPath,['--input-type=module','-e',code],{stdio:['pipe','ignore','pipe']});const done=new Promise((resolve,reject)=>{p.on('error',reject);p.on('close',resolve);});p.stdin.end(JSON.stringify({args:f.args,stage}));assert.equal(await done,27);
  const before=fs.readdirSync(f.dir()).sort();assert.ok(before.includes('.binding-receipt.pending'));assert.throws(()=>bind(f.args));assert.deepEqual(fs.readdirSync(f.dir()).sort(),before);assert.throws(()=>bind({...f.args,taskId:otherTask,runId:otherRun}));
 });
+
+test('预检只读原单批准摘要，不占用意图或公开正文和身份',async t=>{
+ const {inspectAuthorizationIntent}=await import('../leadgen-authorization-intent.mjs');
+ const f=fixture(t);
+ const a=inspectAuthorizationIntent(f.args);
+ assert.equal(a.message_sha256,f.intent.message_sha256);assert.equal(a.max_send_attempts,1);
+ assert.equal(a.claimed,false);assert.equal(a.order_sha256,hash(f.intent.scope.scope.record_id));
+ assert.equal(a.scope_sha256,hash(canonical(f.intent.scope.scope).trimEnd()));assert.equal(a.sender_sha256,hash(f.intent.scope.sender_id));
+ assert.ok(!JSON.stringify(a).includes(f.intent.message));assert.ok(!JSON.stringify(a).includes(f.intent.scope.sender_id));
+ assert.throws(()=>inspectAuthorizationIntent({...f.args,expectedScope:{...f.args.expectedScope,host:'other'}}));
+ assertNoConsumption(f);
+ bind(f.args);assert.equal(inspectAuthorizationIntent(f.args).claimed,true);
+});

@@ -16,7 +16,7 @@ function assets(c) {
     need(/^[a-f0-9]{64}$/.test(c[key+'_sha256'])&&digest(bytes)===c[key+'_sha256'],'HOST_ASSET');
   }
 }
-export function phoneHost(binding) {
+export function phoneHost(binding,{leaseReadOnly=false}={}) {
   const context=binding.resource.context;
   need(context.transport==='local' && path.isAbsolute(context.runtime_root) &&
     path.dirname(context.phone_controller)===context.runtime_root,'HOST');
@@ -31,9 +31,12 @@ export function phoneHost(binding) {
     const dir=binding.run_directory;
     need(path.isAbsolute(dir??'') && path.basename(dir)===binding.run_id,'EPOCH_RUN');
     privateDirectory(dir);
-    const definition=JSON.parse(readLocalFile(path.join(dir,'run-definition.json'),4*1024**2));
-    need(definition.foundation_worker?.task_id===binding.task_id && definition.foundation_worker?.run_id===binding.run_id,'EPOCH_IDENTITY');
-    env.WFR_RUN_DIR=dir;
+    const definitionPath=path.join(dir,'run-definition.json');
+    if(!leaseReadOnly||fs.existsSync(definitionPath)){
+      const definition=JSON.parse(readLocalFile(definitionPath,4*1024**2));
+      need(definition.foundation_worker?.task_id===binding.task_id && definition.foundation_worker?.run_id===binding.run_id,'EPOCH_IDENTITY');
+    }
+    if(!leaseReadOnly)env.WFR_RUN_DIR=dir;
   }
   // 每次回执都从这一任务专属的采集目录取原件。
   const captureRoot=privateDirectory(path.join(runRoot(binding),'capture'),true);
@@ -41,6 +44,7 @@ export function phoneHost(binding) {
   const evidenceBase=privateDirectory(path.join(captureRoot,'evidence'),true);
   const evidenceRoot=privateDirectory(path.join(evidenceBase,context.profile),true);
   const call=async(argv,guarded=true,cleanup=false,options={})=>{
+    if(leaseReadOnly)need(argv.length===1&&argv[0]==='lock-status'&&!guarded&&cleanup&&!Object.keys(options).length,'LOCK_STATUS_SCOPE');
     const budget=(cleanup?binding.cleanup_deadline_ms:binding.deadline_ms)-Date.now();
     need(Number.isFinite(budget)&&budget>0,'DEADLINE');
     const callEnv={...env};
@@ -74,7 +78,9 @@ export function phoneHost(binding) {
   };
   return {context,owner:owner(binding),evidenceRoot,controller:(argv,options)=>call(argv,true,false,options),call};
 }
-async function brain(binding,route,body) {
+async function brain(binding,route,body,deadline) {
+  const remaining=deadline===undefined?8000:Math.min(8000,deadline-Date.now());
+  need(remaining>0,'DEADLINE');
   const file=binding.resource.context.credentials.brain;
   const stat=fs.lstatSync(file);
   need((stat.mode&0o077)===0,'CREDENTIAL_MODE');
@@ -83,11 +89,11 @@ async function brain(binding,route,body) {
   const token=raw.slice(raw.indexOf('=')+1).replace(/^(['"])(.*)\1$/,'$2');
   const reply=await fetch('http://127.0.0.1:5221/api/brain'+route,{
     method:body?'POST':'GET',redirect:'error',headers:{'X-Internal-Token':token,'Authorization':'Bearer '+token,'Content-Type':'application/json'},
-    ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(8000)});
+    ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(remaining)});
   need(reply.ok,'BRAIN_HTTP_'+reply.status);
   return await reply.json();
 }
-const central=(binding,operation,body)=>brain(binding,'/device-locks'+operation,body);
+const central=(binding,operation,body,deadline)=>brain(binding,'/device-locks'+operation,body,deadline);
 export async function preparePhoneEpoch(binding) {
   const c=binding.resource.context;
   if(!c.adb_epoch)return;
@@ -107,13 +113,30 @@ export async function preparePhoneEpoch(binding) {
     return brain(binding,route);
   }});
 }
-async function centralState(binding) {
-  const data=await central(binding,'');
+async function centralState(binding,deadline) {
+  const data=await central(binding,'',undefined,deadline);
   const rows=data.locks?.filter(item=>item.device_name===binding.resource.context.serial);
   need(data.success===true&&rows?.length===1,'CENTRAL_READBACK');
   return rows[0];
 }
-export async function inspectLease(binding,host=phoneHost(binding)) {
+export async function inspectCentralLease(binding,activityKey) {
+  const run=binding.kernel_run;
+  const activity=run?.contract?.activities.find(item=>item.key===activityKey);
+  need(run?.task_id===binding.task_id&&run?.run_id===binding.run_id&&run.deadline_ms===binding.deadline_ms&&
+    run.cleanup_deadline_ms===binding.cleanup_deadline_ms&&['source','per_item','finalize'].includes(activity?.runtime?.phase),'CENTRAL_FACT_SCOPE');
+  const deadline=activity.runtime.phase==='finalize'?(run.cleanup_deadline_ms??run.deadline_ms):run.deadline_ms;
+  need(Number.isSafeInteger(deadline)&&deadline>Date.now(),'DEADLINE');
+  const {device_name,locked_by,lease_version,expires_at,expired}=await centralState(binding,deadline);
+  need(Date.now()<deadline,'DEADLINE');
+  const versionValid=typeof lease_version==='string'?/^[0-9]+$/.test(lease_version):
+    Number.isSafeInteger(lease_version)&&lease_version>=0;
+  const ownerValid=locked_by===null?expires_at===null:typeof locked_by==='string'&&locked_by.length>0&&
+    typeof expires_at==='string'&&Number.isFinite(Date.parse(expires_at));
+  need(versionValid&&ownerValid,'CENTRAL_READBACK');
+  return {device_name,locked_by,lease_version,expires_at,...(typeof expired==='boolean'?{expired}:{}),
+    task_id:binding.task_id,run_id:binding.run_id};
+}
+export async function inspectLease(binding,host=phoneHost(binding,{leaseReadOnly:true})) {
   const [centralRow,local]=await Promise.all([centralState(binding),host.call(['lock-status'],false,true)]);
   return {central_owner:centralRow.locked_by,central_version:centralRow.lease_version??null,expires_at:centralRow.expires_at,local,
     local_owner:/(?:^| )owner=([^ ]+)/.exec(local)?.[1]??null,

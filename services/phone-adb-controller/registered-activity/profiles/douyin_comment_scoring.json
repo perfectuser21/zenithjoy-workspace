@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_comment_scoring.yaml",
             "activity_ref": "douyin_comment_scoring.scoring",
-            "contract_digest": "b6acf539fae9be27439c38ab3767648ca9becb3c81b80fcd05acb5a8da4570eb"
+            "contract_digest": "32430806aa7b738ad14a49284f69d17ffeee85bfee07ad4791640331c66c9f72"
           },
           "document": {
             "key": "scoring",
@@ -32,7 +32,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.10.3",
+            "version": "2.10.4",
             "required_host_tools": [
               "company_snapshot",
               "score_input",
@@ -103,7 +103,12 @@
                         "rows.intent_grade",
                         "rows.judgment_reason",
                         "rows.judgment_config",
-                        "rows.promoted"
+                        "rows.dedup_key",
+                        "rows.nickname",
+                        "rows.recipient_evidence.status",
+                        "rows.recipient_evidence.sha256",
+                        "rows.recipient_evidence.scope",
+                        "rows.recipient_evidence.company_binding"
                       ]
                     }
                   },
@@ -171,6 +176,7 @@
                 "criteria": {
                   "outputs_0": [
                     "comments",
+                    "outbox",
                     "submitted"
                   ],
                   "postconditions_0": [
@@ -578,7 +584,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_comment_scoring.yaml",
             "activity_ref": "douyin_comment_scoring.mark_leads",
-            "contract_digest": "eb7271adf2877bd02419f019c8a3d181a9f40dd86ecaddba2c691bf1897c6c4e"
+            "contract_digest": "34b0bc8a051238d95815a22c810cffccfa123780590ebf0464233eeedac3dc53"
           },
           "document": {
             "key": "mark_leads",
@@ -594,7 +600,7 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "3.10.3",
+            "version": "3.10.4",
             "required_host_tools": [
               "score_input",
               "lead_mark",
@@ -686,7 +692,12 @@
                         "rows.intent_grade",
                         "rows.judgment_reason",
                         "rows.judgment_config",
-                        "rows.promoted"
+                        "rows.dedup_key",
+                        "rows.nickname",
+                        "rows.recipient_evidence.status",
+                        "rows.recipient_evidence.sha256",
+                        "rows.recipient_evidence.scope",
+                        "rows.recipient_evidence.company_binding"
                       ]
                     }
                   },
@@ -703,7 +714,6 @@
                         "rows.douyin_id",
                         "rows.nickname",
                         "rows.profile_url",
-                        "rows.intent_grade",
                         "rows.dup_hit_count",
                         "rows.status",
                         "rows.send_status",
@@ -770,11 +780,14 @@
                 "criteria": {
                   "outputs_0": [
                     "comments",
+                    "leads",
+                    "outbox",
                     "submitted"
                   ],
                   "outputs_1": [
                     "leads",
                     "comments",
+                    "outbox",
                     "submitted"
                   ],
                   "outputs_2": [
@@ -1356,7 +1369,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "c419cbacffe54e529725b2a0e6319f2b4312b3c9"
+      "revision": "8144f6ed0355e165a913055ed32a21e1f968366c"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -1418,7 +1431,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "pg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
               }
             }
           },
@@ -1454,7 +1467,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "pg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\ndispatch.receipt"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\ndispatch.receipt"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -1465,9 +1478,13 @@
     },
     "files": {
       "services/phone-adb-controller/activity-host-pg.mjs": "bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79",
+      "services/phone-adb-controller/adb-shell-v2-protocol.mjs": "1e8b07c7ad2d009e9ad0c302a4d3e3443507bbf986a91184d9898d7e240f6400",
       "services/phone-adb-controller/commander-owner-lock.mjs": "89f9f755966013bae18e7a8df98fae1550dce109c2a9b0b19473f9d3bb6b76aa",
       "services/phone-adb-controller/comment-compose-rows.py": "491dd858a9bd7f8eb3a4dde7b809e4d9d204264979e01b361c805918b6f04a9f",
       "services/phone-adb-controller/company-config-lib.js": "e1b62c57b660d8381db8283c6683ef28b56515d68cf638bb39d7aa506cef36ab",
+      "services/phone-adb-controller/device-epoch-fence-reference.mjs": "70a78b1ff89861f9a46afb293811876f6e601e2ccf1980d96904714f8352d462",
+      "services/phone-adb-controller/device-epoch-fence-transport.mjs": "dbf8949eef87e0b7c18de76d7004081a255fd7b9400747ba49b482f4a389a422",
+      "services/phone-adb-controller/epoch-admission-diagnostic.mjs": "7e8eff62cb2f02ef6bf0e821f8e68c792abf938ff6b0382bb879a33144e189ae",
       "services/phone-adb-controller/judge-comment.js": "bb2e0c716756cd3d475320eb5baf2dae731a04ff50d58ee4c1f5c5e6ff97039b",
       "services/phone-adb-controller/judge-jev.js": "62794bd7856bfbb8be8a32e1d66fd42756c4760aa57a49d16caca98b5f6f85bd",
       "services/phone-adb-controller/judge-recipient.js": "b61607364045a7b591c8a7213d5c149867131397a6f0845d67c2fcd866345675",
@@ -1491,24 +1508,25 @@
       "services/phone-adb-controller/preflight-pg-dependencies.mjs": "d9c101fe49b159447d77099dcc2d746d251d53943c174f73e12ca25608110f11",
       "services/phone-adb-controller/preflight-pg-lock.json": "8c32bcc3e4ad614b4ccec2969078ba3e6bd3dfc2a597a698365a3234de698c41",
       "services/phone-adb-controller/queued-recipient-evidence.js": "f7b383c38def0daf7a0076d2ba760657442717d69fd36f995ca9091653bf7b0a",
-      "services/phone-adb-controller/registered-activity/adapter.mjs": "6a6248a0c0f78803d7d4655a08962c611aeb5c7cee8d3ac3699751040b278df7",
+      "services/phone-adb-controller/registered-activity/activity-output.mjs": "914945c5ac2b803a3b9f19eb39607a024c270f4b36bcdb306d8956bb5d8d697a",
+      "services/phone-adb-controller/registered-activity/adapter.mjs": "b676710f17b40d2a53818d8d9c064cedcf2e92cbf9b4ad5216caeb31e7b45ea7",
       "services/phone-adb-controller/registered-activity/binding.mjs": "abdcc366d210fd6b179c770324e8cc4d75fefa0250fb434995badf0da2447cdc",
       "services/phone-adb-controller/registered-activity/business-facts.mjs": "e3acfd8aa35ae6513bced8faa05039e271e0662fb9c92f302627e9e3c45bc56f",
       "services/phone-adb-controller/registered-activity/business-scope.mjs": "7abee24421776a4d05aedca804cd2b7b274e7b1a90c871a7ae9b20544d3628fd",
-      "services/phone-adb-controller/registered-activity/company-tools.mjs": "c79745f4d7fef254983f72184cb8a507d40bc5767813bb19db927ba515f4cb3b",
+      "services/phone-adb-controller/registered-activity/company-tools.mjs": "67a08592ae651964468aef5d2db1df8df6124e031c13b31eae1bb65971f33740",
       "services/phone-adb-controller/registered-activity/data-provider.mjs": "7db5c4af9a2d8fada857149a165875da6041c69f81a1e36bdfae08b37ddf113d",
       "services/phone-adb-controller/registered-activity/facts.mjs": "ee94d5fb22028cb94c5a97312febacb25c2ff04bdb428c4ffae1c1d7287ded1d",
       "services/phone-adb-controller/registered-activity/field-projection.mjs": "12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9",
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/order-record-access.mjs": "4ad15e3a5bc6f28f24a8c468c83dded80b113ce275584c83d6aef999544316eb",
-      "services/phone-adb-controller/registered-activity/run-facts.mjs": "9e672ed7fe27554bb287f8f978ce240877caed14252982b38d65f5dac720ac4f",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "e6af86ab72fad22915f0e1656f8f4b9cae62a21c68bfbe8d1ca67ea5fe9bd103",
       "services/phone-adb-controller/registered-activity/scoring-data.mjs": "5dde07bde4b8b8092f106858855bd07ca26d86c23826f05c5958d7ef6dc2e96a",
       "services/phone-adb-controller/registered-activity/scoring-tools.mjs": "ab0850f7cb7fa91fe2b47d40ace3c09511c2fa98041470e78a372cbd817c686d",
-      "services/phone-adb-controller/registered-activity/tools.txt": "0c6a13bf185adfb6a34917251336fde534bf424c1e5294dad1aac578de229ce9",
+      "services/phone-adb-controller/registered-activity/tools.txt": "f323584fc782d7b7617d60d58ed244704f3d7988d02ca638cd6fc0b4b0e15942",
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
-      "services/phone-adb-controller/registered-phone-evidence.mjs": "2b87f32985f078d7822200357f6e0a6b47a30b2be8bb6519b4994d77ad90122d",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "e5fb1848551b14e5defeba0df0e67658e72e71e09b4442d99f6661aa5e1339d5",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "1e549e74f673730fa06acdd604bcda22e9275711a9bc85694ec903844bf09f20",
+      "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "bafe50948425365b249d89a896eeacab472379a45053ba2460e5432537e8cf8e",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "8c1f136396b14c5b68d9c5f228c336c2e70572fdc13ca0669427c0e5ab363947",
       "services/phone-adb-controller/transcribe-qwen-audio.js": "abb1d3b54987ddbaab6dfa0eda4ede89c10df1d6764cf043aa20e945f5103be7",
       "services/phone-adb-controller/visual-recipient-proof.js": "058e560db769dc0babab582f1e6c1bf2f6278a4755e91c7949520b2371ced73a"
     }

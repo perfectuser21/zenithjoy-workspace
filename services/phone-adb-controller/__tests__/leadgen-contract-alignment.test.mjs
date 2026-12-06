@@ -86,6 +86,6 @@ test('101 and 102 use the shared preflight lock check with original tool receipt
  const lock=activity('douyin_video_processing','preflight').postconditions.find(item=>item.probe==='pf_lock_acquired');
  assert.match(lock.asserts,/phone_preflight 成功原回执.*Task\/run.*硬件.*owner/);
  assert.match(lock.asserts,/phone_lease.*本地锁归属及有效性/);
- assert.match(lock.asserts,/Brain 设备锁读回.*硬件.*Task owner.*租约版本及有效期/);
+ assert.match(lock.asserts,/独立 brain\.device_lock 原件核硬件.*Task owner.*租约版本及有效期/);
  assert.match(lock.asserts,/任一来源缺失.*身份不符或锁到期均不得通过/);
 });
