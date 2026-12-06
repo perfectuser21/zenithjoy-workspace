@@ -4,7 +4,6 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {pathToFileURL} from 'node:url';
 import {digest,isRecord,requireBinding,safeEntry} from './binding.mjs';
-import {readFact as readRegisteredFact} from './facts.mjs';
 const pick=(value,keys)=>Object.fromEntries(keys.filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]));
 function file(name) {
   requireBinding(fs.realpathSync(name)===name,'fact_path');
@@ -105,6 +104,8 @@ function ownLeaseFacts(facts,taskId) {
 export async function invokeCapability({kind,args,binding,activityKey,identity,cwd}) {
   requireBinding(kind==='run_read_fact'&&Array.isArray(args)&&args.length===1&&actorOperations.has(args[0]),'actor_fact_args');
   const [operation]=args;
+  // Keep the Checker CLI dependency graph acyclic while it loads this fact provider.
+  const {readFact:readRegisteredFact}=await import('./facts.mjs');
   const result=await readRegisteredFact({cwd,request:{
     identity:{task_id:identity.task_id,run_id:identity.run_id,activity:activityKey},
     context:{registered_binding_sha256:binding.registered_binding_sha256},
