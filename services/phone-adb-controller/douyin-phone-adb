@@ -313,13 +313,50 @@ with open(sys.argv[1], "rb") as image:
 PYSNAPSHOT
 }
 
+_capture_managed_focused_png() {
+  local target="$1" program
+  # Both focus observations and the PNG belong to one non-PTY shell socket.
+  # The fixed device program accepts no caller text or remote file paths.
+  program="$(/bin/cat <<'FOCUSED_CAPTURE'
+focus_is_douyin() {
+  display="$(dumpsys window displays)" || return 1
+  focus="$(printf '%s\n' "$display" | grep -F 'mCurrentFocus=Window')" || return 1
+  component="$(printf '%s\n' "$focus" | grep -Eo '[[:alnum:]_.]+/[[:alnum:]_.$]+')" || return 1
+  newline='
+'
+  case "$focus$component" in *"$newline"*) return 1;; esac
+  case "$component" in com.ss.android.ugc.aweme/?*) return 0;; *) return 1;; esac
+ }
+focus_is_douyin || exit 3
+screencap -p || exit 3
+focus_is_douyin || exit 3
+printf 'ZJ_FOCUSED_SCREENSHOT_V1\n' >&2
+FOCUSED_CAPTURE
+)" || return 1
+  # shell -T keeps stdout and stderr on separate shell-v2 channels. Require the
+  # terminal marker as well as valid PNG bytes; a dropped stream publishes nothing.
+  local marker ok=1
+  marker="$(/usr/bin/mktemp "${target}.focus.XXXXXXXX")" || return 1
+  if "$ADB" -s "$SERIAL" shell -T "$program" >"$target" 2>"$marker" \
+    && /usr/bin/cmp -s "$marker" <(printf 'ZJ_FOCUSED_SCREENSHOT_V1\n') \
+    && _snapshot_matches_screen "$target" require-image-data; then
+    ok=0
+  fi
+  /bin/rm -f "$marker"
+  return "$ok"
+}
+
 _capture_focused_douyin_png() {
   local evidence_id="$1" screenshot partial
   require_evidence_id "$evidence_id"
   screenshot="$EVIDENCE_ROOT/$evidence_id.png"
   partial="$screenshot.part"
   /bin/rm -f "$screenshot" "$partial" || return 1
-  if ! _foreground_is_exact_douyin "$(focused_window)" \
+  if [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 && "${DOUYIN_MANAGED_PNG_CAPTURE:-}" == 1 \
+    && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" && -n "${ZJ_ADB_HOST_CONFIG:-}" \
+    && -n "${WFR_RUN_DIR:-}" && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" ]]; then
+    _capture_managed_focused_png "$partial" || { /bin/rm -f "$partial"; return 1; }
+  elif ! _foreground_is_exact_douyin "$(focused_window)" \
     || ! "$ADB" -s "$SERIAL" exec-out screencap -p > "$partial" \
     || ! _snapshot_matches_screen "$partial" require-image-data \
     || ! _foreground_is_exact_douyin "$(focused_window)"; then
@@ -484,7 +521,7 @@ _ui_evidence_wave() {
     batched=0
     if [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" \
       && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" \
-      && "$policy" == (standard|opportunistic-search-tab|paused-*) ]] && (( ! dump_crash_seen )); then
+      && "$policy" == (standard|opportunistic-search-tab|account-entry|paused-*) ]] && (( ! dump_crash_seen )); then
       batched=1
     else
       "$ADB" -s "$SERIAL" shell rm -f "$REMOTE_UI" >/dev/null || return 3
@@ -542,7 +579,7 @@ _ui_evidence_wave() {
         remote_size="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>/dev/null | tr -d '\r' || print -- unknown)"
       fi
     fi
-    if [[ "$policy" == account-entry ]] && (( dump_status == 0 && remote_absent == 1 )); then
+    if [[ "$policy" == account-entry && "$dump_output" == *"could not get idle state"* ]] && (( dump_status == 0 && remote_absent == 1 )); then
       return 4  # 已证实无新 XML，无点击发生，允许交回 Agent 看截图。
     fi
     if [[ "$policy" == paused-agent ]] \
@@ -893,8 +930,9 @@ _on_video_detail() {
     fi
     (( read_rc == 3 )) && return 3
     if (( read_rc == 0 )); then
-      _is_video_detail_xml "$probe_xml" && return 0
-      return 1
+      _is_video_detail_xml "$probe_xml" || return 1
+      [[ "${3:-}" != --print-xml ]] || print -r -- "$probe_xml"
+      return 0
     fi
     (( w == 1 )) && wait_ms 2500
   done
@@ -2494,7 +2532,7 @@ read_current_account() {
     entry_package="$(foreground_package | /usr/bin/sed -nE 's@.*[[:space:]]([A-Za-z0-9_.]+)/[^[:space:]]*.*@\1@p')"
     [[ "$entry_package" == "$DOUYIN_PACKAGE" ]] || die 'standalone account entry is not in Douyin foreground; navigation refused'
   fi
-  if [[ "$mode" != --single-dump && "$(foreground_package)" != *"$DOUYIN_PACKAGE"* ]]; then
+  if [[ -z "$mode" && "$(foreground_package)" != *"$DOUYIN_PACKAGE"* ]]; then
     [[ -z "$LOCK_OWNER" ]] || die 'standalone account entry is not in Douyin foreground; navigation refused'
     "$ADB" -s "$SERIAL" shell monkey -p "$DOUYIN_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
     wait_ms 1200
@@ -2594,7 +2632,7 @@ read_current_account() {
   # （account-switch 按 ${evidence_id}-current-profile.xml 这个名字取树，名字不能变）。
   local _retry _rxml _rident _rid _rnick
   for _retry in 2 3; do
-    [[ -z "$nickname" && "$mode" != --single-dump ]] || break
+    [[ -z "$nickname" && -z "$mode" ]] || break
     print -u2 -- "warning: profile nickname not readable (attempt $(( _retry - 1 ))/3); recapturing"
     wait_ms 1500
     _rxml="$(ui_evidence "${evidence_id}-profile-r${_retry}")" || continue
@@ -5548,16 +5586,35 @@ case "$command" in
     [[ "$ov_id" == <-> && ${#ov_id} -ge 16 && ${#ov_id} -le 24 ]] || die "VIDEO_ID must be the 16-24 digit platform video id"
     require_evidence_id "$3"
     "$ADB" -s "$SERIAL" shell am start -a android.intent.action.VIEW -d "snssdk1128://aweme/detail/$ov_id" >/dev/null
-    # 融合刀7(先探后睡): 500ms 步进探前台,快机省 ~1.5s,慢机预算放宽到 4s
     ov_fg=0
-    for _p in 1 2 3 4 5 6 7 8; do
-      wait_ms 500
-      if [[ "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 ]]; then
-        _foreground_is_exact_douyin "$(focused_window)" && { ov_fg=1; break }
-      else
-        [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] && { ov_fg=1; break }
-      fi
-    done
+    if [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" \
+        && -n "${WFR_RUN_DIR:-}" && -n "${ZJ_ADB_HOST_CONFIG:-}" && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" ]]; then
+      # 一次受管只读调用，五秒上限从手机开始观察时计算。后续操作仍独立核对前台。
+      ov_focus_program="$(/bin/cat <<'ZJ_FOCUS'
+for attempt in 1 2 3 4 5 6 7 8; do
+  sleep 0.5
+  window="$(dumpsys window displays)" || exit 1
+  focus="$(printf '%s\n' "$window" | awk '/mCurrentFocus=Window/ {line=$0; n++} END {if(n==1) print line}')"
+  case "$focus" in
+    *' com.ss.android.ugc.aweme/'*) printf '%s\n' "$focus"; exit 0 ;;
+  esac
+done
+exit 0
+ZJ_FOCUS
+)"
+      ov_focus="$("$ADB" -s "$SERIAL" shell -T "timeout 5 sh -c ${(qq)ov_focus_program}")" \
+        || die "bounded device foreground read failed" VIDEO_FOREGROUND_OBSERVATION_FAILED
+      _foreground_is_exact_douyin "$ov_focus" && ov_fg=1
+    else
+      for _p in 1 2 3 4 5 6 7 8; do
+        wait_ms 500
+        if [[ "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 ]]; then
+          _foreground_is_exact_douyin "$(focused_window)" && { ov_fg=1; break }
+        else
+          [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] && { ov_fg=1; break }
+        fi
+      done
+    fi
     (( ov_fg )) || die "Douyin did not come to foreground after the detail deeplink" WRONG_FOREGROUND
     ov_guard_eid="$3-openvideo"
     ov_g=0
@@ -5576,7 +5633,7 @@ case "$command" in
       "$ADB" -s "$SERIAL" shell input keyevent 127 || die "MEDIA_PAUSE_FAILED"
       wait_ms 600
       foreground_gate "$3-gate" paused-douyin || die "UNTRUSTED_FOREGROUND_EVIDENCE"
-      _on_video_detail "$ov_guard_eid" paused-detail || ov_g=$?
+      ov_xml="$(_on_video_detail "$ov_guard_eid" paused-detail --print-xml)" || ov_g=$?
     fi
     if (( ov_g == 1 || ov_g == 3 )); then
       # rc3也可能是错误前台/树，因此只凭独立新树识别，不信失败树或错误码。
@@ -5595,12 +5652,12 @@ PYCARDFOCUS
         "$ADB" -s "$SERIAL" shell am start -a android.intent.action.VIEW -d "snssdk1128://aweme/detail/$ov_id" >/dev/null || die "CARD_COPY_OVERLAY_REOPEN_FAILED"
         foreground_gate "$3-card-copy-reopen-gate" paused-douyin || die "UNTRUSTED_FOREGROUND_EVIDENCE"
         ov_guard_eid="$3-card-copy-reopen"
-        ov_g=0; _on_video_detail "$ov_guard_eid" paused-detail || ov_g=$?
+        ov_g=0; ov_xml="$(_on_video_detail "$ov_guard_eid" paused-detail --print-xml)" || ov_g=$?
       fi
     fi
     if (( ov_g == 2 )); then
       wait_ms 3000
-      ov_g=0; _on_video_detail "$ov_guard_eid-w2" paused-detail || ov_g=$?
+      ov_g=0; ov_xml="$(_on_video_detail "$ov_guard_eid-w2" paused-detail --print-xml)" || ov_g=$?
     fi
     (( ov_g == 0 )) || die "detail deeplink for $ov_id did not land on a verified video detail page (guard rc=$ov_g)"
     if (( ! ov_resolve_link )); then
@@ -5610,13 +5667,14 @@ PYCARDFOCUS
         snapshot_evidence "$3-openvideo-ok" >/dev/null
       fi
     fi
-    # 0913 主理人拍板：评论数是详情页树上零成本的字段，必须随开页输出——
-    # 零评论的视频不许流向录屏/ASR（最贵工序不该排在最便宜的过滤器前面）。
-    # 有数字形态：评论3，按钮 / 评论736，按钮 / 评论1.2万，按钮；
-    # 零评论实测形态：评论评论，按钮（无数字）⇒ comment_count=0。
-    ov_cc_xml="$EVIDENCE_ROOT/$ov_guard_eid-w1.xml"
-    [[ -s "$EVIDENCE_ROOT/$ov_guard_eid-w2-w1.xml" ]] && ov_cc_xml="$EVIDENCE_ROOT/$ov_guard_eid-w2-w1.xml"
-    ov_cc="$(/usr/bin/grep -oE 'content-desc="评论[0-9][^，"]*，按钮"' "$ov_cc_xml" 2>/dev/null | /usr/bin/head -1 | /usr/bin/sed -E 's/.*评论([0-9][^，"]*)，按钮.*/\1/' || true)"
+    # 只读本次真正通过详情校验的页面；严格零占位与无法观察的控件分别回执。
+    ov_count_rc=0
+    ov_cc="$(comment_count_label_from_xml "$ov_xml")" || ov_count_rc=$?
+    case "$ov_count_rc" in
+      0) ;;
+      1) ov_cc=0 ;;
+      *) ov_cc=unknown ;;
+    esac
     if [[ "$DETAIL_PLAYBACK" == standard ]]; then
       if [[ "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 ]]; then
         _foreground_is_exact_douyin "$(focused_window)" || die "UNTRUSTED_FOREGROUND_EVIDENCE"
@@ -5626,12 +5684,13 @@ PYCARDFOCUS
     if (( ov_resolve_link )); then
       # The returned link must match the authorized VID before this page observation can be used.
       current_video_link "$3-link" "" "$ov_xml" "$ov_id"
-      print -- "comment_count=${ov_cc:-0}"
+      print -- "comment_count=$ov_cc"
       exit
     fi
     print -- "video_opened=1"
-    print -- "video_id=$ov_id"
-    print -- "comment_count=${ov_cc:-0}"
+    print -- "requested_video_id=$ov_id"
+    print -- "video_identity_status=unverified"
+    print -- "comment_count=$ov_cc"
     ;;
   open-comments)
     [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE open-comments EVIDENCE_ID"
