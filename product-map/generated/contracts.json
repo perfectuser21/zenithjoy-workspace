@@ -32,27 +32,27 @@
       }
     },
     "douyin_lead_outreach": {
-      "sha256": "fea5a3b7a4fcc866a85a6739ce476b0c8b1a3506792d48ba0089d86953c1220e",
+      "sha256": "ddd673faad55fa98a0d340627f4d69de5cb82577cbb146fb3fe59b52892ef769",
       "activities": {
-        "preflight": "0764020c1ac52362e918aeee83032db2fb9f94413dca5597928bb698a9238619",
+        "preflight": "1ed06b2785e59b9cbdee930ce624a206558c175f412930f47659ee88171d18b4",
         "send_dm": "3406fa19373d3cd3b0becb4462d85259ae4495eb38e9720adc2d294e0abce174",
         "write_back": "4d623efa2f90077fce831a0771859e28a949588b4051211433b6286da7859236",
         "cleanup": "190f497b4009a39bc99e6a0c06ad5c26f903dd2b924b7f12e48840a56cf94691"
       }
     },
     "douyin_video_discovery": {
-      "sha256": "5eae4fe83b6df5ba80bd7b5cc8c3f471c425c2fef338d097a8276973ceb19b0a",
+      "sha256": "e51dca300177f8b0dfac454a554f1f1b8d6391d4f4b47329f427478193261601",
       "activities": {
         "preflight": "dfa1e41d682df06e38f2bcd0ff1c88a7c2a946abb9251ce5b50c0ee32787b5de",
-        "collect_videos": "78a3f7b56b83733fe99195c9e587d001a99cf58afb883a5e880fd94d1fd8772e",
+        "collect_videos": "08b827d3a0a37643de5055ef6ecb3ea0c41f47b9a12d2032bb0a097f1a75620f",
         "cleanup": "245c1c5ae9809a5d2629f93aea6d1a81f7fc50e693153bf968c47f6066f877c0"
       }
     },
     "douyin_video_processing": {
-      "sha256": "e7bc96f94f7dfdccd289f9aae1397e851d11170b52bf4651d07ed9eb94235969",
+      "sha256": "da8afa4c1fe95e98d5464a8a4be538a05d54703c76371420c0075f07b37b3537",
       "activities": {
         "preflight": "dfa1e41d682df06e38f2bcd0ff1c88a7c2a946abb9251ce5b50c0ee32787b5de",
-        "dedup": "8a112629ef90f69e390f0ec69ebcd2c6e74e80272be5235d69d4e435445bb53a",
+        "dedup": "664041b3c2259e8d14479b491434c6044d53040c588fc048da9ea47aa3a5b094",
         "qualification": "318d902da7dd767066e4e83bfc98b86d8dc12ee39af238f7e882bb70225c55d3",
         "collection": "47898188d76f08d2d876474fb7233df1c46e1311b102c1fc9eae3071d3f5132b",
         "cleanup": "245c1c5ae9809a5d2629f93aea6d1a81f7fc50e693153bf968c47f6066f877c0"

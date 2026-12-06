@@ -147,6 +147,20 @@ function ourReceipt(binding){
   need(receipt.task_id===binding.task_id&&receipt.run_id===binding.run_id&&receipt.serial===binding.resource.context.serial,'LEASE_IDENTITY');
   return receipt;
 }
+function requireLocalAcquireAck(output,host){
+  const lines=output.split('\n');
+  if(lines[0]==='run_claim=recorded owner='+host.owner)lines.shift();
+  need(lines.shift()==='lock=acquired owner='+host.owner&&lines.length<=1,'LOCAL_ACQUIRE');
+  if(lines.length){
+    const evidenceId=host.owner+'-lock-acquire';
+    const evidence=path.join(host.evidenceRoot,evidenceId+'.json');
+    need(lines[0]==='lock_evidence_id='+evidenceId+' lock_evidence='+evidence+' readback_state=held','LOCAL_ACQUIRE');
+  }
+}
+function requireLocalRenewAck(output,expectedOwner){
+  const prefix='lock=refreshed owner='+expectedOwner+' ttl=';
+  need(output.startsWith(prefix)&&/^[1-9][0-9]*s$/.test(output.slice(prefix.length)),'LOCAL_RENEW');
+}
 const refreshFile=b=>path.join(runRoot(b),'local-refresh.json');
 function markLocalLease(binding){
   const target=refreshFile(binding),temp=target+'.'+process.pid;
@@ -165,7 +179,7 @@ export async function requirePhoneLease(binding,host) {
     const state=await host.call(['lock-status'],false);
     need(state.startsWith('lock=held owner='+host.owner+' '),'LOCAL_RENEW');
     const ack=await host.call(['lock-refresh',host.owner],false);
-    need(ack.startsWith('lock=refreshed owner='+host.owner+' '),'LOCAL_RENEW');
+    requireLocalRenewAck(ack,host.owner);
     markLocalLease(binding);
   }
 }
@@ -206,14 +220,14 @@ export async function acquirePhoneLease(binding,host){
   if(local.startsWith('lock=held owner='+host.owner+' ')){
     if(!fs.existsSync(refreshFile(binding))){
       const ack=await host.call(['lock-refresh',host.owner],false);
-      need(ack.startsWith('lock=refreshed owner='+host.owner+' '),'LOCAL_RENEW');
+      requireLocalRenewAck(ack,host.owner);
       markLocalLease(binding);
     }
     return;
   }
   need(local==='lock=free','LOCAL_BUSY');
   const result=await host.call(['lock-acquire-new',host.owner],false);
-  need(result.split('\n')[0]==='lock=acquired owner='+host.owner,'LOCAL_ACQUIRE');
+  requireLocalAcquireAck(result,host);
   markLocalLease(binding);
 }
 export async function releasePhoneLease(binding,host) {

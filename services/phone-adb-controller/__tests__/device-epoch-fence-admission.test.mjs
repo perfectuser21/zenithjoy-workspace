@@ -503,7 +503,8 @@ test('登记 Activity 以冻结资源绑定和本轮本地租约通过设备核�
   input:{run_tag:run_id,binding_key:'phone-a',business:{}},contract:{workflow:'new_registered_workflow'}};
  const manifest={run,profile:{cwd:bundle,registered_activity:{resource_scope:'registered-phone'}}};
  const configPath=join(root,'machine.json');
- const context={transport:'local',...company,serial:spec.serial,profile:spec.profile,account:spec.expected_account,
+ const verifierCredential=join(root,'.credentials','host.env');
+ const context={transport:'local',credentials:{brain:verifierCredential},...company,serial:spec.serial,profile:spec.profile,account:spec.expected_account,
   adb_host_config:spec.policy_binding.policy_path,adb_host_config_sha256:spec.policy_binding.policy_sha256,
   adb_epoch:{epoch_id:spec.policy_binding.epoch_fence.epoch_id,record_sha256:spec.policy_binding.epoch_fence.sha256}};
  const config={machine_id:identity.machine_id,bindings:{'phone-a':{allowed_workflows:['registered-phone'],context}}};
@@ -523,6 +524,12 @@ test('登记 Activity 以冻结资源绑定和本轮本地租约通过设备核�
   'registered-activity-binding.json':digest(JSON.stringify(binding))};
  const read=()=>readFoundationHostProof({runDirectory,identity,spec,files});
  const host=read();
+ const filesRead=[];
+ readFoundationHostProof({runDirectory,identity,spec,files,onRegisteredBrainFile:file=>filesRead.push(file)});
+ assert.deepEqual(filesRead,[verifierCredential]);
+ assert.throws(()=>readFoundationHostProof({runDirectory,identity:{...identity,task_id:run_id},spec,files,onRegisteredBrainFile:file=>filesRead.push(file)}));
+ assert.deepEqual(filesRead,[verifierCredential]);
+ assert.ok(!JSON.stringify(host).includes(verifierCredential));
  const owner='registered-'+run_id;
  assert.equal(host.local_owner,owner);
  assert.equal(host.task_id,task_id);
@@ -678,4 +685,27 @@ for(const registered of [false,true])test(`受保护的运行授权落盘一次�
   await assert.rejects(()=>freezeFoundationEpochRun(opts),/FOUNDATION_EPOCH_RUN_AUTHORITY/);
   assert.deepEqual(fs.readFileSync(path),original);
  }finally{fs.rmSync(home,{recursive:true,force:true});}
+});
+
+test('只有固定 verifier 在受保护绑定内取回只读凭据，缺件、替换路径和文件权限漂移保留拒绝',async t=>{
+ const {registeredEpochBrainReader}=await import('../device-epoch-fence-review.mjs');
+ const fs=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const home=fs.mkdtempSync(join(fs.realpathSync(tmpdir()),'epoch-verifier-credential-'));
+ t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const vault=join(home,'.credentials');fs.mkdirSync(vault,{mode:0o700});
+ const file=join(vault,'fixture.env');fs.writeFileSync(file,'CECELIA_INTERNAL_TOKEN=verified-fixture\n',{mode:0o600});
+ const previous=process.env.BRAIN_INTERNAL_TOKEN;
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+   calls++;assert.equal(new URL(url).origin,'http://127.0.0.1:5221');
+   assert.equal(options.method,'GET');assert.equal(options.headers['X-Internal-Token'],'verified-fixture');
+   return new Response('{"success":true}',{headers:{'content-type':'application/json'}});
+ });
+ const read=registeredEpochBrainReader(file,home);
+ assert.deepEqual(await read('/api/brain/tasks/'+id('1')),{success:true});
+ await assert.rejects(read('/out-of-scope'),/BRAIN_READ_PATH/);
+ assert.equal(calls,1);assert.equal(process.env.BRAIN_INTERNAL_TOKEN,previous);
+ assert.throws(()=>registeredEpochBrainReader(join(home,'outside'),home));
+ fs.chmodSync(file,0o640);assert.throws(()=>registeredEpochBrainReader(file,home));
+ fs.chmodSync(file,0o600);fs.writeFileSync(file,'BRAIN_INTERNAL_TOKEN=one\nCECELIA_INTERNAL_TOKEN=two\n');assert.throws(()=>registeredEpochBrainReader(file,home));
 });

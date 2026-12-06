@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {acquirePhoneLease,releasePhoneLease} from '../registered-phone-lease.mjs';
+import {acquirePhoneLease,releasePhoneLease,requirePhoneLease} from '../registered-phone-lease.mjs';
 import {runRoot} from '../registered-phone-evidence.mjs';
 
 function testLease(t) {
@@ -40,7 +40,7 @@ function testLease(t) {
   });
   const host={owner:'registered-'+binding.run_id,context:binding.resource.context,call:async ([action])=>{
     if(action==='lock-status')return state.local?'lock=held owner='+state.local+' age=1':'lock=free';
-    if(action==='lock-acquire-new'){state.localAcquires++;if(state.failAcquire)throw Error('test interruption');state.local=host.owner;return 'lock=acquired owner='+host.owner+'\nlock_evidence=fixture';}
+    if(action==='lock-acquire-new'){state.localAcquires++;if(state.failAcquire)throw Error('test interruption');state.local=host.owner;return 'lock=acquired owner='+host.owner;}
     if(action==='lock-release-exact'){state.local=null;return 'lock=released';}
     throw Error('unexpected action');
   }};
@@ -92,6 +92,42 @@ test('独立 Brain 锁事实只读本 Activity 和冻结设备，区分空闲、
   binding.kernel_run.cleanup_deadline_ms=binding.cleanup_deadline_ms=Date.now()-100;
   assert.equal((await call(cleanup)).status,'unavailable');
   assert.equal(reads,before+1);
+});
+
+test('拒绝重复、错 owner、错次序、evidence 失败或多出的加锁输出',async t=>{
+  const {binding,host}=testLease(t);
+  const id=host.owner+'-lock-acquire',root=runRoot(binding);
+  host.evidenceRoot=root;
+  const claim='run_claim=recorded owner='+host.owner, acquired='lock=acquired owner='+host.owner;
+  const footer='lock_evidence_id='+id+' lock_evidence='+path.join(root,id+'.json')+' readback_state=held';
+  const command=host.call;
+  for(const lines of [[claim],[acquired,acquired],[claim,claim,acquired],[acquired,claim],
+    ['run_claim=recorded owner=foreign',acquired],[claim,'lock=acquired owner=foreign'],
+    [acquired,'lock_evidence_id=none reason=receipt_write_failed'],
+    [acquired,footer,footer],[acquired,footer.replace('=held','=free')],[acquired,footer.replace(id,'foreign')],
+    [acquired,'unknown output']]){
+    host.call=(args)=>args[0]==='lock-acquire-new'?Promise.resolve(lines.join('\n')):command(args);
+    await assert.rejects(acquirePhoneLease(binding,host),/LOCAL_ACQUIRE/);
+    assert.equal(fs.existsSync(path.join(root,'local-refresh.json')),false);
+  }
+});
+
+test('续锁只承认单行精确 owner 和有效 TTL，拒绝 run_claim 与多行成功',async t=>{
+  const {binding,host}=testLease(t);
+  await acquirePhoneLease(binding,host);
+  const stamp=path.join(runRoot(binding),'local-refresh.json');
+  const original=JSON.stringify({owner:host.owner,time:Date.now()-301000});
+  fs.writeFileSync(stamp,original);
+  const command=host.call,valid='lock=refreshed owner='+host.owner+' ttl=1000s';
+  for(const ack of [valid+'\n'+valid,valid+'\nextra','run_claim=recorded owner='+host.owner+'\n'+valid,
+    valid.replace('1000','0'),valid.replace(host.owner,'foreign'),valid.replace('ttl=1000s','wrong=1')]){
+    host.call=(args)=>args[0]==='lock-refresh'?Promise.resolve(ack):command(args);
+    await assert.rejects(requirePhoneLease(binding,host),/LOCAL_RENEW/);
+    assert.equal(fs.readFileSync(stamp,'utf8'),original);
+  }
+  host.call=(args)=>args[0]==='lock-refresh'?Promise.resolve(valid):command(args);
+  await requirePhoneLease(binding,host);
+  assert.notEqual(fs.readFileSync(stamp,'utf8'),original);
 });
 
 test('中央已领、本机中断后重试只补本机锁，也可按原 owner 释放',async t=>{

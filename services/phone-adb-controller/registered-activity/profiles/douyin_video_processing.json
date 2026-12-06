@@ -4242,7 +4242,7 @@
       "services/phone-adb-controller/registered-activity/visual-self-tab.mjs": "1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa",
       "services/phone-adb-controller/registered-activity/visual-video-evidence.mjs": "5b3587f1ca37a501d2e0799758981dedd8ea793154acddc2e73d1bf6e2ea2287",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
-      "services/phone-adb-controller/registered-phone-lease.mjs": "1e5b82c962e2f4c369cd0780d96a068ffa75cf2fc00b47a7378880e2a17205ca",
+      "services/phone-adb-controller/registered-phone-lease.mjs": "81cd822194d9d306375e920e001783cb5ee1765f5791d77cb9159a7e072df50b",
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "9b45f0e380af3d955c9d25eb44544c084f7fda41a2c3369a001e1dedafe3f45f",
       "services/phone-adb-controller/registered-self-tab.py": "2b8370a3763d3461ad1174bed0806d9f98ba2265b7e2bb617756bbe50b98d4da",

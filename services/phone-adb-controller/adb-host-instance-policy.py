@@ -125,7 +125,7 @@ def adb_environment(environment):
             if k in ('HOME', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TZ')}
 
 
-def verifier_context(policy, config):
+def verifier_context(policy, config, *, registered_epoch=False):
     row = read_instance_policy(config, policy)
     doc, registry_sha = registry()
     verifier = doc['startup_verifier']
@@ -136,10 +136,11 @@ def verifier_context(policy, config):
          and stat.S_ISREG(node_info.st_mode) and not node_info.st_mode & 0o022 and os.access(node['path'], os.X_OK)
          and sha(Path(node['path']).read_bytes()) == node['sha256'], 'VERIFIER_BINARY')
     token = os.environ.get('BRAIN_INTERNAL_TOKEN')
-    need(isinstance(token, str) and token and token.strip() == token
-         and not any(c in token for c in ('\r', '\n', '\x00')), 'CREDENTIAL_REQUIRED')
     env = {k: v for k, v in os.environ.items() if k in ('HOME', 'PATH', 'LANG', 'TMPDIR')}
-    env['BRAIN_INTERNAL_TOKEN'] = token
+    if token is not None or not registered_epoch:
+        need(isinstance(token, str) and token and token.strip() == token
+             and not any(c in token for c in ('\r', '\n', '\x00')), 'CREDENTIAL_REQUIRED')
+        env['BRAIN_INTERNAL_TOKEN'] = token
     return {'row': row, 'registry_sha256': registry_sha, 'manifest': manifest,
             'node': node, 'module': str(HERE / verifier['module']), 'env': env,
             'policy_sha256': sha(read_file(Path(config), private=True))}
@@ -462,8 +463,17 @@ def authorize_epoch(policy, serial, run_dir, runner=subprocess.run):
     doc, _ = registry()
     rows = [r for r in doc['instances'] if r['kind'] == 'managed' and r['instance_id'] == policy.get('instance_id')]
     need(len(rows) == 1, 'EPOCH_INSTANCE')
-    c = verifier_context(policy, rows[0]['policy_path'])
-    answer = verifier_answer(c, ['verify-epoch', '--run-dir', run_dir], runner)
+    arguments = ['verify-epoch', '--run-dir', run_dir]
+    registered = False
+    if 'BRAIN_INTERNAL_TOKEN' not in os.environ:
+        _, frozen = verifier_run(arguments)
+        registered = (isinstance(frozen, dict) and isinstance(frozen.get('foundation_worker'), dict)
+                      and isinstance(frozen.get('files'), dict) and 'registered-activity-binding.json' in frozen['files'])
+    c = verifier_context(policy, rows[0]['policy_path'], registered_epoch=registered)
+    answer = verifier_answer(c, arguments, runner)
+    if registered:
+        identity = frozen['foundation_worker']
+        need(all(answer.get(k) == identity.get(k) for k in ('task_id', 'run_id')), 'EPOCH_AUTHORITY')
     keys = {'protocol', 'authorized', 'epoch_id', 'task_id', 'run_id', 'source_commit', 'instance_id',
             'endpoint', 'serial', 'old_route_absent', 'original_execution_stopped', 'android_internal'}
     if 'adb_serial' in answer:

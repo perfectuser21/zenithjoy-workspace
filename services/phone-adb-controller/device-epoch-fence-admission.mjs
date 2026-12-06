@@ -1,7 +1,7 @@
 // 新schema2每个phone IO的唯一fresh fence准入；不继承maintenance中央owner。
 import {join,dirname,resolve,basename} from 'node:path';import {userInfo} from 'node:os';import {fileURLToPath} from 'node:url';
 import {lstatSync,readdirSync,realpathSync,mkdirSync,constants,openSync,fstatSync,readFileSync,writeSync,fsyncSync,closeSync} from 'node:fs';import {randomUUID,createHash} from 'node:crypto';import {execFileSync,spawnSync} from 'node:child_process';
-import {readBrain,reviewSource} from './device-epoch-fence-review.mjs';
+import {readBrain,reviewSource,registeredEpochBrainReader} from './device-epoch-fence-review.mjs';
 import {admissionFailure,epochErrorCode,projectEpochDiagnostic} from './epoch-admission-diagnostic.mjs';
 import {bytes,recordBytes,readPrivatePolicy,validateEpochRecord,freezeFenceReference,epochTransportSerial,isYueshengCleanEpoch,readYueshengEpochCompletion,isCloudExistingEpoch,readCloudExistingEpochCompletion,yueshengRetiredEndpoint} from './device-epoch-fence-reference.mjs';
 export {freezeFenceReference};
@@ -12,7 +12,7 @@ import {epochSourceCompatibilityReference,epochCompatibilityRecordScope,verifyEp
 import {hostOperation,parseDeviceInventory,readDaemonBindingFromHelper} from './device-epoch-fence-transport.mjs';
 import {runDiagnostic,readDiagnosticProof} from './device-epoch-fence-diagnostics.mjs';
 import {openFastAdbDaemonObservation} from './fast-adb-daemon-observation.mjs';
-import {privateDirectory} from './device-epoch-fence-files.mjs';
+import {privateDirectory,registeredHostBinding,readRegisteredHostProof} from './device-epoch-fence-files.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,sha=b=>createHash('sha256').update(b).digest('hex');
 const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});},same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope??f.outreach_phone_scope,identity=f=>f.standalone_skill??f.public_domain??f.foundation_worker;
 function preserveVerifierDiagnostic(runDir,frozen,error){
@@ -96,43 +96,10 @@ export function businessAuthorityProjection(value){
 const deployedObservation=(gate,releaseId,observationId)=>gate?.deployed===true
  &&gate.release_id===releaseId&&gate.current_observation_id===observationId;
 
-export const registeredHostBinding='registered-activity-binding.json';
+export {registeredHostBinding};
 const hasRegisteredHost=files=>Object.hasOwn(files??{},registeredHostBinding);
 
-function readRegisteredHostProof({root,manifest,manifestBytes,identity,spec,files}){
- const {task_id,run_id,company,machine_id}=identity;
- const {profile,run}=manifest,registration=profile.registered_activity;
- need(registration&&files?.['manifest.json']===sha(manifestBytes),'EPOCH_FOUNDATION_HOST');
- const bindingBytes=recordBytes(join(root,registeredHostBinding)),bindingSha=sha(bindingBytes);
- need(files?.[registeredHostBinding]===bindingSha,'EPOCH_FOUNDATION_HOST');
- const {authority,binding}=JSON.parse(bindingBytes);
- need(typeof registration.resource_scope==='string'&&registration.resource_scope.length>0
-  &&authority?.machine_id===machine_id&&authority.resource_scope===registration.resource_scope
-  &&typeof authority.file==='string'&&resolve(authority.file)===authority.file
-  &&typeof authority.binding_key==='string'&&authority.binding_key.length>0&&authority.binding_key===run.input.binding_key
-  &&binding?.task_id===task_id&&binding.run_id===run_id&&binding.run_directory===root
-  &&binding.workflow===run.contract?.workflow&&same(binding.kernel_run,run)
-  &&same(binding.business,run.input.business),'EPOCH_FOUNDATION_HOST');
- const configMode=()=>lstatSync(authority.file).mode&0o077;
- need(configMode()===0,'EPOCH_FOUNDATION_HOST');
- const configBytes=bytes(authority.file);
- need(configMode()===0&&sha(configBytes)===authority.sha256,'EPOCH_FOUNDATION_HOST');
- const config=JSON.parse(configBytes);
- const resource=Object.hasOwn(config.bindings??{},authority.binding_key)?config.bindings[authority.binding_key]:null;
- const context=resource?.context,epoch=spec.policy_binding?.epoch_fence;
- need(config.machine_id===machine_id&&Array.isArray(resource?.allowed_workflows)
-  &&resource.allowed_workflows.includes(authority.resource_scope)
-  &&context?.transport==='local'&&context.company_id===company?.company_id&&context.tenant_id===company?.tenant_id
-  &&context.profile===spec.profile&&context.serial===spec.serial&&context.account===spec.expected_account
-  &&context.adb_host_config===spec.policy_binding?.policy_path
-  &&context.adb_host_config_sha256===spec.policy_binding?.policy_sha256
-  &&uuid.test(epoch?.epoch_id??'')&&/^[a-f0-9]{64}$/.test(epoch.sha256??'')
-  &&context.adb_epoch?.epoch_id===epoch.epoch_id
-  &&context.adb_epoch?.record_sha256===epoch.sha256,'EPOCH_FOUNDATION_HOST');
- return {task_id,run_id,local_owner:'registered-'+run_id,binding_sha256:bindingSha};
-}
-
-export function readFoundationHostProof({runDirectory,identity,spec,files}){
+export function readFoundationHostProof({runDirectory,identity,spec,files,onRegisteredBrainFile}){
  const {task_id,run_id,company}=identity;
  need(uuid.test(task_id??'')&&uuid.test(run_id??'')&&basename(runDirectory)===run_id,'EPOCH_FOUNDATION_HOST');
  const root=privateDirectory(runDirectory),bundle=privateDirectory(join(root,'bundle'));
@@ -142,7 +109,7 @@ export function readFoundationHostProof({runDirectory,identity,spec,files}){
   &&run.definition_sha256===identity.definition_sha256&&run.runtime_revision===identity.runtime_revision
   &&profile?.cwd===bundle,'EPOCH_FOUNDATION_HOST');
  if(Object.hasOwn(profile,'registered_activity')||hasRegisteredHost(files))
-  return readRegisteredHostProof({root,manifest,manifestBytes,identity,spec,files});
+  return readRegisteredHostProof({root,manifest,manifestBytes,identity,spec,files,onRegisteredBrainFile});
  const workflow=profile.leadgen?.workflow;
  need(/^[0-9]{3}$/.test(workflow??''),'EPOCH_FOUNDATION_HOST');
  const host=privateDirectory(join(privateDirectory(join(bundle,'.leadgen-run')),'host'));
@@ -363,34 +330,37 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  stage='policy';const policyRaw=readPrivatePolicy(spec.policy_binding.policy_path);need(same(JSON.parse(policyRaw),spec.policy)&&spec.policy_binding.policy_path===record.new_route.policy_path,'EPOCH_POLICY_PATH');
  stage='scope';const p=identity(frozen);need(p&&env.WF_BRAIN_TASK_ID===p.task_id&&env.WFR_RUN_ID===p.run_id&&env.SERIAL===spec.serial,'EPOCH_ENV_BINDING');
  const standaloneHost=frozen.standalone_skill?readStandaloneHostProof({frozen,runDirectory:env.WFR_RUN_DIR}):null;
+ let read=readBrain;
+ const onRegisteredBrainFile=process.env.BRAIN_INTERNAL_TOKEN===undefined
+  ?file=>{read=registeredEpochBrainReader(file);}:undefined;
  const readFoundationHost=frozen.foundation_worker?
-  ()=>readFoundationHostProof({runDirectory:env.WFR_RUN_DIR,identity:p,spec,files:frozen.files}):null;
+  ()=>readFoundationHostProof({runDirectory:env.WFR_RUN_DIR,identity:p,spec,files:frozen.files,onRegisteredBrainFile}):null;
  const foundationHost=readFoundationHost?.();
  const compatibilityRef=epochSourceCompatibilityReference(frozen);
  const transportSerial=epochTransportSerial(record.resource);
  const cloudSuccessor=isCloudEpochSourceCompatibility(compatibilityRef);
  const readBusiness=async()=>{
-  if(cloudSuccessor)return readCloud101BusinessFacts({frozen,record,readBudget});
+  if(cloudSuccessor)return readCloud101BusinessFacts({frozen,record,readBudget,read});
   const readReleaseGate=id=>{
    need(uuid.test(id??''),'EPOCH_CLEAN_AUTHORITY');
-   return readBrain('/api/brain/releases/'+id+'/gate',readBudget);
+   return read('/api/brain/releases/'+id+'/gate',readBudget);
   };
   const [tv,definition,reconciliation,locks,review,original,workflowReleaseGate,routeReleaseGate,verifierReleaseGate,verifierReply]=await Promise.all([
-   readBrain('/api/brain/tasks/'+p.task_id,readBudget),readBrain('/api/brain/runs/'+p.run_id+'/definition',readBudget),
-   readBrain('/api/brain/runs/'+p.run_id+'/reconciliation',readBudget),readBrain('/api/brain/device-locks',readBudget),
-   compatibilityRef?readBrain('/api/brain/tasks/'+compatibilityRef.review_task_id,readBudget):undefined,
-   cloud?readBrain('/api/brain/tasks/'+record.original.task_id,readBudget):undefined,
+   read('/api/brain/tasks/'+p.task_id,readBudget),read('/api/brain/runs/'+p.run_id+'/definition',readBudget),
+   read('/api/brain/runs/'+p.run_id+'/reconciliation',readBudget),read('/api/brain/device-locks',readBudget),
+   compatibilityRef?read('/api/brain/tasks/'+compatibilityRef.review_task_id,readBudget):undefined,
+   cloud?read('/api/brain/tasks/'+record.original.task_id,readBudget):undefined,
    foundationHost?readReleaseGate(frozen.release?.id):undefined,
    foundationHost?readReleaseGate(record.migration?.release_id):undefined,
    foundationHost&&p.verifier_release?readReleaseGate(p.verifier_release.release_id):undefined,
-   foundationHost&&p.verifier_release?readBrain('/api/brain/releases/'+p.verifier_release.release_id,readBudget):undefined,
+   foundationHost&&p.verifier_release?read('/api/brain/releases/'+p.verifier_release.release_id,readBudget):undefined,
   ]);
   const rows=locks.locks?.filter(r=>r.device_name===spec.serial);need(locks.success===true&&rows?.length===1,'EPOCH_CENTRAL_INVENTORY');
   const compatibilityReview=review?.task??review;let compatibilityDevelopment;
   if(compatibilityRef){
    const developmentId=compatibilityReview?.payload?.development_task_id;
    need(uuid.test(developmentId||'')&&developmentId!==p.task_id,'EPOCH_SOURCE_COMPATIBILITY');
-   const dev=await readBrain('/api/brain/tasks/'+developmentId,readBudget);compatibilityDevelopment=dev.task??dev;
+   const dev=await read('/api/brain/tasks/'+developmentId,readBudget);compatibilityDevelopment=dev.task??dev;
   }
   return {task:tv.task??tv,binding:definition.binding,links:reconciliation.links,taskRun:reconciliation.task_run,central:rows[0],
    ...(compatibilityRef?{compatibilityReview,compatibilityDevelopment}:{}),...(cloud?{originalTask:original?.task??original}:{}),
