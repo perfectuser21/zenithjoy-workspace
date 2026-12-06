@@ -3,21 +3,21 @@ import {isDeepStrictEqual} from 'node:util';
 import {hash,need,historyRows,original} from './douyin-observation.mjs';
 import metrics from '../discovery-metrics.js';
 
-async function observe(ctx,name,action){
+export async function observe(ctx,name,action){
   const {readVisualObservation}=await import('./visual-observation.mjs');
   const img=await original(ctx,name,'png');
-  const fact=readVisualObservation({binding:ctx.binding,activityKey:ctx.activityKey,actionName:action});
+  const fact=await (ctx.readVisual??readVisualObservation)({binding:ctx.binding,activityKey:ctx.activityKey,actionName:action});
   need(fact.image_action===name&&fact.image_sha256===img.sha256&&fact.verifier?.role==='checker'
     &&fact.profile===img.profile&&fact.serial===img.serial,'VISUAL_IMAGE_BINDING');
   return fact;
 }
-function pointInside(raw,point){
+export function pointInside(raw,point){
   const m=typeof raw==='string'&&raw.match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/);
   return !!m&&Number(point[0])>=Number(m[1])&&Number(point[0])<Number(m[3])
     &&Number(point[1])>=Number(m[2])&&Number(point[1])<Number(m[4]);
 }
 const urlPattern=/^https:\/\/(?:v\.douyin\.com\/[A-Za-z0-9_-]+\/?|www\.douyin\.com\/video\/\d{16,24})$/;
-export async function visualVideoLink(ctx,link){
+export async function visualVideoLink(ctx,link,{shareField='share_bounds',verifiedNavigation=new Set()}={}){
   const keys=['before','detail','share','panel','copy','field','paste','result'];
   need(link&&Object.keys(link).sort().join()===['observations',...keys].sort().join()
     &&link.observations&&Object.getPrototypeOf(link.observations)===Object.prototype,'VISUAL_LINK');
@@ -31,14 +31,14 @@ export async function visualVideoLink(ctx,link){
   const seed=await read(rows[old-2].action_name);
   const baseline=await read(link.before),source=await read(link.detail),sheet=await read(link.panel);
   const blank=await read(link.field),filled=await read(link.result);
-  need(pointInside(source.raw_object_fields.share_bounds,rows[share].args)&&pointInside(sheet.raw_object_fields.copy_bounds,rows[copy].args),'VISUAL_COPY');
+  need(pointInside(source.raw_object_fields[shareField],rows[share].args)&&pointInside(sheet.raw_object_fields.copy_bounds,rows[copy].args),'VISUAL_COPY');
   const quiet=new Set(['phone_back','phone_foreground','phone_screenshot','phone_open_app','phone_open_url','phone_record_start','phone_record_stop','phone_record_status','phone_record_audio','phone_record_frame']);
   for(const [from,to] of [[old,detail],[copy,field]]){
     for(let i=from+1;i<to;i++){
-      if(quiet.has(rows[i].kind))continue;
+      if(quiet.has(rows[i].kind)||from===old&&verifiedNavigation.has(rows[i].action_name))continue;
       need(rows[i].kind==='phone_tap'&&rows[i-1].kind==='phone_screenshot','VISUAL_CLIPBOARD_CHANGED');
       const anchor=await read(rows[i-1].action_name);
-      need(pointInside(anchor.raw_object_fields.search_bounds,rows[i].args),'VISUAL_CLIPBOARD_CHANGED');
+      need([anchor.raw_object_fields.search_bounds,anchor.raw_object_fields.search_open_bounds].some(b=>pointInside(b,rows[i].args)),'VISUAL_CLIPBOARD_CHANGED');
     }
   }
   const raw=filled.raw_object_fields.search_value,before=baseline.raw_object_fields.search_value;

@@ -85,7 +85,7 @@ export function readVisualObservation({binding,activityKey,actionName}){
   const fields=fieldsOf(input.fields);
   const file=path.join(directory,'receipt.json'),bytes=readLocalFile(file,limit),report=JSON.parse(bytes);
   const id={task_id:image.task_id,run_id:image.run_id,activity_key:activityKey,action_name:actionName,image_action:image.action_name,
-    image_sha256:image.sha256,profile:image.profile,serial:image.serial};
+    image_sha256:image.sha256,profile:image.profile,serial:image.serial,...(input.row_point?{row_point:input.row_point}:{})};
   need(isDeepStrictEqual(report.identity,id),'IDENTITY');
   validate(report.checker,image,fields,report.nonce);
   verifyOriginalReceipts(directory,report.checker,image);
@@ -99,10 +99,14 @@ export function createVisualTools({verify=verifyVisualFields}={}){
     need(kind==='visual_observe'&&binding.task_id===identity?.task_id&&binding.run_id===identity?.run_id,'IDENTITY');
     need(Number.isSafeInteger(binding.deadline_ms)&&binding.deadline_ms>Date.now(),'DEADLINE');
     need(Array.isArray(args)&&args.length===1&&typeof args[0]==='string'&&args[0].length<=1024,'INPUT');
-    const input=JSON.parse(args[0]);need(keys(input,['image_action','fields']),'INPUT');
+    const input=JSON.parse(args[0]);need(keys(input,['image_action','fields'])||keys(input,['image_action','fields','row_point']),'INPUT');
     const fields=fieldsOf(input.fields),image=original(binding,activityKey,name(input.image_action));
+    const rowPoint=input.row_point;
+    if(rowPoint!==undefined)need(fields.includes('comment_row_bounds')&&Array.isArray(rowPoint)&&rowPoint.length===2
+      &&rowPoint.every((v,i)=>Number.isInteger(v)&&v>=0&&v<image.bytes.readUInt32BE(i===0?16:20)),'ROW_POINT');
+    const selection=rowPoint?{row_point:rowPoint}:{};
     const directory=privateDirectory(path.join(root(binding,activityKey),name(actionName)),true);
-    publish(path.join(directory,'input.json'),{image_action:input.image_action,fields});
+    publish(path.join(directory,'input.json'),{image_action:input.image_action,fields,...selection});
     const result=path.join(directory,'receipt.json');
     const readback=()=>readVisualObservation({binding,activityKey,actionName});
     if(fs.existsSync(result))return readback();
@@ -110,11 +114,11 @@ export function createVisualTools({verify=verifyVisualFields}={}){
     durableFile(lock,nonce);
     try{
       if(fs.existsSync(result))return readback();
-      const checker=await verify({binding,callerIdentity:identity,activityKey,image,fields,nonce,directory});
+      const checker=await verify({binding,callerIdentity:identity,activityKey,image,fields,nonce,directory,rowPoint});
       validate(checker,image,fields,nonce);
       verifyOriginalReceipts(directory,checker,image);
       const proofIdentity={task_id:image.task_id,run_id:image.run_id,activity_key:activityKey,action_name:actionName,
-        image_action:input.image_action,image_sha256:image.sha256,profile:image.profile,serial:image.serial};
+        image_action:input.image_action,image_sha256:image.sha256,profile:image.profile,serial:image.serial,...selection};
       publish(result,{identity:proofIdentity,nonce,checker,image_source:image.image_source});return readback();
     }finally{fs.unlinkSync(lock);}
   }

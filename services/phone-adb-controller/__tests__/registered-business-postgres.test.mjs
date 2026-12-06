@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync,execFileSync} from 'node:child_process';
-import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,rmSync,realpathSync} from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {createVideoRows} from '../registered-activity/video-row-tools.mjs';
 
@@ -53,6 +53,37 @@ test('两个数据库会话争抢一台设备采集的视频，只有所属 run 
     assert.equal(await actual(),'处理中:'+owner);
     assert.equal((await call(owner,'video_release')).rows.length,1);
     assert.equal(await actual(),'待判定');
+    // 用新的 Task UUID 动态接单：不注册此次上游。验收后篡改业务行也不能领取。
+    const sourceTask=randomUUID(),metricsHash='b'.repeat(64),evidenceHash='e'.repeat(64);
+    const metrics={run:origin,run_id:origin,digest:metricsHash,evidence:{sha256:evidenceHash},
+      company_binding:{company_id:company,tenant_id:tenant,line_key:'yuesheng',run_id:origin,version:1}};
+    const delivered={video_id:video,video_url:'https://www.douyin.com/video/'+video,line_key:'yuesheng',discovery_metrics:metrics};
+    const accepted={task_id:sourceTask,run_id:origin,status:'completed',cleanup_status:'completed',business_pass:true,
+      receipts:[{scope:'activity',activity_key:'collect_videos',outputs:{Video:[delivered]},activities:[{key:'collect_videos',
+        validator_verdict:{verdict:'pass'},attempts:[{status:'completed',execution_stopped:true}]}]}]};
+    const canonical=JSON.stringify(accepted,(_k,v)=>v && Object.getPrototypeOf(v)===Object.prototype
+      ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+    const sha=createHash('sha256').update(canonical).digest('hex');
+    const sourceDoc={id:sourceTask,status:'completed',task_type:'workflow_dispatch',payload:{commander_protocol:'commander-foundation-v1'},
+      result:{foundation_runner:{task_id:sourceTask,run_id:origin,run:{task_id:sourceTask,run_id:origin,definition_sha256:metricsHash,
+        contract:{workflow:'douyin_video_discovery'},input:{run_tag:origin}}},foundation_result:accepted,
+        foundation_reconciliation:{status:'completed',run_id:origin,definition_sha256:metricsHash,dbos_status:'SUCCESS',
+          dbos_workflow_id:'commander-foundation:'+origin,verified_at:new Date().toISOString(),result_sha256:sha}}};
+    await pool.query('UPDATE zenithjoy.leadgen_videos SET discovery_metrics=$1 WHERE video_id=$2',[metrics,video]);
+    const next=randomUUID(),binding={...scope,workflow:'douyin_video_processing',task_id:randomUUID(),run_id:next,
+      business:{...scope.business,producer_key:sourceTask},run_directory:realpathSync(mkdtempSync(path.join(dir,'current-')))};
+    let reads=0;
+    const dynamic=createVideoRows({loadPool:async()=>new pg.Pool(cfg),readProducerTask:async id=>{
+      assert.equal(id,sourceTask);reads++;return sourceDoc;
+    }});
+    const operation=kind=>dynamic({binding,identity:binding,kind,args:[]});
+    assert.equal((await operation('video_read')).rows.length,1);
+    await pool.query("UPDATE zenithjoy.leadgen_videos SET discovery_metrics=jsonb_set(discovery_metrics,'{evidence,sha256}',to_jsonb($1::text)) WHERE video_id=$2",['0'.repeat(64),video]);
+    await assert.rejects(operation('video_claim'),/VIDEO_UNAVAILABLE/);assert.equal(await actual(),'待判定');
+    await pool.query('UPDATE zenithjoy.leadgen_videos SET discovery_metrics=$1 WHERE video_id=$2',[metrics,video]);
+    assert.equal((await operation('video_claim')).rows.length,1);assert.equal(await actual(),'处理中:'+next);
+    assert.equal((await operation('video_release')).rows.length,1);assert.equal(await actual(),'待判定');
+    assert.equal(reads,1);
   }finally{
     await pool?.end();
     if(started)command('pg_ctl',['-D',data,'-m','immediate','-w','stop']);

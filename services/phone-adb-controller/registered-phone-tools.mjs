@@ -105,7 +105,7 @@ export async function invokeCapability(request) {
   need(Array.isArray(args)&&args.every(x=>typeof x==='string'),'ARGS');
   const event={binding,activityKey,actionName,kind,args};
   const visual=binding.business?.observation_mode==='vision_only';
-  if(visual)need(!['phone_tree','phone_open_self','phone_open_pasted_profile'].includes(kind),'VISION_ONLY_TREE_FORBIDDEN');
+  if(visual)need(!['phone_tree','phone_open_self'].includes(kind),'VISION_ONLY_TREE_FORBIDDEN');
   return await serializePhone(binding,async()=>{
     if(kind==='phone_preflight')await preparePhoneEpoch(binding);
     const host=phoneHost(binding),eid=captureId(activityKey,actionName);
@@ -128,13 +128,22 @@ export async function invokeCapability(request) {
         const captured=path.join(host.evidenceRoot,reference+'.xml');
         need(digest(readLocalFile(captured,8*1024**2))===proof.sha256,'SELF_TAB_CAPTURE');
       }
-      if(kind==='phone_open_pasted_profile'){
+      if(kind==='phone_open_pasted_profile'&&visual){
+        need(args.length===2&&prior.at(-1)?.stage==='completed'&&prior.at(-1).kind==='phone_screenshot'
+          &&prior.at(-1).action_name===args[0]&&prior.at(-3)?.stage==='completed'&&prior.at(-3).kind==='phone_paste','PASTE_HISTORY');
+        const {readVisualObservation}=await import('./registered-activity/visual-observation.mjs');
+        const obs=readVisualObservation({binding,activityKey,actionName:args[1]});
+        const urls=obs.raw_object_fields.search_value?.match(/https?:\/\/[^\s]+/g);
+        need(obs.image_action===args[0]&&obs.image_sha256===prior.at(-1).artifact?.sha256
+          &&urls?.length===1&&/^https:\/\/v\.douyin\.com\/[A-Za-z0-9_-]+\/$/.test(urls[0]),'OBSERVED_URL');
+        reference=urls[0];
+      }else if(kind==='phone_open_pasted_profile'){
         need(args.length===1 && prior.at(-1)?.stage==='completed' && prior.at(-1)?.kind==='phone_tree' &&
           prior.at(-1)?.action_name===args[0] && prior.at(-3)?.stage==='completed' && prior.at(-3)?.kind==='phone_paste','PASTE_HISTORY');
         const {bytes}=readPhoneArtifact({binding,activityKey,actionName:args[0],format:'xml'});
         reference=pastedProfileLink(bytes);
       }
-      command=phoneCommand(kind,args,eid,reference);
+      command=phoneCommand(kind,visual&&kind==='phone_open_pasted_profile'?args.slice(0,1):args,eid,reference);
       if(kind==='phone_text'&&visual){
         const source=visionInput(binding,args,prior);
         readPhoneArtifact({binding,activityKey,actionName:source,format:'png'});

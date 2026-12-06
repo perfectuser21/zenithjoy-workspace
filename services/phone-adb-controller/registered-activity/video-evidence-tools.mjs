@@ -2,7 +2,8 @@
 import {fileURLToPath} from 'node:url';
 import {readPhoneActivityHistory,readPhoneArtifact} from '../registered-phone-evidence.mjs';
 import {readTranscription} from './asr-tools.mjs';
-import {activeScope,exact,videoScope} from './business-scope.mjs';
+import {resolveVideoSource} from './producer-handoff.mjs';
+import {activeScope,exact} from './business-scope.mjs';
 import {hash,need,original,nativeField,historyRows,verifyCopiedLink} from './douyin-observation.mjs';
 import {resolveCopiedShareLink} from '../resolve-copied-share-link.mjs';
 import metrics from '../discovery-metrics.js';
@@ -13,15 +14,16 @@ import own from '../own-accounts-lib.js';
 import committed from '../leadgen-committed-partial.js';
 import db from '../leadgen-db-lib.js';
 import {visualMetrics,visualVideoLink} from './visual-video-evidence.mjs';
-import {readCoverage} from './video-coverage.mjs';
+import {visualComment} from './visual-comment-evidence.mjs';
+import {qualificationSourceDuration,readCoverage} from './video-coverage.mjs';
 import {writeQualification} from './video-qualification-data.mjs';
 
 export const videoEvidenceKinds=Object.freeze(['video_commit','qualification_commit','comment_commit']);
 const ownConfig=fileURLToPath(new URL('../config/own-accounts.json',import.meta.url));
 const videoUrl=id=>'https://www.douyin.com/video/'+id;
 const act=(rows,name,kind)=>{const i=rows.findIndex(r=>r.action_name===name&&r.kind===kind);need(i>=0,'ACTION_SCOPE');return i;};
-async function videoLink(ctx,link){
-  const copy=ctx.visual?await visualVideoLink(ctx,link):await verifyCopiedLink({...ctx,link});
+async function videoLink(ctx,link,options){
+  const copy=ctx.visual?await visualVideoLink(ctx,link,options):await verifyCopiedLink({...ctx,link});
   let id=copy.url.match(/^https:\/\/www\.douyin\.com\/video\/(\d{16,24})$/)?.[1];
   if(!id){
     const result=await resolveCopiedShareLink(copy.url);
@@ -31,10 +33,10 @@ async function videoLink(ctx,link){
   need(/^\d{16,24}$/.test(id),'VIDEO_ID');
   return {...copy,id,video_url:videoUrl(id),detail_digest:copy.detail_digest??hash(copy.detail)};
 }
-function collection(ctx){
-  const {binding,c}=ctx,{videoId,origin,originId}=videoScope(binding),run=binding.run_id;
+async function collection(ctx){
+  const {binding,c}=ctx,{videoId,origin,originId,metricsDigest,evidenceDigest}=await resolveVideoSource(ctx),run=binding.run_id;
   const company={company_id:c.company_id,tenant_id:c.tenant_id,version:c.verification.policy_version,policy_id:c.verification.policy_id};
-  return {scope:{company,line:c.line,run_tag:run,source_run:origin,source_run_id:originId,limit:1,workflow_key:'douyin_video_processing'},
+  return {scope:{company,line:c.line,run_tag:run,source_run:origin,source_run_id:originId,metricsDigest,evidenceDigest,limit:1,workflow_key:'douyin_video_processing'},
     request:{line:c.line,run,source_run:null,committed_origin_run:origin,limit:1,video_id:videoId}};
 }
 // 同一轮的配额、业务更新、最终重新读取在同一事务内完成。
@@ -81,26 +83,28 @@ async function video(ctx){
   });
 }
 function boundedVideoRead(pool,scope,req){
+  const seal=scope.metricsDigest ? " AND discovery_metrics->>'digest'=$10 AND discovery_metrics->'evidence'->>'sha256'=$11 AND discovery_metrics->'company_binding'->>'run_id'=$8" : '';
   return pool.query(`SELECT video_id,video_url,title,judgment_status,judgment_config,transcript,harvest_batch,process_status
     FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND video_id=$2 AND harvest_batch=$3 AND process_status=$4
       AND discovery_metrics->>'run'=$5 AND discovery_metrics->'company_binding'->>'company_id'=$6
       AND discovery_metrics->'company_binding'->>'tenant_id'=$7 AND discovery_metrics->>'run_id'=$8
-      AND discovery_metrics->'company_binding'->>'version'=$9 AND discovery_metrics->'company_binding'->>'line_key'=$1 FOR UPDATE`,
-  [scope.line,req.video_id,req.run,'处理中:'+req.run,scope.source_run,scope.company.company_id,scope.company.tenant_id,scope.source_run_id,String(scope.company.version)]).then(({rows})=>{
+      AND discovery_metrics->'company_binding'->>'version'=$9 AND discovery_metrics->'company_binding'->>'line_key'=$1 ${seal} FOR UPDATE`,
+  [scope.line,req.video_id,req.run,'处理中:'+req.run,scope.source_run,scope.company.company_id,scope.company.tenant_id,scope.source_run_id,String(scope.company.version),...(scope.metricsDigest?[scope.metricsDigest,scope.evidenceDigest]:[])]).then(({rows})=>{
     need(rows.length===1&&rows[0].video_url===videoUrl(req.video_id),'VIDEO_OWNERSHIP');return rows[0];
   });
 }
 async function qualification(ctx){
   const {input,binding,activityKey}=ctx;
   exact(input,['audio_action','transcript_action','video_before','video_after','frame_action','coverage','verdict','reason','quote','policy_quote']);
-  const {scope,request}=collection(ctx),rows=historyRows(ctx),id=request.video_id;
+  const {scope,request}=await collection(ctx),rows=historyRows(ctx),id=request.video_id;
+  const sourceDuration=qualificationSourceDuration(binding.business,id);
   const before=await videoLink(ctx,input.video_before),after=await videoLink(ctx,input.video_after);
   need(before.id===id&&after.id===id,'RECORDING_VIDEO_MISMATCH');
   const frame=await original(ctx,input.frame_action,'png');
   const audio=await original(ctx,input.audio_action,'wav');
   const trans=readTranscription({binding,activityKey,actionName:input.transcript_action});
   need(trans.audio_action===input.audio_action&&trans.audio_sha256===audio.sha256
-    &&trans.duration_seconds>=binding.business.qualification_coverage_seconds,'RECORDING_COVERAGE');
+    &&trans.duration_seconds>=sourceDuration,'RECORDING_COVERAGE');
   const audioIndex=act(rows,input.audio_action,'phone_record_audio'),frameIndex=act(rows,input.frame_action,'phone_screenshot');
   const start=act(rows,rows[audioIndex].args[0],'phone_record_start');
   const stop=rows.findIndex((r,i)=>i>start&&i<audioIndex&&r.kind==='phone_record_stop'&&r.args[0]===rows[start].action_name);
@@ -117,8 +121,8 @@ async function qualification(ctx){
   const {readPhoneRecording}=await import('../registered-phone-recording.mjs');
   const recording=await readPhoneRecording({binding,activityKey,startAction:rows[start].action_name,stopAction:rows[stop].action_name});
   need(typeof recording.media_sha256==='string'&&/^[a-f0-9]{64}$/.test(recording.media_sha256)&&recording.audio
-    &&Number.isFinite(recording.duration_seconds)&&recording.duration_seconds>=binding.business.qualification_coverage_seconds,'ORIGINAL_RECORDING');
-  const coverage=await readCoverage(ctx,rows,recording);
+    &&Number.isFinite(recording.duration_seconds)&&recording.duration_seconds>=sourceDuration,'ORIGINAL_RECORDING');
+  const coverage=await readCoverage(ctx,rows,recording,sourceDuration);
   const proof={coverage,record_start_action:rows[start].action_name,record_stop_action:rows[stop].action_name,recording,
     audio_action:input.audio_action,transcript_action:input.transcript_action,frame_action:input.frame_action,
     audio_sha256:audio.sha256,transcript_sha256:hash(trans.text),duration_seconds:trans.duration_seconds,provider_receipt_sha256:trans.provider_receipt_sha256,
@@ -134,12 +138,8 @@ async function qualification(ctx){
     return {...result,prior_state,written_state,proof:{...proof,proof_sha256}};
   });
 }
-async function comment(ctx){
-  const {input,binding,c}=ctx;
-  exact(input,['panel_action','profile_action','profile_link','reopen_action','reopened_profile_action','returned_action','video_link','nickname','body']);
-  need(typeof input.nickname==='string'&&input.nickname.trim()&&input.nickname.length<=200&&typeof input.body==='string'
-    &&input.body.trim()&&input.body.length<=8192,'COMMENT_SELECTION');
-  const {request,scope}=collection(ctx),rows=historyRows(ctx),id=request.video_id;
+async function xmlComment(ctx,rows,id){
+  const {input}=ctx;
   const panel=await original(ctx,input.panel_action),profile=await original(ctx,input.profile_action),returned=await original(ctx,input.returned_action);
   const rowIn=xml=>{
     const found=native.parseNativeCommentXml(xml).rows.filter(r=>!r.author&&r.nickname===input.nickname&&r.body===input.body);
@@ -180,6 +180,16 @@ async function comment(ctx){
   need(current.id===id&&current.detail_sequence>rows[restoredIndex].sequence,'COMMENT_RETURN_VIDEO');
   const leave=rows.filter(r=>r.sequence>rows[restoredIndex].sequence&&r.sequence<current.detail_sequence);
   need(leave.every(r=>passive.has(r.kind))&&leave.filter(r=>r.kind==='phone_back').length===1,'COMMENT_RETURN_STACK');
+  return {uid,row,restored,card,current,first,profile,returned};
+}
+async function comment(ctx){
+  const {input,binding,c}=ctx;
+  exact(input,['panel_action','profile_action','profile_link','reopen_action','reopened_profile_action','returned_action','video_link','nickname','body',...(ctx.visual?['observations']:[])]);
+  need(typeof input.nickname==='string'&&input.nickname.trim()&&input.nickname.length<=200&&typeof input.body==='string'
+    &&input.body.trim()&&input.body.length<=8192,'COMMENT_SELECTION');
+  const {request,scope}=await collection(ctx),rows=historyRows(ctx),id=request.video_id;
+  const observed=ctx.visual?await visualComment(ctx,rows,id,videoLink):await xmlComment(ctx,rows,id);
+  const {uid,row,restored,card,current,first,profile,returned}=observed;
   const businessLimit=binding.business.comment_limit;
   need(Number.isSafeInteger(businessLimit)&&businessLimit>0&&businessLimit<=100,'COMMENT_LIMIT');
   const excluded=own.loadOwnAccounts(ownConfig);
@@ -199,33 +209,39 @@ async function comment(ctx){
     const stem=request.run+'-v'+id+'-collection',ordinal=rows[first].sequence;
     const target={line_key:c.line,run:request.run,source_run:null,profile:c.profile,video_id:id,video_url:video.video_url,douyin_id:uid,nickname:row.nickname,
       comment_body_sha256:hash(row.body),comment_encoding:'canonical',profile_eid:stem+'-person'+ordinal+'-t1',video_identity_eid:stem+'-after-card'+ordinal};
-    const fingerprint=hash(JSON.stringify([request.run,id,uid,row.body,hash(profile),hash(returned),card.url]));
-    const receipt_id=[fingerprint.slice(0,8),fingerprint.slice(8,12),'4'+fingerprint.slice(13,16),'8'+fingerprint.slice(17,20),fingerprint.slice(20,32)].join('-');
-    const raw={profile,returned},recipient={version:1,receipt_id,status:'verified',scope:target,company_binding:account,
-      raw,sha256:{profile:hash(profile),returned:hash(returned)},video_identity:{verified:true,content_type:'video',expected_video_id:id,observed_video_id:current.id,
-        evidence_id:target.video_identity_eid},observed_at:current.observed_at,registered_actions:{...input,profile_sha256:hash(profile),reopened_sha256:hash(await original(ctx,input.reopened_profile_action))}};
-    native.validateEvidence(recipient,{...target,comment_body:row.body},{companyBinding:account});
+    let recipient;
+    if(ctx.visual){
+      recipient=observed.recipient(account,target);
+    }else{
+      const fingerprint=hash(JSON.stringify([request.run,id,uid,row.body,hash(profile),hash(returned),card.url]));
+      const receipt_id=[fingerprint.slice(0,8),fingerprint.slice(8,12),'4'+fingerprint.slice(13,16),'8'+fingerprint.slice(17,20),fingerprint.slice(20,32)].join('-');
+      const raw={profile,returned};recipient={version:1,receipt_id,status:'verified',scope:target,company_binding:account,
+        raw,sha256:{profile:hash(profile),returned:hash(returned)},video_identity:{verified:true,content_type:'video',expected_video_id:id,observed_video_id:current.id,
+          evidence_id:target.video_identity_eid},observed_at:current.observed_at,registered_actions:{...input,profile_sha256:hash(profile),reopened_sha256:hash(await original(ctx,input.reopened_profile_action))}};
+    }
+    const receiptId=recipient.receipt_id;
+    native.validateEvidence(recipient,{...target,comment_body:row.body,profile_url:card.url},{companyBinding:account});
     const record={nickname:row.nickname,douyinId:uid,commentBody:row.body,commentTime:restored.time,region:restored.region,
       profileUrl:card.url,sourceVideo:video.title,sourceVideoUrl:video.video_url,recipientEvidence:recipient};
     const prepared=await committed.prepareNewCommentMetadata(record,video,{lineKey:c.line,run:request.run,binding:account});
     const write=await db.upsertComment(pool,{...prepared,lineKey:c.line,harvestBatch:request.run});
     const matches=(await pool.query("SELECT id,recipient_evidence FROM zenithjoy.leadgen_comments WHERE line_key=$1 AND dedup_key=$2 AND harvest_batch=$3 AND source_video_url=$4 AND douyin_id=$5 AND comment_body=$6 AND profile_url=$7",
       [c.line,write.dedupKey,request.run,video.video_url,uid,row.body,card.url])).rows;
-    need(matches.length===1&&matches[0].recipient_evidence?.receipt_id===receipt_id,'COMMENT_READBACK');
+    need(matches.length===1&&matches[0].recipient_evidence?.receipt_id===receiptId,'COMMENT_READBACK');
     const readback=await committed.certificationReadback(pool,{...request,comment_id:matches[0].id},{lineKey:c.line});
     need(readback.verified&&readback.video_id===id&&readback.douyin_id===uid,'COMMENT_READBACK');
     return {verified:true,comment_id:readback.id,video_id:id,profile_url:card.url,recipient_evidence_sha256:committed.metadataSnapshotHash(matches[0].recipient_evidence),write,readback};
   });
 }
-export function createVideoEvidence({readArtifact=readPhoneArtifact,readHistory=readPhoneActivityHistory}={}){
+export function createVideoEvidence({readArtifact=readPhoneArtifact,readHistory=readPhoneActivityHistory,readVisual,readRecipientKey}={}){
  return async function invoke(request){
   const handlers={video_commit:video,qualification_commit:qualification,comment_commit:comment};
   need(Object.hasOwn(handlers,request.kind),'CAPABILITY');
   const c=activeScope(request);
   const visual=request.binding.business?.observation_mode==='vision_only';
-  need(!visual||request.kind!=='comment_commit','VISUAL_COMMENT_IDENTITY_CERTIFICATION_REQUIRED');
+
   const {binding,activityKey}=request;
-  const ctx={...request,c,visual,readArtifact,history:readHistory({binding,activityKey})};
+  const ctx={...request,c,visual,readArtifact,readVisual,readRecipientKey,history:readHistory({binding,activityKey})};
   return handlers[request.kind](ctx);
  };
 }

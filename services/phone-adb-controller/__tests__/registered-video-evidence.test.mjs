@@ -109,7 +109,8 @@ test('真实隔离PG：从101动作原件保存、按冻结公司和run读回；
    await exerciseCommentCommit({scoped,binding,run2,id,snap,origin:run});
  }finally{try{if(created)await client.query('DROP SCHEMA '+schema+' CASCADE');}finally{client.release();await pool.end();}}
 });
-import {validatePlaybackCycle} from '../registered-activity/video-coverage.mjs';
+import {qualificationSourceDuration,validatePlaybackCycle} from '../registered-activity/video-coverage.mjs';
+const historicalCoverage=JSON.parse(readFileSync(new URL('./fixtures/foundation-normalized-input.json',import.meta.url))).normalized_input.business;
 test('A–E完整周期要求按PTS排序的原生计时、可见正文和末尾或回放',()=>{
  const frames=['00:00','00:01','00:05','00:09','00:00'].map((playback_elapsed,i)=>({
    label:'ABCDE'[i],pts_seconds:i*3,playback_total:'00:10',playback_elapsed,frame_observation:i===2?'画面出现白板':null}));
@@ -117,6 +118,62 @@ test('A–E完整周期要求按PTS排序的原生计时、可见正文和末尾
  for(const [i,change] of [[4,{playback_elapsed:'00:08'}],[0,{playback_elapsed:'00:03'}],[3,{playback_total:null}],[4,{pts_seconds:0}]]){
    const bad=structuredClone(frames);Object.assign(bad[i],change);assert.throws(()=>validatePlaybackCycle(bad));
  }
+});
+
+test('历史冻结的 102 来源时长与五帧实际总时长须一致',()=>{
+ const [videoId]=historicalCoverage.scope.video_ids;
+ const seconds=qualificationSourceDuration(historicalCoverage,videoId);
+ assert.equal(historicalCoverage.qualification_coverage_seconds,undefined);
+ assert.equal(seconds,35);
+ assert.equal(qualificationSourceDuration({...historicalCoverage,qualification_coverage_seconds:seconds},videoId),seconds);
+ const frames=['00:00','00:01','00:18','00:34','00:00'].map((playback_elapsed,i)=>({
+   label:'ABCDE'[i],pts_seconds:i*9,playback_total:'00:35',playback_elapsed,frame_observation:i===2?'原视频显示白板':null}));
+ assert.doesNotThrow(()=>validatePlaybackCycle(frames,seconds));
+ assert.throws(()=>validatePlaybackCycle(frames,10),/COVERAGE_SOURCE_DURATION/);
+});
+
+test('拒绝空范围、非本 VID、虚填时长和冲突的现代覆盖字段',()=>{
+ const [videoId]=historicalCoverage.scope.video_ids;
+ const alteredCoverage=change=>{
+   const business=structuredClone(historicalCoverage);
+   Object.assign(business.scope.qualification_input.coverage,change);
+   return business;
+ };
+ for(const bad of [
+   {},{scope:{qualification_input:{}}},alteredCoverage({kind:'preview'}),
+   ...[null,undefined,0,-1,NaN,Infinity,301,'35'].map(source_duration_display_seconds=>alteredCoverage({source_duration_display_seconds})),
+   alteredCoverage({capture_max_seconds:34}),alteredCoverage({max_capture_sessions:2}),
+   alteredCoverage({max_asr_calls:2}),alteredCoverage({max_judge_primary_calls:2}),
+ ]){
+   assert.throws(()=>qualificationSourceDuration(bad,videoId),/COVERAGE_INPUT/);
+ }
+ assert.throws(()=>qualificationSourceDuration(historicalCoverage,canonical.split('/').at(-1)),/COVERAGE_INPUT/);
+ for(const qualification_coverage_seconds of [null,undefined,10,36,'35']){
+   assert.throws(()=>qualificationSourceDuration({...historicalCoverage,qualification_coverage_seconds},videoId),/COVERAGE_DURATION_CONFLICT/);
+ }
+});
+
+test('qualification_commit 用历史业务输入进入原件核验，空或冲突输入在任何原件读写前停止',async()=>{
+ const initial=fixture(),activityKey='qualification';
+ const identity={task_id:randomUUID(),run_id:randomUUID()};
+ const active={...identity,deadline_ms:Date.now()+60000,resource:{
+   producers:{approved:{run_tag:'upstream',run_id:randomUUID()}},
+   context:{...initial.binding.resource.context,line:'jinuo',company_id:randomUUID(),tenant_id:randomUUID(),
+     verification:{policy_version:1,policy_id:'historical'}}}};
+ let reads=0;
+ const execute=createVideoEvidence({readHistory:()=>initial.history.map(event=>({...event,...identity,activity_key:activityKey})),
+   readArtifact:()=>{reads++;throw Error('first-original');}});
+ const call=business=>execute({binding:{...active,business},kind:'qualification_commit',activityKey,identity,input:{
+   audio_action:'audio',transcript_action:'transcript',video_before:initial.link,video_after:initial.link,
+   frame_action:'frame',coverage:[],verdict:'matched',reason:'reason',quote:'quote',policy_quote:'policy'},
+   pool:{connect:()=>assert.fail('前置核验失败不得写库')}});
+ const empty=structuredClone(historicalCoverage);
+ empty.scope.qualification_input={};
+ await assert.rejects(call(empty),/COVERAGE_INPUT/);
+ await assert.rejects(call({...historicalCoverage,qualification_coverage_seconds:10}),/COVERAGE_DURATION_CONFLICT/);
+ assert.equal(reads,0);
+ await assert.rejects(call(historicalCoverage),/first-original/);
+ assert.equal(reads,1);
 });
 
 import {nativeField} from '../registered-activity/douyin-observation.mjs';

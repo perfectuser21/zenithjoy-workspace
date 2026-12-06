@@ -9,7 +9,7 @@ async function qualifyRecipient(comment,snapshot,{httpPost=(url,body,key)=>defau
  let parsed;
  try{
   if(companyBinding&&(companyBinding.company_id!==snapshot?.company_id||companyBinding.tenant_id!==snapshot?.tenant_id))throw Error('RECIPIENT_COMPANY_SCOPE_INVALID');
-  parsed=verifyRecipient(comment.recipient_evidence,{line_key:comment.line_key,run:comment.harvest_batch,douyin_id:comment.douyin_id,nickname:comment.nickname,video_url:comment.source_video_url,comment_body:comment.comment_body,comment_body_sha256:hash(comment.comment_body)},{companyBinding});}
+  parsed=verifyRecipient(comment.recipient_evidence,{line_key:comment.line_key,run:comment.harvest_batch,douyin_id:comment.douyin_id,nickname:comment.nickname,video_url:comment.source_video_url,profile_url:comment.profile_url,comment_body:comment.comment_body,comment_body_sha256:hash(comment.comment_body)},{companyBinding});}
  catch {return {...model,status:'unknown',reason:'native_profile_proof_missing_or_invalid'};}
  const rules=snapshot?.runtime_config?.comment_scoring;
  try{configTargetProfile(snapshot,'103');if(!Array.isArray(rules.audiences)||!rules.audiences.length)throw Error('audiences');}
@@ -34,7 +34,7 @@ async function qualifyRecipientFromScore(comment,snapshot,{companyBinding,verify
  try{
   if(companyBinding&&(companyBinding.company_id!==snapshot?.company_id||companyBinding.tenant_id!==snapshot?.tenant_id))throw Error('scope');
   verifyRecipient(comment.recipient_evidence,{line_key:comment.line_key,run:comment.harvest_batch,
-    douyin_id:comment.douyin_id,nickname:comment.nickname,video_url:comment.source_video_url,
+    douyin_id:comment.douyin_id,nickname:comment.nickname,video_url:comment.source_video_url,profile_url:comment.profile_url,
     comment_body:comment.comment_body,comment_body_sha256:hash(comment.comment_body)},{companyBinding});
  }catch{return {...base,status:'unknown',reason:'native_profile_proof_missing_or_invalid'};}
  const stored=require('./leadgen-policy-review.js');

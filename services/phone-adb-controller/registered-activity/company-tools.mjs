@@ -5,6 +5,10 @@ import {readBusinessRows} from './business-facts.mjs';
 async function companySnapshot(pool,binding,deps) {
   const c=binding.resource.context;
   const device=c.profile && c.serial && c.serial!=='none'?{device_binding:{profile:c.profile,device_serial:c.serial}}:{};
+  if(binding.business?.observation_mode==='vision_only'&&binding.business?.producer_key&&binding.business?.scope?.video_ids){
+    const {recipientKey}=await import('./visual-recipient-key.mjs');
+    device.visual_recipient_public_key=recipientKey(binding,{create:true}).publicKey;
+  }
   const snap=await deps.freeze(pool,{lineHint:c.line,runId:binding.run_id,sourceRun:null,taskInputs:device});
   need(snap.company_id===c.company_id && snap.tenant_id===c.tenant_id && snap.version===c.verification.policy_version
     && snap.policy_id===c.verification.policy_id && snap.runtime_config?.routing?.line_key===c.line,'SNAPSHOT_CHANGED');

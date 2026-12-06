@@ -13088,3 +13088,21 @@ tests:
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "四条正式 Workflow 的契约、权限及方法映射"
+
+  - id: phone-registered-producer-handoff
+    path: services/phone-adb-controller/__tests__/registered-producer-handoff.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "按上游任务及其入库回执核对公司、来源运行和授权视频"
+
+  - id: phone-visual-recipient-evidence
+    path: services/phone-adb-controller/__tests__/visual-recipient-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "独立 PostgreSQL 读回原图签名、评论和收件账号，拒绝替换来源"
