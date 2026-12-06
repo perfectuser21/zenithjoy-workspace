@@ -15,6 +15,11 @@ function fixture(t) {
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const binding={run_directory:dir,run_id:'run',task_id:'task',deadline_ms:Date.now()+120000,resource:{context:{profile:'prof',serial:'serial'}},business:{scope:{record_id:'rec123456'}},workflow:'test'};
   const order={task_id:'task',run_id:'run',record_id:'rec123456',sender_douyin_id:'me',target_douyin_id:'target',profile_url:'https://www.douyin.com/user/target',message:'验收文本',message_sha256:sha('验收文本'),nonce:'nonce',expires_at:binding.deadline_ms};
+  const pixels = new Map();
+  const pictureFor=()=>{
+    const name=state.page==='probe'?'profile':state.send?'sent':state.typed?'typed':'chat';
+    return fs.readFileSync(new URL('./fixtures/managed-dm-visual/'+name+'.png',import.meta.url));
+  };
   const state={page:'home',taps:0,burns:0,typed:false,send:false};
   const profile=id=>'<hierarchy>'+control('抖音号：'+id,'')+control('','更多')+(state.direct?control('发私信',''):'')+'</hierarchy>';
   function xml(){
@@ -33,6 +38,7 @@ function fixture(t) {
     if(a[0]==='foreground')return 'foreground=mCurrentFocus=Window{abc u0 '+pkg+'/.MainActivity}';
     if(a[0]==='account-current'){assert.equal(a[2],'--verify-own-profile');return 'douyin_id='+(state.senderWrong?'other':'me');}
     if(a[0]==='open-bound-profile'){state.page=state.directChat?'chat':state.web?'web':'profile';return '';}
+    if(a[0]==='snapshot-evidence'){fs.writeFileSync(path.join(dir,a[1]+'.png'),pictureFor(),{mode:0o600});return '';}
     if(a[0]==='ui-tree-once'){fs.writeFileSync(path.join(dir,a[1]+'.xml'),xml(),{mode:0o600});return '';}
     if(a[0]==='back'){assert.equal(state.page,'probe');state.page='chat';return '';}
     if(a[0]==='tap'){
@@ -44,11 +50,13 @@ function fixture(t) {
     }
     if(a[0]==='text-input'){assert.equal(a[1],order.message);state.typed=true;return '';}
     if(a[0]==='tap-evidence'){
-      assert.equal(state.burns,1);assert.equal(options.outwardDeadlineMs,order.expires_at);assert.match(options.outwardForeground,/^foreground=mCurrentFocus=/);assert.deepEqual(a.slice(4),['0','--outward','dm']);
+      assert.equal(state.burns,1);assert.equal(options.outwardDeadlineMs,order.expires_at);assert.match(options.outwardForeground,/^foreground=mCurrentFocus=/);assert.deepEqual(a.slice(4),[state.mixed?'800':'0','--outward','dm']);
+      const before=pictureFor();
       state.taps++;state.typed=false;state.send=true;
       if(state.throwAfterTap)throw Error('device lost');
       const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9vS0UAAAAASUVORK5CYII=','base64');
-      for(const suffix of ['.png','-before.png'])fs.writeFileSync(path.join(dir,a[3]+suffix),png,{mode:0o600});
+      for(const suffix of ['.png','-before.png'])fs.writeFileSync(path.join(dir,a[3]+suffix),
+        state.mixed?(suffix==='.png'?pictureFor():before):png,{mode:0o600});
       const common={schema:'outward_ledger_v1',run_id:'run',lock_owner:'run',action:'dm',at_epoch_ms:Date.now(),command:'tap-evidence',after_evidence_id:a[3]};
       const rows=[{...common,event:'attempt',seq:1,action_seq:1,x:Number(a[1]),y:Number(a[2]),serial:'serial',profile:'prof',before_evidence_id:a[3]+'-before',allow_repeat:false},
         {...common,event:'result',seq:2,attempt_seq:1,tap_rc:0,tapped:'yes',evidence:'ok'}];
@@ -60,12 +68,24 @@ function fixture(t) {
     throw Error('unexpected '+a[0]);
   }
   const api=createSendTools({session:async(b,fn)=>fn({owner:b.run_id,controller,evidenceRoot:dir}),prepared:async()=>({...order}),
+    observePixels:async(_req,_host,mode,source)=>{
+      const raw=source?fs.readFileSync(source.file):pictureFor();
+      const fields={dm_page:'chat',dm_chat_title:'测试会话',dm_risk:'clear',
+        dm_editor_bounds:'[82,1123][500,1192]',dm_recipient_avatar_bounds:'[94,37][160,103]',dm_send_bounds:'[20,30][80,90]',
+        dm_editor_value:mode==='focus'||state.send?'EMPTY_FIELD':order.message,
+        dm_outgoing_messages:JSON.stringify(state.send?[order.message]:[])};
+      if(mode==='identity'){fields.dm_page='profile';fields.douyin_id='target';}
+      const key=String(pixels.size);
+      pixels.set(key,{raw_object_fields:fields,image_sha256:sha(raw)});
+      return {visual_action:key,image_sha256:sha(raw)};
+    },
+    readImage:(_binding,key)=>pixels.get(key),
     reserve:async()=>{if(state.burns)throw Error('spent');state.burns++;if(state.reserveLost)throw Error('reserve_reply_lost');return {...order,reserved:true};},pause:async()=>{}});
   const bounds='[20,30][80,90]';
   const defaults={open_native:{bounds},open_menu:{bounds},enter_chat:{bounds},type_message:{bounds:'[82,1123][500,1192]'},send_once:{avatar_bounds:'[94,37][160,103]',send_bounds:bounds}};
   const call=(actionName,args)=>api.invoke({binding,kind:'outward_send_once',actionName,args:args??(defaults[actionName]?[JSON.stringify(defaults[actionName])]:[])});
   const stage=async()=>{for(const a of ['open_target','open_menu','enter_chat','type_message'])await call(a);};
-  return {state,binding,api,call,stage,order};
+  return {state,binding,api,call,stage,order,defaults};
 }
 test('单次外发前重核原单收件号并消费一次，独立读回现场',async t=>{
  const f=fixture(t);await f.stage();await f.call('send_once');
@@ -140,4 +160,20 @@ test('现场有直接私信入口或已在聊天页时不要求经过菜单，�
   else{await f.call('type_message',args);assert.equal(f.state.typed,true);}
   assert.equal(f.state.burns,0);assert.equal(f.state.taps,0);
  }
+});
+
+
+test('a guarded send can switch to pixels after tree drafting using the archived empty baseline',async t=>{
+ const {state,binding,api,defaults}=fixture(t);
+ binding.business.observation_mode='tree_first';
+ state.mixed=true;
+ const request=(kind,actionName,selection)=>api.invoke({kind,binding,activityKey:'send_dm',actionName,
+  args:selection?[JSON.stringify(selection)]:[]});
+ for(const action of ['open_target','open_menu','enter_chat','type_message']){
+  await request('phone_guarded_navigate',action,defaults[action]);
+ }
+ const result=await request('phone_guarded_send','send_once',{...defaults.send_once,evidence_mode:'vision_only'});
+ assert.equal(result.status,'sent');
+ assert.equal((await api.read({binding})).status,'sent');
+ assert.equal(state.taps,1);
 });

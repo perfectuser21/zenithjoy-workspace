@@ -13,14 +13,16 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const need=(value,why)=>{if (!value) throw Error('MANAGED_DM_'+why);};
 const required=['task_id','run_id','record_id','sender_douyin_id','target_douyin_id','profile_url','message','message_sha256','expires_at','nonce'];
 const actions=['observe','open_target','open_native','open_menu','enter_chat','type_message','send_once'];
-function selection(action,args) {
+function selection(action,args,split) {
   const keys=['observe','open_target'].includes(action)?[]:action==='send_once'?['avatar_bounds','send_bounds']:['bounds'];
-  need(Array.isArray(args) && args.length===(keys.length?1:0),'SELECTION');
-  if(!keys.length)return {};
-  need(typeof args[0]==='string' && args[0].length<=200,'SELECTION_SIZE');
+  need(Array.isArray(args) && (split && !keys.length ? args.length<=1 : args.length===(keys.length?1:0)),'SELECTION');
+  if(!args.length)return {};
+  need(typeof args[0]==='string' && args[0].length<=240,'SELECTION_SIZE');
   const input=JSON.parse(args[0]);
-  need(input && Object.getPrototypeOf(input)===Object.prototype && isDeepStrictEqual(Object.keys(input).sort(),keys)
-    && keys.every(k=>typeof input[k]==='string' && /^\[\d{1,5},\d{1,5}\]\[\d{1,5},\d{1,5}\]$/.test(input[k])),'SELECTION');
+  const modes=['tree_first','vision_only'];
+  need(input && Object.getPrototypeOf(input)===Object.prototype && Object.keys(input).every(k=>
+    keys.includes(k) || split && k==='evidence_mode' && modes.includes(input[k])) &&
+    keys.every(k=>typeof input[k]==='string' && /^\[\d{1,5},\d{1,5}\]\[\d{1,5},\d{1,5}\]$/.test(input[k])),'SELECTION');
   return input;
 }
 function selected(control,bounds,visual=false) {
@@ -146,8 +148,8 @@ async function read({binding},readImage=checkedObservation) {
   const e=JSON.parse(regular(terminal));
   need(e.nonce===order.nonce && Number.isSafeInteger(e.observed_at_ms) && e.observed_at_ms>=m.started_at_ms,'OBSERVATION');
   const file=k=>readArtifact(dir,e[k]);
-  const visual=binding.business.observation_mode==='vision_only';
-  need((m.observation_mode==='vision_only')===visual,'OBSERVATION_MODE');
+  const visual=m.observation_mode==='vision_only';
+  need(binding.business.observation_mode!=='vision_only'||visual,'OBSERVATION_MODE');
   const getFields=ref=>{
     const row=readImage(binding,ref.visual_action,m.activity_key);
     need(row.image_sha256===ref.image_sha256,'VISUAL_ORIGINAL_CHANGED');
@@ -158,9 +160,11 @@ async function read({binding},readImage=checkedObservation) {
   check('identity','recipient');
   const point=check('ready','before','baseline').point;
   if(visual){
-    check('sender','sender');check('focus','baseline');
+    if(e.sender.visual_action)check('sender','sender');else senderProof(regular(file('sender')).toString(),order);
+    check('focus','baseline');
     need(e.before.image_sha256===e.before_png.sha256&&e.after.image_sha256===e.after_png.sha256,'VISUAL_TAP_CHANGED');
-  }else senderProof(regular(file('sender')).toString(),order);
+  }else if(e.sender.visual_action)inspectVisual('sender',getFields(e.sender),null,order);
+  else senderProof(regular(file('sender')).toString(),order);
   const attemptedAt=ledgerProof(regular(file('ledger')),m,binding,point);
   for(const key of ['before_png','after_png'])picture(regular(file(key),32*1024*1024));
   receipt(regular(file('receipt')).toString(),m.evidence_id,m.owner);
@@ -173,11 +177,13 @@ async function read({binding},readImage=checkedObservation) {
 export function createSendTools({session,prepared,reserve,pause=delay,observePixels=collectVisual,readImage=checkedObservation}) {
   async function invoke(request) {
     const {binding,kind,actionName:receiptName,args}=request;
-    const visual=binding.business.observation_mode==='vision_only';
+    const split=kind!=='outward_send_once';
     // Kernel 以完整动作名寻址回执；新观察/已证未执行的选择须用独立序号。
     const actionName=typeof receiptName==='string'?receiptName.replace(/-(?:[2-9]|[1-9][0-9]{1,2})$/,''):'';
-    need(kind==='outward_send_once' && actions.includes(actionName),'OPERATION');
-    const input=selection(actionName,args);
+    need(actions.includes(actionName) && (!split ||
+      kind==='phone_guarded_navigate' && actionName!=='send_once' ||
+      kind==='phone_guarded_send' && actionName==='send_once'),'OPERATION');
+    const input=selection(actionName,args,split);
     const dir=files(binding),stateFile=path.join(dir,'navigation.json'),lock=path.join(dir,'active');
     fs.mkdirSync(lock,{mode:0o700});
     try{
@@ -185,11 +191,18 @@ export function createSendTools({session,prepared,reserve,pause=delay,observePix
       if(actionName==='observe')return {phase:state.phase,attempt_protected:fs.existsSync(path.join(dir,'attempt.json')),
         observation:'新观察可用 observe-2；只有已证未触机的导航可重新选节点并使用新动作名；未知发送只读独立证据。'};
       need(!fs.existsSync(path.join(dir,'attempt.json')),'ATTEMPT_EXISTS');
+      const preferred=binding.business.observation_mode==='vision_only'?'vision_only':'tree_first';
+      const mode=split?(input.evidence_mode??state.mode??preferred):preferred;
+      need(preferred!=='vision_only'||mode==='vision_only','OBSERVATION_MODE');
+      const switchToPixels=split && actionName==='send_once' && mode==='vision_only' &&
+        state.mode==='tree_first' && Boolean(state.baseline_picture);
+      need(actionName!=='send_once'||!state.mode||state.mode===mode||switchToPixels,'DRAFT_MODE_CHANGED');
+      const visual=mode==='vision_only';
       const order=readOrder(await prepared(binding),binding);
       const key=sha(JSON.stringify([scope(binding),order]));
       need(!state.key || state.key===key,'ORDER_CHANGED');
       const save=(phase,extra={})=>{
-        write(dir,'navigation.json',JSON.stringify({...state,...extra,key,phase}),true);
+        write(dir,'navigation.json',JSON.stringify({...state,...extra,key,phase,mode}),true);
         return {phase};
       };
       return await session(binding,async({controller,evidenceRoot,owner})=>{
@@ -229,7 +242,8 @@ export function createSendTools({session,prepared,reserve,pause=delay,observePix
           const id='dm-'+randomUUID();
           let sender=state.sender;
           if(sender){
-            if(visual)check('sender',sender);else senderProof(regular(readArtifact(dir,sender)).toString(),order);
+            if(sender.visual_action)inspectVisual('sender',fields(sender),null,order);
+            else senderProof(regular(readArtifact(dir,sender)).toString(),order);
           }else if(visual){
             sender=await snap('sender');check('sender',sender);await assertCurrent(sender);
           }else{
@@ -253,7 +267,7 @@ export function createSendTools({session,prepared,reserve,pause=delay,observePix
           return save('chat',{baseline,menu_profile:null});
         }
         if(actionName==='type_message'){
-          let baseline=state.baseline;
+          let baseline=state.mode===mode || !state.mode ? state.baseline : null;
           if(!baseline){
             const current=await snap('avatar_empty');
             const field=check('focus',current);
@@ -264,29 +278,43 @@ export function createSendTools({session,prepared,reserve,pause=delay,observePix
             await controller(['back']);await pause(900);
             baseline=await snap('focus');check('focus',baseline,current);
           }
+          let baselinePicture=null;
+          if(split&&!visual){
+            await foreground();
+            const original=await guardedScreen(controller,evidenceRoot);
+            baselinePicture=artifact(dir,original.id+'-empty.png',regular(original.file,24*1024**2));
+            need(original.sha256===baselinePicture.sha256,'BASELINE_PICTURE_CHANGED');
+          }
           await tap(selected(check('focus',await snap('focus'),baseline),input.bounds,visual));
           await controller(visual?['text-input-visual',order.message,'dm-'+randomUUID()]:['text-input',order.message]);
           check('ready',await snap('ready'),baseline);
-          return save('typed',{baseline});
+          return save('typed',{baseline,baseline_picture:baselinePicture});
         }
         need(state.phase==='typed','PHASE');
+        let baseline=state.baseline;
+        if(switchToPixels){
+          const file=readArtifact(dir,state.baseline_picture);
+          baseline=await snap('focus',{id:'dm-'+randomUUID(),file,sha256:state.baseline_picture.sha256});
+          need(baseline.image_sha256===state.baseline_picture.sha256,'BASELINE_PICTURE_CHANGED');
+          check('focus',baseline);
+        }
         // 聊天 XML 里没有收件人稳定号。临发时从该聊天的头像回到原生主页，核对号码后原路返回。
         const fromChat=await snap('ready');
-        selected(check('ready',fromChat,state.baseline),input.send_bounds,visual);
-        await tap(selected(check('avatar',fromChat,state.baseline),input.avatar_bounds,visual));
+        selected(check('ready',fromChat,baseline),input.send_bounds,visual);
+        await tap(selected(check('avatar',fromChat,baseline),input.avatar_bounds,visual));
         await pause(900);
         const recipient=await snap('identity');check('identity',recipient);
         await controller(['back']);await pause(900);
         const returned=await snap('ready');
-        selected(check('ready',returned,state.baseline),input.send_bounds,visual);
+        selected(check('ready',returned,baseline),input.send_bounds,visual);
         await assertCurrent(returned);
-        const id='dm-'+randomUUID(),attempt={scope:scope(binding),owner,order,evidence_id:id,started_at_ms:Date.now(),...(visual?{observation_mode:'vision_only',activity_key:request.activityKey}:{})};
+        const id='dm-'+randomUUID(),attempt={scope:scope(binding),owner,order,evidence_id:id,started_at_ms:Date.now(),activity_key:request.activityKey,...(visual?{observation_mode:'vision_only'}:{})};
         // 外部订单可能已消耗 nonce 却丢失响应；先写本地独占意图，恢复只读证据。
         write(dir,'attempt.json',JSON.stringify(attempt));
         try{
           const reservation=await reserve(binding,order.nonce);
           need(reservation.reserved===true && isDeepStrictEqual(readOrder(reservation,binding),order),'RESERVATION_CHANGED');
-          const before=visual?returned:await snap('ready'),point=selected(check('ready',before,state.baseline),input.send_bounds,visual);
+          const before=visual?returned:await snap('ready'),point=selected(check('ready',before,baseline),input.send_bounds,visual);
           const expectedForeground=await foreground();readOrder(order,binding);
           const response=await controller(['tap-evidence',...point.map(String),id,visual?'800':'0','--outward','dm'],
             {outwardDeadlineMs:Math.min(order.expires_at,binding.deadline_ms),outwardForeground:expectedForeground,...(visual?{outwardScreenSha256:before.image_sha256}:{})});
@@ -298,7 +326,7 @@ export function createSendTools({session,prepared,reserve,pause=delay,observePix
           if(!visual)await pause(1200);
           const source=visual?{id,file:path.join(evidenceRoot,id+'.png')}:undefined;
           const after=await snap('after',source);await pause(1200);const risk=await snap('after');
-          write(dir,'observed.json',JSON.stringify({baseline:state.baseline,sender:state.sender,recipient,before,after,risk,receipt:tapReceipt,
+          write(dir,'observed.json',JSON.stringify({baseline,sender:state.sender,recipient,before,after,risk,receipt:tapReceipt,
             ledger,before_png:beforePng,after_png:afterPng,
             nonce:order.nonce,observed_at_ms:Date.now()}));
         }catch{

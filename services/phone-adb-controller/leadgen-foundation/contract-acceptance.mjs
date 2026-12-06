@@ -16,6 +16,12 @@ export function generateAcceptance({documents,workflow,activity}){
  const resolved=resolveActivity(documents,workflow,activity),document=structuredClone(resolved.item);
  // Same semantic exclusion as leadgen-methods: A/B source bindings cannot create a digest cycle.
  delete document.implementation_bindings;
+ const omit=documents[workflow]?.implementation?.foundation_registration?.activities?.[activity]?.omit_host_tools;
+ if(omit!==undefined){
+  need(Array.isArray(omit)&&new Set(omit).size===omit.length&&Array.isArray(document.required_host_tools)&&
+   omit.every(tool=>document.required_host_tools.includes(tool)),'TOOL_OMISSIONS');
+  document.required_host_tools=document.required_host_tools.filter(tool=>!omit.includes(tool));
+ }
  need(document.key===resolved.activity&&typeof document.version==='string'&&Array.isArray(document.inputs)&&Array.isArray(document.outputs),'BODY');
  need(Array.isArray(document.preconditions)&&document.preconditions.length>0&&Array.isArray(document.postconditions)&&document.postconditions.length>0,'CRITERIA');
  const criteria=[];

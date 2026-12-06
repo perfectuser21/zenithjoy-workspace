@@ -34,6 +34,36 @@
       ]
     },
     {
+      "entry": "services/phone-adb-controller/registered-activity/link-resolution.mjs",
+      "tools": ["link_resolve"],
+      "facts": [],
+      "assets": []
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/outbox-delivery-tools.mjs",
+      "tools": ["outbox_fields", "outbox_deliver"],
+      "facts": ["dispatch.receipt"],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
+      "tools": [
+        "record_read",
+        "record_insert",
+        "record_update"
+      ],
+      "facts": [],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json"
+      ]
+    },
+    {
       "entry": "services/phone-adb-controller/registered-activity/company-tools.mjs",
       "tools": [
         "company_snapshot"
@@ -85,9 +115,7 @@
         "lead_mark",
         "lead_dispatch"
       ],
-      "facts": [
-        "dispatch.receipt"
-      ],
+      "facts": [],
       "assets": [
         "services/phone-adb-controller/preflight-pg-dependencies.mjs",
         "services/phone-adb-controller/preflight-pg-lock.json",
@@ -148,7 +176,9 @@
     {
       "entry": "services/phone-adb-controller/registered-activity/managed-send-once.mjs",
       "tools": [
-        "outward_send_once"
+        "outward_send_once",
+        "phone_guarded_navigate",
+        "phone_guarded_send"
       ],
       "facts": [
         "outward_send_evidence"

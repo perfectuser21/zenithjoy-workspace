@@ -811,7 +811,7 @@ activities:
       current_skill_verified: false
     order: 2
     version: 6.1.6
-    required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "outward_send_once", "visual_observe"]
+    required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "phone_guarded_navigate", "phone_guarded_send", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"properties": {"OutreachOrder": true}, "required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:

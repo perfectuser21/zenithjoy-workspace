@@ -12,6 +12,30 @@ implementation:
     goal: 按批准的本公司搜索范围交出持久化视频
     resource_scope: '101'
     binding_env_prefix: LEADGEN
+    link_policies:
+      collect_videos:
+        entry_hosts: [v.douyin.com]
+        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
+    record_stores:
+      collect_videos:
+        operations: [read, insert, update]
+        policy:
+          relation: zenithjoy.leadgen_videos
+          scope: {line_key: line}
+          key: [video_id]
+          fields: [video_url, title, discovery_metrics]
+          fixed_fields:
+            keyword: {context: keyword}
+            harvest_batch: {context: run_id}
+            process_status: {value: 待判定}
+          read_only_fields: [comment_count, judgment_status]
+          update:
+            fields: [video_url, discovery_metrics]
+            expected: [discovery_metrics, harvest_batch, process_status, comment_count, judgment_status]
+        evidence:
+          column: discovery_metrics
+          formats: {xml: phone_tree, png: phone_screenshot}
+          kinds: {xml: android_ui_xml, png: android_screenshot}
     on_status:
       done: next
       empty: stop
@@ -53,6 +77,7 @@ implementation:
         - brain.device_lock
         checker_phase_policy: completion_with_inputs
       cleanup:
+        omit_host_tools: [record_read, record_update]
         context_keys:
         - keyword
         - search_filters
@@ -129,7 +154,7 @@ activities:
       current_skill_verified: false
     order: 2
     version: 5.6.6
-    required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "phone_text", "video_read", "video_commit", "phone_paste", "visual_observe", "run_read_fact"]
+    required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "phone_text", "link_resolve", "record_read", "record_insert", "record_update", "phone_paste", "visual_observe", "run_read_fact"]
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -333,6 +358,11 @@ activities:
                     type: string
                     minLength: 1
                     maxLength: 512
+                  share_screenshot:
+                    type: string
+                    minLength: 1
+                    maxLength: 512
+                    pattern: '\.png$'
                   link_receipt:
                     type: string
                     minLength: 1
@@ -365,8 +395,10 @@ activities:
                     type: string
                     minLength: 1
                     maxLength: 512
+                anyOf:
+                  - required: [share_xml]
+                  - required: [share_screenshot]
                 required:
-                  - share_xml
                   - link_receipt
                   - write_receipt
                   - readback_receipt
@@ -413,6 +445,10 @@ activities:
             scope: '*'
             role: share_xml
             optional: true
+          share_image:
+            scope: '*'
+            role: share_screenshot
+            optional: true
           link:
             scope: '*'
             role: link_receipt
@@ -438,14 +474,14 @@ activities:
             - /request_sha256
             - /state
             - /response/exit_code
-            - /response/output/result/video_id
-            - /response/output/result/video_url
-            - /response/output/result/metrics_digest
-            - /response/output/result/write/status
-            - /response/output/result/write/inserted
-            - /response/output/result/write/has_transcript
-            - /response/output/result/write/metrics_verified
-            - /response/output/result/write/metrics_digest
+            - /response/output/result/row/video_id
+            - /response/output/result/row/video_url
+            - /response/output/result/row/discovery_metrics/digest
+            - /response/output/result/row/judgment_status
+            - /response/output/result/inserted
+            - /response/output/result/updated
+            - /response/output/result/row/discovery_metrics/evidence/sha256
+            - /response/output/result/row/discovery_metrics/run_id
           readback:
             scope: '*'
             role: readback_receipt
@@ -455,13 +491,13 @@ activities:
             - /request_sha256
             - /state
             - /response/exit_code
-            - /response/output/result/readback/status
-            - /response/output/result/readback/recovered
-            - /response/output/result/readback/has_transcript
-            - /response/output/result/readback/metrics_verified
-            - /response/output/result/readback/metrics_digest
-            - /response/output/result/readback/handoff/harvest_batch
-            - /response/output/result/readback/handoff/comment_count
+            - /response/output/result/judgment_status
+            - /response/output/result/process_status
+            - /response/output/result/title
+            - /response/output/result/video_url
+            - /response/output/result/discovery_metrics/digest
+            - /response/output/result/harvest_batch
+            - /response/output/result/comment_count
             - /response/output/result/readback/handoff/discovery_metrics/evidence/sha256
           prior_state:
             scope: '*'
@@ -473,7 +509,7 @@ activities:
             - /state
             - /response/exit_code
             - /response/output/result/video_id
-            - /response/output/result/prior_state
+            - /response/output/result/process_status
           written_state:
             scope: '*'
             role: written_state
@@ -483,8 +519,8 @@ activities:
             - /request_sha256
             - /state
             - /response/exit_code
-            - /response/output/result/video_id
-            - /response/output/result/written_state
+            - /response/output/result/row/video_id
+            - /response/output/result/row/process_status
         facts:
           source_task:
             operation: run.identity
@@ -532,9 +568,9 @@ activities:
         criteria:
           outputs_0: [persisted, cards, cards_image, link, write, readback]
           outputs_1: [progress, actions, filters, results_page, cards, cards_image]
-          postconditions_0: [source_task, cards, cards_image, share, link, actions, persisted]
+          postconditions_0: [source_task, cards, cards_image, share, share_image, link, actions, persisted]
           postconditions_1: [source_task, filters, selected_page, results_page, video_tab, cards, video_tab_image, cards_image, actions]
-          postconditions_2: [persisted, share, link, copied, paste, reopened, write, readback]
+          postconditions_2: [persisted, share, share_image, link, copied, paste, reopened, write, readback]
           postconditions_3: [persisted, write, readback, filters, results_page, actions, prior_state, written_state]
           postconditions_4: [source_task, persisted]
           side_effects_0: [persisted, write, readback, prior_state, written_state]
@@ -549,9 +585,9 @@ activities:
       - probe: source_completed
         asserts: 用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。视频页签和筛选后首屏卡片可用同一轮原生截图成对交付，Checker核对前台抖音、搜索词、已选中的视频页签及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清页签均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。
       - probe: disc_candidates_persisted
-        asserts: 在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML及实际工具回执，Checker独立以原XML、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。
+        asserts: 在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML或PNG及实际工具回执，Checker独立以原件、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。
       - probe: videos_readback
-        asserts: 按原 video_commit 回执中每个 VID 的 inserted 区分新增和已存在；仅已恢复的读回不证明原提交。重复发现对照写前和写后原件，保留原处理状态、转写和实采 comment_count。原 process_status 为“评论已采”时保留 harvest_batch，其余状态可更新为本次发现批次；以写前状态判断原进度。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
+        asserts: 按本轮通用记录的写入回执逐 VID 核对 inserted 或 updated，再用独立读回确认同一对象及证据摘要。重复发现对照写前和写后原件，保留原处理状态、转写、实采 comment_count 和既有 harvest_batch；本轮发现来源记录在 discovery_metrics.run_id。仅已恢复的读回不证明发生了新提交。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
       - probe: line_key_not_null
         asserts: 本批每个实际持久化VID的line_key与本次业务线一致，未知或缺行不能交接。
     execution:

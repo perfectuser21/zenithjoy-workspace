@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {verifyUpstreamRecord} from '../registered-activity/upstream-record.mjs';
+import {bindRecordEvidence} from '../registered-activity/record-evidence.mjs';
 import {verifyProducerHandoff} from '../registered-activity/producer-handoff.mjs';
 
 const source='74e4ac42-fc5a-4131-acca-cc08c9c0b788',task='fbf9a2e7-1690-47fa-b638-5152c5b62270',video='7711111111111111111';
@@ -54,4 +56,183 @@ test('普通工具发起时只查一次已核101，随后仍把摘要带入每�
  const call=createVideoRows({loadPool:async()=>pool,readProducerTask:async id=>{assert.equal(id,task);reads++;return f.task;}});
  const req={binding:f.binding,identity:f.binding,kind:'video_claim',args:[]};
  await call(req);await call(req);assert.equal(claims,2);assert.equal(reads,1);
+});
+
+test('verified delivery is selected by the declared workflow and activity', async () => {
+ const {readVerifiedWorkflowDelivery}=await import('../registered-activity/producer-handoff.mjs');
+ assert.equal(typeof readVerifiedWorkflowDelivery,'function');
+ const {task:upstream}=fixture();
+ const {foundation_runner:{run},foundation_result:result,foundation_reconciliation:reconciliation}=upstream.result;
+ const [receipt]=result.receipts;
+ run.contract.workflow='invoice_collection';
+ receipt.activity_key='read_invoice';
+ receipt.activities[0].key='read_invoice';
+ receipt.outputs={Invoice:[{number:'INV-123'}]};
+ reconciliation.result_sha256=digest(result);
+ const declaration={taskId:task,runId:source,workflow:'invoice_collection',activityKey:'read_invoice'};
+ assert.deepEqual(readVerifiedWorkflowDelivery(upstream,declaration),receipt.outputs);
+ assert.throws(()=>readVerifiedWorkflowDelivery(upstream,{...declaration,workflow:'other'}),/HANDOFF_TASK/);
+ assert.throws(()=>readVerifiedWorkflowDelivery(upstream,{...declaration,activityKey:'other'}),/HANDOFF_COLLECT/);
+ receipt.outputs.Invoice[0].number='changed';
+ assert.throws(()=>readVerifiedWorkflowDelivery(upstream,declaration),/HANDOFF_RECONCILIATION/);
+});
+
+test('a record sealed from a fresh screenshot can be consumed by the existing handoff', () => {
+ const f=fixture();
+ const producerBinding={...f.binding,task_id:task,run_id:source};
+ const bytes=Buffer.from('fixture screenshot bytes');
+ const artifact={bytes,format:'png',sha256:createHash('sha256').update(bytes).digest('hex'),
+  task_id:task,run_id:source,activity_key:'collect_videos',action_name:'detail_image'};
+ const row=bindRecordEvidence({
+  record:{video_id:video,video_url:f.row.video_url,line_key:'yuesheng',discovery_metrics:{video_id:video}},
+  evidence:{action:'detail_image',format:'png'},
+ },{column:'discovery_metrics',formats:{xml:'phone_tree',png:'phone_screenshot'},kinds:{png:'android_screenshot'}},{
+  binding:producerBinding,activityKey:'collect_videos',readArtifact:()=>artifact,
+  readHistory:()=>[{kind:'phone_screenshot',stage:'completed',action_name:'detail_image',artifact}],
+ });
+ const {foundation_reconciliation:reconciliation,foundation_result:result}=f.task.result;
+ result.receipts[0].outputs.Video=[row];
+ reconciliation.result_sha256=digest(result);
+ assert.equal(verifyProducerHandoff({binding:f.binding,task:f.task,row}).evidenceDigest,artifact.sha256);
+ const drifted={...row,discovery_metrics:{...row.discovery_metrics,run_id:'other-run'}};
+ assert.throws(()=>verifyProducerHandoff({binding:f.binding,task:f.task,row:drifted}),/HANDOFF_VIDEO/);
+});
+
+test('verified record authorization matches the release-declared source and tenant', async () => {
+ const {binding,task:producer,row}=fixture();
+ const declaration={
+  task_input:['producer_key'], ids_input:['scope','video_ids'], runs_input:['scope','upstream'],
+  run_field:'run',workflow:'douyin_video_discovery',activity:'collect_videos',
+  collection:'Video', key:'video_id',
+  output_scope:{
+   'discovery_metrics.company_binding.tenant_id':'tenant_id',
+   'discovery_metrics.company_binding.company_id':'company_id',
+  },
+  row_bindings:{line_key:'line'},
+  matching_fields:['video_url','discovery_metrics.digest','discovery_metrics.evidence.sha256'],
+ };
+ producer.result.foundation_result.receipts[0].outputs.Video[0]=row;
+ producer.result.foundation_reconciliation.result_sha256=digest(producer.result.foundation_result);
+ const readTask=async (id)=>{assert.equal(id,task);return producer;};
+ assert.deepEqual(await verifyUpstreamRecord({binding,row,recordKey:{video_id:video},declaration,readTask}),
+  {task_id:task,run_id:source});
+ await assert.rejects(verifyUpstreamRecord({binding,row,recordKey:{video_id:'not-assigned'},declaration,readTask}),
+  /upstream_input/);
+ const other={...binding,resource:{context:{...binding.resource.context,tenant_id:company}}};
+ await assert.rejects(verifyUpstreamRecord({binding:other,row,recordKey:{video_id:video},declaration,readTask}),
+  /upstream_scope/);
+ const drifted=structuredClone(row);
+ drifted.discovery_metrics.digest='0'.repeat(64);
+ await assert.rejects(verifyUpstreamRecord({binding,row:drifted,recordKey:{video_id:video},declaration,readTask}),
+  /upstream_record/);
+});
+
+test('the frozen qualification Activity persists the ASR original and preserves downstream provenance', async () => {
+ const {readFileSync}=await import('node:fs');
+ const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');
+ const config=JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_video_processing.json',import.meta.url)));
+ const {binding,task:upstream,row:sourceRow}=fixture();
+ binding.deadline_ms=Date.now()+30000;
+ binding.resource.context.verification.policy_id='p1';
+ binding.record_stores=config.profile.registered_activity.record_stores;
+ binding.business.scope.qualification_input={video_id:video};
+ const initial={...sourceRow,process_status:'处理中:'+binding.run_id,harvest_batch:binding.run_id,
+  judgment_status:'pending',judgment_config:null,judgment_reason:null,transcript:null};
+ upstream.result.foundation_result.receipts[0].outputs.Video[0]=sourceRow;
+ upstream.result.foundation_reconciliation.result_sha256=digest(upstream.result.foundation_result);
+ let written;
+ const {company_id,tenant_id}=binding.resource.context;
+ const db={end:async()=>{},async query(sql, params){
+  if(sql.includes('current_database'))return {rows:[{db:'zenithjoy',company_id,tenant_id,version:2,policy_id:'p1'}]};
+  if(sql.startsWith('SELECT'))return {rows:[initial]};
+  const [judgment_status,judgment_reason,transcript,judgment_config]=params.slice(-4);
+  written={...initial,judgment_status,judgment_reason,transcript,judgment_config};
+  return {rows:[written]};
+ }};
+ const readReceipt=({kind,actionName})=>{
+  if(kind==='company_snapshot'){assert.equal(actionName,'policy1');return {result:{},sha256:'5'.repeat(64)};}
+  assert.equal(kind,'asr_transcribe');assert.equal(actionName,'asr1');
+  return {result:{text:'原始转写',audio_sha256:hash,duration_seconds:35,audio_action:'audio1',
+   action_name:'asr1',activity_key:'qualification',provider_receipt_sha256:hash},sha256:'2'.repeat(64)};
+ };
+ const call=createRecordTools({loadPool:async()=>db,readTask:async()=>upstream,readReceipt});
+ const expected=Object.fromEntries(binding.record_stores.qualification.policy.update.expected.map(k=>[k,initial[k]]));
+ const input={key:{video_id:video},expected,
+  changes:{judgment_status:'matched',judgment_reason:'命中现行政策',
+   judgment_config:{quote:'原始转写',policy_quote:'冻结条件',registered_proof:{coverage:[]}}},
+  receipts:{asr:'asr1',company:'policy1'}};
+ const request={kind:'record_update',activityKey:'qualification',binding,
+  identity:{task_id:binding.task_id,run_id:binding.run_id}};
+ await assert.rejects(call({...request,args:[JSON.stringify({...input,
+  changes:{...input.changes,transcript:'替代转写'}})]}),/record_receipt_reserved/);
+ assert.equal(written,undefined);
+ const result=await call({...request,args:[JSON.stringify(input)]});
+ assert.equal(result.row.transcript,'原始转写');
+ assert.equal(result.row.judgment_config.run_id,binding.run_id);
+ assert.equal(result.row.judgment_config.tenant_id,tenant_id);
+ assert.equal(result.row.judgment_config.registered_proof.audio_sha256,hash);
+ assert.equal(result.row.judgment_config.audio_sha256,hash);
+ assert.match(result.row.judgment_config.registered_proof.proof_sha256,/^[a-f0-9]{64}$/);
+});
+
+test('103 intake reads a 102 comment only after the source collection was independently accepted', async () => {
+ const {readFileSync}=await import('node:fs');
+ const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');
+ const profile=JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_comment_scoring.json',import.meta.url)));
+ const f=fixture();
+ const binding=f.binding;
+ const id='fbf9a2e7-1690-47fa-b638-5152c5b62275';
+ binding.workflow='douyin_comment_scoring';
+ binding.business={scope:{comment_ids:[id],sources:{[id]:source},source_tasks:{[id]:task}}};
+ binding.deadline_ms=Date.now()+30000;
+ binding.resource.context.verification.policy_id='p1';
+ binding.record_stores=profile.profile.registered_activity.record_stores;
+ const row={id,line_key:'yuesheng',harvest_batch:source,dedup_key:'sample',comment_body:'原评论',
+  profile_url:'https://www.douyin.com/user/test',douyin_id:'test-account',
+  source_video:'原视频',source_video_url:'https://www.douyin.com/video/7711111111111111111',
+  process_status:'待分拣',relevance:null,intent_grade:null,judgment_reason:null,judgment_config:null,
+  recipient_evidence:{version:3,status:'observed',original_sha256:hash,
+   scope:{company_id:company,tenant_id:tenant,policy_version:2}}};
+ const {foundation_runner:{run},foundation_result:result,foundation_reconciliation:reconciliation}=f.task.result;
+ run.contract.workflow='douyin_video_processing';
+ result.receipts[0].activity_key='collection';
+ result.receipts[0].activities[0].key='collection';
+ const {comment_body,...published}=row;
+ result.receipts[0].outputs={Comment:[{...published,body:comment_body}]};
+ reconciliation.result_sha256=digest(result);
+ const related={transcript:'原视频转写',title:'原视频'};
+ let writeCount=0;
+ const db={end:async()=>{},async query(sql,params){
+  if(sql.includes('current_database'))return {rows:[{db:'zenithjoy',company_id:company,tenant_id:tenant,version:2,policy_id:'p1'}]};
+  if(sql.includes('"leadgen_videos"'))return {rows:[related]};
+  if(sql.startsWith('UPDATE')){
+   writeCount++;
+   const [relevance,intent_grade,judgment_reason,judgment_config]=params.slice(-4);
+   return {rows:[{...row,relevance,intent_grade,judgment_reason,judgment_config}]};
+  }
+  return {rows:[row]};
+ }};
+ const intake=createRecordTools({loadPool:async()=>db,readTask:async taskId=>{assert.equal(taskId,task);return f.task;},
+  readReceipt:({kind,actionName})=>{
+   if(kind==='record_read'){assert.equal(actionName,'material');return {result:{row,related},sha256:'d'.repeat(64)};}
+   assert.equal(kind,'company_snapshot');assert.equal(actionName,'policy');return {result:{},sha256:'e'.repeat(64)};
+  }});
+ const req={kind:'record_read',activityKey:'scoring',binding,args:[JSON.stringify({id})],actionName:'write_score',
+  identity:{task_id:binding.task_id,run_id:binding.run_id,activity_key:'scoring',action_id:'abc'}};
+ assert.deepEqual(await intake(req),{row,related});
+ const expected=Object.fromEntries(binding.record_stores.scoring.policy.update.expected.map(field=>[field,row[field]]));
+ const submit={key:{id},expected,changes:{relevance:'不相关',intent_grade:'A',judgment_reason:'样例',
+  judgment_config:{model_audit:{policy_evidence:{reason:'样例'}}}},receipts:{material:'material',company:'policy'}};
+ await assert.rejects(intake({...req,kind:'record_update',args:[JSON.stringify(submit)]}),/record_change_value/);
+ assert.equal(writeCount,0);
+ submit.changes.intent_grade=null;
+ const score=await intake({...req,kind:'record_update',args:[JSON.stringify(submit)]});
+ assert.equal(writeCount,1);
+ assert.equal(score.row.judgment_config.model_audit.agent_identity.action_id,'abc');
+ assert.equal(score.row.judgment_config.model_audit.input_sha256,'d'.repeat(64));
+ assert.equal(score.row.judgment_config.policy_snapshot_sha256,'e'.repeat(64));
+ assert.match(score.row.judgment_config.score_sha256,/^[a-f0-9]{64}$/);
+ result.receipts[0].activities[0].validator_verdict.verdict='fail';
+ reconciliation.result_sha256=digest(result);
+ await assert.rejects(intake(req),/HANDOFF_COLLECT/);
 });

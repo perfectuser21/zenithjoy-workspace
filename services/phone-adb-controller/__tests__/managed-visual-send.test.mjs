@@ -96,3 +96,23 @@ test('纯视觉按实际页面直接进私聊，或先核现有会话的稳定�
   else{await f.call('type_message',args);assert.equal((await f.call('send_once')).status,'sent');}
  }
 });
+
+test('tree-first may use visual navigation while the separate send grant keeps one outward attempt',async t=>{
+ const {api,binding,state}=setup(t);
+ binding.business.observation_mode='tree_first';
+ const request=(kind,actionName,selection)=>api.invoke({kind,binding,activityKey:'registered_contact',actionName,
+  args:selection?[JSON.stringify(selection)]:[]});
+ const navigate=(actionName,fields={})=>request('phone_guarded_navigate',actionName,{...fields,evidence_mode:'vision_only'});
+ await assert.rejects(navigate('send_once',{avatar_bounds:avatar,send_bounds:send}),/MANAGED_DM_OPERATION/);
+ await assert.rejects(request('phone_guarded_send','open_target',{evidence_mode:'vision_only'}),/MANAGED_DM_OPERATION/);
+ await navigate('open_target');
+ await navigate('open_menu',{bounds:more});
+ await navigate('enter_chat',{bounds:entry});
+ await navigate('type_message',{bounds:field});
+ assert.equal(state.burns,0);
+ const args={avatar_bounds:avatar,send_bounds:send,evidence_mode:'vision_only'};
+ assert.equal((await request('phone_guarded_send','send_once',args)).status,'sent');
+ assert.equal((await api.read({binding})).status,'sent');
+ await assert.rejects(request('phone_guarded_send','send_once-2',args),/MANAGED_DM_ATTEMPT_EXISTS/);
+ assert.equal(state.taps,1);
+});

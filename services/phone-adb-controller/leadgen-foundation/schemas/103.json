@@ -46,6 +46,15 @@
                 "type": "string",
                 "minLength": 1
               }
+            },
+            "source_tasks": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 1,
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              }
             }
           }
         }

@@ -1,6 +1,6 @@
 # 四流程独立契约：同一智能获客能力，每活动Commander，PG交接。
 version: 1
-runtime: { "kind": "commander-foundation-v1", "profile_ref": {"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"1dc4b43cadc96a954657b0bfcedd657280e5546a","digest":"sha256:fa845e1e4eba105e0dc8be7348519a07874fa724a1823531a5e35194884940da"}, "timeout_ms": 2400000, "cleanup_timeout_ms": 600000, "commander_timeout_ms": 60000, "input_schema": { "type": "object", "additionalProperties": false, "required": [ "binding_key", "business" ], "properties": { "binding_key": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$" }, "business": { "type": "object", "additionalProperties": false, "required": [ "scope" ], "properties": { "scope": { "type": "object", "additionalProperties": false, "required": [ "input_mode", "comment_ids", "sources" ], "properties": { "input_mode": { "const": "committed_partial_ids" }, "comment_ids": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "type": "string", "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$" } }, "sources": { "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } } } } } } } } }
+runtime: {"kind": "commander-foundation-v1", "profile_ref": {"repo": "perfectuser21/zenithjoy-workspace", "path": "services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json", "revision": "1dc4b43cadc96a954657b0bfcedd657280e5546a", "digest": "sha256:fa845e1e4eba105e0dc8be7348519a07874fa724a1823531a5e35194884940da"}, "timeout_ms": 2400000, "cleanup_timeout_ms": 600000, "commander_timeout_ms": 60000, "input_schema": {"type": "object", "additionalProperties": false, "required": ["binding_key", "business"], "properties": {"binding_key": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"}, "business": {"type": "object", "additionalProperties": false, "required": ["scope"], "properties": {"scope": {"type": "object", "additionalProperties": false, "required": ["input_mode", "comment_ids", "sources"], "properties": {"input_mode": {"const": "committed_partial_ids"}, "comment_ids": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string", "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}}, "sources": {"type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}, "source_tasks": {"type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}}}}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
@@ -13,6 +13,238 @@ implementation:
     goal: 独立消费持久评论评分并配送合格线索
     resource_scope: '103'
     binding_env_prefix: LEADGEN
+    record_stores:
+      scoring:
+        operations: [read, update]
+        upstream: &approved_102_comment
+          task_map_input: [scope, source_tasks]
+          ids_input: [scope, comment_ids]
+          runs_input: [scope, sources]
+          workflow: douyin_video_processing
+          activity: collection
+          collection: Comment
+          key: id
+          output_scope: &registered_comment_scope
+            line_key: line
+            recipient_evidence.scope.company_id: company_id
+            recipient_evidence.scope.tenant_id: tenant_id
+            recipient_evidence.scope.policy_version: verification.policy_version
+          row_bindings: *registered_comment_scope
+          matching_fields: [harvest_batch, dedup_key, profile_url, douyin_id, {output: body, row: comment_body}, recipient_evidence.original_sha256]
+        policy:
+          relation: zenithjoy.leadgen_comments
+          scope: {line_key: line}
+          key: [id]
+          fields: [relevance, intent_grade, judgment_reason, judgment_config]
+          read_only_fields: [dedup_key, harvest_batch, comment_body, nickname, douyin_id, profile_url, source_video, source_video_url, process_status, recipient_evidence, updated_at]
+          update:
+            fields: [relevance, intent_grade, judgment_reason, judgment_config]
+            required_fields: [relevance, intent_grade, judgment_reason, judgment_config]
+            expected: [harvest_batch, dedup_key, profile_url, douyin_id, comment_body, source_video, source_video_url, recipient_evidence, process_status, relevance, intent_grade, judgment_reason, judgment_config]
+            touch: [updated_at]
+            allowed:
+              - process_status: [{value: 待分拣}]
+                relevance: [{value: null}]
+                intent_grade: [{value: null}]
+                judgment_reason: [{value: null}]
+                judgment_config: [{value: null}]
+            allowed_changes:
+              - relevance: [{value: 相关}]
+                intent_grade: [{value: A}, {value: B}, {value: C}]
+              - relevance: [{value: 不相关}]
+                intent_grade: [{value: null}]
+        related:
+          relation: zenithjoy.leadgen_videos
+          fields: [video_id, video_url, title, transcript, judgment_status]
+          match:
+            line_key: {context: line}
+            video_url: {path: [selected, source_video_url]}
+            title: {path: [selected, source_video]}
+            judgment_status: {value: matched}
+            judgment_config.company_id: {context: company_id}
+            judgment_config.tenant_id: {context: tenant_id}
+        receipts:
+          material:
+            kind: record_read
+            fields:
+              judgment_config.model_audit.input_sha256: receipt_sha256
+              judgment_config.transcript_sha256: {sha256: [related, transcript]}
+          company:
+            kind: company_snapshot
+            fields:
+              judgment_config.policy_snapshot_sha256: receipt_sha256
+        metadata:
+          context:
+            judgment_config.company_id: [resource, context, company_id]
+            judgment_config.tenant_id: [resource, context, tenant_id]
+            judgment_config.version: [resource, context, verification, policy_version]
+            judgment_config.policy_id: [resource, context, verification, policy_id]
+            judgment_config.run_id: [run_id]
+            judgment_config.model_audit.agent_identity.task_id: [action, task_id]
+            judgment_config.model_audit.agent_identity.run_id: [action, run_id]
+            judgment_config.model_audit.agent_identity.activity_key: [action, activity_key]
+            judgment_config.model_audit.agent_identity.action_id: [action, action_id]
+            judgment_config.model_audit.agent_identity.tool_action: [action, tool_action]
+          values:
+            judgment_config.scoring_mode: single-evaluation-v1
+            judgment_config.scoring_decision_id: 8331c673-1113-4a04-a5dd-54ec76a916fe
+            judgment_config.model_audit.provider: codex
+            judgment_config.model_audit.policy_reference_mode: frozen-fields-v1
+          hashes:
+            judgment_config.model_audit.answer_sha256: [judgment_config, model_audit, policy_evidence]
+            judgment_config.score_sha256: [judgment_config]
+      mark_leads:
+        operations: [read, insert, update]
+        by_store:
+          comment:
+            operations: [read, update]
+            upstream: *approved_102_comment
+            per_operation:
+              update:
+                operations: [update]
+                policy:
+                  relation: zenithjoy.leadgen_comments
+                  scope: {line_key: line}
+                  key: [id]
+                  fields: []
+                  fixed_fields: {process_status: {value: 待分拣}}
+                  read_only_fields: &mark_comment_fields [harvest_batch, dedup_key, nickname, douyin_id, profile_url, comment_body, source_video, source_video_url, recipient_evidence, relevance, intent_grade, judgment_reason, judgment_config, updated_at]
+                  update:
+                    fields: []
+                    expected: [harvest_batch, dedup_key, douyin_id, profile_url, comment_body, source_video_url, recipient_evidence, relevance, judgment_config, process_status]
+                    expected_context: {judgment_config.run_id: {context: run_id}}
+                    set: {process_status: {value: 已分拣}}
+                    touch: [updated_at]
+                    allowed:
+                      - process_status: [{value: 待分拣}]
+                        relevance: [{value: 不相关}]
+                upstream: *approved_102_comment
+            policy:
+              relation: zenithjoy.leadgen_comments
+              scope: {line_key: line}
+              key: [id]
+              fields: []
+              read_only_fields: [process_status, harvest_batch, dedup_key, nickname, douyin_id, profile_url, comment_body, source_video, source_video_url, recipient_evidence, relevance, intent_grade, judgment_reason, judgment_config, updated_at, profile_ip, region, comment_time, collected_at]
+          finalize:
+            operations: [update]
+            upstream: *approved_102_comment
+            policy:
+              relation: zenithjoy.leadgen_comments
+              scope: {line_key: line}
+              key: [id]
+              fields: []
+              fixed_fields: {process_status: {value: 待分拣}}
+              read_only_fields: *mark_comment_fields
+              update:
+                fields: []
+                expected: [harvest_batch, dedup_key, douyin_id, profile_url, comment_body, source_video_url, recipient_evidence, relevance, judgment_config, process_status]
+                expected_context: {judgment_config.run_id: {context: run_id}}
+                set: {process_status: {value: 已分拣}}
+                touch: [updated_at]
+                allowed:
+                  - process_status: [{value: 待分拣}]
+                    relevance: [{value: 相关}]
+                prerequisite:
+                  relation: zenithjoy.leadgen_bridge_outbox
+                  match:
+                    line_key: {context: line}
+                    comment_id: {path: [selected, id]}
+                    run_tag: {context: run_id}
+                    state: {one_of: [{value: confirmed}, {value: protected}]}
+          lead:
+            operations: [insert]
+            policy:
+              relation: zenithjoy.leadgen_leads
+              scope: {line_key: line}
+              key: [nickname]
+              fields: [douyin_id, profile_url, comment_body, source_video, ai_judgment_reason]
+              read_only_fields: [id]
+              reuse:
+                match: {line_key: {context: line}, douyin_id: {path: [proposed, douyin_id]}}
+              prerequisite:
+                relation: zenithjoy.leadgen_comments
+                match:
+                  line_key: {context: line}
+                  id: {path: [scope, comment_ids, '0']}
+                  judgment_config.run_id: {context: run_id}
+                  relevance: {value: 相关}
+                  process_status: {value: 待分拣}
+                  douyin_id: {path: [proposed, douyin_id]}
+                  nickname: {path: [proposed, nickname]}
+                  profile_url: {path: [proposed, profile_url]}
+                  comment_body: {path: [proposed, comment_body]}
+          outbox:
+            operations: [insert]
+            policy:
+              relation: zenithjoy.leadgen_bridge_outbox
+              scope: {line_key: line}
+              key: [comment_id]
+              fields: [lead_id, payload, payload_sha256]
+              fixed_fields: {run_tag: {context: run_id}, qualification_status: {value: passed}}
+              read_only_fields: [id, state, feishu_record_id]
+              prerequisite:
+                - relation: zenithjoy.leadgen_comments
+                  match:
+                    line_key: {context: line}
+                    id: {path: [scope, comment_ids, '0']}
+                    judgment_config.run_id: {context: run_id}
+                    relevance: {value: 相关}
+                    process_status: {value: 待分拣}
+                    douyin_id: {path: [proposed, payload, target_douyin_id]}
+                    nickname: {path: [proposed, payload, nickname]}
+                    profile_url: {path: [proposed, payload, profile_url]}
+                    comment_body: {path: [proposed, payload, comment_body]}
+                    source_video_url: {path: [proposed, payload, source_video_url]}
+                - relation: zenithjoy.leadgen_leads
+                  match:
+                    line_key: {context: line}
+                    id: {path: [proposed, lead_id]}
+                    douyin_id: {path: [proposed, payload, target_douyin_id]}
+            metadata:
+              context:
+                comment_id: [business, scope, comment_ids, '0']
+                payload.comment_id: [business, scope, comment_ids, '0']
+                payload.run: [run_id]
+                payload.scoring_run: [run_id]
+                payload.line_key: [resource, context, line]
+                payload.qualification.company_id: [resource, context, company_id]
+                payload.qualification.tenant_id: [resource, context, tenant_id]
+                payload.qualification.company_version: [resource, context, verification, policy_version]
+                payload.qualification.policy_id: [resource, context, verification, policy_id]
+              record:
+                payload.lead_id: [lead_id]
+              values:
+                payload.qualification.status: passed
+                payload.version: 1
+              canonical_hashes:
+                payload_sha256: [payload]
+        delivery:
+          key: {comment_id: [business, scope, comment_ids, '0']}
+          policy:
+            relation: zenithjoy.leadgen_bridge_outbox
+            scope: {line_key: line}
+            key: [comment_id]
+            fields: [state, fields, fields_sha256, feishu_record_id, attempted_at]
+            read_only_fields: [id, run_tag, payload, payload_sha256, qualification_status, updated_at]
+            update:
+              fields: [state, fields, fields_sha256, feishu_record_id, attempted_at]
+              expected: [state, fields, fields_sha256, feishu_record_id, attempted_at, run_tag, payload_sha256]
+              touch: [updated_at]
+              allowed:
+                - state: [{value: pending}, {value: attempted}]
+          allowed_fields: [IP属地, 留言时间, 业务线, 关键词层级, 搜索意图, 目标人群, AI判断理由, 采集时间, 来源视频]
+          bound_fields:
+            抖音获客-线索表: [nickname]
+            抖音昵称: [nickname]
+            抖音号: [target_douyin_id]
+            主页链接: [profile_url]
+            原始评论: [comment_body]
+            评论作品视频链接: [source_video_url]
+          fixed_fields: {状态: 待触达, 发送状态: 未发送, 搜索账号: 池转入(自动判定)}
+          recipient_field: 抖音号
+          marker: {field: 合规核验状态, prefix: '[103 bridge:', suffix: ']'}
+          id_field: feishu_record_id
+          attempt_field: attempted_at
     on_status:
       done: next
       empty: stop
@@ -72,7 +304,7 @@ activities:
       current_skill_verified: false
     order: 1
     version: 2.10.4
-    required_host_tools: ["company_snapshot", "score_input", "score_submit"]
+    required_host_tools: ["company_snapshot", "record_read", "record_update"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -203,7 +435,7 @@ activities:
       - 模型/HTTP/证据/输出异常保留未决，不伪造C级、不相关或人工评分。
     postconditions:
       - probe: scores_readback
-        asserts: 逐精确 ID 用独立 PG 读回和本轮 score_submit 原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份须绑定同 Task/run/Activity/动作，标题和转写来源可核；评分 Activity Agent 只作一次业务判断，提交与验收均不调用评分模型，本活动不创建 Lead/outbox。
+        asserts: 逐精确 ID 用独立 PG 读回和本轮 record_update 原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份须绑定同 Task/run/Activity/动作，标题和转写来源可核；评分 Activity Agent 只作一次业务判断，提交与验收均不调用评分模型，本活动不创建 Lead/outbox。
       - probe: exclusion_readback
         asserts: 不相关保存原政策要求的排除事实且无Lead/outbox，技术失败不写排除；旧行保历史来源，纯排除与空队列分别说明，不冒评分成功。
     execution:
@@ -630,7 +862,7 @@ activities:
       current_skill_verified: false
     order: 2
     version: 3.10.4
-    required_host_tools: ["score_input", "lead_mark", "lead_dispatch"]
+    required_host_tools: ["record_read", "record_insert", "record_update", "outbox_fields", "outbox_deliver"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Lead": {"type": "array", "items": {"type": "object"}}, "RecipientQualification": {"type": "array", "items": {"type": "object"}}, "OutreachBridgeIntent": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Lead", "RecipientQualification", "OutreachBridgeIntent"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -823,7 +1055,7 @@ activities:
       - probe: pool_advanced
         asserts: 相关对象的Lead实际落地后才推进评论，原UID、评分和同事务outbox逐ID可读；不相关对象不得有Lead/outbox，合法排除单列完成。
       - probe: bridge_readback
-        asserts: 用 lead_dispatch 原回执与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。配送 confirmed 还须真实 Feishu GET 的原 marker、UID、字段与持久 payload 一致；未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
+        asserts: 用 outbox_deliver 原回执与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。配送 confirmed 还须真实 Feishu GET 的原 marker、UID、字段与持久 payload 一致；未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
     execution:
       primary_kind: agent
       location: mmv
