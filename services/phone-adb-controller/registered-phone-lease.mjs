@@ -48,6 +48,10 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
     const budget=(cleanup?binding.cleanup_deadline_ms:binding.deadline_ms)-Date.now();
     need(Number.isFinite(budget)&&budget>0,'DEADLINE');
     const callEnv={...env};
+    if(['text-input-visual','open-self-tab-visual'].includes(argv[0])){
+      need(guarded,'VISUAL_MODE_SCOPE');
+      callEnv.DOUYIN_OBSERVATION_MODE='vision_only';
+    }
     if(argv[0]==='open-self-tab'){
       const helper='registered-self-tab.py',pin=context.verification?.runtime_sha256?.[helper];
       need(/^[a-f0-9]{64}$/.test(pin??'') && digest(readLocalFile(path.join(context.runtime_root,helper),65536))===pin,'SELF_TAB_SOURCE');
@@ -59,8 +63,9 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
       const focus=options.outwardForeground;
       need(typeof focus==='string' && /^foreground=.{1,1500}$/.test(focus) && !/[\r\n\x00]/.test(focus),'OUTWARD_FOREGROUND');
       callEnv.DOUYIN_OUTWARD_FOREGROUND=focus;
-      if(binding.business.observation_mode==='vision_only'){
+      if(binding.business.observation_mode==='vision_only'||options.outwardScreenSha256!==undefined){
         need(/^[a-f0-9]{64}$/.test(options.outwardScreenSha256??''),'OUTWARD_SCREEN');
+        callEnv.DOUYIN_OBSERVATION_MODE='vision_only';
         callEnv.DOUYIN_OUTWARD_SCREEN_SHA256=options.outwardScreenSha256;
       }
       await requirePhoneLease(binding);
