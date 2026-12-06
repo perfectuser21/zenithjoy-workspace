@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "d1067c980f7de3b9335591c6ba380b6bee8e32a13d278623e411cde5b5917315"
+            "contract_digest": "ede0c7e1f393db54e1b2fd8ecdd5d04cb2766891a9ab72c37e3269ec5f44c9ec"
           },
           "document": {
             "key": "preflight",
@@ -60,7 +60,43 @@
                     "type": "object",
                     "properties": {
                       "Device": {
-                        "type": "object"
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "online": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "call_state": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lock_holder": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "serial": {
+                            "type": "string"
+                          },
+                          "hardware_serial": {
+                            "type": "string"
+                          },
+                          "adb_serial": {
+                            "type": "string"
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "profile": {
+                            "type": "string"
+                          }
+                        }
                       },
                       "Account": {
                         "type": "object"
@@ -296,7 +332,7 @@
               },
               {
                 "probe": "pf_lock_acquired",
-                "asserts": "本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮 phone_preflight 成功原回执的 Task/run、硬件与 owner，独立用 phone_lease 核 profile、本地锁归属及有效性，用 Brain 设备锁读回核硬件、Task owner、租约版本及有效期。任一来源缺失、身份不符或锁到期均不得通过。"
+                "asserts": "本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮 phone_preflight 成功原回执的 Task/run、硬件与 owner，独立用 phone_lease 核 profile、本地锁归属及有效性，用独立 brain.device_lock 原件核硬件、Task owner、租约版本及有效期。交接的 Device.lock_holder 填本次中央原件的 locked_by，另核本地 owner 对应本轮。原件未知时保留 null；交接与任一原件冲突时退回，不把矛盾的状态传给后继。"
               }
             ],
             "execution": {
@@ -624,7 +660,7 @@
               "phase": "end",
               "requirement": {
                 "probe": "pf_lock_acquired",
-                "asserts": "本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮 phone_preflight 成功原回执的 Task/run、硬件与 owner，独立用 phone_lease 核 profile、本地锁归属及有效性，用 Brain 设备锁读回核硬件、Task owner、租约版本及有效期。任一来源缺失、身份不符或锁到期均不得通过。"
+                "asserts": "本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮 phone_preflight 成功原回执的 Task/run、硬件与 owner，独立用 phone_lease 核 profile、本地锁归属及有效性，用独立 brain.device_lock 原件核硬件、Task owner、租约版本及有效期。交接的 Device.lock_holder 填本次中央原件的 locked_by，另核本地 owner 对应本轮。原件未知时保留 null；交接与任一原件冲突时退回，不把矛盾的状态传给后继。"
               },
               "source_pointer": "/postconditions/3"
             },
@@ -711,7 +747,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_discovery.yaml",
             "activity_ref": "douyin_video_discovery.collect_videos",
-            "contract_digest": "44544a36dd316767d413668bc2837894248d07e47e2eb49c027dc08095332ee3"
+            "contract_digest": "6cd3c65a4d510d067d009c660d63a32b0ea244171f6716424426cfb6d20acdcc"
           },
           "document": {
             "key": "collect_videos",
@@ -740,7 +776,8 @@
               "video_read",
               "video_commit",
               "phone_paste",
-              "visual_observe"
+              "visual_observe",
+              "run_read_fact"
             ],
             "agent_recovery": {
               "max_additional_turns": 1
@@ -2746,7 +2783,8 @@
             "video_read",
             "video_commit",
             "phone_paste",
-            "visual_observe"
+            "visual_observe",
+            "run_read_fact"
           ],
           "evidence_kinds": [
             "phone_artifact",
@@ -2876,9 +2914,9 @@
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/producer-handoff.mjs": "d72ed8f5dd92ba8f0592c7e31e98d4283d36a9b662057bffa68de72c10a7e8ec",
       "services/phone-adb-controller/registered-activity/qualification-budget.mjs": "d56571de7a24a9d06204b006a175b85678695e571e8d114974b6ce1c974751f0",
-      "services/phone-adb-controller/registered-activity/run-facts.mjs": "77a376f8fae0500b61bca722ae04daec6d0ae266bf5855e7335482a55e607fa2",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "e6af86ab72fad22915f0e1656f8f4b9cae62a21c68bfbe8d1ca67ea5fe9bd103",
       "services/phone-adb-controller/registered-activity/task-facts.mjs": "b3e21ffdb3e22bf8e1015d746f6638816270e79794c051a5649f5780a8045fa8",
-      "services/phone-adb-controller/registered-activity/tools.txt": "22f75253d933692069ca763975b37d76eb2c3eb9c52e4598f279fd705008fa4f",
+      "services/phone-adb-controller/registered-activity/tools.txt": "f323584fc782d7b7617d60d58ed244704f3d7988d02ca638cd6fc0b4b0e15942",
       "services/phone-adb-controller/registered-activity/video-commit-tools.mjs": "dc09a462abbe3e181948b91affa49d534a1498c70d68485715ee7fb0a891caf1",
       "services/phone-adb-controller/registered-activity/video-coverage.mjs": "f46d2e85cf38fec671bc30464856a12de16d434fc6c69eea37770a35f30c3bad",
       "services/phone-adb-controller/registered-activity/video-evidence-tools.mjs": "0e6ec439d435bbaab7222661d7297edbcc0dc4d601ca0c6d6daeee52482dc746",
