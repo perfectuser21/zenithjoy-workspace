@@ -95,7 +95,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.9.9
+  version: 0.9.10
 name: 抖音线索触达
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach
@@ -287,7 +287,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-preflight
-        version: 1.4.6
+        version: 1.4.7
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
@@ -810,7 +810,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 6.1.6
+    version: 6.1.7
     required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "phone_guarded_navigate", "phone_guarded_send", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"properties": {"OutreachOrder": true}, "required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -1011,7 +1011,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-send-dm
-        version: 1.4.6
+        version: 1.4.8
     steps:
       - key: pick_order
         name: 取单预写触达中
@@ -1376,7 +1376,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-cleanup
-        version: 0.7.4
+        version: 0.7.5
     steps:
       - key: close_app
         name: 关App

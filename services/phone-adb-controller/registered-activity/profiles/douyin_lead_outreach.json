@@ -753,7 +753,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_lead_outreach.yaml",
             "activity_ref": "douyin_lead_outreach.send_dm",
-            "contract_digest": "f45c5e8fdaee8b0edc3da2a3650aad503681bcddaad8f1bf1c86943ec6a920ef"
+            "contract_digest": "c7146518ed2eff800cba5ef17b1295129deabe714bef439cae08accef4e5bb7c"
           },
           "document": {
             "key": "send_dm",
@@ -769,7 +769,7 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "6.1.6",
+            "version": "6.1.7",
             "required_host_tools": [
               "order_read",
               "order_prepare",
@@ -2598,7 +2598,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "b28d291b474f7e2f58952be83f083a232aad5f88"
+      "revision": "e41c1ec994d5f17c1b721ca2b38b9d47162004d9"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -2897,7 +2897,7 @@
       "services/phone-adb-controller/registered-self-tab.py": "2b8370a3763d3461ad1174bed0806d9f98ba2265b7e2bb617756bbe50b98d4da",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "cc4a25e40134e3f674dc876e23ec3f29654f1b8ddf80aeba7da1f923771fd047",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "5695675a9f4df2a0420028e443ce617cecb1689d7fac12094d681ca4f322a399",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "762a09484912e7f225bdbdb85c5168d123edba2e3d82d405914b0fa0a5e124ea",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "268052e6d198d7f851d3d369c3e6812cfa78c32b1521dad6fd4f91fdf3e54436",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md": "a5702219016bf4b57e847bd3d1b3a3c90e36e915d8acc5fab77a12c1d90e0b95",
       "services/phone-adb-controller/text-input-focus.py": "b2f002de89f4b5f2d1d3444923e624881a2c0bdcf4ead266a411f765de918905"
     }

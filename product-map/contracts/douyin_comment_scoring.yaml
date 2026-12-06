@@ -272,7 +272,7 @@ capability: keyword_acquisition
 contract_key: douyin_comment_scoring
 commander_skill:
   name: wf-douyin_comment_scoring
-  version: 0.20.4
+  version: 0.20.5
 name: 抖音评论评分
 workflow: douyin-comment-scoring
 brain_workflow_key: douyin_comment_scoring
@@ -303,7 +303,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 2.10.4
+    version: 2.10.5
     required_host_tools: ["company_snapshot", "record_read", "record_update"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -479,7 +479,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-scoring
-        version: 0.19.4
+        version: 0.19.5
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
@@ -783,7 +783,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.10.4
+    version: 3.10.5
     required_host_tools: ["record_read", "record_insert", "record_update", "outbox_fields", "outbox_deliver"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Lead": {"type": "array", "items": {"type": "object"}}, "RecipientQualification": {"type": "array", "items": {"type": "object"}}, "OutreachBridgeIntent": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Lead", "RecipientQualification", "OutreachBridgeIntent"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -1023,7 +1023,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-mark-leads
-        version: 0.19.4
+        version: 0.19.5
     steps:
       - key: upsert_lead
         name: 合格行进线索表

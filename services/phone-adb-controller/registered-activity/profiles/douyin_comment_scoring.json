@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_comment_scoring.yaml",
             "activity_ref": "douyin_comment_scoring.scoring",
-            "contract_digest": "ca0da17822aabb32d2a2972332cccc53038842acfd736e84e35f0ec2e018c430"
+            "contract_digest": "b6d49d128a9a15edeb05cb6ccd69e73e3980a90c039c5247cc32750c981cabe6"
           },
           "document": {
             "key": "scoring",
@@ -32,7 +32,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.10.4",
+            "version": "2.10.5",
             "required_host_tools": [
               "company_snapshot",
               "record_read",
@@ -584,7 +584,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_comment_scoring.yaml",
             "activity_ref": "douyin_comment_scoring.mark_leads",
-            "contract_digest": "2e3f0c591a5d4804b8b99b9115aa2838f2d0f59c1ed7c46421811d5846177a7c"
+            "contract_digest": "572304d6662c0d3d4ac9ebfbf6ae5e57493fcc6778c4d7185f9bb6d137c86245"
           },
           "document": {
             "key": "mark_leads",
@@ -600,7 +600,7 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "3.10.4",
+            "version": "3.10.5",
             "required_host_tools": [
               "record_read",
               "record_insert",
@@ -2390,7 +2390,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "b28d291b474f7e2f58952be83f083a232aad5f88"
+      "revision": "e41c1ec994d5f17c1b721ca2b38b9d47162004d9"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -2538,8 +2538,8 @@
       "services/phone-adb-controller/registered-activity/verified-workflow-delivery.mjs": "be2ee362ee550d413403fbdd6a6edfddf51f4cd281beed28afcc9e647fe6629b",
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "4c17c3b0eab6dbbd1565885b06c0afb94d08961313ed1382ede22f3e969f3eb0",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "ea3909de58deaeebaaac306f59df593d6fbe1b56c0b8d18e7e314ba89f10738a"
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "055936bf9f45bed96d459324c37e7890cff2ea6d75e887e23e2032e165e111fe",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "31af2456fd705519afedec778a842b77ae0ef5a7602869d4f7e505b736135ecd"
     }
   }
 }
