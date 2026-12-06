@@ -124,7 +124,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 5.6.5
+    version: 5.6.6
     required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "phone_text", "video_read", "video_commit", "phone_paste", "visual_observe"]
     agent_recovery:
       max_additional_turns: 1
@@ -511,7 +511,6 @@ activities:
               - rows.discovery_metrics.evidence.kind
               - rows.discovery_metrics.evidence.sha256
               - rows.harvest_batch
-              - rows.author
               - rows.process_status
               - rows.transcript
               - rows.judgment_status
@@ -595,7 +594,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-101-collect-videos
-        version: 0.13.7
+        version: 0.13.8
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json

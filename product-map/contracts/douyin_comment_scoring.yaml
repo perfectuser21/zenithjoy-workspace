@@ -40,7 +40,7 @@ capability: keyword_acquisition
 contract_key: douyin_comment_scoring
 commander_skill:
   name: wf-douyin_comment_scoring
-  version: 0.20.3
+  version: 0.20.4
 name: 抖音评论评分
 workflow: douyin-comment-scoring
 brain_workflow_key: douyin_comment_scoring
@@ -71,7 +71,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 2.10.3
+    version: 2.10.4
     required_host_tools: ["company_snapshot", "score_input", "score_submit"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -99,7 +99,12 @@ activities:
               - rows.intent_grade
               - rows.judgment_reason
               - rows.judgment_config
-              - rows.promoted
+              - rows.dedup_key
+              - rows.nickname
+              - rows.recipient_evidence.status
+              - rows.recipient_evidence.sha256
+              - rows.recipient_evidence.scope
+              - rows.recipient_evidence.company_binding
           videos:
             operation: pg.rows
             args:
@@ -150,7 +155,7 @@ activities:
             operation: run.progress
             args: {}
         criteria:
-          outputs_0: [comments, submitted]
+          outputs_0: [comments, outbox, submitted]
           postconditions_0: [comments, videos, policy, submitted, host, progress]
           postconditions_1: [comments, outbox, submitted, host]
           side_effects_0: [comments, outbox, submitted, host]
@@ -242,7 +247,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-scoring
-        version: 0.19.3
+        version: 0.19.4
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
@@ -594,7 +599,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.10.3
+    version: 3.10.4
     required_host_tools: ["score_input", "lead_mark", "lead_dispatch"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Lead": {"type": "array", "items": {"type": "object"}}, "RecipientQualification": {"type": "array", "items": {"type": "object"}}, "OutreachBridgeIntent": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Lead", "RecipientQualification", "OutreachBridgeIntent"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -622,7 +627,12 @@ activities:
               - rows.intent_grade
               - rows.judgment_reason
               - rows.judgment_config
-              - rows.promoted
+              - rows.dedup_key
+              - rows.nickname
+              - rows.recipient_evidence.status
+              - rows.recipient_evidence.sha256
+              - rows.recipient_evidence.scope
+              - rows.recipient_evidence.company_binding
           leads:
             operation: pg.rows
             args:
@@ -636,7 +646,6 @@ activities:
               - rows.douyin_id
               - rows.nickname
               - rows.profile_url
-              - rows.intent_grade
               - rows.dup_hit_count
               - rows.status
               - rows.send_status
@@ -689,8 +698,8 @@ activities:
             args: {}
             optional: true
         criteria:
-          outputs_0: [comments, submitted]
-          outputs_1: [leads, comments, submitted]
+          outputs_0: [comments, leads, outbox, submitted]
+          outputs_1: [leads, comments, outbox, submitted]
           outputs_2: [comments, outbox, policy, submitted]
           outputs_3: [outbox, submitted, delivery]
           postconditions_0: [comments, leads, outbox, submitted, host]
@@ -830,7 +839,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-mark-leads
-        version: 0.19.3
+        version: 0.19.4
     steps:
       - key: upsert_lead
         name: 合格行进线索表

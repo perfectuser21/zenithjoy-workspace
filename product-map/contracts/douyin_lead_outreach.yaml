@@ -1008,7 +1008,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 3
-    version: 4.1.3
+    version: 4.1.4
     required_host_tools: ["order_read", "order_writeback"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}, "Lead": {"type": "object"}}, "required": ["OutreachOrder", "Lead"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -1032,7 +1032,6 @@ activities:
               - rows.douyin_id
               - rows.nickname
               - rows.profile_url
-              - rows.intent_grade
               - rows.dup_hit_count
               - rows.status
               - rows.send_status
@@ -1159,7 +1158,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-write-back
-        version: 1.2.3
+        version: 1.2.4
     steps:
       - key: write_back_result
         name: 结果回写
