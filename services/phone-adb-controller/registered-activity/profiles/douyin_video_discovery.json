@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "fa36f24f40d39dc9efd78df7c652c553c3e09edc5d66c85674e7e31b98c6190a"
+            "contract_digest": "d1067c980f7de3b9335591c6ba380b6bee8e32a13d278623e411cde5b5917315"
           },
           "document": {
             "key": "preflight",
@@ -151,7 +151,7 @@
                     "args": {}
                   },
                   "central": {
-                    "operation": "phone_lease",
+                    "operation": "brain.device_lock",
                     "args": {}
                   },
                   "identity": {
@@ -711,7 +711,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_discovery.yaml",
             "activity_ref": "douyin_video_discovery.collect_videos",
-            "contract_digest": "25a4630cce80bf466000a58f8a7123c983233ae72bd1c870df01a9b40b583171"
+            "contract_digest": "44544a36dd316767d413668bc2837894248d07e47e2eb49c027dc08095332ee3"
           },
           "document": {
             "key": "collect_videos",
@@ -758,6 +758,14 @@
                 "fields": [
                   "line_key",
                   "word"
+                ]
+              },
+              {
+                "type": "Account",
+                "source": "本轮共享预检已通过 Checker 的账号交接",
+                "cardinality": "one",
+                "fields": [
+                  "logged_in"
                 ]
               },
               {
@@ -1704,6 +1712,19 @@
               "id": "inputs_1",
               "phase": "start",
               "requirement": {
+                "type": "Account",
+                "source": "本轮共享预检已通过 Checker 的账号交接",
+                "cardinality": "one",
+                "fields": [
+                  "logged_in"
+                ]
+              },
+              "source_pointer": "/inputs/1"
+            },
+            {
+              "id": "inputs_2",
+              "phase": "start",
+              "requirement": {
                 "type": "Device",
                 "source": "本轮采集预检已核设备及锁",
                 "cardinality": "one",
@@ -1712,10 +1733,10 @@
                   "lock_holder"
                 ]
               },
-              "source_pointer": "/inputs/1"
+              "source_pointer": "/inputs/2"
             },
             {
-              "id": "inputs_2",
+              "id": "inputs_3",
               "phase": "start",
               "requirement": {
                 "type": "Run",
@@ -1725,10 +1746,10 @@
                   "run_tag"
                 ]
               },
-              "source_pointer": "/inputs/2"
+              "source_pointer": "/inputs/3"
             },
             {
-              "id": "inputs_3",
+              "id": "inputs_4",
               "phase": "start",
               "requirement": {
                 "type": "SearchRequest",
@@ -1743,7 +1764,7 @@
                   "max_duration_s"
                 ]
               },
-              "source_pointer": "/inputs/3"
+              "source_pointer": "/inputs/4"
             },
             {
               "id": "preconditions_0",
@@ -1939,7 +1960,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.cleanup",
-            "contract_digest": "5c348b1ce2e6ad74e9b5d8cd25ada43ce8c929a432b9f0886afee7bdbd9496ef"
+            "contract_digest": "debf4783d28063a4fd42369b1c6c7483554cd5d2326225bc6681b2d5dc749f40"
           },
           "document": {
             "key": "cleanup",
@@ -2087,7 +2108,7 @@
                     "args": {}
                   },
                   "central": {
-                    "operation": "phone_lease",
+                    "operation": "brain.device_lock",
                     "args": {}
                   },
                   "claims": {
@@ -2559,6 +2580,7 @@
       "resource_scope": "101",
       "binding_env_prefix": "LEADGEN",
       "capabilities": {
+        "brain.device_lock": "services/phone-adb-controller/registered-phone-tools.mjs",
         "brain.task": "services/phone-adb-controller/registered-activity/task-facts.mjs",
         "company_snapshot": "services/phone-adb-controller/registered-activity/company-tools.mjs",
         "host.receipts": "services/phone-adb-controller/registered-activity/run-facts.mjs",
@@ -2676,6 +2698,7 @@
             "host.receipts",
             "brain.task",
             "phone_lease",
+            "brain.device_lock",
             "phone_artifact",
             "pg.rows",
             "run.identity",
@@ -2703,7 +2726,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nvision.receipt"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nvision.receipt"
               }
             }
           },
@@ -2731,7 +2754,9 @@
             "vision.receipt",
             "run.identity",
             "host.receipts",
-            "run.progress"
+            "run.progress",
+            "phone_lease",
+            "brain.device_lock"
           ],
           "context_keys": [
             "keyword",
@@ -2741,6 +2766,7 @@
           ],
           "handoff_keys": [
             "Keyword",
+            "Account",
             "Device",
             "Run",
             "SearchRequest"
@@ -2756,7 +2782,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nvision.receipt\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nvision.receipt\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2776,6 +2802,7 @@
             "brain.task",
             "run.identity",
             "phone_lease",
+            "brain.device_lock",
             "phone_artifact",
             "pg.rows",
             "host.receipts",
@@ -2802,7 +2829,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2866,9 +2893,9 @@
       "services/phone-adb-controller/registered-activity/visual-self-tab.mjs": "1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa",
       "services/phone-adb-controller/registered-activity/visual-video-evidence.mjs": "5b3587f1ca37a501d2e0799758981dedd8ea793154acddc2e73d1bf6e2ea2287",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
-      "services/phone-adb-controller/registered-phone-lease.mjs": "b9c57a1a55da3b6bbfd487ecbd067cf18ea4b97de8244aad19917e33dcbd87c1",
+      "services/phone-adb-controller/registered-phone-lease.mjs": "1e5b82c962e2f4c369cd0780d96a068ffa75cf2fc00b47a7378880e2a17205ca",
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
-      "services/phone-adb-controller/registered-phone-tools.mjs": "cc1becbcf5b1e01eda5ef32b27c12ee8ca5c6fe6ecfd5de8eb010721e383d314",
+      "services/phone-adb-controller/registered-phone-tools.mjs": "9b45f0e380af3d955c9d25eb44544c084f7fda41a2c3369a001e1dedafe3f45f",
       "services/phone-adb-controller/registered-self-tab.py": "2b8370a3763d3461ad1174bed0806d9f98ba2265b7e2bb617756bbe50b98d4da",
       "services/phone-adb-controller/resolve-copied-share-link.mjs": "1a46fa4753519c0380c9e85eb725bf886c5922bbb0f03783b11455d44c0e0262",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "5a15d2021a40a60ad9d1d276db5e0fe3130cad5ec455ee1e127b6216a2b0a9d5",

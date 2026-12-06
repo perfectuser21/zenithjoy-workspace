@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_lead_outreach.yaml",
             "activity_ref": "douyin_lead_outreach.preflight",
-            "contract_digest": "5cd872b88e97aba62ddf327ba1c9f022264b91cd5ce8b6cc4fa1500262ce2af9"
+            "contract_digest": "ffe9df8ad16a29e09b8be8aabe7726b040636032561793c9fc6ea517d13d2a2d"
           },
           "document": {
             "key": "preflight",
@@ -102,7 +102,7 @@
                     "args": {}
                   },
                   "central": {
-                    "operation": "phone_lease",
+                    "operation": "brain.device_lock",
                     "args": {}
                   },
                   "identity": {
@@ -1999,7 +1999,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_lead_outreach.yaml",
             "activity_ref": "douyin_lead_outreach.cleanup",
-            "contract_digest": "316316148dc84aa1f234e5fa2b3259408267afbd41731d26b51e96f1d4710291"
+            "contract_digest": "4b445e3a61c97be7ff8811c5cee3b7ee3ac5e484766da21cc8e18a35e7c9fe57"
           },
           "document": {
             "key": "cleanup",
@@ -2091,7 +2091,7 @@
                     "args": {}
                   },
                   "central": {
-                    "operation": "phone_lease",
+                    "operation": "brain.device_lock",
                     "args": {}
                   },
                   "host": {
@@ -2534,6 +2534,7 @@
       "resource_scope": "104",
       "binding_env_prefix": "LEADGEN",
       "capabilities": {
+        "brain.device_lock": "services/phone-adb-controller/registered-phone-tools.mjs",
         "brain.task": "services/phone-adb-controller/registered-activity/task-facts.mjs",
         "company_snapshot": "services/phone-adb-controller/registered-activity/company-tools.mjs",
         "host.receipts": "services/phone-adb-controller/registered-activity/run-facts.mjs",
@@ -2664,6 +2665,7 @@
             "run.identity",
             "run.progress",
             "phone_lease",
+            "brain.device_lock",
             "phone_artifact",
             "pg.rows",
             "order.read",
@@ -2689,7 +2691,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\noutreach.approval 空参数。独立读本原单、发送主体、批准正文摘要及一次限额，claimed 表示此意图是否已有占位。\noutreach.risk 空参数。核公司暂停和时段、同日设备尝试数与剩余额度。任一来源不足返回具体缺项，ready 必须为真才可继续。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\norder.read\nvision.receipt\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\noutreach.approval 空参数。独立读本原单、发送主体、批准正文摘要及一次限额，claimed 表示此意图是否已有占位。\noutreach.risk 空参数。核公司暂停和时段、同日设备尝试数与剩余额度。任一来源不足返回具体缺项，ready 必须为真才可继续。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。\norder.read\nvision.receipt\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"
               }
             }
           },
@@ -2800,6 +2802,7 @@
             "run.identity",
             "run.progress",
             "phone_lease",
+            "brain.device_lock",
             "order.read",
             "host.receipts"
           ],
@@ -2822,7 +2825,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\norder.read\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"
+                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\nbrain.task 空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。\norder.read\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2883,9 +2886,9 @@
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
       "services/phone-adb-controller/registered-activity/visual-self-tab.mjs": "1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
-      "services/phone-adb-controller/registered-phone-lease.mjs": "b9c57a1a55da3b6bbfd487ecbd067cf18ea4b97de8244aad19917e33dcbd87c1",
+      "services/phone-adb-controller/registered-phone-lease.mjs": "1e5b82c962e2f4c369cd0780d96a068ffa75cf2fc00b47a7378880e2a17205ca",
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
-      "services/phone-adb-controller/registered-phone-tools.mjs": "cc1becbcf5b1e01eda5ef32b27c12ee8ca5c6fe6ecfd5de8eb010721e383d314",
+      "services/phone-adb-controller/registered-phone-tools.mjs": "9b45f0e380af3d955c9d25eb44544c084f7fda41a2c3369a001e1dedafe3f45f",
       "services/phone-adb-controller/registered-self-tab.py": "2b8370a3763d3461ad1174bed0806d9f98ba2265b7e2bb617756bbe50b98d4da",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "183af77084348a20ef4c47cb31c3678c99484ee07622c585144febf015977e17",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "64e7fcf09b7ab5cb83a5cf6e8c17d190a84fe6c73f97d9787e6cb488d44bbb06",
