@@ -133,7 +133,7 @@ test('中央release固定真实Git descriptor而不将第三方文件伪装Git c
 });
 
 test('候选 PG 锁按冻结 Activity 的版本而非发行提交取证，拒绝伪归档及混合摘要',async()=>{
- const {bindingComponents}=await import('../deployment-targets.mjs');
+ const {bindingComponents,verifyPreflightPgBindings}=await import('../deployment-targets.mjs');
  const {preflightPgLockIdentity}=await import('../preflight-pg-dependencies.mjs');
  const sha='a'.repeat(40),frozen='b'.repeat(40),lock=preflightPgLockIdentity();
  const bindings=[{kind:'code',scope:'activity',status:'verified',purpose:'foundation_host',
@@ -142,6 +142,9 @@ test('候选 PG 锁按冻结 Activity 的版本而非发行提交取证，拒绝
  const collect=(items,archiveFoundation=true)=>bindingComponents({activities:[{payload:{implementation_bindings:items}}]},sha,{preflightPgLock:lock,archiveFoundation});
  const [archived]=bindings;
  assert.deepEqual(collect(bindings).filter(c=>c.kind==='code').map(c=>c.revision),[frozen]);
+ const activities=[{payload:{implementation_bindings:[archived]}}],components=collect(bindings);
+ const substituted=components.map(c=>c.path?{...c,revision:sha}:c);
+ assert.throws(()=>verifyPreflightPgBindings(activities,substituted,sha,lock,{archiveFoundation:true}),/冻结Activity绑定不一致/);
  assert.throws(()=>collect(bindings,false));
  assert.throws(()=>collect([{...archived,purpose:'other'}]));
  assert.throws(()=>collect([{...archived,revision:sha},{...archived,digest:'sha256:'+'0'.repeat(64)}]));

@@ -37,6 +37,7 @@ test('候选按冻结的 Git 版安装 PG，并在双机清单中读回真实归
   assert.equal(entries.length,2);
   const frozen=entries.find(row=>row.source_revision===historical);
   assert.equal(frozen.content_sha256,manifest.dependencies.preflight_pg.lock_sha256);
+  assert.deepEqual(readFileSync(join(root,frozen.deployed_path)),readFileSync(join(root,'preflight-pg-lock.json')));
   assert.equal(manifest.dependencies.preflight_pg.source_commit,f.revision);
  }
 });
