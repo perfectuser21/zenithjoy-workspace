@@ -70,6 +70,7 @@ implementation:
         - phone_recording
         - host.receipts
         - run.identity
+        - brain.get
         checker_phase_policy: completion_with_inputs
       collection:
         context_keys:
@@ -107,6 +108,11 @@ implementation:
         - run.progress
         checker_phase_policy: completion_with_inputs
     task_field_grants:
+      qualification:
+      - id
+      - result.foundation_runner.run.run_id
+      - result.foundation_runner.run.input.business.scope.video_ids
+      - result.foundation_runner.run.input.business.scope.qualification_input
       collection:
       - id
       - created_at

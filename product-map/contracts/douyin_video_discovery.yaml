@@ -49,6 +49,8 @@ implementation:
         - run.identity
         - host.receipts
         - run.progress
+        - phone_lease
+        - brain.device_lock
         checker_phase_policy: completion_with_inputs
       cleanup:
         context_keys:
@@ -141,6 +143,11 @@ activities:
         fields:
           - line_key
           - word
+      - type: Account
+        source: 本轮共享预检已通过 Checker 的账号交接
+        cardinality: one
+        fields:
+          - logged_in
       - type: Device
         source: 本轮采集预检已核设备及锁
         cardinality: one
