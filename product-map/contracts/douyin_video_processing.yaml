@@ -138,7 +138,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.12.37
+  version: 0.12.38
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -185,8 +185,8 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 2.6.7
-    required_host_tools: ["phone_preflight", "phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "company_snapshot", "visual_observe"]
+    version: 2.6.8
+    required_host_tools: ["phone_preflight", "phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "company_snapshot", "visual_observe", "run_read_fact"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -371,7 +371,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-preflight
-        version: 0.12.3
+        version: 0.12.4
     steps:
       - key: acquire_device_lock
         name: 拿设备锁
@@ -489,7 +489,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.3.7
+    version: 3.3.8
     required_host_tools: ["video_read", "video_claim", "phone_foreground", "phone_tree", "phone_screenshot", "phone_tap", "phone_back", "phone_paste", "phone_open_url", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -544,7 +544,6 @@ activities:
               - connection.transaction_read_only
               - rows.video_id
               - rows.line_key
-              - rows.author
               - rows.keyword
               - rows.comment_count
               - rows.process_status
@@ -562,11 +561,11 @@ activities:
               - rows.company_id
               - rows.tenant_id
               - rows.config_version
-              - rows.version_snapshot.runtime_config.platform_accounts.id
-              - rows.version_snapshot.runtime_config.platform_accounts.enabled
-              - rows.version_snapshot.runtime_config.platform_accounts.verification_status
-              - rows.version_snapshot.runtime_config.platform_accounts.fields
-              - rows.version_snapshot.runtime_config.platform_accounts.source.platform
+              - rows.runtime_config.platform_accounts.id
+              - rows.runtime_config.platform_accounts.enabled
+              - rows.runtime_config.platform_accounts.verification_status
+              - rows.runtime_config.platform_accounts.fields
+              - rows.runtime_config.platform_accounts.source.platform
           policy:
             operation: pg.rows
             args:
@@ -682,7 +681,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-dedup
-        version: 0.8.11
+        version: 0.8.12
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
@@ -1556,7 +1555,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 2.8.9
+    version: 2.8.10
     required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "video_read", "comment_commit", "phone_paste", "phone_open_url", "phone_open_pasted_profile", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -1579,7 +1578,6 @@ activities:
               - rows.process_status
               - rows.harvest_batch
               - rows.comment_count
-              - rows.author
           comments:
             operation: pg.rows
             args:
@@ -1592,8 +1590,8 @@ activities:
               - rows.nickname
               - rows.douyin_id
               - rows.profile_url
-              - rows.body
-              - rows.video_id
+              - rows.comment_body
+              - rows.source_video_url
               - rows.harvest_batch
               - rows.recipient_evidence
           policy:
@@ -1780,7 +1778,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-collection
-        version: 0.10.10
+        version: 0.10.11
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
@@ -1936,10 +1934,10 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 5
-    version: 2.6.5
-    required_host_tools: ["phone_foreground", "phone_back", "phone_release", "video_release"]
+    version: 2.6.6
+    required_host_tools: ["phone_foreground", "phone_back", "phone_release", "video_release", "run_read_fact"]
     delivery:
-      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
         files:
           close: { scope: "*", role: close, optional: true }
@@ -2067,7 +2065,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-cleanup
-        version: 0.11.5
+        version: 0.11.6
     steps:
       - key: close_app
         name: 关App

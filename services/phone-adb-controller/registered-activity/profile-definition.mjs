@@ -41,7 +41,8 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
     const facts = Object.values(source.delivery?.report?.facts ?? {});
     requireValue(facts.every(fact => config.evidence_kinds.includes(fact.operation)), 'UNAVAILABLE_REPORT_FACT');
     methods.add(skill);
-    const description=config.evidence_kinds.map(kind=>[kind,capabilities[kind].usage].filter(Boolean).join(' ')).join('\n');
+    const operations = config.evidence_kinds.map(kind => [kind, capabilities[kind].usage].filter(Boolean).join(' '));
+    const description = ['每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。', ...operations].join('\n');
     const checker = {mode: 'agent', timeout_ms: 300000,
       evidence: {roots: ['registered-evidence'], provider: {...checkerProvider, description}}};
     if (config.checker_phase_policy) checker.phase_policy = config.checker_phase_policy;

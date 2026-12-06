@@ -193,7 +193,7 @@
     "run.identity": "空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。",
     "brain.task": "空参数。原始 Task、机器、绑定键、唯一运行定义的 attempt_key 与期限来自 Brain。resource_assignment 是此机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对；实际登录和操作结果在执行后观察。",
     "brain.get": "仅 resource=task，fields 为合同列举的字段路径数组。返回当前原派单的对应字段。",
-    "pg.rows": "args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。",
+    "pg.rows": "args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源；缺失列或空行按实际返回判定。",
     "phone_lease": "空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。",
     "run.progress": "空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。",
     "host.receipts": "空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。"

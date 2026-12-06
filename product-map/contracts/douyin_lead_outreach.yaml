@@ -25,12 +25,16 @@ implementation:
         - scope
         - observation_mode
         evidence_kinds:
+        - brain.task
+        - outreach.approval
+        - outreach.risk
+        - run.identity
+        - run.progress
         - phone_lease
         - phone_artifact
         - pg.rows
         - order.read
         - vision.receipt
-        - run.identity
         - host.receipts
       send_dm:
         context_keys:
@@ -60,10 +64,12 @@ implementation:
         - scope
         - observation_mode
         evidence_kinds:
+        - brain.task
+        - run.identity
+        - run.progress
         - phone_lease
         - order.read
         - host.receipts
-        - run.progress
         checker_phase_policy: completion_with_inputs
     resource_identity_fields:
       profile:
@@ -83,7 +89,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.9.8
+  version: 0.9.9
 name: 抖音线索触达
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach
@@ -118,8 +124,8 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 5.3.4
-    required_host_tools: ["phone_preflight", "phone_open_app", "phone_foreground", "phone_tree", "phone_screenshot", "phone_back", "company_snapshot", "order_read", "visual_observe", "phone_open_self"]
+    version: 5.3.5
+    required_host_tools: ["phone_preflight", "phone_open_app", "phone_foreground", "phone_tree", "phone_screenshot", "phone_back", "company_snapshot", "order_read", "visual_observe", "phone_open_self", "run_read_fact", "outreach_preflight_read"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -140,6 +146,12 @@ activities:
           host:
             operation: host.receipts
             args: {}
+          approval:
+            operation: outreach.approval
+            args: {}
+          risk:
+            operation: outreach.risk
+            args: {}
           company:
             operation: pg.rows
             args:
@@ -152,9 +164,9 @@ activities:
               - rows.tenant_id
               - rows.config_version
               - rows.config_status
-              - rows.version_snapshot.runtime_config.policy_id
-              - rows.version_snapshot.runtime_config.contact_rules
-              - rows.version_snapshot.runtime_config.platform_accounts
+              - rows.runtime_config.policy_id
+              - rows.runtime_config.contact_rules
+              - rows.runtime_config.platform_accounts
           order:
             operation: order.read
             args: {}
@@ -163,7 +175,7 @@ activities:
           outputs_1: [native, company, submitted]
           outputs_2: [identity, native, submitted]
           postconditions_0: [identity, native, submitted]
-          postconditions_1: [company, order, native, submitted]
+          postconditions_1: [company, order, approval, risk, native, submitted]
           postconditions_2: [native, submitted]
           postconditions_3: [native, central, host, submitted]
           idempotency: [identity, central, host, submitted]
@@ -269,7 +281,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-preflight
-        version: 1.4.5
+        version: 1.4.6
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
@@ -726,10 +738,10 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 6.1.5
+    version: 6.1.6
     required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "outward_send_once", "visual_observe"]
     delivery:
-      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"properties": {"OutreachOrder": true}, "required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
         files:
           submitted: { scope: '*', role: '*' }
@@ -771,9 +783,9 @@ activities:
               - rows.tenant_id
               - rows.config_version
               - rows.config_status
-              - rows.version_snapshot.runtime_config.policy_id
-              - rows.version_snapshot.runtime_config.contact_rules
-              - rows.version_snapshot.runtime_config.platform_accounts
+              - rows.runtime_config.policy_id
+              - rows.runtime_config.contact_rules
+              - rows.runtime_config.platform_accounts
           host:
             operation: host.receipts
             args: {}
@@ -927,7 +939,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-send-dm
-        version: 1.4.5
+        version: 1.4.6
     steps:
       - key: pick_order
         name: 取单预写触达中
@@ -1181,10 +1193,10 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 3.5.3
-    required_host_tools: ["phone_foreground", "phone_back", "phone_release", "order_release", "order_read"]
+    version: 3.5.4
+    required_host_tools: ["phone_foreground", "phone_back", "phone_release", "order_release", "order_read", "run_read_fact"]
     delivery:
-      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
         files:
           submitted: { scope: '*', role: '*' }
@@ -1293,7 +1305,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-cleanup
-        version: 0.7.3
+        version: 0.7.4
     steps:
       - key: close_app
         name: 关App
