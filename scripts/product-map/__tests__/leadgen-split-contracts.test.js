@@ -113,7 +113,12 @@ test('预检开始只要求可在开工前读取的身份，原生登录和本�
   assert.ok(!device.fields.includes('lock_holder'),key);
   assert.ok(preflight.postconditions.some(p=>p.probe==='pf_account_verified'&&/原生登录/.test(p.asserts)),key);
   const acquired=preflight.postconditions.find(p=>p.probe==='pf_lock_acquired').asserts;
-  declares(acquired,[/同一硬件/,/本地(?:锁| owner)/,/中央租约/,/phone_preflight 成功/,/独立.*phone_lease/,/Brain 设备锁/,/有效期/]);
+  declares(acquired,[/同一硬件/,/本地(?:锁| owner)/,/中央租约/,/phone_preflight 成功/,/独立.*phone_lease/,/有效期/]);
+  const facts=preflight.delivery.report.facts;
+  assert.deepEqual(facts.native,{operation:'phone_lease',args:{}},key);
+  assert.deepEqual(facts.central,{operation:'brain.device_lock',args:{}},key);
+  if(key===keys[3])declares(acquired,[/Brain 设备锁证明同一硬件/,/同轮精确双锁只读回/]);
+  else declares(acquired,[/独立 brain\.device_lock 原件核硬件、Task owner、租约版本及有效期/,/任一来源缺失、身份不符或锁到期均不得通过/]);
   assert.ok(preflight.preconditions.some(p=>p.includes('run.identity')&&p.includes('resource_identity_ref')),key);
  }
 });
@@ -141,9 +146,10 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
   assert.match(runHandoff.destination,/同一Run.*交接/);
   assert.ok(preflight.preconditions.some(p=>p.includes('run.identity')));
   const acquisition=preflight.postconditions.find(p=>p.probe==='pf_lock_acquired').asserts;
-  declares(acquisition,[/本轮/,/phone_preflight 成功(?:原)?回执/,/phone_lease/,/Brain 设备锁/]);
+  declares(acquisition,[/本轮/,/phone_preflight 成功(?:原)?回执/,/phone_lease/]);
+  assert.equal(preflight.delivery.report.facts.central.operation,'brain.device_lock',key);
   const registered=frozenWorkflow(ctx.contracts[key]).profile.skill_runtime.activities.preflight;
-  for(const fact of ['run.identity','host.receipts','phone_lease'])assert.ok(registered.evidence_kinds.includes(fact),key+' '+fact);
+  for(const fact of ['run.identity','host.receipts','phone_lease','brain.device_lock'])assert.ok(registered.evidence_kinds.includes(fact),key+' '+fact);
   assert.match(closeReceipt.destination,/收尾\s*Activity\s*(?:状态|的执行结果)/);
   const finalize=cleanup.steps.find(step=>step.key==='finalize_run');
   assert.match(finalize.check,/Workflow终态由宿主/);
