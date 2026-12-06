@@ -48,6 +48,16 @@ test('四个正式包的每个 Activity 均可由严格的交付校验器编译�
   assert.deepEqual(issues, []);
 });
 
+test('共享预检只向后继传声明的设备状态，无法确认锁时保留未知归属', () => {
+  const preflight = documents.douyin_video_processing.activities.find(slot => slot.key === 'preflight');
+  const device = preflight.delivery.schema.properties.outputs.properties.Device;
+  const validate = new Ajv({strict: true}).compile(device);
+  const observed = {online: true, call_state: 'idle', lock_holder: 'current-task'};
+  assert.equal(validate({...observed, evidence_gap: 'central lock was unavailable'}), false);
+  assert.equal(validate(observed), true);
+  assert.equal(validate({...observed, lock_holder: null}), true);
+});
+
 test('设备双锁判据按当前授权分别查询宿主和 Brain 的同一台设备', () => {
   let reports = 0;
   for (const [key, document] of Object.entries(documents)) {
