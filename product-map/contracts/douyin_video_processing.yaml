@@ -220,6 +220,18 @@ activities:
           local:
             scope: handoff
             role: local_acquire
+          observed_route:
+            scope: handoff
+            role: local_acquire
+            fields:
+            - /state
+            - /response/exit_code
+            - /response/output/result/device/state
+            - /response/output/result/device/adb_endpoint
+            - /response/output/result/device/adb_serial
+            - /response/output/result/device/hardware_serial
+            - /response/output/result/device/epoch_id
+            - /response/output/result/device/epoch_observation
           central_acquire:
             scope: handoff
             role: central_acquire
@@ -252,6 +264,7 @@ activities:
             - native
           postconditions_0:
             - frozen
+            - observed_route
             - native
           postconditions_1:
             - account

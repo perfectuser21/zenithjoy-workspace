@@ -72,6 +72,10 @@ implementation:
         - host.receipts
         checker_phase_policy: completion_with_inputs
     resource_identity_fields:
+      host:
+      - host
+      line:
+      - line
       profile:
       - profile
       serial:
