@@ -69,7 +69,7 @@ test('actual YAML runs bounded original index then signed-plan helper with all t
  const r=invoke(t);assert.equal(r.status,0,r.output);
  assert.match(r.trace,/^timeout --signal=KILL 240s bash .github\/workflows\/scripts\/prepare-api-media-tools.sh/m);
  assert.match(r.trace,/^apt .*Acquire::Retries=1.*Acquire::http::Timeout=20.*Acquire::https::Timeout=20.*APT::Update::Error-Mode=any update/m);
- assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-openclaw-os-packages.sh \S+ \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg fontconfig fonts-noto-cjk$/m);
+ assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-openclaw-os-packages.sh --independent-regional \/tmp \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg fontconfig fonts-noto-cjk$/m);
  assert.ok(r.trace.indexOf('apt ')<r.trace.indexOf('helper '));assert.doesNotMatch(r.trace,/^apt .*install/m);
  for(const name of ['ffmpeg','ffprobe'])assert.match(r.trace,new RegExp('version '+name+' -version'));
  assert.match(r.trace,/font-check .*family/);assert.match(r.trace,/font-check .*file/);

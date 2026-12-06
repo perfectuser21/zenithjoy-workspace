@@ -61,7 +61,7 @@ test('actual YAML invokes the existing signed-plan helper for exact ffmpeg witho
  const r=invoke(t);assert.equal(r.status,0,r.output);
  assert.match(r.trace,/^timeout --signal=KILL 240s bash .github\/workflows\/scripts\/prepare-agent-media-tools.sh/m);
  assert.doesNotMatch(r.trace,/^apt /m);
- assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-openclaw-os-packages.sh \S+ \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg$/m);
+ assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-openclaw-os-packages.sh --independent-regional \/tmp \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg$/m);
  for(const name of ['ffmpeg','ffprobe'])assert.match(r.trace,new RegExp('version '+name+' -version'));
  assert.match(r.output,/PREFLIGHT_DONE agent-media-tools/);
 });

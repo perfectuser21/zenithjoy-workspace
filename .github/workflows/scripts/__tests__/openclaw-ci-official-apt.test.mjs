@@ -8,10 +8,10 @@ import {fileURLToPath} from 'node:url';
 const script=fileURLToPath(new URL('../prepare-openclaw-os-packages.sh',import.meta.url));
 test('既有OS步骤仅用一个300秒边界调用真实隔离脚本',()=>{const text=readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8');assert.match(text,/timeout 300s bash \.github\/workflows\/scripts\/prepare-openclaw-os-packages\.sh/);});
 const source='Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: noble noble-updates noble-backports\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: https://security.ubuntu.com/ubuntu/\nSuites: noble-security\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n';
-function invoke(t,{fail='',drift=false,untrusted=false,badPlan=false,badKey=false,actualSource=false,sourceText,mesaSuffix,staleCache=false,runnerSources=false}={}){
+function invoke(t,{fail='',drift=false,untrusted=false,badPlan=false,badKey=false,actualSource=false,sourceText,mesaSuffix,staleCache=false,runnerSources=false,regional=false,hashDrift=false,missingHash=false,primaryMirror='http://azure.archive.ubuntu.com/ubuntu/'}={}){
  const top=mkdtempSync(join(tmpdir(),'official-apt-'));t.after(()=>rmSync(top,{recursive:true,force:true}));
  const bin=join(top,'bin'),tmp=join(top,'tmp'),src=join(top,'ubuntu.sources'),mirrors=join(top,'apt-mirrors.txt'),trace=join(top,'trace');mkdirSync(bin);mkdirSync(tmp);
- writeFileSync(src,sourceText??(actualSource?readFileSync(new URL('./fixtures/ubuntu24-20261012.334.sources',import.meta.url),'utf8'):badKey?source.replaceAll('/usr/share/keyrings/ubuntu-archive-keyring.gpg','/tmp/unknown.gpg'):untrusted?source.replace('mirror+file:/etc/apt/apt-mirrors.txt','https://evil.example/ubuntu/'):source));writeFileSync(mirrors,'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\n');
+ writeFileSync(src,sourceText??(actualSource?readFileSync(new URL('./fixtures/ubuntu24-20261012.334.sources',import.meta.url),'utf8'):badKey?source.replaceAll('/usr/share/keyrings/ubuntu-archive-keyring.gpg','/tmp/unknown.gpg'):untrusted?source.replace('mirror+file:/etc/apt/apt-mirrors.txt','https://evil.example/ubuntu/'):source));writeFileSync(mirrors,primaryMirror+'\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\n');
  const before=readFileSync(src,'utf8');
  writeFileSync(join(bin,'sudo'),'#!/bin/sh\nexec "$@"\n',{mode:0o755});
  writeFileSync(join(bin,'apt-get'),`#!/bin/sh
@@ -31,7 +31,16 @@ case " $* " in
  *) exit 99;;
 esac
 `,{mode:0o755});
- const r=spawnSync('/bin/bash',[script,...(runnerSources?['--runner-sources']:[]),tmp,src,mirrors,'zsh','libxml2-utils','ffmpeg'],{encoding:'utf8',timeout:5000,env:{...process.env,PATH:bin+':'+process.env.PATH,APT_TEST_TRACE:trace,APT_TEST_FAIL:fail,APT_TEST_DRIFT:drift?'1':'0',APT_TEST_BAD_PLAN:badPlan?'1':'0',APT_TEST_MESA:mesaSuffix===undefined?'0':'1',APT_TEST_MESA_SUFFIX:mesaSuffix||'',APT_TEST_STALE_CACHE:staleCache?'1':'0'}});
+ writeFileSync(join(bin,'apt-cache'),`#!/bin/sh
+echo "cache $*" >> "$APT_TEST_TRACE"
+hash=$(printf '%064d' 1)
+case "$*" in *'/ubuntu.sources'*) [ "$APT_TEST_HASH_DRIFT" != 1 ] || hash=$(printf '%064d' 2);; esac
+for pair in "$@"; do case "$pair" in zsh=*|libxml2-utils=*|ffmpeg=*)
+  name=\${pair%%=*}; version=\${pair#*=}; printf 'Package: %s\\nVersion: %s\\nArchitecture: amd64\\nFilename: pool/%s.deb\\n' "$name" "$version" "$name"
+  [ "$APT_TEST_MISSING_HASH" = 1 ] || printf 'SHA256: %s\\n' "$hash"
+  printf '\\n';; esac; done
+`,{mode:0o755});
+ const r=spawnSync('/bin/bash',[script,...(regional?['--independent-regional']:[]),...(runnerSources?['--runner-sources']:[]),tmp,src,mirrors,'zsh','libxml2-utils','ffmpeg'],{encoding:'utf8',timeout:5000,env:{...process.env,PATH:bin+':'+process.env.PATH,APT_TEST_TRACE:trace,APT_TEST_HASH_DRIFT:hashDrift?'1':'0',APT_TEST_MISSING_HASH:missingHash?'1':'0',APT_TEST_FAIL:fail,APT_TEST_DRIFT:drift?'1':'0',APT_TEST_BAD_PLAN:badPlan?'1':'0',APT_TEST_MESA:mesaSuffix===undefined?'0':'1',APT_TEST_MESA_SUFFIX:mesaSuffix||'',APT_TEST_STALE_CACHE:staleCache?'1':'0'}});
  let log='';try{log=readFileSync(trace,'utf8');}catch{}
  return {...r,log,sourceUnchanged:readFileSync(src,'utf8')===before};
 }
@@ -87,4 +96,23 @@ test('runner来源仍需Ubuntu签名，缺失或未知信任均不得刷新与�
   assert.equal(r.log,'');
   assert.equal(r.sourceUnchanged,true);
  }
+});
+
+test('已验证两份 fresh 签名索引和每个候选 DEB 的 SHA256 后由 runner 地区源安装',t=>{
+ const r=invoke(t,{regional:true});assert.equal(r.status,0,r.stderr);
+ assert.match(r.log,/us-east-1\.ec2\.archive\.ubuntu\.com/);
+ assert.match(r.stdout,/PREFLIGHT_APT_PACKAGE_HASHES identical packages=3/);
+ assert.match(r.log,/apt [^\n]*original\.sources[^\n]* install -y/);
+ assert.match(r.log,/Acquire::Languages=none/);
+});
+for(const options of [{hashDrift:true},{missingHash:true}])test('相同包版本但哈希不同或缺失必须终止 '+Object.keys(options)[0],t=>{
+ const r=invoke(t,{regional:true,...options});assert.notEqual(r.status,0);assert.match(r.stderr,/APT_PACKAGE_HASH/);assert.doesNotMatch(r.log,/INSTALLED/);
+});
+
+test('东部 runner 选择不同的固定西部归档作独立对照，近似域名不能成为验证源',t=>{
+ const east=invoke(t,{regional:true,primaryMirror:'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/'});
+ assert.equal(east.status,0,east.stderr);assert.match(east.log,/URIs: https:\/\/us-west-2\.ec2\.archive\.ubuntu\.com\/ubuntu\//);
+ const unknown=invoke(t,{regional:true,primaryMirror:'https://us-east-1.ec2.archive.ubuntu.com.evil.example/ubuntu/'});
+ assert.equal(unknown.status,0,unknown.stderr);assert.match(unknown.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
+ assert.doesNotMatch(unknown.log,/URIs: .*evil\.example/);
 });
