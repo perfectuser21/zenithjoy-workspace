@@ -4,3 +4,5 @@
 已终止宿主回执的业务返回在 /response/output/result；独立 Checker 读取对应输出时引用这份动作原件。
 获授 phone_text 时，纯视觉输入的 args 仅包含派单批准的原文字符串。先在原图确认并点中编辑框，获取一张新的 phone_screenshot，输入后检查工具随结果返回的新 PNG，核实文字和输入框所在位置。此操作不包含回车或发送。
 获授 comment_commit 且选择 vision_only 时，沿用每条评论的 panel_action、profile_action、reopen_action、reopened_profile_action、returned_action、profile_link、video_link、nickname、body，并给 observations 及两组 link.observations 传截图动作名到对应 visual_observe 动作名的映射。多人页面可给 visual_observe 加 row_point:[原图X,原图Y] 及 comment_row_bounds，只核选中一行。选中页及原返回页须读 nickname、body、comment_author、comment_row_bounds、comment_avatar_bounds；本人主页读 profile_nickname、personal_profile、douyin_id、profile_more_bounds；本人名片菜单读 profile_nickname、douyin_id、profile_share_bounds。作品入口、复制入口、搜索框、滚动范围用各自原图读回。纯视觉 phone_open_pasted_profile 的两个参数分别为刚粘贴后的截图动作名和该图 search_value 的独立观察动作名；须核对重开的同一主页，并以刚才贴出的名片作为后续作品核对的剪贴板基线。
+
+获授 company_snapshot 时，args 为空先读本轮冻结的公司、租户、政策版本和绑定账号。大快照返回 snapshot_fields，列出两个根的部分键；原件始终保留。需要公司资料或政策时，args 放一个 JSON 字符串，例如 {"path":["runtime_config","comment_scoring"],"offset":0}；根只允许 wiki、runtime_config，对象用字段名，数组用数字下标。每页交同一 run 身份和 view.text（JSON 原文片段）。若 next_offset 非 null，使用新动作名、同一 path 和该偏移继续；按页序拼接后解析 JSON。读完整根可取全部键。

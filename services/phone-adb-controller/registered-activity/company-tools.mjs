@@ -28,8 +28,43 @@ async function companySnapshot(pool,binding,deps) {
     ...(account?{device_binding:account}:{}),wiki:snap.wiki,runtime_config:snap.runtime_config,run_id:binding.run_id};
 }
 
-export const createCompanyTools=deps=>createDataProvider(['company_snapshot'],({pool,binding,input},deps)=>{
-  exact(input,[]);return companySnapshot(pool,binding,deps);
+// The host returns at most 32 KiB. Keep room for the response envelope and JSON escaping.
+const snapshotBudget=24*1024;
+const pageChars=2048;
+const roots=['wiki','runtime_config'];
+const safeKey=key=>typeof key==='string' && key.length>0 && key.length<=256 && !['__proto__','prototype','constructor'].includes(key);
+function validateView(input) {
+  if(!Object.keys(input).length)return;
+  exact(input,Object.hasOwn(input,'offset')?['path','offset']:['path']);
+  need(Array.isArray(input.path) && input.path.length>0 && input.path.length<=16 && roots.includes(input.path[0])
+    && input.path.slice(1).every(key=>safeKey(key)||(Number.isSafeInteger(key)&&key>=0)),'SNAPSHOT_PATH');
+  need(!Object.hasOwn(input,'offset')||(Number.isSafeInteger(input.offset)&&input.offset>=0),'SNAPSHOT_OFFSET');
+}
+function snapshotView(snapshot,input) {
+  const {wiki,runtime_config,...identity}=snapshot;
+  if(!input.path){
+    if(Buffer.byteLength(JSON.stringify(snapshot))<=snapshotBudget)return snapshot;
+    // These are just directory hints. Reading either root always exposes its complete JSON.
+    const directory=value=>Object.keys(value??{}).filter(key=>safeKey(key)&&key.length<=96).slice(0,24);
+    return {...identity,line_key:runtime_config.routing.line_key,
+      snapshot_fields:{wiki:directory(wiki),runtime_config:directory(runtime_config)}};
+  }
+  let value=snapshot;
+  for(const key of input.path){
+    need(value!==null && typeof value==='object' &&
+      (Array.isArray(value)?Number.isSafeInteger(key)&&key>=0:typeof key==='string') && Object.hasOwn(value,key),'SNAPSHOT_PATH');
+    value=value[key];
+  }
+  need(value!==undefined,'SNAPSHOT_PATH');
+  const chars=Array.from(JSON.stringify(value)),offset=input.offset??0;
+  need(offset<chars.length,'SNAPSHOT_OFFSET');
+  const end=Math.min(offset+pageChars,chars.length);
+  return {...identity,view:{path:input.path,offset,next_offset:end<chars.length?end:null,total_chars:chars.length,
+    encoding:'json',text:chars.slice(offset,end).join('')}};
+}
+export const createCompanyTools=deps=>createDataProvider(['company_snapshot'],async({pool,binding,input},deps)=>{
+  validateView(input);
+  return snapshotView(await companySnapshot(pool,binding,deps),input);
 },{freeze:configModule.freezeCompanyConfig,...deps});
 export const invokeCapability=createCompanyTools();
 export const readFact=request=>withFactPool(request,'pg.rows',pool=>readBusinessRows(pool,request.binding,request.args));
