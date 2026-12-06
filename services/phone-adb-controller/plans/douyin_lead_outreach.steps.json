@@ -2,7 +2,7 @@
   "version": 1,
   "capability": "douyin_lead_outreach",
   "brain_workflow_key": "douyin_lead_outreach",
-  "contract_sha256": "5ee0743e3c5c68de77eee4fc670f1152686c575f95050020187e1048f93ce466",
+  "contract_sha256": "02679a4e79e3ec52dd044f1794f18ca0d9d4a864fdabffbf933f89fab354958b",
   "promotion": {
     "min_consecutive_pass": 20
   },
@@ -20,7 +20,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/3及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.preflight.refresh_lock_heartbeat",
@@ -35,7 +35,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/3及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.preflight.verify_device_identity",
@@ -50,7 +50,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.preflight.verify_call_idle",
@@ -65,7 +65,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.preflight.read_account_mark",
@@ -80,7 +80,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.preflight.open_run_ledger",
@@ -95,7 +95,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/3及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.preflight.check_breaker_and_cap",
@@ -110,7 +110,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.preflight.verify_sender_account",
@@ -125,7 +125,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.send_dm.pick_order",
@@ -140,7 +140,7 @@
         "slot_key": "send_dm",
         "sequence_no": 2
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.send_dm.send_private_message",
@@ -155,7 +155,7 @@
         "slot_key": "send_dm",
         "sequence_no": 2
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.send_dm.verify_delivery",
@@ -170,7 +170,7 @@
         "slot_key": "send_dm",
         "sequence_no": 2
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.write_back.write_back_result",
@@ -185,7 +185,7 @@
         "slot_key": "write_back",
         "sequence_no": 3
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.cleanup.close_app",
@@ -200,7 +200,7 @@
         "slot_key": "cleanup",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.cleanup.release_lock",
@@ -215,7 +215,7 @@
         "slot_key": "cleanup",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.cleanup.return_safe_desktop",
@@ -230,7 +230,7 @@
         "slot_key": "cleanup",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     },
     {
       "key": "douyin_lead_outreach.cleanup.finalize_run",
@@ -245,7 +245,7 @@
         "slot_key": "cleanup",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     }
   ]
 }

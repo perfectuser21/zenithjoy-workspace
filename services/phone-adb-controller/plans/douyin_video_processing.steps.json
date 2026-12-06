@@ -2,7 +2,7 @@
   "version": 1,
   "capability": "douyin_video_processing",
   "brain_workflow_key": "douyin_video_processing",
-  "contract_sha256": "0a9affe4448b119aa188b3e287ab560ceab0eb90d736d96df8ae5625e88a746d",
+  "contract_sha256": "eac1205e68004eb3122d3aa6a7c9fa1d982fc088589a9fe8cd450a8bcae9eb09",
   "promotion": {
     "min_consecutive_pass": 20
   },
@@ -20,7 +20,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/3及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.preflight.refresh_lock_heartbeat",
@@ -35,7 +35,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/3及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.preflight.verify_device_identity",
@@ -50,7 +50,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.preflight.verify_call_idle",
@@ -65,7 +65,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.preflight.read_account_mark",
@@ -80,7 +80,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.preflight.open_run_ledger",
@@ -95,7 +95,7 @@
         "slot_key": "preflight",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/3及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.dedup.filter_history",
@@ -110,7 +110,7 @@
         "slot_key": "dedup",
         "sequence_no": 2
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.dedup.filter_own_accounts",
@@ -125,7 +125,7 @@
         "slot_key": "dedup",
         "sequence_no": 2
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.dedup.filter_current_run",
@@ -140,7 +140,7 @@
         "slot_key": "dedup",
         "sequence_no": 2
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.qualification.cheap_gate",
@@ -155,7 +155,7 @@
         "slot_key": "qualification",
         "sequence_no": 3
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.qualification.unmute_before_record",
@@ -170,7 +170,7 @@
         "slot_key": "qualification",
         "sequence_no": 3
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.qualification.record_triple_speed",
@@ -185,7 +185,7 @@
         "slot_key": "qualification",
         "sequence_no": 3
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.qualification.extract_audio",
@@ -200,7 +200,7 @@
         "slot_key": "qualification",
         "sequence_no": 3
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.qualification.transcribe",
@@ -215,7 +215,7 @@
         "slot_key": "qualification",
         "sequence_no": 3
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.qualification.judge_content",
@@ -230,7 +230,7 @@
         "slot_key": "qualification",
         "sequence_no": 3
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.collection.open_comment_section",
@@ -245,7 +245,7 @@
         "slot_key": "collection",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.collection.collect_comments",
@@ -260,7 +260,7 @@
         "slot_key": "collection",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/3及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.collection.verify_commenter_identity",
@@ -275,7 +275,7 @@
         "slot_key": "collection",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.collection.resolve_profile_link",
@@ -290,7 +290,7 @@
         "slot_key": "collection",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.collection.mark_video_collected",
@@ -305,7 +305,7 @@
         "slot_key": "collection",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/4及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/4及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.collection.return_to_results",
@@ -320,7 +320,7 @@
         "slot_key": "collection",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.collection.push_raw_comments",
@@ -335,7 +335,7 @@
         "slot_key": "collection",
         "sequence_no": 4
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/3及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.cleanup.close_app",
@@ -350,7 +350,7 @@
         "slot_key": "cleanup",
         "sequence_no": 5
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.cleanup.release_lock",
@@ -365,7 +365,7 @@
         "slot_key": "cleanup",
         "sequence_no": 5
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.cleanup.return_safe_desktop",
@@ -380,7 +380,7 @@
         "slot_key": "cleanup",
         "sequence_no": 5
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     },
     {
       "key": "douyin_video_processing.cleanup.finalize_run",
@@ -395,7 +395,7 @@
         "slot_key": "cleanup",
         "sequence_no": 5
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/2及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。"
     }
   ]
 }

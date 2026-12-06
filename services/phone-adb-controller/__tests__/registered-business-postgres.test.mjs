@@ -9,16 +9,20 @@ import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {createVideoRows} from '../registered-activity/video-row-tools.mjs';
 
-const runnable=['initdb','pg_ctl','createdb'].every(cmd=>spawnSync(cmd,['--version'],{stdio:'ignore'}).status===0) && process.getuid?.()!==0;
+const pgConfig=spawnSync('pg_config',['--bindir'],{encoding:'utf8'});
+const executable=cmd=>pgConfig.status===0?path.join(pgConfig.stdout.trim(),cmd):cmd;
+const runnable=['initdb','pg_ctl','createdb'].every(cmd=>spawnSync(executable(cmd),['--version'],{stdio:'ignore'}).status===0)
+  && process.getuid?.()!==0;
 const require=createRequire(import.meta.url);
 let pg;try{pg=require('pg');}catch{}
-test('两个数据库会话争抢一台设备采集的视频，只有所属 run 能释放', {skip:!(runnable && pg)}, async()=>{
+test('两个数据库会话争抢一台设备采集的视频，只有所属 run 能释放', {skip:!(runnable && pg) && process.env.CI!=='true'}, async()=>{
+  assert.ok(runnable && pg,'并发回归需要 PostgreSQL 服务端工具、pg 驱动和非 root 用户');
   const dir=mkdtempSync(path.join(tmpdir(),'activity-pg-'));
   // macOS Unix socket 路径长度有限。
   const host=path.join('/tmp','activity-pg-'+randomUUID());mkdirSync(host,{mode:0o700});
   const cfg={host,port:55492,database:'zenithjoy',user:'fixture',max:2};
   const data=path.join(dir,'data');
-  const command=(bin,args)=>execFileSync(bin,args,{stdio:'pipe',timeout:30000});
+  const command=(bin,args)=>execFileSync(executable(bin),args,{stdio:'pipe',timeout:30000});
   let pool,started=false;
   try{
     command('initdb',['-D',data,'--no-locale','-A','trust','-U','fixture']);
