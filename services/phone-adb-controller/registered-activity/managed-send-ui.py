@@ -45,9 +45,14 @@ def inspect(q):
         if mode == "identity":
             return {"target_verified": True}
         return center(labelled("打开抖音看更多内容" if web else "更多"))
-    if mode == "menu":
-        need(not any(n.get("resource-id") == PKG + ":id/msg_et" for n in rows))
-        return center(labelled("发私信"))
+    if mode == "entry":
+        visible_ids = [m[1] for label in labels if (m := re.fullmatch(r"抖音号\s*[:：]\s*([a-zA-Z0-9_.-]+)", label.strip()))]
+        need(not any(n.get("class") == "android.webkit.WebView" or n.get("resource-id") == PKG + ":id/msg_et" for n in rows))
+        if visible_ids:
+            need(set(visible_ids) == {target})
+        texts = {"发私信", "私信"}
+        button = one([n for n in rows if any(n.get(k, "") in texts for k in ("text", "content-desc"))])
+        return {**center(button), "target_verified": bool(visible_ids)}
 
     baseline = q.get("baseline") or q["current"]
     context, _ = focus.douyin_dm_context(baseline)
@@ -60,9 +65,9 @@ def inspect(q):
     if mode == "focus":
         need(empty and not bubbles)
         return center(field)
-    if mode in ("ready", "avatar"):
-        need(field_text == msg and not bubbles)
-        if mode == "avatar":
+    if mode in ("ready", "avatar", "avatar_empty"):
+        need((empty if mode == "avatar_empty" else field_text == msg) and not bubbles)
+        if mode in ("avatar", "avatar_empty"):
             # 两种已经验过的原生结构中，聊天列表前的唯一可点 FrameLayout 是对方头像。
             container = one([n for n in rows if n.get("resource-id") == context["container"]])
             children = list(container)

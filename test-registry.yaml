@@ -160,6 +160,24 @@ tests:
     product: 视频创作
     note: 前端业务合同、项目接口和真实媒体处理检查。
 
+  - id: phone-managed-visual-send
+    path: services/phone-adb-controller/__tests__/managed-visual-send.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "视觉单次触达、超时防重，精确绑定点击前后像素"
+
+  - id: phone-managed-visual-ui
+    path: services/phone-adb-controller/__tests__/managed-visual-ui.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "视觉领单前的能力、本人导航与独立图片归属"
+
   - id: phone-maintenance-reopen-proof
     path: services/phone-adb-controller/__tests__/maintenance-reopen-proof.test.py
     type: unit

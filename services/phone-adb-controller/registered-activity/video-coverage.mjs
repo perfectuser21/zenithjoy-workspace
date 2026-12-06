@@ -1,19 +1,10 @@
 // 仅核对提交者选择的五个真实原帧，不选择关键帧，也不代做业务判定。
 import {need,original} from './douyin-observation.mjs';
+import {qualificationBudget} from './qualification-budget.mjs';
 import {exact} from './business-scope.mjs';
 const labels=['A','B','C','D','E'];
 export function qualificationSourceDuration(business,videoId){
-  const input=business.scope?.qualification_input,coverage=input?.coverage;
-  const duration=coverage?.source_duration_display_seconds;
-  need(input?.video_id===videoId&&coverage?.kind==='full_video'
-    &&Number.isFinite(duration)&&duration>0&&duration<=300
-    &&Number.isInteger(coverage.capture_max_seconds)&&coverage.capture_max_seconds>=duration&&coverage.capture_max_seconds<=300
-    &&[coverage.max_capture_sessions,coverage.max_asr_calls,coverage.max_judge_primary_calls].every(limit=>limit===1),'COVERAGE_INPUT');
-  if(Object.hasOwn(business,'qualification_coverage_seconds')){
-    const explicit=business.qualification_coverage_seconds;
-    need(Number.isInteger(explicit)&&explicit===duration,'COVERAGE_DURATION_CONFLICT');
-  }
-  return duration;
+  return qualificationBudget(business,videoId).duration;
 }
 function clock(seconds){
   if(typeof seconds!=='string'||!/^\d{1,3}:[0-5]\d(?::[0-5]\d)?$/.test(seconds))return null;
@@ -36,6 +27,17 @@ export function validatePlaybackCycle(frames,sourceDuration){
     &&(replay<=1||frames[4].playback_state==='ended'&&replay>=t-1),'COVERAGE_FULL_CYCLE');
   const observations=frames.filter(f=>typeof f.frame_observation==='string'&&f.frame_observation.trim());
   need(observations.length>=1&&observations.length<=3,'COVERAGE_FRAME_OBSERVATIONS');
+  return t;
+}
+export function verifiedSourceDuration({observed,frozen,captureMax,requested,mediaSeconds,audioSeconds}){
+  need(Number.isInteger(captureMax)&&captureMax>0&&captureMax<=300&&Number.isInteger(requested)
+    &&requested>0&&requested<=captureMax,'COVERAGE_CAPTURE_LIMIT');
+  need(Number.isInteger(observed)&&observed>1&&observed<=captureMax,'COVERAGE_VISIBLE_CLOCK');
+  const duration=frozen??observed;
+  need(Number.isFinite(duration)&&duration>0&&(observed===Math.floor(duration)||observed===Math.ceil(duration)),'COVERAGE_SOURCE_DURATION');
+  need([mediaSeconds,audioSeconds].every(n=>Number.isFinite(n)&&n>=duration&&n<=captureMax)
+    &&requested>=duration,'RECORDING_COVERAGE');
+  return duration;
 }
 export async function readCoverage(ctx,rows,recording,sourceDuration){
   const {binding,activityKey,input}=ctx,items=input.coverage;
@@ -54,6 +56,5 @@ export async function readCoverage(ctx,rows,recording,sourceDuration){
     frames.push({...item,sha256:png.sha256,frame_index:a.frame_index,pts_seconds:a.pts_seconds,playback_elapsed,playback_total,
       playback_state:playback_state??null,frame_observation:frame_observation??null,verifier:obs.verifier});
   }
-  validatePlaybackCycle(frames,sourceDuration);
-  return frames;
+  return {frames,observed:validatePlaybackCycle(frames,sourceDuration)};
 }

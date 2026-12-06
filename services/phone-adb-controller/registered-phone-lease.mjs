@@ -55,6 +55,10 @@ export function phoneHost(binding) {
       const focus=options.outwardForeground;
       need(typeof focus==='string' && /^foreground=.{1,1500}$/.test(focus) && !/[\r\n\x00]/.test(focus),'OUTWARD_FOREGROUND');
       callEnv.DOUYIN_OUTWARD_FOREGROUND=focus;
+      if(binding.business.observation_mode==='vision_only'){
+        need(/^[a-f0-9]{64}$/.test(options.outwardScreenSha256??''),'OUTWARD_SCREEN');
+        callEnv.DOUYIN_OUTWARD_SCREEN_SHA256=options.outwardScreenSha256;
+      }
       await requirePhoneLease(binding);
       callEnv.DOUYIN_OUTWARD_DEADLINE_MS=String(deadline);
     }

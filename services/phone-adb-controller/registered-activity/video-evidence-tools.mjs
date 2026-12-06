@@ -15,7 +15,7 @@ import committed from '../leadgen-committed-partial.js';
 import db from '../leadgen-db-lib.js';
 import {visualMetrics,visualVideoLink} from './visual-video-evidence.mjs';
 import {visualComment} from './visual-comment-evidence.mjs';
-import {qualificationSourceDuration,readCoverage} from './video-coverage.mjs';
+import {qualificationSourceDuration,readCoverage,verifiedSourceDuration} from './video-coverage.mjs';
 import {writeQualification} from './video-qualification-data.mjs';
 
 export const videoEvidenceKinds=Object.freeze(['video_commit','qualification_commit','comment_commit']);
@@ -97,14 +97,13 @@ async function qualification(ctx){
   const {input,binding,activityKey}=ctx;
   exact(input,['audio_action','transcript_action','video_before','video_after','frame_action','coverage','verdict','reason','quote','policy_quote']);
   const {scope,request}=await collection(ctx),rows=historyRows(ctx),id=request.video_id;
-  const sourceDuration=qualificationSourceDuration(binding.business,id);
+  const frozen=qualificationSourceDuration(binding.business,id);
   const before=await videoLink(ctx,input.video_before),after=await videoLink(ctx,input.video_after);
   need(before.id===id&&after.id===id,'RECORDING_VIDEO_MISMATCH');
   const frame=await original(ctx,input.frame_action,'png');
   const audio=await original(ctx,input.audio_action,'wav');
   const trans=readTranscription({binding,activityKey,actionName:input.transcript_action});
-  need(trans.audio_action===input.audio_action&&trans.audio_sha256===audio.sha256
-    &&trans.duration_seconds>=sourceDuration,'RECORDING_COVERAGE');
+  need(trans.audio_action===input.audio_action&&trans.audio_sha256===audio.sha256,'RECORDING_COVERAGE');
   const audioIndex=act(rows,input.audio_action,'phone_record_audio'),frameIndex=act(rows,input.frame_action,'phone_screenshot');
   const start=act(rows,rows[audioIndex].args[0],'phone_record_start');
   const stop=rows.findIndex((r,i)=>i>start&&i<audioIndex&&r.kind==='phone_record_stop'&&r.args[0]===rows[start].action_name);
@@ -120,10 +119,11 @@ async function qualification(ctx){
     'POST_RECORDING_VIDEO_CHANGED');
   const {readPhoneRecording}=await import('../registered-phone-recording.mjs');
   const recording=await readPhoneRecording({binding,activityKey,startAction:rows[start].action_name,stopAction:rows[stop].action_name});
-  need(typeof recording.media_sha256==='string'&&/^[a-f0-9]{64}$/.test(recording.media_sha256)&&recording.audio
-    &&Number.isFinite(recording.duration_seconds)&&recording.duration_seconds>=sourceDuration,'ORIGINAL_RECORDING');
-  const coverage=await readCoverage(ctx,rows,recording,sourceDuration);
-  const proof={coverage,record_start_action:rows[start].action_name,record_stop_action:rows[stop].action_name,recording,
+  need(typeof recording.media_sha256==='string'&&/^[a-f0-9]{64}$/.test(recording.media_sha256)&&recording.audio,'ORIGINAL_RECORDING');
+  const {frames:coverage,observed}=await readCoverage(ctx,rows,recording,frozen);
+  const sourceDuration=verifiedSourceDuration({observed,frozen,captureMax:binding.business.scope.qualification_input.coverage.capture_max_seconds,
+    requested:Number(rows[start].args[0]),mediaSeconds:recording.duration_seconds,audioSeconds:trans.duration_seconds});
+  const proof={coverage,source_duration_seconds:sourceDuration,duration_source:frozen===undefined?'native_player':'frozen_and_native_player',record_start_action:rows[start].action_name,record_stop_action:rows[stop].action_name,recording,
     audio_action:input.audio_action,transcript_action:input.transcript_action,frame_action:input.frame_action,
     audio_sha256:audio.sha256,transcript_sha256:hash(trans.text),duration_seconds:trans.duration_seconds,provider_receipt_sha256:trans.provider_receipt_sha256,
     frame_sha256:frame.sha256,before_detail_sha256:before.detail_digest,after_detail_sha256:after.detail_digest,

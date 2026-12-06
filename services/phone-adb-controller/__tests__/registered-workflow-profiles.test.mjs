@@ -20,6 +20,7 @@ const documents = Object.fromEntries(names.map(name => [name, parse(read('produc
 for (const [index, name] of names.entries()) {
   test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', () => {
     const source = documents[name];
+    assert.deepEqual(source.runtime.input_schema, JSON.parse(read(source.input_schema.$ref)));
     const profileDocument = JSON.parse(read(source.runtime.profile_ref.path));
     assert.equal(verifyRegisteredProfile(profileDocument, {documents, workflow: name}), true);
     const {contract, profile} = profileDocument;

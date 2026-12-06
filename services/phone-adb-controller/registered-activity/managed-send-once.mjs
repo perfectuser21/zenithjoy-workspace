@@ -6,6 +6,8 @@ import {spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 
+import {checkedObservation,collectVisual,guardedScreen,inspectVisual} from './managed-visual-ui.mjs';
+
 const uiHelper=fileURLToPath(new URL('./managed-send-ui.py',import.meta.url));
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const need=(value,why)=>{if (!value) throw Error('MANAGED_DM_'+why);};
@@ -21,7 +23,14 @@ function selection(action,args) {
     && keys.every(k=>typeof input[k]==='string' && /^\[\d{1,5},\d{1,5}\]\[\d{1,5},\d{1,5}\]$/.test(input[k])),'SELECTION');
   return input;
 }
-function selected(control,bounds) {
+function selected(control,bounds,visual=false) {
+  if(visual){
+    // 两个读图者对同一按钮的矩形可有像素差。只点击独立核验的中心，双方必须互相覆盖中心点。
+    const [l,t,r,b]=bounds.match(/\d+/g).map(Number),other=control.bounds.match(/\d+/g).map(Number);
+    const x=Math.floor((l+r)/2),y=Math.floor((t+b)/2),[cx,cy]=control.point;
+    need(l<r&&t<b&&cx>=l&&cx<r&&cy>=t&&cy<b&&x>=other[0]&&x<other[2]&&y>=other[1]&&y<other[3],'VISUAL_SELECTED_CONTROL_CHANGED');
+    return control.point;
+  }
   need(control.bounds===bounds,'SELECTED_NODE_CHANGED');
   return control.point;
 }
@@ -125,7 +134,7 @@ function receipt(raw,id,owner){
     && fields.before_evidence_id===id+'-before' && fields.after_evidence_id===id && fields.action_seq==='1','OUTWARD_SCOPE');
 }
 // 写回/独立 Checker 走同一读原件路径，不接受 Agent 自报或传入的文件路径。
-async function read({binding}) {
+async function read({binding},readImage=checkedObservation) {
   const dir=files(binding),m=JSON.parse(regular(path.join(dir,'attempt.json')));
   need(isDeepStrictEqual(scope(binding),m.scope),'ATTEMPT_SCOPE');
   const order=readOrder(m.order,binding,false);
@@ -137,21 +146,34 @@ async function read({binding}) {
   const e=JSON.parse(regular(terminal));
   need(e.nonce===order.nonce && Number.isSafeInteger(e.observed_at_ms) && e.observed_at_ms>=m.started_at_ms,'OBSERVATION');
   const file=k=>readArtifact(dir,e[k]);
-  const base=file('baseline');
-  inspect('identity',file('recipient'),null,order);
-  const point=inspect('ready',file('before'),base,order).point;
-  senderProof(regular(file('sender')).toString(),order);
+  const visual=binding.business.observation_mode==='vision_only';
+  need((m.observation_mode==='vision_only')===visual,'OBSERVATION_MODE');
+  const getFields=ref=>{
+    const row=readImage(binding,ref.visual_action,m.activity_key);
+    need(row.image_sha256===ref.image_sha256,'VISUAL_ORIGINAL_CHANGED');
+    return row.raw_object_fields;
+  };
+  const check=(mode,k,base)=>visual?inspectVisual(mode,getFields(e[k]),base?getFields(e[base]):null,order):
+    inspect(mode,file(k),base?file(base):null,order);
+  check('identity','recipient');
+  const point=check('ready','before','baseline').point;
+  if(visual){
+    check('sender','sender');check('focus','baseline');
+    need(e.before.image_sha256===e.before_png.sha256&&e.after.image_sha256===e.after_png.sha256,'VISUAL_TAP_CHANGED');
+  }else senderProof(regular(file('sender')).toString(),order);
   const attemptedAt=ledgerProof(regular(file('ledger')),m,binding,point);
   for(const key of ['before_png','after_png'])picture(regular(file(key),32*1024*1024));
   receipt(regular(file('receipt')).toString(),m.evidence_id,m.owner);
-  const after=inspect('after',file('after'),base,order).status,risk=inspect('after',file('risk'),base,order).status;
+  const after=check('after','after','baseline').status,risk=check('after','risk','baseline').status;
   const status=statusOf(after,risk);
   return {...result,status,observed_at_ms:e.observed_at_ms,sent_at_ms:status==='sent'?attemptedAt:null,
-    before_sha256:e.before.sha256,after_sha256:e.after.sha256,risk_sha256:e.risk.sha256,
+    before_sha256:e.before.sha256??e.before.image_sha256,after_sha256:e.after.sha256??e.after.image_sha256,risk_sha256:e.risk.sha256??e.risk.image_sha256,
     before_png_sha256:e.before_png.sha256,after_png_sha256:e.after_png.sha256,ledger_sha256:e.ledger.sha256};
 }
-export function createSendTools({session,prepared,reserve,pause=delay}) {
-  async function invoke({binding,kind,actionName:receiptName,args}) {
+export function createSendTools({session,prepared,reserve,pause=delay,observePixels=collectVisual,readImage=checkedObservation}) {
+  async function invoke(request) {
+    const {binding,kind,actionName:receiptName,args}=request;
+    const visual=binding.business.observation_mode==='vision_only';
     // Kernel 以完整动作名寻址回执；新观察/已证未执行的选择须用独立序号。
     const actionName=typeof receiptName==='string'?receiptName.replace(/-(?:[2-9]|[1-9][0-9]{1,2})$/,''):'';
     need(kind==='outward_send_once' && actions.includes(actionName),'OPERATION');
@@ -178,77 +200,115 @@ export function createSendTools({session,prepared,reserve,pause=delay}) {
             /(?:^|\s)com\.ss\.android\.ugc\.aweme\/[A-Za-z0-9_.$]+(?=[\s}]|$)/.test(raw),'FOREGROUND');
           return raw.trim();
         }
-        async function snap() {
+        let lastScreen;
+        async function assertCurrent(ref) {
+          if(!visual)return;
+          await foreground();
+          need((await guardedScreen(controller,evidenceRoot)).sha256===ref.image_sha256,'VISUAL_SCREEN_CHANGED');
+        }
+        async function snap(mode,source) {
+          if(visual){
+            await foreground();
+            lastScreen=await observePixels(request,{controller,evidenceRoot},mode,source);
+            await foreground();
+            return lastScreen;
+          }
           const id='dm-'+randomUUID();
           await foreground();await controller(['ui-tree-once',id]);await foreground();
           return artifact(dir,id+'.xml',regular(path.join(evidenceRoot,id+'.xml')));
         }
-        const check=(mode,ref,baseline)=>inspect(mode,readArtifact(dir,ref),baseline?readArtifact(dir,baseline):null,order);
-        const tap=async p=>{await foreground();await controller(['tap',...p.map(String)]);};
+        const fields=ref=>{
+          const row=readImage(binding,ref.visual_action,request.activityKey);
+          need(row.image_sha256===ref.image_sha256,'VISUAL_ORIGINAL_CHANGED');
+          return row.raw_object_fields;
+        };
+        const check=(mode,ref,baseline)=>visual?inspectVisual(mode,fields(ref),baseline?fields(baseline):null,order):
+          inspect(mode,readArtifact(dir,ref),baseline?readArtifact(dir,baseline):null,order);
+        const tap=async p=>{await assertCurrent(lastScreen);await foreground();await controller(['tap',...p.map(String)]);};
         if(actionName==='open_target'){
-          need(state.phase==='new','PHASE');
           const id='dm-'+randomUUID();
-          const output=await controller(['account-current',id,'--verify-own-profile']);
-          senderProof(output,order);
-          const sender=artifact(dir,id+'.txt',output);
+          let sender=state.sender;
+          if(sender){
+            if(visual)check('sender',sender);else senderProof(regular(readArtifact(dir,sender)).toString(),order);
+          }else if(visual){
+            sender=await snap('sender');check('sender',sender);await assertCurrent(sender);
+          }else{
+            const output=await controller(['account-current',id,'--verify-own-profile']);
+            senderProof(output,order);sender=artifact(dir,id+'.txt',output);
+          }
           await controller(['open-bound-profile',order.profile_url]);
-          return save('opened',{sender});
+          return save('opened',{sender,baseline:null,menu_profile:null});
         }
+        need(state.sender,'SENDER_REQUIRED');
         if(actionName==='open_native'||actionName==='open_menu'){
-          need(state.phase==='opened','PHASE');
-          const ref=await snap();
-          await tap(selected(check(actionName==='open_native'?'web':'profile',ref),input.bounds));
-          return save(actionName==='open_native'?'opened':'menu');
+          const mode=actionName==='open_native'?'web':'profile',ref=await snap(mode);
+          await tap(selected(check(mode,ref),input.bounds,visual));
+          return save(actionName==='open_native'?'opened':'menu',{baseline:null,menu_profile:actionName==='open_menu'?ref:null});
         }
         if(actionName==='enter_chat'){
-          need(state.phase==='menu','PHASE');
-          await tap(selected(check('menu',await snap()),input.bounds));await pause(900);
-          const baseline=await snap();check('focus',baseline);
-          return save('chat',{baseline});
+          const entry=check('entry',await snap('entry'));
+          need(entry.target_verified||state.menu_profile,'TARGET_PROFILE_REQUIRED');
+          await tap(selected(entry,input.bounds,visual));await pause(900);
+          const baseline=await snap('focus');check('focus',baseline);
+          return save('chat',{baseline,menu_profile:null});
         }
         if(actionName==='type_message'){
-          need(state.phase==='chat','PHASE');
-          await tap(selected(check('focus',await snap(),state.baseline),input.bounds));
-          await controller(['text-input',order.message]);
-          check('ready',await snap(),state.baseline);
-          return save('typed');
+          let baseline=state.baseline;
+          if(!baseline){
+            const current=await snap('avatar_empty');
+            const field=check('focus',current);
+            selected(field,input.bounds,visual);
+            await tap(check('avatar_empty',current).point);
+            await pause(900);
+            const recipient=await snap('identity');check('identity',recipient);
+            await controller(['back']);await pause(900);
+            baseline=await snap('focus');check('focus',baseline,current);
+          }
+          await tap(selected(check('focus',await snap('focus'),baseline),input.bounds,visual));
+          await controller(visual?['text-input-visual',order.message,'dm-'+randomUUID()]:['text-input',order.message]);
+          check('ready',await snap('ready'),baseline);
+          return save('typed',{baseline});
         }
         need(state.phase==='typed','PHASE');
         // 聊天 XML 里没有收件人稳定号。临发时从该聊天的头像回到原生主页，核对号码后原路返回。
-        const fromChat=await snap();
-        selected(check('ready',fromChat,state.baseline),input.send_bounds);
-        await tap(selected(check('avatar',fromChat,state.baseline),input.avatar_bounds));
+        const fromChat=await snap('ready');
+        selected(check('ready',fromChat,state.baseline),input.send_bounds,visual);
+        await tap(selected(check('avatar',fromChat,state.baseline),input.avatar_bounds,visual));
         await pause(900);
-        const recipient=await snap();check('identity',recipient);
+        const recipient=await snap('identity');check('identity',recipient);
         await controller(['back']);await pause(900);
-        selected(check('ready',await snap(),state.baseline),input.send_bounds);
-        const id='dm-'+randomUUID(),attempt={scope:scope(binding),owner,order,evidence_id:id,started_at_ms:Date.now()};
+        const returned=await snap('ready');
+        selected(check('ready',returned,state.baseline),input.send_bounds,visual);
+        await assertCurrent(returned);
+        const id='dm-'+randomUUID(),attempt={scope:scope(binding),owner,order,evidence_id:id,started_at_ms:Date.now(),...(visual?{observation_mode:'vision_only',activity_key:request.activityKey}:{})};
         // 外部订单可能已消耗 nonce 却丢失响应；先写本地独占意图，恢复只读证据。
         write(dir,'attempt.json',JSON.stringify(attempt));
         try{
           const reservation=await reserve(binding,order.nonce);
           need(reservation.reserved===true && isDeepStrictEqual(readOrder(reservation,binding),order),'RESERVATION_CHANGED');
-          const before=await snap(),point=selected(check('ready',before,state.baseline),input.send_bounds);
+          const before=visual?returned:await snap('ready'),point=selected(check('ready',before,state.baseline),input.send_bounds,visual);
           const expectedForeground=await foreground();readOrder(order,binding);
-          const response=await controller(['tap-evidence',...point.map(String),id,'0','--outward','dm'],
-            {outwardDeadlineMs:Math.min(order.expires_at,binding.deadline_ms),outwardForeground:expectedForeground});
+          const response=await controller(['tap-evidence',...point.map(String),id,visual?'800':'0','--outward','dm'],
+            {outwardDeadlineMs:Math.min(order.expires_at,binding.deadline_ms),outwardForeground:expectedForeground,...(visual?{outwardScreenSha256:before.image_sha256}:{})});
           receipt(response,id,owner);
           const tapReceipt=artifact(dir,id+'.txt',response);
           const original=(name,suffix)=>artifact(dir,id+suffix,regular(path.join(evidenceRoot,name),32*1024*1024));
           const beforePng=original(id+'-before.png','-before.png'),afterPng=original(id+'.png','.png');
           const ledger=original(owner+'-outward-ledger.jsonl','.jsonl');
-          await pause(1200);const after=await snap();await pause(1200);const risk=await snap();
+          if(!visual)await pause(1200);
+          const source=visual?{id,file:path.join(evidenceRoot,id+'.png')}:undefined;
+          const after=await snap('after',source);await pause(1200);const risk=await snap('after');
           write(dir,'observed.json',JSON.stringify({baseline:state.baseline,sender:state.sender,recipient,before,after,risk,receipt:tapReceipt,
             ledger,before_png:beforePng,after_png:afterPng,
             nonce:order.nonce,observed_at_ms:Date.now()}));
         }catch{
           return {status:'unknown',attempt_protected:true,delivery_verified:false};
         }
-        return read({binding});
+        return read({binding},readImage);
       });
     }finally{fs.rmdirSync(lock);}
   }
-  return {invoke,read};
+  return {invoke,read:request=>read(request,readImage)};
 }
 async function production(){
   const [{withPhoneSession},{readPreparedOrder,reserveSendOnce}]=await Promise.all([

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {visualDmDescriptions} from './visual-dm-fields.mjs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
@@ -8,6 +9,7 @@ import {digest,durableFile,privateDirectory,readLocalFile} from '../registered-p
 import {visualCommentFields} from './visual-comment-fields.mjs';
 export const descriptions=Object.freeze({
   ...visualCommentFields,
+  ...visualDmDescriptions,
   playback_elapsed:'播放器进度条明确显示的当前已播放时码，按屏幕原文分:秒或时:分:秒。没有可见时码时填 null。',
   playback_total:'播放器进度条明确显示的总时长，按屏幕原文分:秒或时:分:秒。不得从当前时码推断。',
   playback_state:'播放器明确显示播放中标志或播放中文字时填 playing；明确显示已结束或重新播放时填 ended；静止画面、时码为零或只有播放按钮时填 null。',

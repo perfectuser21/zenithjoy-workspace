@@ -173,7 +173,10 @@ test('qualification_commit 用历史业务输入进入原件核验，空或冲�
  await assert.rejects(call({...historicalCoverage,qualification_coverage_seconds:10}),/COVERAGE_DURATION_CONFLICT/);
  assert.equal(reads,0);
  await assert.rejects(call(historicalCoverage),/first-original/);
- assert.equal(reads,1);
+ const dynamic=structuredClone(historicalCoverage);
+ delete dynamic.scope.qualification_input.coverage.source_duration_display_seconds;
+ await assert.rejects(call(dynamic),/first-original/);
+ assert.equal(reads,2);
 });
 
 import {nativeField} from '../registered-activity/douyin-observation.mjs';
@@ -234,3 +237,23 @@ async function exerciseCommentCommit({scoped,binding,run2,id,snap,origin}){
  assert.equal((await scoped.query('SELECT count(*)::int AS n FROM zenithjoy.leadgen_comments')).rows[0].n,1);
  await assert.rejects(execute({...args,input:{...args.input,body:row.body+'未经过验证'}}),/COMMENT_AMBIGUOUS/);
 }
+
+test('新发现视频在同 VID 五帧原生总时码一致后取得时长，录音或原视频截短、越界或未知时不提交', async()=>{
+ const module=await import('../registered-activity/video-coverage.mjs');
+ const business=structuredClone(historicalCoverage);
+ const {coverage,video_id}=business.scope.qualification_input;
+ delete coverage.source_duration_display_seconds;
+ assert.equal(qualificationSourceDuration(business,video_id),undefined);
+ const frames=['00:00','00:02','00:11','00:22','00:00'].map((playback_elapsed,i)=>({
+  label:'ABCDE'[i],pts_seconds:i*6,playback_total:'00:23',playback_elapsed,frame_observation:i===2?'画面出现商品':null}));
+ const fromPlayer=validatePlaybackCycle(frames);
+ assert.equal(fromPlayer,23);
+ const verify=(overrides={})=>module.verifiedSourceDuration({observed:fromPlayer,frozen:undefined,
+  captureMax:120,requested:30,mediaSeconds:25.1,audioSeconds:25,...overrides});
+ assert.equal(verify(),23);
+ for(const invalid of [{observed:undefined},{observed:0},{observed:121},{requested:121},{mediaSeconds:22.99},
+  {audioSeconds:22.99},{mediaSeconds:121},{audioSeconds:121},{captureMax:301},{observed:24,frozen:23}]){
+  assert.throws(()=>verify(invalid));
+ }
+ assert.throws(()=>qualificationSourceDuration({...business,qualification_coverage_seconds:35},video_id),/COVERAGE_DURATION_CONFLICT/);
+});

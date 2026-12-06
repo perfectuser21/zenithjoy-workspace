@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {capturePhoneArtifact,digest,recordPhoneEvent} from '../registered-phone-evidence.mjs';
 import {createAsrTools,readTranscription} from '../registered-activity/asr-tools.mjs';
 
-function fixture(t){
+function fixture(t,seconds=1){
   const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'registered-asr-')));
   const previous=process.env.HOME;process.env.HOME=base;
   t.after(()=>{process.env.HOME=previous;fs.rmSync(base,{recursive:true,force:true});});
@@ -16,9 +16,9 @@ function fixture(t){
     business:{scope:{video_ids:['7700000000000000001']}}};
   const request={binding,kind:'asr_transcribe',activityKey:'qualification',actionName:'transcribe-one',
     args:[JSON.stringify({audio_action:'audio-one'})],identity:{task_id:binding.task_id,run_id:binding.run_id}};
-  const bytes=Buffer.alloc(32044);bytes.write('RIFF');bytes.writeUInt32LE(32036,4);bytes.write('WAVEfmt ',8);
+  const bytes=Buffer.alloc(44+seconds*32000);bytes.write('RIFF');bytes.writeUInt32LE(bytes.length-8,4);bytes.write('WAVEfmt ',8);
   bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(1,22);bytes.writeUInt32LE(16000,24);
-  bytes.writeUInt32LE(32000,28);bytes.writeUInt16LE(2,32);bytes.writeUInt16LE(16,34);bytes.write('data',36);bytes.writeUInt32LE(32000,40);bytes.writeInt16LE(321,44);
+  bytes.writeUInt32LE(32000,28);bytes.writeUInt16LE(2,32);bytes.writeUInt16LE(16,34);bytes.write('data',36);bytes.writeUInt32LE(bytes.length-44,40);bytes.writeInt16LE(321,44);
   fs.writeFileSync(path.join(base,'capture.wav'),bytes,{mode:0o600});
   const save=(action='audio-one',recordEvent=true)=>{
     const artifact=capturePhoneArtifact({binding,activityKey:request.activityKey,actionName:action,format:'wav',file:path.join(base,'capture.wav'),cwd:base});
@@ -79,4 +79,41 @@ test('冻结归档独立解包并使用官方 SDK 签署离线请求，校验后
       KeyTime:'1800000000;1800000180'}),/q-sign-algorithm=sha1/);
   });
   assert.deepEqual(fs.readdirSync(directory),[]);
+});
+
+function completedRecording(f,videoId) {
+  const source={binding:f.binding,activityKey:f.request.activityKey,stage:'completed'};
+  recordPhoneEvent({...source,kind:'phone_record_start',actionName:'fixture-clip',args:['300',videoId]});
+  recordPhoneEvent({...source,kind:'phone_record_stop',actionName:'fixture-stop',args:['fixture-clip']});
+}
+test('授权 300 秒音频可转写；同源可读回、不同音频及并发请求不能触发第二次供应商调用',async t=>{
+  const f=fixture(t,300),id=f.binding.business.scope.video_ids[0];
+  f.binding.business.scope.qualification_input={video_id:id,coverage:{kind:'full_video',capture_max_seconds:300,
+    max_capture_sessions:1,max_asr_calls:1,max_judge_primary_calls:1,asr_max_request_seconds:300}};
+  completedRecording(f,id);f.save();f.save('another');
+  const tools=createAsrTools({transcribe:async request=>{await new Promise(resolve=>setImmediate(resolve));return f.transcribe(request);}});
+  const results=await Promise.allSettled([tools.invokeCapability(f.request),tools.invokeCapability({...f.request,actionName:'concurrent'})]);
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal((await tools.invokeCapability(f.request)).duration_seconds,300);
+  await assert.rejects(tools.invokeCapability({...f.request,actionName:'new-wav',args:['{"audio_action":"another"}']}));
+  assert.equal(f.calls(),1);
+});
+test('超本单120秒上限必须在发送供应商前失败',async t=>{
+  const f=fixture(t,121),id=f.binding.business.scope.video_ids[0];
+  f.binding.business.scope.qualification_input={video_id:id,coverage:{kind:'full_video',capture_max_seconds:120,
+    max_capture_sessions:1,max_asr_calls:1,max_judge_primary_calls:1,asr_max_request_seconds:300}};
+  completedRecording(f,id);f.save();await assert.rejects(createAsrTools({transcribe:f.transcribe}).invokeCapability(f.request));assert.equal(f.calls(),0);
+});
+
+test('资格 ASR 不接另一视频的录音；供应商结果未知时拒绝再次发送',async t=>{
+  const f=fixture(t),id=f.binding.business.scope.video_ids[0];
+  f.binding.business.scope.qualification_input={video_id:id,coverage:{kind:'full_video',capture_max_seconds:300,
+    max_capture_sessions:1,max_asr_calls:1,max_judge_primary_calls:1}};
+  completedRecording(f,id);f.save();
+  const tools=createAsrTools({transcribe:async()=>{throw Error('provider-timeout');}});
+  f.binding.business.scope.video_ids=['7700000000000000002'];f.binding.business.scope.qualification_input.video_id=f.binding.business.scope.video_ids[0];
+  await assert.rejects(tools.invokeCapability(f.request),/RECORDING_TARGET/);
+  f.binding.business.scope.video_ids=[id];f.binding.business.scope.qualification_input.video_id=id;
+  await assert.rejects(tools.invokeCapability(f.request),/provider-timeout/);
+  await assert.rejects(tools.invokeCapability(f.request),/ATTEMPT_ALREADY_RESERVED/);
 });

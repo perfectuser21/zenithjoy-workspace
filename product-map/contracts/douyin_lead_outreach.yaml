@@ -39,6 +39,7 @@ implementation:
         evidence_kinds:
         - order.read
         - outward_send_evidence
+        - vision.receipt
         - phone_artifact
         - pg.rows
         - phone_lease
@@ -82,7 +83,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.9.7
+  version: 0.9.8
 name: 抖音线索触达
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach
@@ -117,7 +118,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 5.3.3
+    version: 5.3.4
     required_host_tools: ["phone_preflight", "phone_open_app", "phone_foreground", "phone_tree", "phone_screenshot", "phone_back", "company_snapshot", "order_read", "visual_observe", "phone_open_self"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -268,7 +269,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-preflight
-        version: 1.4.4
+        version: 1.4.5
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
@@ -683,8 +684,8 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 6.1.4
-    required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "outward_send_once"]
+    version: 6.1.5
+    required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "outward_send_once", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -884,7 +885,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-send-dm
-        version: 1.4.4
+        version: 1.4.5
     steps:
       - key: pick_order
         name: 取单预写触达中

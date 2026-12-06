@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {digest,durableFile,name,privateDirectory,readLocalFile,readPhoneActivityHistory,readPhoneArtifact,runRoot} from '../registered-phone-evidence.mjs';
+import {qualificationBudget} from './qualification-budget.mjs';
 import {transcribeRecording} from './asr-source.mjs';
 import {parseCompatibleTranscript} from '../asr-protocol.mjs';
 
@@ -25,7 +26,7 @@ function publish(file,object){
   const fd=fs.openSync(path.dirname(file),'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
   need(readLocalFile(file,maxProof).equals(data),'RECEIPT_CONFLICT');
 }
-function duration(bytes){
+function duration(bytes,maximum=185){
   need(bytes.length>=44 && bytes.readUInt32LE(4)+8===bytes.length,'WAV_LENGTH');
   let size,format=false;
   for(let i=12;i<bytes.length;){
@@ -39,14 +40,30 @@ function duration(bytes){
     }
     if(tag==='data'){need(size===undefined && n%2===0,'WAV_DATA');size=n;}
   }
-  need(format && size>=32000 && size<=185*32000,'WAV_DURATION');
+  need(format && size>=32000 && size<=maximum*32000,'WAV_DURATION');
   return size/32000;
+}
+function audioLimit(binding){
+  const business=binding.business;
+  if(!Object.hasOwn(business?.scope??{},'qualification_input'))return;
+  const ids=business.scope.video_ids;
+  need(Array.isArray(ids)&&ids.length===1,'VIDEO_SCOPE');
+  const {captureMax,asrMax}=qualificationBudget(business,ids[0]);
+  return Math.min(captureMax,asrMax);
 }
 function original(binding,activityKey,audioAction){
   const fact=readPhoneArtifact({binding,activityKey,actionName:name(audioAction),format:'wav'});
-  const events=readPhoneActivityHistory({binding,activityKey}).filter(e=>e.kind==='phone_record_audio'
+  const history=readPhoneActivityHistory({binding,activityKey});
+  const events=history.filter(e=>e.kind==='phone_record_audio'
     && e.stage==='completed' && e.action_name===audioAction && e.artifact?.sha256===fact.sha256);
   need(events.length===1,'RECORDING_UNCONFIRMED');
+  if(Object.hasOwn(binding.business?.scope??{},'qualification_input')){
+    const event=events[0],videoId=binding.business.scope.qualification_input.video_id;
+    const starts=history.filter(e=>e.kind==='phone_record_start'&&e.stage==='completed');
+    need(starts.length===1&&starts[0].action_name===event.args[0]&&starts[0].args[1]===videoId&&starts[0].sequence<event.sequence,'RECORDING_TARGET');
+    need(history.some(e=>e.kind==='phone_record_stop'&&e.stage==='completed'&&e.args[0]===starts[0].action_name
+      &&e.sequence>starts[0].sequence&&e.sequence<event.sequence),'RECORDING_STOP');
+  }
   return fact;
 }
 function providerProof(raw){
@@ -64,7 +81,7 @@ export function readTranscription({binding,activityKey,actionName}){
   const raw=read(path.join(directory,'provider.json')),provider=providerProof(raw);
   need(result.task_id===binding.task_id && result.run_id===binding.run_id && result.activity_key===activityKey &&
     result.profile===audio.profile && result.serial===audio.serial && result.audio_action===audio.action_name &&
-    result.audio_sha256===audio.sha256 && result.duration_seconds===duration(audio.bytes) &&
+    result.audio_sha256===audio.sha256 && result.duration_seconds===duration(audio.bytes,audioLimit(binding)) &&
     result.text===provider.text && result.provider_bytes===provider.provider_bytes && result.request_id===provider.request_id &&
     result.provider_sha256===provider.provider_sha256 &&
     result.provider_receipt_sha256===digest(JSON.stringify(raw)),'RECEIPT_DRIFT');
@@ -76,7 +93,8 @@ export function createAsrTools({transcribe=transcribeRecording}={}){
     need(Number.isSafeInteger(binding.deadline_ms) && binding.deadline_ms>Date.now(),'DEADLINE');
     name(actionName);need(Array.isArray(args) && args.length===1 && typeof args[0]==='string' && args[0].length<=256,'INPUT');
     const input=JSON.parse(args[0]);exact(input,['audio_action']);
-    const fact=original(binding,activityKey,input.audio_action),seconds=duration(fact.bytes);
+    const maximum=audioLimit(binding);
+    const fact=original(binding,activityKey,input.audio_action),seconds=duration(fact.bytes,maximum);
     const ids=binding.business?.scope?.video_ids;
     need(Array.isArray(ids)&&ids.length===1&&/^\d{16,24}$/.test(ids[0]),'VIDEO_SCOPE');
     const root=dir(binding,activityKey),directory=privateDirectory(path.join(root,'audio-'+digest(input.audio_action)),true);
@@ -86,7 +104,16 @@ export function createAsrTools({transcribe=transcribeRecording}={}){
     const scope={task_id:binding.task_id,run_id:binding.run_id,owner:binding.resource.context.actor,
       action_id:'asr-'+digest(activityKey+'\n'+input.audio_action),audio_sha256:fact.sha256,video_id:ids[0]};
     const audioFile=path.join(runRoot(binding),name(activityKey),name(input.audio_action)+'.wav');
-    const text=await transcribe({binding,scope,audioFile,directory,recordProvider:raw=>{
+    if(maximum!==undefined){
+      publish(path.join(root,'.qualification-audio.json'),{audio_action:input.audio_action,audio_sha256:fact.sha256});
+      if(!fs.existsSync(providerFile)){
+        // 无供应商回执时，网络结果未知也不能再花一次派单额度。
+        try{durableFile(path.join(root,'.qualification-asr-started'),Buffer.from(scope.action_id));}
+        catch(error){if(error.code!=='EEXIST')throw error;need(false,'ATTEMPT_ALREADY_RESERVED');}
+      }
+    }
+    const text=maximum!==undefined&&fs.existsSync(providerFile)?providerProof(read(providerFile)).text:
+      await transcribe({binding,scope,audioFile,directory,recordProvider:raw=>{
       if(raw.http_status!==200)return;
       providerProof(raw);
       // 重放会省略最初的网络计时/请求 ID；沿用已落盘的同一份供应商响应。

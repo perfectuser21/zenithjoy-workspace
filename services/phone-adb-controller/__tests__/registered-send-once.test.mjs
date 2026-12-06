@@ -16,7 +16,7 @@ function fixture(t) {
   const binding={run_directory:dir,run_id:'run',task_id:'task',deadline_ms:Date.now()+120000,resource:{context:{profile:'prof',serial:'serial'}},business:{scope:{record_id:'rec123456'}},workflow:'test'};
   const order={task_id:'task',run_id:'run',record_id:'rec123456',sender_douyin_id:'me',target_douyin_id:'target',profile_url:'https://www.douyin.com/user/target',message:'验收文本',message_sha256:sha('验收文本'),nonce:'nonce',expires_at:binding.deadline_ms};
   const state={page:'home',taps:0,burns:0,typed:false,send:false};
-  const profile=id=>'<hierarchy>'+control('抖音号：'+id,'')+control('','更多')+'</hierarchy>';
+  const profile=id=>'<hierarchy>'+control('抖音号：'+id,'')+control('','更多')+(state.direct?control('发私信',''):'')+'</hierarchy>';
   function xml(){
     if(state.page==='web')return '<hierarchy><node package="'+pkg+'" class="android.webkit.WebView">'+control('抖音号 '+(state.webWrong?'other':'target'),'')+control('打开抖音看更多内容','')+'</node></hierarchy>';
     if(state.page==='profile')return profile('target');
@@ -32,12 +32,12 @@ function fixture(t) {
   async function controller(a,options) {
     if(a[0]==='foreground')return 'foreground=mCurrentFocus=Window{abc u0 '+pkg+'/.MainActivity}';
     if(a[0]==='account-current'){assert.equal(a[2],'--verify-own-profile');return 'douyin_id='+(state.senderWrong?'other':'me');}
-    if(a[0]==='open-bound-profile'){state.page=state.web?'web':'profile';return '';}
+    if(a[0]==='open-bound-profile'){state.page=state.directChat?'chat':state.web?'web':'profile';return '';}
     if(a[0]==='ui-tree-once'){fs.writeFileSync(path.join(dir,a[1]+'.xml'),xml(),{mode:0o600});return '';}
     if(a[0]==='back'){assert.equal(state.page,'probe');state.page='chat';return '';}
     if(a[0]==='tap'){
       if(state.page==='web')state.page='profile';
-      else if(state.page==='profile')state.page='menu';
+      else if(state.page==='profile')state.page=state.direct?'chat':'menu';
       else if(state.page==='menu')state.page='chat';
       else if(state.page==='chat' && Number(a[1])===127)state.page='probe';
       return '';
@@ -127,4 +127,17 @@ test('预算提交响应丢失保留未知，不能报告尚未尝试或再次�
  assert.equal((await f.call('observe',[])).attempt_protected,true);
  assert.equal((await f.api.read({binding:f.binding})).status,'unknown');
  assert.equal(f.state.taps,0);assert.equal(f.state.burns,1);
+});
+
+test('现场有直接私信入口或已在聊天页时不要求经过菜单，现成聊天必须先核真实对方',async t=>{
+ const profile=fixture(t);profile.state.direct=true;await profile.call('open_target');
+ await profile.call('enter_chat');assert.equal(profile.state.page,'chat');
+ await profile.call('type_message');assert.equal(profile.state.typed,true);
+ for(const wrong of [false,true]){
+  const f=fixture(t);f.state.directChat=true;f.state.wrong=wrong;await f.call('open_target');
+  const args=[JSON.stringify({bounds:'[82,1123][500,1192]'})];
+  if(wrong){await assert.rejects(f.call('type_message',args));assert.equal(f.state.typed,false);}
+  else{await f.call('type_message',args);assert.equal(f.state.typed,true);}
+  assert.equal(f.state.burns,0);assert.equal(f.state.taps,0);
+ }
 });

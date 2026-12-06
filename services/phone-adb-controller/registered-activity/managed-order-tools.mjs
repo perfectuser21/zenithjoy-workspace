@@ -1,5 +1,6 @@
 // 原订单是发送预算的外部真身。预留、触机和写回是独立的原子动作。
 import {createHash} from 'node:crypto';
+import {admitVisualClaim} from './managed-visual-ui.mjs';
 import pending from '../next-outreach-lib.js';
 import {syncLeadResult} from '../activity-104-state.mjs';
 import {activeScope,exact,need} from './business-scope.mjs';
@@ -12,7 +13,8 @@ export const orderKinds=Object.freeze(['order_claim','order_prepare','order_writ
 export function createOrderActions({inLock=inOrderLock,readEvidence=async binding=>{
   const {readSendEvidence}=await import('./managed-send-once.mjs');return readSendEvidence({binding});
 },syncLead=syncLeadResult}={}) {
-  async function perform(kind,binding,expectedNonce) {
+  async function perform(kind,binding,expectedNonce,observation,activityKey) {
+    if(kind==='order_claim'&&binding.business.observation_mode==='vision_only')await admitVisualClaim(binding,observation,activityKey);
     return inLock(binding,async host=>{
       const {record,lead}=await host.read(),auth=host.authorize(),c=binding.resource.context,s=binding.business.scope;
       const base={task_id:binding.task_id,run_id:binding.run_id,record_id:s.record_id,target_douyin_id:s.target_douyin_id,
@@ -90,13 +92,15 @@ export function createOrderActions({inLock=inOrderLock,readEvidence=async bindin
       return {record_id:s.record_id,outcome:proof.status,lead:leadProof,delivery_verified:false};
     },kind==='order_release'||kind==='order_writeback');
   }
-  return {order:(kind,binding)=>perform(kind,binding),readPreparedOrder:binding=>perform('read_prepared',binding),
+  return {order:(kind,binding,observation,activityKey)=>perform(kind,binding,undefined,observation,activityKey),readPreparedOrder:binding=>perform('read_prepared',binding),
     reserveSendOnce:(binding,nonce)=>perform('reserve',binding,nonce)};
 }
 export const {order,readPreparedOrder,reserveSendOnce}=createOrderActions();
 export async function invokeCapability(request) {
   need(orderKinds.includes(request.kind) && Array.isArray(request.args) && request.args.length<=1,'ORDER_OPERATION');
-  if(request.args.length)exact(JSON.parse(request.args[0]),[]);
+  const claim=request.kind==='order_claim'&&request.binding.business.observation_mode==='vision_only';
+  const input=request.args.length?JSON.parse(request.args[0]):{};
+  exact(input,claim?['sender_observation']:[]);
   activeScope(request,['order_release','order_writeback'].includes(request.kind));
-  return order(request.kind,request.binding);
+  return order(request.kind,request.binding,input.sender_observation,request.activityKey);
 }

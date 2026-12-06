@@ -1,3 +1,4 @@
+import {checkRecordingGrant} from './registered-activity/qualification-budget.mjs';
 import path from 'node:path';
 import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} from './registered-phone-recording.mjs';
 import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone} from './registered-phone-evidence.mjs';
@@ -105,7 +106,7 @@ export async function invokeCapability(request) {
   need(Array.isArray(args)&&args.every(x=>typeof x==='string'),'ARGS');
   const event={binding,activityKey,actionName,kind,args};
   const visual=binding.business?.observation_mode==='vision_only';
-  if(visual)need(!['phone_tree','phone_open_self'].includes(kind),'VISION_ONLY_TREE_FORBIDDEN');
+  if(visual)need(kind!=='phone_tree','VISION_ONLY_TREE_FORBIDDEN');
   return await serializePhone(binding,async()=>{
     if(kind==='phone_preflight')await preparePhoneEpoch(binding);
     const host=phoneHost(binding),eid=captureId(activityKey,actionName);
@@ -113,13 +114,17 @@ export async function invokeCapability(request) {
     need(!prior.some(e=>e.action_name===actionName),'ACTION_REUSED');
     let command;
     if(kind==='phone_preflight'||kind==='phone_release') need(args.length===0,'ARGS');
-    else if(kind==='phone_record_frame'){
+    else if(kind==='phone_open_self'&&visual){
+      const {visualSelfCommand}=await import('./registered-activity/visual-self-tab.mjs');
+      command=visualSelfCommand(request,prior,eid);
+    }else if(kind==='phone_record_frame'){
       need(args.length===3&&args.slice(0,2).every(name)&&decimal(args[2]),'RECORD_FRAME');
     }else {
       if(kind==='phone_open_url')need(typeof args[0]==='string'&&binding.business?.scope?.video_ids?.includes(args[0].split('/').at(-1)),'URL_SCOPE');
       const record= ['phone_record_status','phone_record_stop','phone_record_audio'].includes(kind);
       if(record)need(prior.some(e=>e.kind==='phone_record_start'&&e.stage==='completed'&&e.action_name===args[0]),'RECORD_BINDING');
       if(kind==='phone_record_start'&&args.length===2)need(binding.business?.scope?.video_ids?.includes(args[1]),'RECORD_TARGET');
+      if(kind==='phone_record_start')checkRecordingGrant(binding.business,args,prior);
       let reference=record?captureId(activityKey,args[0]):undefined;
       if(kind==='phone_open_self'){
         need(args.length===1 && prior.at(-1)?.stage==='completed' && prior.at(-1)?.kind==='phone_tree' && prior.at(-1)?.action_name===args[0],'SELF_TAB_HISTORY');

@@ -147,3 +147,14 @@ test('纯视觉输入只允许派单原文及刚点击后留存的新截图',()=
   assert.throws(()=>visionInput(binding,[binding.business.keyword],trace.slice(1)),/FOCUSED_SCREEN/);
   assert.throws(()=>visionInput({business:{keyword:'xx\n'},resource:{}},['xx\n'],trace),/TEXT_SCOPE/);
 });
+
+test('资格录制开始前按授权视频、一次录制和本单秒数校验',async()=>{
+ const {checkRecordingGrant}=await import('../registered-activity/qualification-budget.mjs');
+ const id='7711111111111111111',business={scope:{video_ids:[id],qualification_input:{video_id:id,coverage:{
+  kind:'full_video',capture_max_seconds:120,max_capture_sessions:1,max_asr_calls:1,max_judge_primary_calls:1}}}};
+ assert.doesNotThrow(()=>checkRecordingGrant(business,['120',id],[]));
+ for(const args of [['121',id],['120'],['120','7711111111111111112']]){
+  assert.throws(()=>checkRecordingGrant(business,args,[]));
+ }
+ assert.throws(()=>checkRecordingGrant(business,['120',id],[{kind:'phone_record_start',stage:'started'}]));
+});
