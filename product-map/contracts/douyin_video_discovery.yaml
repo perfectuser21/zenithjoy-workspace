@@ -30,6 +30,7 @@ implementation:
         - host.receipts
         - brain.task
         - phone_lease
+        - brain.device_lock
         - phone_artifact
         - pg.rows
         - run.identity
@@ -59,6 +60,7 @@ implementation:
         - brain.task
         - run.identity
         - phone_lease
+        - brain.device_lock
         - phone_artifact
         - pg.rows
         - host.receipts

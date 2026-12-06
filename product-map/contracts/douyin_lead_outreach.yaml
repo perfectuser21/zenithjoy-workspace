@@ -31,6 +31,7 @@ implementation:
         - run.identity
         - run.progress
         - phone_lease
+        - brain.device_lock
         - phone_artifact
         - pg.rows
         - order.read
@@ -68,6 +69,7 @@ implementation:
         - run.identity
         - run.progress
         - phone_lease
+        - brain.device_lock
         - order.read
         - host.receipts
         checker_phase_policy: completion_with_inputs
@@ -142,7 +144,7 @@ activities:
             operation: phone_lease
             args: {}
           central:
-            operation: phone_lease
+            operation: brain.device_lock
             args: {}
           identity:
             operation: run.identity
@@ -1272,7 +1274,7 @@ activities:
             operation: phone_lease
             args: {}
           central:
-            operation: phone_lease
+            operation: brain.device_lock
             args: {}
           host:
             operation: host.receipts

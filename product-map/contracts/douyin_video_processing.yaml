@@ -32,6 +32,7 @@ implementation:
         - host.receipts
         - brain.task
         - phone_lease
+        - brain.device_lock
         - phone_artifact
         - pg.rows
         - vision.receipt
@@ -99,6 +100,7 @@ implementation:
         - brain.task
         - run.identity
         - phone_lease
+        - brain.device_lock
         - phone_artifact
         - pg.rows
         - host.receipts
@@ -240,7 +242,7 @@ activities:
             operation: phone_lease
             args: {}
           central:
-            operation: phone_lease
+            operation: brain.device_lock
             args: {}
           identity:
             operation: run.identity
@@ -1989,7 +1991,7 @@ activities:
             operation: phone_lease
             args: {}
           central:
-            operation: phone_lease
+            operation: brain.device_lock
             args: {}
           claims:
             operation: pg.rows
