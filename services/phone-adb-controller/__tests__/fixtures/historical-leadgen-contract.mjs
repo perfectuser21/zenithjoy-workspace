@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
-import {parse,stringify} from 'yaml';
+import {createRequire} from 'node:module';
 import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 
@@ -31,6 +31,7 @@ export const historicalSteps=flow=>JSON.parse(historicalLeadgenText('services/ph
 export const historicalContract=flow=>historicalLeadgenText('product-map/contracts/'+flow+'.yaml');
 export function historicalMethodsRead(path){
  if(!contract.test(path))return readFileSync(join(root,path));
+ const {parse,stringify}=createRequire(import.meta.url)('yaml');
  const historical=parse(historicalLeadgenText(path)),document=parse(readFileSync(join(root,path),'utf8'));
  // Exercise the exact historical code-binding set with the current method
  // metadata. This isolated mutation fixture does not combine two runtime sources.
