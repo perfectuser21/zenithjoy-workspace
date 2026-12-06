@@ -2651,7 +2651,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+                "description": "phone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\norder.read\nvision.receipt\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nhost.receipts"
               }
             }
           },
@@ -2701,7 +2701,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+                "description": "order.read\noutward_send_evidence\nvision.receipt\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nhost.receipts\nrun.progress"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2740,7 +2740,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+                "description": "order.read\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nhost.receipts\nrun.progress"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2781,7 +2781,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+                "description": "phone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\norder.read\nhost.receipts\nrun.progress"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2808,11 +2808,12 @@
       "services/phone-adb-controller/preflight-pg-lock.json": "8c32bcc3e4ad614b4ccec2969078ba3e6bd3dfc2a597a698365a3234de698c41",
       "services/phone-adb-controller/registered-activity/adapter.mjs": "6a6248a0c0f78803d7d4655a08962c611aeb5c7cee8d3ac3699751040b278df7",
       "services/phone-adb-controller/registered-activity/binding.mjs": "edcc1c8e465648ab35eac8237ccf2e2a80c0997a4d4e0cace40cbe1679561bc6",
-      "services/phone-adb-controller/registered-activity/business-facts.mjs": "7e487ee4d1a2bbac37caa10988f54945f335360184643bfb3f89821fb9bd92bf",
+      "services/phone-adb-controller/registered-activity/business-facts.mjs": "e3acfd8aa35ae6513bced8faa05039e271e0662fb9c92f302627e9e3c45bc56f",
       "services/phone-adb-controller/registered-activity/business-scope.mjs": "7abee24421776a4d05aedca804cd2b7b274e7b1a90c871a7ae9b20544d3628fd",
       "services/phone-adb-controller/registered-activity/company-tools.mjs": "c79745f4d7fef254983f72184cb8a507d40bc5767813bb19db927ba515f4cb3b",
       "services/phone-adb-controller/registered-activity/data-provider.mjs": "7db5c4af9a2d8fada857149a165875da6041c69f81a1e36bdfae08b37ddf113d",
       "services/phone-adb-controller/registered-activity/facts.mjs": "ee94d5fb22028cb94c5a97312febacb25c2ff04bdb428c4ffae1c1d7287ded1d",
+      "services/phone-adb-controller/registered-activity/field-projection.mjs": "12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9",
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/managed-order-authority.mjs": "387c0642bc2d3ed01e39ba5584ba19c38e2f4fa3dd4cf7364a35fed7753a6b1c",
       "services/phone-adb-controller/registered-activity/managed-order-tools.mjs": "0c478e25b64943bad88bf32c67141efb90ce16f048df12ecdc48ac956690588a",
@@ -2822,7 +2823,7 @@
       "services/phone-adb-controller/registered-activity/order-read-tools.mjs": "a5de5a310d86b90cef17eae7415aad9cbf9cb45f2665a6d5dc65a95351c2771c",
       "services/phone-adb-controller/registered-activity/order-record-access.mjs": "4ad15e3a5bc6f28f24a8c468c83dded80b113ce275584c83d6aef999544316eb",
       "services/phone-adb-controller/registered-activity/qualification-budget.mjs": "d56571de7a24a9d06204b006a175b85678695e571e8d114974b6ce1c974751f0",
-      "services/phone-adb-controller/registered-activity/run-facts.mjs": "097f31927102339a9425b36eb8468042931835a77ceb1fa0dfdd19d72f280d6e",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "9e672ed7fe27554bb287f8f978ce240877caed14252982b38d65f5dac720ac4f",
       "services/phone-adb-controller/registered-activity/tools.txt": "0c6a13bf185adfb6a34917251336fde534bf424c1e5294dad1aac578de229ce9",
       "services/phone-adb-controller/registered-activity/visual-checker.mjs": "44e6b0a030dbfa48c6b840b1437ef5ed1310fb5225e873c17de3af4a43a60171",
       "services/phone-adb-controller/registered-activity/visual-comment-fields.mjs": "3ff5349007458f0b3daeab6439f2a2160160d7b7512541fe26997ce095f0e822",

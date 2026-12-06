@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {readTaskFacts} from '../registered-activity/task-facts.mjs';
 
@@ -71,4 +74,26 @@ test('冻结为收尾的 Activity 可在工作期限结束后读原派单',async
   await assert.rejects(readTaskFacts(f.request,f.read),/AUTHORITY/);
   const response=await readTaskFacts({...f.request,activityKey:'put_away'},f.read);
   assert.equal(response.facts.cleanup_deadline_ms,f.run.cleanup_deadline_ms);
+});
+
+test('旧读取名只交付原合同请求且当前 Activity 可见的字段；缺字段保留缺失',async t=>{
+  const f=fixture(),run=f.run;
+  const directory=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'registered-checker-')));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const cwd=path.join(directory,'bundle'),args={resource:'task',fields:['id','created_at',
+    'result.foundation_runner.run.input.business.scope.video_ids','result.foundation_runner.run.input.business.scope.source_run']};
+  fs.mkdirSync(cwd);
+  run.input.business.scope={video_ids:['目标'],private_sibling:'禁止多交付'};
+  f.task.result.foundation_runner.run=structuredClone(run);
+  f.binding.run_directory=directory;
+  const profile={cwd,registered_activity:{task_field_grants:{cleanup:args.fields}},skill_runtime:{activities:{cleanup:{context_keys:['scope']}}}};
+  fs.writeFileSync(path.join(directory,'manifest.json'),JSON.stringify({run,profile}),{mode:0o600});
+  const request={...f.request,cwd,args,kind:'brain.get'};
+  assert.deepEqual((await readTaskFacts(request,f.read)).facts,{id:f.task.id,created_at:f.task.created_at,
+    result:{foundation_runner:{run:{input:{business:{scope:{video_ids:['目标']}}}}}}});
+  for(const bad of [{resource:'task',fields:['result']},{resource:'device_lock',fields:['id']},
+    {resource:'task',fields:['result.foundation_runner.run.input.business.scope.private_sibling']},
+    {resource:'task',fields:['result.foundation_runner.run.input.business.private_note']},{...args,task_id:randomUUID()}]){
+    await assert.rejects(readTaskFacts({...request,args:bad},f.read),/fact_scope/);
+  }
 });

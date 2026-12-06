@@ -48,12 +48,17 @@ function receipts(directory,cwd,activityKey,run) {
   }
   return result;
 }
-export async function readFact({kind,args,binding,activityKey,cwd}) {
-  requireBinding(isRecord(args) && Object.keys(args).length===0 && binding.run_directory===path.dirname(cwd),'fact_scope');
+export function readFactManifest({binding,activityKey,cwd}) {
+  requireBinding(binding.run_directory===path.dirname(cwd),'fact_scope');
   const manifestFile=path.join(binding.run_directory,'manifest.json');
   const {profile,run}=JSON.parse(file(manifestFile));
   requireBinding(isDeepStrictEqual(run,binding.kernel_run) && run.run_id===binding.run_id && run.task_id===binding.task_id &&
     profile.cwd===cwd && Object.hasOwn(profile.skill_runtime.activities,activityKey),'fact_scope');
+  return {run,profile};
+}
+export async function readFact({kind,args,binding,activityKey,cwd}) {
+  requireBinding(isRecord(args) && Object.keys(args).length===0,'fact_scope');
+  const {run,profile}=readFactManifest({binding,activityKey,cwd});
   const available=(source,facts)=>({status:'available',source,facts});
   if(kind==='run.identity'){
     return available('manifest.json',{task_id:run.task_id,run_id:run.run_id,workflow:run.contract.workflow,

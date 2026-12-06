@@ -78,7 +78,7 @@ implementation:
         - producer_key
         - observation_mode
         evidence_kinds:
-        - brain.task
+        - brain.get
         - phone_artifact
         - pg.rows
         - vision.receipt
@@ -103,6 +103,20 @@ implementation:
         - host.receipts
         - run.progress
         checker_phase_policy: completion_with_inputs
+    task_field_grants:
+      collection:
+      - id
+      - created_at
+      - started_at
+      - result.foundation_runner.run.run_id
+      - result.foundation_runner.run.deadline_ms
+      - result.foundation_runner.run.input.run_tag
+      - result.foundation_runner.run.input.binding_key
+      - result.foundation_runner.run.input.business.comment_limit
+      - result.foundation_runner.run.input.business.scope.collection_scope
+      - result.foundation_runner.run.input.business.scope.source_run
+      - result.foundation_runner.run.input.business.scope.video_ids
+      - result.foundation_runner.run.input.business.scope.upstream
     resource_identity_fields:
       line:
       - line
@@ -302,7 +316,7 @@ activities:
           - profile
           - serial
     preconditions:
-      - 用 run.identity 与 brain.task（均为空参数）核对当前任务、运行、机器绑定和期限，用 resource_identity_ref 核对公司、租户、业务线、设备及预期账号。用 pg.rows 的 company 关系，读取 rows.company_id、rows.tenant_id 和 rows.runtime_config.platform_accounts，核对该账号已启用。不读含凭据的机器配置，不另建业务 Run。
+      - 用 run.identity、Brain 本轮 Task 和 resource_identity_ref 指向的脱敏资源证明交叉核对原 Task/run、公司、租户、业务线、设备及预期账号；账号还须匹配公司登记启用记录。不读含凭据的机器配置，不另建业务 Run。
       - 设备交互前由 resource_identity_ref 与 Brain 任务核对冻结对象；本次真实登录账号的原生证据由预检执行后提交，缺冻结身份时不借历史实例补证。
       - 读取 Brain 原始派单及本轮冻结的绝对截止时间，当前时间须在截止内。开工仅核授权及期限，不要求已有设备动作或用旧定时器和 KPI 作准入。
     postconditions:
@@ -1691,7 +1705,7 @@ activities:
     preconditions:
       - 只接收本轮已独立验收的 matched 视频。核 run.progress 中资格活动的通过验收与交接先于采集，再对照 PG 的同业务线、VID、规范链接、原判断 run、批次及 updated_at。按数据库快照核 15 分钟认领期并读本轮资格原回执；缓存须能追溯原判断。
       - 从 resource_identity_ref 与 Brain 任务核同一运行及首个动作前冻结的公司、租户、业务线、设备和预期账号。核本轮预检的本人页原件与登记工具执行身份，按原生实际账号、phone_lease 及中央租约交叉核对；评论原件不授予设备权限。
-      - 从 brain.task（空参数）读取本轮任务创建、开始与截止时间、run_id 和 binding_key；从 run.identity（空参数）的 business.comment_limit 和 business.scope 读取 collection_scope、source_run、video_ids、upstream。对照冻结 checker 请求 context.budget.max_duration_s 和 remaining_duration_s 核验采样目标、真实来源、数量上限及剩余窗口。普通 persisted_run 的 source_run 可以为 null，目标上游按 scope.upstream 对照。可选 HistoricalComment 只在本轮真实提供该对象或冻结输入显式启用历史消耗时要求输入条目；无历史输入不读取全库，采集后发现的历史命中仍须验收。不得增加配额或延长任何截止。
+      - 一次 brain.get resource=task，args.fields=id、created_at、started_at、result.foundation_runner.run.run_id、result.foundation_runner.run.deadline_ms、result.foundation_runner.run.input.run_tag、result.foundation_runner.run.input.binding_key、result.foundation_runner.run.input.business.comment_limit、result.foundation_runner.run.input.business.scope.collection_scope、result.foundation_runner.run.input.business.scope.source_run、result.foundation_runner.run.input.business.scope.video_ids、result.foundation_runner.run.input.business.scope.upstream。用同一回执及冻结 checker 请求 context.budget.max_duration_s 和 remaining_duration_s 核验本轮采样目标、真实来源、数量上限与剩余窗口。普通 persisted_run 的 source_run 可以为 null，目标上游按 scope.upstream 对照。可选 HistoricalComment 只在本轮真实提供该对象或冻结输入显式启用历史消耗时要求输入条目；无历史输入不读取全库，采集后发现的历史命中仍须验收。不得增加配额或延长任何截止。
     postconditions:
       - probe: coll_only_matched
         asserts: 交付评论仅来自合法matched视频；合法缓存的原判断run及政策/原证据保持，不能改历史run以通过。
@@ -1998,7 +2012,7 @@ activities:
           - status
     preconditions:
       - 用 run.identity 和 run.progress 核对本轮身份与前序是否启动。核本轮登记调用的原始回执、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。
-      - 用 run.identity 与 brain.task（均为空参数）的 cleanup_deadline_ms 核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。
+      - 用 run.identity 和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。
     postconditions:
       - probe: cl_app_closed
         asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。

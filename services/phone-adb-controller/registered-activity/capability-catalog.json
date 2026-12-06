@@ -181,9 +181,17 @@
       "entry": "services/phone-adb-controller/registered-activity/task-facts.mjs",
       "tools": [],
       "facts": [
-        "brain.task"
+        "brain.task",
+        "brain.get"
       ],
       "assets": []
     }
-  ]
+  ],
+  "fact_usage": {
+    "run.identity": "空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。",
+    "brain.task": "空参数。读取当前 Brain 原始派单与运行定义，核对派单所有者、机器、租户、工作流版本和截止。",
+    "brain.get": "仅 resource=task，fields 为合同列举的字段路径数组。返回当前原派单的对应字段。",
+    "pg.rows": "args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。",
+    "phone_lease": "空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。"
+  }
 }

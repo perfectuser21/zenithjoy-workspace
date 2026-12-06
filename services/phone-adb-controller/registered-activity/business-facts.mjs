@@ -1,3 +1,4 @@
+import {projectFields} from './field-projection.mjs';
 import {need,uuid} from './business-scope.mjs';
 const queries={
   videos:`SELECT v.* FROM zenithjoy.leadgen_videos v WHERE v.line_key=$1 AND
@@ -11,17 +12,6 @@ const queries={
   policy:'SELECT company_id,tenant_id,version,run_id,source_run,snapshot FROM zenithjoy.company_config_runs WHERE company_id=$1 AND tenant_id=$2 AND run_id=ANY($3::text[]) ORDER BY run_id LIMIT 501',
   company:'SELECT company_id,tenant_id,config_version,config_status,runtime_config FROM zenithjoy.tenant_company_profiles WHERE company_id=$1 AND tenant_id=$2',
 };
-function project(value,parts) {
-  if(!parts||!value||typeof value!=='object')return value;
-  if(Array.isArray(value))return value.map(v=>project(v,parts));
-  const fields=new Map();
-  for(const [key,...rest] of parts) {
-    if(!Object.hasOwn(value,key))continue;
-    if(!fields.has(key))fields.set(key,[]);
-    fields.get(key).push(rest);
-  }
-  return Object.fromEntries([...fields].map(([key,tails])=>[key,tails.some(p=>!p.length)?value[key]:project(value[key],tails)]));
-}
 export async function readBusinessRows(pool,binding,args) {
   need(args && Object.keys(args).every(k=>['relation','fields'].includes(k)) && Object.hasOwn(queries,args.relation),'FACT_ARGS');
   let parts;
@@ -43,6 +33,6 @@ export async function readBusinessRows(pool,binding,args) {
     need(conn?.database==='zenithjoy' && conn.transaction_read_only==='on','FACT_DATABASE');
     const {rows}=await client.query(queries[args.relation],params[args.relation]);
     return {status:'available',source:'postgres:zenithjoy.'+args.relation,
-      facts:project({connection:conn,rows:rows.slice(0,500),truncated:rows.length>500,scope:{line:c.line,run}},parts)};
+      facts:projectFields({connection:conn,rows:rows.slice(0,500),truncated:rows.length>500,scope:{line:c.line,run}},parts)};
   }finally{try{await client.query('ROLLBACK');}finally{client.release();}}
 }

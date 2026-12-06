@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "22c2c1c00d886cc9bbe58a83eefbfff4c72fc2e1e4143b50dbb529c899a32bfa"
+            "contract_digest": "fe01e45160252c5f6f38369ea9e4668874088cf98ac9b4a2ae3259ccd0e43f42"
           },
           "document": {
             "key": "preflight",
@@ -261,7 +261,7 @@
               }
             ],
             "preconditions": [
-              "用 run.identity 与 brain.task（均为空参数）核对当前任务、运行、机器绑定和期限，用 resource_identity_ref 核对公司、租户、业务线、设备及预期账号。用 pg.rows 的 company 关系，读取 rows.company_id、rows.tenant_id 和 rows.runtime_config.platform_accounts，核对该账号已启用。不读含凭据的机器配置，不另建业务 Run。",
+              "用 run.identity、Brain 本轮 Task 和 resource_identity_ref 指向的脱敏资源证明交叉核对原 Task/run、公司、租户、业务线、设备及预期账号；账号还须匹配公司登记启用记录。不读含凭据的机器配置，不另建业务 Run。",
               "设备交互前由 resource_identity_ref 与 Brain 任务核对冻结对象；本次真实登录账号的原生证据由预检执行后提交，缺冻结身份时不借历史实例补证。",
               "读取 Brain 原始派单及本轮冻结的绝对截止时间，当前时间须在截止内。开工仅核授权及期限，不要求已有设备动作或用旧定时器和 KPI 作准入。"
             ],
@@ -515,7 +515,7 @@
             {
               "id": "preconditions_0",
               "phase": "start",
-              "requirement": "用 run.identity 与 brain.task（均为空参数）核对当前任务、运行、机器绑定和期限，用 resource_identity_ref 核对公司、租户、业务线、设备及预期账号。用 pg.rows 的 company 关系，读取 rows.company_id、rows.tenant_id 和 rows.runtime_config.platform_accounts，核对该账号已启用。不读含凭据的机器配置，不另建业务 Run。",
+              "requirement": "用 run.identity、Brain 本轮 Task 和 resource_identity_ref 指向的脱敏资源证明交叉核对原 Task/run、公司、租户、业务线、设备及预期账号；账号还须匹配公司登记启用记录。不读含凭据的机器配置，不另建业务 Run。",
               "source_pointer": "/preconditions/0"
             },
             {
@@ -1924,7 +1924,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.cleanup",
-            "contract_digest": "88d5989dcd755cb726e9bd9cef45b1d2529ab531bf0f12fb9c075f0ce0fd6cf8"
+            "contract_digest": "7eac9f41bb8357c3e4cf5aa6e5bc61f09955033023c38fd4f5df35389da426a4"
           },
           "document": {
             "key": "cleanup",
@@ -2208,7 +2208,7 @@
             ],
             "preconditions": [
               "用 run.identity 和 run.progress 核对本轮身份与前序是否启动。核本轮登记调用的原始回执、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。",
-              "用 run.identity 与 brain.task（均为空参数）的 cleanup_deadline_ms 核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。"
+              "用 run.identity 和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。"
             ],
             "postconditions": [
               {
@@ -2402,7 +2402,7 @@
             {
               "id": "preconditions_1",
               "phase": "start",
-              "requirement": "用 run.identity 与 brain.task（均为空参数）的 cleanup_deadline_ms 核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。",
+              "requirement": "用 run.identity 和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。",
               "source_pointer": "/preconditions/1"
             },
             {
@@ -2679,7 +2679,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+                "description": "brain.task 空参数。读取当前 Brain 原始派单与运行定义，核对派单所有者、机器、租户、工作流版本和截止。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress\nvision.receipt"
               }
             }
           },
@@ -2732,7 +2732,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+                "description": "phone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nvision.receipt\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nhost.receipts\nrun.progress"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2777,7 +2777,7 @@
                 "command": "@node",
                 "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
                 "timeout_ms": 120000,
-                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+                "description": "brain.task 空参数。读取当前 Brain 原始派单与运行定义，核对派单所有者、机器、租户、工作流版本和截止。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。独立核对公司账号可用 company 关系，字段 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts。\nhost.receipts\nrun.progress"
               }
             },
             "phase_policy": "completion_with_inputs"
@@ -2810,18 +2810,19 @@
       "services/phone-adb-controller/registered-activity/asr-tools.mjs": "bc1ddfc4ab799eaceb49c5dac9ffa4c2b281091c00d3aee8df94182649260c7d",
       "services/phone-adb-controller/registered-activity/binding.mjs": "edcc1c8e465648ab35eac8237ccf2e2a80c0997a4d4e0cace40cbe1679561bc6",
       "services/phone-adb-controller/registered-activity/brain-read.mjs": "2ad2994442b1d9b4fa5e557b5bcace8d057a2d2535fc3597763af415958a5ee2",
-      "services/phone-adb-controller/registered-activity/business-facts.mjs": "7e487ee4d1a2bbac37caa10988f54945f335360184643bfb3f89821fb9bd92bf",
+      "services/phone-adb-controller/registered-activity/business-facts.mjs": "e3acfd8aa35ae6513bced8faa05039e271e0662fb9c92f302627e9e3c45bc56f",
       "services/phone-adb-controller/registered-activity/business-scope.mjs": "7abee24421776a4d05aedca804cd2b7b274e7b1a90c871a7ae9b20544d3628fd",
       "services/phone-adb-controller/registered-activity/company-tools.mjs": "c79745f4d7fef254983f72184cb8a507d40bc5767813bb19db927ba515f4cb3b",
       "services/phone-adb-controller/registered-activity/data-provider.mjs": "7db5c4af9a2d8fada857149a165875da6041c69f81a1e36bdfae08b37ddf113d",
       "services/phone-adb-controller/registered-activity/douyin-observation.mjs": "52733b10a8a76e95540a8fa7fbedd25d5861d89590a6c3cd5502d2cc941fcb21",
       "services/phone-adb-controller/registered-activity/douyin-observation.py": "ad880707fbf5303941c2edf42e0c56a9c03b9b71a7acf00ac22dd9ed21958282",
       "services/phone-adb-controller/registered-activity/facts.mjs": "ee94d5fb22028cb94c5a97312febacb25c2ff04bdb428c4ffae1c1d7287ded1d",
+      "services/phone-adb-controller/registered-activity/field-projection.mjs": "12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9",
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/producer-handoff.mjs": "d72ed8f5dd92ba8f0592c7e31e98d4283d36a9b662057bffa68de72c10a7e8ec",
       "services/phone-adb-controller/registered-activity/qualification-budget.mjs": "d56571de7a24a9d06204b006a175b85678695e571e8d114974b6ce1c974751f0",
-      "services/phone-adb-controller/registered-activity/run-facts.mjs": "097f31927102339a9425b36eb8468042931835a77ceb1fa0dfdd19d72f280d6e",
-      "services/phone-adb-controller/registered-activity/task-facts.mjs": "0dee882f1b201a6d2cb54276d292c070a2356c24f1121ea318b4d68d3b645a88",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "9e672ed7fe27554bb287f8f978ce240877caed14252982b38d65f5dac720ac4f",
+      "services/phone-adb-controller/registered-activity/task-facts.mjs": "6ce7e89722dd62b56d7f0fb849194fbddf4e43109141b7e0336293e729d71194",
       "services/phone-adb-controller/registered-activity/tools.txt": "0c6a13bf185adfb6a34917251336fde534bf424c1e5294dad1aac578de229ce9",
       "services/phone-adb-controller/registered-activity/video-commit-tools.mjs": "dc09a462abbe3e181948b91affa49d534a1498c70d68485715ee7fb0a891caf1",
       "services/phone-adb-controller/registered-activity/video-coverage.mjs": "f46d2e85cf38fec671bc30464856a12de16d434fc6c69eea37770a35f30c3bad",
