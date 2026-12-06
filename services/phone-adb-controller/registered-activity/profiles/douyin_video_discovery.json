@@ -2831,7 +2831,7 @@
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/producer-handoff.mjs": "d72ed8f5dd92ba8f0592c7e31e98d4283d36a9b662057bffa68de72c10a7e8ec",
       "services/phone-adb-controller/registered-activity/qualification-budget.mjs": "d56571de7a24a9d06204b006a175b85678695e571e8d114974b6ce1c974751f0",
-      "services/phone-adb-controller/registered-activity/run-facts.mjs": "8fefe0aff60a1cb68a67676edf7b58430dc9e5a06d969366a49d42115163d03d",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "77a376f8fae0500b61bca722ae04daec6d0ae266bf5855e7335482a55e607fa2",
       "services/phone-adb-controller/registered-activity/task-facts.mjs": "b3e21ffdb3e22bf8e1015d746f6638816270e79794c051a5649f5780a8045fa8",
       "services/phone-adb-controller/registered-activity/tools.txt": "22f75253d933692069ca763975b37d76eb2c3eb9c52e4598f279fd705008fa4f",
       "services/phone-adb-controller/registered-activity/video-commit-tools.mjs": "dc09a462abbe3e181948b91affa49d534a1498c70d68485715ee7fb0a891caf1",

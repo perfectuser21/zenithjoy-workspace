@@ -1514,7 +1514,7 @@
       "services/phone-adb-controller/registered-activity/field-projection.mjs": "12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9",
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/order-record-access.mjs": "4ad15e3a5bc6f28f24a8c468c83dded80b113ce275584c83d6aef999544316eb",
-      "services/phone-adb-controller/registered-activity/run-facts.mjs": "8fefe0aff60a1cb68a67676edf7b58430dc9e5a06d969366a49d42115163d03d",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "77a376f8fae0500b61bca722ae04daec6d0ae266bf5855e7335482a55e607fa2",
       "services/phone-adb-controller/registered-activity/scoring-data.mjs": "5dde07bde4b8b8092f106858855bd07ca26d86c23826f05c5958d7ef6dc2e96a",
       "services/phone-adb-controller/registered-activity/scoring-tools.mjs": "ab0850f7cb7fa91fe2b47d40ace3c09511c2fa98041470e78a372cbd817c686d",
       "services/phone-adb-controller/registered-activity/tools.txt": "22f75253d933692069ca763975b37d76eb2c3eb9c52e4598f279fd705008fa4f",
