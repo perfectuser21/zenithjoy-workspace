@@ -44,6 +44,10 @@ export function phoneHost(binding) {
     const budget=(cleanup?binding.cleanup_deadline_ms:binding.deadline_ms)-Date.now();
     need(Number.isFinite(budget)&&budget>0,'DEADLINE');
     const callEnv={...env};
+    if(argv[0]==='open-self-tab'){
+      const helper='registered-self-tab.py',pin=context.verification?.runtime_sha256?.[helper];
+      need(/^[a-f0-9]{64}$/.test(pin??'') && digest(readLocalFile(path.join(context.runtime_root,helper),65536))===pin,'SELF_TAB_SOURCE');
+    }
     if(options.outwardDeadlineMs!==undefined){
       const deadline=options.outwardDeadlineMs;
       need(Number.isSafeInteger(deadline) && deadline>Date.now() && deadline<=binding.deadline_ms &&
