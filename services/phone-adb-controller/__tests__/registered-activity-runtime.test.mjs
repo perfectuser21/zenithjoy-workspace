@@ -74,7 +74,8 @@ test('Actor 只读本轮冻结派单、期限、进度和授权设备双锁，�
     fs.writeFileSync(path.join(cwd,entry),source);
     profile.files[entry]=digest(source);
   }
-  const source=`export function readFact({binding,kind}) {
+  const source=`import './run-facts.mjs';
+  export function readFact({binding,kind}) {
     if(kind==='brain.task')return {status:'available',source:'original dispatch',facts:{task_id:binding.task_id,run_id:binding.run_id,deadline_ms:binding.deadline_ms}};
     if(kind==='run.progress')return {status:'available',source:'run ledger',facts:{attempts:[{activity_key:'before',status:'completed'}]}};
     if(kind==='pg.rows')throw new Error('unapproved_provider_reached');
@@ -107,6 +108,13 @@ test('Actor 只读本轮冻结派单、期限、进度和授权设备双锁，�
     return {cwd,inputFile,expectedActivity:target.key,kind:'run_read_fact',actionName:'actor-fact'};
   };
   const request=await requestFor(activity);
+  const actor=JSON.parse(fs.readFileSync(request.inputFile,'utf8'));
+  const checkerIdentity={task_id:run.task_id,run_id:run.run_id,activity:activity.key};
+  for(const operation of ['run.identity','brain.task','run.progress']){
+    const checked=execFileSync(process.execPath,[path.join(cwd,'facts.mjs')],{cwd,encoding:'utf8',
+      input:JSON.stringify({identity:checkerIdentity,context:actor.context,operation,args:{}})});
+    assert.equal(JSON.parse(checked).status,'available',operation);
+  }
   const call=kind=>invoke({...request,args:[kind]}).then(result=>result.result);
   const identity=await call('run.identity');
   assert.deepEqual(identity,{status:'available',source:'manifest.json',facts:{task_id:run.task_id,run_id:run.run_id,
