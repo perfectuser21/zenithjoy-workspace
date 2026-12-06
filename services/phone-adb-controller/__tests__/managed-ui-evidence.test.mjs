@@ -45,6 +45,13 @@ esac
 if [ "$UI_MODE" = idle ]; then echo 'ERROR: could not get idle state' >&2; exit 1; fi
 exit 0
 `,0o700);
+  put('dumpsys',String.raw`#!/bin/sh
+[ "$1 $2" = 'window displays' ] || exit 8
+echo poll >> "$UI_DIR/polls"
+if [ "$UI_POLL_FORBID" = error ]; then exit 42; fi
+if [ "$UI_POLL_FORBID" = 1 ] || { [ "$UI_POLL_FORBID" = late ] && [ "$(wc -l < "$UI_DIR/polls")" -lt 3 ]; }; then echo 'mCurrentFocus=Window{focus u0 com.other.app/.Page}'
+else echo 'mCurrentFocus=Window{focus u0 com.ss.android.ugc.aweme/.Detail}'; fi
+`,0o700);
   put('stat',String.raw`#!/bin/sh
 [ "$1" = -c ] || exit 9
 if [ ! -e "$3" ]; then printf "stat: '%s': No such file or directory\n" "$3" >&2; exit 1; fi
@@ -73,7 +80,7 @@ if(kind==='exec-out'&&command==='screencap'){
 if(kind!=='shell')process.exit(18);
 if(command==='getprop'){console.log('Fixture');process.exit(0);}
 if(command==='dumpsys'){
- const phase=prior.filter(row=>row[0]==='shell'&&row[1]==='dumpsys').length+1;
+ const phase=prior.filter(row=>row[0]==='shell'&&(row[1]==='dumpsys'||row[2]?.startsWith('timeout 5 sh -c '))).length+1;
  const pkg=phase===Number(process.env.UI_FOCUS_DRIFT)?'com.other.app':'com.ss.android.ugc.aweme';
  console.log('mCurrentFocus=Window{abc u0 '+pkg+'/.Detail}');
  process.exit(0);
@@ -87,12 +94,12 @@ const child=command==='-T'
  ? cp.spawnSync('/bin/sh',['-c',translate(command)],{env})
  : cp.spawnSync(command,tail.map(translate),{env});
 let stdout=child.stdout??Buffer.alloc(0);
-if(command==='-T'&&process.env.UI_WIRE==='short')stdout=stdout.subarray(0,-7);
-if(command==='-T'&&process.env.UI_WIRE==='short-body'){
+if(command==='-T'&&!tail[0].startsWith('timeout 5 sh -c ')&&process.env.UI_WIRE==='short')stdout=stdout.subarray(0,-7);
+if(command==='-T'&&!tail[0].startsWith('timeout 5 sh -c ')&&process.env.UI_WIRE==='short-body'){
  const first=stdout.indexOf(10);
  stdout=Buffer.concat([stdout.subarray(0,first+1),stdout.subarray(first+2)]);
 }
-if(command==='-T'&&process.env.UI_WIRE==='wrong-turn'){
+if(command==='-T'&&!tail[0].startsWith('timeout 5 sh -c ')&&process.env.UI_WIRE==='wrong-turn'){
  const first=stdout.indexOf(10),fields=stdout.subarray(0,first).toString().split(' ');
  fields[1]+='changed';
  stdout=Buffer.concat([Buffer.from(fields.join(' ')+'\n'),stdout.subarray(first+1)]);
@@ -110,10 +117,11 @@ process.exit(child.status??19);
   };
   const call=(overrides={},args=['ui-evidence','fresh'])=>{
     fs.writeFileSync(trace,'');
+    fs.rmSync(path.join(dir,'polls'),{force:true});
     const res=spawnSync('/bin/zsh',[controller,'--profile','fixture','--lock-owner','fixture-owner',...args],
       {env:{...env,...overrides},encoding:'utf8',timeout:8500});
     const calls=fs.readFileSync(trace,'utf8').split('\n').filter(Boolean).map(JSON.parse);
-    return {...res,calls,observations:calls.filter(a=>a[0]==='shell'&&a[1]==='-T')};
+    return {...res,calls,polls:fs.existsSync(path.join(dir,'polls'))?fs.readFileSync(path.join(dir,'polls'),'utf8').trim().split('\n').length:0,observations:calls.filter(a=>a[0]==='shell'&&a[1]==='-T'&&!a[2]?.startsWith('timeout 5 sh -c '))};
   };
   const wave = policy => {
     fs.writeFileSync(trace,'');
@@ -204,13 +212,45 @@ test('137 落盘的坏原件拒绝，后继依旧凭独立旧时间戳与前台�
   assert.ok(!absent.calls.some(a=>a.includes('85')||a.includes('126')||a[0]==='pull'));
 });
 
-test('受管标记在场时，账号和 verified-share 各自保留原专用读回',t=>{
+test('受管账号保留本人判据并单次取回树，空闲缺树仅交回视觉',t=>{
   const f=fixture(t);
-  const account=f.call({UI_TARGET:f.account},['account-current','fixture-owner-account','--single-dump']);
-  assert.equal(account.status,0,account.stderr);
-  assert.match(account.stdout,/^douyin_id=testaccount$/m);
-  assert.equal(account.observations.length,0);
-  assert.ok(account.calls.some(a=>a[0]==='pull'));
+  for(const mode of ['--single-dump','--verify-own-profile']){
+    const account=f.call({UI_TARGET:f.account},['account-current','fixture-owner-account',mode]);
+    assert.equal(account.status,0,account.stderr);
+    assert.match(account.stdout,/^douyin_id=testaccount$/m);
+    assert.equal(account.observations.length,1);
+    assert.equal(account.calls.filter(a=>a[1]==='dumpsys').length,1);
+    assert.ok(!account.calls.some(a=>a[0]==='pull'||a.includes('tap')));
+  }
+  const absent=f.call({UI_MODE:'absent'},['account-current','fixture-owner-no-tree','--single-dump']);
+  assert.equal(absent.status,0,absent.stderr);
+  assert.equal(absent.stdout.trim(),'account_status=visual_required');
+  assert.equal(absent.observations.length,1);
+  for (const bad of ['malformed','crash']){
+    const rejected=f.call({UI_MODE:bad},['account-current','fixture-owner-bad','--single-dump']);
+    assert.notEqual(rejected.status,0);
+    assert.doesNotMatch(rejected.stdout,/douyin_id=|visual_required/);
+  }
+});
+
+test('固定云机一次等待视频前台，只读前台并在应用匹配后继续',t=>{
+  const f=fixture(t);
+  const moving=f.call({UI_POLL_FORBID:'late',DOUYIN_MANAGED_VIDEO_OPEN:'1',UI_MODE:'absent'},['open-video','7711111111111111111','moving']);
+  assert.equal(moving.status,0,moving.stderr);
+  assert.equal(moving.polls,3);
+  assert.equal(moving.calls.filter(a=>a.at(-1).startsWith('timeout 5 sh -c ')).length,1);
+  const error=f.call({UI_POLL_FORBID:'error',DOUYIN_MANAGED_VIDEO_OPEN:'1'},['open-video','7711111111111111111','error']);
+  assert.notEqual(error.status,0);
+  assert.match(error.stderr,/bounded device foreground read failed/);
+  const failed=f.call({UI_POLL_FORBID:'1',DOUYIN_MANAGED_VIDEO_OPEN:'1'},['open-video','7711111111111111111','poll']);
+  assert.notEqual(failed.status,0,failed.stdout);
+  const waits=failed.calls.filter(a=>a[0]==='shell'&&a.at(-1).startsWith('timeout 5 sh -c '));
+  assert.equal(waits.length,1);
+  assert.ok(!failed.calls.some(a=>a.includes('input')||a.includes('uiautomator')));
+});
+
+test('verified-share 保留原专用读回',t=>{
+  const f=fixture(t);
   const share=f.wave('verified-seed-share');
   assert.equal(share.status,0,share.stderr);
   assert.deepEqual(share.calls.map(a=>a.slice(0,2)),[
