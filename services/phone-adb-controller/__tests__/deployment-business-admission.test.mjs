@@ -163,7 +163,7 @@ test('固定Workflow索引验收逐Activity正文及支持文件，不把目录�
  const read=path=>readFileSync(new URL('../../../'+path,import.meta.url));
  for(const [key,n]of Object.entries({douyin_video_discovery:101,douyin_video_processing:102,douyin_comment_scoring:103,douyin_lead_outreach:104})){
   const d=skillAcceptanceDefinition(key,read);assert.equal(d.workflow_key,key);assert.ok(d.checks.length>0);
-  assert.equal(d.skill.activities.length,n===101?3:n===102?5:n===103?2:4);assert.ok(d.skill.activities.every(a=>a.sha256.length===64));assert.ok(d.checks.some(c=>c.section.endsWith('/成功条件')));
+  assert.equal(d.skill.activities.length,n===101?3:n===102?5:n===103?2:4);assert.ok(d.skill.activities.every(a=>a.sha256.length===64&&d.checks.some(c=>c.section===a.activity_ref+'/现场执行')));assert.ok(d.checks.some(c=>c.section.endsWith('/成功条件')));
   if(n!==104){const raw=read(`services/phone-adb-controller/skills/douyin-leadgen-${n}/SKILL.md`).toString().match(/^## 工作流之间的异步交接\n([\s\S]*?)(?=^## )/m)[1];assert.deepEqual(d.checks.filter(c=>c.section==='Workflow/工作流之间的异步交接').map(c=>c.text),raw.trim().split(/\n\s*\n/).map(s=>s.trim()),'异步放行原文逐段完整保留');}
  }
 });
@@ -181,33 +181,45 @@ test('Workflow索引和Activity未知标题、错版本或缺文件均拒绝，�
  assert.notEqual(digest(changed),digest(original));assert.notEqual(changed.skill.activities[0].sha256,original.skill.activities[0].sha256);
 });
 
-test('101逐VID证据段完整纳入验收，并保留历史版本及未知标题校验',async()=>{
+// 历史方法原件版本与现版目录不同。只在该输入夹具中将索引与清单绑定回同一旧版本。
+async function historicalAcceptanceCase(number, key, name) {
  const {readFileSync}=await import('node:fs');
+ const {historicalLeadgenText}=await import('./fixtures/historical-leadgen-contract.mjs');
  const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
- const method='services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md';
+ const prefix='services/phone-adb-controller/skills/',method=prefix+name+'/SKILL.md';
+ const index=prefix+'douyin-leadgen-'+number+'/SKILL.md',manifest=index.replace('SKILL.md','references/activity-methods.json');
+ const raw=historicalLeadgenText(method), oldVersion=raw.match(/^  version: (\S+)$/m)[1];
  const read=path=>readFileSync(new URL('../../../'+path,import.meta.url));
- const raw=read(method).toString(),section='逐VID交付与证据索引';
- const block=raw.match(/^## 逐VID交付与证据索引\n([\s\S]*?)(?=^## )/m)[1];
- const check=content=>skillAcceptanceDefinition('douyin_video_discovery',p=>p===method?Buffer.from(content):read(p));
- assert.deepEqual(check(raw).checks.filter(c=>c.section==='douyin_video_discovery.collect_videos/'+section).map(c=>c.text),block.trim().split(/\n\s*\n/).map(s=>s.trim()));
- assert.ok(!check(raw.replace('## '+section+'\n'+block,'')).checks.some(c=>c.section.endsWith('/'+section)));
- assert.throws(()=>check(raw.replace('## '+section+'\n','## 未声明证据段\n')),/未知或重复/);
+ const check=body=>skillAcceptanceDefinition(key,path=>{
+  if(path===method)return Buffer.from(body);
+  if(path===index)return Buffer.from(read(path).toString().split('\n').map(line=>
+   line.includes('](../'+name+'/SKILL.md)')?line.replace(/`[0-9]+\.[0-9]+\.[0-9]+` \|$/,'`'+oldVersion+'` |'):line).join('\n'));
+  if(path===manifest){const obj=JSON.parse(read(path));obj.activities.find(a=>a.skill_name===name).skill_version=oldVersion;return Buffer.from(JSON.stringify(obj));}
+  return read(path);
+ });
+ return {raw,check};
+}
+
+test('101逐VID证据段完整纳入验收，并保留历史版本及未知标题校验',async()=>{
+ const {raw,check}=await historicalAcceptanceCase('101','douyin_video_discovery','douyin-leadgen-activity-101-collect-videos');
+ const section='逐VID交付与证据索引', body=['逐视频留取本轮的原件。','按原件独立核对视频身份。'];
+ assert.ok(!check(raw).checks.some(c=>c.section.endsWith('/'+section)));
+ const extended=raw.replace('## 成功条件','## '+section+'\n\n'+body.join('\n\n')+'\n\n## 成功条件');
+ assert.deepEqual(check(extended).checks.filter(c=>c.section==='douyin_video_discovery.collect_videos/'+section).map(c=>c.text),body);
+ assert.throws(()=>check(extended.replace('## '+section,'## 未声明证据段')),/未知或重复/);
 });
 
 test('判重来源分支标题新旧恰一且正文完整进入验收，双标题或缺标题仍拒绝',async()=>{
- const {readFileSync}=await import('node:fs');const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
- const key='douyin_video_processing',method='services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md';
- const read=path=>readFileSync(new URL('../../../'+path,import.meta.url));
- const current=read(method).toString();assert.ok(current.includes('## 来源证明与认领分支\n'));
- for(const heading of ['来源证明与认领分支','明示producer交接']){
-  const text=current.replace('## 来源证明与认领分支\n','## '+heading+'\n');
-  const result=skillAcceptanceDefinition(key,path=>path===method?Buffer.from(text):read(path));
-  assert.ok(result.checks.some(c=>c.section==='douyin_video_processing.dedup/'+heading&&c.text.includes('producer_descriptor')));
+ const {raw,check}=await historicalAcceptanceCase('102','douyin_video_processing','douyin-leadgen-activity-102-dedup');
+ const legacy='明示producer交接',source=raw.match(/^## 明示producer交接\n([\s\S]*?)(?=^## )/m)[1];
+ for(const heading of ['来源证明与认领分支',legacy]){
+  const result=check(raw.replace('## '+legacy,'## '+heading));
+  assert.deepEqual(result.checks.filter(c=>c.section==='douyin_video_processing.dedup/'+heading).map(c=>c.text),source.trim().split(/\n\s*\n/).map(s=>s.trim()));
  }
- for(const replacement of ['## 未声明来源分支\n','## 明示producer交接\n\n额外段落。\n\n## 来源证明与认领分支\n','## 来源证明与认领分支\n\n重复段落。\n\n## 来源证明与认领分支\n','']){
-  assert.throws(()=>skillAcceptanceDefinition(key,path=>path===method?Buffer.from(current.replace('## 来源证明与认领分支\n',replacement)):read(path)),/未知或重复/);
+ for(const replacement of ['## 未声明来源分支\n','## 来源证明与认领分支\n\n额外段落。\n\n## '+legacy+'\n','## '+legacy+'\n\n重复段落。\n\n## '+legacy+'\n','']){
+  assert.throws(()=>check(raw.replace('## '+legacy+'\n',replacement)),/未知或重复/);
  }
- assert.throws(()=>skillAcceptanceDefinition(key,path=>path===method?Buffer.from(current.replace(/(^## 来源证明与认领分支\n)[\s\S]*?(?=^## )/m,'$1\n')):read(path)),/规范段落为空/);
+ assert.throws(()=>check(raw.replace(source,'\n')),/规范段落为空/);
 });
 
 test('通用Checker方法的新合同与能力声明完整提取；未知、重复、空段拒绝，旧结构仍可读',async()=>{

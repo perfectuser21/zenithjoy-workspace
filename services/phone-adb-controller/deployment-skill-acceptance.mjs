@@ -43,11 +43,12 @@ function indexedAcceptance(key,path,bytes,text,readFile){
    &&header.match(/^  activity_ref: (\S+)$/m)?.[1]===row.activity_ref
    &&/^  method_role: single-activity$/m.test(header),'Activity方法身份或版本不符');
   const activitySections=[];
-  if(row.skill_name==='douyin-leadgen-activity-101-collect-videos'){
+  if(/^## 现场执行$/m.test(body)){
+   activitySections.push('现场执行');
+  }else if(row.skill_name==='douyin-leadgen-activity-101-collect-videos'){
    activitySections.push('有界首屏输入');
    if(/^## 逐VID交付与证据索引$/m.test(body))activitySections.push('逐VID交付与证据索引');
-  }
-  if(row.skill_name==='douyin-leadgen-activity-102-dedup'){
+  }else if(row.skill_name==='douyin-leadgen-activity-102-dedup'){
    activitySections.push(/^## 来源证明与认领分支$/m.test(body)?'来源证明与认领分支':'明示producer交接');
   }
   const sections=['执行上下文与工具边界','输入与交付','操作',...activitySections,'成功条件','副作用','结果与验收'];
