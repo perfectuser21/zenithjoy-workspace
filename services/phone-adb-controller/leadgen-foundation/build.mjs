@@ -2,6 +2,7 @@
 import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {parse} from 'yaml';
 import {hash,canonical,need} from './context.mjs';import {relative} from './freeze.mjs';
 import {verifyAgentProfile} from './profile-contract.mjs';
+import {registeredProfilePath, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 const PREFIX='services/phone-adb-controller/leadgen-foundation';
 const REPO='perfectuser21/zenithjoy-workspace',SKILLS='perfectuser21/zenithjoy-skills',SKILL_PREFIX='services/phone-adb-controller/skills/';
 export const WORKFLOWS={'101':'douyin_video_discovery','102':'douyin_video_processing','103':'douyin_comment_scoring','104':'douyin_lead_outreach'};
@@ -26,34 +27,50 @@ export function verifySingleCheck101Policy(profile){
  const phases=Object.fromEntries(Object.entries(profile.skill_runtime.activities).map(([key,activity])=>[key,activity.checker?.phase_policy??null]));
  need(canonical(phases)===canonical({preflight:null,collect_videos:'completion_with_inputs',cleanup:'completion_with_inputs'}),'BUILD_SINGLE_CHECK_PROFILE');
 }
-export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweight101=false,singleCheck101=false}){
+export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweight101=false,singleCheck101=false,workflowKeys}){
  repoIdentity(repoRoot,REPO);repoIdentity(skillsRepo,SKILLS);
  need(git(repoRoot,['status','--porcelain','--untracked-files=normal']).length===0,'BUILD_DIRTY');
  const revision=git(repoRoot,['rev-parse','HEAD']).toString().trim();need(/^[a-f0-9]{40}$/.test(revision),'BUILD_REVISION');
  need(path.isAbsolute(outputRoot)&&!fs.existsSync(outputRoot),'BUILD_TARGET');
- const authority=Object.fromEntries(Object.values(WORKFLOWS).map(key=>[key,parse(read(repoRoot,revision,'product-map/contracts/'+key+'.yaml').toString())]));
+ const selected=workflowKeys??Object.values(WORKFLOWS);
+ need(Array.isArray(selected)&&selected.length>0&&selected.length<=100&&new Set(selected).size===selected.length&&selected.every(key=>typeof key==='string'&&/^[a-z][a-z0-9_]{0,99}$/.test(key)),'BUILD_WORKFLOW_KEYS');
+ need(!workflowKeys||!lightweight101&&!singleCheck101,'BUILD_DISCOVERY_VARIANT');
+ const authority=Object.create(null);
+ function loadAuthority(key){
+  if(Object.hasOwn(authority,key))return;
+  need(/^[a-z][a-z0-9_]{0,99}$/.test(key)&&Object.keys(authority).length<100,'BUILD_ACTIVITY_REF');
+  const doc=parse(read(repoRoot,revision,'product-map/contracts/'+key+'.yaml').toString());
+  authority[key]=doc;
+  for(const slot of doc.activities)if(slot.ref)loadAuthority(slot.ref.split('.')[0]);
+ }
+ selected.forEach(loadAuthority);
  need(!(lightweight101&&singleCheck101),'BUILD_DISCOVERY_VARIANT');
  const variant=lightweight101?LIGHTWEIGHT_101:singleCheck101?SINGLE_CHECK_101:null;
  const independent=variant?JSON.parse(read(repoRoot,revision,variant.definitionPath).toString()):null;
  if(independent)need(independent.key===variant.key&&independent.workflow===WORKFLOWS['101'],'BUILD_LIGHTWEIGHT_DEFINITION');
- const targets=independent?[['101',WORKFLOWS['101']]]:Object.entries(WORKFLOWS);
+ const targets=independent?[['101',WORKFLOWS['101']]]:selected.map(key=>[Object.keys(WORKFLOWS).find(id=>WORKFLOWS[id]===key)??key,key]);
  const files=new Map(),origins={},workflows=[],revisions=new Set([revision]);
  const add=(sourceRevision,name,bytes,origin,kind=name.endsWith('/SKILL.md')?'skill':'code')=>{relative(name);need(bytes.length<=1024*1024,'BUILD_FILE_SIZE');const key=sourceRevision+':'+name;
   if(files.has(key))need(files.get(key).bytes.equals(bytes)&&files.get(key).kind===kind,'BUILD_COLLISION');else files.set(key,{revision:sourceRevision,name,bytes,kind});origins[key]=origin;};
  for(const [workflow,key]of targets){
   const contractPath=variant?.definitionPath??`product-map/contracts/${key}.yaml`;
   const contract=independent??authority[key],runtime=contract.runtime,ref=runtime?.profile_ref;
-  const profilePath=variant?.profilePath??`${PREFIX}/profiles/${workflow}.json`;
+  const registered=!variant&&ref?.path===registeredProfilePath(key);
+  const profilePath=registered?registeredProfilePath(key):variant?.profilePath??`${PREFIX}/profiles/${workflow}.json`;
   need(runtime?.kind==='commander-foundation-v1'&&ref?.repo===REPO&&ref.path===profilePath&&/^[a-f0-9]{40}$/.test(ref.revision??'')&&/^sha256:[a-f0-9]{64}$/.test(ref.digest??''),'BUILD_RUNTIME');
   const profileRevision=ref.revision,bytes=read(repoRoot,profileRevision,profilePath);need('sha256:'+hash(bytes)===ref.digest,'BUILD_PROFILE_DIGEST');
-  const document=JSON.parse(bytes),profile=document.profile;verifyAgentProfile(document,{documents:authority,workflow:key});revisions.add(profileRevision);
-  need(document.schema_version===1&&document.contract.workflow===key&&profile.leadgen.workflow===workflow&&profile.leadgen.method_repository===SKILLS,'BUILD_PROFILE');
+  const document=JSON.parse(bytes),profile=document.profile;
+  const method=registered?profile.skill_source:{repository:profile.leadgen?.method_repository,revision:profile.leadgen?.method_revision};
+  // Independent variants retain the contract against which their immutable profile was published.
+  const documents=variant?Object.fromEntries(Object.values(WORKFLOWS).map(name=>[name,parse(read(repoRoot,profileRevision,'product-map/contracts/'+name+'.yaml').toString())])):authority;
+  (registered?verifyRegisteredProfile:verifyAgentProfile)(document,{documents,workflow:key});revisions.add(profileRevision);
+  need(document.schema_version===1&&document.contract.workflow===key&&(registered||profile.leadgen.workflow===workflow)&&method.repository===SKILLS,'BUILD_PROFILE');
   if(independent)need((lightweight101?profile.leadgen.discovery_variant==='lightweight-host-script-v1':profile.leadgen.checker_policy==='workflow_preflight_once')
     &&canonical(document.contract.activities.map(a=>a.key))===canonical(independent.activities.map(a=>a.key)),'BUILD_LIGHTWEIGHT_PROFILE');
   if(singleCheck101)verifySingleCheck101Policy(profile);
   const lock=JSON.parse(read(repoRoot,profileRevision,'.skills-source.json'));need(lock.version===1&&lock.repository===SKILLS&&lock.profile==='zenithjoy'&&/^[a-f0-9]{40}$/.test(lock.revision),'BUILD_SKILL_LOCK');
   const catalog=JSON.parse(read(skillsRepo,lock.revision,'distribution/catalog.json'));need(catalog.version===1&&Array.isArray(catalog.profiles?.zenithjoy?.files),'BUILD_SKILL_CATALOG');
-  need(profile.leadgen.method_revision===lock.revision,'BUILD_METHOD_UNREGISTERED');
+  need(method.revision===lock.revision,'BUILD_METHOD_UNREGISTERED');
   const entries=Object.entries(profile.files);need(entries.length>0&&entries.length<=200,'BUILD_FILE_LIMIT');let size=bytes.length;
   for(const [name,digest]of entries){
    relative(name);const isSkill=name.startsWith(SKILL_PREFIX),matches=catalog.profiles.zenithjoy.files.filter(x=>x.path===name);
@@ -63,7 +80,8 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
    add(profileRevision,name,source,{repo:isSkill?SKILLS:REPO,revision:sourceRevision,path:sourcePath,digest:'sha256:'+digest});
   }
   need(size<=8*1024*1024,'BUILD_BYTES_LIMIT');add(profileRevision,profilePath,bytes,{repo:REPO,revision:profileRevision,path:profilePath,digest:ref.digest});
-  const input_schema=JSON.parse(read(repoRoot,profileRevision,`${PREFIX}/schemas/${workflow}.json`));need(canonical(input_schema)===canonical(runtime.input_schema),'BUILD_INPUT_SCHEMA');
+  const schemaPath=registered?contract.input_schema?.$ref:`${PREFIX}/schemas/${workflow}.json`;
+  const input_schema=JSON.parse(read(repoRoot,profileRevision,schemaPath));need(canonical(input_schema)===canonical(runtime.input_schema),'BUILD_INPUT_SCHEMA');
   const implementation_bindings=[{kind:'code',repo:REPO,path:profilePath,revision:profileRevision,digest:ref.digest},...entries.map(([name,digest])=>({kind:name.startsWith(SKILL_PREFIX)?'skill':'code',repo:REPO,path:name,revision:profileRevision,digest:'sha256:'+digest}))];
   workflows.push({workflow,key:independent?.key??key,implementation_bindings,contract_source:{repo:REPO,path:contractPath,revision},runtime});
  }
@@ -73,7 +91,7 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
  const resolveActivity=(owner,activity,trail=[])=>{
   if(!activity.ref)return activity;
   need(typeof activity.ref==='string'&&/^[\w-]+\.[\w-]+$/.test(activity.ref)&&!trail.includes(activity.ref),'BUILD_ACTIVITY_REF');
-  const [key,slot]=activity.ref.split('.'),matches=documents.get(key)?.activities?.filter(a=>(a.key??a.ref?.split('.')[1])===slot)??[];
+  const [key,slot]=activity.ref.split('.'),matches=(documents.get(key)??authority[key])?.activities?.filter(a=>(a.key??a.ref?.split('.')[1])===slot)??[];
   need(matches.length===1,'BUILD_ACTIVITY_REF');return resolveActivity(key,matches[0],[...trail,activity.ref]);
  };
  const bindingCache=new Map();
@@ -114,7 +132,8 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [repoRoot,skillsRepo,outputRoot,...rest]=process.argv.slice(2);
- need(repoRoot&&skillsRepo&&outputRoot&&(rest.length===0||rest.length===1&&['--lightweight-101','--single-check-101'].includes(rest[0])),'BUILD_USAGE');
- const result=buildFoundationBundle({repoRoot:path.resolve(repoRoot),skillsRepo:path.resolve(skillsRepo),outputRoot:path.resolve(outputRoot),lightweight101:rest[0]==='--lightweight-101',singleCheck101:rest[0]==='--single-check-101'});
+ const keys=rest[0]==='--workflow'?rest.slice(1):undefined;
+ need(repoRoot&&skillsRepo&&outputRoot&&(keys?.length||rest.length===0||rest.length===1&&['--lightweight-101','--single-check-101'].includes(rest[0])),'BUILD_USAGE');
+ const result=buildFoundationBundle({repoRoot:path.resolve(repoRoot),skillsRepo:path.resolve(skillsRepo),outputRoot:path.resolve(outputRoot),lightweight101:rest[0]==='--lightweight-101',singleCheck101:rest[0]==='--single-check-101',workflowKeys:keys});
  console.log(JSON.stringify({status:result.status,revision:result.revision,workflows:result.workflows.map(w=>w.key),components:result.components.length}));
 }

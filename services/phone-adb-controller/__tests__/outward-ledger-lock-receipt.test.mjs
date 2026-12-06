@@ -39,6 +39,7 @@ if (a[0] === "exec-out") { out("PNGDATA"); process.exit(0); }
 if (a[0] !== "shell") process.exit(0);
 const sh = a.slice(1);
 const cmd = sh.join(" ");
+if (cmd === "dumpsys window displays") { out("mCurrentFocus=Window{fixture u0 com.ss.android.ugc.aweme/.Chat}\\n"); process.exit(0); }
 if (cmd.startsWith("getprop ro.product.model")) { out("ANY-MODEL\\n"); process.exit(0); }
 if (sh[0] === "input" && sh[1] === "tap") { fs.appendFileSync(path.join(S, "tapped"), sh[2] + "," + sh[3] + "\\n"); process.exit(0); }
 if (sh[0] === "screencap" && process.env.FAKE_HANG_AFTER_TAP === "1" && tapped()) { setTimeout(() => process.exit(0), 30000); }
@@ -85,7 +86,7 @@ function run(ctx, args, extraEnv = {}, { owner = RUN } = {}) {
   return new Promise((resolve) => {
     const p = spawn("zsh", [SCRIPT, "--profile", "legacy", ...pre, ...args], {
       env: {
-        ...process.env, ...phoneLockFixtureEnv(ctx.reg, ctx.tmpRoot), STATE_DIR: ctx.state, DOUYIN_ADB_BIN: fixtureAdb(ctx.adb),
+        ...process.env, HOME: ctx.dir, ...phoneLockFixtureEnv(ctx.reg, ctx.tmpRoot), STATE_DIR: ctx.state, DOUYIN_ADB_BIN: fixtureAdb(ctx.adb),
         DOUYIN_PHONE_TMP_ROOT: ctx.tmpRoot, DOUYIN_PYTHON_BIN: PYTHON, DOUYIN_SIPS_BIN: ctx.sips,
         DOUYIN_LOCATE_SCRIPT: ctx.locate, DOUYIN_LOCATE_KEY_FILE: ctx.keyFile, ...extraEnv,
       },
@@ -432,4 +433,24 @@ test("受管 104 私信 CLI 只在持有精确锁时进入参数校验", async (
   const ordinary = await run(unbound, args, { DOUYIN_MANAGED_OUTREACH: "" });
   assert.match(ordinary.err, /required lock owner is unsupported for this command/);
   assert.equal(readFileSync(join(unbound.state, "calls.log"), "utf8"), "");
+});
+
+test('注册 Worker 的设备锁转交保留单次私信标记及截止时间', async () => {
+  const ctx=setup(), eid=RUN+'-registered';
+  const env={DOUYIN_REGISTERED_GUARD:'1',DOUYIN_OUTWARD_FOREGROUND:'foreground=mCurrentFocus=Window{fixture u0 com.ss.android.ugc.aweme/.Chat}',DOUYIN_OUTWARD_DEADLINE_MS:String(Date.now()+90000)};
+  const result=await run(ctx,['tap-evidence','600','2400',eid,'0','--outward','dm'],env);
+  assert.equal(result.code,0,result.err);
+  assert.match(result.out,/outward=ok action=dm/);
+  assert.deepEqual(taps(ctx),['600,2400']);
+  assert.equal(ledger(ctx).filter(row=>row.action==='dm').length,2);
+});
+
+test('注册 Worker 外发前的当前窗口变化时设备未点击', async () => {
+  const ctx=setup();
+  const env={DOUYIN_REGISTERED_GUARD:'1',DOUYIN_OUTWARD_FOREGROUND:'foreground=old conversation',
+    DOUYIN_OUTWARD_DEADLINE_MS:String(Date.now()+90000)};
+  const result=await run(ctx,['tap-evidence','600','2400',RUN+'-stale','0','--outward','dm'],env);
+  assert.notEqual(result.code,0);
+  assert.match(result.err,/OUTWARD_FOREGROUND_CHANGED/);
+  assert.deepEqual(taps(ctx),[]);
 });

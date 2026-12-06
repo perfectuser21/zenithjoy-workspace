@@ -488,6 +488,70 @@ test('通用 Worker 准入核对由 Brain 固定的 Run 与宿主的受保护配
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
 
+test('登记 Activity 以冻结资源绑定和本轮本地租约通过设备核验', async t => {
+ const {readFoundationHostProof,readEpochLocalHandoff}=await load(),{f}=cleanMigrationFixture();
+ const fs=await import('node:fs'),{tmpdir}=await import('node:os'),{join,dirname}=await import('node:path');
+ const root=fs.mkdtempSync(join(fs.realpathSync(tmpdir()),'registered-epoch-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const identity={...f.frozen.public_domain,protocol:'commander-foundation-v1',machine_id:'worker-one',
+  definition_sha256:'a'.repeat(64),runtime_revision:'b'.repeat(64)};
+ const {task_id,run_id,company}=identity;
+ const spec=f.frozen.discovery_phone_scope;
+ spec.policy_binding.epoch_fence={epoch_id:f.record.epoch_id,sha256:digest(JSON.stringify(f.record))};
+ const runDirectory=join(root,run_id),bundle=join(runDirectory,'bundle');
+ const run={task_id,run_id,definition_sha256:identity.definition_sha256,runtime_revision:identity.runtime_revision,
+  input:{run_tag:run_id,binding_key:'phone-a',business:{}},contract:{workflow:'new_registered_workflow'}};
+ const manifest={run,profile:{cwd:bundle,registered_activity:{resource_scope:'registered-phone'}}};
+ const configPath=join(root,'machine.json');
+ const context={transport:'local',...company,serial:spec.serial,profile:spec.profile,account:spec.expected_account,
+  adb_host_config:spec.policy_binding.policy_path,adb_host_config_sha256:spec.policy_binding.policy_sha256,
+  adb_epoch:{epoch_id:spec.policy_binding.epoch_fence.epoch_id,record_sha256:spec.policy_binding.epoch_fence.sha256}};
+ const config={machine_id:identity.machine_id,bindings:{'phone-a':{allowed_workflows:['registered-phone'],context}}};
+ const binding={authority:{file:configPath,sha256:digest(JSON.stringify(config)),machine_id:identity.machine_id,
+  binding_key:'phone-a',resource_scope:'registered-phone'},
+  binding:{task_id,run_id,run_directory:runDirectory,workflow:run.contract.workflow,kernel_run:run,business:{}}};
+ const write=(file,body)=>{
+  fs.mkdirSync(dirname(file),{recursive:true,mode:0o700});
+  fs.writeFileSync(file,typeof body==='string'?body:JSON.stringify(body),{mode:0o600});
+ };
+ fs.mkdirSync(bundle,{recursive:true,mode:0o700});
+ write(configPath,config);
+ write(join(runDirectory,'manifest.json'),manifest);
+ const bindingPath=join(runDirectory,'registered-activity-binding.json');
+ write(bindingPath,binding);
+ const files={'manifest.json':digest(JSON.stringify(manifest)),
+  'registered-activity-binding.json':digest(JSON.stringify(binding))};
+ const read=()=>readFoundationHostProof({runDirectory,identity,spec,files});
+ const host=read();
+ const owner='registered-'+run_id;
+ assert.equal(host.local_owner,owner);
+ assert.equal(host.task_id,task_id);
+ fs.chmodSync(configPath,0o400);
+ assert.deepEqual(read(),host);
+ fs.chmodSync(configPath,0o640);
+ assert.throws(read,/EPOCH_FOUNDATION_HOST/);
+ fs.chmodSync(configPath,0o600);
+ const lock=join(root,'locks',spec.serial+'.lock');
+ const claim=join(dirname(lock),'standalone-claims',spec.serial,owner);
+ write(join(lock,'owner'),owner+'\n');
+ write(join(lock,'standalone_review_required'),owner+'\n');
+ write(claim,owner+'\n');
+ const frozen={...f.frozen,foundation_worker:identity,files};
+ const handoff=()=>readEpochLocalHandoff({runDirectory,lockPath:lock,frozen,record:f.record,foundationHost:read()});
+ assert.deepEqual(handoff(),{activeOwner:owner+'\n',activeQuarantined:false});
+ fs.unlinkSync(claim);
+ assert.equal(handoff().activeQuarantined,true);
+ write(claim,owner+'\n');
+ write(configPath,{...config,bindings:{'phone-a':{...config.bindings['phone-a'],context:{...context,serial:'other'}}}});
+ assert.throws(read,/EPOCH_FOUNDATION_HOST/);
+ write(configPath,config);
+ write(bindingPath,{...binding,binding:{...binding.binding,workflow:'other'}});
+ assert.throws(read,/EPOCH_FOUNDATION_HOST/);
+ write(bindingPath,binding);
+ write(join(runDirectory,'manifest.json'),{...manifest,profile:{cwd:bundle,leadgen:{workflow:'101'}}});
+ assert.throws(read,/EPOCH_FOUNDATION_HOST/);
+});
+
 test('通用 Worker 两次授权读回允许进度更新，拒绝任务和发布授权漂移', async () => {
  const {businessAuthorityProjection}=await load();
  const f=fixture();
@@ -547,7 +611,7 @@ test('Worker 从 Brain 的已认领运行冻结设备授权，拒绝错租户和
  }
 });
 
-test('受保护的运行授权落盘一次，恢复读回一致，拒绝用另一份授权覆盖', async () => {
+for(const registered of [false,true])test(`受保护的运行授权落盘一次，恢复和撤权边界一致（${registered?'登记 Activity':'旧宿主'}）`, async () => {
  const {freezeFoundationEpochRun}=await import('../foundation-epoch-run.mjs');
  const fs=await import('node:fs'),{tmpdir}=await import('node:os'),{join,dirname}=await import('node:path');
  const home=fs.mkdtempSync(join(fs.realpathSync(tmpdir()),'foundation-authority-'));
@@ -565,9 +629,10 @@ test('受保护的运行授权落盘一次，恢复读回一致，拒绝用另�
   put(join(home,'.local/share/zenithjoy/device-epoch-fences',r.resource.serial,r.epoch_id+'.json'),record);
   for(const [name,body] of Object.entries({'plan.json':storedPlan,'central-release-result.json':r.migration.central_release,'complete.json':completionRaw}))
    put(join(r.migration.journal_path,name),body);
-  const machine_id='mac-mini-m4-us',key='douyin_video_discovery';
+  const machine_id='mac-mini-m4-us',key=registered?'new_registered_workflow':'douyin_video_discovery';
+  const input=registered?{run_tag:run_id,binding_key:'phone-a',business:{}}:{run_tag:run_id};
   const run={task_id,run_id,definition_sha256:'a'.repeat(64),runtime_revision:'b'.repeat(64),deadline_ms:Date.now()+30000,
-   input:{run_tag:run_id},contract:{workflow:key}};
+   input,contract:{workflow:key}};
   const {binding}=f;
   const definition={...binding,runtime_snapshot_sha256:binding.payload.runtime_snapshot_sha256};
   const task={id:task_id,status:'in_progress',claimed_by:'foundation:'+machine_id,tenant_id:company.tenant_id,
@@ -579,16 +644,36 @@ test('受保护的运行授权落盘一次，恢复读回一致，拒绝用另�
    account:r.resource.expected_account,serial:r.resource.serial,adb_serial:r.resource.adb_serial,profile:r.resource.profile,line:r.resource.line,
    adb_host_config:r.new_route.policy_path,adb_host_config_sha256:r.new_route.policy_sha256,
    adb_epoch:{epoch_id:r.epoch_id,record_sha256:digest(record)}};
-  put(join(runDirectory,'manifest.json'),{run,profile:{cwd:bundle,leadgen:{workflow:'101'}}});
-  put(join(host,'context.json'),c);
-  put(join(host,'leadgen-host-receipt.json'),{schema:'leadgen-run-host/v1',status:'assembled_not_started',
-   identity:{task_id,run_id,workflow:'101'},files:{'context.json':digest(JSON.stringify(c))}});
+  if(registered){
+   const config={machine_id,bindings:{'phone-a':{allowed_workflows:[key],context:c}}};
+   const file=join(home,'machine.json'),resourceBytes=JSON.stringify(config);
+   put(file,resourceBytes);
+   fs.mkdirSync(bundle,{recursive:true,mode:0o700});
+   put(join(runDirectory,'manifest.json'),{run,profile:{cwd:bundle,registered_activity:{resource_scope:key}}});
+   put(join(runDirectory,'registered-activity-binding.json'),{
+    authority:{file,sha256:digest(resourceBytes),machine_id,binding_key:input.binding_key,resource_scope:key},
+    binding:{task_id,run_id,run_directory:runDirectory,workflow:key,kernel_run:run,business:input.business},
+   });
+  }else{
+   put(join(runDirectory,'manifest.json'),{run,profile:{cwd:bundle,leadgen:{workflow:'101'}}});
+   put(join(host,'context.json'),c);
+   put(join(host,'leadgen-host-receipt.json'),{schema:'leadgen-run-host/v1',status:'assembled_not_started',
+    identity:{task_id,run_id,workflow:'101'},files:{'context.json':digest(JSON.stringify(c))}});
+  }
   const read=async endpoint=>endpoint==='/tasks/'+task_id?task:endpoint==='/runs/'+run_id+'/definition'?{binding}:assert.fail(endpoint);
   const opts={home,runDirectory,run,context:c,read};
   const [first,replay]=await Promise.all([freezeFoundationEpochRun(opts),freezeFoundationEpochRun(opts)]);
   const path=join(runDirectory,'run-definition.json'),original=fs.readFileSync(path);
   assert.deepEqual(first,replay);
   assert.equal(fs.lstatSync(path).mode&0o777,0o600);
+  if(registered){
+   assert.deepEqual(Object.keys(first.files).sort(),['manifest.json','registered-activity-binding.json']);
+   const configPath=join(home,'machine.json'),resource=JSON.parse(fs.readFileSync(configPath));
+   resource.bindings['phone-a'].allowed_workflows=[];
+   put(configPath,resource);
+   await assert.rejects(()=>freezeFoundationEpochRun(opts),/EPOCH_FOUNDATION_HOST/);
+   assert.deepEqual(fs.readFileSync(path),original);
+  }
   task.status='blocked';
   await assert.rejects(()=>freezeFoundationEpochRun(opts),/FOUNDATION_EPOCH_RUN_AUTHORITY/);
   assert.deepEqual(fs.readFileSync(path),original);

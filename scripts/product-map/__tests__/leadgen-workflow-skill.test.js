@@ -14,7 +14,7 @@ test('四个Foundation合同绑定当前Commander Skill与唯一profile，拒绝
     assert.equal(doc.commander_skill.name, `wf-${key}`, key);
     assert.equal(doc.runner, undefined);
     assert.equal(doc.runtime.kind, 'commander-foundation-v1');
-    assert.equal(doc.runtime.profile_ref.path, `services/phone-adb-controller/leadgen-foundation/profiles/${101+index}.json`);
+    assert.equal(doc.runtime.profile_ref.path, `services/phone-adb-controller/registered-activity/profiles/${key}.json`);
     assert.notEqual(doc.execution_profile, 'codex_agent');
     const text = readFileSync(join(ctx.repoRoot, COMMANDER_SKILLS_DIR, doc.commander_skill.name, 'SKILL.md'), 'utf8');
     const frontmatter = parse(text.match(/^---\n([\s\S]*?)\n---/)[1]);

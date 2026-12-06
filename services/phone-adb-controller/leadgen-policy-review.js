@@ -182,7 +182,7 @@ function makeSingleScoreAudit(row,snapshot,verdict,evidence){
 function verifyStoredScore(row,snapshot){
   const c=row?.judgment_config,base={id:row?.id,status:'unknown',reason:'stored_score_unverified',model_call_count:0};
   const model=c?.model_audit;
-  const agent=Boolean(model?.provider==='codex'&&require('./leadgen-score-context.js').isAgentScoreIdentity(model.agent_identity)
+  const agent=Boolean(model?.provider==='codex'&&require('./leadgen-score-context.js').isAgentScoreIdentity(model.agent_identity,model.agent_identity?.capability==='score_submit'?'score_submit':undefined)
     &&model.agent_identity.run_id===c.run_id
     &&/^[a-f0-9]{64}$/.test(model.input_sha256||'')&&/^[a-f0-9]{64}$/.test(model.answer_sha256||'')
     &&model.policy_reference_mode===REFERENCE_MODE&&model.response_id===undefined);

@@ -4,7 +4,7 @@ import { join, basename } from 'node:path';
 import { canonical, digest, freezeFenceReference, isYueshengCleanEpoch, readPrivatePolicy, recordBytes } from './device-epoch-fence-reference.mjs';
 import { privateDirectory } from './device-epoch-fence-files.mjs';
 import { persistStartupReceipt } from './device-epoch-fence-review.mjs';
-import { readFoundationHostProof } from './device-epoch-fence-admission.mjs';
+import { readFoundationHostProof, registeredHostBinding } from './device-epoch-fence-admission.mjs';
 import { readFrozen } from './runtime-definition.mjs';
 
 const protocol = 'commander-foundation-v1';
@@ -86,8 +86,14 @@ export async function freezeFoundationEpochRun({ runDirectory, run, context, rea
   need(reference.sha256 === configuration.record_sha256);
   spec.policy_binding = { policy_path: context.adb_host_config, policy_sha256: context.adb_host_config_sha256, epoch_fence: reference };
   const [taskReply, definition] = await Promise.all([read('/tasks/' + run.task_id),read('/runs/' + run.run_id + '/definition')]);
-  const files = Object.fromEntries(['manifest.json', 'bundle/.leadgen-run/host/leadgen-host-receipt.json',
-    'bundle/.leadgen-run/host/context.json'].map(name => [name, digest(recordBytes(join(runDirectory, name)))]));
+  const manifestBytes = recordBytes(join(runDirectory, 'manifest.json'));
+  const manifest = JSON.parse(manifestBytes);
+  const hostProofFiles = Object.hasOwn(manifest.profile ?? {}, 'registered_activity') ? [registeredHostBinding] : [
+    'bundle/.leadgen-run/host/leadgen-host-receipt.json', 'bundle/.leadgen-run/host/context.json',
+  ];
+  const files = { 'manifest.json': digest(manifestBytes), ...Object.fromEntries(hostProofFiles.map(
+    name => [name, digest(recordBytes(join(runDirectory, name)))]
+  )) };
   let verifier;
   if (context.source_commit && context.source_commit !== record.runtime_source.commit) {
     privateDirectory(context.runtime_root);
@@ -100,7 +106,7 @@ export async function freezeFoundationEpochRun({ runDirectory, run, context, rea
   }
   const frozen = buildFoundationEpochSnapshot({ run, task: taskReply.task ?? taskReply, binding: definition.binding,
     context, record, spec, files, verifier });
-  readFoundationHostProof({ runDirectory, identity: frozen.foundation_worker, spec });
+  readFoundationHostProof({ runDirectory, identity: frozen.foundation_worker, spec, files });
   if (!existsSync(target)) {
     try { persistStartupReceipt(target, frozen); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }

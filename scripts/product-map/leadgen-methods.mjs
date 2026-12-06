@@ -58,7 +58,9 @@ export function collectMethods(root,{read=reader(root),historical=false}={}){
         if(s.front.metadata.method_role!=='single-activity'||!['执行上下文与工具边界','输入与交付','操作','成功条件','副作用','结果与验收'].every(h=>s.text.includes('## '+h+'\n')))fail('ACTIVITY_SELF_CONTAINED_METHOD_INVALID',ref);
       }else if(!Array.isArray(s.front.metadata?.support_files)||!s.front.metadata.support_files.includes(prefix+'skills/leadgen-activity-execution.md'))fail('ACTIVITY_SHARED_POLICY_MISSING',ref);
       const code=bindings.filter(b=>b.kind==='code').map(b=>{if(b.repo!==repository||b.revision!=='contract')fail('CODE_BINDING_SOURCE_INVALID',ref);return {...b,sha256:digest(read(safePath(b.path)))};});
-      if(!code.length)fail('CODE_BINDING_MISSING',ref);
+      const registered=doc.runtime?.profile_ref?.path==='services/phone-adb-controller/registered-activity/profiles/'+owner+'.json';
+      if(registered&&code.length)fail('ACTIVITY_BUSINESS_CODE_REJECTED',ref);
+      if(!registered&&!code.length)fail('CODE_BINDING_MISSING',ref);
       const contract={...a};delete contract.implementation_bindings;
       activities[ref]={activity_version:a.version,contract_digest:digest(contract),method_version:s.record.version,skill:s.record,code_bindings:code,code_digest:digest(code)};
     }

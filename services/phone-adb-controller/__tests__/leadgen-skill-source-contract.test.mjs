@@ -25,10 +25,10 @@ test('四Workflow当前Skill身份精确绑定Agent与Foundation宿主，不回�
     assert.ok(readFileSync(root+entry,'utf8').includes('name: douyin-leadgen-'+numbers[flow]));
     for(const activity of current.activities.filter(a=>!a.ref)){
       const code=methods.get(activity.key).filter(b=>b.kind==='code');
-      assert.ok(code.some(b=>b.path==='services/phone-adb-controller/leadgen-foundation/adapter.mjs'),'正式Foundation宿主必须在固定源内');
+      assert.deepEqual(code,[],'Activity 方法仅绑定一个 Skill');
       assert.equal(code.some(b=>b.path==='services/phone-adb-controller/leadgen-workflow.mjs'),false,'旧CLI不再是当前Activity执行入口');
       assert.equal(activity.execution.primary_kind,'agent');
-      assert.equal(activity.runtime.entry,'services/phone-adb-controller/leadgen-foundation/worker.mjs');
+      assert.equal(activity.runtime.entry,'services/phone-adb-controller/registered-activity/adapter.mjs');
       const bindings=methods.get(activity.key).filter(b=>b.kind==='skill');
       assert.equal(bindings.length,1);
       const binding=bindings[0];

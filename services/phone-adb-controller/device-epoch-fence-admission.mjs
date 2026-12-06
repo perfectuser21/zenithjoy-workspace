@@ -96,16 +96,56 @@ export function businessAuthorityProjection(value){
 const deployedObservation=(gate,releaseId,observationId)=>gate?.deployed===true
  &&gate.release_id===releaseId&&gate.current_observation_id===observationId;
 
-export function readFoundationHostProof({runDirectory,identity,spec}){
+export const registeredHostBinding='registered-activity-binding.json';
+const hasRegisteredHost=files=>Object.hasOwn(files??{},registeredHostBinding);
+
+function readRegisteredHostProof({root,manifest,manifestBytes,identity,spec,files}){
+ const {task_id,run_id,company,machine_id}=identity;
+ const {profile,run}=manifest,registration=profile.registered_activity;
+ need(registration&&files?.['manifest.json']===sha(manifestBytes),'EPOCH_FOUNDATION_HOST');
+ const bindingBytes=recordBytes(join(root,registeredHostBinding)),bindingSha=sha(bindingBytes);
+ need(files?.[registeredHostBinding]===bindingSha,'EPOCH_FOUNDATION_HOST');
+ const {authority,binding}=JSON.parse(bindingBytes);
+ need(typeof registration.resource_scope==='string'&&registration.resource_scope.length>0
+  &&authority?.machine_id===machine_id&&authority.resource_scope===registration.resource_scope
+  &&typeof authority.file==='string'&&resolve(authority.file)===authority.file
+  &&typeof authority.binding_key==='string'&&authority.binding_key.length>0&&authority.binding_key===run.input.binding_key
+  &&binding?.task_id===task_id&&binding.run_id===run_id&&binding.run_directory===root
+  &&binding.workflow===run.contract?.workflow&&same(binding.kernel_run,run)
+  &&same(binding.business,run.input.business),'EPOCH_FOUNDATION_HOST');
+ const configMode=()=>lstatSync(authority.file).mode&0o077;
+ need(configMode()===0,'EPOCH_FOUNDATION_HOST');
+ const configBytes=bytes(authority.file);
+ need(configMode()===0&&sha(configBytes)===authority.sha256,'EPOCH_FOUNDATION_HOST');
+ const config=JSON.parse(configBytes);
+ const resource=Object.hasOwn(config.bindings??{},authority.binding_key)?config.bindings[authority.binding_key]:null;
+ const context=resource?.context,epoch=spec.policy_binding?.epoch_fence;
+ need(config.machine_id===machine_id&&Array.isArray(resource?.allowed_workflows)
+  &&resource.allowed_workflows.includes(authority.resource_scope)
+  &&context?.transport==='local'&&context.company_id===company?.company_id&&context.tenant_id===company?.tenant_id
+  &&context.profile===spec.profile&&context.serial===spec.serial&&context.account===spec.expected_account
+  &&context.adb_host_config===spec.policy_binding?.policy_path
+  &&context.adb_host_config_sha256===spec.policy_binding?.policy_sha256
+  &&uuid.test(epoch?.epoch_id??'')&&/^[a-f0-9]{64}$/.test(epoch.sha256??'')
+  &&context.adb_epoch?.epoch_id===epoch.epoch_id
+  &&context.adb_epoch?.record_sha256===epoch.sha256,'EPOCH_FOUNDATION_HOST');
+ return {task_id,run_id,local_owner:'registered-'+run_id,binding_sha256:bindingSha};
+}
+
+export function readFoundationHostProof({runDirectory,identity,spec,files}){
  const {task_id,run_id,company}=identity;
  need(uuid.test(task_id??'')&&uuid.test(run_id??'')&&basename(runDirectory)===run_id,'EPOCH_FOUNDATION_HOST');
  const root=privateDirectory(runDirectory),bundle=privateDirectory(join(root,'bundle'));
- const host=privateDirectory(join(privateDirectory(join(bundle,'.leadgen-run')),'host'));
- const manifest=JSON.parse(recordBytes(join(root,'manifest.json')));
- const run=manifest.run,profile=manifest.profile,workflow=profile?.leadgen?.workflow;
+ const manifestBytes=recordBytes(join(root,'manifest.json')),manifest=JSON.parse(manifestBytes);
+ const {run,profile}=manifest;
  need(run?.task_id===task_id&&run.run_id===run_id&&run.input?.run_tag===run_id
   &&run.definition_sha256===identity.definition_sha256&&run.runtime_revision===identity.runtime_revision
-  &&profile?.cwd===bundle&&/^[0-9]{3}$/.test(workflow??''),'EPOCH_FOUNDATION_HOST');
+  &&profile?.cwd===bundle,'EPOCH_FOUNDATION_HOST');
+ if(Object.hasOwn(profile,'registered_activity')||hasRegisteredHost(files))
+  return readRegisteredHostProof({root,manifest,manifestBytes,identity,spec,files});
+ const workflow=profile.leadgen?.workflow;
+ need(/^[0-9]{3}$/.test(workflow??''),'EPOCH_FOUNDATION_HOST');
+ const host=privateDirectory(join(privateDirectory(join(bundle,'.leadgen-run')),'host'));
  const receipt=JSON.parse(recordBytes(join(host,'leadgen-host-receipt.json')));
  const rawContext=recordBytes(join(host,'context.json')),context=JSON.parse(rawContext);
  need(receipt.schema==='leadgen-run-host/v1'&&receipt.status==='assembled_not_started'
@@ -262,9 +302,12 @@ export async function readEpochDeviceIdentity({query, scope, directory, readBudg
 const reviewMarker='standalone_review_required';
 function foundationFreshLockMatches({lockPath,frozen,foundationHost,names,activeOwner}){
  const identity=frozen.foundation_worker,serial=phone(frozen)?.serial,owner=foundationHost.local_owner;
+ const matchesOwner=hasRegisteredHost(frozen.files)?
+  owner==='registered-'+identity?.run_id&&foundationHost.binding_sha256===frozen.files[registeredHostBinding]:
+  /^wf[0-9]{3}-[a-f0-9-]{36}$/.test(owner??'')&&owner.slice(6)===identity?.run_id;
  if(identity?.protocol!=='commander-foundation-v1'||foundationHost.task_id!==identity.task_id
   ||foundationHost.run_id!==identity.run_id||!uuid.test(identity.task_id??'')||!uuid.test(identity.run_id??'')
-  ||!/^wf[0-9]{3}-[a-f0-9-]{36}$/.test(owner??'')||owner.slice(6)!==identity.run_id
+  ||!matchesOwner
   ||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(serial??'')||basename(lockPath)!==serial+'.lock'
   ||activeOwner!==owner+'\n'||!names.includes(reviewMarker)
   ||standaloneLocalLockQuarantined(frozen,names.filter(name=>name!==reviewMarker)))return false;
@@ -321,7 +364,7 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  stage='scope';const p=identity(frozen);need(p&&env.WF_BRAIN_TASK_ID===p.task_id&&env.WFR_RUN_ID===p.run_id&&env.SERIAL===spec.serial,'EPOCH_ENV_BINDING');
  const standaloneHost=frozen.standalone_skill?readStandaloneHostProof({frozen,runDirectory:env.WFR_RUN_DIR}):null;
  const readFoundationHost=frozen.foundation_worker?
-  ()=>readFoundationHostProof({runDirectory:env.WFR_RUN_DIR,identity:p,spec}):null;
+  ()=>readFoundationHostProof({runDirectory:env.WFR_RUN_DIR,identity:p,spec,files:frozen.files}):null;
  const foundationHost=readFoundationHost?.();
  const compatibilityRef=epochSourceCompatibilityReference(frozen);
  const transportSerial=epochTransportSerial(record.resource);

@@ -1,0 +1,2832 @@
+{
+  "schema_version": 1,
+  "contract": {
+    "workflow": "douyin_video_discovery",
+    "goal": "按批准的本公司搜索范围交出持久化视频",
+    "activities": [
+      {
+        "key": "preflight",
+        "order": 1,
+        "budget": {
+          "max_duration_s": 1200,
+          "heartbeat_s": 60
+        },
+        "acceptance": {
+          "source": {
+            "repo": "perfectuser21/zenithjoy-workspace",
+            "path": "product-map/contracts/douyin_video_processing.yaml",
+            "activity_ref": "douyin_video_processing.preflight",
+            "contract_digest": "fe01e45160252c5f6f38369ea9e4668874088cf98ac9b4a2ae3259ccd0e43f42"
+          },
+          "document": {
+            "key": "preflight",
+            "name": "预检",
+            "promise": "核验采集设备及抖音账号，取得本轮设备锁和可追溯的运行上下文",
+            "sample_candidates": {
+              "index": "services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json",
+              "workflow_keys": [
+                "douyin_video_discovery",
+                "douyin_video_processing"
+              ],
+              "activity_key": "preflight",
+              "owner_labeled": false,
+              "current_skill_verified": false
+            },
+            "order": 1,
+            "version": "2.6.7",
+            "required_host_tools": [
+              "phone_preflight",
+              "phone_foreground",
+              "phone_open_app",
+              "phone_tree",
+              "phone_screenshot",
+              "phone_tap",
+              "phone_swipe",
+              "phone_back",
+              "company_snapshot",
+              "visual_observe"
+            ],
+            "delivery": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "outputs",
+                  "evidence"
+                ],
+                "properties": {
+                  "outputs": {
+                    "type": "object",
+                    "properties": {
+                      "Device": {
+                        "type": "object"
+                      },
+                      "Account": {
+                        "type": "object"
+                      },
+                      "Run": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "Device",
+                      "Account",
+                      "Run"
+                    ]
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "additionalProperties": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "report": {
+                "files": {
+                  "company": {
+                    "scope": "identity",
+                    "role": "company",
+                    "fields": [
+                      "/binding_sha256",
+                      "/request_sha256",
+                      "/state",
+                      "/response/exit_code",
+                      "/response/output/result/company_id",
+                      "/response/output/result/tenant_id",
+                      "/response/output/result/version",
+                      "/response/output/result/run_id",
+                      "/response/output/result/device_binding"
+                    ]
+                  },
+                  "frozen": {
+                    "scope": "identity",
+                    "role": "frozen",
+                    "fields": [
+                      "/profile",
+                      "/serial",
+                      "/adb_serial",
+                      "/expected_sender_id",
+                      "/company_id",
+                      "/tenant_id"
+                    ]
+                  },
+                  "account": {
+                    "scope": "handoff",
+                    "role": "account"
+                  },
+                  "local": {
+                    "scope": "handoff",
+                    "role": "local_acquire"
+                  },
+                  "central_acquire": {
+                    "scope": "handoff",
+                    "role": "central_acquire"
+                  }
+                },
+                "facts": {
+                  "native": {
+                    "operation": "phone_lease",
+                    "args": {}
+                  },
+                  "central": {
+                    "operation": "phone_lease",
+                    "args": {}
+                  },
+                  "identity": {
+                    "operation": "run.identity",
+                    "args": {}
+                  },
+                  "task": {
+                    "operation": "run.identity",
+                    "args": {}
+                  },
+                  "progress": {
+                    "operation": "run.progress",
+                    "args": {}
+                  }
+                },
+                "criteria": {
+                  "outputs_0": [
+                    "native",
+                    "local"
+                  ],
+                  "outputs_1": [
+                    "account",
+                    "company"
+                  ],
+                  "outputs_2": [
+                    "frozen",
+                    "identity",
+                    "native"
+                  ],
+                  "postconditions_0": [
+                    "frozen",
+                    "native"
+                  ],
+                  "postconditions_1": [
+                    "account",
+                    "company",
+                    "identity",
+                    "frozen"
+                  ],
+                  "postconditions_2": [
+                    "native"
+                  ],
+                  "postconditions_3": [
+                    "central_acquire",
+                    "local",
+                    "central",
+                    "native"
+                  ],
+                  "idempotency": [
+                    "identity",
+                    "progress"
+                  ],
+                  "failure": [
+                    "task",
+                    "company",
+                    "native",
+                    "central"
+                  ]
+                }
+              }
+            },
+            "agent_recovery": {
+              "max_additional_turns": 1
+            },
+            "compatibility": "backward",
+            "owner": {
+              "department": "line02 智能获客",
+              "agent": "获客采收员"
+            },
+            "inputs": [
+              {
+                "type": "Device",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
+                "cardinality": "one",
+                "fields": [
+                  "serial",
+                  "host"
+                ]
+              },
+              {
+                "type": "Account",
+                "source": "本轮冻结的公司已启用账号配置；预检执行时取手机原生账号，结束时比对",
+                "cardinality": "one",
+                "fields": [
+                  "platform",
+                  "profile",
+                  "sender_id"
+                ]
+              }
+            ],
+            "outputs": [
+              {
+                "type": "Device",
+                "destination": "本轮设备锁和运行上下文",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "online",
+                  "call_state",
+                  "lock_holder"
+                ]
+              },
+              {
+                "type": "Account",
+                "destination": "本轮已核账号上下文",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "logged_in"
+                ]
+              },
+              {
+                "type": "Run",
+                "destination": "底座已分配并持久化的同一Run身份，供后续Activity交接",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "run_tag",
+                  "profile",
+                  "serial"
+                ]
+              }
+            ],
+            "preconditions": [
+              "用 run.identity、Brain 本轮 Task 和 resource_identity_ref 指向的脱敏资源证明交叉核对原 Task/run、公司、租户、业务线、设备及预期账号；账号还须匹配公司登记启用记录。不读含凭据的机器配置，不另建业务 Run。",
+              "设备交互前由 resource_identity_ref 与 Brain 任务核对冻结对象；本次真实登录账号的原生证据由预检执行后提交，缺冻结身份时不借历史实例补证。",
+              "读取 Brain 原始派单及本轮冻结的绝对截止时间，当前时间须在截止内。开工仅核授权及期限，不要求已有设备动作或用旧定时器和 KPI 作准入。"
+            ],
+            "postconditions": [
+              {
+                "probe": "pf_device_verified",
+                "asserts": "设备原生在线，硬件身份与受控ADB路由和本次设备绑定一致。"
+              },
+              {
+                "probe": "pf_account_verified",
+                "asserts": "手机原生登录账号与本次注册账号及公司/租户绑定一致，读取本run冻结政策版本，不借旧快照替代。"
+              },
+              {
+                "probe": "pf_call_idle",
+                "asserts": "当前手机不在通话中，未知状态不得等同idle。"
+              },
+              {
+                "probe": "pf_lock_acquired",
+                "asserts": "本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮 phone_preflight 成功原回执的 Task/run、硬件与 owner，独立用 phone_lease 核 profile、本地锁归属及有效性，用 Brain 设备锁读回核硬件、Task owner、租约版本及有效期。任一来源缺失、身份不符或锁到期均不得通过。"
+              }
+            ],
+            "execution": {
+              "primary_kind": "agent",
+              "location": "phone",
+              "via": "Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。"
+            },
+            "budget": {
+              "max_duration_s": 1200,
+              "heartbeat_s": 60
+            },
+            "resources": {
+              "locks": [
+                "device:<serial>"
+              ],
+              "limits": []
+            },
+            "idempotency": {
+              "dedupe_key": "Run.run_tag",
+              "on_duplicate": "skip"
+            },
+            "failure": {
+              "empty_ok": [],
+              "retryable": [
+                "lock_busy 设备锁被占"
+              ],
+              "needs_human": {
+                "cases": [
+                  "device_offline 设备离线",
+                  "account_mismatch 手机登录号不符",
+                  "call_busy 设备通话中（未挂断的电话）"
+                ],
+                "alert": {
+                  "channel": "bark",
+                  "object": "harvest-cron.sh:121-125 离线升级分身 → Bark"
+                }
+              },
+              "fatal": [
+                "冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果"
+              ]
+            },
+            "side_effects": [],
+            "invokers": [
+              "code"
+            ],
+            "runtime": {
+              "phase": "setup",
+              "entry": "services/phone-adb-controller/registered-activity/adapter.mjs",
+              "executor_kind": "agent",
+              "protocol": "json-stdio-v1"
+            },
+            "steps": [
+              {
+                "key": "acquire_device_lock",
+                "name": "拿设备锁",
+                "order": 1,
+                "reads": [
+                  "Device.serial"
+                ],
+                "writes": [
+                  "Device.lock_holder"
+                ],
+                "check": "实际锁owner与本run一致，使用本次冻结租约且不覆盖他人。",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "refresh_lock_heartbeat",
+                "name": "锁心跳续期",
+                "order": 2,
+                "reads": [
+                  "Device.lock_holder"
+                ],
+                "writes": [
+                  "Device.lock_holder"
+                ],
+                "check": "lock-refresh 后锁文件 mtime 更新",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "verify_device_identity",
+                "name": "验设备身份",
+                "order": 3,
+                "reads": [
+                  "Device.serial"
+                ],
+                "writes": [
+                  "Device.online"
+                ],
+                "check": "adb get-state == device 且 serial 与声明一致",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "verify_call_idle",
+                "name": "验通话空闲",
+                "order": 4,
+                "reads": [
+                  "Device.serial"
+                ],
+                "writes": [
+                  "Device.call_state"
+                ],
+                "check": "telephony call_state == IDLE",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "read_account_mark",
+                "name": "读账号标记(我页)",
+                "order": 5,
+                "reads": [
+                  "Account.sender_id"
+                ],
+                "writes": [
+                  "Account.logged_in"
+                ],
+                "check": "我页抖音号 in profile 的注册账号列表(account-current + account_registered)",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "open_run_ledger",
+                "name": "开账本",
+                "order": 6,
+                "reads": [
+                  "Account.profile",
+                  "Device.serial"
+                ],
+                "writes": [
+                  "Run.run_tag",
+                  "Run.profile",
+                  "Run.serial"
+                ],
+                "check": "保存本轮真实设备、账号、通话与锁的原始证据；未知明确记录，不从旧harvest日志或固定指标宣称成功。",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              }
+            ]
+          },
+          "criteria": [
+            {
+              "id": "inputs_0",
+              "phase": "start",
+              "requirement": {
+                "type": "Device",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
+                "cardinality": "one",
+                "fields": [
+                  "serial",
+                  "host"
+                ]
+              },
+              "source_pointer": "/inputs/0"
+            },
+            {
+              "id": "inputs_1",
+              "phase": "start",
+              "requirement": {
+                "type": "Account",
+                "source": "本轮冻结的公司已启用账号配置；预检执行时取手机原生账号，结束时比对",
+                "cardinality": "one",
+                "fields": [
+                  "platform",
+                  "profile",
+                  "sender_id"
+                ]
+              },
+              "source_pointer": "/inputs/1"
+            },
+            {
+              "id": "preconditions_0",
+              "phase": "start",
+              "requirement": "用 run.identity、Brain 本轮 Task 和 resource_identity_ref 指向的脱敏资源证明交叉核对原 Task/run、公司、租户、业务线、设备及预期账号；账号还须匹配公司登记启用记录。不读含凭据的机器配置，不另建业务 Run。",
+              "source_pointer": "/preconditions/0"
+            },
+            {
+              "id": "preconditions_1",
+              "phase": "start",
+              "requirement": "设备交互前由 resource_identity_ref 与 Brain 任务核对冻结对象；本次真实登录账号的原生证据由预检执行后提交，缺冻结身份时不借历史实例补证。",
+              "source_pointer": "/preconditions/1"
+            },
+            {
+              "id": "preconditions_2",
+              "phase": "start",
+              "requirement": "读取 Brain 原始派单及本轮冻结的绝对截止时间，当前时间须在截止内。开工仅核授权及期限，不要求已有设备动作或用旧定时器和 KPI 作准入。",
+              "source_pointer": "/preconditions/2"
+            },
+            {
+              "id": "outputs_0",
+              "phase": "end",
+              "requirement": {
+                "type": "Device",
+                "destination": "本轮设备锁和运行上下文",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "online",
+                  "call_state",
+                  "lock_holder"
+                ]
+              },
+              "source_pointer": "/outputs/0"
+            },
+            {
+              "id": "outputs_1",
+              "phase": "end",
+              "requirement": {
+                "type": "Account",
+                "destination": "本轮已核账号上下文",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "logged_in"
+                ]
+              },
+              "source_pointer": "/outputs/1"
+            },
+            {
+              "id": "outputs_2",
+              "phase": "end",
+              "requirement": {
+                "type": "Run",
+                "destination": "底座已分配并持久化的同一Run身份，供后续Activity交接",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "run_tag",
+                  "profile",
+                  "serial"
+                ]
+              },
+              "source_pointer": "/outputs/2"
+            },
+            {
+              "id": "postconditions_0",
+              "phase": "end",
+              "requirement": {
+                "probe": "pf_device_verified",
+                "asserts": "设备原生在线，硬件身份与受控ADB路由和本次设备绑定一致。"
+              },
+              "source_pointer": "/postconditions/0"
+            },
+            {
+              "id": "postconditions_1",
+              "phase": "end",
+              "requirement": {
+                "probe": "pf_account_verified",
+                "asserts": "手机原生登录账号与本次注册账号及公司/租户绑定一致，读取本run冻结政策版本，不借旧快照替代。"
+              },
+              "source_pointer": "/postconditions/1"
+            },
+            {
+              "id": "postconditions_2",
+              "phase": "end",
+              "requirement": {
+                "probe": "pf_call_idle",
+                "asserts": "当前手机不在通话中，未知状态不得等同idle。"
+              },
+              "source_pointer": "/postconditions/2"
+            },
+            {
+              "id": "postconditions_3",
+              "phase": "end",
+              "requirement": {
+                "probe": "pf_lock_acquired",
+                "asserts": "本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮 phone_preflight 成功原回执的 Task/run、硬件与 owner，独立用 phone_lease 核 profile、本地锁归属及有效性，用 Brain 设备锁读回核硬件、Task owner、租约版本及有效期。任一来源缺失、身份不符或锁到期均不得通过。"
+              },
+              "source_pointer": "/postconditions/3"
+            },
+            {
+              "id": "idempotency",
+              "phase": "end",
+              "requirement": {
+                "dedupe_key": "Run.run_tag",
+                "on_duplicate": "skip"
+              },
+              "source_pointer": "/idempotency"
+            },
+            {
+              "id": "failure",
+              "phase": "end",
+              "requirement": {
+                "empty_ok": [],
+                "retryable": [
+                  "lock_busy 设备锁被占"
+                ],
+                "needs_human": {
+                  "cases": [
+                    "device_offline 设备离线",
+                    "account_mismatch 手机登录号不符",
+                    "call_busy 设备通话中（未挂断的电话）"
+                  ],
+                  "alert": {
+                    "channel": "bark",
+                    "object": "harvest-cron.sh:121-125 离线升级分身 → Bark"
+                  }
+                },
+                "fatal": [
+                  "冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果"
+                ]
+              },
+              "source_pointer": "/failure"
+            }
+          ]
+        },
+        "failure": {
+          "empty_ok": [],
+          "retryable": [
+            "lock_busy 设备锁被占"
+          ],
+          "needs_human": {
+            "cases": [
+              "device_offline 设备离线",
+              "account_mismatch 手机登录号不符",
+              "call_busy 设备通话中（未挂断的电话）"
+            ],
+            "alert": {
+              "channel": "bark",
+              "object": "harvest-cron.sh:121-125 离线升级分身 → Bark"
+            }
+          },
+          "fatal": [
+            "冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果"
+          ]
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "services/phone-adb-controller/registered-activity/adapter.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      },
+      {
+        "key": "collect_videos",
+        "order": 2,
+        "budget": {
+          "max_duration_s": 2400,
+          "heartbeat_s": 60
+        },
+        "acceptance": {
+          "source": {
+            "repo": "perfectuser21/zenithjoy-workspace",
+            "path": "product-map/contracts/douyin_video_discovery.yaml",
+            "activity_ref": "douyin_video_discovery.collect_videos",
+            "contract_digest": "c245513619d5e8704310dda86a566277702d886ddc682abb71d5c0c9ab643c4c"
+          },
+          "document": {
+            "key": "collect_videos",
+            "name": "搜索采集视频",
+            "promise": "按本轮关键词和筛选条件交出带原生身份、真实互动指标及持久化读回的视频集合",
+            "sample_candidates": {
+              "index": "services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json",
+              "workflow_keys": [
+                "douyin_video_discovery"
+              ],
+              "activity_key": "collect_videos",
+              "owner_labeled": false,
+              "current_skill_verified": false
+            },
+            "order": 2,
+            "version": "5.6.5",
+            "required_host_tools": [
+              "phone_foreground",
+              "phone_open_app",
+              "phone_tree",
+              "phone_screenshot",
+              "phone_tap",
+              "phone_swipe",
+              "phone_back",
+              "phone_text",
+              "video_read",
+              "video_commit",
+              "phone_paste",
+              "visual_observe"
+            ],
+            "agent_recovery": {
+              "max_additional_turns": 1
+            },
+            "compatibility": "backward",
+            "owner": {
+              "department": "line02 智能获客",
+              "agent": "获客采收员"
+            },
+            "inputs": [
+              {
+                "type": "Keyword",
+                "source": "本次任务输入或该公司已启用关键词配置",
+                "cardinality": "many",
+                "fields": [
+                  "line_key",
+                  "word"
+                ]
+              },
+              {
+                "type": "Device",
+                "source": "本轮采集预检已核设备及锁",
+                "cardinality": "one",
+                "fields": [
+                  "serial",
+                  "lock_holder"
+                ]
+              },
+              {
+                "type": "Run",
+                "source": "本次冻结运行定义",
+                "cardinality": "one",
+                "fields": [
+                  "run_tag"
+                ]
+              },
+              {
+                "type": "SearchRequest",
+                "source": "本次任务冻结的搜索请求与筛选范围",
+                "cardinality": "one",
+                "fields": [
+                  "keywords",
+                  "sort",
+                  "time_layer",
+                  "location",
+                  "target_count",
+                  "max_duration_s"
+                ]
+              }
+            ],
+            "outputs": [
+              {
+                "type": "Video",
+                "destination": "zenithjoy.leadgen_videos，供抖音视频处理领取。author 随交付对象提供，以本轮同 VID 原生卡片独立核验；其余持久字段从数据库读回。",
+                "cardinality": "many",
+                "effect": "create",
+                "fields": [
+                  "line_key",
+                  "video_id",
+                  "video_url",
+                  "title",
+                  "keyword",
+                  "comment_count",
+                  "discovery_metrics",
+                  "harvest_batch",
+                  "author"
+                ]
+              },
+              {
+                "type": "Run",
+                "destination": "以本Activity的实际操作、提交和读回终态核对执行提案状态和停止原因；独立验收与整条Workflow终态由宿主在验收后计算。",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "status",
+                  "stop_reason",
+                  "all_results_scanned"
+                ]
+              }
+            ],
+            "delivery": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "outputs": {
+                    "type": "object",
+                    "properties": {
+                      "Run": {
+                        "type": "object",
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "stop_reason": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "all_results_scanned": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "stop_reason",
+                          "all_results_scanned"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "Video": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "video_id": {
+                              "type": "string",
+                              "pattern": "^[0-9]{19,20}$"
+                            },
+                            "video_url": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "author": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "keyword": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "line_key": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "comment_count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "harvest_batch": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "discovery_metrics": {
+                              "type": "object",
+                              "properties": {
+                                "digest": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "evidence": {
+                                  "type": "object",
+                                  "properties": {
+                                    "sha256": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "sha256"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "digest",
+                                "evidence"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "video_id",
+                            "video_url",
+                            "title",
+                            "author",
+                            "keyword",
+                            "line_key",
+                            "comment_count",
+                            "harvest_batch",
+                            "discovery_metrics"
+                          ]
+                        },
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "Run",
+                      "Video"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "required": [
+                      "run"
+                    ],
+                    "properties": {
+                      "run": {
+                        "type": "object",
+                        "properties": {
+                          "video_page_xml": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "cards_xml": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "video_page_screenshot": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "pattern": "\\.png$"
+                          },
+                          "cards_screenshot": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "pattern": "\\.png$"
+                          },
+                          "filters_receipt": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "selected_page": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "results_page": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          }
+                        },
+                        "required": [
+                          "filters_receipt",
+                          "selected_page",
+                          "results_page"
+                        ],
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "video_page_xml": true,
+                              "cards_xml": true
+                            },
+                            "required": [
+                              "video_page_xml",
+                              "cards_xml"
+                            ]
+                          },
+                          {
+                            "properties": {
+                              "video_page_screenshot": true,
+                              "cards_screenshot": true
+                            },
+                            "required": [
+                              "video_page_screenshot",
+                              "cards_screenshot"
+                            ]
+                          }
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "patternProperties": {
+                      "^[0-9]{19,20}$": {
+                        "type": "object",
+                        "properties": {
+                          "share_xml": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "link_receipt": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "copy_screen": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "paste_xml": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "reopen_receipt": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "write_receipt": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "readback_receipt": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "prior_state": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          },
+                          "written_state": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          }
+                        },
+                        "required": [
+                          "share_xml",
+                          "link_receipt",
+                          "write_receipt",
+                          "readback_receipt",
+                          "prior_state",
+                          "written_state"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false,
+                    "maxProperties": 101
+                  }
+                },
+                "required": [
+                  "outputs",
+                  "evidence"
+                ],
+                "additionalProperties": false
+              },
+              "item_scope": {
+                "collection": "Video",
+                "id_field": "video_id"
+              },
+              "report": {
+                "files": {
+                  "filters": {
+                    "scope": "run",
+                    "role": "filters_receipt"
+                  },
+                  "video_tab": {
+                    "scope": "run",
+                    "role": "video_page_xml",
+                    "optional": true
+                  },
+                  "cards": {
+                    "scope": "run",
+                    "role": "cards_xml",
+                    "optional": true
+                  },
+                  "video_tab_image": {
+                    "scope": "run",
+                    "role": "video_page_screenshot",
+                    "optional": true
+                  },
+                  "cards_image": {
+                    "scope": "run",
+                    "role": "cards_screenshot",
+                    "optional": true
+                  },
+                  "selected_page": {
+                    "scope": "run",
+                    "role": "selected_page"
+                  },
+                  "results_page": {
+                    "scope": "run",
+                    "role": "results_page"
+                  },
+                  "share": {
+                    "scope": "*",
+                    "role": "share_xml",
+                    "optional": true
+                  },
+                  "link": {
+                    "scope": "*",
+                    "role": "link_receipt",
+                    "optional": true
+                  },
+                  "copied": {
+                    "scope": "*",
+                    "role": "copy_screen",
+                    "optional": true
+                  },
+                  "paste": {
+                    "scope": "*",
+                    "role": "paste_xml",
+                    "optional": true
+                  },
+                  "reopened": {
+                    "scope": "*",
+                    "role": "reopen_receipt",
+                    "optional": true
+                  },
+                  "write": {
+                    "scope": "*",
+                    "role": "write_receipt",
+                    "optional": true,
+                    "fields": [
+                      "/binding_sha256",
+                      "/request_sha256",
+                      "/state",
+                      "/response/exit_code",
+                      "/response/output/result/video_id",
+                      "/response/output/result/video_url",
+                      "/response/output/result/metrics_digest",
+                      "/response/output/result/write/status",
+                      "/response/output/result/write/inserted",
+                      "/response/output/result/write/has_transcript",
+                      "/response/output/result/write/metrics_verified",
+                      "/response/output/result/write/metrics_digest"
+                    ]
+                  },
+                  "readback": {
+                    "scope": "*",
+                    "role": "readback_receipt",
+                    "optional": true,
+                    "fields": [
+                      "/binding_sha256",
+                      "/request_sha256",
+                      "/state",
+                      "/response/exit_code",
+                      "/response/output/result/readback/status",
+                      "/response/output/result/readback/recovered",
+                      "/response/output/result/readback/has_transcript",
+                      "/response/output/result/readback/metrics_verified",
+                      "/response/output/result/readback/metrics_digest",
+                      "/response/output/result/readback/handoff/harvest_batch",
+                      "/response/output/result/readback/handoff/comment_count",
+                      "/response/output/result/readback/handoff/discovery_metrics/evidence/sha256"
+                    ]
+                  },
+                  "prior_state": {
+                    "scope": "*",
+                    "role": "prior_state",
+                    "optional": true,
+                    "fields": [
+                      "/binding_sha256",
+                      "/request_sha256",
+                      "/state",
+                      "/response/exit_code",
+                      "/response/output/result/video_id",
+                      "/response/output/result/prior_state"
+                    ]
+                  },
+                  "written_state": {
+                    "scope": "*",
+                    "role": "written_state",
+                    "optional": true,
+                    "fields": [
+                      "/binding_sha256",
+                      "/request_sha256",
+                      "/state",
+                      "/response/exit_code",
+                      "/response/output/result/video_id",
+                      "/response/output/result/written_state"
+                    ]
+                  }
+                },
+                "facts": {
+                  "source_task": {
+                    "operation": "run.identity",
+                    "args": {}
+                  },
+                  "persisted": {
+                    "operation": "pg.rows",
+                    "args": {
+                      "relation": "videos",
+                      "fields": [
+                        "connection.transaction_read_only",
+                        "scope.line",
+                        "rows.line_key",
+                        "rows.video_id",
+                        "rows.video_url",
+                        "rows.title",
+                        "rows.keyword",
+                        "rows.comment_count",
+                        "rows.discovery_metrics.version",
+                        "rows.discovery_metrics.run",
+                        "rows.discovery_metrics.run_id",
+                        "rows.discovery_metrics.profile",
+                        "rows.discovery_metrics.source_commit",
+                        "rows.discovery_metrics.line_key",
+                        "rows.discovery_metrics.video_id",
+                        "rows.discovery_metrics.video_url",
+                        "rows.discovery_metrics.observed_at",
+                        "rows.discovery_metrics.evidence_id",
+                        "rows.discovery_metrics.likes",
+                        "rows.discovery_metrics.comment_total",
+                        "rows.discovery_metrics.comment_tier",
+                        "rows.discovery_metrics.company_binding",
+                        "rows.discovery_metrics.digest",
+                        "rows.discovery_metrics.evidence.kind",
+                        "rows.discovery_metrics.evidence.sha256",
+                        "rows.harvest_batch",
+                        "rows.author",
+                        "rows.process_status",
+                        "rows.transcript",
+                        "rows.judgment_status"
+                      ]
+                    }
+                  },
+                  "actions": {
+                    "operation": "host.receipts",
+                    "args": {}
+                  },
+                  "progress": {
+                    "operation": "run.progress",
+                    "args": {}
+                  }
+                },
+                "criteria": {
+                  "outputs_0": [
+                    "persisted",
+                    "cards",
+                    "cards_image",
+                    "link",
+                    "write",
+                    "readback"
+                  ],
+                  "outputs_1": [
+                    "progress",
+                    "actions",
+                    "filters",
+                    "results_page",
+                    "cards",
+                    "cards_image"
+                  ],
+                  "postconditions_0": [
+                    "source_task",
+                    "cards",
+                    "cards_image",
+                    "share",
+                    "link",
+                    "actions",
+                    "persisted"
+                  ],
+                  "postconditions_1": [
+                    "source_task",
+                    "filters",
+                    "selected_page",
+                    "results_page",
+                    "video_tab",
+                    "cards",
+                    "video_tab_image",
+                    "cards_image",
+                    "actions"
+                  ],
+                  "postconditions_2": [
+                    "persisted",
+                    "share",
+                    "link",
+                    "copied",
+                    "paste",
+                    "reopened",
+                    "write",
+                    "readback"
+                  ],
+                  "postconditions_3": [
+                    "persisted",
+                    "write",
+                    "readback",
+                    "filters",
+                    "results_page",
+                    "actions",
+                    "prior_state",
+                    "written_state"
+                  ],
+                  "postconditions_4": [
+                    "source_task",
+                    "persisted"
+                  ],
+                  "side_effects_0": [
+                    "persisted",
+                    "write",
+                    "readback",
+                    "prior_state",
+                    "written_state"
+                  ],
+                  "idempotency": [
+                    "persisted",
+                    "write",
+                    "readback",
+                    "actions",
+                    "prior_state",
+                    "written_state"
+                  ],
+                  "failure": [
+                    "source_task",
+                    "filters",
+                    "results_page",
+                    "cards",
+                    "cards_image",
+                    "progress",
+                    "persisted"
+                  ]
+                }
+              }
+            },
+            "preconditions": [
+              "本轮共享设备预检已独立验收，实际登录与授权账号一致，并持有该硬件的有效本地锁和中央租约。",
+              "关键词、排序、时间、地区、数量和预算已明确；不执行历史或自家号资格过滤"
+            ],
+            "postconditions": [
+              {
+                "probe": "discovery_metrics_verified",
+                "asserts": "每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按登记调用回执和 phone_artifact 原件交叉核对。缺失指标保留 null。"
+              },
+              {
+                "probe": "source_completed",
+                "asserts": "用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。视频页签和筛选后首屏卡片可用同一轮原生截图成对交付，Checker核对前台抖音、搜索词、已选中的视频页签及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清页签均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。"
+              },
+              {
+                "probe": "disc_candidates_persisted",
+                "asserts": "在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML及实际工具回执，Checker独立以原XML、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。"
+              },
+              {
+                "probe": "videos_readback",
+                "asserts": "按原 video_commit 回执中每个 VID 的 inserted 区分新增和已存在；仅已恢复的读回不证明原提交。重复发现对照写前和写后原件，保留原处理状态、转写和实采 comment_count。原 process_status 为“评论已采”时保留 harvest_batch，其余状态可更新为本次发现批次；以写前状态判断原进度。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。"
+              },
+              {
+                "probe": "line_key_not_null",
+                "asserts": "本批每个实际持久化VID的line_key与本次业务线一致，未知或缺行不能交接。"
+              }
+            ],
+            "execution": {
+              "primary_kind": "agent",
+              "location": "phone",
+              "via": "Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。"
+            },
+            "budget": {
+              "max_duration_s": 2400,
+              "heartbeat_s": 60
+            },
+            "resources": {
+              "locks": [
+                "device:<serial>"
+              ],
+              "limits": [
+                {
+                  "name": "max_requested_videos",
+                  "value": 1000
+                }
+              ]
+            },
+            "idempotency": {
+              "dedupe_key": "Video.line_key+Video.video_id",
+              "on_duplicate": "merge"
+            },
+            "failure": {
+              "empty_ok": [
+                "no_cards 本词无视频卡片"
+              ],
+              "retryable": [
+                "lock_busy",
+                "WRONG_FOREGROUND",
+                "NO_ROOT",
+                "候选落库失败（库/ssh 不可达）：视频留 pending 本批不采，下批再遇到重判"
+              ],
+              "needs_human": {
+                "cases": [
+                  "TARGET_ABSENT 连续出现，疑抖音改版"
+                ],
+                "alert": {
+                  "channel": "bark",
+                  "object": "escort 升级（harvest-cron.sh 陪跑员）→ Bark"
+                }
+              },
+              "fatal": [
+                "hash_mismatch 词单在 run 中被改"
+              ]
+            },
+            "side_effects": [
+              {
+                "kind": "internal_write",
+                "target": "pg zenithjoy.leadgen_videos",
+                "description": "实际ID和有效链接验证后落库，收到pending/matched/rejected且完整指标读回才计成功。同VID相同观测幂等，仅较新observed_at替换discovery_metrics，旧观测拒绝本次成功回执且不改旧行；写入表为 zenithjoy.leadgen_videos。根据同VID的提交和写前后回执，核对该视频原有102状态、转写和实采comment_count保留。写前 process_status 为“评论已采”时保留视频原harvest_batch，其余状态允许更新到本次发现批次。"
+              }
+            ],
+            "invokers": [
+              "agent"
+            ],
+            "runtime": {
+              "phase": "source",
+              "entry": "services/phone-adb-controller/registered-activity/adapter.mjs",
+              "executor_kind": "agent",
+              "protocol": "json-stdio-v1"
+            },
+            "model": [
+              {
+                "provider": "openrouter",
+                "model": "bytedance/ui-tars-1.5-7b",
+                "purpose": "视频 tab / 筛选按钮视觉定位兜底（douyin-phone-adb:905-909）"
+              }
+            ],
+            "steps": [
+              {
+                "key": "open_search",
+                "name": "打开搜索",
+                "order": 1,
+                "reads": [
+                  "Keyword.word",
+                  "Device.lock_holder"
+                ],
+                "writes": [],
+                "check": "搜索框回读 == Keyword.word",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "switch_video_tab",
+                "name": "切视频tab",
+                "order": 2,
+                "reads": [
+                  "Device.lock_holder"
+                ],
+                "writes": [],
+                "check": "视频 tab 节点 selected=true",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": true,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "open_filter_panel",
+                "name": "点筛选按钮开面板",
+                "order": 3,
+                "reads": [
+                  "Device.lock_holder"
+                ],
+                "writes": [],
+                "check": "筛选面板节点可见",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": true,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "choose_filters",
+                "name": "选筛选项",
+                "order": 4,
+                "reads": [
+                  "Keyword.word"
+                ],
+                "writes": [],
+                "check": "当前面板选择与本次输入参数一致，不能沿用历史关键词、排序或地区。",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "apply_filters",
+                "name": "点查看结果",
+                "order": 5,
+                "reads": [
+                  "Device.lock_holder"
+                ],
+                "writes": [],
+                "check": "结果页刷新且筛选标签可见",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "extract_video_cards",
+                "name": "抽视频卡片",
+                "order": 6,
+                "reads": [
+                  "Device.lock_holder"
+                ],
+                "writes": [
+                  "Video.title"
+                ],
+                "check": "视频tab和搜索词均已核验；明确空结果可返回0，不将未加载当空",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "resolve_video_links",
+                "name": "取视频链接",
+                "order": 7,
+                "reads": [
+                  "Video.title"
+                ],
+                "writes": [
+                  "Video.video_id",
+                  "Video.video_url",
+                  "Video.discovery_metrics"
+                ],
+                "check": "每张卡取得真实video_id，并绑定成功取链同次、离开详情前的原生XML指标；不可用结果页或旧重试原件代替",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "persist_candidates",
+                "name": "写发现工件+落库",
+                "order": 8,
+                "reads": [
+                  "Run.run_tag",
+                  "Video.video_id",
+                  "Keyword.line_key"
+                ],
+                "writes": [
+                  "Video.harvest_batch",
+                  "Video.keyword",
+                  "Video.line_key",
+                  "Video.discovery_metrics"
+                ],
+                "check": "PG逐实际VID读回原始观察与本次来源；新增和重复写入结果分别保存。",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "push_videos",
+                "name": "视频持久化读回",
+                "order": 9,
+                "reads": [
+                  "Video.video_id",
+                  "Video.harvest_batch"
+                ],
+                "writes": [
+                  "Video.line_key"
+                ],
+                "check": "新增VID和已存在VID分别读回，既有102进度、comment_count及历史批次不得覆盖。",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "readback_line_key",
+                "name": "业务线读回",
+                "order": 10,
+                "reads": [
+                  "Video.line_key"
+                ],
+                "writes": [],
+                "check": "逐ID读取实际line_key与本次业务线一致。",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/4及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              }
+            ]
+          },
+          "criteria": [
+            {
+              "id": "inputs_0",
+              "phase": "start",
+              "requirement": {
+                "type": "Keyword",
+                "source": "本次任务输入或该公司已启用关键词配置",
+                "cardinality": "many",
+                "fields": [
+                  "line_key",
+                  "word"
+                ]
+              },
+              "source_pointer": "/inputs/0"
+            },
+            {
+              "id": "inputs_1",
+              "phase": "start",
+              "requirement": {
+                "type": "Device",
+                "source": "本轮采集预检已核设备及锁",
+                "cardinality": "one",
+                "fields": [
+                  "serial",
+                  "lock_holder"
+                ]
+              },
+              "source_pointer": "/inputs/1"
+            },
+            {
+              "id": "inputs_2",
+              "phase": "start",
+              "requirement": {
+                "type": "Run",
+                "source": "本次冻结运行定义",
+                "cardinality": "one",
+                "fields": [
+                  "run_tag"
+                ]
+              },
+              "source_pointer": "/inputs/2"
+            },
+            {
+              "id": "inputs_3",
+              "phase": "start",
+              "requirement": {
+                "type": "SearchRequest",
+                "source": "本次任务冻结的搜索请求与筛选范围",
+                "cardinality": "one",
+                "fields": [
+                  "keywords",
+                  "sort",
+                  "time_layer",
+                  "location",
+                  "target_count",
+                  "max_duration_s"
+                ]
+              },
+              "source_pointer": "/inputs/3"
+            },
+            {
+              "id": "preconditions_0",
+              "phase": "start",
+              "requirement": "本轮共享设备预检已独立验收，实际登录与授权账号一致，并持有该硬件的有效本地锁和中央租约。",
+              "source_pointer": "/preconditions/0"
+            },
+            {
+              "id": "preconditions_1",
+              "phase": "start",
+              "requirement": "关键词、排序、时间、地区、数量和预算已明确；不执行历史或自家号资格过滤",
+              "source_pointer": "/preconditions/1"
+            },
+            {
+              "id": "outputs_0",
+              "phase": "end",
+              "requirement": {
+                "type": "Video",
+                "destination": "zenithjoy.leadgen_videos，供抖音视频处理领取。author 随交付对象提供，以本轮同 VID 原生卡片独立核验；其余持久字段从数据库读回。",
+                "cardinality": "many",
+                "effect": "create",
+                "fields": [
+                  "line_key",
+                  "video_id",
+                  "video_url",
+                  "title",
+                  "keyword",
+                  "comment_count",
+                  "discovery_metrics",
+                  "harvest_batch",
+                  "author"
+                ]
+              },
+              "source_pointer": "/outputs/0"
+            },
+            {
+              "id": "outputs_1",
+              "phase": "end",
+              "requirement": {
+                "type": "Run",
+                "destination": "以本Activity的实际操作、提交和读回终态核对执行提案状态和停止原因；独立验收与整条Workflow终态由宿主在验收后计算。",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "status",
+                  "stop_reason",
+                  "all_results_scanned"
+                ]
+              },
+              "source_pointer": "/outputs/1"
+            },
+            {
+              "id": "postconditions_0",
+              "phase": "end",
+              "requirement": {
+                "probe": "discovery_metrics_verified",
+                "asserts": "每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按登记调用回执和 phone_artifact 原件交叉核对。缺失指标保留 null。"
+              },
+              "source_pointer": "/postconditions/0"
+            },
+            {
+              "id": "postconditions_1",
+              "phase": "end",
+              "requirement": {
+                "probe": "source_completed",
+                "asserts": "用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。视频页签和筛选后首屏卡片可用同一轮原生截图成对交付，Checker核对前台抖音、搜索词、已选中的视频页签及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清页签均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。"
+              },
+              "source_pointer": "/postconditions/1"
+            },
+            {
+              "id": "postconditions_2",
+              "phase": "end",
+              "requirement": {
+                "probe": "disc_candidates_persisted",
+                "asserts": "在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML及实际工具回执，Checker独立以原XML、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。"
+              },
+              "source_pointer": "/postconditions/2"
+            },
+            {
+              "id": "postconditions_3",
+              "phase": "end",
+              "requirement": {
+                "probe": "videos_readback",
+                "asserts": "按原 video_commit 回执中每个 VID 的 inserted 区分新增和已存在；仅已恢复的读回不证明原提交。重复发现对照写前和写后原件，保留原处理状态、转写和实采 comment_count。原 process_status 为“评论已采”时保留 harvest_batch，其余状态可更新为本次发现批次；以写前状态判断原进度。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。"
+              },
+              "source_pointer": "/postconditions/3"
+            },
+            {
+              "id": "postconditions_4",
+              "phase": "end",
+              "requirement": {
+                "probe": "line_key_not_null",
+                "asserts": "本批每个实际持久化VID的line_key与本次业务线一致，未知或缺行不能交接。"
+              },
+              "source_pointer": "/postconditions/4"
+            },
+            {
+              "id": "side_effects_0",
+              "phase": "end",
+              "requirement": {
+                "kind": "internal_write",
+                "target": "pg zenithjoy.leadgen_videos",
+                "description": "实际ID和有效链接验证后落库，收到pending/matched/rejected且完整指标读回才计成功。同VID相同观测幂等，仅较新observed_at替换discovery_metrics，旧观测拒绝本次成功回执且不改旧行；写入表为 zenithjoy.leadgen_videos。根据同VID的提交和写前后回执，核对该视频原有102状态、转写和实采comment_count保留。写前 process_status 为“评论已采”时保留视频原harvest_batch，其余状态允许更新到本次发现批次。"
+              },
+              "source_pointer": "/side_effects/0"
+            },
+            {
+              "id": "idempotency",
+              "phase": "end",
+              "requirement": {
+                "dedupe_key": "Video.line_key+Video.video_id",
+                "on_duplicate": "merge"
+              },
+              "source_pointer": "/idempotency"
+            },
+            {
+              "id": "failure",
+              "phase": "end",
+              "requirement": {
+                "empty_ok": [
+                  "no_cards 本词无视频卡片"
+                ],
+                "retryable": [
+                  "lock_busy",
+                  "WRONG_FOREGROUND",
+                  "NO_ROOT",
+                  "候选落库失败（库/ssh 不可达）：视频留 pending 本批不采，下批再遇到重判"
+                ],
+                "needs_human": {
+                  "cases": [
+                    "TARGET_ABSENT 连续出现，疑抖音改版"
+                  ],
+                  "alert": {
+                    "channel": "bark",
+                    "object": "escort 升级（harvest-cron.sh 陪跑员）→ Bark"
+                  }
+                },
+                "fatal": [
+                  "hash_mismatch 词单在 run 中被改"
+                ]
+              },
+              "source_pointer": "/failure"
+            }
+          ]
+        },
+        "failure": {
+          "empty_ok": [
+            "no_cards 本词无视频卡片"
+          ],
+          "retryable": [
+            "lock_busy",
+            "WRONG_FOREGROUND",
+            "NO_ROOT",
+            "候选落库失败（库/ssh 不可达）：视频留 pending 本批不采，下批再遇到重判"
+          ],
+          "needs_human": {
+            "cases": [
+              "TARGET_ABSENT 连续出现，疑抖音改版"
+            ],
+            "alert": {
+              "channel": "bark",
+              "object": "escort 升级（harvest-cron.sh 陪跑员）→ Bark"
+            }
+          },
+          "fatal": [
+            "hash_mismatch 词单在 run 中被改"
+          ]
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "services/phone-adb-controller/registered-activity/adapter.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      },
+      {
+        "key": "cleanup",
+        "order": 3,
+        "budget": {
+          "max_duration_s": 480,
+          "heartbeat_s": 30
+        },
+        "acceptance": {
+          "source": {
+            "repo": "perfectuser21/zenithjoy-workspace",
+            "path": "product-map/contracts/douyin_video_processing.yaml",
+            "activity_ref": "douyin_video_processing.cleanup",
+            "contract_digest": "7eac9f41bb8357c3e4cf5aa6e5bc61f09955033023c38fd4f5df35389da426a4"
+          },
+          "document": {
+            "key": "cleanup",
+            "name": "收尾",
+            "promise": "归位采集现场，仅释放本轮拥有的设备锁，并记录可读回的收尾状态",
+            "sample_candidates": {
+              "index": "services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json",
+              "workflow_keys": [
+                "douyin_video_discovery",
+                "douyin_video_processing"
+              ],
+              "activity_key": "cleanup",
+              "owner_labeled": false,
+              "current_skill_verified": false
+            },
+            "order": 5,
+            "version": "2.6.5",
+            "required_host_tools": [
+              "phone_foreground",
+              "phone_back",
+              "phone_release",
+              "video_release"
+            ],
+            "delivery": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "outputs",
+                  "evidence"
+                ],
+                "properties": {
+                  "outputs": {
+                    "type": "object",
+                    "properties": {
+                      "Device": {
+                        "type": "object"
+                      },
+                      "Run": {
+                        "type": "object"
+                      }
+                    },
+                    "anyOf": [
+                      {
+                        "required": [
+                          "Device",
+                          "Run"
+                        ]
+                      },
+                      {
+                        "maxProperties": 0
+                      }
+                    ]
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "additionalProperties": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "report": {
+                "files": {
+                  "close": {
+                    "scope": "*",
+                    "role": "close",
+                    "optional": true
+                  },
+                  "close_app": {
+                    "scope": "*",
+                    "role": "close_app",
+                    "optional": true
+                  },
+                  "app_closed": {
+                    "scope": "*",
+                    "role": "app_closed",
+                    "optional": true
+                  },
+                  "home": {
+                    "scope": "*",
+                    "role": "home",
+                    "optional": true
+                  },
+                  "desktop": {
+                    "scope": "*",
+                    "role": "desktop",
+                    "optional": true
+                  },
+                  "desktop_image": {
+                    "scope": "*",
+                    "role": "desktop_image",
+                    "optional": true
+                  },
+                  "screenshot": {
+                    "scope": "*",
+                    "role": "screenshot",
+                    "optional": true
+                  },
+                  "local_release": {
+                    "scope": "*",
+                    "role": "local_release",
+                    "optional": true
+                  },
+                  "local_readback": {
+                    "scope": "*",
+                    "role": "local_readback",
+                    "optional": true
+                  },
+                  "central_release": {
+                    "scope": "*",
+                    "role": "central_release",
+                    "optional": true
+                  },
+                  "central_readback": {
+                    "scope": "*",
+                    "role": "central_readback",
+                    "optional": true
+                  },
+                  "claims_release": {
+                    "scope": "*",
+                    "role": "video_release",
+                    "optional": true
+                  },
+                  "claims_readback": {
+                    "scope": "*",
+                    "role": "video_readback",
+                    "optional": true
+                  }
+                },
+                "facts": {
+                  "native": {
+                    "operation": "phone_lease",
+                    "args": {}
+                  },
+                  "central": {
+                    "operation": "phone_lease",
+                    "args": {}
+                  },
+                  "claims": {
+                    "operation": "pg.rows",
+                    "args": {
+                      "relation": "videos",
+                      "fields": [
+                        "connection.snapshot_at",
+                        "rows.video_id",
+                        "rows.line_key",
+                        "rows.process_status",
+                        "rows.harvest_batch",
+                        "rows.updated_at"
+                      ]
+                    }
+                  },
+                  "actions": {
+                    "operation": "host.receipts",
+                    "args": {}
+                  },
+                  "progress": {
+                    "operation": "run.progress",
+                    "args": {}
+                  }
+                },
+                "criteria": {
+                  "outputs_0": [
+                    "native",
+                    "central",
+                    "local_release",
+                    "local_readback",
+                    "central_release",
+                    "central_readback"
+                  ],
+                  "outputs_1": [
+                    "native",
+                    "central",
+                    "claims",
+                    "actions",
+                    "progress"
+                  ],
+                  "postconditions_0": [
+                    "native",
+                    "actions",
+                    "progress",
+                    "close",
+                    "close_app",
+                    "app_closed"
+                  ],
+                  "postconditions_1": [
+                    "native",
+                    "central",
+                    "claims",
+                    "actions",
+                    "progress",
+                    "local_release",
+                    "local_readback",
+                    "central_release",
+                    "central_readback",
+                    "claims_release",
+                    "claims_readback"
+                  ],
+                  "postconditions_2": [
+                    "native",
+                    "actions",
+                    "progress",
+                    "home",
+                    "desktop",
+                    "desktop_image",
+                    "screenshot"
+                  ],
+                  "idempotency": [
+                    "native",
+                    "central",
+                    "claims",
+                    "actions",
+                    "progress"
+                  ],
+                  "failure": [
+                    "native",
+                    "central",
+                    "claims",
+                    "actions",
+                    "progress",
+                    "home",
+                    "desktop",
+                    "desktop_image",
+                    "screenshot"
+                  ]
+                }
+              }
+            },
+            "agent_recovery": {
+              "max_additional_turns": 1
+            },
+            "compatibility": "backward",
+            "owner": {
+              "department": "line02 智能获客",
+              "agent": "获客采收员"
+            },
+            "inputs": [
+              {
+                "type": "Device",
+                "source": "本 run 的冻结设备标识；实际锁归属从台账和本地原件查，不以已取锁作为开始条件",
+                "cardinality": "one",
+                "fields": [
+                  "serial"
+                ]
+              },
+              {
+                "type": "Run",
+                "source": "本轮运行账本及前序 Activity 结果",
+                "cardinality": "one",
+                "fields": [
+                  "run_tag"
+                ]
+              }
+            ],
+            "outputs": [
+              {
+                "type": "Device",
+                "destination": "设备锁台账与原生释放回执",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "lock_holder"
+                ]
+              },
+              {
+                "type": "Run",
+                "destination": "收尾 Activity 的执行结果。Checker 用本轮原生归位、资源释放与读回回执核实状态。动作成功且适用资源义务均已处理时可核实 success，收尾验收和整条 Workflow 的终态由宿主在本次检查之后生成，无须另有收尾成功回执。",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "status"
+                ]
+              }
+            ],
+            "preconditions": [
+              "用 run.identity 和 run.progress 核对本轮身份与前序是否启动。核本轮登记调用的原始回执、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。",
+              "用 run.identity 和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。"
+            ],
+            "postconditions": [
+              {
+                "probe": "cl_app_closed",
+                "asserts": "如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。"
+              },
+              {
+                "probe": "cl_lock_released",
+                "asserts": "只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。"
+              },
+              {
+                "probe": "cl_safe_desktop_visible",
+                "asserts": "本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。"
+              }
+            ],
+            "execution": {
+              "primary_kind": "agent",
+              "location": "phone",
+              "via": "Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。"
+            },
+            "budget": {
+              "max_duration_s": 480,
+              "heartbeat_s": 30
+            },
+            "resources": {
+              "locks": [
+                "device:<serial>"
+              ],
+              "limits": []
+            },
+            "idempotency": {
+              "dedupe_key": "Run.run_tag",
+              "on_duplicate": "skip"
+            },
+            "failure": {
+              "empty_ok": [
+                "独立回执可证未开工或未发生副作用，且确认无本轮动作、设备锁或业务租约需处理；不操作设备、不释放其他 owner 的资源。"
+              ],
+              "retryable": [
+                "若本轮工件传输动作实际失败，则保留原件并按适用路径处理；以原传输返回和本轮文件事实核实。"
+              ],
+              "needs_human": {
+                "cases": [
+                  "本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；没有旧 finalize 脚本的单独自检回执不构成失败。"
+                ],
+                "alert": {
+                  "channel": "brain_alert",
+                  "object": "本次收尾的原失败回执与待处置工件标识"
+                }
+              },
+              "fatal": []
+            },
+            "side_effects": [],
+            "invokers": [
+              "code"
+            ],
+            "runtime": {
+              "phase": "finalize",
+              "entry": "services/phone-adb-controller/registered-activity/adapter.mjs",
+              "executor_kind": "agent",
+              "protocol": "json-stdio-v1"
+            },
+            "steps": [
+              {
+                "key": "close_app",
+                "name": "关App",
+                "order": 1,
+                "reads": [
+                  "Device.serial"
+                ],
+                "writes": [],
+                "check": "前台不再是 com.ss.android.ugc.aweme",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "release_lock",
+                "name": "放锁",
+                "order": 2,
+                "reads": [
+                  "Device.lock_holder"
+                ],
+                "writes": [
+                  "Device.lock_holder"
+                ],
+                "check": "仅精确释放本人已确认可释放的资源；未知保留并报告，不宽杀、不按TTL抢占。",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "return_safe_desktop",
+                "name": "回安全桌面",
+                "order": 3,
+                "reads": [
+                  "Device.serial"
+                ],
+                "writes": [],
+                "check": "前台 = launcher（用 HOME intent resolve-activity 查设备自身默认桌面包名,不 hardcode 厂商launcher）",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              },
+              {
+                "key": "finalize_run",
+                "name": "收尾回执",
+                "order": 4,
+                "reads": [
+                  "Run.run_tag"
+                ],
+                "writes": [
+                  "Run.status"
+                ],
+                "check": "记录本收尾Activity的真实状态、资源和实际成果数；未开工无本轮动作和资源可以交empty。Workflow终态由宿主验收后产生，本活动不将其作为前提。",
+                "implementation": {
+                  "status": "implemented",
+                  "ref": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md"
+                },
+                "uses_llm": false,
+                "dod": {
+                  "mode": "checkpoint",
+                  "reason": "本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。",
+                  "readback": {
+                    "type": "none"
+                  }
+                }
+              }
+            ]
+          },
+          "criteria": [
+            {
+              "id": "inputs_0",
+              "phase": "start",
+              "requirement": {
+                "type": "Device",
+                "source": "本 run 的冻结设备标识；实际锁归属从台账和本地原件查，不以已取锁作为开始条件",
+                "cardinality": "one",
+                "fields": [
+                  "serial"
+                ]
+              },
+              "source_pointer": "/inputs/0"
+            },
+            {
+              "id": "inputs_1",
+              "phase": "start",
+              "requirement": {
+                "type": "Run",
+                "source": "本轮运行账本及前序 Activity 结果",
+                "cardinality": "one",
+                "fields": [
+                  "run_tag"
+                ]
+              },
+              "source_pointer": "/inputs/1"
+            },
+            {
+              "id": "preconditions_0",
+              "phase": "start",
+              "requirement": "用 run.identity 和 run.progress 核对本轮身份与前序是否启动。核本轮登记调用的原始回执、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。",
+              "source_pointer": "/preconditions/0"
+            },
+            {
+              "id": "preconditions_1",
+              "phase": "start",
+              "requirement": "用 run.identity 和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。",
+              "source_pointer": "/preconditions/1"
+            },
+            {
+              "id": "outputs_0",
+              "phase": "end",
+              "requirement": {
+                "type": "Device",
+                "destination": "设备锁台账与原生释放回执",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "lock_holder"
+                ]
+              },
+              "source_pointer": "/outputs/0"
+            },
+            {
+              "id": "outputs_1",
+              "phase": "end",
+              "requirement": {
+                "type": "Run",
+                "destination": "收尾 Activity 的执行结果。Checker 用本轮原生归位、资源释放与读回回执核实状态。动作成功且适用资源义务均已处理时可核实 success，收尾验收和整条 Workflow 的终态由宿主在本次检查之后生成，无须另有收尾成功回执。",
+                "cardinality": "one",
+                "effect": "update",
+                "fields": [
+                  "status"
+                ]
+              },
+              "source_pointer": "/outputs/1"
+            },
+            {
+              "id": "postconditions_0",
+              "phase": "end",
+              "requirement": {
+                "probe": "cl_app_closed",
+                "asserts": "如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。"
+              },
+              "source_pointer": "/postconditions/0"
+            },
+            {
+              "id": "postconditions_1",
+              "phase": "end",
+              "requirement": {
+                "probe": "cl_lock_released",
+                "asserts": "只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。"
+              },
+              "source_pointer": "/postconditions/1"
+            },
+            {
+              "id": "postconditions_2",
+              "phase": "end",
+              "requirement": {
+                "probe": "cl_safe_desktop_visible",
+                "asserts": "本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。"
+              },
+              "source_pointer": "/postconditions/2"
+            },
+            {
+              "id": "idempotency",
+              "phase": "end",
+              "requirement": {
+                "dedupe_key": "Run.run_tag",
+                "on_duplicate": "skip"
+              },
+              "source_pointer": "/idempotency"
+            },
+            {
+              "id": "failure",
+              "phase": "end",
+              "requirement": {
+                "empty_ok": [
+                  "独立回执可证未开工或未发生副作用，且确认无本轮动作、设备锁或业务租约需处理；不操作设备、不释放其他 owner 的资源。"
+                ],
+                "retryable": [
+                  "若本轮工件传输动作实际失败，则保留原件并按适用路径处理；以原传输返回和本轮文件事实核实。"
+                ],
+                "needs_human": {
+                  "cases": [
+                    "本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；没有旧 finalize 脚本的单独自检回执不构成失败。"
+                  ],
+                  "alert": {
+                    "channel": "brain_alert",
+                    "object": "本次收尾的原失败回执与待处置工件标识"
+                  }
+                },
+                "fatal": []
+              },
+              "source_pointer": "/failure"
+            }
+          ]
+        },
+        "failure": {
+          "empty_ok": [
+            "独立回执可证未开工或未发生副作用，且确认无本轮动作、设备锁或业务租约需处理；不操作设备、不释放其他 owner 的资源。"
+          ],
+          "retryable": [
+            "若本轮工件传输动作实际失败，则保留原件并按适用路径处理；以原传输返回和本轮文件事实核实。"
+          ],
+          "needs_human": {
+            "cases": [
+              "本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；没有旧 finalize 脚本的单独自检回执不构成失败。"
+            ],
+            "alert": {
+              "channel": "brain_alert",
+              "object": "本次收尾的原失败回执与待处置工件标识"
+            }
+          },
+          "fatal": []
+        },
+        "runtime": {
+          "phase": "finalize",
+          "protocol": "json-stdio-v1",
+          "entry": "services/phone-adb-controller/registered-activity/adapter.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      }
+    ]
+  },
+  "profile": {
+    "adapter": "services/phone-adb-controller/registered-activity/adapter.mjs",
+    "commander": {
+      "provider": "codex",
+      "model": "gpt-6.1-terra"
+    },
+    "registered_activity": {
+      "resource_scope": "101",
+      "binding_env_prefix": "LEADGEN",
+      "capabilities": {
+        "company_snapshot": "services/phone-adb-controller/registered-activity/company-tools.mjs",
+        "host.receipts": "services/phone-adb-controller/registered-activity/run-facts.mjs",
+        "pg.rows": "services/phone-adb-controller/registered-activity/company-tools.mjs",
+        "phone_artifact": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_back": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_foreground": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_lease": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_open_app": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_paste": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_preflight": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_release": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_screenshot": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_swipe": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_tap": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_text": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_tree": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "run.identity": "services/phone-adb-controller/registered-activity/run-facts.mjs",
+        "run.progress": "services/phone-adb-controller/registered-activity/run-facts.mjs",
+        "video_commit": "services/phone-adb-controller/registered-activity/video-commit-tools.mjs",
+        "video_read": "services/phone-adb-controller/registered-activity/video-row-tools.mjs",
+        "video_release": "services/phone-adb-controller/registered-activity/video-row-tools.mjs",
+        "vision.receipt": "services/phone-adb-controller/registered-activity/visual-observation.mjs",
+        "visual_observe": "services/phone-adb-controller/registered-activity/visual-observation.mjs"
+      },
+      "resource_identity_fields": {
+        "profile": [
+          "profile"
+        ],
+        "serial": [
+          "serial"
+        ],
+        "adb_serial": [
+          "adb_serial"
+        ],
+        "company_id": [
+          "company_id"
+        ],
+        "tenant_id": [
+          "tenant_id"
+        ],
+        "expected_sender_id": [
+          "sender_id",
+          "account"
+        ]
+      }
+    },
+    "skill_source": {
+      "repository": "perfectuser21/zenithjoy-skills",
+      "revision": "a96cefec2b2b24713b5d86f01c4bc641ffe8bd7a"
+    },
+    "skill_runtime": {
+      "control_dir": "control",
+      "tool_isolation": "registered_only",
+      "tools": "services/phone-adb-controller/registered-activity/tools.txt",
+      "codex": {
+        "command": "@codex",
+        "args": [
+          "-c",
+          "model=\"gpt-6.1-terra\"",
+          "-c",
+          "approval_policy=\"never\""
+        ],
+        "env_keys": []
+      },
+      "host_tools": {
+        "command": "@node",
+        "entry": "services/phone-adb-controller/registered-activity/invoke.mjs",
+        "kinds": [
+          "company_snapshot",
+          "phone_back",
+          "phone_foreground",
+          "phone_open_app",
+          "phone_paste",
+          "phone_preflight",
+          "phone_release",
+          "phone_screenshot",
+          "phone_swipe",
+          "phone_tap",
+          "phone_text",
+          "phone_tree",
+          "video_commit",
+          "video_read",
+          "video_release",
+          "visual_observe"
+        ],
+        "timeout_ms": 420000,
+        "response_paths": [
+          "result",
+          "result.image_ref"
+        ]
+      },
+      "activities": {
+        "preflight": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md",
+          "capability_kinds": [
+            "phone_preflight",
+            "phone_foreground",
+            "phone_open_app",
+            "phone_tree",
+            "phone_screenshot",
+            "phone_tap",
+            "phone_swipe",
+            "phone_back",
+            "company_snapshot",
+            "visual_observe"
+          ],
+          "evidence_kinds": [
+            "phone_lease",
+            "phone_artifact",
+            "pg.rows",
+            "run.identity",
+            "run.progress",
+            "vision.receipt"
+          ],
+          "context_keys": [
+            "keyword",
+            "search_filters",
+            "max_candidates",
+            "observation_mode"
+          ],
+          "handoff_keys": [
+            "Device",
+            "Account"
+          ],
+          "checker": {
+            "mode": "agent",
+            "timeout_ms": 300000,
+            "evidence": {
+              "roots": [
+                "registered-evidence"
+              ],
+              "provider": {
+                "command": "@node",
+                "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
+                "timeout_ms": 120000,
+                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+              }
+            }
+          },
+          "allow_empty": false
+        },
+        "collect_videos": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md",
+          "capability_kinds": [
+            "phone_foreground",
+            "phone_open_app",
+            "phone_tree",
+            "phone_screenshot",
+            "phone_tap",
+            "phone_swipe",
+            "phone_back",
+            "phone_text",
+            "video_read",
+            "video_commit",
+            "phone_paste",
+            "visual_observe"
+          ],
+          "evidence_kinds": [
+            "phone_artifact",
+            "pg.rows",
+            "vision.receipt",
+            "run.identity",
+            "host.receipts",
+            "run.progress"
+          ],
+          "context_keys": [
+            "keyword",
+            "search_filters",
+            "max_candidates",
+            "observation_mode"
+          ],
+          "handoff_keys": [
+            "Keyword",
+            "Device",
+            "Run",
+            "SearchRequest"
+          ],
+          "checker": {
+            "mode": "agent",
+            "timeout_ms": 300000,
+            "evidence": {
+              "roots": [
+                "registered-evidence"
+              ],
+              "provider": {
+                "command": "@node",
+                "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
+                "timeout_ms": 120000,
+                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+              }
+            },
+            "phase_policy": "completion_with_inputs"
+          },
+          "allow_empty": true
+        },
+        "cleanup": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md",
+          "capability_kinds": [
+            "phone_foreground",
+            "phone_back",
+            "phone_release",
+            "video_release"
+          ],
+          "evidence_kinds": [
+            "phone_lease",
+            "phone_artifact",
+            "pg.rows",
+            "host.receipts",
+            "run.progress"
+          ],
+          "context_keys": [
+            "keyword",
+            "search_filters",
+            "max_candidates",
+            "observation_mode"
+          ],
+          "handoff_keys": [
+            "Device",
+            "Run"
+          ],
+          "checker": {
+            "mode": "agent",
+            "timeout_ms": 300000,
+            "evidence": {
+              "roots": [
+                "registered-evidence"
+              ],
+              "provider": {
+                "command": "@node",
+                "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
+                "timeout_ms": 120000,
+                "description": "按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。"
+              }
+            },
+            "phase_policy": "completion_with_inputs"
+          },
+          "allow_empty": true
+        }
+      }
+    },
+    "files": {
+      "services/phone-adb-controller/activity-host-pg.mjs": "bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79",
+      "services/phone-adb-controller/asr-protocol.mjs": "d6aac48cfaf51236ba70d1ff977e37970cf6a83620b57d326f60bddb4ca9e525",
+      "services/phone-adb-controller/commander-owner-lock.mjs": "89f9f755966013bae18e7a8df98fae1550dce109c2a9b0b19473f9d3bb6b76aa",
+      "services/phone-adb-controller/comment-compose-rows.py": "491dd858a9bd7f8eb3a4dde7b809e4d9d204264979e01b361c805918b6f04a9f",
+      "services/phone-adb-controller/company-config-lib.js": "dedf93ad05d9d0c1e9808beff2ec30658e9da43927e7115d6f98d791efa763fa",
+      "services/phone-adb-controller/discovery-metrics-queue.js": "fe3b996dc544df06f77ec5fb75c9941a1e51d61fa24f66e195ea4c9fa65f8394",
+      "services/phone-adb-controller/discovery-metrics.js": "27c41477ed6bfa98fd5af63a41ffe81f602e00d0470259fbf5f2325c6242a29c",
+      "services/phone-adb-controller/leadgen-committed-partial.js": "e5b443ecf4b0c0f6ee4cd9580883539f267cf41609016bcba02b26e4ce51230b",
+      "services/phone-adb-controller/leadgen-db-lib.js": "b9e6a561c298733c64b717940751141048567ebd1261c41dec3c5ed2b64c8251",
+      "services/phone-adb-controller/line-routes.js": "417a41a1b6ad29837b1ae8499278b608f86aa37642da903b3d0756b092d9ac01",
+      "services/phone-adb-controller/nickname-match-lib.js": "3306d98086e144838470070c74437206a8f82ba4e729bf2a0c876dbca7bbe4a7",
+      "services/phone-adb-controller/own-accounts-lib.js": "5493baf14fe40df067872b1d4000b28076e64a9cce1585982dd64bd1daafb4c7",
+      "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
+      "services/phone-adb-controller/preflight-pg-dependencies.mjs": "d9c101fe49b159447d77099dcc2d746d251d53943c174f73e12ca25608110f11",
+      "services/phone-adb-controller/preflight-pg-lock.json": "8c32bcc3e4ad614b4ccec2969078ba3e6bd3dfc2a597a698365a3234de698c41",
+      "services/phone-adb-controller/queued-recipient-evidence.js": "8f83603d750baf3ab313279f48c8a58560f8db61767036daec11f580d3119297",
+      "services/phone-adb-controller/registered-activity/adapter.mjs": "6a6248a0c0f78803d7d4655a08962c611aeb5c7cee8d3ac3699751040b278df7",
+      "services/phone-adb-controller/registered-activity/asr-source.mjs": "d429f45e3347932f7df0e824175bcc7c9882102397d0710b75747003ef973ccb",
+      "services/phone-adb-controller/registered-activity/asr-tools.mjs": "867eb130f9c7772b4b2597ebdb676ac6bf6948cc029a0fe4336240dee660c467",
+      "services/phone-adb-controller/registered-activity/binding.mjs": "65423887c730db14e37b5cea8ab9a4187e00a5d23effc9201f13b32a71111238",
+      "services/phone-adb-controller/registered-activity/business-facts.mjs": "7e487ee4d1a2bbac37caa10988f54945f335360184643bfb3f89821fb9bd92bf",
+      "services/phone-adb-controller/registered-activity/business-scope.mjs": "ee85ed1f4910bd17e1276c77c7bf978d0e3d1e1c8518d63205dd26575ad93cc5",
+      "services/phone-adb-controller/registered-activity/company-tools.mjs": "032c69c1af14e8c40decd7c0b4be4eff0b09d5b016ff4e69ca36511e283ad1a9",
+      "services/phone-adb-controller/registered-activity/data-provider.mjs": "7db5c4af9a2d8fada857149a165875da6041c69f81a1e36bdfae08b37ddf113d",
+      "services/phone-adb-controller/registered-activity/douyin-observation.mjs": "52733b10a8a76e95540a8fa7fbedd25d5861d89590a6c3cd5502d2cc941fcb21",
+      "services/phone-adb-controller/registered-activity/douyin-observation.py": "ad880707fbf5303941c2edf42e0c56a9c03b9b71a7acf00ac22dd9ed21958282",
+      "services/phone-adb-controller/registered-activity/facts.mjs": "ee94d5fb22028cb94c5a97312febacb25c2ff04bdb428c4ffae1c1d7287ded1d",
+      "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "4b816f8b4c9a7f2a0ab053b27498b89fcbc0a777108c4aa5cf8cf6cdf2ef1284",
+      "services/phone-adb-controller/registered-activity/tools.txt": "ab81f6d1918e0fa65417bd4fb0a98355562ce91afc979629a70392e19d3ae34b",
+      "services/phone-adb-controller/registered-activity/video-commit-tools.mjs": "dc09a462abbe3e181948b91affa49d534a1498c70d68485715ee7fb0a891caf1",
+      "services/phone-adb-controller/registered-activity/video-coverage.mjs": "e2625c7b35c07a1a27679c798306fd12749a91339fcda45c52e426269314ac6d",
+      "services/phone-adb-controller/registered-activity/video-evidence-tools.mjs": "e87a41d49e61a6a220c950edacedb96d21775fc8a98931f6c0121f5852362732",
+      "services/phone-adb-controller/registered-activity/video-qualification-data.mjs": "de3753eb043b006ceef8be55c66c0f42279c5f8c3a0e40f729f6cb611e946015",
+      "services/phone-adb-controller/registered-activity/video-row-tools.mjs": "38afd6d6944bd892a1b33af5c5a38363f095a457e252e59c886201211b7903d2",
+      "services/phone-adb-controller/registered-activity/visual-checker.mjs": "c7d4d1e97f641d6cf1b6cefaf79766c7d950e40151cf35d623e8e18f760d1a25",
+      "services/phone-adb-controller/registered-activity/visual-observation.mjs": "27c1463691d15c419e345510bbd0315affe12115cac600d9cae09541e59ae0d1",
+      "services/phone-adb-controller/registered-activity/visual-video-evidence.mjs": "372a3daa29815fa0c0b114ef8cdf55553a17b6b950af0b31cc6ec538ab452e4b",
+      "services/phone-adb-controller/registered-phone-evidence.mjs": "2b87f32985f078d7822200357f6e0a6b47a30b2be8bb6519b4994d77ad90122d",
+      "services/phone-adb-controller/registered-phone-lease.mjs": "af631967b276e39495bbcb3439cd7df70f4efe21fe6cd72aab18479ddd693ccc",
+      "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
+      "services/phone-adb-controller/registered-phone-tools.mjs": "f8a2eb64ded360651b179db49a6665e61c19142207fdeb78ff5a0be0520244ac",
+      "services/phone-adb-controller/registered-self-tab.py": "2b8370a3763d3461ad1174bed0806d9f98ba2265b7e2bb617756bbe50b98d4da",
+      "services/phone-adb-controller/resolve-copied-share-link.mjs": "1a46fa4753519c0380c9e85eb725bf886c5922bbb0f03783b11455d44c0e0262",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "e141aa00786c20380e1402e3cbae5263549a80c51e83ee27ebd7cdfbf8a6a608",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "5e7b7795c4c13f577cb8b7703b66ca85af3d4520c177328a6536d19a0298db11",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "dcfafc30eb0987dc2fc7169c12173b23559523c8b4ad5f51c89c1c2ae46a718d"
+    }
+  }
+}

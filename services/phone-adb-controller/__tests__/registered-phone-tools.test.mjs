@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {phoneCommand} from '../registered-phone-tools.mjs';
+
+test('树与截图只接收本次标识，不接受 Agent 传入路径或 shell', () => {
+  assert.deepEqual(phoneCommand('phone_tree', [], 'f-test').argv, ['ui-tree-once', 'f-test']);
+  assert.deepEqual(phoneCommand('phone_screenshot', [], 'f-test').argv, ['snapshot-evidence', 'f-test']);
+  assert.throws(() => phoneCommand('phone_tree',['/tmp/forged.xml'],'f-test'));
+  assert.throws(() => phoneCommand('shell',['id'],'f-test'));
+});
+test('手势在本机受锁控制器执行，拒绝外部 flags 或任意 keycode', () => {
+  assert.deepEqual(phoneCommand('phone_tap',['12','34'],'f-test').argv, ['tap','12','34']);
+  assert.deepEqual(phoneCommand('phone_paste',[],'f-test').argv, ['paste']);
+  for (const p of [['-1','34'],['12','--outward'],['0','1','send']])
+    assert.throws(() => phoneCommand('phone_tap',p,'f-test'));
+});
+
+import fs from 'node:fs';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {randomUUID} from 'node:crypto';
+import {acquirePhoneLease,releasePhoneLease} from '../registered-phone-lease.mjs';
+import {runRoot} from '../registered-phone-evidence.mjs';
+
+function testLease(t) {
+  const tmp=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'registered-lease-'))),token=path.join(tmp,'test.env');
+  fs.writeFileSync(token,'BRAIN_INTERNAL_TOKEN=test',{mode:0o600});
+  const binding={task_id:randomUUID(),run_id:randomUUID(),cleanup_deadline_ms:Date.now()+60000,
+    resource:{context:{serial:'SERIAL',profile:'test',credentials:{brain:token}}}};
+  const root=runRoot(binding);t.after(()=>{fs.rmSync(root,{recursive:true,force:true});fs.rmSync(tmp,{recursive:true,force:true});});
+  const state={central:null,local:null,failAcquire:false,acquires:0,localAcquires:0,releases:0};
+  const row=()=>({device_name:'SERIAL',locked_by:state.central,lease_version:'1',expires_at:new Date(Date.now()+90000).toISOString()});
+  t.mock.method(globalThis,'fetch', async (url)=>{
+    let data;
+    if(url.endsWith('/acquire')){state.acquires++;state.central=binding.task_id;data={acquired:true,lock:row()};}
+    else if(url.endsWith('/release')){state.releases++;state.central=null;data={success:true,released:row()};}
+    else if(url.includes('/tasks/'))data={id:binding.task_id,result:{foundation_runner:{run_id:binding.run_id}}};
+    else data={success:true,locks:[row()]};
+    return {ok:true,json:async()=>data};
+  });
+  const host={owner:'registered-'+binding.run_id,context:binding.resource.context,call:async ([action])=>{
+    if(action==='lock-status')return state.local?'lock=held owner='+state.local+' age=1':'lock=free';
+    if(action==='lock-acquire-new'){state.localAcquires++;if(state.failAcquire)throw Error('test interruption');state.local=host.owner;return 'lock=acquired owner='+host.owner+'\nlock_evidence=fixture';}
+    if(action==='lock-release-exact'){state.local=null;return 'lock=released';}
+    throw Error('unexpected action');
+  }};
+  return {binding,host,state};
+}
+test('中央已领、本机中断后重试只补本机锁，也可按原 owner 释放',async t=>{
+  const {binding,host,state}=testLease(t);
+  state.failAcquire=true;await assert.rejects(acquirePhoneLease(binding,host));
+  state.failAcquire=false;await acquirePhoneLease(binding,host);
+  assert.equal(state.local,host.owner);assert.equal(state.acquires,1);assert.equal(state.localAcquires,2);
+  await releasePhoneLease(binding,host);assert.equal(state.central,null);assert.equal(state.local,null);
+});
+test('中断期间他人先占本机不能抢；只释放本次已领的中央锁',async t=>{
+  const {binding,host,state}=testLease(t);
+  state.failAcquire=true;await assert.rejects(acquirePhoneLease(binding,host));
+  state.failAcquire=false;state.local='other-owner';
+  await assert.rejects(acquirePhoneLease(binding,host));
+  await releasePhoneLease(binding,host);assert.equal(state.local,'other-owner');assert.equal(state.central,null);
+});
+test('本次从未领锁时收尾回读真实占用，不动他人资源',async t=>{
+  const {binding,host,state}=testLease(t);
+  state.local='other-owner';state.central='other-task';
+  const result=await releasePhoneLease(binding,host);
+  assert.equal(result.outcome,'no_resources_acquired');assert.equal(state.local,'other-owner');assert.equal(state.releases,0);
+});
+
+import {capturePhoneArtifact,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone} from '../registered-phone-evidence.mjs';
+import {pastedProfileLink} from '../registered-phone-tools.mjs';
+test('原树由宿主封存，修改公开副本不能替换真身；不同 Activity 不可冒认',async t=>{
+  const {binding}=testLease(t);
+  const workspace=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'registered-ui-')));
+  t.after(()=>fs.rmSync(workspace,{recursive:true,force:true}));
+  const actionName='observe',activityKey='collect';
+  const xml='<hierarchy><node package="com.ss.android.ugc.aweme" class="android.widget.EditText" focused="true" text="https://v.douyin.com/abc/"/></hierarchy>';
+  const file=path.join(workspace,'source.xml');fs.writeFileSync(file,xml,{mode:0o600});
+  const req={binding,activityKey,actionName,format:'xml'};
+  const fact=capturePhoneArtifact({...req,file,cwd:workspace});
+  assert.equal(pastedProfileLink(Buffer.from(xml)),'https://v.douyin.com/abc/');
+  assert.throws(()=>pastedProfileLink(Buffer.from(xml.replace('/abc/','/abc/?next=https://evil.invalid/'))));
+  assert.throws(()=>pastedProfileLink(Buffer.from(xml.replace('focused="true"','focused="false"'))));
+  assert.throws(()=>pastedProfileLink(Buffer.from(xml.replace('com.ss.android.ugc.aweme','foreign.package'))));
+  fs.writeFileSync(path.join(workspace,fact.path),'<hierarchy></hierarchy>');
+  assert.equal(readPhoneArtifact(req).bytes.toString('utf8'),xml);
+  assert.throws(()=>readPhoneArtifact({...req,activityKey:'foreign'}));
+  await serializePhone(binding,async()=>{
+    const event={...req,kind:'phone_tree',args:[]};
+    recordPhoneEvent({...event,stage:'started'});recordPhoneEvent({...event,stage:'completed',artifact:fact});
+    await assert.rejects(serializePhone(binding,async()=>assert.fail('second lock must never execute')));
+  });
+  await serializePhone(binding,async()=>assert.equal(readPhoneActivityHistory({binding,activityKey}).length,2));
+});
+
+import {execFileSync,spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} from '../registered-phone-recording.mjs';
+
+test('只允许重读底栏中同一本人入口，含发送控件的页面拒绝', t=>{
+  const script=fileURLToPath(new URL('../registered-self-tab.py',import.meta.url));
+  const feed=fileURLToPath(new URL('./fixtures/feed-home.xml',import.meta.url));
+  const tmp=fs.mkdtempSync(path.join(tmpdir(),'registered-self-'));t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  const chat=path.join(tmp,'draft.xml');
+  fs.writeFileSync(chat,fs.readFileSync(feed,'utf8').replace('</hierarchy>','<node package="com.ss.android.ugc.aweme" text="发送"/></hierarchy>'));
+  assert.equal(execFileSync('/usr/bin/python3',['-I',script,feed,feed,'1200','2664'],{encoding:'utf8'}).trim(),'1079 2584');
+  const blocked=spawnSync('/usr/bin/python3',['-I',script,feed,chat,'1200','2664'],{encoding:'utf8'});
+  assert.notEqual(blocked.status,0);assert.match(blocked.stderr,/SELF_TAB_EDITING/);
+});
+
+test('从封存的原始录制解码音视频、精确帧和 PTS，纯音频没有视频帧',{skip:!fs.existsSync('/opt/homebrew/bin/ffmpeg')},async t=>{
+  const {binding}=testLease(t),activityKey='qualification',root=path.join(runRoot(binding),'capture','evidence','test');
+  fs.mkdirSync(root,{recursive:true,mode:0o700});
+  const startAction='start',stopAction='stop',eid=captureId(activityKey,startAction);
+  fs.writeFileSync(path.join(root,eid+'.capture-sdk.txt'),'33',{mode:0o600});
+  const binary='/opt/homebrew/bin/ffmpeg';
+  execFileSync(binary,['-loglevel','error','-f','lavfi','-i','color=blue:s=64x64:r=5:d=1','-f','lavfi','-i','sine=duration=1','-c:v','ffv1','-c:a','pcm_s16le',path.join(root,eid+'.rec.mkv')]);
+  const call={binding,activityKey,startAction,stopAction};
+  const facts=await observePhoneRecording(call);
+  assert.equal(facts.video.frames,5);assert.ok(facts.audio.frames>0);
+  const completed=(actionName,kind,args,artifact)=>recordPhoneEvent({binding,activityKey,actionName,kind,args,artifact,stage:'completed'});
+  completed(startAction,'phone_record_start',['5']);completed(stopAction,'phone_record_stop',[startAction],facts);
+  assert.deepEqual((await readPhoneRecording(call)).video,facts.video);
+  const destination=path.join(root,'frame.png');
+  const frame=await extractPhoneFrame({...call,index:2,destination});
+  assert.equal(frame.frame_index,2);assert.equal(frame.pts_seconds,0.4);assert.equal(frame.media_sha256,facts.media_sha256);
+  assert.ok(fs.statSync(destination).size>0);
+  const second='audioonly',sid=captureId(activityKey,second);
+  fs.writeFileSync(path.join(root,sid+'.capture-sdk.txt'),'31',{mode:0o600});
+  execFileSync(binary,['-loglevel','error','-f','lavfi','-i','sine=duration=1','-c:a','pcm_s16le',path.join(root,sid+'.rec.wav')]);
+  const audio={...call,startAction:second,stopAction:'audioend'};
+  const audioFacts=await observePhoneRecording(audio);assert.equal(audioFacts.video,null);
+  completed(second,'phone_record_start',['5']);completed('audioend','phone_record_stop',[second],audioFacts);
+  await assert.rejects(extractPhoneFrame({...audio,index:0,destination:path.join(root,'none.png')}),/VIDEO_FRAME_UNAVAILABLE/);
+});

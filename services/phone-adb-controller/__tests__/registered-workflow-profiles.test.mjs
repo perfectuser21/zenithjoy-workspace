@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {parse} from 'yaml';
+import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
+
+const root = new URL('../../../', import.meta.url);
+const read = path => readFileSync(new URL(path, root), 'utf8');
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const names = ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach'];
+const counts = [3, 5, 2, 4];
+const adapter = 'services/phone-adb-controller/registered-activity/adapter.mjs';
+const documents = Object.fromEntries(names.map(name => [name, parse(read('product-map/contracts/' + name + '.yaml'))]));
+
+for (const [index, name] of names.entries()) {
+  test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', () => {
+    const source = documents[name];
+    const profileDocument = JSON.parse(read(source.runtime.profile_ref.path));
+    assert.equal(verifyRegisteredProfile(profileDocument, {documents, workflow: name}), true);
+    const {contract, profile} = profileDocument;
+    assert.equal(profile.adapter, adapter);
+    assert.equal(profile.leadgen, undefined);
+    assert.equal(contract.activities.length, counts[index]);
+    assert.equal(contract.workflow, name);
+    for (const [i, slot] of source.activities.entries()) {
+      const [owner, key] = slot.ref ? slot.ref.split('.') : [name, slot.key];
+      const activity = documents[owner].activities.find(a => a.key === key);
+      const spec = profile.skill_runtime.activities[key];
+      const methods = activity.implementation_bindings.filter(b => !b.purpose);
+      assert.equal(methods.length, 1, key);
+      assert.equal(methods[0].kind, 'skill');
+      assert.equal(methods[0].path, spec.skill);
+      assert.ok(profile.files[spec.skill], key);
+      assert.equal(contract.activities[i].runtime.entry, adapter);
+      assert.equal(activity.runtime.entry, adapter);
+      assert.deepEqual(spec.capability_kinds, activity.required_host_tools);
+    }
+    assert.ok(!Object.keys(profile.files).some(path =>
+      /leadgen-foundation\/(adapter|assembly|worker)\.mjs$|\/(activity-commander\.mjs|leadgen-queue\.js|leadgen-workflow\.mjs)$/.test(path)));
+    const dir = mkdtempSync(path.join(tmpdir(), 'registered-profile-'));
+    try {
+      for (const [name, digest] of Object.entries(profile.files)) {
+        const bytes = readFileSync(new URL(name, root));
+        assert.equal(sha(bytes), digest, name);
+        const filename = path.join(dir, name);
+        mkdirSync(path.dirname(filename), {recursive: true});
+        writeFileSync(filename, bytes);
+      }
+      const modules = [profile.adapter, ...new Set(Object.values(profile.registered_activity.capabilities))];
+      const script = 'for(const file of process.argv.slice(1)) await import(file)';
+      execFileSync(process.execPath, ['--input-type=module', '-e', script, ...modules.map(file => pathToFileURL(path.join(dir, file)).href)],
+        {cwd: dir, env: {PATH: process.env.PATH}, stdio: 'pipe', timeout: 15000});
+    } finally {
+      rmSync(dir, {recursive: true, force: true});
+    }
+    if (index === 2) assert.ok(!profile.skill_runtime.host_tools.kinds.includes('phone'));
+  });
+}

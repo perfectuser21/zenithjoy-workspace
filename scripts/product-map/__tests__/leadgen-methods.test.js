@@ -20,20 +20,26 @@ function put(root,path,value){mkdirSync(dirname(join(root,path)),{recursive:true
 function json(root,path){return JSON.parse(readFileSync(join(root,path),'utf8'));}
 // A disposable fixture repository must not inherit workstation production hooks.
 function git(root,...args){return execFileSync('git',['-c','core.hooksPath=.git/fixture-hooks',...args],{cwd:root,encoding:'utf8'}).trim();}
+const archivedFiles=new Map();
+function archived(revision,file){
+ const key=revision+':'+file;
+ if(!archivedFiles.has(key))archivedFiles.set(key,execFileSync('git',['-C',source,'show',key],{maxBuffer:4*1024*1024}));
+ return archivedFiles.get(key);
+}
 function fixture(t,{legacy=false}={}){
+  const revision=legacy?'c3de2aca5e4dc8a7846863f55510005f1e57f57e':'1f81fb41840018c7ef5fcc1f78c793b082c52601';
   const root=mkdtempSync(join(tmpdir(),'leadgen-method-fixture-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
   const docs={};put(root,policy,'# Fixture shared execution policy\nNo runtime takeover is implemented.\n');
-  // Reuse the real contracts' business shape (unchanged from base5235) and all
-  // current implementation files; no historical Git checkout/network is needed.
-  // only method documentation/bindings below are isolated test fixtures.
+  // The code-backed fixture exercises compatibility with archived releases.
+  // The registered Skill-only path is verified against the ordinary workflow contracts.
   for(let i=0;i<flows.length;i++){
     const flow=flows[i],p='product-map/contracts/'+flow+'.yaml';
-    docs[flow]=parse(legacy?git(source,'show','c3de2aca5e4dc8a7846863f55510005f1e57f57e:'+p):readFileSync(join(source,p),'utf8'));
+    docs[flow]=parse(archived(revision,p).toString());
     // This fixture exercises business method evolution; frozen host delivery has its own real-Git tests.
     delete docs[flow].runtime;
     for(const a of docs[flow].activities.filter(a=>!a.ref))a.implementation_bindings=a.implementation_bindings.filter(b=>b.purpose!=='foundation_host');
     for(const a of docs[flow].activities.filter(a=>!a.ref)){
-      for(const b of a.implementation_bindings.filter(b=>b.kind==='code'))put(root,b.path,readFileSync(join(source,b.path)));
+      for(const b of a.implementation_bindings.filter(b=>b.kind==='code'))put(root,b.path,archived(revision,b.path));
       const name='douyin-leadgen-activity-'+(101+i)+'-'+a.key.replaceAll('_','-'),path=skillRoot+name+'/SKILL.md';
       const b=a.implementation_bindings.find(b=>b.kind==='skill');Object.assign(b,{name,path,version:'0.1.0'});
       put(root,path,'---\n'+stringify({name,metadata:{version:'0.1.0',activity_ref:flow+'.'+a.key,activity_version:a.version,support_files:[policy]}})+'---\n\nFixture activity method; no execution.\n\n[Workflow](../douyin-leadgen-'+(101+i)+'/SKILL.md)\n[Contract](../../../../product-map/contracts/'+flow+'.yaml)\n');
@@ -266,7 +272,7 @@ for(const name of ['preflight-judge.mjs','preflight-local-leaves.mjs','preflight
  for(const [ref,method] of Object.entries(before.activities)){assert.notEqual(after.activities[ref].code_digest,method.code_digest,ref+' omitted shared source '+name);assert.equal(after.activities[ref].contract_digest,method.contract_digest);assert.equal(after.activities[ref].skill.content_digest,method.skill.content_digest);}
 });
 
-test('当前Agent方法闭包精确覆盖四profile全部非Skill源；事实、评分与104写回源变异均改变绑定',t=>{
+test('固定1f81代码方法闭包精确覆盖四个历史profile的非Skill源；事实、评分与104写回源变异均改变绑定',t=>{
  const {root}=fixture(t),before=collectMethods(root);
  for(const [i,flow] of flows.entries()){
   const profile=json(source,`services/phone-adb-controller/leadgen-foundation/profiles/${101+i}.json`).profile;
