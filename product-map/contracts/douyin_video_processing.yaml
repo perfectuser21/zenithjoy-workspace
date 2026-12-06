@@ -29,6 +29,7 @@ implementation:
         - producer_key
         - observation_mode
         evidence_kinds:
+        - host.receipts
         - brain.task
         - phone_lease
         - phone_artifact

@@ -1,7 +1,7 @@
 import {verifyFoundationRunBinding} from '../device-epoch-fence-reference.mjs';
 import {projectFields} from './field-projection.mjs';
 import {readFactManifest} from './run-facts.mjs';
-import {isRecord,requireBinding} from './binding.mjs';
+import {isRecord,readResourceAssignment,requireBinding} from './binding.mjs';
 import {readBrainAuthority} from './brain-read.mjs';
 
 const taskFields=new Set(['id','created_at','started_at','result.foundation_runner.run.run_id',
@@ -43,10 +43,17 @@ export async function readTaskFacts(request,read=route=>readBrainAuthority(reque
     cleanup:activity.runtime?.phase==='finalize'});
   const source='brain:tasks/'+task.id+' + runs/'+run.run_id+'/definition';
   if(projection)return {status:'available',source,facts:projectFields(task,projection)};
+  const {profile}=readFactManifest(request);
+  const fields=profile.registered_activity?.resource_identity_fields;
+  const assignment=fields?readResourceAssignment(request.cwd,binding,fields):undefined;
+  const submitted=task.payload.workflow_input;
+  if(submitted!==undefined)requireBinding(submitted?.binding_key===run.input.binding_key,'fact_dispatch_resource');
   return {status:'available',source,
     facts:{task_id:task.id,run_id:run.run_id,workflow:binding.workflow,binding_key:run.input.binding_key,
       status:task.status,claimed_by:task.claimed_by,machine_id:binding.machine_id,tenant_id:tenant,
-      release_id:definition.release_id,workflow_definition_version_id:definition.workflow_definition_version_id,
+      run_binding_id:definitionReply.binding.id,attempt_key:definition.attempt_key,
+      ...(submitted===undefined?{}:{submitted_binding_key:submitted.binding_key}),
+      ...(assignment?{resource_assignment:assignment}:{}),release_id:definition.release_id,workflow_definition_version_id:definition.workflow_definition_version_id,
       created_at:task.created_at,started_at:task.started_at,deadline_ms:run.deadline_ms,
       ...(run.cleanup_deadline_ms===undefined?{}:{cleanup_deadline_ms:run.cleanup_deadline_ms})}};
 }
