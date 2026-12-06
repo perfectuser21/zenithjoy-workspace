@@ -133,3 +133,17 @@ test('从封存的原始录制解码音视频、精确帧和 PTS，纯音频没�
   completed(second,'phone_record_start',['5']);completed('audioend','phone_record_stop',[second],audioFacts);
   await assert.rejects(extractPhoneFrame({...audio,index:0,destination:path.join(root,'none.png')}),/VIDEO_FRAME_UNAVAILABLE/);
 });
+
+import {visionInput} from '../registered-phone-tools.mjs';
+test('纯视觉输入只允许派单原文及刚点击后留存的新截图',()=>{
+  const binding={business:{keyword:'装修设计公司'},resource:{}};
+  const trace=[
+    {stage:'completed',kind:'phone_tap',action_name:'focus'},
+    {stage:'started',kind:'phone_screenshot',action_name:'before'},
+    {stage:'completed',kind:'phone_screenshot',action_name:'before'}
+  ];
+  assert.equal(visionInput(binding,[binding.business.keyword],trace),'before');
+  assert.throws(()=>visionInput(binding,['别的正文'],trace),/TEXT_SCOPE/);
+  assert.throws(()=>visionInput(binding,[binding.business.keyword],trace.slice(1)),/FOCUSED_SCREEN/);
+  assert.throws(()=>visionInput({business:{keyword:'xx\n'},resource:{}},['xx\n'],trace),/TEXT_SCOPE/);
+});

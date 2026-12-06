@@ -174,3 +174,20 @@ test('正式 CLI 保留返回证据原参数，受管账号导航参数由独立
   assert.equal(describe(controller,[...args,'450']).operation,'back-evidence');
   assert.throws(()=>describe(controller,[...args,'--require-app-focus']),/OFFICIAL_CLI_INVOCATION/);
 });
+
+test('正式 CLI 不向旧官方入口授予登记控制器的新操作', () => {
+  const controller = join(root, 'douyin-phone-adb');
+  const prefix = ['--profile', 'fixture', '--lock-owner', 'run'];
+  for (const args of [
+    ['ui-tree-once', 'run-tree'],
+    ['paste'],
+    ['text-input-visual', '测试', 'run-text'],
+    ['open-self-tab', 'run-before', 'run-now'],
+    ['open-bound-video-url', 'https://www.douyin.com/video/7707600173446204723'],
+    ['open-bound-profile', 'https://www.douyin.com/user/example'],
+  ]) {
+    assert.throws(() => describe(controller, [...prefix, ...args]), /OFFICIAL_CLI_UNREVIEWED_OPERATION/);
+  }
+  assert.throws(() => describe(controller, [...prefix, 'tap-evidence', '1', '2', 'run-send', '0', '--outward', 'dm']),
+    /OFFICIAL_CLI_INVOCATION/);
+});
