@@ -15,7 +15,7 @@ jobs:
       source_repo: perfectuser21/zenithjoy-workspace
       scope: leadgen-101-single-check
       head_revision: ${{ github.sha }}
-      tooling_revision: 0edd6b0f47d972f0ea7d6a11d7d36b5d98f37411
+      tooling_revision: 6751773f51408f28b2cc0f03ff4436ef39fd1c7a
     secrets:
       TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
       CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
