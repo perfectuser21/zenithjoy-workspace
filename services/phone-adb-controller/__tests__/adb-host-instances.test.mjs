@@ -388,6 +388,8 @@ with tempfile.TemporaryDirectory() as d:
   return subprocess.CompletedProcess(args,0,json.dumps(answer),'')
  assert i.authorize_epoch(p,'hardware',str(run),verifier)==answer
  rejected(lambda:i.authorize_epoch(p,'wrong',str(run),verifier),'EPOCH_AUTHORITY')
+ wrong=lambda a,**k:subprocess.CompletedProcess(a,0,json.dumps({**answer,'task_id':RUN}),'')
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),wrong),'EPOCH_AUTHORITY')
  frozen['files']={};save()
  rejected(lambda:i.authorize_epoch(p,'hardware',str(run),verifier),'CREDENTIAL_REQUIRED')
 `));
