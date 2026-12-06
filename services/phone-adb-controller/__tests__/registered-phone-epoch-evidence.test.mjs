@@ -130,6 +130,11 @@ printf '%s\n' 'lock=held owner=${localOwner} age=2s stale=false'
   assert.equal((await inspectLease(binding)).central_owner,centralOwner);
   assert.equal(reads,2);
   assert.equal(fs.readFileSync(file,'utf8'),'lock-status\nlock-status\n');
+  const readOnlyHost=phoneHost(binding,{leaseReadOnly:true});
+  await assert.rejects(readOnlyHost.call(['foreground'],false,true),/LOCK_STATUS_SCOPE/);
+  fs.writeFileSync(definition,json({foundation_worker:{task_id:randomUUID(),run_id:binding.run_id}}));
+  await assert.rejects(inspectLease(binding),/EPOCH_IDENTITY/);
+  fs.writeFileSync(definition,json({foundation_worker:{task_id:binding.task_id,run_id:binding.run_id}}));
   binding.cleanup_deadline_ms=Date.now()-1000;
   await assert.rejects(inspectLease(binding),/DEADLINE/);
 });

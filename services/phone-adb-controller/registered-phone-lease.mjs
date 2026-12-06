@@ -16,7 +16,7 @@ function assets(c) {
     need(/^[a-f0-9]{64}$/.test(c[key+'_sha256'])&&digest(bytes)===c[key+'_sha256'],'HOST_ASSET');
   }
 }
-export function phoneHost(binding) {
+export function phoneHost(binding,{leaseReadOnly=false}={}) {
   const context=binding.resource.context;
   need(context.transport==='local' && path.isAbsolute(context.runtime_root) &&
     path.dirname(context.phone_controller)===context.runtime_root,'HOST');
@@ -31,9 +31,12 @@ export function phoneHost(binding) {
     const dir=binding.run_directory;
     need(path.isAbsolute(dir??'') && path.basename(dir)===binding.run_id,'EPOCH_RUN');
     privateDirectory(dir);
-    const definition=JSON.parse(readLocalFile(path.join(dir,'run-definition.json'),4*1024**2));
-    need(definition.foundation_worker?.task_id===binding.task_id && definition.foundation_worker?.run_id===binding.run_id,'EPOCH_IDENTITY');
-    env.WFR_RUN_DIR=dir;
+    const definitionPath=path.join(dir,'run-definition.json');
+    if(!leaseReadOnly||fs.existsSync(definitionPath)){
+      const definition=JSON.parse(readLocalFile(definitionPath,4*1024**2));
+      need(definition.foundation_worker?.task_id===binding.task_id && definition.foundation_worker?.run_id===binding.run_id,'EPOCH_IDENTITY');
+    }
+    if(!leaseReadOnly)env.WFR_RUN_DIR=dir;
   }
   // 每次回执都从这一任务专属的采集目录取原件。
   const captureRoot=privateDirectory(path.join(runRoot(binding),'capture'),true);
@@ -41,6 +44,7 @@ export function phoneHost(binding) {
   const evidenceBase=privateDirectory(path.join(captureRoot,'evidence'),true);
   const evidenceRoot=privateDirectory(path.join(evidenceBase,context.profile),true);
   const call=async(argv,guarded=true,cleanup=false,options={})=>{
+    if(leaseReadOnly)need(argv.length===1&&argv[0]==='lock-status'&&!guarded&&cleanup&&!Object.keys(options).length,'LOCK_STATUS_SCOPE');
     const budget=(cleanup?binding.cleanup_deadline_ms:binding.deadline_ms)-Date.now();
     need(Number.isFinite(budget)&&budget>0,'DEADLINE');
     const callEnv={...env};
@@ -113,7 +117,7 @@ async function centralState(binding) {
   need(data.success===true&&rows?.length===1,'CENTRAL_READBACK');
   return rows[0];
 }
-export async function inspectLease(binding,host=phoneHost(binding)) {
+export async function inspectLease(binding,host=phoneHost(binding,{leaseReadOnly:true})) {
   const [centralRow,local]=await Promise.all([centralState(binding),host.call(['lock-status'],false,true)]);
   return {central_owner:centralRow.locked_by,central_version:centralRow.lease_version??null,expires_at:centralRow.expires_at,local,
     local_owner:/(?:^| )owner=([^ ]+)/.exec(local)?.[1]??null,
