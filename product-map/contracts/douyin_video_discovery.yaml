@@ -396,8 +396,10 @@ activities:
                     minLength: 1
                     maxLength: 512
                 anyOf:
-                  - required: [share_xml]
-                  - required: [share_screenshot]
+                  - properties: {share_xml: true}
+                    required: [share_xml]
+                  - properties: {share_screenshot: true}
+                    required: [share_screenshot]
                 required:
                   - link_receipt
                   - write_receipt
