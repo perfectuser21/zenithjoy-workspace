@@ -11,12 +11,14 @@ test('qualification keeps technical/no-speech unknown distinct from a policy rej
 });
 test('102 qualification verifies capture and current media identity after its executor runs',()=>{
  const a=activity('douyin_video_processing','qualification');
- assert.match(a.preconditions[0],/brain\.get.*result\.foundation_runner\.run\.input\.business\.scope\.qualification_input/);
- assert.match(a.preconditions[0],/实际原生身份、捕获路径与覆盖证据由本 Activity 执行后验收/);
- assert.match(a.preconditions[1],/pg\.rows.*connection\.snapshot_at.*updated_at.*15 分钟/);
- assert.match(a.preconditions[1],/host\.receipts.*current-video-link/);
- assert.match(text(a.postconditions),/本次原生VID、实际授权捕获路径、真实内容覆盖/);
- assert.match(text(a.postconditions),/未核实不得复用，保持原判断run且不重复评分/);
+ const capture=a.postconditions.find(c=>c.probe==='qual_reason_present').asserts;
+ assert.match(a.preconditions[0],/Brain Task.*qualification_input.*VID.*覆盖/);
+ assert.match(a.preconditions[0],/预检本人页原件.*实际登录账号.*phone_lease.*Brain 设备锁/);
+ assert.match(a.preconditions[1],/pg\.rows.*VID.*updated_at.*数据库快照时间.*15 分钟/);
+ assert.match(a.preconditions[1],/原生视频身份.*video_claim 原回执/);
+ assert.match(capture,/qualification_commit.*独立 PG 读回/);
+ assert.match(capture,/原生视频身份.*实际授权捕获路径.*真实 PTS/);
+ assert.match(capture,/缓存须核同公司租户.*原媒体.*本轮原生 VID.*保留原判断 run.*unknown/);
 });
 test('shared phone cleanup leaves time for device actions and the independent acceptance before the workflow cleanup deadline',()=>{
  const workflow=load('douyin_video_processing');
@@ -26,8 +28,10 @@ test('shared phone cleanup leaves time for device actions and the independent ac
 });
 test('102 collection admits verified qualification before creating commenter evidence',()=>{
  const a=activity('douyin_video_processing','collection');
- assert.match(text(a.preconditions),/已独立验收的合法matched及仍有效的本run处理租约/);
- assert.match(text(a.postconditions),/recipientEvidence和返回评论页原件/);
+ assert.match(a.preconditions[0],/本轮已独立验收的 matched.*run\.progress.*通过验收与交接先于采集/);
+ assert.match(a.preconditions[0],/PG.*VID.*updated_at.*15 分钟认领期/);
+ const binding=a.postconditions.find(c=>c.probe==='coll_video_binding_consistent').asserts;
+ assert.match(binding,/原生 UID.*真实主页 URL.*recipientEvidence.*返回同一评论页.*实际 VID.*独立读回 PG/);
  assert.match(text(a.postconditions),/确切已提交且独立核验的评论可用committed_partial交103/);
 });
 test('103 explicitly accepts validated partial IDs without requiring the entire 102 run to pass',()=>{
@@ -80,9 +84,8 @@ test('101 and 102 use the shared preflight lock check with original tool receipt
    ?? load('douyin_video_discovery').activities.find(item=>item.ref==='douyin_video_processing.preflight');
  assert.equal(discover.ref,'douyin_video_processing.preflight');
  const lock=activity('douyin_video_processing','preflight').postconditions.find(item=>item.probe==='pf_lock_acquired');
- assert.match(lock.asserts,/宿主工具取得回执/);
- assert.match(lock.asserts,/native\.read/);
- assert.match(lock.asserts,/brain\.get\(device_lock\)/);
- assert.match(lock.asserts,/不是本 run 下的 native\//);
- assert.match(lock.asserts,/身份不符或锁已过期则不得通过/);
+ assert.match(lock.asserts,/phone_preflight 成功原回执.*Task\/run.*硬件.*owner/);
+ assert.match(lock.asserts,/phone_lease.*本地锁归属及有效性/);
+ assert.match(lock.asserts,/Brain 设备锁读回.*硬件.*Task owner.*租约版本及有效期/);
+ assert.match(lock.asserts,/任一来源缺失.*身份不符或锁到期均不得通过/);
 });
