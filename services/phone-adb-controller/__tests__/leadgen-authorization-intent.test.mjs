@@ -86,7 +86,8 @@ test('预检只读原单批准摘要，不占用意图或公开正文和身份',
  const f=fixture(t);
  const a=inspectAuthorizationIntent(f.args);
  assert.equal(a.message_sha256,f.intent.message_sha256);assert.equal(a.max_send_attempts,1);
- assert.equal(a.claimed,false);assert.equal(a.order_sha256,hash(canonical(f.intent.scope.scope).trimEnd()));
+ assert.equal(a.claimed,false);assert.equal(a.order_sha256,hash(f.intent.scope.scope.record_id));
+ assert.equal(a.scope_sha256,hash(canonical(f.intent.scope.scope).trimEnd()));assert.equal(a.sender_sha256,hash(f.intent.scope.sender_id));
  assert.ok(!JSON.stringify(a).includes(f.intent.message));assert.ok(!JSON.stringify(a).includes(f.intent.scope.sender_id));
  assert.throws(()=>inspectAuthorizationIntent({...f.args,expectedScope:{...f.args.expectedScope,host:'other'}}));
  assertNoConsumption(f);

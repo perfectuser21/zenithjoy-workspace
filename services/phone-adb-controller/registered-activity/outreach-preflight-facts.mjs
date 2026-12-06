@@ -2,6 +2,7 @@ import {inspectAuthorizationIntent} from '../leadgen-authorization-intent.mjs';
 import {readOutreachRuntimeSources} from '../activity-104-runtime.mjs';
 import settings from '../dm-rate-ramp-lib.js';
 import pending from '../next-outreach-lib.js';
+import {managedDay,reconciledUsage,sentOrderRuns} from './outreach-day-read.mjs';
 import {originalApprovalScope} from './outreach-approval-scope.mjs';
 import {exact,need} from './business-scope.mjs';
 import {withFactPool,createDataProvider} from './data-provider.mjs';
@@ -45,14 +46,14 @@ function validBindings(c) {
     && new Set(bindings.map(b=>JSON.stringify([b.host,b.profile,b.serial]))).size===bindings.length
     && bindings.filter(b=>b.host===c.host && b.profile===c.profile && b.serial===c.adb_serial).length===1;
 }
-const defaults={settings:settings.readOutreachSettings,senderRegistry:readRegistry,companyCounts,runtime:readOutreachRuntimeSources,
+const defaults={settings:settings.readOutreachSettings,senderRegistry:readRegistry,companyCounts,managedDay,runtime:readOutreachRuntimeSources,
   orders:async(c,b)=>(await openOrders(c,b.deadline_ms)).all(),now:Date.now};
 const clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
 export async function readRisk(pool,binding,deps=defaults,orderClient) {
   const c=binding.resource.context,s=binding.business.scope,now=deps.now(),missing=[];
   const facts={observed_at:new Date(now).toISOString(),company_daily_cap:null,company_paused:null,
     company_logged_attempts:null,company_pending_assignments:null,account_paused:null,account_halted:null,account_today_attempts:null,company_budget_coverage:false,remaining:null,ready:false,missing};
-  let windowOpen=false,clearOrders=false;
+  let windowOpen=false,clearOrders=false,used=null;
   try {
     const row=await deps.settings(pool,c.line,{companyId:c.company_id,tenantId:c.tenant_id});
     if(row?.company_id!==c.company_id || row.tenant_id!==c.tenant_id || typeof row.paused!=='boolean' ||
@@ -78,35 +79,28 @@ export async function readRisk(pool,binding,deps=defaults,orderClient) {
     const counts=await deps.companyCounts(pool,c,now);
     need(['attempts','undated','reservations'].every(k=>Number.isSafeInteger(counts[k]) && counts[k]>=0),'COMPANY_DAY_COUNTS');
     facts.company_logged_attempts=counts.attempts;facts.company_pending_assignments=counts.reservations;
-    if(counts.attempts || counts.undated || counts.reservations)missing.push('company_day_reconciliation_required');
+    if(counts.undated || counts.reservations)missing.push('company_day_reconciliation_required');
   } catch {missing.push('company_day_log_unavailable');}
   if(!validBindings(c))missing.push('account_history_binding_missing');
   else {
     try {
       const orders=orderClient?await orderClient.all():await deps.orders(c,binding),task={task_id:binding.task_id,run_id:binding.run_id,run_tag:binding.run_id};
-      const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date(now));
-      for(const order of orders) {
-        const f=order.fields??{},status=pending.txt(f['发送状态']),marker=pending.txt(f['回复结果']);
-        if(status!=='已发送' && pending.txt(f['状态'])!=='已触达' && !/^\[104 sent:/.test(marker))continue;
-        const raw=f['触达时间'];
-        const stamp=typeof raw==='number'?new Date(raw):new Date(pending.txt(raw));
-        if(!Number.isFinite(stamp.valueOf()) || new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(stamp)===date) {
-          missing.push('order_day_reconciliation_required');break;
-        }
-      }
-      const risk=deps.runtime({...c,sender_id:c.sender_id??c.account,local_owner:'wf104-'+binding.run_id,
+      const risk=deps.runtime({...c,sender_id:c.sender_id??c.account,local_owner:'registered-'+binding.run_id,
         tasks:{'104':task},verification:{...c.verification,'104':s}},{now,orders});
       if(risk.verified!==true || !Number.isSafeInteger(risk.today_dm_attempts) || risk.today_dm_attempts<0 ||
         typeof risk.pause!=='boolean' || typeof risk.halt!=='boolean')missing.push('account_history_incomplete');
       else {
-        facts.account_paused=risk.pause;facts.account_halted=risk.halt;facts.account_today_attempts=risk.today_dm_attempts;
-        clearOrders=risk.current_run_dm_attempts===0 && risk.unresolved_attempt_reservations===0 &&
+        const managed=deps.managedDay(c,now),ordersToday=sentOrderRuns(orders,c,now);
+        facts.account_paused=risk.pause;facts.account_halted=risk.halt;facts.account_today_attempts=risk.today_dm_attempts+managed.length;
+        used=reconciledUsage(risk.today_dm_attempts,managed,ordersToday,facts.company_logged_attempts);
+        if(used===null)missing.push('company_day_reconciliation_required');
+        clearOrders=!managed.includes(binding.run_id) && risk.current_run_dm_attempts===0 && risk.unresolved_attempt_reservations===0 &&
           !pending.recipientReserved(orders.filter(o=>o.record_id!==s.record_id),s.target_douyin_id);
       }
     } catch {missing.push('account_history_unavailable');}
   }
   if(missing.length)return {status:'unavailable',source,reason:missing[0],facts};
-  facts.remaining=Math.max(0,facts.company_daily_cap-facts.account_today_attempts);
+  facts.remaining=Math.max(0,facts.company_daily_cap-used);
   facts.ready=windowOpen && clearOrders && !facts.account_paused && !facts.account_halted && facts.remaining>0;
   return {status:'available',source,facts};
 }

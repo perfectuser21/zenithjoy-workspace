@@ -13,7 +13,7 @@ const runtime={date:'2026-12-06',observed_at:'2026-12-06T08:00:00Z',verified:tru
   current_run_dm_attempts:0,unresolved_attempt_reservations:0,today_dm_attempts:3};
 const time=Date.parse(runtime.observed_at);
 const account={douyin_id:'sender',enabled:true,profile:'cloud',device_serial:'device',verification_status:'verified'};
-const deps={settings:async()=>current,senderRegistry:async()=>[account],companyCounts:async()=>({attempts:0,reservations:0,undated:0}),runtime:()=>runtime,orders:async()=>[],now:()=>time};
+const deps={settings:async()=>current,senderRegistry:async()=>[account],companyCounts:async()=>({attempts:0,reservations:0,undated:0}),managedDay:()=>[],runtime:()=>runtime,orders:async()=>[],now:()=>time};
 test('仅104预检可读宿主冻结的原单，不接受自选范围',()=>{
   const r={binding,activityKey:'preflight',args:{}};
   checkRequest(r,{});
@@ -45,4 +45,30 @@ test('少其他账号或别的公司设置不能推算公司全额，多设备�
 test('业务总账和设备流水无法按身份对齐时，不把两者盲加或盲去重',async()=>{
   const r=await readRisk({},binding,{...deps,companyCounts:async()=>({attempts:2,reservations:1,undated:0})});
   assert.equal(r.status,'unavailable');assert.equal(r.facts.remaining,null);assert.equal(r.facts.company_logged_attempts,2);
+});
+
+test('已发一条时读取真实剩余79，飞书和本机同run只计一次',async()=>{
+  const run=randomUUID(),eligible={record_id:'other-order',fields:{'发送状态':'已发送','触达时间':time,'实际分发号':'cloud(sender)','回复结果':'[104 sent:'+run+':'+('f'.repeat(40))+'] '+('a'.repeat(64))}};
+  const risk=await readRisk({},binding,{...deps,runtime:()=>({...runtime,today_dm_attempts:0}),managedDay:()=>[run],orders:async()=>[eligible]});
+  assert.equal(risk.status,'available');assert.equal(risk.facts.remaining,79);
+  const pgOnly=await readRisk({},binding,{...deps,runtime:()=>({...runtime,today_dm_attempts:0}),companyCounts:async()=>({attempts:1,reservations:0,undated:0})});
+  assert.equal(pgOnly.status,'available');assert.equal(pgOnly.facts.remaining,79);
+});
+test('两个相同run但不同订单不能凭同一个原生动作抵两条',async()=>{
+  const run=randomUUID(),f={'发送状态':'已发送','触达时间':time,'实际分发号':'cloud(sender)','回复结果':'[104 sent:'+run+':'+('f'.repeat(40))+']'};
+  const r=await readRisk({},binding,{...deps,runtime:()=>({...runtime,today_dm_attempts:0}),managedDay:()=>[run],orders:async()=>[{record_id:'1',fields:f},{record_id:'2',fields:f}]});
+  assert.equal(r.status,'unavailable');assert.equal(r.facts.remaining,null);
+});
+
+test('按新版受管目录读取真实账格式，排除过期、其他动作和其他设备路径',async t=>{
+  const fs=await import('node:fs'), path=await import('node:path'), os=await import('node:os');
+  const {managedDay}=await import('../registered-activity/outreach-day-read.mjs');
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'registered-day-')));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const run=randomUUID(),owner='registered-'+run,dir=path.join(root,run,'capture','evidence',c.profile);
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});const file=path.join(dir,owner+'-outward-ledger.jsonl');
+  const row={schema:'outward_ledger_v1',event:'attempt',action:'dm',run_id:owner,lock_owner:owner,profile:c.profile,serial:c.serial,at_epoch_ms:time};
+  fs.writeFileSync(file,[row,{...row,action:'publish'},{...row,at_epoch_ms:time-86400000}].map(v=>JSON.stringify(v)).join('\n'),{mode:0o600});
+  assert.deepEqual(managedDay(c,time,root),[run]);fs.appendFileSync(file,'\n'+JSON.stringify({...row,run_id:'other'}));
+  assert.throws(()=>managedDay(c,time,root));
 });

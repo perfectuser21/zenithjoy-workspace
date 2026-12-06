@@ -58,7 +58,8 @@ export function inspectAuthorizationIntent(args){
  let claimed=true;
  try{fs.lstatSync(entry);}catch(error){if(error.code!=='ENOENT')throw error;claimed=false;}
  return {decision_id:intent.decision_id,authorizing_root_task_id:intent.authorizing_root_task_id,
-   intent_sha256:args.intentAsset.sha256,message_sha256:intent.message_sha256,order_sha256:hash(canonical(intent.scope.scope).trimEnd()),
+   intent_sha256:args.intentAsset.sha256,message_sha256:intent.message_sha256,order_sha256:hash(intent.scope.scope.record_id),
+   scope_sha256:hash(canonical(intent.scope.scope).trimEnd()),sender_sha256:hash(intent.scope.sender_id),
    max_new_recipients:intent.max_new_recipients,max_send_attempts:intent.max_send_attempts,
    requires_current_pause_and_daily_count_readback:true,claimed};
 }
