@@ -3,7 +3,7 @@
   "activities": {
     "douyin_video_discovery.collect_videos": {
       "activity_version": "5.6.7",
-      "contract_digest": "83b4cfb81a3e1e38a87aaf3750c2df69d8e3a2472cca86c336252fe5867acd56",
+      "contract_digest": "d7210a5228557589e39512a3ba7598062fd792dfa83d39ebdd058c3fb76de818",
       "method_version": "0.13.9",
       "skill": {
         "name": "douyin-leadgen-activity-101-collect-videos",
