@@ -175,3 +175,9 @@ b1221a58be60b2a2173215535ef6a47e8f38e132:apps/api/src/routes/walking-skeleton.te
 # 两份构建清单记录同一 order-record-access.mjs 的 SHA-256，已用该提交的原文件逐字节复算。
 3ef8b813fa1cbb43a06eceac45b58fd01af0ec34:services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json:generic-api-key:1501
 3ef8b813fa1cbb43a06eceac45b58fd01af0ec34:services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json:generic-api-key:2819
+
+# 四处均为同提交构建清单的源文件 SHA-256，逐项对 Git 原文件复算。
+587d694d53df5be194a79ac89f527fd0bfa245f2:services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json:generic-api-key:1507
+587d694d53df5be194a79ac89f527fd0bfa245f2:services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json:generic-api-key:2831
+587d694d53df5be194a79ac89f527fd0bfa245f2:services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json:generic-api-key:2826
+587d694d53df5be194a79ac89f527fd0bfa245f2:services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json:generic-api-key:4138
