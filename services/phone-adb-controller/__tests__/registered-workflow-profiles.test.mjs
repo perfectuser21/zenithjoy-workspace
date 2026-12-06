@@ -62,6 +62,17 @@ test('评论与公司取证声明使用业务库返回的字段，单笔批准�
     assert.ok(commentFields.includes(field), field);
   }
   assert.ok(!commentFields.includes('rows.body') && !commentFields.includes('rows.video_id'));
+  const scoring = documents.douyin_comment_scoring;
+  for (const key of ['scoring', 'mark_leads']) {
+    const fields = facts(scoring, key).comments.args.fields;
+    assert.ok(fields.includes('rows.intent_grade') && fields.includes('rows.recipient_evidence.sha256'));
+    assert.ok(!fields.includes('rows.promoted'));
+    assert.ok(scoring.activities.find(slot => slot.key === key).delivery.report.criteria.outputs_0.includes('outbox'));
+  }
+  for (const ref of [facts(scoring, 'mark_leads').leads, facts(outreach, 'write_back').leads]) {
+    assert.ok(ref.args.fields.includes('rows.status') && !ref.args.fields.includes('rows.intent_grade'));
+  }
+  assert.ok(!facts(documents.douyin_video_discovery, 'collect_videos').persisted.args.fields.includes('rows.author'));
   for (const activity of outreach.activities) {
     const grant = outreach.implementation.foundation_registration.activities[activity.key];
     const preflight = activity.key === 'preflight';
