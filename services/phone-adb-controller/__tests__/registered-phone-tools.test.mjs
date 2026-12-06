@@ -218,7 +218,7 @@ test('从封存的原始录制解码音视频、精确帧和 PTS，纯音频没�
   await assert.rejects(extractPhoneFrame({...audio,index:0,destination:path.join(root,'none.png')}),/VIDEO_FRAME_UNAVAILABLE/);
 });
 
-import {visionInput} from '../registered-phone-tools.mjs';
+import {phoneActionUsesVision,visionInput} from '../registered-phone-tools.mjs';
 test('纯视觉输入只允许派单原文及刚点击后留存的新截图',()=>{
   const binding={business:{keyword:'装修设计公司'},resource:{}};
   const trace=[
@@ -230,6 +230,29 @@ test('纯视觉输入只允许派单原文及刚点击后留存的新截图',()=
   assert.throws(()=>visionInput(binding,['别的正文'],trace),/TEXT_SCOPE/);
   assert.throws(()=>visionInput(binding,[binding.business.keyword],trace.slice(1)),/FOCUSED_SCREEN/);
   assert.throws(()=>visionInput({business:{keyword:'xx\n'},resource:{}},['xx\n'],trace),/TEXT_SCOPE/);
+});
+
+test('控件树缺项后，本次手机操作可使用刚取得的截图证据',()=>{
+  const visual = {stage:'completed',kind:'phone_screenshot',action_name:'current'};
+  const tree = {stage:'completed',kind:'phone_tree',action_name:'tree'};
+  const preceding = [
+    {stage:'completed',kind:'phone_tap',action_name:'focus'},
+    {stage:'started',kind:'phone_tree',action_name:'tree'},
+    tree,
+    {stage:'started',kind:'phone_screenshot',action_name:'current'},
+    visual
+  ];
+  const keyword = '装修设计公司';
+  const binding = {business:{keyword,observation_mode:'tree_first'},resource:{}};
+  for (const kind of ['phone_open_self','phone_open_pasted_profile']) {
+    assert.equal(phoneActionUsesVision(kind,['current','proof'],false),true);
+    assert.equal(phoneActionUsesVision(kind,['tree'],false),false);
+    assert.equal(phoneActionUsesVision(kind,['tree'],true),true);
+  }
+  assert.equal(phoneActionUsesVision('phone_text',[keyword,'vision_only'],false),true);
+  assert.equal(phoneActionUsesVision('phone_text',[keyword],false),false);
+  assert.equal(visionInput(binding,[keyword],preceding),'current');
+  assert.throws(()=>visionInput(binding,[keyword],[...preceding.slice(0,-2),{stage:'completed',kind:'phone_back'},visual]),/FOCUSED_SCREEN/);
 });
 
 test('资格录制开始前按授权视频、一次录制和本单秒数校验',async()=>{

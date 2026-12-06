@@ -15,8 +15,8 @@ test('102 qualification verifies capture and current media identity after its ex
  assert.match(a.preconditions[0],/Brain Task.*qualification_input.*VID.*覆盖/);
  assert.match(a.preconditions[0],/预检本人页原件.*实际登录账号.*phone_lease.*Brain 设备锁/);
  assert.match(a.preconditions[1],/pg\.rows.*VID.*updated_at.*数据库快照时间.*15 分钟/);
- assert.match(a.preconditions[1],/原生视频身份.*video_claim 原回执/);
- assert.match(capture,/qualification_commit.*独立 PG 读回/);
+ assert.match(a.preconditions[1],/原生视频身份.*通用认领记录更新原回执/);
+ assert.match(capture,/record_update.*独立 PG 读回/);
  assert.match(capture,/原生视频身份.*实际授权捕获路径.*真实 PTS/);
  assert.match(capture,/缓存须核同公司租户.*原媒体.*本轮原生 VID.*保留原判断 run.*unknown/);
 });

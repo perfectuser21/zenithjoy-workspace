@@ -14,7 +14,7 @@ export function createOrderActions({inLock=inOrderLock,readEvidence=async bindin
   const {readSendEvidence}=await import('./managed-send-once.mjs');return readSendEvidence({binding});
 },syncLead=syncLeadResult}={}) {
   async function perform(kind,binding,expectedNonce,observation,activityKey) {
-    if(kind==='order_claim'&&binding.business.observation_mode==='vision_only')await admitVisualClaim(binding,observation,activityKey);
+    if(kind==='order_claim'&&(binding.business.observation_mode==='vision_only'||observation!==undefined))await admitVisualClaim(binding,observation,activityKey);
     return inLock(binding,async host=>{
       const {record,lead}=await host.read(),auth=host.authorize(),c=binding.resource.context,s=binding.business.scope;
       const base={task_id:binding.task_id,run_id:binding.run_id,record_id:s.record_id,target_douyin_id:s.target_douyin_id,
@@ -98,8 +98,9 @@ export function createOrderActions({inLock=inOrderLock,readEvidence=async bindin
 export const {order,readPreparedOrder,reserveSendOnce}=createOrderActions();
 export async function invokeCapability(request) {
   need(orderKinds.includes(request.kind) && Array.isArray(request.args) && request.args.length<=1,'ORDER_OPERATION');
-  const claim=request.kind==='order_claim'&&request.binding.business.observation_mode==='vision_only';
   const input=request.args.length?JSON.parse(request.args[0]):{};
+  const claim=request.kind==='order_claim'&&(request.binding.business.observation_mode==='vision_only' ||
+    input && Object.hasOwn(input,'sender_observation'));
   exact(input,claim?['sender_observation']:[]);
   activeScope(request,['order_release','order_writeback'].includes(request.kind));
   return order(request.kind,request.binding,input.sender_observation,request.activityKey);

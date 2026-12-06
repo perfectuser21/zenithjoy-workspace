@@ -55,6 +55,44 @@ function fixture(t) {
   return {binding,frozen,writeObservation,serial,locator,endpoint,epoch_id};
 }
 
+test('单步视觉命令获得本次视觉环境，后续控件树操作仍可执行',async t=>{
+  const {binding}=fixture(t);
+  const context=binding.resource.context;
+  delete context.adb_epoch;
+  const runtimeRoot=path.dirname(binding.run_directory);
+  const controller=path.join(runtimeRoot,'controller');
+  const script='#!/bin/sh\nprintf "%s" "${DOUYIN_OBSERVATION_MODE:-tree_first}"\n';
+  fs.writeFileSync(controller,script,{mode:0o700});
+  for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+    context[key]=controller;
+    context[key+'_sha256']=digest(script);
+  }
+  Object.assign(context,{runtime_root:runtimeRoot,transport:'local',profile:'fixture'});
+  binding.business={observation_mode:'tree_first'};
+  t.after(()=>fs.rmSync(evidence.runRoot(binding),{recursive:true,force:true}));
+  const host=phoneHost(binding);
+  assert.equal(await host.controller(['text-input-visual','keyword','proof']),'vision_only');
+  assert.equal(await host.controller(['open-self-tab-visual','proof','digest','10','20']),'vision_only');
+  assert.equal(await host.controller(['ui-tree-once','proof']),'tree_first');
+  await assert.rejects(host.call(['text-input-visual','keyword','proof'],false),/VISUAL_MODE_SCOPE/);
+  const token=path.join(runtimeRoot,'fixture-token');
+  fs.writeFileSync(token,'BRAIN_INTERNAL_TOKEN=fixture',{mode:0o600});
+  context.credentials={brain:token};
+  fs.writeFileSync(path.join(evidence.runRoot(binding),'lease.json'),json({
+    task_id:binding.task_id,run_id:binding.run_id,serial:context.serial,lease_version:1
+  }),{mode:0o600});
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.match(url,/\/device-locks$/);
+    return {ok:true,json:async()=>({success:true,locks:[{device_name:context.serial,locked_by:binding.task_id,
+      lease_version:1,expires_at:new Date(Date.now()+10000).toISOString()}]})};
+  });
+  const outward=['tap-evidence','10','20','proof','800','--outward','dm'];
+  const options={outwardDeadlineMs:Date.now()+10000,outwardForeground:'foreground=fixture'};
+  await assert.rejects(host.controller(outward,{...options,outwardScreenSha256:'invalid'}),/OUTWARD_SCREEN/);
+  assert.equal(await host.controller(outward,{...options,outwardScreenSha256:'a'.repeat(64)}),'vision_only');
+  assert.equal(await host.controller(outward,options),'tree_first');
+});
+
 test('设备预检关联当次 epoch 的 inventory 与实测硬件，不重复发 ADB',async t=>{
   const f=fixture(t);
   f.writeObservation({at:Date.now()-1000});

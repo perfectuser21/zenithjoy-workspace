@@ -110,7 +110,9 @@ export function freezeBinding({profile,run,environment}) {
   const modules=Object.fromEntries(Object.entries(registration.capabilities).map(([kind,entry])=>[
     kind,{entry,sha256:profile.files[entry]}]));
   const binding={task_id:run.task_id,run_id:run.run_id,workflow:run.contract.workflow,
-    kernel_run:run,run_directory:path.dirname(profile.cwd),deadline_ms:run.deadline_ms,...(run.cleanup_deadline_ms===undefined?{}:{cleanup_deadline_ms:run.cleanup_deadline_ms}),business:input.business};
+    kernel_run:run,run_directory:path.dirname(profile.cwd),deadline_ms:run.deadline_ms,...(run.cleanup_deadline_ms===undefined?{}:{cleanup_deadline_ms:run.cleanup_deadline_ms}),
+    ...(registration.link_policies ? {link_policies:registration.link_policies} : {}),
+    ...(registration.record_stores ? {record_stores:registration.record_stores} : {}),business:input.business};
   const registered_binding_sha256=publish(bindingFile(profile.cwd),{authority,binding,grants,modules});
   return {registered_binding_sha256,...identityEvidence(profile.cwd,run.run_id,registration.resource_identity_fields,resource)};
 }

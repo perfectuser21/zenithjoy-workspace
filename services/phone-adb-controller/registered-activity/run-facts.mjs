@@ -11,6 +11,24 @@ function file(name) {
   requireBinding(stat.isFile() && stat.uid===process.getuid() && !(stat.mode&0o022) && stat.size<=8*1024*1024,'fact_file');
   return fs.readFileSync(name);
 }
+function readActionBinding(action, cwd, activityKey, run, cfg) {
+  const root=path.join(action,'host-tools'),inputFile=path.join(action,'activity-input.json');
+  requireBinding(cfg.identity?.run_id===run.run_id && cfg.identity.task_id===run.task_id &&
+    cfg.identity.action_id===path.basename(action) && cfg.identity.activity_key===activityKey &&
+    cfg.activity_key===activityKey && cfg.cwd===cwd && cfg.directory===root && cfg.input_file===inputFile &&
+    cfg.input_sha256===digest(file(inputFile)) && fs.realpathSync(root)===root,'fact_receipt_identity');
+  return root;
+}
+function readActionOutput(receiptFile, receipt, cfg, activityKey, actionName) {
+  const response=receipt.response,raw=file(receiptFile+'.stdout');
+  requireBinding(response?.evidence_ref===receiptFile && response.stdout_sha256===digest(raw),'fact_receipt_drift');
+  const output=JSON.parse(raw),recorded=output.registered_tool;
+  if(recorded){
+    requireBinding(recorded.activity_key===activityKey && recorded.action_name===actionName &&
+      cfg.kinds.includes(recorded.kind),'fact_receipt_kind');
+  }
+  return output;
+}
 function receipts(directory,cwd,activityKey,run) {
   if(!fs.existsSync(directory))return [];
   requireBinding(fs.realpathSync(directory)===directory,'fact_path');
@@ -19,12 +37,9 @@ function receipts(directory,cwd,activityKey,run) {
     if(!item.isDirectory() || !/^[a-f0-9]{64}$/.test(item.name))continue;
     const action=path.join(directory,item.name),configFile=path.join(action,'host-tools-binding.json');
     if(!fs.existsSync(configFile))continue;
-    const raw=file(configFile),cfg=JSON.parse(raw);
+    const cfg=JSON.parse(file(configFile));
     if(cfg.activity_key!==activityKey)continue;
-    const root=path.join(action,'host-tools'),inputFile=path.join(action,'activity-input.json');
-    requireBinding(cfg.identity?.run_id===run.run_id && cfg.identity.task_id===run.task_id && cfg.identity.action_id===item.name &&
-      cfg.identity.activity_key===activityKey && cfg.cwd===cwd && cfg.directory===root && cfg.input_file===inputFile &&
-      cfg.input_sha256===digest(file(inputFile)) && fs.realpathSync(root)===root,'fact_receipt_identity');
+    const root=readActionBinding(action,cwd,activityKey,run,cfg);
     const bindingHash=digest(JSON.stringify(cfg));
     for(const name of fs.readdirSync(root).sort()){
       if(!/^[a-zA-Z0-9_-]{1,100}\.json$/.test(name))continue;
@@ -33,20 +48,30 @@ function receipts(directory,cwd,activityKey,run) {
       const row={activity_key:activityKey,action_id:item.name,action_name:name.slice(0,-5),state:receipt.state,
         path:path.relative(cwd,receiptFile),sha256:digest(bytes)};
       if(receipt.state==='terminal'){
-        const response=receipt.response,output=file(receiptFile+'.stdout');
-        requireBinding(response?.evidence_ref===receiptFile && response.stdout_sha256===digest(output),'fact_receipt_drift');
-        const recorded=JSON.parse(output).registered_tool;
-        if(recorded){
-          requireBinding(recorded.activity_key===activityKey && recorded.action_name===row.action_name &&
-            cfg.kinds.includes(recorded.kind),'fact_receipt_kind');
-          row.kind=recorded.kind;
-        }
-        row.exit_code=response.exit_code;
+        const output=readActionOutput(receiptFile,receipt,cfg,activityKey,row.action_name);
+        if(output.registered_tool)row.kind=output.registered_tool.kind;
+        row.exit_code=receipt.response.exit_code;
       }
       result.push(row);
     }
   }
   return result;
+}
+export function readOwnedToolOutput({binding,activityKey,cwd,identity,actionName,kind}) {
+  const {profile,run}=readFactManifest({binding,activityKey,cwd});
+  const control=profile.skill_runtime.control_dir;
+  requireBinding(safeEntry(control) && /^[a-f0-9]{64}$/.test(identity?.action_id??'') &&
+    identity.task_id===run.task_id && identity.run_id===run.run_id && identity.activity_key===activityKey &&
+    /^[a-zA-Z0-9_-]{1,100}$/.test(actionName),'fact_receipt_scope');
+  const action=path.join(cwd,control,run.run_id,'actions',identity.action_id);
+  const cfg=JSON.parse(file(path.join(action,'host-tools-binding.json')));
+  const root=readActionBinding(action,cwd,activityKey,run,cfg);
+  const receiptFile=path.join(root,actionName+'.json'),raw=file(receiptFile),receipt=JSON.parse(raw);
+  requireBinding(receipt.binding_sha256===digest(JSON.stringify(cfg)),'fact_receipt_binding');
+  requireBinding(receipt.state==='terminal' && receipt.response?.exit_code===0,'fact_receipt_terminal');
+  const output=readActionOutput(receiptFile,receipt,cfg,activityKey,actionName);
+  requireBinding(output.registered_tool?.kind===kind && Object.hasOwn(output,'result'),'fact_receipt_kind');
+  return {result:output.result,sha256:digest(raw)};
 }
 export function readFactManifest({binding,activityKey,cwd}) {
   requireBinding(binding.run_directory===path.dirname(cwd),'fact_scope');

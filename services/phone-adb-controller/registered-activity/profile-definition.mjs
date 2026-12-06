@@ -22,6 +22,27 @@ function resolveSlot(documents, workflow, slot) {
   return {source, acceptance, key, skill: methods[0].path};
 }
 
+function verifyRecordStoreGrants(stores, activities) {
+  if (stores === undefined) return;
+  requireValue(stores && Object.getPrototypeOf(stores) === Object.prototype, 'RECORD_STORES');
+  for (const [activity, grant] of Object.entries(stores)) {
+    requireValue(Object.hasOwn(activities, activity) && list(grant?.operations) &&
+      grant.operations.length > 0 && grant.operations.every(operation =>
+        ['read', 'insert', 'update'].includes(operation) &&
+        activities[activity].capability_kinds.includes('record_' + operation)), 'RECORD_GRANT');
+    const stores = grant.by_store ? Object.values(grant.by_store) : [grant];
+    requireValue(stores.length > 0 && stores.every(store => store?.policy && list(store.operations) &&
+      store.operations.length > 0 && store.operations.every(operation => grant.operations.includes(operation))),
+    'RECORD_OPERATION_POLICY');
+    for (const store of stores) {
+      for (const [operation, config] of Object.entries(store.per_operation ?? {})) {
+        requireValue(store.operations.includes(operation) && config?.policy &&
+          same(config.operations, [operation]), 'RECORD_OPERATION_POLICY');
+      }
+    }
+  }
+}
+
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
   const definition = documents[workflow];
   const registration = definition.implementation.foundation_registration;
@@ -30,11 +51,12 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   for (const [index, slot] of definition.activities.entries()) {
     const {source, acceptance, key, skill} = resolveSlot(documents, workflow, slot);
     const config = registration.activities[key];
+    const tools = acceptance.document.required_host_tools;
     requireValue(config && source.runtime.entry === registeredAdapter && source.runtime.executor_kind === 'agent', 'ENTRY');
-    requireValue(list(source.required_host_tools) && list(config.evidence_kinds) && list(config.context_keys), 'CAPABILITY_SCOPE');
+    requireValue(list(tools) && list(config.evidence_kinds) && list(config.context_keys), 'CAPABILITY_SCOPE');
     const inputKeys = Object.keys(definition.runtime.input_schema.properties.business.properties);
     requireValue(config.context_keys.every(key => inputKeys.includes(key)), 'INPUT_SCOPE');
-    for (const kind of [...source.required_host_tools, ...config.evidence_kinds]) {
+    for (const kind of [...tools, ...config.evidence_kinds]) {
       requireValue(Object.hasOwn(capabilities, kind), 'CAPABILITY_' + kind);
       required.add(kind);
     }
@@ -50,12 +72,16 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
     const checker = {mode: 'agent', timeout_ms: 300000,
       evidence: {roots: ['registered-evidence'], provider: {...checkerProvider, description}}};
     if (config.checker_phase_policy) checker.phase_policy = config.checker_phase_policy;
-    activities[key] = {skill, capability_kinds: source.required_host_tools, evidence_kinds: config.evidence_kinds,
+    activities[key] = {skill, capability_kinds: tools, evidence_kinds: config.evidence_kinds,
       context_keys: config.context_keys, handoff_keys: [...new Set(source.inputs.map(input => input.type))], checker, allow_empty: source.failure.empty_ok.length > 0};
     const phase = definition.always_run?.includes(key) ? 'finalize' : 'source';
     const runtime = {phase, protocol: 'json-stdio-v1', entry: registeredAdapter, executor_kind: 'agent',
       on_status: registration.on_status};
     contractActivities.push({key, order: index + 1, budget: source.budget, acceptance, failure: source.failure, runtime});
+  }
+  verifyRecordStoreGrants(registration.record_stores, activities);
+  for (const activity of Object.keys(registration.link_policies ?? {})) {
+    requireValue(Object.hasOwn(activities, activity) && activities[activity].capability_kinds.includes('link_resolve'), 'LINK_GRANT');
   }
   const modules = Object.fromEntries([...required].sort().map(kind => [kind, capabilities[kind].entry]));
   const paths = new Set([...runtimeFiles, ...methods]);
@@ -67,6 +93,8 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   const kinds = [...new Set(Object.values(activities).flatMap(activity => activity.capability_kinds))].sort();
   const profile = {adapter: registeredAdapter, commander: {provider: 'codex', model: registration.model},
     registered_activity: {resource_scope: registration.resource_scope, binding_env_prefix: registration.binding_env_prefix, capabilities: modules,
+      ...(registration.link_policies ? {link_policies: registration.link_policies} : {}),
+      ...(registration.record_stores ? {record_stores: registration.record_stores} : {}),
       ...(registration.task_field_grants ? {task_field_grants: registration.task_field_grants} : {}),
       ...(registration.resource_identity_fields ? {resource_identity_fields: registration.resource_identity_fields} : {})},
     skill_source: {repository: lock.repository, revision: lock.revision},
@@ -88,6 +116,9 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
   const slots = source.activities.map(slot => slot.key ?? slot.ref.split('.')[1]);
   requireValue(same(slots, contract.activities.map(a => a.key)) && same(slots, Object.keys(profile.skill_runtime.activities)), 'SLOTS');
   const runtime = profile.skill_runtime;
+  requireValue(same(profile.registered_activity.record_stores, registration.record_stores), 'RECORD_STORES');
+  verifyRecordStoreGrants(profile.registered_activity.record_stores, runtime.activities);
+  requireValue(same(profile.registered_activity.link_policies, registration.link_policies), 'LINK_POLICIES');
   const granted = new Set(Object.values(runtime.activities).flatMap(spec => [...spec.capability_kinds, ...spec.evidence_kinds]));
   requireValue(same([...granted].sort(), Object.keys(profile.registered_activity.capabilities).sort()), 'MODULE_SCOPE');
   requireValue(runtime.tool_isolation === 'registered_only', 'ISOLATION');
@@ -101,7 +132,7 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
     requireValue(entry.order === i + 1 && same(entry.budget, activity.budget) && same(entry.failure, activity.failure), 'CONTRACT');
     requireValue(entry.runtime.executor_kind === 'agent' && entry.runtime.entry === registeredAdapter &&
       activity.runtime.entry === registeredAdapter && entry.runtime.protocol === 'json-stdio-v1' && spec.skill === skill && profile.files[skill], 'BINDING');
-    requireValue(same(spec.capability_kinds, activity.required_host_tools) && same(spec.context_keys, config.context_keys) &&
+    requireValue(same(spec.capability_kinds, entry.acceptance.document.required_host_tools) && same(spec.context_keys, config.context_keys) &&
       same(spec.evidence_kinds, config.evidence_kinds) && Object.values(activity.delivery?.report?.facts ?? {}).every(fact => spec.evidence_kinds.includes(fact.operation)) &&
       spec.checker.mode === 'agent' && spec.checker.phase_policy === config.checker_phase_policy &&
       same(spec.handoff_keys, [...new Set(activity.inputs.map(input => input.type))]) && profile.files[spec.checker.evidence.provider.entry], 'SCOPE');

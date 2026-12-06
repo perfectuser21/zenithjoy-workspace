@@ -61,11 +61,12 @@ test('101 按原Video字段交接指标结构，原XML由通用Checker独立读�
   const run = collect.outputs.find(output => output.type === 'Run');
   assert.match(run.destination, /实际操作、提交和读回终态.*执行提案状态/);
   assert.match(check.asserts, /仅原始XML .*evidence\.xml.*可由原件引用交付/);
-  assert.match(check.asserts, /原XML.*SHA256.*持久行/);
+  assert.match(check.asserts, /原XML或PNG.*SHA256.*持久行/);
   const readback = collect.postconditions.find(condition => condition.probe === 'videos_readback');
-  assert.match(readback.asserts, /原 process_status 为“评论已采”时保留 harvest_batch/);
-  assert.match(readback.asserts, /保留原处理状态、转写和实采 comment_count.*以写前状态判断原进度/);
-  assert.match(readback.asserts, /video_commit.*inserted.*仅已恢复的读回不证明原提交/);
+  assert.match(readback.asserts, /写前和写后原件.*保留原处理状态、转写、实采 comment_count 和既有 harvest_batch/);
+  assert.match(readback.asserts, /通用记录的写入回执.*inserted 或 updated.*独立读回.*仅已恢复的读回不证明发生了新提交/);
+  for (const tool of ["record_read", "record_insert", "record_update"]) assert.ok(collect.required_host_tools.includes(tool));
+  assert.ok(!collect.required_host_tools.includes("video_commit"));
   assert.match(collect.side_effects[0].description, /写前 process_status 为“评论已采”/);
   assert.match(collect.side_effects[0].description, /写入表为 zenithjoy\.leadgen_videos/);
   assert.doesNotMatch(collect.side_effects[0].description, /评论行的历史来源/);
@@ -175,7 +176,10 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.send_dm.version, '6.1.6');
+  assert.equal(activity.send_dm.version, '6.1.7');
+  assert.ok(activity.send_dm.required_host_tools.includes('phone_guarded_navigate'));
+  assert.ok(activity.send_dm.required_host_tools.includes('phone_guarded_send'));
+  assert.ok(!activity.send_dm.required_host_tools.includes('outward_send_once'));
   assert.equal(activity.send_dm.compatibility, 'breaking');
   assert.equal(activity.write_back.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
   assert.equal(activity.write_back.version, '4.1.4');
@@ -216,7 +220,7 @@ test('103 评分与线索交付分段验收', () => {
   const scoring = doc.activities.find(activity => activity.key === 'scoring');
   const markLeads = doc.activities.find(activity => activity.key === 'mark_leads');
   const score = scoring.postconditions.find(condition => condition.probe === 'scores_readback').asserts;
-  assert.match(score, /独立 PG 读回.*score_submit.*同 Task\/run\/Activity\/动作/);
+  assert.match(score, /独立 PG 读回.*record_update.*同 Task\/run\/Activity\/动作/);
   assert.match(score, /只作一次业务判断.*不创建 Lead\/outbox/);
   const marking = markLeads.postconditions.find(condition => condition.probe === 'pool_advanced').asserts;
   assert.match(marking, /Lead实际落地后才推进评论.*不相关对象不得有Lead\/outbox/);
@@ -234,7 +238,7 @@ test('102 判定和采集按本轮资源、实际登录与原生视频身份证�
     assert.doesNotMatch(preconditions, /host\.receipts|checker-input\/identity\.json|phone\/account-current/);
   }
   const qualification = activities.qualification.postconditions.find(c => c.probe === 'qual_reason_present').asserts;
-  assert.match(qualification, /唯一 qualification_commit 成功原回执及独立 PG 读回.*同一原生视频身份/);
+  assert.match(qualification, /唯一 record_update 成功原回执及独立 PG 读回.*同一原生视频身份/);
   assert.match(qualification, /实际授权捕获路径.*真实 PTS.*asr\.receipt.*保持 unknown/);
   assert.doesNotMatch(qualification, /qualify-prepare|qualify-submit|receipts\//);
   const collection = activities.collection.postconditions.find(c => c.probe === 'coll_video_binding_consistent').asserts;

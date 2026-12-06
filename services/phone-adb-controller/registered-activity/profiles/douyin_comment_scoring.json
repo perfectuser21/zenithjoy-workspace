@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_comment_scoring.yaml",
             "activity_ref": "douyin_comment_scoring.scoring",
-            "contract_digest": "32430806aa7b738ad14a49284f69d17ffeee85bfee07ad4791640331c66c9f72"
+            "contract_digest": "b6d49d128a9a15edeb05cb6ccd69e73e3980a90c039c5247cc32750c981cabe6"
           },
           "document": {
             "key": "scoring",
@@ -32,11 +32,11 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.10.4",
+            "version": "2.10.5",
             "required_host_tools": [
               "company_snapshot",
-              "score_input",
-              "score_submit"
+              "record_read",
+              "record_update"
             ],
             "delivery": {
               "schema": {
@@ -272,7 +272,7 @@
             "postconditions": [
               {
                 "probe": "scores_readback",
-                "asserts": "逐精确 ID 用独立 PG 读回和本轮 score_submit 原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份须绑定同 Task/run/Activity/动作，标题和转写来源可核；评分 Activity Agent 只作一次业务判断，提交与验收均不调用评分模型，本活动不创建 Lead/outbox。"
+                "asserts": "逐精确 ID 用独立 PG 读回和本轮 record_update 原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份须绑定同 Task/run/Activity/动作，标题和转写来源可核；评分 Activity Agent 只作一次业务判断，提交与验收均不调用评分模型，本活动不创建 Lead/outbox。"
               },
               {
                 "probe": "exclusion_readback",
@@ -486,7 +486,7 @@
               "phase": "end",
               "requirement": {
                 "probe": "scores_readback",
-                "asserts": "逐精确 ID 用独立 PG 读回和本轮 score_submit 原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份须绑定同 Task/run/Activity/动作，标题和转写来源可核；评分 Activity Agent 只作一次业务判断，提交与验收均不调用评分模型，本活动不创建 Lead/outbox。"
+                "asserts": "逐精确 ID 用独立 PG 读回和本轮 record_update 原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份须绑定同 Task/run/Activity/动作，标题和转写来源可核；评分 Activity Agent 只作一次业务判断，提交与验收均不调用评分模型，本活动不创建 Lead/outbox。"
               },
               "source_pointer": "/postconditions/0"
             },
@@ -584,7 +584,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_comment_scoring.yaml",
             "activity_ref": "douyin_comment_scoring.mark_leads",
-            "contract_digest": "34b0bc8a051238d95815a22c810cffccfa123780590ebf0464233eeedac3dc53"
+            "contract_digest": "572304d6662c0d3d4ac9ebfbf6ae5e57493fcc6778c4d7185f9bb6d137c86245"
           },
           "document": {
             "key": "mark_leads",
@@ -600,11 +600,13 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "3.10.4",
+            "version": "3.10.5",
             "required_host_tools": [
-              "score_input",
-              "lead_mark",
-              "lead_dispatch"
+              "record_read",
+              "record_insert",
+              "record_update",
+              "outbox_fields",
+              "outbox_deliver"
             ],
             "delivery": {
               "schema": {
@@ -953,7 +955,7 @@
               },
               {
                 "probe": "bridge_readback",
-                "asserts": "用 lead_dispatch 原回执与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。配送 confirmed 还须真实 Feishu GET 的原 marker、UID、字段与持久 payload 一致；未知 POST 只查原动作，不重发。缺回执或独立读回报未证。"
+                "asserts": "用 outbox_deliver 原回执与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。配送 confirmed 还须真实 Feishu GET 的原 marker、UID、字段与持久 payload 一致；未知 POST 只查原动作，不重发。缺回执或独立读回报未证。"
               }
             ],
             "execution": {
@@ -1253,7 +1255,7 @@
               "phase": "end",
               "requirement": {
                 "probe": "bridge_readback",
-                "asserts": "用 lead_dispatch 原回执与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。配送 confirmed 还须真实 Feishu GET 的原 marker、UID、字段与持久 payload 一致；未知 POST 只查原动作，不重发。缺回执或独立读回报未证。"
+                "asserts": "用 outbox_deliver 原回执与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。配送 confirmed 还须真实 Feishu GET 的原 marker、UID、字段与持久 payload 一致；未知 POST 只查原动作，不重发。缺回执或独立读回报未证。"
               },
               "source_pointer": "/postconditions/1"
             },
@@ -1357,19 +1359,1038 @@
       "binding_env_prefix": "LEADGEN",
       "capabilities": {
         "company_snapshot": "services/phone-adb-controller/registered-activity/company-tools.mjs",
-        "dispatch.receipt": "services/phone-adb-controller/registered-activity/scoring-tools.mjs",
+        "dispatch.receipt": "services/phone-adb-controller/registered-activity/outbox-delivery-tools.mjs",
         "host.receipts": "services/phone-adb-controller/registered-activity/run-facts.mjs",
-        "lead_dispatch": "services/phone-adb-controller/registered-activity/scoring-tools.mjs",
-        "lead_mark": "services/phone-adb-controller/registered-activity/scoring-tools.mjs",
+        "outbox_deliver": "services/phone-adb-controller/registered-activity/outbox-delivery-tools.mjs",
+        "outbox_fields": "services/phone-adb-controller/registered-activity/outbox-delivery-tools.mjs",
         "pg.rows": "services/phone-adb-controller/registered-activity/company-tools.mjs",
-        "run.progress": "services/phone-adb-controller/registered-activity/run-facts.mjs",
-        "score_input": "services/phone-adb-controller/registered-activity/scoring-tools.mjs",
-        "score_submit": "services/phone-adb-controller/registered-activity/scoring-tools.mjs"
+        "record_insert": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
+        "record_read": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
+        "record_update": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
+        "run.progress": "services/phone-adb-controller/registered-activity/run-facts.mjs"
+      },
+      "record_stores": {
+        "scoring": {
+          "operations": [
+            "read",
+            "update"
+          ],
+          "upstream": {
+            "task_map_input": [
+              "scope",
+              "source_tasks"
+            ],
+            "ids_input": [
+              "scope",
+              "comment_ids"
+            ],
+            "runs_input": [
+              "scope",
+              "sources"
+            ],
+            "workflow": "douyin_video_processing",
+            "activity": "collection",
+            "collection": "Comment",
+            "key": "id",
+            "output_scope": {
+              "line_key": "line",
+              "recipient_evidence.scope.company_id": "company_id",
+              "recipient_evidence.scope.tenant_id": "tenant_id",
+              "recipient_evidence.scope.policy_version": "verification.policy_version"
+            },
+            "row_bindings": {
+              "line_key": "line",
+              "recipient_evidence.scope.company_id": "company_id",
+              "recipient_evidence.scope.tenant_id": "tenant_id",
+              "recipient_evidence.scope.policy_version": "verification.policy_version"
+            },
+            "matching_fields": [
+              "harvest_batch",
+              "dedup_key",
+              "profile_url",
+              "douyin_id",
+              {
+                "output": "body",
+                "row": "comment_body"
+              },
+              "recipient_evidence.original_sha256"
+            ]
+          },
+          "policy": {
+            "relation": "zenithjoy.leadgen_comments",
+            "scope": {
+              "line_key": "line"
+            },
+            "key": [
+              "id"
+            ],
+            "fields": [
+              "relevance",
+              "intent_grade",
+              "judgment_reason",
+              "judgment_config"
+            ],
+            "read_only_fields": [
+              "dedup_key",
+              "harvest_batch",
+              "comment_body",
+              "nickname",
+              "douyin_id",
+              "profile_url",
+              "source_video",
+              "source_video_url",
+              "process_status",
+              "recipient_evidence",
+              "updated_at"
+            ],
+            "update": {
+              "fields": [
+                "relevance",
+                "intent_grade",
+                "judgment_reason",
+                "judgment_config"
+              ],
+              "required_fields": [
+                "relevance",
+                "intent_grade",
+                "judgment_reason",
+                "judgment_config"
+              ],
+              "expected": [
+                "harvest_batch",
+                "dedup_key",
+                "profile_url",
+                "douyin_id",
+                "comment_body",
+                "source_video",
+                "source_video_url",
+                "recipient_evidence",
+                "process_status",
+                "relevance",
+                "intent_grade",
+                "judgment_reason",
+                "judgment_config"
+              ],
+              "touch": [
+                "updated_at"
+              ],
+              "allowed": [
+                {
+                  "process_status": [
+                    {
+                      "value": "待分拣"
+                    }
+                  ],
+                  "relevance": [
+                    {
+                      "value": null
+                    }
+                  ],
+                  "intent_grade": [
+                    {
+                      "value": null
+                    }
+                  ],
+                  "judgment_reason": [
+                    {
+                      "value": null
+                    }
+                  ],
+                  "judgment_config": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              ],
+              "allowed_changes": [
+                {
+                  "relevance": [
+                    {
+                      "value": "相关"
+                    }
+                  ],
+                  "intent_grade": [
+                    {
+                      "value": "A"
+                    },
+                    {
+                      "value": "B"
+                    },
+                    {
+                      "value": "C"
+                    }
+                  ]
+                },
+                {
+                  "relevance": [
+                    {
+                      "value": "不相关"
+                    }
+                  ],
+                  "intent_grade": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "related": {
+            "relation": "zenithjoy.leadgen_videos",
+            "fields": [
+              "video_id",
+              "video_url",
+              "title",
+              "transcript",
+              "judgment_status"
+            ],
+            "match": {
+              "line_key": {
+                "context": "line"
+              },
+              "video_url": {
+                "path": [
+                  "selected",
+                  "source_video_url"
+                ]
+              },
+              "title": {
+                "path": [
+                  "selected",
+                  "source_video"
+                ]
+              },
+              "judgment_status": {
+                "value": "matched"
+              },
+              "judgment_config.company_id": {
+                "context": "company_id"
+              },
+              "judgment_config.tenant_id": {
+                "context": "tenant_id"
+              }
+            }
+          },
+          "receipts": {
+            "material": {
+              "kind": "record_read",
+              "fields": {
+                "judgment_config.model_audit.input_sha256": "receipt_sha256",
+                "judgment_config.transcript_sha256": {
+                  "sha256": [
+                    "related",
+                    "transcript"
+                  ]
+                }
+              }
+            },
+            "company": {
+              "kind": "company_snapshot",
+              "fields": {
+                "judgment_config.policy_snapshot_sha256": "receipt_sha256"
+              }
+            }
+          },
+          "metadata": {
+            "context": {
+              "judgment_config.company_id": [
+                "resource",
+                "context",
+                "company_id"
+              ],
+              "judgment_config.tenant_id": [
+                "resource",
+                "context",
+                "tenant_id"
+              ],
+              "judgment_config.version": [
+                "resource",
+                "context",
+                "verification",
+                "policy_version"
+              ],
+              "judgment_config.policy_id": [
+                "resource",
+                "context",
+                "verification",
+                "policy_id"
+              ],
+              "judgment_config.run_id": [
+                "run_id"
+              ],
+              "judgment_config.model_audit.agent_identity.task_id": [
+                "action",
+                "task_id"
+              ],
+              "judgment_config.model_audit.agent_identity.run_id": [
+                "action",
+                "run_id"
+              ],
+              "judgment_config.model_audit.agent_identity.activity_key": [
+                "action",
+                "activity_key"
+              ],
+              "judgment_config.model_audit.agent_identity.action_id": [
+                "action",
+                "action_id"
+              ],
+              "judgment_config.model_audit.agent_identity.tool_action": [
+                "action",
+                "tool_action"
+              ]
+            },
+            "values": {
+              "judgment_config.scoring_mode": "single-evaluation-v1",
+              "judgment_config.scoring_decision_id": "8331c673-1113-4a04-a5dd-54ec76a916fe",
+              "judgment_config.model_audit.provider": "codex",
+              "judgment_config.model_audit.policy_reference_mode": "frozen-fields-v1"
+            },
+            "hashes": {
+              "judgment_config.model_audit.answer_sha256": [
+                "judgment_config",
+                "model_audit",
+                "policy_evidence"
+              ],
+              "judgment_config.score_sha256": [
+                "judgment_config"
+              ]
+            }
+          }
+        },
+        "mark_leads": {
+          "operations": [
+            "read",
+            "insert",
+            "update"
+          ],
+          "by_store": {
+            "comment": {
+              "operations": [
+                "read",
+                "update"
+              ],
+              "upstream": {
+                "task_map_input": [
+                  "scope",
+                  "source_tasks"
+                ],
+                "ids_input": [
+                  "scope",
+                  "comment_ids"
+                ],
+                "runs_input": [
+                  "scope",
+                  "sources"
+                ],
+                "workflow": "douyin_video_processing",
+                "activity": "collection",
+                "collection": "Comment",
+                "key": "id",
+                "output_scope": {
+                  "line_key": "line",
+                  "recipient_evidence.scope.company_id": "company_id",
+                  "recipient_evidence.scope.tenant_id": "tenant_id",
+                  "recipient_evidence.scope.policy_version": "verification.policy_version"
+                },
+                "row_bindings": {
+                  "line_key": "line",
+                  "recipient_evidence.scope.company_id": "company_id",
+                  "recipient_evidence.scope.tenant_id": "tenant_id",
+                  "recipient_evidence.scope.policy_version": "verification.policy_version"
+                },
+                "matching_fields": [
+                  "harvest_batch",
+                  "dedup_key",
+                  "profile_url",
+                  "douyin_id",
+                  {
+                    "output": "body",
+                    "row": "comment_body"
+                  },
+                  "recipient_evidence.original_sha256"
+                ]
+              },
+              "per_operation": {
+                "update": {
+                  "operations": [
+                    "update"
+                  ],
+                  "policy": {
+                    "relation": "zenithjoy.leadgen_comments",
+                    "scope": {
+                      "line_key": "line"
+                    },
+                    "key": [
+                      "id"
+                    ],
+                    "fields": [],
+                    "fixed_fields": {
+                      "process_status": {
+                        "value": "待分拣"
+                      }
+                    },
+                    "read_only_fields": [
+                      "harvest_batch",
+                      "dedup_key",
+                      "nickname",
+                      "douyin_id",
+                      "profile_url",
+                      "comment_body",
+                      "source_video",
+                      "source_video_url",
+                      "recipient_evidence",
+                      "relevance",
+                      "intent_grade",
+                      "judgment_reason",
+                      "judgment_config",
+                      "updated_at"
+                    ],
+                    "update": {
+                      "fields": [],
+                      "expected": [
+                        "harvest_batch",
+                        "dedup_key",
+                        "douyin_id",
+                        "profile_url",
+                        "comment_body",
+                        "source_video_url",
+                        "recipient_evidence",
+                        "relevance",
+                        "judgment_config",
+                        "process_status"
+                      ],
+                      "expected_context": {
+                        "judgment_config.run_id": {
+                          "context": "run_id"
+                        }
+                      },
+                      "set": {
+                        "process_status": {
+                          "value": "已分拣"
+                        }
+                      },
+                      "touch": [
+                        "updated_at"
+                      ],
+                      "allowed": [
+                        {
+                          "process_status": [
+                            {
+                              "value": "待分拣"
+                            }
+                          ],
+                          "relevance": [
+                            {
+                              "value": "不相关"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "upstream": {
+                    "task_map_input": [
+                      "scope",
+                      "source_tasks"
+                    ],
+                    "ids_input": [
+                      "scope",
+                      "comment_ids"
+                    ],
+                    "runs_input": [
+                      "scope",
+                      "sources"
+                    ],
+                    "workflow": "douyin_video_processing",
+                    "activity": "collection",
+                    "collection": "Comment",
+                    "key": "id",
+                    "output_scope": {
+                      "line_key": "line",
+                      "recipient_evidence.scope.company_id": "company_id",
+                      "recipient_evidence.scope.tenant_id": "tenant_id",
+                      "recipient_evidence.scope.policy_version": "verification.policy_version"
+                    },
+                    "row_bindings": {
+                      "line_key": "line",
+                      "recipient_evidence.scope.company_id": "company_id",
+                      "recipient_evidence.scope.tenant_id": "tenant_id",
+                      "recipient_evidence.scope.policy_version": "verification.policy_version"
+                    },
+                    "matching_fields": [
+                      "harvest_batch",
+                      "dedup_key",
+                      "profile_url",
+                      "douyin_id",
+                      {
+                        "output": "body",
+                        "row": "comment_body"
+                      },
+                      "recipient_evidence.original_sha256"
+                    ]
+                  }
+                }
+              },
+              "policy": {
+                "relation": "zenithjoy.leadgen_comments",
+                "scope": {
+                  "line_key": "line"
+                },
+                "key": [
+                  "id"
+                ],
+                "fields": [],
+                "read_only_fields": [
+                  "process_status",
+                  "harvest_batch",
+                  "dedup_key",
+                  "nickname",
+                  "douyin_id",
+                  "profile_url",
+                  "comment_body",
+                  "source_video",
+                  "source_video_url",
+                  "recipient_evidence",
+                  "relevance",
+                  "intent_grade",
+                  "judgment_reason",
+                  "judgment_config",
+                  "updated_at",
+                  "profile_ip",
+                  "region",
+                  "comment_time",
+                  "collected_at"
+                ]
+              }
+            },
+            "finalize": {
+              "operations": [
+                "update"
+              ],
+              "upstream": {
+                "task_map_input": [
+                  "scope",
+                  "source_tasks"
+                ],
+                "ids_input": [
+                  "scope",
+                  "comment_ids"
+                ],
+                "runs_input": [
+                  "scope",
+                  "sources"
+                ],
+                "workflow": "douyin_video_processing",
+                "activity": "collection",
+                "collection": "Comment",
+                "key": "id",
+                "output_scope": {
+                  "line_key": "line",
+                  "recipient_evidence.scope.company_id": "company_id",
+                  "recipient_evidence.scope.tenant_id": "tenant_id",
+                  "recipient_evidence.scope.policy_version": "verification.policy_version"
+                },
+                "row_bindings": {
+                  "line_key": "line",
+                  "recipient_evidence.scope.company_id": "company_id",
+                  "recipient_evidence.scope.tenant_id": "tenant_id",
+                  "recipient_evidence.scope.policy_version": "verification.policy_version"
+                },
+                "matching_fields": [
+                  "harvest_batch",
+                  "dedup_key",
+                  "profile_url",
+                  "douyin_id",
+                  {
+                    "output": "body",
+                    "row": "comment_body"
+                  },
+                  "recipient_evidence.original_sha256"
+                ]
+              },
+              "policy": {
+                "relation": "zenithjoy.leadgen_comments",
+                "scope": {
+                  "line_key": "line"
+                },
+                "key": [
+                  "id"
+                ],
+                "fields": [],
+                "fixed_fields": {
+                  "process_status": {
+                    "value": "待分拣"
+                  }
+                },
+                "read_only_fields": [
+                  "harvest_batch",
+                  "dedup_key",
+                  "nickname",
+                  "douyin_id",
+                  "profile_url",
+                  "comment_body",
+                  "source_video",
+                  "source_video_url",
+                  "recipient_evidence",
+                  "relevance",
+                  "intent_grade",
+                  "judgment_reason",
+                  "judgment_config",
+                  "updated_at"
+                ],
+                "update": {
+                  "fields": [],
+                  "expected": [
+                    "harvest_batch",
+                    "dedup_key",
+                    "douyin_id",
+                    "profile_url",
+                    "comment_body",
+                    "source_video_url",
+                    "recipient_evidence",
+                    "relevance",
+                    "judgment_config",
+                    "process_status"
+                  ],
+                  "expected_context": {
+                    "judgment_config.run_id": {
+                      "context": "run_id"
+                    }
+                  },
+                  "set": {
+                    "process_status": {
+                      "value": "已分拣"
+                    }
+                  },
+                  "touch": [
+                    "updated_at"
+                  ],
+                  "allowed": [
+                    {
+                      "process_status": [
+                        {
+                          "value": "待分拣"
+                        }
+                      ],
+                      "relevance": [
+                        {
+                          "value": "相关"
+                        }
+                      ]
+                    }
+                  ],
+                  "prerequisite": {
+                    "relation": "zenithjoy.leadgen_bridge_outbox",
+                    "match": {
+                      "line_key": {
+                        "context": "line"
+                      },
+                      "comment_id": {
+                        "path": [
+                          "selected",
+                          "id"
+                        ]
+                      },
+                      "run_tag": {
+                        "context": "run_id"
+                      },
+                      "state": {
+                        "one_of": [
+                          {
+                            "value": "confirmed"
+                          },
+                          {
+                            "value": "protected"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "lead": {
+              "operations": [
+                "insert"
+              ],
+              "policy": {
+                "relation": "zenithjoy.leadgen_leads",
+                "scope": {
+                  "line_key": "line"
+                },
+                "key": [
+                  "nickname"
+                ],
+                "fields": [
+                  "douyin_id",
+                  "profile_url",
+                  "comment_body",
+                  "source_video",
+                  "ai_judgment_reason"
+                ],
+                "read_only_fields": [
+                  "id"
+                ],
+                "reuse": {
+                  "match": {
+                    "line_key": {
+                      "context": "line"
+                    },
+                    "douyin_id": {
+                      "path": [
+                        "proposed",
+                        "douyin_id"
+                      ]
+                    }
+                  }
+                },
+                "prerequisite": {
+                  "relation": "zenithjoy.leadgen_comments",
+                  "match": {
+                    "line_key": {
+                      "context": "line"
+                    },
+                    "id": {
+                      "path": [
+                        "scope",
+                        "comment_ids",
+                        "0"
+                      ]
+                    },
+                    "judgment_config.run_id": {
+                      "context": "run_id"
+                    },
+                    "relevance": {
+                      "value": "相关"
+                    },
+                    "process_status": {
+                      "value": "待分拣"
+                    },
+                    "douyin_id": {
+                      "path": [
+                        "proposed",
+                        "douyin_id"
+                      ]
+                    },
+                    "nickname": {
+                      "path": [
+                        "proposed",
+                        "nickname"
+                      ]
+                    },
+                    "profile_url": {
+                      "path": [
+                        "proposed",
+                        "profile_url"
+                      ]
+                    },
+                    "comment_body": {
+                      "path": [
+                        "proposed",
+                        "comment_body"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "outbox": {
+              "operations": [
+                "insert"
+              ],
+              "policy": {
+                "relation": "zenithjoy.leadgen_bridge_outbox",
+                "scope": {
+                  "line_key": "line"
+                },
+                "key": [
+                  "comment_id"
+                ],
+                "fields": [
+                  "lead_id",
+                  "payload",
+                  "payload_sha256"
+                ],
+                "fixed_fields": {
+                  "run_tag": {
+                    "context": "run_id"
+                  },
+                  "qualification_status": {
+                    "value": "passed"
+                  }
+                },
+                "read_only_fields": [
+                  "id",
+                  "state",
+                  "feishu_record_id"
+                ],
+                "prerequisite": [
+                  {
+                    "relation": "zenithjoy.leadgen_comments",
+                    "match": {
+                      "line_key": {
+                        "context": "line"
+                      },
+                      "id": {
+                        "path": [
+                          "scope",
+                          "comment_ids",
+                          "0"
+                        ]
+                      },
+                      "judgment_config.run_id": {
+                        "context": "run_id"
+                      },
+                      "relevance": {
+                        "value": "相关"
+                      },
+                      "process_status": {
+                        "value": "待分拣"
+                      },
+                      "douyin_id": {
+                        "path": [
+                          "proposed",
+                          "payload",
+                          "target_douyin_id"
+                        ]
+                      },
+                      "nickname": {
+                        "path": [
+                          "proposed",
+                          "payload",
+                          "nickname"
+                        ]
+                      },
+                      "profile_url": {
+                        "path": [
+                          "proposed",
+                          "payload",
+                          "profile_url"
+                        ]
+                      },
+                      "comment_body": {
+                        "path": [
+                          "proposed",
+                          "payload",
+                          "comment_body"
+                        ]
+                      },
+                      "source_video_url": {
+                        "path": [
+                          "proposed",
+                          "payload",
+                          "source_video_url"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "relation": "zenithjoy.leadgen_leads",
+                    "match": {
+                      "line_key": {
+                        "context": "line"
+                      },
+                      "id": {
+                        "path": [
+                          "proposed",
+                          "lead_id"
+                        ]
+                      },
+                      "douyin_id": {
+                        "path": [
+                          "proposed",
+                          "payload",
+                          "target_douyin_id"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "metadata": {
+                "context": {
+                  "comment_id": [
+                    "business",
+                    "scope",
+                    "comment_ids",
+                    "0"
+                  ],
+                  "payload.comment_id": [
+                    "business",
+                    "scope",
+                    "comment_ids",
+                    "0"
+                  ],
+                  "payload.run": [
+                    "run_id"
+                  ],
+                  "payload.scoring_run": [
+                    "run_id"
+                  ],
+                  "payload.line_key": [
+                    "resource",
+                    "context",
+                    "line"
+                  ],
+                  "payload.qualification.company_id": [
+                    "resource",
+                    "context",
+                    "company_id"
+                  ],
+                  "payload.qualification.tenant_id": [
+                    "resource",
+                    "context",
+                    "tenant_id"
+                  ],
+                  "payload.qualification.company_version": [
+                    "resource",
+                    "context",
+                    "verification",
+                    "policy_version"
+                  ],
+                  "payload.qualification.policy_id": [
+                    "resource",
+                    "context",
+                    "verification",
+                    "policy_id"
+                  ]
+                },
+                "record": {
+                  "payload.lead_id": [
+                    "lead_id"
+                  ]
+                },
+                "values": {
+                  "payload.qualification.status": "passed",
+                  "payload.version": 1
+                },
+                "canonical_hashes": {
+                  "payload_sha256": [
+                    "payload"
+                  ]
+                }
+              }
+            }
+          },
+          "delivery": {
+            "key": {
+              "comment_id": [
+                "business",
+                "scope",
+                "comment_ids",
+                "0"
+              ]
+            },
+            "policy": {
+              "relation": "zenithjoy.leadgen_bridge_outbox",
+              "scope": {
+                "line_key": "line"
+              },
+              "key": [
+                "comment_id"
+              ],
+              "fields": [
+                "state",
+                "fields",
+                "fields_sha256",
+                "feishu_record_id",
+                "attempted_at"
+              ],
+              "read_only_fields": [
+                "id",
+                "run_tag",
+                "payload",
+                "payload_sha256",
+                "qualification_status",
+                "updated_at"
+              ],
+              "update": {
+                "fields": [
+                  "state",
+                  "fields",
+                  "fields_sha256",
+                  "feishu_record_id",
+                  "attempted_at"
+                ],
+                "expected": [
+                  "state",
+                  "fields",
+                  "fields_sha256",
+                  "feishu_record_id",
+                  "attempted_at",
+                  "run_tag",
+                  "payload_sha256"
+                ],
+                "touch": [
+                  "updated_at"
+                ],
+                "allowed": [
+                  {
+                    "state": [
+                      {
+                        "value": "pending"
+                      },
+                      {
+                        "value": "attempted"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "allowed_fields": [
+              "IP属地",
+              "留言时间",
+              "业务线",
+              "关键词层级",
+              "搜索意图",
+              "目标人群",
+              "AI判断理由",
+              "采集时间",
+              "来源视频"
+            ],
+            "bound_fields": {
+              "抖音获客-线索表": [
+                "nickname"
+              ],
+              "抖音昵称": [
+                "nickname"
+              ],
+              "抖音号": [
+                "target_douyin_id"
+              ],
+              "主页链接": [
+                "profile_url"
+              ],
+              "原始评论": [
+                "comment_body"
+              ],
+              "评论作品视频链接": [
+                "source_video_url"
+              ]
+            },
+            "fixed_fields": {
+              "状态": "待触达",
+              "发送状态": "未发送",
+              "搜索账号": "池转入(自动判定)"
+            },
+            "recipient_field": "抖音号",
+            "marker": {
+              "field": "合规核验状态",
+              "prefix": "[103 bridge:",
+              "suffix": "]"
+            },
+            "id_field": "feishu_record_id",
+            "attempt_field": "attempted_at"
+          }
+        }
       }
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "8144f6ed0355e165a913055ed32a21e1f968366c"
+      "revision": "8019792fc24a18363855864b6eddee91ec788bc6"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -1390,10 +2411,11 @@
         "entry": "services/phone-adb-controller/registered-activity/invoke.mjs",
         "kinds": [
           "company_snapshot",
-          "lead_dispatch",
-          "lead_mark",
-          "score_input",
-          "score_submit"
+          "outbox_deliver",
+          "outbox_fields",
+          "record_insert",
+          "record_read",
+          "record_update"
         ],
         "timeout_ms": 420000,
         "response_paths": [
@@ -1405,8 +2427,8 @@
           "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md",
           "capability_kinds": [
             "company_snapshot",
-            "score_input",
-            "score_submit"
+            "record_read",
+            "record_update"
           ],
           "evidence_kinds": [
             "pg.rows",
@@ -1440,9 +2462,11 @@
         "mark_leads": {
           "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md",
           "capability_kinds": [
-            "score_input",
-            "lead_mark",
-            "lead_dispatch"
+            "record_read",
+            "record_insert",
+            "record_update",
+            "outbox_fields",
+            "outbox_deliver"
           ],
           "evidence_kinds": [
             "pg.rows",
@@ -1479,38 +2503,21 @@
     "files": {
       "services/phone-adb-controller/activity-host-pg.mjs": "bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79",
       "services/phone-adb-controller/adb-shell-v2-protocol.mjs": "1e8b07c7ad2d009e9ad0c302a4d3e3443507bbf986a91184d9898d7e240f6400",
+      "services/phone-adb-controller/brain-authority-get.mjs": "d4f49f28a1dedd81560fc13fb292b22ab617d194a1e681785724762429a63b75",
       "services/phone-adb-controller/commander-owner-lock.mjs": "89f9f755966013bae18e7a8df98fae1550dce109c2a9b0b19473f9d3bb6b76aa",
-      "services/phone-adb-controller/comment-compose-rows.py": "491dd858a9bd7f8eb3a4dde7b809e4d9d204264979e01b361c805918b6f04a9f",
       "services/phone-adb-controller/company-config-lib.js": "e1b62c57b660d8381db8283c6683ef28b56515d68cf638bb39d7aa506cef36ab",
       "services/phone-adb-controller/device-epoch-fence-reference.mjs": "70a78b1ff89861f9a46afb293811876f6e601e2ccf1980d96904714f8352d462",
       "services/phone-adb-controller/device-epoch-fence-transport.mjs": "dbf8949eef87e0b7c18de76d7004081a255fd7b9400747ba49b482f4a389a422",
       "services/phone-adb-controller/epoch-admission-diagnostic.mjs": "7e8eff62cb2f02ef6bf0e821f8e68c792abf938ff6b0382bb879a33144e189ae",
-      "services/phone-adb-controller/judge-comment.js": "bb2e0c716756cd3d475320eb5baf2dae731a04ff50d58ee4c1f5c5e6ff97039b",
-      "services/phone-adb-controller/judge-jev.js": "62794bd7856bfbb8be8a32e1d66fd42756c4760aa57a49d16caca98b5f6f85bd",
-      "services/phone-adb-controller/judge-recipient.js": "b61607364045a7b591c8a7213d5c149867131397a6f0845d67c2fcd866345675",
-      "services/phone-adb-controller/judge-video-lib.js": "c7be591caea4ab3c7e60ccb4bfcfece1be99c3540e712e4754a007c8fa8c5674",
-      "services/phone-adb-controller/judge-video.js": "4f9ebf7e0dbd6cf6bdf13fbc27aca80b53f1321dbbd484c6c22ed622daee8bde",
-      "services/phone-adb-controller/lead-fields-lib.js": "22d9c8d15e9e024e4110ede58e7c134762b873c14db3a08c6031ab16e1499f5a",
-      "services/phone-adb-controller/lead-record-outbox.js": "de26f1f1e258c50f15bac0c617c13c72313ff8c0d8abf4ca4791da956ea059fb",
-      "services/phone-adb-controller/leadgen-agent-score.js": "e3c42443377f79641dd61fb646eec17b9e33a27c7acadc91ed0b5d8021fbb06f",
-      "services/phone-adb-controller/leadgen-committed-partial.js": "1940174a8c4c0066a8f8dc4c5c1b952288bdbd1133b6fc58fa830470e7ae779a",
-      "services/phone-adb-controller/leadgen-db-connect.js": "b5ebc89348519c8f6b1446444c18736db8ba48f57c40444c44fdd1ad142f088b",
-      "services/phone-adb-controller/leadgen-db-lib.js": "b9e6a561c298733c64b717940751141048567ebd1261c41dec3c5ed2b64c8251",
-      "services/phone-adb-controller/leadgen-frozen-policy-evidence.js": "58dd38ccb9dd784348de253790887a26ccef62e7b740f822938aae495e4fe2a7",
-      "services/phone-adb-controller/leadgen-policy-review.js": "6addf59c9cd7bd4ebe1cb78d59a6558311e22f2b8a53c071323f8ff3abf00b8a",
-      "services/phone-adb-controller/leadgen-score-context.js": "8afb16c6254567497e04d74516a71796255f69e3e9a0dd431df26c09a6a575b5",
       "services/phone-adb-controller/line-routes.js": "417a41a1b6ad29837b1ae8499278b608f86aa37642da903b3d0756b092d9ac01",
-      "services/phone-adb-controller/next-outreach-lib.js": "1f513c5a59f45977fef5363c60d32b330a150fb1350db97c91d722848686f747",
-      "services/phone-adb-controller/nickname-match-lib.js": "3306d98086e144838470070c74437206a8f82ba4e729bf2a0c876dbca7bbe4a7",
       "services/phone-adb-controller/order-record-client.js": "aaff979ea658fed47aaff30028d6d4d7e71c8448779f2e5056ff557610b91460",
-      "services/phone-adb-controller/outreach-order-lock.py": "9abc5309186e4f1e1013e85ab4d1e489dadbee2a26374c829ee1b500c694a20e",
       "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
       "services/phone-adb-controller/preflight-pg-dependencies.mjs": "d9c101fe49b159447d77099dcc2d746d251d53943c174f73e12ca25608110f11",
       "services/phone-adb-controller/preflight-pg-lock.json": "8c32bcc3e4ad614b4ccec2969078ba3e6bd3dfc2a597a698365a3234de698c41",
-      "services/phone-adb-controller/queued-recipient-evidence.js": "f7b383c38def0daf7a0076d2ba760657442717d69fd36f995ca9091653bf7b0a",
       "services/phone-adb-controller/registered-activity/activity-output.mjs": "914945c5ac2b803a3b9f19eb39607a024c270f4b36bcdb306d8956bb5d8d697a",
       "services/phone-adb-controller/registered-activity/adapter.mjs": "b676710f17b40d2a53818d8d9c064cedcf2e92cbf9b4ad5216caeb31e7b45ea7",
-      "services/phone-adb-controller/registered-activity/binding.mjs": "abdcc366d210fd6b179c770324e8cc4d75fefa0250fb434995badf0da2447cdc",
+      "services/phone-adb-controller/registered-activity/binding.mjs": "d739fb0887418a0700ff4f08d75fd7fe1378371695eb63544b37bde2558c02ba",
+      "services/phone-adb-controller/registered-activity/brain-read.mjs": "2ad2994442b1d9b4fa5e557b5bcace8d057a2d2535fc3597763af415958a5ee2",
       "services/phone-adb-controller/registered-activity/business-facts.mjs": "e3acfd8aa35ae6513bced8faa05039e271e0662fb9c92f302627e9e3c45bc56f",
       "services/phone-adb-controller/registered-activity/business-scope.mjs": "7abee24421776a4d05aedca804cd2b7b274e7b1a90c871a7ae9b20544d3628fd",
       "services/phone-adb-controller/registered-activity/company-tools.mjs": "67a08592ae651964468aef5d2db1df8df6124e031c13b31eae1bb65971f33740",
@@ -1519,16 +2526,20 @@
       "services/phone-adb-controller/registered-activity/field-projection.mjs": "12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9",
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/order-record-access.mjs": "4ad15e3a5bc6f28f24a8c468c83dded80b113ce275584c83d6aef999544316eb",
-      "services/phone-adb-controller/registered-activity/run-facts.mjs": "e6af86ab72fad22915f0e1656f8f4b9cae62a21c68bfbe8d1ca67ea5fe9bd103",
-      "services/phone-adb-controller/registered-activity/scoring-data.mjs": "5dde07bde4b8b8092f106858855bd07ca26d86c23826f05c5958d7ef6dc2e96a",
-      "services/phone-adb-controller/registered-activity/scoring-tools.mjs": "ab0850f7cb7fa91fe2b47d40ace3c09511c2fa98041470e78a372cbd817c686d",
-      "services/phone-adb-controller/registered-activity/tools.txt": "f323584fc782d7b7617d60d58ed244704f3d7988d02ca638cd6fc0b4b0e15942",
+      "services/phone-adb-controller/registered-activity/outbox-delivery-tools.mjs": "779cd3b627d2370e9fa86a517af51762a1e079e679dca322791f54203c2a1328",
+      "services/phone-adb-controller/registered-activity/outbox-delivery.mjs": "07fdb7656753fadae8007b7f43660ea75c678a872bf61dba496b9cfeac8bbd34",
+      "services/phone-adb-controller/registered-activity/record-evidence.mjs": "07f3eb25a1dc552f41122d98388e9ad628f9b17408f6dd3298a56cb4bfcf387d",
+      "services/phone-adb-controller/registered-activity/record-receipts.mjs": "a997476362bdbd015f37e3f03e988de035fe94edbf69b9ab3506936970124d48",
+      "services/phone-adb-controller/registered-activity/record-store-tools.mjs": "d2c5e39e9d96fe21546455b07e1b9ba4b578f1674ac2e17b0cf25a66c3bb75dd",
+      "services/phone-adb-controller/registered-activity/run-facts.mjs": "7973e0aa39e3d1fcfc041cd5c58be2f09fb966de398cd24952e5110e7b68356c",
+      "services/phone-adb-controller/registered-activity/scoped-record-store.mjs": "048a558ed862b635272140197ec86a0239d1ee4238a5acc982b22d2019a21ba8",
+      "services/phone-adb-controller/registered-activity/tools.txt": "7720fae6c1a474f5fe6687a99e358b5717589ae2c7f192933726e98c3968f55b",
+      "services/phone-adb-controller/registered-activity/upstream-record.mjs": "a22e5af40a1eeff15b56db3b16c197ed01a1f69a21f4b1c055af9680cd19431d",
+      "services/phone-adb-controller/registered-activity/verified-workflow-delivery.mjs": "be2ee362ee550d413403fbdd6a6edfddf51f4cd281beed28afcc9e647fe6629b",
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "bafe50948425365b249d89a896eeacab472379a45053ba2460e5432537e8cf8e",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "8c1f136396b14c5b68d9c5f228c336c2e70572fdc13ca0669427c0e5ab363947",
-      "services/phone-adb-controller/transcribe-qwen-audio.js": "abb1d3b54987ddbaab6dfa0eda4ede89c10df1d6764cf043aa20e945f5103be7",
-      "services/phone-adb-controller/visual-recipient-proof.js": "058e560db769dc0babab582f1e6c1bf2f6278a4755e91c7949520b2371ced73a"
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "055936bf9f45bed96d459324c37e7890cff2ea6d75e887e23e2032e165e111fe",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "31af2456fd705519afedec778a842b77ae0ef5a7602869d4f7e505b736135ecd"
     }
   }
 }

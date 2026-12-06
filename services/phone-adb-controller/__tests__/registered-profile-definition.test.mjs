@@ -34,7 +34,7 @@ test('无业务分支也能为新注册的仓库流程构建单 Activity 方法�
   assert.deepEqual(spec.context_keys, ['shelf']);
   assert.equal(spec.skill, 'inventory/SKILL.md');
   const mutated = structuredClone(doc);
-  mutated.profile.skill_runtime.activities.count_items.capability_kinds.push('stock_read');
+  mutated.profile.skill_runtime.activities.count_items.capability_kinds = [...spec.capability_kinds, 'stock_read'];
   assert.throws(() => verifyRegisteredProfile(mutated, options), /REGISTERED_PROFILE_SCOPE/);
 });
 

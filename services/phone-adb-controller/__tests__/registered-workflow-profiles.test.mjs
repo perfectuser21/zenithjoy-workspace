@@ -135,7 +135,8 @@ for (const [index, name] of names.entries()) {
       assert.ok(profile.files[spec.skill], key);
       assert.equal(contract.activities[i].runtime.entry, adapter);
       assert.equal(activity.runtime.entry, adapter);
-      assert.deepEqual(spec.capability_kinds, activity.required_host_tools);
+      const excluded = source.implementation.foundation_registration.activities[key].omit_host_tools ?? [];
+      assert.deepEqual(spec.capability_kinds, activity.required_host_tools.filter(tool => !excluded.includes(tool)));
     }
     assert.ok(!Object.keys(profile.files).some(path =>
       /leadgen-foundation\/(adapter|assembly|worker)\.mjs$|\/(activity-commander\.mjs|leadgen-queue\.js|leadgen-workflow\.mjs)$/.test(path)));

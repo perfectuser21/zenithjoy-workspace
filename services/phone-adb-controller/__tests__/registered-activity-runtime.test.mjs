@@ -319,7 +319,7 @@ test('本轮身份事实只来自原 manifest，按当前 Activity 字段范围�
 });
 test('宿主回执索引核对本轮动作绑定和终态原始输出，不接收跨 Activity 指定路径',async t=>{
   const {options,activity}=await fixture(t),{profile,run}=options;
-  const {readFact:readRun}=await import('../registered-activity/run-facts.mjs');
+  const {readFact:readRun,readOwnedToolOutput}=await import('../registered-activity/run-facts.mjs');
   profile.skill_runtime.control_dir='control';
   const binding={run_directory:path.dirname(profile.cwd),kernel_run:run,task_id:run.task_id,run_id:run.run_id};
   fs.writeFileSync(path.join(binding.run_directory,'manifest.json'),JSON.stringify({profile,run}),{mode:0o600});
@@ -337,7 +337,14 @@ test('宿主回执索引核对本轮动作绑定和终态原始输出，不接�
   const {facts}=await readRun(call);
   assert.deepEqual(facts.receipts.map(row=>[row.kind,row.action_name,row.exit_code,row.path]),[['station_observe','sample',0,path.relative(profile.cwd,receipt)]]);
   assert.deepEqual((await readRun({...call,activityKey:'send_forecast'})).facts.receipts,[]);
+  assert.equal(typeof readOwnedToolOutput,'function');
+  const source={...call,identity,actionName:'sample',kind:'station_observe'};
+  assert.deepEqual(readOwnedToolOutput(source).result,{sample:'result'});
+  assert.throws(()=>readOwnedToolOutput({...source,kind:'other'}),/fact_receipt_kind/);
+  assert.throws(()=>readOwnedToolOutput({...source,activityKey:'send_forecast'}),/fact_scope|fact_receipt_scope/);
+  assert.throws(()=>readOwnedToolOutput({...source,actionName:'../sample'}),/fact_receipt_scope/);
   fs.appendFileSync(receipt+'.stdout',' ');
+  assert.throws(()=>readOwnedToolOutput(source),/fact_receipt_drift/);
   await assert.rejects(readRun(call),/fact_receipt_drift/);
 });
 

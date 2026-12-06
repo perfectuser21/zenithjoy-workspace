@@ -13017,6 +13017,42 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "核对同一正式派单的归属、版本、资源绑定、期限和按活动授权的读回字段"
 
+  - id: phone-pure-skill-workflow
+    path: services/phone-adb-controller/__tests__/pure-skill-workflow.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证四条工作流的独立活动技能和通用工具边界"
+
+  - id: phone-outbox-delivery
+    path: services/phone-adb-controller/__tests__/outbox-delivery.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证受限配送、重复保护和外部原单读回"
+
+  - id: phone-registered-link-resolution
+    path: services/phone-adb-controller/__tests__/registered-link-resolution.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证作品短链接的范围和跳转证据"
+
+  - id: phone-scoped-record-store
+    path: services/phone-adb-controller/__tests__/scoped-record-store.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证记录操作的来源、租约和实际字段范围"
+
   - id: phone-registered-activity-runtime
     path: services/phone-adb-controller/__tests__/registered-activity-runtime.test.mjs
     type: integration

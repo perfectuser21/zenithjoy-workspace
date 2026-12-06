@@ -83,7 +83,9 @@ export async function admitVisualClaim(binding,observation,activityKey){
  const kernel=await import(pathToFileURL(path.join(manifest.profile.runtimeRoot,'scripts/commander-workflow/host.mjs')));
  const loaded=kernel.loadCommanderManifest(manifestPath),activity=loaded.profile.skill_runtime.activities[name(activityKey)];
  need(loaded.revision===row.verifier.runtime_revision&&activity.checker.mode==='agent'&&
-  ['visual_observe','phone_screenshot','order_claim','order_prepare','outward_send_once'].every(k=>activity.capability_kinds.includes(k)),'CAPABILITY');
+  ['visual_observe','phone_screenshot','order_claim','order_prepare'].every(k=>activity.capability_kinds.includes(k)) &&
+  (activity.capability_kinds.includes('outward_send_once') ||
+    ['phone_guarded_navigate','phone_guarded_send'].every(k=>activity.capability_kinds.includes(k))),'CAPABILITY');
  const {withPhoneSession}=await import('../registered-phone-tools.mjs');
  await withPhoneSession(binding,async host=>{
   need(await host.controller(['visual-input-available'])==='visual_input=available','INPUT_UNAVAILABLE');
