@@ -156,6 +156,8 @@ test('本轮身份事实只来自原 manifest，按当前 Activity 字段范围�
   const response=await readRun(call);
   assert.deepEqual(response.facts.business,{city:'西安'});
   assert.equal(response.facts.workflow,'weather');
+  assert.equal(response.facts.deadline_ms,options.run.deadline_ms);
+  assert.equal(response.facts.binding_key,'station');
   await assert.rejects(readRun({...call,args:{task_id:'elsewhere'}}),/fact_scope/);
 });
 test('宿主回执索引核对本轮动作绑定和终态原始输出，不接收跨 Activity 指定路径',async t=>{
