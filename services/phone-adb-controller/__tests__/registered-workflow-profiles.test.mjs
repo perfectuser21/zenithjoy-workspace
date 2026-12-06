@@ -48,6 +48,31 @@ test('四个正式包的每个 Activity 均可由严格的交付校验器编译�
   assert.deepEqual(issues, []);
 });
 
+test('评论与公司取证声明使用业务库返回的字段，单笔批准只开放给触达预检', () => {
+  const processing = documents.douyin_video_processing;
+  const outreach = documents.douyin_lead_outreach;
+  const facts = (workflow, activity) => workflow.activities.find(slot => slot.key === activity).delivery.report.facts;
+  for (const [workflow, key] of [[processing, 'dedup'], [outreach, 'preflight'], [outreach, 'send_dm']]) {
+    const fields = facts(workflow, key).company.args.fields;
+    assert.ok(fields.some(field => field.startsWith('rows.runtime_config.platform_accounts')), key);
+    assert.ok(fields.every(field => !field.startsWith('rows.version_snapshot.')), key);
+  }
+  const commentFields = facts(processing, 'collection').comments.args.fields;
+  for (const field of ['rows.comment_body', 'rows.source_video_url', 'rows.recipient_evidence']) {
+    assert.ok(commentFields.includes(field), field);
+  }
+  assert.ok(!commentFields.includes('rows.body') && !commentFields.includes('rows.video_id'));
+  for (const activity of outreach.activities) {
+    const grant = outreach.implementation.foundation_registration.activities[activity.key];
+    const preflight = activity.key === 'preflight';
+    assert.equal(activity.required_host_tools.includes('outreach_preflight_read'), preflight);
+    for (const fact of ['outreach.risk', 'outreach.approval']) {
+      assert.equal(grant.evidence_kinds.includes(fact), preflight);
+      if (preflight) assert.ok(Object.values(facts(outreach, 'preflight')).some(ref => ref.operation === fact));
+    }
+  }
+});
+
 for (const [index, name] of names.entries()) {
   test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', () => {
     const source = documents[name];
