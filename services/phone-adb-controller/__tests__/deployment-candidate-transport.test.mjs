@@ -18,6 +18,29 @@ test('候选依赖真实安装与两端SSRI文件观测，既有包篡改后不�
  writeFileSync(path,'throw Error("UNTRUSTED_DEPENDENCY_MUST_NOT_EXECUTE")');const count=f.calls().length,posts=readFileSync(join(f.top,'brain.jsonl'),'utf8');
  assert.equal(f.run('recover').ok,false);assert.equal(f.calls().slice(count).some(c=>c.archive||c.collect||c.manifest),false);assert.equal(readFileSync(join(f.top,'brain.jsonl'),'utf8'),posts);
 });
+test('候选按冻结的 Git 版安装 PG，并在双机清单中读回真实归档来源',t=>{
+ const f=transportFixture(t,{preflightPg:true});
+ const historical=f.revision;
+ f.put(f.source,'fixture-release.txt','new release');
+ f.revision=f.commit(f.source);
+ f.plan.environment='staging:'+f.revision;
+ for(const release of Object.values(f.plan.releases)){
+  release.environment=f.plan.environment;
+  release.payload.components.push({kind:'repo',repo:'perfectuser21/zenithjoy-workspace',revision:f.revision});
+  release.payload.activities[0].payload.implementation_bindings[0].purpose='foundation_host';
+ }
+ const result=f.run('normal');assert.equal(result.ok,true,JSON.stringify(result));
+ for(const host of ['mmv','xian-m4']){
+  const root=join(f.top,'remote-'+host,'.local/share/zenithjoy/phone-candidates',f.revision,'runtime');
+  const manifest=JSON.parse(readFileSync(join(root,'deployment-manifest.json')));
+  const entries=manifest.files.filter(row=>row.path==='services/phone-adb-controller/preflight-pg-lock.json');
+  assert.equal(entries.length,2);
+  const frozen=entries.find(row=>row.source_revision===historical);
+  assert.equal(frozen.content_sha256,manifest.dependencies.preflight_pg.lock_sha256);
+  assert.equal(manifest.dependencies.preflight_pg.source_commit,f.revision);
+ }
+});
+
 test('远端已提交而本地运输失败：同SHA重试不重传，仍真实逐字节采集和ACK',t=>{
  const f=transportFixture(t),first=f.run('lose-once');
  assert.equal(first.ok,false,JSON.stringify(first));assert.match(first.error,/ssh/i);
