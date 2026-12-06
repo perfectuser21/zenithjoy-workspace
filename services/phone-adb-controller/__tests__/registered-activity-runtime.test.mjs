@@ -340,3 +340,95 @@ test('宿主回执索引核对本轮动作绑定和终态原始输出，不接�
   fs.appendFileSync(receipt+'.stdout',' ');
   await assert.rejects(readRun(call),/fact_receipt_drift/);
 });
+
+test('交接仅用同动作归档的业务原件，原 Checker 实例仍用于结束验收和恢复',async t=>{
+  const {options,activity}=await fixture(t),{profile,run}=options;
+  const {cwd,runtimeRoot}=profile;
+  profile.skill_runtime.control_dir='control';
+  run.definition_sha256='1'.repeat(64);
+  const delivery={schema:{type:'object'}};
+  activity.acceptance.document.delivery=delivery;
+  // 该替身刻意执行生产 consumeCheck 的对象身份与结果摘要约束。
+  fs.writeFileSync(path.join(runtimeRoot,'scripts/commander-workflow/skill-adapter.mjs'),`
+import fs from 'node:fs';
+import path from 'node:path';
+export const registeredActivityProtocol=1;
+export function createRuntime({profile}){
+ let raw, snapshot;
+ const native=()=>{raw=JSON.parse(fs.readFileSync(path.join(profile.cwd,'kernel-result.json'),'utf8'));snapshot=JSON.stringify(raw);return raw;};
+ return {
+  executeActivity:async()=>native(),
+  inspectActivity:async(_a,_input,{identity})=>({state:'completed',identity,execution_stopped:true,result:native()}),
+  checkActivity:async(_a,result,{phase})=>{
+   if(phase==='end'&&(result!==raw||JSON.stringify(result)!==snapshot))throw Error('checker_admission_unbound');
+   return {verdict:'pass'};
+  }
+ };
+}`);
+  const packageSrc=path.join(runtimeRoot,'src/orchestrator');
+  fs.mkdirSync(packageSrc,{recursive:true});
+  fs.writeFileSync(path.join(packageSrc,'commander-decision.js'),`
+import {createHash} from 'node:crypto';
+const canonical=(_key,value)=>value!==null&&typeof value==='object'&&!Array.isArray(value)?
+  Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value;
+export const digest=value=>createHash('sha256').update(JSON.stringify(value,canonical)).digest('hex');
+`);
+  const {digest:canonicalDigest}=await import(path.join(packageSrc,'commander-decision.js'));
+  const actionId='a'.repeat(64);
+  const identity={task_id:run.task_id,run_id:run.run_id,activity_key:key,definition_sha256:run.definition_sha256,
+    action_id:actionId,input_sha256:'2'.repeat(64)};
+  const dir=path.join(cwd,'control',run.run_id,'actions',actionId);
+  fs.mkdirSync(path.join(dir,'handoff'),{recursive:true,mode:0o700});
+  const sourceEvidence={run:{identity:'registered-evidence/run/identity.json'}};
+  const write=(file,value)=>fs.writeFileSync(file,JSON.stringify(value),{mode:0o600});
+  function deliver(outputs,verified,{manifestIdentity=identity,archiveDigest,proposalEvidence=sourceEvidence}={}){
+    write(path.join(dir,'proposal.json'),{outputs,evidence:proposalEvidence});
+    write(path.join(dir,'handoff/manifest.json'),{
+      format:'activity-handoff/v1',identity:manifestIdentity,
+      binding_sha256:archiveDigest??canonicalDigest({identity,delivery,payload:{outputs,evidence:proposalEvidence}}),
+      outputs,evidence:{run:{identity:{source:sourceEvidence.run.identity}}}
+    });
+    write(path.join(cwd,'kernel-result.json'),{schema_version:1,status:'completed',run_tag:run.run_id,outputs:verified,
+      evidence:[],metrics:{},execution_stopped:true});
+  }
+  const runtime=await createRuntime(options);
+  const input={action_id:actionId,run_tag:run.run_id};
+  const runNative=()=>runtime.executeActivity(activity,input,{identity});
+  const verify=result=>runtime.checkActivity(activity,result,{phase:'end',input});
+  const business={Account:{logged_in:true},Device:{online:true},Run:{status:'ready'}};
+  deliver(business,{outputs:business,evidence:sourceEvidence});
+  const result=await runNative();
+  assert.deepEqual(result.outputs,business);
+  assert.equal((await verify(result)).verdict,'pass');
+  assert.equal((await runtime.checkActivity(activity,null,{phase:'start',input})).verdict,'pass');
+  const recovered=await runtime.inspectActivity(activity,input,{identity});
+  assert.deepEqual(recovered.result.outputs,business);
+  assert.equal((await verify(recovered.result)).verdict,'pass');
+  const named={outputs:{state:'business field'},evidence:{number:2}};
+  for(const value of [business,named]){
+    deliver(value,value);
+    const flat=await runNative();
+    assert.deepEqual(flat.outputs,value);
+    assert.equal((await verify(flat)).verdict,'pass');
+  }
+  for(const forged of [{...business,Device:{online:false}},
+    {outputs:business,evidence:{}},{outputs:business,evidence:sourceEvidence,extra:true},
+    {outputs:{outputs:business,evidence:sourceEvidence},evidence:sourceEvidence}]){
+    deliver(business,forged);
+    await assert.rejects(runNative,/handoff_.*mismatch/);
+  }
+  for(const manifestIdentity of [{...identity,task_id:randomUUID()},
+    {...identity,run_id:randomUUID()},{...identity,action_id:'b'.repeat(64)}]){
+    deliver(business,business,{manifestIdentity});
+    await assert.rejects(runNative,/handoff_identity/);
+  }
+  deliver(business,business,{archiveDigest:'0'.repeat(64)});
+  await assert.rejects(runNative,/handoff_archive/);
+  deliver(business,business);
+  const changed=await runNative();
+  changed.outputs.Device.online=false;
+  await assert.rejects(verify(changed),/handoff_.*drift/);
+  deliver(business,business);
+  const detached=structuredClone(await runNative());
+  await assert.rejects(verify(detached),/handoff_.*unbound/);
+});
