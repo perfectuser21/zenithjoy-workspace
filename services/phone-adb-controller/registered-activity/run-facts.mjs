@@ -57,6 +57,7 @@ export async function readFact({kind,args,binding,activityKey,cwd}) {
   const available=(source,facts)=>({status:'available',source,facts});
   if(kind==='run.identity'){
     return available('manifest.json',{task_id:run.task_id,run_id:run.run_id,workflow:run.contract.workflow,
+      binding_key:run.input.binding_key,deadline_ms:run.deadline_ms,...pick(run,['cleanup_deadline_ms']),
       business:pick(run.input.business,profile.skill_runtime.activities[activityKey].context_keys)});
   }
   const control=profile.skill_runtime.control_dir;

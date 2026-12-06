@@ -3,8 +3,8 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {privateDirectory,readLocalFile,durableFile} from '../registered-phone-evidence.mjs';
-import {fetchBrainAuthorityGet} from '../brain-authority-get.mjs';
-import {uuid,need,privateFile,videoScope} from './business-scope.mjs';
+import {readBrainAuthority} from './brain-read.mjs';
+import {uuid,need,videoScope} from './business-scope.mjs';
 
 const hash=/^[0-9a-f]{64}$/;
 // 与 Brain 的 commander-decision.digest 一致，重新计算原始 JSON 的键有序摘要。
@@ -51,17 +51,7 @@ export function verifyProducerHandoff({binding,task,row}){
 // taskId 只选择同一台固定 Brain 的任务；任务输入不能指定连接、文件或查询语句。
 export async function readProducerTask(taskId,binding){
   need(uuid.test(taskId),'HANDOFF_TASK_ID');
-  const context=binding.resource.context;
-  const raw=fs.readFileSync(privateFile(context.credentials.brain),'utf8').split(/\r?\n/)
-    .find(line=>/^(CECELIA_INTERNAL_TOKEN|BRAIN_INTERNAL_TOKEN)=/.test(line));
-  need(raw,'HANDOFF_CREDENTIAL');
-  const token=raw.slice(raw.indexOf('=')+1).replace(/^(['"])(.*)\1$/,'$2');
-  const remaining=(binding.cleanup_deadline_ms??binding.deadline_ms)-Date.now();
-  need(remaining>0,'HANDOFF_DEADLINE');
-  const response=await fetchBrainAuthorityGet('http://127.0.0.1:5221/api/brain/tasks/'+taskId,{
-    headers:{'X-Internal-Token':token,Authorization:'Bearer '+token},timeoutMs:Math.min(remaining,15000)});
-  need(response.ok,'HANDOFF_TASK_READ');
-  return response.json();
+  return readBrainAuthority(binding,'/tasks/'+taskId);
 }
 
 function readSaved(file,scope){

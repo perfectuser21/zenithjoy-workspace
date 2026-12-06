@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, basename } from 'node:path';
-import { canonical, digest, freezeFenceReference, isYueshengCleanEpoch, readPrivatePolicy, recordBytes } from './device-epoch-fence-reference.mjs';
+import { canonical, digest, verifyFoundationRunBinding, freezeFenceReference, isYueshengCleanEpoch, readPrivatePolicy, recordBytes } from './device-epoch-fence-reference.mjs';
 import { privateDirectory } from './device-epoch-fence-files.mjs';
 import { persistStartupReceipt } from './device-epoch-fence-review.mjs';
 import { readFoundationHostProof, registeredHostBinding } from './device-epoch-fence-admission.mjs';
@@ -10,10 +10,6 @@ import { readFrozen } from './runtime-definition.mjs';
 const protocol = 'commander-foundation-v1';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const hash = /^[a-f0-9]{64}$/;
-const bindingKeys = [
-  'workflow_id', 'workflow_definition_version_id', 'attempt_key', 'release_id',
-  'observation_id', 'runtime_snapshot_sha256',
-];
 const same = (a, b) => canonical(a) === canonical(b);
 const need = condition => {
   if (!condition) throw Error('FOUNDATION_EPOCH_RUN_AUTHORITY');
@@ -24,27 +20,10 @@ export function buildFoundationEpochSnapshot({ run, task, binding, context, reco
   const job = task?.result?.foundation_runner, machine = job?.machine_id;
   const { company } = record.resource;
   const key = run.contract?.workflow;
-  need(uuid.test(task_id ?? '') && uuid.test(run_id ?? '') && uuid.test(binding?.id ?? '')
-   && hash.test(run.definition_sha256 ?? '') && hash.test(run.runtime_revision ?? '')
-   && run.input?.run_tag === run_id && Number.isSafeInteger(run.deadline_ms) && run.deadline_ms > Date.now());
   need(isYueshengCleanEpoch(record) && context.serial === spec.serial && record.resource.serial === spec.serial
    && context.profile === spec.profile && record.resource.profile === spec.profile
    && context.company_id === company.company_id && context.tenant_id === company.tenant_id);
-  need(typeof machine === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(machine)
-   && /^[a-z][a-z0-9_]{0,99}$/.test(key ?? ''));
-  need(task.id === task_id && task.status === 'in_progress' && task.claimed_by === 'foundation:' + machine
-   && task.tenant_id === company.tenant_id && task.payload?.commander_protocol === protocol
-   && task.payload.workflow_key === key && task.payload.foundation_request?.machine_id === machine
-   && job.task_id === task_id && job.run_id === run_id && same(job.run, run)
-   && job.release?.id === binding.release_id && job.release.target === machine + '/' + key
-   && job.release.environment === 'production');
-  need(binding.source_kind === 'internal' && binding.run_id === run_id
-   && [binding.workflow_id, binding.workflow_definition_version_id, binding.release_id, binding.observation_id].every(id => uuid.test(id ?? ''))
-   && binding.attempt_key === task_id + ':1' && hash.test(binding.payload?.runtime_snapshot_sha256 ?? ''));
-  const definition = Object.fromEntries(bindingKeys.map(key => [key,
-    key === 'runtime_snapshot_sha256' ? binding.payload[key] : binding[key]
-  ]));
-  need(bindingKeys.every(key => job.definition?.[key] === definition[key]));
+  const definition = verifyFoundationRunBinding({run, task, binding, tenantId: company.tenant_id});
   need(Object.keys(files).length > 0 && Object.entries(files).every(([name, sha]) =>
     /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(name) &&
     !name.split('/').some(part => part === '.' || part === '..') && hash.test(sha)));

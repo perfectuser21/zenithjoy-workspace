@@ -176,6 +176,14 @@
         "host.receipts"
       ],
       "assets": []
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/task-facts.mjs",
+      "tools": [],
+      "facts": [
+        "brain.task"
+      ],
+      "assets": []
     }
   ]
 }

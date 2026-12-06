@@ -14,6 +14,12 @@ export function safeEntry(entry) {
     entry.split('/').every(part=>/^[a-zA-Z0-9_.-]+$/.test(part) && !['.','..'].includes(part));
 }
 const bindingName='registered-activity-binding.json';
+export function privateFile(file) {
+  if (typeof file!=='string' || !path.isAbsolute(file) || fs.realpathSync(file)!==file) throw Error('BUSINESS_CREDENTIAL_PATH');
+  const stat=fs.lstatSync(file);
+  if (!stat.isFile() || stat.nlink!==1 || stat.uid!==process.getuid() || (stat.mode&0o077)) throw Error('BUSINESS_CREDENTIAL_MODE');
+  return file;
+}
 function protectedBytes(file) {
   requireBinding(typeof file==='string' && path.isAbsolute(file) && fs.realpathSync(file)===file,'resource_path');
   const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);

@@ -1,8 +1,9 @@
 // 数据连接、租户与当前运行身份均由宿主提供。工具参数只描述业务对象。
 import fs from 'node:fs';
-import path from 'node:path';
+import {privateFile} from './binding.mjs';
 import {loadActivityHostPg} from '../activity-host-pg.mjs';
 import routes from '../line-routes.js';
+export {privateFile};
 
 export const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const runKey=/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
@@ -23,12 +24,6 @@ export function activeScope({binding,identity},cleanup=false) {
     && Number.isSafeInteger(c.verification?.policy_version) && c.verification.policy_version>0
     && typeof c.verification.policy_id==='string' && c.verification.policy_id.length>0,'COMPANY_BINDING');
   return c;
-}
-export function privateFile(file) {
-  need(typeof file==='string' && path.isAbsolute(file) && fs.realpathSync(file)===file,'CREDENTIAL_PATH');
-  const stat=fs.lstatSync(file);
-  need(stat.isFile() && stat.nlink===1 && stat.uid===process.getuid() && !(stat.mode&0o077),'CREDENTIAL_MODE');
-  return file;
 }
 export async function loadPool(c) {
   const {Pool}=await loadActivityHostPg(c);

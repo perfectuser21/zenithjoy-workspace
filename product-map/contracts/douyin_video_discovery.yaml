@@ -27,6 +27,7 @@ implementation:
         - max_candidates
         - observation_mode
         evidence_kinds:
+        - brain.task
         - phone_lease
         - phone_artifact
         - pg.rows
@@ -54,6 +55,8 @@ implementation:
         - max_candidates
         - observation_mode
         evidence_kinds:
+        - brain.task
+        - run.identity
         - phone_lease
         - phone_artifact
         - pg.rows
@@ -61,6 +64,8 @@ implementation:
         - run.progress
         checker_phase_policy: completion_with_inputs
     resource_identity_fields:
+      line:
+      - line
       profile:
       - profile
       serial:
