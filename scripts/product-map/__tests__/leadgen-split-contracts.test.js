@@ -81,7 +81,7 @@ test('评分与标记人按run真实认领ID读回，不借历史batch假扮本�
  assert.ok(score.preconditions.some(p=>/精确评论ID.*真实已提交/.test(p)));
  const readback=score.postconditions.find(p=>p.probe==='scores_readback');
  assert.ok(readback);
- declares(readback.asserts,[/逐精确\s*ID/,/独立\s*PG\s*读回/,/score_submit 原回执/,/relevance/,/intent_grade/,
+ declares(readback.asserts,[/逐精确\s*ID/,/独立\s*PG\s*读回/,/record_update 原回执/,/relevance/,/intent_grade/,
   /公司政策版本/,/冻结输入与评分摘要/,/同 Task\/run\/Activity\/动作/,/提交与验收均不调用评分模型/]);
  const currentMark=current.activities.find(a=>a.key==='mark_leads');
  assert.ok(currentMark.preconditions.some(p=>/精确ID.*不改变历史harvest_batch/.test(p)));
@@ -168,7 +168,6 @@ test('101交接要求逐VID的实际数据库字段和原始搜索收据',()=>{
  assert.match(handoff,/原XML.*SHA256.*原提交回执、真实读回和持久行/);
  assert.match(activity.postconditions.find(p=>p.probe==='source_completed').asserts,/原始搜索.*筛选/);
  const readback=activity.postconditions.find(p=>p.probe==='videos_readback').asserts;
- declares(readback,[/原 video_commit 回执中每个 VID 的 inserted/,/仅已恢复的读回不证明原提交/,/写前和写后原件/,
-  /保留原处理状态、转写和实采\s*comment_count/,/原 process_status 为“评论已采”时保留 harvest_batch/,
-  /以写前状态判断原进度/]);
+ declares(readback,[/本轮通用记录的写入回执逐 VID 核对 inserted 或 updated/,/独立读回确认同一对象及证据摘要/,
+  /仅已恢复的读回不证明发生了新提交/,/写前和写后原件/,/保留原处理状态、转写、实采\s*comment_count 和既有 harvest_batch/]);
 });
