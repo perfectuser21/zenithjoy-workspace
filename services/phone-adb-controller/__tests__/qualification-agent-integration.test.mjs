@@ -13,7 +13,7 @@ import {deriveQualificationAgentHost, qualificationAgentContract, qualificationA
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 test('候选仅改 qualification，冻结 Agent 证据并拒绝旧 Judge 工具', async t => {
-  const f = await foundationFixture('102');
+  const f = await foundationFixture('102',{publishedSnapshot:true});
   t.after(f.close);
   const stock = await prepareLeadgenHost(f);
   const files = Object.fromEntries(Object.keys(stock.receipt.files)
@@ -77,7 +77,7 @@ else: raise RuntimeError('legacy judge unexpectedly selectable')
 });
 
 test('独立 102 入口冻结宿主、重启按原散列恢复，并拒绝遗漏候选方法', async t => {
-  const f = await foundationFixture('102');
+  const f = await foundationFixture('102',{publishedSnapshot:true});
   t.after(f.close);
   const readAdapter = name => fs.readFileSync(new URL('../leadgen-foundation/'+name,import.meta.url),'utf8');
   assert.equal(readAdapter('qualification-agent-adapter.mjs'),
@@ -113,7 +113,7 @@ test('独立 102 入口冻结宿主、重启按原散列恢复，并拒绝遗漏
 
 test('准备材料超过宿主输出上限时仍交付同一原件，二次写入不许替换', async t => {
   const {publishActivityAgentDossier}=await import('../qualification-agent-decision.mjs');
-  const f = await foundationFixture('102');
+  const f = await foundationFixture('102',{publishedSnapshot:true});
   t.after(f.close);
   const video='7711111111111111111';
   const directory=path.join(f.root,'qualification-receipts',video);

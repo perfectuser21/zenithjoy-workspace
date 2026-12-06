@@ -1,19 +1,46 @@
 # 四流程独立契约：同一智能获客能力，每活动Commander，PG交接。
 version: 1
-runtime: { "kind": "commander-foundation-v1", "profile_ref": { repo: perfectuser21/zenithjoy-workspace, path: services/phone-adb-controller/leadgen-foundation/profiles/103.json, revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e, digest: sha256:a78cd425ffa4edc075c995326037d0d47e864bba5d13969667a9606482462193 }, "timeout_ms": 2400000, "cleanup_timeout_ms": 600000, "commander_timeout_ms": 60000, "input_schema": { "type": "object", "additionalProperties": false, "required": [ "binding_key", "business" ], "properties": { "binding_key": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$" }, "business": { "type": "object", "additionalProperties": false, "required": [ "scope" ], "properties": { "scope": { "type": "object", "additionalProperties": false, "required": [ "input_mode", "comment_ids", "sources" ], "properties": { "input_mode": { "const": "committed_partial_ids" }, "comment_ids": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "type": "string", "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$" } }, "sources": { "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } } } } } } } } }
+runtime: { "kind": "commander-foundation-v1", "profile_ref": {"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"587d694d53df5be194a79ac89f527fd0bfa245f2","digest":"sha256:55779bdce5246243ead0f3de050c269f4083ad4cf5530f0c92be95739d914284"}, "timeout_ms": 2400000, "cleanup_timeout_ms": 600000, "commander_timeout_ms": 60000, "input_schema": { "type": "object", "additionalProperties": false, "required": [ "binding_key", "business" ], "properties": { "binding_key": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$" }, "business": { "type": "object", "additionalProperties": false, "required": [ "scope" ], "properties": { "scope": { "type": "object", "additionalProperties": false, "required": [ "input_mode", "comment_ids", "sources" ], "properties": { "input_mode": { "const": "committed_partial_ids" }, "comment_ids": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "type": "string", "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$" } }, "sources": { "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } } } } } } } } }
 input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
   foundation_registration:
     protocol: commander-foundation-v1
-    profile: services/phone-adb-controller/leadgen-foundation/profiles/103.json
+    profile: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
     input_schema: services/phone-adb-controller/leadgen-foundation/schemas/103.json
     publication: resolve_exact_revision_and_digest_from_clean_candidate
+    model: gpt-6.1-terra
+    goal: 独立消费持久评论评分并配送合格线索
+    resource_scope: '103'
+    binding_env_prefix: LEADGEN
+    on_status:
+      done: next
+      empty: stop
+      needs_review: pause
+      failed: stop
+      partial: stop
+      retry: pause
+    activities:
+      scoring:
+        context_keys:
+        - scope
+        evidence_kinds:
+        - pg.rows
+        - host.receipts
+        - run.progress
+      mark_leads:
+        context_keys:
+        - scope
+        evidence_kinds:
+        - pg.rows
+        - host.receipts
+        - dispatch.receipt
+        checker_phase_policy: completion_with_inputs
 capability: keyword_acquisition
 contract_key: douyin_comment_scoring
 commander_skill:
   name: wf-douyin_comment_scoring
-  version: 0.20.2
+  version: 0.20.3
 name: 抖音评论评分
 workflow: douyin-comment-scoring
 brain_workflow_key: douyin_comment_scoring
@@ -44,44 +71,84 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 2.10.2
-    required_host_tools: ["business"]
+    version: 2.10.3
+    required_host_tools: ["company_snapshot", "score_input", "score_submit"]
     delivery:
-      schema: &activity_handoff_schema
-        type: object
-        additionalProperties: false
-        required: [outputs, evidence]
-        properties:
-          outputs: { type: object }
-          evidence:
-            type: object
-            minProperties: 1
-            additionalProperties:
-              type: object
-              minProperties: 1
-              additionalProperties: { type: string, minLength: 1 }
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
         files:
           submitted: { scope: '*', role: '*' }
         facts:
           comments:
             operation: pg.rows
-            args: { relation: comments, fields: [connection, scope, truncated, rows.id, rows.line_key, rows.harvest_batch, rows.source_video_url, rows.comment_body, rows.douyin_id, rows.profile_url, rows.process_status, rows.relevance, rows.intent_grade, rows.judgment_reason, rows.judgment_config, rows.promoted] }
+            args:
+              relation: comments
+              fields:
+              - connection
+              - scope
+              - truncated
+              - rows.id
+              - rows.line_key
+              - rows.harvest_batch
+              - rows.source_video_url
+              - rows.comment_body
+              - rows.douyin_id
+              - rows.profile_url
+              - rows.process_status
+              - rows.relevance
+              - rows.intent_grade
+              - rows.judgment_reason
+              - rows.judgment_config
+              - rows.promoted
           videos:
             operation: pg.rows
-            args: { relation: videos, fields: [connection, scope, truncated, rows.video_id, rows.video_url, rows.title, rows.transcript, rows.judgment_status, rows.judgment_config, rows.process_status] }
+            args:
+              relation: videos
+              fields:
+              - connection
+              - scope
+              - truncated
+              - rows.video_id
+              - rows.video_url
+              - rows.title
+              - rows.transcript
+              - rows.judgment_status
+              - rows.judgment_config
+              - rows.process_status
           policy:
             operation: pg.rows
-            args: { relation: policy, fields: [connection, scope, truncated, rows.company_id, rows.tenant_id, rows.run_id, rows.source_run, rows.version, rows.snapshot.policy_id, rows.snapshot.config_status, rows.snapshot.runtime_config.policy_id, rows.snapshot.runtime_config.comment_scoring] }
+            args:
+              relation: policy
+              fields:
+              - connection
+              - scope
+              - truncated
+              - rows.company_id
+              - rows.tenant_id
+              - rows.run_id
+              - rows.source_run
+              - rows.version
+              - rows.snapshot.policy_id
+              - rows.snapshot.config_status
+              - rows.snapshot.runtime_config.policy_id
+              - rows.snapshot.runtime_config.comment_scoring
           outbox:
             operation: pg.rows
-            args: { relation: outbox, fields: [connection, scope, truncated, rows.id, rows.line_key, rows.comment_id] }
+            args:
+              relation: outbox
+              fields:
+              - connection
+              - scope
+              - truncated
+              - rows.id
+              - rows.line_key
+              - rows.comment_id
           host:
             operation: host.receipts
-            args: { fields: [receipts.path, receipts.activity, receipts.kind, receipts.operation, receipts.state, receipts.exit_code] }
+            args: {}
           progress:
             operation: run.progress
-            args: { fields: [identity, activity_calls, attempts, observations] }
+            args: {}
         criteria:
           outputs_0: [comments, submitted]
           postconditions_0: [comments, videos, policy, submitted, host, progress]
@@ -131,7 +198,7 @@ activities:
       - 模型/HTTP/证据/输出异常保留未决，不伪造C级、不相关或人工评分。
     postconditions:
       - probe: scores_readback
-        asserts: 精确ID的真实relevance/intent_grade、原文依据、公司版本、冻结输入和评分结果摘要均从PG原记录读回；Runner提供同任务、同run、同Activity、同动作的执行身份，输入视频标题和转写来源可核。Activity Agent只做一次业务评分，提交工具无模型调用，完工验收只读原结果和证据，本活动不创建Lead/outbox。
+        asserts: 逐精确 ID 用独立 PG 读回和本轮 score_submit 原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份须绑定同 Task/run/Activity/动作，标题和转写来源可核；评分 Activity Agent 只作一次业务判断，提交与验收均不调用评分模型，本活动不创建 Lead/outbox。
       - probe: exclusion_readback
         asserts: 不相关保存原政策要求的排除事实且无Lead/outbox，技术失败不写排除；旧行保历史来源，纯排除与空队列分别说明，不冒评分成功。
     execution:
@@ -163,487 +230,300 @@ activities:
         target: pg zenithjoy.leadgen_comments
         description: 单次评估后保存真实relevance/intent_grade、理由、Runner绑定的Activity Agent身份及原文摘要；技术失败保持未决，不由本活动创建线索
     invokers:
-      - code
       - agent
     runtime:
       phase: batch_end
-      entry: services/phone-adb-controller/leadgen-foundation/worker.mjs
+      entry: services/phone-adb-controller/registered-activity/adapter.mjs
       executor_kind: agent
       protocol: json-stdio-v1
     implementation_bindings:
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/judge-recipient.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-score.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-outreach-bridge.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-policy-review.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-score-exclusion.js
-        revision: contract
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-scoring
-        version: 0.19.2
+        version: 0.19.3
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-context.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-state-wiring.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-transport.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-host-104.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-host-pg.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-host-tools.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-native-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-native-identity.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-tool-result.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-upstream-source.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/discovery-metrics-queue.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/judge-comment.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-authorization-intent.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-committed-partial.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/assembly.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/business-module-sources.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-file-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/context.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/freeze.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/profile-contract.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/101.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/102.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/103.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/104.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/101.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/102.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/103.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/104.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/asr.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/worker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-outreach-scope.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-queue.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-score-context.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/package.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-context.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:9bce43f3f837d9b1604bc4a3d44d8ac5301493c2e6e4193c24d74d21f93c588a
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-runtime.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:876acf98a6c2e79aba04cedabbc0e56be3d98bd950c0a6c4ae35c255277e1b2c
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-state-wiring.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:dd6c551080e56b65cd316ada8a394311f49d5d2b1e2ce4955df2794dab918bc1
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-state.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:05e5fca0f8981bf24de5bc10a5c4c3cc296b439aebda3a32ac46fff30f81260a
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-transport.py
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:23a2ff6a6267e566be5ab59fbf319669fff7148c4d8f0314eaf745e38b74f109
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-host-104.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:5917bfc640d6a968bc8c24a0e90241c27eda5792913328c5f0fb3f276134f78e
+        path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:55779bdce5246243ead0f3de050c269f4083ad4cf5530f0c92be95739d914284
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/activity-host-pg.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
         digest: sha256:bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-host-tools.py
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:03813c472e1cf598143bec4119923791fff2242261078a0eb0f6b2c96b161934
+        path: services/phone-adb-controller/commander-owner-lock.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:89f9f755966013bae18e7a8df98fae1550dce109c2a9b0b19473f9d3bb6b76aa
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-native-facts.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:cb7333325d9dc59d7dd540dd2400e8ab255028717e422f13b7de4dfa16c34062
+        path: services/phone-adb-controller/comment-compose-rows.py
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:491dd858a9bd7f8eb3a4dde7b809e4d9d204264979e01b361c805918b6f04a9f
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-native-identity.py
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:8e9e40ffd0845d1b0ff0b50f9c8b2798511f1b05e7ff9161cee47fcda71f376b
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-tool-result.py
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:4cc6c52836034af0b998142e1f6c435732102f60481c60a15fd747b25e711cc3
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-upstream-source.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:eabb48fb6c5fe0233b498ce291e828992a094690ab6b2bea0ed2238a3d835e5e
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/discovery-metrics-queue.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:7f6b4ba23aabc0b4acba54ae9778bde992d3c3716a3281d8135c3dee2157ac59
+        path: services/phone-adb-controller/company-config-lib.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:e1b62c57b660d8381db8283c6683ef28b56515d68cf638bb39d7aa506cef36ab
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/judge-comment.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
         digest: sha256:bb2e0c716756cd3d475320eb5baf2dae731a04ff50d58ee4c1f5c5e6ff97039b
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/judge-jev.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:62794bd7856bfbb8be8a32e1d66fd42756c4760aa57a49d16caca98b5f6f85bd
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/judge-recipient.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:55f23c1e70c8c1f04fa7c83153c124598bc2c30b2d4c5b7111be4f57d5a27b87
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:b61607364045a7b591c8a7213d5c149867131397a6f0845d67c2fcd866345675
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/judge-video-lib.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:c7be591caea4ab3c7e60ccb4bfcfece1be99c3540e712e4754a007c8fa8c5674
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/judge-video.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:4f9ebf7e0dbd6cf6bdf13fbc27aca80b53f1321dbbd484c6c22ed622daee8bde
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/lead-fields-lib.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:22d9c8d15e9e024e4110ede58e7c134762b873c14db3a08c6031ab16e1499f5a
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/lead-record-outbox.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:de26f1f1e258c50f15bac0c617c13c72313ff8c0d8abf4ca4791da956ea059fb
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/leadgen-agent-score.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:467f213183943d2dbdbb4eb41faf806b158bb00e0eb48c0b445ba123a5b5ff39
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-authorization-intent.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:063fe402c3068fefe6b43297cb24bd51b81769af66f613dc316883b9f901e5fa
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:e3c42443377f79641dd61fb646eec17b9e33a27c7acadc91ed0b5d8021fbb06f
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/leadgen-committed-partial.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:e5b443ecf4b0c0f6ee4cd9580883539f267cf41609016bcba02b26e4ce51230b
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:1940174a8c4c0066a8f8dc4c5c1b952288bdbd1133b6fc58fa830470e7ae779a
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/adapter.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00
+        path: services/phone-adb-controller/leadgen-db-connect.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:b5ebc89348519c8f6b1446444c18736db8ba48f57c40444c44fdd1ad142f088b
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/assembly.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383
+        path: services/phone-adb-controller/leadgen-db-lib.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:b9e6a561c298733c64b717940751141048567ebd1261c41dec3c5ed2b64c8251
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/business-module-sources.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:ef91ebc273866ffa7ae9f66fa0cafc7ff9b03a7db1163199ddd4a9c8f4eaf42f
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-facts.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-file-facts.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:521537fe414e86694775e528cac63e64678c76eaa6b7053fb364a0afdf8851be
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/context.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:4e0eaa3b46827b06d77ad946beccb5a3f5309baeb414c731ed49f52b125ea5b3
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:ecbc609c83240c0ce09a0e427e9ea65e53cd139b7b6c064649898b3c4c62c402
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/freeze.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:99727dab20ceaab8e98232916a73336af849c1581d7cd7b4c4020ff16d0f7f76
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/profile-contract.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:b975f4570509548b471d8c1ab2e3f1f1e3d28ea300a12d0c680555056849bb86
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/profiles/103.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:a78cd425ffa4edc075c995326037d0d47e864bba5d13969667a9606482462193
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/101.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:dcde780d8cc9d8c57be0df4253039980d88dde627a24e49b4e521d678f238b27
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/102.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:6690846699470340b560a700b1ea426ca42b6e4474ae6221516a74362883372c
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/103.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:0b4707aa4e2ef246d811fab6eaacd369dfaf8b827d55c60e92e2f4c9647c187d
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/104.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:b63221c5e29679549b99ae6a8a4e9a94f755dbe3f57ea2f596c9ceef363e34bd
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/101.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:0f362a792f9cec40b9bb94a428188c6622077a3fb2f12983ffe21dc80ff46149
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/102.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:383ce8239e1468726b3ec5f0631c7263f204da3bc4bb47d92ab4773aab97dea7
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/103.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:816f61135311f08982d2a54405ed5cca93ad2497c7d7a1f7c75d2f167cb8aef9
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/104.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:69796de268c8abdda38c3864cda7e7f7c2f2a8b4b31ccb2e32e8883ccc743dcb
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/asr.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:a9fe3d6babb09860994c5d0916ab6de5adb01569b9528646b5bc8e841f6c6c98
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/worker.mjs
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:105c7b15001ac44e80118c7688bd0e6d56e4faea5148b941988a1d50ceea6989
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-outreach-bridge.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:16b8f9ea0086d1df6f7ba78adbc66be2070ba8fe1b0d6ce5bb583585e6c56cc1
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-outreach-scope.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56
+        path: services/phone-adb-controller/leadgen-frozen-policy-evidence.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:58dd38ccb9dd784348de253790887a26ccef62e7b740f822938aae495e4fe2a7
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/leadgen-policy-review.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:86140f4dfcc9c25ed663b7c9a649ef47482211c34744d3c5ae525a11656775be
-        purpose: foundation_host
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-queue.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:ec35c733151d08c97348406801d07ce6c7c4cd845e89296db16bfd25a2589895
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:6addf59c9cd7bd4ebe1cb78d59a6558311e22f2b8a53c071323f8ff3abf00b8a
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/leadgen-score-context.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:f9554c1b39fa3dbfe3e2718b558368fd8e7acd3c82d825556b9972d772328a91
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:8afb16c6254567497e04d74516a71796255f69e3e9a0dd431df26c09a6a575b5
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-score-exclusion.js
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:95c83f218d0bac4b8afbf663eccac801399785f56f178b998ed1e12ca5496d81
+        path: services/phone-adb-controller/line-routes.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:417a41a1b6ad29837b1ae8499278b608f86aa37642da903b3d0756b092d9ac01
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/next-outreach-lib.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:1f513c5a59f45977fef5363c60d32b330a150fb1350db97c91d722848686f747
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/nickname-match-lib.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:3306d98086e144838470070c74437206a8f82ba4e729bf2a0c876dbca7bbe4a7
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/order-record-client.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:aaff979ea658fed47aaff30028d6d4d7e71c8448779f2e5056ff557610b91460
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/outreach-order-lock.py
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:9abc5309186e4f1e1013e85ab4d1e489dadbee2a26374c829ee1b500c694a20e
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/package.json
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
         digest: sha256:f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/preflight-pg-dependencies.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:d9c101fe49b159447d77099dcc2d746d251d53943c174f73e12ca25608110f11
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/preflight-pg-lock.json
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:8c32bcc3e4ad614b4ccec2969078ba3e6bd3dfc2a597a698365a3234de698c41
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/queued-recipient-evidence.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:f7b383c38def0daf7a0076d2ba760657442717d69fd36f995ca9091653bf7b0a
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/adapter.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:6a6248a0c0f78803d7d4655a08962c611aeb5c7cee8d3ac3699751040b278df7
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/binding.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:65423887c730db14e37b5cea8ab9a4187e00a5d23effc9201f13b32a71111238
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/business-facts.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:7e487ee4d1a2bbac37caa10988f54945f335360184643bfb3f89821fb9bd92bf
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/business-scope.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:ee85ed1f4910bd17e1276c77c7bf978d0e3d1e1c8518d63205dd26575ad93cc5
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/company-tools.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:c79745f4d7fef254983f72184cb8a507d40bc5767813bb19db927ba515f4cb3b
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/data-provider.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:7db5c4af9a2d8fada857149a165875da6041c69f81a1e36bdfae08b37ddf113d
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/facts.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:ee94d5fb22028cb94c5a97312febacb25c2ff04bdb428c4ffae1c1d7287ded1d
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/invoke.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/order-record-access.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:4ad15e3a5bc6f28f24a8c468c83dded80b113ce275584c83d6aef999544316eb
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/run-facts.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:4b816f8b4c9a7f2a0ab053b27498b89fcbc0a777108c4aa5cf8cf6cdf2ef1284
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/scoring-data.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:5dde07bde4b8b8092f106858855bd07ca26d86c23826f05c5958d7ef6dc2e96a
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/scoring-tools.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:ab0850f7cb7fa91fe2b47d40ace3c09511c2fa98041470e78a372cbd817c686d
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/tools.txt
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:0c6a13bf185adfb6a34917251336fde534bf424c1e5294dad1aac578de229ce9
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/visual-recipient-key.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-phone-evidence.mjs
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:2b87f32985f078d7822200357f6e0a6b47a30b2be8bb6519b4994d77ad90122d
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:1ef2b7c8cb2efb9b847b6eef525feb2c3a61494ecfe151c2cd0e2aab932cc5d4
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:e5fb1848551b14e5defeba0df0e67658e72e71e09b4442d99f6661aa5e1339d5
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
-        revision: 9a652364deb521ec5ba0cf532dea67c2faa6150e
-        digest: sha256:0503fd931589350bd69c4c9a8251076d7bb7a2f4c23ba9c17f8ec145c3e8ffe2
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:1e549e74f673730fa06acdd604bcda22e9275711a9bc85694ec903844bf09f20
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/transcribe-qwen-audio.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:abb1d3b54987ddbaab6dfa0eda4ede89c10df1d6764cf043aa20e945f5103be7
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/visual-recipient-proof.js
+        revision: 587d694d53df5be194a79ac89f527fd0bfa245f2
+        digest: sha256:058e560db769dc0babab582f1e6c1bf2f6278a4755e91c7949520b2371ced73a
         purpose: foundation_host
     model:
       - provider: codex
@@ -660,11 +540,11 @@ activities:
         check: 按冻结精确ID及真实来源读取待处理行；已有评分或未知动作只读恢复，不重新评分。
         implementation:
           status: implemented
-          ref: 冻结scoring Skill通过score_input读取原评论、原视频和公司政策；真实PG保留原来源绑定。
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
-          reason: 旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
           readback:
             type: none
       - key: judge_grade
@@ -683,11 +563,11 @@ activities:
         check: 单次有效评分保存A/B/C/不相关及原文依据，后续不增加模型复核；模型或引用无效则不写分、不误排除
         implementation:
           status: implemented
-          ref: 评分Activity Agent提交score_submit，纯写库；score_recovery与score_readback读取原动作证据。
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         uses_llm: true
         dod:
           mode: checkpoint
-          reason: 旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
           readback:
             type: none
     known_gaps:
@@ -697,8 +577,6 @@ activities:
         task: 4ca3b584
       - gap: "0929实证: 决策b93422c6的五档分级(A~E)只在触达筛选层落地了(next-outreach-lib.js的GRADE_ORDER/outreachGrades)，评论判级层(judge-comment.js:19 GRADES=[A,B,C,不相关])从未升级到五档——D/E两档在触达筛选里永远筛不出东西，是死档。需要判级层同步升到五档才算真落地，不是两层各干各的"
         task: 4ca3b584
-    commander:
-      entry: activity-commander.mjs
   - key: mark_leads
     name: 标记人
     promise: 消费已保存的真实评分，核对原生UID和公司来源后交出线索及配送状态；不再次评估评分或受众意向
@@ -710,32 +588,99 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.10.2
-    required_host_tools: ["business"]
+    version: 3.10.3
+    required_host_tools: ["score_input", "lead_mark", "lead_dispatch"]
     delivery:
-      schema: *activity_handoff_schema
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Lead": {"type": "array", "items": {"type": "object"}}, "RecipientQualification": {"type": "array", "items": {"type": "object"}}, "OutreachBridgeIntent": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Lead", "RecipientQualification", "OutreachBridgeIntent"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
         files:
           submitted: { scope: '*', role: '*' }
         facts:
           comments:
             operation: pg.rows
-            args: { relation: comments, fields: [connection, scope, truncated, rows.id, rows.line_key, rows.harvest_batch, rows.source_video_url, rows.comment_body, rows.douyin_id, rows.profile_url, rows.process_status, rows.relevance, rows.intent_grade, rows.judgment_reason, rows.judgment_config, rows.promoted] }
+            args:
+              relation: comments
+              fields:
+              - connection
+              - scope
+              - truncated
+              - rows.id
+              - rows.line_key
+              - rows.harvest_batch
+              - rows.source_video_url
+              - rows.comment_body
+              - rows.douyin_id
+              - rows.profile_url
+              - rows.process_status
+              - rows.relevance
+              - rows.intent_grade
+              - rows.judgment_reason
+              - rows.judgment_config
+              - rows.promoted
           leads:
             operation: pg.rows
-            args: { relation: leads, fields: [connection, scope, truncated, rows.id, rows.line_key, rows.douyin_id, rows.nickname, rows.profile_url, rows.intent_grade, rows.dup_hit_count, rows.status, rows.send_status, rows.script_version, rows.reached_at, rows.feishu_record_id] }
+            args:
+              relation: leads
+              fields:
+              - connection
+              - scope
+              - truncated
+              - rows.id
+              - rows.line_key
+              - rows.douyin_id
+              - rows.nickname
+              - rows.profile_url
+              - rows.intent_grade
+              - rows.dup_hit_count
+              - rows.status
+              - rows.send_status
+              - rows.script_version
+              - rows.reached_at
+              - rows.feishu_record_id
           outbox:
             operation: pg.rows
-            args: { relation: outbox, fields: [connection, scope, truncated, rows.id, rows.line_key, rows.comment_id, rows.lead_id, rows.run_tag, rows.source_run, rows.qualification_status, rows.state, rows.payload, rows.payload_sha256, rows.fields, rows.fields_sha256, rows.feishu_record_id] }
+            args:
+              relation: outbox
+              fields:
+              - connection
+              - scope
+              - truncated
+              - rows.id
+              - rows.line_key
+              - rows.comment_id
+              - rows.lead_id
+              - rows.run_tag
+              - rows.source_run
+              - rows.qualification_status
+              - rows.state
+              - rows.payload
+              - rows.payload_sha256
+              - rows.fields
+              - rows.fields_sha256
+              - rows.feishu_record_id
           policy:
             operation: pg.rows
-            args: { relation: policy, fields: [connection, scope, truncated, rows.company_id, rows.tenant_id, rows.run_id, rows.source_run, rows.version, rows.snapshot.policy_id, rows.snapshot.config_status, rows.snapshot.runtime_config.policy_id, rows.snapshot.runtime_config.comment_scoring] }
+            args:
+              relation: policy
+              fields:
+              - connection
+              - scope
+              - truncated
+              - rows.company_id
+              - rows.tenant_id
+              - rows.run_id
+              - rows.source_run
+              - rows.version
+              - rows.snapshot.policy_id
+              - rows.snapshot.config_status
+              - rows.snapshot.runtime_config.policy_id
+              - rows.snapshot.runtime_config.comment_scoring
           host:
             operation: host.receipts
-            args: { fields: [receipts.path, receipts.activity, receipts.kind, receipts.operation, receipts.state, receipts.exit_code] }
+            args: {}
           delivery:
-            operation: feishu.get
-            args: { record_id: { $from: /proposal/outputs/OutreachBridgeIntent/0/feishu_record_id } }
+            operation: dispatch.receipt
+            args: {}
             optional: true
         criteria:
           outputs_0: [comments, submitted]
@@ -833,7 +778,7 @@ activities:
       - probe: pool_advanced
         asserts: 相关对象的Lead实际落地后才推进评论，原UID、评分和同事务outbox逐ID可读；不相关对象不得有Lead/outbox，合法排除单列完成。
       - probe: bridge_readback
-        asserts: 实际outbox IDs及comment→lead映射可读；配送confirmed还需真实Feishu GET的原marker/UID/字段与持久payload一致。未知POST仅只读查原动作，绝不重发；bridge_readback按实际outbox ids查询。
+        asserts: 用 lead_dispatch 原回执与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。配送 confirmed 还须真实 Feishu GET 的原 marker、UID、字段与持久 payload 一致；未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
     execution:
       primary_kind: agent
       location: mmv
@@ -867,200 +812,19 @@ activities:
         target: 原Feishu line-routes线索表
         description: 本103 mark活动消费durable outbox；原fields/1Pcache/orderLock复用，attempted先持久再单POST，全池UID+nick去重不修改protected/已发；未知仅GET读回
     invokers:
-      - code
       - agent
     runtime:
       phase: batch_end
-      entry: services/phone-adb-controller/leadgen-foundation/worker.mjs
+      entry: services/phone-adb-controller/registered-activity/adapter.mjs
       executor_kind: agent
       protocol: json-stdio-v1
     implementation_bindings:
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/judge-recipient.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-score.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-outreach-bridge.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-policy-review.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-score-exclusion.js
-        revision: contract
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-mark-leads
-        version: 0.19.2
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-context.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-state-wiring.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-104-transport.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-host-104.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-host-pg.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-host-tools.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-native-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-native-identity.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-tool-result.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-upstream-source.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/discovery-metrics-queue.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/judge-comment.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-authorization-intent.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-committed-partial.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/assembly.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/business-module-sources.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/checker-file-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/context.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/freeze.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/profile-contract.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/101.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/102.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/103.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/schemas/104.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/101.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/102.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/103.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/104.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/sources/asr.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-foundation/worker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-outreach-scope.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-queue.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-score-context.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/package.json
-        revision: contract
+        version: 0.19.3
     steps:
       - key: upsert_lead
         name: 合格行进线索表
@@ -1085,11 +849,11 @@ activities:
         check: 仅待分拣且已保存合法单次评分的相关(A/B/C级)：新建（状态=待触达）或已有行 repeat_hits+1，按抖音号去重；不相关及已排除均不建Lead/outbox，含C级仍留档；真实lead UID读回防昵称别名，独立recipient资格不改grade；同事务保存outbox再推进，正常103消费原Feishu桥
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js mark_leads.upsert_lead（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
-          reason: 旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
           readback:
             type: none
       - key: advance_pool
@@ -1103,11 +867,11 @@ activities:
         check: 线索落地之后才推进 已分拣（永远最后一步）；outbox故障整体回滚，独立PG逐ID回读及bridge处置不通过不得报完成
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js mark_leads.advance_pool（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
-          reason: 旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
             type: none
     known_gaps:
@@ -1117,5 +881,3 @@ activities:
         task: 4ca3b584
       - gap: "0929实证: 决策b93422c6的五档分级(A~E)只在触达筛选层落地了(next-outreach-lib.js的GRADE_ORDER/outreachGrades)，评论判级层(judge-comment.js:19 GRADES=[A,B,C,不相关])从未升级到五档——D/E两档在触达筛选里永远筛不出东西，是死档。需要判级层同步升到五档才算真落地，不是两层各干各的"
         task: 4ca3b584
-    commander:
-      entry: activity-commander.mjs

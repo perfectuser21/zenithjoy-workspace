@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # The caller owns the deadline. No host sources or network settings change.
+regional=false
+if [[ ${1:-} == --independent-regional ]]; then
+  regional=true
+  shift
+fi
 runner_sources=false
 if [[ ${1:-} == --runner-sources ]]; then
   runner_sources=true
@@ -22,7 +27,7 @@ work=$(/usr/bin/mktemp -d "$temp_root/openclaw-apt.XXXXXX")
 trap 'status=$?; sudo /bin/rm -rf -- "$work" || { echo APT_TEMP_CLEANUP_FAILED >&2; [ "$status" -ne 0 ] || status=1; }; exit "$status"' EXIT
 /bin/mkdir -p "$work/lists/partial" "$work/original-lists/partial"
 /bin/chmod 0755 "$work" "$work/lists" "$work/original-lists"
-python3 - "$source_file" "$work/ubuntu.sources" "$work/original.sources" <<'PY'
+python3 - "$source_file" "$work/ubuntu.sources" "$work/original.sources" "$regional" "$mirror_file" <<'PY'
 import pathlib,re,sys
 text=pathlib.Path(sys.argv[1]).read_text()
 allowed={'mirror+file:/etc/apt/apt-mirrors.txt':'https://archive.ubuntu.com/ubuntu/',
@@ -34,6 +39,15 @@ allowed={'mirror+file:/etc/apt/apt-mirrors.txt':'https://archive.ubuntu.com/ubun
 # Only add the slash-free aliases; do not normalize hosts, paths, ports or queries.
 allowed.update({uri[:-1]:target for uri,target in tuple(allowed.items())
  if uri.startswith(('http://','https://')) and uri.endswith('/')})
+# The original source stays on the runner's first preference. For a known image,
+# fetch the second index from a distinct, explicit Ubuntu archive host over HTTPS.
+# A mirror-list value chooses a constant here; it can never supply an install URI.
+peers={'http://azure.archive.ubuntu.com/ubuntu/':'us-east-1',
+       'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/':'us-west-2',
+       'http://us-west-2.ec2.archive.ubuntu.com/ubuntu/':'us-east-1'}
+primary=[row[0] for line in pathlib.Path(sys.argv[5]).read_text().splitlines()
+         if len(row:=line.split())==2 and row[1]=='priority:1']
+peer=peers.get(primary[0]) if sys.argv[4]=='true' and len(primary)==1 else None
 blocks=[]; original=[]
 for block in re.split(r'\n\s*\n',text.strip()):
  fields={}
@@ -50,7 +64,10 @@ for block in re.split(r'\n\s*\n',text.strip()):
  if not uris or any(u not in allowed for u in uris):raise SystemExit('APT_SOURCE_UNTRUSTED')
  if not fields.get('Suites') or any(s not in ('noble','noble-updates','noble-backports','noble-security') for s in fields['Suites'].split()):raise SystemExit('APT_SOURCE_UNTRUSTED')
  original.append(block)
- blocks.append('\n'.join('URIs: '+' '.join(dict.fromkeys(allowed[u] for u in uris)) if l.startswith('URIs:') else l for l in block.splitlines()))
+ targets=[allowed[u] for u in uris]
+ if peer:
+  targets=['https://'+peer+'.ec2.archive.ubuntu.com/ubuntu/']
+ blocks.append('\n'.join('URIs: '+' '.join(dict.fromkeys(targets)) if l.startswith('URIs:') else l for l in block.splitlines()))
 if not blocks:raise SystemExit('APT_SOURCE_UNTRUSTED')
 pathlib.Path(sys.argv[2]).write_text('\n\n'.join(blocks)+'\n')
 pathlib.Path(sys.argv[3]).write_text('\n\n'.join(original)+'\n')
@@ -60,6 +77,9 @@ opts=(-o DPkg::Lock::Timeout=20 -o Acquire::Retries=1 -o Acquire::http::Timeout=
 isolated=(-o "Dir::Etc::sourcelist=$work/ubuntu.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/lists")
 original_isolated=(-o "Dir::Etc::sourcelist=$work/original.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/original-lists")
 # Use the runner's regional mirror preferences for both signed metadata and packages.
+if "$regional"; then
+  opts+=(-o Acquire::Languages=none -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false)
+fi
 if "$runner_sources"; then
   if ! sudo -u _apt /usr/bin/test -x "$work/original-lists" || ! sudo -u _apt /usr/bin/test -r "$mirror_file"; then
     echo 'APT_SANDBOX_PATH_INACCESSIBLE' >&2
@@ -82,7 +102,7 @@ stage original-index sudo env LC_ALL=C apt-get "${original_isolated[@]}" "${opts
 stage original-plan sudo env LC_ALL=C apt-get --simulate "${original_isolated[@]}" "${opts[@]}" install "$@" > "$work/original.plan"
 stage official-index sudo env LC_ALL=C apt-get "${isolated[@]}" "${opts[@]}" -o APT::Update::Error-Mode=any update
 stage official-plan sudo env LC_ALL=C apt-get --simulate "${isolated[@]}" "${opts[@]}" install "$@" > "$work/official.plan"
-python3 - "$work/original.plan" "$work/official.plan" <<'PY'
+python3 - "$work/original.plan" "$work/official.plan" "$work/packages" <<'PY'
 import json,pathlib,re,sys
 def plan(path):
  result=[]
@@ -99,7 +119,25 @@ a,b=plan(sys.argv[1]),plan(sys.argv[2])
 if a!=b:
  print('APT_PLAN_CHANGED original='+repr(a)+' official='+repr(b),file=sys.stderr);raise SystemExit(1)
 if any(row[0]=='Remv' for row in a):raise SystemExit('APT_PLAN_REMOVAL_REFUSED')
+pathlib.Path(sys.argv[3]).write_text(''.join(name+'='+version+'\n' for _,name,version in a))
 print('PREFLIGHT_APT_PLAN identical packages='+str(len(a)))
 PY
-stage official-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${isolated[@]}" "${opts[@]}" install -y "$@"
+if "$regional"; then
+  specs=()
+  while IFS= read -r spec; do specs+=("$spec"); done < "$work/packages"
+  if [[ ${#specs[@]} -gt 0 ]]; then
+    # Only archive records for packages in the proven install plan may vote.
+    # apt authenticates downloaded package bytes against its separate signed list.
+    for source in original official; do
+      source_opts=("${original_isolated[@]}")
+      if [[ "$source" == official ]]; then source_opts=("${isolated[@]}"); fi
+      sudo env LC_ALL=C apt-cache "${source_opts[@]}" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= \
+        show "${specs[@]}" > "$work/$source.packages"
+    done
+    python3 "$(dirname "$0")/verify-apt-package-hashes.py" "$work/packages" "$work/original.packages" "$work/official.packages"
+  fi
+  stage original-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" --no-remove install -y "$@"
+else
+  stage official-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${isolated[@]}" "${opts[@]}" install -y "$@"
+fi
 echo 'PREFLIGHT_APT_DONE'

@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
-import {parse,stringify} from 'yaml';
+import {createRequire} from 'node:module';
 import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 
@@ -18,15 +18,20 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 if(provenance.revision!==HISTORICAL_LEADGEN_REVISION||hash(archive)!==provenance.archive_sha256)throw Error('HISTORICAL_FIXTURE_SOURCE');
 const originals=JSON.parse(gunzipSync(archive));
 export function historicalLeadgenText(path){
- if(!contract.test(path)&&!step.test(path)&&!/^services\/phone-adb-controller\/skills\/douyin-leadgen-activity-103-(scoring|mark-leads)\/SKILL\.md$/.test(path))throw Error('HISTORICAL_FIXTURE_PATH');
+ if(!contract.test(path)&&!step.test(path)&&!/^services\/phone-adb-controller\/skills\/douyin-leadgen-activity-(?:101-collect-videos|102-(?:preflight|dedup|qualification|collection|cleanup)|103-(?:scoring|mark-leads))\/SKILL\.md$/.test(path))throw Error('HISTORICAL_FIXTURE_PATH');
  const text=originals[path];
  if(typeof text!=='string'||hash(text)!==provenance.files[path]?.sha256)throw Error('HISTORICAL_FIXTURE_DIGEST');
  return text;
 }
+// The original control protocol consumes the complete method from the central
+// revision pinned by this historical business release.
+export const historicalActivitySkill = name =>
+  historicalLeadgenText('services/phone-adb-controller/skills/douyin-leadgen-activity-'+name+'/SKILL.md');
 export const historicalSteps=flow=>JSON.parse(historicalLeadgenText('services/phone-adb-controller/plans/'+flow+'.steps.json'));
 export const historicalContract=flow=>historicalLeadgenText('product-map/contracts/'+flow+'.yaml');
 export function historicalMethodsRead(path){
  if(!contract.test(path))return readFileSync(join(root,path));
+ const {parse,stringify}=createRequire(import.meta.url)('yaml');
  const historical=parse(historicalLeadgenText(path)),document=parse(readFileSync(join(root,path),'utf8'));
  // Exercise the exact historical code-binding set with the current method
  // metadata. This isolated mutation fixture does not combine two runtime sources.

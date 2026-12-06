@@ -1,0 +1,85 @@
+// Offline packaging only. Generate immutable profile bytes before pinning their Git commit.
+import {readFileSync, writeFileSync, mkdirSync, realpathSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+import {parse} from 'yaml';
+import {createRegisteredProfile, registeredProfilePath, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
+
+const controller = 'services/phone-adb-controller/';
+const prefix = controller + 'registered-activity/';
+const src = file => {
+  if (typeof file !== 'string' || !/^[a-zA-Z0-9_./-]+$/.test(file) || file.split('/').some(part => !part || part === '.' || part === '..'))
+    throw Error('REGISTERED_SOURCE_PATH');
+  return file;
+};
+
+export async function localDependencies(root, entry) {
+  const graph = await build({entryPoints: [src(entry)], absWorkingDir: root, format: 'esm', write: false,
+    logLevel: 'silent', metafile: true, bundle: true, platform: 'node', packages: 'external'});
+  for (const [file, metadata] of Object.entries(graph.metafile.inputs)) {
+    for (const dependency of metadata.imports) {
+      if (dependency.external && dependency.path.startsWith('.')) {
+        throw Error('REGISTERED_DEPENDENCY_MISSING: ' + file + ' -> ' + dependency.path);
+      }
+    }
+  }
+  return Object.keys(graph.metafile.inputs).map(src);
+}
+
+export async function freezeRegisteredProfiles({root, workflows}) {
+  root = realpathSync(root);
+  const read = file => readFileSync(path.join(root, src(file)));
+  const lock = JSON.parse(read('.skills-source.json'));
+  const documents = Object.create(null);
+  function load(key) {
+    if (Object.hasOwn(documents, key)) return;
+    if (!/^[a-z][a-z0-9_]+$/.test(key)) throw Error('REGISTERED_WORKFLOW_KEY');
+    const document = parse(read('product-map/contracts/' + key + '.yaml').toString());
+    documents[key] = document;
+    for (const slot of document.activities) if (slot.ref) load(slot.ref.split('.')[0]);
+  }
+  workflows.forEach(load);
+  const catalog = JSON.parse(read(prefix + 'capability-catalog.json'));
+  const runtimeFiles = [...new Set((await Promise.all(['adapter.mjs', 'invoke.mjs', 'facts.mjs']
+    .map(name => localDependencies(root, prefix + name)))).flat().concat(prefix + 'tools.txt'))];
+  const providers = new Map();
+  const outputs = [];
+  for (const workflow of workflows) {
+    const document = documents[workflow], registration = document.implementation.foundation_registration;
+    const capabilities = Object.create(null);
+    for (const slot of document.activities) {
+      const [owner, key] = slot.ref ? slot.ref.split('.') : [workflow, slot.key];
+      const source = documents[owner].activities.find(activity => activity.key === key);
+      const config = registration.activities[key];
+      for (const [role, kinds] of [['tools', source.required_host_tools], ['facts', config.evidence_kinds]]) {
+        for (const kind of kinds) {
+          const matched = catalog.providers.filter(provider => provider[role].includes(kind));
+          if (matched.length !== 1) throw Error('REGISTERED_CAPABILITY_MISSING_' + role + '_' + kind);
+          const provider = matched[0];
+          if (!providers.has(provider.entry)) {
+            const files = [...await localDependencies(root, provider.entry), ...provider.assets];
+            providers.set(provider.entry, {entry: provider.entry, files});
+          }
+          capabilities[kind] = providers.get(provider.entry);
+        }
+      }
+    }
+    const profile = createRegisteredProfile({documents, workflow, capabilities, runtimeFiles, lock, read});
+    verifyRegisteredProfile(profile, {documents, workflow});
+    const file = registeredProfilePath(workflow);
+    outputs.push({file, bytes: JSON.stringify(profile, null, 2) + '\n'});
+  }
+  for (const {file, bytes} of outputs) {
+    mkdirSync(path.join(root, path.dirname(file)), {recursive: true});
+    writeFileSync(path.join(root, file), bytes);
+  }
+  return outputs.map(output => output.file);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const workflows = process.argv.slice(2);
+  if (!workflows.length) throw Error('usage: freeze-registered-profiles.mjs <workflow> [...]');
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  for (const file of await freezeRegisteredProfiles({root, workflows})) console.log(file);
+}

@@ -4,7 +4,8 @@ import {projectAgentProfile,verifyAgentProfile} from '../leadgen-foundation/prof
 const prefix='services/phone-adb-controller/leadgen-foundation',repo=fileURLToPath(new URL('../../../',import.meta.url));
 test('101 single-check profile preserves the same activity contracts and skills',async()=>{
  const {parse}=await import('yaml');
- const documents=Object.fromEntries(Object.values(WORKFLOWS).map(key=>[key,parse(fs.readFileSync(path.join(repo,'product-map/contracts',key+'.yaml'),'utf8'))]));
+ const source=JSON.parse(fs.readFileSync(path.join(repo,SINGLE_CHECK_101.definitionPath),'utf8'));
+ const documents=Object.fromEntries(Object.values(WORKFLOWS).map(key=>[key,parse(execFileSync('git',['-C',repo,'show',source.runtime.profile_ref.revision+':product-map/contracts/'+key+'.yaml'],{encoding:'utf8'}))]));
  const current=JSON.parse(fs.readFileSync(path.join(repo,prefix,'profiles/101.json'),'utf8'));
  const candidate=JSON.parse(fs.readFileSync(path.join(repo,SINGLE_CHECK_101.profilePath),'utf8'));
  const workflow=WORKFLOWS['101'];
@@ -17,8 +18,10 @@ test('101 single-check profile preserves the same activity contracts and skills'
  delete candidate.profile.skill_runtime.activities.cleanup.checker.phase_policy;
  assert.throws(()=>verifySingleCheck101Policy(candidate.profile),/BUILD_SINGLE_CHECK_PROFILE/);
 });
-test('four published profiles freeze source closure and central skills without an instance identity',()=>{
- const lock=JSON.parse(fs.readFileSync(path.join(repo,'.skills-source.json')));
+test('four archived profiles retain their original frozen Skill revision and source closure',()=>{
+ const legacy=JSON.parse(fs.readFileSync(path.join(repo,SINGLE_CHECK_101.definitionPath),'utf8'));
+ const revision=legacy.runtime.profile_ref.revision;
+ const lock=JSON.parse(execFileSync('git',['-C',repo,'show',revision+':.skills-source.json']));
  assert.equal(lock.repository,'perfectuser21/zenithjoy-skills');
  assert.match(lock.revision,/^[a-f0-9]{40}$/);
  for(const [id,key]of Object.entries(WORKFLOWS)){
@@ -27,7 +30,7 @@ test('four published profiles freeze source closure and central skills without a
   assert.equal(Object.keys(p.files).some(n=>n.startsWith('skills/')),false,'Skill aliases must exist in the central catalog');assert.ok(Object.keys(p.files).length<200);assert.ok(p.files[p.adapter]);let size=0;
   for(const [name,sha]of Object.entries(p.files)){
    assert.match(sha,/^[a-f0-9]{64}$/);assert.equal(path.isAbsolute(name),false);assert.equal(name.includes('..'),false);
-   if(!name.startsWith('services/phone-adb-controller/skills/')){const b=fs.readFileSync(path.join(repo,name));assert.equal(hash(b),sha,name);size+=b.length;}
+   if(!name.startsWith('services/phone-adb-controller/skills/')){const b=execFileSync('git',['-C',repo,'show',revision+':'+name]);assert.equal(hash(b),sha,name);size+=b.length;}
   }
   assert.ok(size<8*1024*1024);assert.equal(/\/Users\/|\/artifacts\/|"task_id"|"company_id"|"serial"|"credentials"/.test(JSON.stringify(p)),false);
   for(const a of doc.contract.activities)assert.ok(p.files[a.runtime.entry]);
@@ -78,7 +81,7 @@ test('four original product-map contracts pin executable profiles and every prof
   assert.equal(runtime?.kind,'commander-foundation-v1');assert.match(runtime.profile_ref.revision,/^[a-f0-9]{40}$/);
   const {revision,path:profilePath}=runtime.profile_ref;
   const profileBytes=execFileSync('git',['--no-replace-objects','-C',repo,'show',revision+':'+profilePath]),p=JSON.parse(profileBytes).profile;
-  assert.equal(runtime.profile_ref.digest,'sha256:'+hash(profileBytes));assert.deepEqual(runtime.input_schema,JSON.parse(fs.readFileSync(path.join(repo,prefix,'schemas',id+'.json'))));
+  assert.equal(runtime.profile_ref.digest,'sha256:'+hash(profileBytes));assert.deepEqual(runtime.input_schema,JSON.parse(fs.readFileSync(path.join(repo,document.input_schema.$ref))));
   const bindings=document.activities.flatMap(a=>a.implementation_bindings??[]);
   for(const [name,digest]of [[runtime.profile_ref.path,hash(profileBytes)],...Object.entries(p.files)])assert.ok(bindings.some(b=>b.path===name&&b.revision===runtime.profile_ref.revision&&b.digest==='sha256:'+digest),name+' lacks a frozen definition binding');
  }

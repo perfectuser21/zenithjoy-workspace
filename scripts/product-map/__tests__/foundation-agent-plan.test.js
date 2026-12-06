@@ -4,6 +4,7 @@ test('agent activity runtime has the existing worker protocol and no legacy scri
  const s=JSON.parse(fs.readFileSync(new URL('../../../product-map/contracts/activity-contract.schema.json',import.meta.url)));
  const validate=new Ajv({strict:false}).compile(s.$defs.runtime);
  assert.equal(validate({phase:'source',entry:'services/phone-adb-controller/leadgen-foundation/worker.mjs',executor_kind:'agent',protocol:'json-stdio-v1'}),true);
+ assert.equal(validate({phase:'source',entry:'services/phone-adb-controller/registered-activity/adapter.mjs',executor_kind:'agent',protocol:'json-stdio-v1'}),true);
  assert.equal(validate({phase:'source',entry:'legacy.sh'}),true);
  assert.equal(validate({phase:'source',entry:'other.mjs',executor_kind:'agent',protocol:'json-stdio-v1'}),false);
 });

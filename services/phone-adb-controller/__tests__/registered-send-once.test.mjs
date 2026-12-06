@@ -1,0 +1,143 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {createSendTools} from '../registered-activity/managed-send-once.mjs';
+
+const pkg='com.ss.android.ugc.aweme', sha=x=>createHash('sha256').update(x).digest('hex');
+const base=fs.readFileSync(fileURLToPath(new URL('./fixtures/dm-focus/chat-cloud-r4-redacted.xml',import.meta.url)),'utf8');
+const control=(text,label,other='')=>'<node package="'+pkg+'" class="android.widget.Button" text="'+text+'" content-desc="'+label+'" enabled="true" clickable="true" bounds="[20,30][80,90]" '+other+'/>';
+function fixture(t) {
+  const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'managed-send-')));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const binding={run_directory:dir,run_id:'run',task_id:'task',deadline_ms:Date.now()+120000,resource:{context:{profile:'prof',serial:'serial'}},business:{scope:{record_id:'rec123456'}},workflow:'test'};
+  const order={task_id:'task',run_id:'run',record_id:'rec123456',sender_douyin_id:'me',target_douyin_id:'target',profile_url:'https://www.douyin.com/user/target',message:'验收文本',message_sha256:sha('验收文本'),nonce:'nonce',expires_at:binding.deadline_ms};
+  const state={page:'home',taps:0,burns:0,typed:false,send:false};
+  const profile=id=>'<hierarchy>'+control('抖音号：'+id,'')+control('','更多')+(state.direct?control('发私信',''):'')+'</hierarchy>';
+  function xml(){
+    if(state.page==='web')return '<hierarchy><node package="'+pkg+'" class="android.webkit.WebView">'+control('抖音号 '+(state.webWrong?'other':'target'),'')+control('打开抖音看更多内容','')+'</node></hierarchy>';
+    if(state.page==='profile')return profile('target');
+    if(state.page==='probe')return profile(state.wrong?'other':'target');
+    if(state.page==='menu')return '<hierarchy>'+control('发私信','')+'</hierarchy>';
+    if(state.page!=='chat')return '<hierarchy>'+control('首页','')+'</hierarchy>';
+    let x=base.replace(/<node [^>]*resource-id="com\.ss\.android\.ugc\.aweme:id\/msg_et"[^>]*\/>/,m=>m.replace(/text="[^"]*"/,'text="'+(state.typed?'验收文本':'')+'"').replace('focused="false"','focused="'+state.typed+'"'));
+    if(state.typed)x=x.replace('</hierarchy>',control('','发送')+'</hierarchy>');
+    if(state.send||state.duplicate)x=x.replace(/(<node [^>]*resource-id="com\.ss\.android\.ugc\.aweme:id\/v6m"[^>]*>)/,'$1'+control('验收文本',''));
+    if(state.risk&&state.send)x=x.replace('</hierarchy>',control('今日私信次数已达上限','')+'</hierarchy>');
+    return x;
+  }
+  async function controller(a,options) {
+    if(a[0]==='foreground')return 'foreground=mCurrentFocus=Window{abc u0 '+pkg+'/.MainActivity}';
+    if(a[0]==='account-current'){assert.equal(a[2],'--verify-own-profile');return 'douyin_id='+(state.senderWrong?'other':'me');}
+    if(a[0]==='open-bound-profile'){state.page=state.directChat?'chat':state.web?'web':'profile';return '';}
+    if(a[0]==='ui-tree-once'){fs.writeFileSync(path.join(dir,a[1]+'.xml'),xml(),{mode:0o600});return '';}
+    if(a[0]==='back'){assert.equal(state.page,'probe');state.page='chat';return '';}
+    if(a[0]==='tap'){
+      if(state.page==='web')state.page='profile';
+      else if(state.page==='profile')state.page=state.direct?'chat':'menu';
+      else if(state.page==='menu')state.page='chat';
+      else if(state.page==='chat' && Number(a[1])===127)state.page='probe';
+      return '';
+    }
+    if(a[0]==='text-input'){assert.equal(a[1],order.message);state.typed=true;return '';}
+    if(a[0]==='tap-evidence'){
+      assert.equal(state.burns,1);assert.equal(options.outwardDeadlineMs,order.expires_at);assert.match(options.outwardForeground,/^foreground=mCurrentFocus=/);assert.deepEqual(a.slice(4),['0','--outward','dm']);
+      state.taps++;state.typed=false;state.send=true;
+      if(state.throwAfterTap)throw Error('device lost');
+      const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9vS0UAAAAASUVORK5CYII=','base64');
+      for(const suffix of ['.png','-before.png'])fs.writeFileSync(path.join(dir,a[3]+suffix),png,{mode:0o600});
+      const common={schema:'outward_ledger_v1',run_id:'run',lock_owner:'run',action:'dm',at_epoch_ms:Date.now(),command:'tap-evidence',after_evidence_id:a[3]};
+      const rows=[{...common,event:'attempt',seq:1,action_seq:1,x:Number(a[1]),y:Number(a[2]),serial:'serial',profile:'prof',before_evidence_id:a[3]+'-before',allow_repeat:false},
+        {...common,event:'result',seq:2,attempt_seq:1,tap_rc:0,tapped:'yes',evidence:'ok'}];
+      if(state.missingResult)rows.pop();
+      if(state.extraAttempt)rows.push({...rows[0],seq:3,action_seq:2});
+      fs.writeFileSync(path.join(dir,'run-outward-ledger.jsonl'),rows.map(x=>JSON.stringify(x)).join('\n')+'\n',{mode:0o600});
+      return 'outward=ok action=dm run_id=run attempt_seq=1 action_seq=1 tapped=yes evidence=ok before_evidence_id='+a[3]+'-before after_evidence_id='+a[3];
+    }
+    throw Error('unexpected '+a[0]);
+  }
+  const api=createSendTools({session:async(b,fn)=>fn({owner:b.run_id,controller,evidenceRoot:dir}),prepared:async()=>({...order}),
+    reserve:async()=>{if(state.burns)throw Error('spent');state.burns++;if(state.reserveLost)throw Error('reserve_reply_lost');return {...order,reserved:true};},pause:async()=>{}});
+  const bounds='[20,30][80,90]';
+  const defaults={open_native:{bounds},open_menu:{bounds},enter_chat:{bounds},type_message:{bounds:'[82,1123][500,1192]'},send_once:{avatar_bounds:'[94,37][160,103]',send_bounds:bounds}};
+  const call=(actionName,args)=>api.invoke({binding,kind:'outward_send_once',actionName,args:args??(defaults[actionName]?[JSON.stringify(defaults[actionName])]:[])});
+  const stage=async()=>{for(const a of ['open_target','open_menu','enter_chat','type_message'])await call(a);};
+  return {state,binding,api,call,stage,order};
+}
+test('单次外发前重核原单收件号并消费一次，独立读回现场',async t=>{
+ const f=fixture(t);await f.stage();await f.call('send_once');
+ assert.equal(f.state.taps,1);assert.equal((await f.api.read({binding:f.binding})).status,'sent');
+ await assert.rejects(f.call('send_once'));assert.equal(f.state.taps,1);
+});
+test('聊天被切换、旧气泡、过期、agent指定坐标均无法外发',async t=>{
+ for(const fault of ['wrong','duplicate','expired','raw']){
+  const f=fixture(t);await f.stage();f.state[fault]=true;
+  if(fault==='expired')f.order.expires_at=Date.now()-1;
+  await assert.rejects(f.call('send_once',fault==='raw'?['100','20']:undefined));assert.equal(f.state.taps,0);
+ }
+});
+test('点击结果丢失不得重试，风险提示优先于成功气泡',async t=>{
+ const f=fixture(t);await f.stage();f.state.throwAfterTap=true;await f.call('send_once');
+ assert.equal((await f.api.read({binding:f.binding})).status,'unknown');await assert.rejects(f.call('send_once'));assert.equal(f.state.taps,1);
+ const r=fixture(t);await r.stage();r.state.risk=true;await r.call('send_once');
+ assert.equal((await r.api.read({binding:r.binding})).status,'rate_limited');
+});
+
+test('Agent 选错导航控件、缺观察或任意操作都不能触机',async t=>{
+ const f=fixture(t);await f.call('open_target');
+ for(const args of [[],['{}'],['{"bounds":"[99,100][120,140]"}'],['{"bounds":"[20,30][80,90]","body":"自定正文"}']]){
+   await assert.rejects(f.call('open_menu',args));assert.equal(f.state.page,'profile');
+ }
+});
+
+test('二次真机尝试、缺失账本结果和篡改的原件不能证明已发',async t=>{
+ for(const reason of ['missingResult','extraAttempt']){
+  const f=fixture(t);await f.stage();f.state[reason]=true;
+  await f.call('send_once').catch(()=>{});await assert.rejects(f.api.read({binding:f.binding}));
+ }
+ const g=fixture(t);await g.stage();await g.call('send_once');
+ const dir=path.join(g.binding.run_directory,'managed-dm-evidence'),e=JSON.parse(fs.readFileSync(path.join(dir,'observed.json')));
+ fs.appendFileSync(path.join(dir,e.after.name),'changed');
+ await assert.rejects(g.api.read({binding:g.binding}));
+});
+
+test('网页中转须由Agent选择，发送账号或打开的资料不符时停止',async t=>{
+ const f=fixture(t);f.state.web=true;await f.call('open_target');
+ await assert.rejects(f.call('open_menu'));assert.equal(f.state.page,'web');
+ f.state.webWrong=true;await assert.rejects(f.call('open_native'));assert.equal(f.state.page,'web');
+ f.state.webWrong=false;await f.call('open_native');await f.call('open_menu');assert.equal(f.state.page,'menu');
+ const g=fixture(t);g.state.senderWrong=true;await assert.rejects(g.call('open_target'));assert.equal(g.state.page,'home');
+});
+test('独立动作名可以重观测和更正过时节点，换名也不能再次消费',async t=>{
+ const f=fixture(t);await f.call('open_target');
+ await assert.rejects(f.call('open_menu',['{"bounds":"[4,5][6,7]"}']));
+ await f.call('open_menu-2',['{"bounds":"[20,30][80,90]"}']);
+ assert.equal((await f.call('observe-2',[])).phase,'menu');
+ await f.call('enter_chat');await f.call('type_message');await f.call('send_once');
+ await assert.rejects(f.call('send_once-2',['{"avatar_bounds":"[94,37][160,103]","send_bounds":"[20,30][80,90]"}']));
+ assert.equal(f.state.taps,1);
+});
+
+test('预算提交响应丢失保留未知，不能报告尚未尝试或再次预订',async t=>{
+ const f=fixture(t);await f.stage();f.state.reserveLost=true;
+ assert.equal((await f.call('send_once')).status,'unknown');
+ assert.equal((await f.call('observe',[])).attempt_protected,true);
+ assert.equal((await f.api.read({binding:f.binding})).status,'unknown');
+ assert.equal(f.state.taps,0);assert.equal(f.state.burns,1);
+});
+
+test('现场有直接私信入口或已在聊天页时不要求经过菜单，现成聊天必须先核真实对方',async t=>{
+ const profile=fixture(t);profile.state.direct=true;await profile.call('open_target');
+ await profile.call('enter_chat');assert.equal(profile.state.page,'chat');
+ await profile.call('type_message');assert.equal(profile.state.typed,true);
+ for(const wrong of [false,true]){
+  const f=fixture(t);f.state.directChat=true;f.state.wrong=wrong;await f.call('open_target');
+  const args=[JSON.stringify({bounds:'[82,1123][500,1192]'})];
+  if(wrong){await assert.rejects(f.call('type_message',args));assert.equal(f.state.typed,false);}
+  else{await f.call('type_message',args);assert.equal(f.state.typed,true);}
+  assert.equal(f.state.burns,0);assert.equal(f.state.taps,0);
+ }
+});

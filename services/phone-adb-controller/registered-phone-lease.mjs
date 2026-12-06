@@ -1,0 +1,216 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {homedir} from 'node:os';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {pathToFileURL} from 'node:url';
+import {digest,durableFile,name,need,privateDirectory,readLocalFile,runRoot} from './registered-phone-evidence.mjs';
+
+const exec=promisify(execFile);
+const leaseFile=b=>path.join(runRoot(b),'lease.json');
+const owner=b=>'registered-'+name(b.run_id);
+
+function assets(c) {
+  for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+    const bytes=readLocalFile(c[key],32*1024**2);
+    need(/^[a-f0-9]{64}$/.test(c[key+'_sha256'])&&digest(bytes)===c[key+'_sha256'],'HOST_ASSET');
+  }
+}
+export function phoneHost(binding) {
+  const context=binding.resource.context;
+  need(context.transport==='local' && path.isAbsolute(context.runtime_root) &&
+    path.dirname(context.phone_controller)===context.runtime_root,'HOST');
+  name(context.profile); name(binding.run_id);name(binding.task_id);
+  assets(context);
+  const env={HOME:homedir(),PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+    LANG:'en_US.UTF-8',DOUYIN_PHONE_REGISTRY:context.phone_registry,
+    DOUYIN_PYTHON_BIN:context.python,ZJ_ADB_HOST_CONFIG:context.adb_host_config,
+    PYTHONDONTWRITEBYTECODE:'1',DOUYIN_REGISTERED_GUARD:'1'};
+  if(binding.business?.observation_mode==='vision_only')env.DOUYIN_OBSERVATION_MODE='vision_only';
+  if(context.adb_epoch){
+    const dir=binding.run_directory;
+    need(path.isAbsolute(dir??'') && path.basename(dir)===binding.run_id,'EPOCH_RUN');
+    privateDirectory(dir);
+    const definition=JSON.parse(readLocalFile(path.join(dir,'run-definition.json'),4*1024**2));
+    need(definition.foundation_worker?.task_id===binding.task_id && definition.foundation_worker?.run_id===binding.run_id,'EPOCH_IDENTITY');
+    env.WFR_RUN_DIR=dir;
+  }
+  // 每次回执都从这一任务专属的采集目录取原件。
+  const captureRoot=privateDirectory(path.join(runRoot(binding),'capture'),true);
+  env.DOUYIN_PHONE_TMP_ROOT=captureRoot;
+  const evidenceBase=privateDirectory(path.join(captureRoot,'evidence'),true);
+  const evidenceRoot=privateDirectory(path.join(evidenceBase,context.profile),true);
+  const call=async(argv,guarded=true,cleanup=false,options={})=>{
+    const budget=(cleanup?binding.cleanup_deadline_ms:binding.deadline_ms)-Date.now();
+    need(Number.isFinite(budget)&&budget>0,'DEADLINE');
+    const callEnv={...env};
+    if(argv[0]==='open-self-tab'){
+      const helper='registered-self-tab.py',pin=context.verification?.runtime_sha256?.[helper];
+      need(/^[a-f0-9]{64}$/.test(pin??'') && digest(readLocalFile(path.join(context.runtime_root,helper),65536))===pin,'SELF_TAB_SOURCE');
+    }
+    if(options.outwardDeadlineMs!==undefined){
+      const deadline=options.outwardDeadlineMs;
+      need(Number.isSafeInteger(deadline) && deadline>Date.now() && deadline<=binding.deadline_ms &&
+        guarded && argv[0]==='tap-evidence' && argv.at(-2)==='--outward' && argv.at(-1)==='dm','OUTWARD_DEADLINE');
+      const focus=options.outwardForeground;
+      need(typeof focus==='string' && /^foreground=.{1,1500}$/.test(focus) && !/[\r\n\x00]/.test(focus),'OUTWARD_FOREGROUND');
+      callEnv.DOUYIN_OUTWARD_FOREGROUND=focus;
+      if(binding.business.observation_mode==='vision_only'){
+        need(/^[a-f0-9]{64}$/.test(options.outwardScreenSha256??''),'OUTWARD_SCREEN');
+        callEnv.DOUYIN_OUTWARD_SCREEN_SHA256=options.outwardScreenSha256;
+      }
+      await requirePhoneLease(binding);
+      callEnv.DOUYIN_OUTWARD_DEADLINE_MS=String(deadline);
+    }
+    try{
+      const {stdout}=await exec(context.phone_controller,['--profile',context.profile,...(guarded?['--lock-owner',owner(binding)]:[]),...argv],
+        {env:callEnv,encoding:'utf8',maxBuffer:1024*1024,timeout:Math.min(budget,420000),killSignal:'SIGTERM'});
+      return stdout.trim();
+    }catch(error){
+      // 不把凭据、正文或完整命令线路投回模型。保留控制器的错误阶段。
+      const reason=String(error.stderr??'').slice(-2048).match(/(?:ADB_|PHONE_|FENCE_|EPOCH_|RECORD_)[A-Z0-9_]{2,90}/)?.[0];
+      throw Error('REGISTERED_PHONE_CONTROLLER_'+(reason??(error.killed?'DEADLINE':'FAILED')));
+    }
+  };
+  return {context,owner:owner(binding),evidenceRoot,controller:(argv,options)=>call(argv,true,false,options),call};
+}
+async function brain(binding,route,body) {
+  const file=binding.resource.context.credentials.brain;
+  const stat=fs.lstatSync(file);
+  need((stat.mode&0o077)===0,'CREDENTIAL_MODE');
+  const raw=readLocalFile(file,16384).toString('utf8').split(/\r?\n/).find(row=>/^(BRAIN_INTERNAL_TOKEN|CECELIA_INTERNAL_TOKEN)=/.test(row));
+  need(raw,'CREDENTIAL');
+  const token=raw.slice(raw.indexOf('=')+1).replace(/^(['"])(.*)\1$/,'$2');
+  const reply=await fetch('http://127.0.0.1:5221/api/brain'+route,{
+    method:body?'POST':'GET',redirect:'error',headers:{'X-Internal-Token':token,'Authorization':'Bearer '+token,'Content-Type':'application/json'},
+    ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(8000)});
+  need(reply.ok,'BRAIN_HTTP_'+reply.status);
+  return await reply.json();
+}
+const central=(binding,operation,body)=>brain(binding,'/device-locks'+operation,body);
+export async function preparePhoneEpoch(binding) {
+  const c=binding.resource.context;
+  if(!c.adb_epoch)return;
+  const run=binding.kernel_run,dir=binding.run_directory;
+  need(run?.task_id===binding.task_id&&run.run_id===binding.run_id&&path.basename(dir)===run.run_id,'EPOCH_RUN');
+  const pins=c.verification?.runtime_sha256;
+  const entry='foundation-epoch-run.mjs';
+  need(Object.hasOwn(pins??{},entry)&&Object.hasOwn(pins,'device-epoch-fence-admission.mjs'),'EPOCH_SOURCE');
+  for(const [key,expected] of Object.entries(pins)){
+    need(/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(key)&&!key.split('/').includes('..')&&
+      digest(readLocalFile(path.join(c.runtime_root,key),64*1024**2))===expected,'EPOCH_SOURCE');
+  }
+  const allowed=new Set(['/tasks/'+run.task_id,'/runs/'+run.run_id+'/definition']);
+  const {freezeFoundationEpochRun}=await import(pathToFileURL(path.join(c.runtime_root,entry)));
+  return await freezeFoundationEpochRun({runDirectory:dir,run,context:c,read:route=>{
+    need(allowed.has(route),'EPOCH_AUTHORITY_ROUTE');
+    return brain(binding,route);
+  }});
+}
+async function centralState(binding) {
+  const data=await central(binding,'');
+  const rows=data.locks?.filter(item=>item.device_name===binding.resource.context.serial);
+  need(data.success===true&&rows?.length===1,'CENTRAL_READBACK');
+  return rows[0];
+}
+export async function inspectLease(binding,host=phoneHost(binding)) {
+  const [centralRow,local]=await Promise.all([centralState(binding),host.call(['lock-status'],false,true)]);
+  return {central_owner:centralRow.locked_by,central_version:centralRow.lease_version??null,expires_at:centralRow.expires_at,local,
+    local_owner:/(?:^| )owner=([^ ]+)/.exec(local)?.[1]??null,
+    profile:host.context.profile,serial:host.context.serial,expected_local_owner:host.owner};
+}
+function ourReceipt(binding){
+  const receipt=JSON.parse(readLocalFile(leaseFile(binding),4096));
+  need(receipt.task_id===binding.task_id&&receipt.run_id===binding.run_id&&receipt.serial===binding.resource.context.serial,'LEASE_IDENTITY');
+  return receipt;
+}
+const refreshFile=b=>path.join(runRoot(b),'local-refresh.json');
+function markLocalLease(binding){
+  const target=refreshFile(binding),temp=target+'.'+process.pid;
+  durableFile(temp,JSON.stringify({owner:owner(binding),time:Date.now()}));
+  fs.renameSync(temp,target);
+}
+export async function requirePhoneLease(binding,host) {
+  const receipt=ourReceipt(binding),current=await centralState(binding);
+  need(current.locked_by===binding.task_id && Date.parse(current.expires_at)>Date.now()+1000 &&
+    (!receipt.lease_version||current.lease_version===receipt.lease_version),'LEASE_CHANGED');
+  if(!host || !fs.existsSync(refreshFile(binding)))return;
+  const stamp=JSON.parse(readLocalFile(refreshFile(binding),1024));
+  need(stamp.owner===host.owner&&Number.isSafeInteger(stamp.time)&&stamp.time<=Date.now(),'LEASE_CLOCK');
+  // 现有真机 guard 保留 1000 秒收尾窗口。只在长运行接近这一界限前续本人租约。
+  if(Date.now()-stamp.time>300000){
+    const state=await host.call(['lock-status'],false);
+    need(state.startsWith('lock=held owner='+host.owner+' '),'LOCAL_RENEW');
+    const ack=await host.call(['lock-refresh',host.owner],false);
+    need(ack.startsWith('lock=refreshed owner='+host.owner+' '),'LOCAL_RENEW');
+    markLocalLease(binding);
+  }
+}
+const intentFile=b=>path.join(runRoot(b),'lease-attempt.json');
+const releasedFile=b=>path.join(runRoot(b),'lease-released.json');
+
+function receipt(binding,lock){
+  const value={task_id:binding.task_id,run_id:binding.run_id,serial:binding.resource.context.serial,lease_version:lock.lease_version??null};
+  durableFile(leaseFile(binding),JSON.stringify(value));return value;
+}
+async function recoverCentral(binding,row){
+  const intent=JSON.parse(readLocalFile(intentFile(binding),4096));
+  need(intent.task_id===binding.task_id&&intent.run_id===binding.run_id&&intent.serial===row.device_name,'LEASE_INTENT');
+  const response=await brain(binding,'/tasks/'+binding.task_id),task=response.task??response;
+  need(task.id===binding.task_id&&task.result?.foundation_runner?.run_id===binding.run_id &&
+    row.locked_by===binding.task_id&&Date.parse(row.expires_at)>Date.now(),'CENTRAL_RECOVERY');
+  return receipt(binding,row);
+}
+export async function acquirePhoneLease(binding,host){
+  need(!fs.existsSync(releasedFile(binding)),'LEASE_RELEASED');
+  if(!fs.existsSync(leaseFile(binding))){
+    const before=await centralState(binding);
+    const attempted=fs.existsSync(intentFile(binding));
+    if(before.locked_by===binding.task_id && Date.parse(before.expires_at)>Date.now()){
+      need(attempted,'CENTRAL_ALREADY_HELD');await recoverCentral(binding,before);
+    }else{
+      need(!before.locked_by||Date.parse(before.expires_at)<=Date.now(),'CENTRAL_BUSY');
+      const ttl=Math.max(5,Math.ceil((binding.cleanup_deadline_ms-Date.now())/60000)+2);
+      need(ttl<=1440,'LEASE_DURATION');
+      if(!attempted)durableFile(intentFile(binding),JSON.stringify({task_id:binding.task_id,run_id:binding.run_id,serial:host.context.serial}));
+      const ack=await central(binding,'/acquire',{device_name:host.context.serial,locked_by:binding.task_id,ttl_minutes:ttl});
+      need(ack.acquired===true&&ack.lock?.locked_by===binding.task_id&&ack.lock.device_name===host.context.serial,'CENTRAL_ACQUIRE');
+      receipt(binding,ack.lock);
+    }
+  }
+  await requirePhoneLease(binding,host);
+  const local=await host.call(['lock-status'],false);
+  if(local.startsWith('lock=held owner='+host.owner+' ')){
+    if(!fs.existsSync(refreshFile(binding))){
+      const ack=await host.call(['lock-refresh',host.owner],false);
+      need(ack.startsWith('lock=refreshed owner='+host.owner+' '),'LOCAL_RENEW');
+      markLocalLease(binding);
+    }
+    return;
+  }
+  need(local==='lock=free','LOCAL_BUSY');
+  const result=await host.call(['lock-acquire-new',host.owner],false);
+  need(result.split('\n')[0]==='lock=acquired owner='+host.owner,'LOCAL_ACQUIRE');
+  markLocalLease(binding);
+}
+export async function releasePhoneLease(binding,host) {
+  const before=await inspectLease(binding,host);
+  let original=fs.existsSync(leaseFile(binding))?ourReceipt(binding):null;
+  if(!original && before.central_owner===binding.task_id && fs.existsSync(intentFile(binding)))
+    original=await recoverCentral(binding,await centralState(binding));
+  if(!original){
+    need(before.local_owner!==host.owner,'UNTRACKED_LOCAL_LEASE');
+    return {...before,outcome:'no_resources_acquired'};
+  }
+  if(before.local_owner===host.owner) await host.call(['lock-release-exact',host.owner],false,true);
+  if(before.central_owner===binding.task_id){
+    need(!original.lease_version||before.central_version===original.lease_version,'CENTRAL_RELEASE_VERSION');
+    const result=await central(binding,'/release',{device_name:host.context.serial,locked_by:binding.task_id,
+      ...(original.lease_version?{expected_lease_version:original.lease_version}:{})});
+    need(result.success===true&&result.released?.locked_by===null,'CENTRAL_RELEASE');
+  }
+  const after=await inspectLease(binding,host);
+  need(after.local_owner!==host.owner && after.central_owner!==binding.task_id,'RELEASE_READBACK');
+  if(!fs.existsSync(releasedFile(binding)))durableFile(releasedFile(binding),JSON.stringify({task_id:binding.task_id,run_id:binding.run_id}));
+  return {...after,outcome:'released'};
+}

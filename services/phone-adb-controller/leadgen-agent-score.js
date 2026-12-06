@@ -20,7 +20,7 @@ function sameRunIdentity(a,b){
 }
 
 function exactScope(input,partialIds,identity,execution){
-  if(!isAgentScoreIdentity(identity)||execution?.task_id!==identity.task_id||execution.run_id!==identity.run_id
+  if(!isAgentScoreIdentity(identity,execution?.registered_capability)||execution?.task_id!==identity.task_id||execution.run_id!==identity.run_id
       ||execution.run!==input.run||identity.run_id!==input.run||execution.line!==input.line)throw Error('AGENT_SCORE_AUTHORITY_REQUIRED');
   const fields=new Set(['op','run','line','ids','sources','committed_partial_ids','limit','budget_max','source_run',
     ...(input.op==='score_submit'?['score','input_sha256']:[])]);

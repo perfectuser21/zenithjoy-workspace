@@ -9,7 +9,7 @@ for tool in ffmpeg ffprobe; do
   if ! command -v "$tool" >/dev/null 2>&1; then missing=1; fi
 done
 if [[ "$missing" == 1 ]]; then
-  bash .github/workflows/scripts/prepare-openclaw-os-packages.sh "${RUNNER_TEMP:-/tmp}" /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt ffmpeg
+  bash .github/workflows/scripts/prepare-openclaw-os-packages.sh --independent-regional /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt ffmpeg
 fi
 for tool in ffmpeg ffprobe; do
   echo "PREFLIGHT_TOOL $tool path=$(command -v "$tool")"

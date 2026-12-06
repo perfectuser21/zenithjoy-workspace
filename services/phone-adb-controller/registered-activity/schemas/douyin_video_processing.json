@@ -1,0 +1,92 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "binding_key",
+    "business"
+  ],
+  "properties": {
+    "binding_key": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"
+    },
+    "business": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "comment_limit",
+        "producer_key"
+      ],
+      "properties": {
+        "scope": {
+          "type": "object",
+          "required": [
+            "video_ids",
+            "upstream",
+            "qualification_input"
+          ],
+          "properties": {
+            "video_ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9]{16,24}$"
+              }
+            },
+            "upstream": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 1,
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "run"
+                ],
+                "properties": {
+                  "run": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "description": "\u586b\u5199\u4e0a\u6e38 101 \u7684 run UUID\uff1b\u5386\u53f2\u6765\u6e90\u53ef\u7528\u5df2\u6279\u51c6\u7684 run_tag\u3002"
+              }
+            },
+            "qualification_input": {
+              "type": "object"
+            }
+          }
+        },
+        "comment_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "qualification_coverage_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "input_provenance": {
+          "type": "object"
+        },
+        "producer_key": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$",
+          "description": "\u586b\u5199\u5df2\u5b8c\u6210\u7684 101 Brain \u4efb\u52a1 UUID\u3002Worker \u6838\u5bf9\u539f\u8fd0\u884c\u9a8c\u6536\u3001\u516c\u53f8\u548c\u89c6\u9891\u5165\u5e93\u8bb0\u5f55\u3002\u73b0\u6709\u5bbf\u4e3b\u6765\u6e90\u522b\u540d\u4ecd\u53ef\u4f7f\u7528\u3002"
+        },
+        "observation_mode": {
+          "type": "string",
+          "enum": [
+            "tree_first",
+            "vision_only"
+          ],
+          "default": "tree_first"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,105 @@
+// Compile the registered contract into the immutable document consumed by Foundation.
+import {createHash} from 'node:crypto';
+import {generateAcceptance, verifyAcceptance} from '../leadgen-foundation/contract-acceptance.mjs';
+
+const prefix = 'services/phone-adb-controller/registered-activity/';
+export const registeredAdapter = prefix + 'adapter.mjs';
+export const registeredProfilePath = workflow => prefix + 'profiles/' + workflow + '.json';
+const canonical = value => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+const requireValue = (value, reason) => { if (!value) throw Error('REGISTERED_PROFILE_' + reason); };
+const same = (a, b) => canonical(a) === canonical(b);
+const list = value => Array.isArray(value) && value.every(s => typeof s === 'string' && s.length) && new Set(value).size === value.length;
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function resolveSlot(documents, workflow, slot) {
+  const key = slot.key ?? slot.ref?.split('.')[1];
+  const acceptance = generateAcceptance({documents, workflow, activity: key});
+  const [owner, sourceKey] = acceptance.source.activity_ref.split('.');
+  const source = documents[owner].activities.find(a => a.key === sourceKey);
+  const methods = source.implementation_bindings.filter(binding => !binding.purpose);
+  requireValue(methods.length === 1 && methods[0].kind === 'skill', 'ACTIVITY_SKILL');
+  return {source, acceptance, key, skill: methods[0].path};
+}
+
+export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
+  const definition = documents[workflow];
+  const registration = definition.implementation.foundation_registration;
+  const checkerProvider = {command: '@node', entry: prefix + 'facts.mjs', timeout_ms: 120000,
+    description: '按本次活动允许的只读能力取得原始证据。引用本轮回执，不重放动作。'};
+  const required = new Set(), methods = new Set(), contractActivities = [], activities = {};
+  for (const [index, slot] of definition.activities.entries()) {
+    const {source, acceptance, key, skill} = resolveSlot(documents, workflow, slot);
+    const config = registration.activities[key];
+    requireValue(config && source.runtime.entry === registeredAdapter && source.runtime.executor_kind === 'agent', 'ENTRY');
+    requireValue(list(source.required_host_tools) && list(config.evidence_kinds) && list(config.context_keys), 'CAPABILITY_SCOPE');
+    const inputKeys = Object.keys(definition.runtime.input_schema.properties.business.properties);
+    requireValue(config.context_keys.every(key => inputKeys.includes(key)), 'INPUT_SCOPE');
+    for (const kind of [...source.required_host_tools, ...config.evidence_kinds]) {
+      requireValue(Object.hasOwn(capabilities, kind), 'CAPABILITY_' + kind);
+      required.add(kind);
+    }
+    const facts = Object.values(source.delivery?.report?.facts ?? {});
+    requireValue(facts.every(fact => config.evidence_kinds.includes(fact.operation)), 'UNAVAILABLE_REPORT_FACT');
+    methods.add(skill);
+    const checker = {mode: 'agent', timeout_ms: 300000,
+      evidence: {roots: ['registered-evidence'], provider: checkerProvider}};
+    if (config.checker_phase_policy) checker.phase_policy = config.checker_phase_policy;
+    activities[key] = {skill, capability_kinds: source.required_host_tools, evidence_kinds: config.evidence_kinds,
+      context_keys: config.context_keys, handoff_keys: [...new Set(source.inputs.map(input => input.type))], checker, allow_empty: source.failure.empty_ok.length > 0};
+    const phase = definition.always_run?.includes(key) ? 'finalize' : 'source';
+    const runtime = {phase, protocol: 'json-stdio-v1', entry: registeredAdapter, executor_kind: 'agent',
+      on_status: registration.on_status};
+    contractActivities.push({key, order: index + 1, budget: source.budget, acceptance, failure: source.failure, runtime});
+  }
+  const modules = Object.fromEntries([...required].sort().map(kind => [kind, capabilities[kind].entry]));
+  const paths = new Set([...runtimeFiles, ...methods]);
+  for (const kind of required) {
+    paths.add(capabilities[kind].entry);
+    for (const file of capabilities[kind].files ?? []) paths.add(file);
+  }
+  const files = Object.fromEntries([...paths].sort().map(path => [path, digest(read(path))]));
+  const kinds = [...new Set(Object.values(activities).flatMap(activity => activity.capability_kinds))].sort();
+  const profile = {adapter: registeredAdapter, commander: {provider: 'codex', model: registration.model},
+    registered_activity: {resource_scope: registration.resource_scope, binding_env_prefix: registration.binding_env_prefix, capabilities: modules,
+      ...(registration.resource_identity_fields ? {resource_identity_fields: registration.resource_identity_fields} : {})},
+    skill_source: {repository: lock.repository, revision: lock.revision},
+    skill_runtime: {control_dir: 'control', tool_isolation: 'registered_only', tools: prefix + 'tools.txt',
+      codex: {command: '@codex', args: ['-c', 'model=' + JSON.stringify(registration.model), '-c', 'approval_policy="never"'], env_keys: []},
+      host_tools: {command: '@node', entry: prefix + 'invoke.mjs', kinds, timeout_ms: 420000, response_paths: kinds.includes('phone_screenshot') ? ['result','result.image_ref'] : ['result']}, activities}, files};
+  return {schema_version: 1, contract: {workflow, goal: registration.goal, activities: contractActivities}, profile};
+}
+
+export function verifyRegisteredProfile(document, {documents, workflow}) {
+  const {contract, profile} = document, source = documents[workflow];
+  requireValue(document.schema_version === 1 && contract.workflow === workflow && profile.adapter === registeredAdapter &&
+    profile.files[profile.adapter] && !profile.leadgen, 'ENTRY');
+  const registration = source.implementation.foundation_registration;
+  requireValue(profile.registered_activity.resource_scope === registration.resource_scope &&
+    profile.registered_activity.binding_env_prefix === registration.binding_env_prefix &&
+    same(profile.registered_activity.resource_identity_fields, registration.resource_identity_fields), 'RESOURCE_SCOPE');
+  const slots = source.activities.map(slot => slot.key ?? slot.ref.split('.')[1]);
+  requireValue(same(slots, contract.activities.map(a => a.key)) && same(slots, Object.keys(profile.skill_runtime.activities)), 'SLOTS');
+  const runtime = profile.skill_runtime;
+  const granted = new Set(Object.values(runtime.activities).flatMap(spec => [...spec.capability_kinds, ...spec.evidence_kinds]));
+  requireValue(same([...granted].sort(), Object.keys(profile.registered_activity.capabilities).sort()), 'MODULE_SCOPE');
+  requireValue(runtime.tool_isolation === 'registered_only', 'ISOLATION');
+  for (const file of [runtime.tools, runtime.host_tools.entry, ...Object.values(profile.registered_activity.capabilities)]) {
+    requireValue(profile.files[file], 'UNFROZEN');
+  }
+  for (const [i, slot] of source.activities.entries()) {
+    const {source: activity, key, skill} = resolveSlot(documents, workflow, slot);
+    const entry = contract.activities[i], spec = runtime.activities[key], config = source.implementation.foundation_registration.activities[key];
+    verifyAcceptance(entry.acceptance, {documents, workflow, activity: key});
+    requireValue(entry.order === i + 1 && same(entry.budget, activity.budget) && same(entry.failure, activity.failure), 'CONTRACT');
+    requireValue(entry.runtime.executor_kind === 'agent' && entry.runtime.entry === registeredAdapter &&
+      activity.runtime.entry === registeredAdapter && entry.runtime.protocol === 'json-stdio-v1' && spec.skill === skill && profile.files[skill], 'BINDING');
+    requireValue(same(spec.capability_kinds, activity.required_host_tools) && same(spec.context_keys, config.context_keys) &&
+      same(spec.evidence_kinds, config.evidence_kinds) && Object.values(activity.delivery?.report?.facts ?? {}).every(fact => spec.evidence_kinds.includes(fact.operation)) &&
+      spec.checker.mode === 'agent' && spec.checker.phase_policy === config.checker_phase_policy &&
+      same(spec.handoff_keys, [...new Set(activity.inputs.map(input => input.type))]) && profile.files[spec.checker.evidence.provider.entry], 'SCOPE');
+    requireValue([...spec.capability_kinds, ...spec.evidence_kinds].every(k => Object.hasOwn(profile.registered_activity.capabilities, k)), 'CAPABILITY');
+  }
+  requireValue(same([...new Set(Object.values(runtime.activities).flatMap(a => a.capability_kinds))].sort(), runtime.host_tools.kinds), 'HOST_KINDS');
+  return true;
+}

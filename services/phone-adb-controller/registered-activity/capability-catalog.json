@@ -1,0 +1,181 @@
+{
+  "providers": [
+    {
+      "entry": "services/phone-adb-controller/registered-phone-tools.mjs",
+      "tools": [
+        "phone_preflight",
+        "phone_open_app",
+        "phone_open_url",
+        "phone_foreground",
+        "phone_tree",
+        "phone_screenshot",
+        "phone_tap",
+        "phone_swipe",
+        "phone_back",
+        "phone_text",
+        "phone_paste",
+        "phone_release",
+        "phone_record_start",
+        "phone_record_status",
+        "phone_record_stop",
+        "phone_record_audio",
+        "phone_open_pasted_profile",
+        "phone_open_self",
+        "phone_record_frame"
+      ],
+      "facts": [
+        "phone_lease",
+        "phone_artifact",
+        "phone_recording"
+      ],
+      "assets": [
+        "services/phone-adb-controller/registered-self-tab.py"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/company-tools.mjs",
+      "tools": [
+        "company_snapshot"
+      ],
+      "facts": [
+        "pg.rows"
+      ],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/video-row-tools.mjs",
+      "tools": [
+        "video_read",
+        "video_claim",
+        "video_release"
+      ],
+      "facts": [],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/video-commit-tools.mjs",
+      "tools": [
+        "video_commit",
+        "qualification_commit",
+        "comment_commit"
+      ],
+      "facts": [],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json",
+        "services/phone-adb-controller/registered-activity/douyin-observation.py",
+        "services/phone-adb-controller/comment-compose-rows.py"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/scoring-tools.mjs",
+      "tools": [
+        "score_input",
+        "score_submit",
+        "lead_mark",
+        "lead_dispatch"
+      ],
+      "facts": [
+        "dispatch.receipt"
+      ],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json",
+        "services/phone-adb-controller/outreach-order-lock.py",
+        "services/phone-adb-controller/comment-compose-rows.py"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/order-read-tools.mjs",
+      "tools": [
+        "order_read"
+      ],
+      "facts": [
+        "order.read"
+      ],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json",
+        "services/phone-adb-controller/outreach-order-lock.py"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/managed-order-tools.mjs",
+      "tools": [
+        "order_claim",
+        "order_prepare",
+        "order_writeback",
+        "order_release"
+      ],
+      "facts": [],
+      "assets": [
+        "services/phone-adb-controller/outreach-order-lock.py",
+        "services/phone-adb-controller/registered-activity/managed-send-ui.py",
+        "services/phone-adb-controller/text-input-focus.py",
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/package.json"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/managed-send-once.mjs",
+      "tools": [
+        "outward_send_once"
+      ],
+      "facts": [
+        "outward_send_evidence"
+      ],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/outreach-order-lock.py",
+        "services/phone-adb-controller/package.json",
+        "services/phone-adb-controller/registered-activity/managed-send-ui.py",
+        "services/phone-adb-controller/text-input-focus.py"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/asr-tools.mjs",
+      "tools": [
+        "asr_transcribe"
+      ],
+      "facts": [
+        "asr.receipt"
+      ],
+      "assets": [
+        "services/phone-adb-controller/leadgen-foundation/sources/asr.json"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/visual-observation.mjs",
+      "tools": [
+        "visual_observe"
+      ],
+      "facts": [
+        "vision.receipt"
+      ],
+      "assets": []
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/run-facts.mjs",
+      "tools": [],
+      "facts": [
+        "run.identity",
+        "run.progress",
+        "host.receipts"
+      ],
+      "assets": []
+    }
+  ]
+}

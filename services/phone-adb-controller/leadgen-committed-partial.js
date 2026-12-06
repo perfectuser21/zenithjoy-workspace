@@ -49,7 +49,9 @@ function verifyIdentity(row,video,source,binding,qualificationSource){
    ||e.scope.video_id!==video.video_id||e.scope.video_url!==row.source_video_url)fail('RECIPIENT_UNVERIFIED');
  native.validateEvidence(e,{line_key:row.line_key,run:row.harvest_batch,douyin_id:row.douyin_id,
    nickname:row.nickname,comment_body:row.comment_body,comment_body_sha256:native.hash(row.comment_body),
-   video_url:row.source_video_url},{companyBinding:binding});
+   video_url:row.source_video_url,profile_url:row.profile_url},{companyBinding:binding});
+ if(e.version===2&&(row.account_type!=='personal'||row.profile_ip!==e.profile_ip||row.region!==e.region||row.comment_time!==e.comment_time))
+   fail('VISUAL_METADATA_CHANGED');
  return row;
 }
 async function readOne(pool,{lineKey,id,run,requireLease=false}){
@@ -113,7 +115,8 @@ function metadataSnapshot(row){return JSON.parse(JSON.stringify(Object.fromEntri
 function stable(value){return Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])):value;}
 const metadataSnapshotHash=value=>native.hash(JSON.stringify(stable(value)));
 function originalMetadata(row,binding){
- native.validateEvidence(row.recipient_evidence,{line_key:row.line_key,run:row.harvest_batch,douyin_id:row.douyin_id,nickname:row.nickname,comment_body:row.comment_body,comment_body_sha256:native.hash(row.comment_body),video_url:row.source_video_url},{companyBinding:binding});
+ const verified=native.validateEvidence(row.recipient_evidence,{line_key:row.line_key,run:row.harvest_batch,douyin_id:row.douyin_id,nickname:row.nickname,comment_body:row.comment_body,comment_body_sha256:native.hash(row.comment_body),video_url:row.source_video_url,profile_url:row.profile_url},{companyBinding:binding});
+ if(row.recipient_evidence.version===2)return verified.metadata;
  const proof=native.parseNative(row.recipient_evidence.raw.profile,row.recipient_evidence.raw.returned,{nickname:row.nickname,douyinId:row.douyin_id,commentBody:row.comment_body,commentEncoding:row.recipient_evidence.scope.comment_encoding||'canonical'});
  const ips=proof.native_profile_texts.filter(x=>/^IP：[^\r\n]+$/.test(x));if(ips.length>1)fail('METADATA_PROFILE_IP_AMBIGUOUS');
  const matches=native.parseNativeCommentXml(row.recipient_evidence.raw.returned).rows.filter(r=>!r.author&&r.nickname===row.nickname&&r.body===row.comment_body);
@@ -179,7 +182,7 @@ function validateNewCommentMetadata(comment,owned){
 async function prepareNewCommentMetadata(comment,owned,{lineKey,run,binding,verifyProfileCardLink}){
  if(comment.recipientEvidence?.status!=='verified'||!comment.recipientEvidence.company_binding)return comment;
  validateNewCommentMetadata(comment,owned);
- const row={line_key:lineKey,harvest_batch:run,nickname:comment.nickname,douyin_id:comment.douyinId,comment_body:comment.commentBody,source_video_url:comment.sourceVideoUrl,recipient_evidence:comment.recipientEvidence};
+ const row={line_key:lineKey,harvest_batch:run,nickname:comment.nickname,douyin_id:comment.douyinId,comment_body:comment.commentBody,source_video_url:comment.sourceVideoUrl,profile_url:comment.profileUrl,recipient_evidence:comment.recipientEvidence};
  const original=originalMetadata(row,binding);
  if(comment.profileLinkEvidence!==undefined){
   if(typeof verifyProfileCardLink!=='function'||!comment.profileLinkEvidence||typeof comment.profileLinkEvidence!=='object')fail('METADATA_PROFILE_LINK_VERIFIER_REQUIRED');

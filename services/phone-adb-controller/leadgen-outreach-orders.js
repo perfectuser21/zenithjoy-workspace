@@ -10,7 +10,7 @@ const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_.-]{1,64}$/.test(v);
 const recordId=v=>typeof v==='string'&&/^rec[A-Za-z0-9]{6,40}$/.test(v);
 function sender(route,profile,id){if(!route.profiles.includes(profile)||!validId(id))throw Error('触达profile或账号绑定缺失');}
-async function request(url,opts,fetcher,deadlineAt=Infinity){const remaining=deadlineAt-Date.now();if(remaining<=0)throw Error('BRIDGE_DEADLINE');const r=await fetcher(url,{...opts,signal:AbortSignal.timeout(Math.max(1,Math.min(15000,Math.floor(remaining))))});if(!r.ok)throw Error('触达批准话术HTTP失败');const b=await r.json();if(b.code!==0)throw Error('触达批准话术API失败');return b;}
+const {request,withOrderLock,orderClient}=require('./order-record-client.js');
 
 // 仅中央端读取1Password导出的私有账号缓存；设备RPC不能提交自拟模板。
 async function outreachPolicy(input,{fetcher=fetch,env=process.env,read=fs.readFileSync,now=new Date(),pool}={}){
@@ -39,35 +39,6 @@ async function outreachPolicy(input,{fetcher=fetch,env=process.env,read=fs.readF
 
 // 原Feishu订单字段、分类/等级/去重语义复用；仅为四活动提供单条原子区入口。
 // prepared标记是永久发送预留，40分钟旧悬空回收不能将其重新排队。
-async function withOrderLock(line,fn,{directory=require('path').join(require('os').homedir(),'.config/zenithjoy/outreach-order-locks')}={}){
- const {spawn}=require('node:child_process');
- const child=spawn('python3',[require('path').join(__dirname,'outreach-order-lock.py'),directory,line,String(process.pid),crypto.randomUUID()],{stdio:['pipe','pipe','pipe']});
- child.stdin.on('error',()=>{}); // 已退出的broker pipe错误不变成未捕获崩溃；close退出码仍是正式清理门禁。
- let text='',ready=false;const closed=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',code=>resolve(code));});
- try {
-  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{child.kill('SIGTERM');reject(Error('触达原订单锁启动超时'));},5000);
-   child.stdout.on('data',chunk=>{text+=chunk;if(text==='ORDER_LOCK_READY\n'){ready=true;clearTimeout(timer);resolve();}});
-   closed.then(code=>{if(!ready){clearTimeout(timer);reject(Error(code===3?'触达原订单领单锁忙':'触达原订单锁证据失败'));}},e=>{clearTimeout(timer);reject(e);});
-  });
-  return await fn();
- } finally {child.stdin.end();const code=await closed;if(ready&&code!==0)throw Error('触达原订单锁清理证据未确认');}
-}
-async function orderClient(route,{env=process.env,fetcher=fetch,read=fs.readFileSync,deadlineAt=Infinity}={}){
- const cache=env.LEADGEN_FEISHU_CREDENTIALS||require('path').join(require('os').homedir(),'.credentials/leadgen-feishu-accounts.json');
- const acc=JSON.parse(read(cache,'utf8'))[route.account];if(!acc?.appId||!acc.appSecret)throw Error('触达1Password批准账号缓存缺失');
- const tok=(await request('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({app_id:acc.appId,app_secret:acc.appSecret})},fetcher,deadlineAt)).tenant_access_token;
- if(!tok)throw Error('触达授权失败');
- const headers={Authorization:'Bearer '+tok,'Content-Type':'application/json'};
- const base=`https://open.feishu.cn/open-apis/bitable/v1/apps/${route.base}/tables/${route.lead}/records`;
- const api=(url,opts={},callDeadline=Infinity)=>request(url,{headers,...opts},fetcher,Math.min(deadlineAt,callDeadline));
- return {
-  async all({deadlineAt:callDeadline=Infinity}={}){let page='',out=[];for(let i=0;i<30;i++){const b=await api(base+'?page_size=100&automatic_fields=true'+(page?'&page_token='+encodeURIComponent(page):''),{},callDeadline);out.push(...(b.data?.items||[]));if(!b.data?.has_more)return out;page=b.data.page_token;if(!page)throw Error('触达订单分页损坏');}throw Error('触达订单分页超界');},
-  async fields(){let page='',out=[];for(let n=0;n<5;n++){const b=await api(base.replace(/\/records$/,'/fields')+'?page_size=100'+(page?'&page_token='+encodeURIComponent(page):''));out.push(...(b.data?.items||[]));if(!b.data?.has_more)return out;page=b.data.page_token;if(!page)throw Error('触达字段分页损坏');}throw Error('触达字段分页超界');},
-  async post(fields){return (await api(base,{method:'POST',body:JSON.stringify({fields})})).data?.record;},
-  async get(id){if(!recordId(id))throw Error('触达原订单ID无效');return (await api(base+'/'+id)).data?.record;},
-  async put(id,fields){if(!recordId(id))throw Error('触达原订单ID无效');await api(base+'/'+id,{method:'PUT',body:JSON.stringify({fields})});}
- };
-}
 function receiptValid(input,line,source){const r=input.receipt;
  if(!r||![1,2].includes(r.version)||r.line!==line||r.run!==input.run||r.id!==input.id||r.source_commit!==source||!recordId(r.id)||!validId(r.profile)||!validId(r.sender_douyin_id)||!validId(r.target_douyin_id)||!r.script_id||!['A1','A2','B'].includes(r.script_version)||!/^https:\/\/(?:v|www)\.douyin\.com\/[A-Za-z0-9._/-]+$/.test(r.profile_url||'')||!/^[a-f0-9]{64}$/.test(r.message_sha256||'')||r.message_delta_verified!==true||r.delivery_verified!==false||!['sent','restricted','rate_limited'].includes(r.outcome))throw Error('触达本轮原始证明缺失或不符');
  if(resolveOutreachMode(r.outreach_mode,r.outreach_scope)==='exact')validateOutreachScope(r.outreach_scope,{record_id:r.id,line_key:line,run_tag:r.run,profile:r.profile,target_douyin_id:r.target_douyin_id,company_id:r.company_config?.company_id});

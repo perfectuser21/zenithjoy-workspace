@@ -63,26 +63,33 @@ test('101 按原Video字段交接指标结构，原XML由通用Checker独立读�
   assert.match(check.asserts, /仅原始XML .*evidence\.xml.*可由原件引用交付/);
   assert.match(check.asserts, /原XML.*SHA256.*持久行/);
   const readback = collect.postconditions.find(condition => condition.probe === 'videos_readback');
-  assert.match(readback.asserts, /写前 process_status 为“评论已采”/);
-  assert.match(readback.asserts, /部分采集阶段的视频进度以该视频写前 process_status 为准/);
+  assert.match(readback.asserts, /原 process_status 为“评论已采”时保留 harvest_batch/);
+  assert.match(readback.asserts, /保留原处理状态、转写和实采 comment_count.*以写前状态判断原进度/);
+  assert.match(readback.asserts, /video_commit.*inserted.*仅已恢复的读回不证明原提交/);
   assert.match(collect.side_effects[0].description, /写前 process_status 为“评论已采”/);
   assert.match(collect.side_effects[0].description, /写入表为 zenithjoy\.leadgen_videos/);
   assert.doesNotMatch(collect.side_effects[0].description, /评论行的历史来源/);
 });
 
-test('101 和 102 的冻结预检复用同一完工报告及账号必需原件', () => {
+test('101 和 102 的通用预检复用同一合同，历史冻结包保留自己的完工报告', () => {
+  const discovery = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_discovery.yaml'), 'utf8'));
   const authority = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_processing.yaml'), 'utf8'));
-  const report = authority.activities.find(activity => activity.key === 'preflight').delivery.report;
+  const preflight = authority.activities.find(activity => activity.key === 'preflight');
+  const report = preflight.delivery.report;
+  assert.ok(discovery.activities.some(activity => activity.ref === 'douyin_video_processing.preflight'));
   const { scope, role } = report.files.account;
   assert.deepEqual({ scope, role }, { scope: 'handoff', role: 'account' });
   assert.ok(report.criteria.outputs_1.includes('account'));
   assert.ok(report.criteria.postconditions_1.includes('account'));
-  for (const id of [101, 102]) {
+  assert.match(preflight.postconditions.find(c => c.probe === 'pf_account_verified').asserts, /原生登录账号.*注册账号/);
+  assert.equal(report.facts.native.operation, 'phone_lease');
+  const historicalReports = [101, 102].map(id => {
     const file = resolve(root, `services/phone-adb-controller/leadgen-foundation/profiles/${id}.json`);
     const { contract } = JSON.parse(readFileSync(file, 'utf8'));
-    const preflight = contract.activities.find(activity => activity.key === 'preflight');
-    assert.deepEqual(preflight.acceptance.document.delivery.report, report);
-  }
+    return contract.activities.find(activity => activity.key === 'preflight').acceptance.document.delivery.report;
+  });
+  assert.deepEqual(historicalReports[0], historicalReports[1]);
+  assert.deepEqual(historicalReports[0].files.account, report.files.account);
 });
 
 test('共享预检外层截止保留已测账号读回和独立验收的时间', () => {
@@ -143,7 +150,7 @@ test('共享预检的定时闸不误写成手动活动条件', () => {
   const preflight = doc.activities.find(activity => activity.key === 'preflight');
   assert.ok(preflight.preconditions.every(condition => !condition.includes('harvest-cron.sh:')));
   assert.ok(preflight.preconditions.some(condition =>
-    condition.includes('Brain 正式派单') && condition.includes('原绝对 deadline')));
+    /Brain 原始派单.*冻结的绝对截止时间.*当前时间须在截止内/.test(condition)));
 });
 
 test('101 与 102 共用收尾契约并按本轮真实资源核验', () => {
@@ -153,7 +160,10 @@ test('101 与 102 共用收尾契约并按本轮真实资源核验', () => {
   const cleanup = processing.activities.find(activity => activity.key === 'cleanup');
   assert.match(cleanup.outputs.find(output => output.type === 'Run').destination, /本次检查之后生成.*无须另有收尾成功回执/);
   const lock = cleanup.postconditions.find(condition => condition.probe === 'cl_lock_released');
-  assert.match(lock.asserts, /业务 claim 释放不适用.*102 若实际认领.*独立查验/);
+  assert.match(lock.asserts, /只释放本轮实际持有且已安全停稳/);
+  assert.match(lock.asserts, /phone_release、video_release.*独立资源读回核验/);
+  assert.match(lock.asserts, /保留 prepared、已发或 unknown/);
+  assert.match(lock.asserts, /无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属/);
   assert.match(cleanup.failure.needs_human.cases.join(' '), /独立可读的工件.*旧 finalize 脚本/);
 });
 
@@ -161,14 +171,14 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_lead_outreach.yaml'), 'utf8'));
   const activity = Object.fromEntries(doc.activities.filter(a => a.key).map(a => [a.key, a]));
   assert.ok(!activity.preflight.outputs.some(output => output.type === 'OutreachOrder'));
-  assert.equal(activity.preflight.version, '5.3.2');
+  assert.equal(activity.preflight.version, '5.3.4');
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.send_dm.version, '6.1.3');
+  assert.equal(activity.send_dm.version, '6.1.5');
   assert.equal(activity.send_dm.compatibility, 'breaking');
   assert.equal(activity.write_back.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.write_back.version, '4.1.2');
+  assert.equal(activity.write_back.version, '4.1.3');
   assert.equal(activity.write_back.compatibility, 'breaking');
   assert.ok(activity.send_dm.postconditions.some(condition => condition.probe === 'out_delivery_result_verified'));
   assert.ok(activity.send_dm.postconditions.some(condition => condition.probe === 'out_order_scope_verified'));
@@ -205,20 +215,30 @@ test('103 评分与线索交付分段验收', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_comment_scoring.yaml'), 'utf8'));
   const scoring = doc.activities.find(activity => activity.key === 'scoring');
   const markLeads = doc.activities.find(activity => activity.key === 'mark_leads');
-  assert.match(scoring.postconditions.find(condition => condition.probe === 'scores_readback').asserts, /本活动不创建Lead/);
-  assert.ok(markLeads.postconditions.length > 0);
+  const score = scoring.postconditions.find(condition => condition.probe === 'scores_readback').asserts;
+  assert.match(score, /独立 PG 读回.*score_submit.*同 Task\/run\/Activity\/动作/);
+  assert.match(score, /只作一次业务判断.*不创建 Lead\/outbox/);
+  const marking = markLeads.postconditions.find(condition => condition.probe === 'pool_advanced').asserts;
+  assert.match(marking, /Lead实际落地后才推进评论.*不相关对象不得有Lead\/outbox/);
 });
 
-test('102 判定和采集按本轮操作查验账号和链接回执', () => {
+test('102 判定和采集按本轮资源、实际登录与原生视频身份证明验收', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_processing.yaml'), 'utf8'));
+  const activities = Object.fromEntries(doc.activities.map(activity => [activity.key, activity]));
   for (const key of ['qualification', 'collection']) {
-    const preconditions = doc.activities.find(activity => activity.key === key).preconditions.join(' ');
-    assert.match(preconditions, /host\.receipts/);
-    assert.match(preconditions, /preflight.{0,60}phone(?:\/|.{0,20}=)account-current/);
-    assert.match(preconditions, /(?:Task\/run|run_id.{0,15}task_id)/);
-    assert.doesNotMatch(preconditions, /receipts\/(?:pf-account-current|qual-current-link)\.json/);
-    if (key === 'collection') assert.match(preconditions, /qualification.{0,40}phone\/current-video-link/);
+    const preconditions = activities[key].preconditions.join(' ');
+    assert.match(preconditions, /本人页原件/);
+    assert.match(preconditions, /resource_identity_ref/);
+    assert.match(preconditions, /phone_lease/);
+    assert.match(preconditions, /规范链接/);
+    assert.doesNotMatch(preconditions, /host\.receipts|checker-input\/identity\.json|phone\/account-current/);
   }
+  const qualification = activities.qualification.postconditions.find(c => c.probe === 'qual_reason_present').asserts;
+  assert.match(qualification, /唯一 qualification_commit 成功原回执及独立 PG 读回.*同一原生视频身份/);
+  assert.match(qualification, /实际授权捕获路径.*真实 PTS.*asr\.receipt.*保持 unknown/);
+  assert.doesNotMatch(qualification, /qualify-prepare|qualify-submit|receipts\//);
+  const collection = activities.collection.postconditions.find(c => c.probe === 'coll_video_binding_consistent').asserts;
+  assert.match(collection, /原生页面与登记工具序列.*已验收的资格视频身份.*连续性未证须重新取得原生身份/);
 });
 
 
@@ -231,8 +251,8 @@ test('102 合法空结果收尾及采集账号使用同轮原件', () => {
   assert.match(empty ?? '', /全部条款通过后必须以 empty .*进入 cleanup/);
   assert.match(empty, /存在 unknown .*不能判 empty/);
   assert.deepEqual(account.fields, ['sender_id', 'nickname']);
-  assert.match(account.source, /context\.Account\.sender_id.*phone\/account-current/);
-  assert.match(account.source, /douyin_id= 与 sender_id 一致.*非空 nickname=/);
+  assert.match(account.source, /Account\.sender_id.*真实本人主页原件.*冻结的公司设备账号绑定/);
+  assert.match(account.source, /同一任务、运行和设备.*按本人页可见资料取得昵称.*缺失或含糊时保留未知/);
   assert.match(collection.preconditions[0], /只接收.*matched/);
 });
 

@@ -34,8 +34,9 @@ export function partitionFoundationBindings({document,repoRoot,read,resolveActiv
  need(wanted.size===expected.length&&host.length===wanted.size&&new Set(host.map(key)).size===host.length,'COMPONENT_SET');
  for(const b of host)need(Object.keys(b).sort().join(',')==='digest,kind,path,purpose,repo,revision'&&wanted.has(key(b)),'COMPONENT');
  const originalLock=JSON.parse(fixed(repoRoot,ref.revision,'.skills-source.json')),currentLock=JSON.parse(read('.skills-source.json'));
+ const method=p.registered_activity?p.skill_source:{repository:p.leadgen?.method_repository,revision:p.leadgen?.method_revision};
  need(['version','repository','revision','profile','loader_sha256'].every(k=>originalLock[k]===currentLock[k])
-  &&p.leadgen?.method_repository===originalLock.repository&&p.leadgen?.method_revision===originalLock.revision,'SKILL_ORIGIN');
+  &&method?.repository===originalLock.repository&&method?.revision===originalLock.revision,'SKILL_ORIGIN');
  const slots=document.activities.map(a=>a.key??a.ref.split('.')[1]);
  need(JSON.stringify(profile.contract?.activities?.map(a=>a.key))===JSON.stringify(slots)&&Object.keys(p.skill_runtime.activities).length===slots.length,'ACTIVITY_SET');
  for(const item of document.activities){

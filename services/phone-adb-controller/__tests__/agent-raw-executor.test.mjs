@@ -1,3 +1,4 @@
+import {historicalActivitySkill} from './fixtures/historical-leadgen-contract.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,existsSync} from 'node:fs';
@@ -35,7 +36,7 @@ function officialFixture(request,{onTurn}={}){
 }
 function fixture(t){
  const runDir=mkdtempSync(join(tmpdir(),'raw-main-executor-'));t.after(()=>rmSync(runDir,{recursive:true,force:true}));
- const name='douyin-leadgen-activity-103-scoring',path='runtime/skills/'+name+'/SKILL.md',text=readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8'),support=readFileSync(new URL('../skills/leadgen-activity-execution.md',import.meta.url),'utf8');
+ const name='douyin-leadgen-activity-103-scoring',path='runtime/skills/'+name+'/SKILL.md',text=historicalActivitySkill('103-scoring'),support=readFileSync(new URL('../skills/leadgen-activity-execution.md',import.meta.url),'utf8');
  mkdirSync(join(runDir,'runtime/skills',name),{recursive:true});writeFileSync(join(runDir,path),text);writeFileSync(join(runDir,'runtime/skills/leadgen-activity-execution.md'),support);
  const task='11111111-1111-4111-8111-111111111111',binding={id:'22222222-2222-4222-8222-222222222222',run_id:'douyin_comment_scoring-raw103__a1',task_id:task};
  const env={LEADGEN_EXECUTION_MODE:'agent',LEADGEN_EXECUTION_TRANSPORT:'raw-model-v1',LEADGEN_MAX_TURNS:'4',WF_BRAIN_WORKFLOW:'douyin_comment_scoring',WF_BRAIN_TASK_ID:task,WFR_TAG:'raw103',P:'mmv-scoring',SERIAL:'none',LEADGEN_LINE:'yuesheng',LEADGEN_LIMIT:'2',LEADGEN_SOURCE_RUN:'raw102',WF_RUN_START_TS:String(Math.floor(Date.now()/1000)),WF_RUN_MAX_SECONDS:'1800'};

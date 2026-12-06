@@ -147,6 +147,13 @@ test('legacy official operations do not require helpers reachable only from the 
  for(const n of ['profile-card-link.py','profile-card-link.sh'])unlinkSync(join(clone,n));symlinkSync(realpathSync(join(root,'../../node_modules')),join(clone,'node_modules'));
  const createFacade=(await import(pathToFileURL(join(clone,'official-cli-closure.mjs')).href)).createOfficialCliClosure,r=rig(t,{runtimeRoot:clone,createFacade});
  assert.equal(await r.facade.prepare(),true);assert.throws(()=>describeOfficialCliInvocation({root:clone,command:join(clone,'douyin-phone-adb'),args:['--profile','fixture','--lock-owner','run','commenter-profile-card-link','7707600173446204723','123','bmFtZQ==','a'.repeat(64),'eid'],executables,profile:'fixture',owner:'run',serial:'serial'}),/UNREVIEWED_OPERATION/);await r.facade.close();
+ // A version-2 recipient reader imports this additional verifier even when
+ // the older metadata command has no profile-card-link helper installed.
+ writeFileSync(join(clone,'visual-recipient-proof.js'),'module.exports = {};');
+ const drift=rig(t,{runtimeRoot:clone,createFacade});
+ await assert.rejects(drift.facade.prepare(),/OFFICIAL_CLI_SOURCE/);
+ assert.equal(drift.admissions(),0);
+ await drift.facade.close();
 });
 
 test('官方工具入口保留旧 open-app 合同，拒绝受管 102 专用参数', () => {
@@ -173,4 +180,21 @@ test('正式 CLI 保留返回证据原参数，受管账号导航参数由独立
   assert.equal(describe(controller,args).operation,'back-evidence');
   assert.equal(describe(controller,[...args,'450']).operation,'back-evidence');
   assert.throws(()=>describe(controller,[...args,'--require-app-focus']),/OFFICIAL_CLI_INVOCATION/);
+});
+
+test('正式 CLI 不向旧官方入口授予登记控制器的新操作', () => {
+  const controller = join(root, 'douyin-phone-adb');
+  const prefix = ['--profile', 'fixture', '--lock-owner', 'run'];
+  for (const args of [
+    ['ui-tree-once', 'run-tree'],
+    ['paste'],
+    ['text-input-visual', '测试', 'run-text'],
+    ['open-self-tab', 'run-before', 'run-now'],
+    ['open-bound-video-url', 'https://www.douyin.com/video/7707600173446204723'],
+    ['open-bound-profile', 'https://www.douyin.com/user/example'],
+  ]) {
+    assert.throws(() => describe(controller, [...prefix, ...args]), /OFFICIAL_CLI_UNREVIEWED_OPERATION/);
+  }
+  assert.throws(() => describe(controller, [...prefix, 'tap-evidence', '1', '2', 'run-send', '0', '--outward', 'dm']),
+    /OFFICIAL_CLI_INVOCATION/);
 });
