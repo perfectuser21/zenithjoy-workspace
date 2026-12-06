@@ -44,7 +44,7 @@ esac
   write('getprop',String.raw`#!/bin/sh
 case "$1" in
   ro.serialno) printf '%s\n' "$HARDWARE" ;;
-  ro.product.model) printf '%s\n' "$MODEL" ;;
+  ro.product.model) printf '%s\n' "$OBSERVED_MODEL" ;;
   *) exit 8 ;;
 esac
 `);
@@ -59,7 +59,7 @@ esac
     ...phoneLockFixtureEnv(registry,dir),DOUYIN_BYPASS_REPORT:'off',
     DOUYIN_PYTHON_BIN:spawnSync('which',['python3'],{encoding:'utf8'}).stdout.trim(),
     DOUYIN_REGISTERED_GUARD:'1',WFR_RUN_DIR:run,ZJ_ADB_HOST_CONFIG:path.join(dir,'published-policy.json'),
-    TRACE:trace,HARDWARE:'fixture-hardware',MODEL:'Fixture model',CALLS:'   mCallState=0',
+    TRACE:trace,HARDWARE:'fixture-hardware',OBSERVED_MODEL:'Fixture model',CALLS:'   mCallState=0',
     WINDOW:'   mCurrentFocus=Window{a u0 fixture.app/.Home}',EPOCH_ACTIVE:'1'};
   const invoke=(args,override={})=>{
     fs.writeFileSync(trace,'');
@@ -94,12 +94,15 @@ test('注册 epoch 预检错 owner、期限和原生身份不明时保持拒绝�
     assert.notEqual(result.status,0);
     assert.deepEqual(result.trace,[]);
   }
-  for(const override of [{HARDWARE:'swapped-hardware'},{MODEL:'Different model'},{EPOCH_ACTIVE:'0'},{MALFORMED:'1'}]){
+  for(const override of [{HARDWARE:'swapped-hardware'},{OBSERVED_MODEL:'Different model'},{EPOCH_ACTIVE:'0'},{MALFORMED:'1'}]){
     const result=invoke(['--lock-owner',owner,'preflight'],override);
-    assert.notEqual(result.status,0);
+    assert.notEqual(result.status,0,JSON.stringify(override));
     assert.deepEqual(result.trace,['one managed shell']);
     assert.equal(result.stdout,'');
   }
+  const wrongRun=invoke(['--lock-owner',owner,'preflight'],{WFR_RUN_DIR:'/private/tmp/'+randomUUID()});
+  assert.notEqual(wrongRun.status,0);
+  assert.deepEqual(wrongRun.trace,[]);
   const expired=invoke(['--lock-owner',owner,'preflight'],{EXPIRED:'1',DOUYIN_GUARDED_COMMAND_TIMEOUT_SECONDS:'1'});
   assert.equal(expired.status,124,expired.stderr);
   assert.deepEqual(expired.trace,['one managed shell']);

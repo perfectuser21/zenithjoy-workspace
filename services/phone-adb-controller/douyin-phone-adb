@@ -5034,10 +5034,9 @@ if [[ "$command" == current-video-link && ( "${DEVICE_SDK:-}" == 31 || "${DEVICE
   require_held_lock clipboard_nonce
 fi
 
-# 独立 Checker 只观察一次已验证 transport，避免每个字段重新走 epoch。
-if [[ "$command" == checker-native-readback ]]; then
-  [[ "$#" == 1 && -z "$LOCK_OWNER" && "${DOUYIN_CHECKER_NATIVE_READBACK:-}" == 1 \
-    && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" ]] || die 'checker native readback requires managed authority'
+# 固定的只读原生观察。一个受管 shell 内读取同一设备的四个字段。
+native_device_readback() {
+  local mode="$1" _readback
   _readback="$("$PHONE_CONTROLLER_DIR/adb-managed-client.py" -s "$SERIAL" shell '
     printf "%s\n" ZJ_READBACK_SERIAL
     getprop ro.serialno || exit 1
@@ -5057,7 +5056,7 @@ if [[ "$command" == checker-native-readback ]]; then
 import re
 import sys
 
-profile, serial, model = sys.argv[1:]
+profile, serial, model, mode = sys.argv[1:]
 lines = sys.stdin.read().splitlines()
 markers = [(i, line) for i, line in enumerate(lines) if line.startswith("ZJ_READBACK_")]
 expected = ["ZJ_READBACK_" + part for part in ("SERIAL", "MODEL", "CALLS", "WINDOWS", "END")]
@@ -5078,8 +5077,28 @@ for key in ("mCurrentFocus", "mFocusedApp"):
     if focus:
         if len(focus) == 1:
             print("foreground="+next(iter(focus)))
+        elif mode == "registered":
+            print("foreground=")
         break
-' "$PROFILE" "$SERIAL" "$MODEL" <<<"$_readback" || die 'checker native readback data invalid'
+else:
+    if mode == "registered":
+        print("foreground=")
+' "$PROFILE" "$SERIAL" "$MODEL" "$mode" <<<"$_readback" || die 'checker native readback data invalid'
+}
+
+if [[ "$command" == checker-native-readback ]]; then
+  [[ "$#" == 1 && -z "$LOCK_OWNER" && "${DOUYIN_CHECKER_NATIVE_READBACK:-}" == 1 \
+    && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" ]] || die 'checker native readback requires managed authority'
+  native_device_readback checker
+  exit 0
+fi
+
+# 注册 epoch 执行方已经持有上述精确 owner 的内核 guard。
+# 单叶仍经 managed client 原完整准入，不复用别的动作或跨步的授权。
+if [[ "$command" == preflight && "${DOUYIN_REGISTERED_GUARD:-}" == 1 && -n "${WFR_RUN_DIR:-}" ]]; then
+  [[ "$#" == 1 && "$WFR_RUN_DIR" == /* && "$LOCK_OWNER" == "registered-${WFR_RUN_DIR:t}" \
+    && "${ZJ_ADB_HOST_CONFIG:-}" == /* ]] || die 'registered preflight requires scoped epoch and exact lock owner'
+  native_device_readback registered
   exit 0
 fi
 

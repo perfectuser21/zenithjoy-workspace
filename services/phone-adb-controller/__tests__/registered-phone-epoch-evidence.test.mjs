@@ -127,6 +127,16 @@ test('不把旧 epoch、其它硬件/Task/locator、过期或篡改原件当成�
   await assert.rejects(evidence.withEpochPreflightObservation(f.binding,foreign,async()=>{throw Error('unexpected device IO');}),/PREFLIGHT_EPOCH/);
 });
 
+test('合并成一条的预检必须恰有一份新 epoch，不能接受重复或过期观察',async t=>{
+  const {binding,frozen,writeObservation}=fixture(t);
+  const observe=perform=>evidence.withEpochPreflightObservation(binding,frozen,perform,{single:true});
+  const accepted=await observe(async()=>{writeObservation();return 'state=device';});
+  assert.equal(accepted.output,'state=device');
+  await assert.rejects(observe(async()=>{writeObservation();writeObservation();return '';}),/PREFLIGHT_EPOCH/);
+  binding.deadline_ms=Date.now()-100;
+  await assert.rejects(observe(async()=>assert.fail('expired action ran a device command')),/PREFLIGHT_EPOCH/);
+});
+
 test('epoch 冷开工与工作期结束后可只读本机锁及中央占用，不生成授权、不调用 ADB',async t=>{
   const {binding}=fixture(t),context=binding.resource.context;
   const root=path.dirname(binding.run_directory),file=path.join(root,'calls');
