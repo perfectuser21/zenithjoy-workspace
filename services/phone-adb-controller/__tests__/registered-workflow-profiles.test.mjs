@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parse} from 'yaml';
+import Ajv from 'ajv';
 import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 
 const root = new URL('../../../', import.meta.url);
@@ -16,6 +17,36 @@ const names = ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comm
 const counts = [3, 5, 2, 4];
 const adapter = 'services/phone-adb-controller/registered-activity/adapter.mjs';
 const documents = Object.fromEntries(names.map(name => [name, parse(read('product-map/contracts/' + name + '.yaml'))]));
+
+test('四个正式包的每个 Activity 均可由严格的交付校验器编译，空交接与完整交接遵守原合同', () => {
+  const ajv = new Ajv({strict: true, allErrors: false});
+  const evidence = {identity: {original: 'registered-evidence/identity.json'}};
+  const issues = [];
+  for (const name of names) {
+    const {contract} = JSON.parse(read(documents[name].runtime.profile_ref.path));
+    for (const {key, acceptance} of contract.activities) {
+      const schema = acceptance.document.delivery.schema;
+      let validate;
+      try { validate = ajv.compile(schema); } catch (error) {
+        issues.push(name + '.' + key + ' ' + error.message);
+        continue;
+      }
+      const alternative = schema.properties.outputs.anyOf?.find(branch => branch.required);
+      if (!alternative) continue;
+      const complete = Object.fromEntries(alternative.required.map(field => [field, {}]));
+      assert.equal(validate({outputs: {}, evidence}), true, key);
+      assert.equal(validate({outputs: complete, evidence}), true, key);
+      for (const field of alternative.required) {
+        assert.equal(validate({outputs: {...complete, [field]: false}, evidence}), false, key + '.' + field);
+        const partial = {...complete, unknown: {}};
+        delete partial[field];
+        assert.equal(validate({outputs: partial, evidence}), false, key + '.' + field);
+      }
+      assert.equal(validate({outputs: complete, evidence: {}}), false, key);
+    }
+  }
+  assert.deepEqual(issues, []);
+});
 
 for (const [index, name] of names.entries()) {
   test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', () => {
