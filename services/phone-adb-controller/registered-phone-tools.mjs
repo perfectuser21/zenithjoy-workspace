@@ -180,7 +180,7 @@ export async function invokeCapability(request) {
         await requirePhoneLease(binding);
         need(Date.now()<binding.deadline_ms,'DEADLINE');
       }
-      result={device:{...state,...route},owner:host.owner};
+      result={task_id:binding.task_id,run_id:binding.run_id,device:{...state,...route},owner:host.owner};
     }else if(kind==='phone_release'){
       result={lease:await releasePhoneLease(binding,host)};
     }else if(kind==='phone_record_frame'){
