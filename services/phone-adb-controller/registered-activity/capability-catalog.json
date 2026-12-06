@@ -169,7 +169,9 @@
     },
     {
       "entry": "services/phone-adb-controller/registered-activity/run-facts.mjs",
-      "tools": [],
+      "tools": [
+        "run_read_fact"
+      ],
       "facts": [
         "run.identity",
         "run.progress",

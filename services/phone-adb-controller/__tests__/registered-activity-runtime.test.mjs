@@ -24,7 +24,7 @@ async function fixture(t) {
   fs.writeFileSync(configFile,JSON.stringify(config),{mode:0o600});
   const runtimeRoot=path.join(root,'kernel'),kernelDir=path.join(runtimeRoot,'scripts/commander-workflow');
   fs.mkdirSync(kernelDir,{recursive:true});
-  fs.writeFileSync(path.join(kernelDir,'skill-adapter.mjs'),`export const registeredActivityProtocol=1;export function createRuntime({run,profile,ledger}){const result=(input)=>({runInput:run.input,input,session:profile.skill_runtime.activities.inspect_forecast.session_group,kinds:profile.skill_runtime.host_tools.kinds,ledger});return {executeActivity:(_,input)=>result(input),inspectActivity:(_,input)=>result(input),checkActivity:(_,r,{input})=>result(input),inspectActivityStop:(_,input)=>result(input)}}`);
+  fs.writeFileSync(path.join(kernelDir,'skill-adapter.mjs'),`export const registeredActivityProtocol=1;export function createRuntime({run,profile,ledger}){const result=(input)=>({runInput:run.input,input,session:Object.values(profile.skill_runtime.activities)[0].session_group,kinds:profile.skill_runtime.host_tools.kinds,ledger});return {executeActivity:(_,input)=>result(input),inspectActivity:(_,input)=>result(input),checkActivity:(_,r,{input})=>result(input),inspectActivityStop:(_,input)=>result(input)}}`);
   const activity={key,runtime:{entry:adapter,executor_kind:'agent'},acceptance:{document:{required_host_tools:['station_observe']}}};
   const sibling={key:'send_forecast',runtime:{entry:adapter,executor_kind:'agent'},acceptance:{document:{required_host_tools:['forecast_send']}}};
   const run={task_id:taskId,run_id:runId,deadline_ms:Date.now()+60000,contract:{workflow:'weather',activities:[activity,sibling]},input:{run_tag:runId,binding_key:'station',business:{city:'西安',private_note:'夜间测试'}}};
