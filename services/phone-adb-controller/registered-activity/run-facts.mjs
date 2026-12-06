@@ -82,21 +82,26 @@ export async function readFact({kind,args,binding,activityKey,cwd}) {
 // The Actor may request only these parameterless facts. The dispatcher has
 // already checked the Actor tool grant. The fact gateway checks the same
 // activity's separate fact grant and frozen provider source.
-const actorOperations=new Set(['run.identity','brain.task','run.progress','phone_lease']);
+const actorOperations=new Set(['run.identity','brain.task','run.progress','phone_lease','brain.device_lock']);
+
+function centralOwnership(owner,taskId) {
+  if(owner===null)return 'free';
+  if(owner===taskId)return 'own';
+  return typeof owner==='string'&&owner.length>0?'foreign':'unknown';
+}
 
 function ownLeaseFacts(facts,taskId) {
   const central=facts.central_owner;
   const local=facts.local_owner;
   const localRead=typeof facts.local==='string'?facts.local:'';
-  const centralOwnership=central===null?'free':central===taskId?'own':
-    typeof central==='string'&&central.length>0?'foreign':'unknown';
+  const centralStatus=centralOwnership(central,taskId);
   const localOwnership=localRead==='lock=free'&&local===null?'free':
     typeof local==='string'&&local.length>0&&localRead.startsWith('lock=held owner='+local+' ')?
       local===facts.expected_local_owner?'own':'foreign':'unknown';
   const stale=/(?:^| )stale=(true|false)(?: |$)/.exec(localRead)?.[1];
   return {...pick(facts,['profile','serial','expected_local_owner','central_version','expires_at']),
-    central_ownership:centralOwnership,local_ownership:localOwnership,
-    ...(centralOwnership==='own'?{central_owner:central}:{}),
+    central_ownership:centralStatus,local_ownership:localOwnership,
+    ...(centralStatus==='own'?{central_owner:central}:{}),
     ...(localOwnership==='own'?{local_owner:local}:{}),
     ...(stale===undefined?{}:{local_stale:stale==='true'})};
 }
@@ -112,6 +117,12 @@ export async function invokeCapability({kind,args,binding,activityKey,identity,c
     operation,args:{}
   }});
   if(result.status!=='available')return result;
+  if(operation==='brain.device_lock'){
+    const {locked_by,...lease}=result.facts;
+    const ownership=centralOwnership(locked_by,binding.task_id);
+    return {...result,facts:{...lease,central_ownership:ownership,
+      ...(ownership==='own'||ownership==='free'?{locked_by}:{})}};
+  }
   if(operation==='phone_lease')return {...result,facts:ownLeaseFacts(result.facts,binding.task_id)};
   if(operation==='run.identity')return {...result,facts:pick(result.facts,[
     'task_id','run_id','workflow','binding_key','deadline_ms','cleanup_deadline_ms'
