@@ -44,10 +44,12 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(policy,/复用仅替代入口重复取链/);
  for(const field of ['原生 UID','完整正文','真实主页 URL','recipientEvidence','返回同一评论页的原件'])assert.ok(policy.includes(field),field);
  assert.match(skill,/返回同一视频的同一条评论.*核完整正文和昵称/);
- assert.match(skill,/tree_first.*phone_open_pasted_profile.*profile_link\.result.*随后读取新树核账号/);
- assert.match(skill,/以新截图再次核相同完整账号、昵称和个人主页.*reopen_action,reopened_profile_action/);
- assert.match(skill,/原路返回核同一行，再回原视频核真实 VID/);
- assert.ok(binding.capability_kinds.includes('comment_commit'));
+ assert.match(skill,/树可确认时调用 .*phone_open_pasted_profile.*粘贴结果树动作名.*新树核账号/);
+ assert.match(skill,/树无法唯一确认时.*当前 PNG.*search_value.*粘贴结果截图动作名,同图视觉观察动作名/);
+ assert.match(skill,/用新截图再次核相同完整账号、昵称和个人主页.*同一条评论.*核正文/);
+ assert.match(skill,/profile、panel、returned、reopened 四个对象/);
+ assert.ok(binding.capability_kinds.includes('record_insert'));
+ assert.ok(!binding.capability_kinds.includes('comment_commit'));
  assert.ok(binding.capability_kinds.includes('phone_open_pasted_profile'));
 });
 

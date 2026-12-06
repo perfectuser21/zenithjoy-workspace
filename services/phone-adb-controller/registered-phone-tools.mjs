@@ -90,12 +90,19 @@ export function pastedProfileLink(bytes){
   need(urls.length===1&&/^https:\/\/(?:www\.douyin\.com\/user\/[\w-]{1,180}|v\.douyin\.com\/[\w-]{1,80}\/?)$/.test(urls[0]),'OBSERVED_URL');
   return urls[0];
 }
+export function phoneActionUsesVision(kind,args,visionOnly) {
+  const scopedOpen=kind==='phone_open_self'||kind==='phone_open_pasted_profile';
+  return visionOnly || (args.length===2 && (scopedOpen || (kind==='phone_text' && args[1]==='vision_only')));
+}
+function previousPhoneAction(prior) {
+  return prior.findLast(event=>!['phone_tree','phone_screenshot','phone_foreground'].includes(event.kind));
+}
 export function visionInput(binding,args,prior){
   const configured=binding.resource.phone_text_fields??['keyword'];
   need(Array.isArray(configured)&&configured.every(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k)),'TEXT_SCOPE');
   need(args.length===1 && !/[\x00-\x1f\x7f]/.test(args[0]) && Buffer.byteLength(args[0])<=6000 &&
     configured.some(k=>typeof binding.business?.[k]==='string'&&binding.business[k]===args[0]),'TEXT_SCOPE');
-  const latest=prior.at(-1),tap=prior.at(-3);
+  const latest=prior.at(-1),tap=previousPhoneAction(prior);
   need(latest?.stage==='completed'&&latest.kind==='phone_screenshot'&&tap?.stage==='completed'&&tap.kind==='phone_tap','VISUAL_INPUT_REQUIRES_FOCUSED_SCREEN');
   return latest.action_name;
 }
@@ -105,8 +112,9 @@ export async function invokeCapability(request) {
   name(activityKey);name(actionName);
   need(Array.isArray(args)&&args.every(x=>typeof x==='string'),'ARGS');
   const event={binding,activityKey,actionName,kind,args};
-  const visual=binding.business?.observation_mode==='vision_only';
-  if(visual)need(kind!=='phone_tree','VISION_ONLY_TREE_FORBIDDEN');
+  const visionOnly=binding.business?.observation_mode==='vision_only';
+  if(visionOnly)need(kind!=='phone_tree','VISION_ONLY_TREE_FORBIDDEN');
+  const visual=phoneActionUsesVision(kind,args,visionOnly);
   return await serializePhone(binding,async()=>{
     const epoch=kind==='phone_preflight'?await preparePhoneEpoch(binding):undefined;
     const host=phoneHost(binding),eid=captureId(activityKey,actionName);
@@ -134,8 +142,9 @@ export async function invokeCapability(request) {
         need(digest(readLocalFile(captured,8*1024**2))===proof.sha256,'SELF_TAB_CAPTURE');
       }
       if(kind==='phone_open_pasted_profile'&&visual){
+        const paste=previousPhoneAction(prior);
         need(args.length===2&&prior.at(-1)?.stage==='completed'&&prior.at(-1).kind==='phone_screenshot'
-          &&prior.at(-1).action_name===args[0]&&prior.at(-3)?.stage==='completed'&&prior.at(-3).kind==='phone_paste','PASTE_HISTORY');
+          &&prior.at(-1).action_name===args[0]&&paste?.stage==='completed'&&paste.kind==='phone_paste','PASTE_HISTORY');
         const {readVisualObservation}=await import('./registered-activity/visual-observation.mjs');
         const obs=readVisualObservation({binding,activityKey,actionName:args[1]});
         const urls=obs.raw_object_fields.search_value?.match(/https?:\/\/[^\s]+/g);
@@ -148,11 +157,14 @@ export async function invokeCapability(request) {
         const {bytes}=readPhoneArtifact({binding,activityKey,actionName:args[0],format:'xml'});
         reference=pastedProfileLink(bytes);
       }
-      command=phoneCommand(kind,visual&&kind==='phone_open_pasted_profile'?args.slice(0,1):args,eid,reference);
       if(kind==='phone_text'&&visual){
-        const source=visionInput(binding,args,prior);
+        const textArgs=args[1]==='vision_only'?args.slice(0,1):args;
+        need(args.length<=2,'ARGS');
+        const source=visionInput(binding,textArgs,prior);
         readPhoneArtifact({binding,activityKey,actionName:source,format:'png'});
-        command={argv:['text-input-visual',args[0],eid],format:'png',stem:eid};
+        command={argv:['text-input-visual',textArgs[0],eid],format:'png',stem:eid};
+      }else{
+        command=phoneCommand(kind,visual&&kind==='phone_open_pasted_profile'?args.slice(0,1):args,eid,reference);
       }
     }
     recordPhoneEvent({...event,stage:'started'});
