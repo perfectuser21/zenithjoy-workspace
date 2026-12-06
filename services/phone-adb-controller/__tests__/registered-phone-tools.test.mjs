@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {phoneCommand} from '../registered-phone-tools.mjs';
+import {phoneCommand,readFact} from '../registered-phone-tools.mjs';
 
 test('树与截图只接收本次标识，不接受 Agent 传入路径或 shell', () => {
   assert.deepEqual(phoneCommand('phone_tree', [], 'f-test').argv, ['ui-tree-once', 'f-test']);
@@ -46,6 +46,54 @@ function testLease(t) {
   }};
   return {binding,host,state};
 }
+test('独立 Brain 锁事实只读本 Activity 和冻结设备，区分空闲、别的持有者和无源',async t=>{
+  const {binding}=testLease(t);
+  const {task_id,run_id}=binding;
+  binding.deadline_ms=Date.now()+30000;
+  binding.kernel_run={task_id,run_id,deadline_ms:binding.deadline_ms,cleanup_deadline_ms:binding.cleanup_deadline_ms,
+    contract:{activities:[{key:'preflight',runtime:{phase:'source'}},{key:'cleanup',runtime:{phase:'finalize'}}]}};
+  let expires=new Date(Date.now()+15000).toISOString(), owner=task_id, rows='ok', reads=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(url,'http://127.0.0.1:5221/api/brain/device-locks');
+    assert.equal(options.method,'GET');
+    reads++;
+    const row={device_name:'SERIAL',locked_by:owner,lease_version:'123',expires_at:expires,expired:false,
+      hidden:'private'};
+    const locks=[{...row,device_name:'UNRELATED'},...(rows==='missing'?[]:rows==='duplicate'?[row,row]:[row])];
+    return {ok:rows!=='network',json:async()=>({success:true,locks})};
+  });
+  const call=async (override={})=>readFact({kind:'brain.device_lock',args:{},identity:{task_id,run_id,activity:'preflight'},
+    activityKey:'preflight',binding,...override});
+  const actual=await call();
+  assert.deepEqual(actual,{status:'available',source:'brain:device-locks',
+    facts:{device_name:'SERIAL',locked_by:task_id,lease_version:'123',expires_at:expires,expired:false,task_id,run_id}});
+  owner='foreign';assert.equal((await call()).facts.locked_by,'foreign');
+  owner=null;expires=null;assert.equal((await call()).facts.locked_by,null);
+  for(const failure of ['network','missing','duplicate']){
+    rows=failure;
+    const value=await call();
+    assert.equal(value.status,'unavailable');
+    assert.equal(value.source,'brain:device-locks');
+    assert.equal(value.facts,undefined);
+  }
+  rows='ok';
+  const before=reads;
+  assert.equal((await call({args:{device_name:'UNRELATED'}})).status,'unavailable');
+  assert.equal((await call({args:[]})).status,'unavailable');
+  assert.equal((await call({identity:{task_id,run_id:randomUUID(),activity:'preflight'}})).status,'unavailable');
+  assert.equal((await call({activityKey:'unknown',identity:{task_id,run_id,activity:'unknown'}})).status,'unavailable');
+  assert.equal(reads,before);
+  binding.kernel_run.deadline_ms=binding.deadline_ms=Date.now()-100;
+  assert.equal((await call()).status,'unavailable');
+  assert.equal(reads,before);
+  const cleanup={activityKey:'cleanup',identity:{task_id,run_id,activity:'cleanup'}};
+  assert.equal((await call(cleanup)).status,'available');
+  assert.equal(reads,before+1);
+  binding.kernel_run.cleanup_deadline_ms=binding.cleanup_deadline_ms=Date.now()-100;
+  assert.equal((await call(cleanup)).status,'unavailable');
+  assert.equal(reads,before+1);
+});
+
 test('中央已领、本机中断后重试只补本机锁，也可按原 owner 释放',async t=>{
   const {binding,host,state}=testLease(t);
   state.failAcquire=true;await assert.rejects(acquirePhoneLease(binding,host));
