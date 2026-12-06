@@ -3,7 +3,7 @@
   "activities": {
     "douyin_video_discovery.collect_videos": {
       "activity_version": "5.6.6",
-      "contract_digest": "25a4630cce80bf466000a58f8a7123c983233ae72bd1c870df01a9b40b583171",
+      "contract_digest": "44544a36dd316767d413668bc2837894248d07e47e2eb49c027dc08095332ee3",
       "method_version": "0.13.8",
       "skill": {
         "name": "douyin-leadgen-activity-101-collect-videos",
@@ -18,7 +18,7 @@
     },
     "douyin_video_processing.preflight": {
       "activity_version": "2.6.8",
-      "contract_digest": "fa36f24f40d39dc9efd78df7c652c553c3e09edc5d66c85674e7e31b98c6190a",
+      "contract_digest": "d1067c980f7de3b9335591c6ba380b6bee8e32a13d278623e411cde5b5917315",
       "method_version": "0.12.4",
       "skill": {
         "name": "douyin-leadgen-activity-102-preflight",
@@ -83,7 +83,7 @@
     },
     "douyin_video_processing.cleanup": {
       "activity_version": "2.6.6",
-      "contract_digest": "5c348b1ce2e6ad74e9b5d8cd25ada43ce8c929a432b9f0886afee7bdbd9496ef",
+      "contract_digest": "debf4783d28063a4fd42369b1c6c7483554cd5d2326225bc6681b2d5dc749f40",
       "method_version": "0.11.6",
       "skill": {
         "name": "douyin-leadgen-activity-102-cleanup",
@@ -138,7 +138,7 @@
     },
     "douyin_lead_outreach.preflight": {
       "activity_version": "5.3.5",
-      "contract_digest": "5cd872b88e97aba62ddf327ba1c9f022264b91cd5ce8b6cc4fa1500262ce2af9",
+      "contract_digest": "ffe9df8ad16a29e09b8be8aabe7726b040636032561793c9fc6ea517d13d2a2d",
       "method_version": "1.4.6",
       "skill": {
         "name": "douyin-leadgen-activity-104-preflight",
@@ -183,7 +183,7 @@
     },
     "douyin_lead_outreach.cleanup": {
       "activity_version": "3.5.4",
-      "contract_digest": "316316148dc84aa1f234e5fa2b3259408267afbd41731d26b51e96f1d4710291",
+      "contract_digest": "4b445e3a61c97be7ff8811c5cee3b7ee3ac5e484766da21cc8e18a35e7c9fe57",
       "method_version": "0.7.4",
       "skill": {
         "name": "douyin-leadgen-activity-104-cleanup",
