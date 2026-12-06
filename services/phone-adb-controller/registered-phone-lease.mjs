@@ -9,6 +9,7 @@ import {digest,durableFile,name,need,privateDirectory,readLocalFile,runRoot} fro
 const exec=promisify(execFile);
 const leaseFile=b=>path.join(runRoot(b),'lease.json');
 const owner=b=>'registered-'+name(b.run_id);
+const evidenceCommands=new Set(['ui-tree-once','snapshot-evidence','text-input','text-input-visual']);
 
 function assets(c) {
   for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
@@ -27,6 +28,7 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
     DOUYIN_PYTHON_BIN:context.python,ZJ_ADB_HOST_CONFIG:context.adb_host_config,
     PYTHONDONTWRITEBYTECODE:'1',DOUYIN_REGISTERED_GUARD:'1'};
   if(binding.business?.observation_mode==='vision_only')env.DOUYIN_OBSERVATION_MODE='vision_only';
+  let managedObservation=false;
   if(context.adb_epoch){
     const dir=binding.run_directory;
     need(path.isAbsolute(dir??'') && path.basename(dir)===binding.run_id,'EPOCH_RUN');
@@ -35,6 +37,9 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
     if(!leaseReadOnly||fs.existsSync(definitionPath)){
       const definition=JSON.parse(readLocalFile(definitionPath,4*1024**2));
       need(definition.foundation_worker?.task_id===binding.task_id && definition.foundation_worker?.run_id===binding.run_id,'EPOCH_IDENTITY');
+      const scope=definition.discovery_phone_scope??definition.collection_phone_scope;
+      managedObservation=!leaseReadOnly && scope?.policy?.schema_version===2 && scope.policy.transport==='tcp' &&
+        scope.policy_binding?.policy_path===context.adb_host_config && scope.policy_binding.policy_sha256===context.adb_host_config_sha256;
     }
     if(!leaseReadOnly)env.WFR_RUN_DIR=dir;
   }
@@ -48,6 +53,10 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
     const budget=(cleanup?binding.cleanup_deadline_ms:binding.deadline_ms)-Date.now();
     need(Number.isFinite(budget)&&budget>0,'DEADLINE');
     const callEnv={...env};
+    if(guarded && managedObservation && evidenceCommands.has(argv[0])){
+      callEnv.DOUYIN_MANAGED_NATIVE_UI='1';
+      callEnv.DOUYIN_MANAGED_PNG_CAPTURE='1';
+    }
     if(['text-input-visual','open-self-tab-visual'].includes(argv[0])){
       need(guarded,'VISUAL_MODE_SCOPE');
       callEnv.DOUYIN_OBSERVATION_MODE='vision_only';
@@ -77,7 +86,9 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
       return stdout.trim();
     }catch(error){
       // 不把凭据、正文或完整命令线路投回模型。保留控制器的错误阶段。
-      const reason=String(error.stderr??'').slice(-2048).match(/(?:ADB_|PHONE_|FENCE_|EPOCH_|RECORD_)[A-Z0-9_]{2,90}/)?.[0];
+      const stderr=String(error.stderr??'').slice(-2048);
+      const reason=error.code===124 && stderr.includes('guarded command timeout:')?'GUARDED_TIMEOUT':
+        stderr.match(/(?:ADB_|PHONE_|FENCE_|EPOCH_|RECORD_)[A-Z0-9_]{2,90}/)?.[0];
       throw Error('REGISTERED_PHONE_CONTROLLER_'+(reason??(error.killed?'DEADLINE':'FAILED')));
     }
   };

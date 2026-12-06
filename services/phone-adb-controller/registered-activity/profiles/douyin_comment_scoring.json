@@ -2537,7 +2537,7 @@
       "services/phone-adb-controller/registered-activity/upstream-record.mjs": "a22e5af40a1eeff15b56db3b16c197ed01a1f69a21f4b1c055af9680cd19431d",
       "services/phone-adb-controller/registered-activity/verified-workflow-delivery.mjs": "be2ee362ee550d413403fbdd6a6edfddf51f4cd281beed28afcc9e647fe6629b",
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
-      "services/phone-adb-controller/registered-phone-evidence.mjs": "21589629365de28b41850d9181a7ccf794aabe24dd0385ee828f78f071acee15",
+      "services/phone-adb-controller/registered-phone-evidence.mjs": "caa71e588a2119c948116f96278040de70566c2532bc2dc519a7f1d4a8c2fad2",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "055936bf9f45bed96d459324c37e7890cff2ea6d75e887e23e2032e165e111fe",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "31af2456fd705519afedec778a842b77ae0ef5a7602869d4f7e505b736135ecd"
     }

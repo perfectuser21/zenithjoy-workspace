@@ -172,10 +172,15 @@ export async function invokeCapability(request) {
     if(kind==='phone_preflight'){
       await acquirePhoneLease(binding,host);
       const preflight=()=>host.controller(['preflight']);
-      const {output,route}=epoch?await withEpochPreflightObservation(binding,epoch,preflight):{output:await preflight()};
+      const {output,route}=epoch?await withEpochPreflightObservation(binding,epoch,preflight,{single:true}):{output:await preflight()};
       const state=Object.fromEntries(output.split('\n').filter(line=>line.includes('=')).map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]));
       need(state.profile===host.context.profile && state.state==='device' && [host.context.serial,host.context.adb_serial].includes(state.serial),'PREFLIGHT_TARGET');
-      result={device:{...state,...route},owner:host.owner};
+      if(epoch){
+        need(state.hardware_serial===route.hardware_serial,'PREFLIGHT_TARGET');
+        await requirePhoneLease(binding);
+        need(Date.now()<binding.deadline_ms,'DEADLINE');
+      }
+      result={task_id:binding.task_id,run_id:binding.run_id,device:{...state,...route},owner:host.owner};
     }else if(kind==='phone_release'){
       result={lease:await releasePhoneLease(binding,host)};
     }else if(kind==='phone_record_frame'){

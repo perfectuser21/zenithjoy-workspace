@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {phoneCommand,readFact} from '../registered-phone-tools.mjs';
+import {invokeCapability,phoneCommand,readFact} from '../registered-phone-tools.mjs';
 
 test('树与截图只接收本次标识，不接受 Agent 传入路径或 shell', () => {
   assert.deepEqual(phoneCommand('phone_tree', [], 'f-test').argv, ['ui-tree-once', 'f-test']);
@@ -18,7 +18,7 @@ test('手势在本机受锁控制器执行，拒绝外部 flags 或任意 keycod
 import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {acquirePhoneLease,releasePhoneLease,requirePhoneLease} from '../registered-phone-lease.mjs';
 import {runRoot} from '../registered-phone-evidence.mjs';
 
@@ -44,8 +44,44 @@ function testLease(t) {
     if(action==='lock-release-exact'){state.local=null;return 'lock=released';}
     throw Error('unexpected action');
   }};
-  return {binding,host,state};
+  return {binding,host,state,tmp};
 }
+test('手机预检回执携带宿主校验过的 Task、Run 及锁持有人',async t=>{
+  const {binding,host,state,tmp}=testLease(t);
+  const {task_id,run_id}=binding;
+  binding.deadline_ms=Date.now()+30000;
+  const controller=path.join(tmp,'controller');
+  const lock=path.join(tmp,'local-owner');
+  const script=`#!/bin/sh
+case "$3" in
+  lock-status)
+    if [ -s "${lock}" ]; then printf 'lock=held owner=%s age=1\\n' "$(cat "${lock}")"; else printf 'lock=free\\n'; fi ;;
+  lock-acquire-new)
+    printf '%s' "$4" > "${lock}"
+    printf 'lock=acquired owner=%s\\n' "$4" ;;
+  --lock-owner)
+    [ "$4" = '${host.owner}' ] && [ "$5" = preflight ] || exit 1
+    printf '%s\\n' profile=test serial=SERIAL state=device call_state=idle ;;
+  *) exit 1 ;;
+esac
+`;
+  fs.writeFileSync(controller,script,{mode:0o700});
+  const context=binding.resource.context;
+  Object.assign(context,{runtime_root:tmp,transport:'local'});
+  for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+    context[key]=controller;
+    context[key+'_sha256']=createHash('sha256').update(script).digest('hex');
+  }
+  const request={kind:'phone_preflight',identity:{task_id,run_id},binding,activityKey:'preflight',actionName:'preflight-proof',args:[],cwd:tmp};
+  await assert.rejects(invokeCapability({...request,identity:{task_id:randomUUID(),run_id}}),/IDENTITY/);
+  await assert.rejects(invokeCapability({...request,identity:{task_id,run_id:randomUUID()}}),/IDENTITY/);
+  assert.equal(state.acquires,0);
+  assert.equal(fs.existsSync(lock),false);
+  const result=await invokeCapability(request);
+  assert.equal(state.acquires,1);
+  assert.deepEqual({task_id:result.task_id,run_id:result.run_id,owner:result.owner},{task_id,run_id,owner:host.owner});
+});
+
 test('独立 Brain 锁事实只读本 Activity 和冻结设备，区分空闲、别的持有者和无源',async t=>{
   const {binding}=testLease(t);
   const {task_id,run_id}=binding;

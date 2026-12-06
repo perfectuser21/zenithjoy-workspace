@@ -13098,6 +13098,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "预检实际路由和硬件与本次设备观测绑定，拒绝跨任务、过期和被修改的来源"
 
+  - id: phone-registered-one-epoch-preflight
+    path: services/phone-adb-controller/__tests__/registered-one-epoch-preflight.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "预检只调用一次受管传输，错持锁人、身份不明和过期均拒绝"
+
   - id: phone-registered-outreach-preflight
     path: services/phone-adb-controller/__tests__/registered-outreach-preflight.test.mjs
     type: integration

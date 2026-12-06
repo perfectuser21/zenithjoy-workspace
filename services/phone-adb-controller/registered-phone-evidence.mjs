@@ -172,7 +172,7 @@ function observedEpochDevice({root,id,binding,frozen,started,finished}) {
       diagnostic_sha256:digest(diagBytes),hardware_stdout_sha256:digest(originals['stdout.raw'])}};
 }
 
-export async function withEpochPreflightObservation(binding,frozen,perform) {
+export async function withEpochPreflightObservation(binding,frozen,perform,{single=false}={}) {
   const expected=binding.resource.context.adb_epoch;
   const reference=frozen.discovery_phone_scope?.policy_binding?.epoch_fence;
   epochNeed(frozen.foundation_worker?.task_id===binding.task_id && frozen.foundation_worker?.run_id===binding.run_id &&
@@ -187,7 +187,7 @@ export async function withEpochPreflightObservation(binding,frozen,perform) {
   const finished=Date.now();
   epochNeed(finished<=binding.deadline_ms);
   const fresh=list().filter(id=>!before.has(id));
-  epochNeed(fresh.length>0);
+  epochNeed(single?fresh.length===1:fresh.length>0);
   let route;
   for(const id of fresh){
     let current;
