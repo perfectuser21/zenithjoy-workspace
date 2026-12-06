@@ -2,7 +2,7 @@ import {checkRecordingGrant} from './registered-activity/qualification-budget.mj
 import path from 'node:path';
 import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} from './registered-phone-recording.mjs';
 import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone,withEpochPreflightObservation} from './registered-phone-evidence.mjs';
-import {acquirePhoneLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
+import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
 const noArgs = {phone_foreground:['foreground'],phone_open_app:['open-app','--foreground-only'],
   phone_paste:['paste'],phone_back:['back']};
@@ -191,9 +191,14 @@ export async function invokeCapability(request) {
   });
 }
 export async function readFact({kind,args,binding,activityKey,identity}) {
-  const source='registered-device-controller';
+  const source=kind==='brain.device_lock'?'brain:device-locks':'registered-device-controller';
   try{
     need(identity?.task_id===binding.task_id && identity?.run_id===binding.run_id,'IDENTITY');
+    if(kind==='brain.device_lock'){
+      need(args&&typeof args==='object'&&!Array.isArray(args)&&Object.keys(args).length===0,'ARGS');
+      need(identity.activity===activityKey,'FACT_SCOPE');
+      return {status:'available',source,facts:await inspectCentralLease(binding,activityKey)};
+    }
     if(kind==='phone_lease'){
       need(args&&Object.keys(args).length===0,'ARGS');
       return {status:'available',source,facts:await inspectLease(binding)};
