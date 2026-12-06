@@ -66,6 +66,92 @@ test('任意登记流程按活动冻结授权、投影业务输入和前序交�
   fs.appendFileSync(path.join(call.cwd,'station.mjs'),'//drift');
   await assert.rejects(invoke({...call,kind:'station_observe'}),/drift/);
 });
+test('Actor 只读本轮冻结派单、期限、进度和授权设备双锁，并沿用同 Activity 事实授权',async t=>{
+  const {options,activity}=await fixture(t),{profile,run}=options;
+  const {cwd}=profile;
+  for(const entry of ['run-facts.mjs','facts.mjs','binding.mjs']){
+    const source=fs.readFileSync(new URL('../registered-activity/'+entry,import.meta.url));
+    fs.writeFileSync(path.join(cwd,entry),source);
+    profile.files[entry]=digest(source);
+  }
+  const source=`export function readFact({binding,kind}) {
+    if(kind==='brain.task')return {status:'available',source:'original dispatch',facts:{task_id:binding.task_id,run_id:binding.run_id,deadline_ms:binding.deadline_ms}};
+    if(kind==='run.progress')return {status:'available',source:'run ledger',facts:{attempts:[{activity_key:'before',status:'completed'}]}};
+    if(kind==='pg.rows')throw new Error('unapproved_provider_reached');
+    return {status:'available',source:'device lock',facts:{serial:'assigned',profile:'assigned-profile',
+      central_owner:binding.resource.context.test_central_owner??binding.task_id,
+      central_version:4,expires_at:'2026-08-10T01:00:00Z',
+      local_owner:'different-local-owner',expected_local_owner:'own',local:'lock=held owner=different-local-owner age=1'}};
+  }`;
+  fs.writeFileSync(path.join(cwd,'runtime-fact-fixture.mjs'),source);
+  profile.files['runtime-fact-fixture.mjs']=digest(source);
+  Object.assign(profile.registered_activity.capabilities,{
+    run_read_fact:'run-facts.mjs','run.identity':'run-facts.mjs',
+    'brain.task':'runtime-fact-fixture.mjs','run.progress':'runtime-fact-fixture.mjs',
+    phone_lease:'runtime-fact-fixture.mjs','pg.rows':'runtime-fact-fixture.mjs'
+  });
+  activity.acceptance.document.required_host_tools.push('run_read_fact');
+  profile.skill_runtime.host_tools.kinds.push('run_read_fact');
+  const grant=profile.skill_runtime.activities[key];
+  grant.capability_kinds.push('run_read_fact');
+  grant.evidence_kinds.push('run.identity','brain.task','run.progress','phone_lease','pg.rows');
+  profile.skill_runtime.activities.send_forecast.evidence_kinds.push('run.identity');
+  fs.writeFileSync(path.join(path.dirname(cwd),'manifest.json'),JSON.stringify({profile,run}),{mode:0o600});
+  const runtime=await createRuntime(options);
+  const requestFor=async (target,override={})=>{
+    const action_id='a'.repeat(64);
+    const {input:context}=await runtime.executeActivity(target,{action_id},{});
+    const identity={task_id:run.task_id,run_id:run.run_id,action_id,activity_key:target.key};
+    const inputFile=path.join(cwd,target.key+'.json');
+    fs.writeFileSync(inputFile,JSON.stringify({identity,context,activity_key:target.key,...override}));
+    return {cwd,inputFile,expectedActivity:target.key,kind:'run_read_fact',actionName:'actor-fact'};
+  };
+  const request=await requestFor(activity);
+  const call=kind=>invoke({...request,args:[kind]}).then(result=>result.result);
+  const identity=await call('run.identity');
+  assert.deepEqual(identity,{status:'available',source:'manifest.json',facts:{task_id:run.task_id,run_id:run.run_id,
+    workflow:'weather',binding_key:'station',deadline_ms:run.deadline_ms}});
+  const task=await call('brain.task');
+  assert.deepEqual(task.facts,{task_id:run.task_id,run_id:run.run_id,deadline_ms:run.deadline_ms});
+  assert.deepEqual((await call('run.progress')).facts.attempts,[{activity_key:'before',status:'completed'}]);
+  const lock=(await call('phone_lease')).facts;
+  assert.equal(lock.central_ownership,'own');
+  assert.equal(lock.central_owner,run.task_id);
+  assert.equal(lock.local_ownership,'foreign');
+  assert.equal(lock.local_owner,undefined);
+  assert.equal(lock.local,undefined);
+  assert.equal(lock.serial,'assigned');
+  assert.equal(lock.central_version,4);
+  await assert.rejects(call('pg.rows'),/actor_fact_args/);
+  await assert.rejects(invoke({...request,args:['brain.task','other-task']}),/actor_fact_args/);
+  await assert.rejects(invoke({...request,args:['phone_lease','other-device']}),/actor_fact_args/);
+  await assert.rejects(invoke({...await requestFor(run.contract.activities[1]),args:['run.identity']}),/capability_grant/);
+  await assert.rejects(invoke({...await requestFor(activity,{identity:{task_id:randomUUID(),run_id:run.run_id,activity_key:key}}),args:['run.identity']}),/request_identity/);
+  fs.appendFileSync(path.join(cwd,'runtime-fact-fixture.mjs'),'// drift');
+  await assert.rejects(invoke({...await requestFor(activity),args:['brain.task']}),/capability_source_drift/);
+});
+
+test('Actor 工具授权不能替代当前 Activity 的事实授权',async t=>{
+  const {options,activity}=await fixture(t),{profile,run}=options;
+  const source=fs.readFileSync(new URL('../registered-activity/run-facts.mjs',import.meta.url));
+  for(const entry of ['run-facts.mjs','facts.mjs','binding.mjs']){
+    const bytes=fs.readFileSync(new URL('../registered-activity/'+entry,import.meta.url));
+    fs.writeFileSync(path.join(profile.cwd,entry),bytes);
+  }
+  profile.files['run-facts.mjs']=digest(source);
+  Object.assign(profile.registered_activity.capabilities,{run_read_fact:'run-facts.mjs','brain.task':'station.mjs'});
+  activity.acceptance.document.required_host_tools.push('run_read_fact');
+  profile.skill_runtime.host_tools.kinds.push('run_read_fact');
+  profile.skill_runtime.activities[key].capability_kinds.push('run_read_fact');
+  const runtime=await createRuntime(options);
+  const action_id='a'.repeat(64);
+  const {input:context}=await runtime.executeActivity(activity,{action_id},{});
+  const inputFile=path.join(profile.cwd,'input.json');
+  const identity={task_id:run.task_id,run_id:run.run_id,activity_key:key,action_id};
+  fs.writeFileSync(inputFile,JSON.stringify({identity,context,activity_key:key}));
+  await assert.rejects(invoke({cwd:profile.cwd,inputFile,kind:'run_read_fact',actionName:'task',args:['brain.task']}),/capability_grant/);
+});
+
 test('资源授权、方法类型与机器配置漂移均在调用工具前拒绝',async t=>{
   const {options,configFile}=await fixture(t);
   const original=options.profile.registered_activity.resource_scope;
