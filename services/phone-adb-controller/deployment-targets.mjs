@@ -13,6 +13,29 @@ const extraKeys=['workflow_report.internal','workflow_commander.internal','douyi
 const need=(v,m)=>{if(!v)throw Error('统一部署: '+m);};
 const same=(a,b)=>digest(a)===digest(b);
 const rowHash=r=>digest({source:{repo:r.source_repo,path:r.source_path,commit:r.source_commit},payload:r.payload});
+// 同一发行可引用多个历史提交；每个 descriptor 都必须对应已核验 Activity 的原来源和当前依赖锁的精确内容。
+export function verifyPreflightPgBindings(activities,components,sha,lock,{archiveFoundation=false}={}){
+ need(same(lock,preflightPgLockIdentity()),'预检依赖Git锁身份不符');
+ const expectedDigest='sha256:'+lock.lock_sha256;
+ const revisions=new Set();
+ for(const activity of activities||[]){
+  for(const binding of activity.payload.implementation_bindings||[]){
+   if(binding.path!==pgLockPath)continue;
+   const {kind,status,repo,revision,purpose,digest}=binding;
+   need(kind==='code'&&status==='verified'&&repo===DEPLOY_REPO&&digest===expectedDigest
+    &&(revision===sha||(archiveFoundation&&purpose==='foundation_host'&&typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision))),
+    '预检依赖冻结Activity绑定来源或摘要不符');
+   revisions.add(revision);
+  }
+ }
+ need(revisions.size,'预检依赖缺冻结Activity绑定');
+ const locks=components.filter(component=>component.path===pgLockPath);
+ need(locks.length===revisions.size,'预检依赖缺中央Git descriptor固定组件');
+ for(const {kind,repo,revision,digest} of locks){
+  need(kind==='code'&&repo===DEPLOY_REPO&&digest===expectedDigest&&revisions.delete(revision),
+   '预检依赖组件与冻结Activity绑定不一致');
+ }
+}
 export function bindingComponents(definitions,sha,{preflightPgLock,archiveFoundation=false}={}){
  const entries=new Map([[`repo:${sha}`,{kind:'repo',repo:DEPLOY_REPO,revision:sha}]]);
  for(const a of definitions.activities){
@@ -27,8 +50,9 @@ export function bindingComponents(definitions,sha,{preflightPgLock,archiveFounda
    need(!entries.has(key)||same(entries.get(key),value),'binding同路径冲突');entries.set(key,value);
   }
  }
- if(preflightPgLock){need(same(preflightPgLock,preflightPgLockIdentity()),'预检依赖Git锁身份不符');const key=`code:${pgLockPath}:${sha}`;need(entries.has(key)&&same(entries.get(key),{kind:'code',repo:DEPLOY_REPO,path:pgLockPath,revision:sha,digest:'sha256:'+preflightPgLock.lock_sha256}),'预检依赖缺冻结定义binding');}
- return [...entries.values()].sort((a,b)=>`${a.kind}:${a.path||''}:${a.revision}`.localeCompare(`${b.kind}:${b.path||''}:${b.revision}`));
+ const components=[...entries.values()].sort((a,b)=>`${a.kind}:${a.path||''}:${a.revision}`.localeCompare(`${b.kind}:${b.path||''}:${b.revision}`));
+ if(preflightPgLock)verifyPreflightPgBindings(definitions.activities,components,sha,preflightPgLock,{archiveFoundation});
+ return components;
 }
 function checkScope(e,scope,sha,{archiveFoundation=false}={}){
  const {snapshot:s,report:r,receipt:c}=e||{};

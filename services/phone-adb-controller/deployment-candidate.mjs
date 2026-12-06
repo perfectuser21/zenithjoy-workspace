@@ -8,7 +8,7 @@ import {createInterface} from 'node:readline';
 import {digest} from './runtime-definition.mjs';
 import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
 import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
-import {commanderMap} from './deployment-targets.mjs';
+import {commanderMap,verifyPreflightPgBindings} from './deployment-targets.mjs';
 import {buildPublishRelease} from './deployment-publish-release.mjs';
 import {installPreflightPg,preflightPgDeployment,verifyPreflightPgLock} from './preflight-pg-dependencies.mjs';
 const remoteCode=readFileSync(new URL('./deployment-candidate-remote.py',import.meta.url),'utf8');
@@ -135,8 +135,7 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,
    const release=plan.releases[host],manifest=materializeCandidate({root,sha,destination:directory,release});
    if(manifest.files.some(f=>f.deployed_path==='preflight-pg-lock.json')){
     const fixed=verifyPreflightPgLock(readDeploymentSource(root,sha,'package-lock.json'));
-    need(release.payload.components.some(c=>c.kind==='code'&&c.path===prefix+'preflight-pg-lock.json'&&c.revision===sha&&c.digest==='sha256:'+fixed.lock_sha256),'依赖缺中央Git descriptor固定组件');
-    need(release.payload.activities?.some(a=>a.payload.implementation_bindings?.some(b=>b.kind==='code'&&b.status==='verified'&&b.repo===manifest.source_repo&&b.path===prefix+'preflight-pg-lock.json'&&b.revision===sha&&b.digest==='sha256:'+fixed.lock_sha256)),'依赖descriptor缺冻结Activity绑定');
+    verifyPreflightPgBindings(release.payload.activities,release.payload.components,sha,fixed,{archiveFoundation:true});
     await installPreflightPg({runtimeRoot:directory,sourceCommit:sha});
     manifest.dependencies={preflight_pg:preflightPgDeployment({runtimeRoot:directory,sourceCommit:sha})};
    }
