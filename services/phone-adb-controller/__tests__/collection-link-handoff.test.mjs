@@ -1,44 +1,82 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync,mkdirSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import YAML from 'yaml';
 
-const contract=YAML.parse(readFileSync(new URL('../../../product-map/contracts/douyin_video_processing.yaml',import.meta.url),'utf8'));
-const collection=contract.activities.find(a=>a.key==='collection');
-const skill=readFileSync(new URL('../skills/douyin-leadgen-activity-102-collection/SKILL.md',import.meta.url),'utf8');
+const root=new URL('../../../',import.meta.url);
+const source=relative=>readFileSync(new URL(relative,root));
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const contract=YAML.parse(source('product-map/contracts/douyin_video_processing.yaml').toString());
+const profileBytes=source(contract.runtime.profile_ref.path);
+const {profile,contract:frozen}=JSON.parse(profileBytes);
+const binding=profile.skill_runtime.activities.collection;
+const methodBytes=source(binding.skill);
+const skill=methodBytes.toString();
+const collection=frozen.activities.find(a=>a.key==='collection').acceptance.document;
 const policy=collection.postconditions.find(p=>p.probe==='coll_video_binding_consistent').asserts;
 
-test('采集入口方法与冻结合同同时声明已验收视频原件的有条件复用',()=>{
- for(const text of [skill,policy]){
-  assert.match(text,/连续性.*已验收.*原件/);
-  assert.match(text,/Task\/run.*VID.*设备.*锁/);
-  assert.match(text,/原路径.*SHA-256/);
-  assert.match(text,/不重复.*current-video-link/);
-  assert.match(text,/无法证明.*重新.*取链/);
- }
- assert.doesNotMatch(skill,/采集 Agent 启动后再对当前页面重新核原生 VID/);
- assert.doesNotMatch(collection.preconditions.join('\n'),/采集执行时自己重新核原生VID/);
- assert.match(collection.preconditions.join('\n'),/START 不要求尚未生成的采集当前 UI 或取链回执/);
+test('正式采集绑定本轮已验收的资格移交，为当前视频保留原位置和摘要',()=>{
+ assert.equal('sha256:'+digest(profileBytes),contract.runtime.profile_ref.digest);
+ assert.equal(digest(methodBytes),profile.files[binding.skill]);
+ assert.deepEqual(collection.preconditions,contract.activities.find(a=>a.key==='collection').preconditions);
+ assert.ok(binding.handoff_keys.includes('Video'));
+ assert.ok(binding.evidence_kinds.includes('run.progress'));
+ assert.match(collection.inputs.find(input=>input.type==='Video').source,/独立验收.*video_id.*judgment_status/);
+ assert.match(policy,/原路径.*SHA-256.*已验收/);
+ assert.match(policy,/不得复制、改名/);
+ assert.match(skill,/连续性.*复用已验收的视频身份原件/);
 });
 
-test('连续性证据未知或错身份不能用同标题替代，保留当前页面核对',()=>{
- for(const text of [skill,policy]){
-  assert.match(text,/当前.*原生.*(?:UI|页面)/);
-  assert.match(text,/切换视频.*外部接管.*未知/);
-  assert.match(text,/同标题.*不能/);
- }
+test('清楚的原生页面和连续设备锁才能复用，错 VID 和未知导航需回验',()=>{
+ assert.match(skill,/同 VID、有效租约/);
+ assert.match(skill,/无切页、锁交接、外部接管或未知导航.*新鲜页面.*免重复分享取链/);
+ assert.match(skill,/连续性不成立.*重新核出精确 VID/);
+ assert.match(policy,/同一设备与有效锁.*无切换接管或未知导航/);
+ assert.match(policy,/原生页面与登记工具序列.*视频详情或评论页/);
+ assert.match(policy,/连续性未证须重新取得原生身份/);
 });
 
-test('入口复用不代替逐评论原生身份、返回配对或主页取链',()=>{
- const binding=collection.postconditions.find(p=>p.probe==='coll_video_binding_consistent').asserts;
- assert.match(binding,/原生UID.*完整正文.*真实主页URL.*recipientEvidence.*返回评论页原件/);
- assert.match(skill,/入口复用.*不能替代.*逐评论/);
- assert.match(skill,/after-card.*主页.*取链/);
- assert.match(skill,/qualification与collection两个主span/);
+test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文和返回配对',()=>{
+ assert.match(policy,/复用仅替代入口重复取链/);
+ for(const field of ['原生 UID','完整正文','真实主页 URL','recipientEvidence','返回同一评论页的原件'])assert.ok(policy.includes(field),field);
+ assert.match(skill,/返回同一视频的同一条评论.*核完整正文和昵称/);
+ assert.match(skill,/重新核同一真实 UID 和昵称/);
+ assert.ok(binding.capability_kinds.includes('comment_commit'));
+ assert.ok(binding.capability_kinds.includes('phone_open_pasted_profile'));
+});
+
+test('正式注册入口把已验收的 Video 移交给采集 Skill，未声明的调用方原件不能注入',async t=>{
+ const runId=randomUUID(),temp=realpathSync(mkdtempSync(join(tmpdir(),'collection-entry-')));
+ t.after(()=>rmSync(temp,{recursive:true,force:true}));
+ const cwd=join(temp,runId,'bundle'),kernel=join(temp,'kernel','scripts','commander-workflow');
+ mkdirSync(cwd,{recursive:true,mode:0o700});mkdirSync(kernel,{recursive:true,mode:0o700});
+ writeFileSync(join(kernel,'skill-adapter.mjs'),`export const registeredActivityProtocol=1;
+   export async function createRuntime({profile}){
+     return {executeActivity:(activity,input)=>({method:profile.skill_runtime.activities[activity.key].skill,input})};
+   }`);
+ const registered=profile.registered_activity;
+ const context=Object.fromEntries(Object.values(registered.resource_identity_fields).map(names=>[names[0],randomUUID()]));
+ const machine=randomUUID(),resource=join(temp,'resource.json');
+ const config=JSON.stringify({machine_id:machine,bindings:{phone:{allowed_workflows:[registered.resource_scope],context}}});
+ writeFileSync(resource,config,{mode:0o600});
+ const prefix=registered.binding_env_prefix,environment={
+   [prefix+'_HOST_CONFIG']:resource,[prefix+'_HOST_CONFIG_SHA256']:digest(config),[prefix+'_MACHINE_ID']:machine
+ };
+ const run={task_id:randomUUID(),run_id:runId,deadline_ms:Date.now()+60000,input:{run_tag:runId,binding_key:'phone',business:{}},contract:frozen};
+ const {createRuntime}=await import(new URL(profile.adapter,root));
+ const runtime=await createRuntime({profile:{...profile,cwd,runtimeRoot:join(temp,'kernel')},run,environment,verifySource:async()=>{}});
+ const video=[{video_id:'7710119351617195327',judgment_status:'matched'}];
+ const result=await runtime.executeActivity(frozen.activities.find(a=>a.key==='collection'),{Video:video,
+   foreign_video_receipt:'injected',registered_binding_sha256:'spoofed'},{});
+ assert.equal(result.method,binding.skill);
+ assert.deepEqual(result.input.Video,video);
+ assert.equal(result.input.foreign_video_receipt,undefined);
+ assert.notEqual(result.input.registered_binding_sha256,'spoofed');
+ assert.equal(result.input.run_tag,runId);
 });
 
 test('现有技术身份读取器接受资格阶段原回执；错误VID、run和摘要均不通过',()=>{
