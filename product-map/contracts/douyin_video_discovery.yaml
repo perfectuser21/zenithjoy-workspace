@@ -129,7 +129,7 @@ activities:
       current_skill_verified: false
     order: 2
     version: 5.6.6
-    required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "phone_text", "video_read", "video_commit", "phone_paste", "visual_observe"]
+    required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "phone_text", "video_read", "video_commit", "phone_paste", "visual_observe", "run_read_fact"]
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward

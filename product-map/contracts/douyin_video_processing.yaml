@@ -196,7 +196,7 @@ activities:
     version: 2.6.8
     required_host_tools: ["phone_preflight", "phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "company_snapshot", "visual_observe", "run_read_fact"]
     delivery:
-      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object", "additionalProperties": false, "properties": {"online": {"type": ["boolean", "null"]}, "call_state": {"type": ["string", "null"]}, "lock_holder": {"type": ["string", "null"]}, "serial": {"type": "string"}, "hardware_serial": {"type": "string"}, "adb_serial": {"type": "string"}, "host": {"type": "string"}, "profile": {"type": "string"}}}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
         files:
           company:
@@ -349,7 +349,7 @@ activities:
       - probe: pf_call_idle
         asserts: 当前手机不在通话中，未知状态不得等同idle。
       - probe: pf_lock_acquired
-        asserts: 本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮 phone_preflight 成功原回执的 Task/run、硬件与 owner，独立用 phone_lease 核 profile、本地锁归属及有效性，用 Brain 设备锁读回核硬件、Task owner、租约版本及有效期。任一来源缺失、身份不符或锁到期均不得通过。
+        asserts: 本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮 phone_preflight 成功原回执的 Task/run、硬件与 owner，独立用 phone_lease 核 profile、本地锁归属及有效性，用独立 brain.device_lock 原件核硬件、Task owner、租约版本及有效期。交接的 Device.lock_holder 填本次中央原件的 locked_by，另核本地 owner 对应本轮。原件未知时保留 null；交接与任一原件冲突时退回，不把矛盾的状态传给后继。
     execution:
       primary_kind: agent
       location: phone
