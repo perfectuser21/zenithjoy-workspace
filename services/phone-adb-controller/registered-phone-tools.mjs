@@ -1,7 +1,7 @@
 import {checkRecordingGrant} from './registered-activity/qualification-budget.mjs';
 import path from 'node:path';
 import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} from './registered-phone-recording.mjs';
-import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone} from './registered-phone-evidence.mjs';
+import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone,withEpochPreflightObservation} from './registered-phone-evidence.mjs';
 import {acquirePhoneLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
 const noArgs = {phone_foreground:['foreground'],phone_open_app:['open-app','--foreground-only'],
@@ -108,7 +108,7 @@ export async function invokeCapability(request) {
   const visual=binding.business?.observation_mode==='vision_only';
   if(visual)need(kind!=='phone_tree','VISION_ONLY_TREE_FORBIDDEN');
   return await serializePhone(binding,async()=>{
-    if(kind==='phone_preflight')await preparePhoneEpoch(binding);
+    const epoch=kind==='phone_preflight'?await preparePhoneEpoch(binding):undefined;
     const host=phoneHost(binding),eid=captureId(activityKey,actionName);
     const prior=readPhoneActivityHistory({binding,activityKey});
     need(!prior.some(e=>e.action_name===actionName),'ACTION_REUSED');
@@ -159,10 +159,11 @@ export async function invokeCapability(request) {
     let result;
     if(kind==='phone_preflight'){
       await acquirePhoneLease(binding,host);
-      const output=await host.controller(['preflight']);
+      const preflight=()=>host.controller(['preflight']);
+      const {output,route}=epoch?await withEpochPreflightObservation(binding,epoch,preflight):{output:await preflight()};
       const state=Object.fromEntries(output.split('\n').filter(line=>line.includes('=')).map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]));
       need(state.profile===host.context.profile && state.state==='device' && [host.context.serial,host.context.adb_serial].includes(state.serial),'PREFLIGHT_TARGET');
-      result={device:state,owner:host.owner};
+      result={device:{...state,...route},owner:host.owner};
     }else if(kind==='phone_release'){
       result={lease:await releasePhoneLease(binding,host)};
     }else if(kind==='phone_record_frame'){

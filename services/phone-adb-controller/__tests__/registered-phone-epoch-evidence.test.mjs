@@ -9,6 +9,12 @@ import * as evidence from '../registered-phone-evidence.mjs';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const json=value=>JSON.stringify(value)+'\n';
 const protocol='device-epoch-fence-host-operation/v1';
+function frame(id,value) {
+  const bytes=Buffer.from(value),header=Buffer.alloc(5);
+  header[0]=id;
+  header.writeUInt32LE(bytes.length,1);
+  return Buffer.concat([header,bytes]);
+}
 
 function fixture(t) {
   const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'registered-epoch-proof-'));
@@ -21,7 +27,7 @@ function fixture(t) {
   const binding={run_id,task_id,run_directory,deadline_ms:Date.now()+60000,resource:{context}};
   const frozen={foundation_worker:{run_id,task_id},
     discovery_phone_scope:{serial,policy:{endpoint},policy_binding:{epoch_fence:{epoch_id,sha256:context.adb_epoch.record_sha256}}}};
-  function writeObservation({at=Date.now(),observedSerial=serial,observedLocator=locator,observedTask=task_id,tampered=false}={}) {
+  function writeObservation({at=Date.now(),observedSerial=serial,observedLocator=locator,observedTask=task_id,tampered=false,substitutedStream=false}={}) {
     const observationId=randomUUID(),directory=path.join(run_directory,'epoch-fence-admission',observationId);
     const inventory=path.join(directory,'new'),hardware=path.join(directory,'hardware-serial');
     fs.mkdirSync(inventory,{recursive:true,mode:0o700});
@@ -35,7 +41,9 @@ function fixture(t) {
       wire_complete:true,action_confirmed:true,error_code:null,action_error_code:null,write_acknowledged:true,
       write_attempted:true,peer_eof:true,socket_closed:true,pending:0}));
     put(inventory,'host-response.raw',tampered?raw+'x':raw);
-    const files={'socket-0.raw':'feature wire','socket-1.raw':'shell wire','stdout.raw':observedSerial+'\n','stderr.raw':''};
+    const stdout=observedSerial+'\n';
+    const shell=Buffer.concat([Buffer.from('OKAYOKAY'),frame(1,substitutedStream?'OTHER\n':stdout),frame(3,[0])]);
+    const files={'socket-0.raw':'feature wire','socket-1.raw':shell,'stdout.raw':stdout,'stderr.raw':''};
     for(const [name,bytes] of Object.entries(files))put(hardware,name,bytes);
     put(hardware,'diagnostic.json',json({protocol:'device-epoch-fence-diagnostic/v1',query:'hardware_serial',
       scope:{endpoint,serial:observedLocator,maintenance_task_id:observedTask},started_at:time,finished_at:time,
@@ -70,7 +78,7 @@ test('不把旧 epoch、其它硬件/Task/locator、过期或篡改原件当成�
   f.writeObservation();
   await assert.rejects(evidence.withEpochPreflightObservation(f.binding,f.frozen,async()=>''),/PREFLIGHT_EPOCH/);
   for(const fields of [{observedSerial:'OTHER'},{observedLocator:'127.0.0.1:15556'},
-    {observedTask:randomUUID()},{at:Date.now()-60000},{at:f.binding.deadline_ms+5000},{tampered:true}]){
+    {observedTask:randomUUID()},{at:Date.now()-60000},{at:f.binding.deadline_ms+5000},{tampered:true},{substitutedStream:true}]){
     await assert.rejects(evidence.withEpochPreflightObservation(f.binding,f.frozen,async()=>{
       f.writeObservation(fields);
       return '';

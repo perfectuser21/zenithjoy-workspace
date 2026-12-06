@@ -3,6 +3,9 @@ import path from 'node:path';
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {acquireOwnerLock} from './commander-owner-lock.mjs';
+import {recordBytes} from './device-epoch-fence-reference.mjs';
+import {parseDeviceInventory} from './device-epoch-fence-transport.mjs';
+import {adbPayloadLength,createShellV2Decoder} from './adb-shell-v2-protocol.mjs';
 
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export function need(condition, code) {
@@ -109,4 +112,88 @@ export async function serializePhone(binding,callback) {
     release.assertHeld();
     return result;
   }finally{await release();}
+}
+
+const epochObservationId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const inventoryProtocol = 'device-epoch-fence-host-operation/v1';
+const epochNeed = condition => need(condition,'PREFLIGHT_EPOCH_EVIDENCE');
+
+function epochEvidence(root, file) {
+  const data=recordBytes(path.join(root,file));
+  epochNeed(data.length <= 8*1024*1024);
+  return data;
+}
+
+function observedEpochDevice({root,id,binding,frozen,started,finished}) {
+  const attempt=privateDirectory(path.join(root,id));
+  const inventory=privateDirectory(path.join(attempt,'new'));
+  const hardware=privateDirectory(path.join(attempt,'hardware-serial'));
+  const intentBytes=epochEvidence(inventory,'intent.json');
+  const inventoryBytes=epochEvidence(inventory,'result.json');
+  const wire=epochEvidence(inventory,'host-response.raw');
+  const diagBytes=epochEvidence(hardware,'diagnostic.json');
+  const intent=JSON.parse(intentBytes), result=JSON.parse(inventoryBytes), diagnostic=JSON.parse(diagBytes);
+  const dialedAt=Date.parse(intent.at), probedAt=Date.parse(diagnostic.started_at), observedAt=Date.parse(diagnostic.finished_at);
+  epochNeed(started<=dialedAt && dialedAt<=probedAt && probedAt<=observedAt && observedAt<=finished);
+  const endpoint=intent.scope?.endpoint, locator=diagnostic.scope?.serial;
+  const scope=frozen.discovery_phone_scope;
+  const expected=binding.resource.context;
+  epochNeed(typeof endpoint==='string' && endpoint===scope.policy?.endpoint && endpoint===result.scope?.endpoint &&
+    endpoint===diagnostic.scope?.endpoint && expected.serial===intent.scope?.serial && expected.serial===result.scope?.serial &&
+    locator===expected.adb_serial && diagnostic.scope?.maintenance_task_id===binding.task_id);
+  epochNeed(intent.protocol===inventoryProtocol && result.protocol===inventoryProtocol && intent.operation==='inventory' &&
+    result.operation==='inventory' && intent.service==='host:devices-l' && result.action_confirmed===true && result.wire_complete===true &&
+    result.error_code===null && result.action_error_code===null && result.pending===0 &&
+    result.write_acknowledged===true && result.peer_eof===true && result.socket_closed===true);
+  const payload=wire.subarray(8);
+  epochNeed(wire.subarray(0,4).toString()==='OKAY' && wire.length>=8 &&
+    adbPayloadLength(wire.subarray(4,8),65536)===payload.length && digest(wire)===result.raw_sha256 &&
+    typeof result.response==='string' && payload.equals(Buffer.from(result.response)));
+  const rows=parseDeviceInventory(result.response);
+  epochNeed(rows.length===1 && rows[0].serial===locator && rows[0].state==='device');
+  epochNeed(diagnostic.protocol==='device-epoch-fence-diagnostic/v1' && diagnostic.query==='hardware_serial' &&
+    diagnostic.wire_complete===true && diagnostic.exit_code===0 && diagnostic.error_code===null &&
+    diagnostic.pending===0 && diagnostic.open_sockets===0);
+  const originals=Object.fromEntries(['socket-0.raw','socket-1.raw','stdout.raw','stderr.raw']
+    .map(file=>[file,epochEvidence(hardware,file)]));
+  epochNeed(Object.entries(originals).every(([file,bytes])=>digest(bytes)===diagnostic.files?.[file]) &&
+    originals['stderr.raw'].length===0 && originals['socket-0.raw'].length>0 && originals['socket-1.raw'].length>0);
+  const shell=originals['socket-1.raw'];
+  epochNeed(shell.subarray(0,8).toString()==='OKAYOKAY');
+  const decoded=createShellV2Decoder({maxBytes:8*1024*1024});
+  decoded.push(shell.subarray(8));
+  const streams=decoded.finish();
+  epochNeed(streams.exit_code===0 && streams.stdout.equals(originals['stdout.raw']) && streams.stderr.equals(originals['stderr.raw']));
+  const hardwareSerial=originals['stdout.raw'].toString('utf8').replace(/\r?\n$/,'');
+  epochNeed(hardwareSerial===expected.serial && hardwareSerial===scope.serial);
+  return {adb_endpoint:endpoint,adb_serial:locator,hardware_serial:hardwareSerial,epoch_id:expected.adb_epoch.epoch_id,
+    epoch_observation:{id,observed_at:diagnostic.finished_at,inventory_intent_sha256:digest(intentBytes),
+      inventory_result_sha256:digest(inventoryBytes),host_response_sha256:digest(wire),
+      diagnostic_sha256:digest(diagBytes),hardware_stdout_sha256:digest(originals['stdout.raw'])}};
+}
+
+export async function withEpochPreflightObservation(binding,frozen,perform) {
+  const expected=binding.resource.context.adb_epoch;
+  const reference=frozen.discovery_phone_scope?.policy_binding?.epoch_fence;
+  epochNeed(frozen.foundation_worker?.task_id===binding.task_id && frozen.foundation_worker?.run_id===binding.run_id &&
+    path.basename(binding.run_directory)===binding.run_id && epochObservationId.test(expected?.epoch_id??'') &&
+    reference?.epoch_id===expected.epoch_id && reference.sha256===expected.record_sha256);
+  const root=path.join(privateDirectory(binding.run_directory),'epoch-fence-admission');
+  const list=()=>fs.existsSync(root)?fs.readdirSync(privateDirectory(root)).filter(id=>epochObservationId.test(id)):[];
+  const before=new Set(list());
+  const started=Date.now();
+  epochNeed(started<binding.deadline_ms);
+  const output=await perform();
+  const finished=Date.now();
+  epochNeed(finished<=binding.deadline_ms);
+  const fresh=list().filter(id=>!before.has(id));
+  epochNeed(fresh.length>0);
+  let route;
+  for(const id of fresh){
+    let current;
+    try{current=observedEpochDevice({root,id,binding,frozen,started,finished});}
+    catch{need(false,'PREFLIGHT_EPOCH_EVIDENCE');}
+    if(!route||current.epoch_observation.observed_at>route.epoch_observation.observed_at)route=current;
+  }
+  return {output,route};
 }
