@@ -85,6 +85,7 @@ export async function admitVisualClaim(binding,observation,activityKey){
  need(loaded.revision===row.verifier.runtime_revision&&activity.checker.mode==='agent'&&
   ['visual_observe','phone_screenshot','order_claim','order_prepare'].every(k=>activity.capability_kinds.includes(k)) &&
   (activity.capability_kinds.includes('outward_send_once') ||
+    ['dm_phone_step','dm_commit_once'].every(k=>activity.capability_kinds.includes(k)) ||
     ['phone_guarded_navigate','phone_guarded_send'].every(k=>activity.capability_kinds.includes(k))),'CAPABILITY');
  const {withPhoneSession}=await import('../registered-phone-tools.mjs');
  await withPhoneSession(binding,async host=>{

@@ -810,8 +810,8 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 6.1.7
-    required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "phone_guarded_navigate", "phone_guarded_send", "visual_observe"]
+    version: 6.1.8
+    required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "dm_phone_step", "dm_commit_once", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"properties": {"OutreachOrder": true}, "required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -1011,7 +1011,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-send-dm
-        version: 1.4.8
+        version: 1.5.0
     steps:
       - key: pick_order
         name: 取单预写触达中
