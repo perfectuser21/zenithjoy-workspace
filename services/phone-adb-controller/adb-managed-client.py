@@ -2,6 +2,7 @@
 """固定宿主策略的ADB客户端；不拥有任何server生命周期权限。"""
 import types
 import base64
+import ipaddress
 import json
 import socket
 import os
@@ -153,7 +154,19 @@ def main(argv):
         # The private producer selects the live locator and verifies fresh authority before and after executing the leaf.
         client_version(binary, **version_options)
         return forward_leaf(leaf_argv)
-    transport_serial = serial
+    locator = os.environ.get('WFR_REGISTERED_ADB_LOCATOR')
+    if locator:
+        match = re.fullmatch(r'([0-9.]+):([1-9][0-9]{0,4})', locator)
+        if (scoped or policy.get('schema_version') != 2 or policy['transport'] != 'tcp'
+                or os.environ.get('DOUYIN_REGISTERED_GUARD') != '1'
+                or not os.path.isabs(os.environ.get('WFR_RUN_DIR', ''))
+                or not match or int(match[2]) > 65535):
+            raise ValueError('ADB_MANAGED_REGISTERED_LOCATOR_INVALID')
+        try:
+            ipaddress.IPv4Address(match[1])
+        except ipaddress.AddressValueError as error:
+            raise ValueError('ADB_MANAGED_REGISTERED_LOCATOR_INVALID') from error
+    transport_serial = locator or serial
     def verify_target():
         if policy.get('schema_version') == 2:
             route.instance_module().verify_binary(policy)
@@ -174,11 +187,11 @@ def main(argv):
             route.select_route(transport_serial, policy['endpoint'])
     def verified_locator():
         answer = route.instance_module().authorize_epoch(policy, serial, os.environ.get('WFR_RUN_DIR')) or {}
-        return answer.get('adb_serial', serial)
+        return answer.get('adb_serial', None if locator else serial)
     try:
         verify_target()
     except ValueError as error:
-        if policy.get('schema_version') != 2 or not str(error).startswith((
+        if locator or policy.get('schema_version') != 2 or not str(error).startswith((
                 'ADB_MANAGED_INSTANCE_TARGET_UNAVAILABLE', 'ADB_ROUTE_TARGET_UNAVAILABLE')):
             raise
         candidate = None

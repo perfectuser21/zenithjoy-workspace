@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {homedir} from 'node:os';
+import {isIPv4} from 'node:net';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {pathToFileURL} from 'node:url';
@@ -10,6 +11,7 @@ const exec=promisify(execFile);
 const leaseFile=b=>path.join(runRoot(b),'lease.json');
 const owner=b=>'registered-'+name(b.run_id);
 const evidenceCommands=new Set(['ui-tree-once','snapshot-evidence','text-input','text-input-visual']);
+const singleLeafCommands=new Set(['ui-tree-once','snapshot-evidence','tap','back']);
 
 function assets(c) {
   for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
@@ -17,7 +19,7 @@ function assets(c) {
     need(/^[a-f0-9]{64}$/.test(c[key+'_sha256'])&&digest(bytes)===c[key+'_sha256'],'HOST_ASSET');
   }
 }
-export function phoneHost(binding,{leaseReadOnly=false}={}) {
+export function phoneHost(binding,{leaseReadOnly=false,ordinaryActivity=false}={}) {
   const context=binding.resource.context;
   need(context.transport==='local' && path.isAbsolute(context.runtime_root) &&
     path.dirname(context.phone_controller)===context.runtime_root,'HOST');
@@ -28,7 +30,7 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
     DOUYIN_PYTHON_BIN:context.python,ZJ_ADB_HOST_CONFIG:context.adb_host_config,
     PYTHONDONTWRITEBYTECODE:'1',DOUYIN_REGISTERED_GUARD:'1'};
   if(binding.business?.observation_mode==='vision_only')env.DOUYIN_OBSERVATION_MODE='vision_only';
-  let managedObservation=false;
+  let managedObservation=false, managedLocator;
   if(context.adb_epoch){
     const dir=binding.run_directory;
     need(path.isAbsolute(dir??'') && path.basename(dir)===binding.run_id,'EPOCH_RUN');
@@ -40,6 +42,13 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
       const scope=definition.discovery_phone_scope??definition.collection_phone_scope;
       managedObservation=!leaseReadOnly && scope?.policy?.schema_version===2 && scope.policy.transport==='tcp' &&
         scope.policy_binding?.policy_path===context.adb_host_config && scope.policy_binding.policy_sha256===context.adb_host_config_sha256;
+      const fence=scope?.policy_binding?.epoch_fence;
+      if(ordinaryActivity && managedObservation && scope.serial===context.serial && scope.profile===context.profile &&
+        fence?.epoch_id && fence.epoch_id===context.adb_epoch.epoch_id &&
+        /^[a-f0-9]{64}$/.test(fence.sha256??'') && fence.sha256===context.adb_epoch.record_sha256){
+        const endpoint=typeof context.adb_serial==='string' && /^([^:]+):([1-9][0-9]{0,4})$/.exec(context.adb_serial);
+        if(endpoint && isIPv4(endpoint[1]) && Number(endpoint[2])<=65535)managedLocator=context.adb_serial;
+      }
     }
     if(!leaseReadOnly)env.WFR_RUN_DIR=dir;
   }
@@ -56,6 +65,9 @@ export function phoneHost(binding,{leaseReadOnly=false}={}) {
     if(guarded && managedObservation && evidenceCommands.has(argv[0])){
       callEnv.DOUYIN_MANAGED_NATIVE_UI='1';
       callEnv.DOUYIN_MANAGED_PNG_CAPTURE='1';
+    }
+    if(guarded && !cleanup && managedLocator && singleLeafCommands.has(argv[0])){
+      callEnv.WFR_REGISTERED_ADB_LOCATOR=managedLocator;
     }
     if(['text-input-visual','open-self-tab-visual'].includes(argv[0])){
       need(guarded,'VISUAL_MODE_SCOPE');

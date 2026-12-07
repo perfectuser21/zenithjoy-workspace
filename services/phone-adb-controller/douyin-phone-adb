@@ -139,6 +139,8 @@ fi
 LOCK_DIR="$LOCK_ROOT/${SERIAL}.lock"
 
 check_target_fast() {
+  # These registered single-leaf commands verify the live target at dispatch.
+  (( ! ${_registered_single_leaf:-0} )) || return 0
   local state
   state="$($ADB -s "$SERIAL" get-state 2>/dev/null || print -- offline)"
   [[ "$state" == "device" ]] || die "target phone is offline on verified existing ADB route"
@@ -5177,7 +5179,21 @@ if [[ "$command" == preflight && "${DOUYIN_REGISTERED_GUARD:-}" == 1 && -n "${WF
   exit 0
 fi
 
-# 所有触设备分支先核既有server；纯本地分析/锁/账本命令不探设备。
+# 只在原锁 guard 内，把冻结 locator 当作单叶客户端的路由候选。
+_registered_single_leaf=0
+if [[ -n "${WFR_REGISTERED_ADB_LOCATOR:-}" && "${WFR_RUN_DIR:-}" == /* \
+  && "$LOCK_OWNER" == "registered-${WFR_RUN_DIR:t}" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 \
+  && "${DOUYIN_LOCK_GUARDED:-}" == "$SERIAL:--lock-owner" && "${ZJ_ADB_HOST_CONFIG:-}" == /* \
+  && -z "${WFR_COLLECTION_LEAF_SOCKET+x}" ]]; then
+  case "$command" in
+    ui-tree-once) [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" != 1 ]] || _registered_single_leaf=1 ;;
+    snapshot-evidence) [[ "${DOUYIN_MANAGED_PNG_CAPTURE:-}" != 1 ]] || _registered_single_leaf=1 ;;
+    tap|back) _registered_single_leaf=1 ;;
+  esac
+fi
+(( _registered_single_leaf )) || unset WFR_REGISTERED_ADB_LOCATOR
+
+# 所有其他触设备分支先核既有server；纯本地分析/锁/账本命令不探设备。
 case "$command" in
   runtime-contract|lock-acquire|lock-acquire-new|lock-quarantine|lock-release|lock-release-exact|lock-status|lock-refresh|lock-reap|lock-cleanup|with-lock|outward-ledger|search-kw-matches|*-from-xml|on-search-results|detail-restored|on-user-profile|filter-panel-location|own-profile|profile-check|profile-grid-cards|resolve-sec-uid|record-status|record-extract-audio) ;;
   refresh) die 'refresh refuses shared ADB server restart; use existing target route' ;;
@@ -5185,9 +5201,11 @@ case "$command" in
     if [[ -n "${ZJ_ADB_HOST_CONFIG+x}" || -e "$HOME/.config/zenithjoy/adb-service.json" || -L "$HOME/.config/zenithjoy/adb-service.json" ]]; then
       ADB="$PHONE_CONTROLLER_DIR/adb-managed-client.py"
     fi
-    _adb_port="$("$PYTHON_BIN" "$PHONE_CONTROLLER_DIR/adb-existing-route.py" "$SERIAL" "$ADB")" || die 'existing target ADB route could not be verified'
-    export ADB_SERVER_SOCKET="tcp:127.0.0.1:$_adb_port" DOUYIN_ADB_PORT="$_adb_port"
-    unset ANDROID_ADB_SERVER_PORT ANDROID_ADB_SERVER_ADDRESS
+    if (( ! _registered_single_leaf )); then
+      _adb_port="$("$PYTHON_BIN" "$PHONE_CONTROLLER_DIR/adb-existing-route.py" "$SERIAL" "$ADB")" || die 'existing target ADB route could not be verified'
+      export ADB_SERVER_SOCKET="tcp:127.0.0.1:$_adb_port" DOUYIN_ADB_PORT="$_adb_port"
+      unset ANDROID_ADB_SERVER_PORT ANDROID_ADB_SERVER_ADDRESS
+    fi
     ;;
 esac
 
