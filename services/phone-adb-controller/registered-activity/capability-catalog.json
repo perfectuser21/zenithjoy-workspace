@@ -182,14 +182,37 @@
         "phone_guarded_navigate",
         "phone_guarded_send"
       ],
-      "facts": [
-        "outward_send_evidence"
-      ],
+      "facts": [],
       "assets": [
         "services/phone-adb-controller/preflight-pg-lock.json",
         "services/phone-adb-controller/preflight-pg-dependencies.mjs",
         "services/phone-adb-controller/outreach-order-lock.py",
         "services/phone-adb-controller/package.json",
+        "services/phone-adb-controller/registered-activity/managed-send-ui.py",
+        "services/phone-adb-controller/text-input-focus.py"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/managed-dm-step.mjs",
+      "tools": [
+        "dm_phone_step",
+        "dm_commit_once"
+      ],
+      "facts": [],
+      "assets": [
+        "services/phone-adb-controller/preflight-pg-lock.json",
+        "services/phone-adb-controller/preflight-pg-dependencies.mjs",
+        "services/phone-adb-controller/outreach-order-lock.py",
+        "services/phone-adb-controller/package.json",
+        "services/phone-adb-controller/registered-activity/managed-send-ui.py",
+        "services/phone-adb-controller/text-input-focus.py"
+      ]
+    },
+    {
+      "entry": "services/phone-adb-controller/registered-activity/managed-send-evidence.mjs",
+      "tools": [],
+      "facts": ["outward_send_evidence"],
+      "assets": [
         "services/phone-adb-controller/registered-activity/managed-send-ui.py",
         "services/phone-adb-controller/text-input-focus.py"
       ]

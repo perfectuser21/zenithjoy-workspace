@@ -59,8 +59,8 @@ test('104 navigation has no outward action and the last click has its own grant'
   );
   const {profile} = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
   const tools = profile.skill_runtime.activities.send_dm.capability_kinds;
-  assert.ok(tools.includes('phone_guarded_navigate'));
-  assert.ok(tools.includes('phone_guarded_send'));
+  assert.ok(tools.includes('dm_phone_step'));
+  assert.ok(tools.includes('dm_commit_once'));
   assert.equal(tools.includes('outward_send_once'),false);
   assert.equal(tools.includes('phone_tap'),false);
 });

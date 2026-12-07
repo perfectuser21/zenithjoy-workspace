@@ -7,10 +7,12 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createSendTools} from '../registered-activity/managed-send-once.mjs';
 
+import {createDmStepTools} from '../registered-activity/managed-dm-step.mjs';
+
 const pkg='com.ss.android.ugc.aweme', sha=x=>createHash('sha256').update(x).digest('hex');
 const base=fs.readFileSync(fileURLToPath(new URL('./fixtures/dm-focus/chat-cloud-r4-redacted.xml',import.meta.url)),'utf8');
 const control=(text,label,other='')=>'<node package="'+pkg+'" class="android.widget.Button" text="'+text+'" content-desc="'+label+'" enabled="true" clickable="true" bounds="[20,30][80,90]" '+other+'/>';
-function fixture(t) {
+function fixture(t,factory=createSendTools) {
   const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'managed-send-')));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const binding={run_directory:dir,run_id:'run',task_id:'task',deadline_ms:Date.now()+120000,resource:{context:{profile:'prof',serial:'serial'}},business:{scope:{record_id:'rec123456'}},workflow:'test'};
@@ -67,7 +69,7 @@ function fixture(t) {
     }
     throw Error('unexpected '+a[0]);
   }
-  const api=createSendTools({session:async(b,fn)=>fn({owner:b.run_id,controller,evidenceRoot:dir}),prepared:async()=>({...order}),
+  const api=factory({session:async(b,fn)=>fn({owner:b.run_id,controller,evidenceRoot:dir}),prepared:async()=>({...order}),
     observePixels:async(_req,_host,mode,source)=>{
       const raw=source?fs.readFileSync(source.file):pictureFor();
       const fields={dm_page:'chat',dm_chat_title:'测试会话',dm_risk:'clear',
@@ -176,4 +178,28 @@ test('a guarded send can switch to pixels after tree drafting using the archived
  assert.equal(result.status,'sent');
  assert.equal((await api.read({binding})).status,'sent');
  assert.equal(state.taps,1);
+});
+
+test('原生树直接入口只聚焦和输入，真实头像核号后一次提交，未知结果永久保留',async t=>{
+ for(const fault of ['none','wrong','lost']){
+  const {api,binding,state,defaults}=fixture(t,createDmStepTools);
+  const button=defaults.open_menu.bounds,field=defaults.type_message.bounds,avatar=defaults.send_once.avatar_bounds;
+  const req=(kind,data)=>api.invoke({kind,binding,activityKey:'test',actionName:'action',args:[JSON.stringify(data)]});
+  const go=(op,bounds)=>req('dm_phone_step',{op,...(bounds?{bounds}:{})});
+  const commit=()=>req('dm_commit_once',{send_bounds:button});
+  state.direct=true;
+  await go('open_target');await go('enter_chat',button);await go('focus_editor',field);
+  await go('type_message');await assert.rejects(commit,/DRAFT_RECIPIENT_REQUIRED/);
+  await assert.rejects(req('dm_phone_step',{op:'send_once',bounds:button}),/OPERATION/);
+  await go('check_recipient',avatar);
+  if(fault==='wrong'){
+   state.wrong=true;await assert.rejects(go('return_to_chat'),/UNVERIFIED_IDENTITY/);
+   await assert.rejects(commit);assert.equal(state.taps,0);assert.equal(state.burns,0);continue;
+  }
+  await go('return_to_chat');state.throwAfterTap=fault==='lost';
+  const expected=fault==='lost'?'unknown':'sent';
+  assert.equal((await commit()).status,expected);
+  assert.equal((await api.read({binding})).status,expected);
+  await assert.rejects(commit,/ATTEMPT_EXISTS/);assert.equal(state.burns,1);assert.equal(state.taps,1);
+ }
 });
