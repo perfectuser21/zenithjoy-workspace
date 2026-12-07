@@ -199,9 +199,13 @@ test('102 qualification and collection read the persisted title for the exact ve
    return {rows:[Object.fromEntries(Array.from(columns,([,name])=>[name,row[name]]))]};
   }}),
  });
+ const wrongUpstream=structuredClone(binding);
+ wrongUpstream.business.scope.upstream[video]={run:binding.task_id};
  for(const activityKey of ['qualification','collection']){
-  const read=video_id=>call({binding,identity:binding,kind:'record_read',activityKey,args:[JSON.stringify({video_id})]});
+  const read=(video_id, target=binding)=>call({binding:target,identity:binding,kind:'record_read',activityKey,
+   args:[JSON.stringify({video_id})]});
   await assert.rejects(read('7711111111111111112'),/upstream_input/);
+  await assert.rejects(read(video,wrongUpstream),/HANDOFF_TASK/);
   const actual=await read(video);
   assert.equal(actual.video_id,video);
   assert.equal(actual.line_key,'yuesheng');
