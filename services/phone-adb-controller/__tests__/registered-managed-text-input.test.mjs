@@ -38,6 +38,7 @@ case "$1" in
           if [ -s "$FIXTURE/field" ]; then phase=typed;
           elif grep -q 'adbkeyboard' "$FIXTURE/ime-value"; then phase=ready; else phase=before; fi
           printf 'tree %s\n' "$phase" >> "$TRACE"
+          if [ "$phase" = typed ] && [ "$HANG_TYPED" = 1 ]; then sleep 8; fi
           nonce=$(printf '%s' "$2" | sed -n "s/^.*nonce='\([A-Za-z0-9]*\)';.*$/\1/p" | head -1)
           value=$(cat "$FIXTURE/field")
           field=edit
@@ -87,13 +88,16 @@ esac
     DOUYIN_PYTHON_BIN:spawnSync('which',['python3'],{encoding:'utf8'}).stdout.trim(),
     DOUYIN_BYPASS_REPORT:'off', DOUYIN_REGISTERED_GUARD:'1', WFR_RUN_DIR:run,
     DOUYIN_MANAGED_NATIVE_UI:'1', ZJ_ADB_HOST_CONFIG:path.join(dir,'policy.json'), FIXTURE:dir, TRACE:trace,
-    FOCUS_DRIFT:'0', ENABLE_REJECTED:'0', INPUT_ACK_LOST:'0', SWITCH_ACK_LOST:'0', RESTORE_STUCK:'0'};
+    FOCUS_DRIFT:'0', ENABLE_REJECTED:'0', INPUT_ACK_LOST:'0', SWITCH_ACK_LOST:'0', RESTORE_STUCK:'0', HANG_TYPED:'0'};
   const call = (args, override={}) => {
     fs.writeFileSync(trace, '');
     const result = spawnSync('/bin/zsh', [path.join(dir,'douyin-phone-adb'), '--profile','fixture', ...args],
       {env:{...process.env,...env,...override},encoding:'utf8',timeout:12000});
+    const evidenceDir = path.join(dir, 'evidence', 'fixture');
+    const receipts = fs.existsSync(evidenceDir) ? fs.readdirSync(evidenceDir).filter(name=>name.endsWith('-ime-restore.txt')) : [];
     return {...result, trace:fs.readFileSync(trace,'utf8').trim().split('\n').filter(Boolean),
-      ime:fs.readFileSync(path.join(dir,'ime-value'),'utf8'), field:fs.readFileSync(path.join(dir,'field'),'utf8')};
+      ime:fs.readFileSync(path.join(dir,'ime-value'),'utf8'), field:fs.readFileSync(path.join(dir,'field'),'utf8'),
+      receipts:receipts.map(name=>fs.readFileSync(path.join(evidenceDir,name),'utf8'))};
   };
   const locked=call(['lock-acquire-new',owner]);
   assert.equal(locked.status,0,locked.stderr);
@@ -106,8 +110,55 @@ test('受管 TCP 中文输入在同一锁内把固定 IME 切换和还原分别�
   assert.equal(result.ime,originalIme);
   assert.equal(result.field,'实测夹具');
   assert.match(result.stdout,/^text_input=ok .*ime_restored=fixture\.android\//);
+  assert.deepEqual(result.receipts,[`ime_restore=unconfirmed original=${originalIme}\nime_restore=verified\n`]);
   assert.deepEqual(result.trace.map(line=>line.replace(/^(am broadcast -a ADB_INPUT_B64) .+$/, '$1')),[
     'state','getprop ro.product.model','tree before','settings get secure default_input_method','ime switch batch',
     'tree ready','am broadcast -a ADB_CLEAR_TEXT','am broadcast -a ADB_INPUT_B64','tree typed','ime restore batch',
   ]);
+});
+
+for (const [name, fault, reason] of [
+  ['启用失败', {ENABLE_REJECTED:'1'}, /adbkeyboard_enable_failed/],
+  ['切换生效但未返回成功', {SWITCH_ACK_LOST:'1'}, /ime_switch_unconfirmed/],
+  ['切换后焦点漂移', {FOCUS_DRIFT:'1'}, /no_focused_input/],
+]) test(`受管 IME ${name}时不输入并恢复原输入法`, t => {
+  const result=fixture(t).text(fault);
+  assert.equal(result.status,2,result.stderr);
+  assert.match(result.stdout,reason);
+  assert.equal(result.ime,originalIme);
+  assert.equal(result.field,'');
+  assert.equal(result.trace.filter(line=>line==='ime switch batch').length,1);
+  assert.equal(result.trace.filter(line=>line==='ime restore batch').length,1);
+  assert.doesNotMatch(result.trace.join('\n'),/ADB_CLEAR_TEXT|ADB_INPUT_B64/);
+  assert.match(result.receipts[0],/^ime_restore=verified$/m);
+});
+
+test('输入广播已生效但回执丢失时保持未知且正好发送一次', t => {
+  const result=fixture(t).text({INPUT_ACK_LOST:'1'});
+  assert.equal(result.status,2,result.stderr);
+  assert.match(result.stderr,/PHONE_TEXT_INPUT_COMMIT_UNCONFIRMED/);
+  assert.equal(result.field,'实测夹具');
+  assert.equal(result.ime,originalIme);
+  assert.equal(result.trace.filter(line=>line.includes('ADB_INPUT_B64')).length,1);
+  assert.match(result.receipts[0],/^ime_restore=verified$/m);
+});
+
+test('输入已匹配但原输入法恢复失败时保留明确缺口', t => {
+  const result=fixture(t).text({RESTORE_STUCK:'1'});
+  assert.equal(result.status,2,result.stderr);
+  assert.match(result.stderr,/PHONE_TEXT_INPUT_IME_RESTORE_UNCONFIRMED/);
+  assert.equal(result.field,'实测夹具');
+  assert.equal(result.ime,keyboard);
+  assert.equal(result.trace.filter(line=>line==='ime restore batch').length,1);
+  assert.deepEqual(result.receipts,[`ime_restore=unconfirmed original=${originalIme}\n`]);
+});
+
+test('第三次采树在原有硬截止被终止后保留已输入未知和未恢复回执', t => {
+  const result=fixture(t).text({HANG_TYPED:'1',RESTORE_STUCK:'1',DOUYIN_GUARDED_COMMAND_TIMEOUT_SECONDS:'4'});
+  assert.equal(result.status,124,result.stderr);
+  assert.match(result.stderr,/guarded command timeout:/);
+  assert.equal(result.field,'实测夹具');
+  assert.equal(result.trace.filter(line=>line.includes('ADB_INPUT_B64')).length,1);
+  assert.equal(result.trace.filter(line=>line==='tree typed').length,1);
+  assert.deepEqual(result.receipts,[`ime_restore=unconfirmed original=${originalIme}\n`]);
 });

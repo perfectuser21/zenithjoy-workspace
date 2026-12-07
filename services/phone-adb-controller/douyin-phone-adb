@@ -4575,6 +4575,54 @@ current_ime() {
   "$ADB" -s "$SERIAL" shell settings get secure default_input_method 2>/dev/null | tr -d '\r' || true
 }
 
+ti_switch_managed_ime() {
+  local ack
+  ack="$("$ADB" -s "$SERIAL" shell -T '
+    ime=com.android.adbkeyboard/.AdbIME
+    enabled="$(ime enable "$ime" 2>&1)" || exit 1
+    case "$enabled" in
+      *"now enabled"*|*"already enabled"*) ;;
+      *)
+        packages="$(pm list packages com.android.adbkeyboard)" || exit 1
+        if [ "$packages" = package:com.android.adbkeyboard ]; then
+          printf "%s\n" ZJ_TEXT_IME_ENABLE_REJECTED
+        else
+          printf "%s\n" ZJ_TEXT_IME_MISSING
+        fi
+        exit 0 ;;
+    esac
+    ime set "$ime" >/dev/null || exit 1
+    [ "$(settings get secure default_input_method)" = "$ime" ] || exit 1
+    printf "%s\n" ZJ_TEXT_IME_SWITCHED
+  ')" || ack=''
+  case "$ack" in
+    ZJ_TEXT_IME_SWITCHED) return 0 ;;
+    ZJ_TEXT_IME_MISSING) ctl_fail text_input needs_human adbkeyboard_not_installed 'AdbIME 未安装' ;;
+    ZJ_TEXT_IME_ENABLE_REJECTED) ctl_fail text_input needs_human adbkeyboard_enable_failed 'AdbIME 已安装但启用失败' ;;
+    *) ctl_fail text_input needs_human ime_switch_unconfirmed 'PHONE_TEXT_INPUT_IME_SWITCH_UNCONFIRMED' ;;
+  esac
+}
+
+ti_restore_text_input_ime() {
+  local ack
+  if (( !_TI_MANAGED_IME )); then
+    ti_restore_ime
+    return $?
+  fi
+  # TERM/INT may also trigger EXIT. A failed or interrupted restore is unconfirmed.
+  (( !_TI_RESTORE_ATTEMPTED )) || return 1
+  _TI_RESTORE_ATTEMPTED=1
+  ack="$("$ADB" -s "$SERIAL" shell -T "original='$_TI_ORIG_IME';"'
+    ime set "$original" >/dev/null || exit 1
+    [ "$(settings get secure default_input_method)" = "$original" ] || exit 1
+    printf "%s\n" ZJ_TEXT_IME_RESTORED
+  ')" || ack=''
+  if [[ "$ack" != ZJ_TEXT_IME_RESTORED ]] || ! print -r -- 'ime_restore=verified' >> "$_TI_RESTORE_RECEIPT"; then
+    print -u2 -- 'PHONE_TEXT_INPUT_IME_RESTORE_UNCONFIRMED'
+    return 1
+  fi
+}
+
 # 还原输入法并回读；回读不一致再试一次。成功返回 0。
 ti_restore_ime() {
   local try
@@ -4672,23 +4720,40 @@ text_input() {
   # 原输入法存全局：EXIT trap 在函数返回/退出时才跑，local 那时已销毁（见 private-message-send 0916 注释）。
   _TI_ORIG_IME="$(current_ime)"
   [[ -n "$_TI_ORIG_IME" && "$_TI_ORIG_IME" != "null" ]] || ctl_fail text_input needs_human ime_unreadable "original input method could not be read"
-  trap 'ti_restore_ime || true' EXIT
-  trap 'ti_restore_ime || true; exit 130' INT
-  trap 'ti_restore_ime || true; exit 143' TERM
-  # 校验沿用 private-message-send 的 0916 判例：enable 结果当场判，区分没装 / 装了启不了。
-  enable_out="$("$ADB" -s "$SERIAL" shell ime enable "$ADBKEYBOARD_IME" 2>&1 | tr -d '\r')"
-  case "$enable_out" in
-    *"now enabled"*|*"already enabled"*) : ;;
-    *)
-      if ! "$ADB" -s "$SERIAL" shell pm list packages 2>/dev/null | /usr/bin/grep -q adbkeyboard; then
-        ctl_fail text_input needs_human adbkeyboard_not_installed "AdbIME 未安装(pm list 无 com.android.adbkeyboard)——该机需先装 ADBKeyboard.apk 才能输入"
-      fi
-      ctl_fail text_input needs_human adbkeyboard_enable_failed "AdbIME 已安装但启用失败(疑 ROM 限制): $enable_out"
-      ;;
-  esac
-  "$ADB" -s "$SERIAL" shell ime set "$ADBKEYBOARD_IME" >/dev/null 2>&1 || true
-  cur="$(current_ime)"
-  [[ "$cur" == *adbkeyboard* ]] || ctl_fail text_input retryable ime_switch_failed "AdbIME 切换未生效(当前仍为 $cur)"
+  _TI_MANAGED_IME=0
+  _TI_RESTORE_ATTEMPTED=0
+  if [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 \
+    && "${WFR_RUN_DIR:-}" == /* && "$LOCK_OWNER" == "registered-${WFR_RUN_DIR:t}" \
+    && "${ZJ_ADB_HOST_CONFIG:-}" == /* && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" \
+    && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" ]]; then
+    [[ "$_TI_ORIG_IME" =~ '^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$' ]] \
+      || ctl_fail text_input needs_human ime_unreadable 'original input method component is invalid'
+    _TI_RESTORE_RECEIPT="$EVIDENCE_ROOT/${eid}-ime-restore.txt"
+    ( setopt noclobber; umask 077; print -r -- "ime_restore=unconfirmed original=$_TI_ORIG_IME" > "$_TI_RESTORE_RECEIPT" ) \
+      || ctl_fail text_input fatal ime_restore_receipt_unavailable 'PHONE_TEXT_INPUT_IME_RESTORE_RECEIPT_UNAVAILABLE'
+    _TI_MANAGED_IME=1
+  fi
+  trap 'ti_restore_text_input_ime || true' EXIT
+  trap 'ti_restore_text_input_ime || true; exit 130' INT
+  trap 'ti_restore_text_input_ime || true; exit 143' TERM
+  if (( _TI_MANAGED_IME )); then
+    ti_switch_managed_ime
+  else
+    # 校验沿用 private-message-send 的 0916 判例：enable 结果当场判，区分没装 / 装了启不了。
+    enable_out="$("$ADB" -s "$SERIAL" shell ime enable "$ADBKEYBOARD_IME" 2>&1 | tr -d '\r')"
+    case "$enable_out" in
+      *"now enabled"*|*"already enabled"*) : ;;
+      *)
+        if ! "$ADB" -s "$SERIAL" shell pm list packages 2>/dev/null | /usr/bin/grep -q adbkeyboard; then
+          ctl_fail text_input needs_human adbkeyboard_not_installed "AdbIME 未安装(pm list 无 com.android.adbkeyboard)——该机需先装 ADBKeyboard.apk 才能输入"
+        fi
+        ctl_fail text_input needs_human adbkeyboard_enable_failed "AdbIME 已安装但启用失败(疑 ROM 限制): $enable_out"
+        ;;
+    esac
+    "$ADB" -s "$SERIAL" shell ime set "$ADBKEYBOARD_IME" >/dev/null 2>&1 || true
+    cur="$(current_ime)"
+    [[ "$cur" == *adbkeyboard* ]] || ctl_fail text_input retryable ime_switch_failed "AdbIME 切换未生效(当前仍为 $cur)"
+  fi
   if [[ -n "$native_selection" ]]; then
     require_target_for text_input
     ime_evidence="$EVIDENCE_ROOT/${eid}-ime-ready.txt"
@@ -4696,7 +4761,7 @@ text_input() {
     # 原生路由都用fresh ready XML重验同字段及明确保护属性，再允许CLEAR/INPUT。
     ready_xml="$(ui_evidence "${eid}-ready")"
     if ! "$PYTHON_BIN" "$focus_helper" check "$native_selection" "$ime_evidence" "$ready_xml"; then
-      ti_restore_ime || restored=0
+      ti_restore_text_input_ime || restored=0
       trap - EXIT INT TERM
       (( restored )) || ctl_fail text_input needs_human ime_restore_failed "input connection changed and original input method could not be restored"
       ctl_fail text_input retryable no_focused_input "input connection changed before typing (evidence=$ime_evidence)"
@@ -4705,15 +4770,22 @@ text_input() {
   if [[ -n "$standard_selection" ]]; then
     ready_xml="$(ui_evidence "${eid}-ready")"
     if ! "$PYTHON_BIN" "$focus_helper" standard-check "$standard_selection" "$ready_xml"; then
-      ti_restore_ime || restored=0
+      ti_restore_text_input_ime || restored=0
       trap - EXIT INT TERM
       (( restored )) || ctl_fail text_input needs_human ime_restore_failed "standard focus changed and original input method could not be restored"
       ctl_fail text_input retryable no_focused_input "standard input changed before typing (evidence=$ready_xml)"
     fi
   fi
   b64="$(print -rn -- "$text" | /usr/bin/base64 | tr -d '\n')"
-  "$ADB" -s "$SERIAL" shell am broadcast -a ADB_CLEAR_TEXT >/dev/null 2>&1 || true
-  "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$b64" >/dev/null 2>&1 || true
+  if (( _TI_MANAGED_IME )); then
+    "$ADB" -s "$SERIAL" shell am broadcast -a ADB_CLEAR_TEXT >/dev/null \
+      || ctl_fail text_input needs_human clear_unconfirmed 'PHONE_TEXT_INPUT_CLEAR_UNCONFIRMED'
+    "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$b64" >/dev/null \
+      || ctl_fail text_input needs_human input_unconfirmed 'PHONE_TEXT_INPUT_COMMIT_UNCONFIRMED'
+  else
+    "$ADB" -s "$SERIAL" shell am broadcast -a ADB_CLEAR_TEXT >/dev/null 2>&1 || true
+    "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$b64" >/dev/null 2>&1 || true
+  fi
   wait_ms 700
   typed_xml="$(ui_evidence "${eid}-typed")"
   if [[ "$native_kind" == "toutiao_search" ]]; then
@@ -4728,9 +4800,12 @@ text_input() {
   fi
 
   # 无论成败先还原输入法并回读，再判结果；还原失败压过一切（手机会卡在 ADBKeyboard 上）。
-  ti_restore_ime || restored=0
+  ti_restore_text_input_ime || restored=0
   trap - EXIT INT TERM
-  (( restored )) || ctl_fail text_input needs_human ime_restore_failed "input method stuck at $(current_ime); expected $_TI_ORIG_IME"
+  if (( ! restored )); then
+    (( !_TI_MANAGED_IME )) || ctl_fail text_input needs_human ime_restore_failed 'PHONE_TEXT_INPUT_IME_RESTORE_UNCONFIRMED'
+    ctl_fail text_input needs_human ime_restore_failed "input method stuck at $(current_ime); expected $_TI_ORIG_IME"
+  fi
   if [[ -n "$standard_selection" || "$native_kind" == "toutiao_search" ]]; then
     if [[ -n "$standard_selection" ]]; then
       comparison_json="$("$PYTHON_BIN" "$focus_helper" standard-compare "$standard_selection" "$typed_xml" "$text" 2>/dev/null)" \
