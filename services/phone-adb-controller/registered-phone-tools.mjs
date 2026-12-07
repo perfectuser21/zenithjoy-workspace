@@ -5,10 +5,16 @@ import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,re
 import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
 const noArgs = {phone_foreground:['foreground'],phone_open_app:['open-app','--foreground-only'],
-  phone_paste:['paste'],phone_back:['back'],phone_close_app:['close-app'],
+  phone_paste:['paste'],phone_back:['back'],
   phone_return_safe_desktop:['home-once']};
 const androidBounds=/^\[\d{1,5},\d{1,5}\]\[\d{1,5},\d{1,5}\]$/;
 const decimal = v => typeof v==='string' && /^(?:0|[1-9][0-9]{0,4})$/.test(v);
+
+function boundAndroidPackage(binding,error) {
+  const pkg=binding?.resource?.context?.android_package;
+  need(typeof pkg==='string'&&pkg.length<=255&&/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg),error);
+  return pkg;
+}
 
 export function phoneCommand(kind,args,evidenceId,recordId,binding) {
   need(Array.isArray(args)&&args.every(v=>typeof v==='string'&&!v.includes('\0')),'ARGS');
@@ -37,9 +43,12 @@ export function phoneCommand(kind,args,evidenceId,recordId,binding) {
     need(args.length===1&&/^https:\/\/www\.douyin\.com\/video\/\d{12,24}$/.test(args[0]),'URL');
     return {argv:['open-bound-video-url',args[0]]};
   }
+  if(kind==='phone_close_app'){
+    need(args.length===0,'ARGS');
+    return {argv:['close-bound-app',boundAndroidPackage(binding,'APP_PACKAGE')]};
+  }
   if(kind==='phone_text'){
-    const pkg=binding?.resource?.context?.android_package;
-    need(typeof pkg==='string'&&pkg.length<=255&&/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg),'TEXT_PACKAGE');
+    const pkg=boundAndroidPackage(binding,'TEXT_PACKAGE');
     requireApprovedText(binding,args);
     return {argv:['text-input-focused',pkg,args[0],name(evidenceId)]};
   }
@@ -65,7 +74,7 @@ export async function withPhoneSession(binding,callback) {
   });
 }
 const invocationKind=kind=>Object.hasOwn(noArgs,kind)||['phone_preflight','phone_release','phone_screenshot','phone_tree',
-  'phone_tap','phone_swipe','phone_text','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_start','phone_record_status','phone_record_stop','phone_record_audio','phone_record_frame'].includes(kind);
+  'phone_tap','phone_swipe','phone_text','phone_close_app','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_start','phone_record_status','phone_record_stop','phone_record_audio','phone_record_frame'].includes(kind);
 function describeCapture(fact,binding) {
   if(fact.format==='png') return {artifact:fact,image_ref:{path:fact.path,sha256:fact.sha256,mime_type:'image/png'}};
   if(fact.format==='wav')return {artifact:fact};

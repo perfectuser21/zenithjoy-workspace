@@ -554,3 +554,13 @@ test('104 本人导航从 Agent 指定的实树边界只点一次，错选或现
     assert.equal(calls.filter(a=>a.includes('uiautomator')).length,1);
   }
 });
+
+test('注册关闭只 force-stop 冻结应用一次，不夹带 HOME、点击或截图',async()=>{
+  const ctx=setup(),pkg='org.fixture.bound';
+  const got=await run(ctx,['close-bound-app',pkg],{DOUYIN_REGISTERED_GUARD:'1',FAKE_WINDOW_PACKAGE:'org.fixture.other'});
+  assert.equal(got.code,0,got.err);assert.match(got.out,/foreground=.*org[.]fixture[.]other/);
+  const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+  assert.deepEqual(calls.filter(a=>a.includes('force-stop')).map(a=>a.slice(-3)),[['am','force-stop',pkg]]);
+  assert.ok(!calls.some(a=>a.some(v=>['keyevent','tap','screencap','uiautomator'].includes(v))));
+  assert.notEqual((await run(setup(),['close-bound-app',pkg])).code,0);
+});

@@ -193,6 +193,7 @@ test('正式 CLI 不向旧官方入口授予登记控制器的新操作', () => 
     ['open-self-tab', 'run-before', 'run-now'],
     ['open-self-tab', 'run-before', 'run-now', '[1,2][3,4]'],
     ['home-once'],
+    ['close-bound-app','org.fixture.bound'],
     ['open-bound-video-url', 'https://www.douyin.com/video/7707600173446204723'],
     ['open-bound-profile', 'https://www.douyin.com/user/example'],
   ]) {

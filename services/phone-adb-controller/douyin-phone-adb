@@ -5070,7 +5070,7 @@ fi
 if [[ -n "$LOCK_OWNER" && ( "$command" != (media-push|text-input|tap|tap-snapshot|tap-evidence|locate-tap) || ( "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "$command" == (tap|tap-evidence|text-input) ) ) ]]; then
   case "$command" in
     commenter-profile-card-link|commenter-identity|open-comments|open-app|open-self-tab|open-self-tab-visual|visual-input-available|text-input-visual|open-bound-profile|open-bound-video-url|account-current|account-visual-tap|snapshot-evidence|ui-evidence|ui-tree-once|paste|back|close-app|return-safe-desktop|current-video-link|record-start|record-status|record-stop|record-extract-audio|native-audio-evidence|swipe|preflight|foreground|status|evidence-bundle|open-search|search-video-tab|search-time-layer|search-video-cards|open-video|back-to-results|on-search-results|detail-restored|back-evidence) ;;
-    tap|tap-evidence|text-input|text-input-focused|home-once) [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'registered guard expected';;
+    tap|tap-evidence|text-input|text-input-focused|home-once|close-bound-app) [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'registered guard expected';;
     private-message-send)
       [[ "${DOUYIN_MANAGED_OUTREACH:-}" == 1 ]] || die 'required lock owner is unsupported for this command'
       ;;
@@ -6135,6 +6135,14 @@ print("COLLECTION_COMMENT_PANEL_READBACK_FAILED xml_path_b64="+base64.b64encode(
     [[ "$2" == [A-Za-z0-9._/:?=\&%-]## ]] || die "profile link / sec_uid contains unsupported characters"
     rsu="$(resolve_sec_uid "$2")" || die "could not resolve sec_uid" TARGET_ABSENT
     print -- "sec_uid=$rsu"
+    ;;
+  close-bound-app)
+    [[ "$#" == 2 && -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'CLOSE_SCOPE'
+    [[ "$2" =~ '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$' && "${#2}" -le 255 ]] || die 'APP_PACKAGE'
+    check_target_fast
+    "$ADB" -s "$SERIAL" shell am force-stop "$2" || die 'CLOSE_FAILED'
+    focus="$(foreground_package)"
+    print -- "foreground=${focus:-unknown}"
     ;;
   close-app)
     [[ "$#" == 1 ]] || die "usage: douyin-phone-adb --profile PROFILE close-app"

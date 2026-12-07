@@ -16,3 +16,5 @@
 获授 phone_tree 时，空 args 取得当前页面的控件摘要和原始 XML 的 artifact。需要完整树时，用新的动作名调用同一个 phone_tree，args 为 [原抓树动作名, "0"]。text 返回原 XML 片段，offset 和 next_offset 是 UTF-8 字节偏移，snapshot_sha256 标识原树。使用同一原动作名和返回的 next_offset（转成十进制字符串）继续读取，直到 next_offset 为 null。可选第三个参数指定每页 4 至 4096 字节，默认 4096。翻页读取本 Activity 的同一原件；需要查看变化后的页面时重新使用空 args。
 
 获授 phone_open_self 时，控件树模式由 Agent 在最近一份 phone_tree 中明确选定本人入口，args 传 [该树动作名, 控件的完整 bounds 字符串]。工具用同一实屏复核所选控件后单击。随后另取新树或截图核准当前账号。纯视觉使用现有截图及独立视觉回执。获授 phone_return_safe_desktop 时，每次只按一次 HOME。对照返回的 launcher、foreground_package 与 home_reached 判断是否已到桌面，若未到达，依本 Activity 的收尾预算决定下一步。
+
+获授 phone_close_app 时，空 args 只停止设备绑定的应用一次，并读回观察到的前台。Agent 根据前台与收尾要求决定是否另行回桌面。
