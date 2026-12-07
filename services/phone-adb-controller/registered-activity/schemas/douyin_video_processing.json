@@ -15,15 +15,13 @@
       "additionalProperties": false,
       "required": [
         "scope",
-        "comment_limit",
-        "producer_key"
+        "comment_limit"
       ],
       "properties": {
         "scope": {
           "type": "object",
           "required": [
             "video_ids",
-            "upstream",
             "qualification_input"
           ],
           "properties": {
@@ -57,6 +55,10 @@
             },
             "qualification_input": {
               "type": "object"
+            },
+            "video_url": {
+              "type": "string",
+              "pattern": "^https://www\\.douyin\\.com/video/[0-9]{16,24}$"
             }
           }
         },
@@ -85,8 +87,60 @@
             "vision_only"
           ],
           "default": "tree_first"
+        },
+        "source_mode": {
+          "type": "string",
+          "enum": [
+            "tenant_record"
+          ]
         }
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "producer_key"
+          ],
+          "properties": {
+            "scope": {
+              "required": [
+                "upstream"
+              ],
+              "not": {
+                "required": [
+                  "video_url"
+                ]
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "source_mode"
+            ]
+          }
+        },
+        {
+          "required": [
+            "source_mode"
+          ],
+          "properties": {
+            "scope": {
+              "required": [
+                "video_url"
+              ],
+              "not": {
+                "required": [
+                  "upstream"
+                ]
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "producer_key"
+            ]
+          }
+        }
+      ]
     }
   }
 }

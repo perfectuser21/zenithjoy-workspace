@@ -127,6 +127,30 @@ test('verified record authorization matches the release-declared source and tena
   /upstream_record/);
 });
 
+test('独立视频任务按当次链接和同租户行取证，无需读取101任务', async () => {
+ const {readFileSync}=await import('node:fs');
+ const readJson=path=>JSON.parse(readFileSync(new URL(path,import.meta.url)));
+ const {default:Ajv}=await import('ajv');
+ const {binding,row}=fixture();
+ const schema=readJson('../registered-activity/schemas/douyin_video_processing.json');
+ const validate=new Ajv({strict:false}).compile(schema);
+ const config=readJson('../registered-activity/profiles/douyin_video_processing.json');
+ binding.business={source_mode:'tenant_record',comment_limit:1,scope:{video_ids:[video],video_url:row.video_url,qualification_input:{}}};
+ assert.equal(validate({binding_key:'fixture',business:binding.business}),true);
+ const declaration=config.profile.registered_activity.record_stores.dedup.upstream;
+ const request={binding,row,recordKey:{video_id:video},declaration,readTask:async()=>assert.fail('独立任务不读上游任务')};
+ assert.deepEqual(await verifyUpstreamRecord(request),{source_mode:'tenant_record',run_id:source});
+ const foreign=structuredClone(row);foreign.discovery_metrics.company_binding.tenant_id=company;
+ await assert.rejects(verifyUpstreamRecord({...request,row:foreign}),/upstream_scope/);
+ const changed=structuredClone(row);changed.video_url+='0';
+ await assert.rejects(verifyUpstreamRecord({...request,row:changed}),/upstream_direct_record/);
+ const unsealed=structuredClone(row);delete unsealed.discovery_metrics.evidence;
+ await assert.rejects(verifyUpstreamRecord({...request,row:unsealed}),/upstream_direct_record/);
+ binding.business.producer_key=task;
+ assert.equal(validate({binding_key:'fixture',business:binding.business}),false);
+ await assert.rejects(verifyUpstreamRecord(request),/upstream_direct_record/);
+});
+
 test('the frozen qualification Activity persists the ASR original and preserves downstream provenance', async () => {
  const {readFileSync}=await import('node:fs');
  const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');

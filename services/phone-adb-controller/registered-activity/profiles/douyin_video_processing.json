@@ -747,7 +747,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.dedup",
-            "contract_digest": "ccb6840c74ccde21517dcaf015a093e9529e645617a356db704e723d7300d7bc"
+            "contract_digest": "bc5f41089033cd2da858a2c14e85d121705d18c9f5abb1f27f1fa33c10d325e8"
           },
           "document": {
             "key": "dedup",
@@ -1104,7 +1104,7 @@
             "inputs": [
               {
                 "type": "Video",
-                "source": "冻结精确 VID 的 101 持久交付及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。",
+                "source": "本单指定的同租户持久视频及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。",
                 "cardinality": "many",
                 "fields": [
                   "video_id",
@@ -1130,7 +1130,7 @@
             ],
             "preconditions": [
               "本 run 的公司政策及自家号名单可读取，精确 VID 的持久行业务线、公司、租户和政策版本与本次冻结资源一致。",
-              "只读取和认领本次 scope.video_ids 冻结的 VID，以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；该工具返回前已核已验收的 101 原交付或宿主已批准的来源别名。Checker 用 run.identity 验冻结输入，用 host.receipts 核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。真实原回执已证明来源时，无须另交一份 101 原报告；任一必需证据缺失或不一致保持未决。"
+              "只读取和认领本次 scope.video_ids 冻结的 VID，独立接单使用 source_mode=tenant_record 和冻结的规范视频链接；交付来源模式以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；独立接单模式核本单规范链接、同公司同租户持久行、来源记录摘要与原件摘要。交付来源模式核原交付或宿主已批准的来源别名。Checker 用 run.identity 验冻结输入，用 host.receipts 核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。本单真实终态回执与持久行一致时可作为来源证据；任一必需证据缺失或不一致保持未决。"
             ],
             "postconditions": [
               {
@@ -1143,7 +1143,7 @@
               },
               {
                 "probe": "dedup_run_dedup_verified",
-                "asserts": "本批 VID 不重复。先以 record_read 的 {video_id} 得到同业务线同 VID 原行，再以 record_update 的三个顶层字段 key、expected、changes 尝试认领。key 只含 video_id，expected 逐值使用原行的 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，changes 为空对象。用 run.identity 的冻结 scope/producer_key、已验上游和 host.receipts 关联本 Activity 终态更新原件。成功认领要求 updated 为 true、返回同一 VID 及本 run 的状态和批次，并以再次 record_read 及 Checker 独立 PG 快照读回同一业务线、VID、状态、批次和更新时间；updated 为 false 只交付竞争读回，不能当成新认领。按 updated_at 加冻结的 15 分钟重领阈值与数据库 snapshot_at 核验本轮持有窗口。保留原 101 发现证据和合法缓存的原判断 run。"
+                "asserts": "本批 VID 不重复。先以 record_read 的 {video_id} 得到同业务线同 VID 原行，再以 record_update 的三个顶层字段 key、expected、changes 尝试认领。key 只含 video_id，expected 逐值使用原行的 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，changes 为空对象。用 run.identity 的冻结范围和输入来源模式、已验来源及 host.receipts 关联本 Activity 终态更新原件。成功认领要求 updated 为 true、返回同一 VID 及本 run 的状态和批次，并以再次 record_read 及 Checker 独立 PG 快照读回同一业务线、VID、状态、批次和更新时间；updated 为 false 只交付竞争读回，不能当成新认领。按 updated_at 加冻结的 15 分钟重领阈值与数据库 snapshot_at 核验本轮持有窗口。保留原 101 发现证据和合法缓存的原判断 run。"
               }
             ],
             "execution": {
@@ -1286,7 +1286,7 @@
               "phase": "start",
               "requirement": {
                 "type": "Video",
-                "source": "冻结精确 VID 的 101 持久交付及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。",
+                "source": "本单指定的同租户持久视频及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。",
                 "cardinality": "many",
                 "fields": [
                   "video_id",
@@ -1306,7 +1306,7 @@
             {
               "id": "preconditions_1",
               "phase": "start",
-              "requirement": "只读取和认领本次 scope.video_ids 冻结的 VID，以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；该工具返回前已核已验收的 101 原交付或宿主已批准的来源别名。Checker 用 run.identity 验冻结输入，用 host.receipts 核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。真实原回执已证明来源时，无须另交一份 101 原报告；任一必需证据缺失或不一致保持未决。",
+              "requirement": "只读取和认领本次 scope.video_ids 冻结的 VID，独立接单使用 source_mode=tenant_record 和冻结的规范视频链接；交付来源模式以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；独立接单模式核本单规范链接、同公司同租户持久行、来源记录摘要与原件摘要。交付来源模式核原交付或宿主已批准的来源别名。Checker 用 run.identity 验冻结输入，用 host.receipts 核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。本单真实终态回执与持久行一致时可作为来源证据；任一必需证据缺失或不一致保持未决。",
               "source_pointer": "/preconditions/1"
             },
             {
@@ -1349,7 +1349,7 @@
               "phase": "end",
               "requirement": {
                 "probe": "dedup_run_dedup_verified",
-                "asserts": "本批 VID 不重复。先以 record_read 的 {video_id} 得到同业务线同 VID 原行，再以 record_update 的三个顶层字段 key、expected、changes 尝试认领。key 只含 video_id，expected 逐值使用原行的 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，changes 为空对象。用 run.identity 的冻结 scope/producer_key、已验上游和 host.receipts 关联本 Activity 终态更新原件。成功认领要求 updated 为 true、返回同一 VID 及本 run 的状态和批次，并以再次 record_read 及 Checker 独立 PG 快照读回同一业务线、VID、状态、批次和更新时间；updated 为 false 只交付竞争读回，不能当成新认领。按 updated_at 加冻结的 15 分钟重领阈值与数据库 snapshot_at 核验本轮持有窗口。保留原 101 发现证据和合法缓存的原判断 run。"
+                "asserts": "本批 VID 不重复。先以 record_read 的 {video_id} 得到同业务线同 VID 原行，再以 record_update 的三个顶层字段 key、expected、changes 尝试认领。key 只含 video_id，expected 逐值使用原行的 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，changes 为空对象。用 run.identity 的冻结范围和输入来源模式、已验来源及 host.receipts 关联本 Activity 终态更新原件。成功认领要求 updated 为 true、返回同一 VID 及本 run 的状态和批次，并以再次 record_read 及 Checker 独立 PG 快照读回同一业务线、VID、状态、批次和更新时间；updated 为 false 只交付竞争读回，不能当成新认领。按 updated_at 加冻结的 15 分钟重领阈值与数据库 snapshot_at 核验本轮持有窗口。保留原 101 发现证据和合法缓存的原判断 run。"
               },
               "source_pointer": "/postconditions/2"
             },
@@ -4005,6 +4005,39 @@
             "activity": "collect_videos",
             "collection": "Video",
             "key": "video_id",
+            "direct_record": {
+              "mode_input": [
+                "source_mode"
+              ],
+              "mode": "tenant_record",
+              "url_input": [
+                "scope",
+                "video_url"
+              ],
+              "row_url": [
+                "video_url"
+              ],
+              "source_run": [
+                "discovery_metrics",
+                "run_id"
+              ],
+              "binding_run": [
+                "discovery_metrics",
+                "company_binding",
+                "run_id"
+              ],
+              "seals": [
+                [
+                  "discovery_metrics",
+                  "digest"
+                ],
+                [
+                  "discovery_metrics",
+                  "evidence",
+                  "sha256"
+                ]
+              ]
+            },
             "output_scope": {
               "line_key": "line",
               "discovery_metrics.company_binding.company_id": "company_id",
@@ -4139,6 +4172,39 @@
             "activity": "collect_videos",
             "collection": "Video",
             "key": "video_id",
+            "direct_record": {
+              "mode_input": [
+                "source_mode"
+              ],
+              "mode": "tenant_record",
+              "url_input": [
+                "scope",
+                "video_url"
+              ],
+              "row_url": [
+                "video_url"
+              ],
+              "source_run": [
+                "discovery_metrics",
+                "run_id"
+              ],
+              "binding_run": [
+                "discovery_metrics",
+                "company_binding",
+                "run_id"
+              ],
+              "seals": [
+                [
+                  "discovery_metrics",
+                  "digest"
+                ],
+                [
+                  "discovery_metrics",
+                  "evidence",
+                  "sha256"
+                ]
+              ]
+            },
             "output_scope": {
               "line_key": "line",
               "discovery_metrics.company_binding.company_id": "company_id",
@@ -4250,6 +4316,39 @@
             "activity": "collect_videos",
             "collection": "Video",
             "key": "video_id",
+            "direct_record": {
+              "mode_input": [
+                "source_mode"
+              ],
+              "mode": "tenant_record",
+              "url_input": [
+                "scope",
+                "video_url"
+              ],
+              "row_url": [
+                "video_url"
+              ],
+              "source_run": [
+                "discovery_metrics",
+                "run_id"
+              ],
+              "binding_run": [
+                "discovery_metrics",
+                "company_binding",
+                "run_id"
+              ],
+              "seals": [
+                [
+                  "discovery_metrics",
+                  "digest"
+                ],
+                [
+                  "discovery_metrics",
+                  "evidence",
+                  "sha256"
+                ]
+              ]
+            },
             "output_scope": {
               "line_key": "line",
               "discovery_metrics.company_binding.company_id": "company_id",
@@ -4491,6 +4590,39 @@
             "activity": "collect_videos",
             "collection": "Video",
             "key": "video_id",
+            "direct_record": {
+              "mode_input": [
+                "source_mode"
+              ],
+              "mode": "tenant_record",
+              "url_input": [
+                "scope",
+                "video_url"
+              ],
+              "row_url": [
+                "video_url"
+              ],
+              "source_run": [
+                "discovery_metrics",
+                "run_id"
+              ],
+              "binding_run": [
+                "discovery_metrics",
+                "company_binding",
+                "run_id"
+              ],
+              "seals": [
+                [
+                  "discovery_metrics",
+                  "digest"
+                ],
+                [
+                  "discovery_metrics",
+                  "evidence",
+                  "sha256"
+                ]
+              ]
+            },
             "output_scope": {
               "line_key": "line",
               "discovery_metrics.company_binding.company_id": "company_id",
@@ -4900,6 +5032,7 @@
             "qualification_coverage_seconds",
             "input_provenance",
             "producer_key",
+            "source_mode",
             "observation_mode"
           ],
           "handoff_keys": [
@@ -4953,6 +5086,7 @@
             "qualification_coverage_seconds",
             "input_provenance",
             "producer_key",
+            "source_mode",
             "observation_mode"
           ],
           "handoff_keys": [
@@ -5015,6 +5149,7 @@
             "qualification_coverage_seconds",
             "input_provenance",
             "producer_key",
+            "source_mode",
             "observation_mode"
           ],
           "handoff_keys": [
@@ -5071,6 +5206,7 @@
             "qualification_coverage_seconds",
             "input_provenance",
             "producer_key",
+            "source_mode",
             "observation_mode"
           ],
           "handoff_keys": [
@@ -5127,6 +5263,7 @@
             "qualification_coverage_seconds",
             "input_provenance",
             "producer_key",
+            "source_mode",
             "observation_mode"
           ],
           "handoff_keys": [
@@ -5190,7 +5327,7 @@
       "services/phone-adb-controller/registered-activity/scoped-record-store.mjs": "048a558ed862b635272140197ec86a0239d1ee4238a5acc982b22d2019a21ba8",
       "services/phone-adb-controller/registered-activity/task-facts.mjs": "b3e21ffdb3e22bf8e1015d746f6638816270e79794c051a5649f5780a8045fa8",
       "services/phone-adb-controller/registered-activity/tools.txt": "7720fae6c1a474f5fe6687a99e358b5717589ae2c7f192933726e98c3968f55b",
-      "services/phone-adb-controller/registered-activity/upstream-record.mjs": "a22e5af40a1eeff15b56db3b16c197ed01a1f69a21f4b1c055af9680cd19431d",
+      "services/phone-adb-controller/registered-activity/upstream-record.mjs": "4b064a9ab4280d05a1384f2f2294e97f720e9bb82acf807e9526ef8aa8607034",
       "services/phone-adb-controller/registered-activity/verified-workflow-delivery.mjs": "be2ee362ee550d413403fbdd6a6edfddf51f4cd281beed28afcc9e647fe6629b",
       "services/phone-adb-controller/registered-activity/visual-checker.mjs": "44e6b0a030dbfa48c6b840b1437ef5ed1310fb5225e873c17de3af4a43a60171",
       "services/phone-adb-controller/registered-activity/visual-comment-fields.mjs": "3ff5349007458f0b3daeab6439f2a2160160d7b7512541fe26997ce095f0e822",

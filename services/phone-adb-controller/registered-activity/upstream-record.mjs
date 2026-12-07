@@ -21,16 +21,27 @@ export async function verifyUpstreamRecord({
   readTask = (id, authority) => readBrainAuthority(authority, '/tasks/' + id),
 }) {
   const {task_input, task_map_input, ids_input, runs_input, run_field, workflow, activity, collection, key,
-    output_scope, row_bindings, matching_fields, host_aliases} = declaration;
+    output_scope, row_bindings, matching_fields, host_aliases, direct_record} = declaration;
   const input = binding.business;
   const id = at(recordKey, [key]);
   const taskId = at(input, task_map_input ? [...task_map_input,id] : task_input);
   const ids = at(input, ids_input);
   const runId = at(input, run_field ? [...runs_input,id,run_field] : [...runs_input,id]);
-  requireBinding(typeof id === 'string' && Array.isArray(ids) && ids.includes(id) &&
-    typeof taskId === 'string' && typeof runId === 'string' && runId !== binding.run_id, 'upstream_input');
+  requireBinding(typeof id === 'string' && Array.isArray(ids) && ids.includes(id), 'upstream_input');
   const context = binding.resource.context;
   requireBinding(isRecord(row) && row[key] === id && matchesBindings(row, row_bindings, context), 'upstream_scope');
+  if (direct_record && at(input, direct_record.mode_input) === direct_record.mode) {
+    const url = at(input, direct_record.url_input);
+    const recordedRun = at(row, direct_record.source_run);
+    const hashes = direct_record.seals.map(path => at(row,path));
+    requireBinding(taskId === undefined && at(input,runs_input) === undefined &&
+      typeof url === 'string' && url === at(row,direct_record.row_url) &&
+      typeof recordedRun === 'string' && uuid.test(recordedRun) && recordedRun !== binding.run_id &&
+      at(row,direct_record.binding_run) === recordedRun &&
+      hashes.every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)), 'upstream_direct_record');
+    return {source_mode:direct_record.mode,run_id:recordedRun};
+  }
+  requireBinding(typeof taskId === 'string' && typeof runId === 'string' && runId !== binding.run_id, 'upstream_input');
   const approved = host_aliases && at(binding.resource, [...host_aliases.path, taskId]);
   if (approved) {
     const sourceRun = at(approved, [host_aliases.run_id]);

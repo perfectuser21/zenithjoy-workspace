@@ -1,5 +1,5 @@
 version: 1
-runtime: { "kind": "commander-foundation-v1", "profile_ref": {"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"375e3379d6b2bb74fa5c7909f46cc18362ff5c19","digest":"sha256:1f18ea646ed02156171814a26cf371cb49cb81c1762b6c4e82207f754467fc00"}, "timeout_ms": 2400000, "cleanup_timeout_ms": 600000, "commander_timeout_ms": 60000, "input_schema": {"type": "object", "additionalProperties": false, "required": ["binding_key", "business"], "properties": {"binding_key": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"}, "business": {"type": "object", "additionalProperties": false, "required": ["scope", "comment_limit", "producer_key"], "properties": {"scope": {"type": "object", "required": ["video_ids", "upstream", "qualification_input"], "properties": {"video_ids": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string", "pattern": "^[0-9]{16,24}$"}}, "upstream": {"type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["run"], "properties": {"run": {"type": "string", "minLength": 1}}, "description": "填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}}, "qualification_input": {"type": "object"}}}, "comment_limit": {"type": "integer", "minimum": 1, "maximum": 100}, "qualification_coverage_seconds": {"type": "integer", "minimum": 1, "maximum": 300}, "input_provenance": {"type": "object"}, "producer_key": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$", "description": "填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"}, "observation_mode": {"type": "string", "enum": ["tree_first", "vision_only"], "default": "tree_first"}}}}} }
+runtime: { "kind": "commander-foundation-v1", "profile_ref": {"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"375e3379d6b2bb74fa5c7909f46cc18362ff5c19","digest":"sha256:1f18ea646ed02156171814a26cf371cb49cb81c1762b6c4e82207f754467fc00"}, "timeout_ms": 2400000, "cleanup_timeout_ms": 600000, "commander_timeout_ms": 60000, "input_schema": {"type": "object", "additionalProperties": false, "required": ["binding_key", "business"], "properties": {"binding_key": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"}, "business": {"type": "object", "additionalProperties": false, "required": ["scope", "comment_limit"], "properties": {"scope": {"type": "object", "required": ["video_ids", "qualification_input"], "properties": {"video_ids": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string", "pattern": "^[0-9]{16,24}$"}}, "upstream": {"type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["run"], "properties": {"run": {"type": "string", "minLength": 1}}, "description": "填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}}, "qualification_input": {"type": "object"}, "video_url": {"type": "string", "pattern": "^https://www\\.douyin\\.com/video/[0-9]{16,24}$"}}}, "comment_limit": {"type": "integer", "minimum": 1, "maximum": 100}, "qualification_coverage_seconds": {"type": "integer", "minimum": 1, "maximum": 300}, "input_provenance": {"type": "object"}, "producer_key": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$", "description": "填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"}, "observation_mode": {"type": "string", "enum": ["tree_first", "vision_only"], "default": "tree_first"}, "source_mode": {"type": "string", "enum": ["tenant_record"]}}, "oneOf": [{"required": ["producer_key"], "properties": {"scope": {"required": ["upstream"], "not": {"required": ["video_url"]}}}, "not": {"required": ["source_mode"]}}, {"required": ["source_mode"], "properties": {"scope": {"required": ["video_url"], "not": {"required": ["upstream"]}}}, "not": {"required": ["producer_key"]}}]}}} }
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
 implementation:
@@ -28,6 +28,16 @@ implementation:
           activity: collect_videos
           collection: Video
           key: video_id
+          direct_record:
+            mode_input: [source_mode]
+            mode: tenant_record
+            url_input: [scope, video_url]
+            row_url: [video_url]
+            source_run: [discovery_metrics, run_id]
+            binding_run: [discovery_metrics, company_binding, run_id]
+            seals:
+              - [discovery_metrics, digest]
+              - [discovery_metrics, evidence, sha256]
           output_scope: &registered_video_scope
             line_key: line
             discovery_metrics.company_binding.company_id: company_id
@@ -218,6 +228,7 @@ implementation:
         - qualification_coverage_seconds
         - input_provenance
         - producer_key
+        - source_mode
         - observation_mode
         evidence_kinds:
         - host.receipts
@@ -236,6 +247,7 @@ implementation:
         - qualification_coverage_seconds
         - input_provenance
         - producer_key
+        - source_mode
         - observation_mode
         evidence_kinds:
         - phone_artifact
@@ -252,6 +264,7 @@ implementation:
         - qualification_coverage_seconds
         - input_provenance
         - producer_key
+        - source_mode
         - observation_mode
         evidence_kinds:
         - phone_artifact
@@ -270,6 +283,7 @@ implementation:
         - qualification_coverage_seconds
         - input_provenance
         - producer_key
+        - source_mode
         - observation_mode
         evidence_kinds:
         - brain.get
@@ -287,6 +301,7 @@ implementation:
         - qualification_coverage_seconds
         - input_provenance
         - producer_key
+        - source_mode
         - observation_mode
         evidence_kinds:
         - brain.task
@@ -872,7 +887,7 @@ activities:
       agent: 获客采收员
     inputs:
       - type: Video
-        source: 冻结精确 VID 的 101 持久交付及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。
+        source: 本单指定的同租户持久视频及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。
         cardinality: many
         fields:
           - video_id
@@ -891,14 +906,14 @@ activities:
           - keyword
     preconditions:
       - 本 run 的公司政策及自家号名单可读取，精确 VID 的持久行业务线、公司、租户和政策版本与本次冻结资源一致。
-      - 只读取和认领本次 scope.video_ids 冻结的 VID，以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；该工具返回前已核已验收的 101 原交付或宿主已批准的来源别名。Checker 用 run.identity 验冻结输入，用 host.receipts 核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。真实原回执已证明来源时，无须另交一份 101 原报告；任一必需证据缺失或不一致保持未决。
+      - 只读取和认领本次 scope.video_ids 冻结的 VID，独立接单使用 source_mode=tenant_record 和冻结的规范视频链接；交付来源模式以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；独立接单模式核本单规范链接、同公司同租户持久行、来源记录摘要与原件摘要。交付来源模式核原交付或宿主已批准的来源别名。Checker 用 run.identity 验冻结输入，用 host.receipts 核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。本单真实终态回执与持久行一致时可作为来源证据；任一必需证据缺失或不一致保持未决。
     postconditions:
       - probe: dedup_historical_filter_verified
         asserts: PG 按业务线和 VID 核实历史处理状态，不合并同标题的不同视频。outputs.Video 的 keyword 与 comment_count 逐条取同 VID 的持久 record_read 原值；Checker 用独立 PG 快照交叉核对。持久行明确给出空关键词或零评论时保留原值；字段缺失保持未决。discovery_metrics、搜索词、标题和原生页面评论总数均不能填补持久值。
       - probe: dedup_own_filter_verified
         asserts: 已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链只用已授权 link_resolve 的真实跳转路径读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。
       - probe: dedup_run_dedup_verified
-        asserts: 本批 VID 不重复。先以 record_read 的 {video_id} 得到同业务线同 VID 原行，再以 record_update 的三个顶层字段 key、expected、changes 尝试认领。key 只含 video_id，expected 逐值使用原行的 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，changes 为空对象。用 run.identity 的冻结 scope/producer_key、已验上游和 host.receipts 关联本 Activity 终态更新原件。成功认领要求 updated 为 true、返回同一 VID 及本 run 的状态和批次，并以再次 record_read 及 Checker 独立 PG 快照读回同一业务线、VID、状态、批次和更新时间；updated 为 false 只交付竞争读回，不能当成新认领。按 updated_at 加冻结的 15 分钟重领阈值与数据库 snapshot_at 核验本轮持有窗口。保留原 101 发现证据和合法缓存的原判断 run。
+        asserts: 本批 VID 不重复。先以 record_read 的 {video_id} 得到同业务线同 VID 原行，再以 record_update 的三个顶层字段 key、expected、changes 尝试认领。key 只含 video_id，expected 逐值使用原行的 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，changes 为空对象。用 run.identity 的冻结范围和输入来源模式、已验来源及 host.receipts 关联本 Activity 终态更新原件。成功认领要求 updated 为 true、返回同一 VID 及本 run 的状态和批次，并以再次 record_read 及 Checker 独立 PG 快照读回同一业务线、VID、状态、批次和更新时间；updated 为 false 只交付竞争读回，不能当成新认领。按 updated_at 加冻结的 15 分钟重领阈值与数据库 snapshot_at 核验本轮持有窗口。保留原 101 发现证据和合法缓存的原判断 run。
     execution:
       primary_kind: agent
       location: phone
