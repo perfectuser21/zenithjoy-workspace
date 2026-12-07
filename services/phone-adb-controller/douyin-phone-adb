@@ -5070,7 +5070,7 @@ fi
 if [[ -n "$LOCK_OWNER" && ( "$command" != (media-push|text-input|tap|tap-snapshot|tap-evidence|locate-tap) || ( "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "$command" == (tap|tap-evidence|text-input) ) ) ]]; then
   case "$command" in
     commenter-profile-card-link|commenter-identity|open-comments|open-app|open-self-tab|open-self-tab-visual|visual-input-available|text-input-visual|open-bound-profile|open-bound-video-url|account-current|account-visual-tap|snapshot-evidence|ui-evidence|ui-tree-once|paste|back|close-app|return-safe-desktop|current-video-link|record-start|record-status|record-stop|record-extract-audio|native-audio-evidence|swipe|preflight|foreground|status|evidence-bundle|open-search|search-video-tab|search-time-layer|search-video-cards|open-video|back-to-results|on-search-results|detail-restored|back-evidence) ;;
-    tap|tap-evidence|text-input|text-input-focused) [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'registered guard expected';;
+    tap|tap-evidence|text-input|text-input-focused|home-once) [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'registered guard expected';;
     private-message-send)
       [[ "${DOUYIN_MANAGED_OUTREACH:-}" == 1 ]] || die 'required lock owner is unsupported for this command'
       ;;
@@ -5363,12 +5363,12 @@ case "$command" in
     exec "$ADB" -s "$SERIAL" shell input tap "$4" "$5"
     ;;
   open-self-tab)
-    [[ "$#" == 3 && -n "$LOCK_OWNER" ]] || die 'self navigation requires an exact owner and two evidence IDs'
+    [[ "$#" == 4 && -n "$LOCK_OWNER" ]] || die 'self navigation requires exact owner, evidence IDs and selected bounds'
     require_evidence_id "$2"; require_evidence_id "$3"
     check_target_fast
     _foreground_is_exact_douyin "$(focused_window)" || die 'SELF_TAB_FOREGROUND'
     _ui_evidence_wave "$3" single-observation >/dev/null || die 'SELF_TAB_TREE'
-    _center="$("$PYTHON_BIN" -I "$PHONE_CONTROLLER_DIR/registered-self-tab.py" "$EVIDENCE_ROOT/$2.xml" "$EVIDENCE_ROOT/$3.xml" "$SCREEN_W" "$SCREEN_H")" || die 'SELF_TAB_UNVERIFIED'
+    _center="$("$PYTHON_BIN" -I "$PHONE_CONTROLLER_DIR/registered-self-tab.py" "$EVIDENCE_ROOT/$2.xml" "$EVIDENCE_ROOT/$3.xml" "$SCREEN_W" "$SCREEN_H" "$4")" || die 'SELF_TAB_UNVERIFIED'
     read _x _y <<< "$_center"
     _foreground_is_exact_douyin "$(focused_window)" || die 'SELF_TAB_FOREGROUND'
     exec "$ADB" -s "$SERIAL" shell input tap "$_x" "$_y"
@@ -6153,25 +6153,34 @@ print("COLLECTION_COMMENT_PANEL_READBACK_FAILED xml_path_b64="+base64.b64encode(
   text-input)
     text_input "${@:2}"
     ;;
-  return-safe-desktop)
+  return-safe-desktop|home-once)
     # 0929批次4新建(契约"回安全桌面"此前零实现,6b133a81): 契约要求"前台=launcher"。
     # 不 hardcode 任何厂商 launcher 包名——0929 真机(xian-m4 两台荣耀机)实测是
     # com.hihonor.android.launcher，但小米/OPPO/vivo各不相同，写死必然在别的机型上炸。
     # 改成查设备自己声明的默认桌面(HOME intent resolve-activity),这条查询法通用。
-    [[ "$#" == 1 ]] || die "usage: douyin-phone-adb --profile PROFILE return-safe-desktop"
+    [[ "$#" == 1 ]] || die "desktop navigation takes no arguments"
+    rsd_attempts=3
+    if [[ "$command" == home-once ]]; then
+      [[ -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'HOME_SCOPE'
+      rsd_attempts=1
+    fi
     check_target_fast
     launcher_pkg="$("$ADB" -s "$SERIAL" shell cmd package resolve-activity -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null \
       | /usr/bin/grep -m1 'packageName=' | /usr/bin/sed -E 's/^[[:space:]]*packageName=([^[:space:]]+).*/\1/' | tr -d '\r')"
     [[ -n "$launcher_pkg" ]] || die "could not resolve default launcher package via HOME intent"
     rsd_ok=0
-    for rsd_try in 1 2 3; do
+    for (( rsd_try=0; rsd_try<rsd_attempts; rsd_try++ )); do
       "$ADB" -s "$SERIAL" shell input keyevent 3
       wait_ms 1000
       focus="$(foreground_package)"
       focus_pkg="$(print -r -- "$focus" | /usr/bin/sed -nE 's@.*[[:space:]]([A-Za-z0-9_.]+)/[^[:space:]]*.*@\1@p')"
       if [[ "$focus_pkg" == "$launcher_pkg" ]]; then rsd_ok=1; break; fi
     done
-    (( rsd_ok )) || die "still not on safe desktop(launcher=$launcher_pkg) after 3 HOME presses; foreground=${focus:-unknown}"
+    if [[ "$command" == home-once ]]; then
+      if (( rsd_ok )); then print -- 'home_reached=true'; else print -- 'home_reached=false'; fi
+    else
+      (( rsd_ok )) || die "still not on safe desktop(launcher=$launcher_pkg) after 3 HOME presses; foreground=${focus:-unknown}"
+    fi
     print -- "launcher=$launcher_pkg"
     print -- "foreground_package=$focus_pkg"
     print -- "foreground=${focus:-unknown}"

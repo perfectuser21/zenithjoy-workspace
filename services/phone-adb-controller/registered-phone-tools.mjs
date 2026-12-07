@@ -6,7 +6,8 @@ import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhon
 
 const noArgs = {phone_foreground:['foreground'],phone_open_app:['open-app','--foreground-only'],
   phone_paste:['paste'],phone_back:['back'],phone_close_app:['close-app'],
-  phone_return_safe_desktop:['return-safe-desktop']};
+  phone_return_safe_desktop:['home-once']};
+const androidBounds=/^\[\d{1,5},\d{1,5}\]\[\d{1,5},\d{1,5}\]$/;
 const decimal = v => typeof v==='string' && /^(?:0|[1-9][0-9]{0,4})$/.test(v);
 
 export function phoneCommand(kind,args,evidenceId,recordId,binding) {
@@ -25,7 +26,8 @@ export function phoneCommand(kind,args,evidenceId,recordId,binding) {
     return {argv:[tap?'tap':'swipe',...args]};
   }
   if(kind==='phone_open_self'){
-    need(args.length===1&&name(recordId),'SELF_TAB_SCOPE');return {argv:['open-self-tab',recordId,evidenceId]};
+    need(args.length===2&&androidBounds.test(args[1])&&name(recordId),'SELF_TAB_SCOPE');
+    return {argv:['open-self-tab',recordId,evidenceId,args[1]]};
   }
   if(kind==='phone_open_pasted_profile'){
     need(args.length===1 && typeof recordId==='string' && /^https:\/\/(?:www\.douyin\.com\/user\/[\w-]{1,180}|v\.douyin\.com\/[\w-]{1,80}\/?)$/.test(recordId),'OBSERVED_URL');
@@ -113,7 +115,7 @@ export function pastedProfileLink(bytes){
   return urls[0];
 }
 export function phoneActionUsesVision(kind,args,visionOnly) {
-  const scopedOpen=kind==='phone_open_self'||kind==='phone_open_pasted_profile';
+  const scopedOpen=kind==='phone_open_pasted_profile'||(kind==='phone_open_self'&&!androidBounds.test(args[1]));
   return visionOnly || (args.length===2 && (scopedOpen || (kind==='phone_text' && args[1]==='vision_only')));
 }
 function previousPhoneAction(prior) {
@@ -161,7 +163,7 @@ export async function invokeCapability(request) {
       if(kind==='phone_record_start')checkRecordingGrant(binding.business,args,prior);
       let reference=record?captureId(activityKey,args[0]):undefined;
       if(kind==='phone_open_self'){
-        need(args.length===1 && prior.at(-1)?.stage==='completed' && prior.at(-1)?.kind==='phone_tree' && prior.at(-1)?.action_name===args[0],'SELF_TAB_HISTORY');
+        need(args.length===2 && androidBounds.test(args[1]) && prior.at(-1)?.stage==='completed' && prior.at(-1)?.kind==='phone_tree' && prior.at(-1)?.action_name===args[0],'SELF_TAB_HISTORY');
         const proof=readPhoneArtifact({binding,activityKey,actionName:args[0],format:'xml'});
         reference=captureId(activityKey,args[0]);
         const captured=path.join(host.evidenceRoot,reference+'.xml');

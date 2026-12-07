@@ -34,11 +34,13 @@ if (a[0] === "-s") a = a.slice(2);
 const out = (s) => process.stdout.write(s);
 const tapped = () => fs.existsSync(path.join(S, "tapped"));
 if (a[0] === "get-state") { out("device\\n"); process.exit(0); }
-if (a[0] === "pull") { fs.writeFileSync(a[2], "PNGDATA"); process.exit(0); }
+if (a[0] === "pull") { if(process.env.FAKE_TREE_XML && a[1].endsWith(".xml"))fs.copyFileSync(process.env.FAKE_TREE_XML,a[2]);else fs.writeFileSync(a[2], "PNGDATA"); process.exit(0); }
 if (a[0] === "exec-out") { out("PNGDATA"); process.exit(0); }
 if (a[0] !== "shell") process.exit(0);
 const sh = a.slice(1);
 const cmd = sh.join(" ");
+if (process.env.FAKE_TREE_XML && cmd.startsWith("stat -c %s ")) {out(String(fs.statSync(process.env.FAKE_TREE_XML).size));process.exit(0);}
+if (cmd.startsWith("cmd package resolve-activity ")) {out("packageName=org.fixture.launcher");process.exit(0);}
 if (cmd === "dumpsys input_method") {
   const served=process.env.FAKE_FOCUS_DRIFT && fs.existsSync(path.join(S,"ime"))?"bb22":"aa11";
   out([
@@ -515,5 +517,40 @@ test('注册焦点输入只在指定包的同一活动编辑器写一次 UTF-8�
     }
     assert.ok(!calls.some(a=>a.some(v=>['uiautomator','screencap','ADB_CLEAR_TEXT','keyevent','tap','swipe'].includes(v))),label);
     if(allowed||changes.FAKE_FOCUS_DRIFT)assert.equal(readFileSync(join(ctx.state,'ime'),'utf8'),'com.example.ime/.Keyboard');
+  }
+});
+
+test('注册 HOME 单次返回实屏，未到桌面由 Agent 决定；旧入口仍按原预算重试',async()=>{
+  for(const [args,registered,expected,didReach] of [
+    [['home-once'],true,1,false],[['home-once'],true,1,true],
+    [['home-once'],false,0,false],[['return-safe-desktop'],false,3,false],
+  ]){
+    const ctx=setup(),current=didReach?'org.fixture.launcher':'org.fixture.other';
+    const got=await run(ctx,args,{DOUYIN_REGISTERED_GUARD:registered?'1':'',FAKE_WINDOW_PACKAGE:current});
+    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.equal(calls.filter(a=>a.slice(-3).join(' ')==='input keyevent 3').length,expected,got.err);
+    if(registered){
+      assert.equal(got.code,0,got.err);
+      assert.ok(got.out.includes('launcher=org.fixture.launcher\nforeground_package='+current+'\n'),got.out);
+      assert.ok(got.out.includes('home_reached='+String(didReach)),got.out);
+    }else assert.notEqual(got.code,0);
+  }
+});
+
+test('104 本人导航从 Agent 指定的实树边界只点一次，错选或现场变化均不点击',async()=>{
+  const tree=readFileSync(new URL('./fixtures/feed-home.xml',import.meta.url),'utf8');
+  const selected='[1052,2547][1107,2622]',other='[65,2547][175,2622]';
+  for(const [bounds,current,expected] of [
+    [selected,tree,['1079,2584']],[other,tree,[]],[selected,tree.replace(selected,'[1051,2547][1108,2622]'),[]],
+    [selected,tree.replace('</hierarchy>','<node package="com.ss.android.ugc.aweme" text="发送"/></hierarchy>'),[]],
+  ]){
+    const ctx=setup(),before=RUN+'-tree',now=RUN+'-verify';
+    mkdirSync(ctx.evidence,{recursive:true});writeFileSync(join(ctx.evidence,before+'.xml'),tree);
+    const live=join(ctx.state,'observed.xml');writeFileSync(live,current);
+    const got=await run(ctx,['open-self-tab',before,now,bounds],{DOUYIN_REGISTERED_GUARD:'1',FAKE_TREE_XML:live});
+    assert.equal(got.code===0,expected.length===1,got.err);
+    assert.deepEqual(taps(ctx),expected);
+    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.equal(calls.filter(a=>a.includes('uiautomator')).length,1);
   }
 });

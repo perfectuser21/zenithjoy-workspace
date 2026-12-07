@@ -104,7 +104,7 @@ test('收尾原语走同设备 owner 的固定命令并提供单独前台读回'
  printf '%s\n' "$5" >> '${log}'
  case "$5" in
  close-app|foreground) printf '%s\n' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
- return-safe-desktop) printf '%s\n' 'launcher=fixture.launcher' 'foreground_package=fixture.launcher' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
+ home-once) printf '%s\n' 'launcher=fixture.launcher' 'foreground_package=fixture.launcher' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
  *) exit 1 ;;
  esac
  `;
@@ -128,14 +128,14 @@ test('收尾原语走同设备 owner 的固定命令并提供单独前台读回'
  assert.match(desktop.observation,/^launcher=fixture\.launcher\nforeground_package=fixture\.launcher/m);
  const foreground=await call('phone_foreground','foreground-readback');
  assert.equal(foreground.observation,'foreground=mCurrentFocus fixture.launcher/.Home');
- assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-app','return-safe-desktop','foreground']);
+ assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-app','home-once','foreground']);
  await assert.rejects(call('phone_close_app','close-verified-app'),/ACTION_REUSED/);
  state.central=randomUUID();
  await assert.rejects(call('phone_close_app','wrong-owner'),/LEASE_CHANGED/);
  state.central=task_id;
  binding.deadline_ms=Date.now()-1;
  await assert.rejects(call('phone_return_safe_desktop','expired'),/DEADLINE/);
- assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-app','return-safe-desktop','foreground']);
+ assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-app','home-once','foreground']);
 });
 
 test('独立 Brain 锁事实只读本 Activity 和冻结设备，区分空闲、别的持有者和无源',async t=>{
@@ -330,8 +330,17 @@ test('只允许重读底栏中同一本人入口，含发送控件的页面拒�
   const tmp=fs.mkdtempSync(path.join(tmpdir(),'registered-self-'));t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
   const chat=path.join(tmp,'draft.xml');
   fs.writeFileSync(chat,fs.readFileSync(feed,'utf8').replace('</hierarchy>','<node package="com.ss.android.ugc.aweme" text="发送"/></hierarchy>'));
-  assert.equal(execFileSync('/usr/bin/python3',['-I',script,feed,feed,'1200','2664'],{encoding:'utf8'}).trim(),'1079 2584');
-  const blocked=spawnSync('/usr/bin/python3',['-I',script,feed,chat,'1200','2664'],{encoding:'utf8'});
+  const selected='[1052,2547][1107,2622]',other='[65,2547][175,2622]';
+  const verify=(now,...args)=>spawnSync('/usr/bin/python3',['-I',script,feed,now,'1200','2664',...args],{encoding:'utf8'});
+  const verified=verify(feed,selected);assert.equal(verified.status,0,verified.stderr);assert.equal(verified.stdout.trim(),'1079 2584');
+  for(const args of [[],[other],['[1050,2547][1107,2622]'],[selected,'unexpected']])assert.notEqual(verify(feed,...args).status,0);
+  const moved=path.join(tmp,'moved.xml');
+  fs.writeFileSync(moved,fs.readFileSync(feed,'utf8').replace(selected,'[1051,2547][1108,2622]'));
+  assert.notEqual(verify(moved,selected).status,0,'控件中心不变，真实边界变化仍须拒绝');
+  assert.equal(phoneActionUsesVision('phone_open_self',['tree',selected],false),false);
+  assert.deepEqual(phoneCommand('phone_open_self',['tree',selected],'new-tree','old-tree').argv,['open-self-tab','old-tree','new-tree',selected]);
+  assert.throws(()=>phoneCommand('phone_open_self',['tree'],'new-tree','old-tree'));
+  const blocked=verify(chat,selected);
   assert.notEqual(blocked.status,0);assert.match(blocked.stderr,/SELF_TAB_EDITING/);
 });
 
