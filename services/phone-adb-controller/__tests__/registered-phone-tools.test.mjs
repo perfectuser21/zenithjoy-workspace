@@ -15,6 +15,17 @@ test('手势在本机受锁控制器执行，拒绝外部 flags 或任意 keycod
     assert.throws(() => phoneCommand('phone_tap',p,'f-test'));
 });
 
+test('焦点输入的包名由设备绑定提供，文字必须是该任务授权的完整原文',()=>{
+  const text='标签📱',binding={business:{label:text},resource:{phone_text_fields:['label'],context:{android_package:'org.example.app'}}};
+  const command=(args,bound=binding)=>phoneCommand('phone_text',args,'proof',undefined,bound);
+  assert.deepEqual(command([text]),{argv:['text-input-focused','org.example.app',text,'proof']});
+  for(const args of [[text,'another.app'],['标签'],[''],['\n'],['未授权']])assert.throws(()=>command(args));
+  for(const value of [undefined,'*','org.example.app/.Other','org.example.app\nother'])
+    assert.throws(()=>command([text],{...binding,resource:{...binding.resource,context:{android_package:value}}}));
+  assert.throws(()=>command([text],{...binding,resource:{context:binding.resource.context}}),/TEXT_SCOPE/);
+  for(const invalid of ['a\nb','a\u2028b','\u0000'])assert.throws(()=>command([invalid],{...binding,business:{label:invalid}}));
+});
+
 import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
@@ -352,7 +363,7 @@ test('从封存的原始录制解码音视频、精确帧和 PTS，纯音频没�
 
 import {phoneActionUsesVision,visionInput} from '../registered-phone-tools.mjs';
 test('纯视觉输入只允许派单原文及刚点击后留存的新截图',()=>{
-  const binding={business:{keyword:'装修设计公司'},resource:{}};
+  const binding={business:{keyword:'装修设计公司'},resource:{phone_text_fields:['keyword']}};
   const trace=[
     {stage:'completed',kind:'phone_tap',action_name:'focus'},
     {stage:'started',kind:'phone_screenshot',action_name:'before'},
@@ -375,7 +386,7 @@ test('控件树缺项后，本次手机操作可使用刚取得的截图证据',
     visual
   ];
   const keyword = '装修设计公司';
-  const binding = {business:{keyword,observation_mode:'tree_first'},resource:{}};
+  const binding = {business:{keyword,observation_mode:'tree_first'},resource:{phone_text_fields:['keyword']}};
   for (const kind of ['phone_open_self','phone_open_pasted_profile']) {
     assert.equal(phoneActionUsesVision(kind,['current','proof'],false),true);
     assert.equal(phoneActionUsesVision(kind,['tree'],false),false);

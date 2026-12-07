@@ -189,6 +189,7 @@ test('正式 CLI 不向旧官方入口授予登记控制器的新操作', () => 
     ['ui-tree-once', 'run-tree'],
     ['paste'],
     ['text-input-visual', '测试', 'run-text'],
+    ['text-input-focused', 'org.example.app', '测试', 'run-text'],
     ['open-self-tab', 'run-before', 'run-now'],
     ['open-bound-video-url', 'https://www.douyin.com/video/7707600173446204723'],
     ['open-bound-profile', 'https://www.douyin.com/user/example'],

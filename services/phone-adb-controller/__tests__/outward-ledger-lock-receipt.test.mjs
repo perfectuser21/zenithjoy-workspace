@@ -40,19 +40,20 @@ if (a[0] !== "shell") process.exit(0);
 const sh = a.slice(1);
 const cmd = sh.join(" ");
 if (cmd === "dumpsys input_method") {
+  const served=process.env.FAKE_FOCUS_DRIFT && fs.existsSync(path.join(S,"ime"))?"bb22":"aa11";
   out([
-    "  mServedView=android.widget.EditText{aa11 V.ED..CL.}",
+    "  mServedView=android.widget.EditText{"+served+" V.ED..CL.}",
     "  mServedConnecting=false", "  mCurrentEditorInfo:",
     "    inputType="+(process.env.FAKE_PASSWORD === "1"?"0x81":"0x1")+" imeOptions=0x3",
-    "    packageName=com.ss.android.ugc.aweme autofillId=1 fieldId=11",
-    "  mServedInputConnection=RemoteInputConnectionImpl{mDeactivateRequested=false mServedView=android.widget.EditText{aa11 V.ED..CL.}}"
+    "    packageName="+(process.env.FAKE_EDITOR_PACKAGE||"com.ss.android.ugc.aweme")+" autofillId=1 fieldId=11",
+    "  mServedInputConnection=RemoteInputConnectionImpl{mDeactivateRequested=false mServedView=android.widget.EditText{"+served+" V.ED..CL.}}"
   ].join("\\n")+"\\n");
   process.exit(0);
 }
 if (cmd === "settings get secure default_input_method") {out((fs.existsSync(path.join(S,"ime"))?fs.readFileSync(path.join(S,"ime"),"utf8"):"com.example.ime/.Keyboard")+"\\n");process.exit(0);}
 if (cmd.startsWith("ime enable ")){out("already enabled\\n");process.exit(0);}
 if (cmd.startsWith("ime set ")){fs.writeFileSync(path.join(S,"ime"),sh[2]);process.exit(0);}
-if (cmd === "dumpsys window displays") { out("mCurrentFocus=Window{fixture u0 com.ss.android.ugc.aweme/.Chat}\\n"); process.exit(0); }
+if (cmd === "dumpsys window displays") { out("mCurrentFocus=Window{fixture u0 "+(process.env.FAKE_WINDOW_PACKAGE||"com.ss.android.ugc.aweme")+"/.Chat}\\n"); process.exit(0); }
 if (cmd.startsWith("getprop ro.product.model")) { out("ANY-MODEL\\n"); process.exit(0); }
 if (sh[0] === "input" && sh[1] === "tap") { fs.appendFileSync(path.join(S, "tapped"), sh[2] + "," + sh[3] + "\\n"); process.exit(0); }
 if (sh[0] === "screencap" && process.env.FAKE_HANG_AFTER_TAP === "1" && tapped()) { setTimeout(() => process.exit(0), 30000); }
@@ -491,4 +492,28 @@ test("纯视觉误聚焦密码框或要求读取控件树时不接触内容", as
   const tree=await run(ctx,['ui-tree-once',eid],env);assert.notEqual(tree.code,0);assert.match(tree.err,/VISION_ONLY_TREE_FORBIDDEN/);
   const calls=readFileSync(join(ctx.state,'calls.log'),'utf8');
   assert.ok(!calls.includes('ADB_INPUT_B64'));assert.ok(!calls.includes('uiautomator'));
+});
+
+test('注册焦点输入只在指定包的同一活动编辑器写一次 UTF-8，由 Agent 自己选择并复核',async()=>{
+  const pkg='org.example.workspace',text='中文📱',eid=RUN+'-field';
+  const env={DOUYIN_REGISTERED_GUARD:'1',FAKE_EDITOR_PACKAGE:pkg,FAKE_WINDOW_PACKAGE:pkg};
+  for(const [label,changes,allowed] of [
+    ['正常',{},true],['其他前台',{FAKE_WINDOW_PACKAGE:'org.example.other'},false],
+    ['其他编辑器',{FAKE_EDITOR_PACKAGE:'org.example.other'},false],
+    ['焦点漂移',{FAKE_FOCUS_DRIFT:'1'},false],['敏感框',{FAKE_PASSWORD:'1'},false],
+    ['未授权控制器',{DOUYIN_REGISTERED_GUARD:''},false],
+  ]){
+    const ctx=setup();mkdirSync(ctx.evidence,{recursive:true});
+    const result=await run(ctx,['text-input-focused',pkg,text,eid],{...env,...changes});
+    assert.equal(result.code===0,allowed,label+' '+result.err);
+    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    const writes=calls.filter(a=>a.includes('ADB_INPUT_B64'));
+    assert.equal(writes.length,allowed?1:0,label);
+    if(allowed){
+      assert.match(result.out,/^focused_input=dispatched$/m);
+      assert.equal(writes[0].at(-1),Buffer.from(text).toString('base64'));
+    }
+    assert.ok(!calls.some(a=>a.some(v=>['uiautomator','screencap','ADB_CLEAR_TEXT','keyevent','tap','swipe'].includes(v))),label);
+    if(allowed||changes.FAKE_FOCUS_DRIFT)assert.equal(readFileSync(join(ctx.state,'ime'),'utf8'),'com.example.ime/.Keyboard');
+  }
 });

@@ -9,7 +9,7 @@ const noArgs = {phone_foreground:['foreground'],phone_open_app:['open-app','--fo
   phone_return_safe_desktop:['return-safe-desktop']};
 const decimal = v => typeof v==='string' && /^(?:0|[1-9][0-9]{0,4})$/.test(v);
 
-export function phoneCommand(kind,args,evidenceId,recordId) {
+export function phoneCommand(kind,args,evidenceId,recordId,binding) {
   need(Array.isArray(args)&&args.every(v=>typeof v==='string'&&!v.includes('\0')),'ARGS');
   if(Object.hasOwn(noArgs,kind)){
     need(args.length===0,'ARGS');return {argv:noArgs[kind]};
@@ -36,8 +36,10 @@ export function phoneCommand(kind,args,evidenceId,recordId) {
     return {argv:['open-bound-video-url',args[0]]};
   }
   if(kind==='phone_text'){
-    need(args.length===1&&args[0].length>0&&Buffer.byteLength(args[0])<=8192&&!args[0].includes('\r'),'TEXT');
-    return {argv:['text-input',args[0]]};
+    const pkg=binding?.resource?.context?.android_package;
+    need(typeof pkg==='string'&&pkg.length<=255&&/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg),'TEXT_PACKAGE');
+    requireApprovedText(binding,args);
+    return {argv:['text-input-focused',pkg,args[0],name(evidenceId)]};
   }
   if(kind==='phone_record_start'){
     need(args.length>=1&&args.length<=2&&decimal(args[0])&&Number(args[0])>=5&&Number(args[0])<=320 &&
@@ -117,11 +119,14 @@ export function phoneActionUsesVision(kind,args,visionOnly) {
 function previousPhoneAction(prior) {
   return prior.findLast(event=>!['phone_tree','phone_screenshot','phone_foreground'].includes(event.kind));
 }
-export function visionInput(binding,args,prior){
-  const configured=binding.resource.phone_text_fields??['keyword'];
+function requireApprovedText(binding,args){
+  const configured=binding.resource.phone_text_fields;
   need(Array.isArray(configured)&&configured.every(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k)),'TEXT_SCOPE');
-  need(args.length===1 && !/[\x00-\x1f\x7f]/.test(args[0]) && Buffer.byteLength(args[0])<=6000 &&
-    configured.some(k=>typeof binding.business?.[k]==='string'&&binding.business[k]===args[0]),'TEXT_SCOPE');
+  need(args.length===1 && typeof args[0]==='string' && args[0].length>0 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(args[0]) && Buffer.byteLength(args[0])<=6000 &&
+    configured.some(k=>Object.hasOwn(binding.business??{},k) && typeof binding.business[k]==='string'&&binding.business[k]===args[0]),'TEXT_SCOPE');
+}
+export function visionInput(binding,args,prior){
+  requireApprovedText(binding,args);
   const latest=prior.at(-1),tap=previousPhoneAction(prior);
   need(latest?.stage==='completed'&&latest.kind==='phone_screenshot'&&tap?.stage==='completed'&&tap.kind==='phone_tap','VISUAL_INPUT_REQUIRES_FOCUSED_SCREEN');
   return latest.action_name;
@@ -183,9 +188,9 @@ export async function invokeCapability(request) {
         need(args.length<=2,'ARGS');
         const source=visionInput(binding,textArgs,prior);
         readPhoneArtifact({binding,activityKey,actionName:source,format:'png'});
-        command={argv:['text-input-visual',textArgs[0],eid],format:'png',stem:eid};
+        command=phoneCommand(kind,textArgs,eid,undefined,binding);
       }else{
-        command=phoneCommand(kind,visual&&kind==='phone_open_pasted_profile'?args.slice(0,1):args,eid,reference);
+        command=phoneCommand(kind,visual&&kind==='phone_open_pasted_profile'?args.slice(0,1):args,eid,reference,binding);
       }
     }
     recordPhoneEvent({...event,stage:'started'});
