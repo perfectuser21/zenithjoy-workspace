@@ -15,6 +15,16 @@ test('手势在本机受锁控制器执行，拒绝外部 flags 或任意 keycod
     assert.throws(() => phoneCommand('phone_tap',p,'f-test'));
 });
 
+test('注册启动只接受宿主冻结的包，不接受 Agent 或业务参数更换应用',()=>{
+  const pkg='org.example.second_app';
+  const command=(args,target)=>phoneCommand('phone_open_app',args,'proof',undefined,{
+    business:{android_package:'org.untrusted.target'},resource:{context:{android_package:target}}
+  });
+  assert.deepEqual(command([],pkg),{argv:['open-bound-app',pkg]});
+  assert.throws(()=>command([pkg],pkg),/ARGS/);
+  for(const invalid of [undefined,'*','org.foo/.Other','org.foo bar'])assert.throws(()=>command([],invalid),/APP_PACKAGE/);
+});
+
 test('焦点输入的包名由设备绑定提供，文字必须是该任务授权的完整原文',()=>{
   const text='标签📱',binding={business:{label:text},resource:{phone_text_fields:['label'],context:{android_package:'org.example.app'}}};
   const command=(args,bound=binding)=>phoneCommand('phone_text',args,'proof',undefined,bound);

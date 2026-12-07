@@ -4,7 +4,7 @@ import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} fr
 import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone,withEpochPreflightObservation} from './registered-phone-evidence.mjs';
 import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
-const noArgs = {phone_foreground:['foreground'],phone_open_app:['open-app','--foreground-only'],
+const noArgs = {phone_foreground:['foreground'],
   phone_paste:['paste'],phone_back:['back'],
   phone_return_safe_desktop:['home-once']};
 const androidBounds=/^\[\d{1,5},\d{1,5}\]\[\d{1,5},\d{1,5}\]$/;
@@ -43,9 +43,10 @@ export function phoneCommand(kind,args,evidenceId,recordId,binding) {
     need(args.length===1&&/^https:\/\/www\.douyin\.com\/video\/\d{12,24}$/.test(args[0]),'URL');
     return {argv:['open-bound-video-url',args[0]]};
   }
-  if(kind==='phone_close_app'){
+  if(kind==='phone_close_app'||kind==='phone_open_app'){
     need(args.length===0,'ARGS');
-    return {argv:['close-bound-app',boundAndroidPackage(binding,'APP_PACKAGE')]};
+    const action=kind==='phone_open_app'?'open-bound-app':'close-bound-app';
+    return {argv:[action,boundAndroidPackage(binding,'APP_PACKAGE')]};
   }
   if(kind==='phone_text'){
     const pkg=boundAndroidPackage(binding,'TEXT_PACKAGE');
@@ -74,7 +75,7 @@ export async function withPhoneSession(binding,callback) {
   });
 }
 const invocationKind=kind=>Object.hasOwn(noArgs,kind)||['phone_preflight','phone_release','phone_screenshot','phone_tree',
-  'phone_tap','phone_swipe','phone_text','phone_close_app','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_start','phone_record_status','phone_record_stop','phone_record_audio','phone_record_frame'].includes(kind);
+  'phone_tap','phone_swipe','phone_text','phone_close_app','phone_open_app','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_start','phone_record_status','phone_record_stop','phone_record_audio','phone_record_frame'].includes(kind);
 function describeCapture(fact,binding) {
   if(fact.format==='png') return {artifact:fact,image_ref:{path:fact.path,sha256:fact.sha256,mime_type:'image/png'}};
   if(fact.format==='wav')return {artifact:fact};

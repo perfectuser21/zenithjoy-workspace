@@ -564,3 +564,16 @@ test('注册关闭只 force-stop 冻结应用一次，不夹带 HOME、点击或
   assert.ok(!calls.some(a=>a.some(v=>['keyevent','tap','screencap','uiautomator'].includes(v))));
   assert.notEqual((await run(setup(),['close-bound-app',pkg])).code,0);
 });
+
+test('注册启动只请求冻结包的 Launcher 一次，核对准确前台，旧包和相似包不得通过',async()=>{
+  const pkg='org.fixture.bound';
+  for(const [focus,expected] of [[pkg,'app_foreground'],[pkg+'.clone','foreground_timeout'],['com.ss.android.ugc.aweme','foreground_timeout']]){
+    const ctx=setup();
+    const got=await run(ctx,['open-bound-app',pkg],{DOUYIN_REGISTERED_GUARD:'1',FAKE_WINDOW_PACKAGE:focus});
+    assert.equal(got.code,0,got.err);assert.match(got.out,new RegExp('^open_app='+expected+'$','m'));
+    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.deepEqual(calls.filter(a=>a.includes('monkey')).map(a=>a.slice(-6)),[['monkey','-p',pkg,'-c','android.intent.category.LAUNCHER','1']]);
+    assert.ok(!calls.some(a=>a.some(v=>['keyevent','tap','screencap','uiautomator'].includes(v))));
+  }
+  assert.notEqual((await run(setup(),['open-bound-app',pkg])).code,0);
+});

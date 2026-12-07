@@ -18,3 +18,5 @@
 获授 phone_open_self 时，控件树模式由 Agent 在最近一份 phone_tree 中明确选定本人入口，args 传 [该树动作名, 控件的完整 bounds 字符串]。工具用同一实屏复核所选控件后单击。随后另取新树或截图核准当前账号。纯视觉使用现有截图及独立视觉回执。获授 phone_return_safe_desktop 时，每次只按一次 HOME。对照返回的 launcher、foreground_package 与 home_reached 判断是否已到桌面，若未到达，依本 Activity 的收尾预算决定下一步。
 
 获授 phone_close_app 时，空 args 只停止设备绑定的应用一次，并读回观察到的前台。Agent 根据前台与收尾要求决定是否另行回桌面。
+
+获授 phone_open_app 时，空 args 只启动本次设备绑定的应用一次。返回 app_foreground 表示已核对到该包的前台，进入应用后的页面由 Agent 另读。
