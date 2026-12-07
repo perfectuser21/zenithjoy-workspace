@@ -188,15 +188,15 @@ test('原生树直接入口只聚焦和输入，真实头像核号后一次提�
   const go=(op,bounds)=>req('dm_phone_step',{op,...(bounds?{bounds}:{})});
   const commit=()=>req('dm_commit_once',{send_bounds:button});
   state.direct=true;
-  await go('open_target');await go('enter_chat',button);await go('focus_editor',field);
-  await go('type_message');await assert.rejects(commit,/DRAFT_RECIPIENT_REQUIRED/);
+  await go('open_target');await req('dm_phone_step',{op:'tap',control:'chat_entry',bounds:button});await req('dm_phone_step',{op:'tap',control:'editor',bounds:field});
+  await go('input');await assert.rejects(commit,/DRAFT_RECIPIENT_REQUIRED/);
   await assert.rejects(req('dm_phone_step',{op:'send_once',bounds:button}),/OPERATION/);
-  await go('check_recipient',avatar);
+  await req('dm_phone_step',{op:'tap',control:'avatar',bounds:avatar});
   if(fault==='wrong'){
-   state.wrong=true;await assert.rejects(go('return_to_chat'),/UNVERIFIED_IDENTITY/);
+   state.wrong=true;await assert.rejects(go('back'),/UNVERIFIED_IDENTITY/);
    await assert.rejects(commit);assert.equal(state.taps,0);assert.equal(state.burns,0);continue;
   }
-  await go('return_to_chat');state.throwAfterTap=fault==='lost';
+  await go('back');state.throwAfterTap=fault==='lost';
   const expected=fault==='lost'?'unknown':'sent';
   assert.equal((await commit()).status,expected);
   assert.equal((await api.read({binding})).status,expected);

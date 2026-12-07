@@ -62,7 +62,9 @@ function setup(t,factory=createSendTools){
   reserve:async()=>{state.burns++;assert.equal(state.burns,1);return {...order,reserved:true};},pause:async()=>{},
   observePixels:async(_r,_h,_m,source)=>{
    const id=source?.id??randomUUID();if(!source)shot(id);const hash=sha(fs.readFileSync(path.join(dir,id+'.png')));
-   const fields=readings.get(hash);assert.ok(fields);records.set(id,{raw_object_fields:fields,image_sha256:hash});
+   const fields=readings.get(hash);assert.ok(fields);
+   const observed=state.overlap&&state.page==='typed'?{...fields,dm_recipient_avatar_bounds:send}:fields;
+   records.set(id,{raw_object_fields:observed,image_sha256:hash});
    return {visual_action:id,image_sha256:hash};
   },readImage:(b,id,activityKey)=>{assert.equal(activityKey,'registered_contact');return records.get(id);}});
  const call=(k,selection=options[k])=>api.invoke({kind:'outward_send_once',binding,activityKey:'registered_contact',actionName:k,args:selection?[JSON.stringify(selection)]:[]});
@@ -130,9 +132,9 @@ test('每次 Agent 请求至多一次手机动作，最终提交仅点击已核�
   return {result,mutations};
  };
  const steps=[
-  ['open_target',{},'open-bound-profile'],['open_menu',{bounds:more},'tap'],['enter_chat',{bounds:entry},'tap'],
-  ['check_recipient',{bounds:avatar},'tap'],['return_to_chat',{},'back'],['focus_editor',{bounds:field},'tap'],
-  ['type_message',{},'text-input-visual'],['check_recipient',{bounds:avatar},'tap'],['return_to_chat',{},'back']
+  ['open_target',{},'open-bound-profile'],['tap',{control:'menu',bounds:more},'tap'],['tap',{control:'chat_entry',bounds:entry},'tap'],
+  ['tap',{control:'avatar',bounds:avatar},'tap'],['back',{},'back'],['tap',{control:'editor',bounds:field},'tap'],
+  ['input',{},'text-input-visual'],['tap',{control:'avatar',bounds:avatar},'tap'],['back',{},'back']
  ];
  for (const [op,selection,cmd] of steps){
   const {mutations}=await invoke('dm_phone_step',op,{...selection,op});
@@ -141,4 +143,20 @@ test('每次 Agent 请求至多一次手机动作，最终提交仅点击已核�
  const {result,mutations}=await invoke('dm_commit_once','submit',{send_bounds:send});
  assert.deepEqual(mutations,['tap-evidence']);assert.equal(result.status,'sent');
  await assert.rejects(invoke('dm_commit_once','submit_again',{send_bounds:send}));assert.equal(state.taps,1);
+});
+
+test('Agent 从当前目标主页直接选择私信入口，未知或伪装的发送坐标均不可作为导航',async t=>{
+ const {api,binding,state}=setup(t,createDmStepTools);
+ const nav=fields=>api.invoke({kind:'dm_phone_step',binding,activityKey:'registered_contact',actionName:'unique',args:[JSON.stringify(fields)]});
+ state.start='direct';await nav({op:'open_target'});
+ await assert.rejects(nav({op:'tap',control:'send',bounds:send}));
+ await assert.rejects(nav({op:'tap',control:'chat_entry',bounds:send}));
+ await nav({op:'tap',control:'chat_entry',bounds:entry});assert.equal(state.page,'chat');
+ await assert.rejects(nav({op:'input',message:'other'}));
+ await nav({op:'tap',control:'editor',bounds:field});
+ await nav({op:'input'});assert.equal(state.page,'typed');
+ state.overlap=true;const entered=state.commands.length;
+ await assert.rejects(nav({op:'tap',control:'avatar',bounds:send}),/OUTWARD_CONTROL_OVERLAP/);
+ assert.equal(state.commands.slice(entered).includes('tap'),false);
+ assert.equal(state.burns,0);assert.equal(state.taps,0);
 });
