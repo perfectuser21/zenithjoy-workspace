@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {readFileSync, writeFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync} from 'node:fs';
+import {createHash, randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {parse} from 'yaml';
 import Ajv from 'ajv';
 import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
+import {freezeBinding, loadCapability} from '../registered-activity/binding.mjs';
 
 const root = new URL('../../../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
@@ -111,6 +112,44 @@ test('评论与公司取证声明使用业务库返回的字段，单笔批准�
       if (preflight) assert.ok(Object.values(facts(outreach, 'preflight')).some(ref => ref.operation === fact));
     }
   }
+});
+
+test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能力', async t => {
+  const workflow = 'douyin_video_processing';
+  const {contract, profile} = JSON.parse(read(documents[workflow].runtime.profile_ref.path));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'registered-dedup-company-')));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const task_id = randomUUID(), run_id = randomUUID();
+  const cwd = path.join(dir, run_id, 'bundle');
+  mkdirSync(path.join(cwd, 'registered-evidence'), {recursive:true, mode:0o700});
+  for (const [name, checksum] of Object.entries(profile.files)) {
+    const source = readFileSync(new URL(name, root));
+    assert.equal(sha(source), checksum, name);
+    const destination = path.join(cwd, name);
+    mkdirSync(path.dirname(destination), {recursive: true});
+    writeFileSync(destination, source);
+  }
+  const context = {company_id:randomUUID(), tenant_id:randomUUID(), line:'yuesheng',
+    profile:'fixture', serial:'hardware', adb_serial:'127.0.0.1:15555', account:'fixture-account'};
+  const config = JSON.stringify({machine_id:'fixture',
+    bindings:{local:{allowed_workflows:['102'], context}}});
+  const configPath = path.join(dir,'machine.json');
+  writeFileSync(configPath, config, {mode:0o600});
+  const run = {task_id, run_id, contract, deadline_ms:Date.now()+60000,
+    input:{run_tag:run_id, binding_key:'local', business:{}}};
+  const proof = freezeBinding({profile:{...profile,cwd}, run, environment:{
+    LEADGEN_HOST_CONFIG:configPath, LEADGEN_HOST_CONFIG_SHA256:sha(config), LEADGEN_MACHINE_ID:'fixture',
+  }});
+  const probe = activityKey => ({cwd, context:proof, identity:{task_id,run_id,activity_key:activityKey},
+    activityKey, kind:'company_snapshot', role:'tools'});
+  const {handler,binding} = await loadCapability(probe('dedup'));
+  assert.equal(typeof handler, 'function');
+  assert.equal(profile.registered_activity.capabilities.company_snapshot,
+    'services/phone-adb-controller/registered-activity/company-tools.mjs');
+  assert.equal(binding.resource.context.company_id, context.company_id);
+  assert.equal(binding.resource.context.tenant_id, context.tenant_id);
+  await assert.rejects(loadCapability(probe('collection')), /capability_grant/);
+  await assert.rejects(loadCapability({...probe('dedup'), activityKey:'collection'}), /activity_identity/);
 });
 
 for (const [index, name] of names.entries()) {
