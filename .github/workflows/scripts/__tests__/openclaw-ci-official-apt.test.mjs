@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const script=fileURLToPath(new URL('../prepare-openclaw-os-packages.sh',import.meta.url));
-test('既有OS步骤仅用一个420秒边界调用真实隔离脚本',()=>{const text=readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8');assert.match(text,/timeout 420s bash \.github\/workflows\/scripts\/prepare-openclaw-os-packages\.sh/);});
+test('既有OS步骤仅用一个300秒边界调用真实隔离脚本',()=>{const text=readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8');assert.match(text,/timeout 300s bash \.github\/workflows\/scripts\/prepare-openclaw-os-packages\.sh/);});
 const source='Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: noble noble-updates noble-backports\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: https://security.ubuntu.com/ubuntu/\nSuites: noble-security\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n';
 function invoke(t,{fail='',drift=false,untrusted=false,badPlan=false,badKey=false,actualSource=false,sourceText,mesaSuffix,staleCache=false,runnerSources=false,regional=false,hashDrift=false,missingHash=false,primaryMirror='http://azure.archive.ubuntu.com/ubuntu/'}={}){
  const top=mkdtempSync(join(tmpdir(),'official-apt-'));t.after(()=>rmSync(top,{recursive:true,force:true}));
@@ -107,8 +107,8 @@ test('独立签名索引和 DEB 摘要一致后，从已核验的地区对照源
  assert.match(installs[0],/\/ubuntu\.sources.* --no-remove install -y /);
  assert.match(installs[0],/Acquire::Languages=none/);
 });
-test('runner 只安装必要依赖时，两边计划和对照源实际安装均使用 no-install-recommends',t=>{
- const r=invoke(t,{regional:true,runnerSources:true});assert.equal(r.status,0,r.stderr);
+test('原有 runner-sources 参数保留两边计划、文件摘要与必要依赖安装',t=>{
+ const r=invoke(t,{runnerSources:true});assert.equal(r.status,0,r.stderr);
  const plans=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' --simulate ') && line.includes('/openclaw-apt.'));
  assert.equal(plans.length,2);
  assert.ok(plans.every(line=>line.includes('--no-install-recommends')));

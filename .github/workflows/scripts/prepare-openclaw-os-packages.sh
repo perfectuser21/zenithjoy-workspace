@@ -9,6 +9,7 @@ fi
 runner_sources=false
 if [[ ${1:-} == --runner-sources ]]; then
   runner_sources=true
+  regional=true
   shift
 fi
 temp_root=$1 source_file=$2 mirror_file=$3
@@ -84,12 +85,6 @@ if "$runner_sources"; then
   if ! sudo -u _apt /usr/bin/test -x "$work/original-lists" || ! sudo -u _apt /usr/bin/test -r "$mirror_file"; then
     echo 'APT_SANDBOX_PATH_INACCESSIBLE' >&2
     exit 1
-  fi
-  if ! "$regional"; then
-    stage original-index sudo env LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" -o APT::Update::Error-Mode=any update
-    stage original-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" --no-remove --no-install-recommends install -y "$@"
-    echo 'PREFLIGHT_APT_DONE'
-    exit 0
   fi
   opts+=(--no-install-recommends)
 fi
