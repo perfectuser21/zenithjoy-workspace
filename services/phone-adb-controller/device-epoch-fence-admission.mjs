@@ -2,17 +2,17 @@
 import {join,dirname,resolve,basename} from 'node:path';import {userInfo} from 'node:os';import {fileURLToPath} from 'node:url';
 import {lstatSync,readdirSync,realpathSync,mkdirSync,renameSync} from 'node:fs';import {randomUUID,createHash} from 'node:crypto';import {execFileSync,spawnSync} from 'node:child_process';
 import {readBrain,reviewSource,registeredEpochBrainReader} from './device-epoch-fence-review.mjs';
-import {admissionFailure,preserveVerifierDiagnostic} from './epoch-admission-diagnostic.mjs';
+import {admissionFailure} from './epoch-admission-diagnostic.mjs';
 import {bytes,recordBytes,readPrivatePolicy,validateEpochRecord,freezeFenceReference,epochTransportSerial,isYueshengCleanEpoch,readYueshengEpochCompletion,isCloudExistingEpoch,readCloudExistingEpochCompletion,yueshengRetiredEndpoint} from './device-epoch-fence-reference.mjs';
 export {freezeFenceReference};
 import {readFrozen,digest,canonical,validateAgentInput} from './runtime-definition.mjs';
 import {publicDomainTaskProjectionMatches,readPublicCodePreflightLock} from './public-domain-authority.mjs';
 import {standaloneIdentityProjection,standaloneScope,standaloneTaskProjectionMatches,standaloneExecutionContextProjection,standaloneExecutionContextMatches,readStandaloneHostProof,standaloneHostProofPaths,standaloneLocalLockQuarantined} from './standalone-skill-authority.mjs';
 import {epochSourceCompatibilityReference,epochCompatibilityRecordScope,verifyEpochSourceCompatibility,compatibilityReviewProjection,isCloudEpochSourceCompatibility,verifyCloudEpochSuccessorDeployment,verifyCloudEpochSuccessorProjection} from './epoch-source-compatibility.mjs';
-import {hostOperation,parseDeviceInventory,readDaemonBindingFromHelper,recoverRegisteredPreflightRoute,verifyRegisteredPreflightGuard,registeredPreflightEnvironment} from './device-epoch-fence-transport.mjs';
+import {hostOperation,parseDeviceInventory,readDaemonBindingFromHelper} from './device-epoch-fence-transport.mjs';
 import {runDiagnostic,readDiagnosticProof} from './device-epoch-fence-diagnostics.mjs';
 import {openFastAdbDaemonObservation} from './fast-adb-daemon-observation.mjs';
-import {privateDirectory,registeredHostBinding,readRegisteredHostProof} from './device-epoch-fence-files.mjs';
+import {privateDirectory,registeredHostBinding,readRegisteredHostProof,recoverRegisteredPreflightRoute,verifyRegisteredPreflightGuard,registeredPreflightEnvironment,preserveVerifierDiagnostic} from './device-epoch-fence-files.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,sha=b=>createHash('sha256').update(b).digest('hex');
 const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});},same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope??f.outreach_phone_scope,identity=f=>f.standalone_skill??f.public_domain??f.foundation_worker;
 export function readBoundAdbDaemon(expected,{run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',env:{PATH:'/usr/bin:/bin:/usr/sbin',LANG:'C',LC_ALL:'C',TZ:'UTC'},timeout:3000,stdio:['ignore','pipe','pipe']}),readBytes=bytes}={}){
@@ -375,7 +375,7 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  }
  const activeLock=join(userInfo().homedir,'.local/share/zenithjoy/phone-locks',spec.serial+'.lock');
  stage='evidence_root';const evidenceRoot=join(env.WFR_RUN_DIR,'epoch-fence-admission');try{mkdirSync(evidenceRoot,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}const rs=lstatSync(evidenceRoot);need(rs.isDirectory()&&!rs.isSymbolicLink()&&realpathSync(evidenceRoot)===evidenceRoot&&(rs.mode&0o777)===0o700&&rs.uid===process.getuid(),'EPOCH_EVIDENCE_ROOT');const directory=join(evidenceRoot,randomUUID());mkdirSync(directory,{mode:0o700});
- async function inventory(route,label,rawResult=false){const out=join(directory,label);mkdirSync(out,{mode:0o700});const scope={endpoint:route.endpoint,serial:spec.serial};const result=await hostOperation({operation:'inventory',scope,directory:out,deadlineMs:readBudget?.deadlineMs,readAuthority:async()=>{await readDaemon(route);return {scope,authorized_action:'inventory',lease_until:initial.central.expires_at};}});need(result.wire_complete,'EPOCH_HOST_INVENTORY');return rawResult?result:parseDeviceInventory(result.response);}
+ async function inventory(route,label,rawResult=false){const out=join(directory,label);mkdirSync(out,{mode:0o700});const scope={endpoint:route.endpoint,serial:spec.serial};const result=await hostOperation({operation:'inventory',scope,directory:out,readAuthority:async()=>{await readDaemon(route);return {scope,authorized_action:'inventory',lease_until:initial.central.expires_at};}});need(result.wire_complete,'EPOCH_HOST_INVENTORY');return rawResult?result:parseDeviceInventory(result.response);}
  let oldInventory,newInventory,readOldInventory,beforeRecovery;
  if(clean){
   stage='route_inventory_pair';
@@ -395,7 +395,6 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  }
  if(registeredPreflightFd!==undefined){
   if(newInventory.length===0){
-   stage='registered_preflight_recovery';
    const scope={endpoint:record.new_route.endpoint,serial:transportSerial};
    await recoverRegisteredPreflightRoute({runDirectory:env.WFR_RUN_DIR,scope,deadlineMs:readBudget.deadlineMs,emptyInventory:beforeRecovery,readAuthority:async()=>{
     verifyRegisteredPreflightGuard(registeredPreflightFd,activeLock);

@@ -65,7 +65,8 @@ test('daemon observer preserves finite rejection causes without accepting mismat
 });
 
 test('完整的 OKAY0000 才允许批准的云机预检发一次连接，未知及并行调用不能重放',async t=>{
- const {hostOperation,recoverRegisteredPreflightRoute}=await load(), serial='192.0.2.31:10001';
+ const {hostOperation}=await load(), serial='192.0.2.31:10001';
+ const {recoverRegisteredPreflightRoute}=await import('../device-epoch-fence-files.mjs');
  for(const connectResponse of ['connected to '+serial,'cannot connect to '+serial]){
   const f=await fixture('',connectResponse),runDirectory=mkdtempSync(join(realpathSync(tmpdir()),'epoch-recovery-'));
   const inventoryDir=mkdtempSync(join(runDirectory,'inventory-')),scope={endpoint:f.endpoint,serial};

@@ -163,8 +163,10 @@ printf '%s\\n' ZJ_READBACK_SERIAL fixture-hardware ZJ_READBACK_MODEL 'Fixture mo
   fs.writeFileSync(path.join(dir,'published-policy.json'),JSON.stringify({schema_version:2,endpoint,host_id:'mmv',transport:'tcp',
     forbidden_ports:[],adb_bin:executable,adb_realpath:executable}),{mode:0o600});
   const recovery=path.join(dir,'recovery.mjs'),realModule=new URL('../device-epoch-fence-transport.mjs',import.meta.url).href;
+  const verifierModule=new URL('../device-epoch-fence-files.mjs',import.meta.url).href;
   fs.writeFileSync(recovery,`
-import {hostOperation,recoverRegisteredPreflightRoute} from ${JSON.stringify(realModule)};
+import {hostOperation} from ${JSON.stringify(realModule)};
+import {recoverRegisteredPreflightRoute} from ${JSON.stringify(verifierModule)};
 import {mkdtempSync} from 'node:fs';
 import {join} from 'node:path';
 const [runDirectory,endpoint,serial]=process.argv.slice(2),scope={endpoint,serial};
