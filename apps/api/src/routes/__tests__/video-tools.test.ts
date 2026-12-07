@@ -65,13 +65,31 @@ describe('video tools API smoke: staff upload, submit, resume and download', () 
     expect(submissions).toBe(0);
   });
   it('archives an upscale while the browser is closed and serves it after provider expiry only to its owner',async()=>{
+    const archiveStored = storage.putObject.bind(storage);
+    let releaseArchive = () => {};
+    const archiveCanFinish = new Promise<void>(resolve => { releaseArchive = resolve; });
+    vi.spyOn(storage, 'putObject').mockImplementationOnce(async input => {
+      await archiveStored(input);
+      await archiveCanFinish;
+    });
     const app=makeApp(20);
     const created=await request(app).post('/api/video-tools/jobs').set('Cookie','user=alice').send({kind:'upscale',videoUrl:'https://source.example.com/video.mp4'});
     const route=`/api/video-tools/jobs/${created.body.id}`;
-    expect((await request(app).get(`${route}/download`).set('Cookie','user=bob')).status).toBe(404);
-    expect(downloadResult).not.toHaveBeenCalled();
-    state='succeeded';
-    await vi.waitFor(()=>expect(storage.size()).toBe(1));
+    try {
+      expect((await request(app).get(`${route}/download`).set('Cookie','user=bob')).status).toBe(404);
+      expect(downloadResult).not.toHaveBeenCalled();
+      state='succeeded';
+      await vi.waitFor(()=>expect(storage.size()).toBe(1));
+      expect((await request(makeApp()).get(`${route}/download`).set('Cookie','user=alice')).status).toBe(409);
+    } finally {
+      releaseArchive();
+    }
+    const owner = createHash('sha256').update('alice').digest('hex');
+    const jobFile = join(directory, owner, `${created.body.id}.json`);
+    await vi.waitFor(async () => {
+      const saved = JSON.parse(await readFile(jobFile, 'utf8'));
+      expect(saved.result?.state).toBe('ready');
+    });
     downloadResult.mockResolvedValue(new Response(null,{status:403}));
     const restarted=makeApp();
     const result=await request(restarted).get(`${route}/download?download=1`).set('Cookie','user=alice');
