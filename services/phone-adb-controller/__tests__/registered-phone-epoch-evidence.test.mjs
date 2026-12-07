@@ -105,13 +105,14 @@ if [ "$5" = timeout ]; then
   printf '%s\n' 'guarded command timeout: whole command and children terminated; owner lock retained' >&2
   exit 124
 fi
-printf "%s:%s" "\${DOUYIN_MANAGED_NATIVE_UI:-0}" "\${DOUYIN_MANAGED_PNG_CAPTURE:-0}"
+printf "%s:%s:%s" "\${DOUYIN_MANAGED_NATIVE_UI:-0}" "\${DOUYIN_MANAGED_PNG_CAPTURE:-0}" "\${WFR_REGISTERED_ADB_LOCATOR:-none}"
 `,{mode:0o700});
   Object.assign(context,{runtime_root:root,transport:'local',profile:'fixture',phone_controller:controller,
     phone_registry:controller,python:controller,adb_host_config:config});
   for(const key of ['phone_controller','phone_registry','python'])context[key+'_sha256']=digest(fs.readFileSync(context[key]));
   t.after(()=>fs.rmSync(evidence.runRoot(binding),{recursive:true,force:true}));
   const scope=frozen.discovery_phone_scope;
+  scope.profile=context.profile;
   function freezePolicy(transport){
     scope.policy={...scope.policy,schema_version:2,transport};
     const bytes=json(scope.policy);
@@ -122,18 +123,29 @@ printf "%s:%s" "\${DOUYIN_MANAGED_NATIVE_UI:-0}" "\${DOUYIN_MANAGED_PNG_CAPTURE:
   }
   freezePolicy('tcp');
   const cloud=phoneHost(binding);
-  assert.equal(await cloud.controller(['ui-tree-once','proof']),'1:1');
-  assert.equal(await cloud.controller(['snapshot-evidence','proof']),'1:1');
-  assert.equal(await cloud.controller(['text-input','keyword']),'1:1');
-  assert.equal(await cloud.controller(['text-input-visual','keyword','proof']),'1:1');
+  assert.equal(await cloud.controller(['ui-tree-once','proof']),'1:1:none');
+  assert.equal(await cloud.controller(['snapshot-evidence','proof']),'1:1:none');
+  assert.equal(await cloud.controller(['text-input','keyword']),'1:1:none');
+  assert.equal(await cloud.controller(['text-input-visual','keyword','proof']),'1:1:none');
   await assert.rejects(cloud.controller(['timeout']),/REGISTERED_PHONE_CONTROLLER_GUARDED_TIMEOUT/);
-  assert.equal(await cloud.controller(['tap-evidence','1','2','proof']),'0:0');
-  assert.equal(await cloud.call(['ui-tree-once','proof'],false),'0:0');
+  assert.equal(await cloud.controller(['tap-evidence','1','2','proof']),'0:0:none');
+  assert.equal(await cloud.call(['ui-tree-once','proof'],false),'0:0:none');
+  const ordinary=phoneHost(binding,{ordinaryActivity:true});
+  for(const args of [['ui-tree-once','proof'],['snapshot-evidence','proof'],['tap','1','2'],['back']]){
+    assert.match(await ordinary.controller(args),new RegExp(':'+context.adb_serial.replaceAll('.','\\.')+'$'));
+  }
+  for(const args of [['record-start','proof','10'],['private-message-send'],['tap-evidence','1','2','proof'],['text-input','word']]){
+    assert.match(await ordinary.controller(args),/:none$/);
+  }
+  scope.policy_binding.epoch_fence.sha256='c'.repeat(64);
+  fs.writeFileSync(definition,json(frozen));
+  assert.equal(await phoneHost(binding,{ordinaryActivity:true}).controller(['ui-tree-once','proof']),'1:1:none');
+  scope.policy_binding.epoch_fence.sha256=context.adb_epoch.record_sha256;
   scope.policy_binding.policy_sha256='b'.repeat(64);
   fs.writeFileSync(definition,json(frozen));
-  assert.equal(await phoneHost(binding).controller(['ui-tree-once','proof']),'0:0');
+  assert.equal(await phoneHost(binding,{ordinaryActivity:true}).controller(['ui-tree-once','proof']),'0:0:none');
   freezePolicy('usb');
-  assert.equal(await phoneHost(binding).controller(['ui-tree-once','proof']),'0:0');
+  assert.equal(await phoneHost(binding,{ordinaryActivity:true}).controller(['ui-tree-once','proof']),'0:0:none');
 });
 
 test('设备预检关联当次 epoch 的 inventory 与实测硬件，不重复发 ADB',async t=>{

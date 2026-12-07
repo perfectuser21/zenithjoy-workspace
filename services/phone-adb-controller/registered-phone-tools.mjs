@@ -117,7 +117,7 @@ export async function invokeCapability(request) {
   const visual=phoneActionUsesVision(kind,args,visionOnly);
   return await serializePhone(binding,async()=>{
     const epoch=kind==='phone_preflight'?await preparePhoneEpoch(binding):undefined;
-    const host=phoneHost(binding),eid=captureId(activityKey,actionName);
+    const host=phoneHost(binding,{ordinaryActivity:true}),eid=captureId(activityKey,actionName);
     const prior=readPhoneActivityHistory({binding,activityKey});
     need(!prior.some(e=>e.action_name===actionName),'ACTION_REUSED');
     let command;

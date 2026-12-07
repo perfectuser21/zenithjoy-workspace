@@ -75,6 +75,19 @@ for(const {name,args,leaf} of surfaces) test(`真实锁内${name}只有一条已
   assert.deepEqual(action.trace,leaf);
 });
 
+test('无候选仍核原路由，错锁和断线均无真实手势',t=>{
+  const {invoke,owner}=controllerFixture(t);
+  const legacy=invoke(['--lock-owner',owner,'back'],{WFR_REGISTERED_ADB_LOCATOR:''});
+  assert.equal(legacy.status,0,legacy.stderr);
+  assert.deepEqual(legacy.trace,['resolver','state','keyevent','dispatched']);
+  const foreign=invoke(['--lock-owner',owner+'-foreign','tap','2','3']);
+  assert.notEqual(foreign.status,0);
+  assert.deepEqual(foreign.trace,[]);
+  const offline=invoke(['--lock-owner',owner,'tap','2','3'],{LIVE_DEVICE:'0'});
+  assert.notEqual(offline.status,0);
+  assert.deepEqual(offline.trace,['tap']);
+});
+
 const client = new URL('../adb-managed-client.py',import.meta.url).pathname;
 const clientFixture = String.raw`
 import os, sys, types
@@ -104,6 +117,7 @@ def authority(policy, serial, run_dir):
     print("verify original hardware and owner", flush=True)
     if mode in ("wrong-hardware","lost-lock","policy-drift"):
         raise ValueError(mode)
+    if mode == "unknown-locator": return {}
     return {"adb_serial":"127.0.0.1:15556" if mode == "swapped" else "127.0.0.1:15555"}
 instance=types.SimpleNamespace(verify_binary=lambda policy:None, adb_environment=lambda env:dict(env),
                                authorize_epoch=authority)
@@ -131,4 +145,19 @@ test('正式受管客户端在每个真实操作前用冻结候选查路由，�
     'route '+locator, 'protocol', 'verify original hardware and owner',
     '-H 127.0.0.1 -P 5045 -s '+locator+' shell input tap 2 3',
   ]);
+});
+
+test('正式受管客户端拒绝错误候选、断线、额外路由、换硬件、失锁及策略漂移',()=>{
+  for(const mode of ['offline','forbidden','wrong-hardware','lost-lock','policy-drift','swapped','unknown-locator']){
+    const result=runClient(mode);
+    assert.equal(result.status,2,mode);
+    assert.doesNotMatch(result.trace.join('\n'),/^-H /m);
+    assert.equal(result.trace.filter(line=>line==='verify original hardware and owner').length,
+      ['offline','forbidden'].includes(mode)?0:1);
+  }
+  for(const candidate of ['127.0.0.1:15556','127.0.0.1:65536','wrong:15555']){
+    const result=runClient('ok',candidate);
+    assert.equal(result.status,2,candidate);
+    assert.doesNotMatch(result.trace.join('\n'),/^inventory$|^-H /m);
+  }
 });
