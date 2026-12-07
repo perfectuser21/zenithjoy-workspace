@@ -234,6 +234,57 @@ test('本次从未领锁时收尾回读真实占用，不动他人资源',async 
 
 import {capturePhoneArtifact,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone} from '../registered-phone-evidence.mjs';
 import {pastedProfileLink} from '../registered-phone-tools.mjs';
+test('同一控件树原件按字节翻页，无设备也能读回完整 UTF-8，不改变最近手机观察',async t=>{
+  const {binding,host,tmp}=testLease(t),activityKey='inspect',actionName='first-tree';
+  binding.deadline_ms=Date.now()+60000;
+  const xml='<hierarchy><node text="'+'好📱'.repeat(3500)+'尾"/></hierarchy>';
+  const file=path.join(tmp,'captured.xml');fs.writeFileSync(file,xml,{mode:0o600});
+  const source={binding,activityKey,actionName,format:'xml'};
+  const identity={task_id:binding.task_id,run_id:binding.run_id,activity_key:activityKey};
+  const read=(args,changes={})=>invokeCapability({kind:'phone_tree',binding,activityKey,actionName:'read-page',identity,args,cwd:tmp,...changes});
+  const controller=path.join(tmp,'tree-controller');
+  const script=`#!/bin/sh
+    [ "$5" = ui-tree-once ] && [ "$#" = 6 ] || exit 1
+    cp '${file}' "$DOUYIN_PHONE_TMP_ROOT/evidence/$2/$6.xml"
+  `;
+  fs.writeFileSync(controller,script,{mode:0o700});
+  const context=binding.resource.context;
+  Object.assign(context,{runtime_root:tmp,transport:'local'});
+  for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+    context[key]=controller;context[key+'_sha256']=createHash('sha256').update(script).digest('hex');
+  }
+  await acquirePhoneLease(binding,host);
+  const {artifact,matching_nodes}=await read([],{actionName});
+  assert.equal(matching_nodes,1);assert.equal(artifact.size,Buffer.byteLength(xml));
+  fs.unlinkSync(controller);
+  fs.writeFileSync(path.join(tmp,artifact.path),'<hierarchy/>');
+  let offset=0,text='';
+  do {
+    const page=await read([actionName,String(offset)]);
+    assert.equal(page.offset,offset);assert.equal(page.snapshot_sha256,artifact.sha256);
+    assert.equal(page.snapshot_action,actionName);assert.equal(page.total_bytes,artifact.size);
+    const bytes=Buffer.byteLength(page.text);assert.ok(bytes>0&&bytes<=4096);
+    assert.equal(page.next_offset,offset+bytes<artifact.size?offset+bytes:null);
+    text+=page.text;offset=page.next_offset;
+  }while(offset!==null);
+  assert.equal(text,xml);
+  const start=Buffer.byteLength('<hierarchy><node text="');
+  assert.equal((await read([actionName,String(start),'4'])).text,'好');
+  assert.equal((await read([actionName,String(start+3),'4'])).text,'📱');
+  for(const args of [[actionName],[actionName,'-1'],[actionName,'01'],[actionName,'1e2'],
+    [actionName,String(start+1)],[actionName,String(artifact.size+1)],[actionName,'0','3'],
+    [actionName,'0','4097'],[actionName,'0','4','extra'],['../first-tree','0']])
+    await assert.rejects(read(args));
+  await assert.rejects(read([actionName,'0'],{activityKey:'foreign'}));
+  await assert.rejects(read([actionName,'0'],{identity:{...identity,task_id:randomUUID()}}));
+  await assert.rejects(read([actionName,'0'],{identity:{...identity,run_id:randomUUID()}}));
+  await assert.rejects(read([actionName,'0'],{activityKey:'foreign',identity:{...identity,activity_key:'foreign'}}));
+  await assert.rejects(read([actionName,'0'],{binding:{...binding,business:{observation_mode:'vision_only'}}}),/VISION_ONLY/);
+  await assert.rejects(read([actionName,'0'],{binding:{...binding,deadline_ms:Date.now()-1}}),/DEADLINE/);
+  assert.equal(readPhoneActivityHistory(source).length,2);
+  capturePhoneArtifact({...source,actionName:'unfinished',file,cwd:tmp});
+  await assert.rejects(read(['unfinished','0']));
+});
 test('原树由宿主封存，修改公开副本不能替换真身；不同 Activity 不可冒认',async t=>{
   const {binding}=testLease(t);
   const workspace=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'registered-ui-')));

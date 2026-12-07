@@ -12,3 +12,5 @@
 获授 outreach_preflight_read 时，用空 args 读取本次原单授权及当前风控；分别检查 output.result.approval 与 output.result.risk 的 status、facts、缺项和原件摘要。该次读取不领取或发送。
 
 提交给下一个 Activity 的 outputs 只能记录本次确认的业务状态。Device.lock_holder 用当前终结原件和中央独立读回核实，未知时填 null。读回已经补齐时，去除已过时的失败诊断。后继已收到本人在线与有效租约时继续；如交接和证据不符，可以授权只读核对当前两处归属，沿用已通过的账号与设备，不重复占锁。
+
+获授 phone_tree 时，空 args 取得当前页面的控件摘要和原始 XML 的 artifact。需要完整树时，用新的动作名调用同一个 phone_tree，args 为 [原抓树动作名, "0"]。text 返回原 XML 片段，offset 和 next_offset 是 UTF-8 字节偏移，snapshot_sha256 标识原树。使用同一原动作名和返回的 next_offset（转成十进制字符串）继续读取，直到 next_offset 为 null。可选第三个参数指定每页 4 至 4096 字节，默认 4096。翻页读取本 Activity 的同一原件；需要查看变化后的页面时重新使用空 args。

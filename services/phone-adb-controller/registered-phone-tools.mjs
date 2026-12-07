@@ -79,6 +79,25 @@ function describeCapture(fact,binding) {
   }
   return {artifact:fact,nodes,returned_nodes:nodes.length,matching_nodes:count};
 }
+
+function readTreePage({binding,activityKey,identity,args}) {
+  need(identity.activity_key===activityKey,'IDENTITY');
+  need(Date.now()<binding.deadline_ms,'DEADLINE');
+  need((args.length===2 || args.length===3) && args.slice(1).every(v=>/^(0|[1-9]\d{0,7})$/.test(v)),'TREE_PAGE_ARGS');
+  const source=name(args[0]),offset=Number(args[1]),limit=Number(args[2]??4096);
+  need(limit>=4 && limit<=4096,'TREE_PAGE_LIMIT');
+  const origin=readPhoneActivityHistory({binding,activityKey}).find(event=>
+    event.action_name===source && event.kind==='phone_tree' && event.stage==='completed' && event.args.length===0);
+  need(origin?.artifact?.format==='xml','TREE_PAGE_SOURCE');
+  const {bytes,sha256}=readPhoneArtifact({binding,activityKey,actionName:source,format:'xml'});
+  need(origin.artifact.sha256===sha256,'TREE_PAGE_SOURCE');
+  const boundary=index=>index===bytes.length || (bytes[index]&0xc0)!==0x80;
+  need(offset<=bytes.length && boundary(offset),'TREE_PAGE_OFFSET');
+  let end=Math.min(offset+limit,bytes.length);
+  while(!boundary(end))end--;
+  return {snapshot_action:source,snapshot_sha256:sha256,total_bytes:bytes.length,offset,
+    text:bytes.toString('utf8',offset,end),next_offset:end<bytes.length?end:null};
+}
 export function pastedProfileLink(bytes){
   const inputs=[];
   const xml=bytes.toString('utf8');
@@ -117,6 +136,7 @@ export async function invokeCapability(request) {
   if(visionOnly)need(kind!=='phone_tree','VISION_ONLY_TREE_FORBIDDEN');
   const visual=phoneActionUsesVision(kind,args,visionOnly);
   return await serializePhone(binding,async()=>{
+    if(kind==='phone_tree' && args.length>0)return readTreePage(request);
     const epoch=kind==='phone_preflight'?await preparePhoneEpoch(binding):undefined;
     const host=phoneHost(binding,{ordinaryActivity:true}),eid=captureId(activityKey,actionName);
     const prior=readPhoneActivityHistory({binding,activityKey});
