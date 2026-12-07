@@ -152,6 +152,10 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
   assert.equal(binding.resource.context.tenant_id, context.tenant_id);
   await assert.rejects(loadCapability(probe('collection')), /capability_grant/);
   await assert.rejects(loadCapability({...probe('dedup'), activityKey:'collection'}), /activity_identity/);
+  const linkResolver = await loadCapability(probe('dedup', 'link_resolve'));
+  assert.equal(typeof linkResolver.handler, 'function');
+  assert.deepEqual(linkResolver.binding.link_policies, profile.registered_activity.link_policies);
+  await assert.rejects(loadCapability(probe('cleanup', 'link_resolve')), /capability_grant/);
   for (const kind of ['phone_close_app','phone_return_safe_desktop']) {
     const cleanup = await loadCapability(probe('cleanup', kind));
     assert.equal(typeof cleanup.handler, 'function');
