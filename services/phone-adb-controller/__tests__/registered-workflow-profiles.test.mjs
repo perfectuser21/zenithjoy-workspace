@@ -141,8 +141,8 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
   const proof = freezeBinding({profile:{...profile,cwd}, run, environment:{
     LEADGEN_HOST_CONFIG:configPath, LEADGEN_HOST_CONFIG_SHA256:sha(config), LEADGEN_MACHINE_ID:'fixture',
   }});
-  const probe = activityKey => ({cwd, context:proof, identity:{task_id,run_id,activity_key:activityKey},
-    activityKey, kind:'company_snapshot', role:'tools'});
+  const probe = (activityKey, kind='company_snapshot') => ({cwd, context:proof, identity:{task_id,run_id,activity_key:activityKey},
+    activityKey, kind, role:'tools'});
   const {handler,binding} = await loadCapability(probe('dedup'));
   assert.equal(typeof handler, 'function');
   assert.equal(profile.registered_activity.capabilities.company_snapshot,
@@ -151,6 +151,17 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
   assert.equal(binding.resource.context.tenant_id, context.tenant_id);
   await assert.rejects(loadCapability(probe('collection')), /capability_grant/);
   await assert.rejects(loadCapability({...probe('dedup'), activityKey:'collection'}), /activity_identity/);
+  for (const kind of ['phone_close_app','phone_return_safe_desktop']) {
+    const cleanup = await loadCapability(probe('cleanup', kind));
+    assert.equal(typeof cleanup.handler, 'function');
+    for (const step of ['preflight','dedup','qualification','collection']) {
+      await assert.rejects(loadCapability(probe(step, kind)), /capability_grant/);
+    }
+    for (const name of names.filter(name => name !== workflow)) {
+      const other = JSON.parse(read(documents[name].runtime.profile_ref.path)).profile;
+      assert.equal(Object.hasOwn(other.registered_activity.capabilities, kind), false, name);
+    }
+  }
 });
 
 test('102 判重按冻结 VID 和业务线认领，只交接持久行的关键词和评论数', async () => {

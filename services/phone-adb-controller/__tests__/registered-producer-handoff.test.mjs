@@ -175,6 +175,47 @@ test('the frozen qualification Activity persists the ASR original and preserves 
  assert.match(result.row.judgment_config.registered_proof.proof_sha256,/^[a-f0-9]{64}$/);
 });
 
+test('102 qualification and collection read the persisted title for the exact verified video', async () => {
+ const {readFileSync}=await import('node:fs');
+ const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');
+ const {profile}=JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_video_processing.json',import.meta.url)));
+ const f=fixture();
+ const {binding,row:sourceRow}=f;
+ Object.assign(binding,{deadline_ms:Date.now()+30000,record_stores:profile.registered_activity.record_stores});
+ binding.resource.context.verification.policy_id='p1';
+ const title='数据库原题：本地部署';
+ const row={...sourceRow,title,discovery_metrics:{...sourceRow.discovery_metrics,title:'发现原件上的其他标题'}};
+ const {foundation_result:result,foundation_reconciliation:reconciliation}=f.task.result;
+ result.receipts[0].outputs.Video=[{...sourceRow,title:'上游交付上的其他标题'}];
+ reconciliation.result_sha256=digest(result);
+ const call=createRecordTools({
+  readTask:async id=>{assert.equal(id,task);return f.task;},
+  loadPool:async()=>({end:async()=>{},async query(sql,values){
+   if(sql.includes('current_database'))return {rows:[{db:'zenithjoy',company_id:company,tenant_id:tenant,version:2,policy_id:'p1'}]};
+   assert.match(sql,/^SELECT .* FROM "zenithjoy"\."leadgen_videos" WHERE "line_key" = \$1 AND "video_id" = \$2$/);
+   const columns=sql.match(/^SELECT (.*) FROM /)[1].matchAll(/"([a-z_]+)"/g);
+   if(values[1]!==video)return {rows:[]};
+   assert.deepEqual(values,['yuesheng',video]);
+   return {rows:[Object.fromEntries(Array.from(columns,([,name])=>[name,row[name]]))]};
+  }}),
+ });
+ const wrongUpstream=structuredClone(binding);
+ wrongUpstream.business.scope.upstream[video]={run:binding.task_id};
+ for(const activityKey of ['qualification','collection']){
+  const read=(video_id, target=binding)=>call({binding:target,identity:binding,kind:'record_read',activityKey,
+   args:[JSON.stringify({video_id})]});
+  await assert.rejects(read('7711111111111111112'),/upstream_input/);
+  await assert.rejects(read(video,wrongUpstream),/HANDOFF_TASK/);
+  const actual=await read(video);
+  assert.equal(actual.video_id,video);
+  assert.equal(actual.line_key,'yuesheng');
+  assert.equal(actual.title,title);
+  assert.notEqual(actual.title,actual.discovery_metrics.title);
+ }
+ assert.ok(!binding.record_stores.qualification.policy.update.fields.includes('title'));
+ for(const key of ['dedup','cleanup'])assert.ok(!binding.record_stores[key].policy.read_only_fields.includes('title'));
+});
+
 test('103 intake reads a 102 comment only after the source collection was independently accepted', async () => {
  const {readFileSync}=await import('node:fs');
  const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');

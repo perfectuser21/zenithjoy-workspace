@@ -5,7 +5,8 @@ import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,re
 import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
 const noArgs = {phone_foreground:['foreground'],phone_open_app:['open-app','--foreground-only'],
-  phone_paste:['paste'],phone_back:['back']};
+  phone_paste:['paste'],phone_back:['back'],phone_close_app:['close-app'],
+  phone_return_safe_desktop:['return-safe-desktop']};
 const decimal = v => typeof v==='string' && /^(?:0|[1-9][0-9]{0,4})$/.test(v);
 
 export function phoneCommand(kind,args,evidenceId,recordId) {
