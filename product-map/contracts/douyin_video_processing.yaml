@@ -81,7 +81,7 @@ implementation:
           scope: {line_key: line}
           key: [video_id]
           fields: [judgment_status, judgment_reason, transcript, judgment_config]
-          read_only_fields: [video_url, discovery_metrics, process_status, harvest_batch, comment_count, updated_at]
+          read_only_fields: [video_url, title, discovery_metrics, process_status, harvest_batch, comment_count, updated_at]
           update:
             fields: [judgment_status, judgment_reason, transcript, judgment_config]
             required_fields: [judgment_status, judgment_reason, transcript, judgment_config]
@@ -133,7 +133,7 @@ implementation:
           scope: {line_key: line}
           key: [video_id]
           fields: []
-          read_only_fields: [video_url, discovery_metrics, process_status, harvest_batch, judgment_status, judgment_config, comment_count, updated_at]
+          read_only_fields: [video_url, title, discovery_metrics, process_status, harvest_batch, judgment_status, judgment_config, comment_count, updated_at]
         per_operation:
           insert:
             operations: [insert]
@@ -333,7 +333,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.12.43
+  version: 0.12.44
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -1301,7 +1301,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 3
-    version: 3.6.6
+    version: 3.6.7
     required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "phone_record_start", "phone_record_status", "phone_record_stop", "phone_record_audio", "record_read", "record_update", "company_snapshot", "phone_paste", "phone_open_url", "asr_transcribe", "visual_observe", "phone_record_frame"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -1462,6 +1462,7 @@ activities:
               - connection.transaction_read_only
               - rows.line_key
               - rows.video_id
+              - rows.title
               - rows.judgment_status
               - rows.judgment_reason
               - rows.transcript
@@ -1714,7 +1715,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-qualification
-        version: 0.9.9
+        version: 0.9.10
   - key: collection
     name: 采集评论
     promise: 从合格视频采集并持久化身份可验证的评论，更新视频处理状态
@@ -1726,7 +1727,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 2.8.11
+    version: 2.8.12
     required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "record_read", "record_insert", "phone_paste", "phone_open_url", "phone_open_pasted_profile", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -1743,6 +1744,7 @@ activities:
               fields:
               - connection.transaction_read_only
               - rows.video_id
+              - rows.title
               - rows.line_key
               - rows.judgment_status
               - rows.judgment_config
@@ -1950,7 +1952,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-collection
-        version: 0.10.14
+        version: 0.10.15
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
@@ -2106,12 +2108,34 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 5
-    version: 2.6.7
-    required_host_tools: ["phone_foreground", "phone_back", "phone_release", "record_read", "record_update", "run_read_fact"]
+    version: 2.6.8
+    required_host_tools: ["phone_foreground", "phone_back", "phone_close_app", "phone_return_safe_desktop", "phone_release", "record_read", "record_update", "run_read_fact"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
         files:
+          close_control:
+            scope: '*'
+            role: close_control
+            optional: true
+            fields: &cleanup_phone_receipt_fields
+              - /binding_sha256
+              - /request_sha256
+              - /state
+              - /response/exit_code
+              - /response/output/registered_tool/kind
+              - /response/output/result/device
+              - /response/output/result/observation
+          desktop_control:
+            scope: '*'
+            role: desktop_control
+            optional: true
+            fields: *cleanup_phone_receipt_fields
+          foreground_readback:
+            scope: '*'
+            role: foreground_readback
+            optional: true
+            fields: *cleanup_phone_receipt_fields
           close: { scope: "*", role: close, optional: true }
           close_app: { scope: "*", role: close_app, optional: true }
           app_closed: { scope: "*", role: app_closed, optional: true }
@@ -2152,11 +2176,11 @@ activities:
         criteria:
           outputs_0: [native, central, local_release, local_readback, central_release, central_readback]
           outputs_1: [native, central, claims, actions, progress]
-          postconditions_0: [native, actions, progress, close, close_app, app_closed]
+          postconditions_0: [native, actions, progress, close, close_app, app_closed, close_control, foreground_readback]
           postconditions_1: [native, central, claims, actions, progress, local_release, local_readback, central_release, central_readback, claims_release, claims_readback]
-          postconditions_2: [native, actions, progress, home, desktop, desktop_image, screenshot]
+          postconditions_2: [native, actions, progress, home, desktop, desktop_image, screenshot, desktop_control, foreground_readback]
           idempotency: [native, central, claims, actions, progress]
-          failure: [native, central, claims, actions, progress, home, desktop, desktop_image, screenshot]
+          failure: [native, central, claims, actions, progress, home, desktop, desktop_image, screenshot, close_control, desktop_control, foreground_readback]
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -2192,11 +2216,11 @@ activities:
       - 用 run.identity 和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。
     postconditions:
       - probe: cl_app_closed
-        asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。
+        asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。当前 Activity 获授 phone_close_app 的流程，用本任务持有双锁时的终态动作原件及之后独立 phone_foreground 原件印证关闭；空或不明确的前台保留未决。
       - probe: cl_lock_released
         asserts: 只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。
       - probe: cl_safe_desktop_visible
-        asserts: 本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。
+        asserts: 本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。当前 Activity 获授 phone_return_safe_desktop 的流程，交本轮终态归位原件和释放设备前另一次 phone_foreground 原件，核独立读回的前台包与设备解析的默认 HOME 包一致。
     execution:
       primary_kind: agent
       location: phone
@@ -2237,7 +2261,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-cleanup
-        version: 0.11.8
+        version: 0.11.9
     steps:
       - key: close_app
         name: 关App

@@ -5,6 +5,8 @@
       "tools": [
         "phone_preflight",
         "phone_open_app",
+        "phone_close_app",
+        "phone_return_safe_desktop",
         "phone_open_url",
         "phone_foreground",
         "phone_tree",

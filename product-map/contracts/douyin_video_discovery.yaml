@@ -77,7 +77,7 @@ implementation:
         - brain.device_lock
         checker_phase_policy: completion_with_inputs
       cleanup:
-        omit_host_tools: [record_read, record_update]
+        omit_host_tools: [record_read, record_update, phone_close_app, phone_return_safe_desktop]
         context_keys:
         - keyword
         - search_filters
@@ -113,7 +113,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_discovery
 commander_skill:
   name: wf-douyin_video_discovery
-  version: 0.12.30
+  version: 0.12.31
 name: 抖音视频发现
 workflow: douyin-video-discovery
 brain_workflow_key: douyin_video_discovery
