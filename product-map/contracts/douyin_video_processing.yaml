@@ -44,7 +44,7 @@ implementation:
           fixed_fields: &video_claim_fields
             process_status: {value: 待判定}
             harvest_batch: {context: run_id}
-          read_only_fields: &claim_read_fields [video_url, discovery_metrics, judgment_status, comment_count, updated_at]
+          read_only_fields: [video_url, discovery_metrics, judgment_status, comment_count, keyword, updated_at]
           update:
             fields: []
             expected: &claim_expectations [video_url, discovery_metrics, process_status, harvest_batch, judgment_status]
@@ -64,7 +64,7 @@ implementation:
           key: [video_id]
           fields: []
           fixed_fields: *video_claim_fields
-          read_only_fields: *claim_read_fields
+          read_only_fields: [video_url, discovery_metrics, judgment_status, comment_count, updated_at]
           update:
             fields: []
             expected: *claim_expectations
@@ -333,7 +333,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.12.42
+  version: 0.12.43
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -697,7 +697,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.3.10
+    version: 3.3.11
     required_host_tools: ["company_snapshot", "record_read", "record_update", "phone_foreground", "phone_tree", "phone_screenshot", "phone_tap", "phone_back", "phone_paste", "phone_open_url", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -724,12 +724,31 @@ activities:
             - /request_sha256
             - /state
             - /response/exit_code
+            - /response/output/result/updated
             - /response/output/result/row/line_key
             - /response/output/result/row/video_id
             - /response/output/result/row/comment_count
+            - /response/output/result/row/keyword
+            - /response/output/result/row/judgment_status
             - /response/output/result/row/harvest_batch
             - /response/output/result/row/process_status
             - /response/output/result/row/updated_at
+          claim_readback:
+            scope: '*'
+            role: claim_readback
+            optional: true
+            fields:
+            - /binding_sha256
+            - /request_sha256
+            - /state
+            - /response/exit_code
+            - /response/output/result/line_key
+            - /response/output/result/video_id
+            - /response/output/result/keyword
+            - /response/output/result/comment_count
+            - /response/output/result/harvest_batch
+            - /response/output/result/process_status
+            - /response/output/result/updated_at
           link:
             scope: '*'
             role: link
@@ -752,6 +771,7 @@ activities:
               - connection.transaction_read_only
               - rows.video_id
               - rows.line_key
+              - rows.video_url
               - rows.keyword
               - rows.comment_count
               - rows.process_status
@@ -761,6 +781,9 @@ activities:
               - rows.judgment_config
               - rows.discovery_metrics.company_binding
               - rows.discovery_metrics.run
+              - rows.discovery_metrics.run_id
+              - rows.discovery_metrics.digest
+              - rows.discovery_metrics.evidence.sha256
           company:
             operation: pg.rows
             args:
@@ -800,13 +823,13 @@ activities:
             operation: run.progress
             args: {}
         criteria:
-          outputs_0: [claim, persisted, upstream]
-          postconditions_0: [persisted, claim, source_task]
+          outputs_0: [claim, claim_readback, persisted, upstream, author, author_ui, author_image, link, navigation, source_task, actions]
+          postconditions_0: [persisted, claim, claim_readback, source_task]
           postconditions_1: [author, author_ui, author_image, link, navigation, company, policy]
-          postconditions_2: [source_task, upstream, claim, persisted, actions]
-          side_effects_0: [claim, persisted, upstream, actions]
+          postconditions_2: [source_task, upstream, claim, claim_readback, persisted, actions]
+          side_effects_0: [claim, claim_readback, persisted, upstream, actions]
           idempotency: [persisted, progress, actions]
-          failure: [persisted, source_task, progress, author, author_ui, author_image]
+          failure: [persisted, source_task, progress, actions, upstream, author, author_ui, author_image]
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -834,14 +857,14 @@ activities:
           - keyword
     preconditions:
       - 本run公司政策与自家号名单可读取；101冻结身份、确切VID及其原始发现证据与PG逐ID读回一致。
-      - input_provenance.producer是普通来源证明，不自动启用producer_descriptor特殊认领例外。普通路径按本次exactIDs且source_run:null认领；仅显式冻结producer_descriptor才适用其来源状态要求。
+      - 只读取和认领本次 scope.video_ids 冻结的 VID。核对 producer_key 与 scope.upstream 中同 VID 的 run，以已验收的 101 原交付或宿主已批准的来源别名为凭证，并交叉核对同公司、租户、业务线、政策版本、规范链接和既有发现证据。
     postconditions:
       - probe: dedup_historical_filter_verified
-        asserts: PG逐VID核实已采、拒绝和当前处理状态；按VID过滤重复，不以同标题合并不同视频；合法空集合保留实际筛选原因。正式outputs.Video的comment_count应与同业务线、同VID认领后PG只读快照的comment_count逐条相等，有持久读回的0为有效值。执行者可用本轮claim_videos数据库RETURNING回执的同VID持久行原值交付，inspect_videos不返回该字段时仍须使用有效事务证据；Checker须以独立PG读回核对。原生页面评论总数另作普通或深采策略证据，不填入comment_count；证据不足保持未决。
+        asserts: PG 按业务线和 VID 核实历史处理状态，不合并同标题的不同视频。outputs.Video 的 keyword 与 comment_count 逐条取同 VID 的持久 record_read 原值；Checker 用独立 PG 快照交叉核对。持久行明确给出空关键词或零评论时保留原值；字段缺失保持未决。discovery_metrics、搜索词、标题和原生页面评论总数均不能填补持久值。
       - probe: dedup_own_filter_verified
-        asserts: 核对精确VID绑定的原生视频及作者入口、原生作者主页标注的抖音号原件，并与本轮冻结的同公司已启用且已核验抖音号按同身份命名空间比对。标题、昵称或未经映射的sec_uid不能代替已核作者身份；证据不足保持未决。
+        asserts: 核对精确VID绑定的原生视频及作者入口、原生作者主页标注的抖音号原件，并与本轮冻结的同公司已启用且已核验抖音号按同身份命名空间比对。标题、昵称或未经映射的sec_uid不能代替已核作者身份；outputs.Video 的 author 交付由同 VID 原生作者身份原件证实的展示作者，关联对应原件；自家号比对用原生抖音号。证据不足保持未决。
       - probe: dedup_run_dedup_verified
-        asserts: 本批VID不重复，实际可处理集合有本run精确认领原始回执，且PG只读快照逐VID核对同业务线、本run owner和批次。当前普通租约通过行updated_at加冻结队列的15分钟重领阈值，与数据库snapshot_at比较核验有效性；明确到期回执存在时按冻结协议核对。合法缓存保留原judgment run，普通101来源证明不得误当必须pending/原101harvest_batch的特殊授权。
+        asserts: 本批 VID 不重复。先以 record_read 的 {video_id} 得到同业务线同 VID 原行，再以 record_update 的三个顶层字段 key、expected、changes 尝试认领。key 只含 video_id，expected 逐值使用原行的 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，changes 为空对象。用 run.identity 的冻结 scope/producer_key、已验上游和 host.receipts 关联本 Activity 终态更新原件。成功认领要求 updated 为 true、返回同一 VID 及本 run 的状态和批次，并以再次 record_read 及 Checker 独立 PG 快照读回同一业务线、VID、状态、批次和更新时间；updated 为 false 只交付竞争读回，不能当成新认领。按 updated_at 加冻结的 15 分钟重领阈值与数据库 snapshot_at 核验本轮持有窗口。保留原 101 发现证据和合法缓存的原判断 run。
     execution:
       primary_kind: agent
       location: phone
@@ -858,20 +881,20 @@ activities:
       on_duplicate: skip
     failure:
       empty_ok:
-        - no_cards 本词无视频卡片
+        - 本轮冻结的每个 VID 均已被可核实的历史状态或同 VID 原生作者与公司已核账号比对排除，且没有本轮有效认领，按实际逐项原件交付空集。证据无法读取、认领竞争未决或更新失败不能判为空。
       retryable:
         - lock_busy
         - WRONG_FOREGROUND
         - NO_ROOT
-        - 候选落库失败（库/ssh 不可达）：视频留 pending 本批不采，下批再遇到重判
+        - 业务库暂时不可读或状态竞争时，保留最近一份真实读回，不推断状态，也不推进该 VID。
       needs_human:
         cases:
           - TARGET_ABSENT 连续出现，疑抖音改版
         alert:
           channel: bark
-          object: escort 升级（harvest-cron.sh 陪跑员）→ Bark
+          object: 获客采收负责人
       fatal:
-        - hash_mismatch 词单在 run 中被改
+        - 冻结上游本轮身份、VID、业务范围或持久发现证据明确不一致，禁止认领。
     side_effects:
       - kind: internal_write
         target: zenithjoy.leadgen_videos
@@ -889,7 +912,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-dedup
-        version: 0.8.15
+        version: 0.8.16
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
@@ -1225,7 +1248,7 @@ activities:
         reads:
           - Video.video_id
         writes: []
-        check: 按实际VID查询PG；已采或已拒绝不再录音，同标题不同VID保留
+        check: 按冻结 VID 读持久行业务状态、关键词和评论数；已采或已拒绝不再录音，同标题不同 VID 保留
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
@@ -1257,7 +1280,7 @@ activities:
         reads:
           - Video.video_id
         writes: []
-        check: 按实际VID清单核验本批重复观测，不以标题作者合并不同视频
+        check: 对冻结的 VID 先读后精确认领，核对更新及再次读回的本轮状态与批次；不以标题作者合并不同视频
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md

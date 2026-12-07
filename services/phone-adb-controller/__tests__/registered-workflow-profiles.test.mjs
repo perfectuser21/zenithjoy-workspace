@@ -164,7 +164,7 @@ test('102 判重按冻结 VID 和业务线认领，只交接持久行的关键�
     verification:{policy_version:34, policy_id:'fixture'}};
   const producer_key = 'known-101';
   const producer = {run_id:sourceRun, run_tag:'upstream-101'};
-  const upstream = {[video_id]:{run:producer.run_tag}, [otherId]:{run:producer.run_tag}};
+  const upstream = {[video_id]:{run:producer.run_tag}};
   const binding = {run_id, task_id, deadline_ms:Date.now()+60000, record_stores,
     business:{producer_key, scope:{video_ids:[video_id], upstream}},
     resource:{context, producers:{[producer_key]:producer}}};
