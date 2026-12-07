@@ -97,44 +97,76 @@
       },
       "oneOf": [
         {
-          "required": [
-            "producer_key"
-          ],
+          "type": "object",
           "properties": {
+            "producer_key": {},
+            "source_mode": {},
             "scope": {
+              "type": "object",
+              "properties": {
+                "upstream": {},
+                "video_url": {}
+              },
               "required": [
                 "upstream"
               ],
               "not": {
+                "type": "object",
+                "properties": {
+                  "video_url": {}
+                },
                 "required": [
                   "video_url"
                 ]
               }
             }
           },
+          "required": [
+            "producer_key"
+          ],
           "not": {
+            "type": "object",
+            "properties": {
+              "source_mode": {}
+            },
             "required": [
               "source_mode"
             ]
           }
         },
         {
-          "required": [
-            "source_mode"
-          ],
+          "type": "object",
           "properties": {
+            "source_mode": {},
+            "producer_key": {},
             "scope": {
+              "type": "object",
+              "properties": {
+                "video_url": {},
+                "upstream": {}
+              },
               "required": [
                 "video_url"
               ],
               "not": {
+                "type": "object",
+                "properties": {
+                  "upstream": {}
+                },
                 "required": [
                   "upstream"
                 ]
               }
             }
           },
+          "required": [
+            "source_mode"
+          ],
           "not": {
+            "type": "object",
+            "properties": {
+              "producer_key": {}
+            },
             "required": [
               "producer_key"
             ]

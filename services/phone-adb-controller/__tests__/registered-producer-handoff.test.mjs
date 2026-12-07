@@ -133,7 +133,7 @@ test('独立视频任务按当次链接和同租户行取证，无需读取101�
  const {default:Ajv}=await import('ajv');
  const {binding,row}=fixture();
  const schema=readJson('../registered-activity/schemas/douyin_video_processing.json');
- const validate=new Ajv({strict:false}).compile(schema);
+ const validate=new Ajv({strict:true}).compile(schema);
  const config=readJson('../registered-activity/profiles/douyin_video_processing.json');
  binding.business={source_mode:'tenant_record',comment_limit:1,scope:{video_ids:[video],video_url:row.video_url,qualification_input:{}}};
  assert.equal(validate({binding_key:'fixture',business:binding.business}),true);
