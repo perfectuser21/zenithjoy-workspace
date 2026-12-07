@@ -11,6 +11,7 @@ import Ajv from 'ajv';
 import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 import {freezeBinding, loadCapability} from '../registered-activity/binding.mjs';
 import {createRecordTools} from '../registered-activity/record-store-tools.mjs';
+import {createLinkResolutionTool} from '../registered-activity/link-resolution.mjs';
 
 const root = new URL('../../../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
@@ -255,6 +256,72 @@ test('102 判重按冻结 VID 和业务线认领，只交接持久行的关键�
   assert.ok(report.criteria.outputs_0.includes('author'));
   assert.doesNotMatch(dedup.failure.empty_ok.join(' '), /no_cards|词单/);
   assert.doesNotMatch(dedup.preconditions.join(' '), /source_run:null|producer_descriptor/);
+});
+
+test('102 判重使用 101 同一通用短链解析器，从真实跳转验 VID', async () => {
+  const workflow = 'douyin_video_processing';
+  const {profile} = JSON.parse(read(documents[workflow].runtime.profile_ref.path));
+  const {profile: discovery} = JSON.parse(read(documents.douyin_video_discovery.runtime.profile_ref.path));
+  const registration = profile.registered_activity;
+  const expectedPolicy = discovery.registered_activity.link_policies.collect_videos;
+  assert.deepEqual(registration.link_policies?.dedup, expectedPolicy);
+  assert.deepEqual(Object.keys(registration.link_policies), ['dedup']);
+  assert.equal(registration.capabilities.link_resolve, discovery.registered_activity.capabilities.link_resolve);
+  for (const [activity, spec] of Object.entries(profile.skill_runtime.activities)) {
+    assert.equal(spec.capability_kinds.includes('link_resolve'), activity === 'dedup', activity);
+  }
+  const short = 'https://v.douyin.com/SelfCopiedVideo/';
+  const videoId = '7710000000000000001';
+  const resolved = 'https://www.iesdouyin.com/share/video/' + videoId + '/';
+  const requests = [];
+  const binding = {link_policies:registration.link_policies, deadline_ms:Date.now()+60000};
+  let destination = resolved;
+  const invoke = createLinkResolutionTool({fetchHead:async (url, options) => {
+    requests.push(url.href);
+    assert.equal(options.method, 'HEAD');
+    assert.equal(options.redirect, 'manual');
+    return new Response(null, {status:302,headers:{location:destination}});
+  }});
+  const request = {kind:'link_resolve', activityKey:'dedup', binding, args:[short]};
+  assert.deepEqual(await invoke(request), {input_url:short,resolved_url:resolved,hops:[resolved]});
+  assert.deepEqual(requests, [short]);
+  await assert.rejects(invoke({...request, activityKey:'qualification'}), /link_grant/);
+  await assert.rejects(invoke({...request, args:[short,'fabricated']}), /link_scope/);
+  await assert.rejects(invoke({...request, args:['https://example.com/irrelevant/']}), /link_host/);
+  assert.deepEqual(requests, [short]);
+  destination = 'https://example.com/share/video/' + videoId;
+  await assert.rejects(invoke(request), /link_host/);
+  assert.deepEqual(requests, [short,short]);
+});
+
+test('102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
+  const {contract} = JSON.parse(read(documents.douyin_video_processing.runtime.profile_ref.path));
+  const dedup = contract.activities.find(slot => slot.key === 'dedup').acceptance.document;
+  const {files, facts, criteria} = dedup.delivery.report;
+  for (const field of ['/state','/binding_sha256','/response/exit_code','/response/stdout_sha256',
+    '/response/output/result/video_id','/response/output/result/line_key',
+    '/response/output/result/discovery_metrics/run_id','/response/output/result/discovery_metrics/digest',
+    '/response/output/result/discovery_metrics/evidence/sha256']) {
+    assert.ok(files.upstream.fields?.includes(field), field);
+  }
+  assert.equal(facts.source_task.operation, 'run.identity');
+  assert.equal(facts.actions.operation, 'host.receipts');
+  assert.equal(facts.persisted.operation, 'pg.rows');
+  assert.match(dedup.inputs[0].source, /终态 record_read 原回执/);
+  assert.match(dedup.preconditions[1], /record_read.*run.identity.*host.receipts.*独立 PG/);
+  assert.match(dedup.preconditions[1], /缺失或不一致保持未决/);
+  for (const field of ['/response/output/result/input_url','/response/output/result/resolved_url',
+    '/response/output/result/hops']) {
+    assert.ok(files.link.fields?.includes(field), field);
+  }
+  for (const role of ['video_detail','detail_return','share_panel','copy_confirmed','paste_before','paste_after']) {
+    assert.equal(files[role].role, role);
+    assert.ok(criteria.postconditions_1.includes(role), role);
+  }
+  const identity = dedup.postconditions.find(row => row.probe === 'dedup_own_filter_verified').asserts;
+  assert.match(identity, /不提交.*空.*聚焦.*输入框/);
+  assert.match(identity, /复制确认.*粘贴/);
+  assert.match(identity, /跳转.*冻结 VID.*不一致.*未决/);
 });
 
 for (const [index, name] of names.entries()) {
