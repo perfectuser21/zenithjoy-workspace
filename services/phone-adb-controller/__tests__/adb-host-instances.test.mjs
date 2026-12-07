@@ -390,6 +390,32 @@ with tempfile.TemporaryDirectory() as d:
  rejected(lambda:i.authorize_epoch(p,'wrong',str(run),verifier),'EPOCH_AUTHORITY')
  wrong=lambda a,**k:subprocess.CompletedProcess(a,0,json.dumps({**answer,'task_id':RUN}),'')
  rejected(lambda:i.authorize_epoch(p,'hardware',str(run),wrong),'EPOCH_AUTHORITY')
+
+ # The recovery proof must cross the same fixed Python/Node boundary with the
+ # real flock descriptor, and unauthorized handles must not spawn the verifier.
+ from types import SimpleNamespace
+ i.pwd.getpwuid=lambda *_:SimpleNamespace(pw_dir=str(r))
+ lock_root=r/'.local/share/zenithjoy/phone-locks';lock_root.mkdir(parents=True,mode=0o700)
+ guard=lock_root/'hardware.guard'
+ fd=os.open(guard,os.O_RDWR|os.O_CREAT,0o600)
+ os.environ['DOUYIN_LOCK_GUARD_FD']=str(fd)
+ i.fcntl.flock(fd,i.fcntl.LOCK_EX|i.fcntl.LOCK_NB)
+ def recovery_verifier(args,**kwargs):
+  assert kwargs['pass_fds']==(fd,) and kwargs['env']['ZJ_REGISTERED_PREFLIGHT_FD']==str(fd)
+  assert 0<int(kwargs['env']['ZJ_REGISTERED_PREFLIGHT_DEADLINE_MS'])-int(time.time()*1000)<=45000
+  return verifier(args,**kwargs)
+ assert i.authorize_epoch(p,'hardware',str(run),recovery_verifier,registered_preflight=True)==answer
+ def recovery_timeout(args,**kwargs):
+  raise subprocess.TimeoutExpired(args,kwargs['timeout'])
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),recovery_timeout,registered_preflight=True),
+          'ADB_INSTANCE_VERIFIER_TIMEOUT')
+ foreign_fd=os.open(guard,os.O_RDWR)
+ os.environ['DOUYIN_LOCK_GUARD_FD']=str(foreign_fd)
+ def no_verifier(*args,**kwargs): raise AssertionError('no verifier for wrong guard')
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),no_verifier,registered_preflight=True),
+          'ADB_INSTANCE_VERIFIER_EPOCH_LOCAL_HANDOFF')
+ os.close(foreign_fd);os.close(fd);os.environ.pop('DOUYIN_LOCK_GUARD_FD')
+
  frozen['files']={};save()
  rejected(lambda:i.authorize_epoch(p,'hardware',str(run),verifier),'CREDENTIAL_REQUIRED')
 `));

@@ -5166,7 +5166,7 @@ else:
 if [[ "$command" == checker-native-readback ]]; then
   [[ "$#" == 1 && -z "$LOCK_OWNER" && "${DOUYIN_CHECKER_NATIVE_READBACK:-}" == 1 \
     && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" ]] || die 'checker native readback requires managed authority'
-  native_device_readback checker
+  DOUYIN_REGISTERED_PREFLIGHT_RECOVERY=0 native_device_readback checker
   exit 0
 fi
 
@@ -5175,7 +5175,7 @@ fi
 if [[ "$command" == preflight && "${DOUYIN_REGISTERED_GUARD:-}" == 1 && -n "${WFR_RUN_DIR:-}" ]]; then
   [[ "$#" == 1 && "$WFR_RUN_DIR" == /* && "$LOCK_OWNER" == "registered-${WFR_RUN_DIR:t}" \
     && "${ZJ_ADB_HOST_CONFIG:-}" == /* ]] || die 'registered preflight requires scoped epoch and exact lock owner'
-  native_device_readback registered
+  DOUYIN_REGISTERED_PREFLIGHT_RECOVERY=1 native_device_readback registered
   exit 0
 fi
 

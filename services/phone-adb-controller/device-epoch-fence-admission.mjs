@@ -1,53 +1,20 @@
 // 新schema2每个phone IO的唯一fresh fence准入；不继承maintenance中央owner。
 import {join,dirname,resolve,basename} from 'node:path';import {userInfo} from 'node:os';import {fileURLToPath} from 'node:url';
-import {lstatSync,readdirSync,realpathSync,mkdirSync,constants,openSync,fstatSync,readFileSync,writeSync,fsyncSync,closeSync} from 'node:fs';import {randomUUID,createHash} from 'node:crypto';import {execFileSync,spawnSync} from 'node:child_process';
+import {lstatSync,readdirSync,realpathSync,mkdirSync,renameSync} from 'node:fs';import {randomUUID,createHash} from 'node:crypto';import {execFileSync,spawnSync} from 'node:child_process';
 import {readBrain,reviewSource,registeredEpochBrainReader} from './device-epoch-fence-review.mjs';
-import {admissionFailure,epochErrorCode,projectEpochDiagnostic} from './epoch-admission-diagnostic.mjs';
+import {admissionFailure,preserveVerifierDiagnostic} from './epoch-admission-diagnostic.mjs';
 import {bytes,recordBytes,readPrivatePolicy,validateEpochRecord,freezeFenceReference,epochTransportSerial,isYueshengCleanEpoch,readYueshengEpochCompletion,isCloudExistingEpoch,readCloudExistingEpochCompletion,yueshengRetiredEndpoint} from './device-epoch-fence-reference.mjs';
 export {freezeFenceReference};
 import {readFrozen,digest,canonical,validateAgentInput} from './runtime-definition.mjs';
 import {publicDomainTaskProjectionMatches,readPublicCodePreflightLock} from './public-domain-authority.mjs';
 import {standaloneIdentityProjection,standaloneScope,standaloneTaskProjectionMatches,standaloneExecutionContextProjection,standaloneExecutionContextMatches,readStandaloneHostProof,standaloneHostProofPaths,standaloneLocalLockQuarantined} from './standalone-skill-authority.mjs';
 import {epochSourceCompatibilityReference,epochCompatibilityRecordScope,verifyEpochSourceCompatibility,compatibilityReviewProjection,isCloudEpochSourceCompatibility,verifyCloudEpochSuccessorDeployment,verifyCloudEpochSuccessorProjection} from './epoch-source-compatibility.mjs';
-import {hostOperation,parseDeviceInventory,readDaemonBindingFromHelper} from './device-epoch-fence-transport.mjs';
+import {hostOperation,parseDeviceInventory,readDaemonBindingFromHelper,recoverRegisteredPreflightRoute,verifyRegisteredPreflightGuard,registeredPreflightEnvironment} from './device-epoch-fence-transport.mjs';
 import {runDiagnostic,readDiagnosticProof} from './device-epoch-fence-diagnostics.mjs';
 import {openFastAdbDaemonObservation} from './fast-adb-daemon-observation.mjs';
 import {privateDirectory,registeredHostBinding,readRegisteredHostProof} from './device-epoch-fence-files.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,sha=b=>createHash('sha256').update(b).digest('hex');
 const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});},same=(a,b)=>canonical(a)===canonical(b),phone=f=>f.discovery_phone_scope??f.collection_phone_scope??f.outreach_phone_scope,identity=f=>f.standalone_skill??f.public_domain??f.foundation_worker;
-function preserveVerifierDiagnostic(runDir,frozen,error){
- const descriptors=[];
- try{
-  const privateDirectory=path=>{
-   need(resolve(path)===path&&realpathSync(path)===path,'EPOCH_DIAGNOSTIC_PATH');
-   for(let p=path;;p=dirname(p)){need(!lstatSync(p).isSymbolicLink(),'EPOCH_DIAGNOSTIC_PATH');if(dirname(p)===p)break;}
-   const fd=openSync(path,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);descriptors.push(fd);
-   const s=fstatSync(fd),actual=lstatSync(path);need(s.isDirectory()&&s.uid===process.getuid()&&(s.mode&0o777)===0o700&&s.dev===actual.dev&&s.ino===actual.ino,'EPOCH_DIAGNOSTIC_DIRECTORY');return fd;
-  };
-  let directoryFd=privateDirectory(runDir);
-  const path=join(runDir,'run-definition.json'),fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);descriptors.push(fd);
-  const s=fstatSync(fd);need(s.isFile()&&s.uid===process.getuid()&&s.nlink===1&&(s.mode&0o777)===0o600&&s.size<=4*1024*1024,'EPOCH_DIAGNOSTIC_FROZEN');
-  const value=JSON.parse(readFileSync(fd,'utf8')),after=fstatSync(fd),named=lstatSync(path),{snapshot_sha256,...body}=value,p=identity(value),source=value.deployment?.source_commit;
-  const foundation=p===value.foundation_worker&&p?.protocol==='commander-foundation-v1'&&basename(runDir)===p.run_id;
-  need(s.dev===named.dev&&s.ino===named.ino&&s.size===after.size&&s.mtimeMs===after.mtimeMs&&s.ctimeMs===after.ctimeMs
-   &&same(value,frozen)&&digest(body)===snapshot_sha256&&/^[a-f0-9]{64}$/.test(snapshot_sha256||'')&&uuid.test(p?.run_id||'')&&uuid.test(p?.task_id||'')
-   &&(foundation||['workflow-domain/v1','codex-exec-v1'].includes(p.protocol))&&/^[a-f0-9]{40}$/.test(source||'')&&phone(value)?.source_commit===source,'EPOCH_DIAGNOSTIC_BINDING');
-  const proof={protocol:'epoch-verifier-diagnostic/v1',producer:'node',attempt_id:randomUUID(),observed_at:new Date().toISOString(),pid:process.pid,
-   run_id:p.run_id,task_id:p.task_id,source_commit:source,snapshot_sha256,finite_error_code:epochErrorCode(error)??null,
-   epoch_diagnostic:projectEpochDiagnostic(error)??projectEpochDiagnostic(admissionFailure(error,'unknown'))};
-  const raw=Buffer.from(JSON.stringify(proof)+'\n');need(raw.length<=4096,'EPOCH_DIAGNOSTIC_LIMIT');
-  let directory=runDir;
-  for(const name of ['epoch-fence-admission','diagnostics']){const next=join(directory,name);try{mkdirSync(next,{mode:0o700});fsyncSync(directoryFd);}catch(e){if(e.code!=='EEXIST')throw e;}directoryFd=privateDirectory(next);directory=next;}
-  const names=readdirSync(directory);need(names.every(n=>/^(?:[0-2][0-9]|3[01])\.json$/.test(n)),'EPOCH_DIAGNOSTIC_QUOTA');
-  for(let slot=0;slot<32;slot++){
-   let out;try{out=openSync(join(directory,String(slot).padStart(2,'0')+'.json'),constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);}catch(e){if(e.code==='EEXIST')continue;throw e;}descriptors.push(out);
-   const info=fstatSync(out);need(info.isFile()&&info.nlink===1&&info.uid===process.getuid()&&(info.mode&0o777)===0o600,'EPOCH_DIAGNOSTIC_FILE');
-   let offset=0;while(offset<raw.length){const count=writeSync(out,raw,offset,raw.length-offset);need(count>0,'EPOCH_DIAGNOSTIC_WRITE');offset+=count;}
-   fsyncSync(out);fsyncSync(directoryFd);break;
-  }
- }catch{}
- finally{for(const fd of descriptors.reverse())try{closeSync(fd);}catch{}}
-}
 export function readBoundAdbDaemon(expected,{run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',env:{PATH:'/usr/bin:/bin:/usr/sbin',LANG:'C',LC_ALL:'C',TZ:'UTC'},timeout:3000,stdio:['ignore','pipe','pipe']}),readBytes=bytes}={}){
  const port=expected?.endpoint?.match(/^tcp:127\.0\.0\.1:([1-9]\d{0,4})$/)?.[1];need(port&&Number.isSafeInteger(expected.pid)&&expected.pid>0&&expected.uid===process.getuid(),'EPOCH_DAEMON_SCOPE');
  // expected PID是record固定事实，不每frame扫描全系统listener；PID复用/被别PID占port均拒。
@@ -160,7 +127,7 @@ function foundationTaskMatches(task, identity, binding, tag) {
     &&expected[key]===(key==='runtime_snapshot_sha256'?binding.payload?.[key]:binding[key]));
 }
 
-export function verifyEpochFacts(f){
+function verifyEpochAuthority(f){
  const {record:r,frozen,task,binding:b,links,taskRun,central:c}=f,spec=phone(frozen),p=frozen.foundation_worker??identity(frozen);validateEpochRecord(r,epochCompatibilityRecordScope(frozen));
  const standalone=frozen.standalone_skill!==undefined,scope=standalone?standaloneScope(frozen):null;
  const foundation=frozen.foundation_worker!==undefined;
@@ -184,9 +151,7 @@ export function verifyEpochFacts(f){
  const clean=isYueshengCleanEpoch(r),transportSerial=epochTransportSerial(r.resource);
  const oldMatches=same(f.oldDaemon,r.old_route)||(clean&&retiredYueshengObservation(f.oldDaemon,r.old_route));
  need(oldMatches&&same(f.newDaemon,r.new_route)&&Array.isArray(f.oldInventory)
-  &&!f.oldInventory.some(d=>d.serial===spec.serial||d.serial===transportSerial)
-  &&f.newInventory?.length===1&&f.newInventory[0].serial===transportSerial&&f.newInventory[0].state==='device','EPOCH_LIVE_ROUTES');
- if(r.resource.adb_serial!==undefined)need(f.newHardwareSerial===spec.serial,'EPOCH_DEVICE_IDENTITY');
+  &&!f.oldInventory.some(d=>d.serial===spec.serial||d.serial===transportSerial),'EPOCH_LIVE_ROUTES');
  const sourceCompatibility=frozen.epoch_source_compatibility;
  const sourceMatches=foundation&&p.verifier_release?
   foundationVerifierMatches(p,f.source,spec,f.verifierRelease,f.verifierReleaseGate):
@@ -210,7 +175,6 @@ export function verifyEpochFacts(f){
    else verifyCloudEpochSuccessorDeployment(frozen,f.compatibilityRelease);
   }else need(/^[a-f0-9]{64}$/.test(frozen.release?.manifest_sha256??'')&&f.cloudCompletion.manifest_sha256===frozen.release.manifest_sha256
    &&migration.release_id===frozen.release?.id&&migration.observation_id===frozen.deployment.observation_id,'EPOCH_CLOUD_AUTHORITY');
-  need(f.cloudHardwareSerialSha256===migration.hardware_serial_sha256&&f.cloudBootIdSha256===migration.boot_id_sha256,'EPOCH_DEVICE_IDENTITY');
  }else if(clean){
   const originalReleaseMatches = r.migration.release_id === frozen.release?.id
     && r.migration.observation_id === frozen.deployment.observation_id;
@@ -228,6 +192,15 @@ export function verifyEpochFacts(f){
  need((!foundation||(f.foundationHost?.task_id===p.task_id&&f.foundationHost?.run_id===p.run_id))
   &&typeof owner==='string'&&f.activeOwner===owner+'\n'&&f.activeQuarantined===false,'EPOCH_LOCAL_HANDOFF');
  return {protocol:'device-epoch-fence-admission/v1',authorized:true,epoch_id:r.epoch_id,task_id:p.task_id,run_id:p.run_id,source_commit:f.source.commit,instance_id:r.new_route.instance_id,endpoint:r.new_route.endpoint,serial:spec.serial,...(r.resource.adb_serial===undefined?{}:{adb_serial:transportSerial}),old_route_absent:true,original_execution_stopped:false,android_internal:'not_attested'};
+}
+
+export function verifyEpochFacts(f){
+ const proof=verifyEpochAuthority(f),r=f.record,transportSerial=epochTransportSerial(r.resource);
+ need(f.newInventory?.length===1&&f.newInventory[0].serial===transportSerial&&f.newInventory[0].state==='device','EPOCH_LIVE_ROUTES');
+ if(r.resource.adb_serial!==undefined)need(f.newHardwareSerial===proof.serial,'EPOCH_DEVICE_IDENTITY');
+ if(isCloudExistingEpoch(r))need(f.cloudHardwareSerialSha256===r.cloud_migration.hardware_serial_sha256
+  &&f.cloudBootIdSha256===r.cloud_migration.boot_id_sha256,'EPOCH_DEVICE_IDENTITY');
+ return proof;
 }
 
 export async function readCloud101BusinessFacts({frozen,record,readBudget,read=readBrain}){
@@ -318,9 +291,9 @@ export async function readPairedEpochFacts(readOld,readNew){
  return observations.map(result=>result.value);
 }
 
-export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includeCurrentAuthority=false}={}){
+export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includeCurrentAuthority=false,registeredPreflightFd}={}){
  let stage='scope';
- let daemonObservation;
+ let daemonObservation,recovering=false;
  try{
  const spec=phone(frozen);if(spec?.policy?.schema_version===1)return {applicable:false};need(spec?.policy?.schema_version===2&&root===here&&realpathSync(root)===root&&typeof env?.WFR_RUN_DIR==='string'&&resolve(env.WFR_RUN_DIR)===env.WFR_RUN_DIR,'EPOCH_ADMISSION_SCOPE');
  stage='frozen';const current=readFrozen(env.WFR_RUN_DIR);need(same(current,frozen),'EPOCH_FROZEN_DRIFT');stage='record';const ref=spec.policy_binding?.epoch_fence;need(ref?.protocol==='device-epoch-fence-reference/v1'&&uuid.test(ref.epoch_id||'')&&ref.path===join(userInfo().homedir,'.local/share/zenithjoy/device-epoch-fences',spec.serial,ref.epoch_id+'.json'),'EPOCH_FROZEN_REFERENCE');const raw=recordBytes(ref.path);need(sha(raw)===ref.sha256,'EPOCH_RECORD_DIGEST');const record=validateEpochRecord(JSON.parse(raw),epochCompatibilityRecordScope(frozen));need(record.epoch_id===ref.epoch_id,'EPOCH_REFERENCE_ID');
@@ -336,6 +309,7 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  const readFoundationHost=frozen.foundation_worker?
   ()=>readFoundationHostProof({runDirectory:env.WFR_RUN_DIR,identity:p,spec,files:frozen.files,onRegisteredBrainFile}):null;
  const foundationHost=readFoundationHost?.();
+ if(registeredPreflightFd!==undefined)need(clean&&foundationHost&&hasRegisteredHost(frozen.files)&&readBudget,'EPOCH_ADMISSION_SCOPE');
  const compatibilityRef=epochSourceCompatibilityReference(frozen);
  const transportSerial=epochTransportSerial(record.resource);
  const cloudSuccessor=isCloudEpochSourceCompatibility(compatibilityRef);
@@ -401,19 +375,50 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  }
  const activeLock=join(userInfo().homedir,'.local/share/zenithjoy/phone-locks',spec.serial+'.lock');
  stage='evidence_root';const evidenceRoot=join(env.WFR_RUN_DIR,'epoch-fence-admission');try{mkdirSync(evidenceRoot,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}const rs=lstatSync(evidenceRoot);need(rs.isDirectory()&&!rs.isSymbolicLink()&&realpathSync(evidenceRoot)===evidenceRoot&&(rs.mode&0o777)===0o700&&rs.uid===process.getuid(),'EPOCH_EVIDENCE_ROOT');const directory=join(evidenceRoot,randomUUID());mkdirSync(directory,{mode:0o700});
- async function inventory(route,label){const out=join(directory,label);mkdirSync(out,{mode:0o700});const scope={endpoint:route.endpoint,serial:spec.serial};const result=await hostOperation({operation:'inventory',scope,directory:out,readAuthority:async()=>{await readDaemon(route);return {scope,authorized_action:'inventory',lease_until:initial.central.expires_at};}});need(result.wire_complete,'EPOCH_HOST_INVENTORY');return parseDeviceInventory(result.response);}
- let oldInventory,newInventory;
+ async function inventory(route,label,rawResult=false){const out=join(directory,label);mkdirSync(out,{mode:0o700});const scope={endpoint:route.endpoint,serial:spec.serial};const result=await hostOperation({operation:'inventory',scope,directory:out,deadlineMs:readBudget?.deadlineMs,readAuthority:async()=>{await readDaemon(route);return {scope,authorized_action:'inventory',lease_until:initial.central.expires_at};}});need(result.wire_complete,'EPOCH_HOST_INVENTORY');return rawResult?result:parseDeviceInventory(result.response);}
+ let oldInventory,newInventory,readOldInventory,beforeRecovery;
  if(clean){
   stage='route_inventory_pair';
-  const readOldInventory=async()=>{
-   if(!retiredYueshengObservation(oldDaemon,record.old_route))return inventory(record.old_route,'old');
+  readOldInventory=async(label='old')=>{
+   if(!retiredYueshengObservation(oldDaemon,record.old_route))return inventory(record.old_route,label);
    need(retiredYueshengObservation(await readDaemon(record.old_route),record.old_route),'EPOCH_LIVE_ROUTES');
    return [];
   };
-  [oldInventory,newInventory]=await readPairedEpochFacts(readOldInventory,()=>inventory(record.new_route,'new'));
+  [oldInventory,newInventory]=await readPairedEpochFacts(readOldInventory,async()=>{
+   if(registeredPreflightFd===undefined)return inventory(record.new_route,'new');
+   beforeRecovery=await inventory(record.new_route,'before-recovery',true);
+   return parseDeviceInventory(beforeRecovery.response);
+  });
  }else{
   stage='new_inventory';newInventory=await inventory(record.new_route,'new');
   stage='old_inventory';oldInventory=await inventory(record.old_route,'old');
+ }
+ if(registeredPreflightFd!==undefined){
+  if(newInventory.length===0){
+   stage='registered_preflight_recovery';
+   const scope={endpoint:record.new_route.endpoint,serial:transportSerial};
+   await recoverRegisteredPreflightRoute({runDirectory:env.WFR_RUN_DIR,scope,deadlineMs:readBudget.deadlineMs,emptyInventory:beforeRecovery,readAuthority:async()=>{
+    verifyRegisteredPreflightGuard(registeredPreflightFd,activeLock);
+    need(same(current,readFrozen(env.WFR_RUN_DIR))&&same(foundationHost,readFoundationHost())
+     &&sha(recordBytes(ref.path))===ref.sha256&&sha(readPrivatePolicy(spec.policy_binding.policy_path))===sha(policyRaw)
+     &&readYueshengEpochCompletion(record)===cleanCompletionSha256,'EPOCH_ADMISSION_DRIFT');
+    const fresh=await readBusiness();
+    need(same(businessAuthorityProjection(initial),businessAuthorityProjection(fresh))
+     &&fresh.central.lease_version===initial.central.lease_version,'EPOCH_BUSINESS_DRIFT');
+    const latestOld=await readOldInventory('old-recovery-'+randomUUID());
+    const [latestOldDaemon,latestNewDaemon]=await readPairedEpochFacts(()=>readDaemon(record.old_route),()=>readDaemon(record.new_route));
+    const local=readEpochLocalHandoff({runDirectory:env.WFR_RUN_DIR,lockPath:activeLock,frozen,record,foundationHost});
+    verifyEpochAuthority({record,recordSha256:sha(raw),frozen,...fresh,oldDaemon:latestOldDaemon,newDaemon:latestNewDaemon,
+     oldInventory:latestOld,policySha256:sha(policyRaw),source,foundationHost,cleanCompletionSha256,...local});
+    return fresh.central.expires_at;
+   }});
+   recovering=true;
+   newInventory=await inventory(record.new_route,'new');
+  }else{
+   // A route can return between the Python probe and the verifier's fresh read.
+   // Always leave the original observation format for the registered preflight.
+   renameSync(join(directory,'before-recovery'),join(directory,'new'));
+  }
  }
  let newHardwareSerial,cloudHardwareSerialSha256,cloudBootIdSha256;
  if(record.resource.adb_serial!==undefined||cloud){
@@ -430,6 +435,8 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
    }});
   };
   newHardwareSerial=await readDeviceIdentity('hardware_serial','hardware-serial');
+  // A mismatched device is refused before SDK reads; this scope is clean Android 14.
+  if(recovering)need(newHardwareSerial===spec.serial&&(await readDeviceIdentity('sdk','sdk'))==='34','EPOCH_DEVICE_IDENTITY');
   if(cloud){
    const hardwareSerial=newHardwareSerial.trim(),bootId=(await readDeviceIdentity('boot_id','boot-id')).trim();
    need(/^[A-Za-z0-9_.:-]{1,256}$/.test(hardwareSerial)&&uuid.test(bootId),'EPOCH_DEVICE_IDENTITY');
@@ -461,7 +468,7 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  if(readBudget!==undefined)need(Number.isSafeInteger(readBudget.deadlineMs)&&Date.now()<readBudget.deadlineMs,'EPOCH_ADMISSION_DEADLINE');
  if(cloudSuccessor&&includeCurrentAuthority)return {...proof,currentAuthority:{task:fresh.task,central:fresh.central}};
  return proof;
- }catch(error){throw admissionFailure(error,stage);}
+ }catch(error){throw admissionFailure(recovering?Object.assign(Error('EPOCH_PREFLIGHT_RECOVERY_FAILED'),{code:'EPOCH_PREFLIGHT_RECOVERY_FAILED'}):error,stage);}
  finally{if(daemonObservation)await daemonObservation.close(false);}
 }
 export async function main(args){
@@ -484,8 +491,10 @@ export async function main(args){
    need(Number.isSafeInteger(deadlineMs)&&deadlineMs>now&&deadlineMs<=phaseDeadline&&deadlineMs<=now+45000,'EPOCH_ADMISSION_DEADLINE');
    readBudget={deadlineMs};
   }
-  const result=await canAuthorizeNativeFrame({root:here,frozen,readBudget,env:{WFR_RUN_DIR:runDir,WF_BRAIN_TASK_ID:identity(frozen)?.task_id,WFR_RUN_ID:identity(frozen)?.run_id,SERIAL:spec?.serial}});
+  const preflight=registeredPreflightEnvironment(process.env);
+  if(preflight){need(!standalone&&hasRegisteredHost(frozen.files),'EPOCH_ADMISSION_SCOPE');readBudget=preflight.readBudget;}
+  const result=await canAuthorizeNativeFrame({root:here,frozen,readBudget,registeredPreflightFd:preflight?.fd,env:{WFR_RUN_DIR:runDir,WF_BRAIN_TASK_ID:identity(frozen)?.task_id,WFR_RUN_ID:identity(frozen)?.run_id,SERIAL:spec?.serial}});
   need(result.authorized===true,'EPOCH_CLI_NOT_APPLICABLE');return result;
  }
- catch(error){if(frozen)preserveVerifierDiagnostic(runDir,frozen,error);throw error;}
+ catch(error){if(frozen)preserveVerifierDiagnostic(runDir,frozen,error,{identity,phone});throw error;}
 }
