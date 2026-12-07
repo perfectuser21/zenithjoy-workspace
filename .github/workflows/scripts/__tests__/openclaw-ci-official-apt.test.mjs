@@ -13,7 +13,7 @@ function invoke(t,{fail='',drift=false,untrusted=false,badPlan=false,badKey=fals
  const bin=join(top,'bin'),tmp=join(top,'tmp'),src=join(top,'ubuntu.sources'),mirrors=join(top,'apt-mirrors.txt'),trace=join(top,'trace');mkdirSync(bin);mkdirSync(tmp);
  writeFileSync(src,sourceText??(actualSource?readFileSync(new URL('./fixtures/ubuntu24-20261012.334.sources',import.meta.url),'utf8'):badKey?source.replaceAll('/usr/share/keyrings/ubuntu-archive-keyring.gpg','/tmp/unknown.gpg'):untrusted?source.replace('mirror+file:/etc/apt/apt-mirrors.txt','https://evil.example/ubuntu/'):source));writeFileSync(mirrors,primaryMirror+'\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\n');
  const before=readFileSync(src,'utf8');
- writeFileSync(join(bin,'sudo'),'#!/bin/sh\nexec "$@"\n',{mode:0o755});
+ writeFileSync(join(bin,'sudo'),'#!/bin/sh\nif [ "$1" = -u ]; then [ "$2" = _apt ]; exit; fi\nexec "$@"\n',{mode:0o755});
  writeFileSync(join(bin,'apt-get'),`#!/bin/sh
 printf 'apt %s\\n' "$*" >> "$APT_TEST_TRACE"
 isolated=cached; sources=''
@@ -98,12 +98,22 @@ test('runner来源仍需Ubuntu签名，缺失或未知信任均不得刷新与�
  }
 });
 
-test('已验证两份 fresh 签名索引和每个候选 DEB 的 SHA256 后由 runner 地区源安装',t=>{
+test('独立签名索引和 DEB 摘要一致后，从已核验的地区对照源安装',t=>{
  const r=invoke(t,{regional:true});assert.equal(r.status,0,r.stderr);
  assert.match(r.log,/us-east-1\.ec2\.archive\.ubuntu\.com/);
  assert.match(r.stdout,/PREFLIGHT_APT_PACKAGE_HASHES identical packages=3/);
- assert.match(r.log,/apt [^\n]*original\.sources[^\n]* install -y/);
- assert.match(r.log,/Acquire::Languages=none/);
+ const installs=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' install -y '));
+ assert.equal(installs.length,1);
+ assert.match(installs[0],/\/ubuntu\.sources.* --no-remove install -y /);
+ assert.match(installs[0],/Acquire::Languages=none/);
+});
+test('runner 只安装必要依赖时，两边计划和对照源实际安装均使用 no-install-recommends',t=>{
+ const r=invoke(t,{regional:true,runnerSources:true});assert.equal(r.status,0,r.stderr);
+ const plans=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' --simulate ') && line.includes('/openclaw-apt.'));
+ assert.equal(plans.length,2);
+ assert.ok(plans.every(line=>line.includes('--no-install-recommends')));
+ assert.match(r.stdout,/PREFLIGHT_APT_PACKAGE_HASHES identical packages=3/);
+ assert.match(r.log,/apt [^\n]*\/ubuntu\.sources[^\n]*--no-install-recommends[^\n]* --no-remove install -y /);
 });
 for(const options of [{hashDrift:true},{missingHash:true}])test('相同包版本但哈希不同或缺失必须终止 '+Object.keys(options)[0],t=>{
  const r=invoke(t,{regional:true,...options});assert.notEqual(r.status,0);assert.match(r.stderr,/APT_PACKAGE_HASH/);assert.doesNotMatch(r.log,/INSTALLED/);

@@ -76,7 +76,7 @@ PY
 opts=(-o DPkg::Lock::Timeout=20 -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
 isolated=(-o "Dir::Etc::sourcelist=$work/ubuntu.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/lists")
 original_isolated=(-o "Dir::Etc::sourcelist=$work/original.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/original-lists")
-# Use the runner's regional mirror preferences for both signed metadata and packages.
+# Compare signed metadata before downloading from the regional peer.
 if "$regional"; then
   opts+=(-o Acquire::Languages=none -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false)
 fi
@@ -85,10 +85,13 @@ if "$runner_sources"; then
     echo 'APT_SANDBOX_PATH_INACCESSIBLE' >&2
     exit 1
   fi
-  stage original-index sudo env LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" -o APT::Update::Error-Mode=any update
-  stage original-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" --no-remove --no-install-recommends install -y "$@"
-  echo 'PREFLIGHT_APT_DONE'
-  exit 0
+  if ! "$regional"; then
+    stage original-index sudo env LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" -o APT::Update::Error-Mode=any update
+    stage original-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" --no-remove --no-install-recommends install -y "$@"
+    echo 'PREFLIGHT_APT_DONE'
+    exit 0
+  fi
+  opts+=(--no-install-recommends)
 fi
 echo 'PREFLIGHT_APT_CONFIG selected-official-sources'
 /bin/cat "$work/ubuntu.sources"
@@ -136,7 +139,7 @@ if "$regional"; then
     done
     python3 "$(dirname "$0")/verify-apt-package-hashes.py" "$work/packages" "$work/original.packages" "$work/official.packages"
   fi
-  stage original-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" --no-remove install -y "$@"
+  stage verified-peer-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${isolated[@]}" "${opts[@]}" --no-remove install -y "$@"
 else
   stage official-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${isolated[@]}" "${opts[@]}" install -y "$@"
 fi
