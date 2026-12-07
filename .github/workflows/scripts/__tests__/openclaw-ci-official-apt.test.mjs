@@ -13,7 +13,7 @@ function invoke(t,{fail='',drift=false,untrusted=false,badPlan=false,badKey=fals
  const bin=join(top,'bin'),tmp=join(top,'tmp'),src=join(top,'ubuntu.sources'),mirrors=join(top,'apt-mirrors.txt'),trace=join(top,'trace');mkdirSync(bin);mkdirSync(tmp);
  writeFileSync(src,sourceText??(actualSource?readFileSync(new URL('./fixtures/ubuntu24-20261012.334.sources',import.meta.url),'utf8'):badKey?source.replaceAll('/usr/share/keyrings/ubuntu-archive-keyring.gpg','/tmp/unknown.gpg'):untrusted?source.replace('mirror+file:/etc/apt/apt-mirrors.txt','https://evil.example/ubuntu/'):source));writeFileSync(mirrors,primaryMirror+'\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\n');
  const before=readFileSync(src,'utf8');
- writeFileSync(join(bin,'sudo'),'#!/bin/sh\nif [ "$1" = -u ]; then [ "$2" = _apt ]; exit; fi\nexec "$@"\n',{mode:0o755});
+ writeFileSync(join(bin,'sudo'),'#!/bin/sh\nif [ "$1" = chown ]; then exit 0; fi\nif [ "$1" = -u ]; then [ "$2" = _apt ] || exit 1; shift 2; [ "$1" != /usr/bin/test ] || exit 0; fi\nexec "$@"\n',{mode:0o755});
  writeFileSync(join(bin,'apt-get'),`#!/bin/sh
 printf 'apt %s\\n' "$*" >> "$APT_TEST_TRACE"
 isolated=cached; sources=''
@@ -27,13 +27,20 @@ case " $* " in
   version=1.0; if [ "$APT_TEST_STALE_CACHE" = 1 ] && [ "$isolated" != cached ]; then version=1.1; fi; [ "$isolated:$APT_TEST_DRIFT" != official:1 ] || version=2.0
   printf 'Inst zsh (%s Ubuntu:24.04/noble [amd64])\\nInst libxml2-utils (2.0 Ubuntu:24.04/noble [amd64])\\nInst ffmpeg (6.1 Ubuntu:24.04/noble [amd64])\\n' "$version";;
  *' update '*) [ "$APT_TEST_FAIL" != update ] || exit 42; [ "$APT_TEST_FAIL" != "$isolated-update" ] || exit 42;;
+ *' download '*)
+  [ "$APT_TEST_FAIL" != download ] || exit 44
+  for arg in "$@"; do case "$arg" in
+   zsh=*|libxml2-utils=*|ffmpeg=*)
+    printf 'signed fixture\\n' > "\${arg%=*}_\${arg#*=}_amd64.deb"
+    if [ "$APT_TEST_FAIL" = tamper ]; then printf 'different\\n' > "\${arg%=*}_\${arg#*=}_amd64.deb"; fi;;
+  esac; done;;
  *' install '*) [ "$APT_TEST_FAIL" != install ] || exit 43; printf 'INSTALLED\\n' >> "$APT_TEST_TRACE";;
  *) exit 99;;
 esac
 `,{mode:0o755});
  writeFileSync(join(bin,'apt-cache'),`#!/bin/sh
 echo "cache $*" >> "$APT_TEST_TRACE"
-hash=$(printf '%064d' 1)
+hash=98f94eb37bcac03f29525ac715a1feae25e65a167b531037d8cb963acc785ed2
 case "$*" in *'/ubuntu.sources'*) [ "$APT_TEST_HASH_DRIFT" != 1 ] || hash=$(printf '%064d' 2);; esac
 for pair in "$@"; do case "$pair" in zsh=*|libxml2-utils=*|ffmpeg=*)
   name=\${pair%%=*}; version=\${pair#*=}; printf 'Package: %s\\nVersion: %s\\nArchitecture: amd64\\nFilename: pool/%s.deb\\n' "$name" "$version" "$name"
@@ -106,6 +113,12 @@ test('独立签名索引和 DEB 摘要一致后，从已核验的地区对照源
  assert.equal(installs.length,1);
  assert.match(installs[0],/\/ubuntu\.sources.* --no-remove install -y /);
  assert.match(installs[0],/Acquire::Languages=none/);
+ const downloads=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' download '));
+ assert.equal(downloads.length,3);
+ assert.ok(downloads.some(line=>line.includes('/original.sources')));
+ assert.ok(downloads.some(line=>line.includes('/ubuntu.sources')));
+ assert.match(r.stdout,/PREFLIGHT_APT_ARCHIVES verified packages=3/);
+ assert.match(installs[0],/ --no-download --no-remove /);
 });
 test('原有 runner-sources 参数保留两边计划、文件摘要与必要依赖安装',t=>{
  const r=invoke(t,{runnerSources:true});assert.equal(r.status,0,r.stderr);
@@ -125,4 +138,12 @@ test('东部 runner 选择不同的固定西部归档作独立对照，近似域
  const unknown=invoke(t,{regional:true,primaryMirror:'https://us-east-1.ec2.archive.ubuntu.com.evil.example/ubuntu/'});
  assert.equal(unknown.status,0,unknown.stderr);assert.match(unknown.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
  assert.doesNotMatch(unknown.log,/URIs: .*evil\.example/);
+});
+
+for(const fail of ['download','tamper'])test('缓存下载失败或字节与已验签摘要不同，禁止安装 '+fail,t=>{
+ const r=invoke(t,{regional:true,fail});
+ assert.notEqual(r.status,0);
+ assert.match(r.stderr,fail==='download'?/APT_ARCHIVE_DOWNLOAD_FAILED/:/APT_ARCHIVE_HASH_MISMATCH/);
+ assert.doesNotMatch(r.log,/INSTALLED/);
+ assert.doesNotMatch(r.stdout,/PREFLIGHT_APT_DONE/);
 });

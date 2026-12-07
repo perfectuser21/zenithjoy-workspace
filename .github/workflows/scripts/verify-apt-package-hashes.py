@@ -1,10 +1,11 @@
 """Compare every downloadable Debian binary selected by the two signed APT indexes."""
 from email.parser import Parser
+from hashlib import sha256
 from pathlib import Path
 import re
 import sys
 
-plan, original, peer = map(Path, sys.argv[1:])
+plan, original, peer, *archive = map(Path, sys.argv[1:])
 def archive_records(path):
     packages = {}
     for paragraph in path.read_text().strip().split('\n\n'):
@@ -29,9 +30,36 @@ def selected(records, spec):
         raise SystemExit('APT_PACKAGE_HASH_MISSING ' + spec)
     return matches
 
+def file_digest(path):
+    digest = sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
 expected, actual = archive_records(original), archive_records(peer)
 specs = plan.read_text().splitlines()
+verified = {}
 for spec in specs:
-    if selected(expected, spec) != selected(actual, spec):
+    matched = selected(expected, spec)
+    if matched != selected(actual, spec):
         raise SystemExit('APT_PACKAGE_HASH_MISMATCH ' + spec)
-print('PREFLIGHT_APT_PACKAGE_HASHES identical packages=' + str(len(specs)))
+    verified.update(matched)
+
+if archive:
+    directory, = archive
+    archives = {
+        f"{name}_{version.replace(':', '%3a')}_{arch}.deb": digest
+        for (name, version, arch), digest in verified.items()
+    }
+    downloaded = {path.name: path for path in directory.glob('*.deb')}
+    if downloaded.keys() != archives.keys():
+        raise SystemExit('APT_ARCHIVE_SET_MISMATCH')
+    for name, path in downloaded.items():
+        if path.is_symlink() or not path.is_file():
+            raise SystemExit('APT_ARCHIVE_FILE_INVALID')
+        if file_digest(path) != archives[name]:
+            raise SystemExit('APT_ARCHIVE_HASH_MISMATCH ' + name)
+    print('PREFLIGHT_APT_ARCHIVES verified packages=' + str(len(downloaded)))
+else:
+    print('PREFLIGHT_APT_PACKAGE_HASHES identical packages=' + str(len(specs)))

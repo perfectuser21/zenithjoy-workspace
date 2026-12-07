@@ -16,7 +16,7 @@ function decoderDependency(ci,installer){
  assert.match(step.run,/timeout 300s bash \.github\/workflows\/scripts\/prepare-openclaw-os-packages\.sh --runner-sources[^\n]*"\$\{missing\[@\]\}"/);
  assert.match(step.run,/ffmpeg -version/);
  assert.match(installer,/opts\+=\(--no-install-recommends\)/);
- assert.match(installer,/stage verified-peer-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "\$\{isolated\[@\]\}" "\$\{opts\[@\]\}" --no-remove install -y "\$@"/);
+ assert.match(installer,/stage verified-peer-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "\$\{isolated\[@\]\}" "\$\{opts\[@\]\}" "\$\{archive_opts\[@\]\}" --no-download --no-remove install -y "\$@"/);
 }
 const ci=readFileSync(path('.github/workflows/ci-l3-code.yml'),'utf8');
 const installer=readFileSync(path('.github/workflows/scripts/prepare-openclaw-os-packages.sh'),'utf8');

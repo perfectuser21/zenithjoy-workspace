@@ -23,7 +23,7 @@ function invoke(t,failed='',present=[],broken='',expired=false){
  validate(workflow);const top=mkdtempSync(join(tmpdir(),'ci-dependency-preflight-'));t.after(()=>rmSync(top,{recursive:true,force:true}));
  const trace=join(top,'trace');
  const put=(name,script)=>writeFileSync(join(top,name),'#!/bin/sh\n'+script+'\n',{mode:0o755});
- put('timeout','printf "timeout %s\\n" "$*" >> "$DEPENDENCY_TRACE"; case "$*" in *"prepare-openclaw-os-packages.sh"*) [ "$DEPENDENCY_EXPIRED" != 1 ] || exit 124;; esac; shift; exec "$@"');put('sudo','if [ "$1" = -u ]; then [ "$2" = _apt ] && [ "$DEPENDENCY_FAILED" != sandbox ]; exit; fi; exec "$@"');
+ put('timeout','printf "timeout %s\\n" "$*" >> "$DEPENDENCY_TRACE"; case "$*" in *"prepare-openclaw-os-packages.sh"*) [ "$DEPENDENCY_EXPIRED" != 1 ] || exit 124;; esac; shift; exec "$@"');put('sudo','if [ "$1" = chown ]; then exit 0; fi; if [ "$1" = -u ]; then [ "$2" = _apt ] && [ "$DEPENDENCY_FAILED" != sandbox ] || exit 1; shift 2; [ "$1" != /usr/bin/test ] || exit 0; fi; exec "$@"');
  put('env','exec /usr/bin/env "$@"');
  put('dirname','exec /usr/bin/dirname "$@"');
  const source=join(top,'ubuntu.sources'),mirrors=join(top,'apt-mirrors.txt');
@@ -35,6 +35,10 @@ function invoke(t,failed='',present=[],broken='',expired=false){
    for pkg in zsh libxml2-utils ffmpeg; do
     case " $* " in *" $pkg "*) printf 'Inst %s (1.0 Ubuntu:24.04/noble [amd64])\\n' "$pkg";; esac
    done
+   exit 0;;
+ esac
+ case " $* " in *' download '*)
+   for arg in "$@"; do case "$arg" in zsh=*|libxml2-utils=*|ffmpeg=*) printf 'signed fixture\\n' > "\${arg%=*}_\${arg#*=}_amd64.deb";; esac; done
    exit 0;;
  esac
  [ "$DEPENDENCY_FAILED" != "$phase" ] || exit 43
@@ -53,7 +57,7 @@ function invoke(t,failed='',present=[],broken='',expired=false){
   case "$arg" in
     zsh=1.0|libxml2-utils=1.0|ffmpeg=1.0)
       name=\${arg%=*}
-      printf 'Package: %s\\nVersion: 1.0\\nArchitecture: amd64\\nFilename: pool/%s.deb\\nSHA256: %064d\\n\\n' "$name" "$name" 1;;
+      printf 'Package: %s\\nVersion: 1.0\\nArchitecture: amd64\\nFilename: pool/%s.deb\\nSHA256: %s\\n\\n' "$name" "$name" 98f94eb37bcac03f29525ac715a1feae25e65a167b531037d8cb963acc785ed2;;
   esac
  done`);
  put('python3','case "$1" in -|*/verify-apt-package-hashes.py) exec /usr/bin/python3 "$@";; esac; printf "python %s\\n" "$*" >> "$DEPENDENCY_TRACE"; [ "$DEPENDENCY_FAILED" != pillow ] || exit 43');
@@ -105,9 +109,10 @@ test('缺工具时校验两个签名源并从已验对照源安装，已有工�
  assert.ok(updates.some(line=>line.includes('/ubuntu.sources') && line.includes('/lists')));
  assert.ok(updates.every(line=>line.includes('APT::Update::Error-Mode=any')));
  assert.match(missing.output,/PREFLIGHT_APT_PACKAGE_HASHES identical packages=1/);
+ assert.match(missing.output,/PREFLIGHT_APT_ARCHIVES verified packages=1/);
  const installs=apt.filter(line=>line.includes(' install -y '));
  assert.equal(installs.length,1);
- assert.match(installs[0],/\/ubuntu\.sources.* --no-install-recommends --no-remove install -y libxml2-utils$/);
+ assert.match(installs[0],/\/ubuntu\.sources.* --no-install-recommends.* --no-download --no-remove install -y libxml2-utils$/);
  const present=invoke(t,'',['zsh','xmllint','ffmpeg']);
  assert.equal(present.status,0,present.output);
  assert.doesNotMatch(present.trace,/^apt /m);
