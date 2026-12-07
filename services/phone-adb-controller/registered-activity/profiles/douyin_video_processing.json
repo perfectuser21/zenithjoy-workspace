@@ -747,7 +747,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.dedup",
-            "contract_digest": "9596691319a6dec6e8ec2ac0460635ba089a47d481573fddfa70efc39941770c"
+            "contract_digest": "ccb6840c74ccde21517dcaf015a093e9529e645617a356db704e723d7300d7bc"
           },
           "document": {
             "key": "dedup",
@@ -763,7 +763,7 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "3.3.11",
+            "version": "3.3.12",
             "required_host_tools": [
               "company_snapshot",
               "record_read",
@@ -775,7 +775,8 @@
               "phone_back",
               "phone_paste",
               "phone_open_url",
-              "visual_observe"
+              "visual_observe",
+              "link_resolve"
             ],
             "delivery": {
               "schema": {
@@ -869,10 +870,55 @@
                       "/response/output/result/updated_at"
                     ]
                   },
+                  "video_detail": {
+                    "scope": "*",
+                    "role": "video_detail",
+                    "optional": true
+                  },
+                  "detail_return": {
+                    "scope": "*",
+                    "role": "detail_return",
+                    "optional": true
+                  },
+                  "share_panel": {
+                    "scope": "*",
+                    "role": "share_panel",
+                    "optional": true
+                  },
+                  "copy_confirmed": {
+                    "scope": "*",
+                    "role": "copy_confirmed",
+                    "optional": true
+                  },
+                  "paste_before": {
+                    "scope": "*",
+                    "role": "paste_before",
+                    "optional": true
+                  },
+                  "paste_after": {
+                    "scope": "*",
+                    "role": "paste_after",
+                    "optional": true
+                  },
+                  "paste_visual": {
+                    "scope": "*",
+                    "role": "paste_visual",
+                    "optional": true
+                  },
                   "link": {
                     "scope": "*",
                     "role": "link",
-                    "optional": true
+                    "optional": true,
+                    "fields": [
+                      "/binding_sha256",
+                      "/request_sha256",
+                      "/state",
+                      "/response/exit_code",
+                      "/response/stdout_sha256",
+                      "/response/output/result/input_url",
+                      "/response/output/result/resolved_url",
+                      "/response/output/result/hops"
+                    ]
                   },
                   "navigation": {
                     "scope": "*",
@@ -882,7 +928,22 @@
                   "upstream": {
                     "scope": "*",
                     "role": "upstream",
-                    "optional": true
+                    "optional": true,
+                    "fields": [
+                      "/binding_sha256",
+                      "/request_sha256",
+                      "/state",
+                      "/response/exit_code",
+                      "/response/stdout_sha256",
+                      "/response/output/result/video_id",
+                      "/response/output/result/line_key",
+                      "/response/output/result/video_url",
+                      "/response/output/result/discovery_metrics/company_binding",
+                      "/response/output/result/discovery_metrics/run",
+                      "/response/output/result/discovery_metrics/run_id",
+                      "/response/output/result/discovery_metrics/digest",
+                      "/response/output/result/discovery_metrics/evidence/sha256"
+                    ]
                   }
                 },
                 "facts": {
@@ -983,8 +1044,17 @@
                     "author",
                     "author_ui",
                     "author_image",
-                    "link",
                     "navigation",
+                    "video_detail",
+                    "detail_return",
+                    "share_panel",
+                    "copy_confirmed",
+                    "paste_before",
+                    "paste_after",
+                    "paste_visual",
+                    "link",
+                    "source_task",
+                    "actions",
                     "company",
                     "policy"
                   ],
@@ -1016,7 +1086,9 @@
                     "upstream",
                     "author",
                     "author_ui",
-                    "author_image"
+                    "author_image",
+                    "paste_after",
+                    "link"
                   ]
                 }
               }
@@ -1032,7 +1104,7 @@
             "inputs": [
               {
                 "type": "Video",
-                "source": "101 已持久化的视频发现结果及待处理视频队列",
+                "source": "冻结精确 VID 的 101 持久交付及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。",
                 "cardinality": "many",
                 "fields": [
                   "video_id",
@@ -1057,8 +1129,8 @@
               }
             ],
             "preconditions": [
-              "本run公司政策与自家号名单可读取；101冻结身份、确切VID及其原始发现证据与PG逐ID读回一致。",
-              "只读取和认领本次 scope.video_ids 冻结的 VID。核对 producer_key 与 scope.upstream 中同 VID 的 run，以已验收的 101 原交付或宿主已批准的来源别名为凭证，并交叉核对同公司、租户、业务线、政策版本、规范链接和既有发现证据。"
+              "本 run 的公司政策及自家号名单可读取，精确 VID 的持久行业务线、公司、租户和政策版本与本次冻结资源一致。",
+              "只读取和认领本次 scope.video_ids 冻结的 VID，以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；该工具返回前已核已验收的 101 原交付或宿主已批准的来源别名。Checker 用 run.identity 验冻结输入，用 host.receipts 核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。真实原回执已证明来源时，无须另交一份 101 原报告；任一必需证据缺失或不一致保持未决。"
             ],
             "postconditions": [
               {
@@ -1067,7 +1139,7 @@
               },
               {
                 "probe": "dedup_own_filter_verified",
-                "asserts": "核对精确VID绑定的原生视频及作者入口、原生作者主页标注的抖音号原件，并与本轮冻结的同公司已启用且已核验抖音号按同身份命名空间比对。标题、昵称或未经映射的sec_uid不能代替已核作者身份；outputs.Video 的 author 交付由同 VID 原生作者身份原件证实的展示作者，关联对应原件；自家号比对用原生抖音号。证据不足保持未决。"
+                "asserts": "已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链只用已授权 link_resolve 的真实跳转路径读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。"
               },
               {
                 "probe": "dedup_run_dedup_verified",
@@ -1214,7 +1286,7 @@
               "phase": "start",
               "requirement": {
                 "type": "Video",
-                "source": "101 已持久化的视频发现结果及待处理视频队列",
+                "source": "冻结精确 VID 的 101 持久交付及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。",
                 "cardinality": "many",
                 "fields": [
                   "video_id",
@@ -1228,13 +1300,13 @@
             {
               "id": "preconditions_0",
               "phase": "start",
-              "requirement": "本run公司政策与自家号名单可读取；101冻结身份、确切VID及其原始发现证据与PG逐ID读回一致。",
+              "requirement": "本 run 的公司政策及自家号名单可读取，精确 VID 的持久行业务线、公司、租户和政策版本与本次冻结资源一致。",
               "source_pointer": "/preconditions/0"
             },
             {
               "id": "preconditions_1",
               "phase": "start",
-              "requirement": "只读取和认领本次 scope.video_ids 冻结的 VID。核对 producer_key 与 scope.upstream 中同 VID 的 run，以已验收的 101 原交付或宿主已批准的来源别名为凭证，并交叉核对同公司、租户、业务线、政策版本、规范链接和既有发现证据。",
+              "requirement": "只读取和认领本次 scope.video_ids 冻结的 VID，以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；该工具返回前已核已验收的 101 原交付或宿主已批准的来源别名。Checker 用 run.identity 验冻结输入，用 host.receipts 核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。真实原回执已证明来源时，无须另交一份 101 原报告；任一必需证据缺失或不一致保持未决。",
               "source_pointer": "/preconditions/1"
             },
             {
@@ -1268,7 +1340,7 @@
               "phase": "end",
               "requirement": {
                 "probe": "dedup_own_filter_verified",
-                "asserts": "核对精确VID绑定的原生视频及作者入口、原生作者主页标注的抖音号原件，并与本轮冻结的同公司已启用且已核验抖音号按同身份命名空间比对。标题、昵称或未经映射的sec_uid不能代替已核作者身份；outputs.Video 的 author 交付由同 VID 原生作者身份原件证实的展示作者，关联对应原件；自家号比对用原生抖音号。证据不足保持未决。"
+                "asserts": "已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链只用已授权 link_resolve 的真实跳转路径读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。"
               },
               "source_pointer": "/postconditions/1"
             },
@@ -3186,7 +3258,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.cleanup",
-            "contract_digest": "18cb27daf6c969c370efc171c0ebe6902a6526e39bd3f5f651350a6a1b16e304"
+            "contract_digest": "5d765db23d9060a83d608af70a1ff1511cc7711f79e35d408141bd64d1d30105"
           },
           "document": {
             "key": "cleanup",
@@ -3203,7 +3275,7 @@
               "current_skill_verified": false
             },
             "order": 5,
-            "version": "2.6.8",
+            "version": "2.6.9",
             "required_host_tools": [
               "phone_foreground",
               "phone_back",
@@ -3865,6 +3937,7 @@
         "brain.task": "services/phone-adb-controller/registered-activity/task-facts.mjs",
         "company_snapshot": "services/phone-adb-controller/registered-activity/company-tools.mjs",
         "host.receipts": "services/phone-adb-controller/registered-activity/run-facts.mjs",
+        "link_resolve": "services/phone-adb-controller/registered-activity/link-resolution.mjs",
         "pg.rows": "services/phone-adb-controller/registered-activity/company-tools.mjs",
         "phone_artifact": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_back": "services/phone-adb-controller/registered-phone-tools.mjs",
@@ -3896,6 +3969,18 @@
         "run_read_fact": "services/phone-adb-controller/registered-activity/run-facts.mjs",
         "vision.receipt": "services/phone-adb-controller/registered-activity/visual-observation.mjs",
         "visual_observe": "services/phone-adb-controller/registered-activity/visual-observation.mjs"
+      },
+      "link_policies": {
+        "dedup": {
+          "entry_hosts": [
+            "v.douyin.com"
+          ],
+          "redirect_hosts": [
+            "v.douyin.com",
+            "www.douyin.com",
+            "www.iesdouyin.com"
+          ]
+        }
       },
       "record_stores": {
         "dedup": {
@@ -4728,7 +4813,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "a06ca8f61bef863a620d845795171021516b57cf"
+      "revision": "4f21a4a92b2880f97bc50fe39e5eba95b520faa7"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -4750,6 +4835,7 @@
         "kinds": [
           "asr_transcribe",
           "company_snapshot",
+          "link_resolve",
           "phone_back",
           "phone_close_app",
           "phone_foreground",
@@ -4850,7 +4936,8 @@
             "phone_back",
             "phone_paste",
             "phone_open_url",
-            "visual_observe"
+            "visual_observe",
+            "link_resolve"
           ],
           "evidence_kinds": [
             "phone_artifact",
@@ -5094,6 +5181,7 @@
       "services/phone-adb-controller/registered-activity/facts.mjs": "ee94d5fb22028cb94c5a97312febacb25c2ff04bdb428c4ffae1c1d7287ded1d",
       "services/phone-adb-controller/registered-activity/field-projection.mjs": "12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9",
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
+      "services/phone-adb-controller/registered-activity/link-resolution.mjs": "b3c54b0f5203020c147a1708d06932a57f84052b810e21dd7561676a94a3c7b3",
       "services/phone-adb-controller/registered-activity/qualification-budget.mjs": "d56571de7a24a9d06204b006a175b85678695e571e8d114974b6ce1c974751f0",
       "services/phone-adb-controller/registered-activity/record-evidence.mjs": "07f3eb25a1dc552f41122d98388e9ad628f9b17408f6dd3298a56cb4bfcf387d",
       "services/phone-adb-controller/registered-activity/record-receipts.mjs": "a997476362bdbd015f37e3f03e988de035fe94edbf69b9ab3506936970124d48",
@@ -5115,9 +5203,9 @@
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "c267ab52bc93a0b761992ae1a85c50bd8c6615a50207c4af0214d22fe2f098c7",
       "services/phone-adb-controller/registered-self-tab.py": "2b8370a3763d3461ad1174bed0806d9f98ba2265b7e2bb617756bbe50b98d4da",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "3794238c753ea066aa561c9f99fd453b96b93945b6ccd68314478811a39353dd",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "cc12a7500060a1a07dacd11ff707b5c8276f0139f075cfeb4c937d8d4eaf74b6",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "e33928b6be2c576360644ccd65947258508fe0954e31dc125b47e7a2bca739da",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "0bcc078c50b1504a2446bf8f31b9d92bf5eb871ccc2652060614725fc36c4a6d",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "9f866e90116e2c8bb79658e2bb2f109b4a3bde71cb88ff0a0075cd78eba6e6e4",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "e2895651c4546bee4ac9482e0186eb630e024ca8396aad730d8039591b5e9658",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "dce277f1c4bc447aeb6b6bf341ac78e946127473aa252b1abc5e5d7b4d0ecaa0"
     }
