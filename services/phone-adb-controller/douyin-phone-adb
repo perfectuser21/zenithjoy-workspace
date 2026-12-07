@@ -114,6 +114,7 @@ REMOTE_UI="/sdcard/douyin-leadgen-ui-${PROFILE}.xml"
 EVIDENCE_ROOT="$PHONE_TMP_ROOT/evidence/${PROFILE}"
 EVIDENCE_BUNDLE_ROOT="$PHONE_TMP_ROOT/evidence-bundles/${PROFILE}"
 DOUYIN_PACKAGE="com.ss.android.ugc.aweme"
+record_bound_package=""
 # 录制前把手机媒体音量幂等驱动到这一档（0924 Alex 拍板，decisions invariant）。
 # 1 = 17 档里的最低非零档：办公室已听不见，而采集电平与大音量完全等价
 # （依据见下方 ensure_media_volume 注释）。
@@ -3096,7 +3097,7 @@ ensure_media_volume() {
 
 # 非破坏读回：只接受唯一 active 的抖音会话，其他应用或未知格式不能充当播放证明。
 record_playback_state() {
-  local raw fg evidence_id="$1"
+  local raw fg evidence_id="$1" pkg="${record_bound_package:-$DOUYIN_PACKAGE}"
   require_evidence_id "$evidence_id"
   /bin/mkdir -p "$EVIDENCE_ROOT"
   umask 077
@@ -3106,16 +3107,16 @@ record_playback_state() {
   raw="$("$ADB" -s "$SERIAL" shell dumpsys media_session 2>/dev/null)" || raw=""
   print -r -- "$raw" > "$EVIDENCE_ROOT/$evidence_id.media-session.txt"
   /bin/chmod 600 "$EVIDENCE_ROOT/$evidence_id.media-session.txt"
-  _foreground_is_exact_douyin "$fg" || { print unknown; return 0; }
+  _foreground_is_exact_douyin "$fg" "" "$pkg" || { print unknown; return 0; }
   print -r -- "$raw" | "$PYTHON_BIN" -c '
 import re,sys
 raw=sys.stdin.read()
 targets=re.findall(r"(?m)^[ \t]*Media button session is[ \t]+(\S+)(?:[ \t]+\(userId=[0-9]+\))?[ \t]*$",raw)
-if len(targets)!=1 or not targets[0].startswith("com.ss.android.ugc.aweme/"):
+if len(targets)!=1 or not targets[0].startswith(sys.argv[1]+"/"):
  print("unknown");sys.exit(0)
 matches=list(re.finditer(r"(?m)^\s*package=([^\s]+)",raw));states=[]
 for i,m in enumerate(matches):
- if m.group(1)!="com.ss.android.ugc.aweme":continue
+ if m.group(1)!=sys.argv[1]:continue
  block=raw[m.end():matches[i+1].start() if i+1<len(matches) else len(raw)]
  active=re.search(r"(?m)^\s*active=(true|false)\s*$",block)
  if not active or active.group(1)!="true":continue
@@ -3126,7 +3127,7 @@ for i,m in enumerate(matches):
   expected={"NONE":0,"STOPPED":1,"PAUSED":2,"PLAYING":3,"FAST_FORWARDING":4,"REWINDING":5,"BUFFERING":6,"ERROR":7,"CONNECTING":8,"SKIPPING_TO_PREVIOUS":9,"SKIPPING_TO_NEXT":10,"SKIPPING_TO_QUEUE_ITEM":11}
   value=named.group(2) if expected.get(named.group(1))==int(named.group(2)) else "unknown"
  states.append(value)
-print(states[0] if len(states)==1 else "unknown")'
+print(states[0] if len(states)==1 else "unknown")' "$pkg"
 }
 
 record_playback_hash() {
@@ -3139,6 +3140,7 @@ PYPLAYHASH
 # 当前native音轨与包UID独立读回；MediaSession仅保存诊断原值，不充当播放事实。
 record_native_audio() {
   local eid="$1" uid="" result media_state native_sdk=""
+  local pkg="${record_bound_package:-$DOUYIN_PACKAGE}"
   require_evidence_id "$eid"
   umask 077
   /bin/mkdir -p "$EVIDENCE_ROOT"
@@ -3146,8 +3148,8 @@ record_native_audio() {
   native_sdk="$("$ADB" -s "$SERIAL" shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')" || native_sdk=""
   print -r -- "$native_sdk" > "$EVIDENCE_ROOT/$eid.native-sdk.txt"
   /bin/chmod 600 "$EVIDENCE_ROOT/$eid.native-sdk.txt"
-  "$ADB" -s "$SERIAL" shell cmd package list packages -U "$DOUYIN_PACKAGE" > "$EVIDENCE_ROOT/$eid.package-uid.txt" 2>/dev/null || true
-  uid="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.package-uid.txt" "$DOUYIN_PACKAGE" <<'PYUID'
+  "$ADB" -s "$SERIAL" shell cmd package list packages -U "$pkg" > "$EVIDENCE_ROOT/$eid.package-uid.txt" 2>/dev/null || true
+  uid="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.package-uid.txt" "$pkg" <<'PYUID'
 import re,sys
 lines=open(sys.argv[1]).read().splitlines()
 # Android包过滤是前缀/子串匹配；只认唯一完整主包，不把aweme.mobile当主包。
@@ -3161,12 +3163,14 @@ PYUID
   fi
   "$ADB" -s "$SERIAL" shell dumpsys audio > "$EVIDENCE_ROOT/$eid.audio.txt" 2>/dev/null || true
   /bin/chmod 600 "$EVIDENCE_ROOT/$eid.package-uid.txt" "$EVIDENCE_ROOT/$eid.uid-owners.txt" "$EVIDENCE_ROOT/$eid.audio.txt"
-  result="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.audio.txt" "$EVIDENCE_ROOT/$eid.uid-owners.txt" "$uid" "$DOUYIN_PACKAGE" "$EVIDENCE_ROOT/$eid.native-audio.json" "$EVIDENCE_ROOT/$eid.foreground.txt" "$native_sdk" <<'PYNATIVE'
+  result="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.audio.txt" "$EVIDENCE_ROOT/$eid.uid-owners.txt" "$uid" "$pkg" "$EVIDENCE_ROOT/$eid.native-audio.json" "$EVIDENCE_ROOT/$eid.foreground.txt" "$native_sdk" "${record_bound_package:-}" <<'PYNATIVE'
 import re,sys,json,os
 raw=open(sys.argv[1]).read();owners=open(sys.argv[2]).read().splitlines();uid=sys.argv[3];pkg=sys.argv[4]
 p={'unparsed_media_tracks':[],'kind':'native_audio','state':'unknown','uid':int(uid) if uid.isdigit() else None,'package_uid_verified':False,'tracks':[],'foreign_started':[]}
 expected='package:'+pkg+' uid:'+uid
-fg=open(sys.argv[6]).read();p['foreground_verified']=re.findall(r'(?<![\w.])([A-Za-z][\w.]*)/([\w.$]+)',fg)==[(pkg,pkg+'.detail.ui.DetailActivity')]
+focus=re.findall(r'(?<![\w.])([A-Za-z][\w.]*)/([\w.$]+)',open(sys.argv[6]).read())
+if sys.argv[8]:p['foreground_verified']=len(focus)==1 and focus[0][0]==pkg
+else:p['foreground_verified']=focus==[(pkg,pkg+'.detail.ui.DetailActivity')]
 if p['foreground_verified'] and uid.isdigit() and int(uid)>0 and len(owners)==1 and owners[0].strip()==expected:
  p['package_uid_verified']=True
  monitor=re.search(r'(?m)^PlaybackActivityMonitor[^\n]*$',raw)
@@ -3208,7 +3212,9 @@ if p['foreground_verified'] and uid.isdigit() and int(uid)>0 and len(owners)==1 
     if not re.match(r'^[ \t]*(?:\(not logged\)[ \t]*)?AudioPlaybackConfiguration ',line):continue
     m=re.search(r'piid:([0-9]+).*?type:android\.media\.AudioTrack u/pid:([0-9]+)/([0-9]+) state:([a-z]+) attr:.*?usage=USAGE_MEDIA\b.*?mutedState:([a-zA-Z]+(?: [a-zA-Z]+)*?)[ \t]+FormatInfo',line)
     if not m:
-     if 'type:android.media.AudioTrack ' in line and 'usage=USAGE_MEDIA' in line:p['unparsed_media_tracks'].append(line)
+     if sys.argv[8] and not re.search(r'\bstate:(paused|idle|stopped|released)\s',line):
+      p['unparsed_media_tracks'].append(line)
+     elif 'type:android.media.AudioTrack ' in line and 'usage=USAGE_MEDIA' in line:p['unparsed_media_tracks'].append(line)
      continue
     track={'piid':int(m[1]),'uid':int(m[2]),'pid':int(m[3]),'state':m[4],'muted':m[5].strip()}
     if track['uid']==int(uid):p['tracks'].append(track)
@@ -3227,8 +3233,8 @@ os.chmod(sys.argv[5],0o600)
 print('native_audio_state='+p['state']+' native_audio_uid='+str(p['uid'] or 'unknown')+' native_audio_pid='+str(p.get('pid','unknown'))+' native_audio_piid='+str(p.get('piid','unknown'))+' native_audio_package_uid_verified='+str(p['package_uid_verified']).lower()+' native_audio_foreign_started='+str(len(p['foreign_started']))+' native_audio_transient_notification='+str(p.get('transient_notification',False)).lower())
 PYNATIVE
 )"
-  _foreground_is_exact_douyin "$(cat "$EVIDENCE_ROOT/$eid.foreground.txt")" || result="native_audio_state=unknown native_audio_uid=unknown native_audio_pid=unknown native_audio_piid=unknown native_audio_package_uid_verified=false native_audio_foreign_started=unknown"
-  [[ "$(cat "$EVIDENCE_ROOT/$eid.foreground.txt")" == *"com.ss.android.ugc.aweme.detail.ui.DetailActivity"* ]] || result="native_audio_state=unknown native_audio_uid=unknown native_audio_pid=unknown native_audio_piid=unknown native_audio_package_uid_verified=false native_audio_foreign_started=unknown"
+  _foreground_is_exact_douyin "$(cat "$EVIDENCE_ROOT/$eid.foreground.txt")" "" "$pkg" || result="native_audio_state=unknown native_audio_uid=unknown native_audio_pid=unknown native_audio_piid=unknown native_audio_package_uid_verified=false native_audio_foreign_started=unknown"
+  [[ -n "${record_bound_package:-}" || "$(cat "$EVIDENCE_ROOT/$eid.foreground.txt")" == *"com.ss.android.ugc.aweme.detail.ui.DetailActivity"* ]] || result="native_audio_state=unknown native_audio_uid=unknown native_audio_pid=unknown native_audio_piid=unknown native_audio_package_uid_verified=false native_audio_foreign_started=unknown"
   print -r -- "$result media_session_state=$media_state native_audio_evidence_file=$eid.audio.txt native_audio_evidence_sha256=$(record_playback_hash "$eid.audio.txt") native_audio_package_uid_file=$eid.package-uid.txt native_audio_package_uid_sha256=$(record_playback_hash "$eid.package-uid.txt") native_audio_uid_owners_file=$eid.uid-owners.txt native_audio_uid_owners_sha256=$(record_playback_hash "$eid.uid-owners.txt")"
 }
 
@@ -3447,8 +3453,23 @@ except ProcessLookupError:pass
 PYOWNEDSIGNAL
 }
 
+bound_record_ready() {
+  local volume="$1" native=" $2 "
+  [[ "$volume" == <-> && "$volume" -gt 0 && "$native" == *' native_audio_state=started '* \
+    && "$native" == *' native_audio_package_uid_verified=true '* && "$native" == *' native_audio_foreign_started=0 '* ]]
+}
+
+record_bound_audio_observation() {
+  local eid="$1" record_bound_package="$2" native volume ready=false
+  volume="$(media_volume || true)"
+  native="$(record_native_audio "$eid")"
+  bound_record_ready "$volume" "$native" && ready=true
+  print -r -- "capture_ready=$ready media_volume=${volume:-unknown} playback_package=$record_bound_package $native"
+}
+
 record_start() {
   local eid max expected_vid identity="" actual_vid="" kind="" identity_verified=false out pidf pid sdk="" capture_mode=playback_dup capture_container=matroska playback_state=unknown playback_try native="" native_state=unknown native_session=unknown
+  local record_bound_package="${4:-}"
   eid="$1"; max="${2:-110}"; expected_vid="${3:-}"
   require_evidence_id "$eid"
   require_uint "$max"
@@ -3507,61 +3528,69 @@ PYSDKCREATE
   fi
   # 媒体音量必须非 0，否则录到 -91dB 死寂、ASR 必挂；幂等驱动到最低非零档，
   # 稳态零按键、不再形成音量棘轮。依据见 ensure_media_volume 注释。
-  _foreground_is_exact_douyin "$(foreground_package)" || die "RECORD_PLAYBACK_WRONG_FOREGROUND"
-  ensure_media_volume "$RECORD_MEDIA_VOLUME"
+  _foreground_is_exact_douyin "$(foreground_package)" "" "${record_bound_package:-$DOUYIN_PACKAGE}" || die "RECORD_PLAYBACK_WRONG_FOREGROUND"
+  if [[ -n "$record_bound_package" ]]; then
+    MEDIA_VOLUME_NOW="$(media_volume || true)"
+  else
+    ensure_media_volume "$RECORD_MEDIA_VOLUME"
+  fi
   native="$(record_native_audio "$eid-playback-start")"
   native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-  # 加载/恢复的瞬态暂停先做两次被动复查；unknown不能等待后续结果洗白。
-  for playback_try in 1 2; do
-    [[ "$native_state" == inactive ]] || break
-    wait_ms 250
-    native="$(record_native_audio "$eid-playback-start")"
-    native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-  done
-  if [[ "$native_state" == inactive_client_muted ]]; then
-    [[ "${DOUYIN_OBSERVATION_MODE:-}" != vision_only ]] || die 'VISION_ONLY_PLAYBACK_REQUIRES_AGENT'
-    native_session="$(print -r -- "$native" | sed -n 's/.*media_session_state=\([^ ]*\).*/\1/p')"
-    [[ "$native_session" == 1 ]] || die "RECORD_STOPPED_SESSION_UNVERIFIED"
-    record_no_active_capture || die "RECORD_PLAYBACK_RECOVERY_CAPTURE_ACTIVE"
-    [[ "$expected_vid" == <-> && ${#expected_vid} -ge 16 && ${#expected_vid} -le 24 ]] || die "RECORD_VIDEO_IDENTITY_REQUIRED"
-    identity="$(DETAIL_PLAYBACK=continuous_identity current_video_link "$eid-playback-identity")" || die "RECORD_VIDEO_IDENTITY_UNVERIFIED"
-    actual_vid="$(print -r -- "$identity" | sed -n 's/^video_id=//p' | head -1)"
-    kind="$(print -r -- "$identity" | sed -n 's/^content_type=//p' | head -1)"
-    [[ "$actual_vid" == "$expected_vid" && "$kind" == video ]] || die "RECORD_VIDEO_IDENTITY_MISMATCH"
-    identity_verified=true
-    local suffix
-    for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json native-sdk.txt; do
-      [[ -f "$EVIDENCE_ROOT/$eid-playback-start.$suffix" && ! -L "$EVIDENCE_ROOT/$eid-playback-start.$suffix" && ! -e "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix" ]] || die "RECORD_PLAYBACK_PRECHECK_UNVERIFIED"
-    done
-    for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json native-sdk.txt; do
-      /bin/mv "$EVIDENCE_ROOT/$eid-playback-start.$suffix" "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix" || die "RECORD_PLAYBACK_PRECHECK_UNVERIFIED"
-    done
-    native="$(record_native_audio "$eid-playback-start")"
-    native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-  fi
-  if [[ "$native_state" == inactive || ( "$identity_verified" == true && "$native_state" == inactive_client_muted ) ]]; then
-    record_play_control "$eid-playback-control" "$identity_verified" || die "RECORD_PLAY_CONTROL_UNVERIFIED"
-    for playback_try in 1 2 3 4; do
+  if [[ -n "$record_bound_package" ]]; then
+    bound_record_ready "$MEDIA_VOLUME_NOW" "$native" || die "RECORD_AUDIO_NOT_READY state=$native_state media_volume=${MEDIA_VOLUME_NOW:-unknown}"
+  else
+    # 加载/恢复的瞬态暂停先做两次被动复查；unknown不能等待后续结果洗白。
+    for playback_try in 1 2; do
+      [[ "$native_state" == inactive ]] || break
       wait_ms 250
       native="$(record_native_audio "$eid-playback-start")"
       native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-      [[ "$native_state" == started ]] && break
-      [[ "$native_state" == inactive || ( "$identity_verified" == true && "$native_state" == inactive_client_muted ) ]] || break
     done
-  fi
-  if [[ "$native_state" == recoverable_muted ]]; then
-    native="$(record_recover_native "$eid-playback-recovered")" || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=recoverable_muted recovery=failed"
-    # 保留原始precheck；最终start证据须来自同一新鲜恢复读回，字段前缀仍为原合同start。
-    native="$(record_native_audio "$eid-playback-start-verified")"
-    native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-    [[ "$native_state" == started ]] || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=$native_state recovery=unstable"
-    # 合同要求start.*固定名：保留初错副本后再生成本次正式start证据。
-    local suffix
-    for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json; do
-      [[ ! -f "$EVIDENCE_ROOT/$eid-playback-start.$suffix" ]] || /bin/mv "$EVIDENCE_ROOT/$eid-playback-start.$suffix" "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix"
-    done
-    native="$(record_native_audio "$eid-playback-start")"
-    native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+    if [[ "$native_state" == inactive_client_muted ]]; then
+      [[ "${DOUYIN_OBSERVATION_MODE:-}" != vision_only ]] || die 'VISION_ONLY_PLAYBACK_REQUIRES_AGENT'
+      native_session="$(print -r -- "$native" | sed -n 's/.*media_session_state=\([^ ]*\).*/\1/p')"
+      [[ "$native_session" == 1 ]] || die "RECORD_STOPPED_SESSION_UNVERIFIED"
+      record_no_active_capture || die "RECORD_PLAYBACK_RECOVERY_CAPTURE_ACTIVE"
+      [[ "$expected_vid" == <-> && ${#expected_vid} -ge 16 && ${#expected_vid} -le 24 ]] || die "RECORD_VIDEO_IDENTITY_REQUIRED"
+      identity="$(DETAIL_PLAYBACK=continuous_identity current_video_link "$eid-playback-identity")" || die "RECORD_VIDEO_IDENTITY_UNVERIFIED"
+      actual_vid="$(print -r -- "$identity" | sed -n 's/^video_id=//p' | head -1)"
+      kind="$(print -r -- "$identity" | sed -n 's/^content_type=//p' | head -1)"
+      [[ "$actual_vid" == "$expected_vid" && "$kind" == video ]] || die "RECORD_VIDEO_IDENTITY_MISMATCH"
+      identity_verified=true
+      local suffix
+      for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json native-sdk.txt; do
+        [[ -f "$EVIDENCE_ROOT/$eid-playback-start.$suffix" && ! -L "$EVIDENCE_ROOT/$eid-playback-start.$suffix" && ! -e "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix" ]] || die "RECORD_PLAYBACK_PRECHECK_UNVERIFIED"
+      done
+      for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json native-sdk.txt; do
+        /bin/mv "$EVIDENCE_ROOT/$eid-playback-start.$suffix" "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix" || die "RECORD_PLAYBACK_PRECHECK_UNVERIFIED"
+      done
+      native="$(record_native_audio "$eid-playback-start")"
+      native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+    fi
+    if [[ "$native_state" == inactive || ( "$identity_verified" == true && "$native_state" == inactive_client_muted ) ]]; then
+      record_play_control "$eid-playback-control" "$identity_verified" || die "RECORD_PLAY_CONTROL_UNVERIFIED"
+      for playback_try in 1 2 3 4; do
+        wait_ms 250
+        native="$(record_native_audio "$eid-playback-start")"
+        native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+        [[ "$native_state" == started ]] && break
+        [[ "$native_state" == inactive || ( "$identity_verified" == true && "$native_state" == inactive_client_muted ) ]] || break
+      done
+    fi
+    if [[ "$native_state" == recoverable_muted ]]; then
+      native="$(record_recover_native "$eid-playback-recovered")" || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=recoverable_muted recovery=failed"
+      # 保留原始precheck；最终start证据须来自同一新鲜恢复读回，字段前缀仍为原合同start。
+      native="$(record_native_audio "$eid-playback-start-verified")"
+      native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+      [[ "$native_state" == started ]] || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=$native_state recovery=unstable"
+      # 合同要求start.*固定名：保留初错副本后再生成本次正式start证据。
+      local suffix
+      for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json; do
+        [[ ! -f "$EVIDENCE_ROOT/$eid-playback-start.$suffix" ]] || /bin/mv "$EVIDENCE_ROOT/$eid-playback-start.$suffix" "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix"
+      done
+      native="$(record_native_audio "$eid-playback-start")"
+      native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+    fi
   fi
   [[ "$native_state" == started ]] || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=$native_state"
   playback_state="$(print -r -- "$native" | sed -n 's/.*media_session_state=\([^ ]*\).*/\1/p')"
@@ -3707,7 +3736,7 @@ PYCAPTUREREADY
   fi
   local recovery_identity=""
   [[ "$identity_verified" != true ]] || recovery_identity=" recovery_video_identity_verified=true recovery_video_id=$expected_vid recovery_video_evidence_id=$eid-playback-identity"
-  print -- "record_started capture_audio_mode=$capture_mode $CAPTURE_RUNTIME_FIELDS capture_audio_sdk=$sdk capture_audio_required=true capture_audio_sdk_evidence_file=$eid.capture-sdk.txt capture_audio_sdk_evidence_sha256=$(record_playback_hash "$eid.capture-sdk.txt") pid=$pid path=$out max_seconds=$max media_volume=${MEDIA_VOLUME_NOW:-unknown} playback_verified=true playback_proof_kind=native_audio $native playback_package=$DOUYIN_PACKAGE playback_state=$playback_state playback_evidence_file=$eid-playback-start.media-session.txt playback_evidence_sha256=$(record_playback_hash "$eid-playback-start.media-session.txt") playback_foreground_file=$eid-playback-start.foreground.txt playback_foreground_sha256=$(record_playback_hash "$eid-playback-start.foreground.txt")$recovery_identity"
+  print -- "record_started capture_audio_mode=$capture_mode $CAPTURE_RUNTIME_FIELDS capture_audio_sdk=$sdk capture_audio_required=true capture_audio_sdk_evidence_file=$eid.capture-sdk.txt capture_audio_sdk_evidence_sha256=$(record_playback_hash "$eid.capture-sdk.txt") pid=$pid path=$out max_seconds=$max media_volume=${MEDIA_VOLUME_NOW:-unknown} playback_verified=true playback_proof_kind=native_audio $native playback_package=${record_bound_package:-$DOUYIN_PACKAGE} playback_state=$playback_state playback_evidence_file=$eid-playback-start.media-session.txt playback_evidence_sha256=$(record_playback_hash "$eid-playback-start.media-session.txt") playback_foreground_file=$eid-playback-start.foreground.txt playback_foreground_sha256=$(record_playback_hash "$eid-playback-start.foreground.txt")$recovery_identity"
 }
 
 record_status() {
@@ -3719,6 +3748,7 @@ record_status() {
 
 record_stop() {
   local eid pidf out pid i dur vstreams astreams playback_state native sdk capture_mode=playback_dup runtime_fields="" native_read_rc=0
+  local record_bound_package="${2:-}"
   eid="$1"; require_evidence_id "$eid"
   native="$(record_native_audio_settled "$eid-playback-end")" || native_read_rc=$?
   playback_state="$(print -r -- "$native" | sed -n 's/.*media_session_state=\([^ ]*\).*/\1/p')"
@@ -3756,7 +3786,7 @@ record_stop() {
     restored="$(record_native_audio "$eid-playback-restored-wait$restore_try")"
     restored_state="$(print -r -- "$restored" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
   done
-  if [[ "$restored_state" == recoverable_muted ]]; then
+  if [[ -z "$record_bound_package" && "$restored_state" == recoverable_muted ]]; then
     restored="$(record_recover_native "$eid-playback-restored-recovered")" || die "RECORD_AUDIO_RESTORE_UNVERIFIED recovery=failed"
     restored_state=started
   fi
@@ -3834,7 +3864,7 @@ PYREQUESTED
   mean_db="$("$FFMPEG" -hide_banner -nostats -v info -i "$out" -vn -af volumedetect -f null - 2>&1 \
     | /usr/bin/grep -o 'mean_volume: [-0-9.]* dB' | /usr/bin/tail -1 | /usr/bin/awk '{print $2}' || true)"
   fi
-  print -- "record_stopped capture_audio_mode=$capture_mode $runtime_fields $restored_fields $decoded_fields capture_audio_sdk=$sdk capture_audio_required=true capture_audio_sdk_evidence_file=$eid.capture-sdk.txt capture_audio_sdk_evidence_sha256=$(record_playback_hash "$eid.capture-sdk.txt") playback_restored=true path=$out duration_seconds=${dur:-0} video_streams=$vstreams audio_streams=$astreams audio_codec=${codec:-unknown} mean_volume_db=${mean_db:-unknown} playback_proof_kind=native_audio $native playback_package=$DOUYIN_PACKAGE playback_state=$playback_state playback_evidence_file=$eid-playback-end.media-session.txt playback_evidence_sha256=$(record_playback_hash "$eid-playback-end.media-session.txt") playback_foreground_file=$eid-playback-end.foreground.txt playback_foreground_sha256=$(record_playback_hash "$eid-playback-end.foreground.txt")"
+  print -- "record_stopped capture_audio_mode=$capture_mode $runtime_fields $restored_fields $decoded_fields capture_audio_sdk=$sdk capture_audio_required=true capture_audio_sdk_evidence_file=$eid.capture-sdk.txt capture_audio_sdk_evidence_sha256=$(record_playback_hash "$eid.capture-sdk.txt") playback_restored=true path=$out duration_seconds=${dur:-0} video_streams=$vstreams audio_streams=$astreams audio_codec=${codec:-unknown} mean_volume_db=${mean_db:-unknown} playback_proof_kind=native_audio $native playback_package=${record_bound_package:-$DOUYIN_PACKAGE} playback_state=$playback_state playback_evidence_file=$eid-playback-end.media-session.txt playback_evidence_sha256=$(record_playback_hash "$eid-playback-end.media-session.txt") playback_foreground_file=$eid-playback-end.foreground.txt playback_foreground_sha256=$(record_playback_hash "$eid-playback-end.foreground.txt")"
   if [[ -n "$mean_db" ]] && (( $(print -- "$mean_db" | /usr/bin/awk '{print ($1 <= -80) ? 1 : 0}') )); then
     print -u2 -- "warning: recording is near-silent (mean_volume=${mean_db} dB); ASR will likely return no words — check the phone's speaker-stream volume is non-zero"
   fi
@@ -5074,7 +5104,7 @@ fi
 if [[ -n "$LOCK_OWNER" && ( "$command" != (media-push|text-input|tap|tap-snapshot|tap-evidence|locate-tap) || ( "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "$command" == (tap|tap-evidence|text-input) ) ) ]]; then
   case "$command" in
     commenter-profile-card-link|commenter-identity|open-comments|open-app|open-self-tab|open-self-tab-visual|visual-input-available|text-input-visual|open-bound-profile|open-bound-video-url|account-current|account-visual-tap|snapshot-evidence|ui-evidence|ui-tree-once|paste|back|close-app|return-safe-desktop|current-video-link|record-start|record-status|record-stop|record-extract-audio|native-audio-evidence|swipe|preflight|foreground|status|evidence-bundle|open-search|search-video-tab|search-time-layer|search-video-cards|open-video|back-to-results|on-search-results|detail-restored|back-evidence) ;;
-    tap|tap-evidence|text-input|text-input-focused|home-once|close-bound-app|open-bound-app) [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'registered guard expected';;
+    tap|tap-evidence|text-input|text-input-focused|home-once|close-bound-app|open-bound-app|record-bound-start|record-bound-observe|record-bound-stop) [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'registered guard expected';;
     private-message-send)
       [[ "${DOUYIN_MANAGED_OUTREACH:-}" == 1 ]] || die 'required lock owner is unsupported for this command'
       ;;
@@ -5746,6 +5776,23 @@ case "$command" in
     record_detail_foreground || die 'NATIVE_AUDIO_READBACK_WRONG_FOREGROUND'
     record_no_active_capture || die 'NATIVE_AUDIO_READBACK_CAPTURE_NOT_STOPPED'
     record_native_audio_settled "$2"
+    ;;
+  record-bound-start|record-bound-observe|record-bound-stop)
+    [[ -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "$#" -ge 3 ]] || die 'RECORD_SCOPE'
+    valid_android_package "$2" || die 'APP_PACKAGE'
+    require_evidence_id "$3"
+    if [[ "$command" == record-bound-start ]]; then
+      [[ "$#" == 4 ]] || die 'RECORD_ARGS'
+      check_target_fast
+      record_start "$3" "$4" "" "$2"
+    elif [[ "$command" == record-bound-observe ]]; then
+      [[ "$#" == 3 ]] || die 'RECORD_ARGS'
+      check_target_fast
+      record_bound_audio_observation "$3" "$2"
+    else
+      [[ "$#" == 3 ]] || die 'RECORD_ARGS'
+      record_stop "$3" "$2"
+    fi
     ;;
   record-start)
     [[ "$#" == 2 || "$#" == 3 || "$#" == 4 ]] || die "usage: douyin-phone-adb --profile PROFILE record-start EVIDENCE_ID [MAX_SECONDS] [EXPECTED_VIDEO_ID]"

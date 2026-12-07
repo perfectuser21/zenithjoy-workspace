@@ -195,6 +195,9 @@ test('正式 CLI 不向旧官方入口授予登记控制器的新操作', () => 
     ['home-once'],
     ['close-bound-app','org.fixture.bound'],
     ['open-bound-app','org.fixture.bound'],
+    ['record-bound-observe','org.fixture.bound','eid'],
+    ['record-bound-start','org.fixture.bound','eid','20'],
+    ['record-bound-stop','org.fixture.bound','eid'],
     ['open-bound-video-url', 'https://www.douyin.com/video/7707600173446204723'],
     ['open-bound-profile', 'https://www.douyin.com/user/example'],
   ]) {

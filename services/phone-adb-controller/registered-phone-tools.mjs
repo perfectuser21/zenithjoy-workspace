@@ -56,12 +56,15 @@ export function phoneCommand(kind,args,evidenceId,recordId,binding) {
   if(kind==='phone_record_start'){
     need(args.length>=1&&args.length<=2&&decimal(args[0])&&Number(args[0])>=5&&Number(args[0])<=320 &&
       (args.length===1||/^\d{12,24}$/.test(args[1])),'RECORD_SCOPE');
-    return {argv:['record-start',evidenceId,...args]};
+    return {argv:['record-bound-start',boundAndroidPackage(binding,'APP_PACKAGE'),name(evidenceId),args[0]]};
+  }
+  if(kind==='phone_record_status'&&!args.length){
+    return {argv:['record-bound-observe',boundAndroidPackage(binding,'APP_PACKAGE'),name(evidenceId)]};
   }
   if(['phone_record_status','phone_record_stop','phone_record_audio'].includes(kind)){
     need(args.length===1 && name(recordId),'RECORD_SCOPE');
     if(kind==='phone_record_status')return {argv:['record-status',recordId]};
-    if(kind==='phone_record_stop')return {argv:['record-stop',recordId]};
+    if(kind==='phone_record_stop')return {argv:['record-bound-stop',boundAndroidPackage(binding,'APP_PACKAGE'),recordId]};
     return {argv:['record-extract-audio',recordId],format:'wav',stem:recordId+'.16k'};
   }
   throw Error('REGISTERED_PHONE_CAPABILITY');
@@ -167,7 +170,7 @@ export async function invokeCapability(request) {
       need(args.length===3&&args.slice(0,2).every(name)&&decimal(args[2]),'RECORD_FRAME');
     }else {
       if(kind==='phone_open_url')need(typeof args[0]==='string'&&binding.business?.scope?.video_ids?.includes(args[0].split('/').at(-1)),'URL_SCOPE');
-      const record= ['phone_record_status','phone_record_stop','phone_record_audio'].includes(kind);
+      const record=kind==='phone_record_status'?args.length>0:['phone_record_stop','phone_record_audio'].includes(kind);
       if(record)need(prior.some(e=>e.kind==='phone_record_start'&&e.stage==='completed'&&e.action_name===args[0]),'RECORD_BINDING');
       if(kind==='phone_record_start'&&args.length===2)need(binding.business?.scope?.video_ids?.includes(args[1]),'RECORD_TARGET');
       if(kind==='phone_record_start')checkRecordingGrant(binding.business,args,prior);

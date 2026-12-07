@@ -20,3 +20,5 @@
 获授 phone_close_app 时，空 args 只停止设备绑定的应用一次，并读回观察到的前台。Agent 根据前台与收尾要求决定是否另行回桌面。
 
 获授 phone_open_app 时，空 args 只启动本次设备绑定的应用一次。返回 app_foreground 表示已核对到该包的前台，进入应用后的页面由 Agent 另读。
+
+获授 phone_record_status 时，空 args 只观察当前音轨与媒体音量，不占用录制次数。读 output.result.observation 中的 capture_ready、media_volume、playback_package、native_audio_state 及原件标识。capture_ready=true 表示冻结包的前台、唯一归属的非静音原生播放和非零媒体音量均已核实。Agent 结合现场证据确认目标视频后可用 phone_record_start 起录一次。传 [起录动作名] 的 phone_record_status 只查该录制进度。phone_record_stop 终止对应录制并核音轨与产物；真实播放状态需要调整时，依本 Activity 已授予的单步工具与原件决定下一步。

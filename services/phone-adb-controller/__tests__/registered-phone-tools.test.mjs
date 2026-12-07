@@ -427,3 +427,42 @@ test('资格录制开始前按授权视频、一次录制和本单秒数校验',
  }
  assert.throws(()=>checkRecordingGrant(business,['120',id],[{kind:'phone_record_start',stage:'started'}]));
 });
+
+test('注册录音调用复用冻结包，现场观察及录制句柄分别受限',()=>{
+ const binding={resource:{context:{android_package:'org.fixture.bound'}}};
+ const call=(kind,args,ref)=>phoneCommand(kind,args,'proof',ref,binding).argv;
+ assert.deepEqual(call('phone_record_start',['10','7690206754872817819']),['record-bound-start','org.fixture.bound','proof','10']);
+ assert.deepEqual(call('phone_record_status',[]),['record-bound-observe','org.fixture.bound','proof']);
+ assert.deepEqual(call('phone_record_status',['first'],'capture'),['record-status','capture']);
+ assert.deepEqual(call('phone_record_stop',['first'],'capture'),['record-bound-stop','org.fixture.bound','capture']);
+});
+test('资格 Activity 可先现场只读，再用同一录制预算开一次录音并按本人句柄查进度',async t=>{
+ const {binding,host,tmp}=testLease(t),activityKey='qualification',id='7711111111111111111';
+ const controller=path.join(tmp,'controller'),script=`#!/bin/sh
+ [ "$3" = "--lock-owner" ] && [ "$4" = '${host.owner}' ] || exit 1
+ case "$5" in
+  record-bound-observe) [ "$6" = org.fixture.bound ] && printf '%s\n' capture_ready=true ;;
+  record-bound-start) [ "$6" = org.fixture.bound ] && [ "$8" = 30 ] && printf '%s\n' record_started ;;
+  record-status) [ "$6" = '${captureId(activityKey,'capture')}' ] && printf '%s\n' progress=3 ;;
+  *) exit 1 ;;
+ esac
+ `;
+ fs.writeFileSync(controller,script,{mode:0o700});
+ const ctx=binding.resource.context;
+ Object.assign(ctx,{runtime_root:tmp,transport:'local',android_package:'org.fixture.bound'});
+ for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+  ctx[key]=controller;ctx[key+'_sha256']=createHash('sha256').update(script).digest('hex');
+ }
+ binding.deadline_ms=Date.now()+30000;
+ binding.business={scope:{video_ids:[id],qualification_input:{video_id:id,coverage:{kind:'full_video',capture_max_seconds:30,
+   max_capture_sessions:1,max_asr_calls:1,max_judge_primary_calls:1}}}};
+ await acquirePhoneLease(binding,host);
+ const call=(kind,actionName,args)=>invokeCapability({kind,identity:{task_id:binding.task_id,run_id:binding.run_id},binding,activityKey,actionName,args,cwd:tmp});
+ await assert.rejects(call('phone_record_status','wrong',['missing']),/RECORD_BINDING/);
+ assert.equal((await call('phone_record_status','observe',[])).observation,'capture_ready=true');
+ assert.equal((await call('phone_record_start','capture',['30',id])).observation,'record_started');
+ assert.equal((await call('phone_record_status','progress',['capture'])).observation,'progress=3');
+ await assert.rejects(call('phone_record_start','duplicate',['30',id]),/COVERAGE_CAPTURE_LIMIT/);
+ const rows=readPhoneActivityHistory({binding,activityKey}).filter(e=>e.stage==='completed');
+ assert.deepEqual(rows.map(r=>r.kind),['phone_record_status','phone_record_start','phone_record_status']);
+});
