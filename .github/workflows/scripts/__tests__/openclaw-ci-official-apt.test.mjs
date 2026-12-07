@@ -14,6 +14,7 @@ function invoke(t,{fail='',drift=false,untrusted=false,badPlan=false,badKey=fals
  writeFileSync(src,sourceText??(actualSource?readFileSync(new URL('./fixtures/ubuntu24-20261012.334.sources',import.meta.url),'utf8'):badKey?source.replaceAll('/usr/share/keyrings/ubuntu-archive-keyring.gpg','/tmp/unknown.gpg'):untrusted?source.replace('mirror+file:/etc/apt/apt-mirrors.txt','https://evil.example/ubuntu/'):source));writeFileSync(mirrors,primaryMirror+'\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\n');
  const before=readFileSync(src,'utf8');
  writeFileSync(join(bin,'sudo'),'#!/bin/sh\nif [ "$1" = chown ]; then exit 0; fi\nif [ "$1" = -u ]; then [ "$2" = _apt ] || exit 1; shift 2; [ "$1" != /usr/bin/test ] || exit 0; fi\nexec "$@"\n',{mode:0o755});
+ writeFileSync(join(bin,'timeout'),'#!/bin/sh\n[ "$1 $2 $3" = "-k 5s 60s" ] || exit 45\nshift 3\nexec "$@"\n',{mode:0o755});
  writeFileSync(join(bin,'apt-get'),`#!/bin/sh
 printf 'apt %s\\n' "$*" >> "$APT_TEST_TRACE"
 isolated=cached; sources=''
@@ -29,6 +30,7 @@ case " $* " in
  *' update '*) [ "$APT_TEST_FAIL" != update ] || exit 42; [ "$APT_TEST_FAIL" != "$isolated-update" ] || exit 42;;
  *' download '*)
   [ "$APT_TEST_FAIL" != download ] || exit 44
+  if [ "$APT_TEST_FAIL:$isolated" = slow-original:original ]; then exit 124; fi
   for arg in "$@"; do case "$arg" in
    zsh=*|libxml2-utils=*|ffmpeg=*)
     printf 'signed fixture\\n' > "\${arg%=*}_\${arg#*=}_amd64.deb"
@@ -146,4 +148,12 @@ for(const fail of ['download','tamper'])test('缓存下载失败或字节与已�
  assert.match(r.stderr,fail==='download'?/APT_ARCHIVE_DOWNLOAD_FAILED/:/APT_ARCHIVE_HASH_MISMATCH/);
  assert.doesNotMatch(r.log,/INSTALLED/);
  assert.doesNotMatch(r.stdout,/PREFLIGHT_APT_DONE/);
+});
+
+test('一路下载超时时改用另一份已经核验的签名索引',t=>{
+ const r=invoke(t,{regional:true,fail:'slow-original'});
+ assert.equal(r.status,0,r.stdout+r.stderr);
+ assert.match(r.stdout,/PREFLIGHT_APT_STAGE archive-download-1-retry start/);
+ assert.match(r.stdout,/PREFLIGHT_APT_ARCHIVES verified packages=3/);
+ assert.match(r.log,/INSTALLED/);
 });

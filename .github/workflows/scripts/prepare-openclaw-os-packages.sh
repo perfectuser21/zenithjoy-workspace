@@ -18,7 +18,7 @@ stage() {
   local name=$1 started=$SECONDS
   shift
   echo "PREFLIGHT_APT_STAGE $name start elapsed_s=$SECONDS" >&2
-  "$@"
+  "$@" || return "$?"
   echo "PREFLIGHT_APT_STAGE $name done elapsed_s=$((SECONDS-started))" >&2
 }
 echo 'PREFLIGHT_APT_CONFIG original-public-sources'
@@ -147,12 +147,19 @@ if "$regional"; then
       for ((index=lane; index<${#specs[@]}; index+=lanes)); do
         lane_specs+=("${specs[index]}")
       done
-      source_opts=("${isolated[@]}")
-      if ((lane % 2)); then source_opts=("${original_isolated[@]}"); fi
+      primary=("${isolated[@]}")
+      fallback=("${original_isolated[@]}")
+      if ((lane % 2)); then
+        primary=("${original_isolated[@]}")
+        fallback=("${isolated[@]}")
+      fi
       (
         cd "$archive"
-        stage "archive-download-$lane" sudo -u _apt env LC_ALL=C apt-get "${source_opts[@]}" "${opts[@]}" \
-          -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= download "${lane_specs[@]}"
+        download=(timeout -k 5s 60s sudo -u _apt env LC_ALL=C apt-get)
+        args=(-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= download "${lane_specs[@]}")
+        if ! stage "archive-download-$lane" "${download[@]}" "${primary[@]}" "${opts[@]}" "${args[@]}"; then
+          stage "archive-download-$lane-retry" "${download[@]}" "${fallback[@]}" "${opts[@]}" "${args[@]}"
+        fi
       ) > "$work/download-$lane.log" 2>&1 &
       pids+=("$!")
     done

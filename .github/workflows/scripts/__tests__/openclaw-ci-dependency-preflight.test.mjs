@@ -23,7 +23,7 @@ function invoke(t,failed='',present=[],broken='',expired=false){
  validate(workflow);const top=mkdtempSync(join(tmpdir(),'ci-dependency-preflight-'));t.after(()=>rmSync(top,{recursive:true,force:true}));
  const trace=join(top,'trace');
  const put=(name,script)=>writeFileSync(join(top,name),'#!/bin/sh\n'+script+'\n',{mode:0o755});
- put('timeout','printf "timeout %s\\n" "$*" >> "$DEPENDENCY_TRACE"; case "$*" in *"prepare-openclaw-os-packages.sh"*) [ "$DEPENDENCY_EXPIRED" != 1 ] || exit 124;; esac; shift; exec "$@"');put('sudo','if [ "$1" = chown ]; then exit 0; fi; if [ "$1" = -u ]; then [ "$2" = _apt ] && [ "$DEPENDENCY_FAILED" != sandbox ] || exit 1; shift 2; [ "$1" != /usr/bin/test ] || exit 0; fi; exec "$@"');
+ put('timeout','printf "timeout %s\\n" "$*" >> "$DEPENDENCY_TRACE"; if [ "$1 $2 $3" = "-k 5s 60s" ]; then shift 3; exec "$@"; fi; case "$*" in *"prepare-openclaw-os-packages.sh"*) [ "$DEPENDENCY_EXPIRED" != 1 ] || exit 124;; esac; shift; exec "$@"');put('sudo','if [ "$1" = chown ]; then exit 0; fi; if [ "$1" = -u ]; then [ "$2" = _apt ] && [ "$DEPENDENCY_FAILED" != sandbox ] || exit 1; shift 2; [ "$1" != /usr/bin/test ] || exit 0; fi; exec "$@"');
  put('env','exec /usr/bin/env "$@"');
  put('dirname','exec /usr/bin/dirname "$@"');
  const source=join(top,'ubuntu.sources'),mirrors=join(top,'apt-mirrors.txt');
