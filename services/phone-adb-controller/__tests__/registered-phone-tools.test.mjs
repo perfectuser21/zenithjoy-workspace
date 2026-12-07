@@ -82,6 +82,51 @@ esac
   assert.deepEqual({task_id:result.task_id,run_id:result.run_id,owner:result.owner},{task_id,run_id,owner:host.owner});
 });
 
+test('收尾原语走同设备 owner 的固定命令并提供单独前台读回', async t => {
+ const {binding,host,state,tmp}=testLease(t);
+ const {task_id,run_id}=binding;
+ binding.deadline_ms=Date.now()+30000;
+ const controller=path.join(tmp,'controller'), log=path.join(tmp,'controller-log');
+ const script=`#!/bin/sh
+ [ "$1" = "--profile" ] && [ "$2" = "test" ] && [ "$3" = "--lock-owner" ] && [ "$4" = '${host.owner}' ] || exit 1
+ [ "$#" = 5 ] || exit 1
+ printf '%s\n' "$5" >> '${log}'
+ case "$5" in
+ close-app|foreground) printf '%s\n' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
+ return-safe-desktop) printf '%s\n' 'launcher=fixture.launcher' 'foreground_package=fixture.launcher' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
+ *) exit 1 ;;
+ esac
+ `;
+ fs.writeFileSync(controller,script,{mode:0o700});
+ const context=binding.resource.context;
+ Object.assign(context,{runtime_root:tmp,transport:'local'});
+ for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+  context[key]=controller;
+  context[key+'_sha256']=createHash('sha256').update(script).digest('hex');
+ }
+ const call=(kind, actionName, args=[])=>invokeCapability({kind,identity:{task_id,run_id},binding,activityKey:'cleanup',actionName,args,cwd:tmp});
+ await acquirePhoneLease(binding,host);
+ for(const kind of ['phone_close_app','phone_return_safe_desktop']){
+  assert.throws(()=>phoneCommand(kind,['another-device'],'f-test'),/ARGS/);
+  await assert.rejects(call(kind,'bad-arg',['another-device']),/ARGS/);
+ }
+ assert.equal(fs.existsSync(log),false);
+ const closed=await call('phone_close_app','close-verified-app');
+ assert.match(closed.observation,/^foreground=.+fixture\.launcher/);
+ const desktop=await call('phone_return_safe_desktop','return-to-desktop');
+ assert.match(desktop.observation,/^launcher=fixture\.launcher\nforeground_package=fixture\.launcher/m);
+ const foreground=await call('phone_foreground','foreground-readback');
+ assert.equal(foreground.observation,'foreground=mCurrentFocus fixture.launcher/.Home');
+ assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-app','return-safe-desktop','foreground']);
+ await assert.rejects(call('phone_close_app','close-verified-app'),/ACTION_REUSED/);
+ state.central=randomUUID();
+ await assert.rejects(call('phone_close_app','wrong-owner'),/LEASE_CHANGED/);
+ state.central=task_id;
+ binding.deadline_ms=Date.now()-1;
+ await assert.rejects(call('phone_return_safe_desktop','expired'),/DEADLINE/);
+ assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-app','return-safe-desktop','foreground']);
+});
+
 test('独立 Brain 锁事实只读本 Activity 和冻结设备，区分空闲、别的持有者和无源',async t=>{
   const {binding}=testLease(t);
   const {task_id,run_id}=binding;
