@@ -10,6 +10,7 @@ import {parse} from 'yaml';
 import Ajv from 'ajv';
 import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 import {freezeBinding, loadCapability} from '../registered-activity/binding.mjs';
+import {createRecordTools} from '../registered-activity/record-store-tools.mjs';
 
 const root = new URL('../../../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
@@ -150,6 +151,99 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
   assert.equal(binding.resource.context.tenant_id, context.tenant_id);
   await assert.rejects(loadCapability(probe('collection')), /capability_grant/);
   await assert.rejects(loadCapability({...probe('dedup'), activityKey:'collection'}), /activity_identity/);
+});
+
+test('102 判重按冻结 VID 和业务线认领，只交接持久行的关键词和评论数', async () => {
+  const workflow = documents.douyin_video_processing;
+  const {profile, contract} = JSON.parse(read(workflow.runtime.profile_ref.path));
+  const record_stores = profile.registered_activity.record_stores;
+  const dedup = contract.activities.find(slot => slot.key === 'dedup').acceptance.document;
+  const task_id = randomUUID(), run_id = randomUUID(), sourceRun = randomUUID();
+  const video_id = '7712345678901234567', otherId = '7798765432109876543';
+  const context = {line:'yuesheng', company_id:randomUUID(), tenant_id:randomUUID(),
+    verification:{policy_version:34, policy_id:'fixture'}};
+  const producer_key = 'known-101';
+  const producer = {run_id:sourceRun, run_tag:'upstream-101'};
+  const upstream = {[video_id]:{run:producer.run_tag}};
+  const binding = {run_id, task_id, deadline_ms:Date.now()+60000, record_stores,
+    business:{producer_key, scope:{video_ids:[video_id], upstream}},
+    resource:{context, producers:{[producer_key]:producer}}};
+  const fixedRow = {video_id, line_key:context.line, keyword:'本地部署AI', comment_count:0,
+    process_status:'待判定', harvest_batch:sourceRun, judgment_status:'pending',
+    video_url:'https://www.douyin.com/video/'+video_id, updated_at:'2026-12-07T00:00:00Z',
+    discovery_metrics:{run:producer.run_tag, run_id:sourceRun, keyword:'lmstudio本地部署教程',
+      company_binding:{company_id:context.company_id, tenant_id:context.tenant_id, version:34}}};
+  let row = {...fixedRow};
+  let writes = 0;
+  const expectedFields = ['video_url','discovery_metrics','process_status','harvest_batch','judgment_status'];
+  const invoke = createRecordTools({loadPool:async () => ({
+    end:async () => {},
+    query:async (sql, values) => {
+      if (sql.includes('tenant_company_profiles')) {
+        assert.deepEqual(values, [context.line]);
+        return {rows:[{db:'zenithjoy', company_id:context.company_id, tenant_id:context.tenant_id,
+          version:34, policy_id:'fixture'}]};
+      }
+      assert.match(sql, /"line_key" = \$1 AND "video_id" = \$2/);
+      assert.equal(values[0], context.line);
+      const select = sql.match(/^SELECT (.+) FROM /);
+      if (select) {
+        const current = values[1] === video_id ? row : {...row, video_id:otherId};
+        return {rows:[project(select[1], current)]};
+      }
+      assert.match(sql, /^UPDATE /);
+      assert.deepEqual(values, [context.line, video_id, ...expectedFields.map(field => row[field]),
+        '处理中:'+run_id, run_id]);
+      assert.doesNotMatch(sql.split(' WHERE ')[0], /"keyword"/);
+      writes += 1;
+      row = {...row, process_status:'处理中:'+run_id, harvest_batch:run_id, updated_at:'2026-12-07T00:00:01Z'};
+      return {rows:[project(sql.split(' RETURNING ')[1], row)]};
+    },
+  })});
+  function project(columns, source) {
+    return Object.fromEntries(Array.from(columns.matchAll(/"([a-z_]+)"/g), match => {
+      const column = match[1];
+      assert.ok(Object.hasOwn(source, column), column);
+      return [column, source[column]];
+    }));
+  }
+  const call = (kind, input, target=binding) => invoke({binding:target, identity:{run_id,task_id},
+    activityKey:'dedup', kind, args:[JSON.stringify(input)]});
+  const before = await call('record_read', {video_id});
+  const expected = Object.fromEntries(expectedFields.map(field => [field,before[field]]));
+  const claim = {key:{video_id}, expected, changes:{}};
+  await assert.rejects(call('record_read', {video_id:otherId}), /upstream_input/);
+  await assert.rejects(call('record_read', {video_id}, {...binding, business:{...binding.business,
+    scope:{video_ids:[video_id], upstream:{[video_id]:{run:'wrong-source'}}}}}), /upstream_alias/);
+  await assert.rejects(call('record_update', {...claim, source_run:sourceRun}), /record_fields/);
+  await assert.rejects(call('record_update', {...claim, changes:{keyword:'推测'}}), /record_fields/);
+  const stale = await call('record_update', {...claim, expected:{...expected, harvest_batch:'outdated'}});
+  assert.equal(stale.updated, false);
+  assert.equal(writes, 0);
+  const updated = await call('record_update', claim);
+  assert.equal(updated.updated, true);
+  assert.equal(writes, 1);
+  const after = await call('record_read', {video_id});
+  for (const observed of [before, updated.row, after]) {
+    assert.equal(observed.keyword, fixedRow.keyword);
+    assert.notEqual(observed.keyword, observed.discovery_metrics.keyword);
+    assert.equal(observed.comment_count, 0);
+    assert.equal(Object.hasOwn(observed, 'author'), false);
+  }
+  assert.equal(after.harvest_batch, run_id);
+  assert.equal(after.process_status, '处理中:'+run_id);
+  assert.deepEqual(after, updated.row);
+  for (const policy of [record_stores.cleanup.policy, record_stores.qualification.policy,
+    record_stores.collection.policy ?? record_stores.collection.by_store.videos.policy]) {
+    assert.ok(!policy.read_only_fields.includes('keyword'));
+  }
+  const report = dedup.delivery.report;
+  assert.ok(report.files.claim.fields.includes('/response/output/result/updated'));
+  assert.ok(report.files.claim_readback.fields.includes('/response/output/result/keyword'));
+  assert.ok(report.facts.persisted.args.fields.includes('rows.keyword'));
+  assert.ok(report.criteria.outputs_0.includes('author'));
+  assert.doesNotMatch(dedup.failure.empty_ok.join(' '), /no_cards|词单/);
+  assert.doesNotMatch(dedup.preconditions.join(' '), /source_run:null|producer_descriptor/);
 });
 
 for (const [index, name] of names.entries()) {
