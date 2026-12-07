@@ -496,5 +496,5 @@ export async function main(args){
   const result=await canAuthorizeNativeFrame({root:here,frozen,readBudget,registeredPreflightFd:preflight?.fd,env:{WFR_RUN_DIR:runDir,WF_BRAIN_TASK_ID:identity(frozen)?.task_id,WFR_RUN_ID:identity(frozen)?.run_id,SERIAL:spec?.serial}});
   need(result.authorized===true,'EPOCH_CLI_NOT_APPLICABLE');return result;
  }
- catch(error){if(frozen)preserveVerifierDiagnostic(runDir,frozen,error,{identity,phone});throw error;}
+ catch(error){if(frozen)preserveVerifierDiagnostic(runDir,frozen,error,{identity,phone,digest,same});throw error;}
 }
