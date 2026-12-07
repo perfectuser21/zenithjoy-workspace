@@ -49,24 +49,91 @@ test('cleanup permits legitimate empty work and protects unresolved prepared sid
   const a=activity(flow,'cleanup');assert.doesNotMatch(text(a.steps),/n_items>0/);assert.match(text(a.postconditions),/unknown|未知/);
  }
 });
-test('dedup source proof does not implicitly grant the special producer descriptor path',()=>{
- const a=activity('douyin_video_processing','dedup');assert.match(text(a.preconditions),/input_provenance/);assert.match(text(a.preconditions),/producer_descriptor/);assert.match(text(a.postconditions),/认领/);
+test('102 dedup claim scope binds the original producer and exact video', () => {
+  const flow = load('douyin_video_processing');
+  const dedup = flow.activities.find(item => item.key === 'dedup');
+  const {policy, upstream} = flow.implementation.foundation_registration.record_stores.dedup;
+  assert.deepEqual(policy.scope, {line_key:'line'});
+  assert.deepEqual(policy.key, ['video_id']);
+  assert.deepEqual(upstream.task_input, ['producer_key']);
+  assert.deepEqual(upstream.ids_input, ['scope','video_ids']);
+  assert.deepEqual(upstream.runs_input, ['scope','upstream']);
+  assert.equal(upstream.run_field, 'run');
+  assert.equal(upstream.workflow, 'douyin_video_discovery');
+  assert.equal(upstream.activity, 'collect_videos');
+  assert.deepEqual(upstream.row_bindings, {
+    line_key:'line',
+    'discovery_metrics.company_binding.company_id':'company_id',
+    'discovery_metrics.company_binding.tenant_id':'tenant_id',
+    'discovery_metrics.company_binding.version':'verification.policy_version',
+  });
+  assert.deepEqual(upstream.matching_fields, [
+    'video_url','discovery_metrics.run_id','discovery_metrics.digest','discovery_metrics.evidence.sha256',
+  ]);
+  assert.deepEqual(upstream.output_scope, upstream.row_bindings);
+  assert.deepEqual(upstream.host_aliases, {
+    path:['producers'],
+    run_tag:'run_tag',
+    run_id:'run_id',
+    row_bindings:{'discovery_metrics.run':'run_tag','discovery_metrics.run_id':'run_id'},
+  });
+  const {facts, criteria} = dedup.delivery.report;
+  assert.equal(facts.source_task.operation, 'run.identity');
+  for (const role of ['source_task','upstream','actions']) {
+    assert.ok(criteria.postconditions_2.includes(role), role);
+  }
+  assert.match(text(dedup.preconditions), /scope\.video_ids.*producer_key.*scope\.upstream/);
 });
-test('102 dedup keeps persisted collected count separate from the page total',()=>{
- const a=activity('douyin_video_processing','dedup');
- const criterion=a.postconditions.find(item=>item.probe==='dedup_historical_filter_verified');
- assert.match(criterion.asserts,/outputs\.Video的comment_count.*认领后PG只读快照的comment_count逐条相等/);
- assert.match(criterion.asserts,/持久读回的0为有效值/);
- assert.match(criterion.asserts,/原生页面评论总数另作普通或深采策略证据，不填入comment_count/);
+
+test('102 dedup keeps persisted collected count separate from the page total', () => {
+  const dedup = activity('douyin_video_processing','dedup');
+  const criterion = dedup.postconditions.find(item => item.probe === 'dedup_historical_filter_verified');
+  assert.match(criterion.asserts, /outputs\.Video.*keyword 与 comment_count.*同 VID.*持久 record_read 原值/);
+  assert.match(criterion.asserts, /Checker 用独立 PG 快照交叉核对/);
+  assert.match(criterion.asserts, /零评论时保留原值/);
+  assert.match(criterion.asserts, /原生页面评论总数均不能填补持久值/);
+  const {files, facts, criteria} = dedup.delivery.report;
+  assert.equal(facts.persisted.operation, 'pg.rows');
+  assert.equal(facts.persisted.args.relation, 'videos');
+  for (const field of ['line_key','video_id','keyword','comment_count']) {
+    assert.ok(files.claim_readback.fields.includes('/response/output/result/' + field), field);
+    assert.ok(facts.persisted.args.fields.includes('rows.' + field), field);
+  }
+  assert.ok(criteria.postconditions_0.includes('claim_readback'));
+  assert.ok(criteria.postconditions_0.includes('persisted'));
 });
-test('102 dedup uses the transaction row and leaves time for the independent checker',()=>{
- const flow=load('douyin_video_processing');
- const dedup=flow.activities.find(item=>item.key==='dedup');
- const criterion=dedup.postconditions.find(item=>item.probe==='dedup_historical_filter_verified');
- assert.match(criterion.asserts,/claim_videos数据库RETURNING回执/);
- assert.match(criterion.asserts,/inspect_videos不返回该字段.*Checker须以独立PG读回核对/);
- assert.equal(dedup.budget.max_duration_s,780);
- assert.equal(flow.runtime.timeout_ms,2400000);
+
+test('102 dedup verifies the CAS receipt with independent row readback within its budget', () => {
+  const flow = load('douyin_video_processing');
+  const dedup = flow.activities.find(item => item.key === 'dedup');
+  const {policy} = flow.implementation.foundation_registration.record_stores.dedup;
+  assert.deepEqual(policy.update.expected,
+    ['video_url','discovery_metrics','process_status','harvest_batch','judgment_status']);
+  assert.deepEqual(policy.update.fields, []);
+  assert.deepEqual(policy.update.set, {
+    process_status:{context:'run_id',prefix:'处理中:'},
+    harvest_batch:{context:'run_id'},
+  });
+  assert.deepEqual(policy.update.touch, ['updated_at']);
+  const criterion = dedup.postconditions.find(item => item.probe === 'dedup_run_dedup_verified');
+  assert.match(criterion.asserts, /record_read.*record_update.*key、expected、changes/);
+  assert.match(criterion.asserts, /updated 为 true.*再次 record_read.*Checker 独立 PG 快照/);
+  assert.match(criterion.asserts, /updated 为 false.*不能当成新认领/);
+  const {files, facts, criteria} = dedup.delivery.report;
+  assert.equal(facts.actions.operation, 'host.receipts');
+  assert.ok(files.claim.fields.includes('/response/output/result/updated'));
+  for (const field of ['line_key','video_id','process_status','harvest_batch','updated_at']) {
+    assert.ok(files.claim.fields.includes('/response/output/result/row/' + field), field);
+    assert.ok(files.claim_readback.fields.includes('/response/output/result/' + field), field);
+    assert.ok(facts.persisted.args.fields.includes('rows.' + field), field);
+  }
+  assert.ok(facts.persisted.args.fields.includes('connection.snapshot_at'));
+  assert.ok(facts.persisted.args.fields.includes('connection.transaction_read_only'));
+  for (const role of ['claim','claim_readback','persisted']) {
+    assert.ok(criteria.postconditions_2.includes(role), role);
+  }
+  assert.equal(dedup.budget.max_duration_s,780);
+  assert.equal(flow.runtime.timeout_ms,2400000);
 });
 test('scoring deduplicates exact comment IDs rather than merging people into Leads',()=>{
  const a=activity('douyin_comment_scoring','scoring');assert.equal(a.idempotency.dedupe_key,'Comment.line_key+Comment.id');assert.notEqual(a.idempotency.on_duplicate,'merge');
