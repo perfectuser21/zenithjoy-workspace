@@ -4,23 +4,23 @@
     "douyin_video_discovery.collect_videos": {
       "activity_version": "5.6.7",
       "contract_digest": "d7210a5228557589e39512a3ba7598062fd792dfa83d39ebdd058c3fb76de818",
-      "method_version": "0.13.11",
+      "method_version": "0.13.12",
       "skill": {
         "name": "douyin-leadgen-activity-101-collect-videos",
-        "version": "0.13.11",
+        "version": "0.13.12",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md",
-        "sha256": "51ebd5fbfe3fbb210b7e6540db4b139b2007684374fd3fdaaa8865df99ca22f8",
+        "sha256": "56293c8d62292c78bf340fc760798e87dff67bf867f2ac92c68246dc5fd1d4b1",
         "support_files": [],
-        "content_digest": "54b502054cda7ae384b1314ddfedc4c9fbdf345a70e320c75afa30efd4490ae5"
+        "content_digest": "1312ded81e09c0bc2a3c4867656ff6a232ac383c81b30bf51d064a35fcf2a893"
       },
       "code_bindings": [],
       "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "method_compatibility": {
         "kind": "contract_preserving",
-        "reason": "在唯一原生自复制入口取当前视频链接，并以本轮粘贴和既有解析工具验证作品；未改变操作权限、账号边界或完成判据。",
+        "reason": "从唯一原生自复制入口核实本次视频链接，原登记操作边界和交付条件保持；所有操作规则沿用已支持段落格式。",
         "reviewed_by": "codex-local-foundation-acceptance",
         "previous_skill_digest": "1a3a97c0a29e033dfbd35a599c10a5761562c999391faa6ab38a92e5bc02150d",
-        "current_skill_digest": "54b502054cda7ae384b1314ddfedc4c9fbdf345a70e320c75afa30efd4490ae5",
+        "current_skill_digest": "1312ded81e09c0bc2a3c4867656ff6a232ac383c81b30bf51d064a35fcf2a893",
         "contract_digest": "d7210a5228557589e39512a3ba7598062fd792dfa83d39ebdd058c3fb76de818"
       }
     },
@@ -233,28 +233,28 @@
     "douyin_video_discovery": {
       "workflow_skill": {
         "name": "douyin-leadgen-101",
-        "version": "0.12.29",
+        "version": "0.12.30",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md",
-        "sha256": "edf72820fbcec7dad548c7f9d10277b8b6ffac63da0c79a6fb03de72067e2a6a",
+        "sha256": "035613af08ccb6a8ad66345fb833c4bcc15f14e7b1b2989eba56fe6304408f37",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json",
-            "sha256": "42336dba5189fa048c9e9e6050194973a61fc2ee5dde7c9f5a08f98fa8699bfb"
+            "sha256": "3e9d4d543308ddf5a15fe22b3a1afbc0704e485364676be8f9bcf950dfcd23a9"
           }
         ],
-        "content_digest": "005079489213945b04ab99efe592a03fed1cc773fe6be803b673d4440d6a293d"
+        "content_digest": "7b99eda40bd259981ec706ca39ebaa6aea32a37cc35b91290484778bd94511e9"
       },
       "commander_skill": {
         "name": "wf-douyin_video_discovery",
-        "version": "0.12.29",
+        "version": "0.12.30",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_video_discovery/SKILL.md",
-        "sha256": "c9c16b4e4e38ff249ad7ab5144d9d2d05960ba9aa265313f6b41c22765537158",
+        "sha256": "d3796e398c39b25bd26f31f777e9f228760bc3eb7958cb888d38095cdb9e5d56",
         "support_files": [],
-        "content_digest": "f16ce18e53c66d98ed400f21cd1bc4e3effd347def4c5543e2c528e678797827"
+        "content_digest": "eac04ce9ade1cac247fe1a57604aa1f69095ef99937f7c38cc56fbe47acd4644"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json",
-        "sha256": "42336dba5189fa048c9e9e6050194973a61fc2ee5dde7c9f5a08f98fa8699bfb"
+        "sha256": "3e9d4d543308ddf5a15fe22b3a1afbc0704e485364676be8f9bcf950dfcd23a9"
       },
       "activities": [
         {
@@ -266,7 +266,7 @@
         {
           "activity_ref": "douyin_video_discovery.collect_videos",
           "skill_name": "douyin-leadgen-activity-101-collect-videos",
-          "skill_version": "0.13.11",
+          "skill_version": "0.13.12",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
         },
         {
