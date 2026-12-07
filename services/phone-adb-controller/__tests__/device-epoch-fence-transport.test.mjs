@@ -63,3 +63,35 @@ test('daemon observer preserves finite rejection causes without accepting mismat
   syncBuiltinESMExports();
  }
 });
+
+test('完整的 OKAY0000 才允许批准的云机预检发一次连接，未知及并行调用不能重放',async t=>{
+ const {hostOperation}=await load(), serial='192.0.2.31:10001';
+ const {recoverRegisteredPreflightRoute}=await import('../device-epoch-fence-files.mjs');
+ for(const connectResponse of ['connected to '+serial,'cannot connect to '+serial]){
+  const f=await fixture('',connectResponse),runDirectory=mkdtempSync(join(realpathSync(tmpdir()),'epoch-recovery-'));
+  const inventoryDir=mkdtempSync(join(runDirectory,'inventory-')),scope={endpoint:f.endpoint,serial};
+  try{
+   const lease_until=new Date(Date.now()+20000).toISOString();
+   const emptyInventory=await hostOperation({operation:'inventory',scope,directory:inventoryDir,
+    readAuthority:async()=>({scope,authorized_action:'inventory',lease_until})});
+   assert.equal(readFileSync(join(inventoryDir,'host-response.raw'),'ascii'),'OKAY0000');
+   const input={runDirectory,scope,deadlineMs:Date.now()+5000,emptyInventory,readAuthority:async()=>lease_until};
+   for(const changed of [
+    {emptyInventory:{...emptyInventory,response:serial+' device\n'}},
+    {emptyInventory:{...emptyInventory,wire_complete:false}},
+    {emptyInventory:{...emptyInventory,raw_sha256:'f'.repeat(64)}},
+    {scope:{...scope,endpoint:'tcp:127.0.0.1:1'}},
+    {deadlineMs:Date.now()-1},
+    {readAuthority:async()=>new Date(Date.now()-1).toISOString()},
+    {readAuthority:async()=>{throw Error('foreign lock');}},
+   ])await assert.rejects(recoverRegisteredPreflightRoute({...input,...changed}));
+   assert.deepEqual(f.requests,['host:devices-l']);
+   const attempts=await Promise.allSettled([recoverRegisteredPreflightRoute(input),recoverRegisteredPreflightRoute(input)]);
+   assert.equal(attempts.filter(result=>result.status==='fulfilled').length,connectResponse.startsWith('connected')?1:0);
+   assert.deepEqual(f.requests,['host:devices-l','host:connect:'+serial]);
+   assert.equal(JSON.parse(readFileSync(join(runDirectory,'registered-preflight-adb-recovery','result.json'))).retry_allowed,false);
+   await assert.rejects(recoverRegisteredPreflightRoute(input));
+   assert.equal(f.requests.length,2);
+  }finally{await f.close();rmSync(runDirectory,{recursive:true,force:true});}
+ }
+});

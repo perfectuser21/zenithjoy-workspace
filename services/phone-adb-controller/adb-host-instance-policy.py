@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ADB声明式实例规矩；只读源码registry、固定policy与维护启动授权，不创建服务。"""
 import hashlib
+import fcntl
 from ipaddress import IPv4Address
 import json
 import os
@@ -171,6 +172,7 @@ VERIFIER_ERROR_CODES = frozenset({
     'EPOCH_FROZEN_REFERENCE',
     'EPOCH_HOST_INVENTORY',
     'EPOCH_LIVE_ROUTES',
+    'EPOCH_PREFLIGHT_RECOVERY_FAILED',
     'EPOCH_LOCAL_HANDOFF',
     'EPOCH_POLICY_PATH',
     'EPOCH_RECORD_DIGEST',
@@ -343,17 +345,24 @@ def foundation_verifier_deadline(context, run, frozen):
     return min(deadline, int(time.time() * 1000) + MANAGED_EPOCH_MAX_MS)
 
 
-def verifier_answer(context, arguments, runner):
+def verifier_answer(context, arguments, runner, *, preflight_fd=None):
     run, frozen = verifier_run(arguments)
     standalone_deadline = standalone_verifier_deadline(context, run, frozen)
     deadline = standalone_deadline if standalone_deadline is not None else foundation_verifier_deadline(context, run, frozen)
     child_arguments = arguments if standalone_deadline is None else [*arguments, '--read-deadline-ms', str(standalone_deadline)]
+    options = {}
+    child_env = context['env']
+    if preflight_fd is not None:
+        need(deadline is not None and standalone_deadline is None, 'EPOCH_AUTHORITY')
+        options['pass_fds'] = (preflight_fd,)
+        child_env = dict(child_env, ZJ_REGISTERED_PREFLIGHT_FD=str(preflight_fd),
+                         ZJ_REGISTERED_PREFLIGHT_DEADLINE_MS=str(deadline))
     try:
         timeout = 15 if deadline is None else (deadline - time.time() * 1000) / 1000
         if timeout <= 0:
             raise subprocess.TimeoutExpired(child_arguments, timeout)
-        result = runner([context['node']['path'], context['module'], *child_arguments], env=context['env'],
-                        capture_output=True, text=False, timeout=timeout)
+        result = runner([context['node']['path'], context['module'], *child_arguments], env=child_env,
+                        capture_output=True, text=False, timeout=timeout, **options)
         if deadline is not None and time.time() * 1000 >= deadline:
             raise subprocess.TimeoutExpired(child_arguments, timeout, output=result.stdout, stderr=result.stderr)
     except subprocess.TimeoutExpired as error:
@@ -456,7 +465,24 @@ def authenticated_environment(policy, config, answer, environment):
     return result
 
 
-def authorize_epoch(policy, serial, run_dir, runner=subprocess.run):
+def registered_preflight_guard(serial):
+    failure = 'VERIFIER_EPOCH_LOCAL_HANDOFF'
+    try:
+        fd = int(os.environ.get('DOUYIN_LOCK_GUARD_FD', ''))
+        need(fd >= 3 and re.fullmatch('[A-Za-z0-9_.:-]{1,160}', serial), failure)
+        path = Path(pwd.getpwuid(os.geteuid()).pw_dir) / '.local/share/zenithjoy/phone-locks' / (serial + '.guard')
+        guard = path.lstat()
+        descriptor = os.fstat(fd)
+        need(stat.S_ISREG(guard.st_mode) and guard.st_uid == os.geteuid() and guard.st_nlink == 1
+             and not guard.st_mode & 0o022
+             and (descriptor.st_dev, descriptor.st_ino) == (guard.st_dev, guard.st_ino), failure)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (OSError, ValueError):
+        need(False, failure)
+    return fd
+
+
+def authorize_epoch(policy, serial, run_dir, runner=subprocess.run, *, registered_preflight=False):
     # Task、immutable record及epoch只由受保护run-definition派生；Python不另接任意引用或复制动态判断。
     need(isinstance(run_dir, str) and Path(run_dir).is_absolute()
          and str(Path(run_dir).resolve()) == run_dir, 'EPOCH_RUN_DIR')
@@ -470,7 +496,11 @@ def authorize_epoch(policy, serial, run_dir, runner=subprocess.run):
         registered = (isinstance(frozen, dict) and isinstance(frozen.get('foundation_worker'), dict)
                       and isinstance(frozen.get('files'), dict) and 'registered-activity-binding.json' in frozen['files'])
     c = verifier_context(policy, rows[0]['policy_path'], registered_epoch=registered)
-    answer = verifier_answer(c, arguments, runner)
+    if registered_preflight:
+        need(registered and policy.get('transport') == 'tcp', 'EPOCH_AUTHORITY')
+        answer = verifier_answer(c, arguments, runner, preflight_fd=registered_preflight_guard(serial))
+    else:
+        answer = verifier_answer(c, arguments, runner)
     if registered:
         identity = frozen['foundation_worker']
         need(all(answer.get(k) == identity.get(k) for k in ('task_id', 'run_id')), 'EPOCH_AUTHORITY')
