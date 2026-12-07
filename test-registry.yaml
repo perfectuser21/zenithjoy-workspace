@@ -13125,6 +13125,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "受管输入保留同焦点和精确读回，核验输入法往返、未知不重放及原截止"
 
+  - id: phone-registered-single-proof
+    path: services/phone-adb-controller/__tests__/registered-single-phone-proof.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "注册云机观察与普通导航只在派发端完整核验，拒绝换机、失锁和路由策略漂移"
+
   - id: phone-registered-managed-order
     path: services/phone-adb-controller/__tests__/registered-managed-order.test.mjs
     type: integration
