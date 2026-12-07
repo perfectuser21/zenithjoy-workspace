@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# The caller owns a 240s KILL deadline within the original5min step.
+# The caller owns a 420s KILL deadline within the 8min step.
 # The shared installer refreshes its own isolated Ubuntu indexes.
 echo "PREFLIGHT_START agent-media-tools elapsed_s=$SECONDS"
 missing=0

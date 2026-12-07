@@ -10,10 +10,10 @@ const workflow=YAML.parse(readFileSync(new URL('../../ci-l4-runtime.yml',import.
 const findStep=w=>w.jobs['agent-test'].steps.find(s=>s.name==='Install real media tools for agent runtime contracts');
 function validate(w){
  const job=w.jobs['agent-test'],step=findStep(w);
- assert.equal(job['timeout-minutes'],15);
- assert.equal(step['timeout-minutes'],5);
+ assert.equal(job['timeout-minutes'],18);
+ assert.equal(step['timeout-minutes'],8);
  assert.equal(step.if,undefined);assert.equal(step['continue-on-error'],undefined);
- assert.equal(step.run.trim(),'timeout --signal=KILL 240s bash .github/workflows/scripts/prepare-agent-media-tools.sh');
+ assert.equal(step.run.trim(),'timeout --signal=KILL 420s bash .github/workflows/scripts/prepare-agent-media-tools.sh');
  assert.ok(job.steps.indexOf(step)<job.steps.findIndex(s=>s.run==='npx vitest run'));
 }
 function invoke(t,{present=[],failed='',broken='',absent='',slow=''}={}){
@@ -30,7 +30,7 @@ function invoke(t,{present=[],failed='',broken='',absent='',slow=''}={}){
  put('timeout',`printf 'timeout %s\\n' "$*" >> "$MEDIA_TRACE"
  [ "$1" = --signal=KILL ] || exit 45
  shift
- [ "$1" = 240s ] || exit 45
+ [ "$1" = 420s ] || exit 45
  shift
  if [ -n "$MEDIA_SLOW" ]; then exec "${realTimeout}" --signal=KILL 0.2s "$@"; fi
  exec "$@"`);
@@ -51,15 +51,15 @@ function invoke(t,{present=[],failed='',broken='',absent='',slow=''}={}){
  assert.equal(result.error,undefined);
  return {status:result.status,signal:result.signal,output:result.stdout+result.stderr,trace:readFileSync(trace,'utf8')};
 }
-test('Agent media preparation keeps original5min step/15min job and one240s total shell boundary before real tests',()=>validate(workflow));
+test('Agent media preparation keeps 8min step/18min job and one420s total shell boundary before real tests',()=>validate(workflow));
 test('required Agent media preparation rejects deadline/entry/continue-on-error mutations',()=>{
- for(const mutate of [w=>{w.jobs['agent-test']['timeout-minutes']=16;},w=>{findStep(w)['timeout-minutes']=6;},w=>{findStep(w).run='true';},w=>{findStep(w).run=findStep(w).run.replace('240s','300s');},w=>{findStep(w)['continue-on-error']=true;},w=>{findStep(w).if='always()';}]){
+ for(const mutate of [w=>{w.jobs['agent-test']['timeout-minutes']=19;},w=>{findStep(w)['timeout-minutes']=9;},w=>{findStep(w).run='true';},w=>{findStep(w).run=findStep(w).run.replace('420s','300s');},w=>{findStep(w)['continue-on-error']=true;},w=>{findStep(w).if='always()';}]){
   const changed=structuredClone(workflow);mutate(changed);assert.throws(()=>validate(changed));
  }
 });
 test('actual YAML invokes the existing signed-plan helper for exact ffmpeg without a runner-wide APT refresh',t=>{
  const r=invoke(t);assert.equal(r.status,0,r.output);
- assert.match(r.trace,/^timeout --signal=KILL 240s bash .github\/workflows\/scripts\/prepare-agent-media-tools.sh/m);
+ assert.match(r.trace,/^timeout --signal=KILL 420s bash .github\/workflows\/scripts\/prepare-agent-media-tools.sh/m);
  assert.doesNotMatch(r.trace,/^apt /m);
  assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-openclaw-os-packages.sh --independent-regional \/tmp \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg$/m);
  for(const name of ['ffmpeg','ffprobe'])assert.match(r.trace,new RegExp('version '+name+' -version'));
@@ -90,7 +90,7 @@ test('helper success with missing ffprobe still fails closed',t=>{
  const r=invoke(t,{absent:'ffprobe'});assert.notEqual(r.status,0);assert.doesNotMatch(r.output,/PREFLIGHT_DONE agent-media-tools/);
 });
 test('real GNU timeout kills a slow signed installer within the common boundary',t=>{
- const r=invoke(t,{slow:'helper'});assert.ok(r.status===137 || r.signal==='SIGKILL',JSON.stringify(r));assert.doesNotMatch(r.output,/PREFLIGHT_DONE agent-media-tools/);assert.match(r.trace,/^timeout --signal=KILL 240s /m);
+ const r=invoke(t,{slow:'helper'});assert.ok(r.status===137 || r.signal==='SIGKILL',JSON.stringify(r));assert.doesNotMatch(r.output,/PREFLIGHT_DONE agent-media-tools/);assert.match(r.trace,/^timeout --signal=KILL 420s /m);
 });
 
 test('hard timeout also terminates a TERM-ignoring slow acquisition child',t=>{
