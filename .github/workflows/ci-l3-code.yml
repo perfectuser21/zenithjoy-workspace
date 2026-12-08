@@ -210,7 +210,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # 单组 Ubuntu 软件源索引实测耗时 195 秒，另留足签名包下载和完整测试时间。
+    # Ubuntu 冷 runner 的单组索引实测 195 秒。依赖准备最多 480 秒，
+    # 剩余时间留给原测试分片和恢复回归。
     timeout-minutes: 15
     strategy:
       fail-fast: false
