@@ -48,3 +48,15 @@ test('未注册能力、超出输入范围和额外挂载业务代码均不能�
     assert.throws(() => createRegisteredProfile(input.options), error);
   }
 });
+
+test('只有同时获得控件树和截图授权的 Activity 才可冻结原生 ADB 观察',()=>{
+  const f=fixture();
+  f.config.native_adb_observe=true;
+  assert.throws(()=>createRegisteredProfile(f.options),/NATIVE_ADB_GRANT/);
+  f.activity.required_host_tools.push('phone_tree','phone_screenshot');
+  for(const kind of ['phone_tree','phone_screenshot'])f.options.capabilities[kind]={entry:'mobile.mjs'};
+  f.options.runtimeFiles=[...runtimeFiles,prefix+'native-adb.mjs'];
+  const document=createRegisteredProfile(f.options);
+  assert.deepEqual(document.profile.skill_runtime.activities.count_items.native_adb,{entry:prefix+'native-adb.mjs',access:'observe'});
+  assert.equal(verifyRegisteredProfile(document,f.options),true);
+});

@@ -43,6 +43,12 @@ function verifyRecordStoreGrants(stores, activities) {
   }
 }
 
+function optionalNativeAdb(config, tools) {
+  if (config.native_adb_observe === undefined) return undefined;
+  requireValue(config.native_adb_observe === true && ['phone_tree', 'phone_screenshot'].every(kind=>tools.includes(kind)), 'NATIVE_ADB_GRANT');
+  return {entry: prefix + 'native-adb.mjs', access: 'observe'};
+}
+
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
   const definition = documents[workflow];
   const registration = definition.implementation.foundation_registration;
@@ -74,6 +80,11 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
     if (config.checker_phase_policy) checker.phase_policy = config.checker_phase_policy;
     activities[key] = {skill, capability_kinds: tools, evidence_kinds: config.evidence_kinds,
       context_keys: config.context_keys, handoff_keys: [...new Set(source.inputs.map(input => input.type))], checker, allow_empty: source.failure.empty_ok.length > 0};
+    const nativeAdb = optionalNativeAdb(config, tools);
+    if(nativeAdb) {
+      requireValue(runtimeFiles.includes(nativeAdb.entry), 'NATIVE_ADB_UNFROZEN');
+      activities[key].native_adb = nativeAdb;
+    }
     const phase = definition.always_run?.includes(key) ? 'finalize' : 'source';
     const runtime = {phase, protocol: 'json-stdio-v1', entry: registeredAdapter, executor_kind: 'agent',
       on_status: registration.on_status};
@@ -129,6 +140,8 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
     const {source: activity, key, skill} = resolveSlot(documents, workflow, slot);
     const entry = contract.activities[i], spec = runtime.activities[key], config = source.implementation.foundation_registration.activities[key];
     verifyAcceptance(entry.acceptance, {documents, workflow, activity: key});
+    const nativeAdb = optionalNativeAdb(config, entry.acceptance.document.required_host_tools);
+    requireValue(same(spec.native_adb, nativeAdb) && (!nativeAdb || profile.files[nativeAdb.entry]), 'NATIVE_ADB_BINDING');
     requireValue(entry.order === i + 1 && same(entry.budget, activity.budget) && same(entry.failure, activity.failure), 'CONTRACT');
     requireValue(entry.runtime.executor_kind === 'agent' && entry.runtime.entry === registeredAdapter &&
       activity.runtime.entry === registeredAdapter && entry.runtime.protocol === 'json-stdio-v1' && spec.skill === skill && profile.files[skill], 'BINDING');
