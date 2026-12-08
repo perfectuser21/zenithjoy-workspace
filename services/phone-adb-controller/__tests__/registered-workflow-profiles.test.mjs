@@ -44,8 +44,17 @@ test('四条工作流的授权把逐步观察和实际动作交给 Activity Agen
   const outreach = tools('douyin_lead_outreach', 'send_dm');
   assert.ok(outreach.includes('phone_tree') && outreach.includes('phone_screenshot'));
   assert.ok(outreach.includes('dm_commit_once'), '104 最终发送须有唯一提交保护');
-  assert.ok(!outreach.includes('phone_tap') && !outreach.includes('phone_text'),
-    '104 通用手机能力不能成为另一个发送入口');
+  assert.ok(!outreach.includes('phone_tap') && !outreach.includes('phone_text') &&
+    !outreach.includes('phone_input_insert'), '104 通用输入或点击不能成为另一个发送入口');
+  for (const workflow of ['douyin_video_discovery', 'douyin_lead_outreach']) {
+    const {profile} = JSON.parse(read(documents[workflow].runtime.profile_ref.path));
+    assert.ok(Object.hasOwn(profile.files, 'services/phone-adb-controller/registered-phone-input.mjs'),
+      `${workflow} 正式候选必须包含共享输入证据和恢复实现`);
+    assert.ok(profile.skill_runtime.activities.cleanup.capability_kinds.includes('phone_input_restore'),
+      `${workflow} 收尾必须能恢复本轮原输入法`);
+    assert.equal(profile.skill_runtime.activities.cleanup.capability_kinds.includes('phone_input_insert'), false,
+      `${workflow} 收尾不能再次提交文字`);
+  }
 });
 
 test('四个正式包的每个 Activity 均可由严格的交付校验器编译，空交接与完整交接遵守原合同', () => {
