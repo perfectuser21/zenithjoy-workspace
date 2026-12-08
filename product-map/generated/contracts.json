@@ -32,27 +32,27 @@
       }
     },
     "douyin_lead_outreach": {
-      "sha256": "f564dc33c2725189804866a98d0b97ead1fd6561edb64d4b0b089593b129bca2",
+      "sha256": "50ed4cbd3c021c051192c6be5ad715cf48965e5a4c60ccbe3ec84664f3230702",
       "activities": {
-        "preflight": "bfe6e8a69e51b1dc85773fa103db5ad66a7bca777f92eb7370f8d5d166bf10f7",
+        "preflight": "2178ebb00928a312d8c72f24cac9eca00e80c47c1f74135c96470947a8443754",
         "send_dm": "570d98a2dc0aa8fc1faff69aae8baeba34747f9c57bb3a0f37ce3cb8f18ac345",
         "write_back": "4d623efa2f90077fce831a0771859e28a949588b4051211433b6286da7859236",
         "cleanup": "71b04fbf5ca4464639d589eacbdc8a54a7e839a0b6a4df0acdb82cc36e066a57"
       }
     },
     "douyin_video_discovery": {
-      "sha256": "8e01603f3256d0d39279d4db3996e1d33f330bf69a513c71a5dc2bf8c43b4fe7",
+      "sha256": "90704b1571ee18ba3977be8c5246f3f01db482773c61cc71a7631567225d9958",
       "activities": {
         "preflight": "612d099fb6edf9d80c3eb453ae6860c18d3c97972bee767a6dea27bbcb2e5ece",
-        "collect_videos": "edf323968d77479f7f2b01e6689caa11531e87006fa7be737c157fafa3e4dfad",
+        "collect_videos": "824c2f6f0b2f6817fb2cf34f689f67220bd149199f9165e7b848dc94981e2387",
         "cleanup": "ba65aad46d47d4278c1f0b24813761fd83fa3241117919a813c104dd18832072"
       }
     },
     "douyin_video_processing": {
-      "sha256": "91e5d8192a879c77a85f8f3b7d59bcd435beef2f2cebd2741459dd9a4da74422",
+      "sha256": "e9b11bccef334c902d5ec016e055c1af7a143334c0b5297564e96af3616c7115",
       "activities": {
         "preflight": "612d099fb6edf9d80c3eb453ae6860c18d3c97972bee767a6dea27bbcb2e5ece",
-        "dedup": "fd3564a568bc624ec2cd31af3d816ba523049d94d88fc22fe8277b6848794c6f",
+        "dedup": "ed16906fe742eeb9494c223105411ef23487f12d9260420290e494bbf852da9e",
         "qualification": "e96a7d8fc00b2645196ca5dd78f7ddceeac4c93873f9e2eced026ddfe45d384a",
         "collection": "c9d0d48d677e16a6f222655f8047a914dfc847049e0589b07bab20ad96e155c2",
         "cleanup": "ba65aad46d47d4278c1f0b24813761fd83fa3241117919a813c104dd18832072"
