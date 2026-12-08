@@ -5284,7 +5284,7 @@ if [[ -n "${WFR_REGISTERED_ADB_LOCATOR:-}" && "${WFR_RUN_DIR:-}" == /* \
   case "$command" in
     ui-tree-once) [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" != 1 ]] || _registered_single_leaf=1 ;;
     snapshot-evidence) [[ "${DOUYIN_MANAGED_PNG_CAPTURE:-}" != 1 ]] || _registered_single_leaf=1 ;;
-    tap|back) _registered_single_leaf=1 ;;
+    tap|back|input-ime-observe) _registered_single_leaf=1 ;;
   esac
 fi
 (( _registered_single_leaf )) || unset WFR_REGISTERED_ADB_LOCATOR

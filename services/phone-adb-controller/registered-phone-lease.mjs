@@ -11,7 +11,7 @@ const exec=promisify(execFile);
 const leaseFile=b=>path.join(runRoot(b),'lease.json');
 const owner=b=>'registered-'+name(b.run_id);
 const evidenceCommands=new Set(['ui-tree-once','snapshot-evidence','text-input','text-input-visual']);
-const singleLeafCommands=new Set(['ui-tree-once','snapshot-evidence','tap','back']);
+const singleLeafCommands=new Set(['ui-tree-once','snapshot-evidence','tap','back','input-ime-observe']);
 
 function assets(c) {
   for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
