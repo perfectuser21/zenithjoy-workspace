@@ -130,7 +130,8 @@ if "$regional"; then
     sudo chown _apt "$archive"
     sudo -u _apt /usr/bin/test -w "$archive"
     # Independent APT acquisitions avoid one serial connection holding the
-    # entire archive. Each lane owns disjoint exact package versions.
+    # entire archive. Prefer the official archive, with the verified runner
+    # mirror available if a lane fails.
     lanes=6
     pids=()
     for ((lane=0; lane<lanes && lane<${#specs[@]}; lane++)); do
@@ -138,18 +139,12 @@ if "$regional"; then
       for ((index=lane; index<${#specs[@]}; index+=lanes)); do
         lane_specs+=("${specs[index]}")
       done
-      primary=("${isolated[@]}")
-      fallback=("${original_isolated[@]}")
-      if ((lane % 2)); then
-        primary=("${original_isolated[@]}")
-        fallback=("${isolated[@]}")
-      fi
       (
         cd "$archive"
-        download=(timeout -k 5s 90s sudo -u _apt env LC_ALL=C apt-get)
+        download=(timeout -k 5s 60s sudo -u _apt env LC_ALL=C apt-get)
         args=(-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= download "${lane_specs[@]}")
-        if ! stage "archive-download-$lane" "${download[@]}" "${primary[@]}" "${opts[@]}" "${args[@]}"; then
-          stage "archive-download-$lane-retry" "${download[@]}" "${fallback[@]}" "${opts[@]}" "${args[@]}"
+        if ! stage "archive-download-$lane" "${download[@]}" "${isolated[@]}" "${opts[@]}" "${args[@]}"; then
+          stage "archive-download-$lane-retry" "${download[@]}" "${original_isolated[@]}" "${opts[@]}" "${args[@]}"
         fi
       ) > "$work/download-$lane.log" 2>&1 &
       pids+=("$!")

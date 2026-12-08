@@ -29,7 +29,7 @@ function validate(w) {
   const job = w.jobs['openclaw-scripts-test'];
   assert.equal(job.if, "needs.changes.outputs.docs_only != 'true'");assert.equal(job.needs, 'changes');
   assert.equal(job['continue-on-error'], undefined);
-  assert.equal(job['timeout-minutes'], 15);
+  assert.equal(job['timeout-minutes'], 10);
   assert.deepEqual(job.strategy, {'fail-fast': false, matrix: {shard: [1, 2, 3]}});
   const step=openclawStep(w);assert.equal(step.if,undefined);assert.equal(step['continue-on-error'],undefined);
   const actual=captureNodeArgs(command(w));

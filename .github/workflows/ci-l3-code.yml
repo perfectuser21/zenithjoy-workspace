@@ -210,9 +210,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # Ubuntu 冷 runner 的单组索引实测 195 秒。依赖准备最多 480 秒，
-    # 剩余时间留给原测试分片和恢复回归。
-    timeout-minutes: 15
+    # 两片主集合实测494秒，加准备79秒及Durable core36秒已超10分钟。
+    # 三片覆盖完整同一文件集合，不筛用例、不延长job或生产deadline。
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -256,7 +256,7 @@ jobs:
       # libxml2-utils 提供 /usr/bin/xmllint：account-current-nickname 守卫要跑真实的抖音号/昵称提取。
       - name: 安装 zsh、xmllint 和 ffmpeg（有界诊断）
         id: openclaw-os-packages
-        timeout-minutes: 9
+        timeout-minutes: 6
         run: |
           echo "PREFLIGHT_START os-packages"
           missing=()
@@ -271,7 +271,7 @@ jobs:
           done
           if ((${#missing[@]})); then
             # APT's _apt sandbox needs to traverse the path to its mirror cache.
-            timeout 480s bash .github/workflows/scripts/prepare-openclaw-os-packages.sh --runner-sources /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt "${missing[@]}"
+            timeout 300s bash .github/workflows/scripts/prepare-openclaw-os-packages.sh --runner-sources /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt "${missing[@]}"
           fi
           for tool in zsh xmllint ffmpeg; do
             echo "PREFLIGHT_TOOL $tool path=$(command -v "$tool")"
