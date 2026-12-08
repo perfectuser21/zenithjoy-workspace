@@ -7,7 +7,8 @@ import {historyRows} from '../registered-activity/douyin-observation.mjs';
 const identity={task_id:'task',run_id:'run',activity_key:'catalogue'};
 const context={registered_binding_sha256:'registered'};
 function fixture(endpoint='tcp:127.0.0.1:5045'){
-  let owner='task';
+  let owner='task', local='lock=held owner=registered-run ttl=1800s';
+  let renewed=0;
   const bytes=Buffer.from(JSON.stringify({transport:'tcp',endpoint}));
   const digest=createHash('sha256').update(bytes).digest('hex');
   const c={transport:'local',host:'mmv',serial:'physical-device',adb_serial:'127.0.0.1:15555',
@@ -18,9 +19,10 @@ function fixture(endpoint='tcp:127.0.0.1:5045'){
     loadCapability:async request=>{grants.push(request.kind);return {binding};},
     readLocalFile:filename=>filename===c.adb_host_config?bytes:Buffer.from(JSON.stringify({...identity,serial:c.serial,lease_version:'5'})),
     runRoot:()=>'/fixture/leases',
-    inspectLease:async()=>({central_owner:owner,central_version:'5',expires_at:new Date(Date.now()+30000).toISOString(),local_owner:'registered-run',expected_local_owner:'registered-run',serial:c.serial}),
+    renewLocalLease:async () => {renewed++;},
+    inspectLease:async()=>({central_owner:owner,central_version:'5',expires_at:new Date(Date.now()+30000).toISOString(),local,local_owner:'registered-run',expected_local_owner:'registered-run',serial:c.serial}),
   };
-  return {deps,grants,revoke:()=>{owner='another';}};
+  return {deps,grants,revoke:()=>{owner='another';},expireLocal:()=>{local='lock=stale owner=registered-run';},renewed:()=>renewed};
 }
 
 test('复用该 Activity 原生观察权限和两把设备锁，租约变化立即拒绝',async()=>{
@@ -31,6 +33,15 @@ test('复用该 Activity 原生观察权限和两把设备锁，租约变化立�
   assert.equal(await source.authorize(),true);
   f.revoke();
   assert.equal(await source.authorize(),false);
+});
+
+test('本机租约已过期时拒绝原生 ADB，即使两边的归属仍匹配',async()=>{
+  const f=fixture();
+  const source=await bindActivityAdb({cwd:'/fixture/bundle',identity,context,access:'observe'},f.deps);
+  assert.equal(await source.authorize(),true);
+  f.expireLocal();
+  assert.equal(await source.authorize(),false);
+  assert.equal(f.renewed(),1);
 });
 
 test('冻结配置指向远端 ADB 时拒绝',async()=>{

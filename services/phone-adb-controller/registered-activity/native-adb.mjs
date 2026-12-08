@@ -1,13 +1,13 @@
 import path from 'node:path';
 import {loadCapability} from './binding.mjs';
 import {capturePhoneArtifact, digest, durableFile, name, need, privateDirectory, readLocalFile, recordPhoneEvent, runRoot, serializePhone} from '../registered-phone-evidence.mjs';
-import {inspectLease} from '../registered-phone-lease.mjs';
+import {inspectLease, phoneHost, requirePhoneLease} from '../registered-phone-lease.mjs';
 export const nativeObservationKinds=['phone_tree','phone_screenshot'];
 export const nativeControlKinds=[...nativeObservationKinds,'phone_tap','phone_swipe','phone_back'];
 
 
 export async function bindActivityAdb({cwd, identity, context, access}, deps={
-  loadCapability, readLocalFile, runRoot, inspectLease, capturePhoneArtifact, durableFile, privateDirectory, recordPhoneEvent, serializePhone,
+  loadCapability, readLocalFile, runRoot, inspectLease, renewLocalLease: binding => requirePhoneLease(binding,phoneHost(binding)), capturePhoneArtifact, durableFile, privateDirectory, recordPhoneEvent, serializePhone,
 }) {
   need(['observe','control'].includes(access),'NATIVE_ADB_ACCESS');
   const request={cwd,identity,activityKey:identity.activity_key,context,role:'tools'};
@@ -24,6 +24,7 @@ export async function bindActivityAdb({cwd, identity, context, access}, deps={
   need(c.transport==='local'&&definition.transport==='tcp'&&local&&Number(local[1])<=65535
     &&typeof c.adb_serial==='string'&&c.adb_serial.length>0,'NATIVE_ADB_ENDPOINT');
   const leasePath=path.join(deps.runRoot(binding),'lease.json');
+  let nextRenewal=0;
   return {
     serial:c.adb_serial,
     port:Number(local[1]),
@@ -51,10 +52,15 @@ export async function bindActivityAdb({cwd, identity, context, access}, deps={
       if(recorded.task_id!==identity.task_id||recorded.run_id!==identity.run_id||recorded.serial!==c.serial
         ||!/^\d+$/.test(String(recorded.lease_version)))return false;
       const current=await deps.inspectLease(binding);
-      return current.central_owner===identity.task_id&&String(current.central_version)===String(recorded.lease_version)
-        &&Date.parse(current.expires_at)>Date.now()+1000
-        &&current.serial===c.serial&&current.expected_local_owner==='registered-'+identity.run_id
-        &&current.local_owner===current.expected_local_owner;
+      if(current.central_owner!==identity.task_id||String(current.central_version)!==String(recorded.lease_version)
+        ||!(Date.parse(current.expires_at)>Date.now()+1000)
+        ||current.serial!==c.serial||current.expected_local_owner!=='registered-'+identity.run_id
+        ||!current.local?.startsWith('lock=held owner='+current.expected_local_owner+' '))return false;
+      if(Date.now()>=nextRenewal){
+        await deps.renewLocalLease(binding);
+        nextRenewal=Date.now()+300000;
+      }
+      return true;
     },
   };
 }
