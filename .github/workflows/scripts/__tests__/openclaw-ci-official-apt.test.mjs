@@ -122,8 +122,11 @@ test('独立签名索引和 DEB 摘要一致后，从已核验的地区对照源
  assert.match(r.stdout,/PREFLIGHT_APT_ARCHIVES verified packages=3/);
  assert.match(installs[0],/ --no-download --no-remove /);
 });
-test('原有 runner-sources 参数保留两边计划、文件摘要与必要依赖安装',t=>{
- const r=invoke(t,{runnerSources:true});assert.equal(r.status,0,r.stderr);
+test('runner 使用 Ubuntu 官方 HTTPS 作独立对照并保留计划和包哈希核验',t=>{
+ const r=invoke(t,{runnerSources:true,primaryMirror:'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/'});
+ assert.equal(r.status,0,r.stderr);
+ assert.match(r.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
+ assert.doesNotMatch(r.log,/URIs: https:\/\/us-west-2\.ec2/);
  const plans=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' --simulate ') && line.includes('/openclaw-apt.'));
  assert.equal(plans.length,2);
  assert.ok(plans.every(line=>line.includes('--no-install-recommends')));

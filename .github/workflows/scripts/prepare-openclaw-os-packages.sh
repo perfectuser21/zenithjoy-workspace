@@ -2,8 +2,10 @@
 set -euo pipefail
 # The caller owns the deadline. No host sources or network settings change.
 regional=false
+regional_peer=false
 if [[ ${1:-} == --independent-regional ]]; then
   regional=true
+  regional_peer=true
   shift
 fi
 runner_sources=false
@@ -28,7 +30,7 @@ work=$(/usr/bin/mktemp -d "$temp_root/openclaw-apt.XXXXXX")
 trap 'status=$?; sudo /bin/rm -rf -- "$work" || { echo APT_TEMP_CLEANUP_FAILED >&2; [ "$status" -ne 0 ] || status=1; }; exit "$status"' EXIT
 /bin/mkdir -p "$work/lists/partial" "$work/original-lists/partial"
 /bin/chmod 0755 "$work" "$work/lists" "$work/original-lists"
-python3 - "$source_file" "$work/ubuntu.sources" "$work/original.sources" "$regional" "$mirror_file" <<'PY'
+python3 - "$source_file" "$work/ubuntu.sources" "$work/original.sources" "$regional_peer" "$mirror_file" <<'PY'
 import pathlib,re,sys
 text=pathlib.Path(sys.argv[1]).read_text()
 allowed={'mirror+file:/etc/apt/apt-mirrors.txt':'https://archive.ubuntu.com/ubuntu/',
@@ -40,9 +42,9 @@ allowed={'mirror+file:/etc/apt/apt-mirrors.txt':'https://archive.ubuntu.com/ubun
 # Only add the slash-free aliases; do not normalize hosts, paths, ports or queries.
 allowed.update({uri[:-1]:target for uri,target in tuple(allowed.items())
  if uri.startswith(('http://','https://')) and uri.endswith('/')})
-# The original source stays on the runner's first preference. For a known image,
-# fetch the second index from a distinct, explicit Ubuntu archive host over HTTPS.
-# A mirror-list value chooses a constant here; it can never supply an install URI.
+# The original source retains its mirror list. Runners compare it with Ubuntu's
+# canonical HTTPS archive. The explicit regional mode also supports a fixed peer.
+# A mirror-list value can select a constant but never supply an install URI.
 peers={'http://azure.archive.ubuntu.com/ubuntu/':'us-east-1',
        'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/':'us-west-2',
        'http://us-west-2.ec2.archive.ubuntu.com/ubuntu/':'us-east-1'}
