@@ -60,3 +60,19 @@ test('只有同时获得控件树和截图授权的 Activity 才可冻结原生 
   assert.deepEqual(document.profile.skill_runtime.activities.count_items.native_adb,{entry:prefix+'native-adb.mjs',access:'observe'});
   assert.equal(verifyRegisteredProfile(document,f.options),true);
 });
+
+test('原生触控必须逐项声明，不能替代已批准发送动作的业务保护',()=>{
+  const f=fixture();
+  f.config.native_adb_control=true;
+  const kinds=['phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_back','dm_commit_once'];
+  for(const kind of kinds)f.options.capabilities[kind]={entry:'mobile.mjs'};
+  f.activity.required_host_tools.push(...kinds.slice(0,4));
+  f.options.runtimeFiles=[...runtimeFiles,prefix+'native-adb.mjs'];
+  assert.throws(()=>createRegisteredProfile(f.options),/NATIVE_ADB_GRANT/);
+  f.activity.required_host_tools.push('phone_back');
+  const doc=createRegisteredProfile(f.options);
+  assert.equal(doc.profile.skill_runtime.activities.count_items.native_adb.access,'control');
+  assert.equal(verifyRegisteredProfile(doc,f.options),true);
+  f.activity.required_host_tools.push('dm_commit_once');
+  assert.throws(()=>createRegisteredProfile(f.options),/NATIVE_ADB_GRANT/);
+});

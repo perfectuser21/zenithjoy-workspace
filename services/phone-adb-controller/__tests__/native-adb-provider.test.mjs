@@ -36,3 +36,22 @@ test('冻结配置指向远端 ADB 时拒绝',async()=>{
   const f=fixture('tcp:192.0.2.1:5045');
   await assert.rejects(bindActivityAdb({cwd:'/fixture/bundle',identity,context,access:'observe'},f.deps),/NATIVE_ADB_ENDPOINT/);
 });
+
+test('真实原生观察和控制回执仍交给已注册的检查事实',async()=>{
+  const f=fixture(), events=[], captured=[];
+  Object.assign(f.deps,{
+    privateDirectory:p=>p,
+    durableFile:(p,bytes)=>captured.push([p,bytes]),
+    capturePhoneArtifact:e=>({format:e.format,action_name:e.actionName,sha256:'fixture'}),
+    recordPhoneEvent:e=>events.push(e),
+    serializePhone:async (_binding,callback)=>callback(),
+  });
+  const source=await bindActivityAdb({cwd:'/fixture/bundle',identity,context,access:'control'},f.deps);
+  assert.deepEqual(f.grants,['phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_back']);
+  const bytes=Buffer.from('<hierarchy><node/></hierarchy>');
+  assert.equal((await source.captureObservation({format:'xml',bytes,actionName:'adb-read-1'})).action_name,'adb-read-1');
+  source.recordControl({state:'attempted',operation:'input tap 10 20',actionName:'adb-control-1'});
+  source.recordControl({state:'terminal',exit_code:1,operation:'input tap 10 20',actionName:'adb-control-1'});
+  assert.equal(captured[0][1],bytes);
+  assert.deepEqual(events.map(({kind,stage})=>[kind,stage]),[['phone_tree','completed'],['phone_tap','started'],['phone_tap','failed']]);
+});

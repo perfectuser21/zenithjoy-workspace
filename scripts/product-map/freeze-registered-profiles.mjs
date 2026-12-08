@@ -49,7 +49,7 @@ export async function freezeRegisteredProfiles({root, workflows}) {
   for (const workflow of workflows) {
     const document = documents[workflow], registration = document.implementation.foundation_registration;
     const capabilities = Object.create(null);
-    const assets = Object.values(registration.activities).some(activity=>activity.native_adb_observe===true)
+    const assets = Object.values(registration.activities).some(activity=>activity.native_adb_observe===true||activity.native_adb_control===true)
       ? [...new Set([...runtimeFiles,...await localDependencies(root,prefix+'native-adb.mjs')])]
       : runtimeFiles;
     for (const slot of document.activities) {

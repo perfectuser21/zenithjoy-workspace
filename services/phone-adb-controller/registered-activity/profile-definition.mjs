@@ -1,3 +1,4 @@
+import {nativeControlKinds, nativeObservationKinds} from './native-adb.mjs';
 // Compile the registered contract into the immutable document consumed by Foundation.
 import {createHash} from 'node:crypto';
 import {generateAcceptance, verifyAcceptance} from '../leadgen-foundation/contract-acceptance.mjs';
@@ -44,9 +45,15 @@ function verifyRecordStoreGrants(stores, activities) {
 }
 
 function optionalNativeAdb(config, tools) {
-  if (config.native_adb_observe === undefined) return undefined;
-  requireValue(config.native_adb_observe === true && ['phone_tree', 'phone_screenshot'].every(kind=>tools.includes(kind)), 'NATIVE_ADB_GRANT');
-  return {entry: prefix + 'native-adb.mjs', access: 'observe'};
+  const observe=config.native_adb_observe, control=config.native_adb_control;
+  if(observe===undefined&&control===undefined)return undefined;
+  const access=control===true?'control':'observe';
+  requireValue(
+    (control===true&&observe===undefined&&!tools.includes('dm_commit_once')||observe===true&&control===undefined)
+    &&(access==='control'?nativeControlKinds:nativeObservationKinds).every(kind=>tools.includes(kind)),
+    'NATIVE_ADB_GRANT',
+  );
+  return {entry:prefix+'native-adb.mjs',access};
 }
 
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
