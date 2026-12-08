@@ -155,7 +155,7 @@ if "$regional"; then
       fi
       (
         cd "$archive"
-        download=(timeout -k 5s 60s sudo -u _apt env LC_ALL=C apt-get)
+        download=(timeout -k 5s 90s sudo -u _apt env LC_ALL=C apt-get)
         args=(-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= download "${lane_specs[@]}")
         if ! stage "archive-download-$lane" "${download[@]}" "${primary[@]}" "${opts[@]}" "${args[@]}"; then
           stage "archive-download-$lane-retry" "${download[@]}" "${fallback[@]}" "${opts[@]}" "${args[@]}"

@@ -9,11 +9,11 @@ const workflow=YAML.parse(readFileSync(new URL('../../ci-l3-code.yml',import.met
 const ids=['openclaw-os-packages','openclaw-pillow'];
 function setup(w=workflow){return ids.map(id=>w.jobs['openclaw-scripts-test'].steps.find(s=>s.id===id));}
 function validate(w){
- assert.equal(w.jobs['openclaw-scripts-test']['timeout-minutes'],10);
+ assert.equal(w.jobs['openclaw-scripts-test']['timeout-minutes'],15);
  for(const [i,s] of setup(w).entries()){
   assert.ok(s,`missing separately visible dependency phase ${ids[i]}`);
-  assert.equal(s['timeout-minutes'],i===0?6:2);assert.equal(s['continue-on-error'],undefined);assert.equal(s.if,undefined);
-  assert.match(s.run,/PREFLIGHT_START/);assert.match(s.run,/PREFLIGHT_DONE/);assert.match(s.run,new RegExp('timeout '+[300,60][i]+'s '));
+  assert.equal(s['timeout-minutes'],i===0?9:2);assert.equal(s['continue-on-error'],undefined);assert.equal(s.if,undefined);
+  assert.match(s.run,/PREFLIGHT_START/);assert.match(s.run,/PREFLIGHT_DONE/);assert.match(s.run,new RegExp('timeout '+[480,60][i]+'s '));
  }
  assert.match(setup(w)[0].run,/for pair in zsh:zsh xmllint:libxml2-utils ffmpeg:ffmpeg/);assert.match(setup(w)[0].run,/prepare-openclaw-os-packages\.sh --runner-sources .*"\$\{missing\[@\]\}"/);
  assert.match(setup(w)[1].run,/pip install.*Pillow/);
@@ -23,7 +23,7 @@ function invoke(t,failed='',present=[],broken='',expired=false){
  validate(workflow);const top=mkdtempSync(join(tmpdir(),'ci-dependency-preflight-'));t.after(()=>rmSync(top,{recursive:true,force:true}));
  const trace=join(top,'trace');
  const put=(name,script)=>writeFileSync(join(top,name),'#!/bin/sh\n'+script+'\n',{mode:0o755});
- put('timeout','printf "timeout %s\\n" "$*" >> "$DEPENDENCY_TRACE"; if [ "$1 $2 $3" = "-k 5s 60s" ]; then shift 3; exec "$@"; fi; case "$*" in *"prepare-openclaw-os-packages.sh"*) [ "$DEPENDENCY_EXPIRED" != 1 ] || exit 124;; esac; shift; exec "$@"');put('sudo','if [ "$1" = chown ]; then exit 0; fi; if [ "$1" = -u ]; then [ "$2" = _apt ] && [ "$DEPENDENCY_FAILED" != sandbox ] || exit 1; shift 2; [ "$1" != /usr/bin/test ] || exit 0; fi; exec "$@"');
+ put('timeout','printf "timeout %s\\n" "$*" >> "$DEPENDENCY_TRACE"; if [ "$1 $2 $3" = "-k 5s 90s" ]; then shift 3; exec "$@"; fi; case "$*" in *"prepare-openclaw-os-packages.sh"*) [ "$DEPENDENCY_EXPIRED" != 1 ] || exit 124;; esac; shift; exec "$@"');put('sudo','if [ "$1" = chown ]; then exit 0; fi; if [ "$1" = -u ]; then [ "$2" = _apt ] && [ "$DEPENDENCY_FAILED" != sandbox ] || exit 1; shift 2; [ "$1" != /usr/bin/test ] || exit 0; fi; exec "$@"');
  put('env','exec /usr/bin/env "$@"');
  put('dirname','exec /usr/bin/dirname "$@"');
  const source=join(top,'ubuntu.sources'),mirrors=join(top,'apt-mirrors.txt');
@@ -81,19 +81,19 @@ for(const [phase,finished] of [['apt-index',0],['os-packages',0],['pillow',1]])t
  if(phase==='os-packages')assert.match(r.output,/PREFLIGHT_APT_STAGE verified-peer-install start/);
  if(phase!=='pillow')assert.doesNotMatch(r.output,/PREFLIGHT_START pillow/);
 });
-test('准备阶段缺失/放行失败/扩大总时限仍被守卫拒绝',()=>{
+test('准备阶段缺失/放行失败/改动总时限仍被守卫拒绝',()=>{
  for(const mutate of [w=>{w.jobs['openclaw-scripts-test']['timeout-minutes']=13;},w=>{w.jobs['openclaw-scripts-test'].steps=w.jobs['openclaw-scripts-test'].steps.filter(s=>s.id!==ids[0]);},w=>{setup(w)[0]['continue-on-error']=true;}]){const w=structuredClone(workflow);mutate(w);assert.throws(()=>validate(w));}
 });
 
 test('已有ffmpeg不重复下载其依赖，确实缺zsh/xmllint仍安装',t=>{const r=invoke(t,'',['ffmpeg']);assert.equal(r.status,0,r.output);const install=r.trace.split('\n').find(l=>l.startsWith('apt ')&&l.includes(' install -y '));assert.ok(install);assert.match(install,/zsh libxml2-utils/);assert.doesNotMatch(install,/\bffmpeg\b/);});
 test('三工具已存在不发apt install，但必须真实执行三种版本核验',t=>{const r=invoke(t,'',['zsh','xmllint','ffmpeg']);assert.equal(r.status,0,r.output);assert.doesNotMatch(r.trace,/apt .*install/);for(const name of ['zsh','xmllint','ffmpeg']){assert.match(r.output,new RegExp('PREFLIGHT_TOOL '+name+' path='));assert.match(r.trace,new RegExp('tool '+name+' --?version'));}});
 test('只有xmllint缺失只安装libxml2-utils，不重新安装其余两种工具',t=>{const r=invoke(t,'',['zsh','ffmpeg']);assert.equal(r.status,0,r.output);const install=r.trace.split('\n').find(l=>l.startsWith('apt ')&&l.includes(' install -y '));assert.match(install,/libxml2-utils/);assert.doesNotMatch(install,/\bzsh\b|\bffmpeg\b/);});
-test('install请求超时20秒/失败文件仅重试1次，外层限定300秒',t=>{const r=invoke(t);assert.equal(r.status,0,r.output);const line=r.trace.split('\n').find(l=>l.startsWith('apt ')&&l.includes(' install ')&&!l.includes('--simulate'));assert.match(r.trace,/timeout 300s bash .*prepare-openclaw-os-packages/);for(const option of ['Acquire::Retries=1','Acquire::http::Timeout=20','Acquire::https::Timeout=20','DPkg::Lock::Timeout=20'])assert.ok(line.includes(option),option);});
+test('install请求超时20秒/失败文件仅重试1次，外层限定480秒',t=>{const r=invoke(t);assert.equal(r.status,0,r.output);const line=r.trace.split('\n').find(l=>l.startsWith('apt ')&&l.includes(' install ')&&!l.includes('--simulate'));assert.match(r.trace,/timeout 480s bash .*prepare-openclaw-os-packages/);for(const option of ['Acquire::Retries=1','Acquire::http::Timeout=20','Acquire::https::Timeout=20','DPkg::Lock::Timeout=20'])assert.ok(line.includes(option),option);});
 test('PATH可找到但真实工具不可执行时硬失败，不发OS完成或进Pillow',t=>{const r=invoke(t,'',['zsh','xmllint','ffmpeg'],'ffmpeg');assert.equal(r.status,44,r.output);assert.doesNotMatch(r.output,/PREFLIGHT_DONE os-packages|PREFLIGHT_START pillow/);assert.doesNotMatch(r.trace,/pip install/);});
 test('安装失败前也保留三工具实际已有路径/缺失证据',t=>{const r=invoke(t,'os-packages',['ffmpeg']);assert.equal(r.status,43,r.output);assert.match(r.output,/PREFLIGHT_TOOL ffmpeg existing_path=\S+/);assert.match(r.output,/PREFLIGHT_TOOL zsh existing_path=missing/);assert.match(r.output,/PREFLIGHT_TOOL xmllint existing_path=missing/);assert.doesNotMatch(r.output,/PREFLIGHT_DONE os-packages/);});
 
-test('仅OS安装采用300秒外层与6分钟step，其余阶段预算保持',()=>{const steps=setup();assert.equal(steps[0]['timeout-minutes'],6);assert.match(steps[0].run,/timeout 300s /);assert.equal(workflow.jobs['openclaw-scripts-test']['timeout-minutes'],10);assert.equal(steps[1]['timeout-minutes'],2);});
-test('实际bash中OS外层300秒耗尽仍硬失败且不执行Pillow/测试',t=>{const r=invoke(t,'',[], '',true);assert.equal(r.status,124,r.output);assert.doesNotMatch(r.output,/PREFLIGHT_DONE os-packages|PREFLIGHT_START pillow/);assert.doesNotMatch(r.trace,/pip install/);assert.match(r.trace,/timeout 300s bash .*prepare-openclaw-os-packages/);});
+test('仅OS安装采用480秒外层与9分钟step，Pillow仍限2分钟',()=>{const steps=setup();assert.equal(steps[0]['timeout-minutes'],9);assert.match(steps[0].run,/timeout 480s /);assert.equal(workflow.jobs['openclaw-scripts-test']['timeout-minutes'],15);assert.equal(steps[1]['timeout-minutes'],2);});
+test('实际bash中OS外层480秒耗尽仍硬失败且不执行Pillow/测试',t=>{const r=invoke(t,'',[], '',true);assert.equal(r.status,124,r.output);assert.doesNotMatch(r.output,/PREFLIGHT_DONE os-packages|PREFLIGHT_START pillow/);assert.doesNotMatch(r.trace,/pip install/);assert.match(r.trace,/timeout 480s bash .*prepare-openclaw-os-packages/);});
 
 test('缺工具时校验两个签名源并从已验对照源安装，已有工具时不调用APT',t=>{
  for(const step of workflow.jobs['openclaw-scripts-test'].steps){

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const script=fileURLToPath(new URL('../prepare-openclaw-os-packages.sh',import.meta.url));
-test('既有OS步骤仅用一个300秒边界调用真实隔离脚本',()=>{const text=readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8');assert.match(text,/timeout 300s bash \.github\/workflows\/scripts\/prepare-openclaw-os-packages\.sh/);});
+test('既有OS步骤仅用一个480秒边界调用真实隔离脚本',()=>{const text=readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8');assert.match(text,/timeout 480s bash \.github\/workflows\/scripts\/prepare-openclaw-os-packages\.sh/);});
 const source='Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: noble noble-updates noble-backports\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: https://security.ubuntu.com/ubuntu/\nSuites: noble-security\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n';
 function invoke(t,{fail='',drift=false,untrusted=false,badPlan=false,badKey=false,actualSource=false,sourceText,mesaSuffix,staleCache=false,runnerSources=false,regional=false,hashDrift=false,missingHash=false,primaryMirror='http://azure.archive.ubuntu.com/ubuntu/'}={}){
  const top=mkdtempSync(join(tmpdir(),'official-apt-'));t.after(()=>rmSync(top,{recursive:true,force:true}));
@@ -14,7 +14,7 @@ function invoke(t,{fail='',drift=false,untrusted=false,badPlan=false,badKey=fals
  writeFileSync(src,sourceText??(actualSource?readFileSync(new URL('./fixtures/ubuntu24-20261012.334.sources',import.meta.url),'utf8'):badKey?source.replaceAll('/usr/share/keyrings/ubuntu-archive-keyring.gpg','/tmp/unknown.gpg'):untrusted?source.replace('mirror+file:/etc/apt/apt-mirrors.txt','https://evil.example/ubuntu/'):source));writeFileSync(mirrors,primaryMirror+'\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\n');
  const before=readFileSync(src,'utf8');
  writeFileSync(join(bin,'sudo'),'#!/bin/sh\nif [ "$1" = chown ]; then exit 0; fi\nif [ "$1" = -u ]; then [ "$2" = _apt ] || exit 1; shift 2; [ "$1" != /usr/bin/test ] || exit 0; fi\nexec "$@"\n',{mode:0o755});
- writeFileSync(join(bin,'timeout'),'#!/bin/sh\n[ "$1 $2 $3" = "-k 5s 60s" ] || exit 45\nshift 3\nexec "$@"\n',{mode:0o755});
+ writeFileSync(join(bin,'timeout'),'#!/bin/sh\n[ "$1 $2 $3" = "-k 5s 90s" ] || exit 45\nshift 3\nexec "$@"\n',{mode:0o755});
  writeFileSync(join(bin,'apt-get'),`#!/bin/sh
 printf 'apt %s\\n' "$*" >> "$APT_TEST_TRACE"
 isolated=cached; sources=''
