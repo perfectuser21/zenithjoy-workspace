@@ -4,17 +4,25 @@
     "douyin_video_discovery.collect_videos": {
       "activity_version": "5.6.8",
       "contract_digest": "3992767d4d919bcf86f96757782072aeafb13710889c9a3bb7d16e714a77b2b5",
-      "method_version": "0.13.14",
+      "method_version": "0.13.15",
       "skill": {
         "name": "douyin-leadgen-activity-101-collect-videos",
-        "version": "0.13.14",
+        "version": "0.13.15",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md",
-        "sha256": "18002d26620f993466ab1f916d61c2548857de2b7354f52644d0e48423f53a0c",
+        "sha256": "648f0edc76e27c6c6deab9d87970408088c53d611ab4e5685b047e5158c5e70b",
         "support_files": [],
-        "content_digest": "cddd5e7fa180bb293de6550f07d029940f26d080787461cf14bcf7ea6dbfc00a"
+        "content_digest": "7cd60837019ff02acb4c5aeebb0282035b25de8573f2ce98a574419ea434d7b9"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reason": "两条输入法分支现在都要求在同一输入会话取得第二次批准输入法读回和同一编辑器焦点读回，缺任一回执即不得写入。关键词、单次输入、未知不重试、切换后恢复及原输出验收维持原合同。",
+        "reviewed_by": "Codex /root/local_fact_check（独立复核 #412）",
+        "previous_skill_digest": "cddd5e7fa180bb293de6550f07d029940f26d080787461cf14bcf7ea6dbfc00a",
+        "current_skill_digest": "7cd60837019ff02acb4c5aeebb0282035b25de8573f2ce98a574419ea434d7b9",
+        "contract_digest": "3992767d4d919bcf86f96757782072aeafb13710889c9a3bb7d16e714a77b2b5"
+      }
     },
     "douyin_video_processing.preflight": {
       "activity_version": "2.6.8",
@@ -249,28 +257,28 @@
     "douyin_video_discovery": {
       "workflow_skill": {
         "name": "douyin-leadgen-101",
-        "version": "0.12.34",
+        "version": "0.12.35",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md",
-        "sha256": "90bb4839807fd2f681f4b30594fdfcc1c83ed4e7f63443d2ddd28f97f237c467",
+        "sha256": "4e1e720acfbf6cc37ec92e03f51b9198504061f0d260b2bd80ee0af72e280a40",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json",
-            "sha256": "a15b865fc993837472e68c23fd542be19cc808860a99ddfa445bfd82cd39c1e2"
+            "sha256": "0a134d57f72faa66332130a77f21422aa478c32e72ddcbfac1efe543824ca383"
           }
         ],
-        "content_digest": "5c6d27ed3a192d36ce8cbf4c85f79d6296ad6d34512ce72f6252ef918e14366d"
+        "content_digest": "e68af98aa395110d6471134ca75d47a49bec7e4b676e0ec9e2fb158b2738ac35"
       },
       "commander_skill": {
         "name": "wf-douyin_video_discovery",
-        "version": "0.12.34",
+        "version": "0.12.35",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_video_discovery/SKILL.md",
-        "sha256": "2947d30081b1866d95eb5bfe3f3584cdd6c86e13e31494f9346b33d6c8f1494d",
+        "sha256": "33f7a01ed404f5d6242cdcadc50d6e52de7f77caa4a794f1283cb1323421c7fe",
         "support_files": [],
-        "content_digest": "13df73635766c1bc802056551e4e1f364ecb83592e99fd1ba32c72bba22d1b69"
+        "content_digest": "2602de152cda4b17d64f6981e3407238959df427e1d6d8f94897369a3bb2e15f"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json",
-        "sha256": "a15b865fc993837472e68c23fd542be19cc808860a99ddfa445bfd82cd39c1e2"
+        "sha256": "0a134d57f72faa66332130a77f21422aa478c32e72ddcbfac1efe543824ca383"
       },
       "activities": [
         {
@@ -282,7 +290,7 @@
         {
           "activity_ref": "douyin_video_discovery.collect_videos",
           "skill_name": "douyin-leadgen-activity-101-collect-videos",
-          "skill_version": "0.13.14",
+          "skill_version": "0.13.15",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
         },
         {
