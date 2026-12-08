@@ -13152,6 +13152,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "控件树、设备绑定、截图及录制工具"
 
+  - id: phone-native-adb-provider
+    path: services/phone-adb-controller/__tests__/native-adb-provider.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证原生 ADB 的设备租约、回执和远端端点拒绝"
+
   - id: phone-registered-profile-definition
     path: services/phone-adb-controller/__tests__/registered-profile-definition.test.mjs
     type: contract
