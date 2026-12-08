@@ -747,7 +747,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_discovery.yaml",
             "activity_ref": "douyin_video_discovery.collect_videos",
-            "contract_digest": "d7210a5228557589e39512a3ba7598062fd792dfa83d39ebdd058c3fb76de818"
+            "contract_digest": "3992767d4d919bcf86f96757782072aeafb13710889c9a3bb7d16e714a77b2b5"
           },
           "document": {
             "key": "collect_videos",
@@ -763,7 +763,7 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "5.6.7",
+            "version": "5.6.8",
             "required_host_tools": [
               "phone_foreground",
               "phone_open_app",
@@ -772,7 +772,12 @@
               "phone_tap",
               "phone_swipe",
               "phone_back",
-              "phone_text",
+              "phone_input_focus",
+              "phone_input_ime",
+              "phone_input_enable",
+              "phone_input_switch",
+              "phone_input_insert",
+              "phone_input_restore",
               "link_resolve",
               "record_read",
               "record_insert",
@@ -2029,7 +2034,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.cleanup",
-            "contract_digest": "48e378cf0775b3979b26bf9bdab7ba97c155cc933bf645b28fe2e44b3e5ab0bd"
+            "contract_digest": "a285b9ad31c6e9862fcc467b54928619be4bd786cc91ed35ba08f4bddf0e3f82"
           },
           "document": {
             "key": "cleanup",
@@ -2046,10 +2051,12 @@
               "current_skill_verified": false
             },
             "order": 5,
-            "version": "2.6.9",
+            "version": "2.6.10",
             "required_host_tools": [
               "phone_foreground",
               "phone_back",
+              "phone_input_ime",
+              "phone_input_restore",
               "phone_release",
               "run_read_fact"
             ],
@@ -2375,7 +2382,7 @@
               },
               {
                 "probe": "cl_lock_released",
-                "asserts": "只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。"
+                "asserts": "只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。"
               },
               {
                 "probe": "cl_safe_desktop_visible",
@@ -2605,7 +2612,7 @@
               "phase": "end",
               "requirement": {
                 "probe": "cl_lock_released",
-                "asserts": "只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。"
+                "asserts": "只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。"
               },
               "source_pointer": "/postconditions/1"
             },
@@ -2706,6 +2713,12 @@
         "phone_artifact": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_back": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_foreground": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_input_enable": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_input_focus": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_input_ime": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_input_insert": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_input_restore": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_input_switch": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_lease": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_open_app": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_paste": "services/phone-adb-controller/registered-phone-tools.mjs",
@@ -2714,7 +2727,6 @@
         "phone_screenshot": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_swipe": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_tap": "services/phone-adb-controller/registered-phone-tools.mjs",
-        "phone_text": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_tree": "services/phone-adb-controller/registered-phone-tools.mjs",
         "record_insert": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
         "record_read": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
@@ -2826,7 +2838,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "ca2352082e409abbe3de26f6d7ba974501af9716"
+      "revision": "009020b511afd3355fd02306d8ed6deddadcb69a"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -2850,6 +2862,12 @@
           "link_resolve",
           "phone_back",
           "phone_foreground",
+          "phone_input_enable",
+          "phone_input_focus",
+          "phone_input_ime",
+          "phone_input_insert",
+          "phone_input_restore",
+          "phone_input_switch",
           "phone_open_app",
           "phone_paste",
           "phone_preflight",
@@ -2857,7 +2875,6 @@
           "phone_screenshot",
           "phone_swipe",
           "phone_tap",
-          "phone_text",
           "phone_tree",
           "record_insert",
           "record_read",
@@ -2935,7 +2952,12 @@
             "phone_tap",
             "phone_swipe",
             "phone_back",
-            "phone_text",
+            "phone_input_focus",
+            "phone_input_ime",
+            "phone_input_enable",
+            "phone_input_switch",
+            "phone_input_insert",
+            "phone_input_restore",
             "link_resolve",
             "record_read",
             "record_insert",
@@ -2990,6 +3012,8 @@
           "capability_kinds": [
             "phone_foreground",
             "phone_back",
+            "phone_input_ime",
+            "phone_input_restore",
             "phone_release",
             "run_read_fact"
           ],
@@ -3065,7 +3089,7 @@
       "services/phone-adb-controller/registered-activity/run-facts.mjs": "7973e0aa39e3d1fcfc041cd5c58be2f09fb966de398cd24952e5110e7b68356c",
       "services/phone-adb-controller/registered-activity/scoped-record-store.mjs": "048a558ed862b635272140197ec86a0239d1ee4238a5acc982b22d2019a21ba8",
       "services/phone-adb-controller/registered-activity/task-facts.mjs": "b3e21ffdb3e22bf8e1015d746f6638816270e79794c051a5649f5780a8045fa8",
-      "services/phone-adb-controller/registered-activity/tools.txt": "4597211f1b0fcd18fb744485ca16440d80bbf3a8b438b002d62ac6b3d7dd05f5",
+      "services/phone-adb-controller/registered-activity/tools.txt": "99cf7e19d47f7ef2ab0222e7ecd6ab26d0e91b13147f8ee1c29f6ffe7f0e2398",
       "services/phone-adb-controller/registered-activity/upstream-record.mjs": "4b064a9ab4280d05a1384f2f2294e97f720e9bb82acf807e9526ef8aa8607034",
       "services/phone-adb-controller/registered-activity/verified-workflow-delivery.mjs": "be2ee362ee550d413403fbdd6a6edfddf51f4cd281beed28afcc9e647fe6629b",
       "services/phone-adb-controller/registered-activity/visual-checker.mjs": "44e6b0a030dbfa48c6b840b1437ef5ed1310fb5225e873c17de3af4a43a60171",
@@ -3075,12 +3099,13 @@
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
       "services/phone-adb-controller/registered-activity/visual-self-tab.mjs": "1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "caa71e588a2119c948116f96278040de70566c2532bc2dc519a7f1d4a8c2fad2",
+      "services/phone-adb-controller/registered-phone-input.mjs": "9eeb758fbbaa2b3efe241df62c7f1ef27dcab79ca1cb0b51214ce534fa5aa0ce",
       "services/phone-adb-controller/registered-phone-lease.mjs": "38a5b69d5138199f5904d5e88efaa71e781fd2ddbddcf67e04e6f8210f56299e",
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
-      "services/phone-adb-controller/registered-phone-tools.mjs": "6520dc0e2cb6811e781340f619087a1c2bf3bea7f2aabf638b45a6ba6023f167",
+      "services/phone-adb-controller/registered-phone-tools.mjs": "9dca457fe2cf398040e33d26b45d79bd0aeea0980dc2283acf311420d8e9f1f5",
       "services/phone-adb-controller/registered-self-tab.py": "c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "15e6f8464ecd6bd1408bdc1d0cb6d677b1d45ea4d491b6b4bf890935837719e9",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "7d0f57cd26b95d6cb835cfcfc11f0ff1a5ee0b69f9c4fa04d2c39b596bdc131d",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "18002d26620f993466ab1f916d61c2548857de2b7354f52644d0e48423f53a0c",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "3a510b0893680595b446c31f7964b926ea394cc6c8c07842f8fbfef2cfc878de",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "e2895651c4546bee4ac9482e0186eb630e024ca8396aad730d8039591b5e9658"
     }
   }

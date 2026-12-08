@@ -4,6 +4,8 @@ import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} fr
 import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone,withEpochPreflightObservation} from './registered-phone-evidence.mjs';
 import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
+import {inputCommand,inputResult,isPhoneInput,openPhoneInputs,planPhoneInput} from './registered-phone-input.mjs';
+
 const noArgs = {phone_foreground:['foreground'],
   phone_paste:['paste'],phone_back:['back'],
   phone_return_safe_desktop:['home-once']};
@@ -18,6 +20,8 @@ function boundAndroidPackage(binding,error) {
 
 export function phoneCommand(kind,args,evidenceId,recordId,binding) {
   need(Array.isArray(args)&&args.every(v=>typeof v==='string'&&!v.includes('\0')),'ARGS');
+  if(isPhoneInput(kind))return inputCommand({kind,args,evidenceId,state:recordId,
+    packageName:boundAndroidPackage(binding,'TEXT_PACKAGE'),approve:values=>requireApprovedText(binding,values)});
   if(Object.hasOwn(noArgs,kind)){
     need(args.length===0,'ARGS');return {argv:noArgs[kind]};
   }
@@ -77,7 +81,7 @@ export async function withPhoneSession(binding,callback) {
     return await callback(host);
   });
 }
-const invocationKind=kind=>Object.hasOwn(noArgs,kind)||['phone_preflight','phone_release','phone_screenshot','phone_tree',
+const invocationKind=kind=>isPhoneInput(kind)||Object.hasOwn(noArgs,kind)||['phone_preflight','phone_release','phone_screenshot','phone_tree',
   'phone_tap','phone_swipe','phone_text','phone_close_app','phone_open_app','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_start','phone_record_status','phone_record_stop','phone_record_audio','phone_record_frame'].includes(kind);
 function describeCapture(fact,binding) {
   if(fact.format==='png') return {artifact:fact,image_ref:{path:fact.path,sha256:fact.sha256,mime_type:'image/png'}};
@@ -158,11 +162,19 @@ export async function invokeCapability(request) {
   return await serializePhone(binding,async()=>{
     if(kind==='phone_tree' && args.length>0)return readTreePage(request);
     const epoch=kind==='phone_preflight'?await preparePhoneEpoch(binding):undefined;
-    const host=phoneHost(binding,{ordinaryActivity:true}),eid=captureId(activityKey,actionName);
     const prior=readPhoneActivityHistory({binding,activityKey});
     need(!prior.some(e=>e.action_name===actionName),'ACTION_REUSED');
+    const input=isPhoneInput(kind)?planPhoneInput({kind,args,actionName,binding,activityKey,prior}):undefined;
+    if(input?.query)return input.query;
+    const host=phoneHost(binding,{ordinaryActivity:true}),eid=captureId(activityKey,actionName);
     let command;
-    if(kind==='phone_preflight'||kind==='phone_release') need(args.length===0,'ARGS');
+    if(input){
+      event.args=input.eventArgs;
+      command=phoneCommand(kind,args,eid,input.state,binding);
+    }else if(kind==='phone_preflight'||kind==='phone_release'){
+      need(args.length===0,'ARGS');
+      if(kind==='phone_release')need(openPhoneInputs({binding,activityKey,prior}).length===0,'INPUT_RESTORE_REQUIRED');
+    }
     else if(kind==='phone_open_self'&&visual){
       const {visualSelfCommand}=await import('./registered-activity/visual-self-tab.mjs');
       command=visualSelfCommand(request,prior,eid);
@@ -208,7 +220,7 @@ export async function invokeCapability(request) {
         command=phoneCommand(kind,visual&&kind==='phone_open_pasted_profile'?args.slice(0,1):args,eid,reference,binding);
       }
     }
-    recordPhoneEvent({...event,stage:'started'});
+    if(!input)recordPhoneEvent({...event,stage:'started'});
     let result;
     if(kind==='phone_preflight'){
       await acquirePhoneLease(binding,host);
@@ -230,8 +242,14 @@ export async function invokeCapability(request) {
       const artifact=capturePhoneArtifact({binding,activityKey,actionName,format:'png',file:destination,cwd});
       result=describeCapture({...artifact,...frame},binding);
     }else{
-      await requirePhoneLease(binding,host);
-      const output=await host.controller(command.argv);
+      await requirePhoneLease(binding,input?.isCleanup?undefined:host);
+      if(input)recordPhoneEvent({...event,stage:'started'});
+      const output=input?.isCleanup?await host.call(command.argv,true,true):await host.controller(command.argv);
+      if(input){
+        const part=inputResult(kind,input,output);
+        recordPhoneEvent({...event,stage:'completed',artifact:part});
+        return {device:host.context.profile,action_name:actionName,...part};
+      }
       if(kind==='phone_open_app')need(output==='open_app=app_foreground','APP_FOREGROUND');
       if(kind==='phone_record_stop'){
         const artifact=await observePhoneRecording({binding,activityKey,startAction:args[0]});

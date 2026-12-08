@@ -4,6 +4,7 @@
 交件里的 evidence（或 handoff）是两层映射，每个叶值都必须是实际存在的相对文件路径。公司、设备、租约等按本 Activity 的 report.files 所列 scope 和 role 填对应原件。超时或状态 unknown 的动作没有终结回执；只附已经取得的终结原件或输入自带的 resource_identity_ref。失败原因和缺项记在执行说明里，outputs 的字段按交付合同如实填写。原件不足时交给 Checker 判定。
 获授 run_read_fact 时，args 是只含一个事实名称的数组，例如 ["run.identity"]。brain.task 读本次派单，facts.resource_assignment.resource 是宿主已按 resource_identity_ref 原件和摘要核对的预期设备投影，可直接核派单；实际在线和登录要从受管设备观察取得。run.identity 读本轮身份与期限，run.progress 读已发生的活动，brain.device_lock 独立读取冻结设备在 Brain 的锁行，使用空闲、本人或他人归属和原始有效期，phone_lease 读双锁的 local_ownership、central_ownership 和已记录的 local_stale。当前 Activity 的事实授权逐项生效，output.result.status 为 available 才能引用返回值。
 已终止宿主回执的业务返回在 /response/output/result；独立 Checker 读取对应输出时引用这份动作原件。
+获授 phone_input_* 时，每次独立调用：phone_input_focus [] 返回本轮 input_session，phone_input_ime [input_session] 读取并记录原输入法；按需要分别启用 phone_input_enable 和切换 phone_input_switch。单独读输入法并以 phone_input_focus [input_session] 核同一焦点后，phone_input_insert [input_session, 原批准文字] 只提交一次，Agent 另取树或图核文字。改变过输入法时用 phone_input_restore [input_session] 恢复，再用 phone_input_ime [input_session] 独立读回。输入结果未知不重复提交。已授收尾读取时，可用 phone_input_ime [] 查同 run 的待恢复会话；恢复已尝试时只读原机，读回不明保留设备锁。
 获授 phone_text 时，输入只使用派单批准的原文。纯视觉任务传 [原文]。默认控件树任务遇到本步树缺项且已用当前截图确认编辑框时，传 [原文,"vision_only"]。视觉输入前先在原图确认并点中编辑框，获取一张新的 phone_screenshot。工具只向当前焦点插入一次文字。输入后的文字与位置由 Agent 另取 phone_tree 或 phone_screenshot 核实。
 获授 record_read、record_insert、record_update 时，按本 Activity 冻结合同选择存储和字段。工具只接受该活动获准的数据目标和当前记录身份；标记未知时读取原回执及其记录。涉及手机原件时交同一步收集的截图或控件树动作，不写原始文件路径或构造摘要。工具响应不能替代独立验收。
 

@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createSendTools} from '../registered-activity/managed-send-once.mjs';
 
+import {dmAgentObserver,inputSteps,simulateOrderInput} from './helpers/dm-agent-observation.mjs';
 import {createDmStepTools} from '../registered-activity/managed-dm-step.mjs';
 
 const pkg='com.ss.android.ugc.aweme', sha=x=>createHash('sha256').update(x).digest('hex');
@@ -15,7 +16,7 @@ const control=(text,label,other='')=>'<node package="'+pkg+'" class="android.wid
 function fixture(t,factory=createSendTools) {
   const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'managed-send-')));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  const binding={run_directory:dir,run_id:'run',task_id:'task',deadline_ms:Date.now()+120000,resource:{context:{profile:'prof',serial:'serial'}},business:{scope:{record_id:'rec123456'}},workflow:'test'};
+  const binding={run_directory:dir,run_id:'run',task_id:'task',deadline_ms:Date.now()+120000,resource:{context:{android_package:'com.ss.android.ugc.aweme',profile:'prof',serial:'serial'}},business:{scope:{record_id:'rec123456'}},workflow:'test'};
   const order={task_id:'task',run_id:'run',record_id:'rec123456',sender_douyin_id:'me',target_douyin_id:'target',profile_url:'https://www.douyin.com/user/target',message:'验收文本',message_sha256:sha('验收文本'),nonce:'nonce',expires_at:binding.deadline_ms};
   const pixels = new Map();
   const pictureFor=()=>{
@@ -37,6 +38,7 @@ function fixture(t,factory=createSendTools) {
     return x;
   }
   async function controller(a,options) {
+    const ime=simulateOrderInput(a,state,order,()=>{state.typed=true;});if(ime!==null)return ime;
     if(a[0]==='foreground')return 'foreground=mCurrentFocus=Window{abc u0 '+pkg+'/.MainActivity}';
     if(a[0]==='account-current'){assert.equal(a[2],'--verify-own-profile');return 'douyin_id='+(state.senderWrong?'other':'me');}
     if(a[0]==='open-bound-profile'){state.page=state.directChat?'chat':state.web?'web':'profile';return '';}
@@ -69,7 +71,7 @@ function fixture(t,factory=createSendTools) {
     }
     throw Error('unexpected '+a[0]);
   }
-  const api=factory({session:async(b,fn)=>fn({owner:b.run_id,controller,evidenceRoot:dir}),prepared:async()=>({...order}),
+  const api=factory({session:async(b,fn)=>fn({owner:'run',controller,evidenceRoot:dir}),prepared:async()=>({...order}),
     observePixels:async(_req,_host,mode,source)=>{
       const raw=source?fs.readFileSync(source.file):pictureFor();
       const fields={dm_page:'chat',dm_chat_title:'测试会话',dm_risk:'clear',
@@ -87,7 +89,8 @@ function fixture(t,factory=createSendTools) {
   const defaults={open_native:{bounds},open_menu:{bounds},enter_chat:{bounds},type_message:{bounds:'[82,1123][500,1192]'},send_once:{avatar_bounds:'[94,37][160,103]',send_bounds:bounds}};
   const call=(actionName,args)=>api.invoke({binding,kind:'outward_send_once',actionName,args:args??(defaults[actionName]?[JSON.stringify(defaults[actionName])]:[])});
   const stage=async()=>{for(const a of ['open_target','open_menu','enter_chat','type_message'])await call(a);};
-  return {state,binding,api,call,stage,order,defaults};
+  const observe=factory===createDmStepTools?dmAgentObserver(t,binding,order,dir,controller,'test','xml'):null;
+  return {state,binding,api,call,stage,order,defaults,observe};
 }
 test('单次外发前重核原单收件号并消费一次，独立读回现场',async t=>{
  const f=fixture(t);await f.stage();await f.call('send_once');
@@ -182,14 +185,15 @@ test('a guarded send can switch to pixels after tree drafting using the archived
 
 test('原生树直接入口只聚焦和输入，真实头像核号后一次提交，未知结果永久保留',async t=>{
  for(const fault of ['none','wrong','lost']){
-  const {api,binding,state,defaults}=fixture(t,createDmStepTools);
+  const {api,binding,state,defaults,observe}=fixture(t,createDmStepTools);
   const button=defaults.open_menu.bounds,field=defaults.type_message.bounds,avatar=defaults.send_once.avatar_bounds;
-  const req=(kind,data)=>api.invoke({kind,binding,activityKey:'test',actionName:'action',args:[JSON.stringify(data)]});
+  const req=async(kind,data)=>api.invoke({kind,binding,activityKey:'test',actionName:'step-'+randomUUID(),args:[JSON.stringify({...data,...(kind==='dm_phone_step'?{observation_action:await observe()}:{})})]});
   const go=(op,bounds)=>req('dm_phone_step',{op,...(bounds?{bounds}:{})});
   const commit=()=>req('dm_commit_once',{send_bounds:button});
   state.direct=true;
   await go('open_target');await req('dm_phone_step',{op:'tap',control:'chat_entry',bounds:button});await req('dm_phone_step',{op:'tap',control:'editor',bounds:field});
-  await go('input');await assert.rejects(commit,/DRAFT_RECIPIENT_REQUIRED/);
+  await assert.rejects(go('input'),/OPERATION/);
+  for(const op of inputSteps)await go(op);await assert.rejects(commit,/DRAFT_RECIPIENT_REQUIRED/);
   await assert.rejects(req('dm_phone_step',{op:'send_once',bounds:button}),/OPERATION/);
   await req('dm_phone_step',{op:'tap',control:'avatar',bounds:avatar});
   if(fault==='wrong'){
@@ -201,5 +205,72 @@ test('原生树直接入口只聚焦和输入，真实头像核号后一次提�
   assert.equal((await commit()).status,expected);
   assert.equal((await api.read({binding})).status,expected);
   await assert.rejects(commit,/ATTEMPT_EXISTS/);assert.equal(state.burns,1);assert.equal(state.taps,1);
+ }
+});
+
+test('104 非发送动作必须携带 Agent 本 Activity 最新手机原件，缺失时不改变设备',async t=>{
+ const f=fixture(t,createDmStepTools);
+ await assert.rejects(f.api.invoke({kind:'dm_phone_step',binding:f.binding,activityKey:'test',actionName:'open',args:['{"op":"open_target"}']}),/OBSERVATION/);
+ assert.equal(f.state.page,'home');
+ assert.equal(f.state.burns,0);
+});
+
+test('104 拒绝旧树、别的 Activity、现场漂移及同一原件重复变更',async t=>{
+ const f=fixture(t,createDmStepTools);
+ const move=observation_action=>f.api.invoke({kind:'dm_phone_step',binding:f.binding,activityKey:'test',actionName:'open',args:[JSON.stringify({op:'open_target',observation_action})]});
+ const old=await f.observe(),latest=await f.observe(),other=await f.observe('elsewhere');
+ await assert.rejects(move(old),/OBSERVATION_NOT_LATEST/);await assert.rejects(move(other),/OBSERVATION_NOT_LATEST/);
+ f.state.page='profile';await assert.rejects(move(latest),/OBSERVATION_TREE_CHANGED/);
+ f.state.page='home';await move(latest);await assert.rejects(move(latest),/OBSERVATION_NOT_LATEST/);
+ assert.equal(f.state.burns,0);
+});
+
+test('104 正文响应丢失后保留原输入法恢复通道，禁止重输或提交',async t=>{
+ const {api,binding,state,observe,defaults}=fixture(t,createDmStepTools);
+ const call=async(op,extra={})=>api.invoke({binding,kind:'dm_phone_step',activityKey:'test',actionName:'x-'+randomUUID(),
+   args:[JSON.stringify({op,observation_action:await observe(),...extra})]});
+ const commit=()=>api.invoke({binding,kind:'dm_commit_once',activityKey:'test',actionName:'commit',
+   args:[JSON.stringify({send_bounds:defaults.send_once.send_bounds})]});
+ state.direct=true;
+ await call('open_target');await call('tap',{control:'chat_entry',bounds:defaults.open_menu.bounds});
+ await call('tap',{control:'editor',bounds:defaults.type_message.bounds});
+ for(const op of inputSteps.slice(0,6))await call(op);
+ await assert.rejects(commit,/INPUT_RESTORE_REQUIRED/);
+ await assert.rejects(call('input_insert',{text:'另一个正文'}),/SELECTION/);
+ state.inputLost=true;
+ await assert.rejects(call('input_insert'),/acknowledgement lost/);assert.equal(state.typed,true);
+ await assert.rejects(call('input_insert'),/WRITE_ALREADY_ATTEMPTED/);
+ await call('input_restore');assert.equal((await call('input_ime')).input_state,'restored');
+ await assert.rejects(commit,/INPUT_RESULT_UNKNOWN/);await assert.rejects(call('input_focus'),/INPUT_RESULT_UNKNOWN/);
+ assert.equal(state.burns,0);assert.equal(state.taps,0);
+});
+
+test('104 原 IME 已是 AdbIME 时，单次插入后以独立同 IME 读回解锁草稿，仍须单独核收件人',async t=>{
+ for(const lost of [false,true]){
+  const {api,binding,state,observe,defaults}=fixture(t,createDmStepTools);
+  const step=async(op,extra={})=>api.invoke({binding,kind:'dm_phone_step',activityKey:'test',actionName:'x-'+randomUUID(),
+    args:[JSON.stringify({op,observation_action:await observe(),...extra})]});
+  const commit=()=>api.invoke({binding,kind:'dm_commit_once',activityKey:'test',actionName:'submit',
+    args:[JSON.stringify({send_bounds:defaults.send_once.send_bounds})]});
+  const adbIme='com.android.adbkeyboard/.AdbIME';
+  state.direct=true;state.ime=adbIme;
+  await step('open_target');await step('tap',{control:'chat_entry',bounds:defaults.open_menu.bounds});
+  await step('tap',{control:'editor',bounds:defaults.type_message.bounds});
+  for(const op of ['input_focus','input_ime','input_focus','input_ime'])await step(op);
+  await assert.rejects(commit,/INPUT_RESTORE_REQUIRED/);
+  state.inputLost=lost;
+  if(lost)await assert.rejects(step('input_insert'),/acknowledgement lost/);else await step('input_insert');
+  await assert.rejects(commit,/INPUT_RESTORE_REQUIRED/);
+  state.ime='org.fixture.ime/.Other';await step('input_ime');await assert.rejects(commit,/INPUT_RESTORE_REQUIRED/);
+  state.ime=adbIme;const readback=await step('input_ime');
+  assert.equal(readback.ime_current,adbIme);assert.equal(readback.draft_ready,!lost);assert.equal(readback.input_state,undefined);
+  if(lost){
+    await assert.rejects(commit,/INPUT_RESULT_UNKNOWN/);await assert.rejects(step('input_insert'),/INPUT_RESULT_UNKNOWN/);
+    assert.equal(state.burns,0);assert.equal(state.taps,0);
+  }else{
+    await assert.rejects(commit,/DRAFT_RECIPIENT_REQUIRED/);
+    await step('tap',{control:'avatar',bounds:defaults.send_once.avatar_bounds});await step('back');
+    assert.equal((await commit()).status,'sent');assert.equal(state.burns,1);assert.equal(state.taps,1);
+  }
  }
 });

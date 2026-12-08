@@ -57,6 +57,19 @@ case "$1" in
   *) exit 9 ;;
 esac
 `);
+  write('dumpsys', String.raw`#!/bin/sh
+case "$1" in
+  window) printf '%s\n' 'mCurrentFocus=Window{a u0 fixture.app/.Home}' ;;
+  input_method)
+    focus=abc123
+    [ "$FOCUS_DRIFT" != 1 ] || focus=abc124
+    printf '%s\n' "  mServedView=android.widget.EditText{$focus}" '  mCurrentEditorInfo:' \
+      '    inputType=0x1 packageName=fixture.app' \
+      "  mServedInputConnection=Connection{mServedView=android.widget.EditText{$focus} mDeactivateRequested=false}" \
+      '  mServedConnecting=false' ;;
+  *) exit 9 ;;
+esac
+`);
   write('getprop', '#!/bin/sh\nprintf "Fixture model\\n"\n');
   write('settings', '#!/bin/sh\ncat "$FIXTURE/ime-value"\nprintf "\\n"\n');
   write('am', String.raw`#!/bin/sh
@@ -101,7 +114,7 @@ esac
   };
   const locked=call(['lock-acquire-new',owner]);
   assert.equal(locked.status,0,locked.stderr);
-  return {text:(override)=>call(['--lock-owner',owner,'text-input','实测夹具'],override)};
+  return {call,split:(args,override)=>call(['--lock-owner',owner,...args],override),text:(override)=>call(['--lock-owner',owner,'text-input','实测夹具'],override)};
 }
 
 test('受管 TCP 中文输入在同一锁内把固定 IME 切换和还原分别合并为一次授权', t => {
@@ -161,4 +174,37 @@ test('第三次采树在原有硬截止被终止后保留已输入未知和未�
   assert.equal(result.trace.filter(line=>line.includes('ADB_INPUT_B64')).length,1);
   assert.equal(result.trace.filter(line=>line==='tree typed').length,1);
   assert.deepEqual(result.receipts,[`ime_restore=unconfirmed original=${originalIme}\n`]);
+});
+
+
+test('注册 shell 把读取、启用、切换、输入和还原分别执行，错误焦点没有输入',t=>{
+  const {call,split}=fixture(t);
+  const assertStep=(args,expected,mutation,override={})=>{
+    const result=split(args,override);
+    assert.equal(result.status,0,result.stderr);
+    assert.match(result.stdout,expected);
+    assert.deepEqual(result.trace.filter(line=>/^(?:ime enable|ime set|ime restore batch|am broadcast)/.test(line)).map(line=>
+      line.replace(/^(am broadcast -a ADB_INPUT_B64) .+$/,'$1')),mutation);
+    return result;
+  };
+  const withoutOwner=call(['input-ime-enable']);
+  assert.notEqual(withoutOwner.status,0);
+  assert.deepEqual(withoutOwner.trace,[]);
+  const editor=assertStep(['input-editor-observe','fixture.app','probe'],/^editor_sha256=[a-f0-9]{64}$/m,[]);
+  const digest=editor.stdout.trim().split('=')[1];
+  assertStep(['input-ime-observe'],/^ime_current=fixture.android\/.OriginalIme$/m,[]);
+  assertStep(['input-ime-enable'],/^ime_enabled=yes$/m,['ime enable '+keyboard]);
+  assertStep(['input-ime-switch'],/^ime_switch=dispatched$/m,['ime set '+keyboard]);
+  assertStep(['input-ime-observe'],/^ime_current=com.android.adbkeyboard\/.AdbIME$/m,[]);
+  const drift=split(['input-editor-insert','fixture.app',digest,'实测夹具','bad'],{FOCUS_DRIFT:'1'});
+  assert.notEqual(drift.status,0);
+  assert.match(drift.stderr,/PHONE_INPUT_EDITOR_CHANGED/);
+  assert.doesNotMatch(drift.trace.join('\n'),/am broadcast|ime set/);
+  const input=assertStep(['input-editor-insert','fixture.app',digest,'实测夹具','insert'],/^input_insert=dispatched$/m,
+    ['am broadcast -a ADB_INPUT_B64']);
+  assert.equal(input.field,'实测夹具');
+  assert.ok(input.trace.some(line=>line.startsWith('am broadcast -a ADB_INPUT_B64 ')&&line.endsWith(' -p com.android.adbkeyboard')));
+  assert.equal(input.ime,keyboard);
+  assertStep(['input-ime-restore',originalIme],/^ime_restore=dispatched$/m,['ime restore batch']);
+  assertStep(['input-ime-observe'],/^ime_current=fixture.android\/.OriginalIme$/m,[]);
 });
