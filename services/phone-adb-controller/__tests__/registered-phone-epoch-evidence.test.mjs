@@ -131,15 +131,22 @@ printf "%s:%s:%s" "\${DOUYIN_MANAGED_NATIVE_UI:-0}" "\${DOUYIN_MANAGED_PNG_CAPTU
   assert.equal(await cloud.controller(['tap-evidence','1','2','proof']),'0:0:none');
   assert.equal(await cloud.call(['ui-tree-once','proof'],false),'0:0:none');
   const ordinary=phoneHost(binding,{ordinaryActivity:true});
-  for(const args of [['ui-tree-once','proof'],['snapshot-evidence','proof'],['tap','1','2'],['back']]){
+  for(const args of [['ui-tree-once','proof'],['snapshot-evidence','proof'],['tap','1','2'],['back'],['input-ime-observe']]){
     assert.match(await ordinary.controller(args),new RegExp(':'+context.adb_serial.replaceAll('.','\\.')+'$'));
   }
-  for(const args of [['record-start','proof','10'],['private-message-send'],['tap-evidence','1','2','proof'],['text-input','word']]){
+  for(const args of [['input-editor-observe'],['input-editor-insert'],['record-start','proof','10'],['private-message-send'],['tap-evidence','1','2','proof'],['text-input','word']]){
     assert.match(await ordinary.controller(args),/:none$/);
   }
+  assert.equal(await cloud.controller(['input-ime-observe']),'0:0:none');
+  binding.cleanup_deadline_ms=binding.deadline_ms;
+  assert.equal(await ordinary.call(['input-ime-observe'],true,true),'0:0:none');
+  assert.equal(await ordinary.call(['input-ime-observe'],false),'0:0:none');
+  const expired=phoneHost({...binding,deadline_ms:Date.now()-1},{ordinaryActivity:true});
+  await assert.rejects(expired.controller(['input-ime-observe']),/DEADLINE/);
   scope.policy_binding.epoch_fence.sha256='c'.repeat(64);
   fs.writeFileSync(definition,json(frozen));
   assert.equal(await phoneHost(binding,{ordinaryActivity:true}).controller(['ui-tree-once','proof']),'1:1:none');
+  assert.equal(await phoneHost(binding,{ordinaryActivity:true}).controller(['input-ime-observe']),'0:0:none');
   scope.policy_binding.epoch_fence.sha256=context.adb_epoch.record_sha256;
   scope.policy_binding.policy_sha256='b'.repeat(64);
   fs.writeFileSync(definition,json(frozen));
