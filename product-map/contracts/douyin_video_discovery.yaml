@@ -61,6 +61,7 @@ implementation:
         - run.progress
         - vision.receipt
       collect_videos:
+        native_adb_control: true
         context_keys:
         - keyword
         - search_filters
