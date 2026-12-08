@@ -49,6 +49,9 @@ export async function freezeRegisteredProfiles({root, workflows}) {
   for (const workflow of workflows) {
     const document = documents[workflow], registration = document.implementation.foundation_registration;
     const capabilities = Object.create(null);
+    const assets = Object.values(registration.activities).some(activity=>activity.native_adb_observe===true||activity.native_adb_control===true)
+      ? [...new Set([...runtimeFiles,...await localDependencies(root,prefix+'native-adb.mjs')])]
+      : runtimeFiles;
     for (const slot of document.activities) {
       const key = slot.key ?? slot.ref.split('.')[1];
       const {document: activity} = generateAcceptance({documents, workflow, activity: key});
@@ -66,7 +69,7 @@ export async function freezeRegisteredProfiles({root, workflows}) {
         }
       }
     }
-    const profile = createRegisteredProfile({documents, workflow, capabilities, runtimeFiles, lock, read});
+    const profile = createRegisteredProfile({documents, workflow, capabilities, runtimeFiles:assets, lock, read});
     verifyRegisteredProfile(profile, {documents, workflow});
     const file = registeredProfilePath(workflow);
     outputs.push({file, bytes: JSON.stringify(profile, null, 2) + '\n'});

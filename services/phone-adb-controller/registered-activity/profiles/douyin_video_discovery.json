@@ -3005,7 +3005,11 @@
             },
             "phase_policy": "completion_with_inputs"
           },
-          "allow_empty": true
+          "allow_empty": true,
+          "native_adb": {
+            "entry": "services/phone-adb-controller/registered-activity/native-adb.mjs",
+            "access": "control"
+          }
         },
         "cleanup": {
           "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md",
@@ -3082,6 +3086,7 @@
       "services/phone-adb-controller/registered-activity/field-projection.mjs": "12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9",
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/link-resolution.mjs": "b3c54b0f5203020c147a1708d06932a57f84052b810e21dd7561676a94a3c7b3",
+      "services/phone-adb-controller/registered-activity/native-adb.mjs": "8231c49baf1643fc5d58dfc5484275137fe89c28a87dca56aefa3dada77eed11",
       "services/phone-adb-controller/registered-activity/qualification-budget.mjs": "d56571de7a24a9d06204b006a175b85678695e571e8d114974b6ce1c974751f0",
       "services/phone-adb-controller/registered-activity/record-evidence.mjs": "07f3eb25a1dc552f41122d98388e9ad628f9b17408f6dd3298a56cb4bfcf387d",
       "services/phone-adb-controller/registered-activity/record-receipts.mjs": "a997476362bdbd015f37e3f03e988de035fe94edbf69b9ab3506936970124d48",

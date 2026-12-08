@@ -30,7 +30,7 @@ case " $* " in
  *' update '*) [ "$APT_TEST_FAIL" != update ] || exit 42; [ "$APT_TEST_FAIL" != "$isolated-update" ] || exit 42;;
  *' download '*)
   [ "$APT_TEST_FAIL" != download ] || exit 44
-  if [ "$APT_TEST_FAIL:$isolated" = slow-original:original ]; then exit 124; fi
+  if [ "$APT_TEST_FAIL:$isolated" = slow-official:official ]; then exit 124; fi
   for arg in "$@"; do case "$arg" in
    zsh=*|libxml2-utils=*|ffmpeg=*)
     printf 'signed fixture\\n' > "\${arg%=*}_\${arg#*=}_amd64.deb"
@@ -107,9 +107,9 @@ test('runner来源仍需Ubuntu签名，缺失或未知信任均不得刷新与�
  }
 });
 
-test('独立签名索引和 DEB 摘要一致后，从已核验的地区对照源安装',t=>{
+test('独立签名索引和 DEB 摘要一致后，从已核验的 Ubuntu 官方源安装',t=>{
  const r=invoke(t,{regional:true});assert.equal(r.status,0,r.stderr);
- assert.match(r.log,/us-east-1\.ec2\.archive\.ubuntu\.com/);
+ assert.match(r.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
  assert.match(r.stdout,/PREFLIGHT_APT_PACKAGE_HASHES identical packages=3/);
  const installs=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' install -y '));
  assert.equal(installs.length,1);
@@ -117,13 +117,16 @@ test('独立签名索引和 DEB 摘要一致后，从已核验的地区对照源
  assert.match(installs[0],/Acquire::Languages=none/);
  const downloads=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' download '));
  assert.equal(downloads.length,3);
- assert.ok(downloads.some(line=>line.includes('/original.sources')));
+ assert.ok(downloads.every(line=>line.includes('/ubuntu.sources')));
  assert.ok(downloads.some(line=>line.includes('/ubuntu.sources')));
  assert.match(r.stdout,/PREFLIGHT_APT_ARCHIVES verified packages=3/);
  assert.match(installs[0],/ --no-download --no-remove /);
 });
-test('原有 runner-sources 参数保留两边计划、文件摘要与必要依赖安装',t=>{
- const r=invoke(t,{runnerSources:true});assert.equal(r.status,0,r.stderr);
+test('runner 使用 Ubuntu 官方 HTTPS 作独立对照并保留计划和包哈希核验',t=>{
+ const r=invoke(t,{runnerSources:true,primaryMirror:'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/'});
+ assert.equal(r.status,0,r.stderr);
+ assert.match(r.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
+ assert.doesNotMatch(r.log,/URIs: https:\/\/us-west-2\.ec2/);
  const plans=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' --simulate ') && line.includes('/openclaw-apt.'));
  assert.equal(plans.length,2);
  assert.ok(plans.every(line=>line.includes('--no-install-recommends')));
@@ -134,9 +137,9 @@ for(const options of [{hashDrift:true},{missingHash:true}])test('相同包版本
  const r=invoke(t,{regional:true,...options});assert.notEqual(r.status,0);assert.match(r.stderr,/APT_PACKAGE_HASH/);assert.doesNotMatch(r.log,/INSTALLED/);
 });
 
-test('东部 runner 选择不同的固定西部归档作独立对照，近似域名不能成为验证源',t=>{
+test('东部 runner 与未知地域均使用固定的 Ubuntu 官方归档作对照',t=>{
  const east=invoke(t,{regional:true,primaryMirror:'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/'});
- assert.equal(east.status,0,east.stderr);assert.match(east.log,/URIs: https:\/\/us-west-2\.ec2\.archive\.ubuntu\.com\/ubuntu\//);
+ assert.equal(east.status,0,east.stderr);assert.match(east.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
  const unknown=invoke(t,{regional:true,primaryMirror:'https://us-east-1.ec2.archive.ubuntu.com.evil.example/ubuntu/'});
  assert.equal(unknown.status,0,unknown.stderr);assert.match(unknown.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
  assert.doesNotMatch(unknown.log,/URIs: .*evil\.example/);
@@ -150,10 +153,17 @@ for(const fail of ['download','tamper'])test('缓存下载失败或字节与已�
  assert.doesNotMatch(r.stdout,/PREFLIGHT_APT_DONE/);
 });
 
-test('一路下载超时时改用另一份已经核验的签名索引',t=>{
- const r=invoke(t,{regional:true,fail:'slow-original'});
+test('所有分片先从官方源下载，失败后切换已核验的原镜像',t=>{
+ const r=invoke(t,{regional:true,fail:'slow-official'});
  assert.equal(r.status,0,r.stdout+r.stderr);
  assert.match(r.stdout,/PREFLIGHT_APT_STAGE archive-download-1-retry start/);
+ const attempts=r.log.split('\n').filter(line=>line.includes(' download '));
+ for (const spec of ['zsh=1.0','libxml2-utils=2.0','ffmpeg=6.1']) {
+  const lane=attempts.filter(line=>line.includes(spec));
+  assert.equal(lane.length,2);
+  assert.match(lane[0],/\/ubuntu\.sources /);
+  assert.match(lane[1],/\/original\.sources /);
+ }
  assert.match(r.stdout,/PREFLIGHT_APT_ARCHIVES verified packages=3/);
  assert.match(r.log,/INSTALLED/);
 });

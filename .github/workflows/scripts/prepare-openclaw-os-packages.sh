@@ -28,7 +28,7 @@ work=$(/usr/bin/mktemp -d "$temp_root/openclaw-apt.XXXXXX")
 trap 'status=$?; sudo /bin/rm -rf -- "$work" || { echo APT_TEMP_CLEANUP_FAILED >&2; [ "$status" -ne 0 ] || status=1; }; exit "$status"' EXIT
 /bin/mkdir -p "$work/lists/partial" "$work/original-lists/partial"
 /bin/chmod 0755 "$work" "$work/lists" "$work/original-lists"
-python3 - "$source_file" "$work/ubuntu.sources" "$work/original.sources" "$regional" "$mirror_file" <<'PY'
+python3 - "$source_file" "$work/ubuntu.sources" "$work/original.sources" <<'PY'
 import pathlib,re,sys
 text=pathlib.Path(sys.argv[1]).read_text()
 allowed={'mirror+file:/etc/apt/apt-mirrors.txt':'https://archive.ubuntu.com/ubuntu/',
@@ -40,15 +40,8 @@ allowed={'mirror+file:/etc/apt/apt-mirrors.txt':'https://archive.ubuntu.com/ubun
 # Only add the slash-free aliases; do not normalize hosts, paths, ports or queries.
 allowed.update({uri[:-1]:target for uri,target in tuple(allowed.items())
  if uri.startswith(('http://','https://')) and uri.endswith('/')})
-# The original source stays on the runner's first preference. For a known image,
-# fetch the second index from a distinct, explicit Ubuntu archive host over HTTPS.
-# A mirror-list value chooses a constant here; it can never supply an install URI.
-peers={'http://azure.archive.ubuntu.com/ubuntu/':'us-east-1',
-       'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/':'us-west-2',
-       'http://us-west-2.ec2.archive.ubuntu.com/ubuntu/':'us-east-1'}
-primary=[row[0] for line in pathlib.Path(sys.argv[5]).read_text().splitlines()
-         if len(row:=line.split())==2 and row[1]=='priority:1']
-peer=peers.get(primary[0]) if sys.argv[4]=='true' and len(primary)==1 else None
+# Leave the runner's original preferences intact. The second index uses only
+# the fixed Ubuntu HTTPS archive and security roots above.
 blocks=[]; original=[]
 for block in re.split(r'\n\s*\n',text.strip()):
  fields={}
@@ -66,8 +59,6 @@ for block in re.split(r'\n\s*\n',text.strip()):
  if not fields.get('Suites') or any(s not in ('noble','noble-updates','noble-backports','noble-security') for s in fields['Suites'].split()):raise SystemExit('APT_SOURCE_UNTRUSTED')
  original.append(block)
  targets=[allowed[u] for u in uris]
- if peer:
-  targets=['https://'+peer+'.ec2.archive.ubuntu.com/ubuntu/']
  blocks.append('\n'.join('URIs: '+' '.join(dict.fromkeys(targets)) if l.startswith('URIs:') else l for l in block.splitlines()))
 if not blocks:raise SystemExit('APT_SOURCE_UNTRUSTED')
 pathlib.Path(sys.argv[2]).write_text('\n\n'.join(blocks)+'\n')
@@ -139,7 +130,8 @@ if "$regional"; then
     sudo chown _apt "$archive"
     sudo -u _apt /usr/bin/test -w "$archive"
     # Independent APT acquisitions avoid one serial connection holding the
-    # entire archive. Each lane owns disjoint exact package versions.
+    # entire archive. Prefer the official archive, with the verified runner
+    # mirror available if a lane fails.
     lanes=6
     pids=()
     for ((lane=0; lane<lanes && lane<${#specs[@]}; lane++)); do
@@ -147,18 +139,12 @@ if "$regional"; then
       for ((index=lane; index<${#specs[@]}; index+=lanes)); do
         lane_specs+=("${specs[index]}")
       done
-      primary=("${isolated[@]}")
-      fallback=("${original_isolated[@]}")
-      if ((lane % 2)); then
-        primary=("${original_isolated[@]}")
-        fallback=("${isolated[@]}")
-      fi
       (
         cd "$archive"
         download=(timeout -k 5s 60s sudo -u _apt env LC_ALL=C apt-get)
         args=(-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= download "${lane_specs[@]}")
-        if ! stage "archive-download-$lane" "${download[@]}" "${primary[@]}" "${opts[@]}" "${args[@]}"; then
-          stage "archive-download-$lane-retry" "${download[@]}" "${fallback[@]}" "${opts[@]}" "${args[@]}"
+        if ! stage "archive-download-$lane" "${download[@]}" "${isolated[@]}" "${opts[@]}" "${args[@]}"; then
+          stage "archive-download-$lane-retry" "${download[@]}" "${original_isolated[@]}" "${opts[@]}" "${args[@]}"
         fi
       ) > "$work/download-$lane.log" 2>&1 &
       pids+=("$!")
