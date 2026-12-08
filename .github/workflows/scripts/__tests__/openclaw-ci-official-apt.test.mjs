@@ -107,9 +107,9 @@ test('runner来源仍需Ubuntu签名，缺失或未知信任均不得刷新与�
  }
 });
 
-test('独立签名索引和 DEB 摘要一致后，从已核验的地区对照源安装',t=>{
+test('独立签名索引和 DEB 摘要一致后，从已核验的 Ubuntu 官方源安装',t=>{
  const r=invoke(t,{regional:true});assert.equal(r.status,0,r.stderr);
- assert.match(r.log,/us-east-1\.ec2\.archive\.ubuntu\.com/);
+ assert.match(r.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
  assert.match(r.stdout,/PREFLIGHT_APT_PACKAGE_HASHES identical packages=3/);
  const installs=r.log.split('\n').filter(line=>line.startsWith('apt ') && line.includes(' install -y '));
  assert.equal(installs.length,1);
@@ -137,9 +137,9 @@ for(const options of [{hashDrift:true},{missingHash:true}])test('相同包版本
  const r=invoke(t,{regional:true,...options});assert.notEqual(r.status,0);assert.match(r.stderr,/APT_PACKAGE_HASH/);assert.doesNotMatch(r.log,/INSTALLED/);
 });
 
-test('东部 runner 选择不同的固定西部归档作独立对照，近似域名不能成为验证源',t=>{
+test('东部 runner 与未知地域均使用固定的 Ubuntu 官方归档作对照',t=>{
  const east=invoke(t,{regional:true,primaryMirror:'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/'});
- assert.equal(east.status,0,east.stderr);assert.match(east.log,/URIs: https:\/\/us-west-2\.ec2\.archive\.ubuntu\.com\/ubuntu\//);
+ assert.equal(east.status,0,east.stderr);assert.match(east.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
  const unknown=invoke(t,{regional:true,primaryMirror:'https://us-east-1.ec2.archive.ubuntu.com.evil.example/ubuntu/'});
  assert.equal(unknown.status,0,unknown.stderr);assert.match(unknown.log,/URIs: https:\/\/archive\.ubuntu\.com\/ubuntu\//);
  assert.doesNotMatch(unknown.log,/URIs: .*evil\.example/);

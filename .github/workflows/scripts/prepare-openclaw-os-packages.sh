@@ -2,10 +2,8 @@
 set -euo pipefail
 # The caller owns the deadline. No host sources or network settings change.
 regional=false
-regional_peer=false
 if [[ ${1:-} == --independent-regional ]]; then
   regional=true
-  regional_peer=true
   shift
 fi
 runner_sources=false
@@ -30,7 +28,7 @@ work=$(/usr/bin/mktemp -d "$temp_root/openclaw-apt.XXXXXX")
 trap 'status=$?; sudo /bin/rm -rf -- "$work" || { echo APT_TEMP_CLEANUP_FAILED >&2; [ "$status" -ne 0 ] || status=1; }; exit "$status"' EXIT
 /bin/mkdir -p "$work/lists/partial" "$work/original-lists/partial"
 /bin/chmod 0755 "$work" "$work/lists" "$work/original-lists"
-python3 - "$source_file" "$work/ubuntu.sources" "$work/original.sources" "$regional_peer" "$mirror_file" <<'PY'
+python3 - "$source_file" "$work/ubuntu.sources" "$work/original.sources" <<'PY'
 import pathlib,re,sys
 text=pathlib.Path(sys.argv[1]).read_text()
 allowed={'mirror+file:/etc/apt/apt-mirrors.txt':'https://archive.ubuntu.com/ubuntu/',
@@ -42,15 +40,8 @@ allowed={'mirror+file:/etc/apt/apt-mirrors.txt':'https://archive.ubuntu.com/ubun
 # Only add the slash-free aliases; do not normalize hosts, paths, ports or queries.
 allowed.update({uri[:-1]:target for uri,target in tuple(allowed.items())
  if uri.startswith(('http://','https://')) and uri.endswith('/')})
-# The original source retains its mirror list. Runners compare it with Ubuntu's
-# canonical HTTPS archive. The explicit regional mode also supports a fixed peer.
-# A mirror-list value can select a constant but never supply an install URI.
-peers={'http://azure.archive.ubuntu.com/ubuntu/':'us-east-1',
-       'http://us-east-1.ec2.archive.ubuntu.com/ubuntu/':'us-west-2',
-       'http://us-west-2.ec2.archive.ubuntu.com/ubuntu/':'us-east-1'}
-primary=[row[0] for line in pathlib.Path(sys.argv[5]).read_text().splitlines()
-         if len(row:=line.split())==2 and row[1]=='priority:1']
-peer=peers.get(primary[0]) if sys.argv[4]=='true' and len(primary)==1 else None
+# Leave the runner's original preferences intact. The second index uses only
+# the fixed Ubuntu HTTPS archive and security roots above.
 blocks=[]; original=[]
 for block in re.split(r'\n\s*\n',text.strip()):
  fields={}
@@ -68,8 +59,6 @@ for block in re.split(r'\n\s*\n',text.strip()):
  if not fields.get('Suites') or any(s not in ('noble','noble-updates','noble-backports','noble-security') for s in fields['Suites'].split()):raise SystemExit('APT_SOURCE_UNTRUSTED')
  original.append(block)
  targets=[allowed[u] for u in uris]
- if peer:
-  targets=['https://'+peer+'.ec2.archive.ubuntu.com/ubuntu/']
  blocks.append('\n'.join('URIs: '+' '.join(dict.fromkeys(targets)) if l.startswith('URIs:') else l for l in block.splitlines()))
 if not blocks:raise SystemExit('APT_SOURCE_UNTRUSTED')
 pathlib.Path(sys.argv[2]).write_text('\n\n'.join(blocks)+'\n')
