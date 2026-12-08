@@ -352,7 +352,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.12.48
+  version: 0.12.49
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -1770,7 +1770,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-qualification
-        version: 0.9.11
+        version: 0.9.12
   - key: collection
     name: 采集评论
     promise: 从合格视频采集并持久化身份可验证的评论，更新视频处理状态
@@ -2007,7 +2007,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-collection
-        version: 0.10.15
+        version: 0.10.16
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
@@ -2163,8 +2163,8 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 5
-    version: 2.6.9
-    required_host_tools: ["phone_foreground", "phone_back", "phone_close_app", "phone_return_safe_desktop", "phone_release", "record_read", "record_update", "run_read_fact"]
+    version: 2.6.10
+    required_host_tools: ["phone_foreground", "phone_back", "phone_close_app", "phone_return_safe_desktop", "phone_input_ime", "phone_input_restore", "phone_release", "record_read", "record_update", "run_read_fact"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -2273,7 +2273,7 @@ activities:
       - probe: cl_app_closed
         asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。当前 Activity 获授 phone_close_app 的流程，用本任务持有双锁时的终态动作原件及之后独立 phone_foreground 原件印证关闭；空或不明确的前台保留未决。
       - probe: cl_lock_released
-        asserts: 只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。
+        asserts: 只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。
       - probe: cl_safe_desktop_visible
         asserts: 本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。当前 Activity 获授 phone_return_safe_desktop 的流程，交本轮终态归位原件和释放设备前另一次 phone_foreground 原件，核独立读回的前台包与设备解析的默认 HOME 包一致。
     execution:
@@ -2316,7 +2316,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-cleanup
-        version: 0.11.11
+        version: 0.11.12
     steps:
       - key: close_app
         name: 关App

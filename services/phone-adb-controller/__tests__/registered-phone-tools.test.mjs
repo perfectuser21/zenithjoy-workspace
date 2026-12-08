@@ -466,3 +466,114 @@ test('资格 Activity 可先现场只读，再用同一录制预算开一次录�
  const rows=readPhoneActivityHistory({binding,activityKey}).filter(e=>e.stage==='completed');
  assert.deepEqual(rows.map(r=>r.kind),['phone_record_status','phone_record_start','phone_record_status']);
 });
+
+test('分段手机输入的可观察命令独立，插入只接收本轮冻结文字', () => {
+  const binding={resource:{context:{android_package:'fixture.app'},phone_text_fields:['keyword']},business:{keyword:'中文关键词'}};
+  const session={editor_sha256:'a'.repeat(64),original_ime:'fixture.ime/.Keyboard'};
+  assert.deepEqual(phoneCommand('phone_input_focus',[],'focus',undefined,binding).argv,
+    ['input-editor-observe','fixture.app','focus']);
+  assert.deepEqual(phoneCommand('phone_input_ime',['focus'],'ime',session,binding).argv,['input-ime-observe']);
+  assert.deepEqual(phoneCommand('phone_input_enable',['focus'],'enable',session,binding).argv,['input-ime-enable']);
+  assert.deepEqual(phoneCommand('phone_input_switch',['focus'],'switch',session,binding).argv,['input-ime-switch']);
+  assert.deepEqual(phoneCommand('phone_input_insert',['focus','中文关键词'],'insert',session,binding).argv,
+    ['input-editor-insert','fixture.app',session.editor_sha256,'中文关键词','insert']);
+  assert.deepEqual(phoneCommand('phone_input_restore',['focus'],'restore',session,binding).argv,
+    ['input-ime-restore',session.original_ime]);
+  assert.throws(()=>phoneCommand('phone_input_insert',['focus','未批准'],'insert',session,binding),/TEXT_SCOPE/);
+});
+
+test('未知输入不会重复发送，收尾从原运行发现待恢复输入法并独立读回', async t=>{
+  const {binding,host,state,tmp}=testLease(t);
+  const {task_id,run_id}=binding, applied=path.join(tmp,'ime'), calls=path.join(tmp,'input-calls');
+  const original='fixture.ime/.Original', keyboard='com.android.adbkeyboard/.AdbIME';
+  const controller=path.join(tmp,'input-controller'), local=path.join(tmp,'local-owner');
+  const script=`#!/bin/sh
+case "$3" in
+  lock-status)
+    if [ -f '${local}' ]; then printf '%s\n' 'lock=held owner=${host.owner} age=1'; else printf '%s\n' lock=free; fi
+    exit 0 ;;
+  lock-release-exact)
+    [ "$4" = '${host.owner}' ] && [ -f '${local}' ] || exit 9
+    /bin/rm '${local}' && printf '%s\n' lock=released
+    exit $? ;;
+esac
+[ "$3" = --lock-owner ] && [ "$4" = '${host.owner}' ] || exit 9
+case "$5" in
+  input-editor-observe) printf '%s\\n' 'editor_sha256=${'a'.repeat(64)}' ;;
+  input-ime-observe) printf 'ime_current=%s\\n' "$(cat '${applied}')" ;;
+  input-ime-enable) printf '%s\\n' 'ime_enabled=yes' ;;
+  input-ime-switch) printf '%s' '${keyboard}' > '${applied}'; printf '%s\\n' 'ime_switch=dispatched' ;;
+  input-editor-insert) printf '%s\\n' inserted >> '${calls}'; printf '%s\\n' PHONE_INPUT_INSERT_UNKNOWN >&2; exit 2 ;;
+  input-ime-restore) [ "$6" = '${original}' ] || exit 9; printf '%s' "$6" > '${applied}'; printf '%s\\n' 'ime_restore=dispatched' ;;
+  *) exit 9 ;;
+esac`;
+  fs.writeFileSync(controller,script,{mode:0o700});
+  fs.writeFileSync(applied,original);
+  binding.deadline_ms=Date.now()+30000;
+  binding.kernel_run={contract:{activities:[{key:'collect',runtime:{phase:'work'}},{key:'cleanup',runtime:{phase:'finalize'}},{key:'foreign',runtime:{phase:'work'}}]}};
+  binding.business={keyword:'批准原文'};
+  binding.resource.phone_text_fields=['keyword'];
+  const context=binding.resource.context;
+  Object.assign(context,{runtime_root:tmp,transport:'local',android_package:'fixture.app'});
+  for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+    context[key]=controller;
+    context[key+'_sha256']=createHash('sha256').update(script).digest('hex');
+  }
+  const call=(kind,actionName,args=[],activityKey='collect')=>invokeCapability({kind,identity:{task_id,run_id},binding,activityKey,actionName,args,cwd:tmp});
+  await acquirePhoneLease(binding,host);
+  const {input_session:session}=await call('phone_input_focus','focus');
+  assert.equal(session,'focus');
+  assert.equal((await call('phone_input_ime','read-original',[session])).ime_current,original);
+  await call('phone_input_enable','enable',[session]);
+  await call('phone_input_switch','switch',[session]);
+  await assert.rejects(call('phone_input_insert','premature',[session,'批准原文']),/INPUT_EDITOR_NOT_READY/);
+  await call('phone_input_focus','refocus',[session]);
+  await call('phone_input_ime','current',[session]);
+  await assert.rejects(call('phone_input_insert','wrong-text',[session,'改写原文']),/TEXT_SCOPE/);
+  await assert.rejects(call('phone_input_insert','insert',[session,'批准原文']),/PHONE_INPUT_INSERT_UNKNOWN/);
+  await assert.rejects(call('phone_input_insert','repeat',[session,'批准原文']),/INPUT_WRITE_ALREADY_ATTEMPTED/);
+  assert.equal(fs.readFileSync(calls,'utf8'),'inserted\n');
+  await assert.rejects(call('phone_input_restore','other-restore',[session],'foreign'),/INPUT_SESSION_SCOPE/);
+  await assert.rejects(call('phone_release','unsafe-release',[],'cleanup'),/INPUT_RESTORE_REQUIRED/);
+  assert.equal(state.releases,0);
+  await assert.rejects(call('phone_input_ime','bad-query'),/INPUT_CLEANUP_SCOPE/);
+  const {readPhoneActivityHistory}=await import('../registered-phone-evidence.mjs');
+  const attempts=readPhoneActivityHistory({binding,activityKey:'collect'}).filter(event=>event.kind==='phone_input_insert');
+  assert.deepEqual(attempts.map(event=>({args:event.args,stage:event.stage})),[{args:[session],stage:'started'}]);
+  binding.deadline_ms=Date.now()-1;
+  fs.writeFileSync(path.join(runRoot(binding),'local-refresh.json'),JSON.stringify({owner:host.owner,time:Date.now()-301000}));
+  assert.deepEqual(await call('phone_input_ime','pending',[],'cleanup'),{input_session:session,input_state:'restore_required'});
+  await call('phone_input_restore','restore',[session],'cleanup');
+  assert.deepEqual(await call('phone_input_ime','still-pending',[],'cleanup'),{input_session:session,input_state:'restore_attempted'});
+  const readback=await call('phone_input_ime','confirm',[session],'cleanup');
+  assert.equal(readback.ime_current,original);
+  assert.equal(readback.input_state,'restored');
+  assert.deepEqual(await call('phone_input_ime','settled',[],'cleanup'),{input_state:'none'});
+  fs.writeFileSync(local,host.owner);
+  const released=await call('phone_release','safe-release',[],'cleanup');
+  assert.equal(released.lease.outcome,'released');
+  assert.equal(state.releases,1);
+  assert.equal(fs.existsSync(local),false);
+});
+
+
+test('原输入法已是固定键盘时，两次真实读回和同一新鲜焦点允许零切换输入',async()=>{
+  const {planPhoneInput}=await import('../registered-phone-input.mjs');
+  const actor='collect', session='focus', digest='a'.repeat(64), keyboard='com.android.adbkeyboard/.AdbIME';
+  const event=(kind,action_name,stage,artifact,args=[session])=>({kind,action_name,stage,artifact,args,activity_key:actor});
+  const history=[
+    event('phone_input_focus',session,'started',undefined,[session,'session_start']),
+    event('phone_input_focus',session,'completed',{editor_sha256:digest},[session,'session_start']),
+    event('phone_input_ime','original','completed',{ime_current:keyboard}),
+    event('phone_input_focus','fresh-focus','completed',{editor_sha256:digest}),
+    event('phone_input_ime','fresh-ime','completed',{ime_current:keyboard}),
+  ];
+  const plan=prior=>planPhoneInput({kind:'phone_input_insert',args:[session,'原文'],actionName:'insert',binding:{},activityKey:actor,prior});
+  assert.equal(plan(history).session,session);
+  assert.throws(()=>plan(history.slice(0,-1)),/INPUT_EDITOR_NOT_READY/);
+  assert.throws(()=>plan(history.map(e=>e.action_name==='original'?{...e,artifact:{ime_current:'other.ime/.Ime'}}:e)),/INPUT_EDITOR_NOT_READY/);
+  const unknown=[...history,event('phone_input_insert','insert','started')];
+  assert.throws(()=>planPhoneInput({kind:'phone_input_focus',args:[],actionName:'alternate',binding:{},activityKey:actor,prior:unknown}),
+    /INPUT_WRITE_ALREADY_ATTEMPTED/);
+
+});

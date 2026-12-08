@@ -21,6 +21,33 @@ const counts = [3, 5, 2, 4];
 const adapter = 'services/phone-adb-controller/registered-activity/adapter.mjs';
 const documents = Object.fromEntries(names.map(name => [name, parse(read('product-map/contracts/' + name + '.yaml'))]));
 
+test('四条工作流的授权把逐步观察和实际动作交给 Activity Agent', () => {
+  const tools = (workflow, activity) => documents[workflow].activities
+    .find(slot => slot.key === activity).required_host_tools;
+  const discovery = tools('douyin_video_discovery', 'collect_videos');
+  for (const tool of ['phone_tree', 'phone_screenshot', 'phone_tap', 'phone_input_focus',
+    'phone_input_ime', 'phone_input_enable', 'phone_input_switch', 'phone_input_insert', 'phone_input_restore']) {
+    assert.ok(discovery.includes(tool), `101 缺少独立能力 ${tool}`);
+  }
+  assert.equal(discovery.includes('phone_text'), false, '101 不能一次执行整套输入法切换和输入');
+
+  for (const activity of ['dedup', 'qualification', 'collection']) {
+    const processing = tools('douyin_video_processing', activity);
+    for (const tool of ['phone_tree', 'phone_screenshot', 'phone_tap']) {
+      assert.ok(processing.includes(tool), `102 ${activity} 缺少 ${tool}`);
+    }
+  }
+  for (const activity of ['scoring', 'mark_leads']) {
+    assert.ok(tools('douyin_comment_scoring', activity).every(tool => !tool.startsWith('phone_')),
+      `103 ${activity} 不使用手机`);
+  }
+  const outreach = tools('douyin_lead_outreach', 'send_dm');
+  assert.ok(outreach.includes('phone_tree') && outreach.includes('phone_screenshot'));
+  assert.ok(outreach.includes('dm_commit_once'), '104 最终发送须有唯一提交保护');
+  assert.ok(!outreach.includes('phone_tap') && !outreach.includes('phone_text'),
+    '104 通用手机能力不能成为另一个发送入口');
+});
+
 test('四个正式包的每个 Activity 均可由严格的交付校验器编译，空交接与完整交接遵守原合同', () => {
   const ajv = new Ajv({strict: true, allErrors: false});
   const evidence = {identity: {original: 'registered-evidence/identity.json'}};
