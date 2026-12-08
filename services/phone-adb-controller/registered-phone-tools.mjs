@@ -4,12 +4,19 @@ import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} fr
 import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone,withEpochPreflightObservation} from './registered-phone-evidence.mjs';
 import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
-const noArgs = {phone_foreground:['foreground'],phone_open_app:['open-app','--foreground-only'],
-  phone_paste:['paste'],phone_back:['back'],phone_close_app:['close-app'],
-  phone_return_safe_desktop:['return-safe-desktop']};
+const noArgs = {phone_foreground:['foreground'],
+  phone_paste:['paste'],phone_back:['back'],
+  phone_return_safe_desktop:['home-once']};
+const androidBounds=/^\[\d{1,5},\d{1,5}\]\[\d{1,5},\d{1,5}\]$/;
 const decimal = v => typeof v==='string' && /^(?:0|[1-9][0-9]{0,4})$/.test(v);
 
-export function phoneCommand(kind,args,evidenceId,recordId) {
+function boundAndroidPackage(binding,error) {
+  const pkg=binding?.resource?.context?.android_package;
+  need(typeof pkg==='string'&&pkg.length<=255&&/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg),error);
+  return pkg;
+}
+
+export function phoneCommand(kind,args,evidenceId,recordId,binding) {
   need(Array.isArray(args)&&args.every(v=>typeof v==='string'&&!v.includes('\0')),'ARGS');
   if(Object.hasOwn(noArgs,kind)){
     need(args.length===0,'ARGS');return {argv:noArgs[kind]};
@@ -25,7 +32,8 @@ export function phoneCommand(kind,args,evidenceId,recordId) {
     return {argv:[tap?'tap':'swipe',...args]};
   }
   if(kind==='phone_open_self'){
-    need(args.length===1&&name(recordId),'SELF_TAB_SCOPE');return {argv:['open-self-tab',recordId,evidenceId]};
+    need(args.length===2&&androidBounds.test(args[1])&&name(recordId),'SELF_TAB_SCOPE');
+    return {argv:['open-self-tab',recordId,evidenceId,args[1]]};
   }
   if(kind==='phone_open_pasted_profile'){
     need(args.length===1 && typeof recordId==='string' && /^https:\/\/(?:www\.douyin\.com\/user\/[\w-]{1,180}|v\.douyin\.com\/[\w-]{1,80}\/?)$/.test(recordId),'OBSERVED_URL');
@@ -35,19 +43,28 @@ export function phoneCommand(kind,args,evidenceId,recordId) {
     need(args.length===1&&/^https:\/\/www\.douyin\.com\/video\/\d{12,24}$/.test(args[0]),'URL');
     return {argv:['open-bound-video-url',args[0]]};
   }
+  if(kind==='phone_close_app'||kind==='phone_open_app'){
+    need(args.length===0,'ARGS');
+    const action=kind==='phone_open_app'?'open-bound-app':'close-bound-app';
+    return {argv:[action,boundAndroidPackage(binding,'APP_PACKAGE')]};
+  }
   if(kind==='phone_text'){
-    need(args.length===1&&args[0].length>0&&Buffer.byteLength(args[0])<=8192&&!args[0].includes('\r'),'TEXT');
-    return {argv:['text-input',args[0]]};
+    const pkg=boundAndroidPackage(binding,'TEXT_PACKAGE');
+    requireApprovedText(binding,args);
+    return {argv:['text-input-focused',pkg,args[0],name(evidenceId)]};
   }
   if(kind==='phone_record_start'){
     need(args.length>=1&&args.length<=2&&decimal(args[0])&&Number(args[0])>=5&&Number(args[0])<=320 &&
       (args.length===1||/^\d{12,24}$/.test(args[1])),'RECORD_SCOPE');
-    return {argv:['record-start',evidenceId,...args]};
+    return {argv:['record-bound-start',boundAndroidPackage(binding,'APP_PACKAGE'),name(evidenceId),args[0]]};
+  }
+  if(kind==='phone_record_status'&&!args.length){
+    return {argv:['record-bound-observe',boundAndroidPackage(binding,'APP_PACKAGE'),name(evidenceId)]};
   }
   if(['phone_record_status','phone_record_stop','phone_record_audio'].includes(kind)){
     need(args.length===1 && name(recordId),'RECORD_SCOPE');
     if(kind==='phone_record_status')return {argv:['record-status',recordId]};
-    if(kind==='phone_record_stop')return {argv:['record-stop',recordId]};
+    if(kind==='phone_record_stop')return {argv:['record-bound-stop',boundAndroidPackage(binding,'APP_PACKAGE'),recordId]};
     return {argv:['record-extract-audio',recordId],format:'wav',stem:recordId+'.16k'};
   }
   throw Error('REGISTERED_PHONE_CAPABILITY');
@@ -61,7 +78,7 @@ export async function withPhoneSession(binding,callback) {
   });
 }
 const invocationKind=kind=>Object.hasOwn(noArgs,kind)||['phone_preflight','phone_release','phone_screenshot','phone_tree',
-  'phone_tap','phone_swipe','phone_text','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_start','phone_record_status','phone_record_stop','phone_record_audio','phone_record_frame'].includes(kind);
+  'phone_tap','phone_swipe','phone_text','phone_close_app','phone_open_app','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_start','phone_record_status','phone_record_stop','phone_record_audio','phone_record_frame'].includes(kind);
 function describeCapture(fact,binding) {
   if(fact.format==='png') return {artifact:fact,image_ref:{path:fact.path,sha256:fact.sha256,mime_type:'image/png'}};
   if(fact.format==='wav')return {artifact:fact};
@@ -79,6 +96,25 @@ function describeCapture(fact,binding) {
   }
   return {artifact:fact,nodes,returned_nodes:nodes.length,matching_nodes:count};
 }
+
+function readTreePage({binding,activityKey,identity,args}) {
+  need(identity.activity_key===activityKey,'IDENTITY');
+  need(Date.now()<binding.deadline_ms,'DEADLINE');
+  need((args.length===2 || args.length===3) && args.slice(1).every(v=>/^(0|[1-9]\d{0,7})$/.test(v)),'TREE_PAGE_ARGS');
+  const source=name(args[0]),offset=Number(args[1]),limit=Number(args[2]??4096);
+  need(limit>=4 && limit<=4096,'TREE_PAGE_LIMIT');
+  const origin=readPhoneActivityHistory({binding,activityKey}).find(event=>
+    event.action_name===source && event.kind==='phone_tree' && event.stage==='completed' && event.args.length===0);
+  need(origin?.artifact?.format==='xml','TREE_PAGE_SOURCE');
+  const {bytes,sha256}=readPhoneArtifact({binding,activityKey,actionName:source,format:'xml'});
+  need(origin.artifact.sha256===sha256,'TREE_PAGE_SOURCE');
+  const boundary=index=>index===bytes.length || (bytes[index]&0xc0)!==0x80;
+  need(offset<=bytes.length && boundary(offset),'TREE_PAGE_OFFSET');
+  let end=Math.min(offset+limit,bytes.length);
+  while(!boundary(end))end--;
+  return {snapshot_action:source,snapshot_sha256:sha256,total_bytes:bytes.length,offset,
+    text:bytes.toString('utf8',offset,end),next_offset:end<bytes.length?end:null};
+}
 export function pastedProfileLink(bytes){
   const inputs=[];
   const xml=bytes.toString('utf8');
@@ -92,17 +128,20 @@ export function pastedProfileLink(bytes){
   return urls[0];
 }
 export function phoneActionUsesVision(kind,args,visionOnly) {
-  const scopedOpen=kind==='phone_open_self'||kind==='phone_open_pasted_profile';
+  const scopedOpen=kind==='phone_open_pasted_profile'||(kind==='phone_open_self'&&!androidBounds.test(args[1]));
   return visionOnly || (args.length===2 && (scopedOpen || (kind==='phone_text' && args[1]==='vision_only')));
 }
 function previousPhoneAction(prior) {
   return prior.findLast(event=>!['phone_tree','phone_screenshot','phone_foreground'].includes(event.kind));
 }
-export function visionInput(binding,args,prior){
-  const configured=binding.resource.phone_text_fields??['keyword'];
+function requireApprovedText(binding,args){
+  const configured=binding.resource.phone_text_fields;
   need(Array.isArray(configured)&&configured.every(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k)),'TEXT_SCOPE');
-  need(args.length===1 && !/[\x00-\x1f\x7f]/.test(args[0]) && Buffer.byteLength(args[0])<=6000 &&
-    configured.some(k=>typeof binding.business?.[k]==='string'&&binding.business[k]===args[0]),'TEXT_SCOPE');
+  need(args.length===1 && typeof args[0]==='string' && args[0].length>0 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(args[0]) && Buffer.byteLength(args[0])<=6000 &&
+    configured.some(k=>Object.hasOwn(binding.business??{},k) && typeof binding.business[k]==='string'&&binding.business[k]===args[0]),'TEXT_SCOPE');
+}
+export function visionInput(binding,args,prior){
+  requireApprovedText(binding,args);
   const latest=prior.at(-1),tap=previousPhoneAction(prior);
   need(latest?.stage==='completed'&&latest.kind==='phone_screenshot'&&tap?.stage==='completed'&&tap.kind==='phone_tap','VISUAL_INPUT_REQUIRES_FOCUSED_SCREEN');
   return latest.action_name;
@@ -117,6 +156,7 @@ export async function invokeCapability(request) {
   if(visionOnly)need(kind!=='phone_tree','VISION_ONLY_TREE_FORBIDDEN');
   const visual=phoneActionUsesVision(kind,args,visionOnly);
   return await serializePhone(binding,async()=>{
+    if(kind==='phone_tree' && args.length>0)return readTreePage(request);
     const epoch=kind==='phone_preflight'?await preparePhoneEpoch(binding):undefined;
     const host=phoneHost(binding,{ordinaryActivity:true}),eid=captureId(activityKey,actionName);
     const prior=readPhoneActivityHistory({binding,activityKey});
@@ -130,13 +170,13 @@ export async function invokeCapability(request) {
       need(args.length===3&&args.slice(0,2).every(name)&&decimal(args[2]),'RECORD_FRAME');
     }else {
       if(kind==='phone_open_url')need(typeof args[0]==='string'&&binding.business?.scope?.video_ids?.includes(args[0].split('/').at(-1)),'URL_SCOPE');
-      const record= ['phone_record_status','phone_record_stop','phone_record_audio'].includes(kind);
+      const record=kind==='phone_record_status'?args.length>0:['phone_record_stop','phone_record_audio'].includes(kind);
       if(record)need(prior.some(e=>e.kind==='phone_record_start'&&e.stage==='completed'&&e.action_name===args[0]),'RECORD_BINDING');
       if(kind==='phone_record_start'&&args.length===2)need(binding.business?.scope?.video_ids?.includes(args[1]),'RECORD_TARGET');
       if(kind==='phone_record_start')checkRecordingGrant(binding.business,args,prior);
       let reference=record?captureId(activityKey,args[0]):undefined;
       if(kind==='phone_open_self'){
-        need(args.length===1 && prior.at(-1)?.stage==='completed' && prior.at(-1)?.kind==='phone_tree' && prior.at(-1)?.action_name===args[0],'SELF_TAB_HISTORY');
+        need(args.length===2 && androidBounds.test(args[1]) && prior.at(-1)?.stage==='completed' && prior.at(-1)?.kind==='phone_tree' && prior.at(-1)?.action_name===args[0],'SELF_TAB_HISTORY');
         const proof=readPhoneArtifact({binding,activityKey,actionName:args[0],format:'xml'});
         reference=captureId(activityKey,args[0]);
         const captured=path.join(host.evidenceRoot,reference+'.xml');
@@ -163,9 +203,9 @@ export async function invokeCapability(request) {
         need(args.length<=2,'ARGS');
         const source=visionInput(binding,textArgs,prior);
         readPhoneArtifact({binding,activityKey,actionName:source,format:'png'});
-        command={argv:['text-input-visual',textArgs[0],eid],format:'png',stem:eid};
+        command=phoneCommand(kind,textArgs,eid,undefined,binding);
       }else{
-        command=phoneCommand(kind,visual&&kind==='phone_open_pasted_profile'?args.slice(0,1):args,eid,reference);
+        command=phoneCommand(kind,visual&&kind==='phone_open_pasted_profile'?args.slice(0,1):args,eid,reference,binding);
       }
     }
     recordPhoneEvent({...event,stage:'started'});

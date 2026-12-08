@@ -6,6 +6,8 @@ import os from 'node:os';
 import {createHash,randomUUID} from 'node:crypto';
 import {createSendTools} from '../registered-activity/managed-send-once.mjs';
 
+import {createDmStepTools} from '../registered-activity/managed-dm-step.mjs';
+
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const fixture=p=>fs.readFileSync(new URL('./fixtures/managed-dm-visual/'+p+'.png',import.meta.url));
 const field='[10,230][330,280]',send='[345,232][420,275]',avatar='[10,10][48,48]';
@@ -21,7 +23,7 @@ const screens={
 };
 // 离线构造受控设备与视觉回执。只有精确匹配的独立 PNG 样张才能提供字段。
 const readings=new Map(Object.entries(screens).map(([key,fields])=>[sha(fixture(key)),fields]));
-function setup(t){
+function setup(t,factory=createSendTools){
  const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'visual-104-')));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const binding={run_directory:dir,run_id:'run',task_id:'task',deadline_ms:Date.now()+90000,
   resource:{context:{profile:'test',serial:'demo'}},business:{observation_mode:'vision_only',scope:{record_id:'record'}}};
@@ -56,11 +58,13 @@ function setup(t){
   fs.writeFileSync(path.join(dir,'run-outward-ledger.jsonl'),rows.map(v=>JSON.stringify(v)).join('\n'),{mode:0o600});
   return 'outward=ok action=dm run_id=run tapped=yes evidence=ok before_evidence_id='+id+'-before after_evidence_id='+id+' action_seq=1';
  }
- const api=createSendTools({session:async(b,f)=>f({controller,owner:'run',evidenceRoot:dir}),prepared:async()=>order,
+ const api=factory({session:async(b,f)=>f({controller,owner:'run',evidenceRoot:dir}),prepared:async()=>order,
   reserve:async()=>{state.burns++;assert.equal(state.burns,1);return {...order,reserved:true};},pause:async()=>{},
   observePixels:async(_r,_h,_m,source)=>{
    const id=source?.id??randomUUID();if(!source)shot(id);const hash=sha(fs.readFileSync(path.join(dir,id+'.png')));
-   const fields=readings.get(hash);assert.ok(fields);records.set(id,{raw_object_fields:fields,image_sha256:hash});
+   const fields=readings.get(hash);assert.ok(fields);
+   const observed=state.overlap&&state.page==='typed'?{...fields,dm_recipient_avatar_bounds:send}:fields;
+   records.set(id,{raw_object_fields:observed,image_sha256:hash});
    return {visual_action:id,image_sha256:hash};
   },readImage:(b,id,activityKey)=>{assert.equal(activityKey,'registered_contact');return records.get(id);}});
  const call=(k,selection=options[k])=>api.invoke({kind:'outward_send_once',binding,activityKey:'registered_contact',actionName:k,args:selection?[JSON.stringify(selection)]:[]});
@@ -115,4 +119,44 @@ test('tree-first may use visual navigation while the separate send grant keeps o
  assert.equal((await api.read({binding})).status,'sent');
  await assert.rejects(request('phone_guarded_send','send_once-2',args),/MANAGED_DM_ATTEMPT_EXISTS/);
  assert.equal(state.taps,1);
+});
+
+test('每次 Agent 请求至多一次手机动作，最终提交仅点击已核对的发送键',async t=>{
+ const {api,binding,state}=setup(t,createDmStepTools);
+ const invoke=async(kind,actionName,selection={})=>{
+  const from=state.commands.length;
+  const result=await api.invoke({kind,actionName,binding,activityKey:'registered_contact',
+   args:[JSON.stringify({...selection,evidence_mode:'vision_only'})]});
+  const mutations=state.commands.slice(from).filter(cmd=>['back','tap','text-input-visual','open-bound-profile','tap-evidence'].includes(cmd));
+  assert.ok(mutations.length<=1,JSON.stringify({actionName,mutations}));
+  return {result,mutations};
+ };
+ const steps=[
+  ['open_target',{},'open-bound-profile'],['tap',{control:'menu',bounds:more},'tap'],['tap',{control:'chat_entry',bounds:entry},'tap'],
+  ['tap',{control:'avatar',bounds:avatar},'tap'],['back',{},'back'],['tap',{control:'editor',bounds:field},'tap'],
+  ['input',{},'text-input-visual'],['tap',{control:'avatar',bounds:avatar},'tap'],['back',{},'back']
+ ];
+ for (const [op,selection,cmd] of steps){
+  const {mutations}=await invoke('dm_phone_step',op,{...selection,op});
+  assert.deepEqual(mutations,[cmd]);
+ }
+ const {result,mutations}=await invoke('dm_commit_once','submit',{send_bounds:send});
+ assert.deepEqual(mutations,['tap-evidence']);assert.equal(result.status,'sent');
+ await assert.rejects(invoke('dm_commit_once','submit_again',{send_bounds:send}));assert.equal(state.taps,1);
+});
+
+test('Agent 从当前目标主页直接选择私信入口，未知或伪装的发送坐标均不可作为导航',async t=>{
+ const {api,binding,state}=setup(t,createDmStepTools);
+ const nav=fields=>api.invoke({kind:'dm_phone_step',binding,activityKey:'registered_contact',actionName:'unique',args:[JSON.stringify(fields)]});
+ state.start='direct';await nav({op:'open_target'});
+ await assert.rejects(nav({op:'tap',control:'send',bounds:send}));
+ await assert.rejects(nav({op:'tap',control:'chat_entry',bounds:send}));
+ await nav({op:'tap',control:'chat_entry',bounds:entry});assert.equal(state.page,'chat');
+ await assert.rejects(nav({op:'input',message:'other'}));
+ await nav({op:'tap',control:'editor',bounds:field});
+ await nav({op:'input'});assert.equal(state.page,'typed');
+ state.overlap=true;const entered=state.commands.length;
+ await assert.rejects(nav({op:'tap',control:'avatar',bounds:send}),/OUTWARD_CONTROL_OVERLAP/);
+ assert.equal(state.commands.slice(entered).includes('tap'),false);
+ assert.equal(state.burns,0);assert.equal(state.taps,0);
 });

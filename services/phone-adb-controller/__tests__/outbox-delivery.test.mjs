@@ -39,3 +39,57 @@ test('an attempted slot without a readback stays unknown without a duplicate cal
   assert.equal(creates,1);
   assert.equal(row.state,'attempted');
 });
+
+test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', async () => {
+  const {readFileSync} = await import('node:fs');
+  const {createOutboxDeliveryTool} = await import('../registered-activity/outbox-delivery-tools.mjs');
+  const {deliveryDigest} = await import('../registered-activity/outbox-delivery.mjs');
+  const profile = JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_comment_scoring.json', import.meta.url))).profile;
+  const company = 'a0000000-0000-4000-8000-000000000001';
+  const tenant = 'a0000000-0000-4000-8000-000000000002';
+  const run = 'a0000000-0000-4000-8000-000000000003';
+  const comment = 'a0000000-0000-4000-8000-000000000004';
+  const payload = {nickname:'小林',target_douyin_id:'fixture-103',profile_url:'https://example.invalid/u/103',
+    comment_body:'现场原评论',source_video_url:'https://example.invalid/v/103'};
+  const row = {id:'outbox-103',run_tag:run,comment_id:comment,qualification_status:'passed',
+    payload,payload_sha256:deliveryDigest(payload),state:'pending',fields:null,fields_sha256:null,feishu_record_id:null,attempted_at:null};
+  const c = {company_id:company,tenant_id:tenant,line:'yuesheng',verification:{policy_id:'fixture',policy_version:3}};
+  const binding = {task_id:company,run_id:run,deadline_ms:Date.now()+60000,resource:{context:c},
+    business:{scope:{comment_ids:[comment]}},record_stores:profile.registered_activity.record_stores};
+  const fields = {'抖音获客-线索表':payload.nickname,'抖音昵称':payload.nickname,'抖音号':payload.target_douyin_id,
+    '主页链接':payload.profile_url,'原始评论':payload.comment_body,'评论作品视频链接':payload.source_video_url,
+    '状态':'待触达','发送状态':'未发送','搜索账号':'池转入(自动判定)','IP属地':'测试地区'};
+  const proposal = {key:{comment_id:comment},outbox_id:row.id,payload_sha256:row.payload_sha256,
+    qualification_status:'passed',fields};
+  const posted = [];
+  const invoke = createOutboxDeliveryTool({
+    loadPool:async()=>({end:async()=>{},async query(sql,params) {
+      if (sql.includes('tenant_company_profiles')) return {rows:[{db:'zenithjoy',company_id:company,tenant_id:tenant,version:3,policy_id:'fixture'}]};
+      assert.deepEqual(params.slice(0,2),['yuesheng',comment]);
+      if (sql.startsWith('UPDATE ')) {
+        const assignments=sql.split(' SET ')[1].split(' WHERE ')[0];
+        for (const [,column,position] of assignments.matchAll(/"(\w+)" = \$(\d+)/g)) row[column]=params[Number(position)-1];
+      }
+      return {rows:[structuredClone(row)]};
+    }}),
+    lock:async (_line,fn)=>fn(),
+    openOrders:async()=>({all:async()=>posted,fields:async()=>[...Object.keys(fields),'越权列','合规核验状态'].map(field_name=>({field_name,type:1})),
+      post:async fields=>{posted.push({record_id:'recTest103',fields});}}),
+  });
+  const call = (kind,input)=>invoke({kind,activityKey:'mark_leads',binding,identity:{task_id:company,run_id:run},args:[JSON.stringify(input)]});
+  const omitted={...fields}; delete omitted['主页链接'];
+  for (const invalid of [
+    {fields:{'IP属地':'测试地区'}},{...proposal,key:{comment_id:'other'}},{...proposal,outbox_id:'other'},
+    {...proposal,payload_sha256:'0'.repeat(64)},{...proposal,qualification_status:'unknown'},
+    {...proposal,fields:omitted},{...proposal,fields:{...fields,'抖音号':'other'}},
+    {...proposal,fields:{...fields,'发送状态':'已发送'}},{...proposal,fields:{...fields,'越权列':'x'}},
+    {...proposal,fields:{...fields,'合规核验状态':'自报'}},
+  ]) await assert.rejects(call('outbox_deliver',invalid));
+  assert.equal(posted.length,0);
+  const listed=await call('outbox_fields',{});
+  assert.deepEqual(listed.fields.map(f=>f.name).sort(),Object.keys(fields).sort());
+  assert.deepEqual(await call('outbox_deliver',proposal),{state:'confirmed',feishu_record_id:'recTest103'});
+  assert.equal((await call('outbox_deliver',proposal)).state,'confirmed');
+  assert.equal(posted.length,1);
+  assert.deepEqual(posted[0].fields,{...fields,'合规核验状态':'[103 bridge:'+row.id+':'+row.payload_sha256+']'});
+});

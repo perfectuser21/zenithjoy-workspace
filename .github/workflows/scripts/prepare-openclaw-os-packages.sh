@@ -9,6 +9,7 @@ fi
 runner_sources=false
 if [[ ${1:-} == --runner-sources ]]; then
   runner_sources=true
+  regional=true
   shift
 fi
 temp_root=$1 source_file=$2 mirror_file=$3
@@ -17,7 +18,7 @@ stage() {
   local name=$1 started=$SECONDS
   shift
   echo "PREFLIGHT_APT_STAGE $name start elapsed_s=$SECONDS" >&2
-  "$@"
+  "$@" || return "$?"
   echo "PREFLIGHT_APT_STAGE $name done elapsed_s=$((SECONDS-started))" >&2
 }
 echo 'PREFLIGHT_APT_CONFIG original-public-sources'
@@ -76,7 +77,7 @@ PY
 opts=(-o DPkg::Lock::Timeout=20 -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
 isolated=(-o "Dir::Etc::sourcelist=$work/ubuntu.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/lists")
 original_isolated=(-o "Dir::Etc::sourcelist=$work/original.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/original-lists")
-# Use the runner's regional mirror preferences for both signed metadata and packages.
+# Compare signed metadata before downloading from the regional peer.
 if "$regional"; then
   opts+=(-o Acquire::Languages=none -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false)
 fi
@@ -85,10 +86,7 @@ if "$runner_sources"; then
     echo 'APT_SANDBOX_PATH_INACCESSIBLE' >&2
     exit 1
   fi
-  stage original-index sudo env LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" -o APT::Update::Error-Mode=any update
-  stage original-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" --no-remove --no-install-recommends install -y "$@"
-  echo 'PREFLIGHT_APT_DONE'
-  exit 0
+  opts+=(--no-install-recommends)
 fi
 echo 'PREFLIGHT_APT_CONFIG selected-official-sources'
 /bin/cat "$work/ubuntu.sources"
@@ -125,18 +123,59 @@ PY
 if "$regional"; then
   specs=()
   while IFS= read -r spec; do specs+=("$spec"); done < "$work/packages"
+  archive="$work/archives"
+  /bin/mkdir -p "$archive/partial"
+  archive_opts=(-o "Dir::Cache::archives=$archive")
   if [[ ${#specs[@]} -gt 0 ]]; then
-    # Only archive records for packages in the proven install plan may vote.
-    # apt authenticates downloaded package bytes against its separate signed list.
+    # Select the same exact package versions and digest in each signed index.
+    helper="$(dirname "$0")/verify-apt-package-hashes.py"
     for source in original official; do
       source_opts=("${original_isolated[@]}")
       if [[ "$source" == official ]]; then source_opts=("${isolated[@]}"); fi
       sudo env LC_ALL=C apt-cache "${source_opts[@]}" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= \
         show "${specs[@]}" > "$work/$source.packages"
     done
-    python3 "$(dirname "$0")/verify-apt-package-hashes.py" "$work/packages" "$work/original.packages" "$work/official.packages"
+    python3 "$helper" "$work/packages" "$work/original.packages" "$work/official.packages"
+    sudo chown _apt "$archive"
+    sudo -u _apt /usr/bin/test -w "$archive"
+    # Independent APT acquisitions avoid one serial connection holding the
+    # entire archive. Each lane owns disjoint exact package versions.
+    lanes=6
+    pids=()
+    for ((lane=0; lane<lanes && lane<${#specs[@]}; lane++)); do
+      lane_specs=()
+      for ((index=lane; index<${#specs[@]}; index+=lanes)); do
+        lane_specs+=("${specs[index]}")
+      done
+      primary=("${isolated[@]}")
+      fallback=("${original_isolated[@]}")
+      if ((lane % 2)); then
+        primary=("${original_isolated[@]}")
+        fallback=("${isolated[@]}")
+      fi
+      (
+        cd "$archive"
+        download=(timeout -k 5s 60s sudo -u _apt env LC_ALL=C apt-get)
+        args=(-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= download "${lane_specs[@]}")
+        if ! stage "archive-download-$lane" "${download[@]}" "${primary[@]}" "${opts[@]}" "${args[@]}"; then
+          stage "archive-download-$lane-retry" "${download[@]}" "${fallback[@]}" "${opts[@]}" "${args[@]}"
+        fi
+      ) > "$work/download-$lane.log" 2>&1 &
+      pids+=("$!")
+    done
+    failed=0
+    for lane in "${!pids[@]}"; do
+      wait "${pids[lane]}" || failed=1
+      /bin/cat "$work/download-$lane.log"
+    done
+    sudo chown -R root "$archive"
+    if ((failed)); then
+      echo 'APT_ARCHIVE_DOWNLOAD_FAILED' >&2
+      exit 1
+    fi
+    python3 "$helper" "$work/packages" "$work/original.packages" "$work/official.packages" "$archive"
   fi
-  stage original-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${original_isolated[@]}" "${opts[@]}" --no-remove install -y "$@"
+  stage verified-peer-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${isolated[@]}" "${opts[@]}" "${archive_opts[@]}" --no-download --no-remove install -y "$@"
 else
   stage official-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "${isolated[@]}" "${opts[@]}" install -y "$@"
 fi

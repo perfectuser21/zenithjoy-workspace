@@ -11,7 +11,7 @@ const canonical=x=>JSON.stringify(x,(_key,v)=>v && Object.getPrototypeOf(v)===Ob
 const matches=(row,fields)=>Object.entries(fields).every(([k,v])=>pending.txt(row.fields?.[k])===String(v));
 export const orderKinds=Object.freeze(['order_claim','order_prepare','order_writeback','order_release']);
 export function createOrderActions({inLock=inOrderLock,readEvidence=async binding=>{
-  const {readSendEvidence}=await import('./managed-send-once.mjs');return readSendEvidence({binding});
+  const {readSendEvidence}=await import('./managed-send-evidence.mjs');return readSendEvidence({binding});
 },syncLead=syncLeadResult}={}) {
   async function perform(kind,binding,expectedNonce,observation,activityKey) {
     if(kind==='order_claim'&&(binding.business.observation_mode==='vision_only'||observation!==undefined))await admitVisualClaim(binding,observation,activityKey);

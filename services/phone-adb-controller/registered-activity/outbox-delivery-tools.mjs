@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import records from '../order-record-client.js';
 import {isRecord, requireBinding} from './binding.mjs';
 import {createDataProvider, withFactPool} from './data-provider.mjs';
@@ -33,31 +34,42 @@ export function createOutboxDeliveryTool(deps = {}) {
   return createDataProvider(['outbox_fields','outbox_deliver'], async ({pool,c,binding,activityKey,input,kind}, supplied) => {
     const config = binding.record_stores?.[activityKey]?.delivery;
     requireBinding(isRecord(config), 'delivery_grant');
-    if(kind==='outbox_fields'){
-      requireBinding(Object.keys(input).length===0,'delivery_fields');
-      const api=await supplied.openOrders(c,binding.deadline_ms);
-      return {fields:(await api.fields()).filter(field=>config.allowed_fields.includes(field.field_name))
+    const permitted = new Set([...config.allowed_fields, ...Object.keys(config.bound_fields), ...Object.keys(config.fixed_fields)]);
+    if (kind === 'outbox_fields') {
+      requireBinding(Object.keys(input).length === 0, 'delivery_fields');
+      const api = await supplied.openOrders(c,binding.deadline_ms);
+      return {fields:(await api.fields()).filter(field => permitted.has(field.field_name))
         .map(field=>({name:field.field_name,type:field.type}))};
     }
-    requireBinding(isRecord(input.fields) && Object.keys(input).length === 1 &&
-      Object.keys(input.fields).every(name => config.allowed_fields.includes(name) &&
-        ['string','number'].includes(typeof input.fields[name]) && String(input.fields[name]).length <= 12000),
-      'delivery_grant');
-    const values = Object.fromEntries(Object.entries(config.key).map(([name,path]) => [name,get(binding,path)]));
-    requireBinding(Object.values(values).every(value => typeof value==='string' && value.length>0), 'delivery_key');
+
+    const required = ['key','outbox_id','payload_sha256','qualification_status','fields'];
+    requireBinding(Object.keys(input).length === required.length && required.every(key => Object.hasOwn(input,key)), 'delivery_grant');
+    const key = Object.fromEntries(Object.entries(config.key).map(([name,path]) => [name,get(binding,path)]));
+    requireBinding(Object.values(key).every(value => typeof value==='string' && value.length>0) &&
+      isDeepStrictEqual(input.key,key), 'delivery_key');
+    requireBinding(isRecord(input.fields) && Object.entries(input.fields).every(([name,value]) =>
+      permitted.has(name) && name !== config.marker.field && ['string','number'].includes(typeof value) &&
+      (!config.allowed_fields.includes(name) || String(value).length <= 12000)), 'delivery_fields');
+
     const store = createScopedRecordStore(pool, config.policy, {...c, run_id:binding.run_id});
     return supplied.lock(c.line, async ()=>{
-      const row = await store.read(values);
-      requireBinding(isRecord(row?.payload) && row.run_tag===binding.run_id &&
-        row.qualification_status==='passed' && row.payload_sha256===deliveryDigest(row.payload), 'delivery_record');
-      const enforced = Object.fromEntries(Object.entries(config.bound_fields).map(([name,source]) => [name,get(row.payload,source)]));
-      requireBinding(Object.values(enforced).every(value => typeof value==='string' && value.length>0) &&
-        typeof row.id==='string' && row.id.length>0, 'delivery_record');
-      const fields = {...input.fields,...enforced,...config.fixed_fields,
-        [config.marker.field]:config.marker.prefix+row.id+':'+row.payload_sha256+config.marker.suffix};
+      const row = await store.read(key);
+      requireBinding(isRecord(row?.payload) && row.run_tag === binding.run_id &&
+        typeof row.id === 'string' && row.id.length > 0 && row.id === input.outbox_id &&
+        row.qualification_status === 'passed' && input.qualification_status === row.qualification_status &&
+        row.payload_sha256 === input.payload_sha256 && row.payload_sha256 === deliveryDigest(row.payload), 'delivery_record');
+      // Agent supplies the complete business fields. Frozen bindings reject drift before reserving the effect.
+      for (const [name,path] of Object.entries(config.bound_fields)) {
+        const original = get(row.payload,path);
+        requireBinding(typeof original === 'string' && original.length > 0 && input.fields[name] === original, 'delivery_fields');
+      }
+      for (const [name,requiredValue] of Object.entries(config.fixed_fields)) {
+        requireBinding(input.fields[name] === requiredValue, 'delivery_fields');
+      }
+      const fields = {...input.fields, [config.marker.field]:config.marker.prefix+row.id+':'+row.payload_sha256+config.marker.suffix};
       const api = await supplied.openOrders(c,binding.deadline_ms);
       return deliverOnce({
-        store,key:values,fields,
+        store,key,fields,
         external:externalOrder(api,config.marker.field,config.recipient_field,fields[config.recipient_field]),
         idField:config.id_field,attemptField:config.attempt_field,expectedFields:config.policy.update.expected,
       });

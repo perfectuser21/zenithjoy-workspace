@@ -80,7 +80,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Cold-runner package acquisition gets 180s; the rest of the job keeps its budget.
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned skill sources
@@ -95,8 +96,8 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci --workspace=apps/api
       - name: Install media tools required by current video contracts
-        timeout-minutes: 5
-        run: timeout --signal=KILL 240s bash .github/workflows/scripts/prepare-api-media-tools.sh
+        timeout-minutes: 8
+        run: timeout --signal=KILL 420s bash .github/workflows/scripts/prepare-api-media-tools.sh
       - name: Fix rollup optional deps (npm ci bug workaround)
         run: node -e "try{require('@rollup/rollup-linux-x64-gnu')}catch(e){require('child_process').execSync('npm install --no-save @rollup/rollup-linux-x64-gnu',{stdio:'inherit'})}" || true
       - name: Run tests with coverage
@@ -130,7 +131,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.agent == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Cold-runner package acquisition gets 180s; the rest of the job keeps its budget.
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned skill sources
@@ -144,8 +146,8 @@ jobs:
       - run: npm ci
         working-directory: services/agent
       - name: Install real media tools for agent runtime contracts
-        timeout-minutes: 5
-        run: timeout --signal=KILL 240s bash .github/workflows/scripts/prepare-agent-media-tools.sh
+        timeout-minutes: 8
+        run: timeout --signal=KILL 420s bash .github/workflows/scripts/prepare-agent-media-tools.sh
       - name: Run tests (vitest config：src/ + modules/ + publishers/ 全覆盖，publishers 用 mock 不依赖 Chrome CDP)
         working-directory: services/agent
         run: npx vitest run

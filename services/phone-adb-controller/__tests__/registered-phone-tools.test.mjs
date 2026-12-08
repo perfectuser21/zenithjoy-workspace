@@ -15,6 +15,27 @@ test('手势在本机受锁控制器执行，拒绝外部 flags 或任意 keycod
     assert.throws(() => phoneCommand('phone_tap',p,'f-test'));
 });
 
+test('注册启动只接受宿主冻结的包，不接受 Agent 或业务参数更换应用',()=>{
+  const pkg='org.example.second_app';
+  const command=(args,target)=>phoneCommand('phone_open_app',args,'proof',undefined,{
+    business:{android_package:'org.untrusted.target'},resource:{context:{android_package:target}}
+  });
+  assert.deepEqual(command([],pkg),{argv:['open-bound-app',pkg]});
+  assert.throws(()=>command([pkg],pkg),/ARGS/);
+  for(const invalid of [undefined,'*','org.foo/.Other','org.foo bar'])assert.throws(()=>command([],invalid),/APP_PACKAGE/);
+});
+
+test('焦点输入的包名由设备绑定提供，文字必须是该任务授权的完整原文',()=>{
+  const text='标签📱',binding={business:{label:text},resource:{phone_text_fields:['label'],context:{android_package:'org.example.app'}}};
+  const command=(args,bound=binding)=>phoneCommand('phone_text',args,'proof',undefined,bound);
+  assert.deepEqual(command([text]),{argv:['text-input-focused','org.example.app',text,'proof']});
+  for(const args of [[text,'another.app'],['标签'],[''],['\n'],['未授权']])assert.throws(()=>command(args));
+  for(const value of [undefined,'*','org.example.app/.Other','org.example.app\nother'])
+    assert.throws(()=>command([text],{...binding,resource:{...binding.resource,context:{android_package:value}}}));
+  assert.throws(()=>command([text],{...binding,resource:{context:binding.resource.context}}),/TEXT_SCOPE/);
+  for(const invalid of ['a\nb','a\u2028b','\u0000'])assert.throws(()=>command([invalid],{...binding,business:{label:invalid}}));
+});
+
 import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
@@ -89,17 +110,17 @@ test('收尾原语走同设备 owner 的固定命令并提供单独前台读回'
  const controller=path.join(tmp,'controller'), log=path.join(tmp,'controller-log');
  const script=`#!/bin/sh
  [ "$1" = "--profile" ] && [ "$2" = "test" ] && [ "$3" = "--lock-owner" ] && [ "$4" = '${host.owner}' ] || exit 1
- [ "$#" = 5 ] || exit 1
+ if [ "$5" = close-bound-app ]; then [ "$#" = 6 ] && [ "$6" = org.fixture.bound ] || exit 1; else [ "$#" = 5 ] || exit 1; fi
  printf '%s\n' "$5" >> '${log}'
  case "$5" in
- close-app|foreground) printf '%s\n' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
- return-safe-desktop) printf '%s\n' 'launcher=fixture.launcher' 'foreground_package=fixture.launcher' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
+ close-bound-app|foreground) printf '%s\n' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
+ home-once) printf '%s\n' 'launcher=fixture.launcher' 'foreground_package=fixture.launcher' 'foreground=mCurrentFocus fixture.launcher/.Home' ;;
  *) exit 1 ;;
  esac
  `;
  fs.writeFileSync(controller,script,{mode:0o700});
  const context=binding.resource.context;
- Object.assign(context,{runtime_root:tmp,transport:'local'});
+ Object.assign(context,{runtime_root:tmp,transport:'local',android_package:'org.fixture.bound'});
  for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
   context[key]=controller;
   context[key+'_sha256']=createHash('sha256').update(script).digest('hex');
@@ -117,14 +138,14 @@ test('收尾原语走同设备 owner 的固定命令并提供单独前台读回'
  assert.match(desktop.observation,/^launcher=fixture\.launcher\nforeground_package=fixture\.launcher/m);
  const foreground=await call('phone_foreground','foreground-readback');
  assert.equal(foreground.observation,'foreground=mCurrentFocus fixture.launcher/.Home');
- assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-app','return-safe-desktop','foreground']);
+ assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-bound-app','home-once','foreground']);
  await assert.rejects(call('phone_close_app','close-verified-app'),/ACTION_REUSED/);
  state.central=randomUUID();
  await assert.rejects(call('phone_close_app','wrong-owner'),/LEASE_CHANGED/);
  state.central=task_id;
  binding.deadline_ms=Date.now()-1;
  await assert.rejects(call('phone_return_safe_desktop','expired'),/DEADLINE/);
- assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-app','return-safe-desktop','foreground']);
+ assert.deepEqual(fs.readFileSync(log,'utf8').trim().split('\n'),['close-bound-app','home-once','foreground']);
 });
 
 test('独立 Brain 锁事实只读本 Activity 和冻结设备，区分空闲、别的持有者和无源',async t=>{
@@ -234,6 +255,57 @@ test('本次从未领锁时收尾回读真实占用，不动他人资源',async 
 
 import {capturePhoneArtifact,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone} from '../registered-phone-evidence.mjs';
 import {pastedProfileLink} from '../registered-phone-tools.mjs';
+test('同一控件树原件按字节翻页，无设备也能读回完整 UTF-8，不改变最近手机观察',async t=>{
+  const {binding,host,tmp}=testLease(t),activityKey='inspect',actionName='first-tree';
+  binding.deadline_ms=Date.now()+60000;
+  const xml='<hierarchy><node text="'+'好📱'.repeat(3500)+'尾"/></hierarchy>';
+  const file=path.join(tmp,'captured.xml');fs.writeFileSync(file,xml,{mode:0o600});
+  const source={binding,activityKey,actionName,format:'xml'};
+  const identity={task_id:binding.task_id,run_id:binding.run_id,activity_key:activityKey};
+  const read=(args,changes={})=>invokeCapability({kind:'phone_tree',binding,activityKey,actionName:'read-page',identity,args,cwd:tmp,...changes});
+  const controller=path.join(tmp,'tree-controller');
+  const script=`#!/bin/sh
+    [ "$5" = ui-tree-once ] && [ "$#" = 6 ] || exit 1
+    cp '${file}' "$DOUYIN_PHONE_TMP_ROOT/evidence/$2/$6.xml"
+  `;
+  fs.writeFileSync(controller,script,{mode:0o700});
+  const context=binding.resource.context;
+  Object.assign(context,{runtime_root:tmp,transport:'local'});
+  for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+    context[key]=controller;context[key+'_sha256']=createHash('sha256').update(script).digest('hex');
+  }
+  await acquirePhoneLease(binding,host);
+  const {artifact,matching_nodes}=await read([],{actionName});
+  assert.equal(matching_nodes,1);assert.equal(artifact.size,Buffer.byteLength(xml));
+  fs.unlinkSync(controller);
+  fs.writeFileSync(path.join(tmp,artifact.path),'<hierarchy/>');
+  let offset=0,text='';
+  do {
+    const page=await read([actionName,String(offset)]);
+    assert.equal(page.offset,offset);assert.equal(page.snapshot_sha256,artifact.sha256);
+    assert.equal(page.snapshot_action,actionName);assert.equal(page.total_bytes,artifact.size);
+    const bytes=Buffer.byteLength(page.text);assert.ok(bytes>0&&bytes<=4096);
+    assert.equal(page.next_offset,offset+bytes<artifact.size?offset+bytes:null);
+    text+=page.text;offset=page.next_offset;
+  }while(offset!==null);
+  assert.equal(text,xml);
+  const start=Buffer.byteLength('<hierarchy><node text="');
+  assert.equal((await read([actionName,String(start),'4'])).text,'好');
+  assert.equal((await read([actionName,String(start+3),'4'])).text,'📱');
+  for(const args of [[actionName],[actionName,'-1'],[actionName,'01'],[actionName,'1e2'],
+    [actionName,String(start+1)],[actionName,String(artifact.size+1)],[actionName,'0','3'],
+    [actionName,'0','4097'],[actionName,'0','4','extra'],['../first-tree','0']])
+    await assert.rejects(read(args));
+  await assert.rejects(read([actionName,'0'],{activityKey:'foreign'}));
+  await assert.rejects(read([actionName,'0'],{identity:{...identity,task_id:randomUUID()}}));
+  await assert.rejects(read([actionName,'0'],{identity:{...identity,run_id:randomUUID()}}));
+  await assert.rejects(read([actionName,'0'],{activityKey:'foreign',identity:{...identity,activity_key:'foreign'}}));
+  await assert.rejects(read([actionName,'0'],{binding:{...binding,business:{observation_mode:'vision_only'}}}),/VISION_ONLY/);
+  await assert.rejects(read([actionName,'0'],{binding:{...binding,deadline_ms:Date.now()-1}}),/DEADLINE/);
+  assert.equal(readPhoneActivityHistory(source).length,2);
+  capturePhoneArtifact({...source,actionName:'unfinished',file,cwd:tmp});
+  await assert.rejects(read(['unfinished','0']));
+});
 test('原树由宿主封存，修改公开副本不能替换真身；不同 Activity 不可冒认',async t=>{
   const {binding}=testLease(t);
   const workspace=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'registered-ui-')));
@@ -268,8 +340,17 @@ test('只允许重读底栏中同一本人入口，含发送控件的页面拒�
   const tmp=fs.mkdtempSync(path.join(tmpdir(),'registered-self-'));t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
   const chat=path.join(tmp,'draft.xml');
   fs.writeFileSync(chat,fs.readFileSync(feed,'utf8').replace('</hierarchy>','<node package="com.ss.android.ugc.aweme" text="发送"/></hierarchy>'));
-  assert.equal(execFileSync('/usr/bin/python3',['-I',script,feed,feed,'1200','2664'],{encoding:'utf8'}).trim(),'1079 2584');
-  const blocked=spawnSync('/usr/bin/python3',['-I',script,feed,chat,'1200','2664'],{encoding:'utf8'});
+  const selected='[1052,2547][1107,2622]',other='[65,2547][175,2622]';
+  const verify=(now,...args)=>spawnSync('/usr/bin/python3',['-I',script,feed,now,'1200','2664',...args],{encoding:'utf8'});
+  const verified=verify(feed,selected);assert.equal(verified.status,0,verified.stderr);assert.equal(verified.stdout.trim(),'1079 2584');
+  for(const args of [[],[other],['[1050,2547][1107,2622]'],[selected,'unexpected']])assert.notEqual(verify(feed,...args).status,0);
+  const moved=path.join(tmp,'moved.xml');
+  fs.writeFileSync(moved,fs.readFileSync(feed,'utf8').replace(selected,'[1051,2547][1108,2622]'));
+  assert.notEqual(verify(moved,selected).status,0,'控件中心不变，真实边界变化仍须拒绝');
+  assert.equal(phoneActionUsesVision('phone_open_self',['tree',selected],false),false);
+  assert.deepEqual(phoneCommand('phone_open_self',['tree',selected],'new-tree','old-tree').argv,['open-self-tab','old-tree','new-tree',selected]);
+  assert.throws(()=>phoneCommand('phone_open_self',['tree'],'new-tree','old-tree'));
+  const blocked=verify(chat,selected);
   assert.notEqual(blocked.status,0);assert.match(blocked.stderr,/SELF_TAB_EDITING/);
 });
 
@@ -301,7 +382,7 @@ test('从封存的原始录制解码音视频、精确帧和 PTS，纯音频没�
 
 import {phoneActionUsesVision,visionInput} from '../registered-phone-tools.mjs';
 test('纯视觉输入只允许派单原文及刚点击后留存的新截图',()=>{
-  const binding={business:{keyword:'装修设计公司'},resource:{}};
+  const binding={business:{keyword:'装修设计公司'},resource:{phone_text_fields:['keyword']}};
   const trace=[
     {stage:'completed',kind:'phone_tap',action_name:'focus'},
     {stage:'started',kind:'phone_screenshot',action_name:'before'},
@@ -324,7 +405,7 @@ test('控件树缺项后，本次手机操作可使用刚取得的截图证据',
     visual
   ];
   const keyword = '装修设计公司';
-  const binding = {business:{keyword,observation_mode:'tree_first'},resource:{}};
+  const binding = {business:{keyword,observation_mode:'tree_first'},resource:{phone_text_fields:['keyword']}};
   for (const kind of ['phone_open_self','phone_open_pasted_profile']) {
     assert.equal(phoneActionUsesVision(kind,['current','proof'],false),true);
     assert.equal(phoneActionUsesVision(kind,['tree'],false),false);
@@ -345,4 +426,43 @@ test('资格录制开始前按授权视频、一次录制和本单秒数校验',
   assert.throws(()=>checkRecordingGrant(business,args,[]));
  }
  assert.throws(()=>checkRecordingGrant(business,['120',id],[{kind:'phone_record_start',stage:'started'}]));
+});
+
+test('注册录音调用复用冻结包，现场观察及录制句柄分别受限',()=>{
+ const binding={resource:{context:{android_package:'org.fixture.bound'}}};
+ const call=(kind,args,ref)=>phoneCommand(kind,args,'proof',ref,binding).argv;
+ assert.deepEqual(call('phone_record_start',['10','7690206754872817819']),['record-bound-start','org.fixture.bound','proof','10']);
+ assert.deepEqual(call('phone_record_status',[]),['record-bound-observe','org.fixture.bound','proof']);
+ assert.deepEqual(call('phone_record_status',['first'],'capture'),['record-status','capture']);
+ assert.deepEqual(call('phone_record_stop',['first'],'capture'),['record-bound-stop','org.fixture.bound','capture']);
+});
+test('资格 Activity 可先现场只读，再用同一录制预算开一次录音并按本人句柄查进度',async t=>{
+ const {binding,host,tmp}=testLease(t),activityKey='qualification',id='7711111111111111111';
+ const controller=path.join(tmp,'controller'),script=`#!/bin/sh
+ [ "$3" = "--lock-owner" ] && [ "$4" = '${host.owner}' ] || exit 1
+ case "$5" in
+  record-bound-observe) [ "$6" = org.fixture.bound ] && printf '%s\n' capture_ready=true ;;
+  record-bound-start) [ "$6" = org.fixture.bound ] && [ "$8" = 30 ] && printf '%s\n' record_started ;;
+  record-status) [ "$6" = '${captureId(activityKey,'capture')}' ] && printf '%s\n' progress=3 ;;
+  *) exit 1 ;;
+ esac
+ `;
+ fs.writeFileSync(controller,script,{mode:0o700});
+ const ctx=binding.resource.context;
+ Object.assign(ctx,{runtime_root:tmp,transport:'local',android_package:'org.fixture.bound'});
+ for(const key of ['phone_controller','phone_registry','adb_host_config','python']){
+  ctx[key]=controller;ctx[key+'_sha256']=createHash('sha256').update(script).digest('hex');
+ }
+ binding.deadline_ms=Date.now()+30000;
+ binding.business={scope:{video_ids:[id],qualification_input:{video_id:id,coverage:{kind:'full_video',capture_max_seconds:30,
+   max_capture_sessions:1,max_asr_calls:1,max_judge_primary_calls:1}}}};
+ await acquirePhoneLease(binding,host);
+ const call=(kind,actionName,args)=>invokeCapability({kind,identity:{task_id:binding.task_id,run_id:binding.run_id},binding,activityKey,actionName,args,cwd:tmp});
+ await assert.rejects(call('phone_record_status','wrong',['missing']),/RECORD_BINDING/);
+ assert.equal((await call('phone_record_status','observe',[])).observation,'capture_ready=true');
+ assert.equal((await call('phone_record_start','capture',['30',id])).observation,'record_started');
+ assert.equal((await call('phone_record_status','progress',['capture'])).observation,'progress=3');
+ await assert.rejects(call('phone_record_start','duplicate',['30',id]),/COVERAGE_CAPTURE_LIMIT/);
+ const rows=readPhoneActivityHistory({binding,activityKey}).filter(e=>e.stage==='completed');
+ assert.deepEqual(rows.map(r=>r.kind),['phone_record_status','phone_record_start','phone_record_status']);
 });
