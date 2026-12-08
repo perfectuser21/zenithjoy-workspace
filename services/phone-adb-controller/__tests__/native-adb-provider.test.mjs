@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {bindActivityAdb} from '../registered-activity/native-adb.mjs';
+import {historyRows} from '../registered-activity/douyin-observation.mjs';
 
 const identity={task_id:'task',run_id:'run',activity_key:'catalogue'};
 const context={registered_binding_sha256:'registered'};
@@ -50,8 +51,11 @@ test('真实原生观察和控制回执仍交给已注册的检查事实',async(
   assert.deepEqual(f.grants,['phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_back']);
   const bytes=Buffer.from('<hierarchy><node/></hierarchy>');
   assert.equal((await source.captureObservation({format:'xml',bytes,actionName:'adb-read-1'})).action_name,'adb-read-1');
+  const binding={...identity,resource:{context:{serial:'physical-device'}}};
+  const history=events.map((event,index)=>({...event,...identity,serial:'physical-device',sequence:index+1,action_name:event.actionName}));
+  assert.equal(historyRows({history,binding,activityKey:identity.activity_key})[0].action_name,'adb-read-1');
   source.recordControl({state:'attempted',operation:'input tap 10 20',actionName:'adb-control-1'});
   source.recordControl({state:'terminal',exit_code:1,operation:'input tap 10 20',actionName:'adb-control-1'});
   assert.equal(captured[0][1],bytes);
-  assert.deepEqual(events.map(({kind,stage})=>[kind,stage]),[['phone_tree','completed'],['phone_tap','started'],['phone_tap','failed']]);
+  assert.deepEqual(events.map(({kind,stage})=>[kind,stage]),[['phone_tree','started'],['phone_tree','completed'],['phone_tap','started'],['phone_tap','failed']]);
 });

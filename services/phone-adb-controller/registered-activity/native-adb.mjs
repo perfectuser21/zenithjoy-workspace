@@ -40,9 +40,10 @@ export async function bindActivityAdb({cwd, identity, context, access}, deps={
       const root=deps.privateDirectory(path.join(deps.runRoot(binding),'native-observations'),true);
       const file=path.join(root,name(actionName)+'.'+format);
       deps.durableFile(file,bytes);
-      const event={binding,activityKey:identity.activity_key,actionName};
+      const event={binding,activityKey:identity.activity_key,actionName,kind:format==='xml'?'phone_tree':'phone_screenshot',args:[]};
+      deps.recordPhoneEvent({...event,stage:'started'});
       const artifact=deps.capturePhoneArtifact({...event,format,file,cwd});
-      deps.recordPhoneEvent({...event,kind:format==='xml'?'phone_tree':'phone_screenshot',args:[],stage:'completed',artifact});
+      deps.recordPhoneEvent({...event,stage:'completed',artifact});
       return artifact;
     },
     async authorize(){
