@@ -4721,7 +4721,8 @@ split_registered_input() {
       ;;
     input-ime-observe)
       (( $# == 0 )) || die 'PHONE_INPUT_IME_SCOPE'
-      current="$(current_ime)" || die 'PHONE_INPUT_IME_UNCONFIRMED'
+      current="$("$ADB" -s "$SERIAL" shell settings get secure default_input_method)" || return $?
+      current="${current%$'\r'}"
       [[ "$current" =~ '^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$' ]] || die 'PHONE_INPUT_IME_UNCONFIRMED'
       print -r -- "ime_current=$current"
       ;;
@@ -5284,7 +5285,7 @@ if [[ -n "${WFR_REGISTERED_ADB_LOCATOR:-}" && "${WFR_RUN_DIR:-}" == /* \
   case "$command" in
     ui-tree-once) [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" != 1 ]] || _registered_single_leaf=1 ;;
     snapshot-evidence) [[ "${DOUYIN_MANAGED_PNG_CAPTURE:-}" != 1 ]] || _registered_single_leaf=1 ;;
-    tap|back) _registered_single_leaf=1 ;;
+    tap|back|input-ime-observe) _registered_single_leaf=1 ;;
   esac
 fi
 (( _registered_single_leaf )) || unset WFR_REGISTERED_ADB_LOCATOR

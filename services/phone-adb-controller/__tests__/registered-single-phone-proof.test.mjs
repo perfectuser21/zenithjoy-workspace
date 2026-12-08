@@ -33,7 +33,12 @@ def chunk(t,b):
     return struct.pack("!I",len(b)) + t + b + struct.pack("!I",zlib.crc32(t+b))
 sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",struct.pack("!IIBBBBB",16,16,8,2,0,0,0)) + chunk(b"IDAT",zlib.compress(bytes(16*49))) + chunk(b"IEND",b""))' ;;
   shell)
-    if [ "$4" = -T ]; then
+    if [ "$4" = settings ]; then
+      printf '%s\n' "$4 $5 $6 $7" >> "$TRACE"
+      [ "$LIVE_DEVICE" = 1 ] || exit 9
+      printf '%s\r\n' 'fixture.ime/.Input'
+      [ -z "$IME_READ_EXIT" ] || exit "$IME_READ_EXIT"
+    elif [ "$4" = -T ]; then
       printf 'tree\n' >> "$TRACE"
       [ "$LIVE_DEVICE" = 1 ] || exit 9
       nonce=$(printf '%s' "$5" | sed -n "s/^.*nonce='\([A-Za-z0-9]*\)';.*$/\1/p" | head -1)
@@ -75,6 +80,34 @@ for(const {name,args,leaf} of surfaces) test(`真实锁内${name}只有一条已
   assert.deepEqual(action.trace,leaf);
 });
 
+test('读取当前输入法只让实际 settings 命令进入受管客户端',t=>{
+  const {invoke,owner}=controllerFixture(t);
+  const args=['--lock-owner',owner,'input-ime-observe'];
+  const command='settings get secure default_input_method';
+  const observed=invoke(args);
+  assert.equal(observed.status,0,observed.stderr);
+  assert.match(observed.stdout,/^ime_current=fixture\.ime\/\.Input$/m);
+  assert.deepEqual(observed.trace,[command]);
+  const offline=invoke(args,{LIVE_DEVICE:'0'});
+  assert.notEqual(offline.status,0);
+  assert.doesNotMatch(offline.stdout,/ime_current=/);
+  assert.deepEqual(offline.trace,[command]);
+  const unbound=invoke(args,{WFR_REGISTERED_ADB_LOCATOR:''});
+  assert.equal(unbound.status,0,unbound.stderr);
+  assert.deepEqual(unbound.trace,['resolver','state',command]);
+  const foreign=invoke(['--lock-owner',owner+'-foreign','input-ime-observe']);
+  assert.notEqual(foreign.status,0);
+  assert.deepEqual(foreign.trace,[]);
+});
+
+test('受管客户端返回有效输入法名称后异常退出，保留退出码且不给读数回执',t=>{
+  const {invoke,owner}=controllerFixture(t);
+  const failure=invoke(['--lock-owner',owner,'input-ime-observe'],{IME_READ_EXIT:'17'});
+  assert.equal(failure.status,17,failure.stderr);
+  assert.doesNotMatch(failure.stdout,/ime_current=/);
+  assert.deepEqual(failure.trace,['settings get secure default_input_method']);
+});
+
 test('无候选仍核原路由，错锁和断线均无真实手势',t=>{
   const {invoke,owner}=controllerFixture(t);
   const legacy=invoke(['--lock-owner',owner,'back'],{WFR_REGISTERED_ADB_LOCATOR:''});
@@ -96,7 +129,7 @@ from runpy import run_path
 
 module = run_path(sys.argv[1])
 g = module["main"].__globals__
-mode, locator = sys.argv[2:]
+mode, locator, *command = sys.argv[2:]
 port = 5045
 policy = {"schema_version":2, "transport":"tcp", "port":port,
           "endpoint":f"tcp:127.0.0.1:{port}", "adb_bin":"/bin/echo", "adb_realpath":"/bin/echo"}
@@ -126,15 +159,15 @@ g["route_module"]=lambda:types.SimpleNamespace(read_host_policy=lambda:policy,
     instance_module=lambda:instance, select_route=select, inspect_managed_host=inventory)
 g["client_version"]=lambda binary,**opts: print("protocol",flush=True)
 try:
-    g["main"](["-s","fixture-hardware","shell","input","tap","2","3"])
+    g["main"](["-s","fixture-hardware",*command])
 except ValueError as e:
     print(str(e),file=sys.stderr)
     sys.exit(2)
 `;
 
-function runClient(mode, hint=locator) {
+function runClient(mode, hint=locator, command=['shell','input','tap','2','3']) {
   const env={PATH:process.env.PATH,PYTHONDONTWRITEBYTECODE:'1'};
-  const r=spawnSync(python,['-c',clientFixture,client,mode,hint],{encoding:'utf8',env,timeout:6000});
+  const r=spawnSync(python,['-c',clientFixture,client,mode,hint,...command],{encoding:'utf8',env,timeout:6000});
   return {...r,trace:r.stdout.trim().split('\n').filter(Boolean)};
 }
 
@@ -145,6 +178,19 @@ test('正式受管客户端在每个真实操作前用冻结候选查路由，�
     'route '+locator, 'protocol', 'verify original hardware and owner',
     '-H 127.0.0.1 -P 5045 -s '+locator+' shell input tap 2 3',
   ]);
+});
+
+test('受管输入法读数在一轮硬件和租约核验后才执行冻结设备上的 settings',()=>{
+  const command=['shell','settings','get','secure','default_input_method'];
+  const allowed=runClient('ok',locator,command);
+  assert.equal(allowed.status,0,allowed.stderr);
+  assert.deepEqual(allowed.trace,['route '+locator,'protocol','verify original hardware and owner',
+    '-H 127.0.0.1 -P 5045 -s '+locator+' '+command.join(' ')]);
+  for(const mode of ['wrong-hardware','lost-lock','swapped','policy-drift']){
+    const denied=runClient(mode,locator,command);
+    assert.equal(denied.status,2,mode);
+    assert.deepEqual(denied.trace,['route '+locator,'protocol','verify original hardware and owner']);
+  }
 });
 
 test('正式受管客户端拒绝错误候选、断线、额外路由、换硬件、失锁及策略漂移',()=>{
