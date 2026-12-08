@@ -36,7 +36,8 @@ sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",struct.pack("!IIBBB
     if [ "$4" = settings ]; then
       printf '%s\n' "$4 $5 $6 $7" >> "$TRACE"
       [ "$LIVE_DEVICE" = 1 ] || exit 9
-      printf '%s\n' 'fixture.ime/.Input'
+      printf '%s\r\n' 'fixture.ime/.Input'
+      [ -z "$IME_READ_EXIT" ] || exit "$IME_READ_EXIT"
     elif [ "$4" = -T ]; then
       printf 'tree\n' >> "$TRACE"
       [ "$LIVE_DEVICE" = 1 ] || exit 9
@@ -97,6 +98,14 @@ test('读取当前输入法只让实际 settings 命令进入受管客户端',t=
   const foreign=invoke(['--lock-owner',owner+'-foreign','input-ime-observe']);
   assert.notEqual(foreign.status,0);
   assert.deepEqual(foreign.trace,[]);
+});
+
+test('受管客户端返回有效输入法名称后异常退出，保留退出码且不给读数回执',t=>{
+  const {invoke,owner}=controllerFixture(t);
+  const failure=invoke(['--lock-owner',owner,'input-ime-observe'],{IME_READ_EXIT:'17'});
+  assert.equal(failure.status,17,failure.stderr);
+  assert.doesNotMatch(failure.stdout,/ime_current=/);
+  assert.deepEqual(failure.trace,['settings get secure default_input_method']);
 });
 
 test('无候选仍核原路由，错锁和断线均无真实手势',t=>{
