@@ -246,7 +246,7 @@ implementation:
         - run.identity
         - run.progress
       dedup:
-        native_adb_observe: true
+        native_adb_control: true
         context_keys:
         - scope
         - comment_limit
@@ -362,7 +362,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.12.57
+  version: 0.12.58
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -726,8 +726,8 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.3.13
-    required_host_tools: ["company_snapshot", "record_read", "record_update", "phone_foreground", "phone_tree", "phone_screenshot", "phone_tap", "phone_back", "phone_paste", "phone_open_url", "visual_observe", "link_resolve"]
+    version: 3.3.14
+    required_host_tools: ["company_snapshot", "record_read", "record_update", "phone_foreground", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "phone_paste", "phone_open_url", "visual_observe", "link_resolve"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -971,7 +971,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-dedup
-        version: 0.8.23
+        version: 0.8.24
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json

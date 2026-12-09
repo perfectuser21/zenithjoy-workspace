@@ -747,7 +747,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.dedup",
-            "contract_digest": "870849c97f21948532b4953a04edb18d4fad3b0cfb5e9c6ac421ceb04c06d928"
+            "contract_digest": "777b1af2155f62d5a77faf76bcdf28379592219bd938ed465d34bb358591eb81"
           },
           "document": {
             "key": "dedup",
@@ -763,7 +763,7 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "3.3.13",
+            "version": "3.3.14",
             "required_host_tools": [
               "company_snapshot",
               "record_read",
@@ -772,6 +772,7 @@
               "phone_tree",
               "phone_screenshot",
               "phone_tap",
+              "phone_swipe",
               "phone_back",
               "phone_paste",
               "phone_open_url",
@@ -4970,7 +4971,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "b4cfe51650cfb82d4a74ad83a19e4f134464b443"
+      "revision": "eaacd0bc1e2184c11060bda691e8481a6ce378bd"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -5097,6 +5098,7 @@
             "phone_tree",
             "phone_screenshot",
             "phone_tap",
+            "phone_swipe",
             "phone_back",
             "phone_paste",
             "phone_open_url",
@@ -5142,7 +5144,7 @@
           "allow_empty": true,
           "native_adb": {
             "entry": "services/phone-adb-controller/registered-activity/native-adb.mjs",
-            "access": "observe"
+            "access": "control"
           }
         },
         "qualification": {
@@ -5390,11 +5392,11 @@
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "9dca457fe2cf398040e33d26b45d79bd0aeea0980dc2283acf311420d8e9f1f5",
       "services/phone-adb-controller/registered-self-tab.py": "c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "c26d18043952cb21ce09a93c8428f600da942989a766b89967318ab9806fc013",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "e635fca0e675c12511389274c30a91c954440a01a3dc15da64e27e9ad492754e",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "03e67ebd121ddfe0d0184e92696f20c66b3d7d742f4eb93ded10d8f0b82d3d9b",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "b407564b5169d6b0632951f41898c9892a087e3ab459ea9ca7631d76983ad454",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "93db0045e94b0a155c4f2db72d9f5560f0a4d145428406c46306a1aa6bff262e",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "dc4dc13fd94441fa598e21c37a5c6028788890bd5ca04d23d682bc0880b45ce3",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "dfedfce5e093ac07c914d3505de0ecb793b7b839076b79ac5b41f78df5b31862",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "b763d9e7d728b9727ab68392b978d4c82941d8f071f959ed4651b50233ee3fb9",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "aa4cef94e992cf592537a0a5e127474b8ddaa63cdcd77161063e25d1a24749f8",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "86f64e0378ebfb4652f7101ed8c281e347f692d99b6ee4e2f95a49ff73c95151",
       "services/phone-adb-controller/standalone-skill-ipc.mjs": "f17138fad912ef4c56aab0e3e76aecccc4ed86e6e49bfcacbd012ce498ae9cf0"

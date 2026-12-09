@@ -62,6 +62,9 @@ test('四条工作流的授权把逐步观察和实际动作交给 Activity Agen
       assert.ok(processing.includes(tool), `102 ${activity} 缺少 ${tool}`);
     }
   }
+  const {profile: processingProfile} = JSON.parse(read(documents.douyin_video_processing.runtime.profile_ref.path));
+  assert.equal(processingProfile.skill_runtime.activities.dedup.native_adb.access, 'control',
+    '102 判重需要单步进入同一视频的作者主页并返回');
   for (const activity of ['scoring', 'mark_leads']) {
     assert.ok(tools('douyin_comment_scoring', activity).every(tool => !tool.startsWith('phone_')),
       `103 ${activity} 不使用手机`);
