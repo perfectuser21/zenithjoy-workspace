@@ -350,17 +350,18 @@ test('102 判重按冻结 VID 和业务线认领，只交接持久行的关键�
   assert.doesNotMatch(dedup.preconditions.join(' '), /source_run:null|producer_descriptor/);
 });
 
-test('102 判重使用 101 同一通用短链解析器，从真实跳转验 VID', async () => {
+test('102 判重和资格判定复用同一通用短链解析器核对 VID', async () => {
   const workflow = 'douyin_video_processing';
   const {profile} = JSON.parse(read(documents[workflow].runtime.profile_ref.path));
   const {profile: discovery} = JSON.parse(read(documents.douyin_video_discovery.runtime.profile_ref.path));
   const registration = profile.registered_activity;
   const expectedPolicy = discovery.registered_activity.link_policies.collect_videos;
   assert.deepEqual(registration.link_policies?.dedup, expectedPolicy);
-  assert.deepEqual(Object.keys(registration.link_policies), ['dedup']);
+  assert.deepEqual(registration.link_policies?.qualification, expectedPolicy);
+  assert.deepEqual(Object.keys(registration.link_policies).sort(), ['dedup', 'qualification']);
   assert.equal(registration.capabilities.link_resolve, discovery.registered_activity.capabilities.link_resolve);
   for (const [activity, spec] of Object.entries(profile.skill_runtime.activities)) {
-    assert.equal(spec.capability_kinds.includes('link_resolve'), activity === 'dedup', activity);
+    assert.equal(spec.capability_kinds.includes('link_resolve'), ['dedup', 'qualification'].includes(activity), activity);
   }
   const short = 'https://v.douyin.com/SelfCopiedVideo/';
   const videoId = '7710000000000000001';
@@ -377,13 +378,14 @@ test('102 判重使用 101 同一通用短链解析器，从真实跳转验 VID'
   const request = {kind:'link_resolve', activityKey:'dedup', binding, args:[short]};
   assert.deepEqual(await invoke(request), {input_url:short,resolved_url:resolved,hops:[resolved]});
   assert.deepEqual(requests, [short]);
-  await assert.rejects(invoke({...request, activityKey:'qualification'}), /link_grant/);
+  assert.deepEqual(await invoke({...request, activityKey:'qualification'}), {input_url:short,resolved_url:resolved,hops:[resolved]});
+  await assert.rejects(invoke({...request, activityKey:'collection'}), /link_grant/);
   await assert.rejects(invoke({...request, args:[short,'fabricated']}), /link_scope/);
   await assert.rejects(invoke({...request, args:['https://example.com/irrelevant/']}), /link_host/);
-  assert.deepEqual(requests, [short]);
+  assert.deepEqual(requests, [short,short]);
   destination = 'https://example.com/share/video/' + videoId;
   await assert.rejects(invoke(request), /link_host/);
-  assert.deepEqual(requests, [short,short]);
+  assert.deepEqual(requests, [short,short,short]);
 });
 
 test('102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
