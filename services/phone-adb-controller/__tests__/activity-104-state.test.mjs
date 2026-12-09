@@ -146,3 +146,25 @@ test('104 direct-send repair uses the completed original task and verifies the s
  await assert.rejects(recoverDirectSentLead({...args,messageSha256:'a'.repeat(64)}),/DIRECT_/);
  assert.equal(f.counts.writes,1);
 });
+
+test('父任务实发回执仅恢复同单同正文，重复回写不再更新',async()=>{
+ const {recoverParentSentLead}=await import('../activity-104-state.mjs');
+ const f=fixture(),fields=f.record.fields,run=f.c.tasks[104].run_id;
+ const approval={id:'decision',made_by:'user',status:'active'};
+ const sentAt=new Date(f.native.sent_at_ms).toISOString();
+ const archive={scope:f.s,run,decision_id:approval.id,body:fields['话术内容'],script_id:'original',script_version:'B'};
+ const receipt={run,status:'verified_sent_once',actor:'codex-local-direct-adb',send_count:1,sent_at:sentAt,delivery_verified:false,
+  same_chat_new_bubble_verified_twice:true,original_order_verified:true,approval_decision_id:approval.id,evidence:'/archive/104-write-back.json'};
+ const proof={run,decision_id:approval.id,sent:true,actual_new_messages:1,original_order_verified:true,delivery_verified:false,record_sha256:hash(f.s.record_id)};
+ const native={run,sent_at:sentAt,content_sha256:hash(archive.body),exact_new_bubble:true,same_conversation:true};
+ Object.assign(fields,{'话术ID':archive.script_id,'话术版本':'B','触达时间':f.native.sent_at_ms,'回复结果':'[104 sent:'+run+':'+f.c.source_commit+'] '+native.content_sha256+' 送达未证','合规核验状态':'[103 bridge:'+f.outbox.id+':'+f.outbox.payload_sha256+']'});
+ f.outbox.fields={'抖音号':f.s.target_douyin_id,'主页链接':f.s.profile_url};f.outbox.fields_sha256=hash(canonical(f.outbox.fields));
+ const args={...f.args,parent:{id:f.c.tasks[104].task_id,result:{outreach_104_send_now:receipt}},archive,native,proof,approval,evidencePath:receipt.evidence};
+ await assert.rejects(recoverParentSentLead({...args,proof:{...proof,record_sha256:hash('other')}}),/PARENT_ORDER/);
+ await assert.rejects(recoverParentSentLead({...args,native:{...native,exact_new_bubble:false}}),/PARENT_NATIVE/);
+ assert.equal((await recoverParentSentLead({...args,dryRun:true})).lead.send_status,'未发送');
+ assert.equal(f.counts.writes,0);
+ assert.equal((await recoverParentSentLead(args)).lead.script_version,'B');
+ assert.equal((await recoverParentSentLead(args)).changed,false);
+ assert.equal(f.counts.writes,1);
+});
