@@ -96,7 +96,10 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
 
   const ipc=await serveStandaloneSkillTools({directory,call});
   return {resources:{registered_activity:{connection_file:ipc.connectionPath,
-    client:path.join(profile.cwd,'services/phone-adb-controller/standalone-skill-ipc.mjs'),allowed_tools:allowedTools}},async close(){
+    client:path.join(profile.cwd,'services/phone-adb-controller/standalone-skill-ipc.mjs'),allowed_tools:allowedTools,
+    record_resources:Object.fromEntries(Object.entries(profile.registered_activity?.record_stores??{}).map(
+      ([name,store])=>[name,{operations:store.operations,stores:Object.keys(store.by_store??{})}])),
+    record_resource_input:{record_resource:'资源名',payload:'原调用的业务对象'}}},async close(){
     try{await ipc.close();}finally{await closeAdb();}
   }};
 }

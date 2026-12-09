@@ -2,7 +2,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {isRecord, requireBinding} from './binding.mjs';
 import {attachRecordMetadata, importRecordReceipts} from './record-receipts.mjs';
 import {bindRecordEvidence, importRecordArtifacts} from './record-evidence.mjs';
-import {createDataProvider} from './data-provider.mjs';
+import {createDataProvider, inputObject} from './data-provider.mjs';
 import {verifyUpstreamRecord} from './upstream-record.mjs';
 import {createScopedRecordStore, readScopedRelatedRecord} from './scoped-record-store.mjs';
 
@@ -74,12 +74,25 @@ export function createRecordTools(dependencies) {
   }, dependencies);
   return async request => {
     const {binding, activityKey, kind} = request;
-    const activities = binding.record_stores;
-    const configured = isRecord(activities) && Object.hasOwn(activities, activityKey) && activities[activityKey];
+    const resources = binding.record_stores ?? {};
     const operation = Object.hasOwn(operations, kind) && operations[kind];
-    requireBinding(operation && Array.isArray(configured?.operations) &&
-      configured.operations.includes(operation),'record_grant');
-    return invoke({...request, configuration:configured, operation});
+    const candidates = Object.keys(resources).filter(key => resources[key]?.operations?.includes(operation));
+    requireBinding(operation && candidates.length, 'record_grant');
+    const input = inputObject(request.args);
+    let resource;
+    let args = request.args;
+    if (Object.hasOwn(input,'record_resource') && Object.hasOwn(input,'payload')) {
+      requireBinding(Object.keys(input).length === 2 && isRecord(input.payload), 'record_fields');
+      resource = input.record_resource;
+      args = [JSON.stringify(input.payload)];
+    } else if (candidates.includes(activityKey)) {
+      resource = activityKey; // Compatibility with calls that used their own default destination.
+    } else {
+      requireBinding(candidates.length === 1, 'record_resource_required');
+      [resource] = candidates;
+    }
+    requireBinding(candidates.includes(resource), 'record_grant');
+    return invoke({...request, args, configuration:resources[resource], operation});
   };
 }
 

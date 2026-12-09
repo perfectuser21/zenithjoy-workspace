@@ -1,5 +1,5 @@
 import {activeScope,checkCompany,loadPool,need} from './business-scope.mjs';
-function inputObject(args) {
+export function inputObject(args) {
   need(Array.isArray(args) && args.length<=1 && args.every(s=>typeof s==='string' && Buffer.byteLength(s)<=128*1024),'INPUT');
   const input=args.length?JSON.parse(args[0]):{};
   need(input && Object.getPrototypeOf(input)===Object.prototype,'INPUT');

@@ -71,7 +71,12 @@ test('the Activity tool uses the frozen destination and the bound tenant', async
     args: ['{"sku":"stock-1","label":"in stock"}'], binding, identity: {task_id: taskId, run_id: runId}};
   assert.equal((await invoke(request)).inserted, true);
   assert.deepEqual(calls[1].params, [tenantId, 'stock-1', 'in stock']);
-  await assert.rejects(invoke({...request, activityKey: 'other'}), /record_grant/);
+  assert.equal((await invoke({...request, activityKey:'other'})).inserted,true);
+  binding.record_stores.second = structuredClone(binding.record_stores.check_stock);
+  await assert.rejects(invoke({...request, activityKey:'other'}),/record_resource_required/);
+  const select = resource => [JSON.stringify({record_resource:resource, payload:JSON.parse(request.args[0])})];
+  assert.equal((await invoke({...request,activityKey:'other',args:select('check_stock')})).inserted,true);
+  await assert.rejects(invoke({...request,activityKey:'other',args:select('unknown')}),/record_grant/);
   await assert.rejects(invoke({...request, kind: 'record_read'}), /record_grant/);
   await assert.rejects(invoke({...request, args: ['{"sku":"stock-1","label":"in stock","relation":"anything"}']}), /record_fields/);
 });
