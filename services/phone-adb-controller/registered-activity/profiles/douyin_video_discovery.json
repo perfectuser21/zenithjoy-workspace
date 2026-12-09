@@ -2869,7 +2869,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "9103de54b5f9555eb96df876b706e551826fc720"
+      "revision": "0f6fc9115eb847e33f3b059e483c58037c9553d6"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -3198,9 +3198,9 @@
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "3c5bcf792fb078def9531e1a3ddf15facdb566112891cd8ddf03b08f84557f1e",
       "services/phone-adb-controller/registered-self-tab.py": "c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd",
-      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "1369230b54675660953b034956c16ec8aac682914d539064475394de668d0cf9",
-      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "8c9f74107adc66708d22a0221ec91863279cf97a66a70802d3787c1269d51838",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "9cb8a30257f14f0b8c52348cc9f335b56a09b23da8e66d467e894a54d389b008",
+      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "ae86b6b47a6d0a20c90d7551366de343db84c79f865b441260e7234b3952897a",
+      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "4e6cfa461eb9ab56e046284da130e9a0e86c94d225d79e7e7f21f7568c3d9c27",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "e5eb585870aa9dedeef629977ef96be839f389ee6057dd11d3a3d29e2ed732f0",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "93db0045e94b0a155c4f2db72d9f5560f0a4d145428406c46306a1aa6bff262e",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "aa4cef94e992cf592537a0a5e127474b8ddaa63cdcd77161063e25d1a24749f8",
       "services/phone-adb-controller/standalone-skill-ipc.mjs": "f17138fad912ef4c56aab0e3e76aecccc4ed86e6e49bfcacbd012ce498ae9cf0",
