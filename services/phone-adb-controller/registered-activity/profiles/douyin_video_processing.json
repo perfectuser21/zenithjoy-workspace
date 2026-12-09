@@ -5384,7 +5384,7 @@
       "services/phone-adb-controller/registered-activity/visual-observation.mjs": "a389d57d002c8c2b2c6e122195fed81fff6c9c91fbfb37e1adb00dd84a9a282f",
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
       "services/phone-adb-controller/registered-activity/visual-self-tab.mjs": "1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa",
-      "services/phone-adb-controller/registered-activity/workflow-capabilities.mjs": "8cfb336d0dd182a6b82811d1a67566065690d50407eafda7b0582d4e11b4f4da",
+      "services/phone-adb-controller/registered-activity/workflow-capabilities.mjs": "db4670ead5fbf59d5f9f4b5aa924ef59af06b3bed97ee546f14e3670d159c9e9",
       "services/phone-adb-controller/registered-activity/workflow-resources.mjs": "bf5f450e8569940ab7de05dbf98923eaea58e4e4f35ac0a3a128befee854df5f",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "caa71e588a2119c948116f96278040de70566c2532bc2dc519a7f1d4a8c2fad2",
       "services/phone-adb-controller/registered-phone-input.mjs": "9eeb758fbbaa2b3efe241df62c7f1ef27dcab79ca1cb0b51214ce534fa5aa0ce",

@@ -76,7 +76,7 @@ test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', a
     openOrders:async()=>({all:async()=>posted,fields:async()=>[...Object.keys(fields),'越权列','合规核验状态'].map(field_name=>({field_name,type:1})),
       post:async fields=>{posted.push({record_id:'recTest103',fields});}}),
   });
-  const call = (kind,input)=>invoke({kind,activityKey:'mark_leads',binding,identity:{task_id:company,run_id:run},args:[JSON.stringify(input)]});
+  const call = (kind,input,activityKey='mark_leads')=>invoke({kind,activityKey,binding,identity:{task_id:company,run_id:run},args:[JSON.stringify(input)]});
   const omitted={...fields}; delete omitted['主页链接'];
   for (const invalid of [
     {fields:{'IP属地':'测试地区'}},{...proposal,key:{comment_id:'other'}},{...proposal,outbox_id:'other'},
@@ -86,10 +86,10 @@ test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', a
     {...proposal,fields:{...fields,'合规核验状态':'自报'}},
   ]) await assert.rejects(call('outbox_deliver',invalid));
   assert.equal(posted.length,0);
-  const listed=await call('outbox_fields',{});
+  const listed=await call('outbox_fields',{},'scoring');
   assert.deepEqual(listed.fields.map(f=>f.name).sort(),Object.keys(fields).sort());
   assert.deepEqual(await call('outbox_deliver',proposal),{state:'confirmed',feishu_record_id:'recTest103'});
-  assert.equal((await call('outbox_deliver',proposal)).state,'confirmed');
+  assert.equal((await call('outbox_deliver',proposal,'scoring')).state,'confirmed');
   assert.equal(posted.length,1);
   assert.deepEqual(posted[0].fields,{...fields,'合规核验状态':'[103 bridge:'+row.id+':'+row.payload_sha256+']'});
 });
