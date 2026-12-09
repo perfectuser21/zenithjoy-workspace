@@ -25,7 +25,7 @@ function fixture(){
 test('跨设备的101交付可用上游任务和指定视频核对，无需宿主登记该次run',()=>{
  const f=fixture();assert.deepEqual(verifyProducerHandoff(f),{videoId:video,origin:source,originId:source,metricsDigest:hash,evidenceDigest:hash});
 });
-test('无头 Workflow 交件只有匹配本公司实际入库原件时才供下游使用',()=>{
+test('无头 101 自报交件即使与入库行匹配也须独立验收',()=>{
  const f=fixture();
  const result=f.task.result;
  const [old]=result.foundation_result.receipts;
@@ -36,14 +36,6 @@ test('无头 Workflow 交件只有匹配本公司实际入库原件时才供下�
   workflow_result:{task_id:task,run_id:source,status:'completed',summary:'已读回',
    evidence:[{ref:'record:'+video}],deliveries:[{activity_key:'collect_videos',outputs:old.outputs}]}};
  result.foundation_reconciliation.result_sha256=digest(result.foundation_result);
- assert.equal(verifyProducerHandoff(f).videoId,video);
- const drifted=structuredClone(f);
- drifted.row.discovery_metrics.evidence.sha256='0'.repeat(64);
- assert.throws(()=>verifyProducerHandoff(drifted),/HANDOFF_VIDEO/);
- const other=structuredClone(f);
- other.row.discovery_metrics.company_binding.tenant_id=company;
- assert.throws(()=>verifyProducerHandoff(other),/HANDOFF_VIDEO/);
- result.foundation_result.workflow_result.deliveries[0].outputs.Video[0].line_key='foreign';
  assert.throws(()=>verifyProducerHandoff(f),/HANDOFF_RECONCILIATION/);
 });
 test('只接受本公司、真实入库、原101收集验收以及指定视频的同一组原件',()=>{
@@ -313,6 +305,11 @@ for(const native of [false,true])test('103 评分读取已验收的 102 原评�
   }});
  const req={kind:'record_read',activityKey:'scoring',binding,args:[JSON.stringify({id})],actionName:'write_score',
   identity:{task_id:binding.task_id,run_id:binding.run_id,activity_key:'scoring',action_id:'abc'}};
+ if(native){
+  await assert.rejects(intake(req),/HANDOFF_RECONCILIATION/);
+  assert.equal(writeCount,0);
+  return;
+ }
  assert.deepEqual(await intake(req),{row,related});
  const expected=Object.fromEntries(binding.record_stores.scoring.policy.update.expected.map(field=>[field,row[field]]));
  const submit={key:{id},expected,changes:{relevance:'不相关',intent_grade:'A',judgment_reason:'样例',
@@ -326,8 +323,7 @@ for(const native of [false,true])test('103 评分读取已验收的 102 原评�
  assert.equal(score.row.judgment_config.model_audit.input_sha256,'d'.repeat(64));
  assert.equal(score.row.judgment_config.policy_snapshot_sha256,'e'.repeat(64));
  assert.match(score.row.judgment_config.score_sha256,/^[a-f0-9]{64}$/);
- if(native)f.task.result.foundation_result.workflow_result.deliveries=[];
- else result.receipts[0].activities[0].validator_verdict.verdict='fail';
+ result.receipts[0].activities[0].validator_verdict.verdict='fail';
  reconciliation.result_sha256=digest(f.task.result.foundation_result);
  await assert.rejects(intake(req),/HANDOFF_COLLECT/);
 });
