@@ -277,6 +277,7 @@ implementation:
         - brain.get
         checker_phase_policy: completion_with_inputs
       collection:
+        native_adb_control: true
         context_keys:
         - scope
         - comment_limit
