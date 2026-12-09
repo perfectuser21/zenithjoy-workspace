@@ -208,27 +208,19 @@
       }
     },
     "douyin_lead_outreach.send_dm": {
-      "activity_version": "6.1.10",
-      "contract_digest": "992b2a970926c4885151602066d8ea544e783b3f6ce749b0a8802d1940365496",
-      "method_version": "1.5.5",
+      "activity_version": "6.2.0",
+      "contract_digest": "8cb75d081c56a24bb57cd75501203d612652ec4b08695299d164d2d2bd116ea3",
+      "method_version": "1.6.0",
       "skill": {
         "name": "douyin-leadgen-activity-104-send-dm",
-        "version": "1.5.5",
+        "version": "1.6.0",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md",
-        "sha256": "7a25b77bf3e364f7c1bd463e4dc5268c9a213341a242b176244f6ed2f3193edb",
+        "sha256": "26aec8b9cf3c460a62779cde98b274bd6fb4044d1235167f217ef54d725b538a",
         "support_files": [],
-        "content_digest": "029c43cc21c580f50fc52ccb10200cf1059471c0319c0abe13e685da0013d354"
+        "content_digest": "b650d6c6a3db4ab4f73126beebb7bf87b03775f00d0a7c7a4bd033866f68cd78"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-      "method_compatibility": {
-        "kind": "contract_preserving",
-        "reviewed_by": "Codex compatibility",
-        "reason": "原生观察与逐步导航分工一致，批准原单仅由单次提交消费；方法版本 1.5.5 已核。",
-        "previous_skill_digest": "442dd2e5844772973079b84f9d97dd7848e4d22560b14b618cb511c3e645fc6d",
-        "current_skill_digest": "029c43cc21c580f50fc52ccb10200cf1059471c0319c0abe13e685da0013d354",
-        "contract_digest": "992b2a970926c4885151602066d8ea544e783b3f6ce749b0a8802d1940365496"
-      }
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "douyin_lead_outreach.write_back": {
       "activity_version": "4.1.4",
@@ -420,28 +412,28 @@
     "douyin_lead_outreach": {
       "workflow_skill": {
         "name": "douyin-leadgen-104",
-        "version": "0.9.22",
+        "version": "0.9.23",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md",
-        "sha256": "283c513faa24b4ebf15431f325dbe7af3373745bf3839d36688f74564f7d7d93",
+        "sha256": "381ddbe85f40a5328de167257235dea0bef8853e03aca29bf0a5eadfb4eaaf91",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json",
-            "sha256": "fc9fefd7a09676889990ecd60c5a9dba427c84838e7eb020d14e8aa9dbc93451"
+            "sha256": "c0fbd8ee8f30ecf0f55655c96f79ea9382df5aa8f6a5f55afb19741415f9a7af"
           }
         ],
-        "content_digest": "9e44494cb4a39b0057a329add8689b4841ee445e458f9d638912c7382b1ca09c"
+        "content_digest": "34251b73486170392fddf42e84ac0d3cff3471f425c0a1c58973dbfd72fb566c"
       },
       "commander_skill": {
         "name": "wf-douyin_lead_outreach",
-        "version": "0.9.18",
+        "version": "0.9.19",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_lead_outreach/SKILL.md",
-        "sha256": "ae787372b4b160728434bbc828e9c6dcf16858c660f46ec7e11208c3932fb4f4",
+        "sha256": "1a11078547d3a4b58ed005c94c330ec459c3b1160500c10d866a12ef3d23cff3",
         "support_files": [],
-        "content_digest": "0074850d5c2a578b5caff42facb9c2b286c72410e972a077c9851c9eae2979cd"
+        "content_digest": "fdf577daebdc9ff7f1c1afb76b03959edbf47d08c976539fc7b0b5630e374da0"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json",
-        "sha256": "fc9fefd7a09676889990ecd60c5a9dba427c84838e7eb020d14e8aa9dbc93451"
+        "sha256": "c0fbd8ee8f30ecf0f55655c96f79ea9382df5aa8f6a5f55afb19741415f9a7af"
       },
       "activities": [
         {
@@ -453,7 +445,7 @@
         {
           "activity_ref": "douyin_lead_outreach.send_dm",
           "skill_name": "douyin-leadgen-activity-104-send-dm",
-          "skill_version": "1.5.5",
+          "skill_version": "1.6.0",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md"
         },
         {
