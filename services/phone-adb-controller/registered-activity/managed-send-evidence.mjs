@@ -143,7 +143,8 @@ async function read({binding},readImage=checkedObservation) {
   };
   const check=(mode,k,base)=>visual?inspectVisual(mode,getFields(e[k]),base?getFields(e[base]):null,order):
     inspect(mode,file(k),base?file(base):null,order);
-  check('identity','recipient');
+  if(e.recipient.visual_action)inspectVisual('identity',getFields(e.recipient),null,order);
+  else inspect('identity',file('recipient'),null,order);
   const point=check('ready','before','baseline').point;
   if(visual){
     if(e.sender.visual_action)check('sender','sender');else senderProof(regular(file('sender')).toString(),order);
@@ -223,7 +224,7 @@ export async function commitPrepared({binding,dir,request,owner,order,visual,ret
   }
   return read({binding},readImage);
 }
-export {need,selected,trustedDir,files,regular,write,artifact,readArtifact,readOrder,senderProof,read as readSendEvidence,scope,sha};
+export {inspect,need,selected,trustedDir,files,regular,write,artifact,readArtifact,readOrder,senderProof,read as readSendEvidence,scope,sha};
 export async function readFact({kind,binding}){
   need(kind==='outward_send_evidence','FACT');
   const facts=await read({binding});

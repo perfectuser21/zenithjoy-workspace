@@ -1,3 +1,4 @@
+import {verifySendObservations} from './managed-send-observations.mjs';
 // Agent 选择当前控件与一次动作。授权、原单、设备和已核身份由宿主验证。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,13 +13,14 @@ import {need,selected,trustedDir,files,regular,write,artifact,readArtifact,readO
 const controls=new Set(['native_link','menu','chat_entry','avatar','editor']);
 const operations=new Set(['open_target','tap','back']);
 function selection(kind,args) {
-  need(Array.isArray(args) && args.length===1 && typeof args[0]==='string' && Buffer.byteLength(args[0])<=360,'SELECTION');
+  need(Array.isArray(args) && args.length===1 && typeof args[0]==='string' && Buffer.byteLength(args[0])<=(kind==='dm_commit_once'?1200:360),'SELECTION');
   const input=JSON.parse(args[0]);
   need(input && Object.getPrototypeOf(input)===Object.prototype,'SELECTION');
   const commit=kind==='dm_commit_once';
   need(commit || kind==='dm_phone_step' && (operations.has(input.op)||dmInput(input.op)),'OPERATION');
   if(input.op==='tap')need(controls.has(input.control),'CONTROL');
   const keys=commit?['send_bounds']:input.op==='tap'?['op','control','bounds']:['op'];
+  if(commit && input.observations!==undefined)keys.push('observations');
   if(!commit){
     need(typeof input.observation_action==='string','OBSERVATION_REQUIRED');
     name(input.observation_action);keys.push('observation_action');
@@ -57,6 +59,15 @@ export function createDmStepTools({session,prepared,reserve,pause=delay,observeP
         const {foreground,assertCurrent,snap:liveSnap,fields,check,tap}=deviceReads({
           binding,dir,request,visual,controller,evidenceRoot,order,observePixels,readImage
         });
+        if(input.observations){
+          const proof=verifySendObservations({request,order,dir,visual,readImage,check});
+          const returned=await liveSnap('ready');
+          need((returned.sha256??returned.image_sha256)===(proof.returned.sha256??proof.returned.image_sha256),'RETURNED_SCREEN_CHANGED');
+          selected(check('ready',returned,proof.baseline),input.send_bounds,visual);
+          await assertCurrent(returned);
+          return commitPrepared({binding,dir,request,owner,order,visual,returned,recipient:proof.recipient,baseline:proof.baseline,
+            state:{sender:proof.sender},input,reserve,readImage,controller,evidenceRoot,foreground,snap:liveSnap,check,pause});
+        }
         let source,currentTree;
         if(op){
           const last=readPhoneActivityHistory(request).at(-1);

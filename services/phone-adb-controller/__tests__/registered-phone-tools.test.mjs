@@ -577,3 +577,19 @@ test('原输入法已是固定键盘时，两次真实读回和同一新鲜焦�
     /INPUT_WRITE_ALREADY_ATTEMPTED/);
 
 });
+
+test('公共草稿输入读取本次准备的正文摘要；改文、不同绑定、消费后都被拒绝',async t=>{
+  const {binding}=testLease(t);
+  Object.assign(binding,{registered_binding_sha256:'a'.repeat(64),deadline_ms:Date.now()+30000});
+  binding.resource.context.android_package='fixture.app';
+  const session={editor_sha256:'c'.repeat(64)},text='已批准的中文正文';
+  const insert=(message,scope=binding)=>phoneCommand('phone_input_insert',['focus',message],'insert',session,scope);
+  const {publishTextApproval,consumeTextApproval}=await import('../registered-phone-evidence.mjs');
+  assert.throws(()=>insert(text),/TEXT_SCOPE/);
+  publishTextApproval(binding,{sha256:createHash('sha256').update(text).digest('hex'),expires_at:binding.deadline_ms});
+  assert.equal(insert(text).argv[3],text);
+  assert.throws(()=>insert(text+'变动'),/TEXT_SCOPE/);
+  assert.throws(()=>insert(text,{...binding,registered_binding_sha256:'b'.repeat(64)}),/TEXT_SCOPE/);
+  consumeTextApproval(binding);
+  assert.throws(()=>insert(text),/TEXT_SCOPE/);
+});

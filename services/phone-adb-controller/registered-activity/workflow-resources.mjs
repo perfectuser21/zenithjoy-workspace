@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {freezeBinding,loadCapability} from './binding.mjs';
 import {acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease} from '../registered-phone-lease.mjs';
 import {createCapabilityCaller,recordKinds} from './workflow-capabilities.mjs';
+import {nativeAdbEntry} from './native-adb.mjs';
 import {createActivityChecks} from './workflow-activity-check.mjs';
 import {serveStandaloneSkillTools} from '../standalone-skill-ipc.mjs';
 
@@ -32,7 +33,7 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
   const tools=profile.skill_runtime.host_tools.kinds.filter(kind=>!transportOperations.has(kind));
   const allowedTools=Object.fromEntries(Object.keys(activities).map(key=>[key,tools]));
   const deviceEntries=Object.values(activities).map(activity=>activity.native_adb).filter(Boolean);
-  const device=deviceEntries.find(entry=>entry.access==='control')??deviceEntries[0];
+  let device=deviceEntries.find(entry=>entry.access==='control')??deviceEntries[0];
   const requiresDevice=Boolean(device);
   let acquired=false,released=false,unconfirmed=false,active;
 
@@ -74,6 +75,12 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
     case 'lease_acquire': {
       if(released||unconfirmed)throw Error('registered_workflow_lease_closed');
       const {binding}=await capability('phone_preflight');
+      if(!device){
+        const resource=binding.resource?.context;
+        if(!profile.files[nativeAdbEntry]||!resource?.adb_serial||!resource.adb_host_config)
+          throw Error('registered_workflow_device_unbound');
+        device={entry:nativeAdbEntry,access:'control'};
+      }
       await deps.preparePhoneEpoch(binding);
       await deps.acquirePhoneLease(binding,deps.phoneHost(binding));
       acquired=true;

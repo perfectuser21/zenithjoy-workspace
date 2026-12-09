@@ -1,4 +1,5 @@
 // 原订单是发送预算的外部真身。预留、触机和写回是独立的原子动作。
+import {publishTextApproval,consumeTextApproval} from '../registered-phone-evidence.mjs';
 import {createHash} from 'node:crypto';
 import {admitVisualClaim} from './managed-visual-ui.mjs';
 import pending from '../next-outreach-lib.js';
@@ -52,9 +53,11 @@ export function createOrderActions({inLock=inOrderLock,readEvidence=async bindin
       }
       if(kind==='order_prepare'){
         need(protectedLead && !host.hasAttempt(auth),'PREPARE_PROTECTED');
-        if(matches(record,prepared))return {prepared:true,record_id:s.record_id};
-        need(matches(record,claim),'CLAIM_REQUIRED');
-        await host.checkRisk(auth);await put(prepared);
+        if(!matches(record,prepared)){
+          need(matches(record,claim),'CLAIM_REQUIRED');
+          await host.checkRisk(auth);await put(prepared);
+        }
+        if(binding.registered_binding_sha256)publishTextApproval(binding,{sha256:auth.message_sha256,expires_at:auth.expires_at});
         return {prepared:true,record_id:s.record_id};
       }
       if(kind==='read_prepared'||kind==='reserve'){
@@ -64,6 +67,7 @@ export function createOrderActions({inLock=inOrderLock,readEvidence=async bindin
         need(expectedNonce===auth.nonce,'RESERVATION_MISMATCH');
         await host.checkRisk(auth);
         host.checkTime?.();
+        if(binding.registered_binding_sha256)consumeTextApproval(binding);
         host.burn(auth);
         // 先消耗私有不可覆盖占位，再写原单。响应未知时同 run 和其他进程均不能重试。
         await put(consumed);

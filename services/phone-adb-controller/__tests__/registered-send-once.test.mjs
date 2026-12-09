@@ -90,7 +90,7 @@ function fixture(t,factory=createSendTools) {
   const call=(actionName,args)=>api.invoke({binding,kind:'outward_send_once',actionName,args:args??(defaults[actionName]?[JSON.stringify(defaults[actionName])]:[])});
   const stage=async()=>{for(const a of ['open_target','open_menu','enter_chat','type_message'])await call(a);};
   const observe=factory===createDmStepTools?dmAgentObserver(t,binding,order,dir,controller,'test','xml'):null;
-  return {state,binding,api,call,stage,order,defaults,observe};
+  return {state,binding,api,call,stage,order,defaults,observe,controller,pixels,dir};
 }
 test('单次外发前重核原单收件号并消费一次，独立读回现场',async t=>{
  const f=fixture(t);await f.stage();await f.call('send_once');
@@ -271,6 +271,42 @@ test('104 原 IME 已是 AdbIME 时，单次插入后以独立同 IME 读回解�
     await assert.rejects(commit,/DRAFT_RECIPIENT_REQUIRED/);
     await step('tap',{control:'avatar',bounds:defaults.send_once.avatar_bounds});await step('back');
     assert.equal((await commit()).status,'sent');assert.equal(state.burns,1);assert.equal(state.taps,1);
+  }
+ }
+});
+
+test('只靠现场原件验证直接导航，头像与返回之间有额外动作时零发送',async t=>{
+ const {recordPhoneEvent}=await import('../registered-phone-evidence.mjs');
+ for(const fault of ['none','changed','wrong','lost','profile_image']){
+  const {state,binding,api,order,observe,controller,pixels,dir}=fixture(t,createDmStepTools);
+  const screenshot=dmAgentObserver(t,binding,order,dir,controller,'test','png');
+  const senderAction=await screenshot();
+  const {readPhoneArtifact}=await import('../registered-phone-evidence.mjs');
+  const original=readPhoneArtifact({binding,activityKey:'test',actionName:senderAction,format:'png'});
+  pixels.set('self',{image_action:senderAction,image_sha256:original.sha256,raw_object_fields:{dm_page:'self',douyin_id:'me'}});
+  const record=(kind,args)=>{
+    const event={binding,activityKey:'test',kind,args,actionName:randomUUID()};
+    for(const stage of ['started','completed'])recordPhoneEvent({...event,stage});
+  };
+  state.page='chat'; const baseline=await observe();
+  state.typed=true; const draft=await observe();
+  record('phone_tap',['127','70']);state.page='probe';state.wrong=fault==='wrong';let recipient=await observe();
+  if(fault==='profile_image'){
+    const photo=await screenshot();
+    const image=readPhoneArtifact({binding,activityKey:'test',actionName:photo,format:'png'});
+    pixels.set('peer',{image_action:photo,image_sha256:image.sha256,raw_object_fields:{dm_page:'profile',douyin_id:'target'}});
+    recipient={image:'peer'};
+  }
+  record('phone_back',[]);state.page='chat';
+  if(fault==='changed')record('phone_tap',['10','10']);
+  const returned=await observe();state.throwAfterTap=fault==='lost';
+  const commit=()=>api.invoke({binding,activityKey:'test',actionName:'commit',kind:'dm_commit_once',args:[
+    JSON.stringify({send_bounds:'[20,30][80,90]',observations:{sender:'self',baseline,draft,recipient,returned}})]});
+  if(['changed','wrong'].includes(fault)){
+    await assert.rejects(commit);assert.equal(state.burns,0);assert.equal(state.taps,0);
+  }else{
+    const result=await commit();assert.equal(result.status,fault==='lost'?'unknown':'sent');
+    await assert.rejects(commit);assert.equal(state.burns,1);assert.equal(state.taps,1);
   }
  }
 });

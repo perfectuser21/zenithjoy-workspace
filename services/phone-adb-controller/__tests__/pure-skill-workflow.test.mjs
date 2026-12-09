@@ -53,14 +53,15 @@ test('103 uses registered record and outbox operations without the old execution
   assert.ok(profile.skill_runtime.activities.mark_leads.capability_kinds.includes('outbox_deliver'));
 });
 
-test('104 navigation has no outward action and the last click has its own grant', () => {
+test('104 的现场导航使用原生 ADB，原单最终提交有独立回执', () => {
   const profileUrl = new URL(
     '../registered-activity/profiles/douyin_lead_outreach.json', import.meta.url,
   );
   const {profile} = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
   const tools = profile.skill_runtime.activities.send_dm.capability_kinds;
-  assert.ok(tools.includes('dm_phone_step'));
+  assert.equal(tools.includes('dm_phone_step'),false);
+  assert.equal(profile.skill_runtime.activities.send_dm.native_adb.access,'control');
   assert.ok(tools.includes('dm_commit_once'));
   assert.equal(tools.includes('outward_send_once'),false);
-  assert.equal(tools.includes('phone_tap'),false);
+  assert.ok(tools.includes('phone_tap'));
 });

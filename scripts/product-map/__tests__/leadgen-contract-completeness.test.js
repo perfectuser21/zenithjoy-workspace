@@ -176,8 +176,11 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.send_dm.version, '6.1.10');
-  assert.ok(activity.send_dm.required_host_tools.includes('dm_phone_step'));
+  assert.equal(activity.send_dm.version, '6.2.0');
+  assert.ok(!activity.send_dm.required_host_tools.includes('dm_phone_step'));
+  for (const kind of ['phone_tree', 'phone_screenshot', 'phone_tap', 'phone_back']) {
+    assert.ok(activity.send_dm.required_host_tools.includes(kind), kind);
+  }
   assert.ok(activity.send_dm.required_host_tools.includes('dm_commit_once'));
   assert.ok(!activity.send_dm.required_host_tools.includes('outward_send_once'));
   assert.equal(activity.send_dm.compatibility, 'breaking');
