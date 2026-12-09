@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import {createRegisteredProfile, verifyRegisteredProfile, registeredAdapter} from '../registered-activity/profile-definition.mjs';
 
 const prefix = 'services/phone-adb-controller/registered-activity/';
@@ -75,4 +76,18 @@ test('原生触控必须逐项声明，不能替代已批准发送动作的业�
   assert.equal(verifyRegisteredProfile(doc,f.options),true);
   f.activity.required_host_tools.push('dm_commit_once');
   assert.throws(()=>createRegisteredProfile(f.options),/NATIVE_ADB_GRANT/);
+});
+
+
+test('102 评论采集用通用原生 ADB，混合保留控件树和截图原件', () => {
+  const url = new URL('../registered-activity/profiles/douyin_video_processing.json', import.meta.url);
+  const {profile} = JSON.parse(readFileSync(url, 'utf8'));
+  const collection = profile.skill_runtime.activities.collection;
+  assert.deepEqual(collection.native_adb, {entry: prefix + 'native-adb.mjs', access: 'control'});
+  assert.ok(collection.capability_kinds.includes('visual_observe'));
+  assert.ok(collection.evidence_kinds.includes('vision.receipt'));
+  const {artifacts} = profile.registered_activity.record_stores.collection.per_operation.insert;
+  for (const label of ['panel', 'profile', 'reopened', 'returned']) {
+    assert.deepEqual(artifacts[label].formats, {xml: 'phone_tree', png: 'phone_screenshot'});
+  }
 });
