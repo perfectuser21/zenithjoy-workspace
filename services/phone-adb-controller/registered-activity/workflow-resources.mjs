@@ -3,10 +3,10 @@ import {mkdirSync,mkdtempSync} from 'node:fs';
 import path from 'node:path';
 import {freezeBinding,loadCapability} from './binding.mjs';
 import {acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease} from '../registered-phone-lease.mjs';
-import {createRecordCaller,recordKinds} from './workflow-records.mjs';
+import {capabilityKinds,createCapabilityCaller,phoneKinds,recordKinds} from './workflow-capabilities.mjs';
 import {serveStandaloneSkillTools} from '../standalone-skill-ipc.mjs';
 
-const defaults={freezeBinding,loadCapability,acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease,createRecordCaller};
+const defaults={freezeBinding,loadCapability,acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease,createCapabilityCaller};
 
 export async function openWorkflowResources({profile,run,signal,verify,bindDevice}, deps=defaults) {
   const context=deps.freezeBinding({profile,run,environment:process.env});
@@ -14,22 +14,26 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
   // Keep the run directory after close so a restarted host cannot repeat uncertain device actions.
   mkdirSync(directory,{mode:0o700});
   const activities=profile.skill_runtime.activities;
-  const recordCallers=new Map();
+  const callers=new Map();
+  const allowedTools=Object.fromEntries(Object.entries(activities).map(([key,spec])=>[
+    key,(spec.capability_kinds??[]).filter(kind=>capabilityKinds.has(kind)),
+  ]));
   const requiresDevice=Object.values(activities).some(activity=>activity.native_adb);
   let acquired=false,released=false,unconfirmed=false,active;
 
-  async function record(activityKey,input) {
+  async function invoke(operation,activityKey,input) {
     const {kind,action_name,args}=input;
-    const kinds=(activities[activityKey].capability_kinds??[]).filter(value=>recordKinds.has(value));
+    const kinds=allowedTools[activityKey];
+    const needsLease=phoneKinds.has(kind)||kind==='asr_transcribe'||requiresDevice&&recordKinds.has(kind)&&kind!=='record_read';
     if(Object.keys(input).sort().join(',')!=='action_name,activity_key,args,kind'||!kinds.includes(kind)||
-      (kind!=='record_read'&&requiresDevice&&(!acquired||released||unconfirmed)))
-      throw Error('registered_workflow_record_grant');
-    if(!recordCallers.has(activityKey)){
-      const caller=await deps.createRecordCaller({profile,run,activityKey,context,kinds,signal});
-      recordCallers.set(activityKey,caller);
+      operation==='record'&&!recordKinds.has(kind)||needsLease&&(!acquired||released||unconfirmed||active?.adb.hasUnconfirmedControl()))
+      throw Error('registered_workflow_capability_grant');
+    if(!callers.has(activityKey)){
+      const caller=await deps.createCapabilityCaller({profile,run,activityKey,context,kinds,signal});
+      callers.set(activityKey,caller);
     }
     await verify();
-    return recordCallers.get(activityKey).call({kind,action_name,args});
+    return callers.get(activityKey).call({kind,action_name,args});
   }
 
   async function closeAdb() {
@@ -44,9 +48,10 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
     signal?.throwIfAborted();
     await verify();
     const activityKey=input.activity_key;
-    if(typeof activityKey!=='string'||!Object.hasOwn(activities,activityKey)||(operation!=='record'&&Object.keys(input).length!==1))
+    const businessCall=operation==='invoke'||operation==='record';
+    if(typeof activityKey!=='string'||!Object.hasOwn(activities,activityKey)||(!businessCall&&Object.keys(input).length!==1))
       throw Error('registered_workflow_activity_required');
-    if(operation==='record')return record(activityKey,input);
+    if(businessCall)return invoke(operation,activityKey,input);
     const identity={task_id:run.task_id,run_id:run.run_id,activity_key:activityKey,action_id:randomBytes(6).toString('hex')};
     const capability=kind=>deps.loadCapability({cwd:profile.cwd,identity,activityKey,kind,context,role:'tools'});
     switch(operation){
@@ -88,7 +93,7 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
 
   const ipc=await serveStandaloneSkillTools({directory,call});
   return {resources:{registered_activity:{connection_file:ipc.connectionPath,
-    client:path.join(profile.cwd,'services/phone-adb-controller/standalone-skill-ipc.mjs')}},async close(){
+    client:path.join(profile.cwd,'services/phone-adb-controller/standalone-skill-ipc.mjs'),allowed_tools:allowedTools}},async close(){
     try{await ipc.close();}finally{await closeAdb();}
   }};
 }

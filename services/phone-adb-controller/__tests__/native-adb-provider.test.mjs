@@ -77,7 +77,7 @@ test('真实原生观察和控制回执仍交给已注册的检查事实',async(
 });
 
 
-function resourceFixture(t) {
+function resourceFixture(t,extraKinds=[]) {
   const cwd=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'zj-workflow-test-'));
   let channel;
   t.after(async()=>{
@@ -85,7 +85,7 @@ function resourceFixture(t) {
   });
   const run={task_id:'test-task',run_id:'test-run',deadline_ms:Date.now()+60000,cleanup_deadline_ms:Date.now()+120000};
   const spec={entry:'native-adb.mjs',access:'control'};
-  const profile={cwd,files:{},skill_runtime:{activities:{preflight:{},read_page:{native_adb:spec,capability_kinds:['record_insert','record_read','phone_tap']},cleanup:{}}}};
+  const profile={cwd,files:{},skill_runtime:{activities:{preflight:{},read_page:{native_adb:spec,capability_kinds:['record_insert','record_read','phone_tap',...extraKinds]},cleanup:{}}}};
   const calls=[];
   let pending=false,owned=true;
   const deps={
@@ -99,10 +99,10 @@ function resourceFixture(t) {
     phoneHost:()=>({}), preparePhoneEpoch:async()=>{},
     acquirePhoneLease:async()=>{calls.push('acquire');},
     releasePhoneLease:async()=>{calls.push('release');return {outcome:'released'};},
-    createRecordCaller:async ({activityKey,kinds})=>{
+    createCapabilityCaller:async ({activityKey,kinds})=>{
       calls.push('binding');
       assert.equal(activityKey,'read_page');
-      assert.deepEqual(kinds,['record_insert','record_read']);
+      assert.deepEqual(kinds,['record_insert','record_read',...extraKinds.filter(k=>k!=='dm_commit_once')]);
       return {call:async request=>{calls.push(request.kind);return {state:'terminal',exit_code:0,output:{result:{observed:true}}};}};
     },
   };
@@ -165,4 +165,21 @@ test('无头 Activity 调用已登记的读写能力，未经授权的动作不�
   assert.deepEqual((await call('record_insert')).result.output.result,{observed:true});
   assert.deepEqual((await call('record_read')).result.output.result,{observed:true});
   assert.deepEqual(f.calls,['acquire','binding','record_insert','record_read']);
+});
+
+
+test('原生 Agent 逐次调用已登记输入与链接能力，设备动作保持租约和回执约束',async t=>{
+  const f=resourceFixture(t,['phone_input_focus','link_resolve','dm_commit_once']);
+  const channel=await f.open();
+  const resource=channel.resources.registered_activity;
+  const call=(operation,input)=>callStandaloneSkillTool(resource.connection_file,operation,input);
+  const invoke=kind=>call('invoke',{activity_key:'read_page',kind,action_name:kind,args:[]});
+  assert.deepEqual(resource.allowed_tools.read_page,['record_insert','record_read','phone_input_focus','link_resolve']);
+  await assert.rejects(invoke('dm_commit_once'),/IPC_CALL_FAILED/);
+  await assert.rejects(invoke('phone_tap'),/IPC_CALL_FAILED/);
+  await assert.rejects(invoke('phone_input_focus'),/IPC_CALL_FAILED/);
+  await call('lease_acquire',{activity_key:'preflight'});
+  await invoke('phone_input_focus');
+  await invoke('link_resolve');
+  assert.deepEqual(f.calls,['acquire','binding','phone_input_focus','link_resolve']);
 });
