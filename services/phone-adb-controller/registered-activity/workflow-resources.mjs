@@ -1,6 +1,7 @@
 import {randomBytes} from 'node:crypto';
 import {mkdirSync,mkdtempSync} from 'node:fs';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {freezeBinding,loadCapability} from './binding.mjs';
 import {acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease} from '../registered-phone-lease.mjs';
 import {createCapabilityCaller,recordKinds} from './workflow-capabilities.mjs';
@@ -9,13 +10,21 @@ import {serveStandaloneSkillTools} from '../standalone-skill-ipc.mjs';
 // These operations have their own leased transport (open_adb or lease_acquire/release).
 const transportOperations=new Set(['phone_release','phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_text']);
 
-const defaults={freezeBinding,loadCapability,acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease,createCapabilityCaller};
+async function openLedger(profile,run) {
+  const module=path.join(profile.runtimeRoot,'src/orchestrator/commander-usage-ledger.js');
+  const {createRunLedger}=await import(pathToFileURL(module));
+  return createRunLedger({directory:path.join(profile.cwd,profile.skill_runtime.control_dir,run.run_id,'ledger'),
+    identity:{task_id:run.task_id,run_id:run.run_id},policy:profile.usage_budget??{}});
+}
+
+const defaults={openLedger,freezeBinding,loadCapability,acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease,createCapabilityCaller};
 
 export async function openWorkflowResources({profile,run,signal,verify,bindDevice}, deps=defaults) {
   const context=deps.freezeBinding({profile,run,environment:process.env});
   const directory=path.join(profile.cwd,'workflow-resources');
   // Keep the run directory after close so a restarted host cannot repeat uncertain device actions.
   mkdirSync(directory,{mode:0o700});
+  const ledger=await (deps.openLedger??openLedger)(profile,run);
   const activities=profile.skill_runtime.activities;
   const callers=new Map();
   const tools=profile.skill_runtime.host_tools.kinds.filter(kind=>!transportOperations.has(kind));
@@ -49,7 +58,7 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
     active=undefined;
   }
 
-  async function call(operation,input) {
+  async function dispatch(operation,input) {
     signal?.throwIfAborted();
     await verify();
     const activityKey=input.activity_key;
@@ -96,6 +105,25 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
     }
     default: throw Error('registered_workflow_operation_denied');
     }
+  }
+
+  async function call(operation,input) {
+    const key=input?.activity_key;
+    if(!Object.hasOwn(activities,key))throw Error('registered_workflow_activity_required');
+    const business=operation==='record'||operation==='invoke';
+    const kind=business?input.kind:operation;
+    if(!(business?tools.includes(kind):['lease_acquire','lease_release','open_adb'].includes(kind)))
+      throw Error('registered_workflow_operation_denied');
+    const {observation_id}=ledger.beginObservation({activity_key:key,kind,phase:'tool'});
+    let reply;
+    try { reply=await dispatch(operation,input); }
+    catch(error){
+      ledger.endObservation(observation_id,{status:'unknown'});
+      throw error;
+    }
+    const status=!business?'completed':reply?.state!=='terminal'?'unknown':reply.exit_code===0?'completed':'failed';
+    ledger.endObservation(observation_id,{status,...(typeof reply?.evidence_ref==='string'?{evidence_ref:reply.evidence_ref}:{})});
+    return reply;
   }
 
   const ipc=await serveStandaloneSkillTools({directory,call});

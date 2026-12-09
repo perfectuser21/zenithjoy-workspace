@@ -88,7 +88,7 @@ test('缺少手机粘贴授权时原生通道保留原控件操作范围',async(
   assert.throws(()=>source.recordControl({operation:'input keyevent KEYCODE_PASTE'}),/NATIVE_ADB_ACTION/);
 });
 
-function resourceFixture(t,extraKinds=[]) {
+function resourceFixture(t,extraKinds=[],openLedger) {
   const cwd=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'zj-workflow-test-'));
   let channel;
   t.after(async()=>{
@@ -96,10 +96,11 @@ function resourceFixture(t,extraKinds=[]) {
   });
   const run={task_id:'test-task',run_id:'test-run',deadline_ms:Date.now()+60000,cleanup_deadline_ms:Date.now()+120000};
   const spec={entry:'native-adb.mjs',access:'control'};
-  const profile={cwd,files:{},skill_runtime:{host_tools:{kinds:['record_insert','record_read','phone_tap',...extraKinds]},activities:{preflight:{},read_page:{native_adb:spec,capability_kinds:['record_insert','record_read','phone_tap',...extraKinds]},cleanup:{}}}};
+  const profile={cwd,runtimeRoot:process.env.REGISTERED_TEST_KERNEL_ROOT,files:{},skill_runtime:{control_dir:'control',host_tools:{kinds:['record_insert','record_read','phone_tap',...extraKinds]},activities:{preflight:{},read_page:{native_adb:spec,capability_kinds:['record_insert','record_read','phone_tap',...extraKinds]},cleanup:{}}}};
   const calls=[];
   let pending=false,owned=true;
   const deps={
+    openLedger:openLedger===null?undefined:openLedger??(()=>({beginObservation:()=>({observation_id:"test"}),endObservation:()=>{}})),
     freezeBinding:()=>({registered_binding_sha256:'test-proof'}),
     loadCapability:async({kind,identity,activityKey})=>{
       assert.equal(identity.task_id,run.task_id);
@@ -125,7 +126,7 @@ function resourceFixture(t,extraKinds=[]) {
     return {socketPath:'/tmp/fake.sock',serial:'registered-phone',hasUnconfirmedControl:()=>pending,close:async()=>{calls.push('close');}};
   };
   const open=async()=>channel=await openWorkflowResources({profile,run,verify:async()=>{if(!owned)throw Error('ownership_lost');},bindDevice},deps);
-  return {open,calls,loseOwnership:()=>{owned=false;},unknown:()=>{pending=true;}};
+  return {open,calls,cwd,run,loseOwnership:()=>{owned=false;},unknown:()=>{pending=true;}};
 }
 
 test('原生 Workflow 交接本单租约，再由 Activity 申请原生 ADB，清理按授权释放',async t=>{
@@ -208,4 +209,36 @@ test('同一单的子 Agent 继承工具和原生设备入口',async t=>{
   await call('lease_acquire','preflight');
   await call('open_adb','cleanup');
   assert.ok(fixture.calls.includes('bind'));
+});
+
+test('原生工具进度记录本单调用，未确认动作保留未知且不能当作 Activity 验收',async t=>{
+  const events=[];
+  const f=resourceFixture(t,[],()=>({
+    beginObservation(meta){events.push(meta);return {observation_id:String(events.length)};},
+    endObservation(id,terminal){events[Number(id)-1]={...events[Number(id)-1],...terminal};},
+  }));
+  const channel=await f.open();
+  const call=(op,input)=>callStandaloneSkillTool(channel.resources.registered_activity.connection_file,op,input);
+  await call('lease_acquire',{activity_key:'preflight'});
+  await call('open_adb',{activity_key:'read_page'});
+  f.unknown();
+  await assert.rejects(call('lease_release',{activity_key:'cleanup'}));
+  assert.deepEqual(events.map(x=>[x.activity_key,x.kind,x.status]),[
+    ['preflight','lease_acquire','completed'],['read_page','open_adb','completed'],['cleanup','lease_release','unknown']]);
+  assert.ok(events.every(event=>event.phase==='tool'));
+});
+
+test('现役内核能从原生运行记录独立读回设备入口和归还', {skip:!process.env.REGISTERED_TEST_KERNEL_ROOT}, async t=>{
+  const f=resourceFixture(t,[],null);
+  const channel=await f.open();
+  const invoke=(op,key)=>callStandaloneSkillTool(channel.resources.registered_activity.connection_file,op,{activity_key:key});
+  await invoke('lease_acquire','preflight');
+  await invoke('open_adb','read_page');
+  await invoke('lease_release','cleanup');
+  const {readRunLedger}=await import(path.join(process.env.REGISTERED_TEST_KERNEL_ROOT,'src/orchestrator/commander-usage-ledger.js'));
+  const snapshot=readRunLedger({directory:path.join(f.cwd,'control',f.run.run_id,'ledger'),
+    identity:{task_id:f.run.task_id,run_id:f.run.run_id}});
+  assert.deepEqual(snapshot.observations.map(x=>[x.activity_key,x.kind,x.phase,x.status]).sort(),[
+    ['cleanup','lease_release','tool','completed'],['preflight','lease_acquire','tool','completed'],['read_page','open_adb','tool','completed']]);
+  assert.deepEqual(snapshot.attempts,[]);
 });
