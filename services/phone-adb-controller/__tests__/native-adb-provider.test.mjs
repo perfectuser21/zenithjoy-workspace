@@ -96,7 +96,7 @@ function resourceFixture(t,extraKinds=[]) {
   });
   const run={task_id:'test-task',run_id:'test-run',deadline_ms:Date.now()+60000,cleanup_deadline_ms:Date.now()+120000};
   const spec={entry:'native-adb.mjs',access:'control'};
-  const profile={cwd,files:{},skill_runtime:{activities:{preflight:{},read_page:{native_adb:spec,capability_kinds:['record_insert','record_read','phone_tap',...extraKinds]},cleanup:{}}}};
+  const profile={cwd,files:{},skill_runtime:{host_tools:{kinds:['record_insert','record_read','phone_tap',...extraKinds]},activities:{preflight:{},read_page:{native_adb:spec,capability_kinds:['record_insert','record_read','phone_tap',...extraKinds]},cleanup:{}}}};
   const calls=[];
   let pending=false,owned=true;
   const deps={
@@ -119,7 +119,7 @@ function resourceFixture(t,extraKinds=[]) {
   };
   const bindDevice=async ({spec:requested,identity,context})=>{
     assert.equal(requested,spec);
-    assert.equal(identity.activity_key,'read_page');
+    assert.ok(Object.hasOwn(profile.skill_runtime.activities,identity.activity_key));
     assert.equal(context.registered_binding_sha256,'test-proof');
     calls.push('bind');
     return {socketPath:'/tmp/fake.sock',serial:'registered-phone',hasUnconfirmedControl:()=>pending,close:async()=>{calls.push('close');}};
@@ -193,4 +193,15 @@ test('原生 Agent 逐次调用已登记输入与链接能力，设备动作保�
   await invoke('phone_input_focus');
   await invoke('link_resolve');
   assert.deepEqual(f.calls,['acquire','binding','phone_input_focus','link_resolve']);
+});
+
+test('同一单的子 Agent 继承工具和原生设备入口',async t=>{
+  const fixture=resourceFixture(t);
+  const channel=await fixture.open();
+  const resource=channel.resources.registered_activity;
+  assert.deepEqual(resource.allowed_tools.cleanup,resource.allowed_tools.read_page);
+  const call=(operation,activity_key)=>callStandaloneSkillTool(resource.connection_file,operation,{activity_key});
+  await call('lease_acquire','preflight');
+  await call('open_adb','cleanup');
+  assert.ok(fixture.calls.includes('bind'));
 });

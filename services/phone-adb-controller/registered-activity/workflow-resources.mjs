@@ -15,15 +15,16 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
   mkdirSync(directory,{mode:0o700});
   const activities=profile.skill_runtime.activities;
   const callers=new Map();
-  const allowedTools=Object.fromEntries(Object.entries(activities).map(([key,spec])=>[
-    key,(spec.capability_kinds??[]).filter(kind=>capabilityKinds.has(kind)),
-  ]));
-  const requiresDevice=Object.values(activities).some(activity=>activity.native_adb);
+  const tools=profile.skill_runtime.host_tools.kinds.filter(kind=>capabilityKinds.has(kind));
+  const allowedTools=Object.fromEntries(Object.keys(activities).map(key=>[key,tools]));
+  const deviceEntries=Object.values(activities).map(activity=>activity.native_adb).filter(Boolean);
+  const device=deviceEntries.find(entry=>entry.access==='control')??deviceEntries[0];
+  const requiresDevice=Boolean(device);
   let acquired=false,released=false,unconfirmed=false,active;
 
   async function invoke(operation,activityKey,input) {
     const {kind,action_name,args}=input;
-    const kinds=allowedTools[activityKey];
+    const kinds=tools;
     const needsLease=phoneKinds.has(kind)||kind==='asr_transcribe'||requiresDevice&&recordKinds.has(kind)&&kind!=='record_read';
     if(Object.keys(input).sort().join(',')!=='action_name,activity_key,args,kind'||!kinds.includes(kind)||
       operation==='record'&&!recordKinds.has(kind)||needsLease&&(!acquired||released||unconfirmed||active?.adb.hasUnconfirmedControl()))
@@ -64,7 +65,7 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
       return {outcome:'acquired'};
     }
     case 'open_adb': {
-      const spec=activities[activityKey].native_adb;
+      const spec=device;
       if(!acquired||released||!spec)throw Error('registered_workflow_adb_grant');
       if(active?.activityKey!==activityKey){
         await closeAdb();

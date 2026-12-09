@@ -114,7 +114,7 @@ export function freezeBinding({profile,run,environment}) {
   const resource=resolveResource(authority);
   evidenceRoot(profile.cwd);
   const grants=Object.fromEntries(Object.entries(profile.skill_runtime.activities).map(([key,spec])=>[
-    key,{tools:spec.capability_kinds,facts:spec.evidence_kinds}]));
+    key,{tools:profile.workflow_agent?.resource_provider ? profile.skill_runtime.host_tools.kinds : spec.capability_kinds,facts:spec.evidence_kinds}]));
   const modules=Object.fromEntries(Object.entries(registration.capabilities).map(([kind,entry])=>[
     kind,{entry,sha256:profile.files[entry]}]));
   const binding={task_id:run.task_id,run_id:run.run_id,workflow:run.contract.workflow,
