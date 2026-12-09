@@ -5,6 +5,8 @@ import {generateAcceptance, verifyAcceptance} from '../leadgen-foundation/contra
 
 const prefix = 'services/phone-adb-controller/registered-activity/';
 export const registeredAdapter = prefix + 'adapter.mjs';
+export const registeredWorkflowResources = prefix + 'workflow-resources.mjs';
+const resourceClient = 'services/phone-adb-controller/standalone-skill-ipc.mjs';
 export const registeredProfilePath = workflow => prefix + 'profiles/' + workflow + '.json';
 const canonical = value => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
@@ -59,7 +61,7 @@ function optionalNativeAdb(config, tools) {
 function workflowAgentFiles(workflowAgent) {
   if (workflowAgent === undefined) return null;
   requireValue(workflowAgent !== null && Object.getPrototypeOf(workflowAgent) === Object.prototype &&
-    Object.keys(workflowAgent).every(key => key === 'workflow_skill' || key === 'support_files') &&
+    Object.keys(workflowAgent).every(key => ['workflow_skill','support_files','resource_provider'].includes(key)) &&
     typeof workflowAgent.workflow_skill === 'string' &&
     /^services\/phone-adb-controller\/skills\/[a-z0-9][a-z0-9-]*\/SKILL\.md$/.test(workflowAgent.workflow_skill),
     'WORKFLOW_AGENT_METHOD');
@@ -69,7 +71,9 @@ function workflowAgentFiles(workflowAgent) {
   requireValue(list(support) && support.every(path => path.startsWith(root) &&
     /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:md|json)$/.test(path.slice(root.length)) &&
     path !== skill), 'WORKFLOW_AGENT_SUPPORT');
-  return {paths: [skill, ...support]};
+  const provider = workflowAgent.resource_provider;
+  requireValue(provider === undefined || provider === registeredWorkflowResources, 'WORKFLOW_AGENT_RESOURCES');
+  return {paths: [skill, ...support, ...(provider ? [provider, resourceClient] : [])]};
 }
 
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {openWorkflowResources} from '../registered-activity/workflow-resources.mjs';
+import {callStandaloneSkillTool} from '../standalone-skill-ipc.mjs';
 import {bindActivityAdb} from '../registered-activity/native-adb.mjs';
 import {historyRows} from '../registered-activity/douyin-observation.mjs';
 
@@ -69,4 +74,75 @@ test('真实原生观察和控制回执仍交给已注册的检查事实',async(
   source.recordControl({state:'terminal',exit_code:1,operation:'input tap 10 20',actionName:'adb-control-1'});
   assert.equal(captured[0][1],bytes);
   assert.deepEqual(events.map(({kind,stage})=>[kind,stage]),[['phone_tree','started'],['phone_tree','completed'],['phone_tap','started'],['phone_tap','failed']]);
+});
+
+
+function resourceFixture(t) {
+  const cwd=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'zj-workflow-test-'));
+  let channel;
+  t.after(async()=>{
+    try{await channel?.close();}finally{fs.rmSync(cwd,{recursive:true,force:true});}
+  });
+  const run={task_id:'test-task',run_id:'test-run',deadline_ms:Date.now()+60000,cleanup_deadline_ms:Date.now()+120000};
+  const spec={entry:'native-adb.mjs',access:'control'};
+  const profile={cwd,files:{},skill_runtime:{activities:{preflight:{},read_page:{native_adb:spec},cleanup:{}}}};
+  const calls=[];
+  let pending=false,owned=true;
+  const deps={
+    freezeBinding:()=>({registered_binding_sha256:'test-proof'}),
+    loadCapability:async({kind,identity,activityKey})=>{
+      assert.equal(identity.task_id,run.task_id);
+      assert.equal(identity.run_id,run.run_id);
+      if(kind!==({preflight:'phone_preflight',cleanup:'phone_release'})[activityKey])throw Error('forbidden');
+      return {binding:run};
+    },
+    phoneHost:()=>({}), preparePhoneEpoch:async()=>{},
+    acquirePhoneLease:async()=>{calls.push('acquire');},
+    releasePhoneLease:async()=>{calls.push('release');return {outcome:'released'};},
+  };
+  const bindDevice=async ({spec:requested,identity,context})=>{
+    assert.equal(requested,spec);
+    assert.equal(identity.activity_key,'read_page');
+    assert.equal(context.registered_binding_sha256,'test-proof');
+    calls.push('bind');
+    return {socketPath:'/tmp/fake.sock',serial:'registered-phone',hasUnconfirmedControl:()=>pending,close:async()=>{calls.push('close');}};
+  };
+  const open=async()=>channel=await openWorkflowResources({profile,run,verify:async()=>{if(!owned)throw Error('ownership_lost');},bindDevice},deps);
+  return {open,calls,loseOwnership:()=>{owned=false;},unknown:()=>{pending=true;}};
+}
+
+test('原生 Workflow 交接本单租约，再由 Activity 申请原生 ADB，清理按授权释放',async t=>{
+  const f=resourceFixture(t);
+  const channel=await f.open();
+  const call=(op,input)=>callStandaloneSkillTool(channel.resources.registered_activity.connection_file,op,input);
+  await assert.rejects(call('open_adb',{activity_key:'read_page'}),/IPC_CALL_FAILED/);
+  await assert.rejects(call('lease_acquire',{activity_key:'cleanup'}),/IPC_CALL_FAILED/);
+  await assert.rejects(call('lease_acquire',{activity_key:'preflight',serial:'forged'}),/IPC_CALL_FAILED/);
+  await call('lease_acquire',{activity_key:'preflight'});
+  const {result}=await call('open_adb',{activity_key:'read_page'});
+  assert.deepEqual(result,{adb_server_socket:'localfilesystem:/tmp/fake.sock',serial:'registered-phone'});
+  await assert.rejects(call('lease_release',{activity_key:'read_page'}),/IPC_CALL_FAILED/);
+  await call('lease_release',{activity_key:'cleanup'});
+  await assert.rejects(call('open_adb',{activity_key:'read_page'}),/IPC_CALL_FAILED/);
+  assert.deepEqual(f.calls,['acquire','bind','close','release']);
+});
+
+test('失去派单所有权、存在无回执控制时拒绝释放设备',async t=>{
+  const f=resourceFixture(t);
+  const channel=await f.open();
+  const call=(op,key)=>callStandaloneSkillTool(channel.resources.registered_activity.connection_file,op,{activity_key:key});
+  await call('lease_acquire','preflight');
+  await call('open_adb','read_page');
+  f.unknown();
+  await assert.rejects(call('lease_release','cleanup'),/IPC_CALL_FAILED/);
+  f.loseOwnership();
+  await assert.rejects(call('lease_acquire','preflight'),/IPC_CALL_FAILED/);
+  assert.deepEqual(f.calls,['acquire','bind','close']);
+});
+
+test('同一运行退出后不能重建原生设备入口重跑动作',async t=>{
+  const f=resourceFixture(t);
+  const channel=await f.open();
+  await channel.close();
+  await assert.rejects(f.open(),{code:'EEXIST'});
 });

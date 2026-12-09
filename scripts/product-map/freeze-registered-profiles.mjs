@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {parse} from 'yaml';
 import {generateAcceptance} from '../../services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs';
-import {createRegisteredProfile, registeredProfilePath, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
+import {createRegisteredProfile, registeredProfilePath, registeredWorkflowResources, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 
 const controller = 'services/phone-adb-controller/';
 const prefix = controller + 'registered-activity/';
@@ -49,9 +49,12 @@ export async function freezeRegisteredProfiles({root, workflows}) {
   for (const workflow of workflows) {
     const document = documents[workflow], registration = document.implementation.foundation_registration;
     const capabilities = Object.create(null);
-    const assets = Object.values(registration.activities).some(activity=>activity.native_adb_observe===true||activity.native_adb_control===true)
-      ? [...new Set([...runtimeFiles,...await localDependencies(root,prefix+'native-adb.mjs')])]
-      : runtimeFiles;
+    const extra = [];
+    if (Object.values(registration.activities).some(activity=>activity.native_adb_observe===true||activity.native_adb_control===true))
+      extra.push(prefix+'native-adb.mjs');
+    if (registration.workflow_agent?.resource_provider===registeredWorkflowResources)
+      extra.push(registeredWorkflowResources);
+    const assets = [...new Set([...runtimeFiles,...(await Promise.all(extra.map(entry=>localDependencies(root,entry)))).flat()])];
     for (const slot of document.activities) {
       const key = slot.key ?? slot.ref.split('.')[1];
       const {document: activity} = generateAcceptance({documents, workflow, activity: key});

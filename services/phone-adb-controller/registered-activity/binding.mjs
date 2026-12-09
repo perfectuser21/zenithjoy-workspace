@@ -94,6 +94,13 @@ function identityEvidence(cwd,runId,fields,resource) {
   publish(file,exposed);
   return {resource_identity_ref:path.relative(cwd,file)};
 }
+function evidenceRoot(cwd) {
+  const root=path.join(cwd,'registered-evidence');
+  try {fs.mkdirSync(root,{mode:0o700});} catch(error) {if(error.code!=='EEXIST')throw error;}
+  const stat=fs.lstatSync(root);
+  requireBinding(stat.isDirectory() && fs.realpathSync(root)===root && stat.uid===process.getuid() && !(stat.mode&0o077),'evidence_directory');
+}
+
 export function freezeBinding({profile,run,environment}) {
   const registration=profile.registered_activity,prefix=registration.binding_env_prefix;
   requireBinding(typeof prefix==='string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(prefix),'resource_environment');
@@ -105,6 +112,7 @@ export function freezeBinding({profile,run,environment}) {
   requireBinding(typeof authority.machine_id==='string' && authority.machine_id && typeof authority.resource_scope==='string' &&
     /^[a-f0-9]{64}$/.test(authority.sha256),'resource_authority');
   const resource=resolveResource(authority);
+  evidenceRoot(profile.cwd);
   const grants=Object.fromEntries(Object.entries(profile.skill_runtime.activities).map(([key,spec])=>[
     key,{tools:spec.capability_kinds,facts:spec.evidence_kinds}]));
   const modules=Object.fromEntries(Object.entries(registration.capabilities).map(([kind,entry])=>[

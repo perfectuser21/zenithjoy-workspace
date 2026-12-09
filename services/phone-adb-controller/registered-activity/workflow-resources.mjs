@@ -1,0 +1,75 @@
+import {randomBytes} from 'node:crypto';
+import {mkdirSync,mkdtempSync} from 'node:fs';
+import path from 'node:path';
+import {freezeBinding,loadCapability} from './binding.mjs';
+import {acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease} from '../registered-phone-lease.mjs';
+import {serveStandaloneSkillTools} from '../standalone-skill-ipc.mjs';
+
+const defaults={freezeBinding,loadCapability,acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease};
+
+export async function openWorkflowResources({profile,run,signal,verify,bindDevice}, deps=defaults) {
+  const context=deps.freezeBinding({profile,run,environment:process.env});
+  const directory=path.join(profile.cwd,'workflow-resources');
+  // Keep the run directory after close so a restarted host cannot repeat uncertain device actions.
+  mkdirSync(directory,{mode:0o700});
+  const activities=profile.skill_runtime.activities;
+  let acquired=false,released=false,unconfirmed=false,active;
+
+  async function closeAdb() {
+    if(!active)return;
+    const {adb}=active;
+    await adb.close();
+    unconfirmed ||= adb.hasUnconfirmedControl();
+    active=undefined;
+  }
+
+  async function call(operation,input) {
+    signal?.throwIfAborted();
+    await verify();
+    const activityKey=input.activity_key;
+    if(Object.keys(input).length!==1||typeof activityKey!=='string'||!Object.hasOwn(activities,activityKey))
+      throw Error('registered_workflow_activity_required');
+    const identity={task_id:run.task_id,run_id:run.run_id,activity_key:activityKey,action_id:randomBytes(6).toString('hex')};
+    const capability=kind=>deps.loadCapability({cwd:profile.cwd,identity,activityKey,kind,context,role:'tools'});
+    switch(operation){
+    case 'lease_acquire': {
+      if(released||unconfirmed)throw Error('registered_workflow_lease_closed');
+      const {binding}=await capability('phone_preflight');
+      await deps.preparePhoneEpoch(binding);
+      await deps.acquirePhoneLease(binding,deps.phoneHost(binding));
+      acquired=true;
+      return {outcome:'acquired'};
+    }
+    case 'open_adb': {
+      const spec=activities[activityKey].native_adb;
+      if(!acquired||released||!spec)throw Error('registered_workflow_adb_grant');
+      if(active?.activityKey!==activityKey){
+        await closeAdb();
+        if(unconfirmed)throw Error('registered_workflow_control_unconfirmed');
+        const workDir=mkdtempSync(path.join(directory,'adb-'));
+        const hostTools={cwd:profile.cwd,files:profile.files,deadline_ms:run.deadline_ms};
+        const adb=await bindDevice({spec,hostTools,identity,context,workDir});
+        active={activityKey,adb};
+        await verify();
+      }
+      return {adb_server_socket:'localfilesystem:'+active.adb.socketPath,serial:active.adb.serial};
+    }
+    case 'lease_release': {
+      const {binding}=await capability('phone_release');
+      await closeAdb();
+      if(unconfirmed)throw Error('registered_workflow_control_unconfirmed');
+      await verify();
+      const reply=await deps.releasePhoneLease(binding,deps.phoneHost(binding));
+      released=true;
+      return {outcome:reply.outcome};
+    }
+    default: throw Error('registered_workflow_operation_denied');
+    }
+  }
+
+  const ipc=await serveStandaloneSkillTools({directory,call});
+  return {resources:{registered_activity:{connection_file:ipc.connectionPath,
+    client:path.join(profile.cwd,'services/phone-adb-controller/standalone-skill-ipc.mjs')}},async close(){
+    try{await ipc.close();}finally{await closeAdb();}
+  }};
+}
