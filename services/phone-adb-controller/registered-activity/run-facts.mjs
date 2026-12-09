@@ -1,3 +1,4 @@
+import {actorFactKinds} from './binding.mjs';
 // 所有证据均来自当前 run 的原生只读文件；不向 Checker 开放文件名、命令或数据库参数。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -107,7 +108,7 @@ export async function readFact({kind,args,binding,activityKey,cwd}) {
 // The Actor may request only these parameterless facts. The dispatcher has
 // already checked the Actor tool grant. The fact gateway checks the same
 // activity's separate fact grant and frozen provider source.
-const actorOperations=new Set(['run.identity','brain.task','run.progress','phone_lease','brain.device_lock']);
+const actorOperations=new Set(actorFactKinds);
 
 function centralOwnership(owner,taskId) {
   if(owner===null)return 'free';
@@ -140,7 +141,7 @@ export async function invokeCapability({kind,args,binding,activityKey,identity,c
     identity:{task_id:identity.task_id,run_id:identity.run_id,activity:activityKey},
     context:{registered_binding_sha256:binding.registered_binding_sha256},
     operation,args:{}
-  }});
+  }},'actorFacts');
   if(result.status!=='available')return result;
   if(operation==='brain.device_lock'){
     const {locked_by,...lease}=result.facts;

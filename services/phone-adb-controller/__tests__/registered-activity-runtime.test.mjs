@@ -139,10 +139,11 @@ test('Actor 只读本轮冻结派单、期限、进度和授权设备双锁，�
   await assert.rejects(invoke({...await requestFor(activity),args:['brain.task']}),/capability_source_drift/);
 });
 
-test('预检和采集 Actor 获双授权才交本轮中央锁；外部 owner 的原值只留独立 Checker',async t=>{
+for(const shared of [false,true])test('本轮设备记录与独立验收，工作流共享工具='+shared,async t=>{
   const {options}=await fixture(t),{profile,run,environment}=options;
   const {cwd}=profile;
   const slots=Object.values(profile.skill_runtime.activities);
+  if(shared)profile.workflow_agent={resource_provider:'workflow-resources.mjs'};
   const keys=['preflight','collect_videos','scoring','fact_ungranted'];
   for(const entry of ['run-facts.mjs','facts.mjs','binding.mjs']){
     const original=fs.readFileSync(new URL('../registered-activity/'+entry,import.meta.url));
@@ -184,8 +185,11 @@ test('预检和采集 Actor 获双授权才交本轮中央锁；外部 owner 的
   assert.ok(!JSON.stringify(collection).includes('foreign-raw-owner'));
   const checker=await readFact({cwd,request:{identity:{task_id,run_id,activity:'collect_videos'},context,operation:'brain.device_lock',args:{}}});
   assert.equal(checker.facts.locked_by,'foreign-raw-owner');
-  await assert.rejects(read('scoring'),/capability_grant/);
-  await assert.rejects(read('fact_ungranted'),/capability_grant/);
+  for(const key of ['scoring','fact_ungranted']){
+    if(shared)assert.equal((await read(key)).result.facts.run_id,run_id);
+    else await assert.rejects(read(key),/capability_grant/);
+  }
+  await assert.rejects(readFact({cwd,request:{identity:{task_id,run_id,activity:'fact_ungranted'},context,operation:'brain.device_lock',args:{}}}),/capability_grant/);
   await assert.rejects(read('preflight',['brain.device_lock','other-device']),/actor_fact_args/);
 });
 
