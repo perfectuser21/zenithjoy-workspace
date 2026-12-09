@@ -747,7 +747,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_discovery.yaml",
             "activity_ref": "douyin_video_discovery.collect_videos",
-            "contract_digest": "3992767d4d919bcf86f96757782072aeafb13710889c9a3bb7d16e714a77b2b5"
+            "contract_digest": "6710d0c44b5d1af49f4c9c78b8dc53f68514a1de77a5852321b61eb93bbe566e"
           },
           "document": {
             "key": "collect_videos",
@@ -1433,7 +1433,7 @@
             },
             "preconditions": [
               "本轮共享设备预检已独立验收，实际登录与授权账号一致，并持有该硬件的有效本地锁和中央租约。",
-              "关键词、排序、时间、地区、数量和预算已明确；不执行历史或自家号资格过滤"
+              "关键词、筛选和配额取本轮 context.business，时间预算取本轮冻结期限。只接收一种候选配额。不执行历史或自家号资格过滤。 context.business.max_candidates 是旧首屏卡片上限，超限时不打开候选。 context.business.max_attempts 是有界采样，按首屏原顺序最多尝试前 N 个原槽位，首屏多于 N 张不阻断采样。 重复、身份未明或失败都计入尝试数，遵守 Skill 的停止规则，不补槽、不翻屏，成功的唯一 VID 不超过 N。 达到尝试上限时 all_results_scanned 为 false。"
             ],
             "postconditions": [
               {
@@ -1849,7 +1849,7 @@
             {
               "id": "preconditions_1",
               "phase": "start",
-              "requirement": "关键词、排序、时间、地区、数量和预算已明确；不执行历史或自家号资格过滤",
+              "requirement": "关键词、筛选和配额取本轮 context.business，时间预算取本轮冻结期限。只接收一种候选配额。不执行历史或自家号资格过滤。 context.business.max_candidates 是旧首屏卡片上限，超限时不打开候选。 context.business.max_attempts 是有界采样，按首屏原顺序最多尝试前 N 个原槽位，首屏多于 N 张不阻断采样。 重复、身份未明或失败都计入尝试数，遵守 Skill 的停止规则，不补槽、不翻屏，成功的唯一 VID 不超过 N。 达到尝试上限时 all_results_scanned 为 false。",
               "source_pointer": "/preconditions/1"
             },
             {
@@ -2919,6 +2919,7 @@
             "keyword",
             "search_filters",
             "max_candidates",
+            "max_attempts",
             "observation_mode"
           ],
           "handoff_keys": [
@@ -2980,6 +2981,7 @@
             "keyword",
             "search_filters",
             "max_candidates",
+            "max_attempts",
             "observation_mode"
           ],
           "handoff_keys": [
@@ -3035,6 +3037,7 @@
             "keyword",
             "search_filters",
             "max_candidates",
+            "max_attempts",
             "observation_mode"
           ],
           "handoff_keys": [

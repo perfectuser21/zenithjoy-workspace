@@ -1,5 +1,5 @@
 version: 1
-runtime: { "kind": "commander-foundation-v1", "profile_ref": {"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"d1847845c17e9a4cf9ff820c92b56a49f544b8d6","digest":"sha256:ab6034aef6be746838b0f0e9ab5f61a91e200a17c5210f90e165cad3c341cc07"}, "timeout_ms": 2400000, "cleanup_timeout_ms": 600000, "commander_timeout_ms": 60000, "input_schema": {"type": "object", "additionalProperties": false, "required": ["binding_key", "business"], "properties": {"binding_key": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"}, "business": {"type": "object", "additionalProperties": false, "required": ["keyword", "search_filters", "max_candidates"], "properties": {"keyword": {"type": "string", "minLength": 1, "maxLength": 100}, "search_filters": {"type": "object"}, "max_candidates": {"type": "integer", "minimum": 1, "maximum": 100}, "observation_mode": {"type": "string", "enum": ["tree_first", "vision_only"], "default": "tree_first"}}}}} }
+runtime: {"kind": "commander-foundation-v1", "profile_ref": {"repo": "perfectuser21/zenithjoy-workspace", "path": "services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json", "revision": "d1847845c17e9a4cf9ff820c92b56a49f544b8d6", "digest": "sha256:ab6034aef6be746838b0f0e9ab5f61a91e200a17c5210f90e165cad3c341cc07"}, "timeout_ms": 2400000, "cleanup_timeout_ms": 600000, "commander_timeout_ms": 60000, "input_schema": {"type": "object", "additionalProperties": false, "required": ["binding_key", "business"], "properties": {"binding_key": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"}, "business": {"type": "object", "additionalProperties": false, "required": ["keyword", "search_filters"], "properties": {"keyword": {"type": "string", "minLength": 1, "maxLength": 100}, "search_filters": {"type": "object"}, "max_candidates": {"type": "integer", "minimum": 1, "maximum": 100}, "max_attempts": {"type": "integer", "minimum": 1, "maximum": 100}, "observation_mode": {"type": "string", "enum": ["tree_first", "vision_only"], "default": "tree_first"}}, "oneOf": [{"properties": {"max_candidates": true}, "required": ["max_candidates"]}, {"properties": {"max_attempts": true}, "required": ["max_attempts"]}]}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
 implementation:
@@ -49,6 +49,7 @@ implementation:
         - keyword
         - search_filters
         - max_candidates
+        - max_attempts
         - observation_mode
         evidence_kinds:
         - host.receipts
@@ -66,6 +67,7 @@ implementation:
         - keyword
         - search_filters
         - max_candidates
+        - max_attempts
         - observation_mode
         evidence_kinds:
         - phone_artifact
@@ -83,6 +85,7 @@ implementation:
         - keyword
         - search_filters
         - max_candidates
+        - max_attempts
         - observation_mode
         evidence_kinds:
         - brain.task
@@ -581,7 +584,11 @@ activities:
           failure: [source_task, filters, results_page, cards, cards_image, progress, persisted]
     preconditions:
       - 本轮共享设备预检已独立验收，实际登录与授权账号一致，并持有该硬件的有效本地锁和中央租约。
-      - 关键词、排序、时间、地区、数量和预算已明确；不执行历史或自家号资格过滤
+      - 关键词、筛选和配额取本轮 context.business，时间预算取本轮冻结期限。只接收一种候选配额。不执行历史或自家号资格过滤。
+        context.business.max_candidates 是旧首屏卡片上限，超限时不打开候选。
+        context.business.max_attempts 是有界采样，按首屏原顺序最多尝试前 N 个原槽位，首屏多于 N 张不阻断采样。
+        重复、身份未明或失败都计入尝试数，遵守 Skill 的停止规则，不补槽、不翻屏，成功的唯一 VID 不超过 N。
+        达到尝试上限时 all_results_scanned 为 false。
     postconditions:
       - probe: discovery_metrics_verified
         asserts: 每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按登记调用回执和 phone_artifact 原件交叉核对。缺失指标保留 null。

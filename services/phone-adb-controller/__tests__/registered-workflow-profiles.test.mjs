@@ -21,6 +21,31 @@ const counts = [3, 5, 2, 4];
 const adapter = 'services/phone-adb-controller/registered-activity/adapter.mjs';
 const documents = Object.fromEntries(names.map(name => [name, parse(read('product-map/contracts/' + name + '.yaml'))]));
 
+test('101 正式入口可指定首屏单次尝试，旧首屏卡片上限仍独立生效', () => {
+  const source = documents.douyin_video_discovery;
+  const validate = new Ajv({strict: true, allErrors: false}).compile(source.runtime.input_schema);
+  const dispatch = quota => ({binding_key: 'fixture', business: {
+    keyword: '自动化测试', search_filters: {time_layer: 'one_week'}, observation_mode: 'tree_first', ...quota,
+  }});
+  assert.equal(validate(dispatch({max_candidates: 1})), true);
+  assert.equal(validate(dispatch({max_attempts: 1})), true);
+  for (const quota of [{}, {max_candidates: 1, max_attempts: 1}, {max_attempts: 0},
+    {max_attempts: 101}, {max_attempts: 1.5}, {max_attempts: '1'}]) {
+    assert.equal(validate(dispatch(quota)), false, JSON.stringify(quota));
+  }
+
+  const {contract, profile} = JSON.parse(read(source.runtime.profile_ref.path));
+  const collect = profile.skill_runtime.activities.collect_videos;
+  for (const field of ['keyword', 'search_filters', 'observation_mode', 'max_candidates', 'max_attempts']) {
+    assert.ok(collect.context_keys.includes(field), field);
+  }
+  const acceptance = contract.activities.find(activity => activity.key === 'collect_videos').acceptance.document;
+  const sampling = acceptance.preconditions.join('\n');
+  assert.match(sampling, /context\.business\.max_attempts/);
+  assert.match(sampling, /context\.business\.max_candidates/);
+  assert.match(sampling, /前 N 个原槽位/);
+});
+
 test('四条工作流的授权把逐步观察和实际动作交给 Activity Agent', () => {
   const tools = (workflow, activity) => documents[workflow].activities
     .find(slot => slot.key === activity).required_host_tools;
