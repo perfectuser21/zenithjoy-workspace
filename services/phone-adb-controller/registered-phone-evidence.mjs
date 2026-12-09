@@ -70,6 +70,28 @@ function publish(file,bytes) {
   try {durableFile(file,bytes);}
   catch(error){if(error.code!=='EEXIST')throw error;need(readLocalFile(file,bytes.length).equals(bytes),'ARTIFACT_CONFLICT');}
 }
+// A trusted source publishes a digest only after it has read back its prepared record.
+export function publishTextApproval(binding,approval){
+  const {sha256,expires_at}=approval;
+  need(/^[a-f0-9]{64}$/.test(binding.registered_binding_sha256)&&/^[a-f0-9]{64}$/.test(sha256)&&
+    Number.isSafeInteger(expires_at)&&expires_at>Date.now(),'TEXT_APPROVAL');
+  const record={...identity(binding),binding:binding.registered_binding_sha256,sha256,expires_at};
+  publish(path.join(runRoot(binding),'draft-text.json'),Buffer.from(JSON.stringify(record)));
+}
+export function consumeTextApproval(binding){
+  publish(path.join(runRoot(binding),'draft-text-consumed'),Buffer.from(binding.registered_binding_sha256));
+}
+export function approvedDraftText(binding,text){
+  if(!/^[a-f0-9]{64}$/.test(binding?.registered_binding_sha256))return false;
+  const root=runRoot(binding);
+  if(fs.existsSync(path.join(root,'draft-text-consumed')))return false;
+  try{
+    const approval=JSON.parse(readLocalFile(path.join(root,'draft-text.json'),4096));
+    return Object.entries(identity(binding)).every(([key,value])=>approval[key]===value) &&
+      approval.binding===binding.registered_binding_sha256 && Date.now()<Math.min(binding.deadline_ms,approval.expires_at)
+      && digest(text)===approval.sha256;
+  }catch(error){if(error.code==='ENOENT')return false;throw error;}
+}
 export function capturePhoneArtifact({binding,activityKey,actionName,format,file,cwd}) {
   need(Object.hasOwn(limits,format),'ARTIFACT_FORMAT');
   const bytes=readLocalFile(file,limits[format]); validBytes(bytes,format);

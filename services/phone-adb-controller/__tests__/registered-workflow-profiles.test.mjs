@@ -72,8 +72,7 @@ test('四条工作流的授权把逐步观察和实际动作交给 Activity Agen
   const outreach = tools('douyin_lead_outreach', 'send_dm');
   assert.ok(outreach.includes('phone_tree') && outreach.includes('phone_screenshot'));
   assert.ok(outreach.includes('dm_commit_once'), '104 最终发送须有唯一提交保护');
-  assert.ok(!outreach.includes('phone_tap') && !outreach.includes('phone_text') &&
-    !outreach.includes('phone_input_insert'), '104 通用输入或点击不能成为另一个发送入口');
+  assert.ok(outreach.includes('phone_tap') && !outreach.includes('dm_phone_step'), '104 使用 Agent 选定的单步 ADB 导航');
   for (const workflow of ['douyin_video_discovery', 'douyin_lead_outreach']) {
     const {profile} = JSON.parse(read(documents[workflow].runtime.profile_ref.path));
     assert.ok(Object.hasOwn(profile.files, 'services/phone-adb-controller/registered-phone-input.mjs'),

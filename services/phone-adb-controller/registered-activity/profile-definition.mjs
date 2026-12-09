@@ -56,12 +56,12 @@ function verifyRecordStoreGrants(stores, activities) {
   }
 }
 
-function optionalNativeAdb(config, tools) {
+function optionalNativeAdb(config, tools, registration) {
   const observe=config.native_adb_observe, control=config.native_adb_control;
   if(observe===undefined&&control===undefined)return undefined;
   const access=control===true?'control':'observe';
   requireValue(
-    (control===true&&observe===undefined&&!tools.includes('dm_commit_once')||observe===true&&control===undefined)
+    (control===true&&observe===undefined&&(registration.workflow_agent?.resource_provider===registeredWorkflowResources||!tools.includes('dm_commit_once'))||observe===true&&control===undefined)
     &&(access==='control'?nativeControlKinds:nativeObservationKinds).every(kind=>tools.includes(kind)),
     'NATIVE_ADB_GRANT',
   );
@@ -127,7 +127,7 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
     if (config.checker_phase_policy) checker.phase_policy = config.checker_phase_policy;
     activities[key] = {skill, capability_kinds: tools, evidence_kinds: config.evidence_kinds,
       context_keys: config.context_keys, handoff_keys: [...new Set(source.inputs.map(input => input.type))], checker, allow_empty: source.failure.empty_ok.length > 0};
-    const nativeAdb = optionalNativeAdb(config, tools);
+    const nativeAdb = optionalNativeAdb(config, tools, registration);
     if(nativeAdb) {
       requireValue(runtimeFiles.includes(nativeAdb.entry), 'NATIVE_ADB_UNFROZEN');
       activities[key].native_adb = nativeAdb;
@@ -195,7 +195,7 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
     const {source: activity, key, skill} = resolveSlot(documents, workflow, slot);
     const entry = contract.activities[i], spec = runtime.activities[key], config = source.implementation.foundation_registration.activities[key];
     verifyAcceptance(entry.acceptance, {documents, workflow, activity: key});
-    const nativeAdb = optionalNativeAdb(config, entry.acceptance.document.required_host_tools);
+    const nativeAdb = optionalNativeAdb(config, entry.acceptance.document.required_host_tools, registration);
     requireValue(same(spec.native_adb, nativeAdb) && (!nativeAdb || profile.files[nativeAdb.entry]), 'NATIVE_ADB_BINDING');
     requireValue(entry.order === i + 1 && same(entry.budget, activity.budget) && same(entry.failure, activity.failure), 'CONTRACT');
     requireValue(entry.runtime.executor_kind === 'agent' && entry.runtime.entry === registeredAdapter &&

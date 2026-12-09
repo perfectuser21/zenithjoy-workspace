@@ -1,7 +1,7 @@
 import {checkRecordingGrant} from './registered-activity/qualification-budget.mjs';
 import path from 'node:path';
 import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} from './registered-phone-recording.mjs';
-import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone,withEpochPreflightObservation} from './registered-phone-evidence.mjs';
+import {approvedDraftText,capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone,withEpochPreflightObservation} from './registered-phone-evidence.mjs';
 import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
 import {inputCommand,inputResult,isPhoneInput,openPhoneInputs,planPhoneInput} from './registered-phone-input.mjs';
@@ -21,7 +21,7 @@ function boundAndroidPackage(binding,error) {
 export function phoneCommand(kind,args,evidenceId,recordId,binding) {
   need(Array.isArray(args)&&args.every(v=>typeof v==='string'&&!v.includes('\0')),'ARGS');
   if(isPhoneInput(kind))return inputCommand({kind,args,evidenceId,state:recordId,
-    packageName:boundAndroidPackage(binding,'TEXT_PACKAGE'),approve:values=>requireApprovedText(binding,values)});
+    packageName:boundAndroidPackage(binding,'TEXT_PACKAGE'),approve:values=>requireApprovedText(binding,values,true)});
   if(Object.hasOwn(noArgs,kind)){
     need(args.length===0,'ARGS');return {argv:noArgs[kind]};
   }
@@ -138,11 +138,12 @@ export function phoneActionUsesVision(kind,args,visionOnly) {
 function previousPhoneAction(prior) {
   return prior.findLast(event=>!['phone_tree','phone_screenshot','phone_foreground'].includes(event.kind));
 }
-function requireApprovedText(binding,args){
+function requireApprovedText(binding,args,allowPrepared=false){
   const configured=binding.resource.phone_text_fields;
-  need(Array.isArray(configured)&&configured.every(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k)),'TEXT_SCOPE');
+  const fields=Array.isArray(configured)&&configured.every(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k))?configured:[];
   need(args.length===1 && typeof args[0]==='string' && args[0].length>0 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(args[0]) && Buffer.byteLength(args[0])<=6000 &&
-    configured.some(k=>Object.hasOwn(binding.business??{},k) && typeof binding.business[k]==='string'&&binding.business[k]===args[0]),'TEXT_SCOPE');
+    (fields.some(k=>Object.hasOwn(binding.business??{},k) && typeof binding.business[k]==='string'&&binding.business[k]===args[0]) ||
+    allowPrepared&&approvedDraftText(binding,args[0])),'TEXT_SCOPE');
 }
 export function visionInput(binding,args,prior){
   requireApprovedText(binding,args);
