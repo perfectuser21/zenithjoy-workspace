@@ -180,12 +180,12 @@ test('无头 Activity 调用已登记的读写能力，未经授权的动作不�
 
 
 test('原生 Agent 逐次调用已登记输入与链接能力，设备动作保持租约和回执约束',async t=>{
-  const f=resourceFixture(t,['phone_input_focus','link_resolve','dm_commit_once','stock_count','phone_preflight']);
+  const f=resourceFixture(t,['phone_input_focus','link_resolve','dm_commit_once','stock_count','phone_preflight','phone_back']);
   const channel=await f.open();
   const resource=channel.resources.registered_activity;
   const call=(operation,input)=>callStandaloneSkillTool(resource.connection_file,operation,input);
   const invoke=kind=>call('invoke',{activity_key:'read_page',kind,action_name:kind,args:[]});
-  assert.deepEqual(resource.allowed_tools.read_page,['record_insert','record_read','phone_input_focus','link_resolve','dm_commit_once','stock_count','phone_preflight']);
+  assert.deepEqual(resource.allowed_tools.read_page,['record_insert','record_read','phone_input_focus','link_resolve','dm_commit_once','stock_count','phone_preflight','phone_back']);
   await assert.rejects(invoke('dm_commit_once'),/IPC_CALL_FAILED/);
   await assert.rejects(invoke('phone_tap'),/IPC_CALL_FAILED/);
   await assert.rejects(invoke('phone_input_focus'),/IPC_CALL_FAILED/);
@@ -194,8 +194,9 @@ test('原生 Agent 逐次调用已登记输入与链接能力，设备动作保�
   await invoke('link_resolve');
   await invoke('stock_count');
   await invoke('phone_preflight');
+  await invoke('phone_back');
   await invoke('dm_commit_once');
-  assert.deepEqual(f.calls,['acquire','binding','phone_input_focus','link_resolve','stock_count','phone_preflight','dm_commit_once']);
+  assert.deepEqual(f.calls,['acquire','binding','phone_input_focus','link_resolve','stock_count','phone_preflight','phone_back','dm_commit_once']);
 });
 
 test('同一单的子 Agent 继承工具和原生设备入口',async t=>{

@@ -7,7 +7,7 @@ import {createCapabilityCaller,recordKinds} from './workflow-capabilities.mjs';
 import {serveStandaloneSkillTools} from '../standalone-skill-ipc.mjs';
 
 // These operations have their own leased transport (open_adb or lease_acquire/release).
-const transportOperations=new Set(['phone_release','phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_back','phone_text']);
+const transportOperations=new Set(['phone_release','phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_text']);
 
 const defaults={freezeBinding,loadCapability,acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease,createCapabilityCaller};
 
