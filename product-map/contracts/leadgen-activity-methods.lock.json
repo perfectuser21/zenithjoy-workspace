@@ -197,22 +197,38 @@
         "content_digest": "8d06659db409d89a4eb33209465f715adef297ba2e94aebb26e617da4d0ae799"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "Codex compatibility",
+        "reason": "保留原单、账号、设备、通话与双锁核验，受管返回可调用。",
+        "previous_skill_digest": "390d8f2cd48df01ef80195468861c6d4eb335223541191de3e7d7c68acc72f94",
+        "current_skill_digest": "8d06659db409d89a4eb33209465f715adef297ba2e94aebb26e617da4d0ae799",
+        "contract_digest": "ffe9df8ad16a29e09b8be8aabe7726b040636032561793c9fc6ea517d13d2a2d"
+      }
     },
     "douyin_lead_outreach.send_dm": {
       "activity_version": "6.1.10",
       "contract_digest": "992b2a970926c4885151602066d8ea544e783b3f6ce749b0a8802d1940365496",
-      "method_version": "1.5.4",
+      "method_version": "1.5.5",
       "skill": {
         "name": "douyin-leadgen-activity-104-send-dm",
-        "version": "1.5.4",
+        "version": "1.5.5",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md",
-        "sha256": "fdff9878830e7b1b072b0f3b533e3a8243dba777eaf8e47ce4bac74377db8cd6",
+        "sha256": "7a25b77bf3e364f7c1bd463e4dc5268c9a213341a242b176244f6ed2f3193edb",
         "support_files": [],
-        "content_digest": "3cba98be3aff85f4f0158c0f7ec1425e21abe8e2932bf4a0a1b83903bb95c9f9"
+        "content_digest": "029c43cc21c580f50fc52ccb10200cf1059471c0319c0abe13e685da0013d354"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "Codex compatibility",
+        "reason": "原生观察与逐步导航分工一致，批准原单仅由单次提交消费；方法版本 1.5.5 已核。",
+        "previous_skill_digest": "442dd2e5844772973079b84f9d97dd7848e4d22560b14b618cb511c3e645fc6d",
+        "current_skill_digest": "029c43cc21c580f50fc52ccb10200cf1059471c0319c0abe13e685da0013d354",
+        "contract_digest": "992b2a970926c4885151602066d8ea544e783b3f6ce749b0a8802d1940365496"
+      }
     },
     "douyin_lead_outreach.write_back": {
       "activity_version": "4.1.4",
@@ -242,7 +258,15 @@
         "content_digest": "4de7e0789f4bb4b53fe6eb3087467ed6e93680c45e567517761312989ef9f6ae"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "Codex compatibility",
+        "reason": "受管返回及本人未准备原单释放和独立核锁均保留，已准备、已发和未知状态受保护。",
+        "previous_skill_digest": "e6d5904864f24a3880a8fd3970874d8268228575190c492418435d68a9b9c199",
+        "current_skill_digest": "4de7e0789f4bb4b53fe6eb3087467ed6e93680c45e567517761312989ef9f6ae",
+        "contract_digest": "23febe4fc85ea79aced8c8dddb7c9c2041cca1f055319db0ef4877f73444ad42"
+      }
     }
   },
   "workflows": {
@@ -396,28 +420,28 @@
     "douyin_lead_outreach": {
       "workflow_skill": {
         "name": "douyin-leadgen-104",
-        "version": "0.9.21",
+        "version": "0.9.22",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md",
-        "sha256": "43e568b093d44845c99bd723c5b97fe1abaf6943ef58ad79a5092b388d8a0d76",
+        "sha256": "283c513faa24b4ebf15431f325dbe7af3373745bf3839d36688f74564f7d7d93",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json",
-            "sha256": "02ce67069b82504d970ce0fef54e7fe2b2f0b3d7ad09a726340535259a8a0862"
+            "sha256": "fc9fefd7a09676889990ecd60c5a9dba427c84838e7eb020d14e8aa9dbc93451"
           }
         ],
-        "content_digest": "30c08f6bd4d15be19a2ea03f270abe6ad83b11786de63f5b53f11909d46529a8"
+        "content_digest": "9e44494cb4a39b0057a329add8689b4841ee445e458f9d638912c7382b1ca09c"
       },
       "commander_skill": {
         "name": "wf-douyin_lead_outreach",
-        "version": "0.9.17",
+        "version": "0.9.18",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_lead_outreach/SKILL.md",
-        "sha256": "1c2e0fb65564a7be7d84e5e1d5d6e454d7b7b1da300c4d7ef2d902b108fc4b33",
+        "sha256": "ae787372b4b160728434bbc828e9c6dcf16858c660f46ec7e11208c3932fb4f4",
         "support_files": [],
-        "content_digest": "533d8780e519fbc425de5c7d798b7af8ac30b19a6a4ab19b7271c4f87805c3a7"
+        "content_digest": "0074850d5c2a578b5caff42facb9c2b286c72410e972a077c9851c9eae2979cd"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json",
-        "sha256": "02ce67069b82504d970ce0fef54e7fe2b2f0b3d7ad09a726340535259a8a0862"
+        "sha256": "fc9fefd7a09676889990ecd60c5a9dba427c84838e7eb020d14e8aa9dbc93451"
       },
       "activities": [
         {
@@ -429,7 +453,7 @@
         {
           "activity_ref": "douyin_lead_outreach.send_dm",
           "skill_name": "douyin-leadgen-activity-104-send-dm",
-          "skill_version": "1.5.4",
+          "skill_version": "1.5.5",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md"
         },
         {
