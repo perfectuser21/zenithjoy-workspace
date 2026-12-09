@@ -444,3 +444,13 @@ export const digest=value=>createHash('sha256').update(JSON.stringify(value,cano
   const detached=structuredClone(await runNative());
   await assert.rejects(verify(detached),/handoff_.*unbound/);
 });
+
+test('视觉和原单工具读取与通用工具连接一致的有效工具清单',async()=>{
+  const {activityToolKinds}=await import('../registered-activity/binding.mjs');
+  const slot={capability_kinds:['record_read']};
+  const profile={skill_runtime:{activities:{collect:slot},host_tools:{kinds:['record_read','visual_observe']}}};
+  assert.deepEqual(activityToolKinds(profile,'collect'),['record_read']);
+  profile.workflow_agent={resource_provider:'provider'};
+  assert.deepEqual(activityToolKinds(profile,'collect'),['record_read','visual_observe']);
+  assert.deepEqual(activityToolKinds(profile,'missing'),[]);
+});

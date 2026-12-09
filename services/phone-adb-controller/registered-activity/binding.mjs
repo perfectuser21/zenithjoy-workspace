@@ -102,6 +102,12 @@ function evidenceRoot(cwd) {
   requireBinding(stat.isDirectory() && fs.realpathSync(root)===root && stat.uid===process.getuid() && !(stat.mode&0o077),'evidence_directory');
 }
 
+export function activityToolKinds(profile,key){
+  const runtime=profile.skill_runtime;
+  if(!Object.hasOwn(runtime.activities,key))return [];
+  return profile.workflow_agent?.resource_provider?runtime.host_tools.kinds:runtime.activities[key].capability_kinds;
+}
+
 export function freezeBinding({profile,run,environment}) {
   const registration=profile.registered_activity,prefix=registration.binding_env_prefix;
   requireBinding(typeof prefix==='string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(prefix),'resource_environment');
@@ -117,7 +123,7 @@ export function freezeBinding({profile,run,environment}) {
   const shared=Boolean(profile.workflow_agent?.resource_provider);
   const registeredFacts=actorFactKinds.filter(kind=>Object.hasOwn(registration.capabilities,kind));
   const grants=Object.fromEntries(Object.entries(profile.skill_runtime.activities).map(([key,spec])=>[
-    key,{tools:shared?profile.skill_runtime.host_tools.kinds:spec.capability_kinds,
+    key,{tools:activityToolKinds(profile,key),
       actorFacts:shared?registeredFacts:spec.evidence_kinds.filter(kind=>actorFactKinds.includes(kind)),
       facts:spec.evidence_kinds}]));
   const modules=Object.fromEntries(Object.entries(registration.capabilities).map(([kind,entry])=>[
