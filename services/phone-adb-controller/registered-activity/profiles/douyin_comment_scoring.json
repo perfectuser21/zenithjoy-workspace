@@ -2396,7 +2396,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "804a95bcc660a6dc162d855facc5cbe6a18113c3"
+      "revision": "b232348a9690a897730d9609c57123bc88f3ddd3"
     },
     "skill_runtime": {
       "control_dir": "control",
