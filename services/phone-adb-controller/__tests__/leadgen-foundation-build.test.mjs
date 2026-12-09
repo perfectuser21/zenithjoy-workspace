@@ -38,26 +38,46 @@ test('four archived profiles retain their original frozen Skill revision and sou
   if(id==='103')assert.equal(schema.properties.business.properties.scope.properties.comment_ids.maxItems,1);
  }
 });
-function fixture(){
+function fixture({skillResource=false}={}){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'leadgen-build-')),code=path.join(root,'code'),skills=path.join(root,'skills');
  const git=(r,...args)=>execFileSync('git',['-C',r,...args],{stdio:'pipe'}).toString().trim();
  const put=(r,n,b)=>{fs.mkdirSync(path.dirname(path.join(r,n)),{recursive:true});fs.writeFileSync(path.join(r,n),b);};
  for(const [r,remote]of [[code,'zenithjoy-workspace'],[skills,'zenithjoy-skills']]){fs.mkdirSync(r);git(r,'init','-q');git(r,'config','user.name','Fixture');git(r,'config','user.email','fixture@example.invalid');git(r,'remote','add','origin','https://github.com/perfectuser21/'+remote+'.git');}
  const commit=r=>{git(r,'add','.');git(r,'-c','core.hooksPath=/dev/null','commit','-qm','test: fixture');return git(r,'rev-parse','HEAD');};
- const skill='documented method';put(skills,'distribution/catalog.json',JSON.stringify({version:1,profiles:{zenithjoy:{files:[{path:'services/phone-adb-controller/skills/method/SKILL.md',source:'business-skills/zenithjoy/services/phone-adb-controller/skills/method/SKILL.md',sha256:hash(skill)}]}}}));put(skills,'business-skills/zenithjoy/services/phone-adb-controller/skills/method/SKILL.md',skill);const methodRevision=commit(skills);put(code,'.skills-source.json',JSON.stringify({version:1,repository:'perfectuser21/zenithjoy-skills',revision:methodRevision,profile:'zenithjoy',loader_sha256:'a'.repeat(64)}));
+ const skillPath='services/phone-adb-controller/skills/method/SKILL.md';
+ const resourcePath='services/phone-adb-controller/skills/method/references/activities.json';
+ const resources=Object.fromEntries([[skillPath,'documented method'],...(skillResource?[[resourcePath,'{"activities":[]}']]:[])]);
+ const catalogFiles=Object.entries(resources).map(([file,bytes])=>{
+  const source='business-skills/zenithjoy/'+file;
+  put(skills,source,bytes);
+  return {path:file,source,sha256:hash(bytes)};
+ });
+ put(skills,'distribution/catalog.json',JSON.stringify({version:1,profiles:{zenithjoy:{files:catalogFiles}}}));
+ const methodRevision=commit(skills);put(code,'.skills-source.json',JSON.stringify({version:1,repository:'perfectuser21/zenithjoy-skills',revision:methodRevision,profile:'zenithjoy',loader_sha256:'a'.repeat(64)}));
  const activity={key:'business',version:'1.0.0',budget:{max_duration_s:10,heartbeat_s:1},inputs:[{type:'Input',fields:['id']}],outputs:[{type:'Output',fields:['id']}],preconditions:[{probe:'input',asserts:'input exists'}],postconditions:[{probe:'output',asserts:'output exists'}],side_effects:[{kind:'internal_write',target:'fixture',description:'fixture scope'}],idempotency:{dedupe_key:'id',on_duplicate:'skip'},failure:{empty_ok:[],retryable:[],fatal:[],needs_human:{cases:[]}}};
  const authority=Object.fromEntries(Object.values(WORKFLOWS).map(key=>[key,{activities:[structuredClone(activity)]}]));authority[WORKFLOWS['101']].activities=[{ref:WORKFLOWS['102']+'.business'}];
  for(const [id,key]of Object.entries(WORKFLOWS)){
-  const base={schema_version:1,contract:{workflow:key,activities:[{key:'business',runtime:{phase:'source'},budget:activity.budget}]},profile:{skill_runtime:{activities:{business:{checker:{timeout_ms:10000}}}},leadgen:{workflow:id,method_repository:'perfectuser21/zenithjoy-skills',method_revision:methodRevision},files:{'source.mjs':hash('export {};'),'services/phone-adb-controller/skills/method/SKILL.md':hash(skill)}}};
+  const base={schema_version:1,contract:{workflow:key,activities:[{key:'business',runtime:{phase:'source'},budget:activity.budget}]},profile:{skill_runtime:{activities:{business:{checker:{timeout_ms:10000}}}},leadgen:{workflow:id,method_repository:'perfectuser21/zenithjoy-skills',method_revision:methodRevision},files:{'source.mjs':hash('export {};'),...Object.fromEntries(catalogFiles.map(({path,sha256})=>[path,sha256]))}}};
   put(code,prefix+'/profiles/'+id+'.json',JSON.stringify(projectAgentProfile(base,{documents:authority,workflow:key})));
   put(code,prefix+'/schemas/'+id+'.json','{"type":"object"}');
  }
  put(code,'source.mjs','export {};');const profileRevision=commit(code);put(code,'business.mjs','export const business = true;');
- for(const [id,key]of Object.entries(WORKFLOWS)){const profilePath=prefix+'/profiles/'+id+'.json';put(code,'product-map/contracts/'+key+'.yaml',JSON.stringify({activities:[{...structuredClone(activity),implementation_bindings:[{kind:'code',repo:'perfectuser21/zenithjoy-workspace',revision:'contract',path:'business.mjs'},{kind:'skill',repo:'perfectuser21/zenithjoy-workspace',revision:'contract',path:'services/phone-adb-controller/skills/method/SKILL.md'}]}],runtime:{kind:'commander-foundation-v1',profile_ref:{repo:'perfectuser21/zenithjoy-workspace',path:profilePath,revision:profileRevision,digest:'sha256:'+hash(fs.readFileSync(path.join(code,profilePath)))},timeout_ms:2400000,input_schema:{type:'object'}}}));}
+ for(const [id,key]of Object.entries(WORKFLOWS)){const profilePath=prefix+'/profiles/'+id+'.json';put(code,'product-map/contracts/'+key+'.yaml',JSON.stringify({activities:[{...structuredClone(activity),implementation_bindings:[{kind:'code',repo:'perfectuser21/zenithjoy-workspace',revision:'contract',path:'business.mjs'},{kind:'skill',repo:'perfectuser21/zenithjoy-workspace',revision:'contract',path:skillPath},...(skillResource?[{kind:'skill',repo:'perfectuser21/zenithjoy-workspace',revision:profileRevision,path:resourcePath}]:[])]}],runtime:{kind:'commander-foundation-v1',profile_ref:{repo:'perfectuser21/zenithjoy-workspace',path:profilePath,revision:profileRevision,digest:'sha256:'+hash(fs.readFileSync(path.join(code,profilePath)))},timeout_ms:2400000,input_schema:{type:'object'}}}));}
  const first='product-map/contracts/'+WORKFLOWS['101']+'.yaml',one=JSON.parse(fs.readFileSync(path.join(code,first)));one.activities=[{ref:WORKFLOWS['102']+'.business'}];put(code,first,JSON.stringify(one));
  const revision=commit(code);
- return {root,code,skills,revision,profileRevision,methodRevision,git,put,commit,close:()=>fs.rmSync(root,{recursive:true,force:true})};
+ return {root,code,skills,revision,profileRevision,methodRevision,resourcePath,git,put,commit,close:()=>fs.rmSync(root,{recursive:true,force:true})};
 }
+test('同版本 Skill 资源的 profile 与发布绑定都使用 skill 类型',()=>{
+ const f=fixture({skillResource:true});
+ try{
+  const output=path.join(f.root,'bundle');
+  const bundle=buildFoundationBundle({repoRoot:f.code,skillsRepo:f.skills,outputRoot:output});
+  const matches=bundle.components.filter(component=>component.revision===f.profileRevision&&component.path===f.resourcePath);
+  assert.equal(matches.length,1);
+  assert.equal(matches[0].kind,'skill');
+  assert.equal(fs.readFileSync(path.join(output,bundle.repo,f.profileRevision,f.resourcePath),'utf8'),'{"activities":[]}');
+ }finally{f.close();}
+});
 test('offline bundle fixes actual revisions and verifies all sources before writing',()=>{
  const f=fixture();try{
   const output=path.join(f.root,'bundle'),b=buildFoundationBundle({repoRoot:f.code,skillsRepo:f.skills,outputRoot:output});

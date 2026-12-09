@@ -69,6 +69,32 @@
           "default": "tree_first"
         }
       }
+    },
+    "device_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "device_name",
+        "adb_serial",
+        "adb_port"
+      ],
+      "properties": {
+        "device_name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,160}$"
+        },
+        "adb_serial": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,160}$"
+        },
+        "adb_port": {
+          "type": "integer",
+          "enum": [
+            5037,
+            5045
+          ]
+        }
+      }
     }
   }
 }

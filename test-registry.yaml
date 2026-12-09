@@ -13206,6 +13206,24 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "四条正式 Workflow 的契约、权限及方法映射"
 
+  - id: phone-registered-workflow-agent-method
+    path: services/phone-adb-controller/__tests__/registered-workflow-agent-method.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证主 Agent 仅加载 Workflow Skill 及每项 Activity 的方法文件"
+
+  - id: phone-native-workflow-verifier
+    path: services/phone-adb-controller/__tests__/native-workflow-verifier.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "逐项核对交付回执，并验证重新操作后旧回执失效"
+
   - id: phone-registered-producer-handoff
     path: services/phone-adb-controller/__tests__/registered-producer-handoff.test.mjs
     type: integration

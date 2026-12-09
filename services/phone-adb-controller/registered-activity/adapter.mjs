@@ -51,13 +51,6 @@ function verifyRegistration(profile,run) {
   requireBinding(specs.size===Object.keys(config.activities).length,'activity_set');
   return specs;
 }
-function evidenceRoot(cwd) {
-  const root=path.join(cwd,'registered-evidence');
-  try {fs.mkdirSync(root,{mode:0o700});} catch(error) {if(error.code!=='EEXIST')throw error;}
-  const stat=fs.lstatSync(root);
-  requireBinding(stat.isDirectory() && fs.realpathSync(root)===root && stat.uid===process.getuid() && !(stat.mode&0o077),'evidence_directory');
-}
-
 export async function createRuntime(options) {
   const {profile,run,verifySource,ledger}=options;
   requireBinding(typeof verifySource==='function','kernel_verifier');
@@ -66,7 +59,6 @@ export async function createRuntime(options) {
   const kernelPath=path.join(profile.runtimeRoot,'scripts/commander-workflow/skill-adapter.mjs');
   const kernel=await import(pathToFileURL(kernelPath));
   requireBinding(kernel.registeredActivityProtocol===1,'kernel_protocol_required');
-  evidenceRoot(profile.cwd);
   const proof=freezeBinding({profile,run,environment:options.environment??process.env});
   const activities=new Map(), handoffs=new WeakMap();
   for(const [key,{activity,spec,group}] of specs) {

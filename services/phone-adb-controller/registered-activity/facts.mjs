@@ -2,11 +2,11 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {loadCapability,requireBinding,isRecord} from './binding.mjs';
 
-export async function readFact({cwd,request}) {
+export async function readFact({cwd,request},role='facts') {
   const {identity,context,operation:kind,args,activity_contract:contract}=request;
   const activityKey=contract?.key??identity?.activity;
   requireBinding(isRecord(args),'fact_args');
-  const {handler,binding}=await loadCapability({cwd,identity,activityKey,kind,context,role:'facts'});
+  const {handler,binding}=await loadCapability({cwd,identity,activityKey,kind,context,role});
   const result=await handler({kind,args,binding,activityKey,identity,cwd});
   requireBinding(isRecord(result) && ['available','unavailable'].includes(result.status) &&
     typeof result.source==='string' && result.source.trim() && (result.status!=='available' ||

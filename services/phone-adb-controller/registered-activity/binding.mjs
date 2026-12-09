@@ -13,6 +13,7 @@ export function safeEntry(entry) {
   return typeof entry==='string' && !path.isAbsolute(entry) && !entry.includes('\\') &&
     entry.split('/').every(part=>/^[a-zA-Z0-9_.-]+$/.test(part) && !['.','..'].includes(part));
 }
+export const actorFactKinds=Object.freeze(['run.identity','brain.task','run.progress','phone_lease','brain.device_lock']);
 const bindingName='registered-activity-binding.json';
 export function privateFile(file) {
   if (typeof file!=='string' || !path.isAbsolute(file) || fs.realpathSync(file)!==file) throw Error('BUSINESS_CREDENTIAL_PATH');
@@ -94,6 +95,19 @@ function identityEvidence(cwd,runId,fields,resource) {
   publish(file,exposed);
   return {resource_identity_ref:path.relative(cwd,file)};
 }
+function evidenceRoot(cwd) {
+  const root=path.join(cwd,'registered-evidence');
+  try {fs.mkdirSync(root,{mode:0o700});} catch(error) {if(error.code!=='EEXIST')throw error;}
+  const stat=fs.lstatSync(root);
+  requireBinding(stat.isDirectory() && fs.realpathSync(root)===root && stat.uid===process.getuid() && !(stat.mode&0o077),'evidence_directory');
+}
+
+export function activityToolKinds(profile,key){
+  const runtime=profile.skill_runtime;
+  if(!Object.hasOwn(runtime.activities,key))return [];
+  return profile.workflow_agent?.resource_provider?runtime.host_tools.kinds:runtime.activities[key].capability_kinds;
+}
+
 export function freezeBinding({profile,run,environment}) {
   const registration=profile.registered_activity,prefix=registration.binding_env_prefix;
   requireBinding(typeof prefix==='string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(prefix),'resource_environment');
@@ -105,8 +119,13 @@ export function freezeBinding({profile,run,environment}) {
   requireBinding(typeof authority.machine_id==='string' && authority.machine_id && typeof authority.resource_scope==='string' &&
     /^[a-f0-9]{64}$/.test(authority.sha256),'resource_authority');
   const resource=resolveResource(authority);
+  evidenceRoot(profile.cwd);
+  const shared=Boolean(profile.workflow_agent?.resource_provider);
+  const registeredFacts=actorFactKinds.filter(kind=>Object.hasOwn(registration.capabilities,kind));
   const grants=Object.fromEntries(Object.entries(profile.skill_runtime.activities).map(([key,spec])=>[
-    key,{tools:spec.capability_kinds,facts:spec.evidence_kinds}]));
+    key,{tools:activityToolKinds(profile,key),
+      actorFacts:shared?registeredFacts:spec.evidence_kinds.filter(kind=>actorFactKinds.includes(kind)),
+      facts:spec.evidence_kinds}]));
   const modules=Object.fromEntries(Object.entries(registration.capabilities).map(([kind,entry])=>[
     kind,{entry,sha256:profile.files[entry]}]));
   const binding={task_id:run.task_id,run_id:run.run_id,workflow:run.contract.workflow,
@@ -122,7 +141,8 @@ export async function loadCapability({cwd,identity,activityKey,kind,context,role
   const {authority,binding,grants,modules}=JSON.parse(bytes);
   requireBinding(identity?.task_id===binding.task_id && identity.run_id===binding.run_id &&
     path.basename(path.dirname(cwd))===binding.run_id,'request_identity');
-  const originatingActivity=role==='facts'?identity.activity:identity.activity_key;
+  const factRead=role==='facts'||role==='actorFacts';
+  const originatingActivity=factRead?identity.activity:identity.activity_key;
   requireBinding(originatingActivity===activityKey,'activity_identity');
   requireBinding(Object.hasOwn(grants,activityKey) && grants[activityKey][role].includes(kind) &&
     Object.hasOwn(modules,kind),'capability_grant');
@@ -131,7 +151,7 @@ export async function loadCapability({cwd,identity,activityKey,kind,context,role
     digest(fs.readFileSync(file))===sha256,'capability_source_drift');
   const resource=resolveResource(authority);
   const provider=await import(pathToFileURL(file));
-  const handler=role==='facts'?provider.readFact:provider.invokeCapability;
+  const handler=factRead?provider.readFact:provider.invokeCapability;
   requireBinding(typeof handler==='function','capability_handler');
   return {handler,binding:{...binding,resource,registered_binding_sha256:digest(bytes),host_config_sha256:authority.sha256,binding_key:authority.binding_key,resource_scope:authority.resource_scope,machine_id:authority.machine_id}};
 }

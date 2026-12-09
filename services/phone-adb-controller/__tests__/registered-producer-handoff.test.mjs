@@ -25,6 +25,36 @@ function fixture(){
 test('跨设备的101交付可用上游任务和指定视频核对，无需宿主登记该次run',()=>{
  const f=fixture();assert.deepEqual(verifyProducerHandoff(f),{videoId:video,origin:source,originId:source,metricsDigest:hash,evidenceDigest:hash});
 });
+test('无头 101 自报交件即使与入库行匹配也须独立验收',()=>{
+ const f=fixture();
+ const result=f.task.result;
+ const [old]=result.foundation_result.receipts;
+ result.foundation_runner.execution_mode='native-parent';
+ result.foundation_runner.run.contract.activities=[{key:'collect_videos'}];
+ result.foundation_result={task_id:task,run_id:source,status:'agent_exited',
+  agent_process:{exit_code:0,transcript_path:'/fixture/native.jsonl'},
+  workflow_result:{task_id:task,run_id:source,status:'completed',summary:'已读回',
+   evidence:[{ref:'record:'+video}],deliveries:[{activity_key:'collect_videos',outputs:old.outputs}]}};
+ result.foundation_reconciliation.result_sha256=digest(result.foundation_result);
+ assert.throws(()=>verifyProducerHandoff(f),/HANDOFF_RECONCILIATION/);
+});
+test('独立核验绑定本次定义、验收器与完整交件后可消费原生 101 的同一行业务产物',()=>{
+ const f=fixture(), ledger=f.task.result, job=ledger.foundation_runner;
+ const outputs=ledger.foundation_result.receipts[0].outputs;
+ job.execution_mode='native-parent';
+ job.result_verifier_sha256='d'.repeat(64);
+ job.run.contract.activities=[{key:'collect_videos'}];
+ const receipt={task_id:task,run_id:source,status:'completed',summary:'完成',evidence:[{ref:'record:'+video}],
+  deliveries:[{activity_key:'collect_videos',outputs}]};
+ const checked={verifier_sha256:job.result_verifier_sha256,definition_sha256:hash,result_sha256:digest(receipt),evidence:[{ref:'verified:'+video}]};
+ const result=ledger.foundation_result={status:'agent_exited',task_id:task,run_id:source,agent_process:{exit_code:0,transcript_path:'native.jsonl'},
+  workflow_result:receipt,workflow_verification:checked};
+ const read=()=>{ledger.foundation_reconciliation.result_sha256=digest(result);return verifyProducerHandoff(f);};
+ assert.equal(read().videoId,video);
+ for(const patch of [{result_sha256:hash},{definition_sha256:'e'.repeat(64)},{verifier_sha256:'f'.repeat(64)},{evidence:[]}]){
+  result.workflow_verification={...checked,...patch};assert.throws(read,/HANDOFF_RECONCILIATION/);
+ }
+});
 test('只接受本公司、真实入库、原101收集验收以及指定视频的同一组原件',()=>{
  const changes=[
   f=>f.task.status='in_progress',f=>f.task.result.foundation_reconciliation.dbos_status='ERROR',
@@ -240,7 +270,7 @@ test('102 qualification and collection read the persisted title for the exact ve
  for(const key of ['dedup','cleanup'])assert.ok(!binding.record_stores[key].policy.read_only_fields.includes('title'));
 });
 
-test('103 intake reads a 102 comment only after the source collection was independently accepted', async () => {
+for(const native of [false,true])test('103 评分读取已验收的 102 原评论（原生='+native+'）', async () => {
  const {readFileSync}=await import('node:fs');
  const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');
  const profile=JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_comment_scoring.json',import.meta.url)));
@@ -264,7 +294,15 @@ test('103 intake reads a 102 comment only after the source collection was indepe
  result.receipts[0].activities[0].key='collection';
  const {comment_body,...published}=row;
  result.receipts[0].outputs={Comment:[{...published,body:comment_body}]};
- reconciliation.result_sha256=digest(result);
+ if(native){
+  f.task.result.foundation_runner.execution_mode='native-parent';
+  run.contract.activities=[{key:'collection'}];
+  f.task.result.foundation_result={task_id:task,run_id:source,status:'agent_exited',
+   agent_process:{exit_code:0,transcript_path:'/fixture/native.jsonl'},
+   workflow_result:{task_id:task,run_id:source,status:'completed',summary:'已读回',
+    evidence:[{ref:'record:'+id}],deliveries:[{activity_key:'collection',outputs:result.receipts[0].outputs}]}};
+ }
+ reconciliation.result_sha256=digest(f.task.result.foundation_result);
  const related={transcript:'原视频转写',title:'原视频'};
  let writeCount=0;
  const db={end:async()=>{},async query(sql,params){
@@ -284,6 +322,11 @@ test('103 intake reads a 102 comment only after the source collection was indepe
   }});
  const req={kind:'record_read',activityKey:'scoring',binding,args:[JSON.stringify({id})],actionName:'write_score',
   identity:{task_id:binding.task_id,run_id:binding.run_id,activity_key:'scoring',action_id:'abc'}};
+ if(native){
+  await assert.rejects(intake(req),/HANDOFF_RECONCILIATION/);
+  assert.equal(writeCount,0);
+  return;
+ }
  assert.deepEqual(await intake(req),{row,related});
  const expected=Object.fromEntries(binding.record_stores.scoring.policy.update.expected.map(field=>[field,row[field]]));
  const submit={key:{id},expected,changes:{relevance:'不相关',intent_grade:'A',judgment_reason:'样例',
@@ -298,6 +341,6 @@ test('103 intake reads a 102 comment only after the source collection was indepe
  assert.equal(score.row.judgment_config.policy_snapshot_sha256,'e'.repeat(64));
  assert.match(score.row.judgment_config.score_sha256,/^[a-f0-9]{64}$/);
  result.receipts[0].activities[0].validator_verdict.verdict='fail';
- reconciliation.result_sha256=digest(result);
+ reconciliation.result_sha256=digest(f.task.result.foundation_result);
  await assert.rejects(intake(req),/HANDOFF_COLLECT/);
 });

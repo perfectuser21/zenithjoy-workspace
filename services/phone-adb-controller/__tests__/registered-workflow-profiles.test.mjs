@@ -62,6 +62,9 @@ test('四条工作流的授权把逐步观察和实际动作交给 Activity Agen
       assert.ok(processing.includes(tool), `102 ${activity} 缺少 ${tool}`);
     }
   }
+  const {profile: processingProfile} = JSON.parse(read(documents.douyin_video_processing.runtime.profile_ref.path));
+  assert.equal(processingProfile.skill_runtime.activities.dedup.native_adb.access, 'control',
+    '102 判重需要单步进入同一视频的作者主页并返回');
   for (const activity of ['scoring', 'mark_leads']) {
     assert.ok(tools('douyin_comment_scoring', activity).every(tool => !tool.startsWith('phone_')),
       `103 ${activity} 不使用手机`);
@@ -238,17 +241,18 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
     'services/phone-adb-controller/registered-activity/company-tools.mjs');
   assert.equal(binding.resource.context.company_id, context.company_id);
   assert.equal(binding.resource.context.tenant_id, context.tenant_id);
-  await assert.rejects(loadCapability(probe('collection')), /capability_grant/);
+  assert.equal((await loadCapability(probe('collection'))).binding.resource.context.company_id, context.company_id);
+  await assert.rejects(loadCapability(probe('collection','unknown_tool')), /capability_grant/);
   await assert.rejects(loadCapability({...probe('dedup'), activityKey:'collection'}), /activity_identity/);
   const linkResolver = await loadCapability(probe('dedup', 'link_resolve'));
   assert.equal(typeof linkResolver.handler, 'function');
   assert.deepEqual(linkResolver.binding.link_policies, profile.registered_activity.link_policies);
-  await assert.rejects(loadCapability(probe('cleanup', 'link_resolve')), /capability_grant/);
+  assert.equal((await loadCapability(probe('cleanup','link_resolve'))).handler,linkResolver.handler);
   for (const kind of ['phone_close_app','phone_return_safe_desktop']) {
     const cleanup = await loadCapability(probe('cleanup', kind));
     assert.equal(typeof cleanup.handler, 'function');
     for (const step of ['preflight','dedup','qualification','collection']) {
-      await assert.rejects(loadCapability(probe(step, kind)), /capability_grant/);
+      assert.equal((await loadCapability(probe(step, kind))).handler,cleanup.handler);
     }
     for (const name of names.filter(name => name !== workflow)) {
       const other = JSON.parse(read(documents[name].runtime.profile_ref.path)).profile;
@@ -350,17 +354,18 @@ test('102 判重按冻结 VID 和业务线认领，只交接持久行的关键�
   assert.doesNotMatch(dedup.preconditions.join(' '), /source_run:null|producer_descriptor/);
 });
 
-test('102 判重使用 101 同一通用短链解析器，从真实跳转验 VID', async () => {
+test('102 判重和资格判定复用同一通用短链解析器核对 VID', async () => {
   const workflow = 'douyin_video_processing';
   const {profile} = JSON.parse(read(documents[workflow].runtime.profile_ref.path));
   const {profile: discovery} = JSON.parse(read(documents.douyin_video_discovery.runtime.profile_ref.path));
   const registration = profile.registered_activity;
   const expectedPolicy = discovery.registered_activity.link_policies.collect_videos;
   assert.deepEqual(registration.link_policies?.dedup, expectedPolicy);
-  assert.deepEqual(Object.keys(registration.link_policies), ['dedup']);
+  assert.deepEqual(registration.link_policies?.qualification, expectedPolicy);
+  assert.deepEqual(Object.keys(registration.link_policies).sort(), ['dedup', 'qualification']);
   assert.equal(registration.capabilities.link_resolve, discovery.registered_activity.capabilities.link_resolve);
   for (const [activity, spec] of Object.entries(profile.skill_runtime.activities)) {
-    assert.equal(spec.capability_kinds.includes('link_resolve'), activity === 'dedup', activity);
+    assert.equal(spec.capability_kinds.includes('link_resolve'), ['dedup', 'qualification'].includes(activity), activity);
   }
   const short = 'https://v.douyin.com/SelfCopiedVideo/';
   const videoId = '7710000000000000001';
@@ -377,13 +382,14 @@ test('102 判重使用 101 同一通用短链解析器，从真实跳转验 VID'
   const request = {kind:'link_resolve', activityKey:'dedup', binding, args:[short]};
   assert.deepEqual(await invoke(request), {input_url:short,resolved_url:resolved,hops:[resolved]});
   assert.deepEqual(requests, [short]);
-  await assert.rejects(invoke({...request, activityKey:'qualification'}), /link_grant/);
+  assert.deepEqual(await invoke({...request, activityKey:'qualification'}), {input_url:short,resolved_url:resolved,hops:[resolved]});
+  assert.equal((await invoke({...request,activityKey:'collection'})).resolved_url, resolved);
   await assert.rejects(invoke({...request, args:[short,'fabricated']}), /link_scope/);
   await assert.rejects(invoke({...request, args:['https://example.com/irrelevant/']}), /link_host/);
-  assert.deepEqual(requests, [short]);
+  assert.deepEqual(requests, [short,short,short]);
   destination = 'https://example.com/share/video/' + videoId;
   await assert.rejects(invoke(request), /link_host/);
-  assert.deepEqual(requests, [short,short]);
+  assert.deepEqual(requests, [short,short,short,short]);
 });
 
 test('102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
@@ -462,3 +468,14 @@ for (const [index, name] of names.entries()) {
     if (index === 2) assert.ok(!profile.skill_runtime.host_tools.kinds.includes('phone'));
   });
 }
+
+test('四条正式入口都冻结公共 Agent 工具，包括本 workflow 没有逐项声明的工具', async () => {
+  const {capabilityKinds} = await import('../registered-activity/workflow-capabilities.mjs');
+  for (const name of names) {
+    const {profile} = JSON.parse(read(documents[name].runtime.profile_ref.path));
+    for (const kind of capabilityKinds) {
+      assert.ok(profile.skill_runtime.host_tools.kinds.includes(kind), name+' '+kind);
+      assert.ok(profile.files[profile.registered_activity.capabilities[kind]], kind);
+    }
+  }
+});

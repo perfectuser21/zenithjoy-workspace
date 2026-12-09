@@ -1,3 +1,5 @@
+import {actorFactKinds} from './binding.mjs';
+import {capabilityKinds} from './workflow-capabilities.mjs';
 import {nativeControlKinds, nativeObservationKinds} from './native-adb.mjs';
 // Compile the registered contract into the immutable document consumed by Foundation.
 import {createHash} from 'node:crypto';
@@ -5,6 +7,8 @@ import {generateAcceptance, verifyAcceptance} from '../leadgen-foundation/contra
 
 const prefix = 'services/phone-adb-controller/registered-activity/';
 export const registeredAdapter = prefix + 'adapter.mjs';
+export const registeredWorkflowResources = prefix + 'workflow-resources.mjs';
+const resourceClient = 'services/phone-adb-controller/standalone-skill-ipc.mjs';
 export const registeredProfilePath = workflow => prefix + 'profiles/' + workflow + '.json';
 const canonical = value => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
@@ -12,6 +16,14 @@ const requireValue = (value, reason) => { if (!value) throw Error('REGISTERED_PR
 const same = (a, b) => canonical(a) === canonical(b);
 const list = value => Array.isArray(value) && value.every(s => typeof s === 'string' && s.length) && new Set(value).size === value.length;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+
+export function sharedWorkflowTools(registration) {
+  return registration.workflow_agent?.resource_provider === registeredWorkflowResources ? [...capabilityKinds] : [];
+}
+
+export function sharedWorkflowFacts(registration) {
+  return registration.workflow_agent?.resource_provider === registeredWorkflowResources ? actorFactKinds : [];
+}
 
 function resolveSlot(documents, workflow, slot) {
   const key = slot.key ?? slot.ref?.split('.')[1];
@@ -56,11 +68,39 @@ function optionalNativeAdb(config, tools) {
   return {entry:prefix+'native-adb.mjs',access};
 }
 
+export function workflowResultVerifier(workflowAgent) {
+  const verifier=workflowAgent?.result_verifier;
+  requireValue(verifier===undefined || typeof verifier==='string' &&
+    /^services\/phone-adb-controller\/registered-activity\/[a-z][a-z0-9-]*\.mjs$/.test(verifier), 'WORKFLOW_AGENT_VERIFIER');
+  return verifier;
+}
+
+function workflowAgentFiles(workflowAgent) {
+  if (workflowAgent === undefined) return null;
+  requireValue(workflowAgent !== null && Object.getPrototypeOf(workflowAgent) === Object.prototype &&
+    Object.keys(workflowAgent).every(key => ['workflow_skill','support_files','resource_provider','result_verifier'].includes(key)) &&
+    typeof workflowAgent.workflow_skill === 'string' &&
+    /^services\/phone-adb-controller\/skills\/[a-z0-9][a-z0-9-]*\/SKILL\.md$/.test(workflowAgent.workflow_skill),
+    'WORKFLOW_AGENT_METHOD');
+  const skill = workflowAgent.workflow_skill;
+  const root = skill.slice(0, -'SKILL.md'.length);
+  const support = workflowAgent.support_files ?? [];
+  requireValue(list(support) && support.every(path => path.startsWith(root) &&
+    /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:md|json)$/.test(path.slice(root.length)) &&
+    path !== skill), 'WORKFLOW_AGENT_SUPPORT');
+  const provider = workflowAgent.resource_provider;
+  requireValue(provider === undefined || provider === registeredWorkflowResources, 'WORKFLOW_AGENT_RESOURCES');
+  const verifier=workflowResultVerifier(workflowAgent);
+  return {paths: [skill, ...support, ...(provider ? [provider, resourceClient] : []), ...(verifier ? [verifier] : [])]};
+}
+
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
   const definition = documents[workflow];
   const registration = definition.implementation.foundation_registration;
+  const workflowMethod = workflowAgentFiles(registration.workflow_agent);
   const checkerProvider = {command: '@node', entry: prefix + 'facts.mjs', timeout_ms: 120000};
-  const required = new Set(), methods = new Set(), contractActivities = [], activities = {};
+  const shared = sharedWorkflowTools(registration);
+  const required = new Set([...shared,...sharedWorkflowFacts(registration)]), methods = new Set(), contractActivities = [], activities = {};
   for (const [index, slot] of definition.activities.entries()) {
     const {source, acceptance, key, skill} = resolveSlot(documents, workflow, slot);
     const config = registration.activities[key];
@@ -103,13 +143,15 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   }
   const modules = Object.fromEntries([...required].sort().map(kind => [kind, capabilities[kind].entry]));
   const paths = new Set([...runtimeFiles, ...methods]);
+  for (const file of workflowMethod?.paths ?? []) paths.add(file);
   for (const kind of required) {
     paths.add(capabilities[kind].entry);
     for (const file of capabilities[kind].files ?? []) paths.add(file);
   }
   const files = Object.fromEntries([...paths].sort().map(path => [path, digest(read(path))]));
-  const kinds = [...new Set(Object.values(activities).flatMap(activity => activity.capability_kinds))].sort();
+  const kinds = [...new Set([...shared, ...Object.values(activities).flatMap(activity => activity.capability_kinds)])].sort();
   const profile = {adapter: registeredAdapter, commander: {provider: 'codex', model: registration.model},
+    ...(workflowMethod ? {workflow_agent: structuredClone(registration.workflow_agent)} : {}),
     registered_activity: {resource_scope: registration.resource_scope, binding_env_prefix: registration.binding_env_prefix, capabilities: modules,
       ...(registration.link_policies ? {link_policies: registration.link_policies} : {}),
       ...(registration.record_stores ? {record_stores: registration.record_stores} : {}),
@@ -127,6 +169,11 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
   requireValue(document.schema_version === 1 && contract.workflow === workflow && profile.adapter === registeredAdapter &&
     profile.files[profile.adapter] && !profile.leadgen, 'ENTRY');
   const registration = source.implementation.foundation_registration;
+  const workflowMethod = workflowAgentFiles(registration.workflow_agent);
+  requireValue(same(profile.workflow_agent, registration.workflow_agent) &&
+    (!workflowMethod || workflowMethod.paths.every(file =>
+      Object.hasOwn(profile.files, file) && /^[a-f0-9]{64}$/.test(profile.files[file]))),
+    'WORKFLOW_AGENT_BINDING');
   requireValue(same(profile.registered_activity.task_field_grants ?? {},registration.task_field_grants ?? {}), 'TASK_FIELD_GRANTS');
   requireValue(profile.registered_activity.resource_scope === registration.resource_scope &&
     profile.registered_activity.binding_env_prefix === registration.binding_env_prefix &&
@@ -137,7 +184,8 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
   requireValue(same(profile.registered_activity.record_stores, registration.record_stores), 'RECORD_STORES');
   verifyRecordStoreGrants(profile.registered_activity.record_stores, runtime.activities);
   requireValue(same(profile.registered_activity.link_policies, registration.link_policies), 'LINK_POLICIES');
-  const granted = new Set(Object.values(runtime.activities).flatMap(spec => [...spec.capability_kinds, ...spec.evidence_kinds]));
+  const shared = sharedWorkflowTools(registration);
+  const granted = new Set([...shared,...sharedWorkflowFacts(registration),...Object.values(runtime.activities).flatMap(spec => [...spec.capability_kinds, ...spec.evidence_kinds])]);
   requireValue(same([...granted].sort(), Object.keys(profile.registered_activity.capabilities).sort()), 'MODULE_SCOPE');
   requireValue(runtime.tool_isolation === 'registered_only', 'ISOLATION');
   for (const file of [runtime.tools, runtime.host_tools.entry, ...Object.values(profile.registered_activity.capabilities)]) {
@@ -158,6 +206,6 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
       same(spec.handoff_keys, [...new Set(activity.inputs.map(input => input.type))]) && profile.files[spec.checker.evidence.provider.entry], 'SCOPE');
     requireValue([...spec.capability_kinds, ...spec.evidence_kinds].every(k => Object.hasOwn(profile.registered_activity.capabilities, k)), 'CAPABILITY');
   }
-  requireValue(same([...new Set(Object.values(runtime.activities).flatMap(a => a.capability_kinds))].sort(), runtime.host_tools.kinds), 'HOST_KINDS');
+  requireValue(same([...new Set([...shared,...Object.values(runtime.activities).flatMap(a => a.capability_kinds)])].sort(), runtime.host_tools.kinds), 'HOST_KINDS');
   return true;
 }

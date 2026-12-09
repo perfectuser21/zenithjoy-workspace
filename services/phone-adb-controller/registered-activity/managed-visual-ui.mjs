@@ -1,3 +1,4 @@
+import {activityToolKinds} from './binding.mjs';
 // 私信工具的像素证据适配器。独立读图者只看原图，永远收不到订单、预期正文或账号。
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -82,11 +83,12 @@ export async function admitVisualClaim(binding,observation,activityKey){
  need(manifest.run.task_id===binding.task_id&&manifest.run.run_id===binding.run_id&&manifest.profile?.runtimeRoot,'MANIFEST');
  const kernel=await import(pathToFileURL(path.join(manifest.profile.runtimeRoot,'scripts/commander-workflow/host.mjs')));
  const loaded=kernel.loadCommanderManifest(manifestPath),activity=loaded.profile.skill_runtime.activities[name(activityKey)];
+ const tools=activityToolKinds(loaded.profile,activityKey);
  need(loaded.revision===row.verifier.runtime_revision&&activity.checker.mode==='agent'&&
-  ['visual_observe','phone_screenshot','order_claim','order_prepare'].every(k=>activity.capability_kinds.includes(k)) &&
-  (activity.capability_kinds.includes('outward_send_once') ||
-    ['dm_phone_step','dm_commit_once'].every(k=>activity.capability_kinds.includes(k)) ||
-    ['phone_guarded_navigate','phone_guarded_send'].every(k=>activity.capability_kinds.includes(k))),'CAPABILITY');
+  ['visual_observe','phone_screenshot','order_claim','order_prepare'].every(k=>tools.includes(k)) &&
+  (tools.includes('outward_send_once') ||
+    ['dm_phone_step','dm_commit_once'].every(k=>tools.includes(k)) ||
+    ['phone_guarded_navigate','phone_guarded_send'].every(k=>tools.includes(k))),'CAPABILITY');
  const {withPhoneSession}=await import('../registered-phone-tools.mjs');
  await withPhoneSession(binding,async host=>{
   need(await host.controller(['visual-input-available'])==='visual_input=available','INPUT_UNAVAILABLE');

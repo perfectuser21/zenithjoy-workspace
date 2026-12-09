@@ -13,9 +13,13 @@ export async function bindActivityAdb({cwd, identity, context, access}, deps={
   const request={cwd,identity,activityKey:identity.activity_key,context,role:'tools'};
   const kinds=access==='control'?nativeControlKinds:nativeObservationKinds;
   const resolved=await Promise.all(kinds.map(kind=>deps.loadCapability({...request,kind})));
+  const paste=access==='control'?await deps.loadCapability({...request,kind:'phone_paste'}).catch(error=>{
+    if(error.message==='registered_activity_capability_grant')return null;
+    throw error;
+  }):null;
   const {binding}=resolved[0];
   const c=binding.resource.context;
-  need(resolved.every(({binding:other})=>binding.task_id===other.task_id&&binding.run_id===other.run_id
+  need([...resolved,...(paste?[paste]:[])].every(({binding:other})=>binding.task_id===other.task_id&&binding.run_id===other.run_id
     &&c.serial===other.resource.context.serial&&c.adb_serial===other.resource.context.adb_serial),'NATIVE_ADB_SCOPE');
   const config=deps.readLocalFile(c.adb_host_config,65536);
   need(digest(config)===c.adb_host_config_sha256,'NATIVE_ADB_HOST_HASH');
@@ -29,9 +33,10 @@ export async function bindActivityAdb({cwd, identity, context, access}, deps={
     serial:c.adb_serial,
     port:Number(local[1]),
     withOperation:callback=>deps.serializePhone(binding,callback),
-    ...(access==='control'?{recordControl(event){
+    ...(access==='control'?{allowPaste:Boolean(paste),recordControl(event){
       const [,operation,...args]=event.operation.split(' ');
-      const kind={tap:'phone_tap',swipe:'phone_swipe',keyevent:'phone_back'}[operation];
+      const isPaste=operation==='keyevent'&&['279','KEYCODE_PASTE'].includes(args[0]);
+      const kind=isPaste?(paste&&'phone_paste'):{tap:'phone_tap',swipe:'phone_swipe',keyevent:'phone_back'}[operation];
       need(kind,'NATIVE_ADB_ACTION');
       const stage=event.state==='attempted'?'started':event.exit_code===0?'completed':'failed';
       deps.recordPhoneEvent({binding,activityKey:identity.activity_key,actionName:event.actionName,kind,args:operation==='keyevent'?[]:args,stage});

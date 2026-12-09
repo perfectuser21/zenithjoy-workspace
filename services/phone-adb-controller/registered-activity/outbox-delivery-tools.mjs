@@ -30,10 +30,16 @@ function externalOrder(api, markerField, recipientField, recipient) {
   };
 }
 
+function deliveryConfig(binding) {
+  const configs = Object.values(binding.record_stores ?? {}).flatMap(store =>
+    store.delivery === undefined ? [] : [store.delivery]);
+  requireBinding(isRecord(configs[0]) && configs.every(config => isDeepStrictEqual(config, configs[0])), 'delivery_grant');
+  return configs[0];
+}
+
 export function createOutboxDeliveryTool(deps = {}) {
-  return createDataProvider(['outbox_fields','outbox_deliver'], async ({pool,c,binding,activityKey,input,kind}, supplied) => {
-    const config = binding.record_stores?.[activityKey]?.delivery;
-    requireBinding(isRecord(config), 'delivery_grant');
+  return createDataProvider(['outbox_fields','outbox_deliver'], async ({pool,c,binding,input,kind}, supplied) => {
+    const config = deliveryConfig(binding);
     const permitted = new Set([...config.allowed_fields, ...Object.keys(config.bound_fields), ...Object.keys(config.fixed_fields)]);
     if (kind === 'outbox_fields') {
       requireBinding(Object.keys(input).length === 0, 'delivery_fields');
@@ -79,9 +85,9 @@ export function createOutboxDeliveryTool(deps = {}) {
 
 export async function readFact(request) {
   return withFactPool(request,'dispatch.receipt',async pool=>{
-    const {binding,activityKey,args}=request,c=binding.resource.context;
-    const config=binding.record_stores?.[activityKey]?.delivery;
-    requireBinding(isRecord(config) && isRecord(args) && Object.keys(args).length===0,'delivery_grant');
+    const {binding,args}=request,c=binding.resource.context;
+    const config=deliveryConfig(binding);
+    requireBinding(isRecord(args) && Object.keys(args).length===0,'delivery_grant');
     const key=Object.fromEntries(Object.entries(config.key).map(([field,path])=>[field,get(binding,path)]));
     requireBinding(Object.values(key).every(value=>typeof value==='string'&&value.length>0),'delivery_key');
     const store=createScopedRecordStore(pool,config.policy,{...c,run_id:binding.run_id});

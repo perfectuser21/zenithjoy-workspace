@@ -164,6 +164,12 @@ test('固定Workflow索引验收逐Activity正文及支持文件，不把目录�
  for(const [key,n]of Object.entries({douyin_video_discovery:101,douyin_video_processing:102,douyin_comment_scoring:103,douyin_lead_outreach:104})){
   const d=skillAcceptanceDefinition(key,read);assert.equal(d.workflow_key,key);assert.ok(d.checks.length>0);
   assert.equal(d.skill.activities.length,n===101?3:n===102?5:n===103?2:4);assert.ok(d.skill.activities.every(a=>a.sha256.length===64&&d.checks.some(c=>c.section===a.activity_ref+'/现场执行')));assert.ok(d.checks.some(c=>c.section.endsWith('/成功条件')));
+  const foundation=read(d.skill.path).toString().match(/^## 通用底座 1\.0\n([\s\S]*?)(?=^## )/m)[1];
+  assert.deepEqual(d.checks.filter(c=>c.section==='Workflow/通用底座 1.0').map(c=>c.text),foundation.trim().split(/\n\s*\n/).map(s=>s.trim()));
+  for(const activity of d.skill.activities){
+   const direct=read(activity.path).toString().match(/^## 通用底座 1\.0 直连设备\n([\s\S]*?)(?=^## )/m);
+   if(direct)assert.deepEqual(d.checks.filter(c=>c.section===activity.activity_ref+'/通用底座 1.0 直连设备').map(c=>c.text),direct[1].trim().split(/\n\s*\n/).map(s=>s.trim()));
+  }
   if(n!==104){const raw=read(`services/phone-adb-controller/skills/douyin-leadgen-${n}/SKILL.md`).toString().match(/^## 工作流之间的异步交接\n([\s\S]*?)(?=^## )/m)[1];assert.deepEqual(d.checks.filter(c=>c.section==='Workflow/工作流之间的异步交接').map(c=>c.text),raw.trim().split(/\n\s*\n/).map(s=>s.trim()),'异步放行原文逐段完整保留');}
  }
 });

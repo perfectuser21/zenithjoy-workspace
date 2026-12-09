@@ -1,3 +1,4 @@
+import {activityToolKinds} from './binding.mjs';
 import fs from 'node:fs';
 import {visualDmDescriptions} from './visual-dm-fields.mjs';
 import path from 'node:path';
@@ -43,7 +44,7 @@ export async function verifyVisualFields({binding,callerIdentity,activityKey,ima
   const loaded=loadCommanderManifest(manifestPath);
   need(loaded.revision===manifest.run.runtime_revision,'KERNEL_REVISION');
   const {profile}=loaded,config=profile.skill_runtime,activity=config.activities[activityKey];
-  need(profile.cwd===path.join(binding.run_directory,'bundle')&&activity?.checker?.mode==='agent'&&activity.capability_kinds.includes('visual_observe'),'ACTIVITY');
+  need(profile.cwd===path.join(binding.run_directory,'bundle')&&activity?.checker?.mode==='agent'&&activityToolKinds(profile,activityKey).includes('visual_observe'),'ACTIVITY');
   const control=path.resolve(profile.cwd,config.control_dir);
   need(control.startsWith(profile.cwd+path.sep)&&callerIdentity?.activity_key===activityKey&&
     /^[a-f0-9]{64}$/.test(callerIdentity.action_id??''),'CALLER');

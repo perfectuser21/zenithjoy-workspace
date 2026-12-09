@@ -22,7 +22,8 @@ function indexedAcceptance(key,path,bytes,text,readFile){
   for(const block of blocks)checks.push({id:digest(section+'\n'+block),section,text:block});
  };
  const contractSections=raw=>/^## 合同、执行提案与独立验收$/m.test(raw)?['合同、执行提案与独立验收']:[];
- for(const [,name,body]of parseSections(text,[...contractSections(text),'活动组织','输入与交接',...(/^## 工作流之间的异步交接$/m.test(text)?['工作流之间的异步交接']:[]),'实现与状态',contractSections(text).length?'宿主恢复能力声明':'历史宿主兼容声明']))add('Workflow/'+name,body);
+ const foundationSections=(raw,title)=>raw.split('\n').includes('## '+title)?[title]:[];
+ for(const [,name,body]of parseSections(text,[...foundationSections(text,'通用底座 1.0'),...contractSections(text),'活动组织','输入与交接',...(/^## 工作流之间的异步交接$/m.test(text)?['工作流之间的异步交接']:[]),'实现与状态',contractSections(text).length?'宿主恢复能力声明':'历史宿主兼容声明']))add('Workflow/'+name,body);
  const base=path.slice(0,path.lastIndexOf('/')),manifestPath=base+'/references/activity-methods.json',manifestBytes=readFile(manifestPath);
  let manifest;try{manifest=JSON.parse(Buffer.from(manifestBytes).toString('utf8'));}catch{need(false,'Activity清单无效');}
  need(manifest.workflow_key===key&&Array.isArray(manifest.activities)&&manifest.activities.length>0,'Activity清单身份无效');
@@ -52,7 +53,7 @@ function indexedAcceptance(key,path,bytes,text,readFile){
    activitySections.push(/^## 来源证明与认领分支$/m.test(body)?'来源证明与认领分支':'明示producer交接');
   }
   const sections=['执行上下文与工具边界','输入与交付','操作',...activitySections,'成功条件','副作用','结果与验收'];
-  for(const [,name,content]of parseSections(body,[...contractSections(body),...sections,contractSections(body).length?'宿主恢复能力声明':'宿主恢复声明']))add(row.activity_ref+'/'+name,content);
+  for(const [,name,content]of parseSections(body,[...foundationSections(body,'通用底座 1.0 直连设备'),...contractSections(body),...sections,contractSections(body).length?'宿主恢复能力声明':'宿主恢复声明']))add(row.activity_ref+'/'+name,content);
   const supporting=[];
   for(const match of body.matchAll(/\]\((references\/[^)]+)\)/g)){
    const rel=match[1];need(/^references\/[a-z0-9-]+\.md$/.test(rel),'Activity支持文件路径无效');
