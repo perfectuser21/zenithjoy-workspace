@@ -2,6 +2,7 @@ import path from 'node:path';
 import {loadCapability} from './binding.mjs';
 import {capturePhoneArtifact, digest, durableFile, name, need, privateDirectory, readLocalFile, recordPhoneEvent, runRoot, serializePhone} from '../registered-phone-evidence.mjs';
 import {inspectLease, phoneHost, requirePhoneLease} from '../registered-phone-lease.mjs';
+export const nativeAdbEntry='services/phone-adb-controller/registered-activity/native-adb.mjs';
 export const nativeObservationKinds=['phone_tree','phone_screenshot'];
 export const nativeControlKinds=[...nativeObservationKinds,'phone_tap','phone_swipe','phone_back'];
 

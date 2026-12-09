@@ -1,6 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {nativeControlKinds} from './native-adb.mjs';
 import {digest,safeEntry} from './binding.mjs';
 
 export const recordKinds=new Set(['record_read','record_insert','record_update']);
@@ -9,7 +10,7 @@ export const phoneKinds=new Set([
   'phone_input_enable','phone_input_switch','phone_input_insert','phone_input_restore',
   'phone_record_status','phone_record_start','phone_record_stop','phone_record_audio','phone_record_frame',
 ]);
-export const capabilityKinds=new Set([...recordKinds,...phoneKinds,'outbox_fields','outbox_deliver','company_snapshot','link_resolve',
+export const capabilityKinds=new Set([...recordKinds,...phoneKinds,...nativeControlKinds,'phone_preflight','phone_release','outbox_fields','outbox_deliver','company_snapshot','link_resolve',
   'run_read_fact','visual_observe','asr_transcribe']);
 
 // Reuse the Worker journal and registered providers. The agent supplies

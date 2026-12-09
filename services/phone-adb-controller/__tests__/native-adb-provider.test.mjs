@@ -119,14 +119,14 @@ function resourceFixture(t,extraKinds=[],openLedger) {
     },
   };
   const bindDevice=async ({spec:requested,identity,context})=>{
-    assert.equal(requested,spec);
+    assert.deepEqual(requested,spec);
     assert.ok(Object.hasOwn(profile.skill_runtime.activities,identity.activity_key));
     assert.equal(context.registered_binding_sha256,'test-proof');
     calls.push('bind');
     return {socketPath:'/tmp/fake.sock',serial:'registered-phone',hasUnconfirmedControl:()=>pending,close:async()=>{calls.push('close');}};
   };
   const open=async()=>channel=await openWorkflowResources({profile,run,verify:async()=>{if(!owned)throw Error('ownership_lost');},bindDevice},deps);
-  return {open,calls,cwd,run,loseOwnership:()=>{owned=false;},unknown:()=>{pending=true;}};
+  return {open,calls,cwd,run,profile,spec,deps,loseOwnership:()=>{owned=false;},unknown:()=>{pending=true;}};
 }
 
 test('原生 Workflow 交接本单租约，再由 Activity 申请原生 ADB，清理按授权释放',async t=>{
@@ -241,4 +241,20 @@ test('现役内核能从原生运行记录独立读回设备入口和归还', {s
   assert.deepEqual(snapshot.observations.map(x=>[x.activity_key,x.kind,x.phase,x.status]).sort(),[
     ['cleanup','lease_release','tool','completed'],['preflight','lease_acquire','tool','completed'],['read_page','open_adb','tool','completed']]);
   assert.deepEqual(snapshot.attempts,[]);
+});
+
+test('整单已绑定手机时未声明 ADB 的 Activity 可按需用同一工具，普通数据写入无需先领手机',async t=>{
+  const f=resourceFixture(t);
+  const key='read_page',entry='services/phone-adb-controller/registered-activity/native-adb.mjs';
+  delete f.profile.skill_runtime.activities[key].native_adb;
+  f.profile.files[entry]='a'.repeat(64);
+  f.spec.entry=entry;
+  f.deps.loadCapability=async()=>({binding:{resource:{context:{adb_serial:'fixture',adb_host_config:'/test/device'}}}});
+  const {resources}=await f.open();
+  const call=(op,input={})=>callStandaloneSkillTool(resources.registered_activity.connection_file,op,{activity_key:key,...input});
+  await call('record',{kind:'record_insert',action_name:'save',args:[]});
+  await call('lease_acquire');
+  assert.equal((await call('open_adb')).result.serial,'registered-phone');
+  await call('lease_release');
+  assert.deepEqual(f.calls,['binding','record_insert','acquire','bind','close','release']);
 });
