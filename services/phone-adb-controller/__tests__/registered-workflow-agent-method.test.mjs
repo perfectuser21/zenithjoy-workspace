@@ -82,3 +82,15 @@ test('拒绝非技能文件及篡改的发布引用', () => {
   delete frozen.profile.files[workflowSkill];
   assert.throws(() => verifyRegisteredProfile(frozen, options), /REGISTERED_PROFILE_WORKFLOW_AGENT/);
 });
+
+test('新登记的仓库盘点 workflow 无需在任何 Activity 中声明公共工具', async () => {
+  const {capabilityKinds} = await import('../registered-activity/workflow-capabilities.mjs');
+  const {registeredWorkflowResources} = await import('../registered-activity/profile-definition.mjs');
+  const {options,registration} = fixture();
+  registration.workflow_agent.resource_provider = registeredWorkflowResources;
+  for (const kind of capabilityKinds) options.capabilities[kind] = {entry:'shared.mjs'};
+  const frozen = createRegisteredProfile(options);
+  assert.equal(verifyRegisteredProfile(frozen,options),true);
+  assert.deepEqual(frozen.profile.skill_runtime.host_tools.kinds,[...capabilityKinds,'stock_count'].sort());
+  for (const slot of frozen.contract.activities) assert.deepEqual(slot.acceptance.document.required_host_tools,['stock_count']);
+});
