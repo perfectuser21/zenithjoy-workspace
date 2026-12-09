@@ -25,6 +25,27 @@ function fixture(){
 test('跨设备的101交付可用上游任务和指定视频核对，无需宿主登记该次run',()=>{
  const f=fixture();assert.deepEqual(verifyProducerHandoff(f),{videoId:video,origin:source,originId:source,metricsDigest:hash,evidenceDigest:hash});
 });
+test('无头 Workflow 交件只有匹配本公司实际入库原件时才供下游使用',()=>{
+ const f=fixture();
+ const result=f.task.result;
+ const [old]=result.foundation_result.receipts;
+ result.foundation_runner.execution_mode='native-parent';
+ result.foundation_runner.run.contract.activities=[{key:'collect_videos'}];
+ result.foundation_result={task_id:task,run_id:source,status:'agent_exited',
+  agent_process:{exit_code:0,transcript_path:'/fixture/native.jsonl'},
+  workflow_result:{task_id:task,run_id:source,status:'completed',summary:'已读回',
+   evidence:[{ref:'record:'+video}],deliveries:[{activity_key:'collect_videos',outputs:old.outputs}]}};
+ result.foundation_reconciliation.result_sha256=digest(result.foundation_result);
+ assert.equal(verifyProducerHandoff(f).videoId,video);
+ const drifted=structuredClone(f);
+ drifted.row.discovery_metrics.evidence.sha256='0'.repeat(64);
+ assert.throws(()=>verifyProducerHandoff(drifted),/HANDOFF_VIDEO/);
+ const other=structuredClone(f);
+ other.row.discovery_metrics.company_binding.tenant_id=company;
+ assert.throws(()=>verifyProducerHandoff(other),/HANDOFF_VIDEO/);
+ result.foundation_result.workflow_result.deliveries[0].outputs.Video[0].line_key='foreign';
+ assert.throws(()=>verifyProducerHandoff(f),/HANDOFF_RECONCILIATION/);
+});
 test('只接受本公司、真实入库、原101收集验收以及指定视频的同一组原件',()=>{
  const changes=[
   f=>f.task.status='in_progress',f=>f.task.result.foundation_reconciliation.dbos_status='ERROR',
@@ -240,7 +261,7 @@ test('102 qualification and collection read the persisted title for the exact ve
  for(const key of ['dedup','cleanup'])assert.ok(!binding.record_stores[key].policy.read_only_fields.includes('title'));
 });
 
-test('103 intake reads a 102 comment only after the source collection was independently accepted', async () => {
+for(const native of [false,true])test('103 评分读取已验收的 102 原评论（原生='+native+'）', async () => {
  const {readFileSync}=await import('node:fs');
  const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');
  const profile=JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_comment_scoring.json',import.meta.url)));
@@ -264,7 +285,15 @@ test('103 intake reads a 102 comment only after the source collection was indepe
  result.receipts[0].activities[0].key='collection';
  const {comment_body,...published}=row;
  result.receipts[0].outputs={Comment:[{...published,body:comment_body}]};
- reconciliation.result_sha256=digest(result);
+ if(native){
+  f.task.result.foundation_runner.execution_mode='native-parent';
+  run.contract.activities=[{key:'collection'}];
+  f.task.result.foundation_result={task_id:task,run_id:source,status:'agent_exited',
+   agent_process:{exit_code:0,transcript_path:'/fixture/native.jsonl'},
+   workflow_result:{task_id:task,run_id:source,status:'completed',summary:'已读回',
+    evidence:[{ref:'record:'+id}],deliveries:[{activity_key:'collection',outputs:result.receipts[0].outputs}]}};
+ }
+ reconciliation.result_sha256=digest(f.task.result.foundation_result);
  const related={transcript:'原视频转写',title:'原视频'};
  let writeCount=0;
  const db={end:async()=>{},async query(sql,params){
@@ -297,7 +326,8 @@ test('103 intake reads a 102 comment only after the source collection was indepe
  assert.equal(score.row.judgment_config.model_audit.input_sha256,'d'.repeat(64));
  assert.equal(score.row.judgment_config.policy_snapshot_sha256,'e'.repeat(64));
  assert.match(score.row.judgment_config.score_sha256,/^[a-f0-9]{64}$/);
- result.receipts[0].activities[0].validator_verdict.verdict='fail';
- reconciliation.result_sha256=digest(result);
+ if(native)f.task.result.foundation_result.workflow_result.deliveries=[];
+ else result.receipts[0].activities[0].validator_verdict.verdict='fail';
+ reconciliation.result_sha256=digest(f.task.result.foundation_result);
  await assert.rejects(intake(req),/HANDOFF_COLLECT/);
 });

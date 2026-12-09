@@ -18,8 +18,17 @@ export function readVerifiedWorkflowDelivery(task,{taskId,runId:origin,workflow,
     run.contract?.workflow===workflow && run.input?.run_tag===origin,'HANDOFF_TASK');
   need(hash.test(run.definition_sha256) && run.definition_sha256===rec?.definition_sha256 && rec.run_id===origin &&
     rec.dbos_workflow_id==='commander-foundation:'+origin && rec.dbos_status==='SUCCESS' &&
-    rec.status==='completed' && Number.isFinite(Date.parse(rec.verified_at)) && rec.result_sha256===digest(out) &&
-    out.status==='completed' && out.business_pass===true && out.cleanup_status==='completed','HANDOFF_RECONCILIATION');
+    rec.status==='completed' && Number.isFinite(Date.parse(rec.verified_at)) && rec.result_sha256===digest(out),'HANDOFF_RECONCILIATION');
+  if(job.execution_mode==='native-parent'){
+    const receipt=out.workflow_result;
+    need(out.status==='agent_exited' && out.agent_process?.exit_code===0 && receipt?.task_id===taskId &&
+      receipt.run_id===origin && receipt.status==='completed' && receipt.evidence?.length>0,'HANDOFF_RECONCILIATION');
+    const deliveries=receipt.deliveries?.filter(item=>item.activity_key===activityKey);
+    need(run.contract.activities?.some(activity=>activity.key===activityKey) && deliveries?.length===1,'HANDOFF_COLLECT');
+    // Consumers still compare the selected outputs to scoped, persisted business records.
+    return deliveries[0].outputs;
+  }
+  need(out.status==='completed' && out.business_pass===true && out.cleanup_status==='completed','HANDOFF_RECONCILIATION');
   const matches=out.receipts?.filter(r=>r.activity_key===activityKey);
   need(matches?.length===1,'HANDOFF_COLLECT');
   const [receipt]=matches,a=receipt.activities?.[0],attempt=a?.attempts?.[0];
