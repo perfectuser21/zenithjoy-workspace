@@ -77,7 +77,7 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
    if(isSkill)need(matches.length===1&&matches[0].sha256===digest,'BUILD_SKILL_ALIAS');
    const sourcePath=isSkill?matches[0].source:name,sourceRevision=isSkill?lock.revision:profileRevision;
    const source=read(isSkill?skillsRepo:repoRoot,sourceRevision,sourcePath);need(hash(source)===digest,'BUILD_SOURCE_DRIFT');size+=source.length;
-   add(profileRevision,name,source,{repo:isSkill?SKILLS:REPO,revision:sourceRevision,path:sourcePath,digest:'sha256:'+digest});
+   add(profileRevision,name,source,{repo:isSkill?SKILLS:REPO,revision:sourceRevision,path:sourcePath,digest:'sha256:'+digest},isSkill?'skill':'code');
   }
   need(size<=8*1024*1024,'BUILD_BYTES_LIMIT');add(profileRevision,profilePath,bytes,{repo:REPO,revision:profileRevision,path:profilePath,digest:ref.digest});
   const schemaPath=registered?contract.input_schema?.$ref:`${PREFIX}/schemas/${workflow}.json`;
