@@ -76,7 +76,9 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
         await verify();
       }
       return {adb_server_socket:'localfilesystem:'+active.adb.socketPath,serial:active.adb.serial,
-        ...(active.adb.evidenceReceipt?{observation_receipt:active.adb.evidenceReceipt}:{})};
+        ...(active.adb.evidenceReceipt?{observation_receipt:active.adb.evidenceReceipt}:{}),
+        ...(active.adb.controlReceipt?{control_receipt:active.adb.controlReceipt}:{}),
+        ...(active.adb.allowPaste?{native_paste:true}:{})};
     }
     case 'lease_release': {
       const {binding}=await capability('phone_release');

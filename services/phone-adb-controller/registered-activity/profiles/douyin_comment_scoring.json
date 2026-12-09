@@ -2545,7 +2545,7 @@
       "services/phone-adb-controller/registered-activity/verified-workflow-delivery.mjs": "9f1b3f25223b690622292cd31f867414c806f881ab31f5786ebe66249a6bcde5",
       "services/phone-adb-controller/registered-activity/visual-recipient-key.mjs": "ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47",
       "services/phone-adb-controller/registered-activity/workflow-capabilities.mjs": "8cfb336d0dd182a6b82811d1a67566065690d50407eafda7b0582d4e11b4f4da",
-      "services/phone-adb-controller/registered-activity/workflow-resources.mjs": "b1637aae3f813926dd313827653d675c5a43437ba492dd79c8ca67f91d278c3b",
+      "services/phone-adb-controller/registered-activity/workflow-resources.mjs": "1e15c6763f9fd40289d4bdc8962e7f9e79ca3d1fd3c5dd7d7f81e010358a8e67",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "caa71e588a2119c948116f96278040de70566c2532bc2dc519a7f1d4a8c2fad2",
       "services/phone-adb-controller/registered-phone-lease.mjs": "6d2e250ad913d03a5d140055e6eb987ec372f5aa825f183ee60a93c31a8c61f7",
       "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "ff6563828da29ad901934a79227c96f731585a1c303b5383ad07babc44bb2468",

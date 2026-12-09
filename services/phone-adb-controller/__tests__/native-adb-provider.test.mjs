@@ -64,7 +64,8 @@ test('真实原生观察和控制回执仍交给已注册的检查事实',async(
     serializePhone:async (_binding,callback)=>callback(),
   });
   const source=await bindActivityAdb({cwd:'/fixture/bundle',identity,context,access:'control'},f.deps);
-  assert.deepEqual(f.grants,['phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_back']);
+  assert.deepEqual(f.grants,['phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_back','phone_paste']);
+  assert.equal(source.allowPaste,true);
   const bytes=Buffer.from('<hierarchy><node/></hierarchy>');
   assert.equal((await source.captureObservation({format:'xml',bytes,actionName:'adb-read-1'})).action_name,'adb-read-1');
   const binding={...identity,resource:{context:{serial:'physical-device'}}};
@@ -72,10 +73,20 @@ test('真实原生观察和控制回执仍交给已注册的检查事实',async(
   assert.equal(historyRows({history,binding,activityKey:identity.activity_key})[0].action_name,'adb-read-1');
   source.recordControl({state:'attempted',operation:'input tap 10 20',actionName:'adb-control-1'});
   source.recordControl({state:'terminal',exit_code:1,operation:'input tap 10 20',actionName:'adb-control-1'});
+  source.recordControl({state:'terminal',exit_code:0,operation:'input keyevent 279',actionName:'adb-paste-1'});
   assert.equal(captured[0][1],bytes);
-  assert.deepEqual(events.map(({kind,stage})=>[kind,stage]),[['phone_tree','started'],['phone_tree','completed'],['phone_tap','started'],['phone_tap','failed']]);
+  assert.deepEqual(events.map(({kind,stage})=>[kind,stage]),[['phone_tree','started'],['phone_tree','completed'],['phone_tap','started'],['phone_tap','failed'],['phone_paste','completed']]);
 });
 
+
+test('缺少手机粘贴授权时原生通道保留原控件操作范围',async()=>{
+  const f=fixture(),load=f.deps.loadCapability;
+  f.deps.loadCapability=request=>request.kind==='phone_paste'
+    ? Promise.reject(Error('registered_activity_capability_grant')) : load(request);
+  const source=await bindActivityAdb({cwd:'/fixture/bundle',identity,context,access:'control'},f.deps);
+  assert.equal(source.allowPaste,false);
+  assert.throws(()=>source.recordControl({operation:'input keyevent KEYCODE_PASTE'}),/NATIVE_ADB_ACTION/);
+});
 
 function resourceFixture(t,extraKinds=[]) {
   const cwd=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'zj-workflow-test-'));
