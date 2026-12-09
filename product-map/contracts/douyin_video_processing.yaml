@@ -4,7 +4,7 @@ input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
 implementation:
   foundation_registration:
-    workflow_agent: {"resource_provider":"services/phone-adb-controller/registered-activity/workflow-resources.mjs","workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json"]}
+    workflow_agent: {"result_verifier":"services/phone-adb-controller/registered-activity/workflow-verifier.mjs","resource_provider":"services/phone-adb-controller/registered-activity/workflow-resources.mjs","workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json"]}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json

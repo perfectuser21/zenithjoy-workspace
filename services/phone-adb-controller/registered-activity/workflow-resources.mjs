@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {freezeBinding,loadCapability} from './binding.mjs';
 import {acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease} from '../registered-phone-lease.mjs';
 import {createCapabilityCaller,recordKinds} from './workflow-capabilities.mjs';
+import {createActivityChecks} from './workflow-activity-check.mjs';
 import {serveStandaloneSkillTools} from '../standalone-skill-ipc.mjs';
 
 // These operations have their own leased transport (open_adb or lease_acquire/release).
@@ -25,6 +26,7 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
   // Keep the run directory after close so a restarted host cannot repeat uncertain device actions.
   mkdirSync(directory,{mode:0o700});
   const ledger=await (deps.openLedger??openLedger)(profile,run);
+  const checks=createActivityChecks({profile,run,context,ledger,verify,signal,directory});
   const activities=profile.skill_runtime.activities;
   const callers=new Map();
   const tools=profile.skill_runtime.host_tools.kinds.filter(kind=>!transportOperations.has(kind));
@@ -110,10 +112,20 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
   async function call(operation,input) {
     const key=input?.activity_key;
     if(!Object.hasOwn(activities,key))throw Error('registered_workflow_activity_required');
+    if(operation==='check_start'||operation==='check_end'){
+      signal?.throwIfAborted();
+      await verify();
+      if(operation==='check_end' && active?.activityKey===key){
+        await closeAdb();
+        if(unconfirmed)throw Error('registered_workflow_control_unconfirmed');
+      }
+      return checks.check(operation==='check_end'?'end':'start',input);
+    }
     const business=operation==='record'||operation==='invoke';
     const kind=business?input.kind:operation;
     if(!(business?tools.includes(kind):['lease_acquire','lease_release','open_adb'].includes(kind)))
       throw Error('registered_workflow_operation_denied');
+    checks.invalidate(key);
     const {observation_id}=ledger.beginObservation({activity_key:key,kind,phase:'tool'});
     let reply;
     try { reply=await dispatch(operation,input); }
@@ -131,6 +143,8 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
     client:path.join(profile.cwd,'services/phone-adb-controller/standalone-skill-ipc.mjs'),allowed_tools:allowedTools,
     record_resources:Object.fromEntries(Object.entries(profile.registered_activity?.record_stores??{}).map(
       ([name,store])=>[name,{operations:store.operations,stores:Object.keys(store.by_store??{})}])),
+    activity_acceptance:{before:'每项 Activity 开始前调用 check_start，传 {activity_key}。判定通过后执行该项 Skill。',
+      after:'调用 check_end，传 {activity_key,outputs,handoff}。outputs 为该项真实业务交件，handoff 为本单证据。根据独立 Checker 的 verdict 交接下一项或报告受阻，收尾仍按 Skill 执行。'},
     record_resource_input:{record_resource:'资源名',payload:'原调用的业务对象'}}},async close(){
     try{await ipc.close();}finally{await closeAdb();}
   }};
