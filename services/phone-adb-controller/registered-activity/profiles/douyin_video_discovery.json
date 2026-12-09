@@ -747,7 +747,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_discovery.yaml",
             "activity_ref": "douyin_video_discovery.collect_videos",
-            "contract_digest": "6710d0c44b5d1af49f4c9c78b8dc53f68514a1de77a5852321b61eb93bbe566e"
+            "contract_digest": "053102fcaeada919cb604785ff58605ea30bb7243ed7402bd7b16a31373e308b"
           },
           "document": {
             "key": "collect_videos",
@@ -763,7 +763,7 @@
               "current_skill_verified": false
             },
             "order": 2,
-            "version": "5.6.8",
+            "version": "5.6.9",
             "required_host_tools": [
               "phone_foreground",
               "phone_open_app",
@@ -2838,7 +2838,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "cd1556595d2e4503787838ffa35a601a0377073e"
+      "revision": "cde1f96ad9d612959e7dbc1704a2ccd334217f9d"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -3112,7 +3112,7 @@
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "9dca457fe2cf398040e33d26b45d79bd0aeea0980dc2283acf311420d8e9f1f5",
       "services/phone-adb-controller/registered-self-tab.py": "c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "648f0edc76e27c6c6deab9d87970408088c53d611ab4e5685b047e5158c5e70b",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "7a370220ef09d8766e831f24165d20c30ddf68c942531daaa59793e04d6f2f3f",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "3a510b0893680595b446c31f7964b926ea394cc6c8c07842f8fbfef2cfc878de",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "e2895651c4546bee4ac9482e0186eb630e024ca8396aad730d8039591b5e9658"
     }
