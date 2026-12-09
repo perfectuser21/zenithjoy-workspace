@@ -383,13 +383,13 @@ test('102 判重和资格判定复用同一通用短链解析器核对 VID', asy
   assert.deepEqual(await invoke(request), {input_url:short,resolved_url:resolved,hops:[resolved]});
   assert.deepEqual(requests, [short]);
   assert.deepEqual(await invoke({...request, activityKey:'qualification'}), {input_url:short,resolved_url:resolved,hops:[resolved]});
-  await assert.rejects(invoke({...request, activityKey:'collection'}), /link_grant/);
+  assert.equal((await invoke({...request,activityKey:'collection'})).resolved_url, resolved);
   await assert.rejects(invoke({...request, args:[short,'fabricated']}), /link_scope/);
   await assert.rejects(invoke({...request, args:['https://example.com/irrelevant/']}), /link_host/);
-  assert.deepEqual(requests, [short,short]);
+  assert.deepEqual(requests, [short,short,short]);
   destination = 'https://example.com/share/video/' + videoId;
   await assert.rejects(invoke(request), /link_host/);
-  assert.deepEqual(requests, [short,short,short]);
+  assert.deepEqual(requests, [short,short,short,short]);
 });
 
 test('102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {

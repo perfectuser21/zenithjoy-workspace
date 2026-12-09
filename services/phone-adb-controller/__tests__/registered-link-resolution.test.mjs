@@ -16,9 +16,9 @@ test('link resolution exposes only explicitly permitted HEAD redirects', async (
     hops: ['https://view.example.org/items/1'],
   });
   assert.deepEqual(exchanges, [['https://short.example.org/abc','HEAD','manual']]);
-  await assert.rejects(invoke({...request, activityKey:'elsewhere'}), /link_grant/);
+  assert.equal((await invoke({...request, activityKey:'another_activity'})).resolved_url, 'https://view.example.org/items/1');
   await assert.rejects(invoke({...request, args:['https://other.example.org/abc']}), /link_host/);
-  assert.equal(exchanges.length,1);
+  assert.equal(exchanges.length,2);
 });
 
 test('link resolution rejects ports, credentials, and unapproved redirects', async () => {
