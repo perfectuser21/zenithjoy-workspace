@@ -15,8 +15,7 @@
       "additionalProperties": false,
       "required": [
         "keyword",
-        "search_filters",
-        "max_candidates"
+        "search_filters"
       ],
       "properties": {
         "keyword": {
@@ -32,6 +31,11 @@
           "minimum": 1,
           "maximum": 100
         },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
         "observation_mode": {
           "type": "string",
           "enum": [
@@ -40,7 +44,25 @@
           ],
           "default": "tree_first"
         }
-      }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "max_candidates": true
+          },
+          "required": [
+            "max_candidates"
+          ]
+        },
+        {
+          "properties": {
+            "max_attempts": true
+          },
+          "required": [
+            "max_attempts"
+          ]
+        }
+      ]
     }
   }
 }
