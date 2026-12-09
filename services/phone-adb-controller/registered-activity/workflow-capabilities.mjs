@@ -6,11 +6,13 @@ import {digest,safeEntry} from './binding.mjs';
 
 export const recordKinds=new Set(['record_read','record_insert','record_update']);
 export const phoneKinds=new Set([
+  'phone_close_app','phone_return_safe_desktop','phone_open_url','phone_open_pasted_profile','phone_open_self',
   'phone_foreground','phone_open_app','phone_paste','phone_input_focus','phone_input_ime',
   'phone_input_enable','phone_input_switch','phone_input_insert','phone_input_restore',
   'phone_record_status','phone_record_start','phone_record_stop','phone_record_audio','phone_record_frame',
 ]);
 export const capabilityKinds=new Set([...recordKinds,...phoneKinds,...nativeControlKinds,'phone_preflight','phone_release','outbox_fields','outbox_deliver','company_snapshot','link_resolve',
+  'order_read','order_claim','order_prepare','order_writeback','order_release','outreach_preflight_read','dm_commit_once',
   'run_read_fact','visual_observe','asr_transcribe']);
 
 // Reuse the Worker journal and registered providers. The agent supplies

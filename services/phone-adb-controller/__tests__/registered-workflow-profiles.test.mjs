@@ -478,3 +478,10 @@ test('四条正式入口都冻结公共 Agent 工具，包括本 workflow 没有
     }
   }
 });
+
+test('四条原生 Workflow 给子 Agent 提供相同的宿主业务工具目录', () => {
+  const catalogs = names.map(name => JSON.parse(read(documents[name].runtime.profile_ref.path)).profile.skill_runtime.host_tools.kinds);
+  for (const [index, catalog] of catalogs.entries()) {
+    assert.deepEqual(catalog, catalogs[0], names[index]);
+  }
+});
