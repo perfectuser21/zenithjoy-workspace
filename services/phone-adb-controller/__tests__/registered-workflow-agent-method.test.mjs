@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
-import {createRegisteredProfile, registeredAdapter, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
+import {actorFactKinds} from '../registered-activity/binding.mjs';
+import {capabilityKinds} from '../registered-activity/workflow-capabilities.mjs';
+import {createRegisteredProfile, registeredAdapter, registeredWorkflowResources, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 
 const root = 'services/phone-adb-controller/';
 const workflow = 'warehouse_inventory';
@@ -37,7 +39,7 @@ function fixture() {
   return {registration, index, options: {
     documents: {[workflow]: definition}, workflow, runtimeFiles,
     lock: {repository: 'inventory/skills', revision: '1'.repeat(40)},
-    capabilities: {stock_count: {entry: 'warehouse.mjs'}, stock_read: {entry: 'warehouse.mjs'}},
+    capabilities: {...Object.fromEntries([...capabilityKinds,...actorFactKinds].map(kind => [kind,{entry:'shared.mjs'}])), stock_count: {entry: 'warehouse.mjs'}, stock_read: {entry: 'warehouse.mjs'}},
     read: file => file === methods ? JSON.stringify(index) : file,
   }};
 }
@@ -45,7 +47,7 @@ function fixture() {
 test('显式选择主 Agent 的发布文件固定 Workflow 方法和发布资源', () => {
   const {options, registration} = fixture();
   const frozen = createRegisteredProfile(options);
-  assert.deepEqual(frozen.profile.workflow_agent, registration.workflow_agent);
+  assert.deepEqual(frozen.profile.workflow_agent, {...registration.workflow_agent,resource_provider:registeredWorkflowResources});
   for (const file of [workflowSkill, methods, ...slots.map(child)]) {
     assert.equal(frozen.profile.files[file], hash(options.read(file)));
   }
@@ -84,12 +86,7 @@ test('拒绝非技能文件及篡改的发布引用', () => {
 });
 
 test('新登记的仓库盘点 workflow 无需在任何 Activity 中声明公共工具', async () => {
-  const {capabilityKinds} = await import('../registered-activity/workflow-capabilities.mjs');
-  const {registeredWorkflowResources} = await import('../registered-activity/profile-definition.mjs');
-  const {options,registration} = fixture();
-  registration.workflow_agent.resource_provider = registeredWorkflowResources;
-  const {actorFactKinds}=await import('../registered-activity/binding.mjs');
-  for (const kind of [...capabilityKinds,...actorFactKinds]) options.capabilities[kind] = {entry:'shared.mjs'};
+  const {options} = fixture();
   const frozen = createRegisteredProfile(options);
   assert.equal(verifyRegisteredProfile(frozen,options),true);
   assert.deepEqual(frozen.profile.skill_runtime.host_tools.kinds,[...capabilityKinds,'stock_count'].sort());

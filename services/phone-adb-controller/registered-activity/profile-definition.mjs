@@ -17,12 +17,17 @@ const same = (a, b) => canonical(a) === canonical(b);
 const list = value => Array.isArray(value) && value.every(s => typeof s === 'string' && s.length) && new Set(value).size === value.length;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
+export function workflowResourceProvider(agent) {
+  if (!agent) return undefined;
+  return agent.resource_provider === undefined ? registeredWorkflowResources : agent.resource_provider;
+}
+
 export function sharedWorkflowTools(registration) {
-  return registration.workflow_agent?.resource_provider === registeredWorkflowResources ? [...capabilityKinds] : [];
+  return workflowResourceProvider(registration.workflow_agent) === registeredWorkflowResources ? [...capabilityKinds] : [];
 }
 
 export function sharedWorkflowFacts(registration) {
-  return registration.workflow_agent?.resource_provider === registeredWorkflowResources ? actorFactKinds : [];
+  return workflowResourceProvider(registration.workflow_agent) === registeredWorkflowResources ? actorFactKinds : [];
 }
 
 function resolveSlot(documents, workflow, slot) {
@@ -61,7 +66,7 @@ function optionalNativeAdb(config, tools, registration) {
   if(observe===undefined&&control===undefined)return undefined;
   const access=control===true?'control':'observe';
   requireValue(
-    (control===true&&observe===undefined&&(registration.workflow_agent?.resource_provider===registeredWorkflowResources||!tools.includes('dm_commit_once'))||observe===true&&control===undefined)
+    (control===true&&observe===undefined&&(workflowResourceProvider(registration.workflow_agent)===registeredWorkflowResources||!tools.includes('dm_commit_once'))||observe===true&&control===undefined)
     &&(access==='control'?nativeControlKinds:nativeObservationKinds).every(kind=>tools.includes(kind)),
     'NATIVE_ADB_GRANT',
   );
@@ -88,10 +93,10 @@ function workflowAgentFiles(workflowAgent) {
   requireValue(list(support) && support.every(path => path.startsWith(root) &&
     /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:md|json)$/.test(path.slice(root.length)) &&
     path !== skill), 'WORKFLOW_AGENT_SUPPORT');
-  const provider = workflowAgent.resource_provider;
+  const provider = workflowResourceProvider(workflowAgent);
   requireValue(provider === undefined || provider === registeredWorkflowResources, 'WORKFLOW_AGENT_RESOURCES');
   const verifier=workflowResultVerifier(workflowAgent);
-  return {paths: [skill, ...support, ...(provider ? [provider, resourceClient] : []), ...(verifier ? [verifier] : [])]};
+  return {agent: {...workflowAgent, resource_provider: provider}, paths: [skill, ...support, ...(provider ? [provider, resourceClient] : []), ...(verifier ? [verifier] : [])]};
 }
 
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
@@ -151,7 +156,7 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   const files = Object.fromEntries([...paths].sort().map(path => [path, digest(read(path))]));
   const kinds = [...new Set([...shared, ...Object.values(activities).flatMap(activity => activity.capability_kinds)])].sort();
   const profile = {adapter: registeredAdapter, commander: {provider: 'codex', model: registration.model},
-    ...(workflowMethod ? {workflow_agent: structuredClone(registration.workflow_agent)} : {}),
+    ...(workflowMethod ? {workflow_agent: structuredClone(workflowMethod.agent)} : {}),
     registered_activity: {resource_scope: registration.resource_scope, binding_env_prefix: registration.binding_env_prefix, capabilities: modules,
       ...(registration.link_policies ? {link_policies: registration.link_policies} : {}),
       ...(registration.record_stores ? {record_stores: registration.record_stores} : {}),
@@ -170,7 +175,7 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
     profile.files[profile.adapter] && !profile.leadgen, 'ENTRY');
   const registration = source.implementation.foundation_registration;
   const workflowMethod = workflowAgentFiles(registration.workflow_agent);
-  requireValue(same(profile.workflow_agent, registration.workflow_agent) &&
+  requireValue(same(profile.workflow_agent, workflowMethod?.agent) &&
     (!workflowMethod || workflowMethod.paths.every(file =>
       Object.hasOwn(profile.files, file) && /^[a-f0-9]{64}$/.test(profile.files[file]))),
     'WORKFLOW_AGENT_BINDING');
