@@ -4,6 +4,7 @@ input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
 implementation:
   foundation_registration:
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json"]}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json

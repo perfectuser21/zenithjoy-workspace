@@ -56,9 +56,26 @@ function optionalNativeAdb(config, tools) {
   return {entry:prefix+'native-adb.mjs',access};
 }
 
+function workflowAgentFiles(workflowAgent) {
+  if (workflowAgent === undefined) return null;
+  requireValue(workflowAgent !== null && Object.getPrototypeOf(workflowAgent) === Object.prototype &&
+    Object.keys(workflowAgent).every(key => key === 'workflow_skill' || key === 'support_files') &&
+    typeof workflowAgent.workflow_skill === 'string' &&
+    /^services\/phone-adb-controller\/skills\/[a-z0-9][a-z0-9-]*\/SKILL\.md$/.test(workflowAgent.workflow_skill),
+    'WORKFLOW_AGENT_METHOD');
+  const skill = workflowAgent.workflow_skill;
+  const root = skill.slice(0, -'SKILL.md'.length);
+  const support = workflowAgent.support_files ?? [];
+  requireValue(list(support) && support.every(path => path.startsWith(root) &&
+    /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:md|json)$/.test(path.slice(root.length)) &&
+    path !== skill), 'WORKFLOW_AGENT_SUPPORT');
+  return {paths: [skill, ...support]};
+}
+
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
   const definition = documents[workflow];
   const registration = definition.implementation.foundation_registration;
+  const workflowMethod = workflowAgentFiles(registration.workflow_agent);
   const checkerProvider = {command: '@node', entry: prefix + 'facts.mjs', timeout_ms: 120000};
   const required = new Set(), methods = new Set(), contractActivities = [], activities = {};
   for (const [index, slot] of definition.activities.entries()) {
@@ -103,6 +120,7 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   }
   const modules = Object.fromEntries([...required].sort().map(kind => [kind, capabilities[kind].entry]));
   const paths = new Set([...runtimeFiles, ...methods]);
+  for (const file of workflowMethod?.paths ?? []) paths.add(file);
   for (const kind of required) {
     paths.add(capabilities[kind].entry);
     for (const file of capabilities[kind].files ?? []) paths.add(file);
@@ -110,6 +128,7 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   const files = Object.fromEntries([...paths].sort().map(path => [path, digest(read(path))]));
   const kinds = [...new Set(Object.values(activities).flatMap(activity => activity.capability_kinds))].sort();
   const profile = {adapter: registeredAdapter, commander: {provider: 'codex', model: registration.model},
+    ...(workflowMethod ? {workflow_agent: structuredClone(registration.workflow_agent)} : {}),
     registered_activity: {resource_scope: registration.resource_scope, binding_env_prefix: registration.binding_env_prefix, capabilities: modules,
       ...(registration.link_policies ? {link_policies: registration.link_policies} : {}),
       ...(registration.record_stores ? {record_stores: registration.record_stores} : {}),
@@ -127,6 +146,11 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
   requireValue(document.schema_version === 1 && contract.workflow === workflow && profile.adapter === registeredAdapter &&
     profile.files[profile.adapter] && !profile.leadgen, 'ENTRY');
   const registration = source.implementation.foundation_registration;
+  const workflowMethod = workflowAgentFiles(registration.workflow_agent);
+  requireValue(same(profile.workflow_agent, registration.workflow_agent) &&
+    (!workflowMethod || workflowMethod.paths.every(file =>
+      Object.hasOwn(profile.files, file) && /^[a-f0-9]{64}$/.test(profile.files[file]))),
+    'WORKFLOW_AGENT_BINDING');
   requireValue(same(profile.registered_activity.task_field_grants ?? {},registration.task_field_grants ?? {}), 'TASK_FIELD_GRANTS');
   requireValue(profile.registered_activity.resource_scope === registration.resource_scope &&
     profile.registered_activity.binding_env_prefix === registration.binding_env_prefix &&

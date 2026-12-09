@@ -5,6 +5,7 @@ input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
   foundation_registration:
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json"]}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
     input_schema: services/phone-adb-controller/leadgen-foundation/schemas/103.json

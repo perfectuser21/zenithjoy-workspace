@@ -2533,6 +2533,12 @@
       "provider": "codex",
       "model": "gpt-6.1-terra"
     },
+    "workflow_agent": {
+      "workflow_skill": "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md",
+      "support_files": [
+        "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json"
+      ]
+    },
     "registered_activity": {
       "resource_scope": "104",
       "binding_env_prefix": "LEADGEN",
@@ -2906,6 +2912,8 @@
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "9dca457fe2cf398040e33d26b45d79bd0aeea0980dc2283acf311420d8e9f1f5",
       "services/phone-adb-controller/registered-self-tab.py": "c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd",
+      "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md": "36077655c42c883dd65bf134ef88d05b0a55a15a74eb475bc4e42af882fa991a",
+      "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json": "ef6ed01d16b6d78e97ebf965995e20669a52c0bf54c206e7d3ccfbb62351ee4b",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "7f2c978f3b7f370e142b5887828811a94481b363b90589d1ac08e68445d778c1",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "3d7bba2a304516dfc263ecdae4eda0e240b3f5fc103d2d09e7ff41e32c91e05a",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "b9ff66080b47b5199d59a36a77ac4032d4462cc44aca30e38a33ef65d4184beb",
