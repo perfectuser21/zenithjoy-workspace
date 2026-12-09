@@ -255,7 +255,7 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
     }
     for (const name of names.filter(name => name !== workflow)) {
       const other = JSON.parse(read(documents[name].runtime.profile_ref.path)).profile;
-      assert.equal(Object.hasOwn(other.registered_activity.capabilities, kind), false, name);
+      assert.equal(other.registered_activity.capabilities[kind], profile.registered_activity.capabilities[kind], name);
     }
   }
 });
