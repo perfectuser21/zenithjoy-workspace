@@ -1452,7 +1452,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.qualification",
-            "contract_digest": "551721e8efdc14a6343f867b69dee1329cf84755188713ef464314b18f11b1c1"
+            "contract_digest": "7d56f7b0c40a7891cf6c1d5eb63d9b3e9bb22878992983bbcd7a8b776e89ebbe"
           },
           "document": {
             "key": "qualification",
@@ -1468,7 +1468,7 @@
               "current_skill_verified": false
             },
             "order": 3,
-            "version": "3.6.8",
+            "version": "3.6.9",
             "required_host_tools": [
               "phone_foreground",
               "phone_open_app",
@@ -1899,7 +1899,7 @@
               },
               {
                 "probe": "qual_reason_present",
-                "asserts": "新判断以同一资格 Activity Agent 的唯一 record_update 成功原回执及独立 PG 读回验收。按 Task/run/Activity/动作/attempt/VID 核同一原生视频身份、公司租户及冻结政策、实际录制启停与采集运行时、真实媒体及音视频轨、完整覆盖、原 ASR 和持久结论。以提交回执返回的 proof_sha256 及原输入引用核实素材身份，依照实际原件引用定位录制、提音、覆盖图和帧，不以固定文件名、期望 VID、墙钟、标题或自行编制的摘要作证。核录制客户端及服务端、UID、媒体摘要、实际授权捕获路径和音频状态；用候选原帧的真实 PTS 核完整周期，A 归零、B 开头、C 中间、D 结尾、E 同视频循环回到开头或真实播放完成。可用原帧复核遮挡。1～3 条可见画面观察须逐项指回同一原帧、PTS 和摘要，并与原 ASR 逐字引用共同支撑结论；原转写按 asr.receipt 核原响应、状态和摘要，媒体按实际原件核音轨及 SHA-256。唯一 ASR、一次主判和持久提交以本轮实际调用与回执核验，有真实重复输入时查明是否跳过，无须制造重复。缓存须核同公司租户、原 judgment run、原媒体/ASR/政策、判断执行者与本轮原生 VID，保留原判断 run；缺证或相冲突保持 unknown，不重跑主判补证。"
+                "asserts": "新判断以同一资格 Activity Agent 的唯一 record_update 成功原回执及独立 PG 读回验收。按 Task/run/Activity/动作/attempt/VID 核同一原生视频身份、公司租户及冻结政策、实际录制启停与采集运行时、真实媒体及音视频轨、完整覆盖、原 ASR 和持久结论。以提交回执返回的 proof_sha256 及原输入引用核实素材身份，依照实际原件引用定位录制、提音、覆盖图和帧，不以固定文件名、期望 VID、墙钟、标题或自行编制的摘要作证。核录制客户端及服务端、UID、媒体摘要、实际授权捕获路径和音频状态；用候选原帧的真实 PTS 核完整周期，A 归零、B 开头、C 中间、D 结尾、E 同视频循环回到开头或真实播放完成。正常播放隐藏时码时，独立检查用 duration_anchor 的同视频原图读原生总时长；再从同一连续录像、邻近原帧及实际 PTS 核实完整播放边界。原帧无数字时保留未知时码，不能用录像 PTS 填写屏幕数字。若跨跳播、暂停或换片，或只有片长、音频总时长、相似静帧，保持 unknown。可用原帧复核遮挡。1～3 条可见画面观察须逐项指回同一原帧、PTS 和摘要，并与原 ASR 逐字引用共同支撑结论；原转写按 asr.receipt 核原响应、状态和摘要，媒体按实际原件核音轨及 SHA-256。唯一 ASR、一次主判和持久提交以本轮实际调用与回执核验，有真实重复输入时查明是否跳过，无须制造重复。缓存须核同公司租户、原 judgment run、原媒体/ASR/政策、判断执行者与本轮原生 VID，保留原判断 run；缺证或相冲突保持 unknown，不重跑主判补证。"
               }
             ],
             "execution": {
@@ -2194,7 +2194,7 @@
               "phase": "end",
               "requirement": {
                 "probe": "qual_reason_present",
-                "asserts": "新判断以同一资格 Activity Agent 的唯一 record_update 成功原回执及独立 PG 读回验收。按 Task/run/Activity/动作/attempt/VID 核同一原生视频身份、公司租户及冻结政策、实际录制启停与采集运行时、真实媒体及音视频轨、完整覆盖、原 ASR 和持久结论。以提交回执返回的 proof_sha256 及原输入引用核实素材身份，依照实际原件引用定位录制、提音、覆盖图和帧，不以固定文件名、期望 VID、墙钟、标题或自行编制的摘要作证。核录制客户端及服务端、UID、媒体摘要、实际授权捕获路径和音频状态；用候选原帧的真实 PTS 核完整周期，A 归零、B 开头、C 中间、D 结尾、E 同视频循环回到开头或真实播放完成。可用原帧复核遮挡。1～3 条可见画面观察须逐项指回同一原帧、PTS 和摘要，并与原 ASR 逐字引用共同支撑结论；原转写按 asr.receipt 核原响应、状态和摘要，媒体按实际原件核音轨及 SHA-256。唯一 ASR、一次主判和持久提交以本轮实际调用与回执核验，有真实重复输入时查明是否跳过，无须制造重复。缓存须核同公司租户、原 judgment run、原媒体/ASR/政策、判断执行者与本轮原生 VID，保留原判断 run；缺证或相冲突保持 unknown，不重跑主判补证。"
+                "asserts": "新判断以同一资格 Activity Agent 的唯一 record_update 成功原回执及独立 PG 读回验收。按 Task/run/Activity/动作/attempt/VID 核同一原生视频身份、公司租户及冻结政策、实际录制启停与采集运行时、真实媒体及音视频轨、完整覆盖、原 ASR 和持久结论。以提交回执返回的 proof_sha256 及原输入引用核实素材身份，依照实际原件引用定位录制、提音、覆盖图和帧，不以固定文件名、期望 VID、墙钟、标题或自行编制的摘要作证。核录制客户端及服务端、UID、媒体摘要、实际授权捕获路径和音频状态；用候选原帧的真实 PTS 核完整周期，A 归零、B 开头、C 中间、D 结尾、E 同视频循环回到开头或真实播放完成。正常播放隐藏时码时，独立检查用 duration_anchor 的同视频原图读原生总时长；再从同一连续录像、邻近原帧及实际 PTS 核实完整播放边界。原帧无数字时保留未知时码，不能用录像 PTS 填写屏幕数字。若跨跳播、暂停或换片，或只有片长、音频总时长、相似静帧，保持 unknown。可用原帧复核遮挡。1～3 条可见画面观察须逐项指回同一原帧、PTS 和摘要，并与原 ASR 逐字引用共同支撑结论；原转写按 asr.receipt 核原响应、状态和摘要，媒体按实际原件核音轨及 SHA-256。唯一 ASR、一次主判和持久提交以本轮实际调用与回执核验，有真实重复输入时查明是否跳过，无须制造重复。缓存须核同公司租户、原 judgment run、原媒体/ASR/政策、判断执行者与本轮原生 VID，保留原判断 run；缺证或相冲突保持 unknown，不重跑主判补证。"
               },
               "source_pointer": "/postconditions/1"
             },
@@ -4970,7 +4970,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "261c77c370d6eddd28e55ef5e3583c5434dfdfe4"
+      "revision": "b4cfe51650cfb82d4a74ad83a19e4f134464b443"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -5390,13 +5390,13 @@
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "9dca457fe2cf398040e33d26b45d79bd0aeea0980dc2283acf311420d8e9f1f5",
       "services/phone-adb-controller/registered-self-tab.py": "c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "0dbf797755e96beecd9bf5bd8a90324597499b22ae84ed64c3fa9748b54802a0",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "9c25f0f121352163c47af3bdeaf218b9b2873af8ac6ffc0a5fc3ac1e60012313",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "c26d18043952cb21ce09a93c8428f600da942989a766b89967318ab9806fc013",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "e635fca0e675c12511389274c30a91c954440a01a3dc15da64e27e9ad492754e",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "93db0045e94b0a155c4f2db72d9f5560f0a4d145428406c46306a1aa6bff262e",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "dc4dc13fd94441fa598e21c37a5c6028788890bd5ca04d23d682bc0880b45ce3",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "dfedfce5e093ac07c914d3505de0ecb793b7b839076b79ac5b41f78df5b31862",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "aa4cef94e992cf592537a0a5e127474b8ddaa63cdcd77161063e25d1a24749f8",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "6330a89cd8837cfe9e87229f6b0ac27f09a5f19798cdf21eb0df1ea21bbfcd35",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "86f64e0378ebfb4652f7101ed8c281e347f692d99b6ee4e2f95a49ff73c95151",
       "services/phone-adb-controller/standalone-skill-ipc.mjs": "f17138fad912ef4c56aab0e3e76aecccc4ed86e6e49bfcacbd012ce498ae9cf0"
     }
   }
