@@ -1,3 +1,4 @@
+import {actorFactKinds} from './binding.mjs';
 import {capabilityKinds} from './workflow-capabilities.mjs';
 import {nativeControlKinds, nativeObservationKinds} from './native-adb.mjs';
 // Compile the registered contract into the immutable document consumed by Foundation.
@@ -18,6 +19,10 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function sharedWorkflowTools(registration) {
   return registration.workflow_agent?.resource_provider === registeredWorkflowResources ? [...capabilityKinds] : [];
+}
+
+export function sharedWorkflowFacts(registration) {
+  return registration.workflow_agent?.resource_provider === registeredWorkflowResources ? actorFactKinds : [];
 }
 
 function resolveSlot(documents, workflow, slot) {
@@ -95,7 +100,7 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   const workflowMethod = workflowAgentFiles(registration.workflow_agent);
   const checkerProvider = {command: '@node', entry: prefix + 'facts.mjs', timeout_ms: 120000};
   const shared = sharedWorkflowTools(registration);
-  const required = new Set(shared), methods = new Set(), contractActivities = [], activities = {};
+  const required = new Set([...shared,...sharedWorkflowFacts(registration)]), methods = new Set(), contractActivities = [], activities = {};
   for (const [index, slot] of definition.activities.entries()) {
     const {source, acceptance, key, skill} = resolveSlot(documents, workflow, slot);
     const config = registration.activities[key];
@@ -180,7 +185,7 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
   verifyRecordStoreGrants(profile.registered_activity.record_stores, runtime.activities);
   requireValue(same(profile.registered_activity.link_policies, registration.link_policies), 'LINK_POLICIES');
   const shared = sharedWorkflowTools(registration);
-  const granted = new Set([...shared,...Object.values(runtime.activities).flatMap(spec => [...spec.capability_kinds, ...spec.evidence_kinds])]);
+  const granted = new Set([...shared,...sharedWorkflowFacts(registration),...Object.values(runtime.activities).flatMap(spec => [...spec.capability_kinds, ...spec.evidence_kinds])]);
   requireValue(same([...granted].sort(), Object.keys(profile.registered_activity.capabilities).sort()), 'MODULE_SCOPE');
   requireValue(runtime.tool_isolation === 'registered_only', 'ISOLATION');
   for (const file of [runtime.tools, runtime.host_tools.entry, ...Object.values(profile.registered_activity.capabilities)]) {

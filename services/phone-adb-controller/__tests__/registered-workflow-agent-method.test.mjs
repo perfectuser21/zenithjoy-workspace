@@ -88,10 +88,12 @@ test('新登记的仓库盘点 workflow 无需在任何 Activity 中声明公共
   const {registeredWorkflowResources} = await import('../registered-activity/profile-definition.mjs');
   const {options,registration} = fixture();
   registration.workflow_agent.resource_provider = registeredWorkflowResources;
-  for (const kind of capabilityKinds) options.capabilities[kind] = {entry:'shared.mjs'};
+  const {actorFactKinds}=await import('../registered-activity/binding.mjs');
+  for (const kind of [...capabilityKinds,...actorFactKinds]) options.capabilities[kind] = {entry:'shared.mjs'};
   const frozen = createRegisteredProfile(options);
   assert.equal(verifyRegisteredProfile(frozen,options),true);
   assert.deepEqual(frozen.profile.skill_runtime.host_tools.kinds,[...capabilityKinds,'stock_count'].sort());
+  for(const fact of actorFactKinds)assert.equal(frozen.profile.registered_activity.capabilities[fact],'shared.mjs');
   for (const slot of frozen.contract.activities) assert.deepEqual(slot.acceptance.document.required_host_tools,['stock_count']);
 });
 

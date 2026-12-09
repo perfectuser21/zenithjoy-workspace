@@ -1367,6 +1367,8 @@
       "binding_env_prefix": "LEADGEN",
       "capabilities": {
         "asr_transcribe": "services/phone-adb-controller/registered-activity/asr-tools.mjs",
+        "brain.device_lock": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "brain.task": "services/phone-adb-controller/registered-activity/task-facts.mjs",
         "company_snapshot": "services/phone-adb-controller/registered-activity/company-tools.mjs",
         "dispatch.receipt": "services/phone-adb-controller/registered-activity/outbox-delivery-tools.mjs",
         "host.receipts": "services/phone-adb-controller/registered-activity/run-facts.mjs",
@@ -1381,6 +1383,7 @@
         "phone_input_insert": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_input_restore": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_input_switch": "services/phone-adb-controller/registered-phone-tools.mjs",
+        "phone_lease": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_open_app": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_paste": "services/phone-adb-controller/registered-phone-tools.mjs",
         "phone_record_audio": "services/phone-adb-controller/registered-phone-tools.mjs",
@@ -1391,6 +1394,7 @@
         "record_insert": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
         "record_read": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
         "record_update": "services/phone-adb-controller/registered-activity/record-store-tools.mjs",
+        "run.identity": "services/phone-adb-controller/registered-activity/run-facts.mjs",
         "run.progress": "services/phone-adb-controller/registered-activity/run-facts.mjs",
         "run_read_fact": "services/phone-adb-controller/registered-activity/run-facts.mjs",
         "visual_observe": "services/phone-adb-controller/registered-activity/visual-observation.mjs"
@@ -2583,6 +2587,7 @@
       "services/phone-adb-controller/registered-activity/record-store-tools.mjs": "da256990da3304979e3ce22fdf495beaf8cc811c875abfd8d79248d68ee096d4",
       "services/phone-adb-controller/registered-activity/run-facts.mjs": "d292943b8ff6b4a7e2d237792facb40410867130425c8480c544e3a8c59fe6db",
       "services/phone-adb-controller/registered-activity/scoped-record-store.mjs": "048a558ed862b635272140197ec86a0239d1ee4238a5acc982b22d2019a21ba8",
+      "services/phone-adb-controller/registered-activity/task-facts.mjs": "b3e21ffdb3e22bf8e1015d746f6638816270e79794c051a5649f5780a8045fa8",
       "services/phone-adb-controller/registered-activity/tools.txt": "99cf7e19d47f7ef2ab0222e7ecd6ab26d0e91b13147f8ee1c29f6ffe7f0e2398",
       "services/phone-adb-controller/registered-activity/upstream-record.mjs": "4b064a9ab4280d05a1384f2f2294e97f720e9bb82acf807e9526ef8aa8607034",
       "services/phone-adb-controller/registered-activity/verified-workflow-delivery.mjs": "3ef34418b98ea346c01c77fe63f9c9090a28ba264080b4c54a5661c661ae7aab",
