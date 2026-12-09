@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"44c36ab7d6d517b1611dec43fcdc39812c5dff2b","digest":"sha256:a20699508969506c613f32e2f51df15b288bfaac63b75cae7f0304c62797e34a"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope","comment_limit"],"properties":{"scope":{"type":"object","required":["video_ids","qualification_input"],"properties":{"video_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[0-9]{16,24}$"}},"upstream":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","minLength":1}},"description":"填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}},"qualification_input":{"type":"object"},"video_url":{"type":"string","pattern":"^https://www\\.douyin\\.com/video/[0-9]{16,24}$"}}},"comment_limit":{"type":"integer","minimum":1,"maximum":100},"qualification_coverage_seconds":{"type":"integer","minimum":1,"maximum":300},"input_provenance":{"type":"object"},"producer_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$","description":"填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"},"source_mode":{"type":"string","enum":["tenant_record"]}},"oneOf":[{"type":"object","properties":{"producer_key":{},"source_mode":{},"scope":{"type":"object","properties":{"upstream":{},"video_url":{}},"required":["upstream"],"not":{"type":"object","properties":{"video_url":{}},"required":["video_url"]}}},"required":["producer_key"],"not":{"type":"object","properties":{"source_mode":{}},"required":["source_mode"]}},{"type":"object","properties":{"source_mode":{},"producer_key":{},"scope":{"type":"object","properties":{"video_url":{},"upstream":{}},"required":["video_url"],"not":{"type":"object","properties":{"upstream":{}},"required":["upstream"]}}},"required":["source_mode"],"not":{"type":"object","properties":{"producer_key":{}},"required":["producer_key"]}}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"c11191176356c5981cfa708976d8e4ca30456047","digest":"sha256:5d6ce14b3a41be1d3d6c7ee03d56663ed1650dbda9da177eeb12d0b11c96b646"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope","comment_limit"],"properties":{"scope":{"type":"object","required":["video_ids","qualification_input"],"properties":{"video_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[0-9]{16,24}$"}},"upstream":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","minLength":1}},"description":"填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}},"qualification_input":{"type":"object"},"video_url":{"type":"string","pattern":"^https://www\\.douyin\\.com/video/[0-9]{16,24}$"}}},"comment_limit":{"type":"integer","minimum":1,"maximum":100},"qualification_coverage_seconds":{"type":"integer","minimum":1,"maximum":300},"input_provenance":{"type":"object"},"producer_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$","description":"填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"},"source_mode":{"type":"string","enum":["tenant_record"]}},"oneOf":[{"type":"object","properties":{"producer_key":{},"source_mode":{},"scope":{"type":"object","properties":{"upstream":{},"video_url":{}},"required":["upstream"],"not":{"type":"object","properties":{"video_url":{}},"required":["video_url"]}}},"required":["producer_key"],"not":{"type":"object","properties":{"source_mode":{}},"required":["source_mode"]}},{"type":"object","properties":{"source_mode":{},"producer_key":{},"scope":{"type":"object","properties":{"video_url":{},"upstream":{}},"required":["video_url"],"not":{"type":"object","properties":{"upstream":{}},"required":["upstream"]}}},"required":["source_mode"],"not":{"type":"object","properties":{"producer_key":{}},"required":["producer_key"]}}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
 implementation:
@@ -975,409 +975,409 @@ activities:
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
-        digest: sha256:a20699508969506c613f32e2f51df15b288bfaac63b75cae7f0304c62797e34a
+        revision: c11191176356c5981cfa708976d8e4ca30456047
+        digest: sha256:5d6ce14b3a41be1d3d6c7ee03d56663ed1650dbda9da177eeb12d0b11c96b646
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/activity-host-pg.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/adb-shell-v2-protocol.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:1e8b07c7ad2d009e9ad0c302a4d3e3443507bbf986a91184d9898d7e240f6400
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/asr-protocol.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:d6aac48cfaf51236ba70d1ff977e37970cf6a83620b57d326f60bddb4ca9e525
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/brain-authority-get.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:d4f49f28a1dedd81560fc13fb292b22ab617d194a1e681785724762429a63b75
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/commander-owner-lock.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:89f9f755966013bae18e7a8df98fae1550dce109c2a9b0b19473f9d3bb6b76aa
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/company-config-lib.js
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:e1b62c57b660d8381db8283c6683ef28b56515d68cf638bb39d7aa506cef36ab
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/device-epoch-fence-reference.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:70a78b1ff89861f9a46afb293811876f6e601e2ccf1980d96904714f8352d462
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/device-epoch-fence-transport.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:dbf8949eef87e0b7c18de76d7004081a255fd7b9400747ba49b482f4a389a422
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/epoch-admission-diagnostic.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:7e8eff62cb2f02ef6bf0e821f8e68c792abf938ff6b0382bb879a33144e189ae
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/leadgen-foundation/sources/asr.json
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:a9fe3d6babb09860994c5d0916ab6de5adb01569b9528646b5bc8e841f6c6c98
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/line-routes.js
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:417a41a1b6ad29837b1ae8499278b608f86aa37642da903b3d0756b092d9ac01
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/order-record-client.js
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:aaff979ea658fed47aaff30028d6d4d7e71c8448779f2e5056ff557610b91460
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/package.json
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/preflight-pg-dependencies.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:d9c101fe49b159447d77099dcc2d746d251d53943c174f73e12ca25608110f11
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/preflight-pg-lock.json
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:8c32bcc3e4ad614b4ccec2969078ba3e6bd3dfc2a597a698365a3234de698c41
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/activity-output.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:914945c5ac2b803a3b9f19eb39607a024c270f4b36bcdb306d8956bb5d8d697a
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/adapter.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:e526cb153feed94fca5315ce22b74ec2226f337106fc931c925ed64f0a753421
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/asr-source.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:d429f45e3347932f7df0e824175bcc7c9882102397d0710b75747003ef973ccb
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/asr-tools.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:bc1ddfc4ab799eaceb49c5dac9ffa4c2b281091c00d3aee8df94182649260c7d
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/binding.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:877b74a8fcacea1baf07d03ad1f70e8a940fe14a80864a84dc697e0a419ef36a
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/brain-read.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:2ad2994442b1d9b4fa5e557b5bcace8d057a2d2535fc3597763af415958a5ee2
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/business-facts.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:e3acfd8aa35ae6513bced8faa05039e271e0662fb9c92f302627e9e3c45bc56f
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/business-scope.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:7abee24421776a4d05aedca804cd2b7b274e7b1a90c871a7ae9b20544d3628fd
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/company-tools.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:67a08592ae651964468aef5d2db1df8df6124e031c13b31eae1bb65971f33740
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/data-provider.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:b5d483cfa99358638f3a3472d3d429d252471512a3993f4121f3edefc3aae920
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/facts.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:b3d37613bd45e24f91c50590bd3ef8963581ff21b62195b27eea42aa5f68e7bc
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/field-projection.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:12c4e4a9c2d5879143011640ea06395d4f23c6ffa3f74b0337ae2914587d5ab9
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/invoke.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/link-resolution.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:a26ad597241bccbe8ba719f1473e95cd79bdc0fbd552d08e588a900e92ec382c
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/native-adb.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:3c9229fa7f1678f579cbc0fc88ec4240c15ef0b0c0e9651d8145ebefa0fd2f14
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/order-record-access.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:4ad15e3a5bc6f28f24a8c468c83dded80b113ce275584c83d6aef999544316eb
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/outbox-delivery-tools.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:c8e65a6e1862675272ec6ca42264320a3daa050e8f3eab6781a279afb72cab0b
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/outbox-delivery.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:07fdb7656753fadae8007b7f43660ea75c678a872bf61dba496b9cfeac8bbd34
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/qualification-budget.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:d56571de7a24a9d06204b006a175b85678695e571e8d114974b6ce1c974751f0
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/record-evidence.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:07f3eb25a1dc552f41122d98388e9ad628f9b17408f6dd3298a56cb4bfcf387d
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/record-receipts.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:a997476362bdbd015f37e3f03e988de035fe94edbf69b9ab3506936970124d48
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/record-store-tools.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:da256990da3304979e3ce22fdf495beaf8cc811c875abfd8d79248d68ee096d4
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/run-facts.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:d292943b8ff6b4a7e2d237792facb40410867130425c8480c544e3a8c59fe6db
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/scoped-record-store.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:048a558ed862b635272140197ec86a0239d1ee4238a5acc982b22d2019a21ba8
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/task-facts.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:b3e21ffdb3e22bf8e1015d746f6638816270e79794c051a5649f5780a8045fa8
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/tools.txt
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:99cf7e19d47f7ef2ab0222e7ecd6ab26d0e91b13147f8ee1c29f6ffe7f0e2398
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/upstream-record.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:4b064a9ab4280d05a1384f2f2294e97f720e9bb82acf807e9526ef8aa8607034
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/verified-workflow-delivery.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:3ef34418b98ea346c01c77fe63f9c9090a28ba264080b4c54a5661c661ae7aab
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/visual-checker.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:d15bc1a5221abdc4d5e486b405e43343a4258799dccc4ac839e7d3184a366aad
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/visual-comment-fields.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:3ff5349007458f0b3daeab6439f2a2160160d7b7512541fe26997ce095f0e822
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/visual-dm-fields.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:ff409b7a1aeba81433b0ea6ada63cdb826eeabc361cba5d347f8ae1f22021b4b
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/visual-observation.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:a389d57d002c8c2b2c6e122195fed81fff6c9c91fbfb37e1adb00dd84a9a282f
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/visual-recipient-key.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:ffe7dc46cc3cb26dac634eac27b07874e2f2a231fa2bdc26884694d958aa5f47
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/visual-self-tab.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/workflow-activity-check.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:5e44416ab1bc70c78fce4f40356e773c200a745c5f2c3a69c0029c0f4deb0b9d
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/workflow-capabilities.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:db4670ead5fbf59d5f9f4b5aa924ef59af06b3bed97ee546f14e3670d159c9e9
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/workflow-resources.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:cef68f2da4cfd04951e1aaeb582d90b450af5b9086e620f3a83868069d244071
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/workflow-verifier.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:59df5c23de3e18fc30b1f9cfa8f73f9c168372326bd58ea9e04c850b32811dde
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-phone-evidence.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:2ba0ede5a3fa291385f6d10d665b32321c1e8535a590cabc05938273f697c026
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-phone-input.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:9eeb758fbbaa2b3efe241df62c7f1ef27dcab79ca1cb0b51214ce534fa5aa0ce
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-phone-lease.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:6d2e250ad913d03a5d140055e6eb987ec372f5aa825f183ee60a93c31a8c61f7
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-phone-recording.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-phone-tools.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:3c5bcf792fb078def9531e1a3ddf15facdb566112891cd8ddf03b08f84557f1e
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-self-tab.py
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:03e67ebd121ddfe0d0184e92696f20c66b3d7d742f4eb93ded10d8f0b82d3d9b
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:b407564b5169d6b0632951f41898c9892a087e3ab459ea9ca7631d76983ad454
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:93db0045e94b0a155c4f2db72d9f5560f0a4d145428406c46306a1aa6bff262e
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:dc4dc13fd94441fa598e21c37a5c6028788890bd5ca04d23d682bc0880b45ce3
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:b763d9e7d728b9727ab68392b978d4c82941d8f071f959ed4651b50233ee3fb9
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:aa4cef94e992cf592537a0a5e127474b8ddaa63cdcd77161063e25d1a24749f8
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:86f64e0378ebfb4652f7101ed8c281e347f692d99b6ee4e2f95a49ff73c95151
         purpose: foundation_host
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/standalone-skill-ipc.mjs
-        revision: 44c36ab7d6d517b1611dec43fcdc39812c5dff2b
+        revision: c11191176356c5981cfa708976d8e4ca30456047
         digest: sha256:f17138fad912ef4c56aab0e3e76aecccc4ed86e6e49bfcacbd012ce498ae9cf0
         purpose: foundation_host
     model:
