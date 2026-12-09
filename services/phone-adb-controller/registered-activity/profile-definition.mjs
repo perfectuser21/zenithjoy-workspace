@@ -63,10 +63,17 @@ function optionalNativeAdb(config, tools) {
   return {entry:prefix+'native-adb.mjs',access};
 }
 
+export function workflowResultVerifier(workflowAgent) {
+  const verifier=workflowAgent?.result_verifier;
+  requireValue(verifier===undefined || typeof verifier==='string' &&
+    /^services\/phone-adb-controller\/registered-activity\/[a-z][a-z0-9-]*\.mjs$/.test(verifier), 'WORKFLOW_AGENT_VERIFIER');
+  return verifier;
+}
+
 function workflowAgentFiles(workflowAgent) {
   if (workflowAgent === undefined) return null;
   requireValue(workflowAgent !== null && Object.getPrototypeOf(workflowAgent) === Object.prototype &&
-    Object.keys(workflowAgent).every(key => ['workflow_skill','support_files','resource_provider'].includes(key)) &&
+    Object.keys(workflowAgent).every(key => ['workflow_skill','support_files','resource_provider','result_verifier'].includes(key)) &&
     typeof workflowAgent.workflow_skill === 'string' &&
     /^services\/phone-adb-controller\/skills\/[a-z0-9][a-z0-9-]*\/SKILL\.md$/.test(workflowAgent.workflow_skill),
     'WORKFLOW_AGENT_METHOD');
@@ -78,7 +85,8 @@ function workflowAgentFiles(workflowAgent) {
     path !== skill), 'WORKFLOW_AGENT_SUPPORT');
   const provider = workflowAgent.resource_provider;
   requireValue(provider === undefined || provider === registeredWorkflowResources, 'WORKFLOW_AGENT_RESOURCES');
-  return {paths: [skill, ...support, ...(provider ? [provider, resourceClient] : [])]};
+  const verifier=workflowResultVerifier(workflowAgent);
+  return {paths: [skill, ...support, ...(provider ? [provider, resourceClient] : []), ...(verifier ? [verifier] : [])]};
 }
 
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {

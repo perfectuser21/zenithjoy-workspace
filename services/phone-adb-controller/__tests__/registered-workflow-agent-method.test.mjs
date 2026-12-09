@@ -94,3 +94,18 @@ test('新登记的仓库盘点 workflow 无需在任何 Activity 中声明公共
   assert.deepEqual(frozen.profile.skill_runtime.host_tools.kinds,[...capabilityKinds,'stock_count'].sort());
   for (const slot of frozen.contract.activities) assert.deepEqual(slot.acceptance.document.required_host_tools,['stock_count']);
 });
+
+test('验收器随发布固定到代码摘要，并与主 Agent 的方法文件分开',()=>{
+  const {options,registration}=fixture();
+  const entry=root+'registered-activity/verify-delivery.mjs';
+  registration.workflow_agent.result_verifier=entry;
+  const doc=createRegisteredProfile(options);
+  assert.equal(doc.profile.files[entry],hash(options.read(entry)));
+  assert.equal(verifyRegisteredProfile(doc,options),true);
+  delete doc.profile.files[entry];
+  assert.throws(()=>verifyRegisteredProfile(doc,options),/WORKFLOW_AGENT_BINDING/);
+  for(const invalid of ['../verify.mjs','/tmp/file.mjs',workflowSkill]){
+    registration.workflow_agent.result_verifier=invalid;
+    assert.throws(()=>createRegisteredProfile(options),/WORKFLOW_AGENT_VERIFIER/);
+  }
+});

@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {parse} from 'yaml';
 import {generateAcceptance} from '../../services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs';
-import {createRegisteredProfile, registeredProfilePath, registeredWorkflowResources, sharedWorkflowTools, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
+import {createRegisteredProfile, registeredProfilePath, registeredWorkflowResources, sharedWorkflowTools, workflowResultVerifier, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 
 const controller = 'services/phone-adb-controller/';
 const prefix = controller + 'registered-activity/';
@@ -54,6 +54,8 @@ export async function freezeRegisteredProfiles({root, workflows}) {
       extra.push(prefix+'native-adb.mjs');
     if (registration.workflow_agent?.resource_provider===registeredWorkflowResources)
       extra.push(registeredWorkflowResources);
+    const verifier=workflowResultVerifier(registration.workflow_agent);
+    if(verifier) extra.push(verifier);
     const assets = [...new Set([...runtimeFiles,...(await Promise.all(extra.map(entry=>localDependencies(root,entry)))).flat()])];
     for (const slot of document.activities) {
       const key = slot.key ?? slot.ref.split('.')[1];
