@@ -122,6 +122,30 @@ test('共享预检只向后继传声明的设备状态，无法确认锁时保�
   assert.equal(validate({...observed, lock_holder: null}), true);
 });
 
+test('共享预检的冻结资源证据包含合同声明的设备字段', () => {
+  for (const name of ['douyin_video_discovery', 'douyin_video_processing']) {
+    const source = documents[name];
+    const {contract, profile} = JSON.parse(read(source.runtime.profile_ref.path));
+    const preflight = contract.activities.find(activity => activity.key === 'preflight').acceptance.document;
+    const requiredFields = preflight.inputs.find(input => input.type === 'Device').fields;
+    for (const field of requiredFields) {
+      assert.deepEqual(profile.registered_activity.resource_identity_fields[field], [field], name + ' 缺少冻结设备字段 ' + field);
+    }
+  }
+});
+
+test('预检核验器独立从公司业务库核冻结业务线', () => {
+  for (const name of ['douyin_video_discovery', 'douyin_video_processing']) {
+    const {profile} = JSON.parse(read(documents[name].runtime.profile_ref.path));
+    const {evidence_kinds, checker} = profile.skill_runtime.activities.preflight;
+    assert.ok(evidence_kinds.includes('brain.task') && evidence_kinds.includes('pg.rows'), name);
+    const usage = checker.evidence.provider.description;
+    assert.match(usage, /Brain.*tenant_id.*binding_key/);
+    assert.match(usage, /pg\.rows.*rows\.runtime_config\.routing\.line_key.*resource_assignment\.resource\.line/);
+    assert.match(usage, /任一必需证据缺失或不一致.*未决/);
+  }
+});
+
 test('设备双锁判据按当前授权分别查询宿主和 Brain 的同一台设备', () => {
   let reports = 0;
   for (const [key, document] of Object.entries(documents)) {
@@ -192,7 +216,7 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
     mkdirSync(path.dirname(destination), {recursive: true});
     writeFileSync(destination, source);
   }
-  const context = {company_id:randomUUID(), tenant_id:randomUUID(), line:'yuesheng',
+  const context = {company_id:randomUUID(), tenant_id:randomUUID(), line:'yuesheng', host:'mmv',
     profile:'fixture', serial:'hardware', adb_serial:'127.0.0.1:15555', account:'fixture-account'};
   const config = JSON.stringify({machine_id:'fixture',
     bindings:{local:{allowed_workflows:['102'], context}}});
@@ -203,6 +227,9 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
   const proof = freezeBinding({profile:{...profile,cwd}, run, environment:{
     LEADGEN_HOST_CONFIG:configPath, LEADGEN_HOST_CONFIG_SHA256:sha(config), LEADGEN_MACHINE_ID:'fixture',
   }});
+  const identity = JSON.parse(readFileSync(path.join(cwd, proof.resource_identity_ref), 'utf8'));
+  assert.equal(identity.host, context.host);
+  assert.equal(identity.line, context.line);
   const probe = (activityKey, kind='company_snapshot') => ({cwd, context:proof, identity:{task_id,run_id,activity_key:activityKey},
     activityKey, kind, role:'tools'});
   const {handler,binding} = await loadCapability(probe('dedup'));
