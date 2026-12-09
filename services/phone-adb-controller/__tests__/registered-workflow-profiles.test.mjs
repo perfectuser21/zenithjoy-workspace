@@ -468,3 +468,14 @@ for (const [index, name] of names.entries()) {
     if (index === 2) assert.ok(!profile.skill_runtime.host_tools.kinds.includes('phone'));
   });
 }
+
+test('四条正式入口都冻结公共 Agent 工具，包括本 workflow 没有逐项声明的工具', async () => {
+  const {capabilityKinds} = await import('../registered-activity/workflow-capabilities.mjs');
+  for (const name of names) {
+    const {profile} = JSON.parse(read(documents[name].runtime.profile_ref.path));
+    for (const kind of capabilityKinds) {
+      assert.ok(profile.skill_runtime.host_tools.kinds.includes(kind), name+' '+kind);
+      assert.ok(profile.files[profile.registered_activity.capabilities[kind]], kind);
+    }
+  }
+});

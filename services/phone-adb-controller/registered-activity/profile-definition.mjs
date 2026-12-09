@@ -1,3 +1,4 @@
+import {capabilityKinds} from './workflow-capabilities.mjs';
 import {nativeControlKinds, nativeObservationKinds} from './native-adb.mjs';
 // Compile the registered contract into the immutable document consumed by Foundation.
 import {createHash} from 'node:crypto';
@@ -14,6 +15,10 @@ const requireValue = (value, reason) => { if (!value) throw Error('REGISTERED_PR
 const same = (a, b) => canonical(a) === canonical(b);
 const list = value => Array.isArray(value) && value.every(s => typeof s === 'string' && s.length) && new Set(value).size === value.length;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+
+export function sharedWorkflowTools(registration) {
+  return registration.workflow_agent?.resource_provider === registeredWorkflowResources ? [...capabilityKinds] : [];
+}
 
 function resolveSlot(documents, workflow, slot) {
   const key = slot.key ?? slot.ref?.split('.')[1];
@@ -81,7 +86,8 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   const registration = definition.implementation.foundation_registration;
   const workflowMethod = workflowAgentFiles(registration.workflow_agent);
   const checkerProvider = {command: '@node', entry: prefix + 'facts.mjs', timeout_ms: 120000};
-  const required = new Set(), methods = new Set(), contractActivities = [], activities = {};
+  const shared = sharedWorkflowTools(registration);
+  const required = new Set(shared), methods = new Set(), contractActivities = [], activities = {};
   for (const [index, slot] of definition.activities.entries()) {
     const {source, acceptance, key, skill} = resolveSlot(documents, workflow, slot);
     const config = registration.activities[key];
@@ -130,7 +136,7 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
     for (const file of capabilities[kind].files ?? []) paths.add(file);
   }
   const files = Object.fromEntries([...paths].sort().map(path => [path, digest(read(path))]));
-  const kinds = [...new Set(Object.values(activities).flatMap(activity => activity.capability_kinds))].sort();
+  const kinds = [...new Set([...shared, ...Object.values(activities).flatMap(activity => activity.capability_kinds)])].sort();
   const profile = {adapter: registeredAdapter, commander: {provider: 'codex', model: registration.model},
     ...(workflowMethod ? {workflow_agent: structuredClone(registration.workflow_agent)} : {}),
     registered_activity: {resource_scope: registration.resource_scope, binding_env_prefix: registration.binding_env_prefix, capabilities: modules,
@@ -165,7 +171,8 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
   requireValue(same(profile.registered_activity.record_stores, registration.record_stores), 'RECORD_STORES');
   verifyRecordStoreGrants(profile.registered_activity.record_stores, runtime.activities);
   requireValue(same(profile.registered_activity.link_policies, registration.link_policies), 'LINK_POLICIES');
-  const granted = new Set(Object.values(runtime.activities).flatMap(spec => [...spec.capability_kinds, ...spec.evidence_kinds]));
+  const shared = sharedWorkflowTools(registration);
+  const granted = new Set([...shared,...Object.values(runtime.activities).flatMap(spec => [...spec.capability_kinds, ...spec.evidence_kinds])]);
   requireValue(same([...granted].sort(), Object.keys(profile.registered_activity.capabilities).sort()), 'MODULE_SCOPE');
   requireValue(runtime.tool_isolation === 'registered_only', 'ISOLATION');
   for (const file of [runtime.tools, runtime.host_tools.entry, ...Object.values(profile.registered_activity.capabilities)]) {
@@ -186,6 +193,6 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
       same(spec.handoff_keys, [...new Set(activity.inputs.map(input => input.type))]) && profile.files[spec.checker.evidence.provider.entry], 'SCOPE');
     requireValue([...spec.capability_kinds, ...spec.evidence_kinds].every(k => Object.hasOwn(profile.registered_activity.capabilities, k)), 'CAPABILITY');
   }
-  requireValue(same([...new Set(Object.values(runtime.activities).flatMap(a => a.capability_kinds))].sort(), runtime.host_tools.kinds), 'HOST_KINDS');
+  requireValue(same([...new Set([...shared,...Object.values(runtime.activities).flatMap(a => a.capability_kinds)])].sort(), runtime.host_tools.kinds), 'HOST_KINDS');
   return true;
 }

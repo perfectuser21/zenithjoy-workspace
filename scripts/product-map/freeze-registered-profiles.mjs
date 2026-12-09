@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {parse} from 'yaml';
 import {generateAcceptance} from '../../services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs';
-import {createRegisteredProfile, registeredProfilePath, registeredWorkflowResources, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
+import {createRegisteredProfile, registeredProfilePath, registeredWorkflowResources, sharedWorkflowTools, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 
 const controller = 'services/phone-adb-controller/';
 const prefix = controller + 'registered-activity/';
@@ -59,7 +59,7 @@ export async function freezeRegisteredProfiles({root, workflows}) {
       const key = slot.key ?? slot.ref.split('.')[1];
       const {document: activity} = generateAcceptance({documents, workflow, activity: key});
       const config = registration.activities[key];
-      for (const [role, kinds] of [['tools', activity.required_host_tools], ['facts', config.evidence_kinds]]) {
+      for (const [role, kinds] of [['tools', new Set([...activity.required_host_tools, ...sharedWorkflowTools(registration)])], ['facts', config.evidence_kinds]]) {
         for (const kind of kinds) {
           const matched = catalog.providers.filter(provider => provider[role].includes(kind));
           if (matched.length !== 1) throw Error('REGISTERED_CAPABILITY_MISSING_' + role + '_' + kind);
