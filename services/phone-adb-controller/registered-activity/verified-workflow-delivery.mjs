@@ -19,6 +19,19 @@ export function readVerifiedWorkflowDelivery(task,{taskId,runId:origin,workflow,
   need(hash.test(run.definition_sha256) && run.definition_sha256===rec?.definition_sha256 && rec.run_id===origin &&
     rec.dbos_workflow_id==='commander-foundation:'+origin && rec.dbos_status==='SUCCESS' &&
     rec.status==='completed' && Number.isFinite(Date.parse(rec.verified_at)) && rec.result_sha256===digest(out),'HANDOFF_RECONCILIATION');
+  if(job.execution_mode==='native-parent'){
+    const receipt=out.workflow_result, proof=out.workflow_verification;
+    need(out.status==='agent_exited' && out.agent_process?.exit_code===0 && out.agent_process.transcript_path &&
+      receipt?.status==='completed' && receipt.task_id===taskId && receipt.run_id===origin &&
+      hash.test(job.result_verifier_sha256) && proof?.verifier_sha256===job.result_verifier_sha256 &&
+      proof.definition_sha256===run.definition_sha256 && proof.result_sha256===digest(receipt) &&
+      Array.isArray(proof.evidence) && proof.evidence.length>0 && proof.evidence.every(item=>typeof item?.ref==='string' && item.ref.trim()),
+      'HANDOFF_RECONCILIATION');
+    const deliveries=receipt.deliveries?.filter(item=>item.activity_key===activityKey);
+    need(run.contract.activities?.some(item=>item.key===activityKey) && deliveries?.length===1 &&
+      deliveries[0].outputs && Object.getPrototypeOf(deliveries[0].outputs)===Object.prototype,'HANDOFF_COLLECT');
+    return deliveries[0].outputs;
+  }
   need(out.status==='completed' && out.business_pass===true && out.cleanup_status==='completed','HANDOFF_RECONCILIATION');
   const matches=out.receipts?.filter(r=>r.activity_key===activityKey);
   need(matches?.length===1,'HANDOFF_COLLECT');

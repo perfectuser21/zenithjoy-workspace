@@ -38,6 +38,23 @@ test('无头 101 自报交件即使与入库行匹配也须独立验收',()=>{
  result.foundation_reconciliation.result_sha256=digest(result.foundation_result);
  assert.throws(()=>verifyProducerHandoff(f),/HANDOFF_RECONCILIATION/);
 });
+test('独立核验绑定本次定义、验收器与完整交件后可消费原生 101 的同一行业务产物',()=>{
+ const f=fixture(), ledger=f.task.result, job=ledger.foundation_runner;
+ const outputs=ledger.foundation_result.receipts[0].outputs;
+ job.execution_mode='native-parent';
+ job.result_verifier_sha256='d'.repeat(64);
+ job.run.contract.activities=[{key:'collect_videos'}];
+ const receipt={task_id:task,run_id:source,status:'completed',summary:'完成',evidence:[{ref:'record:'+video}],
+  deliveries:[{activity_key:'collect_videos',outputs}]};
+ const checked={verifier_sha256:job.result_verifier_sha256,definition_sha256:hash,result_sha256:digest(receipt),evidence:[{ref:'verified:'+video}]};
+ const result=ledger.foundation_result={status:'agent_exited',task_id:task,run_id:source,agent_process:{exit_code:0,transcript_path:'native.jsonl'},
+  workflow_result:receipt,workflow_verification:checked};
+ const read=()=>{ledger.foundation_reconciliation.result_sha256=digest(result);return verifyProducerHandoff(f);};
+ assert.equal(read().videoId,video);
+ for(const patch of [{result_sha256:hash},{definition_sha256:'e'.repeat(64)},{verifier_sha256:'f'.repeat(64)},{evidence:[]}]){
+  result.workflow_verification={...checked,...patch};assert.throws(read,/HANDOFF_RECONCILIATION/);
+ }
+});
 test('只接受本公司、真实入库、原101收集验收以及指定视频的同一组原件',()=>{
  const changes=[
   f=>f.task.status='in_progress',f=>f.task.result.foundation_reconciliation.dbos_status='ERROR',
