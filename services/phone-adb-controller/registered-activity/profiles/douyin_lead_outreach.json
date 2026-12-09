@@ -2626,7 +2626,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "eaacd0bc1e2184c11060bda691e8481a6ce378bd"
+      "revision": "bc9d328c4295ee27b8d04286ec8d0998991f5cce"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -2971,11 +2971,11 @@
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "9dca457fe2cf398040e33d26b45d79bd0aeea0980dc2283acf311420d8e9f1f5",
       "services/phone-adb-controller/registered-self-tab.py": "c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd",
-      "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md": "43e568b093d44845c99bd723c5b97fe1abaf6943ef58ad79a5092b388d8a0d76",
-      "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json": "02ce67069b82504d970ce0fef54e7fe2b2f0b3d7ad09a726340535259a8a0862",
+      "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md": "283c513faa24b4ebf15431f325dbe7af3373745bf3839d36688f74564f7d7d93",
+      "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json": "fc9fefd7a09676889990ecd60c5a9dba427c84838e7eb020d14e8aa9dbc93451",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "d4bf96a33fae7015b284622c1e3a0171ba52251ac0b975171cf4f3960d41ac0d",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "b08e7b0a680abcb847828c9320635e8b5facb8ccde01901a8be5e53ebd58af3b",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "fdff9878830e7b1b072b0f3b533e3a8243dba777eaf8e47ce4bac74377db8cd6",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "7a25b77bf3e364f7c1bd463e4dc5268c9a213341a242b176244f6ed2f3193edb",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md": "a5702219016bf4b57e847bd3d1b3a3c90e36e915d8acc5fab77a12c1d90e0b95",
       "services/phone-adb-controller/standalone-skill-ipc.mjs": "f17138fad912ef4c56aab0e3e76aecccc4ed86e6e49bfcacbd012ce498ae9cf0",
       "services/phone-adb-controller/text-input-focus.py": "b2f002de89f4b5f2d1d3444923e624881a2c0bdcf4ead266a411f765de918905"
