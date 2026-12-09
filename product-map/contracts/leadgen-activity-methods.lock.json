@@ -14,7 +14,15 @@
         "content_digest": "a104499298ff051ab8673fef99a21eb72999a29b1d4bb85304ee58742e2f767b"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "Codex compatibility",
+        "reason": "保留本轮原生粘贴回执、同一视频重开、持久化和独立读回。",
+        "previous_skill_digest": "41d8de1cebcbd70438f2eb447a344c9ee3086996c75983aa7fbdd40be6d10442",
+        "current_skill_digest": "a104499298ff051ab8673fef99a21eb72999a29b1d4bb85304ee58742e2f767b",
+        "contract_digest": "053102fcaeada919cb604785ff58605ea30bb7243ed7402bd7b16a31373e308b"
+      }
     },
     "douyin_video_processing.preflight": {
       "activity_version": "2.6.8",
@@ -29,7 +37,15 @@
         "content_digest": "8170e2be69f7895cc3720ba0fa3e349dfd532b61466a8672c5c07c022d126cc7"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "Codex compatibility",
+        "reason": "领锁后可执行设备预检，保留在线、通话、当前账号与设备归属核对。",
+        "previous_skill_digest": "9d83734e8723415ce9e9980858e69d416c7c2c9eb6dd527165f8239cab46d25f",
+        "current_skill_digest": "8170e2be69f7895cc3720ba0fa3e349dfd532b61466a8672c5c07c022d126cc7",
+        "contract_digest": "535f49a67fd19aee94c076261efe5f8815b5b3075d4c096195388ac2ff617e61"
+      }
     },
     "douyin_video_processing.dedup": {
       "activity_version": "3.3.14",
@@ -79,7 +95,15 @@
         "content_digest": "988091b0d66c49a22c52ae18072585e01b63d9a9765000ef497787c32a88d63f"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "Codex compatibility",
+        "reason": "同一评论者主页可重开，仍需返回原评论核对正文并完成持久化读回。",
+        "previous_skill_digest": "438787c51c85bb92e1f726f3a47c738c98452f469c162d6ee28ae9b812f86977",
+        "current_skill_digest": "988091b0d66c49a22c52ae18072585e01b63d9a9765000ef497787c32a88d63f",
+        "contract_digest": "c1de5261b5bc6dbb09c8c4a2203bbbffe930fc232bd4dbfa8ebe1fe21845a75c"
+      }
     },
     "douyin_video_processing.cleanup": {
       "activity_version": "2.6.10",
@@ -94,7 +118,15 @@
         "content_digest": "18a6378d0a104d103364df114d788ee8b40c0f1079b9c7e405286a400561066d"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "Codex compatibility",
+        "reason": "保留应用归位、前台读回与按归属释放资源，涵盖未开工与部分获锁分支。",
+        "previous_skill_digest": "ab3ecacc33f99a59d94dca7da4cfbfa187b524f7ce206316c5e36fd11ba9b1ea",
+        "current_skill_digest": "18a6378d0a104d103364df114d788ee8b40c0f1079b9c7e405286a400561066d",
+        "contract_digest": "b558336af5d5ea0dfd6ba73c96d38b4d08e481faecbfb07e9a4db5f48ada2171"
+      }
     },
     "douyin_comment_scoring.scoring": {
       "activity_version": "2.10.5",
