@@ -3,8 +3,11 @@ import {mkdirSync,mkdtempSync} from 'node:fs';
 import path from 'node:path';
 import {freezeBinding,loadCapability} from './binding.mjs';
 import {acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease} from '../registered-phone-lease.mjs';
-import {capabilityKinds,createCapabilityCaller,phoneKinds,recordKinds} from './workflow-capabilities.mjs';
+import {createCapabilityCaller,recordKinds} from './workflow-capabilities.mjs';
 import {serveStandaloneSkillTools} from '../standalone-skill-ipc.mjs';
+
+// These operations have their own leased transport (open_adb or lease_acquire/release).
+const transportOperations=new Set(['phone_preflight','phone_release','phone_tree','phone_screenshot','phone_tap','phone_swipe','phone_back','phone_text']);
 
 const defaults={freezeBinding,loadCapability,acquirePhoneLease,phoneHost,preparePhoneEpoch,releasePhoneLease,createCapabilityCaller};
 
@@ -15,7 +18,7 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
   mkdirSync(directory,{mode:0o700});
   const activities=profile.skill_runtime.activities;
   const callers=new Map();
-  const tools=profile.skill_runtime.host_tools.kinds.filter(kind=>capabilityKinds.has(kind));
+  const tools=profile.skill_runtime.host_tools.kinds.filter(kind=>!transportOperations.has(kind));
   const allowedTools=Object.fromEntries(Object.keys(activities).map(key=>[key,tools]));
   const deviceEntries=Object.values(activities).map(activity=>activity.native_adb).filter(Boolean);
   const device=deviceEntries.find(entry=>entry.access==='control')??deviceEntries[0];
@@ -25,7 +28,8 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
   async function invoke(operation,activityKey,input) {
     const {kind,action_name,args}=input;
     const kinds=tools;
-    const needsLease=phoneKinds.has(kind)||kind==='asr_transcribe'||requiresDevice&&recordKinds.has(kind)&&kind!=='record_read';
+    const needsLease=kind.startsWith('phone_') || kind.startsWith('dm_') || kind==='outward_send_once' ||
+      kind==='asr_transcribe' || requiresDevice && recordKinds.has(kind) && kind!=='record_read';
     if(Object.keys(input).sort().join(',')!=='action_name,activity_key,args,kind'||!kinds.includes(kind)||
       operation==='record'&&!recordKinds.has(kind)||needsLease&&(!acquired||released||unconfirmed||active?.adb.hasUnconfirmedControl()))
       throw Error('registered_workflow_capability_grant');
