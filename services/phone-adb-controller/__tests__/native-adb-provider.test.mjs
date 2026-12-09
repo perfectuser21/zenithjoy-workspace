@@ -85,7 +85,7 @@ function resourceFixture(t) {
   });
   const run={task_id:'test-task',run_id:'test-run',deadline_ms:Date.now()+60000,cleanup_deadline_ms:Date.now()+120000};
   const spec={entry:'native-adb.mjs',access:'control'};
-  const profile={cwd,files:{},skill_runtime:{activities:{preflight:{},read_page:{native_adb:spec},cleanup:{}}}};
+  const profile={cwd,files:{},skill_runtime:{activities:{preflight:{},read_page:{native_adb:spec,capability_kinds:['record_insert','record_read','phone_tap']},cleanup:{}}}};
   const calls=[];
   let pending=false,owned=true;
   const deps={
@@ -99,6 +99,12 @@ function resourceFixture(t) {
     phoneHost:()=>({}), preparePhoneEpoch:async()=>{},
     acquirePhoneLease:async()=>{calls.push('acquire');},
     releasePhoneLease:async()=>{calls.push('release');return {outcome:'released'};},
+    createRecordCaller:async ({activityKey,kinds})=>{
+      calls.push('binding');
+      assert.equal(activityKey,'read_page');
+      assert.deepEqual(kinds,['record_insert','record_read']);
+      return {call:async request=>{calls.push(request.kind);return {state:'terminal',exit_code:0,output:{result:{observed:true}}};}};
+    },
   };
   const bindDevice=async ({spec:requested,identity,context})=>{
     assert.equal(requested,spec);
@@ -145,4 +151,18 @@ test('同一运行退出后不能重建原生设备入口重跑动作',async t=>
   const channel=await f.open();
   await channel.close();
   await assert.rejects(f.open(),{code:'EEXIST'});
+});
+
+
+test('无头 Activity 调用已登记的读写能力，未经授权的动作不交给宿主',async t=>{
+  const f=resourceFixture(t);
+  const channel=await f.open();
+  const call=(kind,activity_key='read_page')=>callStandaloneSkillTool(channel.resources.registered_activity.connection_file,'record',{activity_key,kind,action_name:'evidence-1',args:['{}']});
+  await assert.rejects(call('record_insert','cleanup'),/IPC_CALL_FAILED/);
+  await assert.rejects(call('phone_tap'),/IPC_CALL_FAILED/);
+  await assert.rejects(call('record_insert'),/IPC_CALL_FAILED/);
+  await callStandaloneSkillTool(channel.resources.registered_activity.connection_file,'lease_acquire',{activity_key:'preflight'});
+  assert.deepEqual((await call('record_insert')).result.output.result,{observed:true});
+  assert.deepEqual((await call('record_read')).result.output.result,{observed:true});
+  assert.deepEqual(f.calls,['acquire','binding','record_insert','record_read']);
 });
