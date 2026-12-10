@@ -32,15 +32,6 @@ test('reads exact old and migrated Git bytes without executing candidate loader'
   assert.deepEqual(readImplementationSource(f.business,f.after,f.path,{source:f.central}),f.payload);
  }finally{f.cleanup();}
 });
-test('profile-pinned Skill reads the archived central bytes even with a tracked shadow',()=>{
- const f=fixture();try{
-  writeFileSync(join(f.business,f.path),'Untrusted duplicate byte source');
-  const revision=commit(f.business);
-  assert.equal(readImplementationSource(f.business,revision,f.path,{source:f.central}).toString(),'Untrusted duplicate byte source');
-  assert.deepEqual(readImplementationSource(f.business,revision,f.path,{source:f.central,requireCentral:true}),f.payload);
-  assert.throws(()=>readImplementationSource(f.business,f.before,f.path,{source:f.central,requireCentral:true}),/LOCK_MISSING/);
- }finally{f.cleanup();}
-});
 test('rejects missing entries, checksum mismatch and wrong profile',()=>{
  const f=fixture();try{
   assert.throws(()=>readImplementationSource(f.business,f.after,'missing/SKILL.md',{source:f.central}));

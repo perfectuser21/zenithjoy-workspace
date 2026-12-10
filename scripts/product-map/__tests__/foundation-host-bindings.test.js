@@ -71,16 +71,19 @@ test('an immutable native release selects its own Skill origin without moving th
    workflow_agent:{workflow_skill:methodPath},skill_runtime:{activities:{work:{skill:methodPath}}},files:{[methodPath]:hash(versioned)}}};
  f.put('.skills-source.json',JSON.stringify(assignedLock));
  f.put(f.profilePath,JSON.stringify(profile));
+ f.put(methodPath,'A tracked shadow cannot satisfy a centrally sourced method');
  const revision=f.commit(),digest='sha256:'+hash(JSON.stringify(profile));
  const picked={...f.document,runtime:{...f.document.runtime,profile_ref:{...f.document.runtime.profile_ref,revision,digest}},
   activities:[{...slot,implementation_bindings:[{...f.business[0],version:'2.0.0'},
    {kind:'skill',repo:f.business[0].repo,path:methodPath,revision,digest:'sha256:'+hash(versioned),purpose:'foundation_host'},
    {kind:'code',repo:f.business[0].repo,path:f.profilePath,revision,digest,purpose:'foundation_host'}]}]};
  f.put('.skills-source.json',JSON.stringify(f.lock));
+ f.put(methodPath,'one fixed method');
  const readPinnedSkill=(r,p)=>{assert.equal(r,revision);assert.equal(p,methodPath);return Buffer.from(versioned);};
  const check=(document,readSkill=readPinnedSkill)=>partitionFoundationBindings({document,repoRoot:f.root,read:f.read,readPinnedSkill:readSkill});
  assert.deepEqual(check(f.document).get('work'),f.business,'legacy default remains on original bytes and origin');
  assert.equal(check(picked).get('work')[0].version,'2.0.0');
+ assert.throws(()=>partitionFoundationBindings({document:picked,repoRoot:f.root,read:f.read}),/FOUNDATION_HOST_SKILL_ORIGIN/);
  const stale=structuredClone(picked);
  stale.activities[0].implementation_bindings[0].version='1.0.0';
  assert.throws(()=>check(stale),/FOUNDATION_HOST_EXECUTED_SKILL/);

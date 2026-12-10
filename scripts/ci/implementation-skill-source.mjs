@@ -77,10 +77,10 @@ function ensureSource(source,revision){
   fetchPinned(source,revision,env,key);
  }finally{rmSync(auth,{recursive:true,force:true});}
 }
-export function readImplementationSource(root,revision,path,{source,offline=false,requireCentral=false}={}){
+export function readImplementationSource(root,revision,path,{source,offline=false}={}){
  if(!/^[0-9a-f]{40}$/.test(revision)||typeof path!=='string'||!path||path.startsWith('/')||path.split('/').some(v=>!v||v==='.'||v==='..')||path.includes('\\'))fail('SKILL_SOURCE_INPUT_INVALID');
  const entry=git(root,'ls-tree','-z',revision,'--',path).toString();
- if(entry&&!requireCentral){
+ if(entry){
   if(!/^(100644|100755) blob [0-9a-f]+\t/.test(entry))fail('SKILL_SOURCE_NOT_REGULAR_FILE');
   return git(root,'show',`${revision}:${path}`);
  }

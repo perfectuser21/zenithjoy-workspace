@@ -11,9 +11,16 @@ function fixed(root,revision,p){
  need(/^[a-f0-9]{40}$/.test(revision??'')&&safe(p),'SOURCE');
  try{return execFileSync('git',['--no-replace-objects','-C',root,'show',revision+':'+p],{encoding:'utf8',maxBuffer:1024*1024,stdio:['ignore','pipe','pipe']});}catch{throw Error('FOUNDATION_HOST_FIXED_SOURCE');}
 }
+function readCentralProfileSkill(root,revision,skillPath){
+ need(safe(skillPath)&&/^[0-9a-f]{40}$/.test(revision),'SKILL_ORIGIN');
+ const local=execFileSync('git',['--no-replace-objects','-C',root,'ls-tree','-z',revision,'--',skillPath],
+  {maxBuffer:1024*1024,stdio:['ignore','pipe','pipe']});
+ need(local.length===0,'SKILL_ORIGIN');
+ return readImplementationSource(root,revision,skillPath,{source:process.env.SKILLS_SOURCE_DIR});
+}
 /** Deployment dependencies are independently pinned; they never replace a business method binding. */
 export function partitionFoundationBindings({document,repoRoot,read,resolveActivity,historical=false,
- readPinnedSkill=(revision,path)=>readImplementationSource(repoRoot,revision,path,{source:process.env.SKILLS_SOURCE_DIR,requireCentral:true}),
+ readPinnedSkill=(revision,path)=>readCentralProfileSkill(repoRoot,revision,path),
 }){
  const own=document.activities.filter(a=>!a.ref),parts=new Map(),host=[],deploymentLocks=[];
  for(const a of own){
