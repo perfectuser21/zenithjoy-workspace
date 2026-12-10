@@ -55,8 +55,18 @@ test('101 原生取证在隔离 PG 入库、同单重试、独立读回',async t
     handlers:new Map([[route.workflow,{read:readDiscovery}]])});
   const run={run_id:owner.run_id,task_id:owner.task_id};
   assert.deepEqual(verifyWorkflowDelivery({run,result:{...run,status:'completed'},businessReadback:receipt}),{verified:true,evidence:receipt.evidence});
-  const persisted=(await pool.query('SELECT harvest_batch,discovery_metrics,comment_count FROM zenithjoy.leadgen_videos WHERE video_id=$1',[vid])).rows[0];
+  const persisted=(await pool.query('SELECT keyword,harvest_batch,discovery_metrics,discovery_metrics::text AS db_text,comment_count FROM zenithjoy.leadgen_videos WHERE video_id=$1',[vid])).rows[0];
   assert.equal(persisted.harvest_batch,owner.run_id);assert.equal(persisted.discovery_metrics.comment_total.value,14);assert.equal(persisted.comment_count,0);
+  const handed=result.videos[0], dbMetrics=persisted.discovery_metrics;
+  assert.equal(handed.keyword,persisted.keyword);
+  assert.equal(handed.comment_count,persisted.comment_count);
+  assert.deepEqual(handed.discovery_metrics,{
+    version:dbMetrics.version,run_id:owner.run_id,source_commit:ctx.source_commit,observed_at:dbMetrics.observed_at,
+    likes:dbMetrics.likes,comment_total:dbMetrics.comment_total,comment_tier:dbMetrics.comment_tier,
+    digest:dbMetrics.digest,evidence:{kind:dbMetrics.evidence.kind,sha256:dbMetrics.evidence.sha256},
+    pg_jsonb_sha256:createHash('sha256').update(persisted.db_text).digest('hex')
+  });
+  assert.equal('inserted' in handed,false);
   await assert.rejects(readDiscovery(pool,ctx,frozen,{...owner,task_id:randomUUID()}),/BATCH/);
   await pool.query("UPDATE zenithjoy.leadgen_videos SET discovery_metrics=jsonb_set(discovery_metrics,'{comment_total,value}','100') WHERE video_id=$1",[vid]);
   await assert.rejects(readDiscovery(pool,ctx,frozen,owner),/CHANGED/);
@@ -75,11 +85,15 @@ test('101 原生取证在隔离 PG 入库、同单重试、独立读回',async t
       share:submit('share'+i+'.xml',page([{text:'https://www.douyin.com/video/'+vid}]))});
   }
   const historic=randomUUID();
-  await pool.query("UPDATE zenithjoy.leadgen_videos SET process_status='评论已采',harvest_batch=$1,keyword='历史词' WHERE video_id=$2",[historic,vid]);
+  await pool.query("UPDATE zenithjoy.leadgen_videos SET process_status='评论已采',harvest_batch=$1,keyword='历史词',comment_count=9 WHERE video_id=$2",[historic,vid]);
   const duplicate={operation:'discover',input:{...input,first_screen:screen,titles:[titles[0],titles[0]],attempts}};
   const repeated=await performDiscovery(pool,ctx,f2,next,duplicate);
   assert.equal(repeated.videos.length,1);assert.equal(repeated.attempt_count,2);
   assert.equal(repeated.videos[0].harvest_batch,historic);
+  assert.equal(repeated.videos[0].keyword,'历史词');assert.equal(repeated.videos[0].comment_count,9);
+  assert.equal(repeated.videos[0].discovery_metrics.comment_total.value,14);
+  assert.equal(repeated.videos[0].discovery_metrics.run_id,next.run_id);
+  assert.equal('inserted' in repeated.videos[0],false);
   assert.equal((await pool.query('SELECT keyword FROM zenithjoy.leadgen_videos WHERE video_id=$1',[vid])).rows[0].keyword,'历史词');
   assert.deepEqual(await readDiscovery(pool,ctx,f2,next),repeated);
   await assert.rejects(readDiscovery(pool,ctx,frozen,owner),/COUNT/);

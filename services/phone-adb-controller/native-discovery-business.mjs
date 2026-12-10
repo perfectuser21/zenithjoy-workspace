@@ -17,7 +17,8 @@ function scope(ctx,frozen,owner) {
   need(typeof frozen.business?.keyword==='string'&&frozen.business.keyword.trim()&&/^[a-f0-9]{40}$/.test(ctx.source_commit),'DISCOVERY_SCOPE');
 }
 function closeoutRows(client,ctx,owner) {
-  return client.query(`SELECT video_id,video_url,title,keyword,harvest_batch,process_status,discovery_metrics
+  return client.query(`SELECT video_id,video_url,title,keyword,comment_count,harvest_batch,process_status,discovery_metrics,
+    encode(sha256(convert_to(discovery_metrics::text,'UTF8')),'hex') AS pg_jsonb_sha256
     FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND discovery_metrics->>'run'=$2 ORDER BY video_id LIMIT 101`,[ctx.line,owner.run_id]);
 }
 async function readBatch(client,ctx,frozen,owner) {
@@ -40,7 +41,15 @@ async function readBatch(client,ctx,frozen,owner) {
     need(digest(row.title)===e.title_hash&&(row.harvest_batch===run?row.keyword===frozen.business.keyword:row.process_status==='评论已采'),'DISCOVERY_ROW_OWNER');
     const {company_binding,...actual}=m;
     need(digest(actual)===e.metric_sha256,'DISCOVERY_METRICS_CHANGED');
-    videos.push({video_id:e.id,video_url:row.video_url,title:row.title,harvest_batch:row.harvest_batch,metrics_digest:e.digest});
+    videos.push({
+      video_id:row.video_id,video_url:row.video_url,title:row.title,keyword:row.keyword,
+      comment_count:row.comment_count,harvest_batch:row.harvest_batch,metrics_digest:m.digest,
+      discovery_metrics:{
+        version:m.version,run_id:m.run_id,source_commit:m.source_commit,observed_at:m.observed_at,
+        likes:m.likes,comment_total:m.comment_total,comment_tier:m.comment_tier,digest:m.digest,
+        evidence:{kind:m.evidence.kind,sha256:m.evidence.sha256},pg_jsonb_sha256:row.pg_jsonb_sha256
+      }
+    });
   }
   return {task_id:owner.task_id,run_id:run,verified:true,first_screen_sha256:batch.first,attempt_count:batch.entries.length,all_results_scanned:false,videos};
 }
