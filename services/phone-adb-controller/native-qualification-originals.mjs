@@ -73,16 +73,55 @@ function validateReferences(root,node) {
   for(const child of Object.values(node))validateReferences(root,child);
 }
 
+function clockPairs(rows) {
+  const matches=rows.filter(row=>row.confidence>=.6).flatMap(({text})=>
+    [...text.matchAll(/\b(\d{1,3}:[0-5]\d)\s*[/／]\s*(\d{1,3}:[0-5]\d)\b/g)]);
+  need(matches.length<=1,'QUALIFICATION_NATIVE_CLOCK_AMBIGUOUS');
+  return matches;
+}
+
+export async function readClockRows(rows,width,height,readRegion) {
+  const direct=clockPairs(rows);
+  if(direct.length||!readRegion)return direct;
+  // 低置信度字框只用于定位，两个数字和斜杠均须由同一行的第二次 OCR 独立读出。
+  const hints=rows.filter(({text,box})=>Array.isArray(box)&&box.length===4&&
+    box.every(n=>Number.isFinite(n)&&n>=0&&n<=1)&&box[2]>0&&box[3]>0&&
+    (text.match(/\d{1,3}:[0-5]\d/g)||[]).length===2);
+  need(hints.length<=1,'QUALIFICATION_NATIVE_CLOCK_AMBIGUOUS');
+  if(!hints.length)return [];
+  const [x,y,w,h]=hints[0].box;
+  const left=Math.max(0,Math.round((x-w/3)*width)),top=Math.max(0,Math.round((y-h)*height));
+  const region={x:left,y:top,w:Math.min(width-left,Math.round(w*5/3*width)),h:Math.min(height-top,Math.round(h*3*height))};
+  if(region.w<2||region.h<2)return [];
+  return clockPairs(await readRegion(region));
+}
+
+export async function readQualificationClock(png,anchor) {
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'qualification-clock-'));
+  try {
+    const full=path.join(folder,'full.png'),roi=path.join(folder,'roi.png');
+    fs.writeFileSync(full,png,{mode:0o600});
+    async function recognize(file,args=[]) {
+      const {stdout}=await execute('/usr/bin/swift',[ocr,file,...args],{timeout:12000,maxBuffer:1024*1024});
+      return JSON.parse(stdout);
+    }
+    const rows=await recognize(full);
+    const readRegion=async({x,y,w,h})=>{
+      const ffmpeg=process.env.DOUYIN_FFMPEG_BIN||(process.platform==='darwin'?'/opt/homebrew/bin/ffmpeg':'/usr/bin/ffmpeg');
+      await execute(ffmpeg,['-v','error','-protocol_whitelist','file,pipe','-i',full,'-vf',
+        'crop='+[w,h,x,y].join(':')+',scale=iw*2:ih*2','-frames:v','1',roi],{timeout:12000});
+      return recognize(roi,['--clock']);
+    };
+    return await readClockRows(rows,png.readUInt32BE(16),png.readUInt32BE(20),anchor?readRegion:null);
+  }finally{fs.rmSync(folder,{recursive:true,force:true});}
+}
 async function clocks(root,coverage,visual) {
   const frames=[],clockReadings=[];
   for(const panel of coverage.panels) {
     need(['A','B','C','D','E'].includes(panel.label));
     const file=path.resolve(root,panel.frame),png=bytes(root,file,3*1024*1024);
     need(sha(png)===panel.sha256 && png.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')));
-    const {stdout}=await execute('/usr/bin/swift',[ocr,file],{timeout:12000,maxBuffer:1024*1024});
-    const rows=JSON.parse(stdout).filter(r=>r.confidence>=.6).map(r=>r.text);
-    const times=rows.flatMap(t=>[...t.matchAll(/\b(\d{1,3}:[0-5]\d)\s*[/／]\s*(\d{1,3}:[0-5]\d)\b/g)]);
-    need(times.length<=1,'QUALIFICATION_NATIVE_CLOCK_AMBIGUOUS');
+    const times=await readQualificationClock(png,panel.label==='A');
     clockReadings.push(times);
     const observation=visual.frames.find(f=>f.label===panel.label);
     frames.push({label:panel.label,pts_seconds:panel.pts_seconds,playback_elapsed:times[0]?.[1]??null,playback_total:times[0]?.[2]??null,
