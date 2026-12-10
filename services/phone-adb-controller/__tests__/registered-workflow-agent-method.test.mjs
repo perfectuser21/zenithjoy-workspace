@@ -133,6 +133,9 @@ test('共享业务读回验证器和纯原生工作流共用同一执行配置',
   delete changed.profile.adapter;
   changed.profile.files[root + 'unrelated.mjs'] = hash('unexpected');
   assert.throws(() => verifyRegisteredProfile(changed, options));
+  registration.workflow_agent.resource_provider = root + 'registered-activity/workflow-resources.mjs';
+  assert.throws(() => createRegisteredProfile(options), /REGISTERED_PROFILE_WORKFLOW_AGENT_RESOURCES/);
+  delete registration.workflow_agent.resource_provider;
   registration.workflow_agent.result_verifier = root + 'registered-activity/verify-delivery.mjs';
   assert.throws(() => verifyRegisteredProfile(verified, options));
 });

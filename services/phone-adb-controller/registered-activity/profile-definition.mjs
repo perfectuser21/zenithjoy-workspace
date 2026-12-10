@@ -91,6 +91,7 @@ function workflowAgentFiles(workflowAgent) {
   const provider = workflowAgent.resource_provider;
   requireValue(provider === undefined || provider === registeredWorkflowResources, 'WORKFLOW_AGENT_RESOURCES');
   const verifier=workflowResultVerifier(workflowAgent);
+  requireValue(verifier !== sharedReadbackVerifier || provider === undefined, 'WORKFLOW_AGENT_RESOURCES');
   return {paths: [skill, ...support, ...(provider ? [provider, resourceClient] : []), ...(verifier ? [verifier] : [])]};
 }
 
