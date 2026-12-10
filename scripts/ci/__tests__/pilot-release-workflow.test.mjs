@@ -9,7 +9,8 @@ import YAML from 'yaml';
 import {validatePatrolCaller} from '../implementation-patrol-scope.mjs';
 const file=new URL('../../../.github/workflows/pilot-release-verification.yml',import.meta.url);
 // 固定已独立验真的工具来源；消费者合并前核实该提交可达 Cecelia main。
-const revision='6751773f51408f28b2cc0f03ff4436ef39fd1c7a';
+const revision='cda5ba2cd0fe80f72cdefe13d3237aa8c7a98681';
+const otherScopeRevision='6751773f51408f28b2cc0f03ff4436ef39fd1c7a';
 function config(){assert.ok(existsSync(file),'独立完整发布验证caller必须存在');return YAML.parse(readFileSync(file,'utf8'));}
 test('完整发布caller名称与路径固定，仅main push/手动触发，不借PR影响结果',()=>{
  const w=config();assert.equal(w.name,'Pilot release verification');
@@ -29,7 +30,7 @@ test('通用Commander复用完整发布验证并保留原zenithjoy范围',()=>{
  assert.equal(j.if,"github.ref == 'refs/heads/main'");
  assert.deepEqual(j.needs,['caller-contract','authoring-main-source']);
  assert.equal(j.uses,w.jobs.verify.uses);
- assert.deepEqual(j.with,{...w.jobs.verify.with,scope:'commander-generic'});
+ assert.deepEqual(j.with,{...w.jobs.verify.with,scope:'commander-generic',tooling_revision:otherScopeRevision});
  assert.deepEqual(j.secrets,w.jobs.verify.secrets);
  assert.equal(j['continue-on-error'],undefined);
  assert.equal(w.jobs.verify.with.scope,'zenithjoy');
@@ -54,12 +55,22 @@ test('巡查定义有独立完整发布证明，保留现有范围且不以影�
  assert.equal(j.if,"github.ref == 'refs/heads/main'");
  assert.deepEqual(j.needs,['caller-contract','authoring-main-source']);
  assert.equal(j.uses,w.jobs.verify.uses);
- assert.deepEqual(j.with,{...w.jobs.verify.with,scope:'cecelia-device-patrol-definitions'});
+ assert.deepEqual(j.with,{...w.jobs.verify.with,scope:'cecelia-device-patrol-definitions',tooling_revision:otherScopeRevision});
  assert.deepEqual(j.secrets,w.jobs.verify.secrets);
  assert.equal(j['continue-on-error'],undefined);
 });
 
 function regression(){return YAML.parse(readFileSync(new URL('../../../.github/workflows/pilot-release-regression.yml',import.meta.url),'utf8'));}
+test('Bilibili保留独立工具版本，PG 预热只属于获客的可信初始化',()=>{
+ assert.equal(config().jobs['verify-bilibili-readonly'].with.tooling_revision,otherScopeRevision);
+ const steps=regression().jobs.verify.steps;
+ const warm=steps.find(step=>step.name==='预热获客回归的固定 PG 包');
+ const artifact=steps.find(step=>step.uses?.startsWith('actions/download-artifact@'));
+ assert.equal(warm.if,"inputs.scope == 'zenithjoy'");
+ assert.ok(steps.indexOf(warm)<steps.indexOf(artifact));
+ assert.match(warm.run,/source\/services\/phone-adb-controller\/preflight-pg-lock\.json/);
+ assert.match(warm.run,/npm cache add --ignore-scripts --/);
+});
 
 async function runSnapshotStep(t,responses,{main}={}){
  const root=mkdtempSync(join(tmpdir(),'pilot-refresh-'));
@@ -231,7 +242,7 @@ for(const variant of ['lightweight','single-check'])test(`${variant} 101 发布�
  assert.deepEqual(workflow.jobs,{verify:{
   if:original.jobs.verify.if,
   uses:original.jobs.verify.uses,
-  with:{...original.jobs.verify.with,scope},
+  with:{...original.jobs.verify.with,scope,tooling_revision:otherScopeRevision},
   secrets:original.jobs.verify.secrets,
  }});
  assert.equal(original.jobs.verify.with.scope,'zenithjoy');
