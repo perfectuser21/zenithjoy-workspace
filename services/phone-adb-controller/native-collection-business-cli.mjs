@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { Socket } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
-import { activeCollection,boundCompany,requireBusiness,verifyOwnerConnection } from './native-business-task.mjs';
+import { activeCollection,priorCollection,boundCompany,requireBusiness,verifyOwnerConnection } from './native-business-task.mjs';
 import { performCollection } from './native-collection-business.mjs';
 import { loadPool } from './registered-activity/business-scope.mjs';
 
@@ -18,7 +18,7 @@ try {
   const frozen=await activeCollection(principal,process.env);
   const context=boundCompany(process.env.LEADGEN_HOST_CONFIG,process.env.LEADGEN_HOST_CONFIG_SHA256,principal,frozen.binding_key);
   pool=await loadPool(context);
-  const result=await performCollection(pool,context,frozen,principal,request,{revalidate:async()=>{
+  const result=await performCollection(pool,context,frozen,principal,request,{readPrior:run=>priorCollection(run,process.env),revalidate:async()=>{
     await live();
     requireBusiness(isDeepStrictEqual(frozen,await activeCollection(principal,process.env)),'BUSINESS_SCOPE_CHANGED');
   }});
