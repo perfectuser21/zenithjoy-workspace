@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {parse} from 'yaml';
 import {generateAcceptance} from '../../services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs';
-import {createRegisteredProfile, registeredProfilePath, registeredWorkflowResources, sharedWorkflowFacts, sharedWorkflowTools, workflowResultVerifier, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
+import {createRegisteredProfile, isNativeSkillRegistration, registeredProfilePath, registeredWorkflowResources, sharedWorkflowFacts, sharedWorkflowTools, workflowResultVerifier, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 
 const controller = 'services/phone-adb-controller/';
 const prefix = controller + 'registered-activity/';
@@ -28,7 +28,7 @@ export async function localDependencies(root, entry) {
   return Object.keys(graph.metafile.inputs).map(src);
 }
 
-export async function freezeRegisteredProfiles({root, workflows}) {
+export async function freezeRegisteredProfiles({root, workflows, outputRoot = root}) {
   root = realpathSync(root);
   const read = file => readFileSync(path.join(root, src(file)));
   const lock = JSON.parse(read('.skills-source.json'));
@@ -41,13 +41,21 @@ export async function freezeRegisteredProfiles({root, workflows}) {
     for (const slot of document.activities) if (slot.ref) load(slot.ref.split('.')[0]);
   }
   workflows.forEach(load);
-  const catalog = JSON.parse(read(prefix + 'capability-catalog.json'));
-  const runtimeFiles = [...new Set((await Promise.all(['adapter.mjs', 'invoke.mjs', 'facts.mjs']
-    .map(name => localDependencies(root, prefix + name)))).flat().concat(prefix + 'tools.txt'))];
+  let catalog, runtimeFiles;
   const providers = new Map();
   const outputs = [];
   for (const workflow of workflows) {
     const document = documents[workflow], registration = document.implementation.foundation_registration;
+    const file = registeredProfilePath(workflow);
+    if (isNativeSkillRegistration(registration)) {
+      const profile = createRegisteredProfile({documents, workflow, lock, read});
+      verifyRegisteredProfile(profile, {documents, workflow});
+      outputs.push({file, bytes:JSON.stringify(profile, null, 2) + '\n'});
+      continue;
+    }
+    catalog ??= JSON.parse(read(prefix + 'capability-catalog.json'));
+    runtimeFiles ??= [...new Set((await Promise.all(['adapter.mjs', 'invoke.mjs', 'facts.mjs']
+      .map(name => localDependencies(root, prefix + name)))).flat().concat(prefix + 'tools.txt'))];
     const capabilities = Object.create(null);
     const extra = [];
     if (Object.values(registration.activities).some(activity=>activity.native_adb_observe===true||activity.native_adb_control===true))
@@ -76,12 +84,11 @@ export async function freezeRegisteredProfiles({root, workflows}) {
     }
     const profile = createRegisteredProfile({documents, workflow, capabilities, runtimeFiles:assets, lock, read});
     verifyRegisteredProfile(profile, {documents, workflow});
-    const file = registeredProfilePath(workflow);
     outputs.push({file, bytes: JSON.stringify(profile, null, 2) + '\n'});
   }
   for (const {file, bytes} of outputs) {
-    mkdirSync(path.join(root, path.dirname(file)), {recursive: true});
-    writeFileSync(path.join(root, file), bytes);
+    mkdirSync(path.join(outputRoot, path.dirname(file)), {recursive: true});
+    writeFileSync(path.join(outputRoot, file), bytes);
   }
   return outputs.map(output => output.file);
 }

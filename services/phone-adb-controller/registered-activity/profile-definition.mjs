@@ -3,7 +3,8 @@ import {capabilityKinds} from './workflow-capabilities.mjs';
 import {nativeControlKinds, nativeObservationKinds} from './native-adb.mjs';
 // Compile the registered contract into the immutable document consumed by Foundation.
 import {createHash} from 'node:crypto';
-import {generateAcceptance, verifyAcceptance} from '../leadgen-foundation/contract-acceptance.mjs';
+import {parse} from 'yaml';
+import {generateAcceptance, resolveActivity, verifyAcceptance} from '../leadgen-foundation/contract-acceptance.mjs';
 
 const prefix = 'services/phone-adb-controller/registered-activity/';
 export const registeredAdapter = prefix + 'adapter.mjs';
@@ -27,12 +28,10 @@ export function sharedWorkflowFacts(registration) {
 
 function resolveSlot(documents, workflow, slot) {
   const key = slot.key ?? slot.ref?.split('.')[1];
-  const acceptance = generateAcceptance({documents, workflow, activity: key});
-  const [owner, sourceKey] = acceptance.source.activity_ref.split('.');
-  const source = documents[owner].activities.find(a => a.key === sourceKey);
+  const {item: source} = resolveActivity(documents, workflow, key);
   const methods = source.implementation_bindings.filter(binding => !binding.purpose);
   requireValue(methods.length === 1 && methods[0].kind === 'skill', 'ACTIVITY_SKILL');
-  return {source, acceptance, key, skill: methods[0].path};
+  return {source, key, skill: methods[0].path};
 }
 
 function verifyRecordStoreGrants(stores, activities) {
@@ -94,15 +93,56 @@ function workflowAgentFiles(workflowAgent) {
   return {paths: [skill, ...support, ...(provider ? [provider, resourceClient] : []), ...(verifier ? [verifier] : [])]};
 }
 
+export function isNativeSkillRegistration(registration) {
+  const agent = registration.workflow_agent;
+  return Boolean(agent && agent.resource_provider === undefined && agent.result_verifier === undefined);
+}
+
+function nativeSkillContract(documents, workflow, registration) {
+  const definition = documents[workflow];
+  const activities = {};
+  const contractActivities = definition.activities.map((slot, index) => {
+    const {source, key, skill} = resolveSlot(documents, workflow, slot);
+    activities[key] = {skill};
+    const phase = definition.always_run?.includes(key) ? 'finalize' : 'source';
+    const runtime = {phase, protocol:'json-stdio-v1', entry:'host.mjs', executor_kind:'agent', on_status:registration.on_status};
+    return {key, order:index + 1, budget:source.budget, failure:source.failure, runtime};
+  });
+  return {contract:{workflow, goal:registration.goal, activities:contractActivities}, activities};
+}
+
 export function createRegisteredProfile({documents, workflow, lock, capabilities, read, runtimeFiles}) {
   const definition = documents[workflow];
   const registration = definition.implementation.foundation_registration;
   const workflowMethod = workflowAgentFiles(registration.workflow_agent);
+  if (isNativeSkillRegistration(registration)) {
+    const {contract, activities} = nativeSkillContract(documents, workflow, registration);
+    const paths = new Set(workflowMethod.paths);
+    for (const {skill} of Object.values(activities)) {
+      const source = read(skill);
+      paths.add(skill);
+      const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(String(source));
+      const support = front ? parse(front[1])?.metadata?.support_files ?? [] : [];
+      requireValue(Array.isArray(support) && support.every(file =>
+        typeof file === 'string' && file.startsWith(skill.slice(0, -'SKILL.md'.length)) &&
+        /\.(?:md|json)$/.test(file) && file.split('/').every(part => /^[a-zA-Z0-9_.-]+$/.test(part) && part !== '.' && part !== '..')),
+      'NATIVE_SKILL_SUPPORT');
+      for (const file of support) paths.add(file);
+    }
+    const files = Object.fromEntries([...paths].sort().map(file => [file, digest(read(file))]));
+    return {schema_version: 1, contract, profile: {
+      commander: {provider: 'codex', model: registration.model},
+      workflow_agent: structuredClone(registration.workflow_agent),
+      skill_source: {repository: lock.repository, revision: lock.revision},
+      skill_runtime: {activities}, files,
+    }};
+  }
   const checkerProvider = {command: '@node', entry: prefix + 'facts.mjs', timeout_ms: 120000};
   const shared = sharedWorkflowTools(registration);
   const required = new Set([...shared,...sharedWorkflowFacts(registration)]), methods = new Set(), contractActivities = [], activities = {};
   for (const [index, slot] of definition.activities.entries()) {
-    const {source, acceptance, key, skill} = resolveSlot(documents, workflow, slot);
+    const {source, key, skill} = resolveSlot(documents, workflow, slot);
+    const acceptance = generateAcceptance({documents, workflow, activity:key});
     const config = registration.activities[key];
     const tools = acceptance.document.required_host_tools;
     requireValue(config && source.runtime.entry === registeredAdapter && source.runtime.executor_kind === 'agent', 'ENTRY');
@@ -126,7 +166,8 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
       evidence: {roots: ['registered-evidence'], provider: {...checkerProvider, description}}};
     if (config.checker_phase_policy) checker.phase_policy = config.checker_phase_policy;
     activities[key] = {skill, capability_kinds: tools, evidence_kinds: config.evidence_kinds,
-      context_keys: config.context_keys, handoff_keys: [...new Set(source.inputs.map(input => input.type))], checker, allow_empty: source.failure.empty_ok.length > 0};
+      context_keys: config.context_keys, handoff_keys: [...new Set(source.inputs.map(input => input.type))],
+      checker, allow_empty: source.failure.empty_ok.length > 0};
     const nativeAdb = optionalNativeAdb(config, tools);
     if(nativeAdb) {
       requireValue(runtimeFiles.includes(nativeAdb.entry), 'NATIVE_ADB_UNFROZEN');
@@ -166,10 +207,27 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
 
 export function verifyRegisteredProfile(document, {documents, workflow}) {
   const {contract, profile} = document, source = documents[workflow];
-  requireValue(document.schema_version === 1 && contract.workflow === workflow && profile.adapter === registeredAdapter &&
-    profile.files[profile.adapter] && !profile.leadgen, 'ENTRY');
   const registration = source.implementation.foundation_registration;
   const workflowMethod = workflowAgentFiles(registration.workflow_agent);
+  if (isNativeSkillRegistration(registration)) {
+    const expected = nativeSkillContract(documents, workflow, registration);
+    requireValue(document.schema_version === 1 && same(contract, expected.contract), 'NATIVE_SKILL_CONTRACT');
+    requireValue(same(Object.keys(profile).sort(), ['commander','files','skill_runtime','skill_source','workflow_agent']) &&
+      same(profile.commander, {provider:'codex', model:registration.model}) &&
+      same(profile.workflow_agent, registration.workflow_agent) &&
+      same(profile.skill_runtime, {activities:expected.activities}), 'NATIVE_SKILL_ENTRY');
+    const skills = Object.values(expected.activities).map(item => item.skill);
+    const required = new Set([...workflowMethod.paths, ...skills]);
+    const directories = [registration.workflow_agent.workflow_skill, ...skills].map(file => file.slice(0, -'SKILL.md'.length));
+    requireValue([...required].every(file => Object.hasOwn(profile.files, file)) &&
+      Object.entries(profile.files).every(([file, hash]) =>
+        /^[a-f0-9]{64}$/.test(hash) && (required.has(file) ||
+          directories.some(dir => file.startsWith(dir + 'references/') && /^[a-zA-Z0-9/_-]+\.(?:md|json)$/.test(file)))),
+    'NATIVE_SKILL_FILES');
+    return true;
+  }
+  requireValue(document.schema_version === 1 && contract.workflow === workflow && profile.adapter === registeredAdapter &&
+    profile.files[profile.adapter] && !profile.leadgen, 'ENTRY');
   requireValue(same(profile.workflow_agent, registration.workflow_agent) &&
     (!workflowMethod || workflowMethod.paths.every(file =>
       Object.hasOwn(profile.files, file) && /^[a-f0-9]{64}$/.test(profile.files[file]))),
@@ -200,10 +258,11 @@ export function verifyRegisteredProfile(document, {documents, workflow}) {
     requireValue(entry.order === i + 1 && same(entry.budget, activity.budget) && same(entry.failure, activity.failure), 'CONTRACT');
     requireValue(entry.runtime.executor_kind === 'agent' && entry.runtime.entry === registeredAdapter &&
       activity.runtime.entry === registeredAdapter && entry.runtime.protocol === 'json-stdio-v1' && spec.skill === skill && profile.files[skill], 'BINDING');
+    const expectedChecker = spec.checker?.mode === 'agent' &&
+      spec.checker.phase_policy === config.checker_phase_policy && profile.files[spec.checker.evidence.provider.entry];
     requireValue(same(spec.capability_kinds, entry.acceptance.document.required_host_tools) && same(spec.context_keys, config.context_keys) &&
       same(spec.evidence_kinds, config.evidence_kinds) && Object.values(activity.delivery?.report?.facts ?? {}).every(fact => spec.evidence_kinds.includes(fact.operation)) &&
-      spec.checker.mode === 'agent' && spec.checker.phase_policy === config.checker_phase_policy &&
-      same(spec.handoff_keys, [...new Set(activity.inputs.map(input => input.type))]) && profile.files[spec.checker.evidence.provider.entry], 'SCOPE');
+      expectedChecker && same(spec.handoff_keys, [...new Set(activity.inputs.map(input => input.type))]), 'SCOPE');
     requireValue([...spec.capability_kinds, ...spec.evidence_kinds].every(k => Object.hasOwn(profile.registered_activity.capabilities, k)), 'CAPABILITY');
   }
   requireValue(same([...new Set([...shared,...Object.values(runtime.activities).flatMap(a => a.capability_kinds)])].sort(), runtime.host_tools.kinds), 'HOST_KINDS');

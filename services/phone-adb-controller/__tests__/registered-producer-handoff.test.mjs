@@ -1,3 +1,6 @@
+import {readFileSync as readContractBytes} from 'node:fs';
+import {parse} from 'yaml';
+const configuredRecordStores = key => parse(readContractBytes(new URL('../../../product-map/contracts/'+key+'.yaml', import.meta.url), 'utf8')).implementation.foundation_registration.record_stores;
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -164,10 +167,9 @@ test('独立视频任务按当次链接和同租户行取证，无需读取101�
  const {binding,row}=fixture();
  const schema=readJson('../registered-activity/schemas/douyin_video_processing.json');
  const validate=new Ajv({strict:true}).compile(schema);
- const config=readJson('../registered-activity/profiles/douyin_video_processing.json');
  binding.business={source_mode:'tenant_record',comment_limit:1,scope:{video_ids:[video],video_url:row.video_url,qualification_input:{}}};
  assert.equal(validate({binding_key:'fixture',business:binding.business}),true);
- const declaration=config.profile.registered_activity.record_stores.dedup.upstream;
+ const declaration=configuredRecordStores('douyin_video_processing').dedup.upstream;
  const request={binding,row,recordKey:{video_id:video},declaration,readTask:async()=>assert.fail('独立任务不读上游任务')};
  assert.deepEqual(await verifyUpstreamRecord(request),{source_mode:'tenant_record',run_id:source});
  const foreign=structuredClone(row);foreign.discovery_metrics.company_binding.tenant_id=company;
@@ -182,13 +184,11 @@ test('独立视频任务按当次链接和同租户行取证，无需读取101�
 });
 
 test('the frozen qualification Activity persists the ASR original and preserves downstream provenance', async () => {
- const {readFileSync}=await import('node:fs');
  const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');
- const config=JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_video_processing.json',import.meta.url)));
  const {binding,task:upstream,row:sourceRow}=fixture();
  binding.deadline_ms=Date.now()+30000;
  binding.resource.context.verification.policy_id='p1';
- binding.record_stores=config.profile.registered_activity.record_stores;
+ binding.record_stores=configuredRecordStores('douyin_video_processing');
  binding.business.scope.qualification_input={video_id:video};
  const initial={...sourceRow,process_status:'处理中:'+binding.run_id,harvest_batch:binding.run_id,
   judgment_status:'pending',judgment_config:null,judgment_reason:null,transcript:null};
@@ -230,12 +230,10 @@ test('the frozen qualification Activity persists the ASR original and preserves 
 });
 
 test('102 qualification and collection read the persisted title for the exact verified video', async () => {
- const {readFileSync}=await import('node:fs');
  const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');
- const {profile}=JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_video_processing.json',import.meta.url)));
  const f=fixture();
  const {binding,row:sourceRow}=f;
- Object.assign(binding,{deadline_ms:Date.now()+30000,record_stores:profile.registered_activity.record_stores});
+ Object.assign(binding,{deadline_ms:Date.now()+30000,record_stores:configuredRecordStores('douyin_video_processing')});
  binding.resource.context.verification.policy_id='p1';
  const title='数据库原题：本地部署';
  const row={...sourceRow,title,discovery_metrics:{...sourceRow.discovery_metrics,title:'发现原件上的其他标题'}};
@@ -271,9 +269,7 @@ test('102 qualification and collection read the persisted title for the exact ve
 });
 
 for(const native of [false,true])test('103 评分读取已验收的 102 原评论（原生='+native+'）', async () => {
- const {readFileSync}=await import('node:fs');
  const {createRecordTools}=await import('../registered-activity/record-store-tools.mjs');
- const profile=JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_comment_scoring.json',import.meta.url)));
  const f=fixture();
  const binding=f.binding;
  const id='fbf9a2e7-1690-47fa-b638-5152c5b62275';
@@ -281,7 +277,7 @@ for(const native of [false,true])test('103 评分读取已验收的 102 原评�
  binding.business={scope:{comment_ids:[id],sources:{[id]:source},source_tasks:{[id]:task}}};
  binding.deadline_ms=Date.now()+30000;
  binding.resource.context.verification.policy_id='p1';
- binding.record_stores=profile.profile.registered_activity.record_stores;
+ binding.record_stores=configuredRecordStores('douyin_comment_scoring');
  const row={id,line_key:'yuesheng',harvest_batch:source,dedup_key:'sample',comment_body:'原评论',
   profile_url:'https://www.douyin.com/user/test',douyin_id:'test-account',
   source_video:'原视频',source_video_url:'https://www.douyin.com/video/7711111111111111111',

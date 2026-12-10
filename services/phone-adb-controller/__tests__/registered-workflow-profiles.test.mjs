@@ -5,7 +5,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {parse} from 'yaml';
 import Ajv from 'ajv';
 import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
@@ -14,7 +14,14 @@ import {createRecordTools} from '../registered-activity/record-store-tools.mjs';
 import {createLinkResolutionTool} from '../registered-activity/link-resolution.mjs';
 
 const root = new URL('../../../', import.meta.url);
-const read = path => readFileSync(new URL(path, root), 'utf8');
+// Preserve a release regression for installed workers rolling back to the last adapter-based definition.
+const legacyRevision = 'b2bcc5971100644a1524a5c909453097fbf280cc';
+const repoRoot = fileURLToPath(root);
+const readLegacy = (p, revision = legacyRevision) => execFileSync('git',
+  ['--no-replace-objects', '-C', repoRoot, 'show', revision + ':' + p]);
+const legacyRuntimeFiles = profile => Object.entries(profile.files)
+  .filter(([p]) => !p.startsWith('services/phone-adb-controller/skills/'));
+const read = p => readLegacy(p).toString('utf8');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const names = ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach'];
 const counts = [3, 5, 2, 4];
@@ -212,8 +219,9 @@ test('102 判重 Actor 可从本轮冻结公司绑定加载既有公司名单能
   const task_id = randomUUID(), run_id = randomUUID();
   const cwd = path.join(dir, run_id, 'bundle');
   mkdirSync(path.join(cwd, 'registered-evidence'), {recursive:true, mode:0o700});
-  for (const [name, checksum] of Object.entries(profile.files)) {
-    const source = readFileSync(new URL(name, root));
+  // This rollback probe executes only Workspace modules. Current central Skill bytes are verified by the native release test.
+  for (const [name, checksum] of legacyRuntimeFiles(profile)) {
+    const source = readLegacy(name, documents[workflow].runtime.profile_ref.revision);
     assert.equal(sha(source), checksum, name);
     const destination = path.join(cwd, name);
     mkdirSync(path.dirname(destination), {recursive: true});
@@ -451,8 +459,8 @@ for (const [index, name] of names.entries()) {
       /leadgen-foundation\/(adapter|assembly|worker)\.mjs$|\/(activity-commander\.mjs|leadgen-queue\.js|leadgen-workflow\.mjs)$/.test(path)));
     const dir = mkdtempSync(path.join(tmpdir(), 'registered-profile-'));
     try {
-      for (const [name, digest] of Object.entries(profile.files)) {
-        const bytes = readFileSync(new URL(name, root));
+      for (const [name, digest] of legacyRuntimeFiles(profile)) {
+        const bytes = readLegacy(name, source.runtime.profile_ref.revision);
         assert.equal(sha(bytes), digest, name);
         const filename = path.join(dir, name);
         mkdirSync(path.dirname(filename), {recursive: true});

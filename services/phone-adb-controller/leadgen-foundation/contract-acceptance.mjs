@@ -4,7 +4,7 @@ const canonical=x=>JSON.stringify(x,(_k,v)=>v&&typeof v==='object'&&!Array.isArr
 const digest=x=>createHash('sha256').update(canonical(x)).digest('hex');
 const need=(ok,code)=>{if(!ok)throw Error('CONTRACT_'+code);};
 const key=x=>typeof x==='string'&&/^[a-z][a-z0-9_]*$/.test(x);
-function resolveActivity(documents,workflow,activity,seen=new Set()){
+export function resolveActivity(documents,workflow,activity,seen=new Set()){
  need(key(workflow)&&key(activity),'REFERENCE');const ref=workflow+'.'+activity;
  need(!seen.has(ref),'REFERENCE_CYCLE');seen.add(ref);
  const matches=documents[workflow]?.activities?.filter(a=>(a.key??a.ref?.split('.')[1])===activity)??[];
