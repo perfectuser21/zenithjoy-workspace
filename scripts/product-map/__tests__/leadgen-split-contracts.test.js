@@ -39,13 +39,21 @@ test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目�
    repository:'perfectuser21/zenithjoy-skills',revision:JSON.parse(readFileSync('.skills-source.json')).revision,
   });
   const workflowSkill=readFileSync(profile.workflow_agent.workflow_skill,'utf8');
-  declares(workflowSkill,[/主 Agent.*本次任务、运行编号、输入和截止/,/每个 Activity 启动子 Agent/,
-   /Activity 的 Skill 绝对路径.*上一步回执/,/子 Agent 直接读回关键业务结果.*交给主 Agent/,
+  const isCollection=key==='douyin_video_processing';
+  const verifier='services/phone-adb-controller/registered-activity/business-readback-verifier.mjs';
+  assert.equal(profile.workflow_agent.result_verifier,isCollection?verifier:undefined);
+  assert.equal(profile.workflow_agent.resource_provider,undefined);
+  declares(workflowSkill,[/主 Agent.*本次任务、运行编号、输入和截止/,
+   ...(isCollection?[/fork_turns=none/,/Activity Skill 绝对路径.*前序真实交件/]
+    :[/每个 Activity 启动子 Agent/,/Activity 的 Skill 绝对路径.*上一步回执/]),
+   /子 Agent 直接读回关键业务结果.*交给主 Agent/,
    /主 Agent 在全部必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence/]);
   for(const [path,digest] of Object.entries(profile.files)){
-   assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
+   if(!(isCollection&&path===verifier))
+    assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(readFileSync(path)),digest,path);
   }
+  assert.equal(Object.hasOwn(profile.files,verifier),isCollection);
   const [methodsPath]=profile.workflow_agent.support_files;
   assert.equal(profile.workflow_agent.support_files.length,1);
   assert.ok(profile.files[methodsPath],methodsPath);
