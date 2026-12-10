@@ -8009,6 +8009,14 @@ tests:
     product: 私域运营
     note: "GP-Anchor: line04/passive_reception#step2；真实已送达历史显式重算，默认待办兼容，严格boolean及许可/租户/客服归属；不伪造消息"
 
+  - id: native-business-readback-verifier
+    path: services/phone-adb-controller/__tests__/native-business-readback-verifier.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: AI员工
+    note: "GP-Anchor: line02/keyword_acquisition；同运行撤权后的只读业务证据，错误主体或证据均拒绝"
+
   - id: leadgen-recipient-pg-binding
     path: services/phone-adb-controller/__tests__/recipient-pg-binding.test.mjs
     type: unit
@@ -13241,3 +13249,27 @@ tests:
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "独立 PostgreSQL 读回原图签名、评论和收件账号，拒绝替换来源"
+
+  - id: native-business-host-control
+    path: services/workflow-business-host/ownership_test.py
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"
+
+  - id: native-business-host-mac-peer
+    path: services/workflow-business-host/peer_identity_test.py
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"
+
+  - id: native-business-scope-pg-smoke
+    path: .github/workflows/scripts/smoke/native-collection-business-smoke.sh
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"

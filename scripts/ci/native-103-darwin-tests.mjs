@@ -39,6 +39,10 @@ if(!isAbsolute(pgbin||''))throw Error('NATIVE_103_CI_EXPLICIT_PG_BIN_REQUIRED');
 const directory=realpathSync(mkdtempSync(join(tmpdir(),'n103-ci-'))),data=join(directory,'pg');let pg,closed,pgLog='';
 process.once('SIGTERM',onTerm);process.once('SIGINT',onInt);
 try{
+ if(process.env.NATIVE_103_DARWIN_SHARD==='remaining'){
+  await run('bash',['.github/workflows/scripts/smoke/native-collection-business-smoke.sh','database-and-identity'],
+   {env:{...process.env,PATH:pgbin+':'+process.env.PATH}});
+ }
  const requested=process.env.PREFLIGHT_TEST_PYTHON_BIN||execFileSync('/usr/bin/python3',['-I','-S','-c','import sys;print(sys.executable)'],{encoding:'utf8',timeout:10000}).trim();
  const python=realpathSync(requested),st=lstatSync(python),profile='(version 1)(allow default)(deny process-fork)';
  if(!isAbsolute(python)||!st.isFile()||(st.mode&0o022)||/[\r\n]/.test(python))throw Error('NATIVE_103_CI_PYTHON_INVALID');
