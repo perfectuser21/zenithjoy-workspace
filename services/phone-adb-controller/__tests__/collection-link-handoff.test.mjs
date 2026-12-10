@@ -44,10 +44,11 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(policy,/复用仅替代入口重复取链/);
  for(const field of ['原生 UID','完整正文','真实主页 URL','recipientEvidence','返回同一评论页的原件'])assert.ok(policy.includes(field),field);
  assert.match(skill,/返回同一视频的同一条评论.*核完整正文和昵称/);
- assert.match(skill,/树可确认时调用 .*phone_open_pasted_profile.*粘贴结果树动作名.*新树核账号/);
- assert.match(skill,/树无法唯一确认时.*当前 PNG.*search_value.*粘贴结果截图动作名,同图视觉观察动作名/);
- assert.match(skill,/用新截图再次核相同完整账号、昵称和个人主页.*同一条评论.*核正文/);
- assert.match(skill,/profile、panel、returned、reopened 四个对象/);
+ assert.match(skill,/从当前控件树确定目标，树读不到时看当前截图/);
+ assert.match(skill,/确认唯一链接.*打开该抖音 HTTPS 主页.*按新页面核同一完整抖音号/);
+ assert.match(skill,/纯视觉回到该行时重新读取昵称、正文和 comment_author/);
+ assert.match(skill,/原始评论面板、用户原生主页、复制后重新打开同一主页、返回同一条评论这四份原件/);
+ assert.doesNotMatch(skill,/phone_open_pasted_profile/);
  assert.ok(collection.required_host_tools.includes('record_insert'));
  assert.ok(!collection.required_host_tools.includes('comment_commit'));
 });

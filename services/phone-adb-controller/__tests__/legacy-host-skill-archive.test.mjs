@@ -59,3 +59,12 @@ test('归档只涵盖旧宿主实际交付的获客 Skill 及引用，涵盖全�
   assert.deepEqual(pin.paths,files);
   assert.equal(files.filter(p=>p.includes('/douyin-leadgen-activity-')&&p.endsWith('/SKILL.md')).length,12);
 });
+
+test('两台宿主发布采集器时一并交付旧归档读取模块及其固定源依赖',()=>{
+  const deploy=parseDeployArrays(readFileSync(join(tool,'deploy.sh'),'utf8'));
+  for(const group of ['MMV_JS_FILES','DEVICE_NODE_FILES']){
+    for(const name of ['deployment-manifest.mjs','deployment-legacy-host-skills.mjs','deployment-fixed-source.mjs','runtime-definition.mjs']){
+      assert.ok(deploy[group].includes(name),group+' 缺少 '+name);
+    }
+  }
+});
