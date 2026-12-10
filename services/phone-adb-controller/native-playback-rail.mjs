@@ -78,7 +78,7 @@ export async function readHiddenClockCycle({spec,panels,root,anchor,times,frozen
     '-ac','1','-ar','16000','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:10*1024*1024,timeout:30000});
   const [recorded,wav]=await Promise.all([audio(spec.recording.path,['-map','0:a:0']),audio(spec.wav.path,[])]);
   need(recorded.stdout.length>=duration*32000 && recorded.stdout.equals(wav.stdout),'COVERAGE_AUDIO_MEDIA_MISMATCH');
-  await verifyRecordingFrames({spec,panels,root});
+  await verifyRecordingFrames({spec,panels,root,rail:anchor.rail});
   const data=await decode(['-i',spec.recording.path,'-t',String(panels[4].pts_seconds+1),'-an','-vf',
     'fps=4,format=gray,crop='+w+':1:'+x+':'+y+',scale=160:1:flags=area'],width*rate*302);
   need(data.length%width===0);
@@ -95,7 +95,7 @@ export async function readHiddenClockCycle({spec,panels,root,anchor,times,frozen
   return verifyContinuousRail(thumb,pts,duration,{thumb:true});
 }
 
-export async function verifyRecordingFrames({spec,panels,root}) {
+export async function verifyRecordingFrames({spec,panels,root,rail}) {
   const reference=(file,pts,format)=>decode([...(pts===null?[]:['-ss',String(pts)]),'-i',file,
     '-frames:v','1','-vf','format='+format+',scale=64:64:flags=area,format=gray'],4096);
   for(const panel of panels){
@@ -109,6 +109,7 @@ export async function verifyRecordingFrames({spec,panels,root}) {
         header.readUInt32BE(8)===13 && header.toString('ascii',12,16)==='IHDR','COVERAGE_FRAME_MEDIA_MISMATCH');
     } finally {await image.close();}
     // 先按原 PNG 的色深展开录像和引用帧，再以相同路径缩放并计算灰度。
+    if(rail)need(rail.x+rail.w<=header.readUInt32BE(16) && rail.y<header.readUInt32BE(20),'COVERAGE_NATIVE_RAIL');
     const format=header[24]===16?'rgb48be':'rgb24';
     const [original,cited]=await Promise.all([reference(spec.recording.path,panel.pts_seconds,format),reference(file,null,format)]);
     need(original.length===4096 && cited.length===4096 && original.reduce((d,v,i)=>d+Math.abs(v-cited[i]),0)/4096<1.5,'COVERAGE_FRAME_MEDIA_MISMATCH');
