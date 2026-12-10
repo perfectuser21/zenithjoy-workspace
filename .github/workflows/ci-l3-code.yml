@@ -344,6 +344,10 @@ jobs:
           echo "PREFLIGHT_TEST_PYTHON_BIN=$physical_python" >> "$GITHUB_ENV"
           echo "PREFLIGHT_TEST_PIL_ROOT=$RUNNER_TEMP/native-phone-pillow/PIL" >> "$GITHUB_ENV"
           echo "PREFLIGHT_TEST_PHONE_ARTIFACTS=$RUNNER_TEMP/native-phone-fixture-artifacts" >> "$GITHUB_ENV"
+      - name: Native Skill 业务宿主与隔离数据库验收
+        if: matrix.shard == 'remaining'
+        run: PATH="$PREFLIGHT_TEST_PG_BIN:$PATH" bash .github/workflows/scripts/smoke/native-collection-business-smoke.sh
+
       - name: Run native 103 public executor and real transaction failure paths
         env:
           NATIVE_103_DARWIN_SHARD: ${{ matrix.shard }}

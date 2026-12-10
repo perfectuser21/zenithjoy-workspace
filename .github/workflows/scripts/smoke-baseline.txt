@@ -70,3 +70,4 @@ worker-activity-smoke.sh
 phone-account-patrol-smoke.sh
 simple-video-workflow-smoke.sh
 content-brain-handoff-smoke.sh
+native-collection-business-smoke.sh
