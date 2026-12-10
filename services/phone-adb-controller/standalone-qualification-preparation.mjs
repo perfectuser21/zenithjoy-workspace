@@ -96,7 +96,7 @@ export function createStandaloneQualificationEvidenceReader({frozen,runDirectory
         ||recording.audio_sha256!==spec.wav.sha256||!Number.isFinite(recording.audio_seconds)
         ||recording.audio_seconds<1||recording.audio_seconds>185)fail('ARTIFACT');
 
-      return reviewQualificationVisualOriginals({readFrozenFile,runDirectory,runIdentity,spec,manifest,evidence,videoId,audio,recording});
+      return await reviewQualificationVisualOriginals({readFrozenFile,runDirectory,runIdentity,spec,manifest,evidence,videoId,audio,recording});
     }catch(error){
       if(error.code?.startsWith('STANDALONE_COLLECTION_PREPARE_'))throw error;
       fail('ARTIFACT',error);
