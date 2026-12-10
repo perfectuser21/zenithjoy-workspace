@@ -7,7 +7,6 @@ import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import {verifyDirectMedia,verifyPlaybackObservation} from './native-recording-originals.mjs';
 import { verifyQualificationDeviceBinding } from './qualification-artifacts.mjs';
-import { reviewQualificationVisualOriginals } from './standalone-qualification-preparation.mjs';
 import { qualificationBudget } from './registered-activity/qualification-budget.mjs';
 import { readHiddenClockCycle, verifyRecordingFrames } from './native-playback-rail.mjs';
 import { validatePlaybackCycle } from './registered-activity/video-coverage.mjs';
@@ -17,7 +16,6 @@ import { requireBusiness as need } from './native-business-task.mjs';
 
 const execute=promisify(execFile);
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const visualArchive=fileURLToPath(new URL('./leadgen-foundation/sources/102.json',import.meta.url));
 const ocr=fileURLToPath(new URL('../../scripts/phone-account-patrol/ocr.swift',import.meta.url));
 const hex=/^[a-f\d]{64}$/;
 export function originalsDirectory(owner) {
@@ -99,14 +97,12 @@ export async function importOriginals({owner,ctx,frozen,video,accounts}) {
   need(manifest.schema==='activity-evidence/v1' && Object.entries(runIdentity).every(([k,v])=>manifest.identity?.[k]===v));
   const evidence=manifest.qualification_evidence,spec=evidence?.[video],budget=qualificationBudget({scope:frozen.scope},video);
   need(spec && spec.expected_run===owner.run_id && spec.video_id===video && !spec.asr && spec.required_seconds>0 &&
-    [owner.run_id,'registered-'+owner.run_id].includes(spec.local_owner) && (spec.capture_schema==='native-scrcpy/v1' || (spec.video_identity && spec.video_after && spec.video_identity.path!==spec.video_after.path)) && spec.recording && spec.coverage_json && spec.wav);
+    [owner.run_id,'registered-'+owner.run_id].includes(spec.local_owner) && spec.capture_schema==='native-scrcpy/v1' && spec.recording && spec.coverage_json && spec.wav);
   validateReferences(root,evidence);
   const coverage=JSON.parse(bytes(root,spec.coverage_json.path,512*1024));
-  const {recording,visual}=spec.capture_schema==='native-scrcpy/v1'
-    ? await directOriginals({spec,ctx,owner,accounts,video,coverage,root,budget})
-    : await historicalOriginals({spec,ctx,owner,accounts,video,root,budget,evidence,manifest,runIdentity});
+  const {recording,visual}=await directOriginals({spec,ctx,owner,accounts,video,coverage,root,budget});
   const {frames,clockReadings}=await clocks(root,coverage,visual);
-  if(spec.capture_schema==='native-scrcpy/v1' && clockReadings.every(t=>t.length===1))
+  if(clockReadings.every(t=>t.length===1))
     await verifyRecordingFrames({spec,panels:coverage.panels,root});
   const duration=clockReadings.every(t=>t.length===1)?validatePlaybackCycle(frames,budget.duration):
     await readHiddenClockCycle({spec,panels:coverage.panels,root,anchor:spec.duration_anchor,times:clockReadings,frozenDuration:budget.duration});
@@ -143,29 +139,6 @@ async function directOriginals({spec,ctx,owner,accounts,video,coverage,root,budg
   return {recording:{audio_seconds:seconds},visual:{frames,sha256:sha(JSON.stringify([owner.task_id,owner.run_id,video,spec.coverage_json.sha256,frames]))}};
 }
 
-async function historicalOriginals({spec,ctx,owner,accounts,video,root,budget,evidence,manifest,runIdentity}) {
-  const program=fileURLToPath(new URL('./qualification-artifacts.py',import.meta.url));
-  need(sha(fs.readFileSync(program))==='4a524714a08a44ab683b88da2d3cf87859005d6784f53df49cefe7db531333d3' &&
-    path.isAbsolute(ctx.python) && fs.realpathSync(ctx.python)===ctx.python &&
-    sha(fs.readFileSync(ctx.python))===ctx.python_sha256,'QUALIFICATION_HOST_CHECKER_SOURCE');
-  const check=identity=>{
-    const exact={...spec,video_identity:identity};
-    verifyQualificationDeviceBinding({context:ctx,spec:exact,videoId:video,originRun:owner.run_id,platformAccounts:accounts},
-      {ZJ_ADB_HOST_CONFIG:ctx.adb_host_config,DOUYIN_PHONE_REGISTRY:ctx.phone_registry});
-    const res=spawnSync(ctx.python,['-I',program],{input:JSON.stringify({kind:'recording',spec:exact}),encoding:'utf8',maxBuffer:1024*1024,timeout:20000});
-    need(res.status===0,'QUALIFICATION_ORIGINAL_READER');
-    return JSON.parse(res.stdout);
-  };
-  const recording=await check(spec.video_identity),after=await check(spec.video_after);
-  for(const r of [recording,after])need(r.capture_or_valid_cache==='passed' && r.native_video_identity==='passed' &&
-    r.audio_sha256===spec.wav.sha256 && r.audio_seconds>0 && r.audio_seconds<=Math.min(budget.captureMax,budget.asrMax),'QUALIFICATION_RECORDING_INVALID');
-  const archive=fs.readFileSync(visualArchive);
-  const entry=JSON.parse(archive).files['qualification/visual-evidence.mjs'];
-  need(sha(entry.source)==='c9856cba758087d07bdc449544c3b74c76609a20757c58c13387d6eb0e9766b6');
-  const {visual}=await reviewQualificationVisualOriginals({readFrozenFile:()=>archive,runDirectory:root,runIdentity,spec,manifest,evidence,
-    videoId:video,audio:spec.wav.path,recording});
-  return {recording,visual};
-}
 export async function verifiedTranscript({owner,ctx,frozen,original,client}) {
   const dir=path.join(original.root,'.business-asr');
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
