@@ -52,7 +52,7 @@ export async function performCollection(pool,ctx,frozen,owner,request,{check=che
       verifyReleasedCollectionTask(await readPrior(v.harvest_batch),v.harvest_batch,owner,frozen,id);
       const binding=await company.readCollectionAccountBinding(tx,{lineKey:line,run:v.harvest_batch,sourceRun:null});
       need(binding.company_id===ctx.company_id && binding.tenant_id===ctx.tenant_id && binding.profile===ctx.profile &&
-        binding.device_serial===ctx.serial,'BUSINESS_PREVIOUS_BINDING_MISMATCH');
+        binding.device_serial===ctx.serial && binding.douyin_id===ctx.account,'BUSINESS_PREVIOUS_BINDING_MISMATCH');
       recoverable=true;
     }
     need(v.harvest_batch===source || own || released || recoverable,'BUSINESS_OWNER_MISMATCH');
