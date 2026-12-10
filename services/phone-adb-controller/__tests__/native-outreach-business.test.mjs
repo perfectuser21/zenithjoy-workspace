@@ -20,7 +20,7 @@ function setup() {
     authorize:()=>auth,hasAttempt:()=>attempted,burn:()=>{assert.equal(attempted,false);attempted=true;},checkRisk:async()=>{}};
   const deps={revalidate:async()=>{},original,inLock:async(_binding,fn)=>fn(host),syncLead:async({record,native})=>{
     lead.status=record.fields['状态'];lead.send_status=record.fields['发送状态'];lead.reached_at=new Date(native.sent_at_ms).toISOString();lead.feishu_record_id=scope.record_id;lead.script_version='task-authorized';return {verified:true};
-  },actionPort:{ready:async()=>true,submit:async({order,input,reserve})=>{
+  },actionPort:{ready:async()=>true,owned:async()=>{},prepared:async()=>{},submit:async({order,input,reserve})=>{
     assert.equal(input.evidence.returned,'return-event');
     await reserve();count++;
     proof={...order,status:'sent',delivery_verified:false,sent_at_ms:Date.now(),before_sha256:hash('b'),after_sha256:hash('a'),risk_sha256:hash('r'),ledger_sha256:hash('ledger')};
@@ -66,18 +66,30 @@ test('消费后回执未知保护原单，拒绝重试、写回和签字',async(
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import {captureAdbOriginal,readAdbOriginal} from '../native-adb-original.mjs';
 import {createOutreachActionPort} from '../native-outreach-action-port.mjs';
 test('隔离控制器捕获五份原件，核实时返回树与截图，恰一次提交所选点并独立读账',async t=>{
   const f=setup(),[,context,frozen,principal]=f.args,root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'native-order-')));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   frozen.resource.authorization_state_root=root;
-  context.serial='synthetic-phone';
+  context.serial='synthetic-phone';context.adb_serial='local-synthetic:1555';
+  context.adb_host_config=path.join(root,'adb.json');
+  const config=JSON.stringify({transport:'tcp',endpoint:'tcp:127.0.0.1:5045'});
+  fs.writeFileSync(context.adb_host_config,config,{mode:0o600});context.adb_host_config_sha256=hash(config);
+  const originalRoot=path.join(root,'originals'),commands=[],phoneReads=[];
+  context.transport='local';context.runtime_root=root;context.android_package='com.ss.android.ugc.aweme';
+  for(const k of ['phone_controller','phone_registry','python']){
+    context[k]=path.join(root,k);fs.writeFileSync(context[k],k,{mode:0o600});context[k+'_sha256']=hash(k);
+  }
+  const lease={central_owner:principal.task_id,central_version:'7',expires_at:new Date(Date.now()+60000).toISOString(),local_owner:principal.run_id,local:'lock=held owner='+principal.run_id+' ttl=60s'};
+  let owned=false;
   const pkg='com.ss.android.ugc.aweme';
   const chat=fs.readFileSync(new URL('./fixtures/dm-focus/chat-cloud-r4-redacted.xml',import.meta.url),'utf8');
   const png=fs.readFileSync(new URL('./fixtures/managed-dm-visual/typed.png',import.meta.url));
   const control=(text,desc)=>'<node package="'+pkg+'" class="android.widget.Button" enabled="true" clickable="true" bounds="[20,30][80,90]" text="'+text+'" content-desc="'+desc+'"/>';
   let page='sender',taps=0;
   function tree(){
+    if(page==='sender')return '<hierarchy>'+control('抖音号：sender','')+control('编辑主页','')+'</hierarchy>';
     if(page==='recipient')return '<hierarchy>'+control('抖音号：test_target','')+'</hierarchy>';
     const empty=chat.replace(/<node [^>]*resource-id="com\.ss\.android\.ugc\.aweme:id\/msg_et"[^>]*\/>/,m=>m.replace(/text="[^"]*"/,'text=""'));
     if(page==='sent')return empty.replace(/(<node [^>]*resource-id="com\.ss\.android\.ugc\.aweme:id\/v6m"[^>]*>)/,'$1'+control('隔离测试',''));
@@ -86,7 +98,7 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
   }
   const write=(name,data)=>fs.writeFileSync(path.join(root,name),data,{mode:0o600});
   async function controller(args,options){
-    const [op,id]=args;
+    const [op,id]=args;phoneReads.push(op);
     if(op==='foreground')return 'foreground=mCurrentFocus=Window{x '+pkg+'/.MainActivity}';
     if(op==='account-current')return 'douyin_id=sender';
     if(op==='ui-tree-once'){write(id+'.xml',tree());return '';}
@@ -100,10 +112,41 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
     page='sent';
     return 'outward=ok action=dm run_id='+owner+' action_seq=1 tapped=yes evidence=ok before_evidence_id='+eid+'-before after_evidence_id='+eid;
   }
-  f.deps.actionPort=createOutreachActionPort({revalidate:f.deps.revalidate,session:async(_binding,fn)=>fn({owner:principal.run_id,evidenceRoot:root,controller}),pause:async()=>{}});
+  f.deps.actionPort=createOutreachActionPort({revalidate:f.deps.revalidate,originalRoot,session:async(_binding,fn)=>{
+    if(!owned)throw Error('NATIVE_DEVICE_OWNER');return fn({owner:principal.run_id,generation:'7',evidenceRoot:root,controller});
+  },pause:async()=>{}});
+  assert.equal((await f.run('inspect_outreach_preflight')).native_action_available,true);
+  await assert.rejects(f.run('claim_outreach_order'),/NATIVE_DEVICE_OWNER/);
+  await assert.rejects(f.run('prepare_outreach_order'),/NATIVE_DEVICE_OWNER/);
+  assert.equal(f.row.fields['状态'],'待触达');owned=true;
   await f.run('claim_outreach_order');await f.run('prepare_outreach_order');
   const refs={};
-  for(const role of Object.keys(evidence)){page=role;refs[role]=(await f.run('observe_outreach_evidence',{role})).reference;}
+  const capture=async format=>captureAdbOriginal(context,principal,{format},{root:originalRoot,deadline:frozen.deadline,
+    revalidate:f.deps.revalidate,readLease:async()=>lease,execAdb:async(bin,args)=>{
+      assert.equal(bin,'/opt/homebrew/bin/adb');assert.deepEqual(args.slice(0,4),['-P','5045','-s',context.adb_serial]);
+      const argv=args.slice(4),file=argv.at(-1);
+      if(format==='xml')assert.match(file,/^\/sdcard\/native-window-[a-f0-9-]{36}\.xml$/);
+      if(argv[2]==='rm'){assert.deepEqual(argv,['shell','-T','rm','-f',file]);return {stdout:Buffer.alloc(0)};}
+      if(argv[2]==='uiautomator'){assert.deepEqual(argv,['shell','-T','uiautomator','dump',file]);return {stdout:Buffer.from('UI hierchary dumped to: '+file)};}
+      assert.deepEqual(argv,format==='png'?['exec-out','screencap','-p']:['shell','-T','cat',file]);
+      commands.push(format);return {stdout:format==='png'?png:Buffer.from(tree())};
+    }});
+  const imported={};
+  for(const role of Object.keys(evidence)){
+    page=role;
+    const receipt=await capture('xml');t.after(()=>fs.rmSync(path.dirname(receipt.path),{recursive:true,force:true}));
+    assert.equal(hash(fs.readFileSync(receipt.path)),receipt.sha256);
+    const params={role,original:receipt.reference};imported[role]=receipt;
+    if(role==='returned'){
+      const screen=await capture('png');t.after(()=>fs.rmSync(path.dirname(screen.path),{recursive:true,force:true}));params.screenshot=screen.reference;
+    }
+    refs[role]=(await f.run('observe_outreach_evidence',params)).reference;
+  }
+  assert.deepEqual(commands,['xml','xml','xml','xml','xml','png']);assert.deepEqual(phoneReads,[]);
+  await assert.rejects(f.run('observe_outreach_evidence',{role:'draft',original:imported.draft.reference}),/REUSED/);
+  assert.throws(()=>readAdbOriginal(context,{...principal,task_id:randomUUID()},imported.sender.reference,'xml',{root:originalRoot}));
+  assert.throws(()=>readAdbOriginal({...context,serial:'other'},principal,imported.sender.reference,'xml',{root:originalRoot}),/SCOPE/);
+  assert.throws(()=>readAdbOriginal(context,principal,imported.sender.reference,'xml',{root:originalRoot,minimumTime:Date.now()+1}),/SCOPE/);
   const input={evidence:refs,send_bounds:'[20,30][80,90]'};
   await assert.rejects(f.run('submit_outreach_action',{...input,evidence:{...refs,sender:'foreign'}}));
   assert.equal(taps,0);

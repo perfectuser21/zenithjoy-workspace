@@ -11,7 +11,7 @@ case "${1:-all}" in
   database-and-identity) ;;
   *) exit 2 ;;
 esac
-export PGHOST="$(mktemp -d /tmp/native-collection-test.XXXXXXXX)"
+export PGHOST="$(mktemp -d "${TMPDIR:-/tmp}/native-collection-test.XXXXXXXX")"
 export FIXTURE_OWNER="$(node -e 'console.log(require("node:crypto").randomUUID())')"
 printf '%s' "$FIXTURE_OWNER" > "$PGHOST/fixture-owner"
 trap 'pg_ctl -D "$PGHOST/db" -m fast -w stop >/dev/null 2>&1 || true; rm -rf "$PGHOST"' EXIT

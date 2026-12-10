@@ -32,7 +32,10 @@ export async function checkReadbackCommand({ dir, ctx, task, principal, commentI
     runtime_sha256[name] = hash(readFileSync(join(runtime, name)));
   }
   const source_commit = 'a'.repeat(40);
-  await installPreflightPg({ runtimeRoot: runtime, sourceCommit: source_commit });
+  const archiveDir=process.env.QA_PG_TARBALLS_DIR;
+  const lock=JSON.parse(readFileSync(join(runtime,'preflight-pg-lock.json'),'utf8'));
+  const tarballs=archiveDir && new Map(lock.packages.map(({name})=>[name,readFileSync(join(archiveDir,name+'.tgz'))]));
+  await installPreflightPg({ runtimeRoot: runtime, sourceCommit: source_commit, tarballs });
   writeFileSync(secret, JSON.stringify({ DATABASE_URL: 'postgresql://native_test@localhost/zenithjoy?host=' + encodeURIComponent(root) }), { mode: 0o600 });
   const context = { ...ctx, credentials: { database: secret }, source_commit, runtime_root: runtime,
     verification: { ...ctx.verification, runtime_sha256, pg: { deployment: { source_commit }, preflight_pg: preflightPgLockIdentity({runtimeRoot:runtime}) } } };

@@ -77,7 +77,7 @@ async function preflight(binding,pool,port,deps){
   return {record_id:s.record_id,comment_id:s.comment_id,lead_id:s.lead_id,sender:c.sender_id??c.account,recipient:s.target_douyin_id,
     profile_url:s.profile_url,source_102_run:s.source_102_run,source_103_run:s.source_103_run,
     source_sha256:source.payload_sha256,original_pending:pending,approval,window,risk:risk?.facts??null,
-    native_action_available:available===true,missing,
+    native_action_available:available===true,device_lock_status:'required_before_claim',missing,
     ready:!missing.length && pending && window?.open===true && risk?.status==='available' && risk.facts?.ready===true};
 }
 export async function performOutreach(pool,context,frozen,principal,request,deps={}) {
@@ -88,7 +88,7 @@ export async function performOutreach(pool,context,frozen,principal,request,deps
   need(outreachOperations.includes(operation),'OUTREACH_OPERATION');
   activeScope({binding,identity:principal},['release_outreach_order','writeback_outreach_order'].includes(operation));
   if(operation==='submit_outreach_action')selected(input);
-  else if(operation==='observe_outreach_evidence'){exact(input,['role']);need(evidenceRoles.includes(input.role),'OUTREACH_EVIDENCE_ROLE');}
+  else if(operation==='observe_outreach_evidence'){exact(input,input.role==='returned'?['role','original','screenshot']:['role','original']);need(evidenceRoles.includes(input.role),'OUTREACH_EVIDENCE_ROLE');}
   else exact(input,[]);
   const revalidate=deps.revalidate;
   need(typeof revalidate==='function','OWNER_RECHECK_REQUIRED');
@@ -100,6 +100,7 @@ export async function performOutreach(pool,context,frozen,principal,request,deps
       send_status:fields.txt(record.fields['发送状态']),source_sha256:source.payload_sha256};
   }
   if(operation!=='release_outreach_order')await actionReady(actionPort,binding);
+  if(['claim_outreach_order','prepare_outreach_order','submit_outreach_action'].includes(operation))await actionPort.owned(binding);
   const actions=createOrderActions({
     inLock:(b,fn,cleanup)=>(deps.inLock??inOrderLock)(b,async host=>{
       await revalidate();
@@ -111,11 +112,12 @@ export async function performOutreach(pool,context,frozen,principal,request,deps
   });
   if(operation==='observe_outreach_evidence'){
     const order=await actions.readPreparedOrder(binding);
-    return actionPort.observe({binding,order,role:input.role});
+    return actionPort.observe({binding,order,role:input.role,original:input.original,screenshot:input.screenshot});
   }
   if(operation==='prepare_outreach_order'){
     const prepared=await actions.order('order_prepare',binding);
     const order=await actions.readPreparedOrder(binding);
+    await actionPort.prepared(binding,order);
     return {...prepared,sender:order.sender_douyin_id,recipient:order.target_douyin_id,profile_url:order.profile_url,
       message:order.message,message_sha256:order.message_sha256};
   }

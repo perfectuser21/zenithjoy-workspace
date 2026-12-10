@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireBusiness,verifyOwnerConnection } from './native-business-task.mjs';
 import { readNativeBusinessScope } from './native-business-router.mjs';
+import { captureAdbOriginal } from './native-adb-original.mjs';
 import { runBusinessRequest } from './native-business-dispatch.mjs';
 import { performDiscovery,readDiscovery } from './native-discovery-business.mjs';
 import { performScoring,readScoring } from './native-scoring-business.mjs';
@@ -29,7 +30,8 @@ export async function runCommand(readOnly) {
   }
   try {
     const result=await runBusinessRequest(input,{
-      readOnly,handlers,connect:loadPool,readScope:principal=>readNativeBusinessScope(principal,process.env),
+      readOnly,handlers,connect:loadPool,capture:captureAdbOriginal,
+      readScope:(principal,mode)=>readNativeBusinessScope(principal,process.env,mode),
       live:()=>verifyOwnerConnection(guard),collection:{perform:runCollection,read:runCollectionReadback}
     });
     process.stdout.write(JSON.stringify(result));

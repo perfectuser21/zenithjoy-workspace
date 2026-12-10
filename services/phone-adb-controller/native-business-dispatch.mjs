@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { exact, need } from './registered-activity/business-scope.mjs';
 
-export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection}) {
+export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture}) {
   exact(input,readOnly?['principal']:['principal','request']);
   const {principal,request}=input;
   exact(principal,['task_id','run_id','machine_id','tenant_id']);
@@ -11,7 +11,16 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
     exact(request,['operation','input']);
     await live();
   }
-  const scope=await readScope(principal);
+  const deviceCapture=!readOnly && request.operation==='capture_adb_original';
+  const mode={deviceCapture};
+  const scope=await readScope(principal,mode);
+  async function sameScope() {
+    need(isDeepStrictEqual(scope,await readScope(principal,mode)),'SCOPE_CHANGED');
+  }
+  const revalidate=async()=>{await live();await sameScope();};
+  if (deviceCapture) {
+    return capture(scope.resource.context,principal,request.input,{deadline:scope.deadline,revalidate});
+  }
   if (scope.workflow==='douyin_video_processing') {
     return readOnly?collection.read(principal):collection.perform(principal,request,live);
   }
@@ -19,12 +28,8 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
   need(handler,'WORKFLOW');
   const ctx=scope.resource.context;
   const pool=await connect(ctx);
-  async function sameScope() {
-    need(isDeepStrictEqual(scope,await readScope(principal)),'SCOPE_CHANGED');
-  }
   try {
     if (!readOnly) {
-      const revalidate=async()=>{await live();await sameScope();};
       return await handler.perform(pool,ctx,scope,principal,request,{revalidate});
     }
     const facts=await handler.read(pool,ctx,scope,principal);

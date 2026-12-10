@@ -43,3 +43,16 @@ test('原单重读变化、伪注入来源、跨路由都终止',async()=>{
   await assert.rejects(runBusinessRequest({principal,request},deps));
   assert.ok(!events.includes('write'));
 });
+test('原始设备观察只调用一次采集，不启动业务事务，每次验证仍使用原单',async()=>{
+  const {deps}=fixture();
+  const events=[];
+  const deviceScope={...scope,workflow:'inventory_check',deadline:Date.now()+30000};
+  deps.readScope=async(o,mode)=>{assert.equal(o,principal);assert.deepEqual(mode,{deviceCapture:true});return deviceScope;};
+  deps.connect=async()=>assert.fail('设备读操作无数据库');
+  deps.capture=async(ctx,o,i,{revalidate,deadline})=>{
+    assert.equal(ctx,scope.resource.context);assert.equal(deadline,deviceScope.deadline);assert.equal(o,principal);
+    await revalidate();events.push(i.format);return {reference:'original'};
+  };
+  const receipt=await runBusinessRequest({principal,request:{operation:'capture_adb_original',input:{format:'xml'}}},deps);
+  assert.deepEqual(receipt,{reference:'original'});assert.deepEqual(events,['xml']);
+});

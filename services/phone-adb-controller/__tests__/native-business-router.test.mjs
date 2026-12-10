@@ -73,3 +73,14 @@ test('宿主文件固定摘要正确仍须核对本机、业务授权和租户',
       LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')}),/BUSINESS_RESOURCE_/);
   }
 });
+test('通用观测按原单受管设备绑定工作，可用于其他登记的 Skill',t=>{
+  const workflow='inventory_check';
+  const {env,task,principal,resource}=fixture(t,workflow);
+  assert.throws(()=>resolveNativeBusinessScope(task,principal,env,{deviceCapture:true}));
+  resource.allowed_workflows=[workflow];
+  const bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
+  writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
+  const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
+  assert.equal(resolveNativeBusinessScope(task,principal,pinned,{deviceCapture:true}).workflow,workflow);
+  assert.throws(()=>resolveNativeBusinessScope(task,principal,pinned));
+});
