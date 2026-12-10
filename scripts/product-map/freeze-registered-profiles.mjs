@@ -41,8 +41,7 @@ export async function freezeRegisteredProfiles({root, workflows, outputRoot = ro
     for (const slot of document.activities) if (slot.ref) load(slot.ref.split('.')[0]);
   }
   workflows.forEach(load);
-  const catalog = JSON.parse(read(prefix + 'capability-catalog.json'));
-  let runtimeFiles;
+  let catalog, runtimeFiles;
   const providers = new Map();
   const outputs = [];
   for (const workflow of workflows) {
@@ -54,6 +53,7 @@ export async function freezeRegisteredProfiles({root, workflows, outputRoot = ro
       outputs.push({file, bytes:JSON.stringify(profile, null, 2) + '\n'});
       continue;
     }
+    catalog ??= JSON.parse(read(prefix + 'capability-catalog.json'));
     runtimeFiles ??= [...new Set((await Promise.all(['adapter.mjs', 'invoke.mjs', 'facts.mjs']
       .map(name => localDependencies(root, prefix + name)))).flat().concat(prefix + 'tools.txt'))];
     const capabilities = Object.create(null);

@@ -4,7 +4,7 @@ import {nativeControlKinds, nativeObservationKinds} from './native-adb.mjs';
 // Compile the registered contract into the immutable document consumed by Foundation.
 import {createHash} from 'node:crypto';
 import {parse} from 'yaml';
-import {generateAcceptance, verifyAcceptance} from '../leadgen-foundation/contract-acceptance.mjs';
+import {generateAcceptance, resolveActivity, verifyAcceptance} from '../leadgen-foundation/contract-acceptance.mjs';
 
 const prefix = 'services/phone-adb-controller/registered-activity/';
 export const registeredAdapter = prefix + 'adapter.mjs';
@@ -28,12 +28,10 @@ export function sharedWorkflowFacts(registration) {
 
 function resolveSlot(documents, workflow, slot) {
   const key = slot.key ?? slot.ref?.split('.')[1];
-  const acceptance = generateAcceptance({documents, workflow, activity: key});
-  const [owner, sourceKey] = acceptance.source.activity_ref.split('.');
-  const source = documents[owner].activities.find(a => a.key === sourceKey);
+  const {item: source} = resolveActivity(documents, workflow, key);
   const methods = source.implementation_bindings.filter(binding => !binding.purpose);
   requireValue(methods.length === 1 && methods[0].kind === 'skill', 'ACTIVITY_SKILL');
-  return {source, acceptance, key, skill: methods[0].path};
+  return {source, key, skill: methods[0].path};
 }
 
 function verifyRecordStoreGrants(stores, activities) {
@@ -143,7 +141,8 @@ export function createRegisteredProfile({documents, workflow, lock, capabilities
   const shared = sharedWorkflowTools(registration);
   const required = new Set([...shared,...sharedWorkflowFacts(registration)]), methods = new Set(), contractActivities = [], activities = {};
   for (const [index, slot] of definition.activities.entries()) {
-    const {source, acceptance, key, skill} = resolveSlot(documents, workflow, slot);
+    const {source, key, skill} = resolveSlot(documents, workflow, slot);
+    const acceptance = generateAcceptance({documents, workflow, activity:key});
     const config = registration.activities[key];
     const tools = acceptance.document.required_host_tools;
     requireValue(config && source.runtime.entry === registeredAdapter && source.runtime.executor_kind === 'agent', 'ENTRY');

@@ -80,7 +80,7 @@ test('拒绝非技能文件及篡改的发布引用', () => {
   const {options} = fixture();
   const frozen = createRegisteredProfile(options);
   delete frozen.profile.files[workflowSkill];
-  assert.throws(() => verifyRegisteredProfile(frozen, options), /REGISTERED_PROFILE_WORKFLOW_AGENT/);
+  assert.throws(() => verifyRegisteredProfile(frozen, options), /REGISTERED_PROFILE_NATIVE_SKILL_FILES/);
 });
 
 test('新登记的仓库盘点 workflow 无需在任何 Activity 中声明公共工具', async () => {

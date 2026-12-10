@@ -47,9 +47,9 @@ test('103 uses registered record and outbox operations without the old execution
   assert.ok(toolsFor(workflow,'mark_leads').includes('outbox_deliver'));
 });
 
-test('104 navigation has no outward action and the last click has its own grant', () => {
+test('104 由 Agent 现场导航，发送仅保留原单单次提交协议', () => {
   const tools = toolsFor('douyin_lead_outreach','send_dm');
-  assert.ok(tools.includes('dm_phone_step'));
+  assert.ok(!tools.includes('dm_phone_step'));
   assert.ok(tools.includes('dm_commit_once'));
   assert.equal(tools.includes('outward_send_once'),false);
   assert.equal(tools.includes('phone_tap'),false);

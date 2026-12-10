@@ -87,7 +87,10 @@ test('原生触控必须逐项声明，不能替代已批准发送动作的业�
 });
 
 test('原生主 Agent 发布包只固定 Skill，拒绝夹带旧执行层', () => {
-  const {options} = fixture();
+  const {options, activity} = fixture();
+  delete activity.preconditions;
+  delete activity.postconditions;
+  delete activity.required_host_tools;
   const registration = options.documents[options.workflow].implementation.foundation_registration;
   const workflowSkill = 'services/phone-adb-controller/skills/warehouse/SKILL.md';
   const index = 'services/phone-adb-controller/skills/warehouse/references/activity-methods.json';
