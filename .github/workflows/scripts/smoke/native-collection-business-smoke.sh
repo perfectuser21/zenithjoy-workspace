@@ -6,6 +6,11 @@ if ! command -v initdb >/dev/null; then
   [[ -x "$pg_bin/initdb" && -x "$pg_bin/pg_ctl" ]]
   export PATH="$pg_bin:$PATH"
 fi
+case "${1:-all}" in
+  all) node --test services/workflow-business-host/tests/collection-media.mjs ;;
+  database-and-identity) ;;
+  *) exit 2 ;;
+esac
 export PGHOST="$(mktemp -d /tmp/native-collection-test.XXXXXXXX)"
 export FIXTURE_OWNER="$(node -e 'console.log(require("node:crypto").randomUUID())')"
 printf '%s' "$FIXTURE_OWNER" > "$PGHOST/fixture-owner"
