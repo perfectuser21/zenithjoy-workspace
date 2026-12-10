@@ -172,11 +172,11 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_lead_outreach.yaml'), 'utf8'));
   const activity = Object.fromEntries(doc.activities.filter(a => a.key).map(a => [a.key, a]));
   assert.ok(!activity.preflight.outputs.some(output => output.type === 'OutreachOrder'));
-  assert.equal(activity.preflight.version, '5.3.5');
+  assert.equal(activity.preflight.version, '5.3.6');
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.send_dm.version, '6.2.0');
+  assert.equal(activity.send_dm.version, '6.2.1');
   assert.ok(!activity.send_dm.required_host_tools.includes('dm_phone_step'));
   assert.match(activity.send_dm.postconditions.find(condition => condition.probe === 'out_delivery_result_verified').asserts,
     /send_bounds .*sender、baseline、draft、recipient、returned 五份原生证据/);
@@ -185,7 +185,7 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   assert.ok(!activity.send_dm.required_host_tools.includes('outward_send_once'));
   assert.equal(activity.send_dm.compatibility, 'breaking');
   assert.equal(activity.write_back.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.write_back.version, '4.1.4');
+  assert.equal(activity.write_back.version, '4.1.5');
   assert.equal(activity.write_back.compatibility, 'breaking');
   assert.ok(activity.send_dm.postconditions.some(condition => condition.probe === 'out_delivery_result_verified'));
   assert.ok(activity.send_dm.postconditions.some(condition => condition.probe === 'out_order_scope_verified'));
