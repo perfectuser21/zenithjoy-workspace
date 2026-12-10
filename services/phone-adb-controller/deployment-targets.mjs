@@ -3,7 +3,7 @@ import {readFileSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {digest} from './runtime-definition.mjs';
 import {assertBilibiliFrozenWorkflow,BILIBILI_PILOT_SCOPE,BILIBILI_WORKFLOW} from './bilibili-verify-release.mjs';
-import {DEPLOY_REPO,WORKFLOWS,validateDeploymentEvidence,deploymentAssertionPlan,brainRequest,unifiedReleaseKey} from './deployment-preflight.mjs';
+import {DEPLOY_REPO,WORKFLOWS,validateDeploymentEvidence,missingSkillCatalog,deploymentAssertionPlan,brainRequest,unifiedReleaseKey} from './deployment-preflight.mjs';
 import {execFileSync} from 'node:child_process';
 import {readDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
 import {verifyBusinessAdmission} from './deployment-business-admission.mjs';
@@ -54,14 +54,14 @@ export function bindingComponents(definitions,sha,{preflightPgLock,archiveFounda
  if(preflightPgLock)verifyPreflightPgBindings(definitions.activities,components,sha,preflightPgLock,{archiveFoundation});
  return components;
 }
-function checkScope(e,scope,sha,{archiveFoundation=false}={}){
+function checkScope(e,scope,sha,{archiveFoundation=false,verifySupport=missingSkillCatalog}={}){
  const {snapshot:s,report:r,receipt:c}=e||{};
  need(s?.scope===scope&&s.repo===DEPLOY_REPO&&s.revision===sha&&s.status==='verified'&&Array.isArray(s.gaps)&&!s.gaps.length,'缺同SHA完整'+scope+'快照');
  const {snapshot_sha256,...body}=s;need(snapshot_sha256===digest(body),'快照摘要不符');
  const defs=s.definitions;need(defs?.workflows?.length&&defs.activities?.length,'空定义');
  for(const kind of ['workflows','activities']){need(new Set(defs[kind].map(x=>x.id)).size===defs[kind].length,'重复定义');for(const row of defs[kind])need(row.source_repo===DEPLOY_REPO&&row.source_commit===sha&&row.payload_sha256===rowHash(row),'定义来源漂移');}
  need(r?.protocol==='pilot_release_verification_v1'&&r.purpose==='release_verification'&&r.scope===scope&&same(r.source,{repo:DEPLOY_REPO,head_revision:sha})&&r.verification_status==='verified'&&Array.isArray(r.gaps)&&!r.gaps.length&&r.snapshot_sha256===snapshot_sha256&&r.assertion_source==='current_registration','完整CI来源不符');
- const plan=deploymentAssertionPlan(r,s,{archiveFoundation});
+ const plan=deploymentAssertionPlan(r,s,{archiveFoundation,verifySupport});
  need(r.expected_usages?.length&&r.assertion_plan_sha256===digest(plan),'CI计划摘要不符');
  for(const kind of ['workflows','activities'])need(Array.isArray(r.definition_versions?.[kind])&&new Set(r.definition_versions[kind].map(x=>x.id)).size===r.definition_versions[kind].length&&defs[kind].every(w=>r.definition_versions[kind].some(v=>v.id===w.id&&v.payload_sha256===w.payload_sha256&&v.source_repo===w.source_repo&&v.source_commit===w.source_commit)),'报告缺冻结定义');
  need(c?.purpose==='release_verification'&&c.actor==='pilot_release_verification'&&c.scope==='declared_pilot_regressions'&&c.business_runtime_status==='not_evaluated'&&c.verdict==='PASS'&&same(c.source,r.source)&&c.snapshot_sha256===snapshot_sha256&&c.assertion_plan_sha256===r.assertion_plan_sha256&&c.report_sha256===digest(Buffer.from(JSON.stringify(r))),'CI receipt不符');
@@ -74,14 +74,14 @@ function subset(definitions,workflows){
  const activities=definitions.activities.filter(a=>ids.has(a.id));
  need(ids.size&&activities.length===ids.size&&refs.every(r=>activities.some(a=>a.id===r.activity_version_id&&a.activity_id===r.activity_id&&a.payload.activity_id===r.activity_id)),'活动依赖闭包缺失');return{workflows,activities};
 }
-export function targetDefinitions(bundle,sha,readFile,{preflightPgLock,archiveFoundation=false,bilibiliRequired=false}={}){
- validateDeploymentEvidence(bundle,sha,readFile,{archiveFoundation});
+export function targetDefinitions(bundle,sha,readFile,{preflightPgLock,archiveFoundation=false,bilibiliRequired=false,verifySupport}={}){
+ validateDeploymentEvidence(bundle,sha,readFile,{archiveFoundation,verifySupport});
  // 第三scope是whole-Pilot门禁，不进入M4/MMV的7/4流程安装闭包。
- checkScope(bundle.patrol,'cecelia-device-patrol-definitions',sha);
- const scopes=[checkScope(bundle,'zenithjoy',sha,{archiveFoundation}),checkScope(bundle.commander,'commander-generic',sha,{archiveFoundation})],all={workflows:[],activities:[]};
+ checkScope(bundle.patrol,'cecelia-device-patrol-definitions',sha,{verifySupport});
+ const scopes=[checkScope(bundle,'zenithjoy',sha,{archiveFoundation,verifySupport}),checkScope(bundle.commander,'commander-generic',sha,{archiveFoundation,verifySupport})],all={workflows:[],activities:[]};
  need(bilibiliRequired===Boolean(bundle.bilibili),'B站独立Pilot证据与候选源码不匹配');
  if(bilibiliRequired){
-  const bili=checkScope(bundle.bilibili,BILIBILI_PILOT_SCOPE,sha,{archiveFoundation});
+  const bili=checkScope(bundle.bilibili,BILIBILI_PILOT_SCOPE,sha,{archiveFoundation,verifySupport});
   need(bili.workflows.length===1&&bili.workflows[0].payload.key===BILIBILI_WORKFLOW,'B站独立Pilot必须覆盖唯一核验Workflow');
   assertBilibiliFrozenWorkflow(bili.workflows[0],bili.activities,sha);
   scopes.push(bili);
@@ -113,8 +113,8 @@ export function verifyTargetRelease(release,target,sha,expected,environment='pro
  if(target==='mmv')for(const key of extraKeys)need(rows.filter(w=>w.payload.key===key).length===1,'release缺Commander身份');
  if(expected)need(same([...rows].sort((a,b)=>a.id.localeCompare(b.id)),[...expected.definitions.workflows].sort((a,b)=>a.id.localeCompare(b.id)))&&same([...release.payload.activities].sort((a,b)=>a.id.localeCompare(b.id)),[...expected.definitions.activities].sort((a,b)=>a.id.localeCompare(b.id))),'Brain回了其它冻结版本');return release;
 }
-export async function prepareTargetReleases({bundle,sha,attemptKey,readFile,request,environment='production',businessRunIds,acceptanceTaskIds,preflightPgLock,bilibiliRequired}){
- need(/^github:\d+:[\w:.-]+$/.test(attemptKey),'固定attempt无效');need((environment==='production'||environment===`staging:${sha}`),'发布环境无效');const targets=targetDefinitions(bundle,sha,readFile,{preflightPgLock,archiveFoundation:environment===`staging:${sha}`,bilibiliRequired}),releases={};
+export async function prepareTargetReleases({bundle,sha,attemptKey,readFile,request,environment='production',businessRunIds,acceptanceTaskIds,preflightPgLock,bilibiliRequired,verifySupport}){
+ need(/^github:\d+:[\w:.-]+$/.test(attemptKey),'固定attempt无效');need((environment==='production'||environment===`staging:${sha}`),'发布环境无效');const targets=targetDefinitions(bundle,sha,readFile,{preflightPgLock,archiveFoundation:environment===`staging:${sha}`,bilibiliRequired,verifySupport}),releases={};
  const admission=environment==='production'?await verifyBusinessAdmission({sha,targets,runIds:businessRunIds,acceptanceTaskIds,readFile,request}):null;
  for(const target of ['xian-m4','mmv']){
   const {definitions,components}=targets[target],evidence=[bundle];
