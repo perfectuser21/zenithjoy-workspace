@@ -17,6 +17,7 @@ import { requireBusiness as need } from './native-business-task.mjs';
 const execute=promisify(execFile);
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const ocr=fileURLToPath(new URL('../../scripts/phone-account-patrol/ocr.swift',import.meta.url));
+const regionClockOcr=fileURLToPath(new URL('./qualification-clock-region.swift',import.meta.url));
 const hex=/^[a-f\d]{64}$/;
 export function originalsDirectory(owner) {
   for(const id of [owner.task_id,owner.run_id]) need(typeof id==='string' && /^[a-f\d-]{36}$/.test(id));
@@ -101,8 +102,8 @@ export async function readQualificationClock(png,anchor) {
   try {
     const full=path.join(folder,'full.png'),roi=path.join(folder,'roi.png');
     fs.writeFileSync(full,png,{mode:0o600});
-    async function recognize(file,args=[]) {
-      const {stdout}=await execute('/usr/bin/swift',[ocr,file,...args],{timeout:12000,maxBuffer:1024*1024});
+    async function recognize(file,script=ocr) {
+      const {stdout}=await execute('/usr/bin/swift',[script,file],{timeout:12000,maxBuffer:1024*1024});
       return JSON.parse(stdout);
     }
     const rows=await recognize(full);
@@ -110,7 +111,7 @@ export async function readQualificationClock(png,anchor) {
       const ffmpeg=process.env.DOUYIN_FFMPEG_BIN||(process.platform==='darwin'?'/opt/homebrew/bin/ffmpeg':'/usr/bin/ffmpeg');
       await execute(ffmpeg,['-v','error','-protocol_whitelist','file,pipe','-i',full,'-vf',
         'crop='+[w,h,x,y].join(':')+',scale=iw*2:ih*2','-frames:v','1',roi],{timeout:12000});
-      return recognize(roi,['--clock']);
+      return recognize(roi,regionClockOcr);
     };
     return await readClockRows(rows,png.readUInt32BE(16),png.readUInt32BE(20),anchor?readRegion:null);
   }finally{fs.rmSync(folder,{recursive:true,force:true});}
