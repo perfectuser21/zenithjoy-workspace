@@ -107,7 +107,7 @@ jobs:
       source_repo: perfectuser21/zenithjoy-workspace
       scope: zenithjoy
       head_revision: ${{ github.sha }}
-      tooling_revision: 6751773f51408f28b2cc0f03ff4436ef39fd1c7a
+      tooling_revision: cda5ba2cd0fe80f72cdefe13d3237aa8c7a98681
     secrets:
       TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
       CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
