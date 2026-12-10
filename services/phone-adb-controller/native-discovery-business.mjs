@@ -17,7 +17,7 @@ function scope(ctx,frozen,owner) {
   need(typeof frozen.business?.keyword==='string'&&frozen.business.keyword.trim()&&/^[a-f0-9]{40}$/.test(ctx.source_commit),'DISCOVERY_SCOPE');
 }
 function closeoutRows(client,ctx,owner) {
-  return client.query(`SELECT video_id,video_url,title,keyword,comment_count,harvest_batch,process_status,discovery_metrics,
+  return client.query(`SELECT line_key,video_id,video_url,title,keyword,comment_count,harvest_batch,process_status,discovery_metrics,
     encode(sha256(convert_to(discovery_metrics::text,'UTF8')),'hex') AS pg_jsonb_sha256
     FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND discovery_metrics->>'run'=$2 ORDER BY video_id LIMIT 101`,[ctx.line,owner.run_id]);
 }
@@ -36,24 +36,28 @@ async function readBatch(client,ctx,frozen,owner,allowPartial) {
   const limit=frozen.business.max_attempts??frozen.business.max_candidates;
   need(batch.screen_count>=1&&batch.screen_count<=100&&batch.entries.length===Math.min(limit,batch.screen_count),'SAMPLE_INCOMPLETE');
   const retained=new Map();
-  for(const e of batch.entries)if(!retained.has(e.id))retained.set(e.id,e);
+  for(const [index,entry] of batch.entries.entries()){
+    if(!retained.has(entry.id))retained.set(entry.id,{entry,slot:index+1});
+  }
   const {rows}=await closeoutRows(client,ctx,owner);
   const verified=rows.length===retained.size&&rows.length>0;
   need(allowPartial||verified,'DISCOVERY_COUNT');
   const videos=[];
   for(const row of rows){
-    const e=retained.get(row.video_id),m=row.discovery_metrics,b=m?.company_binding;
-    need(e&&m.video_id===row.video_id&&row.video_url==='https://www.douyin.com/video/'+e.id&&m.video_url===row.video_url&&m.evidence?.sha256===e.detail&&m.digest===e.digest&&m.run_id===run&&m.source_commit===ctx.source_commit&&m.profile===ctx.profile&&m.line_key===ctx.line&&b?.run_id===run&&b.line_key===ctx.line&&b.company_id===ctx.company_id&&b.tenant_id===ctx.tenant_id&&b.version===ctx.verification.policy_version,'DISCOVERY_READBACK');
+    const candidate=retained.get(row.video_id),e=candidate?.entry,m=row.discovery_metrics,b=m?.company_binding;
+    need(e&&m.evidence_id===run+'-candidate'+candidate.slot+'-link-t1','DISCOVERY_EVIDENCE_ID');
+    need(row.line_key===ctx.line&&m.video_id===row.video_id&&row.video_url==='https://www.douyin.com/video/'+e.id&&m.video_url===row.video_url&&m.evidence?.sha256===e.detail&&m.digest===e.digest&&m.run_id===run&&m.source_commit===ctx.source_commit&&m.profile===ctx.profile&&m.line_key===ctx.line&&b?.run_id===run&&b.line_key===ctx.line&&b.company_id===ctx.company_id&&b.tenant_id===ctx.tenant_id&&b.version===ctx.verification.policy_version,'DISCOVERY_READBACK');
     need(digest(row.title)===e.title_hash&&(row.harvest_batch===run?row.keyword===frozen.business.keyword:row.process_status==='评论已采'),'DISCOVERY_ROW_OWNER');
     const {company_binding,...actual}=m;
     need(digest(actual)===e.metric_sha256,'DISCOVERY_METRICS_CHANGED');
     videos.push({
-      video_id:row.video_id,video_url:row.video_url,title:row.title,keyword:row.keyword,
+      line_key:row.line_key,video_id:row.video_id,video_url:row.video_url,title:row.title,keyword:row.keyword,
       comment_count:row.comment_count,harvest_batch:row.harvest_batch,metrics_digest:m.digest,
       discovery_metrics:{
         version:m.version,run_id:m.run_id,source_commit:m.source_commit,observed_at:m.observed_at,
         likes:m.likes,comment_total:m.comment_total,comment_tier:m.comment_tier,digest:m.digest,
-        evidence:{kind:m.evidence.kind,sha256:m.evidence.sha256},pg_jsonb_sha256:row.pg_jsonb_sha256
+        company_binding:{company_id:b.company_id,tenant_id:b.tenant_id,version:b.version,run_id:b.run_id,line_key:b.line_key},
+        evidence_id:m.evidence_id,evidence:{kind:m.evidence.kind,sha256:m.evidence.sha256},pg_jsonb_sha256:row.pg_jsonb_sha256
       }
     });
   }

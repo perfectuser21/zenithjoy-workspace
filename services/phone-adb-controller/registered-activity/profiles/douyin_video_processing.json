@@ -233,7 +233,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "46966161714802757eaccbaf1a26018204e067f0"
+      "revision": "59a154c69fb14cb48c5ce817a436286c447e2880"
     },
     "skill_runtime": {
       "activities": {
@@ -256,11 +256,11 @@
     },
     "files": {
       "services/phone-adb-controller/registered-activity/business-readback-verifier.mjs": "238ec388d810baf6b654bb8beb082ff6a4087f4da10be7529dfcfe0a8bbc6206",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "8365abe8ce94d0c1a10db54f79e8270c8ae3576c9d3a8c96b7d0b36305a3027e",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "684180a700c9f930221b0fc478ea16ce73557dcfb3c4f84967981dba72e7da90",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "40770e5d0196f09eec0b9c0f4a562c115512d9931f5f9d65a678dbdc4934b9e8",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "4e1dd27348c1e807a051105afa0ff9bc50b51cfa28669841391da62084ae547a",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "16dd7b7486bb1c0a0ddccbd8ef5bcf252b360da4ec14c46ed1d0d507a3ff1972",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "e406e547488081b84628f678d989905f80fe6329f243618c5c7c3f4da0160486",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "abe19ea5dba30520fb2542a32fb6088d34d0ee86e1e40e8d201f233406850996",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "7456c0137722d123a492d54e574ced8cb7532e10d31bdaa7161732e6cfb84a26",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "d293ed33f3d84d143d2afaa0095e665dc1a5a0a81257e575c4f71bbeee4c6420",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "58cc51fbb3632b9fdc7920ba3cfbb69c6a6bb706fa9d500e50007ee915f6553b"
     }

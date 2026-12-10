@@ -55,17 +55,28 @@ test('101 原生取证在隔离 PG 入库、同单重试、独立读回',async t
     handlers:new Map([[route.workflow,{read:readDiscovery}]])});
   const run={run_id:owner.run_id,task_id:owner.task_id};
   assert.deepEqual(verifyWorkflowDelivery({run,result:{...run,status:'completed'},businessReadback:receipt}),{verified:true,evidence:receipt.evidence});
-  const persisted=(await pool.query('SELECT keyword,harvest_batch,discovery_metrics,discovery_metrics::text AS db_text,comment_count FROM zenithjoy.leadgen_videos WHERE video_id=$1',[vid])).rows[0];
+  const persisted=(await pool.query('SELECT line_key,keyword,harvest_batch,discovery_metrics,discovery_metrics::text AS db_text,comment_count FROM zenithjoy.leadgen_videos WHERE video_id=$1',[vid])).rows[0];
   assert.equal(persisted.harvest_batch,owner.run_id);assert.equal(persisted.discovery_metrics.comment_total.value,14);assert.equal(persisted.comment_count,0);
   const handed=result.videos[0], dbMetrics=persisted.discovery_metrics;
+  assert.equal(handed.line_key,persisted.line_key);
   assert.equal(handed.keyword,persisted.keyword);
   assert.equal(handed.comment_count,persisted.comment_count);
   assert.deepEqual(handed.discovery_metrics,{
     version:dbMetrics.version,run_id:owner.run_id,source_commit:ctx.source_commit,observed_at:dbMetrics.observed_at,
     likes:dbMetrics.likes,comment_total:dbMetrics.comment_total,comment_tier:dbMetrics.comment_tier,
+    evidence_id:owner.run_id+'-candidate1-link-t1',
+    company_binding:{company_id:ctx.company_id,tenant_id:ctx.tenant_id,version:ctx.verification.policy_version,run_id:owner.run_id,line_key:persisted.line_key},
     digest:dbMetrics.digest,evidence:{kind:dbMetrics.evidence.kind,sha256:dbMetrics.evidence.sha256},
     pg_jsonb_sha256:createHash('sha256').update(persisted.db_text).digest('hex')
   });
+  assert.equal(handed.discovery_metrics.evidence_id,dbMetrics.evidence_id);
+  assert.deepEqual(handed.discovery_metrics.company_binding,dbMetrics.company_binding);
+  await pool.query("UPDATE zenithjoy.leadgen_videos SET discovery_metrics=jsonb_set(discovery_metrics,'{company_binding,private_marker}','true') WHERE video_id=$1",[vid]);
+  const privateRead=await readDiscovery(pool,ctx,frozen,owner);
+  assert.deepEqual(privateRead.videos[0].discovery_metrics.company_binding,handed.discovery_metrics.company_binding);
+  await pool.query("UPDATE zenithjoy.leadgen_videos SET discovery_metrics=jsonb_set(discovery_metrics,'{evidence_id}',to_jsonb($1::text)) WHERE video_id=$2",[owner.run_id+'-candidate2-link-t1',vid]);
+  await assert.rejects(readDiscovery(pool,ctx,frozen,owner),/DISCOVERY_EVIDENCE_ID/);
+  await pool.query('UPDATE zenithjoy.leadgen_videos SET discovery_metrics=$1::jsonb WHERE video_id=$2',[persisted.db_text,vid]);
   assert.equal('inserted' in handed,false);
   await assert.rejects(readDiscovery(pool,ctx,frozen,{...owner,task_id:randomUUID()}),/BATCH/);
   await pool.query("UPDATE zenithjoy.leadgen_videos SET discovery_metrics=jsonb_set(discovery_metrics,'{comment_total,value}','100') WHERE video_id=$1",[vid]);
@@ -90,6 +101,9 @@ test('101 原生取证在隔离 PG 入库、同单重试、独立读回',async t
   const repeated=await performDiscovery(pool,ctx,f2,next,duplicate);
   assert.equal(repeated.videos.length,1);assert.equal(repeated.attempt_count,2);
   assert.equal(repeated.videos[0].harvest_batch,historic);
+  assert.equal(repeated.videos[0].line_key,ctx.line);
+  assert.equal(repeated.videos[0].discovery_metrics.company_binding.run_id,next.run_id);
+  assert.equal(repeated.videos[0].discovery_metrics.evidence_id,next.run_id+'-candidate1-link-t1');
   assert.equal(repeated.videos[0].keyword,'历史词');assert.equal(repeated.videos[0].comment_count,9);
   assert.equal(repeated.videos[0].discovery_metrics.comment_total.value,14);
   assert.equal(repeated.videos[0].discovery_metrics.run_id,next.run_id);
@@ -132,6 +146,7 @@ test('101 原生取证在隔离 PG 入库、同单重试、独立读回',async t
   await pool.query("UPDATE zenithjoy.leadgen_videos SET process_status='待判定' WHERE line_key=$1 AND video_id=$2",[ctx.line,ids[1]]);
   const complete=await runMany();
   assert.equal(complete.verified,true);
+  assert.deepEqual(complete.videos.map(v=>v.discovery_metrics.evidence_id),[1,2].map(i=>many.run_id+'-candidate'+i+'-link-t1'));
   assert.deepEqual(complete.videos.map(v=>v.video_id),ids);
   assert.deepEqual(await readDiscovery(pool,ctx,f2,many),complete);
   assert.equal((await facts()).rows[0].revision,beforeRetry[0].revision,'同单重试不重复更新首条');
