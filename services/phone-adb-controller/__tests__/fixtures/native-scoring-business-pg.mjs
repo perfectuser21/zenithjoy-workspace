@@ -2,11 +2,12 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {randomUUID,createHash} from 'node:crypto';
 import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
 
 const require=createRequire(import.meta.url);
 export async function isolatedScoring(t) {
-  const {Pool}=require('pg'), dir=mkdtempSync('/tmp/native-score-');
+  const {Pool}=require('pg'), dir=mkdtempSync(join(tmpdir(),'native-score-'));
   const bin=execFileSync('pg_config',['--bindir'],{encoding:'utf8'}).trim();
   const run=(name,args)=>execFileSync(join(bin,name),args,{stdio:'pipe',timeout:30000});
   const data=join(dir,'pg'), port=55494;
