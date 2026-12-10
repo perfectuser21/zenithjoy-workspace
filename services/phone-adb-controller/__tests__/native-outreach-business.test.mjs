@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createHash,randomUUID} from 'node:crypto';
+import {performOutreach,readOutreach} from '../native-outreach-business.mjs';
+const hash=x=>createHash('sha256').update(x).digest('hex');
+function setup() {
+  const principal={task_id:randomUUID(),run_id:randomUUID(),tenant_id:randomUUID(),machine_id:'isolation'};
+  const context={company_id:randomUUID(),tenant_id:principal.tenant_id,profile:'test',line:'yuesheng',sender_id:'sender',source_commit:'a'.repeat(40),verification:{policy_version:1,policy_id:'test'}};
+  const scope={record_id:'rec1234567',target_douyin_id:'test_target',profile_url:'https://www.douyin.com/user/test',lead_id:randomUUID(),comment_id:randomUUID(),source_102_run:randomUUID(),source_103_run:randomUUID()};
+  const frozen={workflow:'douyin_lead_outreach',business:{scope},resource:{context,authorization_message_sha256:hash('隔离测试')},deadline:Date.now()+60000};
+  const row={record_id:scope.record_id,fields:{'状态':'待触达','发送状态':'未发送','抖音号':scope.target_douyin_id,'主页链接':scope.profile_url}};
+  const lead={id:scope.lead_id,status:'待触达',send_status:'未发送'};
+  const source={outbox_id:randomUUID(),record_id:scope.record_id,payload_sha256:'b'.repeat(64)};
+  const auth={message:'隔离测试',message_sha256:hash('隔离测试'),expires_at:frozen.deadline,nonce:'one'};
+  let attempted=false,proof=null,count=0;
+  const original=async()=>({record:structuredClone(row),lead,source});
+  const host={api:{put:async(id,fields)=>{assert.equal(id,scope.record_id);Object.assign(row.fields,fields);},get:async()=>structuredClone(row)},read:original,
+    authorize:()=>auth,hasAttempt:()=>attempted,burn:()=>{assert.equal(attempted,false);attempted=true;},checkRisk:async()=>{}};
+  const deps={revalidate:async()=>{},original,inLock:async(_binding,fn)=>fn(host),syncLead:async({record,native})=>{
+    lead.status=record.fields['状态'];lead.send_status=record.fields['发送状态'];lead.reached_at=new Date(native.sent_at_ms).toISOString();lead.feishu_record_id=scope.record_id;lead.script_version='task-authorized';return {verified:true};
+  },actionPort:{ready:async()=>true,submit:async({order,input,reserve})=>{
+    assert.equal(input.evidence.returned,'return-event');
+    await reserve();count++;
+    proof={...order,status:'sent',delivery_verified:false,sent_at_ms:Date.now(),before_sha256:hash('b'),after_sha256:hash('a'),risk_sha256:hash('r'),ledger_sha256:hash('ledger')};
+  },read:async()=>proof}};
+  const args=[{},context,frozen,principal];
+  const run=(operation,input={})=>performOutreach(...args,{operation,input},deps);
+  return {deps,run,args,row,lead,count:()=>count};
+}
+const evidence={sender:'sender-event',baseline:'base-event',draft:'draft-event',recipient:'recipient-event',returned:'return-event'};
+const selected={evidence,send_bounds:'[2,3][40,50]'};
+test('缺本次可信五原件服务时仍读取原单，零认领零准备',async()=>{
+  const f=setup();delete f.deps.actionPort;
+  assert.equal((await f.run('inspect_outreach_order')).record_id,f.row.record_id);
+  for(const op of ['claim_outreach_order','prepare_outreach_order'])await assert.rejects(f.run(op),/NATIVE_ACTION_UNAVAILABLE/);
+  assert.equal(f.row.fields['状态'],'待触达');
+});
+test('原单、五引用和单次消费均与受信事务对齐，回执独立从原单和线索读回',async()=>{
+  const f=setup();
+  await assert.rejects(f.run('claim_outreach_order',{record_id:'recAnother'}));
+  await f.run('claim_outreach_order');await f.run('prepare_outreach_order');
+  await assert.rejects(f.run('submit_outreach_action',{...selected,evidence:{sender:'self'}}));
+  await assert.rejects(f.run('writeback_outreach_order',{status:'sent'}));
+  await f.run('submit_outreach_action',selected);
+  await assert.rejects(f.run('submit_outreach_action',selected));
+  await assert.rejects(f.run('release_outreach_order'));
+  assert.equal(f.count(),1);
+  await f.run('writeback_outreach_order');
+  assert.equal((await readOutreach(...f.args,f.deps)).verified,true);
+  f.lead.feishu_record_id='recOther';
+  await assert.rejects(readOutreach(...f.args,f.deps));
+});
+test('消费后回执未知保护原单，拒绝重试、写回和签字',async()=>{
+  const f=setup();
+  f.deps.actionPort.submit=async({reserve})=>{await reserve();throw Error('unknown after consume');};
+  await f.run('claim_outreach_order');await f.run('prepare_outreach_order');
+  await assert.rejects(f.run('submit_outreach_action',selected),/unknown/);
+  await assert.rejects(f.run('submit_outreach_action',selected));
+  await assert.rejects(f.run('writeback_outreach_order'));
+  await assert.rejects(readOutreach(...f.args,f.deps));
+  assert.equal(f.row.fields['发送状态'],'未发送');
+});
+
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {createOutreachActionPort} from '../native-outreach-action-port.mjs';
+test('隔离控制器捕获五份原件，核实时返回树与截图，恰一次提交所选点并独立读账',async t=>{
+  const f=setup(),[,context,frozen,principal]=f.args,root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'native-order-')));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  frozen.resource.authorization_state_root=root;
+  context.serial='synthetic-phone';
+  const pkg='com.ss.android.ugc.aweme';
+  const chat=fs.readFileSync(new URL('./fixtures/dm-focus/chat-cloud-r4-redacted.xml',import.meta.url),'utf8');
+  const png=fs.readFileSync(new URL('./fixtures/managed-dm-visual/typed.png',import.meta.url));
+  const control=(text,desc)=>'<node package="'+pkg+'" class="android.widget.Button" enabled="true" clickable="true" bounds="[20,30][80,90]" text="'+text+'" content-desc="'+desc+'"/>';
+  let page='sender',taps=0;
+  function tree(){
+    if(page==='recipient')return '<hierarchy>'+control('抖音号：test_target','')+'</hierarchy>';
+    const empty=chat.replace(/<node [^>]*resource-id="com\.ss\.android\.ugc\.aweme:id\/msg_et"[^>]*\/>/,m=>m.replace(/text="[^"]*"/,'text=""'));
+    if(page==='sent')return empty.replace(/(<node [^>]*resource-id="com\.ss\.android\.ugc\.aweme:id\/v6m"[^>]*>)/,'$1'+control('隔离测试',''));
+    if(['draft','returned'].includes(page))return chat.replace(/<node [^>]*resource-id="com\.ss\.android\.ugc\.aweme:id\/msg_et"[^>]*\/>/,m=>m.replace(/text="[^"]*"/,'text="隔离测试"').replace('focused="false"','focused="true"')).replace('</hierarchy>',control('','发送')+'</hierarchy>');
+    return empty;
+  }
+  const write=(name,data)=>fs.writeFileSync(path.join(root,name),data,{mode:0o600});
+  async function controller(args,options){
+    const [op,id]=args;
+    if(op==='foreground')return 'foreground=mCurrentFocus=Window{x '+pkg+'/.MainActivity}';
+    if(op==='account-current')return 'douyin_id=sender';
+    if(op==='ui-tree-once'){write(id+'.xml',tree());return '';}
+    if(op==='snapshot-evidence'){write(id+'.png',png);return '';}
+    assert.equal(op,'tap-evidence');assert.equal(taps++,0);assert.deepEqual(args.slice(1,3),['50','60']);
+    assert.equal(options.outwardScreenSha256,hash(png));assert.match(f.row.fields['回复结果'],/consumed/);
+    const eid=args[3],owner=principal.run_id,common={schema:'outward_ledger_v1',run_id:owner,lock_owner:owner,action:'dm',at_epoch_ms:Date.now(),command:'tap-evidence',after_evidence_id:eid};
+    write(eid+'-before.png',png);write(eid+'.png',png);
+    write(owner+'-outward-ledger.jsonl',[{...common,event:'attempt',seq:1,action_seq:1,x:50,y:60,serial:context.serial,profile:context.profile,before_evidence_id:eid+'-before',allow_repeat:false},
+      {...common,event:'result',seq:2,attempt_seq:1,tap_rc:0,tapped:'yes',evidence:'ok'}].map(r=>JSON.stringify(r)).join('\n'));
+    page='sent';
+    return 'outward=ok action=dm run_id='+owner+' action_seq=1 tapped=yes evidence=ok before_evidence_id='+eid+'-before after_evidence_id='+eid;
+  }
+  f.deps.actionPort=createOutreachActionPort({revalidate:f.deps.revalidate,session:async(_binding,fn)=>fn({owner:principal.run_id,evidenceRoot:root,controller}),pause:async()=>{}});
+  await f.run('claim_outreach_order');await f.run('prepare_outreach_order');
+  const refs={};
+  for(const role of Object.keys(evidence)){page=role;refs[role]=(await f.run('observe_outreach_evidence',{role})).reference;}
+  const input={evidence:refs,send_bounds:'[20,30][80,90]'};
+  await assert.rejects(f.run('submit_outreach_action',{...input,evidence:{...refs,sender:'foreign'}}));
+  assert.equal(taps,0);
+  assert.equal((await f.run('submit_outreach_action',input)).outcome,'sent');
+  await assert.rejects(f.run('submit_outreach_action',input));assert.equal(taps,1);
+  await f.run('writeback_outreach_order');
+  assert.equal((await readOutreach(...f.args,f.deps)).outcome,'sent');
+});
+test('预检只读返回单据审批与风险；窗口关闭、能力缺失或旧意图都可见',async()=>{
+  const f=setup(),c=f.args[1];
+  const approval={message:'隔离测试',message_sha256:hash('隔离测试'),decision_id:'test',claimed:false};
+  const settings={company_id:c.company_id,tenant_id:c.tenant_id,start_local:'00:00',end_local:'00:00',paused:false};
+  f.deps.approval=()=>approval;f.deps.settings=async()=>settings;
+  f.deps.risk=async()=>({status:'available',facts:{ready:true,company_daily_cap:1,remaining:1,company_paused:false}});
+  const read=()=>f.run('inspect_outreach_preflight');
+  const first=await read();assert.equal(first.ready,true);assert.equal(first.approval.message,'隔离测试');
+  assert.equal(first.window.timezone,'Asia/Shanghai');assert.equal(first.risk.remaining,1);
+  settings.paused=true;assert.equal((await read()).ready,false);
+  settings.paused=false;approval.claimed=true;assert.equal((await read()).ready,false);
+  approval.claimed=false;delete f.deps.actionPort;assert.equal((await read()).native_action_available,false);
+  assert.equal(f.row.fields['状态'],'待触达');assert.equal(f.count(),0);
+});

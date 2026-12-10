@@ -16,13 +16,7 @@ async function readCollectionEvidence(pool, context, frozen, principal) {
   return { task_id, run_id, verified: true, evidence: [{ ref: 'business-readback:sha256:' + hash }] };
 }
 
-async function main() {
-  const input = JSON.parse(readFileSync(0, 'utf8'));
-  exact(input, ['principal']);
-  const { principal } = input;
-  exact(principal, ['task_id', 'run_id', 'tenant_id', 'machine_id']);
-  requireBusiness([principal.task_id, principal.run_id, principal.tenant_id].every(id => typeof id === 'string' && uuid.test(id))
-    && typeof principal.machine_id === 'string' && principal.machine_id.length > 0);
+export async function runCollectionReadback(principal) {
   const frozen = await activeCollection(principal, process.env);
   const context = boundCompany(process.env.LEADGEN_HOST_CONFIG, process.env.LEADGEN_HOST_CONFIG_SHA256,
     principal, frozen.binding_key);
@@ -30,10 +24,20 @@ async function main() {
   try {
     const receipt = await readCollectionEvidence(pool, context, frozen, principal);
     requireBusiness(isDeepStrictEqual(frozen, await activeCollection(principal, process.env)), 'BUSINESS_SCOPE_CHANGED');
-    process.stdout.write(JSON.stringify(receipt));
+    return receipt;
   } finally {
     await pool.end();
   }
+}
+
+async function main() {
+  const input = JSON.parse(readFileSync(0, 'utf8'));
+  exact(input, ['principal']);
+  const { principal } = input;
+  exact(principal, ['task_id', 'run_id', 'tenant_id', 'machine_id']);
+  requireBusiness([principal.task_id, principal.run_id, principal.tenant_id].every(id => typeof id === 'string' && uuid.test(id))
+    && typeof principal.machine_id === 'string' && principal.machine_id.length > 0);
+  process.stdout.write(JSON.stringify(await runCollectionReadback(principal)));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

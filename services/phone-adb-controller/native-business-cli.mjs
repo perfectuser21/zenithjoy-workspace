@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
+import { Socket } from 'node:net';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { requireBusiness,verifyOwnerConnection } from './native-business-task.mjs';
+import { readNativeBusinessScope } from './native-business-router.mjs';
+import { runBusinessRequest } from './native-business-dispatch.mjs';
+import { performDiscovery,readDiscovery } from './native-discovery-business.mjs';
+import { performScoring,readScoring } from './native-scoring-business.mjs';
+import { performOutreach,readOutreach } from './native-outreach-business.mjs';
+import { runCollection } from './native-collection-business-cli.mjs';
+import { runCollectionReadback } from './native-collection-readback-cli.mjs';
+import { loadPool } from './registered-activity/business-scope.mjs';
+
+const handlers=new Map([
+  ['douyin_video_discovery',{perform:performDiscovery,read:readDiscovery}],
+  ['douyin_comment_scoring',{perform:performScoring,read:readScoring}],
+  ['douyin_lead_outreach',{perform:performOutreach,read:readOutreach}]
+]);
+
+export async function runCommand(readOnly) {
+  const input=JSON.parse(readFileSync(0,'utf8'));
+  let guard;
+  if (!readOnly) {
+    const fd=Number(process.env.FOUNDATION_BUSINESS_GUARD_FD);
+    requireBusiness(Number.isSafeInteger(fd) && fd>=3);
+    guard=new Socket({fd,readable:true,writable:true});
+  }
+  try {
+    const result=await runBusinessRequest(input,{
+      readOnly,handlers,connect:loadPool,readScope:principal=>readNativeBusinessScope(principal,process.env),
+      live:()=>verifyOwnerConnection(guard),collection:{perform:runCollection,read:runCollectionReadback}
+    });
+    process.stdout.write(JSON.stringify(result));
+  } finally {guard?.destroy();}
+}
+
+if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  runCommand(false).catch(()=>{process.exitCode=1;});
+}

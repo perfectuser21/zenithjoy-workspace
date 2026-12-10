@@ -12,8 +12,8 @@ import { verifyWorkflowDelivery } from '../../phone-adb-controller/registered-ac
 const controller = new URL('../../phone-adb-controller/', import.meta.url);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
-async function launch(input, env) {
-  const cli = fileURLToPath(new URL('native-collection-readback-cli.mjs', controller));
+async function launch(input, env, entry) {
+  const cli = fileURLToPath(new URL(entry, controller));
   const processHandle = spawn(process.execPath, [cli], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const done = once(processHandle, 'close');
   let output = '';
@@ -51,15 +51,18 @@ export async function checkReadbackCommand({ dir, ctx, task, principal, commentI
   try {
     const env = { BRAIN_URL: 'http://127.0.0.1:' + brain.address().port, LEADGEN_HOST_CONFIG: filename, LEADGEN_HOST_CONFIG_SHA256: hash(config) };
     const result = {task_id:principal.task_id, run_id:principal.run_id, status:'completed'};
-    const ok = await launch({principal}, env);
-    assert.equal(ok.code, 0);
+    const original = await launch({principal}, env, 'native-collection-readback-cli.mjs');
+    assert.equal(original.code, 0);
     assert.equal(reads, 2);
+    const ok = await launch({principal}, env, 'native-business-readback-cli.mjs');
+    assert.deepEqual(ok, original);
+    assert.equal(reads, 5);
     const receipt = JSON.parse(ok.output);
     const digest = hash(JSON.stringify({ task_id:principal.task_id, run_id:principal.run_id, comments:[{video_id:videoId, comment_id:commentId}] }));
     assert.deepEqual(verifyWorkflowDelivery({run:principal, result, businessReadback:receipt}),
       {verified:true, evidence:[{ref:'business-readback:sha256:' + digest}]});
     assert.ok(!ok.output.includes(videoId) && !ok.output.includes(commentId));
-    const wrong = await launch({principal}, {...env, LEADGEN_HOST_CONFIG_SHA256:'0'.repeat(64)});
+    const wrong = await launch({principal}, {...env, LEADGEN_HOST_CONFIG_SHA256:'0'.repeat(64)}, 'native-business-readback-cli.mjs');
     assert.deepEqual(wrong, {code:1, output:''});
   } finally { await new Promise(resolve => brain.close(resolve)); }
 }
