@@ -1,0 +1,41 @@
+// 运行身份和路由来自宿主。操作名称、参数与数据库事务归业务服务所有。
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { exact, need } from './registered-activity/business-scope.mjs';
+
+export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture}) {
+  exact(input,readOnly?['principal']:['principal','request']);
+  const {principal,request}=input;
+  exact(principal,['task_id','run_id','machine_id','tenant_id']);
+  if (!readOnly) {
+    exact(request,['operation','input']);
+    await live();
+  }
+  const deviceCapture=!readOnly && request.operation==='capture_adb_original';
+  const mode={deviceCapture};
+  const scope=await readScope(principal,mode);
+  async function sameScope() {
+    need(isDeepStrictEqual(scope,await readScope(principal,mode)),'SCOPE_CHANGED');
+  }
+  const revalidate=async()=>{await live();await sameScope();};
+  if (deviceCapture) {
+    return capture(scope.resource.context,principal,request.input,{deadline:scope.deadline,revalidate});
+  }
+  if (scope.workflow==='douyin_video_processing') {
+    return readOnly?collection.read(principal):collection.perform(principal,request,live);
+  }
+  const handler=handlers.get(scope.workflow);
+  need(handler,'WORKFLOW');
+  const ctx=scope.resource.context;
+  const pool=await connect(ctx);
+  try {
+    if (!readOnly) {
+      return await handler.perform(pool,ctx,scope,principal,request,{revalidate});
+    }
+    const facts=await handler.read(pool,ctx,scope,principal);
+    need(facts?.verified===true && facts.task_id===principal.task_id && facts.run_id===principal.run_id,'READBACK_SCOPE');
+    await sameScope();
+    const hash=createHash('sha256').update(JSON.stringify(facts)).digest('hex');
+    return {task_id:principal.task_id,run_id:principal.run_id,verified:true,evidence:[{ref:'business-readback:sha256:'+hash}]};
+  } finally {await pool.end();}
+}

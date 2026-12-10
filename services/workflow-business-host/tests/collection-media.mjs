@@ -31,6 +31,7 @@ test('从连续音视频解码真实五帧和邻帧，拒绝替换锚点、原�
   const anchor={video_id:spec.video_id,recording_sha256:spec.recording.sha256,frame_sha256:panels[0].sha256,rail:{x:0,y:55,w:160}};
   const request={spec,panels,root,anchor,times:[[['','0:00','0:08']],[],[],[],[]],frozenDuration:8};
   assert.equal(await readHiddenClockCycle(request),8);
+  await assert.rejects(readHiddenClockCycle({...request,anchor:{...anchor,rail:{x:1,y:55,w:160}}}),/COVERAGE_NATIVE_RAIL/);
   for(const bad of [{video_id:'7000000000000000002'},{frame_sha256:'f'.repeat(64)}]){
     await assert.rejects(readHiddenClockCycle({...request,anchor:{...anchor,...bad}}),/COVERAGE_NATIVE_ANCHOR/);
   }

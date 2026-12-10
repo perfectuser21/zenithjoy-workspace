@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,realpathSync,rmSync,chmodSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID,createHash} from 'node:crypto';
+import {resolveNativeBusinessScope, readNativeBusinessScope} from '../native-business-router.mjs';
+
+const workflows=['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'];
+function fixture(t,workflow=workflows[2]) {
+  const dir=realpathSync(mkdtempSync(join(tmpdir(),'business-router-')));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const principal={task_id:randomUUID(),run_id:randomUUID(),tenant_id:randomUUID(),machine_id:'fixture-host'};
+  const original={binding_key:'fixture',business:{scope:{sample:'frozen-original'}}}, input={...structuredClone(original),run_tag:principal.run_id};
+  const identity={task_id:principal.task_id,run_id:principal.run_id},deadline_ms=Date.now()+20000,cleanup_deadline_ms=deadline_ms+1000;
+  const task={id:principal.task_id,status:'in_progress',claimed_by:'foundation:fixture-host',payload:{source:'notion_foundation',requires_native_agent:true,
+    tenant_id:principal.tenant_id,workflow_key:workflow,workflow_input:original,foundation_request:{machine_id:'fixture-host'}},
+    result:{foundation_runner:{...identity,execution_mode:'native-parent',machine_id:'fixture-host',deadline_ms,cleanup_deadline_ms,input,
+      run:{...identity,input:structuredClone(input),deadline_ms,cleanup_deadline_ms,contract:{workflow}}}}};
+  const resource={allowed_workflows:['101','103','104'],context:{company_id:randomUUID(),tenant_id:principal.tenant_id},producers:{sample:{version:1}}};
+  const file=join(dir,'host.json'), bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
+  writeFileSync(file,bytes,{mode:0o600});
+  const env={LEADGEN_HOST_CONFIG:file,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
+  return {env,task,principal,resource};
+}
+test('按 Brain 原单与固定宿主资源选择三条业务线，102 回到既有入口',t=>{
+  for(const workflow of workflows){
+    const {env,task,principal,resource}=fixture(t,workflow);
+    const result=resolveNativeBusinessScope(task,principal,workflow===workflows[1]?{}:env);
+    assert.equal(result.workflow,workflow);
+    if(workflow===workflows[1]) assert.deepEqual(result,{workflow});
+    else {
+      assert.deepEqual(result.input,task.result.foundation_runner.input);
+      assert.deepEqual(result.business,task.payload.workflow_input.business);
+      assert.deepEqual(result.resource,resource);
+      assert.equal(result.deadline,task.result.foundation_runner.deadline_ms);
+    }
+  }
+});
+test('非原租户、运行、任务、启动模式、租约或输入均不取得私有资源',t=>{
+  const {env,principal,task}=fixture(t);
+  for(const change of [
+    x=>x.payload.tenant_id=randomUUID(),x=>x.status='blocked',x=>x.claimed_by='foundation:other',x=>x.payload.foundation_request.machine_id='other',
+    x=>x.result.foundation_runner.run.run_id=randomUUID(),x=>x.result.foundation_runner.execution_mode='legacy',
+    x=>x.result.foundation_runner.run.deadline_ms++,x=>x.payload.workflow_input.business={foreign:true},
+    x=>x.result.foundation_runner.run.input.business={changed:true},x=>x.payload.workflow_key='unrelated',
+  ]){
+    const wrong=structuredClone(task); change(wrong);
+    assert.throws(()=>resolveNativeBusinessScope(wrong,principal,env));
+  }
+  assert.throws(()=>resolveNativeBusinessScope(task,principal,{...env,LEADGEN_HOST_CONFIG_SHA256:'0'.repeat(64)}));
+  chmodSync(env.LEADGEN_HOST_CONFIG,0o644);
+  assert.throws(()=>resolveNativeBusinessScope(task,principal,env));
+});
+test('Brain 读取拒绝非回环明文和 URL 凭据',async t=>{
+  const {env,principal}=fixture(t);
+  for(const BRAIN_URL of ['http://example.invalid','http://user:pass@127.0.0.1']){
+    await assert.rejects(readNativeBusinessScope(principal,{...env,BRAIN_URL}));
+  }
+});
+
+test('宿主文件固定摘要正确仍须核对本机、业务授权和租户',t=>{
+  const {env,task,principal,resource}=fixture(t);
+  for(const host of [
+    {machine_id:'other',bindings:{fixture:resource}},
+    {machine_id:principal.machine_id,bindings:{other:resource}},
+    {machine_id:principal.machine_id,bindings:{fixture:{...resource,allowed_workflows:['101']}}},
+    {machine_id:principal.machine_id,bindings:{fixture:{...resource,context:{...resource.context,tenant_id:randomUUID()}}}}
+  ]){
+    const bytes=JSON.stringify(host);
+    writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
+    assert.throws(()=>resolveNativeBusinessScope(task,principal,{...env,
+      LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')}),/BUSINESS_RESOURCE_/);
+  }
+});
+test('通用观测按原单受管设备绑定工作，可用于其他登记的 Skill',t=>{
+  const workflow='inventory_check';
+  const {env,task,principal,resource}=fixture(t,workflow);
+  assert.throws(()=>resolveNativeBusinessScope(task,principal,env,{deviceCapture:true}));
+  resource.allowed_workflows=[workflow];
+  const bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
+  writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
+  const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
+  assert.equal(resolveNativeBusinessScope(task,principal,pinned,{deviceCapture:true}).workflow,workflow);
+  assert.throws(()=>resolveNativeBusinessScope(task,principal,pinned));
+});

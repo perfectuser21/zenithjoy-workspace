@@ -1,10 +1,10 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"3f1c8687a05e803086dec7eb9f10451c35b0ac9d","digest":"sha256:17e4f06873a97449b7ef228255f04d3915a038deb87fe09bd5803820b45845bc"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["record_id","comment_id","lead_id","target_douyin_id","profile_url","source_102_run","source_103_run"],"properties":{"record_id":{"type":"string","minLength":1},"comment_id":{"type":"string","minLength":1},"lead_id":{"type":"string","minLength":1},"target_douyin_id":{"type":"string","minLength":1},"profile_url":{"type":"string","minLength":1},"source_102_run":{"type":"string","minLength":1},"source_103_run":{"type":"string","minLength":1}}},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"4aeffe61dacdbd6e5f219f58589548e08f20eeea","digest":"sha256:5b93fa104cd5d2a57f786d3b6cb3430058af33cfcfc3d1524a9d4c90a03535b7"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["record_id","comment_id","lead_id","target_douyin_id","profile_url","source_102_run","source_103_run"],"properties":{"record_id":{"type":"string","minLength":1},"comment_id":{"type":"string","minLength":1},"lead_id":{"type":"string","minLength":1},"target_douyin_id":{"type":"string","minLength":1},"profile_url":{"type":"string","minLength":1},"source_102_run":{"type":"string","minLength":1},"source_103_run":{"type":"string","minLength":1}}},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
 implementation:
   foundation_registration:
-    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json"]}
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json"],"result_verifier":"services/phone-adb-controller/registered-activity/business-readback-verifier.mjs"}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
@@ -98,7 +98,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.9.19
+  version: 0.9.20
 name: 抖音线索触达
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach
@@ -133,7 +133,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 5.3.5
+    version: 5.3.6
     required_host_tools: ["phone_preflight", "phone_open_app", "phone_foreground", "phone_tree", "phone_screenshot", "phone_back", "company_snapshot", "order_read", "visual_observe", "phone_open_self", "run_read_fact", "outreach_preflight_read"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -281,7 +281,7 @@ activities:
       - code
     runtime:
       phase: setup
-      entry: services/phone-adb-controller/registered-activity/adapter.mjs
+      entry: host.mjs
       executor_kind: agent
       protocol: json-stdio-v1
     implementation_bindings:
@@ -290,48 +290,54 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-preflight
-        version: 1.4.13
+        version: 1.4.14
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
-        revision: 3f1c8687a05e803086dec7eb9f10451c35b0ac9d
-        digest: sha256:17e4f06873a97449b7ef228255f04d3915a038deb87fe09bd5803820b45845bc
+        revision: 4aeffe61dacdbd6e5f219f58589548e08f20eeea
+        digest: sha256:5b93fa104cd5d2a57f786d3b6cb3430058af33cfcfc3d1524a9d4c90a03535b7
+        purpose: foundation_host
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/business-readback-verifier.mjs
+        revision: 4aeffe61dacdbd6e5f219f58589548e08f20eeea
+        digest: sha256:238ec388d810baf6b654bb8beb082ff6a4087f4da10be7529dfcfe0a8bbc6206
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md
-        revision: 3f1c8687a05e803086dec7eb9f10451c35b0ac9d
-        digest: sha256:98be0a488b2879d2bf6f332cff2ab3e6202b2db4e10efd6efbecdb8f1b880359
+        revision: 4aeffe61dacdbd6e5f219f58589548e08f20eeea
+        digest: sha256:84b25bc73e6b913ff786ec2ceebcbae737b3a89d1b347894da2456a496cd12e5
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json
-        revision: 3f1c8687a05e803086dec7eb9f10451c35b0ac9d
-        digest: sha256:805279302b732e00aadc21a5c42c5e502c3f45926a8e8e9c5f854076ea7c2792
+        revision: 4aeffe61dacdbd6e5f219f58589548e08f20eeea
+        digest: sha256:6fb5f4f0e12fa1083d8bef53a8d0c6e37e7c35ba6f85ae52103f0dafc534e85e
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
-        revision: 3f1c8687a05e803086dec7eb9f10451c35b0ac9d
-        digest: sha256:6b5ca3bfd362d86d5ee628a1462aaf242bb59a6862c55fb9f1372f8af7b218c0
+        revision: 4aeffe61dacdbd6e5f219f58589548e08f20eeea
+        digest: sha256:a26e87a2acba75b62d19af484ddaff8677cae24210c2e6815e25c14eaad7d701
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
-        revision: 3f1c8687a05e803086dec7eb9f10451c35b0ac9d
-        digest: sha256:954ad02b19ded89ae171b8f973bec840ae95936103ceff0b4449c38d0fc8dad3
+        revision: 4aeffe61dacdbd6e5f219f58589548e08f20eeea
+        digest: sha256:9feac3d96c2101c5a351d64d38309f754a5ddd18d3c0d8ff050861445637c40a
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
-        revision: 3f1c8687a05e803086dec7eb9f10451c35b0ac9d
-        digest: sha256:aec6efbaa57909ce8251eab41fa296a86f992039835e1887f82e52aa1ce637db
+        revision: 4aeffe61dacdbd6e5f219f58589548e08f20eeea
+        digest: sha256:7161f1d0569fd7a61f9b2a51afee7da04394b82d764d3913fe076b78ece5b715
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
-        revision: 3f1c8687a05e803086dec7eb9f10451c35b0ac9d
-        digest: sha256:30e66303d9768e7576b8bff4238826a024c8ff9be860f1b4219e278ffec5a42d
+        revision: 4aeffe61dacdbd6e5f219f58589548e08f20eeea
+        digest: sha256:03b99417100f8a2f472e5d90e3d0f9c3f35dff28ebb7657e9233aa705ccdd00f
         purpose: foundation_host
     steps:
       - key: acquire_device_lock
@@ -483,7 +489,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 6.2.0
+    version: 6.2.1
     required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "dm_commit_once", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"properties": {"OutreachOrder": true}, "required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -676,7 +682,7 @@ activities:
       - code
     runtime:
       phase: batch_end
-      entry: services/phone-adb-controller/registered-activity/adapter.mjs
+      entry: host.mjs
       executor_kind: agent
       protocol: json-stdio-v1
     implementation_bindings:
@@ -685,7 +691,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-send-dm
-        version: 1.6.1
+        version: 1.6.2
     steps:
       - key: pick_order
         name: 取单预写触达中
@@ -754,7 +760,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 3
-    version: 4.1.4
+    version: 4.1.5
     required_host_tools: ["order_read", "order_writeback"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}, "Lead": {"type": "object"}}, "required": ["OutreachOrder", "Lead"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -895,7 +901,7 @@ activities:
       - code
     runtime:
       phase: batch_end
-      entry: services/phone-adb-controller/registered-activity/adapter.mjs
+      entry: host.mjs
       executor_kind: agent
       protocol: json-stdio-v1
     implementation_bindings:
@@ -904,7 +910,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-write-back
-        version: 1.2.5
+        version: 1.2.6
     steps:
       - key: write_back_result
         name: 结果回写
@@ -938,7 +944,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 3.5.5
+    version: 3.5.6
     required_host_tools: ["phone_foreground", "phone_back", "phone_input_ime", "phone_input_restore", "phone_release", "order_release", "order_read", "run_read_fact"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
@@ -1041,7 +1047,7 @@ activities:
       - code
     runtime:
       phase: finalize
-      entry: services/phone-adb-controller/registered-activity/adapter.mjs
+      entry: host.mjs
       executor_kind: agent
       protocol: json-stdio-v1
     implementation_bindings:
@@ -1050,7 +1056,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-cleanup
-        version: 0.7.10
+        version: 0.7.11
     steps:
       - key: close_app
         name: 关App

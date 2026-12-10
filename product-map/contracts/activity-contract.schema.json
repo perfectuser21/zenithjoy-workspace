@@ -475,7 +475,7 @@
               ]
             },
             "entry": {
-              "enum": ["services/phone-adb-controller/registered-activity/adapter.mjs", "services/phone-adb-controller/leadgen-foundation/worker.mjs"]
+              "enum": ["host.mjs", "services/phone-adb-controller/registered-activity/adapter.mjs", "services/phone-adb-controller/leadgen-foundation/worker.mjs"]
             },
             "executor_kind": {
               "const": "agent"

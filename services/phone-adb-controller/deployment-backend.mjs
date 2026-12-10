@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {runDriftCheck} from './deployment-drift.mjs';
 import {coordinateDeployment} from './deployment-coordinator.mjs';
 import {readDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
+import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
 import {buildWriteSet,parseDeployArrays} from './deployment-write-set.mjs';
 import {stageTools,deploymentTransport,quote} from './deployment-transport.mjs';
 import {inheritedDeploymentStdio,verifyTransactionProtocol,restorationPlan} from './deployment-protocol.mjs';
@@ -26,7 +27,7 @@ function verifyBackendSource(root,sha){
  for(const file of ['deployment-backend.mjs','deployment-drift.mjs','deployment-protocol.mjs','deployment-transport.mjs',
   'deployment-coordinator.mjs','deployment-write-set.mjs','deployment-unified-observe.mjs','deployment-fixed-source.mjs',
   'deployment-preflight.mjs','deployment-targets.mjs','bilibili-verify-release.mjs','deployment-release.mjs',
-  'deployment-manifest.mjs','deployment-m4-payload.sh','deployment-business-admission.mjs','deployment-skill-acceptance.mjs',
+  'deployment-manifest.mjs','deployment-legacy-host-skills.mjs','legacy-host-skill-archive.json','deployment-m4-payload.sh','deployment-business-admission.mjs','deployment-skill-acceptance.mjs',
   'deployment-candidate-fence.py','phone-lock-root.py','preflight-pg-dependencies.mjs','preflight-pg-lock.json',
   'company-config-readiness.mjs','company-config-lib.js','line-routes.js','runtime-definition.mjs','runtime-host.mjs',
   'runtime-release.mjs','runtime-outbox.mjs','deployment-guard.py','deployment-installed.py','commander/wf-v2-io.py',
@@ -55,11 +56,11 @@ async function childDeployment(root,transaction){
  const code=await new Promise((yes,no)=>{child.on('error',no);child.on('close',yes);});
  need(code===0,'安装或原生观测失败');
 }
-function fixedMode(root,sha){
+function fixedMode(root,sha,archived){
  const entries=new Map(command('git',['-C',root,'ls-tree','-r',sha],{env:fixedSourceEnvironment()}).trim().split('\n').map(line=>{
   const match=line.match(/^(100644|100755) blob [a-f0-9]+\t(.+)$/);return match?[match[2],match[1]==='100755'?0o755:0o644]:['',0];
  }));
- return path=>{const mode=entries.get(path)??0o644;need((statSync(join(root,path)).mode&0o777)===mode,'源文件权限与固定源码不同: '+path);return mode;};
+ return path=>{if(archived.has(path))return 0o644;const mode=entries.get(path)??0o644;need((statSync(join(root,path)).mode&0o777)===mode,'源文件权限与固定源码不同: '+path);return mode;};
 }
 async function gate(request,releaseId,observationId){
  const value=await request('/api/brain/releases/'+releaseId+'/gate');
@@ -128,8 +129,9 @@ export async function runPackageTransaction({root,sha,planFile,xianFile,mmvFile,
   // 使用同一个既有Python序列化器，完整匹配deploy_commander真正发布的字节。
   const manifestCode="import importlib.util,json,sys;from pathlib import Path;p=Path(sys.argv[1]);s=importlib.util.spec_from_file_location('io',p/'wf-v2-io.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m);f=m.components(p);print(json.dumps(dict(protocol=m.PROTOCOL,files=f,runtime_snapshot_sha256=m.digest(f),releases=json.load(sys.stdin)),ensure_ascii=False),end='')";
   const commanderManifest=Buffer.from(command('python3',['-c',manifestCode,join(HERE,'commander')],{input:JSON.stringify(plan.commander_releases)}));
+  const legacy=legacyHostSource(root,sha);
   const entries=buildWriteSet({groups:parseDeployArrays(ownSource(root,sha,'deploy.sh').toString()),sha,
-   homes:Object.fromEntries(HOSTS.map(h=>[h,provisioned[h].home])),read:path=>readDeploymentSource(root,sha,path),mode:fixedMode(root,sha),
+   homes:Object.fromEntries(HOSTS.map(h=>[h,provisioned[h].home])),read:legacy.read,mode:fixedMode(root,sha,legacy.selected),
    commanderFiles:Object.keys(commanderFiles),commanderManifest});
   descriptor={schema_version:1,transaction,source_commit:sha,plan,xianManifest:xian,mmvManifest:mmv,previous,previous_plan:oldPlan,entries,
    commanderFiles,skills:Object.keys(commanderFiles).filter(p=>p.startsWith('skills/')&&p.endsWith('/SKILL.md')).map(p=>p.split('/')[1])};

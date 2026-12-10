@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {readClockRows} from '../native-qualification-originals.mjs';
 import {verifyQualificationArtifacts} from '../qualification-artifacts.mjs';
 const python=realpathSync('/usr/bin/python3'),sha=b=>createHash('sha256').update(b).digest('hex');
 const program=new URL('../qualification-artifacts.py',import.meta.url).pathname;
@@ -169,7 +170,49 @@ test('原生录音直接交付 scrcpy，ADB 服务与设备地址分别绑定', 
   assert.equal(capture.env.SCRCPY_SERVER_PATH,proof.server_path);
   assert.equal(capture.env.DYLD_LIBRARY_PATH,proof.library_directory);
   assert.deepEqual(Object.keys(capture.env).sort(),['ADB','ADB_SERVER_SOCKET','DYLD_LIBRARY_PATH','SCRCPY_SERVER_PATH']);
-  assert.equal(capture.args.includes('--require-audio'),true);
+  assert.deepEqual(capture.args.slice(2),['--force-adb-forward','--no-window','--no-playback',
+    '--video-bit-rate=1M','--max-fps=12','--audio-source=playback','--audio-dup','--require-audio']);
   assert.throws(()=>captureSource({...ctx,adb_host_config_sha256:'0'.repeat(64)},()=>proof));
  }finally{f.cleanup();}
+});
+
+test('按 PNG 实际位深核对同源帧并拒绝错 PTS',async()=>{
+ const {verifyRecordingFrames}=await import('../native-playback-rail.mjs');
+ const root=mkdtempSync(join(tmpdir(),'frame-precision-'));
+ try {
+  mkdirSync(join(root,'receipts'));
+  const recording=join(root,'sample.mkv');
+  const ff=(...args)=>{
+   const result=spawnSync(process.env.DOUYIN_FFMPEG_BIN||'ffmpeg',['-v','error',...args],{encoding:'utf8'});
+   assert.equal(result.status,0,result.stderr);
+  };
+  ff('-f','lavfi','-i','color=c=gray:s=192x144:r=4:d=1','-f','lavfi','-i','color=c=white:s=192x144:r=4:d=1',
+   '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0','-c:v','ffv1',recording);
+  for(const format of ['rgb24','rgb48be']){
+   const frame='receipts/'+format+'.png';
+   ff('-i',recording,'-frames:v','1','-pix_fmt',format,'-threads','1',join(root,frame));
+   const check=pts=>verifyRecordingFrames({spec:{recording:{path:recording}},panels:[{frame,pts_seconds:pts}],root});
+   await check(0);
+   await assert.rejects(check(1.25),/COVERAGE_FRAME_MEDIA_MISMATCH/);
+  }
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+const noisyClockRows=[{text:'00:00T00:41',confidence:.3,box:[.347,.764,.3,.029]}];
+const good={text:'00:00 / 00:41',confidence:1};
+test('仅从同一画面的候选区域二次读含真实斜杠的完整时码',async()=>{
+  let called=0;
+  const result=await readClockRows(noisyClockRows,720,1280,async region=>{
+    called++;assert.ok(region.x>=0&&region.y>=0&&region.x+region.w<=720&&region.y+region.h<=1280);
+    return [good];
+  });
+  assert.equal(called,1);
+  assert.deepEqual(result.map(m=>m.slice(1,3)),[['00:00','00:41']]);
+  const unexpected=()=>assert.fail('不应裁切');
+  assert.equal((await readClockRows([good],720,1280,unexpected)).length,1);
+  for(const rows of [[{text:'00:00',confidence:1},{text:'00:41',confidence:1}],[{...good,confidence:.5}],[{text:'00:00 T 00:41',confidence:1}]]){
+    assert.equal((await readClockRows(noisyClockRows,720,1280,async()=>rows)).length,0);
+  }
+  await assert.rejects(readClockRows(noisyClockRows,720,1280,async()=>[good,good]),/AMBIGUOUS/);
+  await assert.rejects(readClockRows([...noisyClockRows,...noisyClockRows],720,1280,unexpected),/AMBIGUOUS/);
 });

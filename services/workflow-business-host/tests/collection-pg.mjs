@@ -5,10 +5,13 @@ import pg from 'pg';
 import {performCollection} from '../../phone-adb-controller/native-collection-business.mjs';
 import {readCommittedCollection} from '../../phone-adb-controller/native-collection-readback.mjs';
 import {frozenCollection} from '../../phone-adb-controller/native-business-task.mjs';
-import {readFileSync} from 'node:fs';
+import {readFileSync,realpathSync} from 'node:fs';
+import {basename,join} from 'node:path';
+import {tmpdir} from 'node:os';
 
 const dir=process.env.PGHOST;
-assert.match(dir||'',/^\/tmp\/native-collection-test\.[A-Za-z0-9]+$/);
+assert.match(basename(dir),/^native-collection-test\.[A-Za-z0-9]+$/);
+assert.equal(realpathSync(dir),join(realpathSync(tmpdir()),basename(dir)));
 assert.equal(readFileSync(dir+'/fixture-owner','utf8'),process.env.FIXTURE_OWNER);
 const pool=new pg.Pool({host:dir,database:'zenithjoy',user:'native_test'});
 const vid='7000000000000000001',line='yuesheng',url='https://www.douyin.com/video/'+vid;
