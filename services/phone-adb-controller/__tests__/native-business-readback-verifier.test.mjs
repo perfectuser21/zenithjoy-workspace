@@ -75,7 +75,7 @@ test('从连续音视频解码真实五帧和邻帧，拒绝替换锚点、原�
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   await fs.mkdir(path.join(root,'receipts'));
   const ff=process.env.DOUYIN_FFMPEG_BIN||'ffmpeg';
-  const command=(args,extra={})=>{const r=spawnSync(ff,['-v','error','-y',...args],{...extra});assert.equal(r.status,0,String(r.stderr));};
+  const command=(args,extra={})=>{const r=spawnSync(ff,['-v','error','-y',...args],{...extra});assert.ifError(r.error);assert.equal(r.status,0,String(r.stderr));};
   const file=path.join(root,'track.mkv'),wav=path.join(root,'audio.wav');
   const frames=Buffer.alloc(36*160*64);
   for(let i=0;i<36;i++){
