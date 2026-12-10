@@ -47,7 +47,7 @@ async function capture(scope,format,deadline,execAdb,ref){
   try{return await run(['shell','-T','cat',file]);}
   finally{await run(['shell','-T','rm','-f',file]);}
 }
-async function deviceLease(ctx,principal,deadline){
+async function deviceLease(ctx,principal,deadline,execLock){
   need(hash(readLocalFile(ctx.phone_controller,32*1024*1024))===ctx.phone_controller_sha256 &&
     hash(readLocalFile(ctx.phone_registry,1024*1024))===ctx.phone_registry_sha256 &&
     hash(readLocalFile(ctx.python,32*1024*1024))===ctx.python_sha256,'ADB_LOCK_SOURCE');
@@ -55,7 +55,7 @@ async function deviceLease(ctx,principal,deadline){
   const env={HOME:homedir(),PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',LANG:'en_US.UTF-8',
     DOUYIN_PHONE_REGISTRY:ctx.phone_registry,DOUYIN_PYTHON_BIN:ctx.python,ZJ_ADB_HOST_CONFIG:ctx.adb_host_config};
   return inspectLease(binding,{context:ctx,call:async()=>{
-    const {stdout}=await exec(ctx.phone_controller,['--profile',ctx.profile,'lock-status'],{
+    const {stdout}=await execLock(ctx.phone_controller,['--profile',ctx.profile,'lock-status'],{
       env,encoding:'utf8',timeout:Math.min(5000,Math.max(1,deadline-Date.now())),maxBuffer:16384});
     return stdout.trim();
   }});
@@ -66,13 +66,13 @@ function leaseScope(row,principal){
     row.local.startsWith('lock=held owner='+row.local_owner+' '),'ADB_DEVICE_LEASE');
   return {generation:String(row.central_version),owner:row.local_owner};
 }
-export async function captureAdbOriginal(ctx,principal,input,{revalidate,deadline,root,execAdb=exec,readLease=deviceLease}){
+export async function captureAdbOriginal(ctx,principal,input,{revalidate,deadline,root,execAdb=exec,execLock=exec,readLease=deviceLease}){
   exact(input,['format']);need(['xml','png'].includes(input.format)&&Number.isSafeInteger(deadline)&&Date.now()<deadline,'ADB_INPUT');
   await revalidate();const scope=adbOriginalScope(ctx,principal),ref=randomUUID(),dir=dirFor(scope,root,true);
-  const lease=leaseScope(await readLease(ctx,principal,deadline),principal);
+  const lease=leaseScope(await readLease(ctx,principal,deadline,execLock),principal);
   const started_at_ms=Date.now(),started_monotonic_ns=process.hrtime.bigint().toString();
   const bytes=await capture(scope,input.format,deadline,execAdb,ref);
-  need(isDeepStrictEqual(lease,leaseScope(await readLease(ctx,principal,deadline),principal)),'ADB_LEASE_CHANGED');
+  need(isDeepStrictEqual(lease,leaseScope(await readLease(ctx,principal,deadline,execLock),principal)),'ADB_LEASE_CHANGED');
   await revalidate();need(Date.now()<=deadline,'ADB_DEADLINE');validate(bytes,input.format);
   const row={scope,lease,started_at_ms,started_monotonic_ns,reference:ref,format:input.format,sha256:hash(bytes),captured_at_ms:Date.now()};
   durableFile(path.join(dir,ref+'.original'),bytes);

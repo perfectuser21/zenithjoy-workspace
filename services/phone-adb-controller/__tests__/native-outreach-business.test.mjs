@@ -121,9 +121,20 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
   await assert.rejects(f.run('claim_outreach_order'),/NATIVE_DEVICE_OWNER/);
   await assert.rejects(f.run('prepare_outreach_order'),/NATIVE_DEVICE_OWNER/);
   assert.equal(f.row.fields['状态'],'待触达');owned=true;
-  const refs={};
+  const refs={},lockCommands=[];
+  context.credentials={brain:path.join(root,'isolated-brain.env')};
+  fs.writeFileSync(context.credentials.brain,'BRAIN_INTERNAL_TOKEN=fixture\n',{mode:0o600});
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(url,'http://127.0.0.1:5221/api/brain/device-locks');
+    assert.equal(options.method,'GET');
+    return {ok:true,json:async()=>({success:true,locks:[{device_name:context.serial,locked_by:lease.central_owner,
+      lease_version:lease.central_version,expires_at:lease.expires_at}]})};
+  });
   const capture=async format=>captureAdbOriginal(context,principal,{format},{root:originalRoot,deadline:frozen.deadline,
-    revalidate:f.deps.revalidate,readLease:async()=>lease,execAdb:async(bin,args)=>{
+    revalidate:f.deps.revalidate,execLock:async(bin,args)=>{
+      assert.equal(bin,context.phone_controller);assert.deepEqual(args,['--profile',context.profile,'lock-status']);
+      lockCommands.push(args.at(-1));return {stdout:lease.local};
+    },execAdb:async(bin,args)=>{
       assert.equal(bin,'/opt/homebrew/bin/adb');assert.deepEqual(args.slice(0,4),['-P','5045','-s',context.adb_serial]);
       const argv=args.slice(4),file=argv.at(-1);
       if(format==='xml')assert.match(file,/^\/sdcard\/native-window-[a-f0-9-]{36}\.xml$/);
@@ -138,7 +149,7 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
   const early=await capture('xml');t.after(()=>fs.rmSync(path.dirname(early.path),{recursive:true,force:true}));
   await f.run('claim_outreach_order');await f.run('prepare_outreach_order');
   await assert.rejects(f.run('observe_outreach_evidence',{role:'sender',original:early.reference}),/ORIGINAL_SCOPE|PREPARED_TIME/);
-  commands.length=0;
+  commands.length=0;lockCommands.length=0;
   const imported={};
   for(const role of Object.keys(evidence)){
     page=role;
@@ -151,6 +162,7 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
     refs[role]=(await f.run('observe_outreach_evidence',params)).reference;
   }
   assert.deepEqual(commands,['xml','xml','xml','xml','xml','png']);assert.deepEqual(phoneReads,[]);
+  assert.deepEqual(lockCommands,Array(12).fill('lock-status'));
   await assert.rejects(f.run('observe_outreach_evidence',{role:'draft',original:imported.draft.reference}),/REUSED/);
   assert.throws(()=>readAdbOriginal(context,{...principal,task_id:randomUUID()},imported.sender.reference,'xml',{root:originalRoot}));
   assert.throws(()=>readAdbOriginal({...context,serial:'other'},principal,imported.sender.reference,'xml',{root:originalRoot}),/SCOPE/);
