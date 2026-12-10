@@ -1,6 +1,7 @@
 // 在数字时码隐藏、原生进度条仍可辨时，从同一录像逐帧读进度。
 // PTS 只定位画面；播放位置从画面像素单独得到。
 import { execFile } from 'node:child_process';
+import { open } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { requireBusiness as need } from './native-business-task.mjs';
 const execute=promisify(execFile);
@@ -71,11 +72,21 @@ export async function readHiddenClockCycle({spec,panels,root,anchor,times,frozen
 }
 
 export async function verifyRecordingFrames({spec,panels,root}) {
-  const reference=async(file,pts)=>decode([...(pts===null?[]:['-ss',String(pts)]),'-i',file,'-frames:v','1','-vf','scale=64:64:flags=area,format=gray'],4096);
+  const reference=(file,pts,format)=>decode([...(pts===null?[]:['-ss',String(pts)]),'-i',file,
+    '-frames:v','1','-vf','format='+format+',scale=64:64:flags=area,format=gray'],4096);
   for(const panel of panels){
     need(/^receipts\/[A-Za-z0-9_.-]+\.png$/.test(panel.frame) && Number.isFinite(panel.pts_seconds) && panel.pts_seconds>=0);
     const file=root+'/'+panel.frame;
-    const [original,cited]=await Promise.all([reference(spec.recording.path,panel.pts_seconds),reference(file,null)]);
+    const image=await open(file,'r');
+    const header=Buffer.alloc(25);
+    try {
+      const {bytesRead}=await image.read(header,0,header.length,0);
+      need(bytesRead===header.length && header.readBigUInt64BE(0)===0x89504e470d0a1a0an &&
+        header.readUInt32BE(8)===13 && header.toString('ascii',12,16)==='IHDR','COVERAGE_FRAME_MEDIA_MISMATCH');
+    } finally {await image.close();}
+    // 先按原 PNG 的色深展开录像和引用帧，再以相同路径缩放并计算灰度。
+    const format=header[24]===16?'rgb48be':'rgb24';
+    const [original,cited]=await Promise.all([reference(spec.recording.path,panel.pts_seconds,format),reference(file,null,format)]);
     need(original.length===4096 && cited.length===4096 && original.reduce((d,v,i)=>d+Math.abs(v-cited[i]),0)/4096<1.5,'COVERAGE_FRAME_MEDIA_MISMATCH');
   }
 }

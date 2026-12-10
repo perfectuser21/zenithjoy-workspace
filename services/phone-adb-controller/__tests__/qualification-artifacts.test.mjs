@@ -174,3 +174,25 @@ test('原生录音直接交付 scrcpy，ADB 服务与设备地址分别绑定', 
   assert.throws(()=>captureSource({...ctx,adb_host_config_sha256:'0'.repeat(64)},()=>proof));
  }finally{f.cleanup();}
 });
+
+test('按 PNG 实际位深核对同源帧并拒绝错 PTS',async()=>{
+ const {verifyRecordingFrames}=await import('../native-playback-rail.mjs');
+ const root=mkdtempSync(join(tmpdir(),'frame-precision-'));
+ try {
+  mkdirSync(join(root,'receipts'));
+  const recording=join(root,'sample.mkv');
+  const ff=(...args)=>{
+   const result=spawnSync(process.env.DOUYIN_FFMPEG_BIN||'ffmpeg',['-v','error',...args],{encoding:'utf8'});
+   assert.equal(result.status,0,result.stderr);
+  };
+  ff('-f','lavfi','-i','color=c=gray:s=192x144:r=4:d=1','-f','lavfi','-i','color=c=white:s=192x144:r=4:d=1',
+   '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0','-c:v','ffv1',recording);
+  for(const format of ['rgb24','rgb48be']){
+   const frame='receipts/'+format+'.png';
+   ff('-i',recording,'-frames:v','1','-pix_fmt',format,'-threads','1',join(root,frame));
+   const check=pts=>verifyRecordingFrames({spec:{recording:{path:recording}},panels:[{frame,pts_seconds:pts}],root});
+   await check(0);
+   await assert.rejects(check(1.25),/COVERAGE_FRAME_MEDIA_MISMATCH/);
+  }
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
