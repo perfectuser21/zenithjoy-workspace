@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash,randomUUID} from 'node:crypto';
+import {runBusinessRequest} from '../native-business-dispatch.mjs';
+import {verifyWorkflowDelivery} from '../registered-activity/business-readback-verifier.mjs';
 import {performOutreach,readOutreach} from '../native-outreach-business.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 function setup() {
@@ -109,6 +111,17 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
   await assert.rejects(f.run('submit_outreach_action',input));assert.equal(taps,1);
   await f.run('writeback_outreach_order');
   assert.equal((await readOutreach(...f.args,f.deps)).outcome,'sent');
+  const readReceipt=()=>runBusinessRequest({principal},{readOnly:true,readScope:async()=>frozen,
+    handlers:new Map([[frozen.workflow,{read:(pool,ctx,scope,owner)=>readOutreach(pool,ctx,scope,owner,f.deps)}]]),
+    connect:async()=>({end:async()=>{}})});
+  const receipt=await readReceipt();
+  const completion={task_id:principal.task_id,run_id:principal.run_id,status:'completed'};
+  assert.equal(verifyWorkflowDelivery({run:principal,result:completion,businessReadback:receipt}).verified,true);
+  assert.equal(verifyWorkflowDelivery({run:principal,result:{...completion,run_id:randomUUID()},businessReadback:receipt}).verified,false);
+  const evidenceDir=path.join(root,'native-outreach',principal.run_id,'managed-dm-evidence');
+  const state=JSON.parse(fs.readFileSync(path.join(evidenceDir,'native-observations.json')));
+  fs.writeFileSync(path.join(evidenceDir,state.events[2].ref.name),'<hierarchy></hierarchy>');
+  await assert.rejects(readReceipt(),/ARTIFACT_CHANGED/);
 });
 test('预检只读返回单据审批与风险；窗口关闭、能力缺失或旧意图都可见',async()=>{
   const f=setup(),c=f.args[1];

@@ -8,7 +8,7 @@ import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {inspectLease} from './registered-phone-lease.mjs';
 import {privateDirectory,readLocalFile} from './registered-phone-evidence.mjs';
-import {artifact,commitPrepared,deviceReads,files,need,readOrder,readSendEvidence,regular,selected,senderProof,sha,write} from './registered-activity/managed-send-evidence.mjs';
+import {artifact,commitPrepared,deviceReads,files,need,readArtifact,readOrder,readSendEvidence,regular,selected,senderProof,sha,write} from './registered-activity/managed-send-evidence.mjs';
 const exec=promisify(execFile);
 const roles=['sender','baseline','draft','recipient','returned'];
 function withDirectory(binding,create) {
@@ -55,8 +55,8 @@ async function localPhone(binding,fn) {
     return command(['--lock-owner',owner,...args],extra);
   }});
 }
-function scoped(order,binding) {
-  return sha(JSON.stringify([binding.tenant_id,binding.machine_id,binding.resource.context.company_id,readOrder(order,binding)]));
+function scoped(order,binding,active=true) {
+  return sha(JSON.stringify([binding.tenant_id,binding.machine_id,binding.resource.context.company_id,readOrder(order,binding,active)]));
 }
 export function createOutreachActionPort({session=localPhone,pause=delay,revalidate}={}) {
   const request={activityKey:'send_dm'};
@@ -75,8 +75,24 @@ export function createOutreachActionPort({session=localPhone,pause=delay,revalid
   }
   const read=async binding=>{
     const b=withDirectory(binding,false);
-    privateDirectory(path.join(b.run_directory,'managed-dm-evidence'));
-    return readSendEvidence({binding:b});
+    const dir=privateDirectory(path.join(b.run_directory,'managed-dm-evidence'));
+    const proof=await readSendEvidence({binding:b});
+    if(proof.status==='unknown')return proof;
+    const attempt=JSON.parse(regular(path.join(dir,'attempt.json')));
+    const observed=JSON.parse(regular(path.join(dir,'observed.json')));
+    const selection=JSON.parse(regular(path.join(dir,'native-submitted.json')));
+    const stateBytes=regular(path.join(dir,'native-observations.json'));
+    need(selection.originals_sha256===sha(stateBytes),'ORIGINALS_CHANGED');
+    const state=JSON.parse(stateBytes);
+    need(state.scope===scoped(attempt.order,b,false) && state.events.length===roles.length &&
+      roles.every((role,i)=>role===state.events[i].role && selection.evidence[role]===state.events[i].id),'ORIGINALS_CHANGED');
+    const [sender,baseline,draft,recipient,returned]=state.events.map(e=>e.ref);
+    senderProof(regular(readArtifact(dir,sender)).toString(),attempt.order);
+    const {check}=reader(b,attempt.order,{},dir);
+    check('focus',baseline);check('ready',draft,baseline);check('identity',recipient);
+    selected(check('ready',returned,baseline),selection.send_bounds,false);
+    need(returned.sha256===observed.before.sha256 && state.events[4].screen_sha256===proof.before_png_sha256,'RETURNED_ORIGINAL_CHANGED');
+    return {...proof,originals_sha256:selection.originals_sha256};
   };
   return {
     ready:async binding=>{
@@ -136,6 +152,8 @@ export function createOutreachActionPort({session=localPhone,pause=delay,revalid
             if(argv[0]==='tap-evidence')await revalidate();
             return host.controller(argv,{...options,outwardScreenSha256:state.events[4].screen_sha256});
           };
+          const bytes=regular(path.join(dir,'native-observations.json'));
+          write(dir,'native-submitted.json',JSON.stringify({...input,originals_sha256:sha(bytes)}));
           return commitPrepared({binding:b,dir,request,owner:host.owner,order:readOrder(order,b),visual:false,returned,recipient,baseline,
             state:{sender},input,reserve,controller,evidenceRoot:host.evidenceRoot,foreground:obs.foreground,snap:obs.snap,check:obs.check,pause});
         });
