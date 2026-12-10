@@ -122,7 +122,7 @@ export function createOutreachActionPort({session=localPhone,pause=delay,revalid
     prepared:async(binding,order)=>{
       const b=withDirectory(binding,true),dir=files(b),scope=scoped(order,b);
       const file=path.join(dir,'native-prepared.json');
-      try{write(dir,'native-prepared.json',JSON.stringify({scope,at:Date.now()}));}catch(e){if(e.code!=='EEXIST')throw e;}
+      try{write(dir,'native-prepared.json',JSON.stringify({scope,at:Date.now(),monotonic_ns:process.hrtime.bigint().toString()}));}catch(e){if(e.code!=='EEXIST')throw e;}
       need(JSON.parse(regular(file)).scope===scope,'PREPARED_CHANGED');
     },
     observe:async({binding,order,role,original,screenshot})=>{
@@ -143,6 +143,8 @@ export function createOutreachActionPort({session=localPhone,pause=delay,revalid
         const take=(ref,format)=>readAdbOriginal(ctx,principal,ref,format,{root:originalRoot,minimumTime});
         need(!state.events.some(e=>e.original_ref===original || screenshot && e.screen_ref===screenshot),'OBSERVATION_REUSED');
         const source=take(original,'xml'),id='native-'+randomUUID();
+        need(/^\d+$/.test(source.started_monotonic_ns) && /^\d+$/.test(prep.monotonic_ns) &&
+          BigInt(source.started_monotonic_ns)>BigInt(previous?.monotonic_ns??prep.monotonic_ns),'OBSERVATION_PREPARED_TIME');
         const tree=artifact(dir,id+'.xml',source.bytes),obs=reader(b,order,{},dir);
         const ref=role==='sender'?artifact(dir,id+'.txt',ownAccount(source.bytes,order)):tree;
         if(role!=='sender'){
@@ -151,8 +153,8 @@ export function createOutreachActionPort({session=localPhone,pause=delay,revalid
         }
         const pixels=role==='returned'?take(screenshot,'png'):null;
         need(!previous || (source.lease.generation===previous.lease.generation && source.lease.owner===previous.lease.owner),'LEASE_CHANGED');
-        if(pixels)need(pixels.lease.owner===source.lease.owner && pixels.lease.generation===source.lease.generation && pixels.captured_at_ms>=source.captured_at_ms && pixels.captured_at_ms-source.captured_at_ms<=30000,'RETURNED_SCREEN_TIME');
-        state.events.splice(index,Infinity,{id,role,ref,original:tree,original_ref:original,lease:source.lease,captured_at_ms:source.captured_at_ms,
+        if(pixels)need(BigInt(pixels.started_monotonic_ns)>BigInt(source.started_monotonic_ns) && pixels.lease.owner===source.lease.owner && pixels.lease.generation===source.lease.generation && pixels.captured_at_ms>=source.captured_at_ms && pixels.captured_at_ms-source.captured_at_ms<=30000,'RETURNED_SCREEN_TIME');
+        state.events.splice(index,Infinity,{id,role,ref,original:tree,original_ref:original,lease:source.lease,monotonic_ns:source.started_monotonic_ns,captured_at_ms:source.captured_at_ms,
           screen_sha256:pixels?.sha256,screen_ref:screenshot});
         write(dir,'native-observations.json',JSON.stringify(state),true);
         return {role,reference:id};

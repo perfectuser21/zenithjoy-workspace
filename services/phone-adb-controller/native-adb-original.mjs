@@ -70,16 +70,16 @@ export async function captureAdbOriginal(ctx,principal,input,{revalidate,deadlin
   exact(input,['format']);need(['xml','png'].includes(input.format)&&Number.isSafeInteger(deadline)&&Date.now()<deadline,'ADB_INPUT');
   await revalidate();const scope=adbOriginalScope(ctx,principal),ref=randomUUID(),dir=dirFor(scope,root,true);
   const lease=leaseScope(await readLease(ctx,principal,deadline),principal);
-  const started_at_ms=Date.now();
+  const started_at_ms=Date.now(),started_monotonic_ns=process.hrtime.bigint().toString();
   const bytes=await capture(scope,input.format,deadline,execAdb,ref);
   need(isDeepStrictEqual(lease,leaseScope(await readLease(ctx,principal,deadline),principal)),'ADB_LEASE_CHANGED');
   await revalidate();need(Date.now()<=deadline,'ADB_DEADLINE');validate(bytes,input.format);
-  const row={scope,lease,started_at_ms,reference:ref,format:input.format,sha256:hash(bytes),captured_at_ms:Date.now()};
+  const row={scope,lease,started_at_ms,started_monotonic_ns,reference:ref,format:input.format,sha256:hash(bytes),captured_at_ms:Date.now()};
   durableFile(path.join(dir,ref+'.original'),bytes);
   durableFile(path.join(dir,ref+'.json'),Buffer.from(JSON.stringify(row)));
   const copy=path.join(fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()),'adb-original-')),ref+'.'+input.format);
   durableFile(copy,bytes);
-  const {scope:_,lease:__,...receipt}=row;
+  const {scope:_,lease:__,started_monotonic_ns:___,...receipt}=row;
   return {...receipt,path:copy};
 }
 export function readAdbOriginal(ctx,principal,ref,format,{root,minimumTime=0}={}) {

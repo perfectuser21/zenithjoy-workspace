@@ -119,7 +119,6 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
   await assert.rejects(f.run('claim_outreach_order'),/NATIVE_DEVICE_OWNER/);
   await assert.rejects(f.run('prepare_outreach_order'),/NATIVE_DEVICE_OWNER/);
   assert.equal(f.row.fields['状态'],'待触达');owned=true;
-  await f.run('claim_outreach_order');await f.run('prepare_outreach_order');
   const refs={};
   const capture=async format=>captureAdbOriginal(context,principal,{format},{root:originalRoot,deadline:frozen.deadline,
     revalidate:f.deps.revalidate,readLease:async()=>lease,execAdb:async(bin,args)=>{
@@ -131,6 +130,13 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
       assert.deepEqual(argv,format==='png'?['exec-out','screencap','-p']:['shell','-T','cat',file]);
       commands.push(format);return {stdout:format==='png'?png:Buffer.from(tree())};
     }});
+  lease.central_owner=randomUUID();
+  await assert.rejects(capture('xml'),/DEVICE_LEASE/);assert.equal(commands.length,0);
+  lease.central_owner=principal.task_id;
+  const early=await capture('xml');t.after(()=>fs.rmSync(path.dirname(early.path),{recursive:true,force:true}));
+  await f.run('claim_outreach_order');await f.run('prepare_outreach_order');
+  await assert.rejects(f.run('observe_outreach_evidence',{role:'sender',original:early.reference}),/ORIGINAL_SCOPE|PREPARED_TIME/);
+  commands.length=0;
   const imported={};
   for(const role of Object.keys(evidence)){
     page=role;
