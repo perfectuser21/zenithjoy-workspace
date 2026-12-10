@@ -44,7 +44,8 @@ test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', a
   const {readFileSync} = await import('node:fs');
   const {createOutboxDeliveryTool} = await import('../registered-activity/outbox-delivery-tools.mjs');
   const {deliveryDigest} = await import('../registered-activity/outbox-delivery.mjs');
-  const profile = JSON.parse(readFileSync(new URL('../registered-activity/profiles/douyin_comment_scoring.json', import.meta.url))).profile;
+  const {parse} = await import('yaml');
+  const contract = parse(readFileSync(new URL('../../../product-map/contracts/douyin_comment_scoring.yaml', import.meta.url), 'utf8'));
   const company = 'a0000000-0000-4000-8000-000000000001';
   const tenant = 'a0000000-0000-4000-8000-000000000002';
   const run = 'a0000000-0000-4000-8000-000000000003';
@@ -55,7 +56,7 @@ test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', a
     payload,payload_sha256:deliveryDigest(payload),state:'pending',fields:null,fields_sha256:null,feishu_record_id:null,attempted_at:null};
   const c = {company_id:company,tenant_id:tenant,line:'yuesheng',verification:{policy_id:'fixture',policy_version:3}};
   const binding = {task_id:company,run_id:run,deadline_ms:Date.now()+60000,resource:{context:c},
-    business:{scope:{comment_ids:[comment]}},record_stores:profile.registered_activity.record_stores};
+    business:{scope:{comment_ids:[comment]}},record_stores:contract.implementation.foundation_registration.record_stores};
   const fields = {'抖音获客-线索表':payload.nickname,'抖音昵称':payload.nickname,'抖音号':payload.target_douyin_id,
     '主页链接':payload.profile_url,'原始评论':payload.comment_body,'评论作品视频链接':payload.source_video_url,
     '状态':'待触达','发送状态':'未发送','搜索账号':'池转入(自动判定)','IP属地':'测试地区'};

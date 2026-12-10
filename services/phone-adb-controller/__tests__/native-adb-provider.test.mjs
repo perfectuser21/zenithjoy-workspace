@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {openWorkflowResources} from '../registered-activity/workflow-resources.mjs';
-import {openWorkflowResources as openNativeResources} from '../registered-activity/native-workflow-resources.mjs';
 import {callStandaloneSkillTool} from '../standalone-skill-ipc.mjs';
 import {bindActivityAdb} from '../registered-activity/native-adb.mjs';
 import {historyRows} from '../registered-activity/douyin-observation.mjs';
@@ -126,7 +125,7 @@ function resourceFixture(t,extraKinds=[],openLedger) {
     calls.push('bind');
     return {socketPath:'/tmp/fake.sock',serial:'registered-phone',hasUnconfirmedControl:()=>pending,close:async()=>{calls.push('close');}};
   };
-  const open=async (provider=openWorkflowResources)=>channel=await provider({profile,run,verify:async()=>{if(!owned)throw Error('ownership_lost');},bindDevice},deps);
+  const open=async()=>channel=await openWorkflowResources({profile,run,verify:async()=>{if(!owned)throw Error('ownership_lost');},bindDevice},deps);
   return {open,calls,cwd,run,loseOwnership:()=>{owned=false;},unknown:()=>{pending=true;}};
 }
 
@@ -143,20 +142,6 @@ test('原生 Workflow 交接本单租约，再由 Activity 申请原生 ADB，�
   await assert.rejects(call('lease_release',{activity_key:'read_page'}),/IPC_CALL_FAILED/);
   await call('lease_release',{activity_key:'cleanup'});
   await assert.rejects(call('open_adb',{activity_key:'read_page'}),/IPC_CALL_FAILED/);
-  assert.deepEqual(f.calls,['acquire','bind','close','release']);
-});
-
-test('原生 Skill 可以使用同一设备租约，且资源不注入逐项检查和工具清单',async t=>{
-  const f=resourceFixture(t);
-  const channel=await f.open(openNativeResources);
-  const {registered_activity:resource}=channel.resources;
-  assert.equal(Object.hasOwn(resource,'activity_acceptance'),false);
-  assert.equal(Object.hasOwn(resource,'allowed_tools'),false);
-  const call=(op,key)=>callStandaloneSkillTool(resource.connection_file,op,{activity_key:key});
-  await assert.rejects(call('check_start','preflight'),/IPC_CALL_FAILED/);
-  await call('lease_acquire','preflight');
-  assert.equal((await call('open_adb','read_page')).result.serial,'registered-phone');
-  await call('lease_release','cleanup');
   assert.deepEqual(f.calls,['acquire','bind','close','release']);
 });
 

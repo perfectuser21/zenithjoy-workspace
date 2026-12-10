@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {parse} from 'yaml';
 import {generateAcceptance} from '../../services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs';
-import {createRegisteredProfile, registeredProfilePath, registeredWorkflowResources, nativeWorkflowResources, sharedWorkflowFacts, sharedWorkflowTools, workflowResultVerifier, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
+import {createRegisteredProfile, isNativeSkillRegistration, registeredProfilePath, registeredWorkflowResources, sharedWorkflowFacts, sharedWorkflowTools, workflowResultVerifier, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 
 const controller = 'services/phone-adb-controller/';
 const prefix = controller + 'registered-activity/';
@@ -42,18 +42,26 @@ export async function freezeRegisteredProfiles({root, workflows}) {
   }
   workflows.forEach(load);
   const catalog = JSON.parse(read(prefix + 'capability-catalog.json'));
-  const runtimeFiles = [...new Set((await Promise.all(['adapter.mjs', 'invoke.mjs', 'facts.mjs']
-    .map(name => localDependencies(root, prefix + name)))).flat().concat(prefix + 'tools.txt'))];
+  let runtimeFiles;
   const providers = new Map();
   const outputs = [];
   for (const workflow of workflows) {
     const document = documents[workflow], registration = document.implementation.foundation_registration;
+    const file = registeredProfilePath(workflow);
+    if (isNativeSkillRegistration(registration)) {
+      const profile = createRegisteredProfile({documents, workflow, lock, read});
+      verifyRegisteredProfile(profile, {documents, workflow});
+      outputs.push({file, bytes:JSON.stringify(profile, null, 2) + '\n'});
+      continue;
+    }
+    runtimeFiles ??= [...new Set((await Promise.all(['adapter.mjs', 'invoke.mjs', 'facts.mjs']
+      .map(name => localDependencies(root, prefix + name)))).flat().concat(prefix + 'tools.txt'))];
     const capabilities = Object.create(null);
     const extra = [];
     if (Object.values(registration.activities).some(activity=>activity.native_adb_observe===true||activity.native_adb_control===true))
       extra.push(prefix+'native-adb.mjs');
-    const resourceProvider = registration.workflow_agent?.resource_provider;
-    if ([registeredWorkflowResources, nativeWorkflowResources].includes(resourceProvider)) extra.push(resourceProvider);
+    if (registration.workflow_agent?.resource_provider===registeredWorkflowResources)
+      extra.push(registeredWorkflowResources);
     const verifier=workflowResultVerifier(registration.workflow_agent);
     if(verifier) extra.push(verifier);
     const assets = [...new Set([...runtimeFiles,...(await Promise.all(extra.map(entry=>localDependencies(root,entry)))).flat()])];
@@ -76,7 +84,6 @@ export async function freezeRegisteredProfiles({root, workflows}) {
     }
     const profile = createRegisteredProfile({documents, workflow, capabilities, runtimeFiles:assets, lock, read});
     verifyRegisteredProfile(profile, {documents, workflow});
-    const file = registeredProfilePath(workflow);
     outputs.push({file, bytes: JSON.stringify(profile, null, 2) + '\n'});
   }
   for (const {file, bytes} of outputs) {

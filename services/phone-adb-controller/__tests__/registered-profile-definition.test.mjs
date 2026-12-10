@@ -76,3 +76,22 @@ test('原生触控必须逐项声明，不能替代已批准发送动作的业�
   f.activity.required_host_tools.push('dm_commit_once');
   assert.throws(()=>createRegisteredProfile(f.options),/NATIVE_ADB_GRANT/);
 });
+
+test('原生主 Agent 发布包只固定 Skill，拒绝夹带旧执行层', () => {
+  const {options} = fixture();
+  const registration = options.documents[options.workflow].implementation.foundation_registration;
+  const workflowSkill = 'services/phone-adb-controller/skills/warehouse/SKILL.md';
+  const index = 'services/phone-adb-controller/skills/warehouse/references/activity-methods.json';
+  registration.workflow_agent = {workflow_skill: workflowSkill, support_files: [index]};
+  const doc = createRegisteredProfile(options);
+  assert.equal(verifyRegisteredProfile(doc, options), true);
+  assert.equal(doc.profile.adapter, undefined);
+  assert.equal(doc.profile.registered_activity, undefined);
+  assert.deepEqual(doc.profile.skill_runtime, {activities: {count_items: {skill:'inventory/SKILL.md'}}});
+  assert.deepEqual(Object.keys(doc.profile.files).sort(), ['inventory/SKILL.md', workflowSkill, index].sort());
+  assert.equal(doc.contract.activities[0].runtime.entry, 'host.mjs');
+  assert.equal(doc.contract.activities[0].acceptance, undefined);
+  assert.doesNotMatch(JSON.stringify(doc), /adapter\.mjs|checker|host_tools/);
+  doc.profile.files[registeredAdapter] = '1'.repeat(64);
+  assert.throws(() => verifyRegisteredProfile(doc, options), /NATIVE_SKILL_FILES/);
+});
