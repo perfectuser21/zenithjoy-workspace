@@ -9,6 +9,7 @@ import {generateAcceptance, resolveActivity, verifyAcceptance} from '../leadgen-
 const prefix = 'services/phone-adb-controller/registered-activity/';
 export const registeredAdapter = prefix + 'adapter.mjs';
 export const registeredWorkflowResources = prefix + 'workflow-resources.mjs';
+const sharedReadbackVerifier = prefix + 'business-readback-verifier.mjs';
 const resourceClient = 'services/phone-adb-controller/standalone-skill-ipc.mjs';
 export const registeredProfilePath = workflow => prefix + 'profiles/' + workflow + '.json';
 const canonical = value => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
@@ -95,7 +96,8 @@ function workflowAgentFiles(workflowAgent) {
 
 export function isNativeSkillRegistration(registration) {
   const agent = registration.workflow_agent;
-  return Boolean(agent && agent.resource_provider === undefined && agent.result_verifier === undefined);
+  return Boolean(agent && agent.resource_provider === undefined
+    && (agent.result_verifier === undefined || agent.result_verifier === sharedReadbackVerifier));
 }
 
 function nativeSkillContract(documents, workflow, registration) {
