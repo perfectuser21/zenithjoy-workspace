@@ -76,10 +76,8 @@ test('隔离控制器捕获五份原件，核实时返回树与截图，恰一�
   context.adb_host_config=path.join(root,'adb.json');
   const config=JSON.stringify({transport:'tcp',endpoint:'tcp:127.0.0.1:5045'});
   fs.writeFileSync(context.adb_host_config,config,{mode:0o600});context.adb_host_config_sha256=hash(config);
-  const fixtureAdb=path.join(root,'fixture-adb');
-  fs.writeFileSync(fixtureAdb,'#!/bin/sh\nexit 1\n',{mode:0o700});
   const access=fs.accessSync;
-  t.mock.method(fs,'accessSync',(file,mode)=>access(file==='/opt/homebrew/bin/adb'?fixtureAdb:file,mode));
+  t.mock.method(fs,'accessSync',(file,mode)=>access(file==='/opt/homebrew/bin/adb'?process.execPath:file,mode));
   const originalRoot=path.join(root,'originals'),commands=[],phoneReads=[];
   context.transport='local';context.runtime_root=root;context.android_package='com.ss.android.ugc.aweme';
   for(const k of ['phone_controller','phone_registry','python']){
