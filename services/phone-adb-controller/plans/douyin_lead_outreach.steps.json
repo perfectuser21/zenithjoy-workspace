@@ -2,7 +2,7 @@
   "version": 1,
   "capability": "douyin_lead_outreach",
   "brain_workflow_key": "douyin_lead_outreach",
-  "contract_sha256": "43f09978e003a02b9231088781f699a7c4b8552f804627e427a18433c249a50a",
+  "contract_sha256": "a8a1997884a20086405e3970f8d3433d559b951212e435f10f365417bfa0e131",
   "promotion": {
     "min_consecutive_pass": 20
   },

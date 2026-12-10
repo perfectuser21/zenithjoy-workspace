@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"5a906e74280ea448c372832f75d08b0e6a66f6ac","digest":"sha256:b1a84cb5f728c57ff6625d5e3fe167fe536e9eb72804c80715929b4e3f23ff54"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"88ff2728259f64d6b27d61c33314de345c01ec03","digest":"sha256:e988f237763d2dc0a55ebe242a525c1d3bf18d8fc6a3c6bf5b28fe5a4f872414"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
 implementation:
@@ -657,37 +657,37 @@ activities:
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
-        revision: 5a906e74280ea448c372832f75d08b0e6a66f6ac
-        digest: sha256:b1a84cb5f728c57ff6625d5e3fe167fe536e9eb72804c80715929b4e3f23ff54
+        revision: 88ff2728259f64d6b27d61c33314de345c01ec03
+        digest: sha256:e988f237763d2dc0a55ebe242a525c1d3bf18d8fc6a3c6bf5b28fe5a4f872414
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md
-        revision: 5a906e74280ea448c372832f75d08b0e6a66f6ac
+        revision: 88ff2728259f64d6b27d61c33314de345c01ec03
         digest: sha256:ec64a9018005d55d43fd5e695f4251befcd4070b3cde172e32ea82b519bc5799
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json
-        revision: 5a906e74280ea448c372832f75d08b0e6a66f6ac
+        revision: 88ff2728259f64d6b27d61c33314de345c01ec03
         digest: sha256:0d9f7a315d4002d1794b7e77918ff0e71032c9b2e35755657087af249118e3f1
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-        revision: 5a906e74280ea448c372832f75d08b0e6a66f6ac
+        revision: 88ff2728259f64d6b27d61c33314de345c01ec03
         digest: sha256:f795a606904ad8c5b4010cca553c84a2d8205371f1c4cb7204c136de72610201
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 5a906e74280ea448c372832f75d08b0e6a66f6ac
+        revision: 88ff2728259f64d6b27d61c33314de345c01ec03
         digest: sha256:b0c5bff512f47cf68011126a1cec720530e600ea94631b5c58bb7c4a82054a7b
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 5a906e74280ea448c372832f75d08b0e6a66f6ac
+        revision: 88ff2728259f64d6b27d61c33314de345c01ec03
         digest: sha256:bc3c3218d34097324a1bd7f4709a6b6a9cf619d071f093017e8a4bd97968f838
         purpose: foundation_host
     model:

@@ -349,11 +349,11 @@
       },
       "commander_skill": {
         "name": "wf-douyin_video_processing",
-        "version": "0.12.58",
+        "version": "0.12.59",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_video_processing/SKILL.md",
-        "sha256": "32a8d34580b192dcec0f1116140a66c8c04c1b064205ba418cc2900e006992d1",
+        "sha256": "c61b8d477554a19f5b4d8764bb99a271497926d5437bb87c2e9a63225302f248",
         "support_files": [],
-        "content_digest": "61882b70cb24b6b610d1488b827b59aeb62792d360e9fc07911668fc7bd94774"
+        "content_digest": "ce413e99076496dddcf7208309bfc91a23668d435b7cc122223c90094ac31155"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
@@ -408,11 +408,11 @@
       },
       "commander_skill": {
         "name": "wf-douyin_comment_scoring",
-        "version": "0.20.8",
+        "version": "0.20.9",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_comment_scoring/SKILL.md",
-        "sha256": "e8a0e980382284d0453dfe9439d8b9573853c158619a75b010bc99646a085f9f",
+        "sha256": "416a476bca28445497a178eca597b56c08dc0fc6d311aba8c62d291b0f0d1d07",
         "support_files": [],
-        "content_digest": "757b64770bf33f942cd76675de93b7918cd6d29ef7555f1586cd3b3f477f5041"
+        "content_digest": "2e24a906e10eca5579f7a33336a2ecf5eaf8a25bacf3642e693591b398665966"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json",
