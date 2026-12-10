@@ -290,8 +290,6 @@ jobs:
           echo "PREFLIGHT_DONE pillow"
       - name: node --test scripts/openclaw + services/phone-adb-controller + deploy-phone-adb-controller workflow 契约测试
         # 正式Pilot会校验陪跑Skill固定版本；合并前同样执行，避免旧正例只在发布时暴露。
-        env:
-          SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
         run: |
           phone_tests=()
           for path in services/phone-adb-controller/__tests__/*.test.mjs; do
