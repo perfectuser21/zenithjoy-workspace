@@ -6,11 +6,13 @@ function fixture(t){
  const profile={contract:{activities:[{key:'work'}]},profile:{leadgen:{method_repository:lock.repository,method_revision:lock.revision},files:{'host.mjs':hash('export {};'),[skill]:hash(method)},skill_runtime:{activities:{work:{skill}}}}};
  const put=(p,b)=>{fs.mkdirSync(path.dirname(path.join(root,p)),{recursive:true});fs.writeFileSync(path.join(root,p),b);};
  put(profilePath,JSON.stringify(profile));put('host.mjs','export {};');put(skill,method);put('.skills-source.json',JSON.stringify(lock));
- const git=(...a)=>execFileSync('git',['-C',root,...a],{encoding:'utf8',stdio:'pipe'}).trim();git('init','-q');git('add','.');git('-c','core.hooksPath=/dev/null','-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','test: immutable sources');const revision=git('rev-parse','HEAD');
+ const git=(...a)=>execFileSync('git',['-C',root,...a],{encoding:'utf8',stdio:'pipe'}).trim();
+ const commit=()=>{git('add','.');git('-c','core.hooksPath=/dev/null','-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','test: immutable sources');return git('rev-parse','HEAD');};
+ git('init','-q');const revision=commit();
  const business=[{kind:'skill',repo,path:skill,revision:'contract',name:'method',version:'1.0.0'},{kind:'code',repo,path:'business.mjs',revision:'contract'}];
  const host=[...Object.entries(profile.profile.files),[profilePath,hash(JSON.stringify(profile))]].map(([p,d])=>({kind:p===skill?'skill':'code',repo,path:p,revision,digest:'sha256:'+d,purpose:'foundation_host'}));
  const document={runtime:{kind:'commander-foundation-v1',profile_ref:{repo,path:profilePath,revision,digest:host.at(-1).digest}},activities:[{key:'work',implementation_bindings:[...business,...host]}]};
- return {root,profile,profilePath,document,business,host,put,read:p=>fs.readFileSync(path.join(root,p),'utf8')};
+ return {root,profile,profilePath,document,business,host,put,commit,lock,read:p=>fs.readFileSync(path.join(root,p),'utf8')};
 }
 test('host delivery bindings preserve one original business Skill and its entire code set',async t=>{
  const f=fixture(t),{partitionFoundationBindings}=await import(helper),m=partitionFoundationBindings({document:f.document,repoRoot:f.root,read:f.read});assert.deepEqual(m.get('work'),f.business);
@@ -57,4 +59,31 @@ test('OpenClaw fixed profile validation has ancestry available and refuses missi
  const check=()=>partitionFoundationBindings({document:f.document,repoRoot:shallow,read:p=>fs.readFileSync(path.join(shallow,p),'utf8')});
  assert.throws(check,/FOUNDATION_HOST_FIXED_SOURCE/);
  execFileSync('git',['-C',shallow,'fetch','--quiet','--unshallow'],{stdio:'pipe'});assert.deepEqual(check().get('work'),f.business);assert.equal(execFileSync('git',['-C',shallow,'rev-parse',revision],{encoding:'utf8'}).trim(),revision);
+});
+
+test('an immutable native release selects its own Skill origin without moving the default', async t => {
+ const f=fixture(t),{partitionFoundationBindings}=await import(helper);
+ const slot=f.document.activities[0],methodPath=f.business[0].path;
+ const versioned='---\nname: method\nmetadata:\n  version: 2.0.0\n---\nNew audited method\n';
+ const assignedLock={...f.lock,revision:'e'.repeat(40)};
+ const profile={schema_version:1,contract:{workflow:'unrelated_workflow',activities:[{key:'work'}]},
+  profile:{commander:{provider:'codex'},skill_source:{repository:assignedLock.repository,revision:assignedLock.revision},
+   workflow_agent:{workflow_skill:methodPath},skill_runtime:{activities:{work:{skill:methodPath}}},files:{[methodPath]:hash(versioned)}}};
+ f.put('.skills-source.json',JSON.stringify(assignedLock));
+ f.put(f.profilePath,JSON.stringify(profile));
+ const revision=f.commit(),digest='sha256:'+hash(JSON.stringify(profile));
+ const picked={...f.document,runtime:{...f.document.runtime,profile_ref:{...f.document.runtime.profile_ref,revision,digest}},
+  activities:[{...slot,implementation_bindings:[{...f.business[0],version:'2.0.0'},
+   {kind:'skill',repo:f.business[0].repo,path:methodPath,revision,digest:'sha256:'+hash(versioned),purpose:'foundation_host'},
+   {kind:'code',repo:f.business[0].repo,path:f.profilePath,revision,digest,purpose:'foundation_host'}]}]};
+ f.put('.skills-source.json',JSON.stringify(f.lock));
+ const readPinnedSkill=(r,p)=>{assert.equal(r,revision);assert.equal(p,methodPath);return Buffer.from(versioned);};
+ const check=(document,readSkill=readPinnedSkill)=>partitionFoundationBindings({document,repoRoot:f.root,read:f.read,readPinnedSkill:readSkill});
+ assert.deepEqual(check(f.document).get('work'),f.business,'legacy default remains on original bytes and origin');
+ assert.equal(check(picked).get('work')[0].version,'2.0.0');
+ const stale=structuredClone(picked);
+ stale.activities[0].implementation_bindings[0].version='1.0.0';
+ assert.throws(()=>check(stale),/FOUNDATION_HOST_EXECUTED_SKILL/);
+ assert.throws(()=>check(picked,()=>Buffer.from('foreign bytes')),/FOUNDATION_HOST_EXECUTED_SKILL/);
+ assert.equal(JSON.parse(f.read('.skills-source.json')).revision,f.lock.revision);
 });
