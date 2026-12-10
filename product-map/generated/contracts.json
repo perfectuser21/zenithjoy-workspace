@@ -49,11 +49,11 @@
       }
     },
     "douyin_video_processing": {
-      "sha256": "0bb4f7ee2080389974d3bb0b4e613734fc50e70b9dc72895fcaa548e2638f7bd",
+      "sha256": "d3ca8345ec7b6996d9f1614b6a4a325c91aaa57c9c76f07609e1fefe6059d0d4",
       "activities": {
         "preflight": "6c57177daccac43915472b889724890564c638f3d84c5e21832823cc7db9ecd1",
-        "dedup": "5cdfd906ba4aaa609b276a9fd44752e722b3376081a2ca90ab60676a2f6d360d",
-        "qualification": "127894f09c65f26dd57992fce0e083c7695c4ae732ceb6cc5e56c453f685fa72",
+        "dedup": "5307b6f1efabe5fddea1170572cbf8d53699c6046d2afa6a5514cca4a132e389",
+        "qualification": "3ea3ad35222d76888a11948a91b74cef61dc3b26239d1a2092b502bc1ada161d",
         "collection": "79b56acbc941a98c26f41a39fdee689046027cfd39be71c98610b5ff3bedf979",
         "cleanup": "c273261ecae3039d82729d91daee1e71ddcf7dc9b450c22cd127114a57912598"
       }
