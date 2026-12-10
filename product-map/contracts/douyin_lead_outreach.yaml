@@ -4,7 +4,7 @@ input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
 implementation:
   foundation_registration:
-    workflow_agent: {"result_verifier":"services/phone-adb-controller/registered-activity/workflow-verifier.mjs","resource_provider":"services/phone-adb-controller/registered-activity/workflow-resources.mjs","workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json"]}
+    workflow_agent: {"resource_provider":"services/phone-adb-controller/registered-activity/native-workflow-resources.mjs","workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json"]}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
@@ -98,7 +98,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.9.18
+  version: 0.9.19
 name: 抖音线索触达
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach

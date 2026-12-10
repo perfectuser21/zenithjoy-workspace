@@ -3925,14 +3925,12 @@
     ]
   },
   "profile": {
-    "adapter": "services/phone-adb-controller/registered-activity/adapter.mjs",
     "commander": {
       "provider": "codex",
       "model": "gpt-6.1-terra"
     },
     "workflow_agent": {
-      "result_verifier": "services/phone-adb-controller/registered-activity/workflow-verifier.mjs",
-      "resource_provider": "services/phone-adb-controller/registered-activity/workflow-resources.mjs",
+      "resource_provider": "services/phone-adb-controller/registered-activity/native-workflow-resources.mjs",
       "workflow_skill": "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md",
       "support_files": [
         "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json"
@@ -4978,7 +4976,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "b0dcfc646464a77f6d8ca4bab438c8056692c74b"
+      "revision": "1e156fc729fa8c0411d63f99d5148bddc5460685"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -5080,21 +5078,6 @@
             "Device",
             "Account"
           ],
-          "checker": {
-            "mode": "agent",
-            "timeout_ms": 300000,
-            "evidence": {
-              "roots": [
-                "registered-evidence"
-              ],
-              "provider": {
-                "command": "@node",
-                "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
-                "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nbrain.task 空参数。以 Brain 核对原始 Task/run、tenant_id、binding_key、执行机器、唯一运行定义的 attempt_key 与期限。resource_assignment 是该机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对。派单通过租户及绑定键选定资源，业务线的独立核对见 pg.rows。实际登录和操作结果在执行后观察。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。需核对业务线时，从 company 关系取 rows.runtime_config.routing.line_key，与 resource_assignment.resource.line 及脱敏冻结资源的 line 交叉核对。以 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts 核对公司、租户和已登记账号。任一必需证据缺失或不一致保持未决。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源。\nvision.receipt\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
-              }
-            }
-          },
           "allow_empty": false,
           "native_adb": {
             "entry": "services/phone-adb-controller/registered-activity/native-adb.mjs",
@@ -5138,22 +5121,6 @@
           "handoff_keys": [
             "Video"
           ],
-          "checker": {
-            "mode": "agent",
-            "timeout_ms": 300000,
-            "evidence": {
-              "roots": [
-                "registered-evidence"
-              ],
-              "provider": {
-                "command": "@node",
-                "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
-                "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。需核对业务线时，从 company 关系取 rows.runtime_config.routing.line_key，与 resource_assignment.resource.line 及脱敏冻结资源的 line 交叉核对。以 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts 核对公司、租户和已登记账号。任一必需证据缺失或不一致保持未决。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源。\nvision.receipt\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
-              }
-            },
-            "phase_policy": "completion_with_inputs"
-          },
           "allow_empty": true,
           "native_adb": {
             "entry": "services/phone-adb-controller/registered-activity/native-adb.mjs",
@@ -5207,22 +5174,6 @@
             "Video",
             "Device"
           ],
-          "checker": {
-            "mode": "agent",
-            "timeout_ms": 300000,
-            "evidence": {
-              "roots": [
-                "registered-evidence"
-              ],
-              "provider": {
-                "command": "@node",
-                "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
-                "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。需核对业务线时，从 company 关系取 rows.runtime_config.routing.line_key，与 resource_assignment.resource.line 及脱敏冻结资源的 line 交叉核对。以 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts 核对公司、租户和已登记账号。任一必需证据缺失或不一致保持未决。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源。\nasr.receipt\nvision.receipt\nphone_recording\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nbrain.get 仅 resource=task，fields 为合同列举的字段路径数组。返回当前原派单的对应字段。"
-              }
-            },
-            "phase_policy": "completion_with_inputs"
-          },
           "allow_empty": true,
           "native_adb": {
             "entry": "services/phone-adb-controller/registered-activity/native-adb.mjs",
@@ -5272,22 +5223,6 @@
             "Run",
             "HistoricalComment"
           ],
-          "checker": {
-            "mode": "agent",
-            "timeout_ms": 300000,
-            "evidence": {
-              "roots": [
-                "registered-evidence"
-              ],
-              "provider": {
-                "command": "@node",
-                "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
-                "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\nbrain.get 仅 resource=task，fields 为合同列举的字段路径数组。返回当前原派单的对应字段。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。需核对业务线时，从 company 关系取 rows.runtime_config.routing.line_key，与 resource_assignment.resource.line 及脱敏冻结资源的 line 交叉核对。以 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts 核对公司、租户和已登记账号。任一必需证据缺失或不一致保持未决。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源。\nvision.receipt\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
-              }
-            },
-            "phase_policy": "completion_with_inputs"
-          },
           "allow_empty": true,
           "native_adb": {
             "entry": "services/phone-adb-controller/registered-activity/native-adb.mjs",
@@ -5331,22 +5266,6 @@
             "Device",
             "Run"
           ],
-          "checker": {
-            "mode": "agent",
-            "timeout_ms": 300000,
-            "evidence": {
-              "roots": [
-                "registered-evidence"
-              ],
-              "provider": {
-                "command": "@node",
-                "entry": "services/phone-adb-controller/registered-activity/facts.mjs",
-                "timeout_ms": 120000,
-                "description": "每条检查的 evidence.source 都逐字复制本次工具返回的完整 evidence_ref。同一回执用于多条判据时复用同一原值。\n完工时从该动作的交接归档核业务 outputs。通过时把该对象完整作为 output_json 的内容；证据另列在各判据 evidence。与原件冲突或无法核实的字段应在对应判据记录。\nbrain.task 空参数。以 Brain 核对原始 Task/run、tenant_id、binding_key、执行机器、唯一运行定义的 attempt_key 与期限。resource_assignment 是该机器与绑定键选中的宿主资源原件及精确哈希，须与 resource_identity_ref 文件交叉核对。派单通过租户及绑定键选定资源，业务线的独立核对见 pg.rows。实际登录和操作结果在执行后观察。\nrun.identity 空参数。返回当前 manifest 冻结的 Task、run、绑定键、工作及收尾截止和本 Activity 获授的业务输入。\nphone_lease 空参数。同时从中央租约与本地设备锁读取当前所有者、版本和有效期。\nbrain.device_lock 空参数。独立从 Brain 读取本 Activity 已绑定设备的原锁行，核对 device_name、locked_by、lease_version、expires_at 和本轮 Task/run。与本机锁读回是两个来源。\nphone_artifact\npg.rows args.relation 选择已注册关系，args.fields 是含 rows 前缀的字段数组。需核对业务线时，从 company 关系取 rows.runtime_config.routing.line_key，与 resource_assignment.resource.line 及脱敏冻结资源的 line 交叉核对。以 rows.company_id、rows.tenant_id、rows.runtime_config.platform_accounts 核对公司、租户和已登记账号。任一必需证据缺失或不一致保持未决。评论原生身份证据在 comments 的 rows.recipient_evidence，来源键在 rows.harvest_batch、rows.source_video_url。用 videos 的 rows.video_url、rows.judgment_config 与 policy 的 rows.run_id、rows.source_run 核对资格及冻结来源。\nhost.receipts 空参数。按当前 Task/run 和 Activity 列出宿主调用回执，空数组表示此活动尚无登记动作。\nrun.progress 空参数。按 Task/run 读当前动作账，以原生尝试和阶段确认本次开工顺序。"
-              }
-            },
-            "phase_policy": "completion_with_inputs"
-          },
           "allow_empty": true
         }
       }
@@ -5382,6 +5301,7 @@
       "services/phone-adb-controller/registered-activity/invoke.mjs": "e590904f33ce1a49b0e3069d117a1c0db9717104a168fb01fad280dabd2c5382",
       "services/phone-adb-controller/registered-activity/link-resolution.mjs": "a26ad597241bccbe8ba719f1473e95cd79bdc0fbd552d08e588a900e92ec382c",
       "services/phone-adb-controller/registered-activity/native-adb.mjs": "3c9229fa7f1678f579cbc0fc88ec4240c15ef0b0c0e9651d8145ebefa0fd2f14",
+      "services/phone-adb-controller/registered-activity/native-workflow-resources.mjs": "65a44f9e651a501c757c181c922377e2fb861a1e9e7867c63a9be15ec2378a1e",
       "services/phone-adb-controller/registered-activity/order-record-access.mjs": "4ad15e3a5bc6f28f24a8c468c83dded80b113ce275584c83d6aef999544316eb",
       "services/phone-adb-controller/registered-activity/outbox-delivery-tools.mjs": "c8e65a6e1862675272ec6ca42264320a3daa050e8f3eab6781a279afb72cab0b",
       "services/phone-adb-controller/registered-activity/outbox-delivery.mjs": "07fdb7656753fadae8007b7f43660ea75c678a872bf61dba496b9cfeac8bbd34",
@@ -5403,21 +5323,20 @@
       "services/phone-adb-controller/registered-activity/visual-self-tab.mjs": "1f32d818bb5a0df5946ec1a78602c8ecb713077e115ad9ee21739306d6a8cafa",
       "services/phone-adb-controller/registered-activity/workflow-activity-check.mjs": "5e44416ab1bc70c78fce4f40356e773c200a745c5f2c3a69c0029c0f4deb0b9d",
       "services/phone-adb-controller/registered-activity/workflow-capabilities.mjs": "db4670ead5fbf59d5f9f4b5aa924ef59af06b3bed97ee546f14e3670d159c9e9",
-      "services/phone-adb-controller/registered-activity/workflow-resources.mjs": "cef68f2da4cfd04951e1aaeb582d90b450af5b9086e620f3a83868069d244071",
-      "services/phone-adb-controller/registered-activity/workflow-verifier.mjs": "59df5c23de3e18fc30b1f9cfa8f73f9c168372326bd58ea9e04c850b32811dde",
+      "services/phone-adb-controller/registered-activity/workflow-resources.mjs": "4a264375def0908e0f753f6c6a502a38c67e96908881c2f3c12404d4f9fec4a1",
       "services/phone-adb-controller/registered-phone-evidence.mjs": "caa71e588a2119c948116f96278040de70566c2532bc2dc519a7f1d4a8c2fad2",
       "services/phone-adb-controller/registered-phone-input.mjs": "9eeb758fbbaa2b3efe241df62c7f1ef27dcab79ca1cb0b51214ce534fa5aa0ce",
       "services/phone-adb-controller/registered-phone-lease.mjs": "6d2e250ad913d03a5d140055e6eb987ec372f5aa825f183ee60a93c31a8c61f7",
       "services/phone-adb-controller/registered-phone-recording.mjs": "f089fdd89ea05b8005d717d72315829fbad776f79d9ea87361d06134b388eede",
       "services/phone-adb-controller/registered-phone-tools.mjs": "9dca457fe2cf398040e33d26b45d79bd0aeea0980dc2283acf311420d8e9f1f5",
       "services/phone-adb-controller/registered-self-tab.py": "c1f12d0ecfea513e46cd6427bbd05eaf70df0b0c8ff4c58571e492cacae5eafd",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "03e67ebd121ddfe0d0184e92696f20c66b3d7d742f4eb93ded10d8f0b82d3d9b",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "b407564b5169d6b0632951f41898c9892a087e3ab459ea9ca7631d76983ad454",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "93db0045e94b0a155c4f2db72d9f5560f0a4d145428406c46306a1aa6bff262e",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "dc4dc13fd94441fa598e21c37a5c6028788890bd5ca04d23d682bc0880b45ce3",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "b763d9e7d728b9727ab68392b978d4c82941d8f071f959ed4651b50233ee3fb9",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "aa4cef94e992cf592537a0a5e127474b8ddaa63cdcd77161063e25d1a24749f8",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "86f64e0378ebfb4652f7101ed8c281e347f692d99b6ee4e2f95a49ff73c95151",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "90551cad9334f72eaf0b4812e7b476346b5c7753e5a38f4216a10955a2177d79",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "417b5b2a0699d49a1cefdaf2fc8f0a8b5a90fa14ca0888505e1e2cdb8905c708",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "5d1b98bd7451f8a60d1e59508db3ff36f727269a130d8ac5fbf3c093fb43f60a",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "a8b130763188d156d2bf2bfa4aa31c1b2abe70a4b2037578773a58d9648960e1",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "574e1a5c28e03e4990fb186bdf5cbc3b42047e786a5ab1e9fdba48e40ac04ab9",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f13687cf661e93df92a59beb0661764e174d43c05b168136627f0921e12f23c3",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "e67e85d828de595b53868a6c5eb0b085b99ac8ed5b7b884d5a6cc5882dcd5372",
       "services/phone-adb-controller/standalone-skill-ipc.mjs": "f17138fad912ef4c56aab0e3e76aecccc4ed86e6e49bfcacbd012ce498ae9cf0"
     }
   }
