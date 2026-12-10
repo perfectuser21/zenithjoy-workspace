@@ -290,7 +290,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-preflight
-        version: 1.4.12
+        version: 1.4.13
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
@@ -483,8 +483,8 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 6.1.10
-    required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "dm_phone_step", "dm_commit_once", "visual_observe"]
+    version: 6.2.0
+    required_host_tools: ["order_read", "order_prepare", "phone_tree", "phone_screenshot", "order_claim", "dm_commit_once", "visual_observe"]
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"properties": {"OutreachOrder": true}, "required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
       report:
@@ -623,18 +623,19 @@ activities:
       - 冻结政策允许目标等级且真实原单收件人资格有效，原UID与HTTPS主页链接一致。领取前由宿主读回同一原评论、原订单及当前冻结政策，可验证历史 provider 原始响应标识或宿主绑定的 Agent scoring 身份与输入、答案摘要。证据缺失、不符或未知时阻断并保留原单。
       - 批准正文、发送账号、目标、公司及原订单/102/103来源与冻结范围完全一致。
       - ordinary公司队列与exact原单模式按各自冻结授权选单，不从exact失败回退旁单；先永久预留，再执行唯一手机发送。
-      - 未知/已prepared/已发动作仅按原幂等状态读回，不能重发；Checker只读取证不授发送权。
+      - 已发或结果未知的原动作只读原订单及首次动作证据，不能重发或重新认领。尚未消费的 prepared 仅能由验证同一原单、额度及当前证据的单次提交服务消费。
+      - 无明确支持原生证据参数的单次提交服务时不点击发送，交出已取得的原单和实际缺口。通用 ADB 只做取证和导航。
     postconditions:
       - probe: out_zero_send_while_paused
         asserts: 暂停/未授权/额度不足阶段零发送；未发送如实标记，不造成功。
       - probe: out_order_scope_verified
         asserts: 实际领取原单与批准公司、目标及102/103来源一致，旁单零领取；发送不超过本轮与每日批准上限。
       - probe: out_delivery_result_verified
-        asserts: 真实发送前后原生证据、当前收件人与发送账号、批准正文及限制提示完整。结果未知不报成功且不重发；出现气泡不宣称对方已送达。
+        asserts: 单次提交携带 send_bounds 和本轮 sender、baseline、draft、recipient、returned 五份原生证据。分别核对发送账号、空草稿、批准正文、收件人稳定身份、回到同会话后的最终草稿和唯一发送键。保留真实发送前后原件及限制提示。结果未知不报成功且不重发；出现气泡不宣称对方已送达。
     execution:
       primary_kind: agent
       location: phone
-      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。
+      via: 主 Agent 加载 Workflow Skill，子 Agent 读取本 Activity Skill 并现场使用 ADB 观察和导航。最终发送只经验证五份原件并消费原单额度的单次提交服务。主 Agent 交接并核对真实持久回执。
     budget:
       max_duration_s: 1500
       heartbeat_s: 60
@@ -715,7 +716,7 @@ activities:
           - Lead.profile_url
         writes:
           - OutreachOrder.message
-        check: 输入框回读 == 审批话术，发送后气泡可见
+        check: 核准正文、同目标会话与五份原件后，由单次提交服务消费同一原单额度。发送后核对新气泡和原订单读回。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
@@ -1049,7 +1050,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-cleanup
-        version: 0.7.9
+        version: 0.7.10
     steps:
       - key: close_app
         name: 关App

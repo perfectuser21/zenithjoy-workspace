@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {parse} from 'yaml';
+import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
+import {freezeRegisteredProfiles} from '../../../scripts/product-map/freeze-registered-profiles.mjs';
 import {createRegisteredProfile, verifyRegisteredProfile, registeredAdapter} from '../registered-activity/profile-definition.mjs';
 
 const prefix = 'services/phone-adb-controller/registered-activity/';
@@ -94,4 +103,56 @@ test('原生主 Agent 发布包只固定 Skill，拒绝夹带旧执行层', () =
   assert.doesNotMatch(JSON.stringify(doc), /adapter\.mjs|checker|host_tools/);
   doc.profile.files[registeredAdapter] = '1'.repeat(64);
   assert.throws(() => verifyRegisteredProfile(doc, options), /NATIVE_SKILL_FILES/);
+});
+
+
+test('正式发行器、固定 Git 包和发布绑定均只包含四条 Workflow Skill 及 Activity Skills', async t => {
+  const workflows = ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach'];
+  const counts = [3, 5, 2, 4];
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const outputRoot = mkdtempSync(join(tmpdir(), 'native-skill-release-'));
+  t.after(() => rmSync(outputRoot, {recursive: true, force: true}));
+  const read = path => readFileSync(join(root, path), 'utf8');
+  const sha = contents => 'sha256:' + createHash('sha256').update(contents).digest('hex');
+  const documents = Object.fromEntries(workflows.map(key => [key, parse(read('product-map/contracts/' + key + '.yaml'))]));
+  const output = await freezeRegisteredProfiles({root, workflows, outputRoot});
+  assert.equal(output.length, workflows.length);
+
+  for (const [index, workflow] of workflows.entries()) {
+    const source = documents[workflow];
+    const ref = source.runtime.profile_ref;
+    const frozen = execFileSync('git', ['--no-replace-objects', '-C', root, 'show', ref.revision + ':' + ref.path]);
+    assert.equal(output[index], ref.path);
+    assert.equal(sha(frozen), ref.digest);
+    assert.deepEqual(readFileSync(join(outputRoot, ref.path)), frozen, workflow);
+
+    const {contract, profile} = JSON.parse(frozen);
+    assert.equal(profile.commander.provider, 'codex');
+    assert.deepEqual(Object.keys(profile.workflow_agent).sort(), ['support_files', 'workflow_skill']);
+    assert.deepEqual(Object.keys(profile).sort(), ['commander', 'files', 'skill_runtime', 'skill_source', 'workflow_agent']);
+    assert.equal(contract.activities.length, counts[index]);
+    assert.equal(Object.keys(profile.skill_runtime.activities).length, counts[index]);
+    for (const activity of contract.activities) {
+      const method = profile.skill_runtime.activities[activity.key];
+      assert.deepEqual(Object.keys(method), ['skill']);
+      assert.match(method.skill, /\/SKILL\.md$/);
+      assert.ok(profile.files[method.skill]);
+      assert.equal(activity.acceptance, undefined);
+      assert.equal(activity.runtime.entry, 'host.mjs');
+    }
+    for (const [path, digest] of Object.entries(profile.files)) {
+      assert.match(path, /^services\/phone-adb-controller\/skills\/.*\.(md|json)$/);
+      assert.equal(sha(readFileSync(join(root, path))), 'sha256:' + digest);
+    }
+
+    const bindings = partitionFoundationBindings({document:source, repoRoot:root, read,
+      resolveActivity: ref => {
+        const [key, activity] = ref.split('.');
+        return documents[key].activities.find(slot => slot.key === activity);
+      }});
+    for (const methods of bindings.values()) {
+      assert.equal(methods.length, 1);
+      assert.equal(methods[0].kind, 'skill');
+    }
+  }
 });

@@ -4,8 +4,9 @@ import {readFileSync,writeFileSync,mkdtempSync,rmSync,mkdirSync,realpathSync} fr
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {spawnSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import YAML from 'yaml';
+import {fileURLToPath} from 'node:url';
 
 const root=new URL('../../../',import.meta.url);
 const source=relative=>readFileSync(new URL(relative,root));
@@ -16,15 +17,14 @@ const {profile,contract:frozen}=JSON.parse(profileBytes);
 const binding=profile.skill_runtime.activities.collection;
 const methodBytes=source(binding.skill);
 const skill=methodBytes.toString();
-const collection=frozen.activities.find(a=>a.key==='collection').acceptance.document;
+const collection=contract.activities.find(a=>a.key==='collection');
 const policy=collection.postconditions.find(p=>p.probe==='coll_video_binding_consistent').asserts;
 
 test('正式采集绑定本轮已验收的资格移交，为当前视频保留原位置和摘要',()=>{
  assert.equal('sha256:'+digest(profileBytes),contract.runtime.profile_ref.digest);
  assert.equal(digest(methodBytes),profile.files[binding.skill]);
- assert.deepEqual(collection.preconditions,contract.activities.find(a=>a.key==='collection').preconditions);
- assert.ok(binding.handoff_keys.includes('Video'));
- assert.ok(binding.evidence_kinds.includes('run.progress'));
+ assert.deepEqual(Object.keys(binding),['skill']);
+ assert.equal(frozen.activities.find(a=>a.key==='collection').acceptance, undefined);
  assert.match(collection.inputs.find(input=>input.type==='Video').source,/独立验收.*video_id.*judgment_status/);
  assert.match(policy,/原路径.*SHA-256.*已验收/);
  assert.match(policy,/不得复制、改名/);
@@ -48,12 +48,14 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(skill,/树无法唯一确认时.*当前 PNG.*search_value.*粘贴结果截图动作名,同图视觉观察动作名/);
  assert.match(skill,/用新截图再次核相同完整账号、昵称和个人主页.*同一条评论.*核正文/);
  assert.match(skill,/profile、panel、returned、reopened 四个对象/);
- assert.ok(binding.capability_kinds.includes('record_insert'));
- assert.ok(!binding.capability_kinds.includes('comment_commit'));
- assert.ok(binding.capability_kinds.includes('phone_open_pasted_profile'));
+ assert.ok(collection.required_host_tools.includes('record_insert'));
+ assert.ok(!collection.required_host_tools.includes('comment_commit'));
 });
 
-test('正式注册入口把已验收的 Video 移交给采集 Skill，未声明的调用方原件不能注入',async t=>{
+test('旧注册入口恢复时仍把已验收 Video 交给采集 Skill，拒绝注入伪造原件',async t=>{
+ const revision='b2bcc5971100644a1524a5c909453097fbf280cc', repo=fileURLToPath(root);
+ const legacy=JSON.parse(execFileSync('git',['-C',repo,'show',revision+':'+contract.runtime.profile_ref.path]));
+ const {profile,contract:frozen}=legacy;
  const runId=randomUUID(),temp=realpathSync(mkdtempSync(join(tmpdir(),'collection-entry-')));
  t.after(()=>rmSync(temp,{recursive:true,force:true}));
  const cwd=join(temp,runId,'bundle'),kernel=join(temp,'kernel','scripts','commander-workflow');

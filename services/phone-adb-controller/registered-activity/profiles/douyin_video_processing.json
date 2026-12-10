@@ -101,11 +101,11 @@
         "failure": {
           "empty_ok": [
             "本批无 pending 视频",
-            "本轮已认领目标逐一具备真实持久读回和原始证据，全部按冻结政策判为 rejected 时，保留逐项真实结果。核对 qualification/end 交付条件全部满足后，以 empty 交付并保留 Video 证据，进入 cleanup；有 matched 则正常推进，存在 unknown 或其它未决项不能判 empty。"
+            "本轮已认领目标逐一具备真实持久读回和原始证据，全部按冻结政策判为 rejected 时，保留逐项真实结果。Checker 在 qualification/end 全部条款通过后必须以 empty 交付并保留 Video 证据，进入 cleanup；有 matched 则正常推进，存在 unknown 或其它未决项不能判 empty。"
           ],
           "retryable": [
             "录音或转写证据不完整时保留真实回执与 pending，仅沿原动作恢复可确认的步骤。",
-            "提交材料不符合契约时，按缺失的交付证据补交；提交结果不明时按原动作读回并保留 pending。"
+            "提交材料不符合契约时按 Checker 原因补交；提交结果不明时按原动作读回并保留 pending。"
           ],
           "needs_human": {
             "cases": [
@@ -232,7 +232,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "1e156fc729fa8c0411d63f99d5148bddc5460685"
+      "revision": "1877a7b8a4201fcd551c40d79dfd20f67a4fb2c8"
     },
     "skill_runtime": {
       "activities": {
@@ -254,13 +254,13 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "90551cad9334f72eaf0b4812e7b476346b5c7753e5a38f4216a10955a2177d79",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "417b5b2a0699d49a1cefdaf2fc8f0a8b5a90fa14ca0888505e1e2cdb8905c708",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "5d1b98bd7451f8a60d1e59508db3ff36f727269a130d8ac5fbf3c093fb43f60a",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "a8b130763188d156d2bf2bfa4aa31c1b2abe70a4b2037578773a58d9648960e1",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "574e1a5c28e03e4990fb186bdf5cbc3b42047e786a5ab1e9fdba48e40ac04ab9",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f13687cf661e93df92a59beb0661764e174d43c05b168136627f0921e12f23c3",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "e67e85d828de595b53868a6c5eb0b085b99ac8ed5b7b884d5a6cc5882dcd5372",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "8f8d26157b07e10e6ab4c88889a80347bf7b622475221c97bf020acb383f11d5",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "9b443a251ac3e545f262ed2e6d67b2fd361e5f71be0eee939d58dc91cbba6bc2",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "b0c5bff512f47cf68011126a1cec720530e600ea94631b5c58bb7c4a82054a7b",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "e0d6feb158646ed529326cb3550029b4eafc32ca60071e8a4913cefa51bb6c35",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "3c4da9dfdc19b4006321ba096663bd3aab7501fd5730f461c46a1240b77bcd77",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "bc3c3218d34097324a1bd7f4709a6b6a9cf619d071f093017e8a4bd97968f838",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "d7dbf339bb78bd33f91a85214ac318feb9b84c6a07e291199ca76fc8f9a2c936",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/references/sdk31-capture.md": "12aea23db4edcce7e42cf683be4980eefd927ae73cacd0867b87a24b3a99dc6e"
     }
   }

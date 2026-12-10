@@ -608,7 +608,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-preflight
-        version: 0.12.10
+        version: 0.12.11
     steps:
       - key: acquire_device_lock
         name: 拿设备锁
@@ -971,7 +971,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-dedup
-        version: 0.8.25
+        version: 0.8.26
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
@@ -1369,10 +1369,10 @@ activities:
     failure:
       empty_ok:
         - 本批无 pending 视频
-        - 本轮已认领目标逐一具备真实持久读回和原始证据，全部按冻结政策判为 rejected 时，保留逐项真实结果。核对 qualification/end 交付条件全部满足后，以 empty 交付并保留 Video 证据，进入 cleanup；有 matched 则正常推进，存在 unknown 或其它未决项不能判 empty。
+        - 本轮已认领目标逐一具备真实持久读回和原始证据，全部按冻结政策判为 rejected 时，保留逐项真实结果。Checker 在 qualification/end 全部条款通过后必须以 empty 交付并保留 Video 证据，进入 cleanup；有 matched 则正常推进，存在 unknown 或其它未决项不能判 empty。
       retryable:
         - 录音或转写证据不完整时保留真实回执与 pending，仅沿原动作恢复可确认的步骤。
-        - 提交材料不符合契约时，按缺失的交付证据补交；提交结果不明时按原动作读回并保留 pending。
+        - 提交材料不符合契约时按 Checker 原因补交；提交结果不明时按原动作读回并保留 pending。
       needs_human:
         cases:
           - 本次录音转写、契约材料或提交回执经允许的恢复仍无法确认。
@@ -1504,7 +1504,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-qualification
-        version: 0.9.19
+        version: 0.9.20
   - key: collection
     name: 采集评论
     promise: 从合格视频采集并持久化身份可验证的评论，更新视频处理状态
@@ -1741,7 +1741,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-collection
-        version: 0.10.22
+        version: 0.10.23
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
@@ -2050,7 +2050,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-cleanup
-        version: 0.11.15
+        version: 0.11.16
     steps:
       - key: close_app
         name: 关App

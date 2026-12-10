@@ -28,7 +28,7 @@ export async function localDependencies(root, entry) {
   return Object.keys(graph.metafile.inputs).map(src);
 }
 
-export async function freezeRegisteredProfiles({root, workflows}) {
+export async function freezeRegisteredProfiles({root, workflows, outputRoot = root}) {
   root = realpathSync(root);
   const read = file => readFileSync(path.join(root, src(file)));
   const lock = JSON.parse(read('.skills-source.json'));
@@ -87,8 +87,8 @@ export async function freezeRegisteredProfiles({root, workflows}) {
     outputs.push({file, bytes: JSON.stringify(profile, null, 2) + '\n'});
   }
   for (const {file, bytes} of outputs) {
-    mkdirSync(path.join(root, path.dirname(file)), {recursive: true});
-    writeFileSync(path.join(root, file), bytes);
+    mkdirSync(path.join(outputRoot, path.dirname(file)), {recursive: true});
+    writeFileSync(path.join(outputRoot, file), bytes);
   }
   return outputs.map(output => output.file);
 }
