@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { verifyQualificationDeviceBinding } from './qualification-artifacts.mjs';
 import { reviewQualificationVisualOriginals } from './standalone-qualification-preparation.mjs';
 import { qualificationBudget } from './registered-activity/qualification-budget.mjs';
+import { readHiddenClockCycle } from './native-playback-rail.mjs';
 import { validatePlaybackCycle } from './registered-activity/video-coverage.mjs';
 import { transcribeRecording } from './registered-activity/asr-source.mjs';
 import { parseCompatibleTranscript } from './asr-protocol.mjs';
@@ -55,7 +56,7 @@ function validateReferences(root,node) {
 }
 
 async function clocks(root,coverage,visual) {
-  const frames=[];
+  const frames=[],clockReadings=[];
   for(const panel of coverage.panels) {
     need(['A','B','C','D','E'].includes(panel.label));
     const file=path.resolve(root,panel.frame),png=bytes(root,file,3*1024*1024);
@@ -63,12 +64,13 @@ async function clocks(root,coverage,visual) {
     const {stdout}=await execute('/usr/bin/swift',[ocr,file],{timeout:12000,maxBuffer:1024*1024});
     const rows=JSON.parse(stdout).filter(r=>r.confidence>=.6).map(r=>r.text);
     const times=rows.flatMap(t=>[...t.matchAll(/\b(\d{1,3}:[0-5]\d)\s*[/／]\s*(\d{1,3}:[0-5]\d)\b/g)]);
-    need(times.length===1,'QUALIFICATION_NATIVE_CLOCK_UNREADABLE');
+    need(times.length<=1,'QUALIFICATION_NATIVE_CLOCK_AMBIGUOUS');
+    clockReadings.push(times);
     const observation=visual.frames.find(f=>f.label===panel.label);
-    frames.push({label:panel.label,pts_seconds:panel.pts_seconds,playback_elapsed:times[0][1],playback_total:times[0][2],
+    frames.push({label:panel.label,pts_seconds:panel.pts_seconds,playback_elapsed:times[0]?.[1]??null,playback_total:times[0]?.[2]??null,
       frame_observation:observation?.text??null,playback_state:null,frame_sha256:panel.sha256});
   }
-  return frames;
+  return {frames,clockReadings};
 }
 export async function importOriginals({owner,ctx,frozen,video,accounts}) {
   const root=originalsDirectory(owner), manifestFile=path.join(root,'native','qualification-proof.json');
@@ -100,8 +102,10 @@ export async function importOriginals({owner,ctx,frozen,video,accounts}) {
   need(sha(entry.source)==='c9856cba758087d07bdc449544c3b74c76609a20757c58c13387d6eb0e9766b6');
   const {visual}=await reviewQualificationVisualOriginals({readFrozenFile:()=>archive,runDirectory:root,runIdentity,spec,manifest,evidence,
     videoId:video,audio:spec.wav.path,recording});
-  const frames=await clocks(root,JSON.parse(bytes(root,spec.coverage_json.path,512*1024)),visual);
-  const duration=validatePlaybackCycle(frames,budget.duration);
+  const coverage=JSON.parse(bytes(root,spec.coverage_json.path,512*1024));
+  const {frames,clockReadings}=await clocks(root,coverage,visual);
+  const duration=clockReadings.every(t=>t.length===1)?validatePlaybackCycle(frames,budget.duration):
+    await readHiddenClockCycle({spec,panels:coverage.panels,root,anchor:spec.duration_anchor,times:clockReadings,frozenDuration:budget.duration});
   need(recording.audio_seconds>=duration && spec.required_seconds<=duration,'QUALIFICATION_FULL_CYCLE_INVALID');
   return {root,audioFile:spec.wav.path,audio_sha256:spec.wav.sha256,manifest_sha256:sha(raw),duration_seconds:recording.audio_seconds,
     video_id:video,run_id:owner.run_id,source_duration_seconds:duration,coverage:frames,visual_sha256:visual.sha256};
