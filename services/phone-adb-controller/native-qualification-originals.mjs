@@ -97,7 +97,7 @@ export async function importOriginals({owner,ctx,frozen,video,accounts}) {
   need(manifest.schema==='activity-evidence/v1' && Object.entries(runIdentity).every(([k,v])=>manifest.identity?.[k]===v));
   const evidence=manifest.qualification_evidence,spec=evidence?.[video],budget=qualificationBudget({scope:frozen.scope},video);
   need(spec && spec.expected_run===owner.run_id && spec.video_id===video && !spec.asr && spec.required_seconds>0 &&
-    [owner.run_id,'registered-'+owner.run_id].includes(spec.local_owner) && spec.capture_schema==='native-scrcpy/v1' && spec.recording && spec.coverage_json && spec.wav);
+    [owner.run_id,'registered-'+owner.run_id].includes(spec.local_owner) && spec.capture_schema==='native-scrcpy/v1' && spec.recording && spec.coverage_json && spec.coverage_image && spec.wav);
   validateReferences(root,evidence);
   const coverage=JSON.parse(bytes(root,spec.coverage_json.path,512*1024));
   const {recording,visual}=await directOriginals({spec,ctx,owner,accounts,video,coverage,root,budget});
@@ -114,9 +114,8 @@ async function directOriginals({spec,ctx,owner,accounts,video,coverage,root,budg
   const route=captureSource(ctx);
   need(typeof spec.evidence_id==='string' && spec.evidence_id.startsWith(owner.run_id+'-') &&
     spec.client_sha256===route.sha256 && spec.server_sha256===route.server_sha256,'QUALIFICATION_CAPTURE_RUNTIME_CHANGED');
-  verifyQualificationDeviceBinding({context:ctx,spec,videoId:video,originRun:owner.run_id,platformAccounts:accounts},
-    {ZJ_ADB_HOST_CONFIG:ctx.adb_host_config,DOUYIN_PHONE_REGISTRY:ctx.phone_registry});
   const names=['activity','window','audio','serial','sdk','uid'];
+  let recordedSerial;
   for(const phase of ['before','after']){
     const assets=spec.observations?.[phase];
     const sample=Object.fromEntries(names.map(name=>{
@@ -125,7 +124,11 @@ async function directOriginals({spec,ctx,owner,accounts,video,coverage,root,budg
       return [name,bytes(root,ref.path,8*1024*1024).toString('utf8')];
     }));
     verifyPlaybackObservation(sample,video,ctx.serial);
+    recordedSerial=sample.serial.trim();
   }
+  // 录音前后实际抓取的物理串号已一致；读回阶段无需重新操作手机。
+  verifyQualificationDeviceBinding({context:ctx,spec,videoId:video,originRun:owner.run_id,platformAccounts:accounts},
+    {ZJ_ADB_HOST_CONFIG:ctx.adb_host_config,DOUYIN_PHONE_REGISTRY:ctx.phone_registry},()=>recordedSerial);
   const seconds=await verifyDirectMedia(spec.recording.path,spec.wav.path,spec.required_seconds);
   need(seconds<=Math.min(budget.captureMax,budget.asrMax) && coverage.recording?.sha256===spec.recording.sha256 &&
     coverage.sheet_sha256===spec.coverage_image?.sha256,'QUALIFICATION_RECORDING_INVALID');
