@@ -202,7 +202,16 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
   assert.deepEqual(runHandoff.fields,['run_tag','profile','serial']);
   const {profile}=frozenWorkflow(ctx.contracts[key]);
   const skill=readFileSync(profile.skill_runtime.activities.preflight.skill,'utf8');
-  declares(skill,[/同一 Run 的 `run_tag\/profile\/serial`/,/`brain.task` 核原派单及租户/,
+  if(key==='douyin_video_processing'){
+   declares(skill,[/Worker 生成的 `workflow-run-input.json`/,/managed-device-assignment\/v1/,
+    /主 Agent 按原单读回本轮 Brain Task/,/handoff\.local_acquire/,/handoff\.central_acquire/,
+    /uiautomator dump/,/screencap -p/,/input tap/]);
+   assert.doesNotMatch(skill,/phone_preflight|host_receipt_dir/);
+   const cleanupMethod=readFileSync(profile.skill_runtime.activities.cleanup.skill,'utf8');
+   const native=cleanupMethod.split('## 原生收尾')[1]?.split('## 已注册旧版')[0];
+   assert.ok(native);
+   declares(native,[/取得的本地锁/,/lock-release-exact/,/expected_lease_version/,/在途或结果未知/,/确证本轮未曾占用/]);
+  }else declares(skill,[/同一 Run 的 `run_tag\/profile\/serial`/,/`brain.task` 核原派单及租户/,
    /`run.identity` 核 task\/run、截止与清理截止/,/`phone_lease` 核 local_ownership、central_ownership/,
    /终态宿主回执.*host_receipt_dir/,/主 Agent 交接时.*\/response\/output\/result/]);
   assert.match(closeReceipt.destination,/收尾\s*Activity\s*(?:状态|的执行结果)/);
