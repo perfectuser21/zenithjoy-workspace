@@ -97,6 +97,44 @@ test('101 原生取证在隔离 PG 入库、同单重试、独立读回',async t
   assert.equal((await pool.query('SELECT keyword FROM zenithjoy.leadgen_videos WHERE video_id=$1',[vid])).rows[0].keyword,'历史词');
   assert.deepEqual(await readDiscovery(pool,ctx,f2,next),repeated);
   await assert.rejects(readDiscovery(pool,ctx,frozen,owner),/COUNT/);
+  const many={...owner,task_id:randomUUID(),run_id:randomUUID()};
+  const multi=await performDiscovery(pool,ctx,f2,many,{operation:'discovery_context',input:{}});
+  const save=(name,contents)=>{
+    writeFileSync(path.join(multi.original_directory,name),contents,{mode:0o600});
+    return {name,sha256:createHash('sha256').update(contents).digest('hex')};
+  };
+  const ids=['7000000000000000002','7000000000000000003'];
+  const multiInput={...input,first_screen:save('grid.xml',grid),titles:titles.slice(0,2),attempts:[]};
+  for(const [i,id] of ids.entries()) {
+    const url='https://www.douyin.com/video/'+id;
+    multiInput.attempts.push({title:titles[i],url,likes_raw:'32',comment_total_raw:'14',detail:save('detail'+i+'.png',png),share:save('url'+i+'.xml',page([{text:url}]))});
+  }
+  const xreq={operation:'discover',input:multiInput};
+  await pool.query("INSERT INTO zenithjoy.leadgen_videos(line_key,video_id,video_url,title,keyword,harvest_batch,process_status) VALUES($1,$2,$3,$4,$5,$6,$7)",[ctx.line,ids[1],multiInput.attempts[1].url,titles[1],'原词',historic,'处理中:'+historic]);
+  const missingRights={...ctx,account:'非授权账号'};
+  await assert.rejects(performDiscovery(pool,missingRights,f2,many,xreq));
+  const facts=()=>pool.query('SELECT video_id,xmin::text AS revision,harvest_batch FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND video_id=ANY($2) ORDER BY video_id',[ctx.line,ids]);
+  assert.equal((await facts()).rowCount,1);
+  const runMany=()=>performDiscovery(pool,ctx,f2,many,xreq);
+  let partial;
+  try { partial=await runMany(); }
+  finally { assert.equal((await facts()).rows[0].video_id,ids[0],'第二条忙时首条已经独立提交'); }
+  assert.equal(partial.verified,false);
+  assert.deepEqual(partial.videos.map(v=>v.video_id),ids.slice(0,1));
+  assert.deepEqual(partial.pending_video_ids,ids.slice(1));
+  assert.equal(partial.blocked_video_id,ids[1]);
+  const beforeRetry=(await facts()).rows;
+  assert.equal(beforeRetry[0].harvest_batch,many.run_id);
+  assert.equal(beforeRetry[1].harvest_batch,historic);
+  await assert.rejects(readDiscovery(pool,ctx,f2,many),/COUNT/);
+  const partialRead=await performDiscovery(pool,ctx,f2,many,{operation:'discover_readback',input:{}});
+  assert.equal(partialRead.verified,false);assert.deepEqual(partialRead.videos,partial.videos);
+  await pool.query("UPDATE zenithjoy.leadgen_videos SET process_status='待判定' WHERE line_key=$1 AND video_id=$2",[ctx.line,ids[1]]);
+  const complete=await runMany();
+  assert.equal(complete.verified,true);
+  assert.deepEqual(complete.videos.map(v=>v.video_id),ids);
+  assert.deepEqual(await readDiscovery(pool,ctx,f2,many),complete);
+  assert.equal((await facts()).rows[0].revision,beforeRetry[0].revision,'同单重试不重复更新首条');
   utimesSync(path.join(root,'grid.xml'),1,1);
   await assert.rejects(call(),/STALE/);
 });

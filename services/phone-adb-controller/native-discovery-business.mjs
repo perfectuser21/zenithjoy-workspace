@@ -21,10 +21,15 @@ function closeoutRows(client,ctx,owner) {
     encode(sha256(convert_to(discovery_metrics::text,'UTF8')),'hex') AS pg_jsonb_sha256
     FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND discovery_metrics->>'run'=$2 ORDER BY video_id LIMIT 101`,[ctx.line,owner.run_id]);
 }
-async function readBatch(client,ctx,frozen,owner) {
+async function checkAccount(client,ctx,owner) {
   const run=owner.run_id;
   const account=await company.readCollectionAccountBinding(client,{lineKey:ctx.line,run,sourceRun:null});
   need(account.company_id===ctx.company_id&&account.tenant_id===ctx.tenant_id&&account.version===ctx.verification.policy_version&&account.profile===ctx.profile&&account.device_serial===ctx.serial&&account.douyin_id===ctx.account,'DISCOVERY_ACCOUNT');
+}
+
+async function readBatch(client,ctx,frozen,owner,allowPartial) {
+  const run=owner.run_id;
+  await checkAccount(client,ctx,owner);
   const {rows:[record]}=await client.query('SELECT task_inputs FROM zenithjoy.company_config_runs WHERE company_id=$1 AND tenant_id=$2 AND run_id=$3',[ctx.company_id,ctx.tenant_id,run]);
   const batch=record?.task_inputs?.discovery;
   need(batch&&batch.task===owner.task_id&&batch.machine===owner.machine_id&&isDeepStrictEqual(batch.business,frozen.business),'DISCOVERY_BATCH');
@@ -33,7 +38,8 @@ async function readBatch(client,ctx,frozen,owner) {
   const retained=new Map();
   for(const e of batch.entries)if(!retained.has(e.id))retained.set(e.id,e);
   const {rows}=await closeoutRows(client,ctx,owner);
-  need(rows.length===retained.size&&rows.length>0,'DISCOVERY_COUNT');
+  const verified=rows.length===retained.size&&rows.length>0;
+  need(allowPartial||verified,'DISCOVERY_COUNT');
   const videos=[];
   for(const row of rows){
     const e=retained.get(row.video_id),m=row.discovery_metrics,b=m?.company_binding;
@@ -51,18 +57,23 @@ async function readBatch(client,ctx,frozen,owner) {
       }
     });
   }
-  return {task_id:owner.task_id,run_id:run,verified:true,first_screen_sha256:batch.first,attempt_count:batch.entries.length,all_results_scanned:false,videos};
+  const observed=new Set(videos.map(video=>video.video_id));
+  return {task_id:owner.task_id,run_id:run,verified,
+    ...(!verified?{pending_video_ids:[...retained.keys()].filter(id=>!observed.has(id))}:{}),first_screen_sha256:batch.first,attempt_count:batch.entries.length,all_results_scanned:false,videos};
 }
-export async function readDiscovery(pool,ctx,frozen,owner) {
+async function readReceipt(pool,ctx,frozen,owner,allowPartial) {
   scope(ctx,frozen,owner);
   const client=await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     await checkCompany(client,ctx);
-    const result=await readBatch(client,ctx,frozen,owner);
+    const result=await readBatch(client,ctx,frozen,owner,allowPartial);
     await client.query('COMMIT');
     return result;
   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+}
+export function readDiscovery(pool,ctx,frozen,owner) {
+  return readReceipt(pool,ctx,frozen,owner,false);
 }
 function freezeOnConnection(client,input) {
   const bound={connect:async()=>({query:(sql,args)=>client.query(({BEGIN:'SAVEPOINT discovery_config',COMMIT:'RELEASE SAVEPOINT discovery_config',ROLLBACK:'ROLLBACK TO SAVEPOINT discovery_config'})[sql]||sql,args),release(){}})};
@@ -76,7 +87,7 @@ export async function performDiscovery(pool,ctx,frozen,owner,request,{revalidate
     await revalidate();
     return {original_directory:discoveryDirectory(ctx,owner,true),business:frozen.business};
   }
-  if(request.operation==='discover_readback'){exact(request.input,[]);return readDiscovery(pool,ctx,frozen,owner);}
+  if(request.operation==='discover_readback'){exact(request.input,[]);return readReceipt(pool,ctx,frozen,owner,true);}
   need(request.operation==='discover'&&Date.now()<frozen.deadline,'DISCOVERY_OPERATION');
   const sample=await discoveryOriginals(ctx,frozen,owner,request.input);
   const run=owner.run_id;
@@ -89,27 +100,51 @@ export async function performDiscovery(pool,ctx,frozen,owner,request,{revalidate
     await checkCompany(client,ctx);
     const snapshot=await freezeOnConnection(client,{lineHint:ctx.line,runId:run,step:'101',sourceRun:null,taskInputs:{device_binding:{profile:ctx.profile,device_serial:ctx.serial},discovery:batch}});
     need(keywords.selectCompanyKeywords(snapshot,12).includes(frozen.business.keyword),'DISCOVERY_KEYWORD');
+    await checkAccount(client,ctx,owner);
     await revalidate();
-    const written=new Set();
-    for(const {video} of sample.rows){
-      if(written.has(video.videoId))continue;
-      written.add(video.videoId);
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[ctx.line+'/discovery/'+video.videoId]);
-      const previous=(await client.query('SELECT process_status FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND video_id=$2 FOR UPDATE',[ctx.line,video.videoId])).rows[0];
-      need(!previous?.process_status?.startsWith('处理中:'),'VIDEO_BUSY');
-      const options={sourceCommit:ctx.source_commit,execution:{run,run_id:run,line:ctx.line,profile:ctx.profile}};
-      if(video.metrics.version===2)options.validateRegisteredObservation=(m,s)=>{
-        need(m===video.metrics&&Object.entries(s).every(([k,v])=>m[k]===v),'VISUAL_METRICS_SCOPE');
-        return m;
-      };
-      const args={line:ctx.line,run,video,include_handoff:true};
-      await discovery.discoverMetricsRequest(client,{...args,op:'discover'},options);
-      const stored=await discovery.discoverMetricsRequest(client,{...args,op:'discover_readback'},options);
-      need(stored?.metrics_verified,'DISCOVERY_METRICS_CHANGED');
+    need(Date.now()<frozen.deadline,'DISCOVERY_DEADLINE');
+    await client.query('COMMIT');
+  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  const visited=new Set();
+  for(const {video} of sample.rows){
+    if(visited.has(video.videoId))continue;
+    visited.add(video.videoId);
+    const accepted=await writeVideo(pool,ctx,frozen,owner,video,revalidate);
+    if(!accepted){
+      const partial=await readReceipt(pool,ctx,frozen,owner,true);
+      return partial.verified?partial:{...partial,blocked_video_id:video.videoId,reason:'VIDEO_BUSY'};
     }
-    const result=await readBatch(client,ctx,frozen,owner);
+  }
+  return readDiscovery(pool,ctx,frozen,owner);
+}
+
+async function writeVideo(pool,ctx,frozen,owner,video,revalidate) {
+  const client=await pool.connect(),run=owner.run_id;
+  try{
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[ctx.line+'/discovery/'+video.videoId]);
+    await checkCompany(client,ctx);
+    await checkAccount(client,ctx,owner);
+    await revalidate();need(Date.now()<frozen.deadline,'DISCOVERY_DEADLINE');
+    const prior=(await client.query("SELECT process_status,discovery_metrics->>'run' AS observed_run FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND video_id=$2 FOR UPDATE",[ctx.line,video.videoId])).rows[0];
+    const alreadyWritten=prior?.observed_run===run;
+    if(!alreadyWritten&&prior?.process_status?.startsWith('处理中:')){
+      await client.query('ROLLBACK');
+      return false;
+    }
+    const options={sourceCommit:ctx.source_commit,execution:{run,run_id:run,line:ctx.line,profile:ctx.profile}};
+    if(video.metrics.version===2)options.validateRegisteredObservation=(m,s)=>{
+      need(m===video.metrics&&Object.entries(s).every(([k,v])=>m[k]===v),'VISUAL_METRICS_SCOPE');
+      return m;
+    };
+    const args={line:ctx.line,run,video,include_handoff:true};
+    if(!alreadyWritten)await discovery.discoverMetricsRequest(client,{...args,op:'discover'},options);
+    const stored=await discovery.discoverMetricsRequest(client,{...args,op:'discover_readback'},options);
+    const row=stored?.handoff;
+    need(stored?.metrics_verified&&row?.title===video.title&&row.video_url===video.videoUrl,'DISCOVERY_METRICS_CHANGED');
+    need(row.harvest_batch===run?row.keyword===frozen.business.keyword:prior?.process_status==='评论已采','DISCOVERY_ROW_OWNER');
     await revalidate();need(Date.now()<frozen.deadline,'DISCOVERY_DEADLINE');
     await client.query('COMMIT');
-    return result;
+    return true;
   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 }
