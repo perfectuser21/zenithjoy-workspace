@@ -169,7 +169,8 @@ test('原生录音直接交付 scrcpy，ADB 服务与设备地址分别绑定', 
   assert.equal(capture.env.SCRCPY_SERVER_PATH,proof.server_path);
   assert.equal(capture.env.DYLD_LIBRARY_PATH,proof.library_directory);
   assert.deepEqual(Object.keys(capture.env).sort(),['ADB','ADB_SERVER_SOCKET','DYLD_LIBRARY_PATH','SCRCPY_SERVER_PATH']);
-  assert.equal(capture.args.includes('--require-audio'),true);
+  assert.deepEqual(capture.args.slice(2),['--force-adb-forward','--no-window','--no-playback',
+    '--video-bit-rate=1M','--max-fps=12','--audio-source=playback','--audio-dup','--require-audio']);
   assert.throws(()=>captureSource({...ctx,adb_host_config_sha256:'0'.repeat(64)},()=>proof));
  }finally{f.cleanup();}
 });

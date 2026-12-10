@@ -50,7 +50,7 @@ export function captureSource(ctx,verifyRuntime=installedRecorder) {
   need(typeof ctx.adb_serial==='string' && /^[A-Za-z0-9_.:-]+$/.test(ctx.adb_serial),'QUALIFICATION_ADB_BINDING_MISMATCH');
   return {schema:'native-scrcpy/v1',command:runtime.client_path,sha256:runtime.client_sha256,
     server_sha256:runtime.server_sha256,args:['-s',ctx.adb_serial,'--force-adb-forward','--no-window','--no-playback',
-      '--audio-source=playback','--audio-dup','--require-audio'],
+      '--video-bit-rate=1M','--max-fps=12','--audio-source=playback','--audio-dup','--require-audio'],
     env:{ADB:policy.adb_realpath,ADB_SERVER_SOCKET:policy.endpoint,SCRCPY_SERVER_PATH:runtime.server_path,DYLD_LIBRARY_PATH:runtime.library_directory},
     import_manifest:'native/qualification-proof.json'};
 }
