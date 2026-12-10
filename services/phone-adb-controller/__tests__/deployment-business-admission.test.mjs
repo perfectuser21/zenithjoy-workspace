@@ -173,6 +173,28 @@ test('固定Workflow索引验收逐Activity正文及支持文件，不把目录�
   if(n!==104){const raw=read(`services/phone-adb-controller/skills/douyin-leadgen-${n}/SKILL.md`).toString().match(/^## 工作流之间的异步交接\n([\s\S]*?)(?=^## )/m)[1];assert.deepEqual(d.checks.filter(c=>c.section==='Workflow/工作流之间的异步交接').map(c=>c.text),raw.trim().split(/\n\s*\n/).map(s=>s.trim()),'异步放行原文逐段完整保留');}
  }
 });
+test('无宿主标题的原生方法与并列旧版收尾都保留发布验收段落',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
+ const key='douyin_video_processing';
+ const read=path=>readFileSync(new URL('../../../'+path,import.meta.url));
+ const d=skillAcceptanceDefinition(key,read);
+ const checks=(activity,heading)=>d.checks.filter(c=>c.section===key+'.'+activity+'/'+heading).map(c=>c.text);
+ const preflight=d.skill.activities.find(a=>a.activity_ref===key+'.preflight').path;
+ const cleanup=d.skill.activities.find(a=>a.activity_ref===key+'.cleanup').path;
+ assert.ok(checks('preflight','操作').some(text=>text.includes('取得共享设备使用权')));
+ assert.ok(checks('preflight','现场执行').some(text=>text.includes('uiautomator')&&text.includes('screencap')));
+ assert.ok(checks('cleanup','原生收尾').some(text=>text.includes('lock-release-exact')&&text.includes('expected_lease_version')));
+ assert.ok(checks('cleanup','已注册旧版').some(text=>text.includes('冻结的工具清单')));
+ for(const [path,from,to] of [
+   [preflight,'<!-- agent-recovery-policy -->','<!-- unknown-recovery-policy -->'],
+   [preflight,'"max_additional_turns":1','"max_additional_turns":99'],
+   [preflight,'### 取得共享设备使用权','#### 结构未知'],
+   [cleanup,'## 已注册旧版','## 原生收尾'],
+   [cleanup,'## 原生收尾','## 未知收尾'],
+ ])assert.throws(()=>skillAcceptanceDefinition(key,p=>p===path?Buffer.from(read(p).toString().replace(from,to)):read(p)),/未知|规范段落/);
+});
+
 test('Workflow索引和Activity未知标题、错版本或缺文件均拒绝，真实方法变更改变验收摘要',async()=>{
  const {readFileSync}=await import('node:fs');const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
  const key='douyin_comment_scoring',base='services/phone-adb-controller/skills/',method=base+'douyin-leadgen-activity-103-scoring/SKILL.md';
@@ -228,15 +250,21 @@ test('判重来源分支标题新旧恰一且正文完整进入验收，双标�
  assert.throws(()=>check(raw.replace(source,'\n')),/规范段落为空/);
 });
 
-test('通用Checker方法的新合同与能力声明完整提取；未知、重复、空段拒绝，旧结构仍可读',async()=>{
+test('有宿主声明的方法逐段提取合同；未知、重复、空段拒绝，旧结构仍可读',async()=>{
  const {readFileSync}=await import('node:fs');const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
  const read=path=>readFileSync(new URL('../../../'+path,import.meta.url));
  for(const [key,n]of Object.entries({douyin_video_discovery:101,douyin_video_processing:102,douyin_comment_scoring:103,douyin_lead_outreach:104})){
   const result=skillAcceptanceDefinition(key,read),index=`services/phone-adb-controller/skills/douyin-leadgen-${n}/SKILL.md`;
   for(const path of [index,...result.skill.activities.map(a=>a.path)]){
    const original=read(path).toString(),section='合同、执行提案与独立验收';
-   assert.ok(result.checks.some(c=>c.section.endsWith('/'+section)&&c.text.includes('Contract')));
-   assert.ok(result.checks.some(c=>c.section.endsWith('/宿主恢复能力声明')));
+   if(!original.includes('## '+section+'\n')){
+    assert.ok(original.includes('<!-- agent-recovery-policy -->'));
+    assert.ok(!original.includes('## 宿主恢复能力声明'));
+    continue;
+   }
+   const prefix=path===index?'Workflow':result.skill.activities.find(a=>a.path===path).activity_ref;
+   assert.ok(result.checks.some(c=>c.section===prefix+'/'+section&&c.text.includes('Contract')));
+   assert.ok(result.checks.some(c=>c.section===prefix+'/宿主恢复能力声明'));
    for(const replacement of ['## 未知合同声明\n','## '+section+'\n\n重复。\n\n## '+section+'\n']){
     assert.throws(()=>skillAcceptanceDefinition(key,p=>p===path?Buffer.from(original.replace('## '+section+'\n',replacement)):read(p)),/未知或重复/);
    }

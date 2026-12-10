@@ -131,7 +131,19 @@ test('正式发行器、固定 Git 包和发布绑定均只包含四条 Workflow
 
     const {contract, profile} = JSON.parse(frozen);
     assert.equal(profile.commander.provider, 'codex');
-    assert.deepEqual(Object.keys(profile.workflow_agent).sort(), ['support_files', 'workflow_skill']);
+    const hasReadback = workflow === 'douyin_video_processing';
+    const sharedVerifier = prefix + 'business-readback-verifier.mjs';
+    assert.deepEqual(Object.keys(profile.workflow_agent).sort(), hasReadback
+      ? ['result_verifier', 'support_files', 'workflow_skill']
+      : ['support_files', 'workflow_skill']);
+    assert.equal(profile.workflow_agent.result_verifier, hasReadback ? sharedVerifier : undefined);
+    assert.equal(Object.hasOwn(profile.files, sharedVerifier), hasReadback);
+    const verifierBindings = source.activities.flatMap(activity => activity.implementation_bindings ?? [])
+      .filter(binding => binding.path === sharedVerifier);
+    assert.deepEqual(verifierBindings, hasReadback ? [{
+      kind: 'code', repo: ref.repo, revision: ref.revision, path: sharedVerifier,
+      digest: 'sha256:' + profile.files[sharedVerifier], purpose: 'foundation_host',
+    }] : []);
     assert.deepEqual(Object.keys(profile).sort(), ['commander', 'files', 'skill_runtime', 'skill_source', 'workflow_agent']);
     assert.equal(contract.activities.length, counts[index]);
     assert.equal(Object.keys(profile.skill_runtime.activities).length, counts[index]);
@@ -144,7 +156,7 @@ test('正式发行器、固定 Git 包和发布绑定均只包含四条 Workflow
       assert.equal(activity.runtime.entry, 'host.mjs');
     }
     for (const [path, digest] of Object.entries(profile.files)) {
-      assert.match(path, /^services\/phone-adb-controller\/skills\/.*\.(md|json)$/);
+      if (path !== sharedVerifier) assert.match(path, /^services\/phone-adb-controller\/skills\/.*\.(md|json)$/);
       assert.equal(sha(readFileSync(join(root, path))), 'sha256:' + digest);
     }
 

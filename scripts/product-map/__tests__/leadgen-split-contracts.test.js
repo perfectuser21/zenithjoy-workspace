@@ -39,13 +39,21 @@ test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目�
    repository:'perfectuser21/zenithjoy-skills',revision:JSON.parse(readFileSync('.skills-source.json')).revision,
   });
   const workflowSkill=readFileSync(profile.workflow_agent.workflow_skill,'utf8');
-  declares(workflowSkill,[/主 Agent.*本次任务、运行编号、输入和截止/,/每个 Activity 启动子 Agent/,
-   /Activity 的 Skill 绝对路径.*上一步回执/,/子 Agent 直接读回关键业务结果.*交给主 Agent/,
+  const isCollection=key==='douyin_video_processing';
+  const verifier='services/phone-adb-controller/registered-activity/business-readback-verifier.mjs';
+  assert.equal(profile.workflow_agent.result_verifier,isCollection?verifier:undefined);
+  assert.equal(profile.workflow_agent.resource_provider,undefined);
+  declares(workflowSkill,[/主 Agent.*本次任务、运行编号、输入和截止/,
+   ...(isCollection?[/fork_turns=none/,/Activity Skill 绝对路径.*前序真实交件/]
+    :[/每个 Activity 启动子 Agent/,/Activity 的 Skill 绝对路径.*上一步回执/]),
+   /子 Agent 直接读回关键业务结果.*交给主 Agent/,
    /主 Agent 在全部必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence/]);
   for(const [path,digest] of Object.entries(profile.files)){
-   assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
+   if(!(isCollection&&path===verifier))
+    assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(readFileSync(path)),digest,path);
   }
+  assert.equal(Object.hasOwn(profile.files,verifier),isCollection);
   const [methodsPath]=profile.workflow_agent.support_files;
   assert.equal(profile.workflow_agent.support_files.length,1);
   assert.ok(profile.files[methodsPath],methodsPath);
@@ -202,7 +210,16 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
   assert.deepEqual(runHandoff.fields,['run_tag','profile','serial']);
   const {profile}=frozenWorkflow(ctx.contracts[key]);
   const skill=readFileSync(profile.skill_runtime.activities.preflight.skill,'utf8');
-  declares(skill,[/同一 Run 的 `run_tag\/profile\/serial`/,/`brain.task` 核原派单及租户/,
+  if(key==='douyin_video_processing'){
+   declares(skill,[/Worker 生成的 `workflow-run-input.json`/,/managed-device-assignment\/v1/,
+    /主 Agent 按原单读回本轮 Brain Task/,/handoff\.local_acquire/,/handoff\.central_acquire/,
+    /uiautomator dump/,/screencap -p/,/input tap/]);
+   assert.doesNotMatch(skill,/phone_preflight|host_receipt_dir/);
+   const cleanupMethod=readFileSync(profile.skill_runtime.activities.cleanup.skill,'utf8');
+   const native=cleanupMethod.split('## 原生收尾')[1]?.split('## 已注册旧版')[0];
+   assert.ok(native);
+   declares(native,[/取得的本地锁/,/lock-release-exact/,/expected_lease_version/,/在途或结果未知/,/确证本轮未曾占用/]);
+  }else declares(skill,[/同一 Run 的 `run_tag\/profile\/serial`/,/`brain.task` 核原派单及租户/,
    /`run.identity` 核 task\/run、截止与清理截止/,/`phone_lease` 核 local_ownership、central_ownership/,
    /终态宿主回执.*host_receipt_dir/,/主 Agent 交接时.*\/response\/output\/result/]);
   assert.match(closeReceipt.destination,/收尾\s*Activity\s*(?:状态|的执行结果)/);
