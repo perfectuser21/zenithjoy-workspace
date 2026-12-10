@@ -60,13 +60,7 @@ export async function readHiddenClockCycle({spec,panels,root,anchor,times,frozen
     '-ac','1','-ar','16000','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:10*1024*1024,timeout:30000});
   const [recorded,wav]=await Promise.all([audio(spec.recording.path,['-map','0:a:0']),audio(spec.wav.path,[])]);
   need(recorded.stdout.length>=duration*32000 && recorded.stdout.equals(wav.stdout),'COVERAGE_AUDIO_MEDIA_MISMATCH');
-  const reference=async(file,pts)=>decode([...(pts===null?[]:['-ss',String(pts)]),'-i',file,'-frames:v','1','-vf','scale=64:64:flags=area,format=gray'],4096);
-  for(const panel of panels){
-    need(/^receipts\/[A-Za-z0-9_.-]+\.png$/.test(panel.frame) && Number.isFinite(panel.pts_seconds) && panel.pts_seconds>=0);
-    const file=root+'/'+panel.frame;
-    const [original,cited]=await Promise.all([reference(spec.recording.path,panel.pts_seconds),reference(file,null)]);
-    need(original.length===4096 && cited.length===4096 && original.reduce((d,v,i)=>d+Math.abs(v-cited[i]),0)/4096<1.5,'COVERAGE_FRAME_MEDIA_MISMATCH');
-  }
+  await verifyRecordingFrames({spec,panels,root});
   const data=await decode(['-i',spec.recording.path,'-t',String(panels[4].pts_seconds+1),'-an','-vf',
     'fps=4,format=gray,crop='+w+':1:'+x+':'+y+',scale=160:1:flags=area'],width*rate*302);
   need(data.length%width===0);
@@ -74,4 +68,14 @@ export async function readHiddenClockCycle({spec,panels,root,anchor,times,frozen
   const from=data[middle],to=data[middle+width-1];
   const track=Array.from({length:data.length/width},(_,i)=>railPosition(data.subarray(i*width,(i+1)*width),from,to));
   return verifyContinuousRail(track,panels.map(p=>p.pts_seconds),duration);
+}
+
+export async function verifyRecordingFrames({spec,panels,root}) {
+  const reference=async(file,pts)=>decode([...(pts===null?[]:['-ss',String(pts)]),'-i',file,'-frames:v','1','-vf','scale=64:64:flags=area,format=gray'],4096);
+  for(const panel of panels){
+    need(/^receipts\/[A-Za-z0-9_.-]+\.png$/.test(panel.frame) && Number.isFinite(panel.pts_seconds) && panel.pts_seconds>=0);
+    const file=root+'/'+panel.frame;
+    const [original,cited]=await Promise.all([reference(spec.recording.path,panel.pts_seconds),reference(file,null)]);
+    need(original.length===4096 && cited.length===4096 && original.reduce((d,v,i)=>d+Math.abs(v-cited[i]),0)/4096<1.5,'COVERAGE_FRAME_MEDIA_MISMATCH');
+  }
 }

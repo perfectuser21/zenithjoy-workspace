@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Socket } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
-import { activeCollection,boundCompany,requireBusiness,verifyOwnerConnection } from './native-business-task.mjs';
+import { activeCollection,priorCollection,boundCompany,requireBusiness,verifyOwnerConnection } from './native-business-task.mjs';
 import { performCollection } from './native-collection-business.mjs';
 import { loadPool } from './registered-activity/business-scope.mjs';
 
@@ -14,10 +14,13 @@ export async function runCollection(principal,request,live) {
   const context=boundCompany(process.env.LEADGEN_HOST_CONFIG,process.env.LEADGEN_HOST_CONFIG_SHA256,principal,frozen.binding_key);
   const pool=await loadPool(context);
   try {
-    return await performCollection(pool,context,frozen,principal,request,{revalidate:async()=>{
-    await live();
-    requireBusiness(isDeepStrictEqual(frozen,await activeCollection(principal,process.env)),'BUSINESS_SCOPE_CHANGED');
-    }});
+    return await performCollection(pool,context,frozen,principal,request,{
+      readPrior:run=>priorCollection(run,process.env),
+      revalidate:async()=>{
+        await live();
+        requireBusiness(isDeepStrictEqual(frozen,await activeCollection(principal,process.env)),'BUSINESS_SCOPE_CHANGED');
+      }
+    });
   } finally {await pool.end();}
 }
 

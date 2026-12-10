@@ -129,3 +129,47 @@ test('轻盈资格准备复用冻结 Python 校验和五帧校验，绑定实际
   writeFileSync(join(directory,'receipts/C.png'),'篡改');
   await assert.rejects(reader(proof,input),{code:'STANDALONE_COLLECTION_PREPARE_ARTIFACT'});
 });
+
+test('登记物理串号时，以冻结 TCP 地址实读物理设备，错任一方拒绝',async()=>{
+ const {verifyQualificationDeviceBinding}=await import('../qualification-artifacts.mjs');
+ const f=fixture();
+ try{
+  const c=f.input.context;
+  writeFileSync(c.phone_registry,'profile\tserial\tenabled\ncloud\tPHYSICAL1\ttrue\n');
+  c.phone_registry_sha256=sha(readFileSync(c.phone_registry));
+  const probes=[];
+  const read=(_c,locator)=>{probes.push(locator);return 'PHYSICAL1';};
+  const live=verifyQualificationDeviceBinding(f.input,f.env,read);
+  assert.equal(live.physical_serial,'PHYSICAL1');
+  assert.equal(live.adb_serial,c.adb_serial);
+  assert.deepEqual(probes,[c.adb_serial]);
+  assert.throws(()=>verifyQualificationDeviceBinding(f.input,f.env,()=> 'WRONG'));
+  assert.throws(()=>verifyQualificationDeviceBinding({...f.input,spec:{...f.spec,serial:'127.0.0.1:35555'}},f.env,read));
+  assert.throws(()=>verifyQualificationDeviceBinding({...f.input,context:{...c,serial:'FOREIGN'}},f.env,read));
+  c.adb_serial='PHYSICAL1';
+  const usb=verifyQualificationDeviceBinding({...f.input,spec:{...f.spec,serial:c.adb_serial}},f.env,()=>{throw Error('USB rerouted');});
+  assert.equal(usb.adb_serial,'PHYSICAL1');
+ }finally{f.cleanup();}
+});
+
+test('原生录音直接交付 scrcpy，ADB 服务与设备地址分别绑定', async()=>{
+ const {captureSource}=await import('../native-qualification-originals.mjs');
+ const f=fixture();
+ try {
+  const ctx=f.input.context;
+  const proof={verified:true,client_path:'/verified/scrcpy',server_path:'/verified/scrcpy-server',
+    client_sha256:f.spec.client_sha256,server_sha256:f.spec.server_sha256,library_directory:'/verified/lib'};
+  const host={schema_version:2,host_id:ctx.host,endpoint:'tcp:127.0.0.1:5045',adb_realpath:python,
+    adb_sha256:sha(readFileSync(python))};
+  writeFileSync(ctx.adb_host_config,JSON.stringify(host));ctx.adb_host_config_sha256=sha(readFileSync(ctx.adb_host_config));
+  const capture=captureSource(ctx,()=>proof);
+  assert.equal(capture.command,proof.client_path);
+  assert.equal(capture.env.ADB_SERVER_SOCKET,host.endpoint);
+  assert.deepEqual(capture.args.slice(0,2),['-s',ctx.adb_serial]);
+  assert.equal(capture.env.SCRCPY_SERVER_PATH,proof.server_path);
+  assert.equal(capture.env.DYLD_LIBRARY_PATH,proof.library_directory);
+  assert.deepEqual(Object.keys(capture.env).sort(),['ADB','ADB_SERVER_SOCKET','DYLD_LIBRARY_PATH','SCRCPY_SERVER_PATH']);
+  assert.equal(capture.args.includes('--require-audio'),true);
+  assert.throws(()=>captureSource({...ctx,adb_host_config_sha256:'0'.repeat(64)},()=>proof));
+ }finally{f.cleanup();}
+});
