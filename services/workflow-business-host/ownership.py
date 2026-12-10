@@ -97,6 +97,7 @@ class Ownership:
                     run, revoked_at = self.revoked
                     if monotonic() - revoked_at > 60 or not all(req[k] == getattr(run,k) for k in ('task_id','run_id','generation')):
                         return reply
+                    self.revoked = None
                     result = self.readback(run)
                     if (not isinstance(result,dict) or set(result) != {'task_id','run_id','verified','evidence'}
                             or result['verified'] is not True or result['run_id'] != run.run_id or result['task_id'] != run.task_id

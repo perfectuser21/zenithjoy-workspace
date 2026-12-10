@@ -13,6 +13,7 @@ trap 'pg_ctl -D "$PGHOST/db" -m fast -w stop >/dev/null 2>&1 || true; rm -rf "$P
 initdb -D "$PGHOST/db" -A trust -U native_test --no-locale >/dev/null
 pg_ctl -D "$PGHOST/db" -l "$PGHOST/server.log" -o "-h '' -k $PGHOST" -w start >/dev/null
 createdb -h "$PGHOST" -U native_test zenithjoy
+node --test services/phone-adb-controller/__tests__/native-business-readback-verifier.test.mjs
 node services/workflow-business-host/tests/collection-pg.mjs
 python3 services/workflow-business-host/ownership_test.py
 if [[ "$(uname)" == Darwin ]]; then python3 services/workflow-business-host/peer_identity_test.py; fi

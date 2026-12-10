@@ -8009,6 +8009,14 @@ tests:
     product: 私域运营
     note: "GP-Anchor: line04/passive_reception#step2；真实已送达历史显式重算，默认待办兼容，严格boolean及许可/租户/客服归属；不伪造消息"
 
+  - id: native-business-readback-verifier
+    path: services/phone-adb-controller/__tests__/native-business-readback-verifier.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: AI员工
+    note: "GP-Anchor: line02/keyword_acquisition；同运行撤权后的只读业务证据，错误主体或证据均拒绝"
+
   - id: leadgen-recipient-pg-binding
     path: services/phone-adb-controller/__tests__/recipient-pg-binding.test.mjs
     type: unit

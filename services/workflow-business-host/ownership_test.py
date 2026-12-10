@@ -44,6 +44,7 @@ class ControlContract(unittest.TestCase):
             self.assertFalse(control('readback',**dict(query,task_id=uid()))['ok'])
             self.assertFalse(control('readback',**dict(query,generation=uid()))['ok'])
             self.assertEqual(control('readback',**query)['data']['evidence'],[{'ref':'fixture-row'}])
+            self.assertFalse(control('readback',**query)['ok'])
             with self.assertRaises(PermissionError): owners.authorize(22)
             self.assertTrue(control('register',**fields)['ok'])
             kernel.peers[22]=(11,'new-host','2020')
