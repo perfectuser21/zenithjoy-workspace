@@ -88,5 +88,28 @@ try {
  const evidence=(await pool.query('SELECT judgment_config FROM zenithjoy.leadgen_videos WHERE video_id=$1',[second])).rows[0].judgment_config;
  assert.equal(evidence.source_101_run,source);
  assert.equal(evidence.registered_proof.manifest_sha256,original.manifest_sha256);
+ // 前一张本公司单确实释放了同一 pending 视频，其原 101 来源仍可核实。
+ const third='7000000000000000003',lastUrl='https://www.douyin.com/video/'+third;
+ const oldRun=randomUUID(),oldId=randomUUID(),previous=structuredClone(task);
+ const oldInput={...runInput,run_tag:oldRun,business:{...runInput.business,scope:{video_ids:[third],upstream:{[third]:{run:source}}}}};
+ Object.assign(previous,{id:oldId,status:'blocked'});
+ Object.assign(previous.result.foundation_runner,{task_id:oldId,run_id:oldRun,input:oldInput});
+ Object.assign(previous.result.foundation_runner.run,{task_id:oldId,run_id:oldRun,input:oldInput});
+ previous.result.foundation_reconciliation={run_id:oldRun,status:'blocked',result_sha256:'f'.repeat(64)};
+ previous.result.foundation_result={task_id:oldId,run_id:oldRun,status:'needs_review'};
+ const again={...frozen,scope:oldInput.business.scope};
+ await pool.query("INSERT INTO zenithjoy.company_config_runs VALUES ($1,$2,1,$3,NULL,$4,$5)",[company_id,tenant_id,oldRun,policy,{device_binding:{profile,device_serial:serial}}]);
+ await pool.query("INSERT INTO zenithjoy.leadgen_videos(line_key,video_id,video_url,judgment_status,process_status,harvest_batch) VALUES ($1,$2,$3,'pending','待判定',$4)",[line,third,lastUrl,oldRun]);
+ const callPrior=(op,prior=previous)=>performCollection(pool,ctx,again,principal,{operation:op,input:{video_id:third}},
+   {readPrior:async id=>{assert.equal(id,oldRun);return prior;}});
+ await assert.rejects(callPrior('claim_videos',{...previous,status:'in_progress'}));
+ const wrongOrigin=structuredClone(previous);
+ wrongOrigin.result.foundation_runner.input.business.scope.upstream[third].run=randomUUID();
+ await assert.rejects(callPrior('claim_videos',wrongOrigin));
+ await assert.rejects(callPrior('claim_videos',{...previous,payload:{...previous.payload,tenant_id:randomUUID()}}));
+ assert.equal((await callPrior('inspect_videos'))[0].source_run,source);
+ assert.equal((await callPrior('claim_videos')).owned,true);
+ const recovered=(await pool.query('SELECT harvest_batch,process_status FROM zenithjoy.leadgen_videos WHERE video_id=$1',[third])).rows[0];
+ assert.deepEqual(recovered,{harvest_batch:run_id,process_status:'处理中:'+run_id});
  console.log('通过：原业务事务读取、认领重放、采集一条并去重、独立回读、释放后复验');
 } finally {await pool.end();}
