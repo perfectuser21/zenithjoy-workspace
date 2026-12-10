@@ -28,7 +28,7 @@ test('四Workflow当前Skill身份精确绑定Agent与Foundation宿主，不回�
       assert.deepEqual(code,[],'Activity 方法仅绑定一个 Skill');
       assert.equal(code.some(b=>b.path==='services/phone-adb-controller/leadgen-workflow.mjs'),false,'旧CLI不再是当前Activity执行入口');
       assert.equal(activity.execution.primary_kind,'agent');
-      assert.equal(activity.runtime.entry,'services/phone-adb-controller/registered-activity/adapter.mjs');
+      assert.equal(activity.runtime.entry,'host.mjs');
       const bindings=methods.get(activity.key).filter(b=>b.kind==='skill');
       assert.equal(bindings.length,1);
       const binding=bindings[0];

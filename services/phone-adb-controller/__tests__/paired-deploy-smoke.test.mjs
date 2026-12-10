@@ -1,10 +1,11 @@
-import {spawnSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {withDeploymentPrefixFixture} from './deployment-prefix-fixture.mjs';
 import {prepare,transport,verify} from './fixtures/paired-deploy-smoke-transport.mjs';
 const service=new URL('../',import.meta.url).pathname;
 function fixture(t){
@@ -57,11 +58,28 @@ test('unrelated deploy syntax/hash reads cannot invalidate a verified pair recei
  assert.equal(verify(f.root).status,'verified');
 });
 
+// 公司 readiness 的受控发行使用与生产相同的归档阅读器，但历史 Git 对象在本夹具内产生。
+function companyReadinessFixture(run){
+ return withDeploymentPrefixFixture((root,env)=>{
+  const descriptor='services/phone-adb-controller/legacy-host-skill-archive.json';
+  const pin=JSON.parse(readFileSync(join(root,descriptor),'utf8'));
+  const git=(...args)=>execFileSync('git',['-C',root,'-c','user.name=fixture','-c','user.email=fixture@example.invalid',...args],{env,encoding:'utf8'}).trim();
+  // 从还原并验过的中央原件建独立归档；保持候选的 Git 树只跟踪描述文件。
+  git('add','-f','--',...pin.paths);
+  pin.revision=git('commit-tree',git('write-tree'),'-p','HEAD','-m','fixture archived Skill files');
+  git('reset','--mixed','--quiet','HEAD');
+  writeFileSync(join(root,descriptor),JSON.stringify(pin)+'\n');
+  git('add','--',descriptor);
+  git('commit','--quiet','-m','fixture pinned readiness release');
+  return run(join(root,'services/phone-adb-controller/deploy.sh'),env);
+ });
+}
+
 for(const mode of ['schema-ready','missing-schema','invalid-json','active-census'])test(`真实dry-run公司readiness ${mode} 在admission/安装前判定`,t=>{
  const root=mkdtempSync(join(tmpdir(),'paired-company-readiness-'));t.after(()=>rmSync(root,{recursive:true,force:true}));prepare(root);
  // Model an unrelated active worker on the caller host; the remote census must be isolated.
  writeFileSync(join(root,'pgrep'),'#!/bin/sh\nexit 0\n',{mode:0o700});
- const result=spawnSync(process.execPath,[join(service,'__tests__/fixtures/deploy-smoke-runner.mjs'),join(service,'deploy.sh')],{encoding:'utf8',timeout:30000,env:{...process.env,PATH:root+':'+process.env.PATH,PAIR_COMPANY_READINESS_MODE:mode==='active-census'?'schema-ready':mode,...(['schema-ready','active-census'].includes(mode)?{PAIR_DEPLOY_STOP_AT_ADMISSION:'1',PAIR_DEPLOY_ACTIVE_CENSUS:mode==='active-census'?'1':'0'}:{})}});
+ const result=companyReadinessFixture((deploy,env)=>spawnSync(process.execPath,[join(service,'__tests__/fixtures/deploy-smoke-runner.mjs'),deploy],{encoding:'utf8',timeout:30000,env:{...env,PATH:root+':'+process.env.PATH,PAIR_COMPANY_READINESS_MODE:mode==='active-census'?'schema-ready':mode,...(['schema-ready','active-census'].includes(mode)?{PAIR_DEPLOY_STOP_AT_ADMISSION:'1',PAIR_DEPLOY_ACTIVE_CENSUS:mode==='active-census'?'1':'0'}:{})}}));
  const output=result.stdout+result.stderr;
  assert.doesNotThrow(()=>readFileSync(join(root,'ssh.log'),'utf8'),output);
  if(['schema-ready','active-census'].includes(mode)) {

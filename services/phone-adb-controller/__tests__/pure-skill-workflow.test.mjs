@@ -13,7 +13,10 @@ test('Workflow 101 registers no video-specific execution provider', () => {
     import.meta.url,
   );
   const { profile } = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
-  assert.ok(Object.keys(profile.files).every(file => /\.(?:md|json)$/.test(file)));
+  const verifier = 'services/phone-adb-controller/registered-activity/business-readback-verifier.mjs';
+  assert.equal(profile.workflow_agent.result_verifier, verifier);
+  assert.equal(profile.workflow_agent.resource_provider, undefined);
+  assert.deepEqual(Object.keys(profile.files).filter(file => !/\.(?:md|json)$/.test(file)), [verifier]);
   assert.equal(profile.registered_activity, undefined);
 });
 
