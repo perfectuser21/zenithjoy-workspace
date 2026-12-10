@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import queue from './leadgen-queue.js';
 import company from './company-config-lib.js';
 import { checkCompany } from './registered-activity/business-scope.mjs';
-import { requireBusiness as need } from './native-business-task.mjs';
+import { verifyReleasedCollectionTask, requireBusiness as need } from './native-business-task.mjs';
 
 const operations = new Set(['inspect_videos','claim_videos','collect_partial','certify_collected_comment_readback','release_video',...qualificationOperations]);
 
@@ -23,7 +23,7 @@ function inTransaction(client) {
   };
 }
 
-export async function performCollection(pool,ctx,frozen,owner,request,{check=checkCompany,revalidate=async()=>{},qualification={}}={}) {
+export async function performCollection(pool,ctx,frozen,owner,request,{check=checkCompany,revalidate=async()=>{},qualification={},readPrior}={}) {
   need(typeof request==='object' && request && Object.keys(request).length===2 && operations.has(request.operation));
   const {operation,input}=request;
   need(input && typeof input==='object' && !Array.isArray(input));
@@ -41,12 +41,21 @@ export async function performCollection(pool,ctx,frozen,owner,request,{check=che
     const origin=await client.query(`SELECT 1 FROM zenithjoy.company_config_runs WHERE company_id=$1 AND tenant_id=$2
       AND run_id=$3 AND snapshot->'runtime_config'->'routing'->>'line_key'=$4 FOR SHARE`,[ctx.company_id,ctx.tenant_id,source,line]);
     need(origin.rows.length===1,'BUSINESS_SOURCE_MISMATCH');
-    const videos=(await client.query(`SELECT video_id,video_url,title,keyword,updated_at,harvest_batch,process_status FROM zenithjoy.leadgen_videos
+    const videos=(await client.query(`SELECT video_id,video_url,title,keyword,updated_at,harvest_batch,process_status,judgment_status FROM zenithjoy.leadgen_videos
       WHERE line_key=$1 AND video_id=$2 FOR UPDATE`,[line,id])).rows;
     need(videos.length===1 && videos[0].video_url===url,'BUSINESS_VIDEO_MISMATCH');
     const v=videos[0], own=v.harvest_batch===run && v.process_status==='处理中:'+run;
     const released=v.harvest_batch===run && v.process_status==='待判定';
-    need(v.harvest_batch===source || own || released,'BUSINESS_OWNER_MISMATCH');
+    let recoverable=false;
+    if(v.harvest_batch!==source && !own && !released && v.process_status==='待判定' && v.judgment_status==='pending' &&
+        ['inspect_videos','claim_videos'].includes(operation) && typeof readPrior==='function'){
+      verifyReleasedCollectionTask(await readPrior(v.harvest_batch),v.harvest_batch,owner,frozen,id);
+      const binding=await company.readCollectionAccountBinding(tx,{lineKey:line,run:v.harvest_batch,sourceRun:null});
+      need(binding.company_id===ctx.company_id && binding.tenant_id===ctx.tenant_id && binding.profile===ctx.profile &&
+        binding.device_serial===ctx.serial,'BUSINESS_PREVIOUS_BINDING_MISMATCH');
+      recoverable=true;
+    }
+    need(v.harvest_batch===source || own || released || recoverable,'BUSINESS_OWNER_MISMATCH');
     await revalidate();
     let reply;
     if(operation==='inspect_videos') {
@@ -60,7 +69,7 @@ export async function performCollection(pool,ctx,frozen,owner,request,{check=che
         excluded_douyin_ids:[...new Set(accounts.map(a=>a.douyin_id))]}];
     } else if(operation==='claim_videos') {
       if(!own){
-        need(v.harvest_batch===source && ['待判定','待采评论'].includes(v.process_status),'BUSINESS_CLAIM_UNAVAILABLE');
+        need((v.harvest_batch===source || recoverable) && ['待判定','待采评论'].includes(v.process_status),'BUSINESS_CLAIM_UNAVAILABLE');
         // 本次采集为独立运行，上游只证明该视频来源。
         await company.freezeCompanyConfig(tx,{lineHint:line,runId:run,sourceRun:null,step:'102',
           taskInputs:{device_binding:{profile:ctx.profile,device_serial:ctx.serial}}});

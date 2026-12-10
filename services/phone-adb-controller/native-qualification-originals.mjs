@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import {verifyDirectMedia,verifyPlaybackObservation} from './native-recording-originals.mjs';
 import { verifyQualificationDeviceBinding } from './qualification-artifacts.mjs';
 import { reviewQualificationVisualOriginals } from './standalone-qualification-preparation.mjs';
 import { qualificationBudget } from './registered-activity/qualification-budget.mjs';
-import { readHiddenClockCycle } from './native-playback-rail.mjs';
+import { readHiddenClockCycle, verifyRecordingFrames } from './native-playback-rail.mjs';
 import { validatePlaybackCycle } from './registered-activity/video-coverage.mjs';
 import { transcribeRecording } from './registered-activity/asr-source.mjs';
 import { parseCompatibleTranscript } from './asr-protocol.mjs';
@@ -27,14 +28,33 @@ export function originalsDirectory(owner) {
   need(st.isDirectory() && st.uid===process.getuid() && !(st.mode&0o077) && fs.realpathSync(dir)===dir);
   return dir;
 }
-export function captureSource(ctx) {
-  const file=ctx.phone_controller,expected=ctx.phone_controller_sha256,root=ctx.native_root;
-  need(path.isAbsolute(file) && fs.realpathSync(file)===file && fs.statSync(file).isFile() &&
-    hex.test(expected) && sha(fs.readFileSync(file))===expected,'QUALIFICATION_CAPTURE_TOOL_UNVERIFIED');
-  need(path.isAbsolute(root) && fs.realpathSync(root)===root && fs.statSync(root).isDirectory() &&
-    typeof ctx.profile==='string' && ctx.profile.length>0,'QUALIFICATION_CAPTURE_DIRECTORY_UNVERIFIED');
-  return {command:file,sha256:expected,profile:ctx.profile,original_media_directory:root,
-    import_manifest:'native/qualification-proof.json',schema:'activity-evidence/v1'};
+function installedRecorder(ctx) {
+  const runtime=path.join(os.homedir(),'.local/share/zenithjoy/scrcpy-sdk33-v3.3.4-header-flush-62cacd64');
+  const verifier=fileURLToPath(new URL('./runtime/scrcpy-runtime.py',import.meta.url));
+  need(sha(fs.readFileSync(ctx.python))===ctx.python_sha256,'QUALIFICATION_HOST_CHECKER_SOURCE');
+  const result=spawnSync(ctx.python,['-I',verifier,'verify','--runtime-kind','sdk33','--runtime-root',runtime],
+    {encoding:'utf8',timeout:10000,maxBuffer:65536});
+  need(result.status===0,'QUALIFICATION_CAPTURE_TOOL_UNVERIFIED');
+  return JSON.parse(result.stdout);
+}
+export function captureSource(ctx,verifyRuntime=installedRecorder) {
+  const config=fs.readFileSync(ctx.adb_host_config);
+  need(fs.realpathSync(ctx.adb_host_config)===ctx.adb_host_config && sha(config)===ctx.adb_host_config_sha256,
+    'QUALIFICATION_ADB_HOST_UNVERIFIED');
+  const policy=JSON.parse(config);
+  need(policy.schema_version===2 && policy.host_id===ctx.host && /^tcp:127\.0\.0\.1:[1-9]\d{0,4}$/.test(policy.endpoint) &&
+    Number(policy.endpoint.split(':').at(-1))<=65535 && fs.realpathSync(policy.adb_realpath)===policy.adb_realpath &&
+    sha(fs.readFileSync(policy.adb_realpath))===policy.adb_sha256,'QUALIFICATION_ADB_HOST_UNVERIFIED');
+  const runtime=verifyRuntime(ctx);
+  need(runtime.verified===true && path.isAbsolute(runtime.client_path) && path.isAbsolute(runtime.server_path) &&
+    path.isAbsolute(runtime.library_directory) && hex.test(runtime.client_sha256) && hex.test(runtime.server_sha256),
+    'QUALIFICATION_CAPTURE_TOOL_UNVERIFIED');
+  need(typeof ctx.adb_serial==='string' && /^[A-Za-z0-9_.:-]+$/.test(ctx.adb_serial),'QUALIFICATION_ADB_BINDING_MISMATCH');
+  return {schema:'native-scrcpy/v1',command:runtime.client_path,sha256:runtime.client_sha256,
+    server_sha256:runtime.server_sha256,args:['-s',ctx.adb_serial,'--force-adb-forward','--no-window','--no-playback',
+      '--audio-source=playback','--audio-dup','--require-audio'],
+    env:{ADB:policy.adb_realpath,ADB_SERVER_SOCKET:policy.endpoint,SCRCPY_SERVER_PATH:runtime.server_path,DYLD_LIBRARY_PATH:runtime.library_directory},
+    import_manifest:'native/qualification-proof.json'};
 }
 function bytes(root,file,max=64*1024*1024) {
   need(typeof file==='string' && file.startsWith(root+'/') && fs.realpathSync(file)===file);
@@ -79,9 +99,51 @@ export async function importOriginals({owner,ctx,frozen,video,accounts}) {
   need(manifest.schema==='activity-evidence/v1' && Object.entries(runIdentity).every(([k,v])=>manifest.identity?.[k]===v));
   const evidence=manifest.qualification_evidence,spec=evidence?.[video],budget=qualificationBudget({scope:frozen.scope},video);
   need(spec && spec.expected_run===owner.run_id && spec.video_id===video && !spec.asr && spec.required_seconds>0 &&
-    [owner.run_id,'registered-'+owner.run_id].includes(spec.local_owner) && spec.video_identity && spec.video_after &&
-    spec.video_identity.path!==spec.video_after.path && spec.recording && spec.coverage_json && spec.wav);
+    [owner.run_id,'registered-'+owner.run_id].includes(spec.local_owner) && (spec.capture_schema==='native-scrcpy/v1' || (spec.video_identity && spec.video_after && spec.video_identity.path!==spec.video_after.path)) && spec.recording && spec.coverage_json && spec.wav);
   validateReferences(root,evidence);
+  const coverage=JSON.parse(bytes(root,spec.coverage_json.path,512*1024));
+  const {recording,visual}=spec.capture_schema==='native-scrcpy/v1'
+    ? await directOriginals({spec,ctx,owner,accounts,video,coverage,root,budget})
+    : await historicalOriginals({spec,ctx,owner,accounts,video,root,budget,evidence,manifest,runIdentity});
+  const {frames,clockReadings}=await clocks(root,coverage,visual);
+  if(spec.capture_schema==='native-scrcpy/v1' && clockReadings.every(t=>t.length===1))
+    await verifyRecordingFrames({spec,panels:coverage.panels,root});
+  const duration=clockReadings.every(t=>t.length===1)?validatePlaybackCycle(frames,budget.duration):
+    await readHiddenClockCycle({spec,panels:coverage.panels,root,anchor:spec.duration_anchor,times:clockReadings,frozenDuration:budget.duration});
+  need(recording.audio_seconds>=duration && spec.required_seconds<=duration,'QUALIFICATION_FULL_CYCLE_INVALID');
+  return {root,audioFile:spec.wav.path,audio_sha256:spec.wav.sha256,manifest_sha256:sha(raw),duration_seconds:recording.audio_seconds,
+    video_id:video,run_id:owner.run_id,source_duration_seconds:duration,coverage:frames,visual_sha256:visual.sha256};
+}
+async function directOriginals({spec,ctx,owner,accounts,video,coverage,root,budget}) {
+  const route=captureSource(ctx);
+  need(typeof spec.evidence_id==='string' && spec.evidence_id.startsWith(owner.run_id+'-') &&
+    spec.client_sha256===route.sha256 && spec.server_sha256===route.server_sha256,'QUALIFICATION_CAPTURE_RUNTIME_CHANGED');
+  verifyQualificationDeviceBinding({context:ctx,spec,videoId:video,originRun:owner.run_id,platformAccounts:accounts},
+    {ZJ_ADB_HOST_CONFIG:ctx.adb_host_config,DOUYIN_PHONE_REGISTRY:ctx.phone_registry});
+  const names=['activity','window','audio','serial','sdk','uid'];
+  for(const phase of ['before','after']){
+    const assets=spec.observations?.[phase];
+    const sample=Object.fromEntries(names.map(name=>{
+      const ref=assets?.[name];
+      need(ref && (phase==='before' || ref.path!==spec.observations.before[name].path),'QUALIFICATION_OBSERVATION_REQUIRED');
+      return [name,bytes(root,ref.path,8*1024*1024).toString('utf8')];
+    }));
+    verifyPlaybackObservation(sample,video,ctx.serial);
+  }
+  const seconds=await verifyDirectMedia(spec.recording.path,spec.wav.path,spec.required_seconds);
+  need(seconds<=Math.min(budget.captureMax,budget.asrMax) && coverage.recording?.sha256===spec.recording.sha256 &&
+    coverage.sheet_sha256===spec.coverage_image?.sha256,'QUALIFICATION_RECORDING_INVALID');
+  need(Array.isArray(coverage.panels) && coverage.panels.map(p=>p.label).join('')==='ABCDE' &&
+    coverage.panels.every((p,i)=>Number.isFinite(p.pts_seconds) && p.pts_seconds>=0 && p.pts_seconds<seconds &&
+      (!i||p.pts_seconds>coverage.panels[i-1].pts_seconds)), 'QUALIFICATION_COVERAGE_INCOMPLETE');
+  const frames=spec.visual_observations;
+  need(Array.isArray(frames) && frames.length>=1 && frames.length<=3 && new Set(frames.map(f=>f.label)).size===frames.length &&
+    frames.every(f=>coverage.panels.some(p=>p.label===f.label) && typeof f.text==='string' && f.text.trim()===f.text &&
+      f.text.length>0 && Buffer.byteLength(f.text)<=480),'QUALIFICATION_VISUAL_OBSERVATION_INVALID');
+  return {recording:{audio_seconds:seconds},visual:{frames,sha256:sha(JSON.stringify([owner.task_id,owner.run_id,video,spec.coverage_json.sha256,frames]))}};
+}
+
+async function historicalOriginals({spec,ctx,owner,accounts,video,root,budget,evidence,manifest,runIdentity}) {
   const program=fileURLToPath(new URL('./qualification-artifacts.py',import.meta.url));
   need(sha(fs.readFileSync(program))==='4a524714a08a44ab683b88da2d3cf87859005d6784f53df49cefe7db531333d3' &&
     path.isAbsolute(ctx.python) && fs.realpathSync(ctx.python)===ctx.python &&
@@ -102,13 +164,7 @@ export async function importOriginals({owner,ctx,frozen,video,accounts}) {
   need(sha(entry.source)==='c9856cba758087d07bdc449544c3b74c76609a20757c58c13387d6eb0e9766b6');
   const {visual}=await reviewQualificationVisualOriginals({readFrozenFile:()=>archive,runDirectory:root,runIdentity,spec,manifest,evidence,
     videoId:video,audio:spec.wav.path,recording});
-  const coverage=JSON.parse(bytes(root,spec.coverage_json.path,512*1024));
-  const {frames,clockReadings}=await clocks(root,coverage,visual);
-  const duration=clockReadings.every(t=>t.length===1)?validatePlaybackCycle(frames,budget.duration):
-    await readHiddenClockCycle({spec,panels:coverage.panels,root,anchor:spec.duration_anchor,times:clockReadings,frozenDuration:budget.duration});
-  need(recording.audio_seconds>=duration && spec.required_seconds<=duration,'QUALIFICATION_FULL_CYCLE_INVALID');
-  return {root,audioFile:spec.wav.path,audio_sha256:spec.wav.sha256,manifest_sha256:sha(raw),duration_seconds:recording.audio_seconds,
-    video_id:video,run_id:owner.run_id,source_duration_seconds:duration,coverage:frames,visual_sha256:visual.sha256};
+  return {recording,visual};
 }
 export async function verifiedTranscript({owner,ctx,frozen,original,client}) {
   const dir=path.join(original.root,'.business-asr');
