@@ -66,3 +66,36 @@ test('隐藏时码时按受管原片的进度轨迹核完整循环，错误时�
   }
   assert.throws(()=>verifyContinuousRail(track,pts,15));
 });
+
+test('半透明轨槽从圆点像素取位；遮挡、暂停与跳播分别判定',async()=>{
+  const {readThumbPositions,stripHeight,stripWidth}=await import('../native-playback-thumb.mjs');
+  const {verifyContinuousRail}=await import('../native-playback-rail.mjs');
+  const width=256,stride=stripWidth(width),size=stride*stripHeight,duration=40,rate=4;
+  const end=162,pts=[0,2,20,39.75,end/rate],source=Buffer.alloc((end+1)*size);
+  for(let i=0;i<=end;i++){
+    const x=Math.round((i/rate%duration)/duration*(width-1))+8;
+    const pixels=source.subarray(i*size,(i+1)*size);
+    for(let row=0;row<stripHeight;row++){
+      for(let col=0;col<stride;col++){
+        const bg=(col*3+i*13)%96+30;
+        pixels[row*stride+col]=Math.hypot(row-8,col-x)<=3?250-8*Math.abs(col-x):
+          Math.abs(row-8)<=1?Math.round(bg+(255-bg)*(col<x?.45:.14)):bg;
+      }
+    }
+  }
+  const verify=data=>{
+    const positions=readThumbPositions(data,width,0,end,duration,rate);
+    return {positions,duration:verifyContinuousRail(positions,pts,duration,{thumb:true})};
+  };
+  assert.equal(verify(source).duration,duration);
+  const occlude=(first,last)=>Buffer.from(source).fill(0,first*size,(last+1)*size);
+  assert.deepEqual(verify(occlude(35,36)).positions.slice(35,37),[null,null]);
+  for(const broken of [occlude(35,37),occlude(80,80)])assert.throws(()=>verify(broken),/COVERAGE_RAIL_UNREADABLE/);
+  for(const change of [
+    data=>{for(let i=40;i<48;i++)source.copy(data,i*size,39*size,40*size);},
+    data=>source.copy(data,40*size,80*size,90*size)
+  ]){
+    const broken=Buffer.from(source);change(broken);
+    assert.throws(()=>verify(broken),/COVERAGE_/);
+  }
+});

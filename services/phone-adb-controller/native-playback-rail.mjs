@@ -3,33 +3,50 @@
 import { execFile } from 'node:child_process';
 import { open } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { readThumbPositions, stripHeight, stripWidth } from './native-playback-thumb.mjs';
 import { requireBusiness as need } from './native-business-task.mjs';
 const execute=promisify(execFile);
 const width=160;
 const rate=4;
 const ffmpeg=process.env.DOUYIN_FFMPEG_BIN || (process.platform==='darwin'?'/opt/homebrew/bin/ffmpeg':'/usr/bin/ffmpeg');
 
-export function verifyContinuousRail(track,pts,duration){
+export function verifyContinuousRail(track,pts,duration,{thumb=false}={}){
   need(Number.isInteger(duration) && duration>1 && duration<=300 && pts.length===5 &&
     pts.every((p,i)=>Number.isFinite(p) && p>=0 && (!i||p>pts[i-1])),'COVERAGE_ANCHOR_DURATION');
   const indexes=pts.map(p=>Math.round(p*rate));
   const [start,begin,middle,end,replay]=indexes;
   need(start<begin && begin<middle && middle<end && end<replay && replay<track.length,'COVERAGE_NATIVE_NEIGHBORS');
-  const values=track.slice(start,replay+1);
-  need(values.every(v=>typeof v==='number' && Number.isFinite(v) && v>=0 && v<=1),'COVERAGE_RAIL_UNREADABLE');
-  const transitions=values.flatMap((v,i)=>i && values[i-1]>.9 && v<.1?[i]:[]);
+  const frameCount=replay-start+1;
+  const observed=[];
+  for(let i=start;i<=replay;i++){
+    const value=track[i];
+    if(value===null && thumb && !indexes.includes(i))continue;
+    need(Number.isFinite(value) && value>=0 && value<=1,'COVERAGE_RAIL_UNREADABLE');
+    observed.push(i);
+  }
+  need(frameCount-observed.length<=Math.floor(frameCount*.03) &&
+    observed.every((v,i)=>i===0 || v-observed[i-1]<=3),'COVERAGE_RAIL_UNREADABLE');
+  const transitions=observed.filter((i,n)=>n && track[observed[n-1]]>.9 && track[i]<.1);
   need(transitions.length===1,'COVERAGE_LOOP_UNVERIFIED');
-  const boundary=start+transitions[0];
-  need(end<boundary && boundary<=replay && track[start]*duration<=1 && track[replay]*duration<=1 &&
+  const boundary=transitions[0];
+  need(Number.isFinite(track[boundary-1]) && end<boundary && boundary<=replay && track[start]*duration<=1 && track[replay]*duration<=1 &&
     track[end]*duration>=duration-1 && track[begin]<track[middle] && track[middle]<track[end] &&
     Math.abs(track[middle]-.5)<=.2,'COVERAGE_LOOP_BOUNDARY');
-  let previous=track[start]*duration,origin=previous;
-  for(let i=start+1;i<=replay;i++){
+  let originIndex=start;
+  // 拖动后零秒读数可先停在起点；只扣除原帧仍显示零位的最多一秒。
+  if(thumb)for(const i of observed.slice(1)){
+    if(i-originIndex!==1 || i-start>rate || track[i]*duration>.15)break;
+    originIndex=i;
+  }
+  let previous=track[originIndex]*duration,prevIndex=originIndex;
+  const tolerance=Math.max(.09,2*duration/width);
+  for(const i of observed.filter(i=>i>originIndex)){
     const value=(track[i]+(i>=boundary?1:0))*duration;
-    const tolerance=Math.max(.09,2*duration/width);
-    need(value+tolerance>=previous && value-previous<=1/rate+tolerance &&
-      Math.abs(value-origin-(i-start)/rate)<=Math.max(.4,tolerance), 'COVERAGE_PLAYBACK_DISCONTINUITY');
+    need(value+tolerance>=previous && value-previous<=(i-prevIndex)/rate+tolerance &&
+      Math.abs(value-track[originIndex]*duration-(i-originIndex)/rate)<=Math.max(.4,tolerance),
+      'COVERAGE_PLAYBACK_DISCONTINUITY');
     previous=value;
+    prevIndex=i;
   }
   return duration;
 }
@@ -68,7 +85,14 @@ export async function readHiddenClockCycle({spec,panels,root,anchor,times,frozen
   const middle=Math.round(panels[2].pts_seconds*rate)*width;
   const from=data[middle],to=data[middle+width-1];
   const track=Array.from({length:data.length/width},(_,i)=>railPosition(data.subarray(i*width,(i+1)*width),from,to));
-  return verifyContinuousRail(track,panels.map(p=>p.pts_seconds),duration);
+  const pts=panels.map(p=>p.pts_seconds),first=Math.round(pts[0]*rate),last=Math.round(pts[4]*rate);
+  if(track.slice(first,last+1).every(Number.isFinite))return verifyContinuousRail(track,pts,duration);
+  need(w<=4096 && last<rate*302,'COVERAGE_NATIVE_RAIL');
+  const stride=stripWidth(w),limit=stride*stripHeight*rate*302;
+  const strip=await decode(['-i',spec.recording.path,'-t',String(pts[4]+1),'-an','-vf',
+    'fps='+rate+',format=gray,pad=iw+16:ih+16:8:8,crop='+stride+':'+stripHeight+':'+x+':'+y],limit);
+  const thumb=readThumbPositions(strip,w,first,last,duration,rate);
+  return verifyContinuousRail(thumb,pts,duration,{thumb:true});
 }
 
 export async function verifyRecordingFrames({spec,panels,root}) {
