@@ -39,21 +39,19 @@ test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目�
    repository:'perfectuser21/zenithjoy-skills',revision:JSON.parse(readFileSync('.skills-source.json')).revision,
   });
   const workflowSkill=readFileSync(profile.workflow_agent.workflow_skill,'utf8');
-  const isCollection=key==='douyin_video_processing';
   const verifier='services/phone-adb-controller/registered-activity/business-readback-verifier.mjs';
-  assert.equal(profile.workflow_agent.result_verifier,isCollection?verifier:undefined);
+  assert.equal(profile.workflow_agent.result_verifier,verifier);
   assert.equal(profile.workflow_agent.resource_provider,undefined);
-  declares(workflowSkill,[/主 Agent.*本次任务、运行编号、输入和截止/,
-   ...(isCollection?[/fork_turns=none/,/Activity Skill 绝对路径.*前序真实交件/]
-    :[/每个 Activity 启动子 Agent/,/Activity 的 Skill 绝对路径.*上一步回执/]),
+  declares(workflowSkill,[/workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
+   /fork_turns=none/, /Activity (?:的 )?Skill 绝对路径/, /前序真实交件|上一步回执/,
    /子 Agent 直接读回关键业务结果.*交给主 Agent/,
    /主 Agent 在全部必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence/]);
   for(const [path,digest] of Object.entries(profile.files)){
-   if(!(isCollection&&path===verifier))
+   if(path!==verifier)
     assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(readFileSync(path)),digest,path);
   }
-  assert.equal(Object.hasOwn(profile.files,verifier),isCollection);
+  assert.equal(Object.hasOwn(profile.files,verifier),true);
   const [methodsPath]=profile.workflow_agent.support_files;
   assert.equal(profile.workflow_agent.support_files.length,1);
   assert.ok(profile.files[methodsPath],methodsPath);
@@ -68,7 +66,8 @@ test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目�
    const slot=contract.activities[index];
    const method=methods.activities[index];
    assert.equal(activity.execution.primary_kind,'agent');
-   assert.equal(slot.runtime.entry,'host.mjs');
+   assert.equal(activity.runtime.entry,'host.mjs');
+   assert.equal(slot.runtime.entry,activity.runtime.entry);
    assert.equal(slot.runtime.executor_kind,'agent');
    assert.equal(slot.runtime.protocol,'json-stdio-v1');
    assert.deepEqual(slot.budget,activity.budget);
@@ -216,13 +215,12 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
     /uiautomator dump/,/screencap -p/,/input tap/]);
    assert.doesNotMatch(skill,/phone_preflight|host_receipt_dir/);
    const cleanupMethod=readFileSync(profile.skill_runtime.activities.cleanup.skill,'utf8');
-   const native=cleanupMethod.split('## 原生收尾')[1]?.split('## 已注册旧版')[0];
-   assert.ok(native);
-   declares(native,[/取得的本地锁/,/lock-release-exact/,/expected_lease_version/,/在途或结果未知/,/确证本轮未曾占用/]);
-  }else declares(skill,[/同一 Run 的 `run_tag\/profile\/serial`/,/`brain.task` 核原派单及租户/,
-   /`run.identity` 核 task\/run、截止与清理截止/,/`phone_lease` 核 local_ownership、central_ownership/,
-   /终态宿主回执.*host_receipt_dir/,/主 Agent 交接时.*\/response\/output\/result/]);
-  assert.match(closeReceipt.destination,/收尾\s*Activity\s*(?:状态|的执行结果)/);
+   assert.doesNotMatch(cleanupMethod,/^## 已注册旧版$/m);
+   declares(cleanupMethod,[/取得的本地锁/,/lock-release-exact/,/expected_lease_version/,/在途或结果未知/,/确证本轮未曾占用/]);
+  }else {
+   declares(skill,[/宿主冻结身份及独立 Brain 只读核对/,/核对 Task\/run、公司、设备、账号和 owner/,/冻结的原单/,/lease_version/]);
+   assert.doesNotMatch(skill,/host_receipt_dir|phone_preflight/);
+  }
   const finalize=cleanup.steps.find(step=>step.key==='finalize_run');
   assert.match(finalize.check,/Workflow终态由宿主/);
   assert.doesNotMatch(finalize.check,/记录真实终态/);

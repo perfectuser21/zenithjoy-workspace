@@ -173,7 +173,7 @@ test('固定Workflow索引验收逐Activity正文及支持文件，不把目录�
   if(n!==104){const raw=read(`services/phone-adb-controller/skills/douyin-leadgen-${n}/SKILL.md`).toString().match(/^## 工作流之间的异步交接\n([\s\S]*?)(?=^## )/m)[1];assert.deepEqual(d.checks.filter(c=>c.section==='Workflow/工作流之间的异步交接').map(c=>c.text),raw.trim().split(/\n\s*\n/).map(s=>s.trim()),'异步放行原文逐段完整保留');}
  }
 });
-test('无宿主标题的原生方法与并列旧版收尾都保留发布验收段落',async()=>{
+test('公开原生方法按本单现场预检、收尾并独立读回',async()=>{
  const {readFileSync}=await import('node:fs');
  const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
  const key='douyin_video_processing';
@@ -184,14 +184,14 @@ test('无宿主标题的原生方法与并列旧版收尾都保留发布验收�
  const cleanup=d.skill.activities.find(a=>a.activity_ref===key+'.cleanup').path;
  assert.ok(checks('preflight','操作').some(text=>text.includes('取得共享设备使用权')));
  assert.ok(checks('preflight','现场执行').some(text=>text.includes('uiautomator')&&text.includes('screencap')));
- assert.ok(checks('cleanup','原生收尾').some(text=>text.includes('lock-release-exact')&&text.includes('expected_lease_version')));
- assert.ok(checks('cleanup','已注册旧版').some(text=>text.includes('冻结的工具清单')));
+ assert.ok(checks('cleanup','操作').some(text=>text.includes('中央 CAS')&&text.includes('分别独立读回')));
+ assert.deepEqual(checks('cleanup','已注册旧版'),[]);
  for(const [path,from,to] of [
    [preflight,'<!-- agent-recovery-policy -->','<!-- unknown-recovery-policy -->'],
    [preflight,'"max_additional_turns":1','"max_additional_turns":99'],
    [preflight,'### 取得共享设备使用权','#### 结构未知'],
-   [cleanup,'## 已注册旧版','## 原生收尾'],
-   [cleanup,'## 原生收尾','## 未知收尾'],
+   [cleanup,'## 操作','## 成功条件'],
+   [cleanup,'## 操作','## 未知收尾'],
  ])assert.throws(()=>skillAcceptanceDefinition(key,p=>p===path?Buffer.from(read(p).toString().replace(from,to)):read(p)),/未知|规范段落/);
 });
 
