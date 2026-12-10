@@ -14,7 +14,7 @@ const pool=new pg.Pool({host:dir,database:'zenithjoy',user:'native_test'});
 const vid='7000000000000000001',line='yuesheng',url='https://www.douyin.com/video/'+vid;
 const company_id=randomUUID(),tenant_id=randomUUID(),run_id=randomUUID(),source=randomUUID(),profile='fixture-profile',serial='fixture-serial';
 const principal={task_id:randomUUID(),run_id,tenant_id,machine_id:'fixture-machine'};
-const ctx={company_id,tenant_id,profile,serial,line,verification:{policy_id:'fixture-policy',policy_version:1}};
+const ctx={company_id,tenant_id,profile,serial,line,account:'test_sender',verification:{policy_id:'fixture-policy',policy_version:1}};
 const policy={company_id,tenant_id,version:1,policy_id:'fixture-policy',company_key:'test',config_status:'enabled',
   wiki:{products:[{id:'p'}],audiences:['sample']},runtime_config:{policy_id:'fixture-policy',routing:{line_key:line,profiles:[profile]},
   video_judgment:{instructions:'测试政策'},comment_scoring:{criteria:{A:'A',B:'B',C:'C','不相关':'不相关'},confidence_threshold:.6},
@@ -100,9 +100,10 @@ try {
  const again={...frozen,scope:oldInput.business.scope};
  await pool.query("INSERT INTO zenithjoy.company_config_runs VALUES ($1,$2,1,$3,NULL,$4,$5)",[company_id,tenant_id,oldRun,policy,{device_binding:{profile,device_serial:serial}}]);
  await pool.query("INSERT INTO zenithjoy.leadgen_videos(line_key,video_id,video_url,judgment_status,process_status,harvest_batch) VALUES ($1,$2,$3,'pending','待判定',$4)",[line,third,lastUrl,oldRun]);
- const callPrior=(op,prior=previous)=>performCollection(pool,ctx,again,principal,{operation:op,input:{video_id:third}},
+ const callPrior=(op,prior=previous,current=ctx)=>performCollection(pool,current,again,principal,{operation:op,input:{video_id:third}},
    {readPrior:async id=>{assert.equal(id,oldRun);return prior;}});
  await assert.rejects(callPrior('claim_videos',{...previous,status:'in_progress'}));
+ await assert.rejects(callPrior('claim_videos',previous,{...ctx,account:'different-account'}),/BUSINESS_PREVIOUS_BINDING_MISMATCH/);
  const wrongOrigin=structuredClone(previous);
  wrongOrigin.result.foundation_runner.input.business.scope.upstream[third].run=randomUUID();
  await assert.rejects(callPrior('claim_videos',wrongOrigin));
