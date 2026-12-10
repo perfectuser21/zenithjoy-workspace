@@ -44,6 +44,8 @@ def pack(args):
                 continue
             entry = dict(path=path, group=group, phase='after' if after_stream else 'before')
             source = root / path
+            if args.overlay and (pathlib.Path(args.overlay) / path).is_file():
+                source = pathlib.Path(args.overlay) / path
             if not source.exists() or source.stat().st_size == 0:
                 entry['missing'] = True
             else:
@@ -222,6 +224,7 @@ def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest='command', required=True)
     p = commands.add_parser('pack')
+    p.add_argument('--overlay')
     p.add_argument('root')
     p.add_argument('archive')
     for group in ('sh', 'node', 'probe', 'plan'):
