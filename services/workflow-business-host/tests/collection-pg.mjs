@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {checkReadbackCommand} from './verify-readback-cli.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import pg from 'pg';
 import {performCollection} from '../../phone-adb-controller/native-collection-business.mjs';
@@ -65,6 +66,7 @@ try {
  assert.deepEqual(result,await call('certify_collected_comment_readback'));
  const independent=await readCommittedCollection(pool,ctx,frozen,principal);
  assert.deepEqual(independent.comments,[{video_id:vid,comment_id:result.comment_ids[0]}]);
+ await checkReadbackCommand({dir,ctx,task,principal,commentId:result.comment_ids[0],videoId:vid});
  await assert.rejects(readCommittedCollection(pool,ctx,frozen,{...principal,run_id:randomUUID()}));
  assert.equal((await pool.query('SELECT count(*)::int AS n FROM zenithjoy.leadgen_comments')).rows[0].n,1);
  // 第二份合成视频用于独立验证持久化资格与策略重放。外部转写和原件在此用受控输入代替。
