@@ -8,6 +8,26 @@ export function requireBusiness(condition, code='BUSINESS_SCOPE_INVALID') {
   if (!condition) throw Error(code);
 }
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+export async function verifyOwnerConnection(guard,timeoutMs=7000) {
+  requireBusiness(!guard.destroyed,'OWNER_REVOKED');
+  await new Promise((resolve,reject)=>{
+    const finish=(error)=>{
+      clearTimeout(timer);
+      guard.off('close',closed);
+      guard.off('error',finish);
+      guard.off('data',data);
+      if(error)reject(error); else resolve();
+    };
+    const closed=()=>finish(Error('OWNER_REVOKED'));
+    const data=chunk=>finish(String(chunk)==='yes\n'?null:Error('OWNER_REVOKED'));
+    const timer=setTimeout(()=>{guard.destroy();finish(Error('OWNER_CHECK_TIMEOUT'));},timeoutMs);
+    guard.once('close',closed);
+    guard.once('error',finish);
+    guard.once('data',data);
+    guard.write('check\n');
+  });
+}
+
 export function frozenCollection(task, owner) {
   const {task_id,run_id,machine_id,tenant_id} = owner;
   const p=task?.payload, job=task?.result?.foundation_runner, run=job?.run;
