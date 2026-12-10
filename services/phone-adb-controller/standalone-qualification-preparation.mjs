@@ -96,17 +96,21 @@ export function createStandaloneQualificationEvidenceReader({frozen,runDirectory
         ||recording.audio_sha256!==spec.wav.sha256||!Number.isFinite(recording.audio_seconds)
         ||recording.audio_seconds<1||recording.audio_seconds>185)fail('ARTIFACT');
 
-      const {collectVisualEvidence}=await loadVisualVerifier(readFrozenFile);
-      const reference=publishVisualReceipt({runDirectory,runIdentity,spec});
-      const visual=collectVisualEvidence({proof:{...manifest,qualification_evidence:{
-        ...spec,...evidence,audio:spec.wav,video_identity:reference,
-      }},hostRoot:runDirectory,identity:runIdentity,videoId,audio,audioSha:recording.audio_sha256});
-      return {audio_sha256:recording.audio_sha256,duration_seconds:recording.audio_seconds,visual};
+      return await reviewQualificationVisualOriginals({readFrozenFile,runDirectory,runIdentity,spec,manifest,evidence,videoId,audio,recording});
     }catch(error){
       if(error.code?.startsWith('STANDALONE_COLLECTION_PREPARE_'))throw error;
       fail('ARTIFACT',error);
     }
   };
+}
+
+export async function reviewQualificationVisualOriginals({readFrozenFile,runDirectory,runIdentity,spec,manifest,evidence,videoId,audio,recording}) {
+  const {collectVisualEvidence}=await loadVisualVerifier(readFrozenFile);
+  const reference=publishVisualReceipt({runDirectory,runIdentity,spec});
+  const visual=collectVisualEvidence({proof:{...manifest,qualification_evidence:{
+    ...spec,...evidence,audio:spec.wav,video_identity:reference,
+  }},hostRoot:runDirectory,identity:runIdentity,videoId,audio,audioSha:recording.audio_sha256});
+  return {audio_sha256:recording.audio_sha256,duration_seconds:recording.audio_seconds,visual};
 }
 
 async function loadVisualVerifier(readFrozenFile) {
