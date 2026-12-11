@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runBusinessRequest } from '../native-business-dispatch.mjs';
+import { readNativeRecord } from '../native-record-read.mjs';
 
 const principal={task_id:'aaa',run_id:'bbb',machine_id:'mac',tenant_id:'ccc'};
 const request={operation:'discover',input:{}};
-const scope={workflow:'douyin_video_discovery',business:{keyword:'手机'},resource:{context:{}}};
+const scope={workflow:'douyin_video_discovery',business:{keyword:'手机'},resource:{context:{}},deadline:Date.now()+30000};
 const fixture=()=> {
   const events=[];
   const db={end:async()=>events.push('close')};
@@ -55,4 +56,112 @@ test('原始设备观察只调用一次采集，不启动业务事务，每次�
   };
   const receipt=await runBusinessRequest({principal,request:{operation:'capture_adb_original',input:{format:'xml'}}},deps);
   assert.deepEqual(receipt,{reference:'original'});assert.deepEqual(events,['xml']);
+});
+
+test('原生业务入口按冻结授权调用通用只读，并在返回前再次核对任务', async () => {
+  const {deps, events} = fixture();
+  const managed = {...scope, workflow: 'douyin_video_processing'};
+  const input = {record_resource: 'collection', payload: {store: 'committed_comment', id: 'row'}};
+  deps.readScope = async (owner, mode) => {
+    assert.equal(owner, principal);
+    assert.deepEqual(mode, {deviceCapture: false, managedRecordRead: true});
+    return managed;
+  };
+  deps.readRecord = async (bound, owner, body) => {
+    assert.equal(bound, managed);
+    assert.equal(owner, principal);
+    assert.equal(body, input);
+    events.push('read');
+    return {id: 'row'};
+  };
+  deps.collection = {perform: async () => assert.fail('不能经过旧业务操作')};
+  assert.deepEqual(await runBusinessRequest({principal, request: {operation: 'record_read', input}}, deps), {id: 'row'});
+  assert.deepEqual(events, ['live', 'live', 'read', 'live']);
+});
+
+test('通用记录只读发生撤权后不返回数据库结果', async () => {
+  const {deps} = fixture();
+  let checks = 0;
+  deps.live = async () => {
+    if (++checks === 3) throw Error('OWNER_REVOKED');
+  };
+  deps.readRecord = async () => ({id: 'row'});
+  await assert.rejects(runBusinessRequest({principal, request: {operation: 'record_read', input: {}}}, deps), /OWNER_REVOKED/);
+});
+
+test('读取后的最后一次任务核对期间发生撤权，仍拒绝返回记录', async () => {
+  const {deps} = fixture();
+  let reads = 0;
+  let owned = true;
+  deps.readScope = async () => {
+    if (++reads === 3) owned = false;
+    return scope;
+  };
+  deps.live = async () => {
+    if (!owned) throw Error('OWNER_REVOKED');
+  };
+  deps.readRecord = async () => ({id: 'row'});
+  await assert.rejects(runBusinessRequest({principal, request: {operation: 'record_read', input: {}}}, deps), /OWNER_REVOKED/);
+});
+
+test('通用记录不得在本轮业务截止后返回，即使宿主仍在收尾期', async () => {
+  const {deps} = fixture();
+  deps.readScope = async () => ({...scope,deadline:Date.now()-1000});
+  deps.readRecord = async () => ({id: 'row'});
+  await assert.rejects(runBusinessRequest({principal, request: {operation: 'record_read', input: {}}}, deps), /BUSINESS_DEADLINE/);
+});
+
+test('通用只读只将宿主声明的记录资源与冻结身份传给现有数据库能力', async () => {
+  const grant = {operations: ['read'], policy: {relation: 'inventory.items'}};
+  const bound = {
+    workflow: 'inventory_check', deadline: Date.now()+10000, business: scope.business,
+    resource: {native_record_reads: {inventory_check: {items: grant}}},
+  };
+  const input = {record_resource: 'items', payload: {id: 'item'}};
+  let calls = 0;
+  const options = {invoke: async request => {
+    calls++;
+    assert.equal(request.kind, 'record_read');
+    assert.equal(request.identity.task_id, principal.task_id);
+    assert.equal(request.identity.run_id, principal.run_id);
+    assert.equal(request.binding.business, bound.business);
+    assert.deepEqual(request.binding.record_stores, {items: grant});
+    assert.deepEqual(JSON.parse(request.args[0]), input);
+    return {id:'item'};
+  }};
+  assert.deepEqual(await readNativeRecord(bound, principal, input, options), {id:'item'});
+  await assert.rejects(readNativeRecord({...bound,workflow: 'another_workflow'}, principal, input, options), /RECORD_READ_GRANT/);
+  await assert.rejects(readNativeRecord(bound, principal, {...input,record_resource:'foreign'}, options), /RECORD_READ_GRANT/);
+  await assert.rejects(readNativeRecord(bound, principal, {...input,tenant_id:'another'}, options), /INPUT_FIELDS/);
+  assert.equal(calls,1);
+});
+
+test('不同 Workflow 共用同一个记录接口，由声明确定实际数据源', async () => {
+  const policies = {
+    inventory_check: {entries: {operations: ['read'], policy: {relation: 'inventory.items'}}},
+    translation_review: {entries: {operations: ['read'], policy: {relation: 'translation.revisions'}}},
+  };
+  const input = {record_resource: 'entries', payload: {id: 'same-id'}};
+  const sources = [];
+  const deps = {
+    ...fixture().deps,
+    collection: {perform: async () => assert.fail('通用接口不得调用专用业务执行层')},
+    readRecord: (bound, caller, request) => readNativeRecord(bound, caller, request, {
+      invoke: async ({binding}) => {
+        const source = binding.record_stores.entries.policy.relation;
+        sources.push(source);
+        return {source};
+      },
+    }),
+  };
+  for (const workflow of Object.keys(policies)) {
+    deps.readScope = async () => ({
+      ...scope,
+      workflow,
+      resource: {native_record_reads: policies},
+    });
+    const result = await runBusinessRequest({principal, request: {operation: 'record_read', input}}, deps);
+    assert.deepEqual(result, {source: policies[workflow].entries.policy.relation});
+  }
+  assert.deepEqual(sources, ['inventory.items', 'translation.revisions']);
 });
