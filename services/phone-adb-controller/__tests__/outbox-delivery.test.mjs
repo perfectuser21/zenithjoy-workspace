@@ -94,3 +94,26 @@ test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', a
   assert.equal(posted.length,1);
   assert.deepEqual(posted[0].fields,{...fields,'合规核验状态':'[103 bridge:'+row.id+':'+row.payload_sha256+']'});
 });
+
+test('revocation after PostgreSQL reservation cannot reach external create or reopen the attempt', async () => {
+  let row={state:'pending',fields:null,fields_sha256:null,external_id:null};
+  let alive=true, creates=0, reads=0;
+  const store={
+    read:async()=>structuredClone(row),
+    async update({changes}) {
+      row={...row,...changes};
+      alive=false;
+      return {updated:true,row:structuredClone(row)};
+    },
+  };
+  const external={find:async()=>{reads++;return {matches:[],duplicates:[]};},create:async()=>{creates++;}};
+  const authorize=async()=>{if(!alive) throw Error('owner revoked');};
+  const input={store,key:{id:'one'},fields:{name:'sample'},external,idField:'external_id',authorize};
+  await assert.rejects(deliverOnce(input),/owner revoked/);
+  assert.equal(row.state,'attempted');
+  assert.equal(reads,1);
+  assert.equal(creates,0);
+  alive=true;
+  assert.equal((await deliverOnce(input)).state,'unknown');
+  assert.equal(creates,0);
+});

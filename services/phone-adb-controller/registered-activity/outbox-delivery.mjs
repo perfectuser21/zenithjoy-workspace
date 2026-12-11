@@ -11,7 +11,7 @@ export function deliveryDigest(fields) {
 // The database reservation is committed before the single external create.
 // A lost reply leaves an attempted slot that can only be read back.
 export async function deliverOnce({
-  store, key, fields, external, idField, attemptField, expectedFields = ['state', 'fields', 'fields_sha256', idField],
+  store, key, fields, external, idField, attemptField, authorize, expectedFields = ['state', 'fields', 'fields_sha256', idField],
 }) {
   requireBinding(isRecord(fields) && Object.keys(fields).length > 0, 'delivery_fields');
   const sha256 = deliveryDigest(fields);
@@ -47,6 +47,7 @@ export async function deliverOnce({
       ...(attemptField ? {[attemptField]:new Date().toISOString()} : {})});
     if (!reserved.updated) return unknown;
     row = reserved.row;
+    if (authorize) await authorize();
     try { await external.create(fields); }
     catch { /* The request may have succeeded. Verify without issuing a second create. */ }
     try { existing = await external.find(fields); }

@@ -1,4 +1,6 @@
+import {outboxOperations,resolveOutboxGrants} from './native-outbox-delivery.mjs';
 import {exact, need} from './registered-activity/business-scope.mjs';
+import {describeExternalRecords} from './native-external-record.mjs';
 
 const name = /^[a-z][a-z0-9_]{0,63}$/;
 const relationName = /^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/;
@@ -20,19 +22,20 @@ function describeStore(config, operation, store) {
   if (!grant.operations?.includes(operation) || !relationName.test(policy?.relation ?? '')) return;
   const key = publicNames(policy.key);
   const fields = publicNames(operation === 'update' ? policy.update?.fields : policy.fields);
-  const hasExtras = grant.evidence || grant.receipts || grant.artifacts;
+  const {evidence, receipts, artifacts} = operation === 'read' ? {} : grant;
+  const hasExtras = evidence || receipts || artifacts;
   const base = operation === 'update' ? ['key','expected','changes']
     : operation === 'insert' && hasExtras ? ['record'] : [...key,...(operation === 'insert' ? fields : [])];
   return {
     ...(store === undefined ? {} : {store}),
     relation:policy.relation, key, fields,
     payload_keys:[...(store === undefined ? [] : ['store']),...base,
-      ...(grant.evidence ? ['evidence'] : []),...(grant.receipts ? ['receipts'] : []),
-      ...(grant.artifacts ? ['artifacts'] : [])],
+      ...(evidence ? ['evidence'] : []),...(receipts ? ['receipts'] : []),
+      ...(artifacts ? ['artifacts'] : [])],
     ...(operation === 'update' ? {expected_fields:publicNames(policy.update?.expected)} : {}),
-    ...(grant.evidence ? {evidence_formats:formats(grant.evidence)} : {}),
-    ...(grant.artifacts ? {artifact_formats:Object.fromEntries(names(grant.artifacts).map(label => [label,formats(grant.artifacts[label])]))} : {}),
-    ...(grant.receipts ? {receipt_names:names(grant.receipts)} : {}),
+    ...(evidence ? {evidence_formats:formats(evidence)} : {}),
+    ...(artifacts ? {artifact_formats:Object.fromEntries(names(artifacts).map(label => [label,formats(artifacts[label])]))} : {}),
+    ...(receipts ? {receipt_names:names(receipts)} : {}),
   };
 }
 
@@ -56,6 +59,15 @@ export function describeNativeBusiness(scope, input) {
     const resources = describeResources(authorized(scope,field),operation);
     if (resources.length) operations['record_'+operation] = resources;
   }
+  const deliveryResources=names(resolveOutboxGrants(scope));
+  if (deliveryResources.length) {
+    for (const operation of outboxOperations) {
+      const payloadKeys=operation==='outbox_deliver'?['key','outbox_id','payload_sha256','qualification_status','fields']:[];
+      operations[operation]=deliveryResources.map(delivery_resource=>({delivery_resource,payload_keys:payloadKeys}));
+    }
+  }
+  const externalRecords = describeExternalRecords(scope);
+  if (externalRecords.length) operations.external_record_read = externalRecords;
   const company = authorized(scope,'native_company_snapshots');
   if (Array.isArray(company?.fields)) operations.company_snapshot={fields:company.fields.filter(field =>
     typeof field === 'string' && /^(wiki|runtime_config)\.[a-z][a-z0-9_]{0,63}$/.test(field) && !sensitive.test(field))};
