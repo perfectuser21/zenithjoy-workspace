@@ -195,21 +195,29 @@ test('公开原生方法按本单现场预检、收尾并独立读回',async()=>
  ])assert.throws(()=>skillAcceptanceDefinition(key,p=>p===path?Buffer.from(read(p).toString().replace(from,to)):read(p)),/未知|规范段落/);
 });
 
-test('直连设备录制恢复子节进入验收，拒绝空子节、重复子节或错误层级',async()=>{
+test('受管录音及转写正文进入验收，拒绝重复、空子节或错误层级',async()=>{
  const {readFileSync}=await import('node:fs');const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
  const key='douyin_video_processing',path='services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md';
  const read=name=>readFileSync(new URL('../../../'+name,import.meta.url));
- const skill=read(path).toString(), heading='### 录制连接恢复';
- const original=skillAcceptanceDefinition(key,read);
- const controls=original.checks.filter(c=>c.section===key+'.qualification/通用底座 1.0 直连设备');
- assert.ok(controls.some(c=>c.text===heading));
- assert.ok(controls.some(c=>c.text.includes('最多 15 秒')));
+ const skill=read(path).toString();
+ const controls=definition=>definition.checks.filter(c=>c.section===key+'.qualification/通用底座 1.0 直连设备');
+ const captured=controls(skillAcceptanceDefinition(key,read));
+ assert.ok(captured.some(c=>c.text.includes('"operation":"capture_audio_original"')));
+ assert.ok(captured.some(c=>c.text.includes('"operation":"asr"')));
+ const recovery=captured.find(c=>c.text.includes('连接或请求结果未知'));
+ assert.ok(recovery?.text.includes('保留同一请求身份'));
+ // 验证规范子节的约束，同时以当前固定 Skill 的录制恢复原文作为正文。
+ const heading='### 录制连接恢复';
+ const nested=skill.replace(recovery.text,heading+'\n\n'+recovery.text);
+ assert.notEqual(nested,skill);
+ const check=body=>skillAcceptanceDefinition(key,name=>name===path?Buffer.from(body):read(name));
+ assert.ok(controls(check(nested)).some(c=>c.text===heading));
  for(const malformed of [
-  skill.replace(heading,'#### 录制连接恢复'),
-  skill.replace(heading,heading+'\n\n'+heading),
-  skill.replace(heading,heading+'\n\n### 新子节'),
-  skill.replace(heading,'### '),
- ])assert.throws(()=>skillAcceptanceDefinition(key,name=>name===path?Buffer.from(malformed):read(name)),/规范段落为空或结构未知/);
+  nested.replace(heading,'#### 录制连接恢复'),
+  nested.replace(heading,heading+'\n\n'+heading),
+  nested.replace(heading,heading+'\n\n### 新子节'),
+  nested.replace(heading,'### '),
+ ])assert.throws(()=>check(malformed),/规范段落为空或结构未知/);
 });
 
 test('Workflow索引和Activity未知标题、错版本或缺文件均拒绝，真实方法变更改变验收摘要',async()=>{
