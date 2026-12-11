@@ -1,0 +1,80 @@
+import {existsSync} from 'node:fs';
+import {join, isAbsolute} from 'node:path';
+import {exact, need} from './registered-activity/business-scope.mjs';
+import {digest, durableFile, privateDirectory, readLocalFile} from './registered-phone-evidence.mjs';
+import {publishAsrReceipt, wavDuration, validateProviderReceipt} from './registered-activity/asr-tools.mjs';
+import {transcribeRecording} from './registered-activity/asr-source.mjs';
+
+const resourceName = /^[a-z][a-z0-9_]{0,63}$/;
+const artifactName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/;
+const sha = /^[a-f0-9]{64}$/;
+const maxAudio = 6 * 1024 ** 2;
+const maxProof = 4 * 1024 ** 2;
+
+export async function transcribeNativeAudio(scope, principal, input, {
+  authorize, transcribe = transcribeRecording,
+} = {}) {
+  exact(input, ['audio_resource']);
+  need(typeof authorize === 'function', 'ASR_AUTHORITY');
+  const name = input.audio_resource;
+  need(typeof name === 'string' && resourceName.test(name), 'ASR_NAME');
+  need(Number.isSafeInteger(scope.deadline) && scope.deadline > Date.now(), 'ASR_DEADLINE');
+  await authorize();
+
+  const settings = scope.resource.native_asr;
+  const grants = settings && Object.hasOwn(settings, scope.workflow) && settings[scope.workflow];
+  need(grants && Object.hasOwn(grants, name), 'ASR_GRANT');
+  const {audio_dir, receipt_dir} = grants[name];
+  const sources = scope.business?.scope?.audio_resources;
+  need(sources && Object.hasOwn(sources, name), 'ASR_GRANT');
+  const source = sources[name];
+  exact(source, ['artifact_id', 'sha256']);
+  const {artifact_id, sha256} = source;
+  need(typeof artifact_id === 'string' && artifactName.test(artifact_id) &&
+    typeof sha256 === 'string' && sha.test(sha256), 'ASR_SOURCE');
+  need(typeof audio_dir === 'string' && isAbsolute(audio_dir) &&
+    typeof receipt_dir === 'string' && isAbsolute(receipt_dir), 'ASR_DIRECTORIES');
+  const folder = privateDirectory(audio_dir);
+  const manifest = JSON.parse(readLocalFile(join(folder, artifact_id + '.json'), 4096));
+  const expected = {...principal, workflow: scope.workflow, artifact_id, sha256};
+  exact(manifest, Object.keys(expected));
+  need(Object.keys(expected).every(key => manifest[key] === expected[key]), 'ASR_OWNER');
+  const bytes = readLocalFile(join(folder, artifact_id + '.wav'), maxAudio);
+  need(digest(bytes) === sha256 && bytes.toString('ascii', 0, 4) === 'RIFF' &&
+    bytes.toString('ascii', 8, 12) === 'WAVE', 'ASR_DIGEST');
+  const seconds = wavDuration(bytes);
+
+  const owner = scope.resource.context.actor;
+  need(typeof owner === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(owner), 'ASR_ACTOR');
+  const action = digest(JSON.stringify([principal.task_id, principal.run_id, name, artifact_id, sha256]));
+  const directory = privateDirectory(join(privateDirectory(receipt_dir), action), true);
+  const providerFile = join(directory, 'provider.json');
+  if (!existsSync(providerFile)) {
+    await authorize();
+    try {
+      durableFile(join(directory, 'started'), Buffer.from(action));
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      need(false, 'ASR_ATTEMPT_RESERVED');
+    }
+    const audioFile = join(directory, 'source.wav');
+    durableFile(audioFile, bytes);
+    const text = await transcribe({
+      binding: {resource: scope.resource, deadline_ms: scope.deadline},
+      scope: {task_id: principal.task_id, run_id: principal.run_id, owner,
+        action_id: 'asr-' + action, audio_sha256: sha256, video_id: artifact_id},
+      audioFile, directory, authorize,
+      recordProvider: raw => {
+        if (raw.http_status !== 200) return;
+        validateProviderReceipt(raw);
+        publishAsrReceipt(providerFile, raw);
+      },
+    });
+    need(validateProviderReceipt(JSON.parse(readLocalFile(providerFile, maxProof))).text === text, 'ASR_TRANSCRIPT');
+  }
+  const provider = JSON.parse(readLocalFile(providerFile, maxProof));
+  const result = validateProviderReceipt(provider);
+  await authorize();
+  return {...result, task_id: principal.task_id, run_id: principal.run_id, audio_sha256: sha256,
+    audio_resource: name, duration_seconds: seconds, provider_receipt_sha256: digest(JSON.stringify(provider))};
+}

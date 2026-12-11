@@ -35,23 +35,24 @@ function privateResource(env,principal,key,scope) {
   } finally {closeSync(fd);}
 }
 
-export function resolveNativeBusinessScope(task,principal,env,{deviceCapture=false,managedRecordRead=false}={}) {
+export function resolveNativeBusinessScope(task,principal,env,{deviceCapture=false,managedRecordRead=false,managedAsr=false}={}) {
+  const managedResource = managedRecordRead || managedAsr;
   checkPrincipal(principal);
   const {task_id,run_id,tenant_id,machine_id}=principal;
   const p=task?.payload,job=task?.result?.foundation_runner,run=job?.run;
-  const workflow=p?.workflow_key, scope=scopes.get(workflow) ?? ((deviceCapture || managedRecordRead) && typeof workflow==='string' && workflow);
+  const workflow=p?.workflow_key, scope=scopes.get(workflow) ?? ((deviceCapture || managedResource) && typeof workflow==='string' && workflow);
   need(scope && task.id===task_id && task.status==='in_progress' && task.claimed_by==='foundation:'+machine_id
     && p.source==='notion_foundation' && p.requires_native_agent===true && p.tenant_id===tenant_id
     && p.foundation_request?.machine_id===machine_id && job?.execution_mode==='native-parent' && job.machine_id===machine_id
     && job.task_id===task_id && job.run_id===run_id && run?.task_id===task_id && run.run_id===run_id
     && run.contract?.workflow===workflow && run.input?.run_tag===run_id && isDeepStrictEqual(job.input,run.input),'BUSINESS_TASK_BINDING');
-  if(scope==='102' && !deviceCapture && !managedRecordRead) return {workflow};
+  if(scope==='102' && !deviceCapture && !managedResource) return {workflow};
   const input=run.input,{binding_key,business}=input;
   need(typeof binding_key==='string' && /^[\w.-]{1,160}$/.test(binding_key) && record(business) && record(p.workflow_input)
     && p.workflow_input.binding_key===binding_key && isDeepStrictEqual(p.workflow_input.business,business),'BUSINESS_ORIGINAL_INPUT');
   const deadline=job.deadline_ms, cleanup_deadline_ms=job.cleanup_deadline_ms;
   need(Number.isSafeInteger(deadline) && deadline>0 && run.deadline_ms===deadline
-    && run.cleanup_deadline_ms===cleanup_deadline_ms && (managedRecordRead && cleanup_deadline_ms===undefined
+    && run.cleanup_deadline_ms===cleanup_deadline_ms && (managedResource && cleanup_deadline_ms===undefined
       || Number.isSafeInteger(cleanup_deadline_ms) && cleanup_deadline_ms>=deadline),'BUSINESS_DEADLINE_BINDING');
   return {workflow,input,binding_key,deadline,cleanup_deadline_ms:cleanup_deadline_ms??deadline,business,resource:privateResource(env,principal,binding_key,scope)};
 }

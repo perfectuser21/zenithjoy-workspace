@@ -16,7 +16,7 @@ function dir(binding,activityKey){
   return privateDirectory(path.join(runRoot(binding),name(activityKey),'.asr'),true);
 }
 function read(file){return JSON.parse(readLocalFile(file,maxProof));}
-function publish(file,object){
+export function publishAsrReceipt(file,object){
   const data=Buffer.from(JSON.stringify(object));need(data.length<=maxProof,'RECEIPT_SIZE');
   const temp=path.join(path.dirname(file),'.new-'+randomUUID());
   durableFile(temp,data);
@@ -26,7 +26,7 @@ function publish(file,object){
   const fd=fs.openSync(path.dirname(file),'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
   need(readLocalFile(file,maxProof).equals(data),'RECEIPT_CONFLICT');
 }
-function duration(bytes,maximum=185){
+export function wavDuration(bytes,maximum=185){
   need(bytes.length>=44 && bytes.readUInt32LE(4)+8===bytes.length,'WAV_LENGTH');
   let size,format=false;
   for(let i=12;i<bytes.length;){
@@ -66,7 +66,7 @@ function original(binding,activityKey,audioAction){
   }
   return fact;
 }
-function providerProof(raw){
+export function validateProviderReceipt(raw){
   need(raw?.http_status===200 && /^[a-f0-9]{64}$/.test(raw.raw_sha256??'') && Number.isSafeInteger(raw.raw_bytes)
     && raw.raw_bytes>0 && (!raw.body?.code||['Success','SUCCESS'].includes(raw.body.code)),'PROVIDER');
   const text=parseCompatibleTranscript(raw.body);
@@ -78,10 +78,10 @@ export function readTranscription({binding,activityKey,actionName}){
   const audio=original(binding,activityKey,claim.audio_action);
   const directory=privateDirectory(path.join(root,'audio-'+digest(claim.audio_action)));
   const result=read(path.join(directory,'result.json'));
-  const raw=read(path.join(directory,'provider.json')),provider=providerProof(raw);
+  const raw=read(path.join(directory,'provider.json')),provider=validateProviderReceipt(raw);
   need(result.task_id===binding.task_id && result.run_id===binding.run_id && result.activity_key===activityKey &&
     result.profile===audio.profile && result.serial===audio.serial && result.audio_action===audio.action_name &&
-    result.audio_sha256===audio.sha256 && result.duration_seconds===duration(audio.bytes,audioLimit(binding)) &&
+    result.audio_sha256===audio.sha256 && result.duration_seconds===wavDuration(audio.bytes,audioLimit(binding)) &&
     result.text===provider.text && result.provider_bytes===provider.provider_bytes && result.request_id===provider.request_id &&
     result.provider_sha256===provider.provider_sha256 &&
     result.provider_receipt_sha256===digest(JSON.stringify(raw)),'RECEIPT_DRIFT');
@@ -94,35 +94,35 @@ export function createAsrTools({transcribe=transcribeRecording}={}){
     name(actionName);need(Array.isArray(args) && args.length===1 && typeof args[0]==='string' && args[0].length<=256,'INPUT');
     const input=JSON.parse(args[0]);exact(input,['audio_action']);
     const maximum=audioLimit(binding);
-    const fact=original(binding,activityKey,input.audio_action),seconds=duration(fact.bytes,maximum);
+    const fact=original(binding,activityKey,input.audio_action),seconds=wavDuration(fact.bytes,maximum);
     const ids=binding.business?.scope?.video_ids;
     need(Array.isArray(ids)&&ids.length===1&&/^\d{16,24}$/.test(ids[0]),'VIDEO_SCOPE');
     const root=dir(binding,activityKey),directory=privateDirectory(path.join(root,'audio-'+digest(input.audio_action)),true);
-    publish(path.join(root,actionName+'.json'),{audio_action:input.audio_action});
+    publishAsrReceipt(path.join(root,actionName+'.json'),{audio_action:input.audio_action});
     if(fs.existsSync(path.join(directory,'result.json')))return readTranscription({binding,activityKey,actionName});
     const providerFile=path.join(directory,'provider.json');
     const scope={task_id:binding.task_id,run_id:binding.run_id,owner:binding.resource.context.actor,
       action_id:'asr-'+digest(activityKey+'\n'+input.audio_action),audio_sha256:fact.sha256,video_id:ids[0]};
     const audioFile=path.join(runRoot(binding),name(activityKey),name(input.audio_action)+'.wav');
     if(maximum!==undefined){
-      publish(path.join(root,'.qualification-audio.json'),{audio_action:input.audio_action,audio_sha256:fact.sha256});
+      publishAsrReceipt(path.join(root,'.qualification-audio.json'),{audio_action:input.audio_action,audio_sha256:fact.sha256});
       if(!fs.existsSync(providerFile)){
         // 无供应商回执时，网络结果未知也不能再花一次派单额度。
         try{durableFile(path.join(root,'.qualification-asr-started'),Buffer.from(scope.action_id));}
         catch(error){if(error.code!=='EEXIST')throw error;need(false,'ATTEMPT_ALREADY_RESERVED');}
       }
     }
-    const text=maximum!==undefined&&fs.existsSync(providerFile)?providerProof(read(providerFile)).text:
+    const text=maximum!==undefined&&fs.existsSync(providerFile)?validateProviderReceipt(read(providerFile)).text:
       await transcribe({binding,scope,audioFile,directory,recordProvider:raw=>{
       if(raw.http_status!==200)return;
-      providerProof(raw);
+      validateProviderReceipt(raw);
       // 重放会省略最初的网络计时/请求 ID；沿用已落盘的同一份供应商响应。
       if(fs.existsSync(providerFile)){need(read(providerFile).raw_sha256===raw.raw_sha256,'PROVIDER_DRIFT');return;}
-      publish(providerFile,raw);
+      publishAsrReceipt(providerFile,raw);
     }});
-    const raw=read(providerFile),provider=providerProof(raw);
+    const raw=read(providerFile),provider=validateProviderReceipt(raw);
     need(text===provider.text,'PROVIDER_TRANSCRIPT');
-    publish(path.join(directory,'result.json'),{...provider,task_id:fact.task_id,run_id:fact.run_id,profile:fact.profile,serial:fact.serial,
+    publishAsrReceipt(path.join(directory,'result.json'),{...provider,task_id:fact.task_id,run_id:fact.run_id,profile:fact.profile,serial:fact.serial,
       activity_key:activityKey,audio_action:input.audio_action,audio_sha256:fact.sha256,duration_seconds:seconds,
       provider_receipt_sha256:digest(JSON.stringify(raw))});
     return readTranscription({binding,activityKey,actionName});

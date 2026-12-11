@@ -57,7 +57,12 @@ class ControlContract(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertFalse(owners.active)
 
-    def test_record_read_revocation_after_backend_before_http_reply(self):
+    def test_protected_result_revocation_after_backend_before_http_reply(self):
+        for operation in ('record_read','asr'):
+            with self.subTest(operation=operation):
+                self.assert_revoked_reply(operation)
+
+    def assert_revoked_reply(self, operation):
         original = object()
         revoked = False
         replies = []
@@ -71,7 +76,7 @@ class ControlContract(unittest.TestCase):
             self.assertTrue(authorized())
             revoked = True
             return {'id':'protected-record'}
-        body = json.dumps({'operation':'record_read','input':{}}).encode()
+        body = json.dumps({'operation':operation,'input':{}}).encode()
         handler = SimpleNamespace(path='/business', headers={'Content-Length':str(len(body))},
             connection=SimpleNamespace(settimeout=lambda _:None), rfile=BytesIO(body),
             owners=SimpleNamespace(authorize=authorize), execute=execute,

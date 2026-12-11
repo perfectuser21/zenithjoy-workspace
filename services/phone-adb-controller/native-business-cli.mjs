@@ -13,6 +13,7 @@ import { performOutreach,readOutreach } from './native-outreach-business.mjs';
 import { runCollection } from './native-collection-business-cli.mjs';
 import { runCollectionReadback } from './native-collection-readback-cli.mjs';
 import { readNativeRecord } from './native-record-read.mjs';
+import { transcribeNativeAudio } from './native-asr.mjs';
 import { loadPool } from './registered-activity/business-scope.mjs';
 
 const handlers=new Map([
@@ -31,7 +32,7 @@ export async function runCommand(readOnly) {
   }
   try {
     const result=await runBusinessRequest(input,{
-      readOnly,handlers,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,
+      readOnly,handlers,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,transcribeAudio:transcribeNativeAudio,
       readScope:(principal,mode)=>readNativeBusinessScope(principal,process.env,mode),
       live:()=>verifyOwnerConnection(guard),collection:{perform:runCollection,read:runCollectionReadback}
     });

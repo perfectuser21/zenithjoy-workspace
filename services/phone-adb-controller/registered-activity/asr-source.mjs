@@ -44,11 +44,17 @@ export async function withAsrRuntime(directory,fn){
     return await fn({protocol,cos,asr:legacy.default});
   }finally{fs.rmSync(root,{force:true,recursive:true});}
 }
-export async function transcribeRecording({binding,scope,audioFile,directory,recordProvider}){
+export async function transcribeRecording({binding,scope,audioFile,directory,recordProvider,authorize}){
   const {credentials,apiKey}=keys(binding.resource.context);
   return withAsrRuntime(directory,({protocol,cos,asr})=>{
     const source=cos.createPrivateCosSource({config:cos.PRIVATE_COS_CONFIG,scope,deadlineMs:binding.deadline_ms,
       journalPath:path.join(directory,'cos-source.json'),credentials});
-    return protocol.transcribeCompatible(audioFile,{legacyAsr:asr,source,apiKey,audit:recordProvider});
+    const checkedSource=authorize ? {run:async (audio, options)=>{
+      await authorize();
+      return source.run(audio,{...options,perform:prepared=>options.perform({
+        ...prepared,post:async (...args)=>{await authorize();return prepared.post(...args);},
+      })});
+    }} : source;
+    return protocol.transcribeCompatible(audioFile,{legacyAsr:asr,source:checkedSource,apiKey,audit:recordProvider});
   });
 }
