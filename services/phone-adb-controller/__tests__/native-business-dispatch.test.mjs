@@ -106,7 +106,8 @@ test('读取后的最后一次任务核对期间发生撤权，仍拒绝返回�
 
 test('通用记录不得在本轮业务截止后返回，即使宿主仍在收尾期', async () => {
   const {deps} = fixture();
-  deps.readScope = async () => ({...scope,deadline:Date.now()-1000});
+  const expiredScope = {...scope, deadline: Date.now() - 1000};
+  deps.readScope = async () => expiredScope;
   deps.readRecord = async () => ({id: 'row'});
   await assert.rejects(runBusinessRequest({principal, request: {operation: 'record_read', input: {}}}, deps), /BUSINESS_DEADLINE/);
 });
