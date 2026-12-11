@@ -282,16 +282,20 @@
     "douyin_video_discovery": {
       "workflow_skill": {
         "name": "douyin-leadgen-101",
-        "version": "0.12.57",
+        "version": "0.12.58",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md",
-        "sha256": "c2e83ff14d8bca83bf5f8c8a2947717abd41530673f63c5c6401ce75cd2dadfc",
+        "sha256": "8459b75af5c4c17d545f7ca4aa9fb855cbe2a65ec2084e69c04bd2b304f40caa",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json",
             "sha256": "2a7c3e48030481c61e504d3e005f6d37ab924f13fdc0d4e1478dab829a644e61"
+          },
+          {
+            "path": "services/phone-adb-controller/skills/douyin-leadgen-101/references/foundation-managed-resources.md",
+            "sha256": "07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693"
           }
         ],
-        "content_digest": "28eb5541604bb53e5ba76817a69ef30cd0717a2dd8084927823f6b231075c001"
+        "content_digest": "80efa0fa4140d9b37c0a6e009738b5aeac6735049a343c0e210a9b100dce412a"
       },
       "commander_skill": {
         "name": "wf-douyin_video_discovery",
@@ -329,16 +333,20 @@
     "douyin_video_processing": {
       "workflow_skill": {
         "name": "douyin-leadgen-102",
-        "version": "0.13.77",
+        "version": "0.13.78",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md",
-        "sha256": "e8c177d51eefc76888c505937676836573198d9c68351c8468a094335d4e7b2a",
+        "sha256": "2ec5eb369c06d4d8890c4d1a5fdaf78a148ebfa27a27082e59bb968dae6ea1a0",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
             "sha256": "2d50ab48ef2f9966a16cef17183e4ded4f43a3cc51ca7783e7f08dd842f35377"
+          },
+          {
+            "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/foundation-managed-resources.md",
+            "sha256": "07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693"
           }
         ],
-        "content_digest": "2ed904623a20274fa211c43c96946dc85f67204ee0ed2cfa124e6c4bae7c0b1b"
+        "content_digest": "bfbae87b21b6b76e74dcae5f7c5eb9c3ef50a4f1fc01184bcee42187f86621ab"
       },
       "commander_skill": {
         "name": "wf-douyin_video_processing",
@@ -388,16 +396,20 @@
     "douyin_comment_scoring": {
       "workflow_skill": {
         "name": "douyin-leadgen-103",
-        "version": "0.22.15",
+        "version": "0.22.16",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md",
-        "sha256": "66f1ee9ff1066e97eaa147597c6e4f15fafb1877f3923b643a4de8e9a4282160",
+        "sha256": "d458c62c01813c8dedda0e6dedc01af256e12c900dfb4811c741381db2dff655",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json",
             "sha256": "c78062cad77d761a6be0343967630409867f53021e05b0ac38678d1acd4265fd"
+          },
+          {
+            "path": "services/phone-adb-controller/skills/douyin-leadgen-103/references/foundation-managed-resources.md",
+            "sha256": "07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693"
           }
         ],
-        "content_digest": "00bf3c6b031b75b13fe919bf721e9d7f4eb49931c5f3beee56f18b188358df2e"
+        "content_digest": "4814b7b74cf18e5771828379e455eeefa05614497f4fa0659780a5d63531d16f"
       },
       "commander_skill": {
         "name": "wf-douyin_comment_scoring",
@@ -429,16 +441,20 @@
     "douyin_lead_outreach": {
       "workflow_skill": {
         "name": "douyin-leadgen-104",
-        "version": "0.9.27",
+        "version": "0.9.28",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md",
-        "sha256": "d65ff7633948c42c0c98b2a4cc60f2b70a1d449c0a71fe14bde509c675abc083",
+        "sha256": "ab5869f52f185315b645e68e873e874192a21331d32cfb4f8a97d6dc7b184ea6",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json",
             "sha256": "b7f726f3d4c7cfad1edb2ec6638c3ae11042d274f7fc7dc6f240510a6d9be7e5"
+          },
+          {
+            "path": "services/phone-adb-controller/skills/douyin-leadgen-104/references/foundation-managed-resources.md",
+            "sha256": "07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693"
           }
         ],
-        "content_digest": "a588f1447bc32f6561de907732f5782e7d955b3c840bc4b757d6a610810d0826"
+        "content_digest": "1c61345d9ddca05635c3c38245426b9f64341488147bc08deb1c01d669abbd4b"
       },
       "commander_skill": {
         "name": "wf-douyin_lead_outreach",

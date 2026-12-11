@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"6b63aa947982c897462918f521c206fc21cfb2cb","digest":"sha256:32d627bdf04630ae7f0ce3b00a373dffdb5b244a4bcb1d829a82eaf239943231"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"733ec6d0c5afeda2dfc33322e4e60389bf642826","digest":"sha256:b8d6cfbc8524ae1c6b71d454f178f7c30b05a997d2b093eb4f113ed7a73ad10c"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
 implementation:
@@ -657,37 +657,43 @@ activities:
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
-        revision: 6b63aa947982c897462918f521c206fc21cfb2cb
-        digest: sha256:32d627bdf04630ae7f0ce3b00a373dffdb5b244a4bcb1d829a82eaf239943231
+        revision: 733ec6d0c5afeda2dfc33322e4e60389bf642826
+        digest: sha256:b8d6cfbc8524ae1c6b71d454f178f7c30b05a997d2b093eb4f113ed7a73ad10c
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md
-        revision: 6b63aa947982c897462918f521c206fc21cfb2cb
-        digest: sha256:c2e83ff14d8bca83bf5f8c8a2947717abd41530673f63c5c6401ce75cd2dadfc
+        revision: 733ec6d0c5afeda2dfc33322e4e60389bf642826
+        digest: sha256:8459b75af5c4c17d545f7ca4aa9fb855cbe2a65ec2084e69c04bd2b304f40caa
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json
-        revision: 6b63aa947982c897462918f521c206fc21cfb2cb
+        revision: 733ec6d0c5afeda2dfc33322e4e60389bf642826
         digest: sha256:2a7c3e48030481c61e504d3e005f6d37ab924f13fdc0d4e1478dab829a644e61
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-101/references/foundation-managed-resources.md
+        revision: 733ec6d0c5afeda2dfc33322e4e60389bf642826
+        digest: sha256:07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-        revision: 6b63aa947982c897462918f521c206fc21cfb2cb
+        revision: 733ec6d0c5afeda2dfc33322e4e60389bf642826
         digest: sha256:a8b44c0ce4a601ceee538c50fb43758905143c8264fde42c7b761b6c50e7c7cf
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 6b63aa947982c897462918f521c206fc21cfb2cb
+        revision: 733ec6d0c5afeda2dfc33322e4e60389bf642826
         digest: sha256:ed467181686677c401487ced02dc6bb6d27eec3563492e969da48d5963f686f0
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 6b63aa947982c897462918f521c206fc21cfb2cb
+        revision: 733ec6d0c5afeda2dfc33322e4e60389bf642826
         digest: sha256:7b614b8e19807a11039d67ea1643f4b18bcebf7b06b407df03db5244b07c70e5
         purpose: foundation_host
     model:

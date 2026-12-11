@@ -16,6 +16,7 @@ const nativeWorkflowKeys = [
 
 test('the four workflows freeze only central Skill files and data contracts', () => {
   const lock = JSON.parse(fs.readFileSync(new URL('../../../.skills-source.json', import.meta.url)));
+  const resourceDigests = new Set();
   for (const key of nativeWorkflowKeys) {
     const profileUrl = new URL('../registered-activity/profiles/' + key + '.json', import.meta.url);
     const { profile } = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
@@ -25,6 +26,10 @@ test('the four workflows freeze only central Skill files and data contracts', ()
     assert.equal(profile.workflow_agent.resource_provider, undefined, key);
     assert.equal(profile.registered_activity, undefined, key);
     assert.ok(Object.hasOwn(profile.files, profile.workflow_agent.workflow_skill), key);
+    const guide = profile.workflow_agent.workflow_skill.replace(/SKILL\.md$/, 'references/foundation-managed-resources.md');
+    assert.ok(profile.workflow_agent.support_files.includes(guide), key);
+    assert.match(profile.files[guide], /^[a-f0-9]{64}$/, key);
+    resourceDigests.add(profile.files[guide]);
     assert.ok(Object.keys(profile.files).every(file => /\.(?:md|json)$/.test(file)), key);
     assert.ok(Object.values(profile.skill_runtime.activities).every(
       activity => typeof activity.skill === 'string'
@@ -32,6 +37,7 @@ test('the four workflows freeze only central Skill files and data contracts', ()
         && Object.hasOwn(profile.files, activity.skill),
     ), key);
   }
+  assert.equal(resourceDigests.size, 1);
 });
 
 test('101 collection keeps its database evidence requirement in the contract', () => {
