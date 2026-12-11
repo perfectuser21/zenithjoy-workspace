@@ -189,3 +189,36 @@ test('通用记录插入使用宿主记录授权，并在提交前复核身份',
   assert.deepEqual(response,{inserted:true,row:input.payload});
   assert.deepEqual(events,['live','live','live','insert','live','live']);
 });
+
+test('资源自描述只投影本 Workflow 已授权的调用形状', async () => {
+  const {deps} = fixture();
+  const managed = {...scope, workflow:'archive_curation', deadline:Date.now()+30000, resource:{
+    context:{credentials:'private-token', adb_host_config:'/private/adb', adb_host_config_sha256:'1'.repeat(64)},
+    native_record_inserts:{archive_curation:{collection:{
+      operations:['insert'], by_store:{entries:{operations:['insert'],
+        policy:{relation:'archive.entries',scope:{tenant_id:'tenant_id'},key:['id'],fields:['title','evidence']},
+        evidence:{column:'evidence',formats:{xml:'tree',png:'screenshot'}},
+      }, denied:{operations:['read'],policy:{relation:'archive.denied'}}}},
+    }, foreign:{all:{operations:['insert'],policy:{relation:'other.hidden',key:['id'],fields:['value']}}}},
+    native_company_snapshots:{archive_curation:{fields:['wiki.products']}},
+  }};
+  const call = input => runBusinessRequest({principal,request:{operation:'describe',input}}, deps);
+  deps.readScope=async (identity,mode)=>{
+    assert.equal(identity,principal);
+    assert.deepEqual(mode,{deviceCapture:false,managedDescribe:true});
+    return managed;
+  };
+  deps.connect=async()=>assert.fail('描述不查询数据库');
+  const result = await call({});
+  assert.deepEqual(result,{protocol:'foundation-business-capabilities/v1',operations:{
+    record_insert:[{record_resource:'collection',stores:[{store:'entries',relation:'archive.entries',
+      key:['id'],fields:['title','evidence'],payload_keys:['store','record','evidence'],evidence_formats:['xml','png']}]}],
+    company_snapshot:{fields:['wiki.products']},capture_adb_original:{formats:['xml','png']},
+  }});
+  assert.doesNotMatch(JSON.stringify(result),/tenant_id|private-token|\/private\/adb|foreign|denied/);
+  await assert.rejects(call({workflow:'foreign'}),/SHAPE/);
+  const old=deps.readScope;
+  let attempts=0;
+  deps.readScope=async (...args)=>++attempts===1 ? old(...args) : {...managed,resource:{}};
+  await assert.rejects(call({}),/SCOPE_CHANGED/);
+});
