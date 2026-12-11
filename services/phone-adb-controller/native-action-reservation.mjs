@@ -119,10 +119,11 @@ export function createNativeActionReservationInvoker({connect=loadPool,company=c
         await company(pool,context,{managedCompany:true});
         return true;
       };
+      const service=create(pool,{loadPolicy:loadAuthority(grant),authorize:validate});
+      if (request.operation==='action_reservation_read') return await service.read(selector);
       await validate();
       const bound=await readPreparedSource(pool,grant.prepared_relation,selector);
-      const service=create(pool,{loadPolicy:loadAuthority(grant),authorize:validate});
-      return request.operation==='action_reserve' ? await service.reserve(bound) : await service.read(bound);
+      return await service.reserve(bound);
     } finally {await pool.end();}
   };
 }

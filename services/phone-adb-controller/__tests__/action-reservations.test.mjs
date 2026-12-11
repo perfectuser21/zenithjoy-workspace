@@ -160,8 +160,11 @@ test('真实原生宿主通过原单版本取授权，最终读回只使用无�
   const reserved=await request('action_reserve');
   assert.equal(reserved.first_attempt,true);
   assert.deepEqual(await request('action_reserve'),{...reserved,first_attempt:false});
-  await pool.query("UPDATE fixture.prepared_actions SET state='sent'");
+  await pool.query("UPDATE fixture.prepared_actions SET state='sent', source_version_sha256=$1, approval_sha256=$2",
+    [hash('successor-version'),hash('successor-approval')]);
   assert.deepEqual(await request('action_reservation_read'),{...reserved,first_attempt:false});
+  assert.equal(await request('action_reservation_read',{owner:{...principal,run_id:randomUUID()}}),null);
+  assert.equal(await request('action_reservation_read',{input:{...input,source_version_sha256:hash('successor-version')}}),null);
   const {rows}=await pool.query('SELECT count(*)::int AS count FROM zenithjoy.managed_action_reservations');
   assert.equal(rows[0].count,1);
 });

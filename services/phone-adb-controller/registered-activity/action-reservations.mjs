@@ -22,16 +22,21 @@ function positiveInteger(value) {
   return Number.isSafeInteger(value) && value > 0;
 }
 
-function frozenScope(scope) {
-  requireCondition(scope !== null && typeof scope === 'object', 'SCOPE');
-  const {tenantId,companyId,quotaNamespace,taskId,runId,accountHash,approvalSha256,sourceRefSha256,
-    sourceVersionSha256,subjectSha256,bodySha256,expiresAtMs} = scope;
-  requireCondition([tenantId,companyId,taskId,runId].every(value => valid(value,uuid)) &&
-    [accountHash,approvalSha256,sourceRefSha256,sourceVersionSha256,subjectSha256,bodySha256]
-      .every(value => valid(value,sha256)) &&
-    valid(quotaNamespace,namespace) && positiveInteger(expiresAtMs), 'SCOPE');
-  return Object.freeze({tenantId,companyId,quotaNamespace,taskId,runId,accountHash,approvalSha256,sourceRefSha256,
-    sourceVersionSha256,subjectSha256,bodySha256,expiresAtMs});
+function checkedSelector(input) {
+  requireCondition(input !== null && typeof input === 'object','SCOPE');
+  const {tenantId,companyId,quotaNamespace,taskId,runId,accountHash,sourceRefSha256,sourceVersionSha256}=input;
+  requireCondition([tenantId,companyId,taskId,runId].every(value=>valid(value,uuid)) &&
+    [accountHash,sourceRefSha256,sourceVersionSha256].every(value=>valid(value,sha256)) &&
+    valid(quotaNamespace,namespace),'SCOPE');
+  return {tenantId,companyId,quotaNamespace,taskId,runId,accountHash,sourceRefSha256,sourceVersionSha256};
+}
+
+function frozenScope(input) {
+  const selector=checkedSelector(input);
+  const {approvalSha256,subjectSha256,bodySha256,expiresAtMs}=input;
+  requireCondition([approvalSha256,subjectSha256,bodySha256].every(value=>valid(value,sha256)) &&
+    positiveInteger(expiresAtMs),'SCOPE');
+  return Object.freeze({...selector,approvalSha256,subjectSha256,bodySha256,expiresAtMs});
 }
 
 const base = scope => [scope.tenantId,scope.companyId,scope.quotaNamespace];
@@ -94,13 +99,15 @@ export function createActionReservations(pool,{loadPolicy,authorize} = {}) {
   const receipt = (reservationId,firstAttempt) => ({reservation_id:reservationId,first_attempt:firstAttempt});
 
   async function read(input) {
-    const scope = frozenScope(input);
+    const scope=Object.freeze(checkedSelector(input));
     await authorizeOwner(scope);
-    const client = await pool.connect();
+    const client=await pool.connect();
     try {
-      const existing = await findExisting(client,scope);
+      const {rows}=await client.query(`SELECT reservation_id FROM ${table} WHERE ${scopeMatch}
+        AND task_id=$4 AND run_id=$5 AND account_hash=$6 AND source_ref_sha256=$7 AND source_version_sha256=$8`,
+      [...base(scope),scope.taskId,scope.runId,scope.accountHash,scope.sourceRefSha256,scope.sourceVersionSha256]);
       await authorizeOwner(scope);
-      return existing?.reservationId ? receipt(existing.reservationId,false) : null;
+      return rows.length===1 ? receipt(rows[0].reservation_id,false) : null;
     } finally {
       client.release();
     }
