@@ -94,7 +94,7 @@ export async function readScopedRelatedRecord(database, policy, context) {
   return rows[0];
 }
 
-export function createScopedRecordStore(database, policy, context, {authorizeUpdate} = {}) {
+export function createScopedRecordStore(database, policy, context, {authorizeUpdate, authorizeInsert} = {}) {
   const relation = relationName(policy.relation);
   const {scope, key, fields, read_only_fields: readOnlyFields = [], fixed_fields: fixedFields = {}} = policy;
   const scopeColumns = Object.keys(scope);
@@ -143,7 +143,7 @@ export function createScopedRecordStore(database, policy, context, {authorizeUpd
       requireBinding(row !== null, 'record_readback');
       return {inserted: false, row};
     }
-    if (!policy.quota && !policy.prerequisite && !policy.reuse) return write(database);
+    if (!policy.quota && !policy.prerequisite && !policy.reuse && !authorizeInsert) return write(database);
 
     const connection = await database.connect();
     try {
@@ -152,7 +152,9 @@ export function createScopedRecordStore(database, policy, context, {authorizeUpd
       for (const prerequisite of prerequisites) await lockPrerequisite(connection, prerequisite, {...context, proposed:record});
       const existing = policy.reuse ? await reuseRecord(connection, record) : null;
       const prior = existing ?? (policy.quota ? await checkQuota(connection, recordKey) : null);
+      await authorizeInsert?.();
       const result = prior === null ? await write(connection) : {inserted: false, row: prior};
+      await authorizeInsert?.();
       await connection.query('COMMIT');
       return result;
     } catch (error) {

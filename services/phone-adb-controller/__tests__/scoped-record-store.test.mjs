@@ -389,3 +389,24 @@ test('managed company binding validates its database registration without the le
   await assert.rejects(managed(request),/COMPANY_MISMATCH/);
   await assert.rejects(createRecordTools(deps)(request),/未配路由/);
 });
+
+test('the managed owner can revoke a record insert after the SQL but before commit', async () => {
+  const events=[];
+  const connection={
+    async query(sql) {
+      const command=sql.split(' ')[0];
+      events.push(command);
+      return {rows:command==='INSERT'?[{sku:'A-1',label:'proposed'}]:[]};
+    },
+    release:()=>events.push('release'),
+  };
+  const database={query:connection.query,connect:async()=>connection};
+  const store=createScopedRecordStore(database,policy,{account:'acct-1'},{
+    authorizeInsert:async()=>{
+      events.push('authority');
+      if (events.includes('INSERT')) throw Error('REVOKED');
+    },
+  });
+  await assert.rejects(store.insert({sku:'A-1',label:'proposed'}),/REVOKED/);
+  assert.deepEqual(events,['BEGIN','authority','INSERT','authority','ROLLBACK','release']);
+});

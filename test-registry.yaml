@@ -13266,6 +13266,22 @@ tests:
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
 
+  - id: native-record-evidence
+    path: services/phone-adb-controller/__tests__/native-record-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-company-snapshot-pg
+    path: services/phone-adb-controller/__tests__/native-company-snapshot-pg.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
   - id: native-business-dispatch
     path: services/phone-adb-controller/__tests__/native-business-dispatch.test.mjs
     type: integration
