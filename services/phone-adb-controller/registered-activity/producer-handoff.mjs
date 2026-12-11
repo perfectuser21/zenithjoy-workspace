@@ -16,7 +16,7 @@ export function verifyProducerHandoff({binding,task,row}){
   const [videoId]=scope.video_ids,s=scope.upstream[videoId],origin=s?.run;
   need(s && Object.keys(s).length===1 && uuid.test(origin) && origin!==binding.run_id,'HANDOFF_SCOPE');
   const delivered=readVerifiedWorkflowDelivery(task,{
-    taskId,runId:origin,workflow:'douyin_video_discovery',activityKey:'collect_videos',
+    taskId,runId:origin,tenantId:c.tenant_id,workflow:'douyin_video_discovery',activityKey:'collect_videos',
   });
   const outputs=delivered?.Video?.filter(v=>v.video_id===videoId);
   need(outputs?.length===1,'HANDOFF_VIDEO');

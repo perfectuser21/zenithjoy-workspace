@@ -53,7 +53,7 @@ export async function verifyUpstreamRecord({
   requireBinding(uuid.test(taskId) && taskId !== binding.task_id && uuid.test(runId), 'upstream_input');
 
   const upstreamTask = await readTask(taskId, binding);
-  const outputs = readVerifiedWorkflowDelivery(upstreamTask, {taskId, runId, workflow, activityKey: activity});
+  const outputs = readVerifiedWorkflowDelivery(upstreamTask, {taskId, runId, tenantId: context.tenant_id, workflow, activityKey: activity});
   const items = Array.isArray(outputs?.[collection]) ? outputs[collection].filter(item => at(item, [key]) === id) : [];
   requireBinding(items.length === 1, 'upstream_output');
   const [item] = items;

@@ -2,6 +2,43 @@ import {createHash} from 'node:crypto';
 import {uuid, need} from './business-scope.mjs';
 
 const hash = /^[a-f0-9]{64}$/;
+const skillDeliveriesMode='skill-deliveries-v1';
+const isPlain=value=>value && Object.getPrototypeOf(value)===Object.prototype;
+const exactFields=(value,fields)=>isPlain(value) && Object.keys(value).length===fields.length &&
+  fields.every(field=>Object.hasOwn(value,field));
+const validText=(value,max)=>typeof value==='string' && value.trim().length>0 && value.length<=max;
+
+function readSkillDeliveries(task,job,rec,out,{taskId,runId,tenantId,workflow,activityKey}) {
+  const {run}=job;
+  const receipt=out.workflow_result;
+  need(typeof tenantId==='string' && uuid.test(tenantId) && task.tenant_id===tenantId &&
+    task.payload.tenant_id===tenantId && job.tenant_id===tenantId && task.payload.workflow_key===workflow,'HANDOFF_TASK');
+  need(job.completion_mode===skillDeliveriesMode && rec.completion_mode===skillDeliveriesMode &&
+    !Object.hasOwn(job,'result_verifier_sha256') && !Object.hasOwn(out,'workflow_verification') &&
+    typeof job.profile_sha256==='string' && /^sha256:[a-f0-9]{64}$/.test(job.profile_sha256) &&
+    job.profile_sha256===job.runtime?.profile_ref?.digest &&
+    out.status==='agent_exited' && out.agent_process?.exit_code===0 &&
+    typeof out.agent_process.transcript_path==='string' && out.agent_process.transcript_path.trim(),'HANDOFF_RECONCILIATION');
+  const {definition_sha256:definitionDigest,...definition}=run;
+  need(digest(definition)===definitionDigest && digest(job.input??null)===digest(run.input) &&
+    exactFields(receipt,['task_id','run_id','status','summary','evidence','deliveries']) &&
+    receipt.task_id===taskId && receipt.run_id===runId && receipt.status==='completed' &&
+    validText(receipt.summary,2000) &&
+    Array.isArray(receipt.evidence) && receipt.evidence.length>0 && receipt.evidence.length<=24 &&
+    receipt.evidence.every(item=>exactFields(item,['ref']) && validText(item.ref,500)),'HANDOFF_RECONCILIATION');
+  const activities=run.contract.activities;
+  need(Array.isArray(activities) && activities.length>0 && activities.every(activity=>
+    validText(activity?.key,100) && activity.runtime?.executor_kind==='agent'),'HANDOFF_RECONCILIATION');
+  const keys=new Set(activities.map(activity=>activity.key));
+  need(keys.size===activities.length && Array.isArray(receipt.deliveries) && receipt.deliveries.length===keys.size &&
+    receipt.deliveries.every(delivery=>exactFields(delivery,['activity_key','outputs']) &&
+      keys.delete(delivery.activity_key) && isPlain(delivery.outputs) && Object.keys(delivery.outputs).length>0),
+    'HANDOFF_RECONCILIATION');
+  const delivery=receipt.deliveries.find(item=>item.activity_key===activityKey);
+  need(delivery,'HANDOFF_COLLECT');
+  return delivery.outputs;
+}
+
 // 与 Brain 的 commander-decision.digest 一致，重新计算原始 JSON 的键有序摘要。
 function digest(value){
   return createHash('sha256').update(JSON.stringify(value,(_key,current)=>{
@@ -9,7 +46,7 @@ function digest(value){
     return Object.fromEntries(Object.keys(current).sort().map(key=>[key,current[key]]));
   })).digest('hex');
 }
-export function readVerifiedWorkflowDelivery(task,{taskId,runId:origin,workflow,activityKey}){
+export function readVerifiedWorkflowDelivery(task,{taskId,runId:origin,tenantId,workflow,activityKey}){
   need(uuid.test(taskId) && uuid.test(origin) && typeof workflow==='string' && workflow.length>0 &&
     typeof activityKey==='string' && activityKey.length>0,'HANDOFF_SCOPE');
   const result=task?.result,job=result?.foundation_runner,run=job?.run,rec=result?.foundation_reconciliation,out=result?.foundation_result;
@@ -19,6 +56,10 @@ export function readVerifiedWorkflowDelivery(task,{taskId,runId:origin,workflow,
   need(hash.test(run.definition_sha256) && run.definition_sha256===rec?.definition_sha256 && rec.run_id===origin &&
     rec.dbos_workflow_id==='commander-foundation:'+origin && rec.dbos_status==='SUCCESS' &&
     rec.status==='completed' && Number.isFinite(Date.parse(rec.verified_at)) && rec.result_sha256===digest(out),'HANDOFF_RECONCILIATION');
+  if(Object.hasOwn(job,'completion_mode') || Object.hasOwn(rec,'completion_mode')){
+    need(job.execution_mode==='native-parent','HANDOFF_RECONCILIATION');
+    return readSkillDeliveries(task,job,rec,out,{taskId,runId:origin,tenantId,workflow,activityKey});
+  }
   if(job.execution_mode==='native-parent'){
     const receipt=out.workflow_result, proof=out.workflow_verification;
     need(out.status==='agent_exited' && out.agent_process?.exit_code===0 && out.agent_process.transcript_path &&
