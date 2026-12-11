@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { exact, need } from './registered-activity/business-scope.mjs';
-import { invokeCapability } from './registered-activity/record-store-tools.mjs';
+import { invokeManagedRecord } from './registered-activity/record-store-tools.mjs';
 
-export async function readNativeRecord(scope, principal, input, {invoke=invokeCapability}={}) {
+export async function readNativeRecord(scope, principal, input, {invoke=invokeManagedRecord}={}) {
   exact(input,['record_resource','payload']);
   const name=input.record_resource;
   need(typeof name==='string' && /^[a-z][a-z0-9_]{0,63}$/.test(name),'RECORD_READ_RESOURCE');

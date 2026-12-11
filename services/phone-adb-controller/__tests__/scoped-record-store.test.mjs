@@ -342,7 +342,7 @@ test('managed company binding validates its database registration without the le
     end: async () => {},
     async query(sql, params) {
       if (sql.includes('current_database()')) {
-        assert.deepEqual(params, [line]);
+        assert.deepEqual(params, [line,company_id,tenant_id]);
         return {rows:enabled ? [{db:'zenithjoy',company_id,tenant_id:expectedTenant,version:7,policy_id:'v1'}] : []};
       }
       return {rows:[row]};
