@@ -57,6 +57,7 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
     need(Number.isSafeInteger(scope.deadline) && scope.deadline>Date.now(),'DEADLINE');
     return record;
   }
+  need(scope.skillOnly !== true,'LEGACY_OPERATION');
   if (scope.workflow==='douyin_video_processing') {
     return readOnly?collection.read(principal):collection.perform(principal,request,live);
   }

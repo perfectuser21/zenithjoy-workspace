@@ -133,3 +133,16 @@ test('公司快照使用独立、固定的通用 Workflow 范围', t => {
     assert.throws(()=>resolveNativeBusinessScope(task,{...principal,tenant_id:randomUUID()},pinned,mode),/BUSINESS_TASK_BINDING/);
   }
 });
+
+test('纯 Skill 判定只从 Brain 已准备运行读取，不能从模型输入声明', t => {
+  const {env,task,principal} = fixture(t);
+  task.payload.completion_mode='skill-deliveries-v1';
+  assert.equal(resolveNativeBusinessScope(task,principal,env).skillOnly, undefined);
+  task.result.foundation_runner.completion_mode='skill-deliveries-v1';
+  assert.equal(resolveNativeBusinessScope(task,principal,env).skillOnly, true);
+  assert.equal(resolveNativeBusinessScope(task,principal,env,{managedDescribe:true}).skillOnly, true);
+  const collection=fixture(t,workflows[1]);
+  collection.task.result.foundation_runner.completion_mode='skill-deliveries-v1';
+  assert.deepEqual(resolveNativeBusinessScope(collection.task,collection.principal,{}),
+    {workflow:workflows[1],skillOnly:true});
+});
