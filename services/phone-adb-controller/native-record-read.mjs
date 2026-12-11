@@ -2,17 +2,28 @@ import { randomUUID } from 'node:crypto';
 import { exact, need } from './registered-activity/business-scope.mjs';
 import { invokeCapability } from './registered-activity/record-store-tools.mjs';
 
-export async function readNativeRecord(scope, principal, input, {invoke=invokeCapability}={}) {
+export function readNativeRecord(scope, principal, input, {invoke=invokeCapability}={}) {
+  return invokeNativeRecord(scope, principal, input, 'read', invoke);
+}
+
+export function updateNativeRecord(scope, principal, input, {authorizeUpdate, invoke=invokeCapability}={}) {
+  need(typeof authorizeUpdate==='function','RECORD_UPDATE_AUTHORITY');
+  return invokeNativeRecord(scope, principal, input, 'update', invoke, authorizeUpdate);
+}
+
+async function invokeNativeRecord(scope, principal, input, operation, invoke, authorizeUpdate) {
+  const kind='record_'+operation;
+  const errorPrefix=kind.toUpperCase();
   exact(input,['record_resource','payload']);
   const name=input.record_resource;
-  need(typeof name==='string' && /^[a-z][a-z0-9_]{0,63}$/.test(name),'RECORD_READ_RESOURCE');
-  const policies=scope.resource.native_record_reads;
+  need(typeof name==='string' && /^[a-z][a-z0-9_]{0,63}$/.test(name),errorPrefix+'_RESOURCE');
+  const policies=scope.resource['native_record_'+operation+'s'];
   const stores=policies && Object.hasOwn(policies,scope.workflow) && policies[scope.workflow];
-  need(stores && Object.hasOwn(stores,name) && stores[name]?.operations?.includes('read'),'RECORD_READ_GRANT');
+  need(stores && Object.hasOwn(stores,name) && stores[name]?.operations?.includes(operation),errorPrefix+'_GRANT');
   const {task_id,run_id}=principal;
   const action_id=randomUUID();
   return invoke({
-    kind:'record_read',activityKey:name,actionName:action_id,
+    kind,activityKey:name,actionName:action_id,authorizeUpdate,
     identity:{task_id,run_id,activity_key:name,action_id},
     binding:{task_id,run_id,deadline_ms:scope.deadline,business:scope.business,
       resource:scope.resource,record_stores:{[name]:stores[name]}},

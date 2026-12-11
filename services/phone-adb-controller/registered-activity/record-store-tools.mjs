@@ -29,7 +29,7 @@ export function createRecordTools(dependencies) {
     const {pool, configuration, c, operation, binding} = request;
     const {grant,input}=selectStore(configuration,operation,request.input);
     const context = {...binding.business, ...c, run_id: binding.run_id};
-    const store = createScopedRecordStore(pool, grant.policy, context);
+    const store = createScopedRecordStore(pool, grant.policy, context, {authorizeUpdate:request.authorizeUpdate});
     if (grant.upstream) {
       requireBinding(operation === 'read' || operation === 'update', 'upstream_operation');
       const recordKey = operation === 'read' ? input : input.key;

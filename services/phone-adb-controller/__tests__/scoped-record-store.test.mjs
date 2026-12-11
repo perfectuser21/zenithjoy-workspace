@@ -327,3 +327,29 @@ test('an Activity can use two named stores and cannot redirect them by caller in
   assert.match(statements[0],/"inventory"\."items"/);
   assert.match(statements[1],/"inventory"\."outbox"/);
 });
+
+test('the managed owner can revoke a record update after the SQL but before commit', async () => {
+  const events = [];
+  const connection = {
+    async query(sql) {
+      const command = sql.split(' ')[0];
+      events.push(command);
+      return {rows: command === 'UPDATE' ? [{sku:'A-1', label:'proposed'}] : []};
+    },
+    release: () => events.push('release'),
+  };
+  const database = {
+    query: connection.query,
+    connect: async () => connection,
+  };
+  const store = createScopedRecordStore(database, {
+    ...policy, update: {fields:['label'], expected:['label']},
+  }, {account:'acct-1'}, {authorizeUpdate: async () => {
+    events.push('authority');
+    if (events.includes('UPDATE')) throw Error('REVOKED');
+  }});
+  await assert.rejects(store.update({
+    key:{sku:'A-1'}, expected:{label:'old'}, changes:{label:'proposed'},
+  }), /REVOKED/);
+  assert.deepEqual(events, ['BEGIN','authority','UPDATE','authority','ROLLBACK','release']);
+});
