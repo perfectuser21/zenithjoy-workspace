@@ -63,6 +63,8 @@ if (program === 'curl') {
       setTimeout(() => {
         x.active = image;
         save();
+        // Compose can publish its state before exiting and releasing its inherited lock.
+        setTimeout(() => {}, 250);
       }, 1400);
       return;
     }
@@ -203,8 +205,14 @@ test('发布进程被杀后，仍在写入的 Compose 阻止并发回滚', async
   for (let attempt = 0; attempt < 50 && f.read().active !== nextImage; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 40));
   }
-  assert.equal(f.read().active, nextImage, 'pending writer finished without the original process');
-  success(f.run(['rollback', oldSha]));
+  assert.equal(f.read().active, nextImage, 'pending writer published state without the original process');
+  let rollback = f.run(['rollback', oldSha]);
+  for (let attempt = 0; attempt < 50 && rollback.status !== 0 &&
+    /production release\/migration lock is held/i.test(rollback.stderr); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 40));
+    rollback = f.run(['rollback', oldSha]);
+  }
+  success(rollback);
   assert.equal(f.read().active, oldImage);
 });
 
