@@ -28,7 +28,7 @@ async function invokeNativeRecord(scope, principal, input, operation, invoke, au
   const {task_id,run_id}=principal;
   const action_id=randomUUID();
   return invoke({
-    kind,activityKey:name,actionName:action_id,...authorization,
+    kind,activityKey:name,actionName:action_id,...authorization,nativeOriginal:principal,
     identity:{task_id,run_id,activity_key:name,action_id},
     binding:{task_id,run_id,deadline_ms:scope.deadline,business:scope.business,
       resource:scope.resource,record_stores:{[name]:stores[name]}},

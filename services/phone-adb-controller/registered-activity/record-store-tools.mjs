@@ -69,6 +69,7 @@ export function createRecordTools(dependencies,companyOptions) {
     const authority = {
       binding, activityKey: request.activityKey, cwd: request.cwd, identity: request.identity,
       readArtifact: deps.readArtifact, readHistory: deps.readHistory,
+      nativeOriginal: request.nativeOriginal, originalRoot: deps.originalRoot,
     };
     let record = input[field];
     if (grant.receipts) record = importRecordReceipts(record, input.receipts, grant.receipts, authority, deps.readReceipt);

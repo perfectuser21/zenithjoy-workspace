@@ -1,5 +1,6 @@
 import {isRecord, digest, requireBinding} from './binding.mjs';
 import {assignRecordField} from './record-receipts.mjs';
+import {readAdbOriginal} from '../native-adb-original.mjs';
 import {readPhoneActivityHistory, readPhoneArtifact} from '../registered-phone-evidence.mjs';
 
 const trustedFields = ['task_id', 'run_id', 'run', 'observed_at', 'source_commit', 'profile', 'line_key', 'company_binding', 'evidence', 'digest'];
@@ -43,23 +44,36 @@ export function importRecordArtifacts(changes, references, declaration, authorit
   return record;
 }
 
-export function bindRecordEvidence(input, policy, {
-  binding, activityKey, readArtifact = readPhoneArtifact, readHistory = readPhoneActivityHistory,
-}) {
-  requireBinding(hasFields(input, ['record', 'evidence']) && isRecord(input.record) &&
-    hasFields(input.evidence, ['action', 'format']), 'record_evidence_input');
-  const {action, format} = input.evidence;
+function nativeRecordSource(reference, policy, {binding, nativeOriginal, originalRoot}) {
+  requireBinding(hasFields(reference, ['reference', 'format']), 'record_evidence_input');
+  const {reference: action, format} = reference;
+  requireBinding(['xml', 'png'].includes(format) && Object.hasOwn(policy.formats, format), 'record_evidence_format');
+  requireBinding(nativeOriginal.task_id === binding.task_id && nativeOriginal.run_id === binding.run_id,
+    'record_evidence_source');
+  const original = readAdbOriginal(binding.resource.context, nativeOriginal, action, format, {root: originalRoot});
+  return {action, format, sha256: original.sha256, observedAt: new Date(original.captured_at_ms).toISOString()};
+}
+
+function registeredRecordSource(reference, policy, authority) {
+  const {artifact, source} = readOwnedArtifact(reference, policy, authority);
+  return {action: artifact.action_name, format: artifact.format, sha256: artifact.sha256, observedAt: source.recorded_at};
+}
+
+export function bindRecordEvidence(input, policy, authority) {
+  requireBinding(hasFields(input, ['record', 'evidence']) && isRecord(input.record), 'record_evidence_input');
   const claims = input.record[policy.column];
   requireBinding(isRecord(claims) && trustedFields.every(field => !Object.hasOwn(claims, field)), 'record_evidence_reserved');
-  const {artifact, source} = readOwnedArtifact(input.evidence, policy, {binding,activityKey,readArtifact,readHistory});
-
+  const {action, format, sha256, observedAt} = authority.nativeOriginal
+    ? nativeRecordSource(input.evidence, policy, authority)
+    : registeredRecordSource(input.evidence, policy, authority);
+  const {binding} = authority;
   const context = binding.resource?.context;
   const observation = {
     ...claims,
     task_id: binding.task_id,
     run_id: binding.run_id,
     run: binding.run_id,
-    ...(typeof source.recorded_at === 'string' ? {observed_at: source.recorded_at} : {}),
+    ...(typeof observedAt === 'string' ? {observed_at: observedAt} : {}),
     ...(context ? {profile: context.profile, source_commit: context.source_commit, line_key: context.line, company_binding: {
       company_id: context.company_id,
       tenant_id: context.tenant_id,
@@ -67,7 +81,7 @@ export function bindRecordEvidence(input, policy, {
       version: context.verification.policy_version,
       run_id: binding.run_id,
     }} : {}),
-    evidence: {kind: policy.kinds?.[format] ?? format, sha256: artifact.sha256, action},
+    evidence: {kind: policy.kinds?.[format] ?? format, sha256, action},
   };
   return {...input.record, [policy.column]: {...observation, digest: digest(JSON.stringify(observation))}};
 }
