@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { exact, need } from './registered-activity/business-scope.mjs';
-import { invokeCapability } from './registered-activity/record-store-tools.mjs';
+import { invokeManagedRecord } from './registered-activity/record-store-tools.mjs';
 
-export function readNativeRecord(scope, principal, input, {invoke=invokeCapability}={}) {
+export function readNativeRecord(scope, principal, input, {invoke=invokeManagedRecord}={}) {
   return invokeNativeRecord(scope, principal, input, 'read', invoke);
 }
 
-export function updateNativeRecord(scope, principal, input, {authorizeUpdate, invoke=invokeCapability}={}) {
+export function updateNativeRecord(scope, principal, input, {authorizeUpdate, invoke=invokeManagedRecord}={}) {
   need(typeof authorizeUpdate==='function','RECORD_UPDATE_AUTHORITY');
   return invokeNativeRecord(scope, principal, input, 'update', invoke, authorizeUpdate);
 }
