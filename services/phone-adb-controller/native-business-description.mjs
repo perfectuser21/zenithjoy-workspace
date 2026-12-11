@@ -1,3 +1,4 @@
+import {outboxOperations,resolveOutboxGrants} from './native-outbox-delivery.mjs';
 import {exact, need} from './registered-activity/business-scope.mjs';
 
 const name = /^[a-z][a-z0-9_]{0,63}$/;
@@ -55,6 +56,13 @@ export function describeNativeBusiness(scope, input) {
   for (const [operation, field] of kinds) {
     const resources = describeResources(authorized(scope,field),operation);
     if (resources.length) operations['record_'+operation] = resources;
+  }
+  const deliveryResources=names(resolveOutboxGrants(scope));
+  if (deliveryResources.length) {
+    for (const operation of outboxOperations) {
+      const payloadKeys=operation==='outbox_deliver'?['key','outbox_id','payload_sha256','qualification_status','fields']:[];
+      operations[operation]=deliveryResources.map(delivery_resource=>({delivery_resource,payload_keys:payloadKeys}));
+    }
   }
   const company = authorized(scope,'native_company_snapshots');
   if (Array.isArray(company?.fields)) operations.company_snapshot={fields:company.fields.filter(field =>

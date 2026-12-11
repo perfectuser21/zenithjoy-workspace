@@ -15,6 +15,7 @@ import { runCollection } from './native-collection-business-cli.mjs';
 import { runCollectionReadback } from './native-collection-readback-cli.mjs';
 import { readNativeRecord, updateNativeRecord, insertNativeRecord } from './native-record-read.mjs';
 import { captureNativeAudio } from './native-audio-original.mjs';
+import { invokeNativeOutbox } from './native-outbox-delivery.mjs';
 import { transcribeNativeAudio } from './native-asr.mjs';
 import { loadPool } from './registered-activity/business-scope.mjs';
 
@@ -44,6 +45,7 @@ export async function runCommand(readOnly) {
       recordAudio:(scope,principal,body,options)=>captureNativeAudio(scope,principal,body,{
         ...options,verifyProof,sealProof:digest=>sealNativeAudio(guard,digest),
       }),
+      invokeOutbox:invokeNativeOutbox,
       readScope:async(principal,mode)=>{
         scope=await readNativeBusinessScope(principal,process.env,mode);
         return scope;

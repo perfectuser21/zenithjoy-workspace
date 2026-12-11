@@ -235,7 +235,23 @@ test('纯 Skill 开启后旧 Workflow 执行器无法被调用，已有历史单
 
 test('纯 Skill 通过通用宿主执行授权交付、字段和原单读回', async () => {
   const {deps} = fixture();
-  const scoped = {...scope, workflow:'parcel_inspection', skillOnly:true};
+  const scoped = {...scope, workflow:'parcel_inspection', skillOnly:true, resource:{
+    native_outbox_deliveries:{
+      parcel_inspection:{parcels:{delivery:{},external_route:{account:'hidden-account',base:'hidden-base',lead:'hidden-table'}}},
+      another_workflow:{foreign:{}},
+    },
+  }};
+  deps.readScope=async (_,mode)=>{
+    assert.deepEqual(mode,{deviceCapture:false,managedDescribe:true});
+    return scoped;
+  };
+  const {operations}=await runBusinessRequest({principal,request:{operation:'describe',input:{}}},deps);
+  assert.deepEqual(operations,{
+    outbox_fields:[{delivery_resource:'parcels',payload_keys:[]}],
+    outbox_deliver:[{delivery_resource:'parcels',payload_keys:['key','outbox_id','payload_sha256','qualification_status','fields']}],
+    outbox_read:[{delivery_resource:'parcels',payload_keys:[]}],
+  });
+  assert.doesNotMatch(JSON.stringify(operations),/hidden|foreign/);
   deps.readScope = async (owner,mode) => {
     assert.equal(owner,principal);
     assert.deepEqual(mode,{deviceCapture:false,managedOutbox:true});
