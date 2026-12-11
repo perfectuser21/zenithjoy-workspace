@@ -7,6 +7,7 @@ import unittest
 from uuid import uuid4
 from ownership import Ownership, PROTOCOL
 from service import Request
+from audio_proof import audio_proof_reply
 
 def uid(): return str(uuid4())
 class KernelFixture:
@@ -58,9 +59,25 @@ class ControlContract(unittest.TestCase):
         self.assertFalse(owners.active)
 
     def test_protected_result_revocation_after_backend_before_http_reply(self):
-        for operation in ('record_read','record_update','record_insert','company_snapshot','describe','asr'):
+        for operation in ('record_read','record_update','record_insert','company_snapshot','describe','asr','capture_audio_original'):
             with self.subTest(operation=operation):
                 self.assert_revoked_reply(operation)
+
+    def test_audio_proof_requires_the_signed_manifest_and_original_principal(self):
+        owner = dict(task_id=uid(), run_id=uid(), tenant_id=uid(), machine_id='host')
+        key, digest = b'fixture-key', b'c' * 64
+        seal = b'seal-audio ' + digest + b'\n'
+        self.assertIsNone(audio_proof_reply(seal, 'asr', owner, key))
+        proof = audio_proof_reply(seal, 'capture_audio_original', owner, key).split()[1]
+        verify = b'verify-audio ' + digest + b' ' + proof + b'\n'
+        self.assertEqual(audio_proof_reply(verify, 'asr', owner, key), b'yes\n')
+        self.assertIsNone(audio_proof_reply(verify, 'record_read', owner, key))
+        self.assertIsNone(audio_proof_reply(verify[:-1], 'asr', owner, key))
+        self.assertIsNone(audio_proof_reply(verify, 'asr', owner, b'other-key'))
+        for field in owner:
+            with self.subTest(field=field):
+                self.assertIsNone(audio_proof_reply(verify, 'asr', dict(owner, **{field:uid()}), key))
+        self.assertIsNone(audio_proof_reply(verify.replace(digest,b'd'*64), 'asr', owner, key))
 
     def assert_revoked_reply(self, operation):
         original = object()

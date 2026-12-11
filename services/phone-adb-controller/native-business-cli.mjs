@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { requireBusiness,verifyOwnerConnection } from './native-business-task.mjs';
+import { requireBusiness,verifyOwnerConnection,sealNativeAudio,verifyNativeAudio } from './native-business-task.mjs';
 import { readNativeBusinessScope } from './native-business-router.mjs';
 import { captureAdbOriginal } from './native-adb-original.mjs';
 import { runBusinessRequest } from './native-business-dispatch.mjs';
@@ -13,6 +13,7 @@ import { performOutreach,readOutreach } from './native-outreach-business.mjs';
 import { runCollection } from './native-collection-business-cli.mjs';
 import { runCollectionReadback } from './native-collection-readback-cli.mjs';
 import { readNativeRecord, updateNativeRecord, insertNativeRecord } from './native-record-read.mjs';
+import { captureNativeAudio } from './native-audio-original.mjs';
 import { transcribeNativeAudio } from './native-asr.mjs';
 import { loadPool } from './registered-activity/business-scope.mjs';
 
@@ -31,8 +32,12 @@ export async function runCommand(readOnly) {
     guard=new Socket({fd,readable:true,writable:true});
   }
   try {
+    const verifyProof=(digest,proof)=>verifyNativeAudio(guard,digest,proof);
     const result=await runBusinessRequest(input,{
-      readOnly,handlers,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,updateRecord:updateNativeRecord,insertRecord:insertNativeRecord,transcribeAudio:transcribeNativeAudio,
+      readOnly,handlers,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,updateRecord:updateNativeRecord,insertRecord:insertNativeRecord,transcribeAudio:(scope,principal,body,options)=>transcribeNativeAudio(scope,principal,body,{...options,verifyProof}),
+      recordAudio:(scope,principal,body,options)=>captureNativeAudio(scope,principal,body,{
+        ...options,verifyProof,sealProof:digest=>sealNativeAudio(guard,digest),
+      }),
       readScope:(principal,mode)=>readNativeBusinessScope(principal,process.env,mode),
       live:()=>verifyOwnerConnection(guard),collection:{perform:runCollection,read:runCollectionReadback}
     });

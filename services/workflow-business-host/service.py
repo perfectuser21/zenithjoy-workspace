@@ -14,6 +14,7 @@ import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler
 from ownership import Kernel, Ownership
+from audio_proof import audio_proof_reply
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -47,7 +48,7 @@ class Request(BaseHTTPRequestHandler):
             def authorized():
                 return self.owners.authorize(self.connection) == principal
             result = self.execute(principal,req,authorized)
-            if req['operation'] in ('record_read','record_update','record_insert','company_snapshot','describe','asr') and not authorized():
+            if req['operation'] in ('record_read','record_update','record_insert','company_snapshot','describe','asr','capture_audio_original') and not authorized():
                 raise PermissionError('RUN_NOT_OWNED')
             return self.reply(200,result)
         except PermissionError:
@@ -141,6 +142,8 @@ if __name__ == '__main__':
         if len(output.stdout)>32768:
             raise ValueError('READBACK_RESULT_SIZE')
         return json.loads(output.stdout)
+    audio_proof_key = os.urandom(32)
+
     def execute(owner,request,authorized):
         principal = {k:getattr(owner,k) for k in ('task_id','run_id','machine_id','tenant_id')}
         server,client = socket.socketpair()
@@ -148,10 +151,14 @@ if __name__ == '__main__':
             def guard():
                 try:
                     with server.makefile('rb') as stream:
-                        while stream.readline(16) == b'check\n':
+                        while line := stream.readline(160):
                             if not authorized():
                                 break
-                            server.sendall(b'yes\n')
+                            reply = b'yes\n' if line == b'check\n' else audio_proof_reply(
+                                line, request['operation'], principal, audio_proof_key)
+                            if reply is None:
+                                break
+                            server.sendall(reply)
                 except (OSError,PermissionError,subprocess.SubprocessError):
                     pass
                 finally:

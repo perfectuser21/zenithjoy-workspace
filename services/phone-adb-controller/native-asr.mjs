@@ -1,3 +1,4 @@
+import {nativeAudioGrant, readNativeAudioOriginal} from './native-audio-original.mjs';
 import {existsSync} from 'node:fs';
 import {join, isAbsolute} from 'node:path';
 import {exact, need} from './registered-activity/business-scope.mjs';
@@ -5,7 +6,6 @@ import {digest, durableFile, privateDirectory, readLocalFile} from './registered
 import {publishAsrReceipt, readPhoneAudioOriginal, wavDuration, validateProviderReceipt} from './registered-activity/asr-tools.mjs';
 import {transcribeRecording} from './registered-activity/asr-source.mjs';
 
-const resourceName = /^[a-z][a-z0-9_]{0,63}$/;
 const artifactName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/;
 const sha = /^[a-f0-9]{64}$/;
 const maxAudio = 6 * 1024 ** 2;
@@ -37,36 +37,41 @@ function sourceAudio(scope, principal, grant, source) {
 }
 
 export async function transcribeNativeAudio(scope, principal, input, {
-  authorize, transcribe = transcribeRecording,
+  authorize, verifyProof, readLease, transcribe = transcribeRecording,
 } = {}) {
   exact(input, ['audio_resource']);
   need(typeof authorize === 'function', 'ASR_AUTHORITY');
   const name = input.audio_resource;
-  need(typeof name === 'string' && resourceName.test(name), 'ASR_NAME');
   need(Number.isSafeInteger(scope.deadline) && scope.deadline > Date.now(), 'ASR_DEADLINE');
   await authorize();
 
-  const settings = scope.resource.native_asr;
-  const grants = settings && Object.hasOwn(settings, scope.workflow) && settings[scope.workflow];
-  need(grants && Object.hasOwn(grants, name), 'ASR_GRANT');
-  const recording = grants[name];
-  const sources = scope.business?.scope?.audio_resources;
-  need(sources && Object.hasOwn(sources, name), 'ASR_GRANT');
-  const source = sources[name];
-  const {artifact_id,sha256,bytes} = sourceAudio(scope, principal, recording, source);
+  const recording=nativeAudioGrant(scope,name);
+  let original;
+  if (recording.source==='managed_recording') {
+    original=await readNativeAudioOriginal(scope,principal,name,recording,{verifyProof,readLease});
+  } else {
+    const sources=scope.business?.scope?.audio_resources;
+    need(sources && Object.hasOwn(sources,name),'ASR_GRANT');
+    original=sourceAudio(scope,principal,recording,sources[name]);
+  }
+  const authorizeSource=async()=>{
+    await authorize();
+    if(original.assertDevice) await original.assertDevice();
+  };
+  const {artifact_id,sha256,bytes}=original;
   const {receipt_dir} = recording;
   need(typeof receipt_dir === 'string' && isAbsolute(receipt_dir), 'ASR_DIRECTORIES');
   need(digest(bytes) === sha256 && bytes.toString('ascii', 0, 4) === 'RIFF' &&
     bytes.toString('ascii', 8, 12) === 'WAVE', 'ASR_DIGEST');
   const seconds = wavDuration(bytes);
 
-  const owner = scope.resource.context.actor;
+  const owner = scope.resource.context.actor ?? principal.machine_id;
   need(typeof owner === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(owner), 'ASR_ACTOR');
   const action = digest(JSON.stringify([principal.task_id, principal.run_id, name, artifact_id, sha256]));
   const directory = privateDirectory(join(privateDirectory(receipt_dir), action), true);
   const providerFile = join(directory, 'provider.json');
   if (!existsSync(providerFile)) {
-    await authorize();
+    await authorizeSource();
     try {
       durableFile(join(directory, 'started'), Buffer.from(action));
     } catch (error) {
@@ -79,7 +84,7 @@ export async function transcribeNativeAudio(scope, principal, input, {
       binding: {resource: scope.resource, deadline_ms: scope.deadline},
       scope: {task_id: principal.task_id, run_id: principal.run_id, owner,
         action_id: 'asr-' + action, audio_sha256: sha256, video_id: artifact_id},
-      audioFile, directory, authorize,
+      audioFile, directory, authorize:authorizeSource,
       recordProvider: raw => {
         if (raw.http_status !== 200) return;
         validateProviderReceipt(raw);
@@ -90,7 +95,7 @@ export async function transcribeNativeAudio(scope, principal, input, {
   }
   const provider = JSON.parse(readLocalFile(providerFile, maxProof));
   const result = validateProviderReceipt(provider);
-  await authorize();
+  await authorizeSource();
   return {...result, task_id: principal.task_id, run_id: principal.run_id, audio_sha256: sha256,
-    audio_resource: name, duration_seconds: seconds, provider_receipt_sha256: digest(JSON.stringify(provider))};
+    audio_resource: name, ...(recording.source==='managed_recording'?{audio_action:artifact_id}:{}), duration_seconds: seconds, provider_receipt_sha256: digest(JSON.stringify(provider))};
 }

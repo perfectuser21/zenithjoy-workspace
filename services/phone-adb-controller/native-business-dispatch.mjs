@@ -5,7 +5,7 @@ import { exact, need } from './registered-activity/business-scope.mjs';
 import { describeNativeBusiness } from './native-business-description.mjs';
 import { readNativeCompanySnapshot } from './native-company-snapshot.mjs';
 
-export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, insertRecord, transcribeAudio}) {
+export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, insertRecord, transcribeAudio, recordAudio}) {
   exact(input,readOnly?['principal']:['principal','request']);
   const {principal,request}=input;
   exact(principal,['task_id','run_id','machine_id','tenant_id']);
@@ -19,11 +19,12 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
   const managedRecordInsert=!readOnly && request.operation==='record_insert';
   const managedCompanySnapshot=!readOnly && request.operation==='company_snapshot';
   const managedDescribe=!readOnly && request.operation==='describe';
+  const audioCapture=!readOnly && request.operation==='capture_audio_original';
   const managedAsr=!readOnly && request.operation==='asr';
   const mode={deviceCapture,...(managedRecordRead?{managedRecordRead}: {}),
     ...(managedRecordUpdate?{managedRecordUpdate}: {}),...(managedRecordInsert?{managedRecordInsert}: {}),
     ...(managedCompanySnapshot?{managedCompanySnapshot}: {}),...(managedDescribe?{managedDescribe}: {}),
-    ...(managedAsr?{managedAsr}: {})};
+    ...((managedAsr || audioCapture)?{managedAsr:true}: {})};
   const scope=await readScope(principal,mode);
   async function sameScope() {
     need(isDeepStrictEqual(scope,await readScope(principal,mode)),'SCOPE_CHANGED');
@@ -32,7 +33,7 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
   if (deviceCapture) {
     return capture(scope.resource.context,principal,request.input,{deadline:scope.deadline,revalidate});
   }
-  if (managedRecordUpdate || managedRecordInsert || managedAsr) {
+  if (managedRecordUpdate || managedRecordInsert || managedAsr || audioCapture) {
     const authorize=async()=>{
       await sameScope();
       await live();
@@ -41,6 +42,7 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
     await authorize();
     let result;
     if (managedAsr) result=await transcribeAudio(scope,principal,request.input,{authorize});
+    else if (audioCapture) result=await recordAudio(scope,principal,request.input,{authorize});
     else if (managedRecordInsert) result=await insertRecord(scope,principal,request.input,{authorizeInsert:authorize});
     else result=await updateRecord(scope,principal,request.input,{authorizeUpdate:authorize});
     await live();
