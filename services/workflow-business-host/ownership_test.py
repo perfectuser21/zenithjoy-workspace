@@ -3,6 +3,7 @@ import json
 from io import BytesIO
 import socket
 from threading import Thread
+from time import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -111,7 +112,8 @@ class BusinessReceiptContract(unittest.TestCase):
         self.source = {'operation': 'record_read', 'input': {'record_resource': 'review',
                        'payload': {'store': 'catalogue', 'id': 'target'}}}
         self.value = {'row': {'id': 'target'}, 'related': {'transcript': 'observed'}}
-        self.reference = self.receipts.publish(self.owner, self.source, self.value,'a'*64)['reference']
+        self.deadline = int(time()*1000)+60000
+        self.reference = self.receipts.publish(self.owner, self.source, self.value, 'a'*64, self.deadline)['reference']
         self.action = {'operation': 'record_update', 'input': {'record_resource': 'review',
                        'payload': {'store': 'catalogue', 'key': {'id': 'target'},
                                    'receipts': {'material': self.reference}}}}
@@ -137,7 +139,7 @@ class BusinessReceiptContract(unittest.TestCase):
                 self.receipts.for_request(self.owner, action)
 
     def test_empty_result_does_not_produce_reference_and_unissued_reference_is_rejected(self):
-        self.assertIsNone(self.receipts.publish(self.owner, self.source, None,'a'*64))
+        self.assertIsNone(self.receipts.publish(self.owner, self.source, None, 'a'*64, self.deadline))
         self.action['input']['payload']['receipts']['material'] = 'native:'+str(uuid4())
         with self.assertRaises(PermissionError):
             self.receipts.for_request(self.owner, self.action)
@@ -146,10 +148,21 @@ class BusinessReceiptContract(unittest.TestCase):
         with patch('business_receipts.monotonic',return_value=float('inf')):
             with self.assertRaises(PermissionError):
                 self.receipts.for_request(self.owner, self.action)
-        response={'protocol':'foundation-business-receipt/v1','sha256':'b'*64,'result':self.value}
+        response={'protocol':'foundation-business-receipt/v1','sha256':'b'*64,'result':self.value, 'deadline_ms':self.deadline}
         with self.assertRaises(PermissionError):
             self.receipts.output(self.owner,self.source,response,lambda:False)
         self.assertFalse(self.receipts.entries)
+
+    def test_native_asr_uses_the_existing_transcript_proof_kind(self):
+        request = {'operation': 'asr', 'input': {'audio_resource': 'sample'}}
+        result = {'text': 'trusted transcript', 'provider_receipt_sha256': 'c'*64}
+        response = {'protocol':'foundation-business-receipt/v1','sha256':'d'*64,
+                    'result':result,'deadline_ms':self.deadline}
+        receipt = self.receipts.output(self.owner, request, response, lambda:True)
+        self.action['input']['payload']['receipts'] = {'audio':receipt['receipt']['reference']}
+        entry = self.receipts.for_request(self.owner, self.action)['audio']
+        self.assertEqual(entry['kind'], 'asr_transcribe')
+        self.assertEqual(entry['result'], result)
 
 
 if __name__=='__main__': unittest.main()

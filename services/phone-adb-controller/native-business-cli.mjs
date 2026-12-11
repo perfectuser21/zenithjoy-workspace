@@ -52,7 +52,10 @@ export async function runCommand(readOnly) {
     });
     const resultJson=JSON.stringify(result);
     const producer=managed&&scope?.skillOnly&&['record_read','company_snapshot','asr'].includes(input.request.operation);
-    process.stdout.write(producer?JSON.stringify({protocol:'foundation-business-receipt/v1',result,sha256:createHash('sha256').update(resultJson).digest('hex')}):resultJson);
+    process.stdout.write(producer ? JSON.stringify({
+      protocol:'foundation-business-receipt/v1',result,deadline_ms:scope.deadline,
+      sha256:createHash('sha256').update(resultJson).digest('hex'),
+    }) : resultJson);
   } finally {guard?.destroy();}
 }
 

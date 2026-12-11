@@ -47,8 +47,8 @@ export async function runBusinessRequest(input, {
     let result;
     if (managedAsr) result=await transcribeAudio(scope,principal,request.input,{authorize});
     else if (audioCapture) result=await recordAudio(scope,principal,request.input,{authorize});
-    else if (managedRecordInsert) result=await insertRecord(scope,principal,request.input,{authorizeInsert:authorize, ...receipts && {managedReceipts:receipts}});
-    else result=await updateRecord(scope,principal,request.input,{authorizeUpdate:authorize, ...receipts && {managedReceipts:receipts}});
+    else if (managedRecordInsert) result=await insertRecord(scope,principal,request.input,{authorizeInsert:authorize, ...(receipts && {managedReceipts:receipts})});
+    else result=await updateRecord(scope,principal,request.input,{authorizeUpdate:authorize, ...(receipts && {managedReceipts:receipts})});
     await live();
     return result;
   }
