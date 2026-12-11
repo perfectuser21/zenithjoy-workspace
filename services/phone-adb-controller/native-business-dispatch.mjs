@@ -1,5 +1,4 @@
 // 运行身份和路由来自宿主。操作名称、参数与数据库事务归业务服务所有。
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { exact, need } from './registered-activity/business-scope.mjs';
 import { outboxOperations } from './native-outbox-delivery.mjs';
@@ -9,7 +8,7 @@ import { readNativeCompanySnapshot } from './native-company-snapshot.mjs';
 import { readExternalRecord } from './native-external-record.mjs';
 
 export async function runBusinessRequest(input, {
-  readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, insertRecord,
+  readOnly=false, readScope, connect, live, capture, readRecord, updateRecord, insertRecord,
   transcribeAudio, recordAudio, managedReceipts, invokeOutbox, openExternalRecords, invokeActionReservation,
 }) {
   exact(input,readOnly?['principal']:['principal','request']);
@@ -78,22 +77,5 @@ export async function runBusinessRequest(input, {
     need(Number.isSafeInteger(scope.deadline) && scope.deadline>Date.now(),'DEADLINE');
     return record;
   }
-  need(scope.skillOnly !== true,'LEGACY_OPERATION');
-  if (scope.workflow==='douyin_video_processing') {
-    return readOnly?collection.read(principal):collection.perform(principal,request,live);
-  }
-  const handler=handlers.get(scope.workflow);
-  need(handler,'WORKFLOW');
-  const ctx=scope.resource.context;
-  const pool=await connect(ctx);
-  try {
-    if (!readOnly) {
-      return await handler.perform(pool,ctx,scope,principal,request,{revalidate});
-    }
-    const facts=await handler.read(pool,ctx,scope,principal);
-    need(facts?.verified===true && facts.task_id===principal.task_id && facts.run_id===principal.run_id,'READBACK_SCOPE');
-    await sameScope();
-    const hash=createHash('sha256').update(JSON.stringify(facts)).digest('hex');
-    return {task_id:principal.task_id,run_id:principal.run_id,verified:true,evidence:[{ref:'business-readback:sha256:'+hash}]};
-  } finally {await pool.end();}
+  need(false,'LEGACY_OPERATION');
 }
