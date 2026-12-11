@@ -222,3 +222,13 @@ test('资源自描述只投影本 Workflow 已授权的调用形状', async () =
   deps.readScope=async (...args)=>++attempts===1 ? old(...args) : {...managed,resource:{}};
   await assert.rejects(call({}),/SCOPE_CHANGED/);
 });
+
+test('纯 Skill 开启后旧 Workflow 执行器无法被调用，已有历史单仍兼容', async () => {
+  const {deps, events} = fixture();
+  deps.readScope = async () => ({...scope,skillOnly:true});
+  await assert.rejects(runBusinessRequest({principal,request},deps), /BUSINESS_LEGACY_OPERATION/);
+  await assert.rejects(runBusinessRequest({principal},{...deps,readOnly:true}), /BUSINESS_LEGACY_OPERATION/);
+  assert.ok(!events.includes('write') && !events.includes('close'));
+  deps.readScope = async () => scope;
+  assert.deepEqual(await runBusinessRequest({principal,request},deps), {count:1});
+});
