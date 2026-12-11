@@ -96,6 +96,11 @@ export async function transcribeNativeAudio(scope, principal, input, {
   const provider = JSON.parse(readLocalFile(providerFile, maxProof));
   const result = validateProviderReceipt(provider);
   await authorizeSource();
-  return {...result, task_id: principal.task_id, run_id: principal.run_id, audio_sha256: sha256,
-    audio_resource: name, ...(recording.source==='managed_recording'?{audio_action:artifact_id}:{}), duration_seconds: seconds, provider_receipt_sha256: digest(JSON.stringify(provider))};
+  const capture=recording.source==='managed_recording' ? {
+    audio_action:artifact_id,
+    action_name:'asr-'+action,
+    ...(recording.activity_key ? {activity_key:recording.activity_key} : {}),
+  } : {};
+  return {...result,task_id:principal.task_id,run_id:principal.run_id,audio_sha256:sha256,
+    audio_resource:name,...capture,duration_seconds:seconds,provider_receipt_sha256:digest(JSON.stringify(provider))};
 }

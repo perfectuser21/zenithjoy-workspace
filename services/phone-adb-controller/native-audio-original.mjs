@@ -21,7 +21,12 @@ export function nativeAudioGrant(scope, name) {
   const settings = scope.resource.native_asr;
   const grants = settings && Object.hasOwn(settings, scope.workflow) && settings[scope.workflow];
   need(grants && Object.hasOwn(grants, name),'ASR_GRANT');
-  return grants[name];
+  const grant=grants[name];
+  if (grant?.source==='managed_recording' && Object.hasOwn(grant,'activity_key')) {
+    need(typeof grant.activity_key==='string' && namePattern.test(grant.activity_key)
+      && scope.activities?.includes(grant.activity_key),'ASR_RECORDING_ACTIVITY');
+  }
+  return grant;
 }
 
 function managedRecordingDir(scope,principal,name,grant,create) {
