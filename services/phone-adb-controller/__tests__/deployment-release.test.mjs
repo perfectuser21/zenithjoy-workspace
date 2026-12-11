@@ -153,3 +153,25 @@ except OSError:sys.exit(75)
  }
  }
 });
+
+test('宿主 PG 与固定源和实际观测一致时，不要求在 Activity 冒充代码',async()=>{
+ const {observeDeployment}=await import(path);
+ const {preflightPgLockIdentity}=await import('../preflight-pg-dependencies.mjs');
+ const settled=preflightPgLockIdentity();
+ for(const scenario of ['matching','absent','drift','foreign','archived']){
+  const f=fixture(),{manifest}=f.options;
+  const file={path:'services/phone-adb-controller/preflight-pg-lock.json',deployed_path:'preflight-pg-lock.json',content_sha256:settled.lock_sha256};
+  if(scenario==='drift')file.content_sha256='f'.repeat(64);
+  if(scenario==='archived')file.source_revision='d'.repeat(40);
+  if(scenario!=='absent')manifest.files.push(file);
+  manifest.dependencies={preflight_pg:{...settled,source_commit:scenario==='foreign'?'d'.repeat(40):manifest.source_commit}};
+  if(scenario==='matching'){
+   const observed=await observeDeployment(f.options);
+   assert.equal(observed.observation_id,'obs-1');
+   assert.deepEqual(f.calls.find(call=>call.body).body.components,f.release.payload.components);
+  }else{
+   await assert.rejects(observeDeployment(f.options),/依赖/);
+   assert.ok(!f.calls.some(call=>call.body));
+  }
+ }
+});
