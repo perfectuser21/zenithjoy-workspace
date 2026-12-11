@@ -67,6 +67,16 @@ export function attachRecordMetadata(changes, declaration, binding) {
   return record;
 }
 
+export function readManagedReceipt(receipts) {
+  const byReference = new Map(Object.values(receipts).map(receipt => [receipt.reference, receipt]));
+  return ({actionName,kind}) => {
+    const receipt = byReference.get(actionName);
+    requireBinding(receipt?.kind === kind && digest(JSON.stringify(receipt.result)) === receipt.sha256,
+      'record_receipt_scope');
+    return receipt;
+  };
+}
+
 export function importRecordReceipts(changes, names, declaration, request, read = readOwnedToolOutput) {
   requireBinding(isRecord(changes) && isRecord(names) && isRecord(declaration) &&
     Object.keys(names).length === Object.keys(declaration).length, 'record_receipt_input');
