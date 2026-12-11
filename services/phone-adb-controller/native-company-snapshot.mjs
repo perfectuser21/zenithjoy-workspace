@@ -3,6 +3,9 @@ import {activeScope, exact, need} from './registered-activity/business-scope.mjs
 const protectedKey = /(?:password|passwd|credential|secret|token|apikey|privatekey|authorization|cookie)/i;
 const redactedKey = key => protectedKey.test(key.replace(/[^a-z0-9]/gi, '')) ||
   ['__proto__', 'prototype', 'constructor'].includes(key);
+const compactSnapshotLimit = 128 * 1024;
+const receiptPayloadLimit = 320 * 1024;
+
 const fieldsPattern = /^(wiki|runtime_config)\.([a-z][a-z0-9_]{0,63})$/;
 
 function projectValue(value) {
@@ -81,7 +84,11 @@ export async function readNativeCompanySnapshot(scope, principal, input, connect
       result[root][key] = root === 'runtime_config' && key === 'platform_accounts'
         ? accountIdentifiers(runtime, context) : projectValue(frozen[root][key]);
     }
-    need(Buffer.byteLength(JSON.stringify(result)) <= 24 * 1024, 'COMPANY_SNAPSHOT_OVERSIZED');
+    const serialized = JSON.stringify(result);
+    need(Buffer.byteLength(serialized) <= compactSnapshotLimit, 'COMPANY_SNAPSHOT_OVERSIZED');
+    // 宿主回执会将 DEL 及以上的 UTF-16 单元转义为六字节，给 384 KiB 回执预留封套空间。
+    const escapedUnits = serialized.match(/[^\x00-\x7e]/g)?.length ?? 0;
+    need(serialized.length + 5 * escapedUnits <= receiptPayloadLimit, 'COMPANY_SNAPSHOT_OVERSIZED');
     return result;
   } finally {
     await pool.end();
