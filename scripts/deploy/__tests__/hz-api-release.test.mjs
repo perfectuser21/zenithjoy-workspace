@@ -63,6 +63,8 @@ if (program === 'curl') {
       setTimeout(() => {
         x.active = image;
         save();
+        // Compose can publish its state before exiting and releasing its inherited lock.
+        setTimeout(() => {}, 250);
       }, 1400);
       return;
     }
