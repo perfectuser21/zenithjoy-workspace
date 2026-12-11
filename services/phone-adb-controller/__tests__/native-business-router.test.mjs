@@ -84,3 +84,38 @@ test('通用观测按原单受管设备绑定工作，可用于其他登记的 S
   assert.equal(resolveNativeBusinessScope(task,principal,pinned,{deviceCapture:true}).workflow,workflow);
   assert.throws(()=>resolveNativeBusinessScope(task,principal,pinned));
 });
+
+test('102 通用只读仍核冻结原单和机器的租户资源，旧操作继续走原路',t=>{
+  const workflow=workflows[1];
+  const {env,task,principal,resource}=fixture(t,workflow);
+  resource.allowed_workflows=['102'];
+  const bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
+  writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
+  const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
+  assert.deepEqual(resolveNativeBusinessScope(task,principal,pinned),{workflow});
+  const mode={managedRecordRead:true};
+  assert.deepEqual(resolveNativeBusinessScope(task,principal,pinned,mode).resource,resource);
+  assert.throws(()=>resolveNativeBusinessScope(task,principal,env,mode),/BUSINESS_RESOURCE_CHANGED/);
+  assert.throws(()=>resolveNativeBusinessScope(task,{...principal,tenant_id:randomUUID()},pinned,mode),/BUSINESS_TASK_BINDING/);
+  const changed=structuredClone(task);
+  changed.result.foundation_runner.run.input.business={wrong:true};
+  assert.throws(()=>resolveNativeBusinessScope(changed,principal,pinned,mode),/BUSINESS_TASK_BINDING/);
+});
+
+test('其他冻结 Workflow 无须声明收尾时限即可使用通用只读，但不得伪造收尾时限',t=>{
+  const workflow='inventory_check';
+  const {env,task,principal,resource}=fixture(t,workflow);
+  const job=task.result.foundation_runner;
+  delete job.cleanup_deadline_ms;
+  delete job.run.cleanup_deadline_ms;
+  resource.allowed_workflows=[workflow];
+  const bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
+  writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
+  const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
+  const mode={managedRecordRead:true};
+  const bound=resolveNativeBusinessScope(task,principal,pinned,mode);
+  assert.equal(bound.deadline,job.deadline_ms);
+  assert.equal(bound.cleanup_deadline_ms,job.deadline_ms);
+  job.run.cleanup_deadline_ms=job.deadline_ms+1000;
+  assert.throws(()=>resolveNativeBusinessScope(task,principal,pinned,mode),/BUSINESS_DEADLINE_BINDING/);
+});

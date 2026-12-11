@@ -1,9 +1,12 @@
 import json
+from io import BytesIO
 import socket
 from threading import Thread
+from types import SimpleNamespace
 import unittest
 from uuid import uuid4
 from ownership import Ownership, PROTOCOL
+from service import Request
 
 def uid(): return str(uuid4())
 class KernelFixture:
@@ -53,4 +56,27 @@ class ControlContract(unittest.TestCase):
             reader.close();right.close();thread.join(3);left.close()
         self.assertFalse(thread.is_alive())
         self.assertFalse(owners.active)
+
+    def test_record_read_revocation_after_backend_before_http_reply(self):
+        original = object()
+        revoked = False
+        replies = []
+        def authorize(_connection):
+            if revoked:
+                raise PermissionError('revoked')
+            return original
+        def execute(principal, _request, authorized):
+            nonlocal revoked
+            self.assertIs(principal, original)
+            self.assertTrue(authorized())
+            revoked = True
+            return {'id':'protected-record'}
+        body = json.dumps({'operation':'record_read','input':{}}).encode()
+        handler = SimpleNamespace(path='/business', headers={'Content-Length':str(len(body))},
+            connection=SimpleNamespace(settimeout=lambda _:None), rfile=BytesIO(body),
+            owners=SimpleNamespace(authorize=authorize), execute=execute,
+            reply=lambda status, result:replies.append((status,result)))
+        Request.do_POST(handler)
+        self.assertEqual(replies,[(403,{'code':'RUN_NOT_OWNED'})])
+
 if __name__=='__main__': unittest.main()

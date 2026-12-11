@@ -44,7 +44,11 @@ class Request(BaseHTTPRequestHandler):
                 return self.reply(400, {'code':'INVALID_BODY'})
             # 仅受管业务实现能读取绑定与数据库连接。模型提交的输入不能覆盖主体。
             principal = self.owners.authorize(self.connection)
-            result = self.execute(principal,req,lambda: self.owners.authorize(self.connection)==principal)
+            def authorized():
+                return self.owners.authorize(self.connection) == principal
+            result = self.execute(principal,req,authorized)
+            if req['operation'] == 'record_read' and not authorized():
+                raise PermissionError('RUN_NOT_OWNED')
             return self.reply(200,result)
         except PermissionError:
             return self.reply(403,{'code':'RUN_NOT_OWNED'})
