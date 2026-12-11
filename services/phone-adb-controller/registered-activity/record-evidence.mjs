@@ -33,6 +33,11 @@ export function importRecordArtifacts(changes, references, declaration, authorit
     hasFields(references,Object.keys(declaration)),'record_evidence_input');
   const record=structuredClone(changes);
   for (const [label, policy] of Object.entries(declaration)) {
+    if (authority.nativeOriginal) {
+      const {action: reference, format, sha256, observedAt} = nativeRecordSource(references[label], policy, authority);
+      assignRecordField(record, policy.target, {reference, format, sha256, observed_at: observedAt});
+      continue;
+    }
     const {artifact,source}=readOwnedArtifact(references[label],policy,authority);
     const {action_name:action,format,sha256,run_id,activity_key}=artifact;
     assignRecordField(record,policy.target,{

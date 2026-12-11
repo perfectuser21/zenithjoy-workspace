@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {isRecord, requireBinding} from './binding.mjs';
-import {attachRecordMetadata, importRecordReceipts} from './record-receipts.mjs';
+import {attachRecordMetadata, importRecordReceipts, readManagedReceipt} from './record-receipts.mjs';
 import {bindRecordEvidence, importRecordArtifacts} from './record-evidence.mjs';
 import {createDataProvider, inputObject} from './data-provider.mjs';
 import {verifyUpstreamRecord} from './upstream-record.mjs';
@@ -72,7 +72,10 @@ export function createRecordTools(dependencies,companyOptions) {
       nativeOriginal: request.nativeOriginal, originalRoot: deps.originalRoot,
     };
     let record = input[field];
-    if (grant.receipts) record = importRecordReceipts(record, input.receipts, grant.receipts, authority, deps.readReceipt);
+    if (grant.receipts) {
+      const read = request.managedReceipts === undefined ? deps.readReceipt : readManagedReceipt(request.managedReceipts);
+      record = importRecordReceipts(record, input.receipts, grant.receipts, authority, read);
+    }
     if (grant.evidence) record = bindRecordEvidence({record, evidence: input.evidence}, grant.evidence, authority);
     if (grant.artifacts) record = importRecordArtifacts(record, input.artifacts, grant.artifacts, authority);
     if (grant.metadata) record = attachRecordMetadata(record, grant.metadata, actionIdentity);
