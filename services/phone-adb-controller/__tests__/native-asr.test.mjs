@@ -117,3 +117,24 @@ test('native ASR consumes an original completed by the existing recording produc
   await assert.rejects(run(),/ASR_RECORDING_SCOPE/);
   assert.equal(calls,1);
 });
+
+test('authorizes a same-run managed recording that did not exist when the task was frozen',async t=>{
+  const {scope,principal}=fixture(t,'meeting_summary');
+  scope.business={};
+  scope.resource.native_asr.meeting_summary.speech={
+    source:'managed_recording',max_seconds:45,
+    audio_dir:scope.resource.native_asr.meeting_summary.speech.audio_dir,
+    receipt_dir:scope.resource.native_asr.meeting_summary.speech.receipt_dir,
+  };
+  const deps={live:async()=>{},readScope:async()=>scope,handlers:new Map(),
+    recordAudio:async(bound,owner,request,{authorize})=>{
+      assert.equal(bound,scope);
+      assert.equal(owner,principal);
+      assert.deepEqual(request,{audio_resource:'speech',seconds:41});
+      await authorize();
+      return {reference:'sealed-audio'};
+    },
+  };
+  assert.deepEqual(await runBusinessRequest({principal,request:{operation:'capture_audio_original',
+    input:{audio_resource:'speech',seconds:41}}},deps),{reference:'sealed-audio'});
+});
