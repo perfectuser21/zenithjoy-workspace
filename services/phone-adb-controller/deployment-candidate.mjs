@@ -133,9 +133,10 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,
   for(const host of ['mmv','xian-m4']){
    const directory=join(temp,host,'runtime');mkdirSync(directory,{recursive:true,mode:0o700});
    const release=plan.releases[host],manifest=materializeCandidate({root,sha,destination:directory,release});
-   if(manifest.files.some(f=>f.deployed_path==='preflight-pg-lock.json')){
+   const hostDescriptor=manifest.files.find(f=>f.deployed_path==='preflight-pg-lock.json'&&f.source_revision===undefined);
+   if(hostDescriptor){
     const fixed=verifyPreflightPgLock(readDeploymentSource(root,sha,'package-lock.json'));
-    verifyPreflightPgBindings(release.payload.activities,release.payload.components,sha,fixed,{archiveFoundation:true});
+    verifyPreflightPgBindings(release.payload.activities,release.payload.components,sha,fixed,{archiveFoundation:true,hostDescriptorSha256:hostDescriptor.content_sha256});
     await installPreflightPg({runtimeRoot:directory,sourceCommit:sha});
     manifest.dependencies={preflight_pg:preflightPgDeployment({runtimeRoot:directory,sourceCommit:sha})};
    }

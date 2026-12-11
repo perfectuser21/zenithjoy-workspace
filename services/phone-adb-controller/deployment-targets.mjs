@@ -14,7 +14,7 @@ const need=(v,m)=>{if(!v)throw Error('统一部署: '+m);};
 const same=(a,b)=>digest(a)===digest(b);
 const rowHash=r=>digest({source:{repo:r.source_repo,path:r.source_path,commit:r.source_commit},payload:r.payload});
 // 同一发行可引用多个历史提交；每个 descriptor 都必须对应已核验 Activity 的原来源和当前依赖锁的精确内容。
-export function verifyPreflightPgBindings(activities,components,sha,lock,{archiveFoundation=false}={}){
+export function verifyPreflightPgBindings(activities,components,sha,lock,{archiveFoundation=false,hostDescriptorSha256}={}){
  need(same(lock,preflightPgLockIdentity()),'预检依赖Git锁身份不符');
  const expectedDigest='sha256:'+lock.lock_sha256;
  const revisions=new Set();
@@ -28,15 +28,18 @@ export function verifyPreflightPgBindings(activities,components,sha,lock,{archiv
    revisions.add(revision);
   }
  }
- need(revisions.size,'预检依赖缺冻结Activity绑定');
  const locks=components.filter(component=>component.path===pgLockPath);
+ if(!revisions.size){
+  need(!locks.length&&hostDescriptorSha256===lock.lock_sha256,'预检依赖缺冻结Activity绑定或宿主摘要不符');
+  return;
+ }
  need(locks.length===revisions.size,'预检依赖缺中央Git descriptor固定组件');
  for(const {kind,repo,revision,digest} of locks){
   need(kind==='code'&&repo===DEPLOY_REPO&&digest===expectedDigest&&revisions.delete(revision),
    '预检依赖组件与冻结Activity绑定不一致');
  }
 }
-export function bindingComponents(definitions,sha,{preflightPgLock,archiveFoundation=false}={}){
+export function bindingComponents(definitions,sha,{preflightPgLock,archiveFoundation=false,hostDescriptorSha256}={}){
  const entries=new Map([[`repo:${sha}`,{kind:'repo',repo:DEPLOY_REPO,revision:sha}]]);
  for(const a of definitions.activities){
   need(a.payload.implementation_bindings?.some(b=>b.scope==='activity'&&['code','skill'].includes(b.kind)&&b.status==='verified'),'缺Activity固定入口');
@@ -51,7 +54,7 @@ export function bindingComponents(definitions,sha,{preflightPgLock,archiveFounda
   }
  }
  const components=[...entries.values()].sort((a,b)=>`${a.kind}:${a.path||''}:${a.revision}`.localeCompare(`${b.kind}:${b.path||''}:${b.revision}`));
- if(preflightPgLock)verifyPreflightPgBindings(definitions.activities,components,sha,preflightPgLock,{archiveFoundation});
+ if(preflightPgLock)verifyPreflightPgBindings(definitions.activities,components,sha,preflightPgLock,{archiveFoundation,hostDescriptorSha256});
  return components;
 }
 function checkScope(e,scope,sha,{archiveFoundation=false,verifySupport=missingSkillCatalog}={}){
@@ -93,8 +96,9 @@ export function targetDefinitions(bundle,sha,readFile,{preflightPgLock,archiveFo
  need(bili.length===Number(bilibiliRequired),'小白只读B站workflow身份与独立Pilot不符');
  if(bili.length)assertBilibiliFrozenWorkflow(bili[0],all.activities,sha);
  const mmv=subset(all,[...legacy,...extras]);need(new Set(mmv.workflows.map(w=>w.workflow_id)).size===7,'MMV七流程身份冲突');
+ const hostDescriptorSha256=preflightPgLock?digest(readFile(pgLockPath,sha)):undefined;
  const result={};for(const [target,definitions]of [['xian-m4',subset(all,[...legacy,...bili])],['mmv',mmv]]){
-  const components=bindingComponents(definitions,sha,{preflightPgLock,archiveFoundation});for(const c of components.filter(c=>c.kind!=='repo'))need('sha256:'+digest(readFile(c.path,c.revision))===c.digest,'实际源码binding漂移');result[target]={definitions,components};
+  const components=bindingComponents(definitions,sha,{preflightPgLock,archiveFoundation,hostDescriptorSha256});for(const c of components.filter(c=>c.kind!=='repo'))need('sha256:'+digest(readFile(c.path,c.revision))===c.digest,'实际源码binding漂移');result[target]={definitions,components};
  }return result;
 }
 export function commanderMap(release){
