@@ -327,3 +327,39 @@ test('an Activity can use two named stores and cannot redirect them by caller in
   assert.match(statements[0],/"inventory"\."items"/);
   assert.match(statements[1],/"inventory"\."outbox"/);
 });
+
+test('managed company binding validates its database registration without the legacy line map', async () => {
+  const task_id = '12345678-aaaa-4bbb-8ccc-0123456789ab';
+  const run_id = '12345678-dddd-4bbb-8ccc-0123456789ab';
+  const company_id = '12345678-eeee-4bbb-8ccc-0123456789ab';
+  const tenant_id = '12345678-ffff-4bbb-8ccc-0123456789ab';
+  const line = 'third_registered_customer';
+  const context = {line, company_id, tenant_id, verification:{policy_id:'v1',policy_version:7}};
+  const row = {account_id:tenant_id, sku:'sample', label:'correct row'};
+  let enabled = true;
+  let expectedTenant = tenant_id;
+  const database = {
+    end: async () => {},
+    async query(sql, params) {
+      if (sql.includes('current_database()')) {
+        assert.deepEqual(params, [line,company_id,tenant_id]);
+        return {rows:enabled ? [{db:'zenithjoy',company_id,tenant_id:expectedTenant,version:7,policy_id:'v1'}] : []};
+      }
+      return {rows:[row]};
+    },
+  };
+  const request = {
+    kind:'record_read', activityKey:'inventory', identity:{task_id,run_id}, args:['{"sku":"sample"}'],
+    binding:{task_id,run_id,deadline_ms:Date.now()+10000,resource:{context},
+      record_stores:{inventory:{operations:['read'],policy:{...policy,scope:{account_id:'tenant_id'}}}}},
+  };
+  const deps = {loadPool: async () => database};
+  const managed = createRecordTools(deps,{managedCompany:true});
+  assert.deepEqual(await managed(request),row);
+  enabled = false;
+  await assert.rejects(managed(request),/COMPANY_MISMATCH/);
+  enabled = true;
+  expectedTenant = run_id;
+  await assert.rejects(managed(request),/COMPANY_MISMATCH/);
+  await assert.rejects(createRecordTools(deps)(request),/未配路由/);
+});
