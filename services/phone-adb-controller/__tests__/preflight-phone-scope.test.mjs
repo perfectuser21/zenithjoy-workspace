@@ -1,3 +1,4 @@
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import {historicalActivitySkill} from './fixtures/historical-leadgen-contract.mjs';
 import {preflightTestPython} from './helpers/preflight-test-python.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {fileURLToPath,pathToFileURL} from 'node:url';import {spawnSync} from 'node:child_process';import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,realpathSync} from 'node:fs';import os from 'node:os';import {syncBuiltinESMExports} from 'node:module';import {join,dirname} from 'node:path';import {createHash} from 'node:crypto';
@@ -20,7 +21,7 @@ async function fixture(){
   const lockRoot=join(home,'.local/share/zenithjoy/phone-locks');mkdirSync(lockRoot,{recursive:true,mode:0o700});writeFileSync(join(lockRoot,'.migration-complete.json'),JSON.stringify({schema_version:1,state:'complete',source_sha256:'a'.repeat(64),legacy_root:join(home,'empty-legacy')}));
   const runtimeFiles=(await import('../leadgen-client.mjs')).RPC_FILES;
   const files={};for(const name of new Set(['preflight-local-step.py','phone-lock-root.py','phone-lock-helper.py','adb-existing-route.py','discovery-cleanup-readback.mjs',...(process.argv.includes('--runner')?runtimeFiles:[])])){
-   let bytes=readFileSync(join(root,name));
+   let bytes=readLegacyHostFixture(name);
    // Only the production HOME selector is replaced. The migrated root validator,
    // actual guard/receipt logic, sandbox, and all phone/parser leaves stay real.
    if(name==='preflight-local-step.py')bytes=Buffer.from(bytes.toString().replace("roots.verify_root(request['root'])","roots.verify(request['root'])"));

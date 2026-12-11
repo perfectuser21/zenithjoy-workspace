@@ -1,3 +1,4 @@
+import {copyLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -289,7 +290,7 @@ test('显式collection预算是可选采样冻结字段，改变/删除均拒绝
 
 test('真实部署闭包冻结后导入新handler；缺文件、错hash或冻结后漂移均拒绝',async t=>{
  const {execFileSync,spawnSync}=await import('node:child_process');
- const {copyFileSync,rmSync}=await import('node:fs');const {dirname}=await import('node:path');const {fileURLToPath,pathToFileURL}=await import('node:url');
+ const {rmSync}=await import('node:fs');const {dirname}=await import('node:path');const {fileURLToPath,pathToFileURL}=await import('node:url');
  const source=fileURLToPath(new URL('../',import.meta.url));
  const deploy=readFileSync(join(source,'deploy.sh'),'utf8'),arrays=deploy.slice(deploy.indexOf('MMV_JS_FILES=('),deploy.indexOf('# 在任何SSH前'));
  const declared=execFileSync('bash',['-c',arrays+'\nprintf "%s\\n" "${MMV_RUNTIME_FILES[@]}"'],{encoding:'utf8'}).trim().split('\n');
@@ -306,7 +307,7 @@ test('真实部署闭包冻结后导入新handler；缺文件、错hash或冻结
  const setup=()=>{
   const f=fixture();t.after(()=>rmSync(f.dir,{recursive:true,force:true}));
   const manifest=JSON.parse(readFileSync(join(f.dir,'deployment-manifest.json')));
-  for(const name of files){const to=join(f.dir,name);mkdirSync(dirname(to),{recursive:true});copyFileSync(join(source,name),to);manifest.files.push({path:'services/phone-adb-controller/'+name,deployed_path:name,content_sha256:createHash('sha256').update(readFileSync(to)).digest('hex')});}
+  for(const name of files){const to=join(f.dir,name);mkdirSync(dirname(to),{recursive:true});copyLegacyHostFixture(name,to);manifest.files.push({path:'services/phone-adb-controller/'+name,deployed_path:name,content_sha256:createHash('sha256').update(readFileSync(to)).digest('hex')});}
   writeFileSync(join(f.dir,'deployment-manifest.json'),JSON.stringify(manifest));
   symlinkSync(fileURLToPath(new URL('../../../node_modules',import.meta.url)),join(f.dir,'node_modules'),'dir');
   return f;

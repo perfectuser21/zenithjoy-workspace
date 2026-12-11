@@ -1,3 +1,4 @@
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import {historicalActivitySkill} from './fixtures/historical-leadgen-contract.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -92,7 +93,7 @@ test('main prepares the fixed observer authority before any worker, native tool 
 
 test('actual main selects SDK Observer before bridge wake and never falls back to legacy Commander RPC for raw control',async t=>{
  const f=fixture(t);Object.assign(f.env,{LEADGEN_LIMIT:'1',LEADGEN_MAX_TURNS:'8',WF_RUN_MAX_SECONDS:'300'});delete f.env.LEADGEN_SOURCE_RUN;f.frozen.agent_input=agentInput(f.env);Object.assign(f.frozen,{max_turns:8,control_scope:{protocol:'runner-control-acceptance/v1',activity_key:'scoring',allowed_intents:['inspect','finish']},control_claim:{claimed_by:'fixture',claimed_at:'2026-11-05T00:00:00Z'}});
- for(const name of RPC_FILES)f.frozen.files['runtime/'+name]=sha(readFileSync(new URL('../'+name,import.meta.url)));
+ for(const name of RPC_FILES)f.frozen.files['runtime/'+name]=sha(readLegacyHostFixture(name));
  assert.equal(typeof workflow.prepareWorkflowCommander,'function');let prepared=0,observed=0;
  const observer=await workflow.prepareWorkflowCommander({...f,context:{commander_skill:{}},executeAgent:{prepareObserverRequest:()=>({activity_key:'scoring',task_id:f.taskId})},rpc:async()=>{throw Error('NO_OLD_COMMANDER_RPC');},createObserver:async options=>{assert.equal(options.request.task_id,f.taskId);prepared++;return{commander:async()=>{assert.equal(prepared,1);observed++;return{action:'none'};},close:async()=>({execution_stopped:true})};}});
  const out=await workflow.runWorkflow({activities:f.activities,context:{execution_mode:'agent',workflow_key:f.env.WF_BRAIN_WORKFLOW,task_id:f.taskId,run_id:f.binding.run_id},executeAgent:async()=>({status:'completed',execution_stopped:true,result:{}}),verify:async()=>({verified:true}),commander:observer.commander});

@@ -1,3 +1,4 @@
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import {test} from 'node:test';
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -92,7 +93,7 @@ test('四流程正式部署覆盖 RPC 固定依赖、四新计划和 MMV 同 SHA
 test('RPC 声明覆盖所有本地静态依赖，防远端部署漏传递依赖',async()=>{
  const {RPC_FILES}=await import('../leadgen-client.mjs');
  for(const file of RPC_FILES){
-  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
+  const source=readLegacyHostFixture(file,'utf8');
   const imports=[...source.matchAll(/(?:require\(|import\(|from\s+)['"]\.\/([^'"]+)['"]/g)].map(m=>m[1]);
   for(const relative of imports){const dependency=new URL(relative,new URL('../'+file,import.meta.url)).pathname.split('/phone-adb-controller/')[1];assert.ok(RPC_FILES.includes(dependency),`${file} 的远端依赖未冻结: ${dependency}`);}
  }

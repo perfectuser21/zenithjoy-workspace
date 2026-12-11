@@ -47,7 +47,7 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(skill,/从当前控件树确定目标，树读不到时看当前截图/);
  assert.match(skill,/确认唯一链接.*打开该抖音 HTTPS 主页.*按新页面核同一完整抖音号/);
  assert.match(skill,/纯视觉回到该行时重新读取昵称、正文和 comment_author/);
- assert.match(skill,/原始评论面板、用户原生主页、复制后重新打开同一主页、返回同一条评论这四份原件/);
+ assert.match(skill,/评论面板、原生主页、重新打开的同一主页与返回同一评论四份原件/);
  assert.doesNotMatch(skill,/phone_open_pasted_profile/);
  assert.ok(collection.required_host_tools.includes('record_insert'));
  assert.ok(!collection.required_host_tools.includes('comment_commit'));

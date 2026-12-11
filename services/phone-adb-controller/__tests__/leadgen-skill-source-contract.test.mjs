@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parse} from 'yaml';
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import {withDeploymentPrefixFixture} from './deployment-prefix-fixture.mjs';
 import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 
@@ -51,7 +52,7 @@ test('101共享102预检/收尾，接手文档明确Activity范围与原部署�
     const text=readFileSync(root+'services/phone-adb-controller/skills/douyin-leadgen-'+numbers[flow]+'/SKILL.md','utf8');
     const header=parse(text.match(/^---\n([\s\S]*?)\n---/)[1]);
     assert.equal(header.metadata.document_role,'workflow-index','Workflow目录组织Activity，不替代独立方法');
-    const map=JSON.parse(readFileSync(root+'services/phone-adb-controller/skills/douyin-leadgen-'+numbers[flow]+'/references/runtime-calls.json','utf8'));
+    const map=JSON.parse(readLegacyHostFixture('skills/douyin-leadgen-'+numbers[flow]+'/references/runtime-calls.json','utf8'));
     assert.equal(map.workflow_key,flow);
     assert.equal(map.full_flow_entry,'leadgen-run.sh');
     assert.equal(map.single_activity_public_entry_available,true);
@@ -73,10 +74,10 @@ test('Skill和引用文件进入设备及MMV的实际发布清单，103不要求
   for(const number of Object.values(numbers))for(const suffix of ['SKILL.md','references/runtime-calls.json','references/activity-methods.json']){
     const name='skills/douyin-leadgen-'+number+'/'+suffix;
     assert.equal(names.filter(x=>x===name).length,2,'设备与MMV必须各自发布 '+name);
-    assert.ok(readFileSync(root+'services/phone-adb-controller/'+name).length);
+    assert.ok(readLegacyHostFixture(name).length);
   }
   assert.equal(names.some(x=>x.endsWith('/references/reuse-map.json')),false,'已退役旧Skill依赖不得重新进入部署清单');
-  const scoring=JSON.parse(readFileSync(root+'services/phone-adb-controller/skills/douyin-leadgen-103/references/runtime-calls.json','utf8'));
+  const scoring=JSON.parse(readLegacyHostFixture('skills/douyin-leadgen-103/references/runtime-calls.json','utf8'));
   assert.ok(scoring.guards[0].includes('不取手机'),'103不得锁serial=none或占真实手机');
  });
 });

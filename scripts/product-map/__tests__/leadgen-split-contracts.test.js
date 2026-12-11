@@ -39,22 +39,23 @@ test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目�
    repository:'perfectuser21/zenithjoy-skills',revision:JSON.parse(readFileSync('.skills-source.json')).revision,
   });
   const workflowSkill=readFileSync(profile.workflow_agent.workflow_skill,'utf8');
-  const verifier='services/phone-adb-controller/registered-activity/business-readback-verifier.mjs';
-  assert.equal(profile.workflow_agent.result_verifier,verifier);
+  assert.equal(profile.workflow_agent.result_verifier,undefined);
   assert.equal(profile.workflow_agent.resource_provider,undefined);
   declares(workflowSkill,[/workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
-   /fork_turns=none/, /Activity (?:的 )?Skill 绝对路径/, /前序真实交件|上一步回执/,
+   /fork_turns=none/, /(?:Activity (?:的 )?|对应 )Skill 绝对路径/, /前序真实交件|上一步回执/,
    /子 Agent 直接读回关键业务结果.*交给主 Agent/,
-   /主 Agent 在全部必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence/]);
+   /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/]);
   for(const [path,digest] of Object.entries(profile.files)){
-   if(path!==verifier)
-    assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
+   assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(readFileSync(path)),digest,path);
   }
-  assert.equal(Object.hasOwn(profile.files,verifier),true);
-  const [methodsPath]=profile.workflow_agent.support_files;
-  assert.equal(profile.workflow_agent.support_files.length,1);
-  assert.ok(profile.files[methodsPath],methodsPath);
+  assert.equal(profile.workflow_agent.support_files.length,2);
+  const methodsPath=profile.workflow_agent.support_files.find(path=>path.endsWith('/activity-methods.json'));
+  const managedResourcesPath=profile.workflow_agent.support_files.find(path=>path.endsWith('/foundation-managed-resources.md'));
+  assert.ok(methodsPath && profile.files[methodsPath],methodsPath);
+  assert.ok(managedResourcesPath && profile.files[managedResourcesPath],managedResourcesPath);
+  assert.match(workflowSkill,/references\/foundation-managed-resources\.md/);
+  assert.equal(profile.files[managedResourcesPath],'07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693');
   const methods=JSON.parse(readFileSync(methodsPath));
   assert.equal(methods.workflow_key,key);
   const activities=assemble(ctx,key).activities;

@@ -7,17 +7,37 @@ const contractFor = key => parse(fs.readFileSync(new URL('../../../product-map/c
 const registrationFor = key => contractFor(key).implementation.foundation_registration;
 const toolsFor = (key, activity) => contractFor(key).activities.find(item => item.key === activity).required_host_tools;
 
-test('Workflow 101 registers no video-specific execution provider', () => {
-  const profileUrl = new URL(
-    '../registered-activity/profiles/douyin_video_discovery.json',
-    import.meta.url,
-  );
-  const { profile } = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
-  const verifier = 'services/phone-adb-controller/registered-activity/business-readback-verifier.mjs';
-  assert.equal(profile.workflow_agent.result_verifier, verifier);
-  assert.equal(profile.workflow_agent.resource_provider, undefined);
-  assert.deepEqual(Object.keys(profile.files).filter(file => !/\.(?:md|json)$/.test(file)), [verifier]);
-  assert.equal(profile.registered_activity, undefined);
+const nativeWorkflowKeys = [
+  'douyin_video_discovery',
+  'douyin_video_processing',
+  'douyin_comment_scoring',
+  'douyin_lead_outreach',
+];
+
+test('the four workflows freeze only central Skill files and data contracts', () => {
+  const lock = JSON.parse(fs.readFileSync(new URL('../../../.skills-source.json', import.meta.url)));
+  const resourceDigests = new Set();
+  for (const key of nativeWorkflowKeys) {
+    const profileUrl = new URL('../registered-activity/profiles/' + key + '.json', import.meta.url);
+    const { profile } = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
+    assert.equal(profile.skill_source.repository, lock.repository, key);
+    assert.equal(profile.skill_source.revision, lock.revision, key);
+    assert.equal(profile.workflow_agent.result_verifier, undefined, key);
+    assert.equal(profile.workflow_agent.resource_provider, undefined, key);
+    assert.equal(profile.registered_activity, undefined, key);
+    assert.ok(Object.hasOwn(profile.files, profile.workflow_agent.workflow_skill), key);
+    const guide = profile.workflow_agent.workflow_skill.replace(/SKILL\.md$/, 'references/foundation-managed-resources.md');
+    assert.ok(profile.workflow_agent.support_files.includes(guide), key);
+    assert.match(profile.files[guide], /^[a-f0-9]{64}$/, key);
+    resourceDigests.add(profile.files[guide]);
+    assert.ok(Object.keys(profile.files).every(file => /\.(?:md|json)$/.test(file)), key);
+    assert.ok(Object.values(profile.skill_runtime.activities).every(
+      activity => typeof activity.skill === 'string'
+        && activity.skill.endsWith('/SKILL.md')
+        && Object.hasOwn(profile.files, activity.skill),
+    ), key);
+  }
+  assert.equal(resourceDigests.size, 1);
 });
 
 test('101 collection keeps its database evidence requirement in the contract', () => {
