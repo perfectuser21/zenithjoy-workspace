@@ -22,17 +22,19 @@ function hasStandaloneRecovery(raw){
 }
 // Workflow目录的验收真身是该固定索引和它逐项点名的Activity方法，不能只验目录。
 function indexedAcceptance(key,path,bytes,text,readFile){
- const parseSections=(raw,allowed,nestedOperation=false)=>{
+ const parseSections=(raw,allowed,nestedSections=[])=>{
   const body=raw.replace(/^---\n[\s\S]*?\n---\n/,'');
   const sections=[...body.matchAll(/^## ([^\n]+)\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm)];
   const names=sections.map(s=>s[1]);
   need(names.length===allowed.length&&new Set(names).size===names.length&&names.every(n=>allowed.includes(n)),'未知或重复规范段落');
   need(sections.every(([,name,content])=>{
    if(!content.trim())return false;
-   if(!nestedOperation||name!=='操作')return !/^#{1,6} /m.test(content);
-   const headings=[...content.matchAll(/^(#{1,6}) (.+)$/gm)];
-   return headings.every(([,level,title])=>level==='###'&&title.trim())
-    &&new Set(headings.map(([, ,title])=>title)).size===headings.length;
+   const headings=[...content.matchAll(/^(#{1,6})(?:[ \t]+(.*))?$/gm)];
+   if(!nestedSections.includes(name))return headings.length===0;
+   const titles=headings.map(heading=>heading[2]?.trim());
+   return new Set(titles).size===headings.length&&headings.every((heading,index)=>
+    heading[1]==='###'&&titles[index]&&
+    content.slice(heading.index+heading[0].length,headings[index+1]?.index).trim());
   }),'规范段落为空或结构未知');return sections;
  };
  const checks=[];const add=(section,content)=>{
@@ -72,12 +74,15 @@ function indexedAcceptance(key,path,bytes,text,readFile){
   }
   const contract=contractSections(body);
   const hasLegacyHost=/^## 宿主恢复声明$/m.test(body);
-  const nativeMethod=!contract.length&&!hasLegacyHost&&hasStandaloneRecovery(body);
+  const standaloneRecovery=hasStandaloneRecovery(body);
+  const nativeMethod=!contract.length&&!hasLegacyHost&&standaloneRecovery;
   const nativeBranches=['原生收尾','已注册旧版'];
   const branches=nativeBranches.some(heading=>foundationSections(body,heading).length)?nativeBranches:[];
   const recovery=nativeMethod?[]:[contract.length?'宿主恢复能力声明':'宿主恢复声明'];
   const sections=['执行上下文与工具边界','输入与交付','操作',...activitySections,'成功条件','副作用','结果与验收'];
-  for(const [,name,content]of parseSections(body,[...foundationSections(body,'通用底座 1.0 直连设备'),...contract,...branches,...sections,...recovery],nativeMethod))add(row.activity_ref+'/'+name,content);
+  const directDevice='通用底座 1.0 直连设备';
+  const nestedSections=[...(nativeMethod?['操作']:[]),...(standaloneRecovery?[directDevice]:[])];
+  for(const [,name,content]of parseSections(body,[...foundationSections(body,directDevice),...contract,...branches,...sections,...recovery],nestedSections))add(row.activity_ref+'/'+name,content);
   const supporting=[];
   for(const match of body.matchAll(/\]\((references\/[^)]+)\)/g)){
    const rel=match[1];need(/^references\/[a-z0-9-]+\.md$/.test(rel),'Activity支持文件路径无效');
