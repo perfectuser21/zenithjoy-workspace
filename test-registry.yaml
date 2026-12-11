@@ -13307,6 +13307,24 @@ tests:
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
 
+  - id: native-action-reservation-dispatch
+    path: services/phone-adb-controller/__tests__/native-action-reservation-dispatch.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "纯 Skill 通用权限、结构化发现与撤权后返回拒绝"
+
+  - id: native-action-reservations-postgres
+    path: services/phone-adb-controller/__tests__/action-reservations.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "真实 PostgreSQL 证明同一原单或授权只首次占位一次，公司、账号额度与撤权回滚"
+
   - id: native-external-record
     path: services/phone-adb-controller/__tests__/native-external-record.test.mjs
     type: integration

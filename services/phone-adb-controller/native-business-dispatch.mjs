@@ -3,13 +3,14 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { exact, need } from './registered-activity/business-scope.mjs';
 import { outboxOperations } from './native-outbox-delivery.mjs';
+import { actionReservationOperations } from './native-action-reservation.mjs';
 import { describeNativeBusiness } from './native-business-description.mjs';
 import { readNativeCompanySnapshot } from './native-company-snapshot.mjs';
 import { readExternalRecord } from './native-external-record.mjs';
 
 export async function runBusinessRequest(input, {
   readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, insertRecord,
-  transcribeAudio, recordAudio, managedReceipts, invokeOutbox, openExternalRecords,
+  transcribeAudio, recordAudio, managedReceipts, invokeOutbox, openExternalRecords, invokeActionReservation,
 }) {
   exact(input,readOnly?['principal']:['principal','request']);
   const {principal,request}=input;
@@ -27,12 +28,14 @@ export async function runBusinessRequest(input, {
   const managedDescribe=!readOnly && request.operation==='describe';
   const audioCapture=!readOnly && request.operation==='capture_audio_original';
   const managedOutbox=!readOnly && outboxOperations.includes(request.operation);
+  const managedActionReservation=!readOnly && actionReservationOperations.includes(request.operation);
   const managedAsr=!readOnly && request.operation==='asr';
   const mode={deviceCapture,...(managedRecordRead?{managedRecordRead}: {}),
     ...(managedRecordUpdate?{managedRecordUpdate}: {}),...(managedRecordInsert?{managedRecordInsert}: {}),
     ...(managedCompanySnapshot?{managedCompanySnapshot}: {}),...(managedDescribe?{managedDescribe}: {}),
     ...(managedExternalRecordRead?{managedExternalRecordRead}: {}),
-    ...((managedAsr || audioCapture)?{managedAsr:true}: {}),...(managedOutbox?{managedOutbox}: {})};
+    ...((managedAsr || audioCapture)?{managedAsr:true}: {}),...(managedOutbox?{managedOutbox}: {}),
+    ...(managedActionReservation?{managedActionReservation}: {})};
   const scope=await readScope(principal,mode);
   async function sameScope() {
     need(isDeepStrictEqual(scope,await readScope(principal,mode)),'SCOPE_CHANGED');
@@ -41,7 +44,7 @@ export async function runBusinessRequest(input, {
   if (deviceCapture) {
     return capture(scope.resource.context,principal,request.input,{deadline:scope.deadline,revalidate});
   }
-  if (managedRecordUpdate || managedRecordInsert || managedAsr || audioCapture || managedOutbox) {
+  if (managedRecordUpdate || managedRecordInsert || managedAsr || audioCapture || managedOutbox || managedActionReservation) {
     const authorize=async()=>{
       await sameScope();
       await live();
@@ -50,7 +53,10 @@ export async function runBusinessRequest(input, {
     await authorize();
     const receipts=scope.skillOnly?(managedReceipts??{}):undefined;
     let result;
-    if (managedOutbox) {
+    if (managedActionReservation) {
+      result=await invokeActionReservation(scope,principal,request,{authorize});
+      await authorize();
+    } else if (managedOutbox) {
       result=await invokeOutbox(scope,principal,request,{authorize});
       await authorize();
     } else if (managedAsr) result=await transcribeAudio(scope,principal,request.input,{authorize});

@@ -64,7 +64,7 @@ class ControlContract(unittest.TestCase):
 
     def test_protected_result_revocation_after_backend_before_http_reply(self):
         for operation in ('record_read','record_update','record_insert','company_snapshot','describe','asr','capture_audio_original',
-                          'outbox_fields','outbox_deliver','outbox_read','external_record_read'):
+                          'outbox_fields','outbox_deliver','outbox_read','external_record_read','action_reserve','action_reservation_read'):
             with self.subTest(operation=operation):
                 self.assert_revoked_reply(operation)
 
