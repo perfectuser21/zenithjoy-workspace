@@ -29,7 +29,13 @@ export function createRecordTools(dependencies,companyOptions) {
     const {pool, configuration, c, operation, binding} = request;
     const {grant,input}=selectStore(configuration,operation,request.input);
     const context = {...binding.business, ...c, run_id: binding.run_id};
-    const store = createScopedRecordStore(pool, grant.policy, context, {authorizeUpdate:request.authorizeUpdate});
+    if (request.authorizeInsert) {
+      const scopes=Object.values(grant.policy.scope??{});
+      requireBinding(scopes.length>0 && scopes.every(field=>Object.hasOwn(c,field)), 'record_insert_scope');
+    }
+    const store=createScopedRecordStore(pool,grant.policy,context,{
+      authorizeUpdate:request.authorizeUpdate,authorizeInsert:request.authorizeInsert,
+    });
     if (grant.upstream) {
       requireBinding(operation === 'read' || operation === 'update', 'upstream_operation');
       const recordKey = operation === 'read' ? input : input.key;
@@ -63,6 +69,7 @@ export function createRecordTools(dependencies,companyOptions) {
     const authority = {
       binding, activityKey: request.activityKey, cwd: request.cwd, identity: request.identity,
       readArtifact: deps.readArtifact, readHistory: deps.readHistory,
+      nativeOriginal: request.nativeOriginal, originalRoot: deps.originalRoot,
     };
     let record = input[field];
     if (grant.receipts) record = importRecordReceipts(record, input.receipts, grant.receipts, authority, deps.readReceipt);
