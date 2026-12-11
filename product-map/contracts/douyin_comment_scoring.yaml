@@ -1,6 +1,6 @@
 # 四流程独立契约：同一智能获客能力，每活动Commander，PG交接。
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"33bc934e706cf6c7018f54a0bac862e76afba5bb","digest":"sha256:9c898ab4b5e5a838634a682d441d349af306316cd7a10dda00618248f0257c15"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}}}}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"066e170605be42bf45e43260970b27c7686a6baf","digest":"sha256:f60e1cb3ca05c0126951403498f03766e2a3d44f2d0f1b236b4304cd27ae1e64"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}}}}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
@@ -484,37 +484,37 @@ activities:
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
-        revision: 33bc934e706cf6c7018f54a0bac862e76afba5bb
-        digest: sha256:9c898ab4b5e5a838634a682d441d349af306316cd7a10dda00618248f0257c15
+        revision: 066e170605be42bf45e43260970b27c7686a6baf
+        digest: sha256:f60e1cb3ca05c0126951403498f03766e2a3d44f2d0f1b236b4304cd27ae1e64
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md
-        revision: 33bc934e706cf6c7018f54a0bac862e76afba5bb
+        revision: 066e170605be42bf45e43260970b27c7686a6baf
         digest: sha256:d458c62c01813c8dedda0e6dedc01af256e12c900dfb4811c741381db2dff655
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json
-        revision: 33bc934e706cf6c7018f54a0bac862e76afba5bb
+        revision: 066e170605be42bf45e43260970b27c7686a6baf
         digest: sha256:c78062cad77d761a6be0343967630409867f53021e05b0ac38678d1acd4265fd
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/foundation-managed-resources.md
-        revision: 33bc934e706cf6c7018f54a0bac862e76afba5bb
+        revision: 066e170605be42bf45e43260970b27c7686a6baf
         digest: sha256:07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
-        revision: 33bc934e706cf6c7018f54a0bac862e76afba5bb
+        revision: 066e170605be42bf45e43260970b27c7686a6baf
         digest: sha256:b24766016515784b039e5c46f19ac989b52ed33fb56d1f26c0de8b680412ff8a
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
-        revision: 33bc934e706cf6c7018f54a0bac862e76afba5bb
+        revision: 066e170605be42bf45e43260970b27c7686a6baf
         digest: sha256:51770fd12b83772f254578818e566e5202902cfe80d1b256ebcfb693d9dae17a
         purpose: foundation_host
     model:
