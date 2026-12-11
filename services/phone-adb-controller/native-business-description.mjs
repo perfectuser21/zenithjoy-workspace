@@ -1,6 +1,7 @@
 import {outboxOperations,resolveOutboxGrants} from './native-outbox-delivery.mjs';
 import {exact, need} from './registered-activity/business-scope.mjs';
 import {describeExternalRecords} from './native-external-record.mjs';
+import {actionReservationOperations,describeActionReservations} from './native-action-reservation.mjs';
 
 const name = /^[a-z][a-z0-9_]{0,63}$/;
 const relationName = /^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/;
@@ -65,6 +66,10 @@ export function describeNativeBusiness(scope, input) {
       const payloadKeys=operation==='outbox_deliver'?['key','outbox_id','payload_sha256','qualification_status','fields']:[];
       operations[operation]=deliveryResources.map(delivery_resource=>({delivery_resource,payload_keys:payloadKeys}));
     }
+  }
+  const actionReservations=describeActionReservations(scope);
+  if (actionReservations.length) {
+    for (const operation of actionReservationOperations) operations[operation]=actionReservations;
   }
   const externalRecords = describeExternalRecords(scope);
   if (externalRecords.length) operations.external_record_read = externalRecords;
