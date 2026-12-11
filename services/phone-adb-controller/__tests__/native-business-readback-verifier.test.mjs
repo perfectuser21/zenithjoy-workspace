@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { verifyWorkflowDelivery } from '../registered-activity/business-readback-verifier.mjs';
 
 const run = { task_id: randomUUID(), run_id: randomUUID() };
@@ -24,15 +22,6 @@ test('核验只接收宿主独立读回的同单、同运行证据', async () =>
     assert.deepEqual(await verifyWorkflowDelivery({ run, result: { ...result, ...change }, businessReadback: receipt }),
       { verified: false });
   }
-});
-
-test('只读命令拒绝调用者注入配置或回执，并保持标准输出为空', () => {
-  const cli = fileURLToPath(new URL('../native-collection-readback-cli.mjs', import.meta.url));
-  const bad = { principal: { ...run, machine_id: 'machine', tenant_id: randomUUID() }, businessReadback: receipt };
-  const outcome = spawnSync(process.execPath, [cli], { input: JSON.stringify(bad), encoding: 'utf8', env: {} });
-  assert.equal(outcome.status, 1);
-  assert.equal(outcome.stdout, '');
-  assert.equal(outcome.stderr, '');
 });
 
 test('业务执行期间守卫空闲可恢复检查，真正超时或撤权会拒绝', async t => {

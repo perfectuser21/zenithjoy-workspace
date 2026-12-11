@@ -22,29 +22,6 @@ const fixture=()=> {
   };
   return {events,deps};
 };
-test('业务写操作使用原单路由与宿主连接，再次核对任务后执行', async()=>{
-  const {events,deps}=fixture();
-  assert.deepEqual(await runBusinessRequest({principal,request},deps),{count:1});
-  assert.deepEqual(events,['live','live','write','close']);
-});
-test('只读核验只返回摘要，拒绝错单并释放数据库连接',async()=>{
-  const {deps,events}=fixture();
-  const result=await runBusinessRequest({principal},{...deps,readOnly:true});
-  assert.match(result.evidence[0].ref,/^business-readback:sha256:[0-9a-f]{64}$/);
-  assert.ok(!JSON.stringify(result).includes('secret'));
-  deps.handlers.get(scope.workflow).read=async()=>({verified:true,task_id:'other',run_id:'bbb'});
-  await assert.rejects(runBusinessRequest({principal},{...deps,readOnly:true}));
-  assert.deepEqual(events,['close','close']);
-});
-test('原单重读变化、伪注入来源、跨路由都终止',async()=>{
-  const {deps,events}=fixture();let i=0;
-  deps.readScope=async()=>++i===1?scope:{...scope,business:{}};
-  await assert.rejects(runBusinessRequest({principal,request},deps));
-  await assert.rejects(runBusinessRequest({principal,request,workflow:scope.workflow},deps));
-  deps.readScope=async()=>({...scope,workflow:'bogus'});
-  await assert.rejects(runBusinessRequest({principal,request},deps));
-  assert.ok(!events.includes('write'));
-});
 test('原始设备观察只调用一次采集，不启动业务事务，每次验证仍使用原单',async()=>{
   const {deps}=fixture();
   const events=[];
@@ -286,14 +263,14 @@ test('读写共用授权时，自描述只给直属和带别名记录实际能�
   }
 });
 
-test('纯 Skill 开启后旧 Workflow 执行器无法被调用，已有历史单仍兼容', async () => {
+test('所有运行模式都拒绝旧 Workflow 执行器', async () => {
   const {deps, events} = fixture();
   deps.readScope = async () => ({...scope,skillOnly:true});
   await assert.rejects(runBusinessRequest({principal,request},deps), /BUSINESS_LEGACY_OPERATION/);
   await assert.rejects(runBusinessRequest({principal},{...deps,readOnly:true}), /BUSINESS_LEGACY_OPERATION/);
   assert.ok(!events.includes('write') && !events.includes('close'));
   deps.readScope = async () => scope;
-  assert.deepEqual(await runBusinessRequest({principal,request},deps), {count:1});
+  await assert.rejects(runBusinessRequest({principal,request},deps), /BUSINESS_LEGACY_OPERATION/);
 });
 
 test('纯 Skill 通过通用宿主执行授权交付、字段和原单读回', async () => {

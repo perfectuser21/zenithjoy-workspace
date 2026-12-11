@@ -6,11 +6,6 @@ import {fetchBrainAuthorityGet} from './brain-authority-get.mjs';
 import {requireBusiness as need} from './native-business-task.mjs';
 import {exact,uuid} from './registered-activity/business-scope.mjs';
 
-// 映射现有宿主业务服务的资源授权名，只用于选择业务事务入口。
-const scopes=new Map([
-  ['douyin_video_discovery','101'],['douyin_video_processing','102'],
-  ['douyin_comment_scoring','103'],['douyin_lead_outreach','104']
-]);
 const record=value=>value!==null && typeof value==='object' && !Array.isArray(value);
 function checkPrincipal(principal) {
   exact(principal,['task_id','run_id','tenant_id','machine_id']);
@@ -43,14 +38,13 @@ export function resolveNativeBusinessScope(task,principal,env,{
   checkPrincipal(principal);
   const {task_id,run_id,tenant_id,machine_id}=principal;
   const p=task?.payload,job=task?.result?.foundation_runner,run=job?.run;
-  const workflow=p?.workflow_key, scope=scopes.get(workflow) ?? ((deviceCapture || managedRecord) && typeof workflow==='string' && workflow);
+  const workflow=p?.workflow_key, scope=typeof workflow==='string' && workflow;
   need(scope && task.id===task_id && task.status==='in_progress' && task.claimed_by==='foundation:'+machine_id
     && p.source==='notion_foundation' && p.requires_native_agent===true && p.tenant_id===tenant_id
     && p.foundation_request?.machine_id===machine_id && job?.execution_mode==='native-parent' && job.machine_id===machine_id
     && job.task_id===task_id && job.run_id===run_id && run?.task_id===task_id && run.run_id===run_id
     && run.contract?.workflow===workflow && run.input?.run_tag===run_id && isDeepStrictEqual(job.input,run.input),'BUSINESS_TASK_BINDING');
   const deliveryMode = job.completion_mode === 'skill-deliveries-v1' ? {skillOnly:true} : {};
-  if (scope==='102' && !deviceCapture && !managedRecord) return {workflow,...deliveryMode};
   const input=run.input,{binding_key,business}=input;
   need(typeof binding_key==='string' && /^[\w.-]{1,160}$/.test(binding_key) && record(business) && record(p.workflow_input)
     && p.workflow_input.binding_key===binding_key && isDeepStrictEqual(p.workflow_input.business,business),'BUSINESS_ORIGINAL_INPUT');

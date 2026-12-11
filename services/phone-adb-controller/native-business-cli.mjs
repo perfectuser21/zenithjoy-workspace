@@ -8,23 +8,12 @@ import { requireBusiness,verifyOwnerConnection,sealNativeAudio,verifyNativeAudio
 import { readNativeBusinessScope } from './native-business-router.mjs';
 import { captureAdbOriginal } from './native-adb-original.mjs';
 import { runBusinessRequest } from './native-business-dispatch.mjs';
-import { performDiscovery,readDiscovery } from './native-discovery-business.mjs';
-import { performScoring,readScoring } from './native-scoring-business.mjs';
-import { performOutreach,readOutreach } from './native-outreach-business.mjs';
-import { runCollection } from './native-collection-business-cli.mjs';
-import { runCollectionReadback } from './native-collection-readback-cli.mjs';
 import { readNativeRecord, updateNativeRecord, insertNativeRecord } from './native-record-read.mjs';
 import { captureNativeAudio } from './native-audio-original.mjs';
 import { invokeNativeOutbox } from './native-outbox-delivery.mjs';
 import { invokeNativeActionReservation } from './native-action-reservation.mjs';
 import { transcribeNativeAudio } from './native-asr.mjs';
 import { loadPool } from './registered-activity/business-scope.mjs';
-
-const handlers=new Map([
-  ['douyin_video_discovery',{perform:performDiscovery,read:readDiscovery}],
-  ['douyin_comment_scoring',{perform:performScoring,read:readScoring}],
-  ['douyin_lead_outreach',{perform:performOutreach,read:readOutreach}]
-]);
 
 export async function runCommand(readOnly) {
   const {managed_receipts, ...input}=JSON.parse(readFileSync(0,'utf8'));
@@ -40,7 +29,7 @@ export async function runCommand(readOnly) {
   try {
     const verifyProof=(digest,proof)=>verifyNativeAudio(guard,digest,proof);
     const result=await runBusinessRequest(input,{
-      readOnly,handlers,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,
+      readOnly,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,
       updateRecord:updateNativeRecord,insertRecord:insertNativeRecord,managedReceipts:managed_receipts,
       transcribeAudio:(scope,principal,body,options)=>transcribeNativeAudio(scope,principal,body,{...options,verifyProof}),
       recordAudio:(scope,principal,body,options)=>captureNativeAudio(scope,principal,body,{
@@ -51,7 +40,7 @@ export async function runCommand(readOnly) {
         scope=await readNativeBusinessScope(principal,process.env,mode);
         return scope;
       },
-      live:()=>verifyOwnerConnection(guard),collection:{perform:runCollection,read:runCollectionReadback}
+      live:()=>verifyOwnerConnection(guard)
     });
     const resultJson=JSON.stringify(result);
     const producer=managed&&scope?.skillOnly&&['record_read','company_snapshot','asr'].includes(input.request.operation);

@@ -17,24 +17,21 @@ function fixture(t,workflow=workflows[2]) {
     tenant_id:principal.tenant_id,workflow_key:workflow,workflow_input:original,foundation_request:{machine_id:'fixture-host'}},
     result:{foundation_runner:{...identity,execution_mode:'native-parent',machine_id:'fixture-host',deadline_ms,cleanup_deadline_ms,input,
       run:{...identity,input:structuredClone(input),deadline_ms,cleanup_deadline_ms,contract:{workflow}}}}};
-  const resource={allowed_workflows:['101','103','104'],context:{company_id:randomUUID(),tenant_id:principal.tenant_id},producers:{sample:{version:1}}};
+  const resource={allowed_workflows:workflows,context:{company_id:randomUUID(),tenant_id:principal.tenant_id},producers:{sample:{version:1}}};
   const file=join(dir,'host.json'), bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
   writeFileSync(file,bytes,{mode:0o600});
   const env={LEADGEN_HOST_CONFIG:file,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
   return {env,task,principal,resource};
 }
-test('按 Brain 原单与固定宿主资源选择三条业务线，102 回到既有入口',t=>{
+test('所有 Workflow 按 Brain 原单与固定宿主资源选择业务授权',t=>{
   for(const workflow of workflows){
     const {env,task,principal,resource}=fixture(t,workflow);
-    const result=resolveNativeBusinessScope(task,principal,workflow===workflows[1]?{}:env);
+    const result=resolveNativeBusinessScope(task,principal,env);
     assert.equal(result.workflow,workflow);
-    if(workflow===workflows[1]) assert.deepEqual(result,{workflow});
-    else {
-      assert.deepEqual(result.input,task.result.foundation_runner.input);
-      assert.deepEqual(result.business,task.payload.workflow_input.business);
-      assert.deepEqual(result.resource,resource);
-      assert.equal(result.deadline,task.result.foundation_runner.deadline_ms);
-    }
+    assert.deepEqual(result.input,task.result.foundation_runner.input);
+    assert.deepEqual(result.business,task.payload.workflow_input.business);
+    assert.deepEqual(result.resource,resource);
+    assert.equal(result.deadline,task.result.foundation_runner.deadline_ms);
   }
 });
 test('非原租户、运行、任务、启动模式、租约或输入均不取得私有资源',t=>{
@@ -64,7 +61,7 @@ test('宿主文件固定摘要正确仍须核对本机、业务授权和租户',
   for(const host of [
     {machine_id:'other',bindings:{fixture:resource}},
     {machine_id:principal.machine_id,bindings:{other:resource}},
-    {machine_id:principal.machine_id,bindings:{fixture:{...resource,allowed_workflows:['101']}}},
+    {machine_id:principal.machine_id,bindings:{fixture:{...resource,allowed_workflows:[workflows[0]]}}},
     {machine_id:principal.machine_id,bindings:{fixture:{...resource,context:{...resource.context,tenant_id:randomUUID()}}}}
   ]){
     const bytes=JSON.stringify(host);
@@ -82,17 +79,17 @@ test('通用观测按原单受管设备绑定工作，可用于其他登记的 S
   writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
   const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
   assert.equal(resolveNativeBusinessScope(task,principal,pinned,{deviceCapture:true}).workflow,workflow);
-  assert.throws(()=>resolveNativeBusinessScope(task,principal,pinned));
+  assert.equal(resolveNativeBusinessScope(task,principal,pinned).workflow,workflow);
 });
 
-test('102 通用只读仍核冻结原单和机器的租户资源，旧操作继续走原路',t=>{
+test('102 通用只读仍核冻结原单和机器的租户资源',t=>{
   const workflow=workflows[1];
   const {env,task,principal,resource}=fixture(t,workflow);
-  resource.allowed_workflows=['102'];
+  resource.allowed_workflows=[workflow];
   const bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
   writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
   const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
-  assert.deepEqual(resolveNativeBusinessScope(task,principal,pinned),{workflow});
+  assert.deepEqual(resolveNativeBusinessScope(task,principal,pinned).resource,resource);
   const mode={managedRecordRead:true};
   assert.deepEqual(resolveNativeBusinessScope(task,principal,pinned,mode).resource,resource);
   assert.throws(()=>resolveNativeBusinessScope(task,principal,env,mode),/BUSINESS_RESOURCE_CHANGED/);
@@ -143,6 +140,29 @@ test('纯 Skill 判定只从 Brain 已准备运行读取，不能从模型输入
   assert.equal(resolveNativeBusinessScope(task,principal,env,{managedDescribe:true}).skillOnly, true);
   const collection=fixture(t,workflows[1]);
   collection.task.result.foundation_runner.completion_mode='skill-deliveries-v1';
-  assert.deepEqual(resolveNativeBusinessScope(collection.task,collection.principal,{}),
-    {workflow:workflows[1],skillOnly:true});
+  assert.equal(resolveNativeBusinessScope(collection.task,collection.principal,collection.env).skillOnly,true);
+});
+
+test('任意 Workflow 使用声明的原名选择受管资源，不为 101–104 特判',t=>{
+  for(const workflow of [...workflows,'inventory_review','translation_review']) {
+    const {env,task,principal,resource}=fixture(t,workflow);
+    resource.allowed_workflows=[workflow];
+    const bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
+    writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
+    const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
+    const result=resolveNativeBusinessScope(task,principal,pinned,{managedRecordRead:true});
+    assert.equal(result.workflow,workflow);
+    assert.deepEqual(result.resource,resource);
+  }
+});
+
+test('数字别名不能替代声明的 Workflow 标识',t=>{
+  for(const [workflow,oldAlias] of workflows.map((name,index)=>[name,String(101+index)])) {
+    const {env,task,principal,resource}=fixture(t,workflow);
+    resource.allowed_workflows=[oldAlias];
+    const bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
+    writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
+    const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
+    assert.throws(()=>resolveNativeBusinessScope(task,principal,pinned,{managedRecordRead:true}),/BUSINESS_RESOURCE_SCOPE/);
+  }
 });
