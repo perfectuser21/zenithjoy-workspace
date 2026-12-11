@@ -35,8 +35,11 @@ function privateResource(env,principal,key,scope) {
   } finally {closeSync(fd);}
 }
 
-export function resolveNativeBusinessScope(task,principal,env,{deviceCapture=false,managedRecordRead=false,managedRecordUpdate=false,managedRecordInsert=false,managedAsr=false}={}) {
-  const managedRecord = managedRecordRead || managedRecordUpdate || managedRecordInsert || managedAsr;
+export function resolveNativeBusinessScope(task,principal,env,{
+  deviceCapture=false,managedRecordRead=false,managedRecordUpdate=false,managedRecordInsert=false,
+  managedCompanySnapshot=false,managedAsr=false,
+}={}) {
+  const managedRecord = managedRecordRead || managedRecordUpdate || managedRecordInsert || managedCompanySnapshot || managedAsr;
   checkPrincipal(principal);
   const {task_id,run_id,tenant_id,machine_id}=principal;
   const p=task?.payload,job=task?.result?.foundation_runner,run=job?.run;

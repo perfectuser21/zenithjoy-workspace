@@ -119,3 +119,17 @@ test('其他冻结 Workflow 无须声明收尾时限即可使用通用只读，�
   job.run.cleanup_deadline_ms=job.deadline_ms+1000;
   assert.throws(()=>resolveNativeBusinessScope(task,principal,pinned,mode),/BUSINESS_DEADLINE_BINDING/);
 });
+
+test('公司快照使用独立、固定的通用 Workflow 范围', t => {
+  for (const workflow of ['inventory_review','translation_review']) {
+    const {env,task,principal,resource}=fixture(t,workflow);
+    resource.allowed_workflows=[workflow];
+    resource.native_company_snapshots={[workflow]:{fields:['wiki.products']}};
+    const bytes=JSON.stringify({machine_id:principal.machine_id,bindings:{fixture:resource}});
+    writeFileSync(env.LEADGEN_HOST_CONFIG,bytes);
+    const pinned={...env,LEADGEN_HOST_CONFIG_SHA256:createHash('sha256').update(bytes).digest('hex')};
+    const mode={managedCompanySnapshot:true};
+    assert.deepEqual(resolveNativeBusinessScope(task,principal,pinned,mode).resource,resource);
+    assert.throws(()=>resolveNativeBusinessScope(task,{...principal,tenant_id:randomUUID()},pinned,mode),/BUSINESS_TASK_BINDING/);
+  }
+});

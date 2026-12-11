@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { exact, need } from './registered-activity/business-scope.mjs';
+import { readNativeCompanySnapshot } from './native-company-snapshot.mjs';
 
 export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, insertRecord, transcribeAudio}) {
   exact(input,readOnly?['principal']:['principal','request']);
@@ -15,10 +16,11 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
   const managedRecordRead=!readOnly && request.operation==='record_read';
   const managedRecordUpdate=!readOnly && request.operation==='record_update';
   const managedRecordInsert=!readOnly && request.operation==='record_insert';
+  const managedCompanySnapshot=!readOnly && request.operation==='company_snapshot';
   const managedAsr=!readOnly && request.operation==='asr';
   const mode={deviceCapture,...(managedRecordRead?{managedRecordRead}: {}),
     ...(managedRecordUpdate?{managedRecordUpdate}: {}),...(managedRecordInsert?{managedRecordInsert}: {}),
-    ...(managedAsr?{managedAsr}: {})};
+    ...(managedCompanySnapshot?{managedCompanySnapshot}: {}),...(managedAsr?{managedAsr}: {})};
   const scope=await readScope(principal,mode);
   async function sameScope() {
     need(isDeepStrictEqual(scope,await readScope(principal,mode)),'SCOPE_CHANGED');
@@ -41,9 +43,11 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
     await live();
     return result;
   }
-  if (managedRecordRead) {
+  if (managedRecordRead || managedCompanySnapshot) {
     await revalidate();
-    const record=await readRecord(scope,principal,request.input);
+    const record=managedCompanySnapshot
+      ? await readNativeCompanySnapshot(scope,principal,request.input,connect)
+      : await readRecord(scope,principal,request.input);
     await sameScope();
     await live();
     need(Number.isSafeInteger(scope.deadline) && scope.deadline>Date.now(),'DEADLINE');
