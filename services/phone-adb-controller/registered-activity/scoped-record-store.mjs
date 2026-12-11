@@ -94,7 +94,7 @@ export async function readScopedRelatedRecord(database, policy, context) {
   return rows[0];
 }
 
-export function createScopedRecordStore(database, policy, context) {
+export function createScopedRecordStore(database, policy, context, {authorizeUpdate} = {}) {
   const relation = relationName(policy.relation);
   const {scope, key, fields, read_only_fields: readOnlyFields = [], fixed_fields: fixedFields = {}} = policy;
   const scopeColumns = Object.keys(scope);
@@ -254,12 +254,14 @@ export function createScopedRecordStore(database, policy, context) {
       requireBinding(rows.length === 0, 'record_identity');
       return {updated: false, row: await read(input.key, connection)};
     }
-    if (!guard.prerequisite) return write(database);
+    if (!guard.prerequisite && !authorizeUpdate) return write(database);
     const connection=await database.connect();
     try {
       await connection.query('BEGIN');
-      await lockPrerequisite(connection, guard.prerequisite, {...context, selected:input.key});
+      if (guard.prerequisite) await lockPrerequisite(connection, guard.prerequisite, {...context, selected:input.key});
+      await authorizeUpdate?.();
       const result=await write(connection);
+      await authorizeUpdate?.();
       await connection.query('COMMIT');
       return result;
     } catch(error) {

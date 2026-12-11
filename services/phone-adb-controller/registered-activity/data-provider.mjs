@@ -6,16 +6,16 @@ export function inputObject(args) {
   return input;
 }
 
-export function createDataProvider(kinds,execute,dependencies={},cleanupKinds=[]){
+export function createDataProvider(kinds,execute,dependencies={},cleanupKinds=[],companyOptions={}){
   const deps={loadPool,...dependencies};
   return async function invokeCapability(request){
     need(kinds.includes(request.kind),'CAPABILITY');
     const input=inputObject(request.args);
     const cleanup=cleanupKinds.includes(request.kind);
-    const c=activeScope(request,cleanup),pool=await deps.loadPool(c);
+    const c=activeScope(request,cleanup,companyOptions),pool=await deps.loadPool(c);
     try{
-      await checkCompany(pool,c);
-      activeScope(request,cleanup);
+      await checkCompany(pool,c,companyOptions);
+      activeScope(request,cleanup,companyOptions);
       return await execute({...request,pool,input,c},deps);
     }finally{await pool.end();}
   };

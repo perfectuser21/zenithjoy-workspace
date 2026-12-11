@@ -24,12 +24,12 @@ function selectStore(config, operation, input) {
 }
 
 
-export function createRecordTools(dependencies) {
+export function createRecordTools(dependencies,companyOptions) {
   const invoke = createDataProvider(Object.keys(operations), async (request, deps) => {
     const {pool, configuration, c, operation, binding} = request;
     const {grant,input}=selectStore(configuration,operation,request.input);
     const context = {...binding.business, ...c, run_id: binding.run_id};
-    const store = createScopedRecordStore(pool, grant.policy, context);
+    const store = createScopedRecordStore(pool, grant.policy, context, {authorizeUpdate:request.authorizeUpdate});
     if (grant.upstream) {
       requireBinding(operation === 'read' || operation === 'update', 'upstream_operation');
       const recordKey = operation === 'read' ? input : input.key;
@@ -71,7 +71,7 @@ export function createRecordTools(dependencies) {
     if (grant.metadata) record = attachRecordMetadata(record, grant.metadata, actionIdentity);
     if (operation === 'insert') return store.insert(record);
     return store.update({key: input.key, expected: input.expected, changes: record});
-  }, dependencies);
+  }, dependencies, [], companyOptions);
   return async request => {
     const {binding, activityKey, kind} = request;
     const resources = binding.record_stores ?? {};
@@ -97,3 +97,4 @@ export function createRecordTools(dependencies) {
 }
 
 export const invokeCapability = createRecordTools();
+export const invokeManagedRecord = createRecordTools(undefined,{managedCompany:true});
