@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runBusinessRequest } from '../native-business-dispatch.mjs';
 import { readNativeRecord } from '../native-record-read.mjs';
+import { createRecordTools } from '../registered-activity/record-store-tools.mjs';
 
 const principal={task_id:'aaa',run_id:'bbb',machine_id:'mac',tenant_id:'ccc'};
 const request={operation:'discover',input:{}};
@@ -221,6 +222,68 @@ test('资源自描述只投影本 Workflow 已授权的调用形状', async () =
   let attempts=0;
   deps.readScope=async (...args)=>++attempts===1 ? old(...args) : {...managed,resource:{}};
   await assert.rejects(call({}),/SCOPE_CHANGED/);
+});
+
+test('读写共用授权时，自描述只给直属和带别名记录实际能接收的查询字段', async () => {
+  const {deps}=fixture();
+  const run = {
+    task_id:'967def4e-62d1-46e8-a3ac-29b5fbe38b04',
+    run_id:'192e70b1-465a-492f-8c1c-e196d48fc7b8',
+    machine_id:'mac', tenant_id:'753abb18-dedc-488e-98d5-8796643b08fb',
+  };
+  const context={
+    tenant_id:run.tenant_id, company_id:'58a6a23d-d952-4f46-89fa-66927097633e',
+    line:'inventory', verification:{policy_id:'p1',policy_version:1},
+  };
+  const shared={
+    operations:['read','insert','update'],
+    policy:{relation:'inventory.entries',scope:{tenant_id:'tenant_id'},key:['id','zone'],fields:['observation'],
+      update:{fields:['observation'],expected:['observation']}},
+    evidence:{column:'observation',formats:{xml:'phone_tree'}},
+    receipts:{prior:{kind:'record_read'}},
+    artifacts:{screen:{target:'observation.original',formats:{png:'phone_screenshot'}}},
+  };
+  const grant={direct:shared,aliased:{operations:shared.operations,by_store:{primary:shared}}};
+  const managed={...scope, workflow:'inventory', resource:{
+    context, native_record_reads:{inventory:grant,foreign:{hidden:shared}},
+    native_record_inserts:{inventory:grant}, native_record_updates:{inventory:grant},
+  }};
+  deps.readScope=async () => managed;
+  deps.readRecord=(scope,principal,input) => readNativeRecord(scope,principal,input,{invoke:createRecordTools({
+    loadPool:async () => ({
+      end:async () => {},
+      async query(sql, values) {
+        if (sql.includes('current_database()')) return {rows:[{
+          db:'zenithjoy',company_id:context.company_id,tenant_id:context.tenant_id,version:1,policy_id:'p1',
+        }]};
+        assert.deepEqual(values,[run.tenant_id,'test-id','north']);
+        return {rows:[{id:'test-id',zone:'north',observation:{count:1}}]};
+      },
+    }),
+  },{managedCompany:true})});
+
+  const call=(operation,input) => runBusinessRequest({principal:run,request:{operation,input}},deps);
+  const {operations} = await call('describe',{});
+  const inputs={id:'test-id',zone:'north',store:'primary',evidence:{},receipts:{},artifacts:{}};
+  for (const {record_resource,stores:[store]} of operations.record_read) {
+    const payload=Object.fromEntries(store.payload_keys.map(key => [key,inputs[key]]));
+    assert.deepEqual(await call('record_read',{record_resource,payload}),{id:'test-id',zone:'north',observation:{count:1}});
+    assert.deepEqual(store.payload_keys,record_resource === 'direct' ? ['id','zone'] : ['store','id','zone']);
+    for (const field of ['evidence_formats','receipt_names','artifact_formats']) assert.equal(Object.hasOwn(store,field),false);
+    await assert.rejects(call('record_read',{record_resource,payload:{...payload,receipts:{}}}), /record_fields/);
+  }
+  assert.deepEqual(operations.record_read.map(entry => entry.record_resource),['direct','aliased']);
+  for (const operation of ['record_insert','record_update']) {
+    for (const {record_resource,stores:[store]} of operations[operation]) {
+      const keys=operation === 'record_insert' ? ['record'] : ['key','expected','changes'];
+      assert.deepEqual(store.payload_keys,[
+        ...(record_resource === 'direct' ? [] : ['store']),...keys,'evidence','receipts','artifacts',
+      ]);
+      assert.deepEqual(store.evidence_formats,['xml']);
+      assert.deepEqual(store.artifact_formats,{screen:['png']});
+      assert.deepEqual(store.receipt_names,['prior']);
+    }
+  }
 });
 
 test('纯 Skill 开启后旧 Workflow 执行器无法被调用，已有历史单仍兼容', async () => {
