@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { exact, need } from './registered-activity/business-scope.mjs';
 
-export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord}) {
+export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, transcribeAudio}) {
   exact(input,readOnly?['principal']:['principal','request']);
   const {principal,request}=input;
   exact(principal,['task_id','run_id','machine_id','tenant_id']);
@@ -14,8 +14,9 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
   const deviceCapture=!readOnly && request.operation==='capture_adb_original';
   const managedRecordRead=!readOnly && request.operation==='record_read';
   const managedRecordUpdate=!readOnly && request.operation==='record_update';
+  const managedAsr=!readOnly && request.operation==='asr';
   const mode={deviceCapture,...(managedRecordRead?{managedRecordRead}: {}),
-    ...(managedRecordUpdate?{managedRecordUpdate}: {})};
+    ...(managedRecordUpdate?{managedRecordUpdate}: {}),...(managedAsr?{managedAsr}: {})};
   const scope=await readScope(principal,mode);
   async function sameScope() {
     need(isDeepStrictEqual(scope,await readScope(principal,mode)),'SCOPE_CHANGED');
@@ -24,14 +25,16 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
   if (deviceCapture) {
     return capture(scope.resource.context,principal,request.input,{deadline:scope.deadline,revalidate});
   }
-  if (managedRecordUpdate) {
-    const authorizeUpdate=async()=>{
+  if (managedRecordUpdate || managedAsr) {
+    const authorize=async()=>{
       await sameScope();
       await live();
       need(Number.isSafeInteger(scope.deadline) && scope.deadline>Date.now(),'DEADLINE');
     };
-    await authorizeUpdate();
-    const result=await updateRecord(scope,principal,request.input,{authorizeUpdate});
+    await authorize();
+    const result=managedAsr
+      ? await transcribeAudio(scope,principal,request.input,{authorize})
+      : await updateRecord(scope,principal,request.input,{authorizeUpdate:authorize});
     await live();
     return result;
   }

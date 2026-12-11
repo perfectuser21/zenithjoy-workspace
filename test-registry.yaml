@@ -13258,6 +13258,14 @@ tests:
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
 
+  - id: native-asr
+    path: services/phone-adb-controller/__tests__/native-asr.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
   - id: native-business-dispatch
     path: services/phone-adb-controller/__tests__/native-business-dispatch.test.mjs
     type: integration
