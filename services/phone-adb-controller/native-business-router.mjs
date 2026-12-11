@@ -54,7 +54,9 @@ export function resolveNativeBusinessScope(task,principal,env,{deviceCapture=fal
   need(Number.isSafeInteger(deadline) && deadline>0 && run.deadline_ms===deadline
     && run.cleanup_deadline_ms===cleanup_deadline_ms && (managedRecord && cleanup_deadline_ms===undefined
       || Number.isSafeInteger(cleanup_deadline_ms) && cleanup_deadline_ms>=deadline),'BUSINESS_DEADLINE_BINDING');
-  return {workflow,input,binding_key,deadline,cleanup_deadline_ms:cleanup_deadline_ms??deadline,business,resource:privateResource(env,principal,binding_key,scope)};
+  const activities=managedAsr ? (run.contract.activities??[]).map(activity=>activity.key) : undefined;
+  return {workflow,input,binding_key,deadline,cleanup_deadline_ms:cleanup_deadline_ms??deadline,business,
+    ...(managedAsr?{activities}:{}),resource:privateResource(env,principal,binding_key,scope)};
 }
 
 export async function readNativeBusinessScope(principal,env,options) {

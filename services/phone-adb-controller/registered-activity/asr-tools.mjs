@@ -51,14 +51,18 @@ function audioLimit(binding){
   const {captureMax,asrMax}=qualificationBudget(business,ids[0]);
   return Math.min(captureMax,asrMax);
 }
-function original(binding,activityKey,audioAction){
+export function readPhoneAudioOriginal(binding,activityKey,audioAction){
   const fact=readPhoneArtifact({binding,activityKey,actionName:name(audioAction),format:'wav'});
   const history=readPhoneActivityHistory({binding,activityKey});
   const events=history.filter(e=>e.kind==='phone_record_audio'
     && e.stage==='completed' && e.action_name===audioAction && e.artifact?.sha256===fact.sha256);
   need(events.length===1,'RECORDING_UNCONFIRMED');
+  return {fact,event:events[0],history};
+}
+function original(binding,activityKey,audioAction){
+  const {fact,event,history}=readPhoneAudioOriginal(binding,activityKey,audioAction);
   if(Object.hasOwn(binding.business?.scope??{},'qualification_input')){
-    const event=events[0],videoId=binding.business.scope.qualification_input.video_id;
+    const videoId=binding.business.scope.qualification_input.video_id;
     const starts=history.filter(e=>e.kind==='phone_record_start'&&e.stage==='completed');
     need(starts.length===1&&starts[0].action_name===event.args[0]&&starts[0].args[1]===videoId&&starts[0].sequence<event.sequence,'RECORDING_TARGET');
     need(history.some(e=>e.kind==='phone_record_stop'&&e.stage==='completed'&&e.args[0]===starts[0].action_name

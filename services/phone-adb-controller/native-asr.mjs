@@ -2,7 +2,7 @@ import {existsSync} from 'node:fs';
 import {join, isAbsolute} from 'node:path';
 import {exact, need} from './registered-activity/business-scope.mjs';
 import {digest, durableFile, privateDirectory, readLocalFile} from './registered-phone-evidence.mjs';
-import {publishAsrReceipt, wavDuration, validateProviderReceipt} from './registered-activity/asr-tools.mjs';
+import {publishAsrReceipt, readPhoneAudioOriginal, wavDuration, validateProviderReceipt} from './registered-activity/asr-tools.mjs';
 import {transcribeRecording} from './registered-activity/asr-source.mjs';
 
 const resourceName = /^[a-z][a-z0-9_]{0,63}$/;
@@ -10,6 +10,31 @@ const artifactName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/;
 const sha = /^[a-f0-9]{64}$/;
 const maxAudio = 6 * 1024 ** 2;
 const maxProof = 4 * 1024 ** 2;
+
+function sourceAudio(scope, principal, grant, source) {
+  if (Object.hasOwn(grant, 'recording_activity')) {
+    exact(source, ['recording_action']);
+    const {recording_activity,recording_action} = grant;
+    need(typeof recording_action === 'string' && artifactName.test(recording_action) &&
+      scope.activities?.includes(recording_activity) && source.recording_action === recording_action, 'ASR_RECORDING_SCOPE');
+    const binding = {...principal,resource:scope.resource};
+    const {fact} = readPhoneAudioOriginal(binding, recording_activity, recording_action);
+    need(fact.bytes.length <= maxAudio, 'ASR_LENGTH');
+    return {artifact_id:recording_action,sha256:fact.sha256,bytes:fact.bytes};
+  }
+  exact(source, ['artifact_id', 'sha256']);
+  const {artifact_id, sha256} = source;
+  need(typeof artifact_id === 'string' && artifactName.test(artifact_id) &&
+    typeof sha256 === 'string' && sha.test(sha256), 'ASR_SOURCE');
+  const {audio_dir} = grant;
+  need(typeof audio_dir === 'string' && isAbsolute(audio_dir), 'ASR_DIRECTORIES');
+  const folder = privateDirectory(audio_dir);
+  const manifest = JSON.parse(readLocalFile(join(folder, artifact_id + '.json'), 4096));
+  const expected = {...principal, workflow: scope.workflow, artifact_id, sha256};
+  exact(manifest, Object.keys(expected));
+  need(Object.keys(expected).every(key => manifest[key] === expected[key]), 'ASR_OWNER');
+  return {artifact_id,sha256,bytes:readLocalFile(join(folder, artifact_id + '.wav'), maxAudio)};
+}
 
 export async function transcribeNativeAudio(scope, principal, input, {
   authorize, transcribe = transcribeRecording,
@@ -24,22 +49,13 @@ export async function transcribeNativeAudio(scope, principal, input, {
   const settings = scope.resource.native_asr;
   const grants = settings && Object.hasOwn(settings, scope.workflow) && settings[scope.workflow];
   need(grants && Object.hasOwn(grants, name), 'ASR_GRANT');
-  const {audio_dir, receipt_dir} = grants[name];
+  const recording = grants[name];
   const sources = scope.business?.scope?.audio_resources;
   need(sources && Object.hasOwn(sources, name), 'ASR_GRANT');
   const source = sources[name];
-  exact(source, ['artifact_id', 'sha256']);
-  const {artifact_id, sha256} = source;
-  need(typeof artifact_id === 'string' && artifactName.test(artifact_id) &&
-    typeof sha256 === 'string' && sha.test(sha256), 'ASR_SOURCE');
-  need(typeof audio_dir === 'string' && isAbsolute(audio_dir) &&
-    typeof receipt_dir === 'string' && isAbsolute(receipt_dir), 'ASR_DIRECTORIES');
-  const folder = privateDirectory(audio_dir);
-  const manifest = JSON.parse(readLocalFile(join(folder, artifact_id + '.json'), 4096));
-  const expected = {...principal, workflow: scope.workflow, artifact_id, sha256};
-  exact(manifest, Object.keys(expected));
-  need(Object.keys(expected).every(key => manifest[key] === expected[key]), 'ASR_OWNER');
-  const bytes = readLocalFile(join(folder, artifact_id + '.wav'), maxAudio);
+  const {artifact_id,sha256,bytes} = sourceAudio(scope, principal, recording, source);
+  const {receipt_dir} = recording;
+  need(typeof receipt_dir === 'string' && isAbsolute(receipt_dir), 'ASR_DIRECTORIES');
   need(digest(bytes) === sha256 && bytes.toString('ascii', 0, 4) === 'RIFF' &&
     bytes.toString('ascii', 8, 12) === 'WAVE', 'ASR_DIGEST');
   const seconds = wavDuration(bytes);
