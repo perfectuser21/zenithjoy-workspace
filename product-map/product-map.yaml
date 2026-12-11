@@ -153,7 +153,8 @@ golden_paths:
     status: active
     smoke_files:
       - .github/workflows/scripts/smoke/golden-path-2-smoke.sh
-      - scripts/smoke/leadgen-split-smoke.sh
+      - scripts/smoke/leadgen-registered-phone-smoke.sh
+      - scripts/smoke/leadgen-registered-workflow-smoke.sh
       - .github/workflows/scripts/smoke/keyword-return-route-smoke.sh
       - .github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh
     # 承诺式骨干 4 步（决策 60da58cf，2026-08-15，按 capability/references/step-cutting.md 四测试扫出）。

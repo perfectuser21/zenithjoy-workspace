@@ -165,7 +165,8 @@
       "status": "active",
       "smoke_files": [
         ".github/workflows/scripts/smoke/golden-path-2-smoke.sh",
-        "scripts/smoke/leadgen-split-smoke.sh",
+        "scripts/smoke/leadgen-registered-phone-smoke.sh",
+        "scripts/smoke/leadgen-registered-workflow-smoke.sh",
         ".github/workflows/scripts/smoke/keyword-return-route-smoke.sh",
         ".github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh"
       ],
@@ -654,5 +655,5 @@
       ]
     }
   ],
-  "digest": "17d1a312a929e91d32a979eb827be25d0e0d7688bff2f6518f91ae9cb5af19b0"
+  "digest": "0bbb8208fc5616cbeb7917e166d2fbba11b9a9d5ef97d1ed84c8db5b1009fc7f"
 }
