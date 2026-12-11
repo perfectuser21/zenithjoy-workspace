@@ -8,10 +8,15 @@ export function readNativeRecord(scope, principal, input, {invoke=invokeManagedR
 
 export function updateNativeRecord(scope, principal, input, {authorizeUpdate, invoke=invokeManagedRecord}={}) {
   need(typeof authorizeUpdate==='function','RECORD_UPDATE_AUTHORITY');
-  return invokeNativeRecord(scope, principal, input, 'update', invoke, authorizeUpdate);
+  return invokeNativeRecord(scope, principal, input, 'update', invoke, {authorizeUpdate});
 }
 
-async function invokeNativeRecord(scope, principal, input, operation, invoke, authorizeUpdate) {
+export function insertNativeRecord(scope, principal, input, {authorizeInsert, invoke=invokeManagedRecord}={}) {
+  need(typeof authorizeInsert==='function','RECORD_INSERT_AUTHORITY');
+  return invokeNativeRecord(scope, principal, input, 'insert', invoke, {authorizeInsert});
+}
+
+async function invokeNativeRecord(scope, principal, input, operation, invoke, authorization) {
   const kind='record_'+operation;
   const errorPrefix=kind.toUpperCase();
   exact(input,['record_resource','payload']);
@@ -23,7 +28,7 @@ async function invokeNativeRecord(scope, principal, input, operation, invoke, au
   const {task_id,run_id}=principal;
   const action_id=randomUUID();
   return invoke({
-    kind,activityKey:name,actionName:action_id,authorizeUpdate,
+    kind,activityKey:name,actionName:action_id,...authorization,
     identity:{task_id,run_id,activity_key:name,action_id},
     binding:{task_id,run_id,deadline_ms:scope.deadline,business:scope.business,
       resource:scope.resource,record_stores:{[name]:stores[name]}},
