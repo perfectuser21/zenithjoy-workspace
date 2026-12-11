@@ -7,11 +7,14 @@ import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {buildWriteSet,parseDeployArrays} from '../deployment-write-set.mjs';
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 const root=fileURLToPath(new URL('../../..',import.meta.url));
 const service=fileURLToPath(new URL('..',import.meta.url));
 const groups=parseDeployArrays(readFileSync(service+'/deploy.sh','utf8'));
+const prefix='services/phone-adb-controller/';
+const readSource=path=>path.startsWith(prefix)?readLegacyHostFixture(path.slice(prefix.length)):readFileSync(root+'/'+path);
 const build=()=>buildWriteSet({groups,sha:'b'.repeat(40),homes:{mmv:'/Users/mmv','xian-m4':'/Users/m4'},
- read:path=>readFileSync(root+'/'+path),mode:()=>0o644,
+ read:readSource,mode:()=>0o644,
  commanderFiles:['wf-v2.py','AGENTS.md','contracts/workflow-report.json','skills/workflow-commander/SKILL.md'],
  commanderManifest:Buffer.from('{"protocol":"commander-v2"}')});
 
@@ -71,7 +74,7 @@ test('双机包在无开发树和node_modules的独立目录能冷导入维护ru
  const dir=mkdtempSync(join(tmpdir(),'maintenance-runtime-package-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  for(const target of ['xian-m4','mmv']) {
   const root=join(dir,target),names=new Set([...groups.DEVICE_SH_FILES,...groups.DEVICE_NODE_FILES,...groups.DEVICE_PLAN_FILES,...groups.DEVICE_RPC_PROBE_FILES,...groups.DEVICE_CTL_FILES,...(target==='mmv'?[...groups.MMV_JS_FILES,...groups.MMV_PROBE_FILES]:[])]);
-  for(const name of names){const out=join(root,name);mkdirSync(dirname(out),{recursive:true});writeFileSync(out,readFileSync(service+'/'+name));}
+  for(const name of names){const out=join(root,name);mkdirSync(dirname(out),{recursive:true});writeFileSync(out,readSource('services/phone-adb-controller/'+name));}
   const script=join(root,'cold-import.mjs');writeFileSync(script,"await import('./qualification-maintenance-runtime.mjs');console.log('MAINTENANCE_RUNTIME_COLD_IMPORT_OK');");
   const child=spawnSync(process.execPath,[script],{encoding:'utf8',timeout:15000,cwd:root,env:{PATH:process.env.PATH}});
   assert.equal(child.status,0,target+': '+child.stderr);assert.match(child.stdout,/MAINTENANCE_RUNTIME_COLD_IMPORT_OK/);

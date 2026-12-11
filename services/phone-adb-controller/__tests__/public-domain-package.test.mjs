@@ -1,3 +1,4 @@
+import {stageLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,realpathSync,cpSync,readdirSync,readFileSync,writeFileSync,mkdirSync,rmSync,chmodSync} from 'node:fs';
@@ -15,6 +16,7 @@ test('real Code factory loads full fixed PG closure offline and preserves same-r
  const temp=realpathSync(mkdtempSync(join(tmpdir(),'zj-domain-package-')));const source=join(temp,'source'),run=join(temp,'run');
  try{
   cpSync(here,source,{recursive:true,filter:p=>!p.includes('/__tests__')&&!p.includes('/node_modules')});
+  stageLegacyHostFixture(source);
   // Build-time fetch is the existing pinned installer; factory/runtime perform no download.
   await installPreflightPg({runtimeRoot:source,sourceCommit:'a'.repeat(40)});
   const ids={workflow:randomUUID(),version:randomUUID(),ref:randomUUID(),activity:randomUUID(),av:randomUUID()};

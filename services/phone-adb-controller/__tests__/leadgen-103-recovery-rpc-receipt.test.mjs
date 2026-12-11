@@ -1,3 +1,4 @@
+import {readLegacyHostFixture,stageLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -13,10 +14,11 @@ test('103 受控恢复内部拒绝码不再坍缩为 RPC_OPERATION_FAILED', t =>
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const root=resolve('services/phone-adb-controller');
   const commit='a'.repeat(40);
+  stageLegacyHostFixture(join(dir,'legacy'));
   const preload=join(dir,'preload.cjs');
   writeFileSync(preload,`const fs=require('fs'),Module=require('module');
 const read=fs.readFileSync;
-fs.readFileSync=function(path,...args){if(String(path).endsWith('/deployment-manifest.json'))return JSON.stringify({source_commit:'${commit}'});return read.call(this,path,...args)};
+fs.readFileSync=function(path,...args){if(String(path).endsWith('/deployment-manifest.json'))return JSON.stringify({source_commit:'${commit}'});const original=String(path),service=${JSON.stringify(root+'/')};const file=original.startsWith(service)&&require('path').join(${JSON.stringify(join(dir,'legacy'))},original.slice(service.length));return read.call(this,file&&fs.existsSync(file)?file:path,...args)};
 Module.syncBuiltinESMExports();
 const load=Module._load;
 Module._load=function(id,parent,...args){
@@ -25,7 +27,7 @@ Module._load=function(id,parent,...args){
  return load.call(this,id,parent,...args);
 };`);
   const source={commit,files:RPC_FILES.map(path=>({path,
-    sha256:createHash('sha256').update(readFileSync(join(root,path))).digest('hex')}))};
+    sha256:createHash('sha256').update(readLegacyHostFixture(path)).digest('hex')}))};
   const result=spawnSync(process.execPath,['--require',preload,join(root,'leadgen-rpc.mjs')],{
     input:JSON.stringify({kind:'queue',source,request:{op:'recover_false_exclusion_102l'}}),
     encoding:'utf8',timeout:10000});

@@ -1,3 +1,4 @@
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import {historicalMethodsRead} from './fixtures/historical-leadgen-contract.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -59,7 +60,7 @@ test('cold phone sources reach both deployed inventories and RPC; historical bin
 });
 
 test('RPC frozen source refuses any missing phone dependency instead of falling back',()=>{
- const frozen={deployment:{source_commit:'a'.repeat(40)},files:Object.fromEntries(RPC_FILES.map(file=>['runtime/'+file,hash(file)]))};
+ const frozen={deployment:{source_commit:'a'.repeat(40)},files:Object.fromEntries(RPC_FILES.map(file=>['runtime/'+file,createHash('sha256').update(readLegacyHostFixture(file)).digest('hex')]))};
  const source=rpcSource(frozen);
  for(const file of dependencies){
   assert.equal(source.files.find(row=>row.path===file)?.sha256,hash(file));

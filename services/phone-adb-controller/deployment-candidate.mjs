@@ -7,6 +7,7 @@ import {tmpdir,homedir} from 'node:os';
 import {createInterface} from 'node:readline';
 import {digest} from './runtime-definition.mjs';
 import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
+import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
 import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
 import {commanderMap,verifyPreflightPgBindings} from './deployment-targets.mjs';
 import {buildPublishRelease} from './deployment-publish-release.mjs';
@@ -106,11 +107,13 @@ export function materializeCandidate({root,sha,destination,release}){
    need(!existing||existing.digest===c.digest,'归档组件字节冲突');archived.set(archivedPath,c);
   }
  }
+ const legacy=legacyHostSource(root,sha);
+ const historicalOnly=new Set([...legacy.selected].filter(path=>!paths.has(path)));
  const files=[];
- for(const path of [...paths].sort()){
+ for(const path of [...paths,...historicalOnly].sort()){
   need(!path.startsWith('/')&&!path.split('/').some(p=>['','..','.'].includes(p)),'非法固定源路径');
   const deployed_path=path.startsWith(prefix)?path.slice(prefix.length):`_components/${path}`;
-  const bytes=readDeploymentSource(root,sha,path);
+  const bytes=historicalOnly.has(path)?legacy.read(path):readDeploymentSource(root,sha,path);
   const target=join(destination,deployed_path);mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o755,flag:'wx'});
   files.push({path,deployed_path,content_sha256:digest(bytes)});
  }

@@ -1,3 +1,4 @@
+import {stageLegacyHostFixture} from './legacy-host-source.mjs';
 import {historicalSteps,historicalActivitySkill} from './historical-leadgen-contract.mjs';
 import assert from 'node:assert/strict';
 import {createServer,request as requestHttp} from 'node:http';
@@ -25,6 +26,7 @@ export async function using(fn,{delay=false,suppressClose=false,shortDeadline=fa
  assert.equal(typeof control.createOfficialAgentControl,'function','正式authority需要不fork外层Node/SSH的Code-owned入口');
  const copied=mkdtempSync(join(resolve(root,'../..'),'.official-control-fixture-')),runtimeRoot=join(copied,'runtime');
  cpSync(root,runtimeRoot,{recursive:true,filter:path=>!path.split('/').some(part=>['__tests__','node_modules','__pycache__'].includes(part))});
+ stageLegacyHostFixture(runtimeRoot);
  // All control fixtures exercise the pre-registered official/raw contract.
  const historicalSkills = scoring ? ['103-scoring','103-mark-leads'] : ['101-collect-videos'];
  if(historicalPhoneContract)historicalSkills.push('102-preflight','102-dedup','102-qualification','102-collection','102-cleanup');
