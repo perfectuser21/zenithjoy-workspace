@@ -22,19 +22,20 @@ function describeStore(config, operation, store) {
   if (!grant.operations?.includes(operation) || !relationName.test(policy?.relation ?? '')) return;
   const key = publicNames(policy.key);
   const fields = publicNames(operation === 'update' ? policy.update?.fields : policy.fields);
-  const hasExtras = grant.evidence || grant.receipts || grant.artifacts;
+  const {evidence, receipts, artifacts} = operation === 'read' ? {} : grant;
+  const hasExtras = evidence || receipts || artifacts;
   const base = operation === 'update' ? ['key','expected','changes']
     : operation === 'insert' && hasExtras ? ['record'] : [...key,...(operation === 'insert' ? fields : [])];
   return {
     ...(store === undefined ? {} : {store}),
     relation:policy.relation, key, fields,
     payload_keys:[...(store === undefined ? [] : ['store']),...base,
-      ...(grant.evidence ? ['evidence'] : []),...(grant.receipts ? ['receipts'] : []),
-      ...(grant.artifacts ? ['artifacts'] : [])],
+      ...(evidence ? ['evidence'] : []),...(receipts ? ['receipts'] : []),
+      ...(artifacts ? ['artifacts'] : [])],
     ...(operation === 'update' ? {expected_fields:publicNames(policy.update?.expected)} : {}),
-    ...(grant.evidence ? {evidence_formats:formats(grant.evidence)} : {}),
-    ...(grant.artifacts ? {artifact_formats:Object.fromEntries(names(grant.artifacts).map(label => [label,formats(grant.artifacts[label])]))} : {}),
-    ...(grant.receipts ? {receipt_names:names(grant.receipts)} : {}),
+    ...(evidence ? {evidence_formats:formats(evidence)} : {}),
+    ...(artifacts ? {artifact_formats:Object.fromEntries(names(artifacts).map(label => [label,formats(artifacts[label])]))} : {}),
+    ...(receipts ? {receipt_names:names(receipts)} : {}),
   };
 }
 
