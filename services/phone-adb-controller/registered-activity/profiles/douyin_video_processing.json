@@ -233,7 +233,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "491a7c7aa2efafb243c7f5cccb866b5e5e3a407f"
+      "revision": "95432f6ac0a7ff9adb60af23bffa558f60e05f56"
     },
     "skill_runtime": {
       "activities": {
@@ -255,11 +255,11 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "f9b845ce759baef155b027cc1143c9ea20827d2fd674f3731d4946c7ffa9f35b",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "6a882ceae8633c68c8acbcaeb16f0e5ef9435356b6650391fe0835c04a81217f",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "f72ddbb54b574d384342a97e37b3cf1e146fbab564727318da2403a80fa74bf2",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "971bd5eeb6845bbb311618bebf7bbe49bb9f29ddd677609b8020849273a6e037",
       "services/phone-adb-controller/skills/douyin-leadgen-102/references/foundation-managed-resources.md": "07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "ed467181686677c401487ced02dc6bb6d27eec3563492e969da48d5963f686f0",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "30e963028128c2f02b50650e638382a7165fe704a08511d8d7758a6ffde33449",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "715c2d623620f2f7f4c4db76767e6c241ea988e28b6e8c032ad3b2381777eb1b",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "cf9d705dc6e11b9740d0698d06a5709e25e845ded022430b13f2fbac4d517b6b",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "7b614b8e19807a11039d67ea1643f4b18bcebf7b06b407df03db5244b07c70e5",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "7e5b3a7a29c0bdc5a23c023d3536bd542d7e60df5bd6522f7e95c065e6e0c585"
