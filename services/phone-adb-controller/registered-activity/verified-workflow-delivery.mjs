@@ -28,7 +28,8 @@ function readSkillDeliveries(task,job,rec,out,{taskId,runId,tenantId,workflow,ac
     receipt.evidence.every(item=>exactFields(item,['ref']) && validText(item.ref,500)),'HANDOFF_RECONCILIATION');
   const activities=run.contract.activities;
   need(Array.isArray(activities) && activities.length>0 && activities.every(activity=>
-    validText(activity?.key,100) && activity.runtime?.executor_kind==='agent'),'HANDOFF_RECONCILIATION');
+    typeof activity?.key==='string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(activity.key) &&
+    activity.runtime?.executor_kind==='agent'),'HANDOFF_RECONCILIATION');
   const keys=new Set(activities.map(activity=>activity.key));
   need(keys.size===activities.length && Array.isArray(receipt.deliveries) && receipt.deliveries.length===keys.size &&
     receipt.deliveries.every(delivery=>exactFields(delivery,['activity_key','outputs']) &&

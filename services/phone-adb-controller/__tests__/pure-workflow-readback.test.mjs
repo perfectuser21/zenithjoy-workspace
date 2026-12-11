@@ -44,6 +44,18 @@ test('reads the requested Activity from Brain-reconciled Skill deliveries',()=>{
   assert.deepEqual(readVerifiedWorkflowDelivery(fixture().task,expected),{Invoice:[value]});
 });
 
+test('accepts an Activity key allowed by the frozen Brain contract without adding a length limit',()=>{
+  const f=fixture();
+  const key='collect_'+ 'inventory_'.repeat(16);
+  f.run.contract.activities[0].key=key;
+  f.receipt.deliveries[0].activity_key=key;
+  delete f.run.definition_sha256;
+  f.run.definition_sha256=digest(f.run);
+  f.rec.definition_sha256=f.run.definition_sha256;
+  f.seal();
+  assert.deepEqual(readVerifiedWorkflowDelivery(f.task,{...expected,activityKey:key}),{Invoice:[value]});
+});
+
 test('upstream records still compare the real row and consumer tenant against the original delivery',async()=>{
   const {task}=fixture();
   const binding={task_id:other,run_id:other,business:{source_task:taskId,invoice_ids:[value.invoice_number],runs:{[value.invoice_number]:runId}},
