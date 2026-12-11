@@ -1,5 +1,6 @@
 import {outboxOperations,resolveOutboxGrants} from './native-outbox-delivery.mjs';
 import {exact, need} from './registered-activity/business-scope.mjs';
+import {describeExternalRecords} from './native-external-record.mjs';
 
 const name = /^[a-z][a-z0-9_]{0,63}$/;
 const relationName = /^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/;
@@ -64,6 +65,8 @@ export function describeNativeBusiness(scope, input) {
       operations[operation]=deliveryResources.map(delivery_resource=>({delivery_resource,payload_keys:payloadKeys}));
     }
   }
+  const externalRecords = describeExternalRecords(scope);
+  if (externalRecords.length) operations.external_record_read = externalRecords;
   const company = authorized(scope,'native_company_snapshots');
   if (Array.isArray(company?.fields)) operations.company_snapshot={fields:company.fields.filter(field =>
     typeof field === 'string' && /^(wiki|runtime_config)\.[a-z][a-z0-9_]{0,63}$/.test(field) && !sensitive.test(field))};
