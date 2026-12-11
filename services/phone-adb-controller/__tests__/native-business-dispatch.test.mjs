@@ -232,3 +232,23 @@ test('纯 Skill 开启后旧 Workflow 执行器无法被调用，已有历史单
   deps.readScope = async () => scope;
   assert.deepEqual(await runBusinessRequest({principal,request},deps), {count:1});
 });
+
+test('纯 Skill 通过通用宿主执行授权交付、字段和原单读回', async () => {
+  const {deps} = fixture();
+  const scoped = {...scope, workflow:'parcel_inspection', skillOnly:true};
+  deps.readScope = async (owner,mode) => {
+    assert.equal(owner,principal);
+    assert.deepEqual(mode,{deviceCapture:false,managedOutbox:true});
+    return scoped;
+  };
+  deps.invokeOutbox = async (bound,owner,request,{authorize}) => {
+    assert.equal(bound,scoped);
+    assert.equal(owner,principal);
+    await authorize();
+    return {operation:request.operation};
+  };
+  for (const operation of ['outbox_fields','outbox_deliver','outbox_read']) {
+    const request={operation,input:{delivery_resource:'parcels',payload:{}}};
+    assert.deepEqual(await runBusinessRequest({principal,request},deps),{operation});
+  }
+});
