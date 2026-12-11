@@ -166,3 +166,26 @@ test('不同 Workflow 共用同一个记录接口，由声明确定实际数据�
   }
   assert.deepEqual(sources, ['inventory.items', 'translation.revisions']);
 });
+
+test('通用记录插入使用宿主记录授权，并在提交前复核身份', async () => {
+  const {deps,events}=fixture();
+  const managed={...scope,workflow:'inventory_check'};
+  const input={record_resource:'items',payload:{sku:'A-1',label:'Item'}};
+  deps.readScope=async (owner,mode)=>{
+    assert.equal(owner,principal);
+    assert.deepEqual(mode,{deviceCapture:false,managedRecordInsert:true});
+    return managed;
+  };
+  deps.insertRecord=async (bound,owner,body,{authorizeInsert})=>{
+    assert.equal(bound,managed);
+    assert.equal(owner,principal);
+    assert.equal(body,input);
+    await authorizeInsert();
+    events.push('insert');
+    await authorizeInsert();
+    return {inserted:true,row:input.payload};
+  };
+  const response=await runBusinessRequest({principal,request:{operation:'record_insert',input}},deps);
+  assert.deepEqual(response,{inserted:true,row:input.payload});
+  assert.deepEqual(events,['live','live','live','insert','live','live']);
+});
