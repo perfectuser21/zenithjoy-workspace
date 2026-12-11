@@ -13341,32 +13341,16 @@ tests:
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
 
-  - id: native-discovery-business
-    path: services/phone-adb-controller/__tests__/native-discovery-business.test.mjs
+  - id: native-business-no-legacy
+    path: services/phone-adb-controller/__tests__/native-business-no-legacy.test.mjs
     type: integration
     ci: L3
     status: active
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
 
-  - id: native-outreach-business
-    path: services/phone-adb-controller/__tests__/native-outreach-business.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: line02
-    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
-
-  - id: native-scoring-business
-    path: services/phone-adb-controller/__tests__/native-scoring-business.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: line02
-    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
-
-  - id: native-scoring-delivery
-    path: services/phone-adb-controller/__tests__/native-scoring-delivery.test.mjs
+  - id: no-102-execution-layer
+    path: services/phone-adb-controller/__tests__/no-102-execution-layer.test.mjs
     type: integration
     ci: L3
     status: active
@@ -13390,7 +13374,7 @@ tests:
     execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"
 
   - id: native-business-scope-pg-smoke
-    path: .github/workflows/scripts/smoke/native-collection-business-smoke.sh
+    path: .github/workflows/scripts/smoke/managed-records-pg-smoke.sh
     type: integration
     ci: L3
     status: active

@@ -40,7 +40,7 @@ const directory=realpathSync(mkdtempSync(join(tmpdir(),'n103-ci-'))),data=join(d
 process.once('SIGTERM',onTerm);process.once('SIGINT',onInt);
 try{
  if(process.env.NATIVE_103_DARWIN_SHARD==='remaining'){
-  await run('bash',['.github/workflows/scripts/smoke/native-collection-business-smoke.sh','database-and-identity'],
+  await run('bash',['.github/workflows/scripts/smoke/managed-records-pg-smoke.sh','database-and-identity'],
    {env:{...process.env,PATH:pgbin+':'+process.env.PATH}});
  }
  const requested=process.env.PREFLIGHT_TEST_PYTHON_BIN||execFileSync('/usr/bin/python3',['-I','-S','-c','import sys;print(sys.executable)'],{encoding:'utf8',timeout:10000}).trim();
