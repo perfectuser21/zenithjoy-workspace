@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { exact, need } from './registered-activity/business-scope.mjs';
+import { describeNativeBusiness } from './native-business-description.mjs';
 import { readNativeCompanySnapshot } from './native-company-snapshot.mjs';
 
 export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, insertRecord, transcribeAudio}) {
@@ -17,10 +18,12 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
   const managedRecordUpdate=!readOnly && request.operation==='record_update';
   const managedRecordInsert=!readOnly && request.operation==='record_insert';
   const managedCompanySnapshot=!readOnly && request.operation==='company_snapshot';
+  const managedDescribe=!readOnly && request.operation==='describe';
   const managedAsr=!readOnly && request.operation==='asr';
   const mode={deviceCapture,...(managedRecordRead?{managedRecordRead}: {}),
     ...(managedRecordUpdate?{managedRecordUpdate}: {}),...(managedRecordInsert?{managedRecordInsert}: {}),
-    ...(managedCompanySnapshot?{managedCompanySnapshot}: {}),...(managedAsr?{managedAsr}: {})};
+    ...(managedCompanySnapshot?{managedCompanySnapshot}: {}),...(managedDescribe?{managedDescribe}: {}),
+    ...(managedAsr?{managedAsr}: {})};
   const scope=await readScope(principal,mode);
   async function sameScope() {
     need(isDeepStrictEqual(scope,await readScope(principal,mode)),'SCOPE_CHANGED');
@@ -43,11 +46,12 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
     await live();
     return result;
   }
-  if (managedRecordRead || managedCompanySnapshot) {
+  if (managedRecordRead || managedCompanySnapshot || managedDescribe) {
     await revalidate();
-    const record=managedCompanySnapshot
-      ? await readNativeCompanySnapshot(scope,principal,request.input,connect)
-      : await readRecord(scope,principal,request.input);
+    let record;
+    if (managedDescribe) record=describeNativeBusiness(scope,request.input);
+    else if (managedCompanySnapshot) record=await readNativeCompanySnapshot(scope,principal,request.input,connect);
+    else record=await readRecord(scope,principal,request.input);
     await sameScope();
     await live();
     need(Number.isSafeInteger(scope.deadline) && scope.deadline>Date.now(),'DEADLINE');

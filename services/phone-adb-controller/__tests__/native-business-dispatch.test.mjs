@@ -216,7 +216,7 @@ test('资源自描述只投影本 Workflow 已授权的调用形状', async () =
     company_snapshot:{fields:['wiki.products']},capture_adb_original:{formats:['xml','png']},
   }});
   assert.doesNotMatch(JSON.stringify(result),/tenant_id|private-token|\/private\/adb|foreign|denied/);
-  await assert.rejects(call({workflow:'foreign'}),/SHAPE/);
+  await assert.rejects(call({workflow:'foreign'}),/BUSINESS_INPUT_FIELDS/);
   const old=deps.readScope;
   let attempts=0;
   deps.readScope=async (...args)=>++attempts===1 ? old(...args) : {...managed,resource:{}};
