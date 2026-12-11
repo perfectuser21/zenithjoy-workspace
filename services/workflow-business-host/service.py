@@ -47,7 +47,7 @@ class Request(BaseHTTPRequestHandler):
             def authorized():
                 return self.owners.authorize(self.connection) == principal
             result = self.execute(principal,req,authorized)
-            if req['operation'] == 'record_read' and not authorized():
+            if req['operation'] in ('record_read','record_update') and not authorized():
                 raise PermissionError('RUN_NOT_OWNED')
             return self.reply(200,result)
         except PermissionError:
