@@ -147,8 +147,9 @@ test('authorizes a same-run managed recording that did not exist when the task w
 test('managed capture seals genuine local video and audio before an explicit ASR request',async t=>{
   const {scope,principal}=fixture(t,'meeting_summary');
   const old=scope.resource.native_asr.meeting_summary.speech;
+  scope.activities=['record_meeting'];
   scope.resource.native_asr.meeting_summary.speech={
-    source:'managed_recording',max_seconds:45,audio_dir:old.audio_dir,receipt_dir:old.receipt_dir,
+    source:'managed_recording',activity_key:'record_meeting',max_seconds:45,audio_dir:old.audio_dir,receipt_dir:old.receipt_dir,
   };
   scope.business={};
   const adb=join(old.audio_dir,'adb.json');
@@ -205,6 +206,12 @@ test('managed capture seals genuine local video and audio before an explicit ASR
   const result=await asr();
   assert.equal(result.text,'isolated audio');
   assert.equal(result.audio_sha256,original.audio_sha256);
+  assert.equal(result.audio_action,'speech');
+  assert.match(result.action_name,/^asr-[a-f0-9]{64}$/);
+  assert.equal(result.activity_key,'record_meeting');
+  scope.activities=[];
+  await assert.rejects(asr(),/ASR_RECORDING_ACTIVITY/);
+  scope.activities=['record_meeting'];
   assert.deepEqual(await asr(),result);
   assert.equal(uploads,1);
   const configured=scope.resource.native_asr.meeting_summary;
