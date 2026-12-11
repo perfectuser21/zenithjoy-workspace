@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
-import {createHash, randomUUID} from 'node:crypto';
+import {createHash, createHmac, randomUUID} from 'node:crypto';
 import {mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {execFileSync, spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {once} from 'node:events';
+import {fileURLToPath} from 'node:url';
 import {capturePhoneArtifact, recordPhoneEvent} from '../registered-phone-evidence.mjs';
 import test from 'node:test';
 import {runBusinessRequest} from '../native-business-dispatch.mjs';
+import {sealNativeAudio, verifyNativeAudio, verifyOwnerConnection} from '../native-business-task.mjs';
+import {captureNativeAudio} from '../native-audio-original.mjs';
 import {transcribeNativeAudio} from '../native-asr.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -116,4 +121,147 @@ test('native ASR consumes an original completed by the existing recording produc
   scope.activities=[];
   await assert.rejects(run(),/ASR_RECORDING_SCOPE/);
   assert.equal(calls,1);
+});
+
+test('authorizes a same-run managed recording that did not exist when the task was frozen',async t=>{
+  const {scope,principal}=fixture(t,'meeting_summary');
+  scope.business={};
+  scope.resource.native_asr.meeting_summary.speech={
+    source:'managed_recording',max_seconds:45,
+    audio_dir:scope.resource.native_asr.meeting_summary.speech.audio_dir,
+    receipt_dir:scope.resource.native_asr.meeting_summary.speech.receipt_dir,
+  };
+  const deps={live:async()=>{},readScope:async()=>scope,handlers:new Map(),
+    recordAudio:async(bound,owner,request,{authorize})=>{
+      assert.equal(bound,scope);
+      assert.equal(owner,principal);
+      assert.deepEqual(request,{audio_resource:'speech',seconds:41});
+      await authorize();
+      return {reference:'sealed-audio'};
+    },
+  };
+  assert.deepEqual(await runBusinessRequest({principal,request:{operation:'capture_audio_original',
+    input:{audio_resource:'speech',seconds:41}}},deps),{reference:'sealed-audio'});
+});
+
+test('managed capture seals genuine local video and audio before an explicit ASR request',async t=>{
+  const {scope,principal}=fixture(t,'meeting_summary');
+  const old=scope.resource.native_asr.meeting_summary.speech;
+  scope.activities=['record_meeting'];
+  scope.resource.native_asr.meeting_summary.speech={
+    source:'managed_recording',activity_key:'record_meeting',max_seconds:45,audio_dir:old.audio_dir,receipt_dir:old.receipt_dir,
+  };
+  scope.business={};
+  const adb=join(old.audio_dir,'adb.json');
+  const doc=JSON.stringify({transport:'tcp',endpoint:'tcp:127.0.0.1:5045'});
+  writeFileSync(adb,doc,{mode:0o600});
+  Object.assign(scope.resource.context,{adb_host_config:adb,adb_host_config_sha256:hash(doc),
+    tenant_id:principal.tenant_id,serial:'fixture-device',adb_serial:'fixture:15555'});
+  delete scope.resource.context.actor;
+  let recordings=0,uploads=0,ownsLease=true,ownerActive=true;
+  const secret=randomUUID();
+  const sealProof=async digest=>createHmac('sha256',secret).update(digest).digest('hex');
+  const verifyProof=async(digest,signature)=>assert.equal(signature,await sealProof(digest),'untrusted audio proof');
+  const authorize=async()=>{if(!ownerActive)throw Error('owner revoked');};
+  const readLease=async()=>ownsLease?{generation:'3',owner:principal.run_id}:{generation:'4',owner:'foreign'};
+  const ffmpeg=process.env.DOUYIN_FFMPEG_BIN || (process.platform==='darwin'?'/opt/homebrew/bin/ffmpeg':'/usr/bin/ffmpeg');
+  const record=async ({media})=>{
+    recordings++;
+    execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','color=c=blue:s=64x64:r=12',
+      '-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','2','-c:v','libx264','-c:a','libopus',media]);
+  };
+  const capture=input=>captureNativeAudio(scope,principal,input,{
+    authorize,sealProof,verifyProof,readLease,record,recordingSource:()=>({}),checkDevice:async()=>{},
+  });
+  const transcribe=async ({audioFile,scope:providerScope,recordProvider})=>{
+    uploads++;
+    assert.equal(providerScope.owner,principal.machine_id);
+    assert.equal(hash(readFileSync(audioFile)),providerScope.audio_sha256);
+    recordProvider({http_status:200,raw_sha256:'b'.repeat(64),raw_bytes:120,body:{output:{text:'isolated audio'}}});
+    return 'isolated audio';
+  };
+  const asr=(owner=principal,input={audio_resource:'speech'})=>transcribeNativeAudio(scope,owner,input,{
+    authorize,verifyProof,readLease,transcribe,
+  });
+  const captureRequest={audio_resource:'speech',seconds:2};
+  await assert.rejects(asr());
+  await assert.rejects(capture({...captureRequest,source:'/tmp/other.wav'}));
+  await assert.rejects(capture({...captureRequest,seconds:46}),/ASR_RECORDING_LIMIT/);
+  const original=await capture(captureRequest);
+  assert.equal(original.duration_seconds,2);
+  assert.equal(original.audio_sha256,hash(readFileSync(original.audio_path)));
+  assert.equal(original.video_sha256,hash(readFileSync(original.recording_path)));
+  assert.equal(uploads,0);
+  assert.deepEqual(await capture(captureRequest),original);
+  assert.equal(recordings,1);
+  await assert.rejects(asr({...principal,run_id:randomUUID()}));
+  await assert.rejects(asr(principal,{audio_resource:'speech',path:original.audio_path}));
+  ownsLease=false;
+  await assert.rejects(asr(),/ASR_RECORDING_LEASE_CHANGED/);
+  ownsLease=true;
+  ownerActive=false;
+  await assert.rejects(asr(),/owner revoked/);
+  ownerActive=true;
+  assert.equal(uploads,0);
+  const result=await asr();
+  assert.equal(result.text,'isolated audio');
+  assert.equal(result.audio_sha256,original.audio_sha256);
+  assert.equal(result.audio_action,'speech');
+  assert.match(result.action_name,/^asr-[a-f0-9]{64}$/);
+  assert.equal(result.activity_key,'record_meeting');
+  scope.activities=[];
+  await assert.rejects(asr(),/ASR_RECORDING_ACTIVITY/);
+  scope.activities=['record_meeting'];
+  assert.deepEqual(await asr(),result);
+  assert.equal(uploads,1);
+  const configured=scope.resource.native_asr.meeting_summary;
+  configured.speech.max_seconds=40;
+  await assert.rejects(asr(),/ASR_RECORDING_SCOPE/);
+  configured.speech.max_seconds=45;
+  configured.interrupted={...configured.speech};
+  let sealed=false;
+  await assert.rejects(captureNativeAudio(scope,principal,{audio_resource:'interrupted',seconds:2},{
+    authorize,sealProof:async()=>{sealed=true;},verifyProof,readLease,
+    record:async({media})=>{await record({media});ownsLease=false;},
+    recordingSource:()=>({}),checkDevice:async()=>{},
+  }),/ASR_RECORDING_LEASE_CHANGED/);
+  ownsLease=true;
+  assert.equal(sealed,false);
+  await assert.rejects(asr(principal,{audio_resource:'interrupted'}));
+  assert.equal(uploads,1);
+  writeFileSync(original.audio_path,Buffer.from('changed'));
+  await assert.rejects(asr(),/ASR_ORIGINAL_CHANGED/);
+  assert.equal(uploads,1);
+});
+
+
+test('the actual Node and Python guard exchange a signed audio proof over an inherited fd',async t=>{
+  const host=fileURLToPath(new URL('../../workflow-business-host/',import.meta.url));
+  const python=`
+import os, socket
+from audio_proof import audio_proof_reply
+with socket.socket(fileno=3) as guard, guard.makefile('rb') as read:
+    key = os.urandom(32)
+    principal = {"task_id":"fixture-task","run_id":"fixture-run","tenant_id":"fixture-tenant","machine_id":"fixture-mac"}
+    while line := read.readline(160):
+        if line == b'check\\n':
+            guard.sendall(b'yes\\n')
+            continue
+        op = 'capture_audio_original' if line.startswith(b'seal-audio ') else 'asr'
+        reply = audio_proof_reply(line, op, principal, key)
+        if reply is None:
+            break
+        for index in range(0, len(reply), 8):
+            guard.sendall(reply[index:index + 8])
+`;
+  const child=spawn('python3',['-c',python],{cwd:host,stdio:['ignore','ignore','inherit','pipe']});
+  t.after(()=>child.kill());
+  const exited=once(child,'exit');
+  const guard=child.stdio[3],digest='c'.repeat(64);
+  await verifyOwnerConnection(guard);
+  const proof=await sealNativeAudio(guard,digest);
+  assert.match(proof,/^[a-f0-9]{64}$/);
+  await verifyNativeAudio(guard,digest,proof);
+  await assert.rejects(verifyNativeAudio(guard,'d'.repeat(64),proof),/OWNER_REVOKED/);
+  assert.deepEqual(await exited,[0,null]);
 });

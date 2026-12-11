@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {importRecordReceipts} from '../registered-activity/record-receipts.mjs';
+import {digest} from '../registered-activity/binding.mjs';
+import {importRecordReceipts,readManagedReceipt} from '../registered-activity/record-receipts.mjs';
 import {bindRecordEvidence} from '../registered-activity/record-evidence.mjs';
 import {createRecordTools} from '../registered-activity/record-store-tools.mjs';
 import {createScopedRecordStore} from '../registered-activity/scoped-record-store.mjs';
@@ -199,6 +200,19 @@ test('declared receipt imports bind the transcript and reject Agent-supplied sub
   assert.deepEqual(calls,[{activityKey:'qualify',actionName:'original-asr',kind:'asr_transcribe'}]);
   assert.throws(()=>importRecordReceipts({...changes,transcript:'forged'},receipts,declaration,request,read),/record_receipt_reserved/);
   assert.throws(()=>importRecordReceipts(changes,{audio:'original-asr',extra:'other'},declaration,request,read),/record_receipt_input/);
+});
+
+test('native receipt projection accepts the expected kind and intact backend output', () => {
+  const name = 'native:3c176700-e116-4d4d-842d-2fa516a558ec';
+  const result = {text:'original transcript'};
+  const sha256 = digest(JSON.stringify(result));
+  const receipt = {reference:name,kind:'asr_transcribe',result,sha256};
+  const read = readManagedReceipt({audio:receipt});
+  assert.equal(read({actionName:name,kind:'asr_transcribe'}).result.text, result.text);
+  assert.throws(() => read({actionName:name,kind:'company_snapshot'}), /record_receipt_scope/);
+  assert.throws(() => read({actionName:'unknown',kind:'asr_transcribe'}), /record_receipt_scope/);
+  result.text = 'substituted';
+  assert.throws(() => read({actionName:name,kind:'asr_transcribe'}), /record_receipt_scope/);
 });
 
 test('record quota validates a new insert inside the same transaction and lets a replay read back', async () => {

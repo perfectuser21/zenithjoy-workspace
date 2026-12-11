@@ -6,14 +6,14 @@ export function readNativeRecord(scope, principal, input, {invoke=invokeManagedR
   return invokeNativeRecord(scope, principal, input, 'read', invoke);
 }
 
-export function updateNativeRecord(scope, principal, input, {authorizeUpdate, invoke=invokeManagedRecord}={}) {
+export function updateNativeRecord(scope, principal, input, {authorizeUpdate, managedReceipts, invoke=invokeManagedRecord}={}) {
   need(typeof authorizeUpdate==='function','RECORD_UPDATE_AUTHORITY');
-  return invokeNativeRecord(scope, principal, input, 'update', invoke, {authorizeUpdate});
+  return invokeNativeRecord(scope, principal, input, 'update', invoke, {authorizeUpdate,managedReceipts});
 }
 
-export function insertNativeRecord(scope, principal, input, {authorizeInsert, invoke=invokeManagedRecord}={}) {
+export function insertNativeRecord(scope, principal, input, {authorizeInsert, managedReceipts, invoke=invokeManagedRecord}={}) {
   need(typeof authorizeInsert==='function','RECORD_INSERT_AUTHORITY');
-  return invokeNativeRecord(scope, principal, input, 'insert', invoke, {authorizeInsert});
+  return invokeNativeRecord(scope, principal, input, 'insert', invoke, {authorizeInsert,managedReceipts});
 }
 
 async function invokeNativeRecord(scope, principal, input, operation, invoke, authorization) {
