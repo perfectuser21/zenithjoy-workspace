@@ -13232,6 +13232,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "逐项核对交付回执，并验证重新操作后旧回执失效"
 
+  - id: phone-pure-workflow-readback
+    path: services/phone-adb-controller/__tests__/pure-workflow-readback.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "读取与既有 DBOS 交件的冻结身份和合同一致的纯 Skill 回执"
+
   - id: phone-registered-producer-handoff
     path: services/phone-adb-controller/__tests__/registered-producer-handoff.test.mjs
     type: integration
