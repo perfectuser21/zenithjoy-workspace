@@ -5,7 +5,10 @@ import { exact, need } from './registered-activity/business-scope.mjs';
 import { describeNativeBusiness } from './native-business-description.mjs';
 import { readNativeCompanySnapshot } from './native-company-snapshot.mjs';
 
-export async function runBusinessRequest(input, {readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, insertRecord, transcribeAudio, recordAudio}) {
+export async function runBusinessRequest(input, {
+  readOnly=false, readScope, connect, live, handlers, collection, capture, readRecord, updateRecord, insertRecord,
+  transcribeAudio, recordAudio, managedReceipts,
+}) {
   exact(input,readOnly?['principal']:['principal','request']);
   const {principal,request}=input;
   exact(principal,['task_id','run_id','machine_id','tenant_id']);
@@ -40,11 +43,12 @@ export async function runBusinessRequest(input, {readOnly=false, readScope, conn
       need(Number.isSafeInteger(scope.deadline) && scope.deadline>Date.now(),'DEADLINE');
     };
     await authorize();
+    const receipts=scope.skillOnly?(managedReceipts??{}):undefined;
     let result;
     if (managedAsr) result=await transcribeAudio(scope,principal,request.input,{authorize});
     else if (audioCapture) result=await recordAudio(scope,principal,request.input,{authorize});
-    else if (managedRecordInsert) result=await insertRecord(scope,principal,request.input,{authorizeInsert:authorize});
-    else result=await updateRecord(scope,principal,request.input,{authorizeUpdate:authorize});
+    else if (managedRecordInsert) result=await insertRecord(scope,principal,request.input,{authorizeInsert:authorize, ...receipts && {managedReceipts:receipts}});
+    else result=await updateRecord(scope,principal,request.input,{authorizeUpdate:authorize, ...receipts && {managedReceipts:receipts}});
     await live();
     return result;
   }

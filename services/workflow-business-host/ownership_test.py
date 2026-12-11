@@ -1,13 +1,16 @@
+import copy
 import json
 from io import BytesIO
 import socket
 from threading import Thread
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 from ownership import Ownership, PROTOCOL
 from service import Request
 from audio_proof import audio_proof_reply
+from business_receipts import BusinessReceipts
 
 def uid(): return str(uuid4())
 class KernelFixture:
@@ -100,5 +103,53 @@ class ControlContract(unittest.TestCase):
             reply=lambda status, result:replies.append((status,result)))
         Request.do_POST(handler)
         self.assertEqual(replies,[(403,{'code':'RUN_NOT_OWNED'})])
+
+class BusinessReceiptContract(unittest.TestCase):
+    def setUp(self):
+        self.receipts = BusinessReceipts()
+        self.owner = SimpleNamespace(generation=str(uuid4()))
+        self.source = {'operation': 'record_read', 'input': {'record_resource': 'review',
+                       'payload': {'store': 'catalogue', 'id': 'target'}}}
+        self.value = {'row': {'id': 'target'}, 'related': {'transcript': 'observed'}}
+        self.reference = self.receipts.publish(self.owner, self.source, self.value,'a'*64)['reference']
+        self.action = {'operation': 'record_update', 'input': {'record_resource': 'review',
+                       'payload': {'store': 'catalogue', 'key': {'id': 'target'},
+                                   'receipts': {'material': self.reference}}}}
+
+    def test_same_authorized_read_can_prove_write(self):
+        data = self.receipts.for_request(self.owner, self.action)
+        self.assertEqual(data['material']['reference'], self.reference)
+        self.assertEqual(data['material']['kind'], 'record_read')
+        self.assertEqual(data['material']['result'], self.value)
+
+    def test_wrong_run_resource_store_or_row_rejected(self):
+        with self.assertRaises(PermissionError):
+            self.receipts.for_request(SimpleNamespace(generation=str(uuid4())), self.action)
+        for field, value in [('record_resource', 'different')]:
+            action = copy.deepcopy(self.action)
+            action['input'][field] = value
+            with self.assertRaises(PermissionError):
+                self.receipts.for_request(self.owner, action)
+        for field, value in [('store', 'different'), ('key', {'id': 'another'})]:
+            action = copy.deepcopy(self.action)
+            action['input']['payload'][field] = value
+            with self.assertRaises(PermissionError):
+                self.receipts.for_request(self.owner, action)
+
+    def test_empty_result_does_not_produce_reference_and_unissued_reference_is_rejected(self):
+        self.assertIsNone(self.receipts.publish(self.owner, self.source, None,'a'*64))
+        self.action['input']['payload']['receipts']['material'] = 'native:'+str(uuid4())
+        with self.assertRaises(PermissionError):
+            self.receipts.for_request(self.owner, self.action)
+
+    def test_expiry_and_revocation_before_publish(self):
+        with patch('business_receipts.monotonic',return_value=float('inf')):
+            with self.assertRaises(PermissionError):
+                self.receipts.for_request(self.owner, self.action)
+        response={'protocol':'foundation-business-receipt/v1','sha256':'b'*64,'result':self.value}
+        with self.assertRaises(PermissionError):
+            self.receipts.output(self.owner,self.source,response,lambda:False)
+        self.assertFalse(self.receipts.entries)
+
 
 if __name__=='__main__': unittest.main()

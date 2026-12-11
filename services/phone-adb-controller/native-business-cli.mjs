@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { resolve } from 'node:path';
@@ -24,7 +25,10 @@ const handlers=new Map([
 ]);
 
 export async function runCommand(readOnly) {
-  const input=JSON.parse(readFileSync(0,'utf8'));
+  const {managed_receipts, ...input}=JSON.parse(readFileSync(0,'utf8'));
+  const managed=!readOnly&&process.env.FOUNDATION_BUSINESS_MANAGED_RECEIPTS==='1';
+  requireBusiness(managed_receipts===undefined||managed,'BUSINESS_RECEIPT_TRANSPORT');
+  let scope;
   let guard;
   if (!readOnly) {
     const fd=Number(process.env.FOUNDATION_BUSINESS_GUARD_FD);
@@ -34,14 +38,21 @@ export async function runCommand(readOnly) {
   try {
     const verifyProof=(digest,proof)=>verifyNativeAudio(guard,digest,proof);
     const result=await runBusinessRequest(input,{
-      readOnly,handlers,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,updateRecord:updateNativeRecord,insertRecord:insertNativeRecord,transcribeAudio:(scope,principal,body,options)=>transcribeNativeAudio(scope,principal,body,{...options,verifyProof}),
+      readOnly,handlers,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,
+      updateRecord:updateNativeRecord,insertRecord:insertNativeRecord,managedReceipts:managed_receipts,
+      transcribeAudio:(scope,principal,body,options)=>transcribeNativeAudio(scope,principal,body,{...options,verifyProof}),
       recordAudio:(scope,principal,body,options)=>captureNativeAudio(scope,principal,body,{
         ...options,verifyProof,sealProof:digest=>sealNativeAudio(guard,digest),
       }),
-      readScope:(principal,mode)=>readNativeBusinessScope(principal,process.env,mode),
+      readScope:async(principal,mode)=>{
+        scope=await readNativeBusinessScope(principal,process.env,mode);
+        return scope;
+      },
       live:()=>verifyOwnerConnection(guard),collection:{perform:runCollection,read:runCollectionReadback}
     });
-    process.stdout.write(JSON.stringify(result));
+    const resultJson=JSON.stringify(result);
+    const producer=managed&&scope?.skillOnly&&['record_read','company_snapshot','asr'].includes(input.request.operation);
+    process.stdout.write(producer?JSON.stringify({protocol:'foundation-business-receipt/v1',result,sha256:createHash('sha256').update(resultJson).digest('hex')}):resultJson);
   } finally {guard?.destroy();}
 }
 

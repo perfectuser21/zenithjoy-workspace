@@ -13,6 +13,7 @@ import stat
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler
+from business_receipts import BusinessReceipts
 from ownership import Kernel, Ownership
 from audio_proof import audio_proof_reply
 
@@ -132,6 +133,7 @@ if __name__ == '__main__':
     p.add_argument('--backend-node',help='宿主登记的 Node 可执行文件绝对路径')
     p.add_argument('--readback-backend',help='固定的宿主只读验收命令')
     args = p.parse_args()
+    receipts = BusinessReceipts()
     def readback(owner):
         principal={k:getattr(owner,k) for k in ('task_id','run_id','machine_id','tenant_id')}
         command=([args.backend_node] if args.backend_node else [])+[args.readback_backend]
@@ -146,6 +148,10 @@ if __name__ == '__main__':
 
     def execute(owner,request,authorized):
         principal = {k:getattr(owner,k) for k in ('task_id','run_id','machine_id','tenant_id')}
+        held = receipts.for_request(owner,request)
+        backend_input = {'principal':principal,'request':request}
+        if held:
+            backend_input['managed_receipts'] = held
         server,client = socket.socketpair()
         with server,client:
             def guard():
@@ -169,17 +175,18 @@ if __name__ == '__main__':
             checker = threading.Thread(target=guard,daemon=True)
             checker.start()
             with subprocess.Popen(([args.backend_node] if args.backend_node else [])+[args.backend],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                                  pass_fds=(client.fileno(),),env={**os.environ,'FOUNDATION_BUSINESS_GUARD_FD':str(client.fileno())}) as child:
+                                  pass_fds=(client.fileno(),),env={**os.environ,'FOUNDATION_BUSINESS_GUARD_FD':str(client.fileno()),
+                                  'FOUNDATION_BUSINESS_MANAGED_RECEIPTS':'1'}) as child:
                 client.close()
                 try:
-                    data,_ = child.communicate(json.dumps({'principal':principal,'request':request}).encode(),timeout=120)
+                    data,_ = child.communicate(json.dumps(backend_input,allow_nan=False).encode(),timeout=120)
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait()
                     raise
                 if child.returncode:
                     raise OSError('BUSINESS_RESULT_UNKNOWN')
-            return json.loads(data)
+            return receipts.output(owner,request,json.loads(data),authorized)
     with socket.socket(fileno=args.control_fd) as control:
         signal.signal(signal.SIGTERM,lambda *_:control.shutdown(socket.SHUT_RDWR))
         start(address=args.socket,control=control,owners=Ownership(args.machine_id,Kernel(args.identity_helper),readback if args.readback_backend else None),execute=execute)
