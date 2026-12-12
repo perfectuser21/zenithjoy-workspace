@@ -11416,11 +11416,12 @@ tests:
     path: services/phone-adb-controller/__tests__/public-domain-worker.integration.mjs
     type: integration
     ci: unverified
-    status: pending-ci
+    status: deprecated
     product: AI员工
     execution: manual cross-repo / CECELIA_PUBLIC_RUNNER_ROOT fixed clean Cecelia source / node --test services/phone-adb-controller/__tests__/public-domain-worker.integration.mjs
     note: "真实公共Worker与ZJ domain产品生命周期；明确外部固定源码依赖，非默认CI自动覆盖，缺源失败不skip；不替代云手机验收"
 
+    retirement: "旧业务执行链已删除；不声明新链端到端已验收。"
   - id: phone-public-domain-sampling
     path: services/phone-adb-controller/__tests__/public-domain-sampling.test.mjs
     type: integration
