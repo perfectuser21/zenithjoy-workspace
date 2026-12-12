@@ -17,6 +17,7 @@ import {
 } from '../contracts-lib.mjs';
 import { stepDodSpec } from '../contracts-lib.mjs';
 import { readFileSync as readFileSyncCt } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 const DESIGN_ORDER = ['preflight', 'discovery', 'qualification', 'collection', 'scoring', 'delivery', 'outreach', 'cleanup'];
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -286,6 +287,10 @@ test('生成物 step-dod.json 与契约一致（改契约必须重跑 gen-step-d
   const want = stepDodSpec(fresh(), 'keyword_acquisition');
   const got = JSON.parse(readFileSyncCt(new URL('../../../services/phone-adb-controller/step-dod.json', import.meta.url), 'utf8'));
   assert.deepEqual(got, want);
+});
+
+test('Foundation 工作流保留历史步骤清单时不会误报孤儿', () => {
+  assert.doesNotThrow(() => execFileSync(process.execPath, ['scripts/product-map/gen-step-dod.mjs', '--check'], {stdio: 'pipe'}));
 });
 
 test('dod 缺失 / none 无 reason / hard 却 none / sql 不带 $RUN_TAG / at 指向前序活动 → 报错（proven-to-fire）', () => {

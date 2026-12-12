@@ -29,6 +29,8 @@ for (const [path, text] of outputs) {
 }
 if (check) {
   for (const file of readdirSync(resolve(controller, 'plans')).filter(name => name.endsWith('.steps.json'))) {
+    const workflow = file.slice(0, -'.steps.json'.length);
+    if (ctx.contracts[workflow]?.runtime?.kind === 'commander-foundation-v1') continue;
     if (!outputs.has(resolve(controller, 'plans', file))) { console.error(`无对应契约的步骤清单: ${file}`); drift = true; }
   }
   if (drift) process.exit(1);
