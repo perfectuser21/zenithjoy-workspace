@@ -1,6 +1,6 @@
 # 四流程独立契约：同一智能获客能力，每活动Commander，PG交接。
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"60f3ae7cd5a5f7f17d22c9a21a59981f00563b21","digest":"sha256:d78489af15b1060c01c7ec444f7d703451161cc832aaa3136cb45e3fc1473abd"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}}}}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"9e773b0d0914cba6f2db37787cffdc76822f0451","digest":"sha256:82d72ae75161484c9046bae29a3b2748288d663431f600cca602ec130d667887"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}}}}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
@@ -255,7 +255,7 @@ capability: keyword_acquisition
 contract_key: douyin_comment_scoring
 commander_skill:
   name: wf-douyin_comment_scoring
-  version: 0.20.15
+  version: 0.20.16
 name: 抖音评论评分
 workflow: douyin-comment-scoring
 brain_workflow_key: douyin_comment_scoring
@@ -372,42 +372,42 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-scoring
-        version: 0.19.15
+        version: 0.19.16
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
-        revision: 60f3ae7cd5a5f7f17d22c9a21a59981f00563b21
-        digest: sha256:d78489af15b1060c01c7ec444f7d703451161cc832aaa3136cb45e3fc1473abd
+        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
+        digest: sha256:82d72ae75161484c9046bae29a3b2748288d663431f600cca602ec130d667887
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md
-        revision: 60f3ae7cd5a5f7f17d22c9a21a59981f00563b21
-        digest: sha256:cb6fdc396bbff4d23fab343f1b6b596d73b7d8ffdb4742dec8d66da8ac083290
+        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
+        digest: sha256:e0a745ba90f6ec7573e0f573e7ae80854bdd84219a53e1e866e40c125345f85d
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json
-        revision: 60f3ae7cd5a5f7f17d22c9a21a59981f00563b21
-        digest: sha256:cc33018d308e09f2500641ed091dae16d2f3ad8ca5e57c4ccd9dc458bb7a27d4
+        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
+        digest: sha256:338b6b1a9a209e86496b7328c25bab0d4e2974b1452aaf0fcdcfcbbb148956e1
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/foundation-managed-resources.md
-        revision: 60f3ae7cd5a5f7f17d22c9a21a59981f00563b21
+        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
         digest: sha256:07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
-        revision: 60f3ae7cd5a5f7f17d22c9a21a59981f00563b21
+        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
         digest: sha256:c3d3a1bc272c019e51e8b48e40e6700e66464219466b122e6f04f518c77fec95
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
-        revision: 60f3ae7cd5a5f7f17d22c9a21a59981f00563b21
-        digest: sha256:57c6adb3af4568f7f987ee839daa21d75c80d00079a6df1a6f3fd3c11cdf954d
+        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
+        digest: sha256:d4a27bb3da7ddf5e27be86df9649a282f8cced9d93fc550b528dbd940aaa0aeb
         purpose: foundation_host
     model:
       - provider: codex
