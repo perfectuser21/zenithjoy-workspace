@@ -1,5 +1,6 @@
+import {join,isAbsolute} from 'node:path';
 import {outboxOperations,resolveOutboxGrants} from './native-outbox-delivery.mjs';
-import {exact, need} from './registered-activity/business-scope.mjs';
+import {exact, need, uuid} from './registered-activity/business-scope.mjs';
 import {describeExternalRecords} from './native-external-record.mjs';
 import {actionReservationOperations,describeActionReservations} from './native-action-reservation.mjs';
 
@@ -53,7 +54,7 @@ function describeResources(resources, operation) {
   return result;
 }
 
-export function describeNativeBusiness(scope, input) {
+export function describeNativeBusiness(scope, input, principal) {
   exact(input, []);
   const operations = {};
   for (const [operation, field] of kinds) {
@@ -78,7 +79,15 @@ export function describeNativeBusiness(scope, input) {
     typeof field === 'string' && /^(wiki|runtime_config)\.[a-z][a-z0-9_]{0,63}$/.test(field) && !sensitive.test(field))};
   const audio=authorized(scope,'native_asr');
   const recordings=names(audio).filter(resource=>audio[resource]?.source==='managed_recording');
-  const asr=names(audio).filter(resource=>recordings.includes(resource)
+  const witnessed=names(audio).filter(resource=>audio[resource]?.source==='agent_recording');
+  if (witnessed.length) operations.witness_audio_original={audio_resources:witnessed.map(resource=>{
+    const {audio_dir,max_seconds}=audio[resource];
+    need(isAbsolute(audio_dir)&&[principal?.task_id,principal?.run_id].every(id=>typeof id==='string'&&uuid.test(id)),'ASR_OWNER');
+    const dir=join(audio_dir,principal.task_id,principal.run_id,resource);
+    return {audio_resource:resource,max_seconds,input_fields:['audio_resource','seconds'],recording_path:join(dir,'recording.mkv'),ready_path:join(dir,'started'),
+      instructions:'提交本资源名和录制秒数，保持见证请求在途。等本轮 ready_path 出现，核实任务、运行、设备后由 Agent 按现场选择参数，使用声明的客户端和设备环境直接录到 recording_path。用 --serial 指定设备、--record 指定新 MKV、--audio-source=playback、--time-limit 指定本轮秒数，保留画面和设备音轨。服务只见证实时写入；取得回执后再用同一资源调用 asr。未知状态先查原进程与原请求。'};
+  })};
+  const asr=names(audio).filter(resource=>recordings.includes(resource)||witnessed.includes(resource)
     || Object.hasOwn(scope.business?.scope?.audio_resources ?? {},resource));
   if (asr.length) operations.asr={audio_resources:asr};
   if (recordings.length) operations.capture_audio_original={audio_resources:recordings.map(resource=>({

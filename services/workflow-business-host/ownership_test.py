@@ -63,7 +63,8 @@ class ControlContract(unittest.TestCase):
         self.assertFalse(owners.active)
 
     def test_protected_result_revocation_after_backend_before_http_reply(self):
-        for operation in ('record_read','record_update','record_insert','company_snapshot','describe','asr','capture_audio_original',
+        for operation in ('record_read','record_update','record_insert','company_snapshot','describe','asr',
+                          'capture_audio_original','witness_audio_original',
                           'outbox_fields','outbox_deliver','outbox_read','external_record_read','action_reserve','action_reservation_read'):
             with self.subTest(operation=operation):
                 self.assert_revoked_reply(operation)
@@ -73,15 +74,26 @@ class ControlContract(unittest.TestCase):
         key, digest = b'fixture-key', b'c' * 64
         seal = b'seal-audio ' + digest + b'\n'
         self.assertIsNone(audio_proof_reply(seal, 'asr', owner, key))
-        proof = audio_proof_reply(seal, 'capture_audio_original', owner, key).split()[1]
+        self.assertIsNone(audio_proof_reply(seal, 'record_read', owner, key))
+        for operation in ('capture_audio_original', 'witness_audio_original'):
+            with self.subTest(operation=operation):
+                reply = audio_proof_reply(seal, operation, owner, key)
+                self.assertIsNotNone(reply)
+                proof = reply.split()[1]
+                self.assert_audio_verification(operation, owner, key, digest, proof)
+
+    def assert_audio_verification(self, operation, owner, key, digest, proof):
         verify = b'verify-audio ' + digest + b' ' + proof + b'\n'
+        self.assertEqual(audio_proof_reply(verify, operation, owner, key), b'yes\n')
         self.assertEqual(audio_proof_reply(verify, 'asr', owner, key), b'yes\n')
         self.assertIsNone(audio_proof_reply(verify, 'record_read', owner, key))
         self.assertIsNone(audio_proof_reply(verify[:-1], 'asr', owner, key))
         self.assertIsNone(audio_proof_reply(verify, 'asr', owner, b'other-key'))
         for field in owner:
             with self.subTest(field=field):
-                self.assertIsNone(audio_proof_reply(verify, 'asr', dict(owner, **{field:uid()}), key))
+                changed = dict(owner, **{field:uid()})
+                self.assertIsNone(audio_proof_reply(verify, operation, changed, key))
+                self.assertIsNone(audio_proof_reply(verify, 'asr', changed, key))
         self.assertIsNone(audio_proof_reply(verify.replace(digest,b'd'*64), 'asr', owner, key))
 
     def assert_revoked_reply(self, operation):

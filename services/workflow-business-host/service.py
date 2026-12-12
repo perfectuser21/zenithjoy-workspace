@@ -15,7 +15,7 @@ import threading
 from http.server import BaseHTTPRequestHandler
 from business_receipts import BusinessReceipts
 from ownership import Kernel, Ownership
-from audio_proof import audio_proof_reply
+from audio_proof import AUDIO_SEAL_OPERATIONS, audio_proof_reply
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -49,7 +49,8 @@ class Request(BaseHTTPRequestHandler):
             def authorized():
                 return self.owners.authorize(self.connection) == principal
             result = self.execute(principal,req,authorized)
-            if req['operation'] in ('record_read','record_update','record_insert','company_snapshot','describe','asr','capture_audio_original',
+            if req['operation'] in ('record_read','record_update','record_insert','company_snapshot','describe','asr',
+                                    *AUDIO_SEAL_OPERATIONS,
                                     'outbox_fields','outbox_deliver','outbox_read','external_record_read',
                                     'action_reserve','action_reservation_read') and not authorized():
                 raise PermissionError('RUN_NOT_OWNED')

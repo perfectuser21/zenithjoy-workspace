@@ -9,7 +9,7 @@ import { readExternalRecord } from './native-external-record.mjs';
 
 export async function runBusinessRequest(input, {
   readOnly=false, readScope, connect, live, capture, readRecord, updateRecord, insertRecord,
-  transcribeAudio, recordAudio, managedReceipts, invokeOutbox, openExternalRecords, invokeActionReservation,
+  transcribeAudio, recordAudio, witnessAudio, managedReceipts, invokeOutbox, openExternalRecords, invokeActionReservation,
 }) {
   exact(input,readOnly?['principal']:['principal','request']);
   const {principal,request}=input;
@@ -25,7 +25,8 @@ export async function runBusinessRequest(input, {
   const managedRecordInsert=!readOnly && request.operation==='record_insert';
   const managedCompanySnapshot=!readOnly && request.operation==='company_snapshot';
   const managedDescribe=!readOnly && request.operation==='describe';
-  const audioCapture=!readOnly && request.operation==='capture_audio_original';
+  const audioWitness=!readOnly && request.operation==='witness_audio_original';
+  const audioCapture=audioWitness || (!readOnly && request.operation==='capture_audio_original');
   const managedOutbox=!readOnly && outboxOperations.includes(request.operation);
   const managedActionReservation=!readOnly && actionReservationOperations.includes(request.operation);
   const managedAsr=!readOnly && request.operation==='asr';
@@ -59,6 +60,7 @@ export async function runBusinessRequest(input, {
       result=await invokeOutbox(scope,principal,request,{authorize});
       await authorize();
     } else if (managedAsr) result=await transcribeAudio(scope,principal,request.input,{authorize});
+    else if (audioWitness) result=await witnessAudio(scope,principal,request.input,{authorize});
     else if (audioCapture) result=await recordAudio(scope,principal,request.input,{authorize});
     else if (managedRecordInsert) result=await insertRecord(scope,principal,request.input,{authorizeInsert:authorize, ...(receipts && {managedReceipts:receipts})});
     else result=await updateRecord(scope,principal,request.input,{authorizeUpdate:authorize, ...(receipts && {managedReceipts:receipts})});
@@ -68,7 +70,7 @@ export async function runBusinessRequest(input, {
   if (managedRecordRead || managedCompanySnapshot || managedDescribe || managedExternalRecordRead) {
     await revalidate();
     let record;
-    if (managedDescribe) record=describeNativeBusiness(scope,request.input);
+    if (managedDescribe) record=describeNativeBusiness(scope,request.input,principal);
     else if (managedExternalRecordRead) record=await readExternalRecord(scope,principal,request.input,{connect,revalidate,openExternalRecords});
     else if (managedCompanySnapshot) record=await readNativeCompanySnapshot(scope,principal,request.input,connect);
     else record=await readRecord(scope,principal,request.input);
