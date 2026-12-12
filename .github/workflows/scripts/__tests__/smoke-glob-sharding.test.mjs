@@ -377,5 +377,5 @@ exec /usr/bin/seq "$@"
 
 test('Darwin gate executes preflight lifecycle regressions with its own PostgreSQL17 binary and no shared service start',()=>{
  const doc=parse(readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8')),job=doc.jobs['collection-phone-darwin-test'];assert.equal(job['runs-on'],'macos-latest');assert.equal(job['timeout-minutes'],10);
- const run=job.steps.filter(s=>s.run).map(s=>s.run).join('\n');assert.match(run,/brew install postgresql@17/);assert.match(run,/PREFLIGHT_TEST_PG_BIN/);assert.match(run,/services\/phone-adb-controller\/__tests__\/preflight-\*\.test\.mjs/);assert.doesNotMatch(run,/brew services start|pg_ctl.*start/);
+ const run=job.steps.filter(s=>s.run).map(s=>s.run).join('\n');assert.match(run,/brew install postgresql@17/);assert.match(run,/PREFLIGHT_TEST_PG_BIN/);for(const name of ['preflight-local-leaves.test.mjs','preflight-local-lock.test.mjs','preflight-local-step.test.mjs','preflight-native-domain.test.mjs','preflight-pg-dependencies.test.mjs'])assert.ok(run.includes('services/phone-adb-controller/__tests__/'+name),name+' must run on Darwin');assert.doesNotMatch(run,/brew services start|pg_ctl.*start/);
 });
