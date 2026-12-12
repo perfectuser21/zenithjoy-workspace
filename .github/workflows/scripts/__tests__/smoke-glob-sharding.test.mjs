@@ -390,7 +390,7 @@ test('通用 Brain smoke 独用 Node 22，SHA 和子进程失败仍阻断',t=>{
  const checkout=steps.find(s=>s.name==='Checkout pinned generic Brain worker for smoke');
  assert.equal(checkout.with.ref,'324480f3d0c714d73a3231e46854d68785772a7b');
  const root=mkdtempSync(join(tmpdir(),'brain-node22-contract-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
- const bin=join(root,'bin');mkdirSync(bin);const exe=join(bin,'node22');
+ const bin=join(root,'bin');mkdirSync(bin);const exe=join(bin,'node');
  writeFileSync(join(bin,'git'),'#!/bin/sh\nprintf "%s\\n" "${FAKE_BRAIN_SHA:-324480f3d0c714d73a3231e46854d68785772a7b}"\n',{mode:0o755});
  writeFileSync(exe,'#!/bin/sh\nif [ "$1" = -p ]; then echo "${FAKE_NODE_MAJOR:-22}"; exit 0; fi\nprintf "%s\\n" "$*" > "$TRACE"\nexit "${FAKE_NODE_EXIT:-0}"\n',{mode:0o755});
  const script=new URL('../smoke/agent-first-leadgen-smoke.sh',import.meta.url).pathname,trace=join(root,'trace');
