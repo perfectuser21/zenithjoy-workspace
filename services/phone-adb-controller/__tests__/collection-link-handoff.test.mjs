@@ -18,7 +18,7 @@ const binding=profile.skill_runtime.activities.collection;
 const methodBytes=source(binding.skill);
 const skill=methodBytes.toString();
 const collection=contract.activities.find(a=>a.key==='collection');
-const policy=collection.postconditions.find(p=>p.probe==='coll_video_binding_consistent').asserts;
+const policy=collection.postconditions.find(p=>p.asserts.startsWith('每条评论以原生 UID、')).asserts;
 
 test('正式采集绑定本轮已验收的资格移交，为当前视频保留原位置和摘要',()=>{
  assert.equal('sha256:'+digest(profileBytes),contract.runtime.profile_ref.digest);
@@ -49,8 +49,9 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(skill,/纯视觉回到该行时重新读取昵称、正文和 comment_author/);
  assert.match(skill,/评论面板、原生主页、重新打开的同一主页与返回同一评论四份原件/);
  assert.doesNotMatch(skill,/phone_open_pasted_profile/);
- assert.ok(collection.required_host_tools.includes('record_insert'));
- assert.ok(!collection.required_host_tools.includes('comment_commit'));
+ assert.equal(collection.required_host_tools,undefined);
+ assert.ok(contract.implementation.foundation_registration.record_stores.collection.operations.includes('insert'));
+ assert.match(JSON.stringify(collection.postconditions),/独立读回 PG/);
 });
 
 test('旧注册入口恢复时仍把已验收 Video 交给采集 Skill，拒绝注入伪造原件',async t=>{

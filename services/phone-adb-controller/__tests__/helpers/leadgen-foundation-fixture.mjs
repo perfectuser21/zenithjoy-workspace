@@ -1,6 +1,7 @@
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {parse} from 'yaml';import {projectAgentProfile} from '../../leadgen-foundation/profile-contract.mjs';
+import {projectAgentProfile} from '../../leadgen-foundation/profile-contract.mjs';
+import {legacyContractDocuments} from './legacy-contract-documents.mjs';
 import {installPreflightPg,preflightPgDeployment,preflightPgLockIdentity} from '../../preflight-pg-dependencies.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 export async function foundationFixture(workflow='101',{directory=os.tmpdir(),publishedSnapshot=false}={}){
@@ -43,7 +44,7 @@ export async function foundationFixture(workflow='101',{directory=os.tmpdir(),pu
  let published=snapshot;
  if(!publishedSnapshot){
   const keys=['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'];
-  const documents=Object.fromEntries(keys.map(k=>[k,parse(fs.readFileSync(new URL('../../../../product-map/contracts/'+k+'.yaml',import.meta.url),'utf8'))]));
+  const documents=legacyContractDocuments(keys);
   published=projectAgentProfile(snapshot,{documents,workflow:keys[Number(workflow)-101]});
  }
  const profile={cwd,runtimeRoot:path.join(root,'kernel'),leadgen:{workflow,contract_sha256:published.profile.leadgen.contract_sha256},files:{},skill_runtime:{codex:{command:node,command_sha256:hash(fs.readFileSync(node))},control_dir:'control',tools:'TOOLS.txt',host_tools:{kinds:['business']},activities:published.profile.skill_runtime.activities}};
