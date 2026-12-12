@@ -49,73 +49,9 @@ export interface JobDef {
 /**
  * 工作机（安卓真机）上真能跑的活。
  *
- * 目前只有智能获客一条线：采收与触达的脚本在工作机的 ~/bin-harvest 下。
- * 新媒体部的发布走 APK 那条链、视频剪辑在别的机器上，都不从这里派——
- * 等它们接进来再加，不提前画饼。
+ * 旧脚本任务已退役。新流程经通用 Workflow 入口执行，不在此目录冒充可派任务。
  */
-export const JOB_CATALOG: JobDef[] = [
-  {
-    id: 'harvest_keyword',
-    dept: '智能获客',
-    label: '按关键词采收线索',
-    summary: '在抖音里搜这个词，把搜到的视频下面的评论人收成线索，落进线索池。',
-    outbound: true,
-    estMinutes: 8,
-    fields: [
-      {
-        name: 'keyword',
-        label: '关键词',
-        type: 'text',
-        required: true,
-        placeholder: '如：AI人工智能训练师',
-        help: '就是你在抖音搜索框里会输入的那个词。',
-      },
-      {
-        name: 'max_videos',
-        label: '最多采几条视频',
-        type: 'number',
-        required: false,
-        defaultValue: 6,
-        help: '一条视频通常能出几个到几十个线索。采太多会让这台手机占用很久。',
-      },
-    ],
-  },
-  {
-    id: 'dm_one',
-    dept: '智能获客',
-    label: '给指定的人发一条私信',
-    summary: '用这台机器上的账号，给你指定的那个人发一条私信。',
-    outbound: true,
-    estMinutes: 3,
-    fields: [
-      {
-        name: 'target',
-        label: '发给谁',
-        type: 'text',
-        required: true,
-        placeholder: '抖音号，或对方主页链接',
-        help: '填抖音号最稳；主页链接也行（会自动解析）。',
-      },
-      {
-        name: 'message',
-        label: '发什么',
-        type: 'textarea',
-        required: true,
-        placeholder: '想说的话',
-        help: '用哪个号发由这台机器自己定（按它绑的账号路由），你不用选。',
-      },
-    ],
-  },
-  {
-    id: 'outreach_round',
-    dept: '智能获客',
-    label: '跑一轮触达',
-    summary: '从待触达名单里按顺序取人，挨个发私信，发到当日额度用完或没人可发为止。',
-    outbound: true,
-    estMinutes: 20,
-    fields: [],
-  },
-];
+export const JOB_CATALOG: JobDef[] = [];
 
 /** 这个部门有哪些活可派 */
 export function jobsOfDept(dept: Dept): JobDef[] {

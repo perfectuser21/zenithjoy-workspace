@@ -107,7 +107,7 @@ function makeEnv(dir, { apiBase, adb, phoneCtl, lockDir, registry, reporter, har
 const run = (env) => runBash(`"$BASH" "${CLAIMER}"`, env, { timeoutMs: 30_000 });
 const JOB = {
   id: 'job-1', title: '触达一单', dept: '智能获客', serial: 'SER1',
-  params: { action: 'open-search', profile: 'work', arg: 'AI训练师' }, row_version: 0,
+  params: { action: 'status', profile: 'work', arg: 'probe' }, row_version: 0,
 };
 
 test('没活时安静退出，不碰手机', async (t) => {
@@ -141,7 +141,7 @@ test('领到活 → 在真机上跑 → 回执 ok=true', async (t) => {
   const r = await run(makeEnv(dir, { apiBase: api.url, adb: makeFakeAdb(dir, { serials: ['SER1'] }), phoneCtl: ctl.path }));
   assert.equal(r.status, 0, r.stderr);
   const args = readFileSync(ctl.argsFile, 'utf8');
-  assert.match(args, /--profile work open-search AI训练师/);
+  assert.match(args, /--profile work status probe/);
   const fin = api.requests.find((q) => /\/jobs\/job-1\/finish$/.test(q.url));
   assert.ok(fin, '没回执');
   assert.equal(JSON.parse(fin.body).ok, true);
@@ -286,66 +286,6 @@ test('成功时照常 done，不误报失败', async (t) => {
 
 const withReg = (dir) => makeRegistry(dir, [['legacy', 'SER1']]);
 
-test('按关键词采收线索 → 调采收脚本，关键词按 URL 编码传下去', async (t) => {
-  const dir = makeTmp();
-  const api = await startFakeApi({
-    job: { ...JOB, title: '按关键词采收线索 · AI训练师', params: { job_type: 'harvest_keyword', keyword: 'AI训练师', max_videos: '6' } },
-  });
-  t.after(() => api.close());
-  const harvest = makeFakeScript(dir, 'harvest-keyword.sh');
-  const ctl = makeFakePhoneCtl(dir);
-  await run(makeEnv(dir, { apiBase: api.url, adb: makeFakeAdb(dir, { serials: ['SER1'] }), phoneCtl: ctl.path, registry: withReg(dir), harvest: harvest.path }));
-  const args = readFileSync(harvest.argsFile, 'utf8').trim();
-  const parts = args.split(/\s+/);
-  // harvest-keyword.sh PROFILE KEYWORD_URLENC MAX_VIDEOS RUN_TAG
-  assert.equal(parts[0], 'legacy', '没用 registry 查出来的 profile');
-  assert.match(parts[1], /^AI%E8%AE%AD%E7%BB%83%E5%B8%88$/, `关键词没做 URL 编码：${parts[1]}`);
-  assert.equal(parts[2], '6');
-  assert.ok(parts[3] && parts[3].length > 0, '缺 RUN_TAG');
-  assert.equal(existsSync(ctl.argsFile), false, '业务活不该走 adb 原语');
-});
-
-test('跑一轮触达 → 调触达脚本，不用任何参数', async (t) => {
-  const dir = makeTmp();
-  const api = await startFakeApi({ job: { ...JOB, title: '跑一轮触达', params: { job_type: 'outreach_round' } } });
-  t.after(() => api.close());
-  const outreach = makeFakeScript(dir, 'outreach-tick.sh');
-  await run(makeEnv(dir, { apiBase: api.url, adb: makeFakeAdb(dir, { serials: ['SER1'] }), phoneCtl: makeFakePhoneCtl(dir).path, registry: withReg(dir), outreach: outreach.path }));
-  assert.equal(existsSync(outreach.argsFile), true, '没调触达脚本');
-});
-
-test('发一条私信 → 发送方账号由本机路由表查出来，话术走 base64 不怕引号', async (t) => {
-  const dir = makeTmp();
-  const api = await startFakeApi({
-    job: { ...JOB, title: '给指定的人发一条私信 · someone', params: { job_type: 'dm_one', target: 'someone', message: '你好"世界" $HOME' } },
-  });
-  t.after(() => api.close());
-  const ctl = makeFakePhoneCtl(dir);
-  const accounts = makeAccountRoutes(dir);
-  await run(makeEnv(dir, { apiBase: api.url, adb: makeFakeAdb(dir, { serials: ['SER1'] }), phoneCtl: ctl.path, registry: withReg(dir), accounts }));
-  const args = readFileSync(ctl.argsFile, 'utf8').trim().split(/\s+/);
-  // --profile legacy private-message-send SENDER TARGET MSG_B64 TAG
-  assert.equal(args[0], '--profile');
-  assert.equal(args[1], 'legacy');
-  assert.equal(args[2], 'private-message-send');
-  assert.equal(args[3], 'langzi63485', '发送方没从账号路由表查出来');
-  assert.equal(args[4], 'someone');
-  assert.equal(Buffer.from(args[5], 'base64').toString(), '你好"世界" $HOME', '话术没按 base64 传');
-});
-
-test('私信但本机查不到发送方账号 → 判失败并说明白，不瞎发', async (t) => {
-  const dir = makeTmp();
-  const api = await startFakeApi({ job: { ...JOB, params: { job_type: 'dm_one', target: 'x', message: 'hi' } } });
-  t.after(() => api.close());
-  const ctl = makeFakePhoneCtl(dir);
-  await run(makeEnv(dir, { apiBase: api.url, adb: makeFakeAdb(dir, { serials: ['SER1'] }), phoneCtl: ctl.path, registry: withReg(dir) }));
-  const fin = api.requests.find((q) => /\/finish$/.test(q.url));
-  const body = JSON.parse(fin.body);
-  assert.equal(body.ok, false);
-  assert.match(body.error_code, /NO_SENDER/);
-  assert.equal(existsSync(ctl.argsFile), false, '没有发送方却还是动了手机');
-});
-
 test('不认识的 job_type → 判失败并回执，不静默当成功', async (t) => {
   const dir = makeTmp();
   const api = await startFakeApi({ job: { ...JOB, params: { job_type: 'no_such_job' } } });
@@ -358,24 +298,13 @@ test('不认识的 job_type → 判失败并回执，不静默当成功', async 
   assert.match(body.error_code, /UNKNOWN_JOB_TYPE/);
 });
 
-test('业务脚本缺失时判失败并指名缺哪个，不当成功混过去', async (t) => {
-  const dir = makeTmp();
-  const api = await startFakeApi({ job: { ...JOB, params: { job_type: 'harvest_keyword', keyword: 'x', max_videos: '2' } } });
-  t.after(() => api.close());
-  await run(makeEnv(dir, { apiBase: api.url, adb: makeFakeAdb(dir, { serials: ['SER1'] }), phoneCtl: makeFakePhoneCtl(dir).path, registry: withReg(dir) }));
-  const fin = api.requests.find((q) => /\/finish$/.test(q.url));
-  const body = JSON.parse(fin.body);
-  assert.equal(body.ok, false);
-  assert.match(body.error_code, /NO_SCRIPT/);
-});
-
 test('老的 adb 原语单仍然能跑（不破坏已在跑的东西）', async (t) => {
   const dir = makeTmp();
   const api = await startFakeApi({ job: JOB }); // JOB 用的是 params.action
   t.after(() => api.close());
   const ctl = makeFakePhoneCtl(dir);
   await run(makeEnv(dir, { apiBase: api.url, adb: makeFakeAdb(dir, { serials: ['SER1'] }), phoneCtl: ctl.path, registry: withReg(dir) }));
-  assert.match(readFileSync(ctl.argsFile, 'utf8'), /open-search/);
+  assert.match(readFileSync(ctl.argsFile, 'utf8'), /status/);
 });
 
 test('每分钟巡检只回收在线手机stale锁，v2表头调序和失败不影响领单', async (t) => {
@@ -415,4 +344,22 @@ test('中台连不上：记「认领无响应」，不刷新心跳；连跑两�
   const log = existsSync(env.ZJ_CLAIMER_LOG) ? readFileSync(env.ZJ_CLAIMER_LOG, 'utf8') : '';
   assert.equal((log.match(/认领无响应/g) || []).length, 1, log);
   assert.equal(existsSync(join(dir, '.config', 'zenithjoy', 'devicejobclaimer.heartbeat')), false);
+});
+
+test('旧预制业务任务必须明确退役且不能调用手机或脚本', async (t) => {
+  for (const type of ['harvest_keyword', 'outreach_round', 'dm_one']) {
+    const dir = makeTmp();
+    const api = await startFakeApi({ job: { ...JOB, params: { job_type: type, keyword: 'x', target: 'x', message: 'x' } } });
+    t.after(() => api.close());
+    const ctl = makeFakePhoneCtl(dir), harvest = makeFakeScript(dir, 'harvest-keyword.sh'), outreach = makeFakeScript(dir, 'outreach-tick.sh');
+    const accounts = makeAccountRoutes(dir);
+    const result = await run(makeEnv(dir, { apiBase: api.url, adb: makeFakeAdb(dir, { serials: ['SER1'] }), phoneCtl: ctl.path, registry: withReg(dir), harvest: harvest.path, outreach: outreach.path, accounts }));
+    assert.equal(result.status, 0, result.stderr);
+    const finish = JSON.parse(api.requests.find(q => /\/finish$/.test(q.url)).body);
+    assert.equal(finish.ok, false, type);
+    assert.equal(finish.error_code, 'LEGACY_JOB_RETIRED', type);
+    assert.equal(existsSync(ctl.argsFile), false, type);
+    assert.equal(existsSync(harvest.argsFile), false, type);
+    assert.equal(existsSync(outreach.argsFile), false, type);
+  }
 });
