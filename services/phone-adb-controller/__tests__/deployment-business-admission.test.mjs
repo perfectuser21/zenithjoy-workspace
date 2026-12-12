@@ -195,25 +195,26 @@ test('公开原生方法按本单现场预检、收尾并独立读回',async()=>
  ])assert.throws(()=>skillAcceptanceDefinition(key,p=>p===path?Buffer.from(read(p).toString().replace(from,to)):read(p)),/未知|规范段落/);
 });
 
-test('受管录音及转写正文进入验收，拒绝重复、空子节或错误层级',async()=>{
+test('原始影音证据与转写回执进入验收，拒绝重复、空子节或错误层级',async()=>{
  const {readFileSync}=await import('node:fs');const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
  const key='douyin_video_processing',path='services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md';
  const read=name=>readFileSync(new URL('../../../'+name,import.meta.url));
  const skill=read(path).toString();
  const controls=definition=>definition.checks.filter(c=>c.section===key+'.qualification/通用底座 1.0 直连设备');
  const captured=controls(skillAcceptanceDefinition(key,read));
- assert.ok(captured.some(c=>c.text.includes('"operation":"capture_audio_original"')));
- assert.ok(captured.some(c=>c.text.includes('"operation":"asr"')));
- const recovery=captured.find(c=>c.text.includes('连接或请求结果未知'));
- assert.ok(recovery?.text.includes('保留同一请求身份'));
- // 验证规范子节的约束，同时以当前固定 Skill 的录制恢复原文作为正文。
- const heading='### 录制连接恢复';
- const nested=skill.replace(recovery.text,heading+'\n\n'+recovery.text);
+ const body=captured.map(c=>c.text).join('\n');
+ assert.doesNotMatch(body,/"operation"\s*:\s*"(?:capture_audio_original|asr)"/);
+ const evidence=captured.find(c=>['recording_path','audio_path','duration_seconds'].every(field=>c.text.includes(field)));
+ assert.ok(evidence,'原录像、音频与时长须进入同一证据清单');
+ assert.ok(captured.some(c=>['task_id','run_id','audio_sha256'].every(field=>c.text.includes(field))),'转写回执须关联本单、本轮和原音频');
+ assert.match(body,/\btranscript\b/);
+ const heading='### 影音证据';
+ const nested=skill.replace(evidence.text,heading+'\n\n'+evidence.text);
  assert.notEqual(nested,skill);
  const check=body=>skillAcceptanceDefinition(key,name=>name===path?Buffer.from(body):read(name));
  assert.ok(controls(check(nested)).some(c=>c.text===heading));
  for(const malformed of [
-  nested.replace(heading,'#### 录制连接恢复'),
+  nested.replace(heading,'#### 影音证据'),
   nested.replace(heading,heading+'\n\n'+heading),
   nested.replace(heading,heading+'\n\n### 新子节'),
   nested.replace(heading,'### '),
