@@ -49,6 +49,15 @@ agent_suite:
   note: "Agent 服务单元测试（handlers/publishers/load-config），services/agent npm test"
 
 tests:
+  - id: retired-104-host
+    path: services/phone-adb-controller/__tests__/retired-104-host.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "旧 104 专属提供器不可重新进入目录"
+
   - id: verify-step-explicit-checks
     path: services/phone-adb-controller/__tests__/verify-step-explicit-checks.test.mjs
     type: integration
@@ -10941,18 +10950,20 @@ tests:
     path: services/phone-adb-controller/__tests__/native-103-producers.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；隔离来源、授权、真实PG与本机收尾测试；不代表真实手机或生产业务已通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-103-public-executor
     path: services/phone-adb-controller/__tests__/native-103-public-executor.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；隔离来源、授权、真实PG与本机收尾测试；不代表真实手机或生产业务已通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-103-public
     path: services/phone-adb-controller/__tests__/native-103-public.test.mjs
     type: integration
@@ -10966,10 +10977,11 @@ tests:
     path: services/phone-adb-controller/__tests__/native-103-transaction.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；隔离来源、授权、真实PG与本机收尾测试；不代表真实手机或生产业务已通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-activity-authority
     path: services/phone-adb-controller/__tests__/native-activity-authority.test.mjs
     type: integration
@@ -11051,26 +11063,29 @@ tests:
     path: services/phone-adb-controller/__tests__/native-phone-foreground.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-integration
     path: services/phone-adb-controller/__tests__/native-phone-integration.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-link-macros
     path: services/phone-adb-controller/__tests__/native-phone-link-macros.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-link-resolver
     path: services/phone-adb-controller/__tests__/native-phone-link-resolver.test.mjs
     type: integration
@@ -11083,10 +11098,11 @@ tests:
     path: services/phone-adb-controller/__tests__/native-phone-local-producer.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-preflight-adapter
     path: services/phone-adb-controller/__tests__/native-phone-preflight-adapter.test.mjs
     type: integration
@@ -11100,10 +11116,11 @@ tests:
     path: services/phone-adb-controller/__tests__/native-phone-public-executor.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-runtime
     path: services/phone-adb-controller/__tests__/native-phone-runtime.test.mjs
     type: integration
@@ -11117,10 +11134,11 @@ tests:
     path: services/phone-adb-controller/__tests__/native-phone-queue.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-screenshot-wire
     path: services/phone-adb-controller/__tests__/native-phone-screenshot-wire.test.mjs
     type: integration
@@ -11159,34 +11177,38 @@ tests:
     path: services/phone-adb-controller/__tests__/native-phone-ui.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-vision
     path: services/phone-adb-controller/__tests__/native-phone-vision.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-runner-phone-commander
     path: services/phone-adb-controller/__tests__/runner-phone-commander.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-queue-idle-error
     path: services/phone-adb-controller/__tests__/native-phone-queue-idle-error.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；真实本人PG idle error归属与关闭未知反例，非生产业务验收"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: phone-native-phone-vision-late-terminal
     path: services/phone-adb-controller/__tests__/native-phone-vision-late-terminal.test.mjs
     type: integration
@@ -11718,10 +11740,11 @@ tests:
     path: services/phone-adb-controller/__tests__/official-recording-producer.test.mjs
     type: unit
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "真实capture进程登记与独立媒体停止证据；只覆盖本登记域"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: leadgen-official-child-capture-chain
     path: services/phone-adb-controller/__tests__/official-child-capture.integration.test.mjs
     type: unit
@@ -11734,10 +11757,11 @@ tests:
     path: services/phone-adb-controller/__tests__/official-cli-quarantine.test.mjs
     type: unit
     ci: L3
-    status: active
+    status: deprecated
     product: AI员工
     note: "Code-only原owner/inode能力仅写本地保护标记，不签原native停止"
 
+    retirement: "旧专用执行实现已删除；不声称新路径验收等价。"
   - id: leadgen-deployment-skill-package-closure
     path: services/phone-adb-controller/__tests__/deployment-skill-package-closure.test.mjs
     type: integration
