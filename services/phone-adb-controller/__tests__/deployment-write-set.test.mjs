@@ -33,6 +33,13 @@ test('frozen deployment write set includes every physical alias and all metadata
  assert.ok(!result.mmv.some(e=>e.path.includes('credentials')||e.path.includes('node_modules')));
 });
 
+test('旧设备计划全部退役后写集接受空计划，但不放松其他数组校验',()=>{
+ const source=readFileSync(service+'/deploy.sh','utf8');
+ assert.deepEqual(parseDeployArrays(source).DEVICE_PLAN_FILES,[]);
+ assert.throws(()=>parseDeployArrays(source.replace(/MMV_TOPLEVEL_FILES=\([^)]*\)/,'MMV_TOPLEVEL_FILES=()')),/MMV_TOPLEVEL_FILES/);
+ assert.throws(()=>parseDeployArrays(source.replace(/DEVICE_PLAN_FILES=\([^)]*\)/,'DEVICE_PLAN_FILES=($(touch unsafe))')),/literal/);
+});
+
 test('write set parser refuses missing arrays or executable shell fragments',()=>{
  const text=readFileSync(service+'/deploy.sh','utf8');
  assert.throws(()=>parseDeployArrays(text.replace('MMV_TOPLEVEL_FILES=(', 'OTHER_FILES=(')),/MMV_TOPLEVEL_FILES/);

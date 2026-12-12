@@ -41,12 +41,12 @@ test('首个未知原生退出后拒绝后续叶子且保留失败关闭',{skip:
  assert.equal(s.requests_returned,false);
 });
 
-test('仅原生已关闭的UI dump code137允许下一次受控读取，其他shell137仍拒绝',{skip:process.platform!=='darwin'},async t=>{
+test('UI dump code137保持未知并拒绝后续读取',{skip:process.platform!=='darwin'},async t=>{
  const f=await fixture(t),dump=['uiautomator','dump','--compressed','/sdcard/douyin-leadgen-ui-jinoshengyuan-work.xml'];
  const first=await f.call(dump);assert.equal(first.code,137);
- const next=await f.call('ok');assert.equal(next.code,0,'已关闭的特定dump叶不得污染后续受管读取');
- const s=await f.p.seal();assert.equal(s.leaves[0].request_returned,true);assert.equal(s.leaves[0].boundary,'darwin-sandbox-deny-process-fork-v1');assert.ok(Number.isInteger(s.leaves[0].pid)&&s.leaves[0].pid>1);assert.ok(s.leaves[0].ended_at<=s.leaves[1].started_at);
- assert.equal(s.complete,false,'dump失败不能伪装为业务成功');assert.equal(s.requests_returned,true);
+ const next=await f.call('ok');assert.notEqual(next.code,0,'未知终态不得放行后续读取');
+ const s=await f.p.seal();assert.equal(s.leaves.length,1,'未知后不得启动下一叶子');assert.equal(s.leaves[0].request_returned,false);
+ assert.equal(s.complete,false);assert.equal(s.requests_returned,false);
 });
 
 for(const mode of ['unclosed','oversize','unknown-nonce'])test('真实socket '+mode+'污染不能签归还',{skip:process.platform!=='darwin'},async t=>{

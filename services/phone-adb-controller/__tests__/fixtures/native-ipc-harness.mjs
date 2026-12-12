@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {Worker} from 'node:worker_threads';
-import {execInput} from '../../leadgen-client.mjs';
+import {execInput} from '../../runtime-process.mjs';
 import {startCollectionLeafProducer} from '../../collection-leaf-producer.mjs';
 import {phoneLockFixtureEnv} from '../helpers/phone-lock-fixture.mjs';
 import {receiptPath} from '../../native-operation-receipt.mjs';

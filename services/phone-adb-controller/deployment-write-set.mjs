@@ -16,6 +16,7 @@ export function parseDeployArrays(text){
   if(name===M4_BILIBILI&&!matches.length){result[name]=[];continue;}
   need(matches.length===1,'缺少/重复 '+name);
   const value=matches[0][1].split('\n').map(l=>l.replace(/#.*/, '')).join(' ').trim();
+  if(name==='DEVICE_PLAN_FILES' && value===''){result[name]=[];continue;}
   need(/^[A-Za-z0-9_./=\s-]+$/.test(value),'数组必须为literal '+name);
   result[name]=value.split(/\s+/);need(result[name].length>0,'空数组 '+name);
   if(name===M4_BILIBILI)need(result[name].join(' ')==='bilibili-verify-worker.mjs bilibili-verify-native.mjs standalone-bilibili-verify.mjs','非法只读B站M4包');

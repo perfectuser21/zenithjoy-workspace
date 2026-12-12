@@ -172,7 +172,8 @@ tests:
     path: services/phone-adb-controller/__tests__/maintenance-reopen-proof.test.py
     type: unit
     ci: L1
-    status: active
+    status: deprecated
+    retirement: "旧单次 101 恢复 host/gate/proof 及入口删除；通用设备锁与安装窗口保留，旧迁移专有安全语义不假定等价。"
     product: AI员工
     note: 旧101f六份原生回执、重启后终止与只读安全桌面证据。
 
@@ -196,7 +197,8 @@ tests:
     path: services/phone-adb-controller/__tests__/maintenance-reopen-gate.test.py
     type: unit
     ci: L1
-    status: active
+    status: deprecated
+    retirement: "旧单次 101 恢复 host/gate/proof 及入口删除；通用设备锁与安装窗口保留，旧迁移专有安全语义不假定等价。"
     product: AI员工
     note: Brain 当前 release、observation 与本机候选全文件哈希一致。
 
@@ -204,7 +206,8 @@ tests:
     path: services/phone-adb-controller/__tests__/maintenance-reopen-host.test.py
     type: integration
     ci: L1
-    status: active
+    status: deprecated
+    retirement: "旧单次 101 恢复 host/gate/proof 及入口删除；通用设备锁与安装窗口保留，旧迁移专有安全语义不假定等价。"
     product: AI员工
     note: 统一准入严格先证据后精确解锁，任一证据失败不解锁。
 
@@ -212,7 +215,8 @@ tests:
     path: services/phone-adb-controller/__tests__/maintenance-reopen-integration.test.py
     type: integration
     ci: L1
-    status: active
+    status: deprecated
+    retirement: "旧单次 101 恢复 host/gate/proof 及入口删除；通用设备锁与安装窗口保留，旧迁移专有安全语义不假定等价。"
     product: AI员工
     note: 完整隔离文件系统演练保留旧 frozen、其他两 review 和生产 manifest。
 
@@ -220,7 +224,8 @@ tests:
     path: services/phone-adb-controller/__tests__/maintenance-reopen-workflow.test.mjs
     type: integration
     ci: L1
-    status: active
+    status: deprecated
+    retirement: "旧单次 101 恢复 host/gate/proof 及入口删除；通用设备锁与安装窗口保留，旧迁移专有安全语义不假定等价。"
     product: AI员工
     note: 正式入口仅人工两阶段，Pilot 固定 SHA，旧候选不解封。
 

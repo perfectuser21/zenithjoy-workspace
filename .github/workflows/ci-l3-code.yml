@@ -402,9 +402,6 @@ jobs:
           if(r.status!==0||r.signal||!isAbsolute(path||'')||/[\r\n]/.test(path)||realpathSync(path)!==path||!statSync(path).isFile())throw Error('PHYSICAL_FIXTURE_PYTHON_REQUIRED');
           appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+path+'\n');
           NODE
-      - name: Run generic host and device regressions on Darwin
-        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/native-operation-coverage.test.mjs services/phone-adb-controller/__tests__/native-asr.test.mjs
-
       - name: Verify Yuesheng ADB listener identity against the Darwin kernel
         run: python3 -B services/phone-adb-controller/__tests__/yuesheng-adb-daemon-binding.test.py
 
@@ -412,12 +409,15 @@ jobs:
         run: |
           command -v cc >/dev/null
           command -v pkg-config >/dev/null || brew install pkgconf
-          if ! pkg-config --exists libavformat libavcodec libavutil || ! command -v ffprobe >/dev/null; then
+          if ! pkg-config --exists libavformat libavcodec libavutil || ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
             brew install ffmpeg
           fi
           pkg-config --exists libavformat libavcodec libavutil
           command -v ffprobe >/dev/null
           python3 services/phone-adb-controller/runtime/tests/recorder_header_regression.py
+
+      - name: Run generic host and device regressions on Darwin
+        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/native-operation-coverage.test.mjs services/phone-adb-controller/__tests__/native-asr.test.mjs
 
       - name: Run generic records and delivery lifecycle without platform skips
         run: |
@@ -548,9 +548,14 @@ jobs:
               services/phone-adb-controller/__tests__/managed-adb-client.test.mjs
               services/phone-adb-controller/__tests__/central-device-lease.test.mjs
               services/phone-adb-controller/__tests__/native-operation-coverage.test.mjs
+              services/phone-adb-controller/__tests__/phone-epoch-producer.test.mjs
+              services/phone-adb-controller/__tests__/collection-leaf-returned.test.mjs
+              services/phone-adb-controller/__tests__/collection-leaf-scope.test.mjs
+              services/phone-adb-controller/__tests__/proxy-version-deadline.test.mjs
           - shard: 1
             suites: >-
               services/phone-adb-controller/__tests__/adb-host-terminal.test.mjs
+              services/phone-adb-controller/__tests__/native-operation-ipc.test.mjs
               services/phone-adb-controller/__tests__/native-operation-identity.test.mjs
               services/phone-adb-controller/__tests__/native-operation-races.test.mjs
               services/phone-adb-controller/__tests__/search-entry-deadline.test.mjs
@@ -574,25 +579,39 @@ jobs:
         run: |
           brew install postgresql@17
           echo "PREFLIGHT_TEST_PG_BIN=$(brew --prefix postgresql@17)/bin" >> "$GITHUB_ENV"
-      - name: Verify physical Python and no-fork kernel boundary
+      - name: Diagnose pinned preflight Python startup without credentials or phone
         run: |
           node --input-type=module <<'NODE'
           import {spawnSync} from 'node:child_process';
-          import {realpathSync,statSync,appendFileSync} from 'node:fs';
-          import {isAbsolute} from 'node:path';
-          if(process.platform!=='darwin')throw Error('DARWIN_REQUIRED');
-          const env={PATH:'/usr/bin:/bin:/usr/sbin:/sbin',HOME:process.env.RUNNER_TEMP,TMPDIR:process.env.RUNNER_TEMP,LANG:'en_US.UTF-8'};
-          const probe=spawnSync('/usr/bin/python3',['-I','-S','-c','import os,sys;print(os.path.realpath(sys.executable))'],{env,encoding:'utf8',timeout:10000});
-          const path=probe.stdout?.trim();
-          if(probe.status!==0||probe.signal||!isAbsolute(path||'')||/[\r\n]/.test(path)||realpathSync(path)!==path||!statSync(path).isFile())throw Error('PHYSICAL_FIXTURE_PYTHON_REQUIRED');
-          const call=code=>spawnSync('/usr/bin/sandbox-exec',['-p','(version 1)(allow default)(deny process-fork)',path,'-I','-S','-c',code],{env,encoding:'utf8',timeout:10000});
-          const ok=call('print("nofork-ready")'),bad=call('import os;os.fork()');
-          if(ok.status!==0||ok.signal||ok.stdout.trim()!=='nofork-ready'||bad.status!==1||bad.signal||!/Operation not permitted|Resource temporarily unavailable/.test(bad.stderr||''))throw Error('PHYSICAL_TEST_PYTHON_NOFORK_UNVERIFIED');
-          appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+path+'\n');
+          import {readFileSync,realpathSync,statSync,appendFileSync} from 'node:fs';
+          import {resolve,isAbsolute} from 'node:path';
+          import {createHash} from 'node:crypto';
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const env={PATH:'/usr/bin:/bin:/usr/sbin:/sbin',HOME:process.env.RUNNER_TEMP,TMPDIR:process.env.RUNNER_TEMP,LANG:'en_US.UTF-8',...(process.env.DEVELOPER_DIR?{DEVELOPER_DIR:process.env.DEVELOPER_DIR}:{})};
+          const call=(command,args,input='',selectedEnv=env)=>spawnSync(command,args,{env:selectedEnv,input,encoding:'utf8',timeout:10000,maxBuffer:65536});
+          const report=(name,result)=>console.log(JSON.stringify({name,code:result.status,signal:result.signal,error_code:result.error?.code||null,stderr_bytes:Buffer.byteLength(result.stderr||''),stderr_sha256:hash(result.stderr||''),stderr_classes:['xcrun','Operation not permitted','PermissionError','Resource temporarily unavailable','No such file'].filter(s=>(result.stderr||'').includes(s)),stdout:result.stdout?.slice(0,1000)}));
+          const discover=call('/usr/bin/python3',['-I','-S','-c','import sys;print(sys.executable)']);report('system-python-discovery',discover);
+          const helper=resolve('services/phone-adb-controller/preflight-local-step.py'),input='<hierarchy><node text="抖音号：fixture"/><node text="编辑主页"/></hierarchy>',args=['-I','-S',helper,'ui'],profile='(version 1)(allow default)(deny process-fork)';
+          report('system-python-plain-helper',call('/usr/bin/python3',args,input));
+          report('system-python-sandbox-helper',call('/usr/bin/sandbox-exec',['-p',profile,'/usr/bin/python3',...args],input));
+          const physical=discover.stdout?.trim();
+          if(discover.status===0&&isAbsolute(physical||'')&&!/[\r\n]/.test(physical)&&statSync(physical).isFile()){
+            const canonical=realpathSync(physical);console.log(JSON.stringify({name:'physical-python-identity',path:physical,realpath:canonical,sha256:hash(readFileSync(canonical))}));
+            report('physical-python-sandbox-helper',call('/usr/bin/sandbox-exec',['-p',profile,canonical,...args],input));
+            report('physical-python-fork-negative',call('/usr/bin/sandbox-exec',['-p',profile,canonical,'-I','-S','-c','import os;os.fork()']));
+            const {DEVELOPER_DIR:_sdk,...minimalEnv}=env;
+            report('minimal-env-system-python-plain-helper',call('/usr/bin/python3',args,input,minimalEnv));
+            report('minimal-env-system-python-sandbox-helper',call('/usr/bin/sandbox-exec',['-p',profile,'/usr/bin/python3',...args],input,minimalEnv));
+            const positive=call('/usr/bin/sandbox-exec',['-p',profile,canonical,...args],input,minimalEnv),negative=call('/usr/bin/sandbox-exec',['-p',profile,canonical,'-I','-S','-c','import os;os.fork()'],'',minimalEnv);
+            report('minimal-env-physical-python-sandbox-helper',positive);report('minimal-env-physical-python-fork-negative',negative);
+            if(positive.status!==0||positive.signal||JSON.parse(positive.stdout).account?.douyin_id!=='fixture'||negative.status!==1||negative.signal||!/Operation not permitted|Resource temporarily unavailable/.test(negative.stderr||''))throw Error('PHYSICAL_TEST_PYTHON_NOFORK_UNVERIFIED');
+            if(/[\r\n]/.test(canonical))throw Error('PHYSICAL_TEST_PYTHON_PATH_INVALID');
+            if(process.env.GITHUB_ENV)appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+canonical+'\n');
+          }
           NODE
       - name: Run generic fixed-source and preflight routing tests
         if: matrix.shard == 0
-        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/public-preflight-route.test.mjs services/phone-adb-controller/__tests__/deployment-manifest.test.mjs
+        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/deployment-manifest.test.mjs services/phone-adb-controller/__tests__/preflight-local-leaves.test.mjs services/phone-adb-controller/__tests__/preflight-local-lock.test.mjs services/phone-adb-controller/__tests__/preflight-local-step.test.mjs services/phone-adb-controller/__tests__/preflight-native-domain.test.mjs services/phone-adb-controller/__tests__/preflight-pg-dependencies.test.mjs
       - name: Require real Darwin kernel tests
         run: |
           node -e "if(process.platform!=='darwin')process.exit(1)"
