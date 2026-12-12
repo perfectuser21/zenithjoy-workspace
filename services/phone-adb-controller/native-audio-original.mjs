@@ -146,7 +146,8 @@ async function acceptRecording(scope,principal,input,observed,{
     Object.assign(ready,{task_id:principal.task_id,run_id:principal.run_id,serial:identity.serial,
       client:route.command,client_sha256:route.sha256,env:{ADB,ADB_SERVER_SOCKET,SCRCPY_SERVER_PATH,DYLD_LIBRARY_PATH}});
   }
-  durableFile(join(dir,'started'),Buffer.from(JSON.stringify(ready)));
+  const onReady=()=>durableFile(join(dir,'started'),Buffer.from(JSON.stringify(ready)));
+  if (!observed) onReady();
   const media=join(dir,'recording.mkv'), audio=join(dir,'audio.wav');
   const controller=new AbortController();
   let timer,pending,finished=false;
@@ -160,7 +161,7 @@ async function acceptRecording(scope,principal,input,observed,{
   try {
     const request={route,media,seconds,deadline,signal:controller.signal};
     if (observed) {
-      observation=await witness({...request,startedMs:started_ms});
+      observation=await witness({...request,startedMs:started_ms,onReady});
       need(observation?.sha256===digest(readLocalFile(media,maxVideo)),'ASR_WITNESS_MISMATCH');
     } else await record(request);
   }

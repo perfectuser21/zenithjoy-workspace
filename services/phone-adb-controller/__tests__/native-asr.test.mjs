@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash, createHmac, randomUUID} from 'node:crypto';
-import {mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {execFileSync, spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -307,7 +307,11 @@ test('现场录制由 Agent 启动，独立核对原件后仅向原运行交付�
     authorize:async()=>{},readLease:async()=>({generation:1}),checkDevice:async()=>{},
     sealProof:async value=>proof(value),verifyProof:async(value,tag)=>assert.equal(tag,proof(value)),
     recordingSource:()=>({}),record:async()=>assert.fail('服务不可代启录制器'),
-    witness:async({media})=>{
+    witness:async({media,onReady})=>{
+      const marker=join(media,'..','started');
+      assert.equal(existsSync(marker),false,'不得提前通知 Agent');
+      onReady();
+      assert.equal(JSON.parse(readFileSync(marker)).run_id,principal.run_id);
       witnessed++;
       execFileSync(process.env.DOUYIN_FFMPEG_BIN||'ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=64x64:r=12',
         '-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','2','-c:v','libx264','-c:a','libopus',media]);
@@ -353,6 +357,6 @@ test('现场录制原件与独立观察摘要不符时禁止出具凭据',async 
     authorize:async()=>{},readLease:async()=>({generation:1}),checkDevice:async()=>{},recordingSource:()=>({}),
     sealProof:async()=>assert.fail('不得签章'),verifyProof:async()=>{},
     extract:async()=>assert.fail('不得读取未核实的媒体'),
-    witness:async({media})=>{writeFileSync(media,'modified',{mode:0o600});return {sha256:hash('original')};}
+    witness:async({media,onReady})=>{onReady();writeFileSync(media,'modified',{mode:0o600});return {sha256:hash('original')};}
   }),/ASR_WITNESS_MISMATCH/);
 });

@@ -2,7 +2,7 @@ import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync, symlinkSync, linkSync, openSync, closeSync, copyFileSync, existsSync} from 'node:fs';
+import {chmodSync,statSync,mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync, symlinkSync, linkSync, openSync, closeSync, copyFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -16,6 +16,7 @@ before(()=>{
   const command=join(root,'writer');
   if (!mac.skip) execFileSync('/usr/bin/clang',['-x','c','-','-o',command],{input:`
     #include <unistd.h>
+    #include <sys/stat.h>
     #include <fcntl.h>
     #include <stdlib.h>
     int main(void) {
@@ -31,6 +32,7 @@ before(()=>{
       if(getenv("TAIL")) {
         sleep(1);
         if(getenv("REWRITE")) {
+          chmod(getenv("FILE"),0600);
           int second=open(getenv("FILE"),O_WRONLY);
           write(second,"x",1);
           close(second);
@@ -50,7 +52,7 @@ function setup(){
 }
 function writer(t,opts,{env={},args=[],serial='device',command=route.command,record=opts.media}={}){
   const child=spawn(command,['--record',record,'--audio-source=playback','--serial='+serial,'--no-window',
-    '--time-limit=2','--max-fps=15',...args],{env:{...route.env,FILE:opts.media,...env},argv0:route.command});
+    '--time-limit='+opts.seconds,'--max-fps=15',...args],{env:{...route.env,FILE:opts.media,...env},argv0:route.command});
   t.after(()=>{if(child.exitCode===null && !child.signalCode) child.kill();});
   return child;
 }
@@ -121,7 +123,7 @@ for(const mode of ['双写','硬链接','替换']){
     const pending=witnessRecording(opts);
     writer(t,opts);
     const rejected=assert.rejects(pending,/WRITER|FILE/);
-    await wait(650);
+    await wait(mode==='双写'?40:650);
     if(mode==='双写'){
       const fd=openSync(opts.media,'a');
       t.after(()=>closeSync(fd));
@@ -166,3 +168,58 @@ for(const [name,env,reason] of [
     await assert.rejects(pending,reason);
   });
 }
+
+test('只读原件阻止采样间短暂改写，原写入者继续正常写入',mac,async t=>{
+  const opts=setup();
+  const pending=witnessRecording(opts);
+  writer(t,opts);
+  await wait(950);
+  const mode=statSync(opts.media).mode&0o777;
+  const result=await pending;
+  assert.equal(mode,0o400);
+  assert.throws(()=>writeFileSync(opts.media,'x',{flag:'r+'}),{code:'EACCES'});
+  assert.equal(result.bytes,240);
+});
+
+test('采样间短暂恢复写权限、写入并改回只读仍被拒绝',mac,async t=>{
+  const opts=setup();
+  const pending=witnessRecording(opts);
+  writer(t,opts);
+  const rejected=assert.rejects(pending,/FILE/);
+  await wait(1000);
+  chmodSync(opts.media,0o600);
+  writeFileSync(opts.media,'x',{flag:'r+'});
+  chmodSync(opts.media,0o400);
+  await rejected;
+});
+
+test('实际观察时间不足，等待与关文件清理不能补齐',mac,async t=>{
+  const opts={...setup(),seconds:5,startedMs:Date.now()-10000};
+  const pending=witnessRecording(opts);
+  writer(t,opts,{env:{TAIL:'1'}});
+  await assert.rejects(pending,/DURATION/);
+});
+
+test('观察器就绪仅回调一次，已存在的原件不触发回调',mac,async t=>{
+  const opts=setup();
+  let count=0;
+  const onReady=async()=>{
+    count++;
+    assert.equal(existsSync(opts.media),false);
+    writer(t,opts);
+  };
+  await witnessRecording({...opts,onReady});
+  await assert.rejects(witnessRecording({...opts,onReady}),/EXISTS/);
+  assert.equal(count,1);
+});
+
+test('二进制校验失败不通知，异步就绪回调失败立即关闭观察器',mac,async()=>{
+  const opts=setup();
+  let count=0;
+  const onReady=async()=>{count++;throw Error('private');};
+  await assert.rejects(witnessRecording({...opts,route:{...route,sha256:'0'.repeat(64)},onReady}),/BINARY/);
+  assert.equal(count,0);
+  await assert.rejects(witnessRecording({...opts,onReady}),/NATIVE_MEDIA_WITNESS_READY$/);
+  assert.equal(count,1);
+  assert.equal(existsSync(opts.media),false);
+});

@@ -141,7 +141,7 @@ def binding(pid):
     need(env==cfg['env'],'ENV')
     return parts[:argc]
 
-def checked_file(fd):
+def checked_file(fd,locked=True):
     directory=os.path.dirname(media)
     parent=os.lstat(directory)
     need(stat.S_ISDIR(parent.st_mode) and not parent.st_mode&0o077 and parent.st_uid==uid
@@ -149,11 +149,14 @@ def checked_file(fd):
     s=os.fstat(fd)
     need(stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_uid==uid and not s.st_mode&0o022 and
          identity(s)==identity(os.lstat(media)) and s.st_birthtime*1000>=cfg['startedMs'],'FILE')
+    need(not locked or stat.S_IMODE(s.st_mode)==0o400,'FILE_MODE')
     need(s.st_size<=limit,'SIZE')
     return s
 
 def observe():
     original=binary()
+    if cfg['notify']:
+        print('R',end='',flush=True)
     while True:
         try:
             os.lstat(media)
@@ -161,7 +164,8 @@ def observe():
         except FileNotFoundError:
             time.sleep(.03)
     fd=os.open(media,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW)
-    first=checked_file(fd)
+    opened=time.monotonic()
+    first=checked_file(fd,False)
     q=select.kqueue()
     changes=select.KQ_NOTE_DELETE|select.KQ_NOTE_RENAME|select.KQ_NOTE_LINK|select.KQ_NOTE_REVOKE
     q.control([select.kevent(fd,filter=select.KQ_FILTER_VNODE,flags=select.KQ_EV_ADD,fflags=changes)],0,0)
@@ -175,6 +179,15 @@ def observe():
     since=process(pid)
     need(first.st_birthtime*1000000>=since,'FILE')
     argv=binding(pid)
+    # 先确认独占写句柄再收回新写入权限，已有录制句柄可以继续写。
+    initial=writing_fd(pid,identity(first))
+    need(initial,'WRITER_MISSING')
+    checked_file(fd,False)
+    os.fchmod(fd,0o400)
+    changes|=select.KQ_NOTE_ATTRIB
+    q.control([select.kevent(fd,filter=select.KQ_FILTER_VNODE,flags=select.KQ_EV_ADD,fflags=changes)],0,0)
+    checked_file(fd)
+    stopped=None
     samples=growth=0
     previous=closed=None
     size=first.st_size
@@ -185,6 +198,7 @@ def observe():
             need(process(pid)==since and binding(pid)==argv,'WRITER_CHANGED')
             need(stamp(os.lstat(command))==original,'BINARY')
             number,offset=writer
+            need(number==initial[0],'WRITER_CHANGED')
             size=checked_file(fd).st_size
             if previous:
                 old_number,old_offset,old_size=previous
@@ -197,6 +211,7 @@ def observe():
             # 录制器可先关文件再清理连接。冻结原件，直至绑定的进程正常退出。
             if closed is None:
                 need(previous,'WRITER_MISSING')
+                stopped=time.monotonic()
                 closed=stamp(checked_file(fd))
                 q.control([select.kevent(fd,filter=select.KQ_FILTER_VNODE,flags=select.KQ_EV_ADD,
                                          fflags=changes|select.KQ_NOTE_WRITE)],0,0)
@@ -214,6 +229,9 @@ def observe():
             need(event.ident==pid and event.fflags==exit_flags and event.data==0,'EXIT')
             break
     need(growth>=(2 if cfg['seconds']>=3 else 1) and samples>=2,'GROWTH')
+    # 仅计原件打开至关闭，排除准备阶段和连接清理。为首次发现及录制启动留有限误差。
+    observed=(stopped or time.monotonic())-opened
+    need(observed>=cfg['seconds']-min(3,cfg['seconds']*.2),'DURATION')
     final=checked_file(fd)
     need(final.st_size>=size and (closed is None or stamp(final)==closed),'FILE_AFTER_CLOSE')
     need(not holders(),'WRITER_REMAINING')
@@ -225,11 +243,11 @@ def observe():
 observe()
 `;
 
-export async function witnessRecording({route,media,seconds,deadline,signal,startedMs}){
+export async function witnessRecording({route,media,seconds,deadline,signal,startedMs,onReady}){
   if(signal?.aborted) throw failure('ABORT');
   if(!Number.isSafeInteger(deadline) || deadline<=Date.now()) throw failure('DEADLINE');
   if(process.platform!=='darwin') throw failure('PLATFORM');
-  if(!Array.isArray(route?.args)) throw failure('INPUT');
+  if((onReady!==undefined && typeof onReady!=='function') || !Array.isArray(route?.args)) throw failure('INPUT');
   const index=route.args.indexOf('-s');
   const serial=route?.args?.[index+1];
   if(!Number.isSafeInteger(startedMs) || startedMs<=0 || startedMs>Date.now() ||
@@ -251,22 +269,36 @@ export async function witnessRecording({route,media,seconds,deadline,signal,star
     throw error;
   }
   const input={media,seconds,startedMs,serial,env,command:route.command,sha256:route.sha256,
-    deadline,directory:[String(parent.dev),String(parent.ino)]};
-  let result;
+    deadline,notify:!!onReady,directory:[String(parent.dev),String(parent.ino)]};
+  let result,readyFailed=false,readyDone=!onReady;
   try {
     const pending=execute('/usr/bin/python3',['-I','-S','-c',observer],{
       signal,timeout:Math.max(1,Math.min(2147483647,deadline-Date.now())),maxBuffer:4096,
       killSignal:'SIGKILL',env:{PATH:'/usr/bin:/bin',LC_ALL:'C'},
     });
     pending.child.stdin.on('error',()=>pending.child.kill('SIGKILL'));
+    if(onReady) pending.child.stdout.once('data',async chunk=>{
+      if(chunk.toString()[0]!=='R') return;
+      try {
+        if(signal?.aborted || Date.now()>=deadline || lstatSync(media,{throwIfNoEntry:false})) throw failure('READY');
+        await onReady();
+        readyDone=true;
+      }catch{
+        readyFailed=true;
+        pending.child.kill('SIGKILL');
+      }
+    });
     pending.child.stdin.end(JSON.stringify(input));
-    result=JSON.parse((await pending).stdout);
+    const {stdout}=await pending;
+    result=JSON.parse(onReady && stdout.startsWith('R')?stdout.slice(1):stdout);
   }catch(error){
+    if(readyFailed && !signal?.aborted && Date.now()<deadline) throw failure('READY');
     throw failure(signal?.aborted?'ABORT':error.killed || error.signal==='SIGALRM' || Date.now()>=deadline?'DEADLINE':'UNKNOWN');
   }
   if(signal?.aborted) throw failure('ABORT');
   if(Date.now()>=deadline) throw failure('DEADLINE');
   if(result.error) throw failure(result.error);
+  if(!readyDone || readyFailed) throw failure('READY');
   const {sha256,bytes,samples}=result;
   if(!/^[a-f0-9]{64}$/.test(sha256) || !Number.isSafeInteger(bytes) || bytes<1 ||
       !Number.isSafeInteger(samples) || samples<2) throw failure('UNKNOWN');
