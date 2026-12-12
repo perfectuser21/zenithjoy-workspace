@@ -16,6 +16,24 @@ GATE = ROOT / "scripts/release-gate/two-column-gate.sh"
 
 
 class BusinessGateTest(unittest.TestCase):
+    def test_l1_release_regressions_remain_required(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/ci-l1-process.yml').read_text())
+        jobs = [job for job in workflow['jobs'].values() if any(
+            step.get('name') == 'Run release admission and HK rollback regressions'
+            for step in job.get('steps', []))]
+        self.assertEqual(len(jobs), 1)
+        self.assertIsNot(jobs[0].get('continue-on-error'), True)
+        step = next(step for step in jobs[0]['steps'] if step.get('name') ==
+                    'Run release admission and HK rollback regressions')
+        self.assertIsNot(step.get('continue-on-error'), True)
+        self.assertNotIn('if', step)
+        for name in ('deployment-candidate.test.mjs', 'candidate-presence-retry.test.mjs',
+                     'deployment-prepare.test.mjs'):
+            path = 'services/phone-adb-controller/__tests__/' + name
+            self.assertIn(path, step['run'])
+            self.assertTrue((ROOT / path).is_file())
+        self.assertNotRegex(step['run'], r'deployment-candidate-rpc\.test\.mjs|\|\|\s*true')
+
     def run_gate(self, receipt, sha=SHA, bypass="false"):
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory) / "receipt.json"

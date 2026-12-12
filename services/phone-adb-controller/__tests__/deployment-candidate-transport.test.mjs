@@ -68,8 +68,7 @@ test('权威 absent 首次安装原字节，所有SSH原语使用私有连接且
   assert.equal(statSync(runtime).mode&0o777,0o700,'受管设备运行授权要求候选运行目录只对本人开放');
   assert.equal(statSync(join(runtime,'deployment-manifest.json')).mode&0o777,0o600);
   assert.equal(readFileSync(join(base(f,host),f.revision,'runtime/transport-payload.bin')).length,270000);
-  assert.ok(readFileSync(join(base(f,host),f.revision,'runtime/leadgen-outreach-scope.js')).includes('validateOutreachScope'),'候选必须携带 runtime-definition 的新依赖');
-  assert.deepEqual(readFileSync(join(base(f,host),f.revision,'runtime/native-task-lease.mjs')),readFileSync(new URL('../native-task-lease.mjs',import.meta.url)),'两端冷collector必须收到实际runtime-definition静态依赖的原字节');
+  assert.deepEqual(readFileSync(join(runtime,'canonical-json.mjs')),readFileSync(new URL('../canonical-json.mjs',import.meta.url)),'两端候选均携带原始通用规范化模块字节');
  }
  const posts=readFileSync(join(f.top,'brain.jsonl'),'utf8').trim().split('\n').map(JSON.parse);assert.equal(posts.length,2);
 });

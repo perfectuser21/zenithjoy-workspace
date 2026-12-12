@@ -273,7 +273,8 @@ tests:
     path: services/phone-adb-controller/__tests__/search-video-tab-reorder.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     note: "629b真机脱敏XML复现；同名筛选chip不冒充顶部tab，错包/查询漂移/结构歧义及假selected拒绝，最多一次重定位"
 
@@ -281,7 +282,8 @@ tests:
     path: services/phone-adb-controller/__tests__/clipboard-nonce-context.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧专用执行器已删除；具体设备和执行安全行为仍需由现行路径独立验证。"
     product: AI员工
     note: "真实nonce函数在原生选择或复制后进入系统界面立即停键，保精确nonce后验"
 
@@ -7565,7 +7567,8 @@ tests:
     path: services/phone-adb-controller/__tests__/leadgen-single-score.test.mjs
     type: unit
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧业务评分或固定样本恢复实现已移除；新版 Skill 的来源、评分和去重行为仍须独立验收。"
     product: AI员工
     note: "103单次模型评分、失败不补审、持久读回和标记零额外模型调用"
 
@@ -8293,7 +8296,8 @@ tests:
     path: services/phone-adb-controller/__tests__/single-video-recovery-qualification-source.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧业务评分或固定样本恢复实现已移除；新版 Skill 的来源、评分和去重行为仍须独立验收。"
     product: AI员工
     note: "真实scratchPG双冻结完整policy：0353 owner保留2052资格，preapply/consumed严格来源与隔离负例；不操作真机"
 
@@ -8350,7 +8354,8 @@ tests:
     path: services/phone-adb-controller/__tests__/discovery-phase-budget.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧专用执行器已删除；具体设备和执行安全行为仍需由现行路径独立验证。"
     product: AI员工
     note: 101真实发现及派发预算同源，续锁后tap尾部复核；不连接设备。
 
@@ -8498,7 +8503,8 @@ tests:
     path: services/phone-adb-controller/__tests__/producer-pending-claim-pg.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     note: 现有Linux L3 scratch Postgres必跑v2原子pending-only CAS、批次和公司漂移、并发只领一次、旁隔离记录全行不变。
 
@@ -9507,7 +9513,7 @@ tests:
   - {"id":"inventory-de28b3772684fa54","path":"services/phone-adb-controller/__tests__/dm-rate-ramp-lib.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-3cb850783d590b48","path":"services/phone-adb-controller/__tests__/drift-check.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ff8b8e518f0fbe4a","path":"services/phone-adb-controller/__tests__/escort-escalation-local.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-7fb23af1c1957d8f","path":"services/phone-adb-controller/__tests__/filter-panel-geometry.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-7fb23af1c1957d8f","path":"services/phone-adb-controller/__tests__/filter-panel-geometry.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧抖音筛选宏已删除，现行 Skill 需独立验收。","product":"unclassified"}
   - {"id":"inventory-1c6dc7dcc5f6a7c9","path":"services/phone-adb-controller/__tests__/foreground-anr-history.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-3f062b44aa000855","path":"services/phone-adb-controller/__tests__/harvest-cron-account-mark.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧 wf-run/harvest 专用实现已删除；旧安全语义未认定由新链等价覆盖。","product":"unclassified"}
   - {"id":"inventory-fe79d9a8a47644d0","path":"services/phone-adb-controller/__tests__/harvest-cron-call-busy.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧 wf-run/harvest 专用实现已删除；旧安全语义未认定由新链等价覆盖。","product":"unclassified"}
@@ -9536,10 +9542,10 @@ tests:
   - {"id":"inventory-432155ed59a61113","path":"services/phone-adb-controller/__tests__/keyword-stats-fields.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"对应旧获客专用脚本删除后退役；业务线隔离、判断失败及字段语义在新版 Skill 尚需独立验收。"}
   - {"id":"inventory-24e92c8feeb2e50b","path":"services/phone-adb-controller/__tests__/lead-fields-lib.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用实现已删除，未声明新路径等价。"}
   - {"id":"inventory-5b887d41e226e189","path":"services/phone-adb-controller/__tests__/leadgen-103-commander-retry.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧获客评分或 CLI 已删除；证据引用、失败回滚与来源绑定未认定新链等价。","product":"unclassified"}
-  - {"id":"inventory-f104485d10b5e066","path":"services/phone-adb-controller/__tests__/leadgen-103-double-policy.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-f104485d10b5e066","path":"services/phone-adb-controller/__tests__/leadgen-103-double-policy.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
   - {"id":"inventory-05696b6fe2609bb2","path":"services/phone-adb-controller/__tests__/leadgen-103-exclusion-pg.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧业务专用实现已删除；跨租户匹配、写入顺序与并发去重未认定新链等价覆盖。","product":"unclassified"}
   - {"id":"inventory-9c94ab6ef2a5530c","path":"services/phone-adb-controller/__tests__/leadgen-103-false-exclusion-recovery.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"对应旧业务执行器已移除；通用宿主与设备能力由现行回归单独验证。"}
-  - {"id":"inventory-ac78775bb7f3a814","path":"services/phone-adb-controller/__tests__/leadgen-103-false-exclusion.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-ac78775bb7f3a814","path":"services/phone-adb-controller/__tests__/leadgen-103-false-exclusion.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧103评分实现已删除；新版结果需独立验收。","product":"unclassified"}
   - {"id":"inventory-5e3e03f9a6a79cbd","path":"services/phone-adb-controller/__tests__/leadgen-103-policy.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"对应旧业务执行器已移除；通用宿主与设备能力由现行回归单独验证。"}
   - {"id":"inventory-62391d5f485cf755","path":"services/phone-adb-controller/__tests__/leadgen-103-quality-probe.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-471409e40b783eb4","path":"services/phone-adb-controller/__tests__/leadgen-103-recovery-rpc-receipt.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"对应旧业务执行器已移除；通用宿主与设备能力由现行回归单独验证。"}
@@ -9558,9 +9564,9 @@ tests:
   - {"id":"inventory-9ddf58858f37f75b","path":"services/phone-adb-controller/__tests__/log-bridge-liveness.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ee56a54d2396229e","path":"services/phone-adb-controller/__tests__/log-stream-push.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-6c549fef557ed391","path":"services/phone-adb-controller/__tests__/media-push-text-input.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-c1bee8333b3f57a8","path":"services/phone-adb-controller/__tests__/mmv-company-binding.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-c1bee8333b3f57a8","path":"services/phone-adb-controller/__tests__/mmv-company-binding.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
   - {"id":"inventory-a6f4b849a96a4a4b","path":"services/phone-adb-controller/__tests__/mmv-device-entry.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用实现已删除，未声明新路径等价。"}
-  - {"id":"inventory-8f383cf7299f0380","path":"services/phone-adb-controller/__tests__/native-audio-settle.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-8f383cf7299f0380","path":"services/phone-adb-controller/__tests__/native-audio-settle.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧录制宏已删除；未知录制结果与锁保持行为未声称由新路径等价覆盖。","product":"unclassified"}
   - {"id":"inventory-5c06f8f1611781ca","path":"services/phone-adb-controller/__tests__/native-operation-budget.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-59da51be0e9721a5","path":"services/phone-adb-controller/__tests__/native-operation-coverage.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-bcced0eb0c8aba89","path":"services/phone-adb-controller/__tests__/native-operation-receipt.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9570,7 +9576,7 @@ tests:
   - {"id":"inventory-53ebc30c3cfeccd8","path":"services/phone-adb-controller/__tests__/next-outreach-lib.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用实现已删除，未声明新路径等价。"}
   - {"id":"inventory-749f16ac27a21e17","path":"services/phone-adb-controller/__tests__/nickname-entity-match.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-0297bcc6bc1a20ac","path":"services/phone-adb-controller/__tests__/notify-bark.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-1116565b2c72b3ec","path":"services/phone-adb-controller/__tests__/open-video-playing-page.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-1116565b2c72b3ec","path":"services/phone-adb-controller/__tests__/open-video-playing-page.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
   - {"id":"inventory-c5dc10f31c0739c5","path":"services/phone-adb-controller/__tests__/outreach-mode-handler.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"对应旧获客专用 adapter / 脚本已删除；任务身份、写入一致性、凭据及未知结果边界不假定新链等价。"}
   - {"id":"inventory-453067a2c895a34b","path":"services/phone-adb-controller/__tests__/outward-ledger-lock-receipt.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ce5aa54941ad8dc8","path":"services/phone-adb-controller/__tests__/own-accounts-lib.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9593,18 +9599,18 @@ tests:
   - {"id":"inventory-364195e447f86e90","path":"services/phone-adb-controller/__tests__/queued-clean-open.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-14ff2af968436f09","path":"services/phone-adb-controller/__tests__/queued-video-budget-progress.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用执行实现已物理删除；安全行为不声称由新链路等价覆盖。"}
   - {"id":"inventory-56a8d5d1f7d49dab","path":"services/phone-adb-controller/__tests__/real-contract-step-protocol.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧冻结执行层和逐步回执实现已删除；新 Foundation 部分身份/版本覆盖另验，预算、续跑和回执故障不假定等价。"}
-  - {"id":"inventory-a7cb5b2ebe63ee06","path":"services/phone-adb-controller/__tests__/recipient-blue-layout.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-a7cb5b2ebe63ee06","path":"services/phone-adb-controller/__tests__/recipient-blue-layout.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
   - {"id":"inventory-06f9491e82b73a1a","path":"services/phone-adb-controller/__tests__/recipient-evidence.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用执行实现已物理删除；安全行为不声称由新链路等价覆盖。"}
   - {"id":"inventory-c89c2f1e6e7a37d9","path":"services/phone-adb-controller/__tests__/recipient-sdk31-layout.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-8315636aa4795a0b","path":"services/phone-adb-controller/__tests__/record-stop-evidence-failure.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-d208b790aadd4e4a","path":"services/phone-adb-controller/__tests__/recording-guard-timeout.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-8315636aa4795a0b","path":"services/phone-adb-controller/__tests__/record-stop-evidence-failure.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
+  - {"id":"inventory-d208b790aadd4e4a","path":"services/phone-adb-controller/__tests__/recording-guard-timeout.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧录制宏已删除；未知录制结果与锁保持行为未声称由新路径等价覆盖。","product":"unclassified"}
   - {"id":"inventory-c2e00c5077425bc9","path":"services/phone-adb-controller/__tests__/recording-guard.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-70acdced26a0ffdb","path":"services/phone-adb-controller/__tests__/return-safe-desktop.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-d613a0818844cf43","path":"services/phone-adb-controller/__tests__/runtime-binding.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-d613a0818844cf43","path":"services/phone-adb-controller/__tests__/runtime-binding.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
   - {"id":"inventory-22965acdde1b72eb","path":"services/phone-adb-controller/__tests__/runtime-definition.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧冻结执行层和逐步回执实现已删除；新 Foundation 部分身份/版本覆盖另验，预算、续跑和回执故障不假定等价。"}
   - {"id":"inventory-bd86a939d52ea69e","path":"services/phone-adb-controller/__tests__/runtime-host.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-4f318f937f10d3df","path":"services/phone-adb-controller/__tests__/runtime-outbox.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-1f82a0bb2decd640","path":"services/phone-adb-controller/__tests__/runtime-path.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-1f82a0bb2decd640","path":"services/phone-adb-controller/__tests__/runtime-path.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
   - {"id":"inventory-ccdcfffa75b79e39","path":"services/phone-adb-controller/__tests__/runtime-receipts-request.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-5120708ac6ca4a9f","path":"services/phone-adb-controller/__tests__/runtime-receipts.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧冻结执行层和逐步回执实现已删除；新 Foundation 部分身份/版本覆盖另验，预算、续跑和回执故障不假定等价。"}
   - {"id":"inventory-e7479cd07076db48","path":"services/phone-adb-controller/__tests__/runtime-release-cache.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 runtime-definition freeze / release 缓存执行层退役；新 Foundation 固定版本已有独立测试，旧本地缓存行为不假定等价。"}
@@ -9617,7 +9623,7 @@ tests:
   - {"id":"inventory-ce4802242a4cbfeb","path":"services/phone-adb-controller/__tests__/search-entry-deadline.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-87963ee041105347","path":"services/phone-adb-controller/__tests__/search-time-layer-tree-locate.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧业务 UI 宏或 wf-run/batch2 已删除；旧解析或时窗语义未认定新链等价覆盖。","product":"unclassified"}
   - {"id":"inventory-54c63bfb6c6c5da6","path":"services/phone-adb-controller/__tests__/share-panel-target.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧抖音 UI 宏已删除；目标甄别与页面恢复语义未认定新链等价覆盖。","product":"unclassified"}
-  - {"id":"inventory-0765f64c8db3d15c","path":"services/phone-adb-controller/__tests__/single-video-recovery-0353.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-0765f64c8db3d15c","path":"services/phone-adb-controller/__tests__/single-video-recovery-0353.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
   - {"id":"inventory-fd32d880b7d1745d","path":"services/phone-adb-controller/__tests__/skill-blocked-diagnostic.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用实现已删除，未声明新路径等价。"}
   - {"id":"inventory-905737804109154b","path":"services/phone-adb-controller/__tests__/sort-comments-settle.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧业务专用实现已删除；跨租户匹配、写入顺序与并发去重未认定新链等价覆盖。","product":"unclassified"}
   - {"id":"inventory-306a274e7f1e6f06","path":"services/phone-adb-controller/__tests__/split-smoke-budget-wiring.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9650,7 +9656,7 @@ tests:
   - {"id":"inventory-9384df1de4deace3","path":"services/phone-adb-controller/runtime/tests/test_recorder_build_guard.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-90dbf3cb38c38eb2","path":"services/phone-adb-controller/runtime/tests/test_recorder_lifecycle.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-48d3c01358b5a03b","path":"services/phone-adb-controller/runtime/tests/test_recorder_media.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-0a02bcb9c5c046cb","path":"services/phone-adb-controller/runtime/tests/test_recorder_runtime_selection.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-0a02bcb9c5c046cb","path":"services/phone-adb-controller/runtime/tests/test_recorder_runtime_selection.py","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"}
   - {"id":"inventory-5822e38b0db44e6a","path":"services/phone-adb-controller/runtime/tests/test_runtime.py","type":"integration","ci":"L3","status":"active","product":"line02"}
   - {"id":"inventory-13d7593614f14649","path":"services/phone-adb-controller/runtime/tests/test_runtime_kind.py","type":"integration","ci":"L3","status":"active","product":"line02"}
   - {"id":"inventory-948bdcba0313e375","path":"services/wechat-contact-inventory/tests/test_inventory.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -10083,7 +10089,8 @@ tests:
     path: services/phone-adb-controller/__tests__/control-acceptance-tools.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；官方raw控制/零业务验收的来源、终态、封权与失败收口；不代表真实Agent或获客已通过"
 
@@ -10118,7 +10125,8 @@ tests:
     path: services/phone-adb-controller/__tests__/official-commander-sdk.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；官方raw控制/零业务验收的来源、终态、封权与失败收口；不代表真实Agent或获客已通过"
 
@@ -10142,7 +10150,8 @@ tests:
     path: services/phone-adb-controller/__tests__/official-gateway-raw.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；官方raw控制/零业务验收的来源、终态、封权与失败收口；不代表真实Agent或获客已通过"
 
@@ -10175,7 +10184,8 @@ tests:
     path: services/phone-adb-controller/__tests__/leadgen-agent-artifacts.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition#step3；纯Skill主执行、受控原语与原件验收；无设备测试不代表实机通过"
 
@@ -11170,7 +11180,8 @@ tests:
     path: services/phone-adb-controller/__tests__/native-phone-vision-late-terminal.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；真实loopback已闭HTTP迟到错误回调保终态，沿Linux原glob执行，非真实手机业务验收"
 
@@ -11291,7 +11302,8 @@ tests:
     path: services/phone-adb-controller/__tests__/public-domain-package.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；公共Worker同进程业务域或只读隔离恢复永久回归；不替代真实云手机验收"
@@ -11386,7 +11398,8 @@ tests:
     path: services/phone-adb-controller/__tests__/public-code-preflight.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     execution: ci-l3-code.yml / public-code-phone-darwin-test / node --test --test-concurrency=1 services/phone-adb-controller/__tests__/public-code-preflight.test.mjs services/phone-adb-controller/__tests__/phone-epoch-producer.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；共享101/102 Code native预检、ROM协议、nofork闭合及取消unknown永久回归；不替代真实云手机验收"
@@ -11395,7 +11408,8 @@ tests:
     path: services/phone-adb-controller/__tests__/public-preflight-route.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；公共profile固定ADB instance policy路径与原始字节哈希，未知或更换来源拒绝"
@@ -12204,7 +12218,8 @@ tests:
     path: services/phone-adb-controller/__tests__/standalone-skill-pg.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；独立Skill固定PG依赖与公司/Task投影守卫；fixture数据库响应，非业务已验"
@@ -12466,7 +12481,8 @@ tests:
     path: services/phone-adb-controller/__tests__/recovery-collection-slot.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test discovers real wrapper input validation with the source-pinned recovery component"
     note: "单一冻结新证据槽与评论配额分离，原producer/VID/严格pair验证，普通非恢复配额边界保持"
@@ -12535,7 +12551,8 @@ tests:
     path: services/phone-adb-controller/__tests__/profile-card-link-host.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
     note: "真实CLI及sh/Python流水与默认宿主原件验证器"
@@ -12580,7 +12597,8 @@ tests:
     path: services/phone-adb-controller/__tests__/single-score-audience-binding.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧业务评分或固定样本恢复实现已移除；新版 Skill 的来源、评分和去重行为仍须独立验收。"
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
     note: "真实单次请求schema绑定画像与本画像原依据；原r2错pair拒绝、长原文与emoji完整覆盖、原validator继续拒错且HTTP一次"
@@ -12696,7 +12714,8 @@ tests:
     path: services/phone-adb-controller/__tests__/managed-ui-evidence.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧托管取树/固定页面宏已删除；单次读树另有独立测试，旧原件及前台保护未声称等价。"
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "实际 CLI 和 owner guard 配隔离 ADB 替身，验证一次取树与原始字节、动态退出码、错前台、同轮证据及旧 USB。"
@@ -13011,7 +13030,8 @@ tests:
     path: services/phone-adb-controller/__tests__/native-workflow-verifier.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101–104 专用执行器或固定 UI 宏已删除；不宣称新 Agent 路径等价覆盖。"
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "逐项核对交付回执，并验证重新操作后旧回执失效"
