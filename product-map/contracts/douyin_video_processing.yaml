@@ -664,7 +664,7 @@ activities:
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
-        purpose: 视频 tab / 筛选按钮视觉定位兜底（douyin-phone-adb:905-909）
+        purpose: 视频 tab / 筛选按钮视觉定位兜底
     steps:
       - key: filter_history
         name: 已处理视频过滤
@@ -1079,7 +1079,7 @@ activities:
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
-        purpose: 评论图标兜底定位（douyin-phone-adb:2076）
+        purpose: 评论图标兜底定位
     steps:
       - key: open_comment_section
         name: 开评论区
