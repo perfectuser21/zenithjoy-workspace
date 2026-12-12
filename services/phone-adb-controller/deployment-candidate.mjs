@@ -5,9 +5,8 @@ import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir,homedir} from 'node:os';
 import {createInterface} from 'node:readline';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
-import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
 import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
 import {commanderMap,verifyPreflightPgBindings} from './deployment-targets.mjs';
 import {buildPublishRelease} from './deployment-publish-release.mjs';
@@ -103,17 +102,16 @@ export function materializeCandidate({root,sha,destination,release}){
  for(const c of release.payload.components)if(c.kind!=='repo'){
   if(c.revision===sha)paths.add(c.path);
   else {
+   need(paths.has(c.path)||git('ls-tree','--name-only',sha,'--',c.path).trim()===c.path,'归档组件已从当前源码删除');
    const archivedPath=candidateArchivePath(c.revision,c.path),existing=archived.get(archivedPath);
    need(!existing||existing.digest===c.digest,'归档组件字节冲突');archived.set(archivedPath,c);
   }
  }
- const legacy=legacyHostSource(root,sha);
- const historicalOnly=new Set([...legacy.selected].filter(path=>!paths.has(path)));
  const files=[];
- for(const path of [...paths,...historicalOnly].sort()){
+ for(const path of [...paths].sort()){
   need(!path.startsWith('/')&&!path.split('/').some(p=>['','..','.'].includes(p)),'非法固定源路径');
   const deployed_path=path.startsWith(prefix)?path.slice(prefix.length):`_components/${path}`;
-  const bytes=historicalOnly.has(path)?legacy.read(path):readDeploymentSource(root,sha,path);
+  const bytes=readDeploymentSource(root,sha,path);
   const target=join(destination,deployed_path);mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o755,flag:'wx'});
   files.push({path,deployed_path,content_sha256:digest(bytes)});
  }
@@ -123,7 +121,6 @@ export function materializeCandidate({root,sha,destination,release}){
   const target=join(destination,deployed_path);mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o600,flag:'wx'});
   files.push({path,deployed_path,source_revision:revision,content_sha256});
  }
- need(files.some(f=>f.deployed_path==='leadgen-run.sh')&&files.some(f=>f.deployed_path==='leadgen-rpc.mjs'),'缺候选执行入口');
  return {schema_version:1,source_repo:'perfectuser21/zenithjoy-workspace',source_commit:sha,files};
 }
 export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,progressiveXianInstall=false}){
@@ -149,10 +146,9 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,
    }
    const identity={source_commit:sha,release_id:release.id,manifest_sha256:release.manifest_sha256};
    writeFileSync(join(temp,host,'candidate-identity.json'),JSON.stringify(identity),{mode:0o600});
-   writeFileSync(join(temp,host,'run.sh'),`#!/bin/bash\nset -euo pipefail\nunset WF_RELEASE_ID WF_DEPLOYMENT_MANIFEST\nexport WFR_HOME="$HOME/.local/share/zenithjoy/phone-candidate-runs/${sha}"\nexec zsh "$(cd "$(dirname "$0")" && pwd)/runtime/leadgen-run.sh" "$@"\n`,{mode:0o755});
-   const spec={sha,identity,files:manifest.files,dependency_files:manifest.dependencies?.preflight_pg.files||[],wrapper_sha256:digest(readFileSync(join(temp,host,'run.sh')))};
+   const spec={sha,identity,files:manifest.files,dependency_files:manifest.dependencies?.preflight_pg.files||[]};
    if(presence(host,spec)==='absent'){
-    const archive=execFileSync('tar',['-C',join(temp,host),'-cf','-','runtime','candidate-identity.json','run.sh'],{maxBuffer:128*1024*1024});
+    const archive=execFileSync('tar',['-C',join(temp,host),'-cf','-','runtime','candidate-identity.json'],{maxBuffer:128*1024*1024});
     if(host==='xian-m4'&&progressiveXianInstall)await installXianWithProgress(spec,archive);
     else ssh(host,'install',remoteCommand('install',spec),{input:archive,stdio:['pipe','pipe','pipe'],timeout:host==='xian-m4'?candidateInstallTimeout(archive.length):120000});
     need(presence(host,spec)==='present','安装后候选仍不存在');
@@ -164,7 +160,7 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,
    manifests[host]=observed;
   }
   const result={source_commit:sha,environment:`staging:${sha}`,release_ids:plan.release_ids,observation_ids:Object.fromEntries(Object.entries(manifests).map(([h,m])=>[h,m.observation_id])),commander_runtime_snapshot_sha256:commanderSnapshot,
-   candidate_root:`~/${relative}`,run_entry:`~/.local/share/zenithjoy/phone-candidates/${sha}/run.sh`,commander_entry:`~/${relative}/commander/wf-launch.sh`,
+   candidate_root:`~/${relative}`,commander_entry:`~/${relative}/commander/wf-launch.sh`,
    runtime_state:`~/.local/share/zenithjoy/phone-candidate-runs/${sha}`,skill_source_package:sourcePackage.package,business_runtime_status:'not_evaluated'};
   const record=join(homedir(),'.config/zenithjoy/candidate-observations',sha,'candidate.json');
   writeFileSync(record,JSON.stringify(result)+'\n',{mode:0o600});return {...result,record};

@@ -1,7 +1,7 @@
 // 同一目标只有一个完整release；不同安装根是同一个ACK的本机视图。
 import {readFileSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 import {assertBilibiliFrozenWorkflow,BILIBILI_PILOT_SCOPE,BILIBILI_WORKFLOW} from './bilibili-verify-release.mjs';
 import {DEPLOY_REPO,WORKFLOWS,validateDeploymentEvidence,missingSkillCatalog,deploymentAssertionPlan,brainRequest,unifiedReleaseKey} from './deployment-preflight.mjs';
 import {execFileSync} from 'node:child_process';
@@ -117,9 +117,9 @@ export function verifyTargetRelease(release,target,sha,expected,environment='pro
  if(target==='mmv')for(const key of extraKeys)need(rows.filter(w=>w.payload.key===key).length===1,'release缺Commander身份');
  if(expected)need(same([...rows].sort((a,b)=>a.id.localeCompare(b.id)),[...expected.definitions.workflows].sort((a,b)=>a.id.localeCompare(b.id)))&&same([...release.payload.activities].sort((a,b)=>a.id.localeCompare(b.id)),[...expected.definitions.activities].sort((a,b)=>a.id.localeCompare(b.id))),'Brain回了其它冻结版本');return release;
 }
-export async function prepareTargetReleases({bundle,sha,attemptKey,readFile,request,environment='production',businessRunIds,acceptanceTaskIds,preflightPgLock,bilibiliRequired,verifySupport}){
+export async function prepareTargetReleases({bundle,sha,attemptKey,readFile,request,environment='production',businessRunIds,preflightPgLock,bilibiliRequired,verifySupport}){
  need(/^github:\d+:[\w:.-]+$/.test(attemptKey),'固定attempt无效');need((environment==='production'||environment===`staging:${sha}`),'发布环境无效');const targets=targetDefinitions(bundle,sha,readFile,{preflightPgLock,archiveFoundation:environment===`staging:${sha}`,bilibiliRequired,verifySupport}),releases={};
- const admission=environment==='production'?await verifyBusinessAdmission({sha,targets,runIds:businessRunIds,acceptanceTaskIds,readFile,request}):null;
+ const admission=environment==='production'?await verifyBusinessAdmission({sha,targets,runIds:businessRunIds,request}):null;
  for(const target of ['xian-m4','mmv']){
   const {definitions,components}=targets[target],evidence=[bundle];
   if(target==='mmv')evidence.push(bundle.commander);
@@ -141,7 +141,7 @@ export async function verifyDeploymentPlan(plan,request){
 }
 if(process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url))){
  try{const root=execFileSync('git',['-C',process.cwd(),'rev-parse','--show-toplevel'],{encoding:'utf8',env:fixedSourceEnvironment(),stdio:['ignore','pipe','pipe'],timeout:15000}).trim();const plan=JSON.parse(readFileSync(process.argv[2]));need(process.argv[3]===plan.source_commit,'部署源码HEAD与计划不同');const request=brainRequest(process.env.BRAIN_URL,process.env.BRAIN_INTERNAL_TOKEN);await verifyDeploymentPlan(plan,request);
-  await verifyBusinessAdmission({sha:plan.source_commit,targets:Object.fromEntries(Object.entries(plan.releases).map(([k,r])=>[k,{definitions:r.payload}])),runIds:JSON.parse(process.env.WF_BUSINESS_RUN_IDS||'[]'),acceptanceTaskIds:JSON.parse(process.env.WF_BUSINESS_ACCEPTANCE_TASK_IDS||'{}'),readFile:path=>readDeploymentSource(root,plan.source_commit,path,{materialize:true}),request});
+  await verifyBusinessAdmission({sha:plan.source_commit,targets:Object.fromEntries(Object.entries(plan.releases).map(([k,r])=>[k,{definitions:r.payload}])),runIds:JSON.parse(process.env.WF_BUSINESS_RUN_IDS||'[]'),request});
   need(same(JSON.parse(readFileSync(process.env.WF_COMMANDER_RELEASES_FILE)),plan.commander_releases),'实际map文件与计划不同');}
  catch(e){console.error(e.message);process.exitCode=1;}
 }

@@ -140,14 +140,11 @@ test("--list: 从真实 deploy.sh 解析出全部部署目标(两个控制器目
     "mmv bin/log-bridge-liveness.sh log-bridge-liveness.sh",
     "mmv bin/escort-claude-escalation.sh escort-claude-escalation.sh",
     "xian-m4 bin-harvest/ledger.mjs ledger.mjs",
-    "xian-m4 bin-harvest/harvest-cron.sh harvest-cron.sh",
-    "xian-m4 bin-harvest/wf-run.sh wf-run.sh",
-    "xian-m4 bin-harvest/discover-keyword.sh discover-keyword.sh",
-    "xian-m4 bin-harvest/plans/keyword_acquisition.plan plans/keyword_acquisition.plan",
-    "xian-m4 bin-harvest/plans/benchmark_link_acquisition.plan plans/benchmark_link_acquisition.plan",
     "xian-m4 .local/bin/douyin-phone-adb douyin-phone-adb",
     "xian-m4 bin-harvest/douyin-phone-adb douyin-phone-adb",
   ]) assert.ok(lines.includes(want), `缺 ${want}\n${r.stdout}`);
+  for (const retired of ['harvest-cron.sh','wf-run.sh','discover-keyword.sh','plans/keyword_acquisition.plan','plans/benchmark_link_acquisition.plan'])
+    assert.ok(!lines.some(line=>line.endsWith(' '+retired)),`旧执行器不应下发: ${retired}`);
 });
 
 test('配套Skill与引用文件在设备和MMV两个正式路径都纳入漂移检查',()=>{
@@ -323,7 +320,7 @@ test("中心基准校验失败丢弃部分输出并在远端访问前exit 2", ()
   } finally { c.cleanup(); }
 });
 
-test('旧宿主漂移检查以旧方法字节为基准，其余组件继续核当前提交',t=>{
+test('漂移检查只认可当前固定方法，不再认可历史归档字节',t=>{
   const c=setup(); t.after(c.cleanup);
   const prefix='services/phone-adb-controller', d=join(c.repo,prefix);
   const rel='skills/douyin-leadgen-activity-104-send-dm/SKILL.md';
@@ -339,7 +336,7 @@ test('旧宿主漂移检查以旧方法字节为基准，其余组件继续核�
   commit('new native source');
   c.put('mmv','.openclaw/leadgen-scripts/'+rel,'archived method');
   c.put('mmv','.openclaw/leadgen-scripts/a.js','current component');
-  const ok=c.run(); assert.equal(ok.status,0,ok.stderr);
+  const old=c.run(); assert.equal(old.status,1,old.stderr);
   c.put('mmv','.openclaw/leadgen-scripts/'+rel,'new native method');
-  assert.equal(c.run().status,1);
+  assert.equal(c.run().status,0);
 });

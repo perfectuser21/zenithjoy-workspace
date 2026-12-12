@@ -63,7 +63,7 @@ export function describeNativeBusiness(scope, input) {
   const deliveryResources=names(resolveOutboxGrants(scope));
   if (deliveryResources.length) {
     for (const operation of outboxOperations) {
-      const payloadKeys=operation==='outbox_deliver'?['key','outbox_id','payload_sha256','qualification_status','fields']:[];
+      const payloadKeys=operation==='outbox_deliver'?['key','outbox_id','payload_sha256','fields']:[];
       operations[operation]=deliveryResources.map(delivery_resource=>({delivery_resource,payload_keys:payloadKeys}));
     }
   }

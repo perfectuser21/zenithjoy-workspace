@@ -124,6 +124,7 @@ for(const [label,mutate]of [
  ['旧input摘要',x=>x.before['input-runtime-release.py']=Buffer.from('unapproved original')],
  ['新input摘要',x=>x.after['input-runtime-release.py']=Buffer.concat([x.after['input-runtime-release.py'],Buffer.from('\n# foreign')])],
  ['新host摘要',x=>x.after['maintenance-install-host.py']=Buffer.concat([x.after['maintenance-install-host.py'],Buffer.from('\n# foreign')])],
+ ['新host安全检查漂移',x=>{const raw=x.after['maintenance-install-host.py'].toString();const changed=raw.replace("'OUTREACH_ABSENT_CRON'","'OUTREACH_ABSENT_TAMPERED'");assert.notEqual(changed,raw);x.after['maintenance-install-host.py']=Buffer.from(changed);}],
  ['第四个TOOLS成员',x=>x.after['deployment-service.py']=Buffer.from('foreign tool')],
 ])test('精确guard恢复profile拒绝'+label+'漂移且无远端动作',async()=>{
  const f=guardRecoveryFixture(mutate);await assert.rejects(runMaintenanceInstall(f.args),/闭包|profile|摘要/);

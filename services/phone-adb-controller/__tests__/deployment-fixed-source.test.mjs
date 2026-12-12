@@ -7,7 +7,7 @@ import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {deploymentManifest} from '../deployment-manifest.mjs';
 const file='services/phone-adb-controller/commander/skills/workflow-commander/SKILL.md';
 function fixture(t){

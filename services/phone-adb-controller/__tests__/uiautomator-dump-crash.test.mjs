@@ -21,12 +21,12 @@ case "$*" in
     if [ "$CASE_MODE" = fallback137 ] && [ "$n" -lt 4 ]; then
       echo 'could not get idle state'; exit 1
     fi
-    if [ "$CASE_MODE" = always137 ] || [ "$CASE_MODE" = fallback137 ] || [ "$n" -eq 1 ]; then
+    if [ "$CASE_MODE" = always137 ] || [ "$CASE_MODE" = fallback137 ] || { [ "$n" -eq 1 ] && [ "$CASE_MODE" != healthy ] && [ "$CASE_MODE" != truncated ]; }; then
       printf '<hierarchy><node package="com.ss.android.ugc.aweme" text="old"/></hierarchy>' > "$CASE_REMOTE"
       exit 137
     fi
-    if [ "$CASE_MODE" = wrongpackage ]; then
-      printf '<hierarchy><node package="com.android.launcher" text="fresh"/></hierarchy>' > "$CASE_REMOTE"
+    if [ "$CASE_MODE" = truncated ]; then
+      printf '<hierarchy><node package="com.ss.android.ugc.aweme"' > "$CASE_REMOTE"
     else
       printf '<hierarchy><node package="com.ss.android.ugc.aweme" text="fresh"/></hierarchy>' > "$CASE_REMOTE"
     fi
@@ -50,21 +50,14 @@ _ui_evidence_wave evidence`;
  return {...result,dumpCount:Number(readFileSync(count,'utf8').trim())};
 }
 
-test('UiAutomation code137后必须拒绝该次XML，清除后只接受第二次完整新鲜层级',{skip:!hasZsh},t=>{
+test('UiAutomation code137 后立即拒绝该次 XML，不自动重试或输出旧数据',{skip:!hasZsh},t=>{
  assert.ok(wave,'控制器目标函数必须存在');
- const r=runWave(t,'first137');assert.equal(r.status,0,`stdout=${r.stdout} stderr=${r.stderr}`);
- assert.match(readFileSync(r.stdout.trim(),'utf8'),/text="fresh"/);
- assert.equal(r.dumpCount,2,'失败叶之后仅一次受控重试');
+ for(const mode of ['first137','always137']){
+  const r=runWave(t,mode);assert.notEqual(r.status,0);assert.equal(r.stdout,'');assert.equal(r.dumpCount,1);
+ }
 });
 
-test('三次UiAutomation code137均不得接受遗留XML',{skip:!hasZsh},t=>{
- const r=runWave(t,'always137');assert.notEqual(r.status,0,'重复崩溃必须继续fail-closed');assert.equal(r.dumpCount,3);
-});
-
-test('暂停抓取兜底发生code137也不能接受该次XML',{skip:!hasZsh},t=>{
- const r=runWave(t,'fallback137');assert.notEqual(r.status,0);assert.equal(r.dumpCount,4);
-});
-
-for(const mode of ['stale','wrongpackage','retained'])test(`崩溃后的${mode} XML不得作为新鲜抖音层级`,{skip:!hasZsh},t=>{
- const r=runWave(t,mode);assert.notEqual(r.status,0);
+test('单次读取只接受完整 XML，截断数据不能作为结果',{skip:!hasZsh},t=>{
+ const good=runWave(t,'healthy');assert.equal(good.status,0,good.stderr);assert.match(readFileSync(good.stdout.trim(),'utf8'),/text="fresh"/);assert.equal(good.dumpCount,1);
+ const bad=runWave(t,'truncated');assert.notEqual(bad.status,0);assert.equal(bad.stdout,'');assert.equal(bad.dumpCount,1);
 });

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {deploymentAssertionPlan} from '../../deployment-preflight.mjs';
 import {pinnedSkillSupportVerifier} from '../../deployment-fixed-source.mjs';
-import {digest} from '../../runtime-definition.mjs';
+import {digest} from '../../canonical-json.mjs';
 
 function commit(root, message) {
  const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();

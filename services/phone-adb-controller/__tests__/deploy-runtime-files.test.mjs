@@ -16,7 +16,7 @@ test('正式部署在系统 bash nounset 下组装完整去重的 MMV 运行包�
   const prefix = source.slice(0, source.indexOf(marker));
   const result = spawnSync('/bin/bash', ['-c', prefix + `
     printf 'RUNTIME:%s\n' "\${MMV_RUNTIME_FILES[@]}"
-    printf 'EXPECTED:%s\n' "\${DEVICE_SH_FILES[@]}" "\${DEVICE_NODE_FILES[@]}" "\${DEVICE_PLAN_FILES[@]}" "\${DEVICE_RPC_PROBE_FILES[@]}" "\${DEVICE_CTL_FILES[@]}" "\${MMV_JS_FILES[@]}" "\${MMV_PROBE_FILES[@]}"
+    printf 'EXPECTED:%s\n' "\${DEVICE_SH_FILES[@]}" "\${DEVICE_NODE_FILES[@]}" \${DEVICE_PLAN_FILES[@]+"\${DEVICE_PLAN_FILES[@]}"} "\${DEVICE_RPC_PROBE_FILES[@]}" "\${DEVICE_CTL_FILES[@]}" "\${MMV_JS_FILES[@]}" "\${MMV_PROBE_FILES[@]}"
     printf 'MMV:%s\n' "\${MMV_JS_FILES[@]}"
     printf 'DEVICE:%s\n' "\${DEVICE_NODE_FILES[@]}"
   `, path], {encoding:'utf8',env});
@@ -26,11 +26,10 @@ test('正式部署在系统 bash nounset 下组装完整去重的 MMV 运行包�
   const expected = lines.filter(x=>x.startsWith('EXPECTED:')).map(x=>x.slice(9));
   assert.equal(runtime.length, new Set(runtime).size);
   assert.deepEqual(new Set(runtime), new Set(expected));
-  assert.ok(runtime.includes('leadgen-workflow.mjs'));
+  assert.ok(!runtime.includes('leadgen-workflow.mjs'),'旧业务执行器不得打包');
   assert.ok(runtime.includes('company-config-sync-lib.js'),'公司同步lib必须进入MMV发布源manifest');
   assert.ok(!runtime.some(path=>/company-config-sync\.test\./.test(path)),'测试不作为生产运行包发布');
-  assert.ok(runtime.includes('plans/douyin_comment_scoring.plan'));
-  for (const target of ['MMV:', 'DEVICE:']) assert.ok(lines.includes(`${target}leadgen-score-exclusion.js`),`${target}缺103排除恢复实现`);
+  assert.ok(!runtime.includes('plans/douyin_comment_scoring.plan'),'旧业务计划不得打包');
  });
 });
 
@@ -95,38 +94,3 @@ for (const [array, host, destination] of [
     } finally { rmSync(home, {recursive:true, force:true}); }
   });
 }
-test('新widget、producer及0353恢复的实际部署数组覆盖双机和RPC冻结闭包',async()=>{
- const {RPC_FILES}=await import('../leadgen-client.mjs');const root=new URL('../',import.meta.url).pathname,source=readFileSync(join(root,'deploy.sh'),'utf8');
- const arrays=source.slice(source.indexOf('MMV_JS_FILES=('),source.indexOf('# 在任何SSH前'));
- const r=spawnSync('/bin/bash',['-c',arrays+'\nprintf "MMV:%s\\n" "${MMV_RUNTIME_FILES[@]}";printf "DEVICE:%s\\n" "${DEVICE_CTL_FILES[@]}" "${DEVICE_NODE_FILES[@]}";printf "RPC:%s\\n" "${RPC_FILES[@]}"'],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);
- const lines=r.stdout.trim().split('\n');for(const name of ['producer-descriptor.mjs','no-comments-evidence.mjs','comment-count-evidence.py','single-video-recovery-0353.js','single-video-recovery-0353-authority.js']){for(const group of ['MMV','DEVICE','RPC'])assert.ok(lines.includes(group+':'+name),group+':'+name);assert.ok(RPC_FILES.includes(name));}
- for(const group of ['MMV','DEVICE'])assert.ok(lines.includes(group+':clipboard-widget-cancel.py'));
-});
-
-test('公共domain与只读隔离恢复进入双机正式运行闭包',()=>{
- const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
- const arrays=source.slice(source.indexOf('MMV_JS_FILES=('),source.indexOf('# 在任何SSH前'));
- const result=spawnSync('/bin/bash',['-c',arrays+'\nprintf "MMV:%s\\n" "${MMV_RUNTIME_FILES[@]}";printf "DEVICE:%s\\n" "${DEVICE_NODE_FILES[@]}"'],{encoding:'utf8'});
- assert.equal(result.status,0,result.stderr);const lines=result.stdout.trim().split('\n');
- for(const file of ['leadgen-public-domain.mjs','public-domain-authority.mjs','public-domain-snapshot.mjs','public-domain-pg.mjs','public-domain-upstream.mjs','native-preflight-quarantine-review.mjs','native-preflight-quarantine-evidence.mjs','native-preflight-quarantine-lock.py'])for(const group of ['MMV','DEVICE'])assert.ok(lines.includes(group+':'+file),group+':'+file);
-});
-
-test('悦升迁移维护模块由 Mac Studio 候选包独立提供',()=>{
- const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
- const arrays=source.slice(source.indexOf('MMV_JS_FILES=('),source.indexOf('# 在任何SSH前'));
- const r=spawnSync('/bin/bash',['-c',arrays+'\nprintf "MMV:%s\\n" "${MMV_RUNTIME_FILES[@]}";printf "DEVICE:%s\\n" "${DEVICE_NODE_FILES[@]}";printf "RPC:%s\\n" "${RPC_FILES[@]}"'],{encoding:'utf8'});
- assert.equal(r.status,0,r.stderr);
- const files=r.stdout.trim().split('\n');
- const modules=['execution','host-reads','issuer','local-lock','migration','plan','readback'].map(suffix=>`device-epoch-fence-yuesheng-${suffix}.mjs`);
- for(const module of [...modules,'yuesheng-adb-daemon-binding.py']){
-  assert.equal(files.filter(file=>file===`MMV:${module}`).length,1,module);
-  assert.ok(!files.includes(`DEVICE:${module}`),module);
-  assert.ok(!files.includes(`RPC:${module}`),module);
- }
-});
-
-test('profile card command and default metadata verifier retain their actual MMV DEVICE and RPC runtime closure',async()=>{
- const {RPC_FILES}=await import('../leadgen-client.mjs');const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8'),arrays=source.slice(source.indexOf('MMV_JS_FILES=('),source.indexOf('# 在任何SSH前'));
- const r=spawnSync('/bin/bash',['-c',arrays+'\nprintf "MMV:%s\\n" "${MMV_RUNTIME_FILES[@]}";printf "DEVICE:%s\\n" "${DEVICE_CTL_FILES[@]}" "${DEVICE_NODE_FILES[@]}";printf "RPC:%s\\n" "${RPC_FILES[@]}"'],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);const lines=r.stdout.trim().split('\n');
- for(const name of ['profile-card-link.py','profile-card-link.sh','profile-card-link-evidence.js']){for(const group of ['MMV','DEVICE','RPC'])assert.ok(lines.includes(group+':'+name),group+':'+name);assert.ok(RPC_FILES.includes(name));}
-});

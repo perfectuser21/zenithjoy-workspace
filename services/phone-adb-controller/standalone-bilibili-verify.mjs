@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {closeSync,fsyncSync,lstatSync,mkdirSync,openSync,realpathSync,writeFileSync} from 'node:fs';
 import {basename,isAbsolute,join,relative,sep} from 'node:path';
-import {assertPreflightPng} from './preflight-phone-driver.mjs';
+import {assertPreflightPng} from './png-validation.mjs';
 import {serveStandaloneSkillTools} from './standalone-skill-ipc.mjs';
 
 const pkg='tv.danmaku.bili';

@@ -233,7 +233,7 @@ test('真实工作流快照转换拒绝空输入、缺失及非对象，不产�
  }
 });
 
-for(const variant of ['lightweight','single-check'])test(`${variant} 101 发布验证绑定单独 scope，仅在 main 显式触发`,()=>{
+for(const variant of ['single-check'])test(`${variant} 101 发布验证绑定单独 scope，仅在 main 显式触发`,()=>{
  const workflow=YAML.parse(readFileSync(new URL(`../../../.github/workflows/${variant}-101-release-verification.yml`,import.meta.url),'utf8'));
  const scope=`leadgen-101-${variant}`;
  const original=config();
@@ -258,7 +258,7 @@ test('发布范围守卫拒绝已退役的 KR，同时接受所有现役调用�
  const workflow = regression();
  const admission = workflow.jobs.snapshot.steps.find(step => step.env?.CALLER_REPO);
  const repo = 'perfectuser21/zenithjoy-workspace';
- const active = ['zenithjoy', 'commander-generic', 'cecelia-device-patrol-definitions', 'leadgen-101-lightweight', 'leadgen-101-single-check'];
+ const active = ['zenithjoy', 'commander-generic', 'cecelia-device-patrol-definitions', 'leadgen-101-single-check'];
  const head = '1'.repeat(40);
  const env = {...process.env, HEAD: head, CALLER_SHA: head};
  const command = 'gh() { printf "%s\\n" "$HEAD"; }\n' + admission.run;
@@ -268,6 +268,7 @@ test('发布范围守卫拒绝已退役的 KR，同时接受所有现役调用�
  });
  for (const scope of active) assert.equal(admit(repo, scope).status, 0, scope);
  assert.notEqual(admit(repo, '').status, 0, '缺范围须拒绝');
+ assert.notEqual(admit(repo, 'leadgen-101-lightweight').status, 0, '已退役的旧 101 范围须拒绝');
  assert.notEqual(admit('perfectuser21/cecelia', 'cecelia-kr').status, 0, '已退役范围须在调用 Brain 前拒绝');
  assert.equal(workflow.jobs.snapshot.env.MAP_SCOPE, '${{ inputs.scope }}');
 });

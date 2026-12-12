@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -11,11 +11,11 @@ import {runCodeGate} from './helpers/run-code-gate.mjs';
 const workflow=YAML.parse(readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8'));
 const key='collection-phone-darwin-test';
 const preflight='services/phone-adb-controller/__tests__/preflight-*.test.mjs';
-const preflightFiles=readdirSync(new URL('../../../../services/phone-adb-controller/__tests__/',import.meta.url)).filter(n=>/^preflight-.*\.test\.mjs$/.test(n)).sort().map(n=>'services/phone-adb-controller/__tests__/'+n);
+const preflightFiles=['deployment-manifest','preflight-local-leaves','preflight-local-lock','preflight-local-step','preflight-native-domain','preflight-pg-dependencies'].map(n=>'services/phone-adb-controller/__tests__/'+n+'.test.mjs').sort();
 const isPreflight=c=>c[0]==='node'&&c[1]==='--test'&&c.slice(3).some(p=>p.includes('/preflight-'));
-const py=['collection-review-maintenance.test.py','collection-review-gap.test.py','collection-review-maintenance-claim.test.py']
+const py=['phone-lock-clean-bootstrap.test.py']
   .map(n=>'services/phone-adb-controller/__tests__/'+n);
-const suites=['collection-phone-proof','collection-cleanup-only','collection-evidence-layout','collection-leaf-returned','collection-panel-readback','collection-leaf-scope','collection-returned-authority','proxy-version-deadline','adb-host-terminal','native-operation-ipc','native-operation-identity','native-operation-races','discovery-phase-budget','discovery-cleanup-scope','uiautomator-dump-crash']
+const suites=['managed-adb-client','central-device-lease','native-operation-coverage','phone-epoch-producer','collection-leaf-returned','collection-leaf-scope','proxy-version-deadline','adb-host-terminal','native-operation-ipc','native-operation-identity','native-operation-races','search-entry-deadline']
   .map(n=>'services/phone-adb-controller/__tests__/'+n+'.test.mjs');
 
 function validate(w=workflow){
@@ -23,8 +23,8 @@ function validate(w=workflow){
   assert.equal(job.if, "needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'");assert.equal(job.needs, 'changes');assert.equal(job['continue-on-error'],undefined);
   assert.equal(job['runs-on'],'macos-latest');assert.equal(job['timeout-minutes'],10);
   assert.equal(job.strategy['fail-fast'],false);assert.deepEqual(matrix.map(x=>x.shard),[0,1]);
-  assert.deepEqual(matrix[0].suites.trim().split(/\s+/),suites.slice(0,8));
-  assert.deepEqual(matrix[1].suites.trim().split(/\s+/),suites.slice(8));
+  assert.deepEqual(matrix[0].suites.trim().split(/\s+/),suites.slice(0,7));
+  assert.deepEqual(matrix[1].suites.trim().split(/\s+/),suites.slice(7));
   const all=matrix.flatMap(x=>x.suites.trim().split(/\s+/));
   assert.equal(new Set(all).size,all.length);assert.deepEqual(all.toSorted(),suites.toSorted());
   const gate=w.jobs['l3-passed'];assert.ok(gate.needs.includes(key));assert.ok(gates.code.always.includes(key));
@@ -39,11 +39,11 @@ function validate(w=workflow){
   assert.match(pg.run,/brew install postgresql@17/);assert.match(pg.run,/PREFLIGHT_TEST_PG_BIN=.*GITHUB_ENV/);
   const diag=job.steps.find(s=>s.name==='Diagnose pinned preflight Python startup without credentials or phone');
   for(const re of [/\/usr\/bin\/sandbox-exec/,/deny process-fork/,/positive\.status!==0/,/negative\.status!==1/,/PREFLIGHT_TEST_PYTHON_BIN=.*canonical/,/GITHUB_ENV/])assert.match(diag.run,re);
-  const pre=job.steps.find(s=>s.name==='Run preflight native lifecycle tests on Darwin');
+  const pre=job.steps.find(s=>s.name==='Run generic fixed-source and preflight routing tests');
   const kernel=job.steps.find(s=>s.name==='Require real Darwin kernel tests');
   assert.ok(pre);assert.ok(kernel);assert.equal(pre.if,'matrix.shard == 0');assert.equal(pre['continue-on-error'],undefined);
   assert.equal(kernel.if,undefined);assert.equal(kernel['continue-on-error'],undefined);
-  assert.match(pre.run,/preflight-\*\.test\.mjs/);
+  assert.deepEqual(pre.run.trim().split(/\s+/),['node','--test','--test-concurrency=1',...preflightFiles]);
   assert.match(kernel.run,/^node -e "if\(process\.platform!=='darwin'\)process\.exit\(1\)"$/m);
   return {job,matrix,pre,kernel};
 }
@@ -102,14 +102,11 @@ test('公共 preflight、三项 Python 和两片专属套件失败均阻断 L3',
  assert.notEqual(execute(workflow,'','darwin',false).statuses[0],0,'no glob match must fail with real Node');
  const invalid=execute(workflow,'','linux');assert.deepEqual(invalid.statuses,[1,1]);
 });
-test('含特殊字符的文件名作为数据处理，仍能逐文件触发失败',()=>{
- const path='services/phone-adb-controller/__tests__/preflight-quote\'"`\n\u2028.test.mjs';
- const good=execute(workflow,'','darwin',true,[path]);
- assert.deepEqual(good.statuses,[0,0]);
- assert.ok(good.callsByShard[0].some(c=>c.includes(path)));
- const failed=execute(workflow,path,'darwin',true,[path]);
- assert.notEqual(failed.statuses[0],0);
- assert.equal(failed.statuses[1],0);
+test('公共测试固定清单不能漏掉或增加未知文件',()=>{
+ for(const change of [run=>run.replace(preflightFiles[1],''),run=>run+' extra-unknown.test.mjs']){
+  const w=structuredClone(workflow),step=w.jobs[key].steps.find(s=>s.name==='Run generic fixed-source and preflight routing tests');
+  step.run=change(step.run);assert.throws(()=>validate(w));
+ }
 });
 test('遗漏、重复、跳过、吞错或修改平台与门禁的变体都不能通过合同',()=>{
  const mutations=[
@@ -118,10 +115,10 @@ test('遗漏、重复、跳过、吞错或修改平台与门禁的变体都不�
   w=>{w.jobs[key].strategy.matrix.include[1].suites=''},
   w=>{w.jobs[key].strategy.matrix.include[1].suites=w.jobs[key].strategy.matrix.include[0].suites},
   w=>{const m=w.jobs[key].strategy.matrix.include;[m[0].suites,m[1].suites]=[m[1].suites,m[0].suites]},
-  w=>{w.jobs[key].steps.find(s=>s.name==='Run preflight native lifecycle tests on Darwin').if='matrix.shard == 2'},
-  w=>{w.jobs[key].steps.find(s=>s.name==='Run preflight native lifecycle tests on Darwin').if=undefined},
-  w=>{w.jobs[key].steps.find(s=>s.name==='Run preflight native lifecycle tests on Darwin')['continue-on-error']=true},
-  w=>{w.jobs[key].steps.find(s=>s.name==='Run preflight native lifecycle tests on Darwin').run='node --test --test-concurrency=1 '+preflight},
+  w=>{w.jobs[key].steps.find(s=>s.name==='Run generic fixed-source and preflight routing tests').if='matrix.shard == 2'},
+  w=>{w.jobs[key].steps.find(s=>s.name==='Run generic fixed-source and preflight routing tests').if=undefined},
+  w=>{w.jobs[key].steps.find(s=>s.name==='Run generic fixed-source and preflight routing tests')['continue-on-error']=true},
+  w=>{w.jobs[key].steps.find(s=>s.name==='Run generic fixed-source and preflight routing tests').run='node --test --test-concurrency=1 '+preflight},
   w=>{w.jobs[key].steps.find(s=>s.name==='Require real Darwin kernel tests')['continue-on-error']=true},
   w=>{const s=w.jobs[key].steps.find(s=>s.name==='Require real Darwin kernel tests');s.run=s.run.replace("= '0'","= '1'")},
   w=>{const s=w.jobs[key].steps.find(s=>s.name==='Require real Darwin kernel tests');s.run=s.run.replace('process.exit(1)','process.exit(0)')},

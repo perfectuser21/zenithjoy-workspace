@@ -9,7 +9,8 @@ function freshLock(t) {
   const task_id = '11111111-1111-4111-8111-111111111111';
   const run_id = '22222222-2222-4222-8222-222222222222';
   const serial = 'PHYSICAL-DEVICE-1';
-  const owner = 'wf101-' + run_id;
+  const owner = 'registered-' + run_id;
+  const binding_sha256='a'.repeat(64);
   const root = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'foundation-fresh-lock-'));
   t.after(() => fs.rmSync(root, { recursive:true, force:true }));
   const lockPath = join(root, serial+'.lock');
@@ -20,8 +21,8 @@ function freshLock(t) {
   fs.writeFileSync(join(lockPath, 'owner'), owner+'\n', { mode:0o644 });
   fs.writeFileSync(marker, owner+'\n', { mode:0o644 });
   fs.writeFileSync(claim, owner+'\n', { mode:0o600 });
-  const foundationHost = { task_id, run_id, local_owner:owner };
-  const frozen = { discovery_phone_scope:{serial}, foundation_worker:{
+  const foundationHost = { task_id, run_id, local_owner:owner, binding_sha256 };
+  const frozen = { phone_scope:{serial}, files:{'registered-activity-binding.json':binding_sha256}, foundation_worker:{
     protocol:'commander-foundation-v1', task_id, run_id,
   }};
   return { claim, marker, owner, lockPath, frozen, foundationHost,
@@ -31,8 +32,10 @@ function freshLock(t) {
 test('accepts the exact Foundation run fresh-lock marker and its claim', t => {
   const f=freshLock(t);
   assert.deepEqual(f.read(), {activeOwner:f.owner+'\n',activeQuarantined:false});
-  assert.equal(f.read({foundationHost:undefined}).activeQuarantined,true);
+  assert.throws(()=>f.read({foundationHost:undefined}),/EPOCH_LOCAL_HANDOFF/);
   assert.equal(f.read({foundationHost:{...f.foundationHost,task_id:f.foundationHost.run_id}}).activeQuarantined,true);
+  assert.equal(f.read({foundationHost:{...f.foundationHost,binding_sha256:'b'.repeat(64)}}).activeQuarantined,true);
+  assert.equal(f.read({frozen:{...f.frozen,files:{}}}).activeQuarantined,true);
 });
 
 test('fresh-lock proof rejects missing or altered ownership and quarantine signs', async t => {

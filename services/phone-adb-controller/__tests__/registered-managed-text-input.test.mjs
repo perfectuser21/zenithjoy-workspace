@@ -41,6 +41,7 @@ case "$1" in
           if [ "$phase" = typed ] && [ "$HANG_TYPED" = 1 ]; then sleep 8; fi
           nonce=$(printf '%s' "$2" | sed -n "s/^.*nonce='\([A-Za-z0-9]*\)';.*$/\1/p" | head -1)
           value=$(cat "$FIXTURE/field")
+          if [ "$phase" = typed ] && [ "$TYPED_MISMATCH" = 1 ]; then value=wrong; fi
           field=edit
           if [ "$phase" = ready ] && [ "$FOCUS_DRIFT" = 1 ]; then field=other; fi
           xml="<hierarchy><node class=\"android.widget.EditText\" package=\"com.ss.android.ugc.aweme\" resource-id=\"com.ss.android.ugc.aweme:id/$field\" text=\"$value\" focused=\"true\" password=\"false\" bounds=\"[40,60][800,140]\"/></hierarchy>"
@@ -71,7 +72,7 @@ case "$1" in
 esac
 `);
   write('getprop', '#!/bin/sh\nprintf "Fixture model\\n"\n');
-  write('settings', '#!/bin/sh\ncat "$FIXTURE/ime-value"\nprintf "\\n"\n');
+  write('settings', '#!/bin/sh\n[ "$EMPTY_ORIGINAL_IME" != 1 ] || exit 0\ncat "$FIXTURE/ime-value"\nprintf "\\n"\n');
   write('am', String.raw`#!/bin/sh
 case "$3" in
   ADB_CLEAR_TEXT) : > "$FIXTURE/field" ;;
@@ -101,7 +102,7 @@ esac
     DOUYIN_PYTHON_BIN:spawnSync('which',['python3'],{encoding:'utf8'}).stdout.trim(),
     DOUYIN_BYPASS_REPORT:'off', DOUYIN_REGISTERED_GUARD:'1', WFR_RUN_DIR:run,
     DOUYIN_MANAGED_NATIVE_UI:'1', ZJ_ADB_HOST_CONFIG:path.join(dir,'policy.json'), FIXTURE:dir, TRACE:trace,
-    FOCUS_DRIFT:'0', ENABLE_REJECTED:'0', INPUT_ACK_LOST:'0', SWITCH_ACK_LOST:'0', RESTORE_STUCK:'0', HANG_TYPED:'0'};
+    FOCUS_DRIFT:'0', ENABLE_REJECTED:'0', INPUT_ACK_LOST:'0', SWITCH_ACK_LOST:'0', RESTORE_STUCK:'0', HANG_TYPED:'0', TYPED_MISMATCH:'0', EMPTY_ORIGINAL_IME:'0'};
   const call = (args, override={}) => {
     fs.writeFileSync(trace, '');
     const result = spawnSync('/bin/zsh', [path.join(dir,'douyin-phone-adb'), '--profile','fixture', ...args],
@@ -207,4 +208,25 @@ test('注册 shell 把读取、启用、切换、输入和还原分别执行，�
   assert.equal(input.ime,keyboard);
   assertStep(['input-ime-restore',originalIme],/^ime_restore=dispatched$/m,['ime restore batch']);
   assertStep(['input-ime-observe'],/^ime_current=fixture.android\/.OriginalIme$/m,[]);
+});
+
+test('受管输入回读内容不一致后恢复原输入法并保留最初错误',t=>{
+  const result=fixture(t).text({TYPED_MISMATCH:'1'});
+  assert.equal(result.status,2,result.stderr);
+  assert.match(result.stdout,/reason=readback_mismatch/);
+  assert.doesNotMatch(result.stderr,/parameter not set/);
+  assert.equal(result.ime,originalIme);
+  assert.equal(result.field,'实测夹具');
+  assert.equal(result.trace.filter(line=>line.includes('ADB_INPUT_B64')).length,1);
+  assert.equal(result.trace.filter(line=>line==='ime restore batch').length,1);
+  assert.match(result.receipts[0],/^ime_restore=verified$/m);
+});
+
+test('受管输入读不到原输入法时不切换也不输入',t=>{
+  const result=fixture(t).text({EMPTY_ORIGINAL_IME:'1'});
+  assert.equal(result.status,2,result.stderr);
+  assert.match(result.stdout,/reason=ime_unreadable/);
+  assert.doesNotMatch(result.stderr,/parameter not set/);
+  assert.doesNotMatch(result.trace.join('\n'),/ime switch batch|ime restore batch|ADB_INPUT_B64/);
+  assert.deepEqual(result.receipts,[]);
 });

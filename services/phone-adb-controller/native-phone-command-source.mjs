@@ -1,5 +1,5 @@
 // A command string is not a remote-source or stop capability. Agent input never selects a program.
-import {isCanonicalTcpDeviceSerial} from './runtime-definition.mjs';
+import {isCanonicalTcpDeviceSerial} from './canonical-json.mjs';
 import {isNativePhoneAdbRead,nativePhoneAdbReadMatches} from './native-phone-adb-read.mjs';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
@@ -9,7 +9,7 @@ const sources=new WeakMap();
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex'),canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 const sourceFail=()=>{throw Object.assign(Error('NATIVE_PHONE_COMMAND_SOURCE'),{code:'NATIVE_PHONE_COMMAND_SOURCE'});};
 const policyPath='config/native-phone-command-sources.json';
-const protocolFiles=['native-phone-adb-read.mjs','native-phone-command-source.mjs','runtime-definition.mjs',
+const protocolFiles=['native-phone-adb-read.mjs','native-phone-command-source.mjs','canonical-json.mjs',
  'adb-shell-v2.mjs','adb-shell-v2-protocol.mjs',policyPath];
 
 function sourceFile(source,path){
@@ -108,7 +108,7 @@ export function createNativePhoneSourceIssuer({runtimeRoot,source,scope,context,
  function verify(action=false){
   if(sealed||unknown||Date.now()>=(action?fixed.worker_deadline_ms:fixed.cleanup_deadline_ms)||realpathSync(runtimeRoot)!==dirname(fileURLToPath(import.meta.url))||!Array.isArray(src.files)||new Set(src.files.map(f=>f.path)).size!==src.files.length)sourceFail();
   for(const f of src.files)pin(f.path);
-  for(const p of ['native-phone-command-source.mjs','native-phone-adb-read.mjs','adb-shell-v2-protocol.mjs','runtime-definition.mjs',policyPath])pin(p);
+  for(const p of ['native-phone-command-source.mjs','native-phone-adb-read.mjs','adb-shell-v2-protocol.mjs','canonical-json.mjs',policyPath])pin(p);
  }
  verify();const row=structuredClone(readDevicePolicy(pin(policyPath),ctx.profile,ctx.serial));
  if(row.package!==ctx.package||ctx.package!=='com.ss.android.ugc.aweme'||row.width!==ctx.width||row.height!==ctx.height||!Number.isInteger(row.device_sdk)||row.device_sdk<21||!row.review?.path?.startsWith('config/native-phone-reviews/')||sha(pin(row.review.path))!==row.review.sha256||!Array.isArray(row.program_files)||row.program_files.length<1||row.program_files.length>64||new Set(row.program_files.map(f=>f.path)).size!==row.program_files.length||row.program_files.some(f=>!/^\/system\/(?:bin|framework)\/[A-Za-z0-9_.-]+$/.test(f.path)||!/^[a-f0-9]{64}$/.test(f.sha256))||!Array.isArray(row.commands)||!row.commands.length||new Set(row.commands).size!==row.commands.length||row.commands.some(c=>typeof c!=='string'||!/^[-a-z]+$/.test(c)))sourceFail();

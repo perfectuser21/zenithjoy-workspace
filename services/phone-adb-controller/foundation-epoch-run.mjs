@@ -5,7 +5,7 @@ import { canonical, digest, verifyFoundationRunBinding, freezeFenceReference, is
 import { privateDirectory } from './device-epoch-fence-files.mjs';
 import { persistStartupReceipt } from './device-epoch-fence-review.mjs';
 import { readFoundationHostProof, registeredHostBinding } from './device-epoch-fence-admission.mjs';
-import { readFrozen } from './runtime-definition.mjs';
+import { readFrozen } from './canonical-json.mjs';
 
 const protocol = 'commander-foundation-v1';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -36,7 +36,7 @@ export function buildFoundationEpochSnapshot({ run, task, binding, context, reco
         workflow_definition_version_id: binding.workflow_definition_version_id, attempt_key: binding.attempt_key },
     },
     run_identity: { capability: key, tag: run_id, profile: spec.profile, serial: spec.serial, run_id },
-    discovery_phone_scope: spec,
+    phone_scope: spec,
     deployment: { source_commit: spec.source_commit, observation_id: binding.observation_id, release_id: binding.release_id },
     release: { id: binding.release_id },
     files,
@@ -67,9 +67,8 @@ export async function freezeFoundationEpochRun({ runDirectory, run, context, rea
   const [taskReply, definition] = await Promise.all([read('/tasks/' + run.task_id),read('/runs/' + run.run_id + '/definition')]);
   const manifestBytes = recordBytes(join(runDirectory, 'manifest.json'));
   const manifest = JSON.parse(manifestBytes);
-  const hostProofFiles = Object.hasOwn(manifest.profile ?? {}, 'registered_activity') ? [registeredHostBinding] : [
-    'bundle/.leadgen-run/host/leadgen-host-receipt.json', 'bundle/.leadgen-run/host/context.json',
-  ];
+  need(Object.hasOwn(manifest.profile ?? {}, 'registered_activity'));
+  const hostProofFiles = [registeredHostBinding];
   const files = { 'manifest.json': digest(manifestBytes), ...Object.fromEntries(hostProofFiles.map(
     name => [name, digest(recordBytes(join(runDirectory, name)))]
   )) };

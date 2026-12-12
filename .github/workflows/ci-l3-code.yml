@@ -299,8 +299,16 @@ jobs:
             [[ "$path" =~ /official-(child-capture\.integration|cli-closure|cli-quarantine|recording-producer)\.test\.mjs$|/adb-private-(auth|supervisor)\.test\.mjs$|/device-epoch-fence-(resume|continuation)-native\.integration\.test\.mjs$|/device-epoch-fence-stop-continuation-native\.test\.mjs$|/(private-session-native|resume-delayed-authority-native|diagnostic-recovery-native\.integration)\.test\.mjs$ ]] && continue
             phone_tests+=("$path")
           done
-          node --test --test-shard=${{ matrix.shard }}/3 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs
-      - name: Agent 主执行与 Commander 无设备 smoke
+          node --test --test-shard=${{ matrix.shard }}/3 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/product-map/__tests__/foundation-artifacts.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs
+      - name: Checkout pinned generic Brain worker for smoke
+        if: matrix.shard == 1
+        uses: actions/checkout@v4
+        with:
+          repository: perfectuser21/cecelia
+          ref: 324480f3d0c714d73a3231e46854d68785772a7b
+          path: .ci-generic-brain
+          persist-credentials: false
+      - name: Generic headless Workflow launch smoke (controlled Codex fixture)
         if: matrix.shard == 1
         run: bash .github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh
       # Independent full recovery suite: one matrix leg is sufficient; its failure
@@ -344,6 +352,11 @@ jobs:
           echo "PREFLIGHT_TEST_PYTHON_BIN=$physical_python" >> "$GITHUB_ENV"
           echo "PREFLIGHT_TEST_PIL_ROOT=$RUNNER_TEMP/native-phone-pillow/PIL" >> "$GITHUB_ENV"
           echo "PREFLIGHT_TEST_PHONE_ARTIFACTS=$RUNNER_TEMP/native-phone-fixture-artifacts" >> "$GITHUB_ENV"
+      - name: Install ffmpeg for remaining native ASR fixtures
+        if: matrix.shard == 'remaining'
+        run: |
+          test -x /opt/homebrew/bin/ffmpeg || brew install ffmpeg
+          test -x /opt/homebrew/bin/ffmpeg
       - name: Run native 103 public executor and real transaction failure paths
         env:
           NATIVE_103_DARWIN_SHARD: ${{ matrix.shard }}
@@ -394,9 +407,6 @@ jobs:
           if(r.status!==0||r.signal||!isAbsolute(path||'')||/[\r\n]/.test(path)||realpathSync(path)!==path||!statSync(path).isFile())throw Error('PHYSICAL_FIXTURE_PYTHON_REQUIRED');
           appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+path+'\n');
           NODE
-      - name: Run both private loopback native regression files on Darwin
-        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/public-code-preflight.test.mjs services/phone-adb-controller/__tests__/phone-epoch-producer.test.mjs
-
       - name: Verify Yuesheng ADB listener identity against the Darwin kernel
         run: python3 -B services/phone-adb-controller/__tests__/yuesheng-adb-daemon-binding.test.py
 
@@ -404,17 +414,20 @@ jobs:
         run: |
           command -v cc >/dev/null
           command -v pkg-config >/dev/null || brew install pkgconf
-          if ! pkg-config --exists libavformat libavcodec libavutil || ! command -v ffprobe >/dev/null; then
+          if ! pkg-config --exists libavformat libavcodec libavutil || ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
             brew install ffmpeg
           fi
           pkg-config --exists libavformat libavcodec libavutil
           command -v ffprobe >/dev/null
           python3 services/phone-adb-controller/runtime/tests/recorder_header_regression.py
 
-      - name: Run official child native lifecycle without platform skips
+      - name: Run generic host and device regressions on Darwin
+        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/native-operation-coverage.test.mjs services/phone-adb-controller/__tests__/native-asr.test.mjs
+
+      - name: Run generic records and delivery lifecycle without platform skips
         run: |
           command -v ffmpeg >/dev/null || brew install ffmpeg
-          node --test --test-concurrency=1 services/phone-adb-controller/__tests__/official-cli-closure.test.mjs services/phone-adb-controller/__tests__/official-cli-quarantine.test.mjs services/phone-adb-controller/__tests__/official-recording-producer.test.mjs services/phone-adb-controller/__tests__/official-child-capture.integration.test.mjs
+          node --test --test-concurrency=1 services/phone-adb-controller/__tests__/native-record-evidence.test.mjs services/phone-adb-controller/__tests__/native-external-record.test.mjs services/phone-adb-controller/__tests__/outbox-delivery.test.mjs services/phone-adb-controller/__tests__/scoped-record-store.test.mjs
 
   epoch-resume-darwin-test:
     name: Epoch Resume Darwin Test
@@ -527,23 +540,22 @@ jobs:
       - name: Run private session recovery and real delayed authority
         run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/private-session-native.test.mjs services/phone-adb-controller/__tests__/resume-delayed-authority-native.test.mjs services/phone-adb-controller/__tests__/diagnostic-recovery-native.integration.test.mjs
 
-  # 本机内核nofork守卫不能由Linux上的platform skip代替。
+  # 通用设备与进程边界必须在 Darwin 内核执行。
   collection-phone-darwin-test:
     name: Collection Phone Darwin Test (${{ matrix.shard }})
-    # 两次完整串行集合在10min总预算被取消且0 not-ok；按文件均分，单case/串行度/预算不变。
+    # 通用回归拆为两个分片；任一失败均阻止合并。
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: 0
             suites: >-
-              services/phone-adb-controller/__tests__/collection-phone-proof.test.mjs
-              services/phone-adb-controller/__tests__/collection-cleanup-only.test.mjs
-              services/phone-adb-controller/__tests__/collection-evidence-layout.test.mjs
+              services/phone-adb-controller/__tests__/managed-adb-client.test.mjs
+              services/phone-adb-controller/__tests__/central-device-lease.test.mjs
+              services/phone-adb-controller/__tests__/native-operation-coverage.test.mjs
+              services/phone-adb-controller/__tests__/phone-epoch-producer.test.mjs
               services/phone-adb-controller/__tests__/collection-leaf-returned.test.mjs
-              services/phone-adb-controller/__tests__/collection-panel-readback.test.mjs
               services/phone-adb-controller/__tests__/collection-leaf-scope.test.mjs
-              services/phone-adb-controller/__tests__/collection-returned-authority.test.mjs
               services/phone-adb-controller/__tests__/proxy-version-deadline.test.mjs
           - shard: 1
             suites: >-
@@ -551,9 +563,7 @@ jobs:
               services/phone-adb-controller/__tests__/native-operation-ipc.test.mjs
               services/phone-adb-controller/__tests__/native-operation-identity.test.mjs
               services/phone-adb-controller/__tests__/native-operation-races.test.mjs
-              services/phone-adb-controller/__tests__/discovery-phase-budget.test.mjs
-              services/phone-adb-controller/__tests__/discovery-cleanup-scope.test.mjs
-              services/phone-adb-controller/__tests__/uiautomator-dump-crash.test.mjs
+              services/phone-adb-controller/__tests__/search-entry-deadline.test.mjs
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
@@ -604,28 +614,18 @@ jobs:
             if(process.env.GITHUB_ENV)appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+canonical+'\n');
           }
           NODE
-      - name: Run preflight native lifecycle tests on Darwin
+      - name: Run generic fixed-source and preflight routing tests
         if: matrix.shard == 0
-        run: |
-          shopt -s nullglob
-          preflight_tests=(services/phone-adb-controller/__tests__/preflight-*.test.mjs)
-          if ((${#preflight_tests[@]} == 0)); then
-            echo "::error::No preflight lifecycle tests found"
-            exit 1
-          fi
-          node --test --test-concurrency=1 "${preflight_tests[@]}"
+        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/deployment-manifest.test.mjs services/phone-adb-controller/__tests__/preflight-local-leaves.test.mjs services/phone-adb-controller/__tests__/preflight-local-lock.test.mjs services/phone-adb-controller/__tests__/preflight-local-step.test.mjs services/phone-adb-controller/__tests__/preflight-native-domain.test.mjs services/phone-adb-controller/__tests__/preflight-pg-dependencies.test.mjs
       - name: Require real Darwin kernel tests
         run: |
           node -e "if(process.platform!=='darwin')process.exit(1)"
           # These shared isolated contracts run once in shard 0. Both matrix
           # legs still retain Darwin/Python/PG setup and their own native suites.
           if [ '${{ matrix.shard }}' = '0' ]; then
-            python3 services/phone-adb-controller/__tests__/collection-review-maintenance.test.py
-            python3 services/phone-adb-controller/__tests__/collection-review-gap.test.py
-            python3 services/phone-adb-controller/__tests__/collection-review-maintenance-claim.test.py
+            python3 services/phone-adb-controller/__tests__/phone-lock-clean-bootstrap.test.py
           fi
-          # 文件级隔离冷启动/observer重夹具，避免并行文件消耗彼此真实300ms/.4s预算。
-          # 不改生产deadline、单项断言或case内部fork/IPC/race并发；原有项与新增清场项仍全部实跑。
+          # 每个分片串行运行真实 Darwin 设备和进程边界回归。
           node --test --test-concurrency=1 ${{ matrix.suites }}
       - name: Preserve failed collection fixture evidence
         if: failure()

@@ -20,7 +20,7 @@
 #   *.js  → mmv:~/.openclaw/leadgen-scripts/(判定链+数据层)
 #   *.sh  → xian-m4:~/bin-harvest/(四台手机所在的设备/ADB层)
 #   cmdr-escort.txt / cmdr-stream.txt → mmv:~/.openclaw/(agent SOP,按绝对路径引用)
-#   plans/*.plan → xian-m4:~/bin-harvest/plans/(wf-run.sh 的执行计划,契约生成)
+#   plans/*.plan → xian-m4:~/bin-harvest/plans/( 的执行计划,契约生成)
 #   MMV_BIN_FILES → mmv:~/bin/(0930 任务 975aa6ec: 分身 watcher escort-claude-escalation.sh + 日志桥活性守卫
 #     log-bridge-liveness.sh,两者由 mmv launchd 拉起;watcher 换版自动 kickstart -k,守卫按 StartInterval 自然读新版)
 #   常驻 launchd 脚本换版即重载: 执行机 log-stream-push.sh(com.zenithjoy.logstreampush)与 mmv watcher 都是 KeepAlive
@@ -62,33 +62,31 @@ for _helper in deployment-functions.sh deployment-m4-payload.sh deployment-m4-pa
 done
 source "$D/deployment-functions.sh"
 
-
-
-MMV_JS_FILES=(foundation-epoch-run.mjs profile-card-link-evidence.js comment-compose-rows.py
-  qualification-artifacts.mjs qualification-artifacts.py activity-tool-result.py
-  device-epoch-fence-yuesheng-execution.mjs device-epoch-fence-yuesheng-host-reads.mjs device-epoch-fence-yuesheng-issuer.mjs device-epoch-fence-yuesheng-local-lock.mjs device-epoch-fence-yuesheng-migration.mjs device-epoch-fence-yuesheng-plan.mjs device-epoch-fence-yuesheng-readback.mjs yuesheng-adb-daemon-binding.py
-  standalone-skill-authority.mjs standalone-skill-tools.mjs standalone-scoring-tools.mjs standalone-outreach-tools.mjs standalone-collection-tools.mjs standalone-collection-origin.mjs standalone-collection-handoff.mjs standalone-native-evidence.mjs standalone-qualification-preparation.mjs standalone-comment-observer.mjs standalone-skill-ipc.mjs standalone-skill-runtime.mjs standalone-video-author.mjs epoch-source-compatibility.mjs
+MMV_JS_FILES=(foundation-epoch-run.mjs
+    activity-tool-result.py
+  yuesheng-adb-daemon-binding.py
+   standalone-skill-ipc.mjs
   adb-private-auth.py adb-private-supervisor.py device-epoch-fence-auth-reference.mjs device-epoch-fence-files.mjs device-epoch-fence-resume-authority.mjs device-epoch-fence-resume-history.mjs device-epoch-fence-stop-continuation.mjs device-epoch-fence-diagnostic-recovery.mjs device-epoch-fence-resume-process.mjs device-epoch-fence-resume-sequence.mjs device-epoch-fence-resume-startup.mjs device-epoch-fence-resume.mjs device-epoch-fence-runtime.mjs
-  skill-public-authority.mjs official-child-host.mjs official-child-primitives.mjs official-phone-peer-protocol.mjs official-phone-peer-runtime.mjs official-phone-peer.mjs official-phone-audio-transfer.mjs runtime-receipts.mjs official-phone-peer-transport.mjs official-phone-peer-authority.mjs official-phone-execution.mjs official-phone-peer-host.mjs official-phone-peer-private-env.mjs official-cli-closure.mjs official-cli-quarantine.py official-recording-producer.mjs official-recording-observer.py
-  device-epoch-fence-controller.mjs device-epoch-fence-reference.mjs device-epoch-fence-sdk31.mjs device-epoch-fence-transport.mjs device-epoch-fence-central.mjs device-epoch-fence-admission.mjs device-epoch-fence-lock.py phone-epoch-admission.mjs phone-operation-admission.mjs phone-scope-admission.mjs epoch-admission-diagnostic.mjs device-epoch-fence-review.mjs device-epoch-fence-diagnostics.mjs device-epoch-fence-public-snapshot.mjs adb-host-instance-policy.py config/adb-host-instances.json public-preflight-route.mjs public-code-preflight.mjs public-code-preflight-io.mjs private-file-closure.mjs fast-adb-daemon-observation.mjs adb-daemon-observation-fast.py leadgen-public-domain.mjs public-domain-profile.mjs public-domain-step-checks.mjs public-domain-sampling.mjs public-domain-authority.mjs public-domain-snapshot.mjs public-domain-pg.mjs public-domain-upstream.mjs native-preflight-quarantine-review.mjs native-preflight-quarantine-evidence.mjs native-preflight-quarantine-lock.py
-  native-phone-runtime.mjs native-phone-vision.mjs native-phone-vision-step.py  native-phone-clip-state.mjs native-phone-adb-read.mjs native-phone-command-source.mjs adb-shell-v2.mjs adb-shell-v2-protocol.mjs native-phone-local-producer.mjs native-phone-ui.mjs native-phone-ui-step.py native-phone-search-macros.mjs native-phone-search-step.py native-phone-link-macros.mjs native-phone-link-step.py native-phone-queue.mjs native-phone-preflight-adapter.mjs native-phone-link-resolver.mjs
-  native-scoring-workflow.mjs native-scoring-runtime.mjs native-scoring-producers.mjs native-scoring-control.mjs native-activity-authority.mjs native-task-lease.mjs native-scoring-readback.mjs
-  runner-official-commander.mjs control-acceptance-tools.mjs official-agent-control.mjs official-commander-sdk.mjs official-model-turn.mjs raw-turn-budget.mjs commander-bounded-owner.mjs official-gateway-runtime.mjs official-gateway-dependencies.mjs vendor/official-gateway-client.mjs
-  preflight-judge.mjs preflight-local-leaves.mjs preflight-local-step.py preflight-metadata.mjs preflight-native-domain.mjs preflight-pg-stream.mjs preflight-phone-driver.mjs preflight-control-scope.mjs preflight-phone-scope.mjs config/preflight-control-hosts.json
-leadgen-runner-adapter.mjs common-runner/activity-runtime.js common-runner/activity-contract.js common-runner/activity-process.js common-runner/activity-judgment.js common-runner/runner-commander-bridge.js common-runner/package.json common-runner/source.json skills/runner-commander/SKILL.md
-  qualification-identity-snapshot.mjs capture-strategy.mjs
-  push-videos.js push-raw-comments.js sort-comments.js sort-comments-lib.js next-outreach.js next-outreach-lib.js
-  discovery-cleanup-readback.mjs discovery-metrics.js discovery-metrics-queue.js leadgen-db-lib.js leadgen-agent-score.js company-config-lib.js company-config-sync-lib.js leadgen-db-connect.js judge-jev.js judge-comment.js judge-video.js
-  judge-video-lib.js qualify-video.js transcribe-qwen-audio.js asr-protocol.mjs asr-private-cos.mjs asr-cos-http.mjs asr-cos-dependencies.mjs asr-cos-sdk-lock.json comment-tier-lib.js line-routes.js
-  lead-fields-lib.js kpi-gate.js next-keywords.js keyword-enabled-lib.js update-keyword-stats.js keyword-stats-lib.js
-  fetch-seen-videos.js fetch-seen-titles.js check-own-account.js dm-daily-cap.js dm-rate-ramp-lib.js
-  own-accounts-lib.js push-leads.js update-profile-links.js nickname-match-lib.js
-  stats-line.js notify-bark.js push-stats-lib.js
-  outreach-order-lock.py leadgen-outreach-scope.js queued-recipient-evidence.js visual-recipient-proof.js judge-recipient.js leadgen-outreach-bridge.js
-  queued-comment-history.js resolve-copied-share-link.mjs leadgen-rpc.mjs leadgen-queue.js leadgen-score-context.js leadgen-committed-partial.js leadgen-frozen-policy-evidence.js leadgen-response-recovery.js leadgen-score-exclusion.js leadgen-comment-admission.js leadgen-sampled-admission.js leadgen-comment-admission-authority.js leadgen-legacy-score-recovery.js producer-pending-claim.js qualification-quarantine-recovery-102n.js qualification-quarantine-recovery-102n-authority.js single-video-recovery.js single-video-recovery-authority.js single-video-recovery-0353.js single-video-recovery-0353-authority.js leadgen-policy-review.js leadgen-scoring-handler.mjs commander-model-receipt.mjs activity-commander.mjs official-owner-read-connection.mjs official-skill-owner.mjs commander-owner-state.mjs commander-owner-lock.mjs commander-owner-reconcile.mjs activity-skill-parent-loop.mjs activity-skill-broker-client.mjs activity-skill-executor.mjs activity-skill-primary-broker.mjs leadgen-agent-tools.mjs leadgen-agent-artifacts.mjs activity-skill-recovery.mjs activity-skill-broker.mjs activity-skill-tool.mjs leadgen-skill-agent.mjs leadgen-client.mjs native-operation-receipt.mjs leadgen-discovery-action.mjs leadgen-discovery.mjs central-device-lease.mjs brain-authority-get.mjs leadgen-phone-action.mjs discovery-phone-scope.mjs collection-phone-scope.mjs collection-leaf-producer.mjs collection-acceptance-probe.mjs commander/wf-agent-handoff.py commander/wf-agent-lib.py
-  leadgen-outreach-orders.js order-record-client.js lead-record-outbox.js
+   official-phone-peer-protocol.mjs  official-cli-quarantine.py
+  device-epoch-fence-controller.mjs device-epoch-fence-reference.mjs device-epoch-fence-sdk31.mjs device-epoch-fence-transport.mjs device-epoch-fence-central.mjs device-epoch-fence-admission.mjs device-epoch-fence-lock.py phone-epoch-admission.mjs   epoch-admission-diagnostic.mjs device-epoch-fence-review.mjs device-epoch-fence-diagnostics.mjs  adb-host-instance-policy.py config/adb-host-instances.json    private-file-closure.mjs fast-adb-daemon-observation.mjs adb-daemon-observation-fast.py public-domain-authority.mjs
+     native-phone-clip-state.mjs native-phone-adb-read.mjs native-phone-command-source.mjs adb-shell-v2.mjs adb-shell-v2-protocol.mjs        native-phone-link-resolver.mjs
+
+     official-gateway-runtime.mjs official-gateway-dependencies.mjs vendor/official-gateway-client.mjs
+  png-validation.mjs preflight-local-leaves.mjs preflight-local-step.py preflight-native-domain.mjs preflight-pg-stream.mjs  config/preflight-control-hosts.json
+ common-runner/activity-runtime.js common-runner/activity-contract.js common-runner/activity-process.js common-runner/activity-judgment.js common-runner/runner-commander-bridge.js common-runner/package.json common-runner/source.json skills/runner-commander/SKILL.md
+
+
+  desktop-packages-parser.mjs   leadgen-db-lib.js  company-config-lib.js company-config-sync-lib.js leadgen-db-connect.js
+    transcribe-qwen-audio.js asr-protocol.mjs asr-private-cos.mjs asr-cos-http.mjs asr-cos-dependencies.mjs asr-cos-sdk-lock.json  line-routes.js
+
+  dm-daily-cap.js dm-rate-ramp-lib.js
+  own-accounts-lib.js   nickname-match-lib.js
+   notify-bark.js
+  outreach-order-lock.py
+   resolve-copied-share-link.mjs                     official-owner-read-connection.mjs   commander-owner-lock.mjs            native-operation-receipt.mjs   central-device-lease.mjs brain-authority-get.mjs    collection-leaf-producer.mjs  commander/wf-agent-handoff.py commander/wf-agent-lib.py
+  order-record-client.js
   pg-notion-mirror-lib.js leadgen-notion-mirror.js
-  preflight-pg-dependencies.mjs preflight-pg-lock.json deployment-manifest.mjs deployment-fixed-source.mjs deployment-legacy-host-skills.mjs deployment-publish-release.mjs runtime-definition.mjs producer-descriptor.mjs no-comments-evidence.mjs comment-count-evidence.py runtime-host.mjs runtime-release.mjs runtime-binding.mjs runtime-outbox.mjs
+  preflight-pg-dependencies.mjs preflight-pg-lock.json deployment-manifest.mjs deployment-fixed-source.mjs canonical-json.mjs runtime-process.mjs ssh-trust.mjs deployment-publish-release.mjs   no-comments-evidence.mjs comment-count-evidence.py runtime-host.mjs runtime-release.mjs  runtime-outbox.mjs
 )
 MMV_TOPLEVEL_FILES=(cmdr-escort.txt cmdr-stream.txt)
 # 0930(任务 975aa6ec): mmv 本机 launchd 拉起的两支脚本。escort-claude-escalation.sh 此前列在 DEVICE_SH_FILES 发去执行机
@@ -115,60 +113,60 @@ kickstart_if_changed() {
   fi
   rm -f /tmp/deploy-err-$$
 }
-# 6b133a81: 探针读回+运行时拦截在 mmv 跑(workflow-result.sh probe_stage 经 ssh 调 verify-step.mjs),此前从没进过部署清单——
+# 6b133a81: 探针读回+运行时拦截在 mmv 跑( probe_stage 经 ssh 调 verify-step.mjs),此前从没进过部署清单——
 # 靠 README 里手工 scp,0929 实测 mmv 上的探针 YAML 已落后 main。路径相对本目录,子目录原样落到 leadgen-scripts/ 下。
 MMV_PROBE_FILES=(
   config/native-phone-command-sources.json config/native-phone-pillow-mmv.json config/native-phone-pillow-xian-m4.json config/native-phone-reviews/xiaolongxia-sdk35-xian-m4.md config/native-phone-reviews/jinoshengyuan-work-sdk36-xian-m4.json config/native-phone-reviews/yueshengyun-work-sdk34-xian-m4.json config/native-phone-reviews/cloud-phone-test-sdk31.md
   official-gateway-runtime.json vendor/official-gateway-sdk.json vendor/official-gateway-client.LICENSE.txt
   config/collection-phone-hosts.json config/own-accounts.json config/leadgen-outreach-rate-ramp.json
-  verify-step.mjs checks/probes-lib.js checks/schema.json checks/social-keyword-leadgen.yaml checks/social-benchmark-leadgen.yaml
+  verify-step.mjs checks/probes-lib.js checks/schema.json checks/social-benchmark-leadgen.yaml
   step-judge.mjs step-dod.json step-dod-stats.mjs
-  checks/douyin-video-discovery.yaml checks/douyin-video-processing.yaml checks/douyin-comment-scoring.yaml checks/douyin-lead-outreach.yaml
-  plans/douyin_video_discovery.steps.json plans/douyin_video_processing.steps.json plans/douyin_comment_scoring.steps.json plans/douyin_lead_outreach.steps.json
+
+
 )
 # 设备控制器单独成组: 它必须同时落到**两个**目录,因为两类消费者各指一个——
-#   ~/.local/bin/  ← harvest-keyword.sh:7 / outreach-tick.sh / refill-profile-links.sh
+#   ~/.local/bin/  ← :7 / refill-profile-links.sh
 #                    的 C= 全部写死这里, 是 cron 真正执行的那份
 #   ~/bin-harvest/ ← device-job-claimer.sh 的 PHONE_CTL 默认值指这里
 # 0924 血的教训: 只发 bin-harvest 时,PR 合并、deploy.sh 全绿、md5 校验也通过,
 # 生产跑的却仍是 ~/.local/bin 的旧版本,音量棘轮修复完全没生效,最后靠人工 scp 才落地。
 # 漏任一目录 = 两份副本版本分叉,且部署过程不会报任何错。层26 smoke 守卫盯这件事。
-DEVICE_CTL_FILES=(registered-self-tab.py profile-card-link.py profile-card-link.sh comment-compose-rows.py
+DEVICE_CTL_FILES=(registered-self-tab.py
   phone-lock-lib.sh phone-lock-helper.py phone-lock-root.py adb-existing-route.py adb-managed-client.py adb-host-service.py adb-host-maintenance.py adb-mmv-policy-install.py adb-process-observation.py maintenance-task-authority.py locate-element.py douyin-phone-adb clipboard-widget-cancel.py search-video-tab.py text-input-focus.py input-runtime-release.py
   decode-recording.py recording-progress.py runtime/scrcpy-runtime.py runtime/scrcpy-runtime-cli.py runtime/scrcpy-private-runtime.py runtime/runtime-private-deps-sdk33.darwin-arm64.json runtime/scrcpy-adb-shim.py runtime/runtime-policy.json runtime/runtime-policy-sdk33.json
   bypass-report.sh
 )
 DEVICE_CTL_DIRS=(bin-harvest .local/bin)
 DEVICE_SH_FILES=(
-  leadgen-run.sh leadgen-activity.sh leadgen-qualify.sh queued-video-lib.sh process-queued-video.sh
-  harvest-keyword.sh harvest-keyword-lib.sh batch2.sh harvest-cron.sh wf-run.sh wf-run-lib.sh discover-keyword.sh discovery-v2-lib.sh outreach-tick.sh
+
+
   refill-profile-links.sh wall-report.sh wall-lib.sh phone-wall-push.sh
   disk-gateway-guard.sh device-job-claimer.sh log-stream-push.sh
-  brain-lock.sh harvest-fallback.sh
-  workflow-result.sh discover-benchmark.sh wf-limits.sh install-phone-recovery.sh install-adb-host-service.sh
+  brain-lock.sh
+   discover-benchmark.sh wf-limits.sh install-phone-recovery.sh install-adb-host-service.sh
 )
-# 0927 棒3b-3: 账本钩子内建进 harvest-cron.sh/batch2.sh,workflow-result.sh 硬依赖 ledger.mjs(node),
+# 0927 棒3b-3: 账本钩子内建进 harvest-cron.sh/batch2.sh, 硬依赖 ledger.mjs(node),
 # 少了它账本全程 WFR_WARN——单独成组,用 node --check 而不是 zsh -n 验语法。
 # 9032cdad: 步骤 DoD 统一裁判在执行机本地判 metric/evidence/log/tsv/ledger 类,清单 step-dod.json 由契约生成(json 用 JSON.parse 验)
 # 同一 RPC 源文件在设备冻结、MMV执行；不能依赖未登记的远端副本。
-RPC_FILES=(foundation-epoch-run.mjs runtime/runtime-policy.json runtime/runtime-policy-sdk33.json profile-card-link.py profile-card-link.sh profile-card-link-evidence.js comment-compose-rows.py standalone-skill-authority.mjs standalone-skill-tools.mjs standalone-scoring-tools.mjs standalone-outreach-tools.mjs leadgen-outreach.mjs standalone-collection-tools.mjs standalone-collection-origin.mjs standalone-collection-handoff.mjs standalone-native-evidence.mjs standalone-qualification-preparation.mjs standalone-comment-observer.mjs standalone-skill-ipc.mjs standalone-skill-runtime.mjs standalone-video-author.mjs epoch-source-compatibility.mjs adb-host-service.py adb-existing-route.py adb-managed-client.py adb-private-auth.py adb-private-supervisor.py device-epoch-fence-auth-reference.mjs device-epoch-fence-files.mjs device-epoch-fence-resume-authority.mjs device-epoch-fence-resume-history.mjs device-epoch-fence-stop-continuation.mjs device-epoch-fence-diagnostic-recovery.mjs device-epoch-fence-resume-process.mjs device-epoch-fence-resume-sequence.mjs device-epoch-fence-resume-startup.mjs device-epoch-fence-resume.mjs device-epoch-fence-runtime.mjs skill-public-authority.mjs official-child-host.mjs official-child-primitives.mjs official-phone-peer-protocol.mjs official-phone-peer-runtime.mjs official-phone-peer.mjs official-phone-audio-transfer.mjs runtime-receipts.mjs official-phone-peer-transport.mjs official-phone-peer-authority.mjs official-phone-execution.mjs official-phone-peer-host.mjs official-phone-peer-private-env.mjs official-cli-closure.mjs official-cli-quarantine.py official-recording-producer.mjs official-recording-observer.py qualification-maintenance-processes.py adb-process-observation.py skills/leadgen-official-child-host.md device-epoch-fence-controller.mjs device-epoch-fence-reference.mjs device-epoch-fence-sdk31.mjs device-epoch-fence-transport.mjs device-epoch-fence-central.mjs device-epoch-fence-admission.mjs device-epoch-fence-lock.py phone-epoch-admission.mjs phone-operation-admission.mjs phone-scope-admission.mjs epoch-admission-diagnostic.mjs device-epoch-fence-review.mjs device-epoch-fence-diagnostics.mjs device-epoch-fence-public-snapshot.mjs adb-host-instance-policy.py config/adb-host-instances.json public-preflight-route.mjs public-code-preflight.mjs public-code-preflight-io.mjs private-file-closure.mjs fast-adb-daemon-observation.mjs adb-daemon-observation-fast.py leadgen-public-domain.mjs public-domain-profile.mjs public-domain-step-checks.mjs public-domain-sampling.mjs public-domain-authority.mjs public-domain-snapshot.mjs public-domain-pg.mjs public-domain-upstream.mjs native-phone-runtime.mjs native-phone-vision.mjs native-phone-vision-step.py locate-element.py native-phone-clip-state.mjs native-phone-adb-read.mjs native-phone-command-source.mjs adb-shell-v2.mjs adb-shell-v2-protocol.mjs native-phone-local-producer.mjs native-phone-ui.mjs native-phone-ui-step.py native-phone-search-macros.mjs native-phone-search-step.py native-phone-link-macros.mjs native-phone-link-step.py native-phone-queue.mjs native-phone-preflight-adapter.mjs native-phone-link-resolver.mjs douyin-phone-adb search-video-tab.py clipboard-widget-cancel.py config/native-phone-command-sources.json config/native-phone-pillow-mmv.json config/native-phone-pillow-xian-m4.json config/native-phone-reviews/xiaolongxia-sdk35-xian-m4.md config/native-phone-reviews/jinoshengyuan-work-sdk36-xian-m4.json config/native-phone-reviews/yueshengyun-work-sdk34-xian-m4.json config/native-phone-reviews/cloud-phone-test-sdk31.md native-scoring-workflow.mjs native-scoring-runtime.mjs native-scoring-producers.mjs native-scoring-control.mjs native-activity-authority.mjs native-task-lease.mjs native-scoring-readback.mjs runner-official-commander.mjs control-acceptance-tools.mjs official-agent-control.mjs official-commander-sdk.mjs official-model-turn.mjs raw-turn-budget.mjs commander-bounded-owner.mjs official-gateway-runtime.mjs official-gateway-dependencies.mjs vendor/official-gateway-client.mjs official-gateway-runtime.json vendor/official-gateway-sdk.json vendor/official-gateway-client.LICENSE.txt discovery-cleanup-readback.mjs preflight-judge.mjs preflight-local-leaves.mjs preflight-local-step.py preflight-metadata.mjs preflight-native-domain.mjs preflight-pg-stream.mjs preflight-phone-driver.mjs preflight-control-scope.mjs preflight-phone-scope.mjs config/preflight-control-hosts.json preflight-pg-dependencies.mjs preflight-pg-lock.json qualification-identity-snapshot.mjs central-device-lease.mjs brain-authority-get.mjs capture-strategy.mjs outreach-order-lock.py leadgen-outreach-scope.js queued-recipient-evidence.js judge-recipient.js leadgen-outreach-bridge.js lead-fields-lib.js nickname-match-lib.js queued-comment-history.js resolve-copied-share-link.mjs visual-recipient-proof.js leadgen-rpc.mjs leadgen-queue.js leadgen-score-context.js leadgen-committed-partial.js leadgen-frozen-policy-evidence.js leadgen-response-recovery.js leadgen-score-exclusion.js leadgen-comment-admission.js leadgen-sampled-admission.js leadgen-comment-admission-authority.js leadgen-legacy-score-recovery.js producer-pending-claim.js qualification-quarantine-recovery-102n.js qualification-quarantine-recovery-102n-authority.js single-video-recovery.js single-video-recovery-authority.js single-video-recovery-0353.js single-video-recovery-0353-authority.js leadgen-policy-review.js leadgen-scoring-handler.mjs commander-model-receipt.mjs activity-commander.mjs leadgen-runner-adapter.mjs common-runner/activity-runtime.js common-runner/activity-contract.js common-runner/activity-process.js common-runner/activity-judgment.js common-runner/runner-commander-bridge.js common-runner/package.json common-runner/source.json skills/runner-commander/SKILL.md official-owner-read-connection.mjs official-skill-owner.mjs commander-owner-state.mjs commander-owner-lock.mjs commander-owner-reconcile.mjs commander/AGENTS.md commander/skills/workflow-commander/SKILL.md leadgen-client.mjs native-operation-receipt.mjs leadgen-discovery-action.mjs leadgen-discovery.mjs leadgen-phone-action.mjs discovery-phone-scope.mjs collection-phone-scope.mjs collection-leaf-producer.mjs collection-acceptance-probe.mjs runtime-binding.mjs runtime-outbox.mjs runtime-definition.mjs producer-descriptor.mjs no-comments-evidence.mjs comment-count-evidence.py runtime-host.mjs runtime-release.mjs skills/leadgen-activity-execution.md skills/douyin-leadgen-activity-101-collect-videos/SKILL.md skills/douyin-leadgen-activity-102-preflight/SKILL.md skills/douyin-leadgen-activity-102-dedup/SKILL.md skills/douyin-leadgen-activity-102-qualification/SKILL.md skills/douyin-leadgen-activity-102-qualification/references/sdk31-capture.md skills/douyin-leadgen-activity-102-collection/SKILL.md skills/douyin-leadgen-activity-102-cleanup/SKILL.md skills/douyin-leadgen-activity-103-scoring/SKILL.md skills/douyin-leadgen-activity-103-scoring/references/maintenance-scopes.md skills/douyin-leadgen-activity-103-mark-leads/SKILL.md skills/douyin-leadgen-activity-103-mark-leads/references/maintenance-scopes.md skills/douyin-leadgen-activity-104-preflight/SKILL.md skills/douyin-leadgen-activity-104-send-dm/SKILL.md skills/douyin-leadgen-activity-104-write-back/SKILL.md skills/douyin-leadgen-activity-104-cleanup/SKILL.md activity-skill-parent-loop.mjs activity-skill-broker-client.mjs activity-skill-executor.mjs activity-skill-primary-broker.mjs leadgen-agent-tools.mjs leadgen-agent-artifacts.mjs own-accounts-lib.js activity-skill-recovery.mjs activity-skill-broker.mjs activity-skill-tool.mjs leadgen-skill-agent.mjs commander/wf-agent-handoff.py commander/wf-agent-lib.py leadgen-outreach-orders.js order-record-client.js lead-record-outbox.js next-outreach-lib.js dm-rate-ramp-lib.js config/collection-phone-hosts.json config/own-accounts.json config/leadgen-outreach-rate-ramp.json discovery-metrics.js discovery-metrics-queue.js leadgen-db-lib.js leadgen-agent-score.js company-config-lib.js leadgen-db-connect.js judge-video.js judge-video-lib.js judge-jev.js judge-comment.js qualify-video.js transcribe-qwen-audio.js line-routes.js stats-line.js next-keywords.js keyword-enabled-lib.js verify-step.mjs step-judge.mjs checks/probes-lib.js checks/schema.json checks/douyin-video-discovery.yaml checks/douyin-video-processing.yaml checks/douyin-comment-scoring.yaml checks/douyin-lead-outreach.yaml plans/douyin_video_discovery.steps.json plans/douyin_video_processing.steps.json plans/douyin_comment_scoring.steps.json plans/douyin_lead_outreach.steps.json)
+RPC_FILES=(canonical-json.mjs foundation-epoch-run.mjs runtime/runtime-policy.json runtime/runtime-policy-sdk33.json       standalone-skill-ipc.mjs  adb-host-service.py adb-existing-route.py adb-managed-client.py adb-private-auth.py adb-private-supervisor.py device-epoch-fence-auth-reference.mjs device-epoch-fence-files.mjs device-epoch-fence-resume-authority.mjs device-epoch-fence-resume-history.mjs device-epoch-fence-stop-continuation.mjs device-epoch-fence-diagnostic-recovery.mjs device-epoch-fence-resume-process.mjs device-epoch-fence-resume-sequence.mjs device-epoch-fence-resume-startup.mjs device-epoch-fence-resume.mjs device-epoch-fence-runtime.mjs  official-phone-peer-protocol.mjs  official-cli-quarantine.py   qualification-maintenance-processes.py adb-process-observation.py skills/leadgen-official-child-host.md device-epoch-fence-controller.mjs device-epoch-fence-reference.mjs device-epoch-fence-sdk31.mjs device-epoch-fence-transport.mjs device-epoch-fence-central.mjs device-epoch-fence-admission.mjs device-epoch-fence-lock.py phone-epoch-admission.mjs   epoch-admission-diagnostic.mjs device-epoch-fence-review.mjs device-epoch-fence-diagnostics.mjs  adb-host-instance-policy.py config/adb-host-instances.json    private-file-closure.mjs fast-adb-daemon-observation.mjs adb-daemon-observation-fast.py public-domain-authority.mjs     locate-element.py native-phone-clip-state.mjs native-phone-adb-read.mjs native-phone-command-source.mjs adb-shell-v2.mjs adb-shell-v2-protocol.mjs        native-phone-link-resolver.mjs douyin-phone-adb search-video-tab.py clipboard-widget-cancel.py config/native-phone-command-sources.json config/native-phone-pillow-mmv.json config/native-phone-pillow-xian-m4.json config/native-phone-reviews/xiaolongxia-sdk35-xian-m4.md config/native-phone-reviews/jinoshengyuan-work-sdk36-xian-m4.json config/native-phone-reviews/yueshengyun-work-sdk34-xian-m4.json config/native-phone-reviews/cloud-phone-test-sdk31.md     official-gateway-runtime.mjs official-gateway-dependencies.mjs vendor/official-gateway-client.mjs official-gateway-runtime.json vendor/official-gateway-sdk.json vendor/official-gateway-client.LICENSE.txt desktop-packages-parser.mjs png-validation.mjs preflight-local-leaves.mjs preflight-local-step.py preflight-native-domain.mjs preflight-pg-stream.mjs  config/preflight-control-hosts.json preflight-pg-dependencies.mjs preflight-pg-lock.json central-device-lease.mjs brain-authority-get.mjs outreach-order-lock.py    nickname-match-lib.js  resolve-copied-share-link.mjs                       common-runner/activity-runtime.js common-runner/activity-contract.js common-runner/activity-process.js common-runner/activity-judgment.js common-runner/runner-commander-bridge.js common-runner/package.json common-runner/source.json skills/runner-commander/SKILL.md official-owner-read-connection.mjs   commander-owner-lock.mjs  commander/AGENTS.md commander/skills/workflow-commander/SKILL.md native-operation-receipt.mjs      collection-leaf-producer.mjs   runtime-outbox.mjs   no-comments-evidence.mjs comment-count-evidence.py runtime-host.mjs runtime-release.mjs                       own-accounts-lib.js     commander/wf-agent-handoff.py commander/wf-agent-lib.py order-record-client.js   dm-rate-ramp-lib.js config/collection-phone-hosts.json config/own-accounts.json config/leadgen-outreach-rate-ramp.json   leadgen-db-lib.js  company-config-lib.js leadgen-db-connect.js      transcribe-qwen-audio.js line-routes.js    verify-step.mjs step-judge.mjs checks/probes-lib.js checks/schema.json        )
 DEVICE_NODE_FILES=(
   foundation-epoch-run.mjs
-  device-epoch-fence-cloud-execution.mjs device-epoch-fence-cloud-guard.py device-epoch-fence-cloud-host-reads.mjs device-epoch-fence-cloud-local-guard.mjs device-epoch-fence-cloud-migration.mjs
-  profile-card-link-evidence.js
-  standalone-skill-authority.mjs standalone-skill-tools.mjs standalone-scoring-tools.mjs standalone-outreach-tools.mjs standalone-collection-tools.mjs standalone-collection-origin.mjs standalone-collection-handoff.mjs standalone-native-evidence.mjs standalone-qualification-preparation.mjs standalone-comment-observer.mjs standalone-skill-ipc.mjs standalone-skill-runtime.mjs standalone-video-author.mjs epoch-source-compatibility.mjs
+
+
+   standalone-skill-ipc.mjs
   adb-private-auth.py adb-private-supervisor.py device-epoch-fence-auth-reference.mjs device-epoch-fence-files.mjs device-epoch-fence-resume-authority.mjs device-epoch-fence-resume-history.mjs device-epoch-fence-stop-continuation.mjs device-epoch-fence-diagnostic-recovery.mjs device-epoch-fence-resume-process.mjs device-epoch-fence-resume-sequence.mjs device-epoch-fence-resume-startup.mjs device-epoch-fence-resume.mjs device-epoch-fence-runtime.mjs
-  skill-public-authority.mjs official-child-host.mjs official-child-primitives.mjs official-phone-peer-protocol.mjs official-phone-peer-runtime.mjs official-phone-peer.mjs official-phone-audio-transfer.mjs official-phone-peer-transport.mjs official-phone-peer-authority.mjs official-phone-execution.mjs official-phone-peer-host.mjs official-phone-peer-private-env.mjs official-cli-closure.mjs official-cli-quarantine.py official-recording-producer.mjs official-recording-observer.py
-  device-epoch-fence-controller.mjs device-epoch-fence-reference.mjs device-epoch-fence-sdk31.mjs device-epoch-fence-transport.mjs device-epoch-fence-central.mjs device-epoch-fence-admission.mjs device-epoch-fence-lock.py phone-epoch-admission.mjs phone-operation-admission.mjs phone-scope-admission.mjs epoch-admission-diagnostic.mjs device-epoch-fence-review.mjs device-epoch-fence-diagnostics.mjs device-epoch-fence-public-snapshot.mjs adb-host-instance-policy.py config/adb-host-instances.json public-preflight-route.mjs public-code-preflight.mjs public-code-preflight-io.mjs private-file-closure.mjs fast-adb-daemon-observation.mjs adb-daemon-observation-fast.py leadgen-public-domain.mjs public-domain-profile.mjs public-domain-step-checks.mjs public-domain-sampling.mjs public-domain-authority.mjs public-domain-snapshot.mjs public-domain-pg.mjs public-domain-upstream.mjs native-preflight-quarantine-review.mjs native-preflight-quarantine-evidence.mjs native-preflight-quarantine-lock.py
-  native-phone-runtime.mjs native-phone-vision.mjs native-phone-vision-step.py  native-phone-clip-state.mjs native-phone-adb-read.mjs native-phone-command-source.mjs adb-shell-v2.mjs adb-shell-v2-protocol.mjs native-phone-local-producer.mjs native-phone-ui.mjs native-phone-ui-step.py native-phone-search-macros.mjs native-phone-search-step.py native-phone-link-macros.mjs native-phone-link-step.py native-phone-queue.mjs native-phone-preflight-adapter.mjs native-phone-link-resolver.mjs
-  native-scoring-workflow.mjs native-scoring-runtime.mjs native-scoring-producers.mjs native-scoring-control.mjs native-activity-authority.mjs native-task-lease.mjs native-scoring-readback.mjs
-  runner-official-commander.mjs control-acceptance-tools.mjs official-agent-control.mjs official-commander-sdk.mjs official-model-turn.mjs raw-turn-budget.mjs commander-bounded-owner.mjs official-gateway-runtime.mjs official-gateway-dependencies.mjs vendor/official-gateway-client.mjs
-  preflight-judge.mjs preflight-local-leaves.mjs preflight-local-step.py preflight-metadata.mjs preflight-native-domain.mjs preflight-pg-stream.mjs preflight-phone-driver.mjs preflight-control-scope.mjs preflight-phone-scope.mjs config/preflight-control-hosts.json
-preflight-pg-dependencies.mjs preflight-pg-lock.json leadgen-runner-adapter.mjs common-runner/activity-runtime.js common-runner/activity-contract.js common-runner/activity-process.js common-runner/activity-judgment.js common-runner/runner-commander-bridge.js common-runner/package.json common-runner/source.json skills/runner-commander/SKILL.md qualification-identity-snapshot.mjs central-device-lease.mjs brain-authority-get.mjs discovery-cleanup-readback.mjs capture-strategy.mjs activity-skill-parent-loop.mjs activity-skill-broker-client.mjs activity-skill-executor.mjs activity-skill-primary-broker.mjs leadgen-agent-tools.mjs leadgen-agent-artifacts.mjs activity-skill-recovery.mjs activity-skill-broker.mjs activity-skill-tool.mjs leadgen-skill-agent.mjs commander/wf-agent-handoff.py commander/wf-agent-lib.py outreach-order-lock.py leadgen-outreach-scope.js queued-recipient-evidence.js judge-recipient.js leadgen-outreach-bridge.js lead-fields-lib.js nickname-match-lib.js queued-comment-history.js leadgen-client.mjs native-operation-receipt.mjs leadgen-discovery-action.mjs leadgen-phone-action.mjs discovery-phone-scope.mjs collection-phone-scope.mjs collection-leaf-producer.mjs collection-acceptance-probe.mjs leadgen-workflow.mjs leadgen-handlers.mjs leadgen-video-action.mjs leadgen-outreach.mjs leadgen-outreach-orders.js order-record-client.js lead-record-outbox.js next-outreach-lib.js dm-rate-ramp-lib.js config/collection-phone-hosts.json config/own-accounts.json config/leadgen-outreach-rate-ramp.json leadgen-discovery.mjs own-accounts-lib.js resolve-copied-share-link.mjs visual-recipient-proof.js leadgen-rpc.mjs leadgen-queue.js leadgen-score-context.js leadgen-committed-partial.js leadgen-frozen-policy-evidence.js leadgen-response-recovery.js leadgen-score-exclusion.js leadgen-comment-admission.js leadgen-sampled-admission.js leadgen-comment-admission-authority.js leadgen-legacy-score-recovery.js producer-pending-claim.js qualification-quarantine-recovery-102n.js qualification-quarantine-recovery-102n-authority.js single-video-recovery.js single-video-recovery-authority.js single-video-recovery-0353.js single-video-recovery-0353-authority.js leadgen-policy-review.js leadgen-scoring-handler.mjs commander-model-receipt.mjs activity-commander.mjs official-owner-read-connection.mjs official-skill-owner.mjs commander-owner-state.mjs commander-owner-lock.mjs commander-owner-reconcile.mjs discovery-metrics.js discovery-metrics-queue.js leadgen-db-lib.js leadgen-agent-score.js company-config-lib.js leadgen-db-connect.js judge-video.js judge-video-lib.js judge-jev.js judge-comment.js qualify-video.js transcribe-qwen-audio.js asr-protocol.mjs asr-private-cos.mjs asr-cos-http.mjs asr-cos-dependencies.mjs asr-cos-sdk-lock.json line-routes.js stats-line.js next-keywords.js keyword-enabled-lib.js runtime-host.mjs runtime-definition.mjs producer-descriptor.mjs no-comments-evidence.mjs comment-count-evidence.py runtime-release.mjs runtime-binding.mjs runtime-outbox.mjs runtime-receipts.mjs deployment-manifest.mjs deployment-fixed-source.mjs deployment-legacy-host-skills.mjs ledger.mjs step-judge.mjs step-dod.json phone-recovery.mjs notify-bark.js
-  qualification-maintenance-adb-recovery.mjs qualification-maintenance-authority.mjs qualification-maintenance-beforejudge.mjs qualification-maintenance-brain.mjs qualification-maintenance-bytes.mjs qualification-maintenance-candidate.mjs qualification-maintenance-close.mjs qualification-maintenance-commander.mjs qualification-maintenance-device.py qualification-maintenance-domain.mjs qualification-maintenance-evidence.mjs qualification-maintenance-host.py qualification-maintenance-journal.mjs qualification-maintenance-mmv.mjs qualification-maintenance-mmv.py qualification-maintenance-original.mjs qualification-maintenance-pg.mjs qualification-maintenance-processes.mjs qualification-maintenance-processes.py qualification-maintenance-role-diagnostics.py qualification-maintenance-service.mjs qualification-maintenance-transport.mjs qualification-maintenance.mjs
-  qualification-maintenance-runtime.mjs deployment-targets.mjs bilibili-verify-release.mjs deployment-preflight.mjs deployment-business-admission.mjs deployment-skill-acceptance.mjs company-config-readiness.mjs
-  qualification-maintenance-effects.mjs
-  qualification-maintenance-database.mjs qualification-maintenance-proof.mjs
+   official-phone-peer-protocol.mjs official-cli-quarantine.py
+  device-epoch-fence-controller.mjs device-epoch-fence-reference.mjs device-epoch-fence-sdk31.mjs device-epoch-fence-transport.mjs device-epoch-fence-central.mjs device-epoch-fence-admission.mjs device-epoch-fence-lock.py phone-epoch-admission.mjs   epoch-admission-diagnostic.mjs device-epoch-fence-review.mjs device-epoch-fence-diagnostics.mjs  adb-host-instance-policy.py config/adb-host-instances.json    private-file-closure.mjs fast-adb-daemon-observation.mjs adb-daemon-observation-fast.py public-domain-authority.mjs
+     native-phone-clip-state.mjs native-phone-adb-read.mjs native-phone-command-source.mjs adb-shell-v2.mjs adb-shell-v2-protocol.mjs        native-phone-link-resolver.mjs
+
+     official-gateway-runtime.mjs official-gateway-dependencies.mjs vendor/official-gateway-client.mjs
+  png-validation.mjs preflight-local-leaves.mjs preflight-local-step.py preflight-native-domain.mjs preflight-pg-stream.mjs  config/preflight-control-hosts.json
+preflight-pg-dependencies.mjs preflight-pg-lock.json  common-runner/activity-runtime.js common-runner/activity-contract.js common-runner/activity-process.js common-runner/activity-judgment.js common-runner/runner-commander-bridge.js common-runner/package.json common-runner/source.json skills/runner-commander/SKILL.md central-device-lease.mjs brain-authority-get.mjs desktop-packages-parser.mjs           commander/wf-agent-handoff.py commander/wf-agent-lib.py outreach-order-lock.py    nickname-match-lib.js  native-operation-receipt.mjs     collection-leaf-producer.mjs    order-record-client.js   dm-rate-ramp-lib.js config/collection-phone-hosts.json config/own-accounts.json config/leadgen-outreach-rate-ramp.json  own-accounts-lib.js resolve-copied-share-link.mjs                      official-owner-read-connection.mjs   commander-owner-lock.mjs    leadgen-db-lib.js  company-config-lib.js leadgen-db-connect.js      transcribe-qwen-audio.js asr-protocol.mjs asr-private-cos.mjs asr-cos-http.mjs asr-cos-dependencies.mjs asr-cos-sdk-lock.json line-routes.js    runtime-host.mjs   no-comments-evidence.mjs comment-count-evidence.py runtime-release.mjs  runtime-outbox.mjs  deployment-manifest.mjs deployment-fixed-source.mjs canonical-json.mjs runtime-process.mjs ssh-trust.mjs ledger.mjs step-judge.mjs step-dod.json phone-recovery.mjs notify-bark.js
+   qualification-maintenance-authority.mjs  qualification-maintenance-brain.mjs       qualification-maintenance-evidence.mjs        qualification-maintenance-processes.py
+   deployment-targets.mjs bilibili-verify-release.mjs deployment-preflight.mjs deployment-business-admission.mjs company-config-readiness.mjs
+
+  qualification-maintenance-database.mjs
 )
 # 探针与配套Skill同属需保留嵌套路径的发布文件；设备/MMV均采集实际字节。
 DEVICE_RPC_PROBE_FILES=(
@@ -177,36 +175,14 @@ DEVICE_RPC_PROBE_FILES=(
   official-gateway-runtime.json vendor/official-gateway-sdk.json vendor/official-gateway-client.LICENSE.txt
   commander/AGENTS.md
   commander/skills/workflow-commander/SKILL.md
-  skills/leadgen-activity-execution.md
-  skills/douyin-leadgen-101/references/activity-methods.json
-  skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-  skills/douyin-leadgen-102/references/activity-methods.json
-  skills/douyin-leadgen-activity-102-preflight/SKILL.md
-  skills/douyin-leadgen-activity-102-dedup/SKILL.md
-  skills/douyin-leadgen-activity-102-qualification/SKILL.md skills/douyin-leadgen-activity-102-qualification/references/sdk31-capture.md
-  skills/douyin-leadgen-activity-102-collection/SKILL.md
-  skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-  skills/douyin-leadgen-103/references/activity-methods.json
-  skills/douyin-leadgen-activity-103-scoring/SKILL.md skills/douyin-leadgen-activity-103-scoring/references/maintenance-scopes.md
-  skills/douyin-leadgen-activity-103-mark-leads/SKILL.md skills/douyin-leadgen-activity-103-mark-leads/references/maintenance-scopes.md
-  skills/douyin-leadgen-104/references/activity-methods.json
-  skills/douyin-leadgen-activity-104-preflight/SKILL.md
-  skills/douyin-leadgen-activity-104-send-dm/SKILL.md
-  skills/douyin-leadgen-activity-104-write-back/SKILL.md
-  skills/douyin-leadgen-activity-104-cleanup/SKILL.md
-  verify-step.mjs checks/probes-lib.js checks/schema.json checks/douyin-video-discovery.yaml checks/douyin-video-processing.yaml checks/douyin-comment-scoring.yaml checks/douyin-lead-outreach.yaml
-  skills/douyin-leadgen-101/SKILL.md
-  skills/douyin-leadgen-101/references/runtime-calls.json
-  skills/douyin-leadgen-102/SKILL.md
-  skills/douyin-leadgen-102/references/runtime-calls.json
-  skills/douyin-leadgen-103/SKILL.md
-  skills/douyin-leadgen-103/references/runtime-calls.json
-  skills/douyin-leadgen-104/SKILL.md
-  skills/douyin-leadgen-104/references/runtime-calls.json
+
+
+  verify-step.mjs checks/probes-lib.js checks/schema.json
+
 )
-# 7f842d12 契约组装执行: wf-run.sh 读 ~/bin-harvest/plans/<能力>.plan(wf-plan.mjs 从契约生成、提交在仓库)。
+# 7f842d12 契约组装执行:  读 ~/bin-harvest/plans/<能力>.plan(wf-plan.mjs 从契约生成、提交在仓库)。
 # 执行机没有仓库 node_modules,所以计划不在执行机上生成;漏发 = wf-run 拒跑并升级(不会静默跑错)。
-DEVICE_PLAN_FILES=(plans/keyword_acquisition.plan plans/benchmark_link_acquisition.plan plans/keyword_acquisition.steps.json plans/benchmark_link_acquisition.steps.json plans/douyin_video_discovery.plan plans/douyin_video_processing.plan plans/douyin_comment_scoring.plan plans/douyin_lead_outreach.plan plans/douyin_video_discovery.steps.json plans/douyin_video_processing.steps.json plans/douyin_comment_scoring.steps.json plans/douyin_lead_outreach.steps.json)
+DEVICE_PLAN_FILES=(           )
 
 # RPC method loading reads the same source-verified Skill bytes as the device freeze.
 for f in "${DEVICE_RPC_PROBE_FILES[@]}"; do
@@ -219,7 +195,7 @@ M4_BILIBILI_NODE_FILES=(bilibili-verify-worker.mjs bilibili-verify-native.mjs st
 M4_BILIBILI_OCR_SOURCE=scripts/phone-account-patrol/ocr.swift
 M4_BILIBILI_OCR_TARGET=_components/scripts/phone-account-patrol/ocr.swift
 MMV_RUNTIME_FILES=()
-for f in "${DEVICE_SH_FILES[@]}" "${DEVICE_NODE_FILES[@]}" "${DEVICE_PLAN_FILES[@]}" "${DEVICE_RPC_PROBE_FILES[@]}" "${DEVICE_CTL_FILES[@]}" "${MMV_JS_FILES[@]}" "${MMV_PROBE_FILES[@]}"; do
+for f in "${DEVICE_SH_FILES[@]}" "${DEVICE_NODE_FILES[@]}" ${DEVICE_PLAN_FILES[@]+"${DEVICE_PLAN_FILES[@]}"} "${DEVICE_RPC_PROBE_FILES[@]}" "${DEVICE_CTL_FILES[@]}" "${MMV_JS_FILES[@]}" "${MMV_PROBE_FILES[@]}"; do
   [[ " ${MMV_RUNTIME_FILES[*]-} " == *" $f "* ]] || MMV_RUNTIME_FILES+=("$f")
 done
 RELEASE_EVIDENCE_FILES=(
@@ -243,13 +219,11 @@ python3 "$D/deployment-guard.py" check
 DEPLOY_MANIFEST=$(mktemp)
 MMV_MANIFEST=$(mktemp)
 PUBLISH_PENDING_SHA=''
-LEGACY_HOST_PAYLOAD=''
 cleanup_deployment() {
   local status=$?
   if [[ -n "$PUBLISH_PENDING_SHA" && -z "${WF_PHONE_TRANSACTION:-}" ]]; then
     ssh mmv node '~/.openclaw/leadgen-scripts/deployment-publish-release.mjs' rollback "$PUBLISH_PENDING_SHA" || echo '❌ 发布链接回退未完成，保留部署admission' >&2
   fi
-  if [[ -n "$LEGACY_HOST_PAYLOAD" ]]; then rm -rf -- "$LEGACY_HOST_PAYLOAD"; fi
   rm -f "$DEPLOY_MANIFEST" "$MMV_MANIFEST"
   return "$status"
 }
@@ -263,7 +237,7 @@ activate_publish_package() {
   python3 -c 'import json,sys;print(json.dumps(dict(source=sys.argv[1],revision=sys.argv[2])))' "$REPO_ROOT" "$PUBLISH_PENDING_SHA" | ssh mmv node '~/.openclaw/leadgen-scripts/deployment-publish-release.mjs' deploy-stdin
 }
 : "${WF_RELEASE_IDS:?必须提供全部部署目标的明确release_id映射}" "${WF_DEPLOY_ENVIRONMENT:?必须提供部署环境}" "${WF_DEPLOY_COLLECTOR:?必须提供受信collector}" "${WF_DEPLOY_ATTEMPT_KEY:?必须提供部署attempt}" "${BRAIN_URL:?必须提供Brain地址}"
-node "$D/deployment-manifest.mjs" "$(git rev-parse --show-toplevel)" "${DEVICE_SH_FILES[@]}" "${DEVICE_NODE_FILES[@]}" "${DEVICE_PLAN_FILES[@]}" "${DEVICE_RPC_PROBE_FILES[@]}" "${DEVICE_CTL_FILES[@]}" "${M4_BILIBILI_NODE_FILES[@]}" "--repository-file=$M4_BILIBILI_OCR_SOURCE=$M4_BILIBILI_OCR_TARGET" "${RELEASE_EVIDENCE_ARGS[@]}" > "$DEPLOY_MANIFEST"
+node "$D/deployment-manifest.mjs" "$(git rev-parse --show-toplevel)" "${DEVICE_SH_FILES[@]}" "${DEVICE_NODE_FILES[@]}" ${DEVICE_PLAN_FILES[@]+"${DEVICE_PLAN_FILES[@]}"} "${DEVICE_RPC_PROBE_FILES[@]}" "${DEVICE_CTL_FILES[@]}" "${M4_BILIBILI_NODE_FILES[@]}" "--repository-file=$M4_BILIBILI_OCR_SOURCE=$M4_BILIBILI_OCR_TARGET" "${RELEASE_EVIDENCE_ARGS[@]}" > "$DEPLOY_MANIFEST"
 node "$D/deployment-manifest.mjs" "$(git rev-parse --show-toplevel)" "${MMV_RUNTIME_FILES[@]}" "${RELEASE_EVIDENCE_ARGS[@]}" > "$MMV_MANIFEST"
 node "$D/deployment-targets.mjs" "$WF_DEPLOY_PLAN_FILE" "$(git rev-parse HEAD)"
 # Reject incomplete/legacy input sources before any remote mutation. The paired revision
@@ -277,8 +251,6 @@ if [[ -z "${WF_PHONE_TRANSACTION:-}" ]]; then
   exit $?
 fi
 node "$D/deployment-backend.mjs" check-child "$(git rev-parse HEAD)" "$WF_PHONE_TRANSACTION"
-LEGACY_HOST_PAYLOAD="$(mktemp -d)"
-node "$D/deployment-legacy-host-skills.mjs" "$REPO_ROOT" "$(git rev-parse HEAD)" "$LEGACY_HOST_PAYLOAD" "$DEPLOY_MANIFEST" "$MMV_MANIFEST"
 commander_admission
 [[ "$FAILED" == 0 ]] || exit 1
 deploy_release_evidence
@@ -289,10 +261,9 @@ if ! ssh xian-m4 'python3 - verify-production' < "$D/phone-lock-root.py" >/dev/n
   exit 1
 fi
 
-
 echo "=== [1/3] mmv:~/.openclaw/leadgen-scripts/ (判定链+数据层, ${#MMV_JS_FILES[@]} 个文件) ==="
 for f in "${MMV_JS_FILES[@]}"; do
-  if [[ ! -s "$D/$f" && ! -s "$LEGACY_HOST_PAYLOAD/$f" ]]; then echo "  ⚠️ 仓库里缺失: $f (跳过)"; continue; fi
+  if [[ ! -s "$D/$f" ]]; then echo "  ⚠️ 仓库里缺失: $f (跳过)"; continue; fi
   _pd="$(dirname "$f")"; _pdir="~/.openclaw/leadgen-scripts"; [[ "$_pd" != "." ]] && _pdir="$_pdir/$_pd"
   ssh mmv "mkdir -p $_pdir"
   push_atomic "$D/$f" mmv "$_pdir" "$(basename "$f")"
@@ -311,7 +282,7 @@ done
 
 echo "=== [1b/3] mmv:~/.openclaw/leadgen-scripts/ 探针读回(${#MMV_PROBE_FILES[@]} 个文件) ==="
 for f in "${MMV_PROBE_FILES[@]}"; do
-  if [[ ! -s "$D/$f" && ! -s "$LEGACY_HOST_PAYLOAD/$f" ]]; then echo "  ⚠️ 仓库里缺失: $f (跳过)"; FAILED=1; continue; fi
+  if [[ ! -s "$D/$f" ]]; then echo "  ⚠️ 仓库里缺失: $f (跳过)"; FAILED=1; continue; fi
   _pd="$(dirname "$f")"; _pdir="~/.openclaw/leadgen-scripts"; [[ "$_pd" != "." ]] && _pdir="$_pdir/$_pd"
   ssh mmv "mkdir -p $_pdir"
   push_atomic "$D/$f" mmv "$_pdir" "$(basename "$f")"
@@ -327,7 +298,7 @@ done
 
 echo "=== [2/3] mmv:~/.openclaw/ 顶层(agent SOP, ${#MMV_TOPLEVEL_FILES[@]} 个文件) ==="
 for f in "${MMV_TOPLEVEL_FILES[@]}"; do
-  if [[ ! -s "$D/$f" && ! -s "$LEGACY_HOST_PAYLOAD/$f" ]]; then echo "  ⚠️ 仓库里缺失: $f (跳过)"; continue; fi
+  if [[ ! -s "$D/$f" ]]; then echo "  ⚠️ 仓库里缺失: $f (跳过)"; continue; fi
   push_atomic "$D/$f" mmv "~/.openclaw" "$f"
   echo "  ✅ $f"
 done
@@ -335,7 +306,7 @@ done
 echo "=== [2b/3] mmv:~/bin/ (launchd 长驻脚本, ${#MMV_BIN_FILES[@]} 个文件) ==="
 ssh mmv "mkdir -p ~/bin"
 for f in "${MMV_BIN_FILES[@]}"; do
-  if [[ ! -s "$D/$f" && ! -s "$LEGACY_HOST_PAYLOAD/$f" ]]; then echo "  ⚠️ 仓库里缺失: $f (跳过)"; FAILED=1; continue; fi
+  if [[ ! -s "$D/$f" ]]; then echo "  ⚠️ 仓库里缺失: $f (跳过)"; FAILED=1; continue; fi
   _before="$(remote_md5 mmv "~/bin/$f")"
   push_atomic "$D/$f" mmv "~/bin" "$f" x
   case "$(head -1 "$D/$f")" in *zsh*) _chk="zsh -n ~/bin/$f";; *) _chk="bash -n ~/bin/$f";; esac
@@ -379,7 +350,7 @@ for host in xian-m4; do
   ssh "$host" "rm -f $_input_stage/deployment-transaction.py $_input_stage/deployment-maintenance.py $_input_stage/phone-lock-root.py $_input_stage/input-runtime-release.py $_input_stage/douyin-phone-adb $_input_stage/text-input-focus.py $_input_stage/expected.json; rmdir $_input_stage" || true
   for f in "${DEVICE_CTL_FILES[@]}"; do
     [[ "$f" != "douyin-phone-adb" && "$f" != "text-input-focus.py" ]] || continue
-    if [[ ! -s "$D/$f" && ! -s "$LEGACY_HOST_PAYLOAD/$f" ]]; then echo "    ⚠️ 仓库里缺失: $f (跳过)"; FAILED=1; continue; fi
+    if [[ ! -s "$D/$f" ]]; then echo "    ⚠️ 仓库里缺失: $f (跳过)"; FAILED=1; continue; fi
     for dir in "${DEVICE_CTL_DIRS[@]}"; do
       ssh "$host" "mkdir -p ~/$dir/$(dirname "$f")"
       push_atomic "$D/$f" "$host" "~/$dir" "$f" x
@@ -423,7 +394,7 @@ fi
 echo "=== MMV独立评分正式运行包（${#MMV_RUNTIME_FILES[@]} 个固定文件） ==="
 for rroot in "~/bin-harvest" "~/.openclaw/leadgen-scripts"; do
   for f in "${MMV_RUNTIME_FILES[@]}"; do
-    if [[ ! -s "$D/$f" && ! -s "$LEGACY_HOST_PAYLOAD/$f" ]]; then echo "  ❌ 缺MMV运行文件: $f"; FAILED=1; continue; fi
+    if [[ ! -s "$D/$f" ]]; then echo "  ❌ 缺MMV运行文件: $f"; FAILED=1; continue; fi
     _pd="$(dirname "$f")"; _rdir="$rroot"; [[ "$_pd" != "." ]] && _rdir="$_rdir/$_pd"
     ssh mmv "mkdir -p $_rdir"
     case "$f" in

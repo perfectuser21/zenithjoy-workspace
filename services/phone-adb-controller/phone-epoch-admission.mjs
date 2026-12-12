@@ -2,7 +2,11 @@ import {epochErrorCode,epochDiagnosticFields} from './epoch-admission-diagnostic
 // A lost external epoch is independent of this parent's own child close facts.
 // Only the single maintenance validator decides route/Task/noninterference facts.
 export function createPhoneEpochGuard({root,env,frozen,state,deadlineMs,includeCurrentAuthority=false}){
- const spec=frozen?.discovery_phone_scope||frozen?.collection_phone_scope;
+ const spec=frozen?.phone_scope;
+ if(['discovery_phone_scope','collection_phone_scope','outreach_phone_scope'].some(key=>Object.hasOwn(frozen??{},key)))return async()=>{
+  state.epochFenceLost=true;state.executionUnknown=true;
+  throw Object.assign(Error('EPOCH_LEGACY_RETIRED'),{code:'EPOCH_LEGACY_RETIRED',epochFenceLost:true,resourceUnknown:true,externalEffect:'unknown'});
+ };
  if(spec?.policy?.schema_version!==2)return undefined;
  const readBudget=deadlineMs===undefined?undefined:Object.freeze({deadlineMs,maxAttempts:2});
  return async()=>{

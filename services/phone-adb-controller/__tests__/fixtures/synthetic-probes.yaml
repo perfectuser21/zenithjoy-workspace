@@ -1,0 +1,91 @@
+version: 1
+workflow: fixture-workflow
+probes:
+  - key: sql_count
+    stage: delivery
+    journey_cell: stage:delivery
+    probe:
+      type: sql
+      target: pg_zenithjoy
+      query: SELECT count(*) FROM fixture_table WHERE batch = '$RUN_TAG'
+    expect:
+      op: ">="
+      ref: metrics.fake_count
+    severity: error
+    failure_class: needs_human
+    on_fail: stop_run
+    note: Synthetic fixture, no production data.
+  - key: http_count
+    stage: delivery
+    journey_cell: stage:delivery
+    probe:
+      type: http
+      target: feishu_jinuo
+      url: https://open.feishu.cn/open-apis/bitable/v1/apps/$BASE/tables/$POOL/records
+      filter:
+        batch: $RUN_TAG
+      reduce: count
+    expect:
+      op: ">="
+      ref: metrics.fake_count
+    severity: error
+    failure_class: needs_human
+    on_fail: stop_run
+    note: Synthetic fixture, no production data.
+  - key: sql_values
+    stage: delivery
+    journey_cell: stage:delivery
+    probe:
+      type: sql
+      target: pg_zenithjoy
+      query: SELECT line_key FROM fixture_table WHERE batch = '$RUN_TAG'
+    expect:
+      op: not_null_all
+    severity: error
+    failure_class: needs_human
+    on_fail: stop_run
+    note: Synthetic fixture, no production data.
+  - key: http_filtered
+    stage: scoring
+    journey_cell: stage:scoring
+    probe:
+      type: http
+      target: feishu_jinuo
+      url: https://open.feishu.cn/open-apis/bitable/v1/apps/$BASE/tables/$POOL/records
+      filter:
+        batch: $RUN_TAG
+        state: waiting
+      reduce: count
+    expect:
+      op: <=
+      value: 0
+    severity: error
+    failure_class: retryable
+    on_fail: fail_stage
+    note: Synthetic fixture, no production data.
+  - key: metric_one
+    stage: cleanup
+    journey_cell: stage:cleanup
+    probe:
+      type: metric
+      ref: metrics.lock_released
+    expect:
+      op: ==
+      value: 1
+    severity: error
+    failure_class: needs_human
+    on_fail: fail_stage
+    note: Synthetic fixture, no production data.
+  - key: metric_two
+    stage: cleanup
+    journey_cell: stage:cleanup
+    probe:
+      type: metric
+      ref: metrics.safe_desktop_visible
+    expect:
+      op: ==
+      value: 1
+    severity: error
+    failure_class: needs_human
+    on_fail: fail_stage
+    note: Synthetic fixture, no production data.

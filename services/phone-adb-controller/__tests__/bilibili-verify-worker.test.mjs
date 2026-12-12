@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { digest } from '../runtime-definition.mjs';
+import { digest } from '../canonical-json.mjs';
 import { readBilibiliVerifyReceipt } from '../bilibili-verify-worker.mjs';
 
 test('proof admitted to the worker must match the rooted, current-run original file digests', t => {

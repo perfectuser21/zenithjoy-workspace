@@ -3,7 +3,7 @@ import {existsSync} from 'node:fs';
 import {join, isAbsolute} from 'node:path';
 import {exact, need} from './registered-activity/business-scope.mjs';
 import {digest, durableFile, privateDirectory, readLocalFile} from './registered-phone-evidence.mjs';
-import {publishAsrReceipt, readPhoneAudioOriginal, wavDuration, validateProviderReceipt} from './registered-activity/asr-tools.mjs';
+import {publishAsrReceipt, wavDuration, validateProviderReceipt} from './native-audio-utils.mjs';
 import {transcribeRecording} from './registered-activity/asr-source.mjs';
 
 const artifactName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/;
@@ -12,16 +12,6 @@ const maxAudio = 6 * 1024 ** 2;
 const maxProof = 4 * 1024 ** 2;
 
 function sourceAudio(scope, principal, grant, source) {
-  if (Object.hasOwn(grant, 'recording_activity')) {
-    exact(source, ['recording_action']);
-    const {recording_activity,recording_action} = grant;
-    need(typeof recording_action === 'string' && artifactName.test(recording_action) &&
-      scope.activities?.includes(recording_activity) && source.recording_action === recording_action, 'ASR_RECORDING_SCOPE');
-    const binding = {...principal,resource:scope.resource};
-    const {fact} = readPhoneAudioOriginal(binding, recording_activity, recording_action);
-    need(fact.bytes.length <= maxAudio, 'ASR_LENGTH');
-    return {artifact_id:recording_action,sha256:fact.sha256,bytes:fact.bytes};
-  }
   exact(source, ['artifact_id', 'sha256']);
   const {artifact_id, sha256} = source;
   need(typeof artifact_id === 'string' && artifactName.test(artifact_id) &&

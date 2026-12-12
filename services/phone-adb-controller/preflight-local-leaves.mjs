@@ -1,5 +1,5 @@
 // Fixed Python leaf only; no zsh/controller/managed-client outer is executed here.
-import {DESKTOP_PACKAGES_PYTHON} from './discovery-cleanup-readback.mjs';
+import {DESKTOP_PACKAGES_PYTHON} from './desktop-packages-parser.mjs';
 import {spawn} from 'node:child_process';
 import {readFileSync,realpathSync,lstatSync,appendFileSync} from 'node:fs';import {join,isAbsolute} from 'node:path';import {createHash,randomUUID} from 'node:crypto';
 const returnedErrors=new WeakSet();
@@ -29,7 +29,7 @@ export async function startPreflightLocalLeaves({root,directory,python,sourceFil
  const run=async(operation,input,launcher)=>{
   const deadline=operation==='desktop'?receiptDeadlineMs:deadlineMs;active(deadline);if(inflight||!['ui','route','lock','desktop'].includes(operation)||operation==='desktop'&&!/^\w+(?:\.\w+)+$/.test(launcher||'')||typeof input!=='string'||Buffer.byteLength(input)>5*1024*1024)throw Error('PREFLIGHT_LOCAL_OPERATION');
   pinned(binary,python.sha256);
-  const required=['preflight-local-step.py',...(operation==='desktop'?['discovery-cleanup-readback.mjs']:[]),...(operation==='route'?['adb-existing-route.py']:operation==='lock'?['phone-lock-root.py','phone-lock-helper.py']:[])];
+  const required=['preflight-local-step.py',...(operation==='desktop'?['desktop-packages-parser.mjs']:[]),...(operation==='route'?['adb-existing-route.py']:operation==='lock'?['phone-lock-root.py','phone-lock-helper.py']:[])];
   for(const file of required){const path=join(root,file);if(lstatSync(path).isSymbolicLink())throw Error('PREFLIGHT_LOCAL_PIN');pinned(path,sourceFiles[file]);}
   const leaf={id:randomUUID(),operation,boundary:'darwin-sandbox-deny-process-fork-v1',intent_at:new Date().toISOString()};record({event:'intent',...leaf});leaves.push(leaf);
   const job=execute(operation==='desktop'?[binary,'-I','-S','-c',DESKTOP_PACKAGES_PYTHON,launcher]:[binary,'-I','-S',helper,operation],{input,env:clean,deadline,onStart:pid=>{leaf.pid=pid;leaf.started_at=new Date().toISOString();record({event:'started',...leaf});}});inflight=job;

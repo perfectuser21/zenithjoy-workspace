@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync,spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {registerSkillSupportTests} from './fixtures/deployment-skill-support-cases.mjs';
 import {normalizedDescriptions} from './fixtures/normalized-description-bindings.mjs';
 const moduleUrl=new URL('../deployment-preflight.mjs',import.meta.url);

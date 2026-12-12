@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { createCentralDeviceLease } from './central-device-lease.mjs';
 import { startCollectionLeafProducer } from './collection-leaf-producer.mjs';
-import { digest } from './runtime-definition.mjs';
+import { digest } from './canonical-json.mjs';
 import { callStandaloneSkillTool } from './standalone-skill-ipc.mjs';
 import { serveStandaloneBilibiliVerify } from './standalone-bilibili-verify.mjs';
 import { createBilibiliNativeDevice, createBilibiliNativeReader } from './bilibili-verify-native.mjs';

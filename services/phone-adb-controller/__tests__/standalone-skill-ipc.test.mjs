@@ -4,7 +4,6 @@ import {mkdtempSync,realpathSync,readFileSync,lstatSync,existsSync,chmodSync,sym
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {request} from 'node:http';
-import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const load=()=>import('../standalone-skill-ipc.mjs');
@@ -79,14 +78,13 @@ test('IPC preserves only reviewed finite provider codes while unknown prefixes a
 
 
 test('valid inline native observations larger than 64KiB cross both the client and real server intact',async t=>{
- const {serveStandaloneSkillTools,callStandaloneSkillTool}=await load(),{buildObservation}=createRequire(import.meta.url)('../discovery-metrics.js'),directory=dir(t);
- const xml='<hierarchy><node content-desc="未点赞，喜欢1，按钮"/><node content-desc="评论2，按钮"/><node text="'+'合法观测'.repeat(6000)+'"/></hierarchy>';
- const metrics=buildObservation({run:'fixture-direct101',run_id:'00000000-0000-4000-8000-000000000001',profile:'cloud-phone-test',source_commit:'a'.repeat(40),line_key:'yuesheng',video_id:'7646309328911907195',video_url:'https://www.douyin.com/video/7646309328911907195',observed_at:'2026-11-11T08:00:00.000Z',evidence_id:'fixture-direct101-candidate1-link-t1',xml});
- const input={operation:'discover',input:{video:{videoId:metrics.video_id,videoUrl:metrics.video_url,title:'离线原生指标传输夹具',keyword:'AI办公',metrics}}};
- const body=JSON.stringify({operation:'business',input});assert.ok(Buffer.byteLength(body)>65536);assert.ok(Buffer.byteLength(xml)<=1024*1024);
- const effects=[],host=await serveStandaloneSkillTools({directory,call:async(operation,received)=>{effects.push({operation,request_sha256:hash(JSON.stringify(received))});return {metrics_digest:received.input.video.metrics.digest,xml_sha256:hash(received.input.video.metrics.evidence.xml)};}});t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true});});
- assert.deepEqual(await callStandaloneSkillTool(host.connectionPath,'business',input),{ok:true,result:{metrics_digest:metrics.digest,xml_sha256:hash(xml)}});
- const c=JSON.parse(readFileSync(host.connectionPath)),serverReply=await raw(c,body);assert.equal(serverReply.status,200);assert.deepEqual(serverReply.body,{ok:true,result:{metrics_digest:metrics.digest,xml_sha256:hash(xml)}});
+ const {serveStandaloneSkillTools,callStandaloneSkillTool}=await load(),directory=dir(t);
+ const xml='<hierarchy><node text="'+'合法观测'.repeat(6000)+'"/></hierarchy>';
+ const input={evidence:{xml}},body=JSON.stringify({operation:'business',input});
+ assert.ok(Buffer.byteLength(body)>65536);assert.ok(Buffer.byteLength(xml)<=1024*1024);
+ const effects=[],host=await serveStandaloneSkillTools({directory,call:async(operation,received)=>{effects.push({operation,request_sha256:hash(JSON.stringify(received))});return {xml_sha256:hash(received.evidence.xml)};}});t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true});});
+ assert.deepEqual(await callStandaloneSkillTool(host.connectionPath,'business',input),{ok:true,result:{xml_sha256:hash(xml)}});
+ const c=JSON.parse(readFileSync(host.connectionPath)),serverReply=await raw(c,body);assert.equal(serverReply.status,200);assert.deepEqual(serverReply.body,{ok:true,result:{xml_sha256:hash(xml)}});
  assert.deepEqual(effects,[{operation:'business',request_sha256:hash(JSON.stringify(input))},{operation:'business',request_sha256:hash(JSON.stringify(input))}]);
 });
 test('requests above 4MiB are rejected by the client and real server without invoking the provider',async t=>{

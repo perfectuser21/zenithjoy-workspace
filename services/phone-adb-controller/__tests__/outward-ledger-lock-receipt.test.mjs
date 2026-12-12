@@ -412,45 +412,6 @@ test('内层停止未知标记写失败仍执行原强停，stderr保留unknown�
   assert.equal(taps(ctx).length, 1);
 });
 
-test("受管 104 私信 CLI 只在持有精确锁时进入参数校验", async () => {
-  const args = ["private-message-send", "sender", "recipient", "dGVzdA=="];
-  const managed = { DOUYIN_MANAGED_OUTREACH: "1", DOUYIN_BYPASS_REPORT: "off" };
-
-  const noOwner = setup();
-  const unowned = await run(noOwner, args, { ...managed, HOME: noOwner.dir }, { owner: null });
-  assert.match(unowned.err, /managed outreach requires exact lock owner/);
-  assert.equal(readFileSync(join(noOwner.state, "calls.log"), "utf8"), "");
-
-  const wrongOwner = setup({ lockOwner: "another-run" });
-  const refused = await run(wrongOwner, args, { ...managed, HOME: wrongOwner.dir });
-  assert.match(refused.err, /required lock owner does not match current lock/);
-  assert.equal(readFileSync(join(wrongOwner.state, "calls.log"), "utf8"), "");
-
-  const quarantined = setup();
-  writeFileSync(join(quarantined.lock, "standalone_quarantined"), RUN);
-  const heldForReview = await run(quarantined, args, { ...managed, HOME: quarantined.dir });
-  assert.match(heldForReview.err, /managed outreach lock requires review/);
-  assert.equal(readFileSync(join(quarantined.state, "calls.log"), "utf8"), "");
-
-  const correctOwner = setup({ lockOwner: null });
-  const env = { ...managed, HOME: correctOwner.dir };
-  const acquired = await run(correctOwner, ["lock-acquire-new", RUN], env, { owner: null });
-  assert.equal(acquired.code, 0, acquired.err);
-  assert.match(acquired.out, /lock=acquired/);
-  assert.equal(readFileSync(join(correctOwner.lock, "standalone_review_required"), "utf8"), RUN + "\n");
-  const valid = await run(correctOwner, args, env);
-  assert.equal(valid.code, 2);
-  assert.match(valid.err, /usage: douyin-phone-adb.*private-message-send/);
-  assert.equal(readFileSync(join(correctOwner.state, "calls.log"), "utf8"), "");
-  assert.deepEqual(taps(correctOwner), []);
-  assert.equal(readFileSync(join(correctOwner.lock, "owner"), "utf8"), RUN + "\n");
-
-  const unbound = setup();
-  const ordinary = await run(unbound, args, { DOUYIN_MANAGED_OUTREACH: "" });
-  assert.match(ordinary.err, /required lock owner is unsupported for this command/);
-  assert.equal(readFileSync(join(unbound.state, "calls.log"), "utf8"), "");
-});
-
 test('注册 Worker 的设备锁转交保留单次私信标记及截止时间', async () => {
   const ctx=setup(), eid=RUN+'-registered';
   const env={DOUYIN_REGISTERED_GUARD:'1',DOUYIN_OUTWARD_FOREGROUND:'foreground=mCurrentFocus=Window{fixture u0 com.ss.android.ugc.aweme/.Chat}',DOUYIN_OUTWARD_DEADLINE_MS:String(Date.now()+90000)};
@@ -534,24 +495,6 @@ test('注册 HOME 单次返回实屏，未到桌面由 Agent 决定；旧入口�
       assert.ok(got.out.includes('launcher=org.fixture.launcher\nforeground_package='+current+'\n'),got.out);
       assert.ok(got.out.includes('home_reached='+String(didReach)),got.out);
     }else assert.notEqual(got.code,0);
-  }
-});
-
-test('104 本人导航从 Agent 指定的实树边界只点一次，错选或现场变化均不点击',async()=>{
-  const tree=readFileSync(new URL('./fixtures/feed-home.xml',import.meta.url),'utf8');
-  const selected='[1052,2547][1107,2622]',other='[65,2547][175,2622]';
-  for(const [bounds,current,expected] of [
-    [selected,tree,['1079,2584']],[other,tree,[]],[selected,tree.replace(selected,'[1051,2547][1108,2622]'),[]],
-    [selected,tree.replace('</hierarchy>','<node package="com.ss.android.ugc.aweme" text="发送"/></hierarchy>'),[]],
-  ]){
-    const ctx=setup(),before=RUN+'-tree',now=RUN+'-verify';
-    mkdirSync(ctx.evidence,{recursive:true});writeFileSync(join(ctx.evidence,before+'.xml'),tree);
-    const live=join(ctx.state,'observed.xml');writeFileSync(live,current);
-    const got=await run(ctx,['open-self-tab',before,now,bounds],{DOUYIN_REGISTERED_GUARD:'1',FAKE_TREE_XML:live});
-    assert.equal(got.code===0,expected.length===1,got.err);
-    assert.deepEqual(taps(ctx),expected);
-    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
-    assert.equal(calls.filter(a=>a.includes('uiautomator')).length,1);
   }
 });
 

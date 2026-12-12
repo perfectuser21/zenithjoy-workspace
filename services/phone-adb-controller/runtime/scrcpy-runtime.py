@@ -15,11 +15,7 @@ import time
 import uuid
 
 def capture_popen(argv, **kwargs):
-    if not os.environ.get('ZJ_OFFICIAL_RECORDING_INTENT'):
-        return subprocess.Popen(argv, **kwargs)
-    import runpy
-    owner = runpy.run_path(str(Path(__file__).resolve().parent.parent / 'official-recording-observer.py'))
-    return owner['owned_popen'](argv, **kwargs)
+    return subprocess.Popen(argv, **kwargs)
 
 POLICY = json.loads(Path(__file__).with_name('runtime-policy.json').read_text())
 CLI_PATH = Path(__file__).with_name('scrcpy-runtime-cli.py')
@@ -443,9 +439,6 @@ def shim_config():
 def adb_shim(argv):
     """只替代ADB进程；从不包裹或启动scrcpy，保留真实录制PID。"""
     try:
-        if os.environ.get('ZJ_OFFICIAL_RECORDING_INTENT'):
-            import runpy
-            runpy.run_path(str(Path(__file__).resolve().parent.parent / 'official-recording-observer.py'))['register_current'](os.environ['ZJ_OFFICIAL_RECORDING_INTENT'])
         config = shim_config()
         policy = runtime_policy(config['runtime_kind'])
         verified = verify_runtime(config['runtime_root'], config['client_sha256'], config['runtime_kind'])

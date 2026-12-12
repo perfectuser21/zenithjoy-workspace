@@ -191,7 +191,7 @@ class SafetyHost:
                     'REVIEW_MARKER_INVALID')
             serials.append(owner.stem)
         cron_before = cron_raw()
-        retired = self._outreach_retired()
+        retired, outreach_sha256 = self._outreach_state(cron_before)
         cron_after, removed = window.select_cron(cron_before, set(serials), outreach_retired=retired)
         require(len(removed) == 6, 'REVIEW_CRON_COUNT_CHANGED')
         adb_before = tx.regular(ADB_PLIST)[0]
@@ -213,7 +213,7 @@ class SafetyHost:
         journal = {'schema_version': 1, 'transaction': self.transaction, 'source_commit': self.source_commit,
                    'home': str(self.home), 'completed': [], 'manifest_sha256': before_manifest,
                    'review_serials': serials, 'cron_before': cron_before, 'cron_after': cron_after,
-                   'cron_removed': removed, 'outreach_sha256': sha((self.home / 'bin-harvest/outreach-tick.sh').read_bytes()),
+                   'cron_removed': removed, 'outreach_sha256': outreach_sha256,
                    'adb_plist_before_b64': base64.b64encode(adb_before).decode(),
                    'adb_plist_after_b64': base64.b64encode(new_plist).decode(),
                    'adb_health_before': adb_health_before,
@@ -231,15 +231,26 @@ class SafetyHost:
         tx.sync_directory(active.parent)
         return journal
 
-    def _outreach_retired(self):
-        path = self.home / 'bin-harvest/outreach-tick.sh'
+    def _outreach_state(self, cron_before):
+        # Only a genuinely absent file with no automatic entry is retired.
+        # Symlinks, inaccessible paths, and races are not evidence of absence.
+        path = tx.safe_path(self.home, 'bin-harvest/outreach-tick.sh')
+        parent = path.parent.lstat()
+        require(stat.S_ISDIR(parent.st_mode), 'OUTREACH_PARENT_INVALID')
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            require(not any('outreach-tick.sh' in line for line in cron_before.splitlines()
+                            if line.strip() and not line.lstrip().startswith('#')),
+                    'OUTREACH_ABSENT_CRON')
+            return True, None
         raw = tx.regular(path)[0]
         canonical = raw.find(b'legacy_outreach_canonical="$HOME/bin-harvest"')
         guard = raw.find(b'if [[ "${0:A:h}" == "${legacy_outreach_canonical:A}" ]]; then')
         marker = raw.find(b'OUTREACH_TICK_RETIRED')
         retired_exit = raw.find(b'\n  exit 1\nfi\n', marker)
         action = raw.find(b'C=~/.local/bin/douyin-phone-adb')
-        return 0 <= canonical < guard < marker < retired_exit < action
+        return 0 <= canonical < guard < marker < retired_exit < action, sha(raw)
 
     def _old_adb(self):
         return base64.b64decode(self.journal['adb_plist_before_b64'], validate=True)

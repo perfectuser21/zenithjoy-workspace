@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 import {atomic} from './runtime-outbox.mjs';
 import {deploymentTarget} from './runtime-host.mjs';
 import {candidateArchivePath} from './runtime-release.mjs';

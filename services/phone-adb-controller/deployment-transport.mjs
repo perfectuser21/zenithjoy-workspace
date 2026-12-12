@@ -3,7 +3,7 @@ import {realpathSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {readDeploymentSource} from './deployment-fixed-source.mjs';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 export const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
 export const TOOLS=['transaction','maintenance','candidate-fence','effects','service','host'].map(n=>'deployment-'+n+'.py').concat([
  'install-phone-recovery.sh','input-runtime-release.py','phone-lock-root.py',

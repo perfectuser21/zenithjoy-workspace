@@ -1,3 +1,0 @@
-# Foundation douyin_video_discovery：仅原API/profile入口，禁止旧wf-run
-printf '%s\n' 'FOUNDATION_API_ONLY' >&2
-return 64 2>/dev/null || exit 64

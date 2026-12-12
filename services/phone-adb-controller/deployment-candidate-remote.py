@@ -79,8 +79,6 @@ def presence():
     identity = json.loads(regular(final / 'candidate-identity.json', private=True))
     if set(identity) != {'source_commit', 'release_id', 'manifest_sha256'} or identity != spec['identity']:
         raise ValueError('candidate identity mismatch')
-    if hashlib.sha256(regular(final / 'run.sh')).hexdigest() != spec['wrapper_sha256']:
-        raise ValueError('candidate wrapper digest mismatch')
     # 未执行远端JS前，核验整份固定文件闭包；不信未知collector自报绿。
     for entry in spec['files']:
         parts = entry['deployed_path'].split('/')

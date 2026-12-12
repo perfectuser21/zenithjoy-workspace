@@ -11,7 +11,8 @@ test('旧 104 专用提供器不再参与运行时装配', () => {
     'registered-activity/outreach-approval-scope.mjs', 'registered-activity/outreach-day-read.mjs',
     'registered-activity/outreach-preflight-facts.mjs',
   ];
-  const catalog = JSON.parse(readFileSync(new URL('../registered-activity/capability-catalog.json', import.meta.url)));
+  const catalogFile = new URL('../registered-activity/capability-catalog.json', import.meta.url);
+  const catalog = existsSync(catalogFile) ? JSON.parse(readFileSync(catalogFile)) : {providers: []};
   for (const file of removed) {
     assert.equal(existsSync(new URL(`../${file}`, import.meta.url)), false, file);
     assert.equal(catalog.providers.some(provider => provider.entry.endsWith('/' + file)), false, file);

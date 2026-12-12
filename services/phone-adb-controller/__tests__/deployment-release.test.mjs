@@ -1,4 +1,3 @@
-import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import {test} from 'node:test';
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -6,7 +5,7 @@ import {mkdtempSync,readFileSync,readdirSync,writeFileSync,mkdirSync,rmSync,exis
 import {prepareTransport} from './fixtures/m4-deploy-transport.mjs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 const path=new URL('../deployment-release.mjs',import.meta.url);
 function fixture(){
  const manifest={source_repo:'fixture/repo',source_commit:'a'.repeat(40),files:[{path:'services/phone-adb-controller/run.sh',deployed_path:'run.sh',content_sha256:'b'.repeat(64)}]};
@@ -64,39 +63,11 @@ test('观测网络重试持久同event与body；409固定blocked',async()=>{
 test('deploy入口发布新模块且必须在观测回读后才原子发布manifest',()=>{
  const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
  const files=source.match(/DEVICE_NODE_FILES=\(([^)]+)\)/s)[1];
- for(const name of ['runtime-binding.mjs','runtime-release.mjs','deployment-manifest.mjs'])assert.ok(files.includes(name),`部署漏发${name}`);
+ for(const name of ['runtime-release.mjs','deployment-manifest.mjs'])assert.ok(files.includes(name),`部署漏发${name}`);
+ assert.ok(!files.includes('runtime-binding.mjs'),'已退役绑定不得再次部署');
  assert.match(source,/deployment-unified-observe\.mjs/);
  const coordinator=readFileSync(new URL('../deployment-unified-observe.mjs',import.meta.url),'utf8');
  assert.ok(coordinator.indexOf('await observeDeployment')<coordinator.indexOf("await publish('xian-m4'"));
-});
-
-test('四流程正式部署覆盖 RPC 固定依赖、四新计划和 MMV 同 SHA 实测 manifest',async()=>{
- const {RPC_FILES}=await import('../leadgen-client.mjs');
- const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
- const marker='# 在任何SSH前核验部署源字节';assert.ok(source.includes(marker));
- const prefix=source.slice(0,source.indexOf(marker));
- // Evaluate the real pre-network array expansion, including transitive probe files.
- const array=name=>execFileSync('/bin/bash',['-c',prefix+"\nprintf '%s\\0' \"${"+name+"[@]}\"",new URL('../deploy.sh',import.meta.url).pathname],{encoding:'utf8'}).split('\0').filter(Boolean);
- const rpc=array('RPC_FILES');assert.deepEqual([...rpc].sort(),[...RPC_FILES].sort());
- const mmv=array('MMV_RUNTIME_FILES');assert.equal(new Set(mmv).size,mmv.length,'MMV actual runtime has one target per file');
- const device=[...array('DEVICE_SH_FILES'),...array('DEVICE_NODE_FILES'),...array('DEVICE_RPC_PROBE_FILES'),...array('DEVICE_PLAN_FILES'),...array('DEVICE_CTL_FILES')];assert.equal(new Set(device).size,device.length,'M4 manifest arguments must not contain repeated installed paths');
- for(const name of RPC_FILES){assert.equal(mmv.filter(file=>file===name).length,1,`MMV实际运行包须恰好一份RPC依赖 ${name}`);assert.equal(device.filter(file=>file===name).length,1,`设备实际冻结须恰好一份RPC依赖 ${name}`);}
- for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
-  assert.ok(array('DEVICE_PLAN_FILES').includes(`plans/${key}.plan`));assert.ok(array('DEVICE_PLAN_FILES').includes(`plans/${key}.steps.json`));
- }
- for(const key of ['keyword_acquisition','benchmark_link_acquisition'])assert.ok(array('DEVICE_PLAN_FILES').includes(`plans/${key}.plan`),'退役入口需覆盖历史plan flag');
- assert.match(source,/deployment-manifest\.mjs.*MMV_RUNTIME_FILES/);
- assert.match(source,/MMV_RUNTIME_FILES=/);
- assert.match(source,/deployment-unified-observe\.mjs" "\$WF_DEPLOY_PLAN_FILE" "\$DEPLOY_MANIFEST" "\$MMV_MANIFEST"/,'MMV与device各自实读并共享目标内唯一ACK');
-});
-
-test('RPC 声明覆盖所有本地静态依赖，防远端部署漏传递依赖',async()=>{
- const {RPC_FILES}=await import('../leadgen-client.mjs');
- for(const file of RPC_FILES){
-  const source=readLegacyHostFixture(file,'utf8');
-  const imports=[...source.matchAll(/(?:require\(|import\(|from\s+)['"]\.\/([^'"]+)['"]/g)].map(m=>m[1]);
-  for(const relative of imports){const dependency=new URL(relative,new URL('../'+file,import.meta.url)).pathname.split('/phone-adb-controller/')[1];assert.ok(RPC_FILES.includes(dependency),`${file} 的远端依赖未冻结: ${dependency}`);}
- }
 });
 
 test('MMV正式观测用真实中央机器hostname；device身份冒认MMV拒绝',async()=>{
@@ -111,7 +82,8 @@ test('MMV正式观测用真实中央机器hostname；device身份冒认MMV拒绝
 
 test('actual MMV and M4 copy loops preserve nested paths and atomic failure before ACK (isolated filesystem transport fixture)',()=>{
  const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
- const prefix=source.slice(0,source.indexOf('# 在任何SSH前核验部署源字节'));
+ const prefix=source.slice(0,source.indexOf('# 在任何SSH前核验部署源字节'))
+  .replace(/^node \.\.\/\.\.\/scripts\/ci\/implementation-skill-source\.mjs --install-regression-skills \.\.\/\.\. >&2$/m, ': # 独立测试仅验证复制事务，不执行中央 Skill 下载');
  for(const scenario of [{host:'mmv',root:'~/.openclaw/leadgen-scripts',array:'MMV_JS_FILES',start:'echo \"=== [1/3]',end:'echo \"=== [1b/3]'},{host:'xian-m4',root:'~/bin-harvest',array:'DEVICE_NODE_FILES',start:'  for f in \"${DEVICE_NODE_FILES[@]}\";',end:'  # 探针在设备也必须保留原嵌套路径'}]){
  const start=source.indexOf(scenario.host==='xian-m4'?'echo "=== [3/3]':scenario.start),end=source.indexOf(scenario.host==='xian-m4'?'echo "=== [4/4]':scenario.end,start);
  assert.ok(start>0&&end>start);const loop=source.slice(start,end);

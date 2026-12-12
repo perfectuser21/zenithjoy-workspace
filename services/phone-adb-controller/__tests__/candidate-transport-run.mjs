@@ -1,7 +1,7 @@
 import {readFileSync,appendFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {stageCandidate} from '../deployment-candidate.mjs';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import childProcess from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
 const c=JSON.parse(readFileSync(process.argv[2])),observations=new Map();

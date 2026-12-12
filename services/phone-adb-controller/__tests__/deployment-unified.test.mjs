@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 const repo='perfectuser21/zenithjoy-workspace',sha='a'.repeat(40),bytes=Buffer.from('real deployed bytes\n');
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 function row(n,payload,identity){const source={repo,path:'contract.json',commit:sha};return{id:uuid(n),[identity]:payload[identity],source_repo:repo,source_path:source.path,source_commit:sha,payload,payload_sha256:digest({source,payload})};}

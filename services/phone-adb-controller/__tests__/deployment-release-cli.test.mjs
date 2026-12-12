@@ -5,7 +5,7 @@ import {tmpdir,hostname} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {deploymentTarget} from '../deployment-release.mjs';
 const quote=x=>`'${x.replaceAll("'","'\\''")}'`;
 test('真实部署CLI经过假SSH采集本机文件、HTTP观测及回读后输出可运行manifest',async t=>{

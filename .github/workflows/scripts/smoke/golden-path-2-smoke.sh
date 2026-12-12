@@ -592,79 +592,12 @@ NODE
 ok "Step 32 ✅ Path2 不可逆取消入口、稳定设备冷却与回执闸已接入"
 
 # ───────────────────────────────────────────────────────────────────
-# Step 33：取完作品链接后必须验真回到视频详情页（step3「Lead 表出现潜在客户」的命门）
-#
-# 0921 夜批 auto09212230 整批 0 LEAD 的根因回流：current_video_link 用 deep link
-# 重开视频后，收尾守卫只验包名。deep link 没生效时人还停在暂存解析页——它同样是
-# 抖音包名，守卫放行 → 调用方以为已回到视频页 → 此后每个视频的 tap 坐标都打在错
-# 页面上 → 评论采不到 → Lead 表空。
-#
-# 这里不跑真机（本段是服务端 smoke），锁的是三件不能再退回去的事。
-node - <<'NODE' || fail "Step 33 取链接后的详情页恢复守卫缺失/退化" 33
-const fs = require('fs');
-const ctl = fs.readFileSync('services/phone-adb-controller/douyin-phone-adb', 'utf8');
+# Step 33-34：旧的预制导航和采集循环已退役。
+# 本检查只验证读树原语无隐式点击；页面恢复由 Agent 实际运行验收。
+node --test services/phone-adb-controller/__tests__/single-tree-no-navigation.test.mjs \
+  || fail "Step 33-34 读树原语包含预制导航" 33
+ok "Step 33-34 ✅ 读树不隐式导航"
 
-// ① 判定函数在，且用的是「分享按钮存在且可点」这把尺子（入口 _on_video_detail 同款）
-const fn = ctl.slice(ctl.indexOf('_is_video_detail_xml() {'));
-if (!fn.includes('content-desc="分享')) process.exit(1);
-if (!fn.includes("clickable=")) process.exit(1);
-
-// ② deep link 恢复段真的调了它，且没过就 die —— 本 bug 的形状正是「判定在、出口没用」
-const vs = ctl.indexOf('if [[ "$content_type" == "video" ]]; then');
-const branch = ctl.slice(vs, ctl.indexOf('\n  else\n', vs));
-if (!/_is_video_detail_xml/.test(branch)) process.exit(1);
-if (!/die .*did not restore/.test(branch)) process.exit(1);
-
-// ③ 正常详情页的真机 fixture 必须含 et_search_kw。
-//    这条锁的是当时自己踩的坑：第一版拿「顶部有搜索框」当否决条件，自造用例全绿，
-//    真机一回放才发现从搜索结果进入的详情页顶部本来就有搜索框——那样会把每个正常
-//    视频都判死，比原 bug 更糟。fixture 里没有这个反例，这条判据就无人看守了。
-const detail = fs.readFileSync(
-  'services/phone-adb-controller/__tests__/fixtures/video-detail-from-search.xml', 'utf8');
-if (!detail.includes('et_search_kw')) process.exit(1);
-if (!detail.includes('content-desc="分享')) process.exit(1);
-NODE
-ok "Step 33 ✅ 取链接后的详情页恢复守卫在位（判据=分享按钮，出口真的验、没过就 die）"
-
-# ───────────────────────────────────────────────────────────────────
-# Step 34：处理完一个视频后的归位必须是确定性的，不能自己数 back 次数
-#
-# 0922 02:00 夜批实证（Step 33 那一刀已上机后的第一批）：内部恢复守卫已生效、
-# 链路能自我恢复了，但掉页仍在发生——调用方几个「跳过」分支只 back 一次，
-# 而取过链接的视频栈里比"直接点开卡片"多压一层（deep link 重开），
-# 一次退不回结果页，人落在暂存解析页，后面每个视频的 tap 全打在错页面上。
-node - <<'NODE' || fail "Step 34 采收归位退化成数 back 次数" 34
-const fs = require('fs');
-const ctl = fs.readFileSync('services/phone-adb-controller/douyin-phone-adb', 'utf8');
-const harvest = fs.readFileSync('services/phone-adb-controller/harvest-keyword.sh', 'utf8');
-
-// ① 归位函数必须验前台并在退不回去时报错（退完 N 次就返回成功 = 没守卫）
-const fn = ctl.slice(ctl.indexOf('back_to_results() {'));
-if (!fn.includes('_is_search_results_fg')) process.exit(1);
-if (!/return 1/.test(fn.slice(0, fn.indexOf('\n}\n')))) process.exit(1);
-
-// ② 判定不能只看包名——暂存解析页、搜索输入页都是抖音自己的页面
-const judgeStart = ctl.search(/^_is_search_results_fg\(\) \{$/m);
-if (judgeStart < 0) process.exit(1);
-const judgeEnd = ctl.slice(judgeStart + 1).search(/^_is_video_detail_xml\(\) \{$/m);
-if (judgeEnd < 0) process.exit(1);
-const judge = ctl.slice(judgeStart, judgeStart + 1 + judgeEnd);
-if (!judge.includes('SEARCH_RESULT_ACTIVITY')) process.exit(1);
-
-// ③ 采收循环里不许再出现"自己数 back 次数"的归位
-const lines = harvest.split('\n');
-const bad = lines.filter((l, i) => {
-  // back-to-profile(对标流回主页,7f842d12)同是控制器内核验页面的归位子命令,不是数 back
-  if (!/--profile "\$P" back\b/.test(l) || /back-to-(results|profile)/.test(l)) return false;
-  const ctx = lines.slice(Math.max(0, i - 5), i).join('\n');
-  return !/open-comments|评论面板|card-link/.test(ctx);   // 面板层的恢复不算归位
-});
-if (bad.length > 0) process.exit(1);
-if (!harvest.includes('back-to-results')) process.exit(1);
-NODE
-ok "Step 34 ✅ 采收归位是确定性的（退到看见结果页为止，退不回去就报错）"
-
-# ───────────────────────────────────────────────────────────────────
 # Step 35：回填按「活」路由，认不出一律拒收（别再静默倒进金诺）
 #
 # 主理人 0922 定的模型：隔离点在「活」上不在「机器」上——
@@ -701,215 +634,32 @@ for (const r of ROUTES) { if (!r.base || !r.lead) process.exit(1); } // 没有"�
 if (routeOf('jinuo', { dev: true }).base !== routeOf('jinuo').base) process.exit(1);
 if (devBatchTag(true) !== '研发' || devBatchTag(false) !== '') process.exit(1);
 
-// ④ 采收链必须把标记透传下去，不能再传空（空值会被 ② 拒收，整条链会红）
-const fs = require('fs');
-const code = (f) => fs.readFileSync(f, 'utf8').split('\n')
-  .filter((l) => !l.trimStart().startsWith('#')).join('\n');
-const hk = code('services/phone-adb-controller/harvest-keyword.sh');
-const b2 = code('services/phone-adb-controller/batch2.sh');
-if (/LINE="\$\{6:-\}"/.test(hk)) process.exit(1);
-if (!/harvest-keyword\.sh[^\n]*"\$LINE"/.test(b2)) process.exit(1);
-// 收紧：原来写 /push-videos\.js[^\n]*\$LINE/ 太松——同一行后半句还有
-// push-raw-comments.js ... ${LINE}，把 push-videos 换回 ${P} 也照样匹配得上（变异实测漏网）。
-if (/push-videos\.js\s+\S+\s+\S+\s+\$P\b/.test(b2)) process.exit(1);
-if (!/push-videos\.js\s+\S+\s+\S+\s+\$LINE\b/.test(b2)) process.exit(1);
+
 NODE
-ok "Step 35 ✅ 回填按活路由（认不出拒收、研发不碰生产 base、标记透传到落池）"
+ok "Step 35 ✅ 路由未知时拒绝，研发标签保持客户归属"
 
 # ───────────────────────────────────────────────────────────────────
-# Step 36：关键词「是否启用」认一类写法，别只认"是"（step2 的入口闸）
-#
-# 这一列是人手填在飞书表里的自由文本。0923 真机实测两家的实际填法：
-#   金诺 58 条：是 37 / 启用 9 / 暂停 7 / 否 5
-#   悦升 35 条：启用 35
-# 原实现写死 `=== "是"`，填「启用」的一律被静默过滤——金诺取词 31 → 40，
-# 9 条词被埋了而且不报错（日志只显示"本批取 N 词"）。
-#
-# 选不出词 = step2「按关键词找目标视频」根本不会开始，所以这是那一步的入口闸。
-node - <<'NODE' || fail "Step 36 关键词启用判定退化" 36
-const { isKeywordEnabled } = require('./services/phone-adb-controller/keyword-enabled-lib.js');
+# Step 36：旧关键词脚本及辅助均已退役，方法判断交给 Skill 实测。
+node --test services/phone-adb-controller/__tests__/retired-leadgen-scripts.test.mjs \
+  || fail "Step 36 旧关键词执行器仍存在" 36
+ok "Step 36 ✅ 旧关键词执行器未恢复；业务结果以新 Skill 实测为准"
 
-// ① 两家现在的填法都得认，少认一种就有词被静默埋掉
-for (const v of ['是', '启用']) if (!isKeywordEnabled(v)) process.exit(1);
+# Step 37：旧分拣执行器已退役；通用交付仍须验证绑定和重复投递边界。
+# 不以此替代 103 的真实入库验收。
+node --test services/phone-adb-controller/__tests__/outbox-delivery.test.mjs \
+  || fail "Step 37 通用交付边界回归失败" 37
+ok "Step 37 ✅ 通用交付绑定和重复投递回归通过"
 
-// ② 白名单默认即拒：没列进去的一个都不许放过。金诺表里真有 7 条填「暂停」，
-//    误判会让停掉的词重新开跑、去真发私信。
-//    （注意：挡住它们的是"不在白名单"，不是那两行黑名单/正则——那两行在当前
-//      实现下是冗余的，变异实测删掉也不影响结果，只为防将来改成宽松匹配。）
-for (const v of ['否', '暂停', '停用', '未启用', '暂不启用', '关闭', '待定', '???']) {
-  if (isKeywordEnabled(v)) process.exit(1);
-}
+# Step 38：旧批量关键词统计执行器已退役，真实回写由新流程验收。
+node --test services/phone-adb-controller/__tests__/retired-leadgen-scripts.test.mjs \
+  || fail "Step 38 旧关键词统计仍存在" 38
+ok "Step 38 ✅ 旧关键词统计未恢复；业务回写以新 Skill 实测为准"
 
-// ③ 空值/未填不跑：没表态就别动客户的号
-for (const v of ['', '   ', null, undefined]) if (isKeywordEnabled(v)) process.exit(1);
-
-// ④ 判定必须住在**可安全 require 的文件**里——不是 grep 有没有 readFileSync
-//    （换个写法就绕过去了），而是真的在一个空目录里 require 一次看它炸不炸。
-//    第一版判定挂在 next-keywords.js 上，那个脚本顶层就读 clawdbot.json、顶层就发飞书请求，
-//    CI 一 require 就 `ENOENT: ~/.openclaw/clawdbot.json` 报红。这里复刻的就是那个现场。
-const { execFileSync } = require('child_process');
-const { mkdtempSync } = require('fs');
-const { tmpdir } = require('os');
-const { resolve } = require('path');
-const LIB = resolve('services/phone-adb-controller/keyword-enabled-lib.js');
-const sandbox = mkdtempSync(`${tmpdir()}/kwlib-`);
-try {
-  execFileSync(process.execPath,
-    ['-e', `const m=require(${JSON.stringify(LIB)}); if (typeof m.isKeywordEnabled!=='function') process.exit(9);`],
-    // cwd 和 HOME 都指向空目录：本机上 ~/.openclaw/clawdbot.json 是存在的，
-    // 只把 cwd 挪空，"顶层读 home 下的配置"这个原样病灶在本地照样能读到 → 守卫假绿。
-    // CI runner 上没有那个文件才会炸。把 HOME 一起架空，守卫才跟宿主环境无关。
-    { cwd: sandbox, env: { PATH: process.env.PATH, HOME: sandbox }, stdio: 'pipe' });
-} catch (e) {
-  process.stderr.write(`判定文件 require 不干净（CI 会当场报红）: ${e.stderr || e.message}\n`);
-  process.exit(1);
-}
-NODE
-ok "Step 36 ✅ 关键词启用判定认一类写法，且住在可安全 require 的纯函数文件里"
-
-# Step 37：判定通过的评论，必须真的落成线索行才算办完（step5 的出账闸）
-#
-# 0923 线上对账，两家的评论池和线索表对不上账：
-#   金诺 池true=351 → 线索表 278 池转入 + 21 重复  = 299  差 41
-#   悦升 池true=167 → 线索表  48 池转入 +  7 重复  =  55  差 105
-# 池子账面写着"已进入最终线索"，线索表里查无此人，两本账差 146 条且无人会发现。
-#
-# 不是数据问题也不是判定链问题：把 3 条孤儿原样复刻回写，三条全 code=0 成功；
-# 同日真跑一轮悦升分拣，41 判定 / 29 搬入 / 0 异常。是顺序错了——
-# 先把池推成「已分拣+进入最终线索=true」再写线索表，写失败只打一行日志；
-# 而下一轮扫池的入口是 `处理状态 !== "待分拣" → 跳过`，这条再也捞不回来。
-#
-# 评论判定完却进不了线索表 = step5「线索入库」根本没发生，所以这是那一步的出账闸。
-node - <<'NODE' || fail "Step 37 分拣结算顺序退化，线索会静默消失" 37
-const { settlePending } = require('./services/phone-adb-controller/sort-comments-lib.js');
-
-const mkRow = () => ({ id: 'recP', fields: {
-  评论者昵称: '小小奥', 用户主页标识: '29428203889 | personal',
-  评论原文: '想了解私有化部署', 来源视频: '一人公司怎么用 AI',
-  评论作品视频链接: '', 地区: '陕西', 留言时间: '2026-09-23',
-}});
-const mkDeps = (leadRes) => {
-  const calls = [];
-  return { calls, deps: {
-    putPool: async (id, fields) => { calls.push({ op: 'putPool', fields }); return { code: 0 }; },
-    postLead: async (fields) => { calls.push({ op: 'postLead', fields }); return leadRes; },
-    putLead: async (id, fields) => { calls.push({ op: 'putLead', fields }); return leadRes; },
-  }};
-};
-const args = (deps, over) => Object.assign({
-  row: mkRow(), verdict: { relevance: '相关', grade: 'A', reason: '明确询问' },
-  deps, route: { key: 'yuesheng', line: '悦升云端', intent: '私有化部署', audience: '企业AI决策者' },
-  seen: new Map(), now: '2026-09-23 11:30(UTC+8)', asLeadTime: (_n, v) => v,
-}, over || {});
-const settled = (calls) => calls.filter(c => c.op === 'putPool' && c.fields['处理状态'] === '已分拣');
-
-(async () => {
-  // ① 线索写失败 → 池绝不能被推出「待分拣」，否则下一轮永远扫不到它（146 条就是这么丢的）
-  {
-    const { calls, deps } = mkDeps({ code: 1254045, msg: 'FieldNameNotFound' });
-    const r = await settlePending(args(deps));
-    if (settled(calls).length) process.exit(1);
-    if (r.retryable !== true) process.exit(1);
-  }
-  // ② 线索建成后才推进池，且顺序必须是「先线索、后池」
-  {
-    const { calls, deps } = mkDeps({ code: 0, data: { record: { record_id: 'recL' } } });
-    const r = await settlePending(args(deps));
-    if (r.moved !== 1) process.exit(1);
-    const iLead = calls.findIndex(c => c.op === 'postLead');
-    const iDone = calls.findIndex(c => c.op === 'putPool' && c.fields['处理状态'] === '已分拣');
-    if (!(iLead >= 0 && iDone > iLead)) process.exit(1);
-  }
-  // ③ 重复客户高亮写失败 → 同样不许推进池（原实现连返回值都不看）
-  {
-    const { calls, deps } = mkDeps({ code: 1254043, msg: 'RecordIdNotFound' });
-    const r = await settlePending(args(deps, { seen: new Map([['小小奥', { id: 'recSTALE', dup: 2 }]]) }));
-    if (r.duped !== 0 || settled(calls).length) process.exit(1);
-  }
-  // ④ 客户语义跟着 route 走，未配留空——绝不回落成金诺的"考证人群"
-  {
-    const { calls, deps } = mkDeps({ code: 0, data: { record: { record_id: 'recL' } } });
-    await settlePending(args(deps));
-    const f = calls.find(c => c.op === 'postLead').fields;
-    if (f['目标人群'] !== '企业AI决策者') process.exit(1);
-    const bare = mkDeps({ code: 0, data: { record: { record_id: 'recL2' } } });
-    await settlePending(args(bare.deps, { route: { key: 'x', line: 'X' } }));
-    const g = bare.calls.find(c => c.op === 'postLead').fields;
-    if (g['目标人群'] !== '' || g['搜索意图'] !== '') process.exit(1);
-  }
-})().catch(e => { process.stderr.write(String(e && e.stack || e) + '\n'); process.exit(1); });
-NODE
-ok "Step 37 ✅ 判定通过的评论必须真落成线索行，落不成就留在待分拣等下一轮（不再静默消失）"
-
-# Step 38：词的赛马数据必须真的回写得进去（step2 选词的依据）
-#
-# 0923 实测，悦升关键词表 35 行的四个效果列**一个数都没有**，而金诺同期 39/2/29/52。
-# 三层，每层单独都足以让数据为 0：
-#   ① update-keyword-stats.js 把金诺的 base/table/account 全写死，连 line-routes 都没
-#      require——0916「按业务线路由」改了四个写库脚本，漏了这一个 → 悦升从来没跑过
-#   ② 悦升「最后测试时间」是日期型(type 5)，脚本写文本字符串 → DatetimeFieldConvFail，
-#      飞书是**整条记录**打回，连「有效线索数」这些没问题的列也一起写不进去
-#   ③ 两家线索表都没有「命中关键词」列(各34列逐列查过)，而有效线索数按它统计 →
-#      `if (!kw) return;` 每次命中，这个数永远是 0（金诺那 2 行有值的是人手填的）
-#
-# 词的赛马数据没有 = next-keywords 的「最久未测优先 / 按效果挑词」全是瞎排，
-# 所以这是 step2「按关键词找目标视频」的选词依据闸。
-node - <<'NODE' || fail "Step 38 关键词效果回写退化" 38
-const { buildStatFields, enabledValueFor, tallyFromPool } = require('./services/phone-adb-controller/keyword-stats-lib.js');
-
-// ① 日期型的时间列要写时间戳，文本型写文本，类型读不到退回文本
-const dated = buildStatFields({ stat: { leads: 1, dup: 0, comments: 2, videos: 0 },
-  now: '2026-09-23 12:00(UTC+8)', fieldTypes: { 最后测试时间: 5 }, stamp: true });
-if (typeof dated['最后测试时间'] !== 'number') process.exit(1);
-const texted = buildStatFields({ stat: { leads: 1, dup: 0, comments: 2, videos: 0 },
-  now: '2026-09-23 12:00(UTC+8)', fieldTypes: { 最后测试时间: 1 }, stamp: true });
-if (texted['最后测试时间'] !== '2026-09-23 12:00(UTC+8)') process.exit(1);
-const unknown = buildStatFields({ stat: { leads: 1, dup: 0, comments: 2, videos: 0 },
-  now: '2026-09-23 12:00(UTC+8)', fieldTypes: {}, stamp: true });
-if (unknown['最后测试时间'] !== '2026-09-23 12:00(UTC+8)') process.exit(1);
-
-// ② 本轮没跑过的词不刷时间戳（刷平了「最久未测优先」就废了）
-if ('最后测试时间' in buildStatFields({ stat: { leads: 0, dup: 0, comments: 0, videos: 0 },
-  now: 'x', fieldTypes: { 最后测试时间: 5 }, stamp: false })) process.exit(1);
-
-// ③ 有效线索数从池里数，不从线索表（那列不存在）
-const row = (kw, keep, nick) => ({ fields: { 命中关键词: kw, 进入最终线索: keep, 评论者昵称: nick } });
-const t = tallyFromPool([row('AI获客', true, '甲'), row('AI获客', true, '甲'),
-                         row('AI获客', false, '乙'), row('数字员工', true, '丙')]);
-if (t['AI获客'].leads !== 2 || t['AI获客'].comments !== 3 || t['AI获客'].dup !== 1) process.exit(1);
-if (t['数字员工'].leads !== 1 || t['数字员工'].dup !== 0) process.exit(1);
-if (tallyFromPool([row('', true, '甲')])['']) process.exit(1);
-
-// ④ 自建行的「是否启用」按目标列现状挑，别往单选里塞选项外的值
-if (enabledValueFor({ type: 3, options: ['启用', '停用'] }) !== '启用') process.exit(1);
-if (enabledValueFor({ type: 3, options: ['停用', '暂停'] }) !== '是') process.exit(1);
-if (enabledValueFor({ type: 1, options: [] }) !== '是') process.exit(1);
-NODE
-ok "Step 38 ✅ 词的赛马数据按目标列类型真写得进去，有效线索数从池里数（不再全 0）"
-
-# Step 39：夜批调效果回写时必须把「这批是谁的活」带上（step2 的调用链闸）
-#
-# 0923 实证的最后一层：harvest-cron.sh 调 update-keyword-stats.js 时一个参数都不传。
-# 老实现里脚本内部写死金诺 base，于是 **m1 跑悦升的批次也在往金诺表回写**——
-# 数据没丢，是进错了家。这解释了为什么金诺那几列一直有数（两台机都在写），悦升一直是 0。
-#
-# 改成按 line-routes 路由之后，不传参数会直接抛「未配路由」：不会再静默写错家，
-# 但夜批当晚就会红。所以调用链上的传参必须在 CI 就锁住，不能等事故。
-#
-# 隔离点在「活」上不在机器上（主理人 0922）：手机只管执行，活自己带着「我属于谁」。
-# 这条守的就是「活的归属有没有一路传到写库那一步」。
-# 7f842d12: harvest-cron.sh 已退成 exec wf-run.sh 的薄壳,调用链实现在 wf-run.sh
-_GP2_HC="services/phone-adb-controller/wf-run.sh"
-[[ -s "$_GP2_HC" ]] || fail "Step 39 harvest-cron.sh 缺失" 39
-# 不在这里做语法检查：harvest-cron.sh 是 zsh 脚本，而跑本 smoke 的 ubuntu runner
-# **没装 zsh**（实测 `zsh: command not found`，Step 39 当场 exit 39）。
-# bash -n 对它的 zsh 写法又会误报 syntax error near 'else'。
-# 语法检查留给装了 zsh 的 openclaw-scripts-test（ci-l3-code.yml）；这一步只守传参。
-# pattern 整体放单引号里：写成双引号的话 ${BIZ} 会被本脚本就地展开成空串，
-# 守卫就变成在找 `...js ''`，永远匹配不上（写完就中了一次）。
-grep -qE 'update-keyword-stats\.js .\$\{BIZ\}.' "$_GP2_HC" \
-  || fail "Step 39 夜批调效果回写没带业务线：不传=当晚抛未配路由；老写法则是把悦升的批次静默回写进金诺表" 39
-ok "Step 39 ✅ 夜批把「这批是谁的活」一路传到了效果回写（不会再写错家，也不会当晚抛路由错）"
+# Step 39：旧获客批处理已退役；防止再次引入。
+# 客户归属的实际执行验收由新 Skill 实测完成，此处不声称已验证该结果。
+node --test services/phone-adb-controller/__tests__/retired-leadgen-scripts.test.mjs \
+  || fail "Step 39 旧获客执行脚本退役回归失败" 39
+ok "Step 39 ✅ 旧获客批处理未重新进入部署"
 
 # Step 40：认人的时候别被名字的写法绊倒（step3 采集评论者身份的活性闸）
 #
@@ -942,28 +692,20 @@ if (sameNickname('辣条&#127798;', '辣条&#128055;')) process.exit(1);
 // ③ 空昵称永远不算匹配：读不到就是读不到，当成功等于放弃了这道检查
 if (sameNickname('', '')) process.exit(1);
 if (sameNickname('', '小辣椒🌶️')) process.exit(1);
+
+// 旧的固化设备宏不得回灌；保留截图和读树原语供 Agent 现场判断。
+const controller = require('node:fs').readFileSync('services/phone-adb-controller/douyin-phone-adb', 'utf8');
+if (/^normalize_nickname\(\)\s*\{/m.test(controller)) process.exit(1);
 NODE
 
-# 真机脚本侧（zsh）必须做同样的归一，且**真跑一遍**——
-# 静态 grep 抓不住"写了但不生效"：第一版转义写错（& 转成 &amp; 后 xmllint 又还原成
-# 字面，等于没做）、去空白用了要 extendedglob 才认的写法，两处都是 grep 全绿真跑才露馅。
-if command -v zsh >/dev/null 2>&1; then
-  _GP2_NICK=$(zsh -c '
-    eval "$(awk "/^normalize_nickname\(\) \{/,/^\}/" services/phone-adb-controller/douyin-phone-adb)"
-    print -n -- "$(normalize_nickname "小辣椒&#127798;️")"
-  ' 2>/dev/null)
-  [[ "$_GP2_NICK" == "小辣椒🌶" ]] \
-    || fail "Step 40 真机脚本的 normalize_nickname 没生效: 实得[$_GP2_NICK] 期望[小辣椒🌶]" 40
-else
-  echo "  ⏭ 跳过 zsh 侧真跑（runner 无 zsh，由 openclaw-scripts-test 覆盖）"
-fi
-ok "Step 40 ✅ 认人不被名字写法绊倒（实体/已解码算同一人，不同的人仍判不同）"
+# 旧设备宏已退役；上面的 JS 比较只验证现存函数，不代表 Agent 现场识别已验收。
+ok "Step 40 ✅ 昵称比较函数覆盖实体编码与不同人的负例；现场认人须另验"
 
 # Step 41：101-104消费同公司的冻结版本，缺映射不能沿用硬编码画像。
 node --test services/phone-adb-controller/__tests__/company-config.test.mjs \
-  services/phone-adb-controller/__tests__/company-config-runtime.test.mjs \
-  || fail "Step 41 公司配置隔离、版本冻结或真实判断请求回归失败" 41
-ok "Step 41 ✅ 公司资料与规则版本随运行留证，缺项明确阻断"
+  services/phone-adb-controller/__tests__/native-business-dispatch.test.mjs \
+  || fail "Step 41 公司配置或通用数据调用回归失败" 41
+ok "Step 41 ✅ 公司配置与通用数据调用回归通过；真实任务的公司身份须另验"
 
 rm -f "$S1_TMP" "$S1_COOKIES" "$S2_TMP" "$S3_TMP" "$S5_TMP" "$S5B_TMP" "$S6_TMP" "$S7_TMP" \
       "$S11_TMP" "$S12_TMP" "$S13_TMP" "$S13_COOKIES" \

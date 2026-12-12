@@ -9,7 +9,7 @@ import {historicalSteps} from './fixtures/historical-leadgen-contract.mjs';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,6 @@ import { runSteps } from "../verify-step.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "..");
 const SPEC = JSON.parse(readFileSync(join(SRC, "step-dod.json"), "utf8"));
-const JQ = spawnSync("bash", ["-lc", "command -v jq"], { encoding: "utf8" }).stdout.trim();
 
 test("step-dod.json：44 步全覆盖、全部 checkpoint 起步、none 必带 reason、升级门槛 N 已声明", () => {
   assert.equal(SPEC.steps.length, 44);
@@ -37,13 +36,6 @@ test("step-dod.json：44 步全覆盖、全部 checkpoint 起步、none 必带 r
 // 兜底重搜触发率 = 归位一次没做对的比例（精益 %C&A 的补）。指标由 batch2.sh 从本词日志段算出（word_rescan_metrics），
 // 这里把两批真实生产日志回放给裁判：cmd09300230 词1 41 张卡 41 次兜底 → 判红；auto09292304 词3 2 张卡 0 次 → 判绿。
 const RETURN_STEP = "keyword_acquisition.collection.return_to_results";
-const ZSH = spawnSync("bash", ["-lc", "command -v zsh"], { encoding: "utf8" }).stdout.trim();
-function rescanMetricsOf(logFile, from = 0) {
-  const r = spawnSync(ZSH, ["-c", `BATCH2_LIB=1 source "${join(SRC, "batch2.sh")}"; word_rescan_metrics "$1" "$2"`, "zsh", logFile, String(from)], { encoding: "utf8" });
-  const [count, links, rate] = r.stdout.trim().split(/\s+/);
-  return { stdout: r.stdout, stderr: r.stderr, rescan_count: Number(count), links_opened: Number(links), rescan_rate: Number(rate) };
-}
-
 test("return_to_results 步在 collection 下，metric 读回 rescan_rate <= 0.3，checkpoint 起步", () => {
   const s = SPEC.steps.find((x) => x.key === RETURN_STEP);
   assert.ok(s, `step-dod.json 缺 ${RETURN_STEP}`);
@@ -53,27 +45,6 @@ test("return_to_results 步在 collection 下，metric 读回 rescan_rate <= 0.3
   assert.equal(judge(1).pass, false, "全部走兜底 → 不过");
   assert.equal(judge(0.2).pass, true, "两成以内 → 过");
   assert.equal(judgeSteps({ spec: SPEC, stage: "collection", ctx: { metrics: { videos_processed: 0 } } }).steps.find((x) => x.key === RETURN_STEP).pass, null, "工件没这个键 → 读不回,不假绿");
-});
-
-test("batch2 word_rescan_metrics：从本词日志段数兜底重搜/打开作品数，算 rescan_rate；空段 0/0/0", { skip: !ZSH && "no zsh" }, () => {
-  const red = rescanMetricsOf(join(HERE, "fixtures", "night-cmd09300230-w1.txt"));
-  assert.deepEqual([red.rescan_count, red.links_opened, red.rescan_rate], [41, 41, 1], red.stderr);
-  const green = rescanMetricsOf(join(HERE, "fixtures", "night-auto09292304-w3.txt"));
-  assert.deepEqual([green.rescan_count, green.links_opened, green.rescan_rate], [0, 2, 0], green.stderr);
-  // 偏移：跳过前 14 行只剩词尾 → 0/0/0（同 batch2 每词开头记 WFR_LOG_FROM，只数本词段）
-  const partial = rescanMetricsOf(join(HERE, "fixtures", "night-auto09292304-w3.txt"), 14);
-  assert.deepEqual([partial.rescan_count, partial.links_opened, partial.rescan_rate], [0, 0, 0]);
-});
-
-test("proven-to-fire：cmd09300230 词1（134/134 兜底那批）回放 → return_to_results 判红；auto09292304 词3 → 判绿", { skip: !ZSH && "no zsh" }, () => {
-  const red = rescanMetricsOf(join(HERE, "fixtures", "night-cmd09300230-w1.txt"));
-  const rr = judgeSteps({ spec: SPEC, stage: "collection", ctx: { metrics: { rescan_rate: red.rescan_rate, rescan_count: red.rescan_count, videos_processed: 4, comments_collected: 4 } } });
-  const rs = rr.steps.find((x) => x.key === RETURN_STEP);
-  assert.deepEqual([rs.observed, rs.pass], [1, false]);
-  assert.deepEqual(rr.hard_failed, [], "checkpoint 起步只记录不拦");
-  const green = rescanMetricsOf(join(HERE, "fixtures", "night-auto09292304-w3.txt"));
-  const gs = judgeSteps({ spec: SPEC, stage: "collection", ctx: { metrics: { rescan_rate: green.rescan_rate, rescan_count: green.rescan_count, videos_processed: 0, comments_collected: 0 } } }).steps.find((x) => x.key === RETURN_STEP);
-  assert.deepEqual([gs.observed, gs.pass], [0, true]);
 });
 
 test("renderTemplate：{tag}{n}{word} 替换；正则场景下 word 转义", () => {
@@ -161,50 +132,6 @@ test("computeStats：按时间算连续通过次数；fail/读不回清零；che
   assert.equal(s.c.eligible, false, "已是 hard 不再列");
 });
 
-// ── 接进 workflow-result.sh：每个 stage 工件写出时统一裁判判本活动步骤，写进工件与账本 ──
-const WFR = join(SRC, "workflow-result.sh");
-function fakeSsh(dir, stepsOut = []) {
-  const bin = join(dir, "sshbin"); mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "ssh"), `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify({ stage: "x", probes: [{ key: "p", observed: 1, pass: true }], gate: { verdict: "pass", action: "continue", failed: [], unknown: [], alert: false }, steps: stepsOut })}'\n`);
-  chmodSync(join(bin, "ssh"), 0o755);
-  return `${bin}:${process.env.PATH}`;
-}
-function wfrEnv(home, extra = {}) {
-  return { ...process.env, WFR_HOME: home, WFR_NODE: process.execPath, WFR_JQ: JQ, WFR_LEDGER_MJS: join(SRC, "ledger.mjs"), WFR_SCP_TARGET: "",
-    WFR_BRAIN_ENV: join(home, "none"), BRAIN_URL: "", BRAIN_INTERNAL_TOKEN: "", WFR_BRAIN_TASK_ID: "", WFR_CHECKS_YAML: join(home, "no.yaml"),
-    WFR_PROBE_STAGES: "preflight discovery qualification collection scoring delivery outreach cleanup",
-    WFR_STEP_JUDGE: join(SRC, "step-judge.mjs"), WFR_STEP_SPEC: join(SRC, "step-dod.json"), WFR_EVIDENCE_ROOT: join(home, "ev"), ...extra };
-}
-function kvOf(out) { return Object.fromEntries(out.split("\n").filter((l) => /^WFR_[A-Z_]+=/.test(l)).map((l) => { const i = l.indexOf("="); return [l.slice(0, i), l.slice(i + 1)]; })); }
-
-test("workflow-result: preflight 工件带 step_dod(6 步)，账本 step-dod.jsonl 追加；checkpoint 失败不改工件状态", { skip: !JQ && "no jq" }, () => {
-  const home = mkdtempSync(join(tmpdir(), "wfrsj-"));
-  const wf = join(home, "kw.txt"); writeFileSync(wf, "A\n");
-  const r = spawnSync("bash", [WFR, "init", "auto1", "p1", wf, "1", "S", "h"], { encoding: "utf8", env: wfrEnv(home, { PATH: fakeSsh(home), DEVICE_VERIFIED: "1", ACCOUNT_VERIFIED: "1", CALL_STATE_IDLE: "1", LOCK_ACQUIRED: "0" }) });
-  const kv = kvOf(r.stdout);
-  const art = JSON.parse(readFileSync(join(kv.WFR_ART_DIR, "social-keyword-leadgen-crontab-auto1__a0.preflight.1.worker-result.json"), "utf8"));
-  const keys = art.step_dod.map((s) => s.key);
-  assert.ok(keys.includes("keyword_acquisition.preflight.acquire_device_lock"), keys.join(","));
-  assert.equal(art.step_dod.find((s) => s.key.endsWith("acquire_device_lock")).pass, false, "lock_acquired=0 → 该步不过(只记录)");
-  assert.equal(art.status, "completed", "checkpoint 不拦:工件状态由后置条件 gate 决定,不被步骤改动");
-  const lines = readFileSync(join(kv.WFR_RUN_DIR, "step-dod.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.ok(lines.length >= 5);
-  assert.ok(lines.every((l) => l.run_id === kv.WFR_RUN_ID && l.stage === "preflight" && "pass" in l && l.observed_at));
-});
-
-test("workflow-result: hard 步骤不过 → 该 stage 判 fail_stage(工件 failed/retry)", { skip: !JQ && "no jq" }, () => {
-  const home = mkdtempSync(join(tmpdir(), "wfrsj-"));
-  const spec = JSON.parse(JSON.stringify(SPEC));
-  spec.steps.find((s) => s.key.endsWith("preflight.acquire_device_lock")).mode = "hard";
-  const specFile = join(home, "spec.json"); writeFileSync(specFile, JSON.stringify(spec));
-  const wf = join(home, "kw.txt"); writeFileSync(wf, "A\n");
-  const r = spawnSync("bash", [WFR, "init", "auto1", "p1", wf, "1", "S", "h"], { encoding: "utf8", env: wfrEnv(home, { PATH: fakeSsh(home), WFR_STEP_SPEC: specFile, DEVICE_VERIFIED: "1", ACCOUNT_VERIFIED: "1", CALL_STATE_IDLE: "1", LOCK_ACQUIRED: "0" }) });
-  const kv = kvOf(r.stdout);
-  const art = JSON.parse(readFileSync(join(kv.WFR_ART_DIR, "social-keyword-leadgen-crontab-auto1__a0.preflight.1.worker-result.json"), "utf8"));
-  assert.equal(art.status, "failed");
-  assert.match(art.summary, /step_dod_hard_failed.*acquire_device_lock/);
-});
-
 test("step-dod-stats CLI：读工件目录 step_dod 出统计与可升 hard 清单（--json）", () => {
   const d = mkdtempSync(join(tmpdir(), "sds-"));
   for (let i = 0; i < 3; i++) {
@@ -218,12 +145,8 @@ test("step-dod-stats CLI：读工件目录 step_dod 出统计与可升 hard 清�
   assert.match(t.stdout, /可升 hard/);
 });
 
-test("接线守卫：批次/收工/触达三处给裁判读回上下文；部署清单下发裁判与清单到执行机和 mmv", () => {
+test("部署清单下发通用裁判与清单到执行机和 mmv", () => {
   const rd = (f) => readFileSync(join(SRC, f), "utf8");
-  assert.match(rd("batch2.sh"), /export WFR_LOG_FILE=\$LOG WFR_TSV=\$OUT/);
-  assert.match(rd("batch2.sh"), /WFR_LOG_FROM=\$\(log_off\)/);
-  assert.match(rd("wf-run.sh"), /export WFR_LOG_FILE=~\/night-\$TAG\.log/);
-  assert.match(rd("outreach-tick.sh"), /WFR_LOG_FILE=\$LOG WFR_LOG_FROM=/);
   const dep = rd("deploy.sh");
   const deviceFiles = dep.match(/^DEVICE_NODE_FILES=\(([^)]*)\)/m)?.[1].split(/\s+/);
   for (const file of ["ledger.mjs", "step-judge.mjs", "step-dod.json"]) {

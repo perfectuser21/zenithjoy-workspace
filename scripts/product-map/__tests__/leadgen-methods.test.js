@@ -160,7 +160,7 @@ test('a Workflow Skill absent before first adoption is allowed only when no hist
 test('历史固定c3de闭包：real extracted handlers belong to every consumer method source closure',t=>{
  for(const name of ['leadgen-handlers.mjs','leadgen-scoring-handler.mjs','leadgen-policy-review.js']){
  const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/'+name;
- put(root,path,readFileSync(join(source,path)));
+ put(root,path,archived('059620196a573d30593f95715e4e294b7079e116',path));
  const before=collectMethods(root);
  put(root,path,readFileSync(join(root,path),'utf8')+'\n// isolated handler-byte mutation\n');
  const after=collectMethods(root);
@@ -174,7 +174,7 @@ test('历史固定c3de闭包：real extracted handlers belong to every consumer 
 
 test('历史固定c3de闭包：103 scoring method lock changes when its real judge-comment scorer changes',t=>{
  const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/judge-comment.js';
- put(root,path,readFileSync(join(source,path)));
+ put(root,path,archived('059620196a573d30593f95715e4e294b7079e116',path));
  const before=collectMethods(root);
  put(root,path,readFileSync(join(root,path),'utf8')+'\n// isolated scorer-byte mutation\n');
  const after=collectMethods(root);
@@ -201,7 +201,7 @@ test('历史固定c3de闭包：ADB route verifier bytes belong to every phone-to
   'douyin_video_processing.qualification','douyin_video_processing.collection','douyin_video_processing.cleanup',
   'douyin_lead_outreach.preflight','douyin_lead_outreach.send_dm','douyin_lead_outreach.cleanup'];
  const before=collectMethods(root);
- put(root,path,readFileSync(join(source,path),'utf8')+'\n# isolated route-verifier byte mutation\n');
+ put(root,path,archived('059620196a573d30593f95715e4e294b7079e116',path).toString('utf8')+'\n# isolated route-verifier byte mutation\n');
  const after=collectMethods(root);
  const changed=Object.keys(before.activities).filter(ref=>after.activities[ref].code_digest!==before.activities[ref].code_digest);
  assert.deepEqual(changed,expected);
@@ -209,7 +209,7 @@ test('历史固定c3de闭包：ADB route verifier bytes belong to every phone-to
 
 test('历史固定c3de闭包：native operation receipt bytes belong to every consumer method source closure',t=>{
  const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/native-operation-receipt.mjs';
- put(root,path,readFileSync(join(source,path)));
+ put(root,path,archived('059620196a573d30593f95715e4e294b7079e116',path));
  const before=collectMethods(root);
  put(root,path,readFileSync(join(root,path),'utf8')+'\n// isolated native receipt byte mutation\n');
  const after=collectMethods(root);
@@ -222,7 +222,7 @@ test('历史固定c3de闭包：native operation receipt bytes belong to every co
 
 test('历史固定c3de闭包：verified runtime binding bytes belong to every consumer method source closure',t=>{
  const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/runtime-binding.mjs';
- put(root,path,readFileSync(join(source,path)));
+ put(root,path,archived('059620196a573d30593f95715e4e294b7079e116',path));
  const before=collectMethods(root);
  put(root,path,readFileSync(join(root,path),'utf8')+'\n// isolated verified binding byte mutation\n');
  const after=collectMethods(root);
@@ -236,7 +236,7 @@ test('历史固定c3de闭包：verified runtime binding bytes belong to every co
 
 for(const name of ['build-scrcpy-runtime.py','scrcpy-v3.3.4-log-flush.patch'])test('历史固定c3de闭包：SDK33 qualification tracks actual build source '+name,t=>{
  const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/runtime/'+name;
- put(root,path,readFileSync(join(source,path)));
+ put(root,path,archived('059620196a573d30593f95715e4e294b7079e116',path));
  const before=collectMethods(root);
  put(root,path,Buffer.concat([readFileSync(join(root,path)),Buffer.from('\n# isolated build-source mutation\n')]));
  const after=collectMethods(root);
@@ -250,7 +250,7 @@ for(const name of ['build-scrcpy-runtime.py','scrcpy-v3.3.4-log-flush.patch'])te
 
 test('历史固定c3de闭包：collection phone issuer and real leaf producer belong to every consumer source closure',t=>{
  for(const name of ['collection-phone-scope.mjs','collection-leaf-producer.mjs']){
-  const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/'+name;put(root,path,readFileSync(join(source,path)));
+  const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/'+name;put(root,path,archived('059620196a573d30593f95715e4e294b7079e116',path));
   const before=collectMethods(root);put(root,path,readFileSync(join(root,path),'utf8')+'\n// isolated phone-authority byte mutation\n');const after=collectMethods(root);
   for(const [ref,method] of Object.entries(before.activities))assert.notEqual(after.activities[ref].code_digest,method.code_digest,ref+' omitted '+name);
  }
@@ -268,14 +268,14 @@ for(const name of ['commander-owner-state.mjs','commander-owner-lock.mjs','comma
 });
 
 for(const name of ['preflight-judge.mjs','preflight-local-leaves.mjs','preflight-local-step.py','preflight-metadata.mjs','preflight-native-domain.mjs','preflight-pg-stream.mjs','preflight-phone-driver.mjs','preflight-control-scope.mjs','preflight-phone-scope.mjs','config/preflight-control-hosts.json','preflight-pg-dependencies.mjs','preflight-pg-lock.json','phone-lock-root.py'])test('历史固定c3de闭包：preflight shared source byte pin includes '+name,t=>{
- const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/'+name;put(root,path,readFileSync(join(source,path)));const before=collectMethods(root);put(root,path,Buffer.concat([readFileSync(join(root,path)),Buffer.from('\n')]));const after=collectMethods(root);
+ const {root}=fixture(t,{legacy:true}),path='services/phone-adb-controller/'+name;put(root,path,archived('059620196a573d30593f95715e4e294b7079e116',path));const before=collectMethods(root);put(root,path,Buffer.concat([readFileSync(join(root,path)),Buffer.from('\n')]));const after=collectMethods(root);
  for(const [ref,method] of Object.entries(before.activities)){assert.notEqual(after.activities[ref].code_digest,method.code_digest,ref+' omitted shared source '+name);assert.equal(after.activities[ref].contract_digest,method.contract_digest);assert.equal(after.activities[ref].skill.content_digest,method.skill.content_digest);}
 });
 
 test('固定1f81代码方法闭包精确覆盖四个历史profile的非Skill源；事实、评分与104写回源变异均改变绑定',t=>{
  const {root}=fixture(t),before=collectMethods(root);
  for(const [i,flow] of flows.entries()){
-  const profile=json(source,`services/phone-adb-controller/leadgen-foundation/profiles/${101+i}.json`).profile;
+  const profile=JSON.parse(archived('059620196a573d30593f95715e4e294b7079e116',`services/phone-adb-controller/leadgen-foundation/profiles/${101+i}.json`).toString()).profile;
   const expected=Object.entries(profile.files).filter(([p])=>!p.includes('/skills/')).sort(([a],[b])=>a.localeCompare(b));
   for(const [ref,method]of Object.entries(before.activities).filter(([ref])=>ref.startsWith(flow+'.'))){
    assert.deepEqual(method.code_bindings.map(b=>[b.path,b.sha256]).sort(([a],[b])=>a.localeCompare(b)),expected,ref);
@@ -294,4 +294,13 @@ test('固定1f81代码方法闭包精确覆盖四个历史profile的非Skill源�
   }
   put(root,path,original);
  }
+});
+
+test('纯 Skill 已注册路径拒绝回退旧 Activity 共享执行层',t=>{
+ const {root}=fixture(t),owner='douyin_video_processing',path='product-map/contracts/'+owner+'.yaml';
+ const doc=parse(readFileSync(join(root,path),'utf8'));
+ doc.runtime={profile_ref:{path:'services/phone-adb-controller/registered-activity/profiles/'+owner+'.json'}};
+ for(const a of doc.activities.filter(a=>!a.ref)) a.implementation_bindings=a.implementation_bindings.filter(b=>b.kind==='skill');
+ put(root,path,stringify(doc));
+ assert.throws(()=>collectMethods(root),/ACTIVITY_SELF_CONTAINED_METHOD_REQUIRED/);
 });

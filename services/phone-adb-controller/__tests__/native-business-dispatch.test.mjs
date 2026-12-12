@@ -288,7 +288,7 @@ test('纯 Skill 通过通用宿主执行授权交付、字段和原单读回', a
   const {operations}=await runBusinessRequest({principal,request:{operation:'describe',input:{}}},deps);
   assert.deepEqual(operations,{
     outbox_fields:[{delivery_resource:'parcels',payload_keys:[]}],
-    outbox_deliver:[{delivery_resource:'parcels',payload_keys:['key','outbox_id','payload_sha256','qualification_status','fields']}],
+    outbox_deliver:[{delivery_resource:'parcels',payload_keys:['key','outbox_id','payload_sha256','fields']}],
     outbox_read:[{delivery_resource:'parcels',payload_keys:[]}],
   });
   assert.doesNotMatch(JSON.stringify(operations),/hidden|foreign/);

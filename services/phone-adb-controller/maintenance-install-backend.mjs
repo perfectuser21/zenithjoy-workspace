@@ -6,14 +6,14 @@ import {fileURLToPath} from 'node:url';
 import {stageTools,deploymentTransport,TOOLS} from './deployment-transport.mjs';
 import {readDeploymentSource} from './deployment-fixed-source.mjs';
 import {inheritedDeploymentStdio} from './deployment-protocol.mjs';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 const HERE=dirname(fileURLToPath(import.meta.url));
 const need=(value,message)=>{if(!value)throw Error('安全安装: '+message);};
 const RECOVERY_SOURCE='3fe8783b021fd9fa1a8cd4242d79a3c703c6c21b';
 // A reviewed byte-exact recovery profile, not an extensible helper allowlist.
 // Reapproving changed source requires reviewing and updating these digests.
 const REVIEW_GUARD_PROFILE={
- 'maintenance-install-host.py':{after:'e9db70745b8fe3dd645f8a924e29e5d59375f42a93892757d6ef40cdeb1ff7a9'},
+ 'maintenance-install-host.py':{after:'2c9d29e6d15eeb9f6991c23a159664c8bd827b49ff0fc60340a8271a7196edb4'},
  'deployment-maintenance.py':{before:'e5faeea7ea13ac09b45fbaa3e5ab2787ff99650243d8e4a1ca6f21257da88217',after:'4a1fc295595f16e2e5a8257878e5ee731d8f159d728407205fd4c22d5940f466'},
  'input-runtime-release.py':{before:'6d9dd3418de2c037e293284958eb822650fdb7c7895075d5c66b6c38da461939',after:'e99868e255a316af227e7411e930925aa467f20c3977fda2e0e0e133899a7483'},
 };
