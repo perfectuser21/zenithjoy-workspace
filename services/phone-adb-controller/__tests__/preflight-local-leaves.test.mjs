@@ -35,7 +35,11 @@ test('semantic parser refusal has a returned native leaf and does not erase OS c
 test('desktop packages use the original parser inside the owned nofork leaf before seal',{skip:process.platform!=='darwin'},async t=>{
  const {startPreflightLocalLeaves}=await import('../preflight-local-leaves.mjs');
  const directory=mkdtempSync(join(tmpdir(),'preflight-desktop-parser-'));t.after(()=>rmSync(directory,{recursive:true,force:true}));
- const producer=await startPreflightLocalLeaves({root,directory,python:{path:preflightTestPython,sha256:hash(preflightTestPython)},sourceFiles:Object.fromEntries(['preflight-local-step.py','discovery-cleanup-readback.mjs'].map(p=>[p,hash(join(root,p))])),deadlineMs:Date.now()+10000});t.after(()=>producer.close());
+ const sourceFiles=Object.fromEntries(['preflight-local-step.py','desktop-packages-parser.mjs'].map(p=>[p,hash(join(root,p))]));
+ const producer=await startPreflightLocalLeaves({root,directory,python:{path:preflightTestPython,sha256:hash(preflightTestPython)},sourceFiles,deadlineMs:Date.now()+10000});t.after(()=>producer.close());
+ const expected=sourceFiles['desktop-packages-parser.mjs'];sourceFiles['desktop-packages-parser.mjs']='0'.repeat(64);
+ await assert.rejects(()=>producer.desktop('com.android.launcher','<hierarchy/>'),/PREFLIGHT_LOCAL_PIN/);
+ sourceFiles['desktop-packages-parser.mjs']=expected;
  const packages=JSON.parse(await producer.desktop('com.android.launcher','<hierarchy><node package="com.android.launcher"/></hierarchy>'));
  assert.deepEqual(packages,['com.android.launcher']);assert.equal((await producer.close()).execution_stopped,true);
  await assert.rejects(()=>producer.desktop('com.android.launcher','<hierarchy/>'),/PREFLIGHT_LOCAL_CLOSED/);
