@@ -10054,6 +10054,15 @@ tests:
     execution: pr-review-terra.yml / terra-review / node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs; real Git fixtures, no model calls
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
+  - id: ci-review-diff-chunk-coverage
+    path: scripts/ci/__tests__/pr-review-chunks.test.mjs
+    type: unit
+    ci: L1
+    status: active
+    product: unclassified
+    execution: pr-review-terra.yml / terra-review / node --test scripts/ci/__tests__/pr-review-chunks.test.mjs
+    note: Complete diff coverage, UTF-8, per-chunk failure and result preservation without model calls.
+
   - id: company-freeze-node-child-admission
     path: apps/api/tests/pg-contracts/run-company-freeze.test.ts
     type: unit
