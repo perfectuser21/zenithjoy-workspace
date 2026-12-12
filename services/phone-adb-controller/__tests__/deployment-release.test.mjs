@@ -63,7 +63,8 @@ test('观测网络重试持久同event与body；409固定blocked',async()=>{
 test('deploy入口发布新模块且必须在观测回读后才原子发布manifest',()=>{
  const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
  const files=source.match(/DEVICE_NODE_FILES=\(([^)]+)\)/s)[1];
- for(const name of ['runtime-binding.mjs','runtime-release.mjs','deployment-manifest.mjs'])assert.ok(files.includes(name),`部署漏发${name}`);
+ for(const name of ['runtime-release.mjs','deployment-manifest.mjs'])assert.ok(files.includes(name),`部署漏发${name}`);
+ assert.ok(!files.includes('runtime-binding.mjs'),'已退役绑定不得再次部署');
  assert.match(source,/deployment-unified-observe\.mjs/);
  const coordinator=readFileSync(new URL('../deployment-unified-observe.mjs',import.meta.url),'utf8');
  assert.ok(coordinator.indexOf('await observeDeployment')<coordinator.indexOf("await publish('xian-m4'"));

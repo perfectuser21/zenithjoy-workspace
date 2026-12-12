@@ -67,6 +67,15 @@ test('实际required L3命令仍选择完整Commander执行与部署回归且每
  }
  const darwin=workflow.jobs['native-103-darwin-test'];assert.ok(darwin?.if==="needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'"&&darwin.needs==='changes'&&!darwin['continue-on-error']);assert.ok(workflow.jobs['l3-passed'].needs.includes('native-103-darwin-test'));assert.ok(gates.code.always.includes('native-103-darwin-test'));
  assert.ok(darwin.steps.some(step=>step.run?.includes('node scripts/ci/native-103-darwin-tests.mjs')),'the required Darwin job must actually invoke its full suite driver');
- const driver=readFileSync(new URL('../../../scripts/ci/native-103-darwin-tests.mjs',import.meta.url),'utf8');
- for(const name of ['transaction','public-executor','producers']){const file='native-103-'+name+'.test.mjs';assert.equal(selected.some(arg=>arg.endsWith('/'+file)),false);assert.equal(driver.split("'"+file+"'").length-1,1,'dedicated Darwin driver declares '+file+' exactly once');}
+ const driver=new URL('../../../scripts/ci/native-103-darwin-tests.mjs',import.meta.url).pathname;
+ const list=spawnSync(process.execPath,[driver,'--list-suites','all'],{encoding:'utf8',timeout:10000});
+ assert.equal(list.status,0,list.stderr);const suites=JSON.parse(list.stdout);
+ assert.equal(new Set(suites).size,suites.length,'Darwin suites must not duplicate');
+ for(const file of ['managed-adb-client.test.mjs','adb-existing-route.test.mjs','native-operation-coverage.test.mjs','search-entry-deadline.test.mjs','central-device-lease.test.mjs','phone-lock-lifecycle.test.mjs','native-record-evidence.test.mjs','scoped-record-store.test.mjs']){
+  assert.equal(suites.filter(name=>name===file).length,1,'dedicated Darwin driver declares '+file+' exactly once');
+  assert.ok(existsSync(new URL('./'+file,import.meta.url)),file+' must exist');
+ }
+ for(const file of ['native-103-transaction.test.mjs','native-103-public-executor.test.mjs','native-103-producers.test.mjs']){
+  assert.equal(suites.includes(file),false,'retired workflow-specific suite must not be selected');
+ }
 });
