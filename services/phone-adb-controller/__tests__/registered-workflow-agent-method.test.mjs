@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync,existsSync} from 'node:fs';
 import test from 'node:test';
-import {createRegisteredProfile, registeredAdapter, registeredWorkflowResources, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
-import {capabilityKinds} from '../registered-activity/workflow-capabilities.mjs';
-import {actorFactKinds} from '../registered-activity/binding.mjs';
+import {createRegisteredProfile, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 
 const root = 'services/phone-adb-controller/';
+const registeredAdapter = root + 'registered-activity/adapter.mjs';
 const workflow = 'warehouse_inventory';
 const workflowSkill = root + 'skills/inventory/SKILL.md';
 const methods = root + 'skills/inventory/references/activity-methods.json';
@@ -56,10 +55,7 @@ test('显式选择主 Agent 的发布文件固定 Workflow 方法和发布资源
 
   const legacy = fixture();
   delete legacy.registration.workflow_agent;
-  const prior = createRegisteredProfile(legacy.options);
-  assert.equal(prior.profile.workflow_agent, undefined);
-  assert.equal(prior.profile.files[workflowSkill], undefined);
-  assert.equal(verifyRegisteredProfile(prior, legacy.options), true);
+  assert.throws(()=>createRegisteredProfile(legacy.options),/REGISTERED_PROFILE_NATIVE_SKILL_REQUIRED/);
 });
 
 test('Workflow 可以自己决定顺序，也可以省略资源清单', () => {
@@ -86,34 +82,14 @@ test('拒绝非技能文件及篡改的发布引用', () => {
   assert.throws(() => verifyRegisteredProfile(frozen, options), /REGISTERED_PROFILE_NATIVE_SKILL_FILES/);
 });
 
-test('新登记的仓库盘点 workflow 无需在任何 Activity 中声明公共工具', async () => {
-  const {capabilityKinds} = await import('../registered-activity/workflow-capabilities.mjs');
-  const {registeredWorkflowResources} = await import('../registered-activity/profile-definition.mjs');
-  const {options,registration} = fixture();
-  registration.workflow_agent.resource_provider = registeredWorkflowResources;
-  const {actorFactKinds}=await import('../registered-activity/binding.mjs');
-  for (const kind of [...capabilityKinds,...actorFactKinds]) options.capabilities[kind] = {entry:'shared.mjs'};
-  const frozen = createRegisteredProfile(options);
-  assert.equal(verifyRegisteredProfile(frozen,options),true);
-  assert.deepEqual(frozen.profile.skill_runtime.host_tools.kinds,[...capabilityKinds,'stock_count'].sort());
-  for(const fact of actorFactKinds)assert.equal(frozen.profile.registered_activity.capabilities[fact],'shared.mjs');
-  for (const slot of frozen.contract.activities) assert.deepEqual(slot.acceptance.document.required_host_tools,['stock_count']);
-});
-
-test('验收器随发布固定到代码摘要，并与主 Agent 的方法文件分开',()=>{
-  const {options,registration}=fixture();
-  const entry=root+'registered-activity/verify-delivery.mjs';
-  registration.workflow_agent.resource_provider=registeredWorkflowResources;
-  for(const kind of [...capabilityKinds,...actorFactKinds]) options.capabilities[kind]={entry:'shared.mjs'};
-  registration.workflow_agent.result_verifier=entry;
-  const doc=createRegisteredProfile(options);
-  assert.equal(doc.profile.files[entry],hash(options.read(entry)));
-  assert.equal(verifyRegisteredProfile(doc,options),true);
-  delete doc.profile.files[entry];
-  assert.throws(()=>verifyRegisteredProfile(doc,options),/WORKFLOW_AGENT_BINDING/);
+test('原生 Skill 不接受旧 provider 或验收器',()=>{
+  const {registration,options}=fixture();
+  registration.workflow_agent.resource_provider=root+'registered-activity/workflow-resources.mjs';
+  assert.throws(()=>createRegisteredProfile(options),/REGISTERED_PROFILE_WORKFLOW_AGENT_RESOURCES/);
+  delete registration.workflow_agent.resource_provider;
   for(const invalid of ['../verify.mjs','/tmp/file.mjs',workflowSkill]){
     registration.workflow_agent.result_verifier=invalid;
-    assert.throws(()=>createRegisteredProfile(options),/WORKFLOW_AGENT_VERIFIER/);
+    assert.throws(()=>createRegisteredProfile(options),/REGISTERED_PROFILE_WORKFLOW_AGENT_VERIFIER/);
   }
 });
 

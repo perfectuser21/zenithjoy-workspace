@@ -11,3 +11,11 @@ test('旧获客批处理执行脚本及部署引用已移除',()=>{
   assert.doesNotMatch(deploy,new RegExp('(^|[\\s(])'+name.replaceAll('.','\\.')+'([\\s)]|$)','m'),`${name} 仍被部署`);
  }
 });
+
+test('旧专用目录及子进程分支不再存在',()=>{
+ for(const file of ['registered-activity/capability-catalog.json','registered-activity/company-tools.mjs','registered-activity/outreach-approval-scope.mjs','registered-activity/qualification-budget.mjs','registered-activity/visual-recipient-key.mjs','registered-activity/workflow-verifier.mjs']) {
+  assert.equal(existsSync(new URL(file,root)),false,`${file} 仍存在`);
+ }
+ const handoff=readFileSync(new URL('commander/wf-agent-handoff.py',root),'utf8');
+ assert.doesNotMatch(handoff,/leadgen-activity-v1|official-child-v1/);
+});

@@ -483,13 +483,23 @@ for (const [index, name] of names.entries()) {
   });
 }
 
-test('四条正式入口都冻结公共 Agent 工具，包括本 workflow 没有逐项声明的工具', async () => {
-  const {capabilityKinds} = await import('../registered-activity/workflow-capabilities.mjs');
+test('历史发行的公共工具按各自固定源码读取并核对', async () => {
   for (const name of names) {
-    const {profile} = JSON.parse(read(documents[name].runtime.profile_ref.path));
-    for (const kind of capabilityKinds) {
-      assert.ok(profile.skill_runtime.host_tools.kinds.includes(kind), name+' '+kind);
-      assert.ok(profile.files[profile.registered_activity.capabilities[kind]], kind);
-    }
+    const source=documents[name],revision=source.runtime.profile_ref.revision;
+    const {profile}=JSON.parse(read(source.runtime.profile_ref.path));
+    const dir=mkdtempSync(path.join(tmpdir(),'historical-capabilities-'));
+    try {
+      for (const file of ['binding.mjs','workflow-capabilities.mjs']) {
+        const rel='services/phone-adb-controller/registered-activity/'+file;
+        const bytes=readLegacy(rel,revision);
+        assert.equal(sha(bytes),profile.files[rel],name+' '+rel);
+        writeFileSync(path.join(dir,file),bytes);
+      }
+      const {capabilityKinds}=await import(pathToFileURL(path.join(dir,'workflow-capabilities.mjs')).href);
+      for (const kind of capabilityKinds) {
+        assert.ok(profile.skill_runtime.host_tools.kinds.includes(kind),name+' '+kind);
+        assert.ok(profile.files[profile.registered_activity.capabilities[kind]],kind);
+      }
+    } finally {rmSync(dir,{recursive:true,force:true});}
   }
 });
