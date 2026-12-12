@@ -4,7 +4,7 @@ import {mkdtempSync,writeFileSync,rmSync,mkdirSync,readFileSync,readdirSync,stat
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHandlers} from '../leadgen-handlers.mjs';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 
 const task='28f30d70-7248-434b-a1d4-29afed626017',binding='00000000-0000-4000-8000-000000000001',comment='00000000-0000-4000-8000-000000000002';
 function fixture(t,options={}){

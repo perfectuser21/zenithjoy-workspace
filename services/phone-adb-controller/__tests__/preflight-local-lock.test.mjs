@@ -69,7 +69,7 @@ test('quarantine only writes this exact owner epoch marker and never releases or
 });
 
 test('Node and Python accept exactly the same canonical TCP serial vectors without broad colon admission',async()=>{
- const {isCanonicalTcpDeviceSerial}=await import('../runtime-definition.mjs');
+ const {isCanonicalTcpDeviceSerial}=await import('../canonical-json.mjs');
  const vectors=['47.100.213.173:10001','47.100.213.173:10002','0.0.0.0:1','255.255.255.255:65535','047.100.213.173:10001','47.100.213.173:010001','47.100.213.173:0','256.100.213.173:10001','47.100.213.173:65536','host:10001','[::1]:10001','47.100.213.173:10001/alias',' 47.100.213.173:10001','47.100.213.173:10001\n'];
  const code="import importlib.util,sys,json;s=importlib.util.spec_from_file_location('fixed',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);print(json.dumps([m.is_canonical_tcp_serial(v) for v in json.loads(sys.argv[2])]))";
  const p=spawnSync(preflightTestPython,['-I','-S','-c',code,helper,JSON.stringify(vectors)],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);assert.deepEqual(JSON.parse(p.stdout),vectors.map(isCanonicalTcpDeviceSerial));

@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {digest} from '../runtime-definition.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {digest} from '../canonical-json.mjs';
 const load=()=>import('../device-epoch-fence-admission.mjs'),id=n=>`${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`;
 function fixture(serial='47.100.213.173:10001'){const taskId=id('1'),runId=id('2'),bindingId=id('3'),workflow=id('4'),version=id('5'),taskRun=id('6'),epoch=id('7'),source='a'.repeat(40),policyHash='b'.repeat(64),activity={reference_id:id('8'),activity_id:id('9'),activity_definition_version_id:id('a')},run_binding={run_binding_id:bindingId,workflow_id:workflow,workflow_definition_version_id:version,attempt_key:taskId+':1',activities:{preflight:activity}},company={company_id:id('b'),tenant_id:id('c'),version:26,policy_id:'original'},old={pid:91186,uid:501,start_identity:'old-start',endpoint:'tcp:127.0.0.1:5041',executable:'/adb',executable_sha256:'d'.repeat(64),policy_path:'/old.json',policy_sha256:'e'.repeat(64)},fresh={...old,pid:120000,start_identity:'new-start',endpoint:'tcp:127.0.0.1:5042',instance_id:'mmv-cloud-epoch2',policy_path:'/new.json',policy_sha256:policyHash},metadata={machine_id:'us-mac-m4',profile_sha256:'f'.repeat(64)},frozen={execution_mode:'code',deployment:{source_commit:source,observation_id:id('d')},release:{id:id('e')},files:{'runtime/code.mjs':'0'.repeat(64)},public_domain:{protocol:'workflow-domain/v1',...metadata,task_id:taskId,run_id:runId,run_binding,company},run_identity:{tag:'new-run'},discovery_phone_scope:{source_commit:source,serial,profile:'cloud-phone-test',expected_account:'77980009922',policy:{schema_version:2,instance_id:fresh.instance_id,endpoint:fresh.endpoint},policy_binding:{policy_path:fresh.policy_path,policy_sha256:policyHash}}},record={protocol:'device-epoch-fence-record/v1',epoch_id:epoch,status:'fenced',authority_basis:'old-route-fenced-observed-noninterference/v1',original_execution_stopped:false,android_internal:'not_attested',resource:{serial,profile:'cloud-phone-test',expected_account:'77980009922',company},old_route:old,new_route:fresh,runtime_source:{commit:source,files:{code:'0'.repeat(64)}},original_quarantine:{dev:1,ino:2,fields:{owner:'original\n'}}},task={id:taskId,status:'in_progress',claimed_by:'common-runner',result:{common_runner:{...metadata,task_id:taskId,run_id:runId,run_binding}}},binding={id:bindingId,run_id:runId,source_kind:'internal',workflow_id:workflow,workflow_definition_version_id:version,attempt_key:run_binding.attempt_key,task_run_id:taskRun,release_id:frozen.release.id,observation_id:frozen.deployment.observation_id,payload:{runtime_snapshot_sha256:digest({'code.mjs':'0'.repeat(64)})}};
 return {record,frozen,task,binding,links:{task_id:taskId,task_run_id:taskRun},taskRun:{id:taskRun,task_id:taskId,run_id:runId,status:'running',ended_at:null},central:{device_name:serial,locked_by:taskId,expires_at:new Date(Date.now()+60000).toISOString(),expired:false,lease_version:'88'},oldDaemon:old,newDaemon:fresh,oldInventory:[],newInventory:[{serial,state:'device'}],policySha256:policyHash,source:record.runtime_source,archive:{dev:1,ino:2,fields:{owner:'original\n'}},activeOwner:'new-run\n',activeQuarantined:false};}
@@ -87,7 +87,7 @@ test('Foundation CLI preserves its own safe diagnostic and rejects unsafe eviden
  const run=id('2'),task=id('3'),source='a'.repeat(40);
  const dir=path.join(parent,run),evidence=path.join(dir,'epoch-fence-admission'),diagnostics=path.join(evidence,'diagnostics');
  const body={files:{},deployment:{source_commit:source},foundation_worker:{protocol:'commander-foundation-v1',task_id:task,run_id:run},
-  discovery_phone_scope:{source_commit:source,policy:{schema_version:2}}};
+  phone_scope:{source_commit:source,policy:{schema_version:2}}};
  const snapshot={...body,snapshot_sha256:digest(body)};
  const invoke=()=>assert.rejects(()=>main(['verify-epoch','--run-dir',dir]),/EPOCH_FROZEN_REFERENCE/);
  try{
@@ -193,8 +193,7 @@ test('fresh standalone task_run projection includes authorization context but ex
 
 test('用网络地址核对 ADB 清单，用硬件编号核对同一设备与业务租约',async()=>{
  const {verifyEpochFacts}=await load();
- const physical='PHONE-0045',locator='127.0.0.1:15555';
- const f=fixture(physical);
+ const f=foundationFixture().f,physical=f.record.resource.serial,locator='127.0.0.1:15555';
  f.record.resource.adb_serial=locator;
  f.newInventory=[{serial:locator,state:'device'}];
  f.newHardwareSerial=physical;
@@ -364,8 +363,8 @@ test('两条路由同时发起并保留参数顺序，全部返回后才交付',
   assert.deepEqual(await read, ['旧', '新']);
 });
 
-test('通用 Worker 的设备准入必须校验真实认领、冻结 Run 与设备租约', async () => {
- const {verifyEpochFacts}=await load(), {f}=cleanMigrationFixture();
+function foundationFixture(){
+ const {f}=cleanMigrationFixture();
  const {public_domain:previous}=f.frozen;
  const run={task_id:previous.task_id,run_id:previous.run_id,input:{run_tag:previous.run_id},
   definition_sha256:'a'.repeat(64),runtime_revision:'b'.repeat(64),deadline_ms:Date.now()+60000};
@@ -383,20 +382,26 @@ test('通用 Worker 的设备准入必须校验真实认领、冻结 Run 与设�
  f.frozen.foundation_worker={...previous,protocol:'commander-foundation-v1',machine_id:machine,
   definition_sha256:run.definition_sha256,runtime_revision:run.runtime_revision,definition};
  delete f.frozen.public_domain;
+ f.frozen.phone_scope=f.frozen.discovery_phone_scope;delete f.frozen.discovery_phone_scope;
  f.frozen.run_identity.tag=previous.run_id;
  f.foundationHost={task_id:previous.task_id,run_id:previous.run_id,local_owner:'wf101-'+previous.run_id};
  f.activeOwner=f.foundationHost.local_owner+'\n';
- const key='douyin_video_discovery';
+ const key='unrelated_research_workflow';
  f.task.tenant_id=previous.company.tenant_id;
  f.task.claimed_by='foundation:'+machine;
  f.task.payload={commander_protocol:'commander-foundation-v1',workflow_key:key,foundation_request:{machine_id:machine}};
  f.task.result={foundation_runner:{task_id:run.task_id,run_id:run.run_id,machine_id:machine,definition,run,
   release:{id:definition.release_id,target:machine+'/'+key,environment:'production'}}};
+ return {f,previous,run,machine};
+}
+
+test('通用 Worker 的设备准入必须校验真实认领、冻结 Run 与设备租约', async () => {
+ const {verifyEpochFacts}=await load(),{f,previous,run,machine}=foundationFixture();
  assert.equal(verifyEpochFacts(f).authorized,true);
  const upgraded=structuredClone(f);
  const releasedSource='c'.repeat(40);
  upgraded.source={...f.source,commit:releasedSource};
- upgraded.frozen.discovery_phone_scope.policy.host_id='mmv';
+ upgraded.frozen.phone_scope.policy.host_id='mmv';
  upgraded.frozen.foundation_worker.verifier_release={release_id:id('8'),observation_id:id('9'),source_commit:releasedSource};
  upgraded.verifierRelease={id:id('8'),target:'mmv',environment:'staging:'+releasedSource,
   payload:{components:[{kind:'repo',repo:'perfectuser21/zenithjoy-workspace',revision:releasedSource}]}};
@@ -428,7 +433,7 @@ test('通用 Worker 的设备准入必须校验真实认领、冻结 Run 与设�
 });
 
 test('已退役的旧端口以无监听实测证明替代旧进程，同时保留新设备身份校验', async () => {
- const {readRetiredYueshengListener,verifyEpochFacts}=await load(),{f}=cleanMigrationFixture();
+ const {readRetiredYueshengListener,verifyEpochFacts}=await load(),{f}=foundationFixture();
  const read=options=>readRetiredYueshengListener(f.record.old_route,options);
  f.oldDaemon=read({probe:()=>({status:1,stdout:'',stderr:''})});
  assert.equal(verifyEpochFacts(f).authorized,true);
@@ -451,12 +456,12 @@ test('已退役的旧端口以无监听实测证明替代旧进程，同时保�
   mutate(rejected);
   assert.throws(()=>verifyEpochFacts(rejected));
  }
- const other=fixture();
- other.oldDaemon=f.oldDaemon;
+ const other=foundationFixture().f;
+ other.oldDaemon={...f.oldDaemon,endpoint:'tcp:127.0.0.1:5042'};
  assert.throws(()=>verifyEpochFacts(other),/EPOCH_LIVE_ROUTES/);
 });
 
-test('通用 Worker 准入核对由 Brain 固定的 Run 与宿主的受保护配置', async () => {
+test('通用 Worker 不再接受旧获客宿主凭证', async () => {
  const {readFoundationHostProof}=await load(),{f}=cleanMigrationFixture();
  const fs=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
  const root=fs.mkdtempSync(join(fs.realpathSync(tmpdir()),'foundation-admission-'));
@@ -478,13 +483,7 @@ test('通用 Worker 准入核对由 Brain 固定的 Run 与宿主的受保护配
   write(join(workspace,'context.json'),context);
   write(join(workspace,'leadgen-host-receipt.json'),hostReceipt);
   const read=()=>readFoundationHostProof({runDirectory:runDir,identity:p,spec});
-  assert.equal(read().task_id,p.task_id);
-  const contextPath=join(workspace,'context.json');
-  write(contextPath,{...context,adb_host_config:'/other.json'});
   assert.throws(read,/EPOCH_FOUNDATION_HOST/);
-  write(contextPath,context);
-  fs.chmodSync(contextPath,0o644);
-  assert.throws(read);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
 
@@ -543,7 +542,7 @@ test('登记 Activity 以冻结资源绑定和本轮本地租约通过设备核�
  write(join(lock,'owner'),owner+'\n');
  write(join(lock,'standalone_review_required'),owner+'\n');
  write(claim,owner+'\n');
- const frozen={...f.frozen,foundation_worker:identity,files};
+ const frozen={...f.frozen,foundation_worker:identity,files,phone_scope:spec};delete frozen.discovery_phone_scope;
  const handoff=()=>readEpochLocalHandoff({runDirectory,lockPath:lock,frozen,record:f.record,foundationHost:read()});
  assert.deepEqual(handoff(),{activeOwner:owner+'\n',activeQuarantined:false});
  fs.unlinkSync(claim);
@@ -602,6 +601,8 @@ test('Worker 从 Brain 的已认领运行冻结设备授权，拒绝错租户和
  const inputs={run,task,binding,context,record:f.record,spec,files:{'manifest.json':'a'.repeat(64)}};
  const proof=buildFoundationEpochSnapshot(inputs);
  assert.equal(proof.foundation_worker.run_id,run_id);
+ assert.deepEqual(proof.phone_scope,spec);
+ assert.equal(Object.hasOwn(proof,'discovery_phone_scope'),false);
  assert.equal(proof.release.id,binding.release_id);
  assert.equal(proof.snapshot_sha256,digest(Object.fromEntries(Object.entries(proof).filter(([k])=>k!=='snapshot_sha256'))));
  for(const mutate of [
@@ -669,6 +670,7 @@ for(const registered of [false,true])test(`受保护的运行授权落盘一次�
   }
   const read=async endpoint=>endpoint==='/tasks/'+task_id?task:endpoint==='/runs/'+run_id+'/definition'?{binding}:assert.fail(endpoint);
   const opts={home,runDirectory,run,context:c,read};
+  if(!registered){await assert.rejects(()=>freezeFoundationEpochRun(opts),/FOUNDATION_EPOCH_RUN_AUTHORITY/);return;}
   const [first,replay]=await Promise.all([freezeFoundationEpochRun(opts),freezeFoundationEpochRun(opts)]);
   const path=join(runDirectory,'run-definition.json'),original=fs.readFileSync(path);
   assert.deepEqual(first,replay);
@@ -708,4 +710,9 @@ test('只有固定 verifier 在受保护绑定内取回只读凭据，缺件、�
  assert.throws(()=>registeredEpochBrainReader(join(home,'outside'),home));
  fs.chmodSync(file,0o640);assert.throws(()=>registeredEpochBrainReader(file,home));
  fs.chmodSync(file,0o600);fs.writeFileSync(file,'BRAIN_INTERNAL_TOKEN=one\nCECELIA_INTERNAL_TOKEN=two\n');assert.throws(()=>registeredEpochBrainReader(file,home));
+});
+
+test('通用设备核验拒绝旧 public-domain 业务运行，不能回退到预写执行层',async()=>{
+ const {verifyEpochFacts}=await load();
+ assert.throws(()=>verifyEpochFacts(fixture()),/EPOCH_/);
 });

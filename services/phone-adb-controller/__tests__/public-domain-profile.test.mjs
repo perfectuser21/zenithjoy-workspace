@@ -15,7 +15,7 @@ test('profile builder rejects missing original deployment and formal identities'
 import {mkdtempSync,writeFileSync,mkdirSync,rmSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {candidateArchivePath} from '../runtime-release.mjs';
 import {parse as parseYaml} from 'yaml';
 import {installPreflightPg,preflightPgDeployment} from '../preflight-pg-dependencies.mjs';

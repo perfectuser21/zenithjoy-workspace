@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {verifyEpochSourceCompatibility,epochCompatibilityRecordScope,compatibilityReviewProjection} from '../epoch-source-compatibility.mjs';
 const id=n=>`${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`;
 function fixture(){

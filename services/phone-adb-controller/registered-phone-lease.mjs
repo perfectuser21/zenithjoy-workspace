@@ -39,7 +39,8 @@ export function phoneHost(binding,{leaseReadOnly=false,ordinaryActivity=false}={
     if(!leaseReadOnly||fs.existsSync(definitionPath)){
       const definition=JSON.parse(readLocalFile(definitionPath,4*1024**2));
       need(definition.foundation_worker?.task_id===binding.task_id && definition.foundation_worker?.run_id===binding.run_id,'EPOCH_IDENTITY');
-      const scope=definition.discovery_phone_scope??definition.collection_phone_scope;
+      const scope=definition.phone_scope;
+      if(!leaseReadOnly)need(scope&&typeof scope==='object','EPOCH_SCOPE');
       managedObservation=!leaseReadOnly && scope?.policy?.schema_version===2 && scope.policy.transport==='tcp' &&
         scope.policy_binding?.policy_path===context.adb_host_config && scope.policy_binding.policy_sha256===context.adb_host_config_sha256;
       const fence=scope?.policy_binding?.epoch_fence;

@@ -257,11 +257,12 @@ test("wf-launch：codex_agent 合同缺 --run-id/--task-id 退 2；带了就本�
   assert.match(dry.stdout, /DRY_RUN host=mmv profile=codex_agent/);
 });
 
-test("wf-launch：获客 wf-run 形态接受 Brain 派发单带的 --run-id/--task-id（不再退 2）", () => {
+test("wf-launch：已退役获客脚本不再启动", () => {
   const { env } = setup();
   const r = spawnSync("bash", [LAUNCH, "keyword_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "biz", "--run-id", RUN, "--task-id", TASK, "--dry-run"], { encoding: "utf8", env });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /DRY_RUN host=xian-m4/);
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /LEGACY_HARVEST_RETIRED/);
+  assert.doesNotMatch(r.stdout, /WF_LAUNCHED/);
 });
 
 test("wf-launch：网关调用结束清理进程组后，独立外壳仍存活并完成收尾", async () => {

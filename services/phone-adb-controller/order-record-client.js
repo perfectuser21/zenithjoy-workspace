@@ -17,8 +17,9 @@ async function withOrderLock(line,fn,{directory=require('path').join(require('os
   return await fn();
  } finally {child.stdin.end();const code=await closed;if(ready&&code!==0)throw Error('触达原订单锁清理证据未确认');}
 }
-async function orderClient(route,{env=process.env,fetcher=fetch,read=fs.readFileSync,deadlineAt=Infinity}={}){
- const cache=env.LEADGEN_FEISHU_CREDENTIALS||require('path').join(require('os').homedir(),'.credentials/leadgen-feishu-accounts.json');
+async function orderClient(route,{credentialsPath,fetcher=fetch,read=fs.readFileSync,deadlineAt=Infinity}={}){
+ if(typeof credentialsPath!=='string'||!require('path').isAbsolute(credentialsPath))throw Error('CREDENTIALS_PATH_REQUIRED');
+ const cache=credentialsPath;
  const acc=JSON.parse(read(cache,'utf8'))[route.account];if(!acc?.appId||!acc.appSecret)throw Error('触达1Password批准账号缓存缺失');
  const tok=(await request('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({app_id:acc.appId,app_secret:acc.appSecret})},fetcher,deadlineAt)).tenant_access_token;
  if(!tok)throw Error('触达授权失败');

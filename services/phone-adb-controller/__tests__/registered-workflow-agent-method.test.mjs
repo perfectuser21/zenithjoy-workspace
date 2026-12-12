@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync,existsSync} from 'node:fs';
 import test from 'node:test';
-import {createRegisteredProfile, registeredAdapter, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
+import {createRegisteredProfile, registeredAdapter, registeredWorkflowResources, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
+import {capabilityKinds} from '../registered-activity/workflow-capabilities.mjs';
+import {actorFactKinds} from '../registered-activity/binding.mjs';
 
 const root = 'services/phone-adb-controller/';
 const workflow = 'warehouse_inventory';
@@ -100,6 +103,8 @@ test('新登记的仓库盘点 workflow 无需在任何 Activity 中声明公共
 test('验收器随发布固定到代码摘要，并与主 Agent 的方法文件分开',()=>{
   const {options,registration}=fixture();
   const entry=root+'registered-activity/verify-delivery.mjs';
+  registration.workflow_agent.resource_provider=registeredWorkflowResources;
+  for(const kind of [...capabilityKinds,...actorFactKinds]) options.capabilities[kind]={entry:'shared.mjs'};
   registration.workflow_agent.result_verifier=entry;
   const doc=createRegisteredProfile(options);
   assert.equal(doc.profile.files[entry],hash(options.read(entry)));
@@ -112,30 +117,38 @@ test('验收器随发布固定到代码摘要，并与主 Agent 的方法文件�
   }
 });
 
-test('共享业务读回验证器和纯原生工作流共用同一执行配置', () => {
-  const {registration, options} = fixture();
-  const pure = createRegisteredProfile(options);
-  const entry = root + 'registered-activity/business-readback-verifier.mjs';
-  registration.workflow_agent.result_verifier = entry;
-  const verified = createRegisteredProfile(options);
-  assert.equal(verifyRegisteredProfile(verified, options), true);
-  assert.deepEqual(verified, {
-    ...pure,
-    profile: {
-      ...pure.profile,
-      workflow_agent: {...pure.profile.workflow_agent, result_verifier: entry},
-      files: {...pure.profile.files, [entry]: hash(options.read(entry))},
-    },
-  });
-  const changed = structuredClone(verified);
+test('纯原生工作流不绑定旧业务专属验收器', () => {
+  const {options} = fixture();
+  const doc = createRegisteredProfile(options);
+  const retired = root + 'registered-activity/business-readback-verifier.mjs';
+  assert.equal(doc.profile.workflow_agent.result_verifier, undefined);
+  assert.equal(Object.hasOwn(doc.profile.files, retired), false);
+  assert.equal(verifyRegisteredProfile(doc, options), true);
+  const changed = structuredClone(doc);
   changed.profile.adapter = registeredAdapter;
   assert.throws(() => verifyRegisteredProfile(changed, options));
   delete changed.profile.adapter;
   changed.profile.files[root + 'unrelated.mjs'] = hash('unexpected');
   assert.throws(() => verifyRegisteredProfile(changed, options));
-  registration.workflow_agent.resource_provider = root + 'registered-activity/workflow-resources.mjs';
-  assert.throws(() => createRegisteredProfile(options), /REGISTERED_PROFILE_WORKFLOW_AGENT_RESOURCES/);
-  delete registration.workflow_agent.resource_provider;
-  registration.workflow_agent.result_verifier = root + 'registered-activity/verify-delivery.mjs';
-  assert.throws(() => verifyRegisteredProfile(verified, options));
+});
+
+test('四条新 profile 固定 Skill，且没有旧业务 verifier 或 provider',()=>{
+  const removed=new URL('../registered-activity/business-readback-verifier.mjs',import.meta.url);
+  assert.equal(existsSync(removed),false);
+  for(const name of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
+    const doc=JSON.parse(readFileSync(new URL(`../registered-activity/profiles/${name}.json`,import.meta.url),'utf8'));
+    assert.equal(doc.profile.workflow_agent.result_verifier,undefined,name);
+    assert.equal(doc.profile.workflow_agent.resource_provider,undefined,name);
+    assert.ok(doc.profile.workflow_agent.workflow_skill.endsWith('/SKILL.md'),name);
+    assert.ok(Object.keys(doc.profile.skill_runtime.activities).length>0,name);
+    assert.ok(!Object.keys(doc.profile.files).some(path=>path.endsWith('/business-readback-verifier.mjs')),name);
+  }
+});
+
+test('未声明 provider 的 Skill 配置拒绝 verifier，绝不隐式切旧 adapter',()=>{
+  const {registration,options}=fixture();
+  const doc=createRegisteredProfile(options);
+  registration.workflow_agent.result_verifier=root+'registered-activity/verify-delivery.mjs';
+  assert.throws(()=>createRegisteredProfile(options),/REGISTERED_PROFILE_NATIVE_SKILL_VERIFIER/);
+  assert.throws(()=>verifyRegisteredProfile(doc,options),/REGISTERED_PROFILE_NATIVE_SKILL_VERIFIER/);
 });

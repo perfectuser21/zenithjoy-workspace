@@ -233,16 +233,12 @@ test('模拟设备首末原始存证私有并与stdout SHA相符',()=>{const r=r
 
 // 真实HONOR当前native配置：录制客户端PID528不是MediaSession ownerPid，UID绑定才是归属。
 test('native真started即使MediaSession STOPPED也可起录且不toggle',()=>{const r=recordBoundary({session:'namedStopped',native:'started'});assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/playback_proof_kind=native_audio/);assert.match(r.stdout,/native_audio_state=started/);assert.doesNotMatch(r.calls,/keyevent (126|85)|input tap/);});
-test('native真paused只点fresh树明确播放视频控件一次，后started才起录',()=>{const r=recordBoundary({session:'namedPaused',native:'paused'});assert.equal(r.status,0,r.stderr);assert.equal(r.calls.split('\n').filter(l=>l.includes('input tap')).length,1);assert.match(r.calls,/input tap 600 1252/);assert.match(r.stdout,/native_audio_state=started/);});
-test('102 STOPPED且paused/clientVolume仅在同VID核验后单击并以新native started起录',()=>{
+test('暂停交给 Agent 现场恢复，不自动点击',()=>{const r=recordBoundary({session:'namedPaused',native:'paused'});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.match(r.stderr,/RECORD_PLAYBACK_REQUIRES_AGENT/);assert.doesNotMatch(r.calls,/input tap/);});
+test('静音暂停交给 Agent 现场恢复，不执行预设分享与点击',()=>{
  const id='7690206754872817819';const r=recordBoundary({session:'namedStopped',native:'pausedClient',expectedVideoId:id,nativeAfterTap:'started'});
- assert.equal(r.status,0,r.stderr);assert.equal(r.started,true);
- assert.match(r.calls,/current-video-link .* continuous_identity/);assert.equal(r.calls.split('\n').filter(l=>l.includes('input tap')).length,1);
- assert.ok(r.calls.indexOf('current-video-link')<r.calls.indexOf('input tap'));
- assert.equal(r.precheckState,'inactive_client_muted');
- assert.match(r.stdout,/native_audio_state=started/);
- assert.match(r.stdout,/native_audio_evidence_file=probe-playback-start\.audio\.txt/);
- assert.match(r.stdout,new RegExp('recovery_video_identity_verified=true recovery_video_id='+id+' recovery_video_evidence_id=probe-playback-identity'));
+ assert.notEqual(r.status,0);assert.equal(r.started,false);
+ assert.match(r.stderr,/RECORD_PLAYBACK_REQUIRES_AGENT/);
+ assert.doesNotMatch(r.calls,/current-video-link|input tap/);
 });
 for(const opts of [{expectedVideoId:''},{expectedVideoId:'7690206754872817819',observedVideoId:'7690206754872817820'},{expectedVideoId:'7690206754872817819',nativeAfterTap:'pausedClient'}])test('102 STOPPED/clientVolume缺同VID或未恢复可听native则拒绝 '+JSON.stringify(opts),()=>{
  const r=recordBoundary({session:'namedStopped',native:'pausedClient',...opts});
@@ -286,13 +282,7 @@ test('native无动作复查：稳定inactive加UI暂停最多单击后仍必须�
 });
 
 // 0905独立实机核证paused→单击fresh唯一qbt暂停标签→started；这里模拟同一状态转换，不宣称测试为真机。
-test('native单次qbt恢复：paused加暂停标签单击后真started才起录且保留MediaSession1',()=>{
- const r=recordBoundary({session:'namedStopped',native:'paused',playControl:'pause',nativeAfterTap:'started'});
- assert.equal(r.status,0,r.stderr);assert.equal(r.started,true);
- assert.equal(r.calls.split('\n').filter(l=>l.includes('input tap')).length,1);assert.match(r.calls,/input tap 600 1252/);
- assert.doesNotMatch(r.calls,/keyevent (85|126|127)/);assert.match(r.stdout,/native_audio_state=started/);
- assert.match(r.stdout,/media_session_state=1/);assert.match(r.stdout,/playback_state=1/);
-});
+test('暂停控件标签不触发预写点击',()=>{const r=recordBoundary({session:'namedStopped',native:'paused',playControl:'pause',nativeAfterTap:'started'});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.match(r.stderr,/RECORD_PLAYBACK_REQUIRES_AGENT/);assert.doesNotMatch(r.calls,/input tap/);});
 for(const after of ['paused','foreign','unknown'])test('native单次qbt恢复：点击后'+after+'拒绝起录且最多一次点击',()=>{
  const r=recordBoundary({session:'namedStopped',native:'paused',playControl:'pause',nativeAfterTap:after});
  assert.equal(r.error,undefined);assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);
@@ -308,11 +298,7 @@ for(const playControl of ['multiple','mixedResourceMultiple',false])test('native
  const r=recordBoundary({session:'namedStopped',native:'paused',playControl});
  assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);assert.doesNotMatch(r.calls,/input tap|keyevent (85|126|127)/);
 });
-test('native单次qbt恢复：fresh树读取后native自行started，点击前复核必须跳过点击',()=>{
- const r=recordBoundary({session:'namedStopped',nativeSequence:['paused','paused','paused','started'],playControl:'pause'});
- assert.equal(r.status,0,r.stderr);assert.equal(r.started,true);assert.match(r.calls,/uiautomator dump/);
- assert.doesNotMatch(r.calls,/input tap|keyevent (85|126|127)/);assert.match(r.stdout,/playback_state=1/);
-});
+test('被动复查后仍暂停则交 Agent 判断',()=>{const r=recordBoundary({session:'namedStopped',nativeSequence:['paused','paused','paused','started'],playControl:'pause'});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.match(r.stderr,/RECORD_PLAYBACK_REQUIRES_AGENT/);assert.doesNotMatch(r.calls,/input tap/);});
 for(const before of ['unknown','foreign'])test('native单次qbt恢复：点击前'+before+'不得点击或等started洗白',()=>{
  const r=recordBoundary({session:'namedStopped',nativeSequence:['paused','paused','paused',before,'started'],playControl:true});
  assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);assert.doesNotMatch(r.calls,/input tap|keyevent (85|126|127)/);
@@ -323,12 +309,7 @@ for(const nativeSequence of [['foreign','started'],['unknown','started'],['pause
  assert.doesNotMatch(r.calls,/input tap|keyevent (85|126|127)/);assert.doesNotMatch(r.stdout,/record_started|playback_verified=true/);
 });
 
-test('streamPort recovery uses one nonzero volume cycle and fresh native before recording',()=>{
- const r=recordBoundary({native:'streamPort'});assert.equal(r.status,0,r.stderr);assert.equal(r.started,true);
- assert.equal(r.calls.split('\n').filter(s=>s.includes('KEYCODE_VOLUME_UP')).length,1);assert.equal(r.calls.split('\n').filter(s=>s.includes('KEYCODE_VOLUME_DOWN')).length,1);
- assert.match(r.stdout,/native_audio_state=started/);assert.doesNotMatch(r.calls,/keyevent (85|126|127)|input tap/);
-});
-test('streamPort persistent mute fails closed after one cycle',()=>{const r=recordBoundary({native:'streamPort',recoveryAfterVolume:'streamPort'});assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);assert.equal(r.calls.split('\n').filter(s=>s.includes('KEYCODE_VOLUME_UP')).length,1);});
+test('静音音轨交 Agent 恢复，录音器不调音量',()=>{const r=recordBoundary({native:'streamPort'});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.match(r.stderr,/RECORD_PLAYBACK_REQUIRES_AGENT/);assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_|volume --stream 3 --set|input tap/);});
 test('streamPort active managed recording blocks recovery without kill',()=>{const r=recordBoundary({native:'streamPort',activeRecording:true});assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_|input tap/);});
 for(const recoveryAfterVolume of ['foreign','foreignUnparsed','unknown','muted'])test('streamPort recovery rejects '+recoveryAfterVolume,()=>{const r=recordBoundary({native:'streamPort',recoveryAfterVolume});assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);});
 
@@ -336,22 +317,15 @@ test('record stop verifies independent native evidence after managed process exi
 
 for(const opts of [{native:'streamPortForeign'},{native:'streamPortMultiple'},{native:'streamPort',uidMode:'shared'},{native:'streamPort',initialWrong:true}])test('native recovery unsafe candidate must not nudge '+JSON.stringify(opts),()=>{const r=recordBoundary(opts);assert.notEqual(r.status,0);assert.equal(r.started,false);assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_|input tap/);});
 
-test('post-stop streamPort restoration uses new evidence and a single volume cycle',()=>{
- const r=recordBoundary({probeMode:'stop',nativeSequence:['started','started','streamPort']});assert.equal(r.status,0,r.stderr);assert.equal(r.restoredEvidence,true);assert.match(r.stdout,/playback_restored=true/);assert.equal(r.calls.split('\n').filter(s=>s.includes('KEYCODE_VOLUME_UP')).length,1);
-});
+test('录后静音只交 Agent 恢复，不调整音量',()=>{const r=recordBoundary({probeMode:'stop',nativeSequence:['started','started','streamPort']});assert.notEqual(r.status,0);assert.match(r.stderr,/RECORD_AUDIO_RESTORE_REQUIRES_AGENT/);assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_|volume --stream 3 --set/);});
 test('post-stop unknown audio cannot be washed into restored or trigger volume keys',()=>{
  const r=recordBoundary({probeMode:'stop',nativeSequence:['started','started','unknown','started']});assert.notEqual(r.status,0);assert.equal(r.restoredEvidence,false);assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_/);assert.doesNotMatch(r.stdout,/playback_restored=true/);
 });
 
-for(const state of ['foreign','unknown','started'])test('pre-action native recheck '+state+' never nudges',()=>{const r=recordBoundary({nativeSequence:['streamPort',state]});assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_/);assert.equal(r.started,state==='started',r.stderr);});
-for(const volumeReadAfterUp of ['unknown','unchanged'])test('volume cycle restores own target after '+volumeReadAfterUp+' up readback',()=>{const r=recordBoundary({native:'streamPort',volumeReadAfterUp});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.equal(r.finalVolume,'1');assert.equal(r.calls.split('volume --stream 3 --set 1').length-1,1);});
-
-test('volume cycle upper bound unchanged restores exact target without decrement',()=>{const r=recordBoundary({native:'streamPort',volumeUpSaturated:true});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.equal(r.finalVolume,'1');assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_DOWN/);assert.equal(r.calls.split('volume --stream 3 --set 1').length-1,1);});
-
+test('录前静音无论后续音轨状态都不自动修改音量',()=>{for(const state of ['foreign','unknown','started']){const r=recordBoundary({nativeSequence:['streamPort',state]});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_|volume --stream 3 --set/);}});
 test('mixed target unmuted and streamPort started tracks never count as unique native',()=>{const r=recordBoundary({native:'mixedTarget'});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_|input tap/);});
 
-test('fresh semantic player survives opaque resource ID drift from actual 20261015 tree',()=>{const r=recordBoundary({native:'paused',playControl:'newSemanticId',nativeAfterTap:'started'});assert.equal(r.status,0,r.stderr);assert.equal(r.started,true);assert.equal(r.calls.split('input tap').length-1,1);assert.match(r.calls,/input tap 600 1252/);});
-
+test('播放器控件 ID 变化不触发预写点击',()=>{const r=recordBoundary({native:'paused',playControl:'newSemanticId',nativeAfterTap:'started'});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.match(r.stderr,/RECORD_PLAYBACK_REQUIRES_AGENT/);assert.doesNotMatch(r.calls,/input tap/);});
 for(const sdk of ['33','36'])test('playback duplication SDK '+sdk+' uses required official capture flags',()=>{const r=recordBoundary({sdk});assert.equal(r.status,0,r.stderr);for(const flag of ['--audio-source=playback','--audio-dup','--require-audio'])assert.ok(r.scrcpyArgs.includes(flag),r.scrcpyArgs.join(' '));assert.match(r.stdout,new RegExp('capture_audio_sdk='+sdk));assert.match(r.stdout,/capture_audio_mode=playback_dup/);});
 for(const sdk of ['32','unknown',''])test('unsupported capture SDK '+sdk+' never records or nudges',()=>{const r=recordBoundary({sdk});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.match(r.stderr,/RECORD_AUDIO_STRATEGY_UNSUPPORTED/);assert.doesNotMatch(r.calls,/KEYCODE_VOLUME_|input tap/);});
 test('playback dup app opt-out cannot silently fall back to output recording',()=>{const r=recordBoundary({scrcpyOptOut:true});assert.notEqual(r.status,0);assert.equal(r.started,false);assert.ok(r.scrcpyArgs.includes('--require-audio'));assert.equal(r.scrcpyArgs.filter(a=>a.startsWith('--audio-source=')).join(','),'--audio-source=playback');});
@@ -456,7 +430,7 @@ test('注册录音空状态调用只观察当前静音和音轨，保留录制�
 });
 test('注册停止录音在音轨未自然恢复时终止自有进程并保留原件，无音量调整',()=>{
  const r=recordBoundary({registered:true,probeMode:'stop',native:'streamPort',nativeSequence:['started','started','streamPort']});
- assert.notEqual(r.status,0);assert.match(r.stderr,/RECORD_AUDIO_RESTORE_UNVERIFIED/);
+ assert.notEqual(r.status,0);assert.match(r.stderr,/RECORD_AUDIO_RESTORE_REQUIRES_AGENT/);
  assert.doesNotMatch(r.calls,/input (tap|keyevent)|--set|current-video-link|uiautomator dump/);
  assert.equal(r.stoppedBeforeHarnessCleanup,true);
 });

@@ -52,7 +52,7 @@ test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', a
   const comment = 'a0000000-0000-4000-8000-000000000004';
   const payload = {nickname:'小林',target_douyin_id:'fixture-103',profile_url:'https://example.invalid/u/103',
     comment_body:'现场原评论',source_video_url:'https://example.invalid/v/103'};
-  const row = {id:'outbox-103',run_tag:run,comment_id:comment,qualification_status:'passed',
+  const row = {id:'outbox-103',run_tag:run,comment_id:comment,
     payload,payload_sha256:deliveryDigest(payload),state:'pending',fields:null,fields_sha256:null,feishu_record_id:null,attempted_at:null};
   const c = {company_id:company,tenant_id:tenant,line:'yuesheng',verification:{policy_id:'fixture',policy_version:3}};
   const binding = {task_id:company,run_id:run,deadline_ms:Date.now()+60000,resource:{context:c},
@@ -61,7 +61,7 @@ test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', a
     '主页链接':payload.profile_url,'原始评论':payload.comment_body,'评论作品视频链接':payload.source_video_url,
     '状态':'待触达','发送状态':'未发送','搜索账号':'池转入(自动判定)','IP属地':'测试地区'};
   const proposal = {key:{comment_id:comment},outbox_id:row.id,payload_sha256:row.payload_sha256,
-    qualification_status:'passed',fields};
+    fields};
   const posted = [];
   const invoke = createOutboxDeliveryTool({
     loadPool:async()=>({end:async()=>{},async query(sql,params) {
@@ -81,7 +81,7 @@ test('登记配送只向本轮 Agent 明确选定的原单提交完整字段', a
   const omitted={...fields}; delete omitted['主页链接'];
   for (const invalid of [
     {fields:{'IP属地':'测试地区'}},{...proposal,key:{comment_id:'other'}},{...proposal,outbox_id:'other'},
-    {...proposal,payload_sha256:'0'.repeat(64)},{...proposal,qualification_status:'unknown'},
+    {...proposal,payload_sha256:'0'.repeat(64)},
     {...proposal,fields:omitted},{...proposal,fields:{...fields,'抖音号':'other'}},
     {...proposal,fields:{...fields,'发送状态':'已发送'}},{...proposal,fields:{...fields,'越权列':'x'}},
     {...proposal,fields:{...fields,'合规核验状态':'自报'}},
@@ -116,4 +116,24 @@ test('revocation after PostgreSQL reservation cannot reach external create or re
   alive=true;
   assert.equal((await deliverOnce(input)).state,'unknown');
   assert.equal(creates,0);
+});
+
+test('通用交付使用显式凭据路径，不从业务环境变量取本次身份', async () => {
+  const {readFileSync} = await import('node:fs');
+  const {createRequire} = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const {orderClient} = require('../order-record-client.js');
+  const reads=[];
+  const api=await orderClient({account:'example',base:'base',lead:'tblTest'}, {
+    credentialsPath:'/private/generic.json', env:{LEADGEN_FEISHU_CREDENTIALS:'/private/old.json'},
+    read:(path)=>{reads.push(path);return JSON.stringify({example:{appId:'fixture',appSecret:'fixture'}});},
+    fetcher:async()=>({ok:true,json:async()=>({code:0,tenant_access_token:'fixture'})}),
+  });
+  assert.ok(api);assert.deepEqual(reads,['/private/generic.json']);
+  await assert.rejects(orderClient({account:'example',base:'base',lead:'tblTest'}, {env:{LEADGEN_FEISHU_CREDENTIALS:'/private/old.json'}, read:()=>JSON.stringify({example:{appId:'fixture',appSecret:'fixture'}}),fetcher:async()=>({ok:true,json:async()=>({code:0,tenant_access_token:'fixture'})})}), /CREDENTIALS_PATH_REQUIRED/);
+  for(const file of ['native-outbox-delivery.mjs','native-external-record.mjs','registered-activity/order-record-access.mjs','order-record-client.js']) {
+    const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    assert.doesNotMatch(source,/LEADGEN_FEISHU_CREDENTIALS/);
+    assert.match(source,/credentialsPath/);
+  }
 });

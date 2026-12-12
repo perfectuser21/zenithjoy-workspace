@@ -27,6 +27,11 @@ test('正式完整smoke永久执行新增ADB守卫，不以局部测试冒发布
  }
 });
 
-test('collection phone能力及真实leaf producer必须进入设备和MMV正式冻结包',()=>{
- for(const name of ['collection-phone-scope.mjs','collection-leaf-producer.mjs'])for(const list of ['DEVICE_NODE_FILES','MMV_RUNTIME_FILES'])assert.ok(files(list).includes(name),list+'缺'+name);
+test('通用租约、设备操作及共享进程宿主随正式包交付，旧102专属作用域不得打包',()=>{
+ for(const name of ['central-device-lease.mjs','canonical-json.mjs'])for(const list of ['DEVICE_NODE_FILES','MMV_RUNTIME_FILES'])assert.ok(files(list).includes(name),list+'缺'+name);
+ for(const name of ['adb-existing-route.py','adb-managed-client.py','phone-lock-lib.sh'])for(const list of ['DEVICE_CTL_FILES','MMV_RUNTIME_FILES'])assert.ok(files(list).includes(name),list+'缺'+name);
+ for(const list of ['DEVICE_NODE_FILES','MMV_RUNTIME_FILES']){
+  assert.equal(files(list).includes('collection-phone-scope.mjs'),false,list+'仍包含旧102专属作用域');
+  assert.ok(files(list).includes('collection-leaf-producer.mjs'),list+'缺其他 Workflow 共用进程宿主');
+ }
 });

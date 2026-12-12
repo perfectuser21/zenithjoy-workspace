@@ -1,4 +1,4 @@
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';

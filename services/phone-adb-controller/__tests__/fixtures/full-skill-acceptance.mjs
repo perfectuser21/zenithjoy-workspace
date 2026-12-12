@@ -1,5 +1,5 @@
 // 隔离HTTP/Git fixture：原文与预期条目显式定义，不使用生产解析器来构造预期。
-import {digest} from '../../runtime-definition.mjs';
+import {digest} from '../../canonical-json.mjs';
 const sections=[['输入与交付','输入公司与批准范围。'],['执行','1. 原生身份核验。'],['执行','2. 真实持久读回。'],['原实现的数据外发与调用记录','记录调用。'],['Commander 与接手','仅原范围接手。'],['验收','独立核验。'],['冻结来源绑定','保持原来源。']];
 export function fixtureSkill(n){return `---\nname: douyin-leadgen-${n}\n---\n# ${n}\n\n`+sections.map(([heading,text],i)=>(i===2?'':`## ${heading}\n\n`)+text+'\n\n').join('');}
 export function fixtureSkillTasks({n,taskId,proof,sha}){

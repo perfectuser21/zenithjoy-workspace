@@ -8,7 +8,7 @@ import {nativeRecordingSource} from './native-recording-source.mjs';
 import {verifyDirectMedia} from './native-recording-originals.mjs';
 import {digest, durableFile, privateDirectory, readLocalFile} from './registered-phone-evidence.mjs';
 import {exact, need} from './registered-activity/business-scope.mjs';
-import {wavDuration} from './registered-activity/asr-tools.mjs';
+import {wavDuration} from './native-audio-utils.mjs';
 
 const exec = promisify(execFile);
 const namePattern = /^[a-z][a-z0-9_]{0,63}$/;

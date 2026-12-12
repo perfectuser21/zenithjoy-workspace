@@ -136,7 +136,7 @@ function observedEpochDevice({root,id,binding,frozen,started,finished}) {
   const dialedAt=Date.parse(intent.at), probedAt=Date.parse(diagnostic.started_at), observedAt=Date.parse(diagnostic.finished_at);
   epochNeed(started<=dialedAt && dialedAt<=probedAt && probedAt<=observedAt && observedAt<=finished);
   const endpoint=intent.scope?.endpoint, locator=diagnostic.scope?.serial;
-  const scope=frozen.discovery_phone_scope;
+  const scope=frozen.phone_scope;
   const expected=binding.resource.context;
   epochNeed(typeof endpoint==='string' && endpoint===scope.policy?.endpoint && endpoint===result.scope?.endpoint &&
     endpoint===diagnostic.scope?.endpoint && expected.serial===intent.scope?.serial && expected.serial===result.scope?.serial &&
@@ -174,7 +174,7 @@ function observedEpochDevice({root,id,binding,frozen,started,finished}) {
 
 export async function withEpochPreflightObservation(binding,frozen,perform,{single=false}={}) {
   const expected=binding.resource.context.adb_epoch;
-  const reference=frozen.discovery_phone_scope?.policy_binding?.epoch_fence;
+  const reference=frozen.phone_scope?.policy_binding?.epoch_fence;
   epochNeed(frozen.foundation_worker?.task_id===binding.task_id && frozen.foundation_worker?.run_id===binding.run_id &&
     path.basename(binding.run_directory)===binding.run_id && epochObservationId.test(expected?.epoch_id??'') &&
     reference?.epoch_id===expected.epoch_id && reference.sha256===expected.record_sha256);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync, writeFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync} from 'node:fs';
+import {readFileSync, writeFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -8,7 +8,6 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {parse} from 'yaml';
 import Ajv from 'ajv';
-import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 import {freezeBinding, loadCapability} from '../registered-activity/binding.mjs';
 import {createRecordTools} from '../registered-activity/record-store-tools.mjs';
 import {createLinkResolutionTool} from '../registered-activity/link-resolution.mjs';
@@ -424,18 +423,17 @@ test('102 判重验收把已授权的原始记录读回与现场分享原件分�
     assert.equal(files[role].role, role);
     assert.ok(criteria.postconditions_1.includes(role), role);
   }
-  const identity = dedup.postconditions.find(row => row.probe === 'dedup_own_filter_verified').asserts;
+  const identity = dedup.postconditions.find(row => ["已实际取得并独立核验的 "].some(prefix => row.asserts.startsWith(prefix))).asserts;
   assert.match(identity, /不提交.*空.*聚焦.*输入框/);
   assert.match(identity, /复制确认.*粘贴/);
   assert.match(identity, /跳转.*冻结 VID.*不一致.*未决/);
 });
 
 for (const [index, name] of names.entries()) {
-  test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', () => {
+  test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', async () => {
     const source = documents[name];
     assert.deepEqual(source.runtime.input_schema, JSON.parse(read(source.input_schema.$ref)));
     const profileDocument = JSON.parse(read(source.runtime.profile_ref.path));
-    assert.equal(verifyRegisteredProfile(profileDocument, {documents, workflow: name}), true);
     const {contract, profile} = profileDocument;
     assert.equal(profile.adapter, adapter);
     assert.equal(profile.leadgen, undefined);
@@ -459,6 +457,14 @@ for (const [index, name] of names.entries()) {
       /leadgen-foundation\/(adapter|assembly|worker)\.mjs$|\/(activity-commander\.mjs|leadgen-queue\.js|leadgen-workflow\.mjs)$/.test(path)));
     const dir = mkdtempSync(path.join(tmpdir(), 'registered-profile-'));
     try {
+      // Profile 验证必须使用该历史发行的真实 validator / capability 定义。
+      // 新版能力表已退役旧视觉 provider，不能套用于旧发布。
+      const revision=source.runtime.profile_ref.revision;
+      const archive=execFileSync('git',['--no-replace-objects','-C',repoRoot,'archive',revision,'services/phone-adb-controller'],{maxBuffer:128*1024*1024});
+      execFileSync('tar',['-xf','-','-C',dir],{input:archive});
+      symlinkSync(path.join(repoRoot,'node_modules'),path.join(dir,'node_modules'),'dir');
+      const historic=await import(pathToFileURL(path.join(dir,'services/phone-adb-controller/registered-activity/profile-definition.mjs')).href);
+      assert.equal(historic.verifyRegisteredProfile(profileDocument,{documents,workflow:name}),true);
       for (const [name, digest] of legacyRuntimeFiles(profile)) {
         const bytes = readLegacy(name, source.runtime.profile_ref.revision);
         assert.equal(sha(bytes), digest, name);

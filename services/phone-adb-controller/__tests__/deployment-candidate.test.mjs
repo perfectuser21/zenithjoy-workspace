@@ -29,7 +29,7 @@ test('真实Git候选物化保持生产文件不动，逐字节manifest能读回
  assert.equal(existsSync(join(destination,'deployment-manifest.json')),false,'观测ACK前不能宣称候选已安装');
 });
 
-test('候选保留只在历史宿主归档中的资源，并保持当前 Skill 发布组件字节', t => {
+test('候选不恢复历史专用 Skill 归档，保留当前 Skill 发布组件字节', t => {
  const root=mkdtempSync(join(tmpdir(),'phone-candidate-archive-'));
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  const prefix='services/phone-adb-controller/';
@@ -62,9 +62,37 @@ test('候选保留只在历史宿主归档中的资源，并保持当前 Skill �
  const release={environment:`staging:${sha}`,payload:{components:[{kind:'skill',revision:sha,path:currentPath,digest:'sha256:'+digest}]}};
  const materialized=materializeCandidate({root:source,sha,destination,release});
  const archiveEntry=materialized.files.find(file=>file.path===historicalPath);
- assert.ok(archiveEntry,'物理候选缺少归档中的历史宿主资源');
- assert.deepEqual(readFileSync(join(destination,archiveEntry.deployed_path)),archived);
+ assert.equal(archiveEntry,undefined,'已删除的历史 Skill 不应重新放入候选');
  assert.deepEqual(readFileSync(join(destination,currentPath.slice(prefix.length))),current);
  assert.equal(collectDeployment(destination,materialized).files.length,materialized.files.length);
  assert.equal(existsSync(join(source,historicalPath)),false);
+});
+
+test('通用 Skill 候选不需要获客专用执行入口', t => {
+ const temp=mkdtempSync(join(tmpdir(),'generic-skill-candidate-'));t.after(()=>rmSync(temp,{recursive:true,force:true}));
+ const root=join(temp,'repo'),cache=join(root,'.skills-source'),destination=join(temp,'candidate');
+ mkdirSync(join(cache,'distribution'),{recursive:true});mkdirSync(join(root,'services/phone-adb-controller'),{recursive:true});
+ const git=(dir,...args)=>execFileSync('git',['-C',dir,'-c','core.hooksPath=/dev/null','-c','user.name=fixture','-c','user.email=fixture@example.invalid',...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ const commit=dir=>{git(dir,'init','-q');git(dir,'add','.');git(dir,'commit','-qm','fixture');return git(dir,'rev-parse','HEAD');};
+ writeFileSync(join(cache,'distribution/catalog.json'),JSON.stringify({profiles:{zenithjoy:{files:[]}}}));const skillSha=commit(cache);
+ writeFileSync(join(root,'.gitignore'),'.skills-source\n');
+ writeFileSync(join(root,'.skills-source.json'),JSON.stringify({version:1,repository:'perfectuser21/zenithjoy-skills',revision:skillSha,profile:'zenithjoy'}));
+ writeFileSync(join(root,'services/phone-adb-controller/adb-host-service.py'),'# common host\n');
+ const sha=commit(root),release={environment:`staging:${sha}`,payload:{components:[]}};
+ const manifest=materializeCandidate({root,sha,destination,release});
+ assert.deepEqual(manifest.files.map(f=>f.deployed_path),['adb-host-service.py']);
+ assert.equal(existsSync(join(destination,'leadgen-run.sh')),false);
+});
+
+test('被当前源码删除的历史组件不能由旧发行重新注入', t => {
+ const temp=mkdtempSync(join(tmpdir(),'retired-component-'));t.after(()=>rmSync(temp,{recursive:true,force:true}));
+ const root=join(temp,'repo'),cache=join(root,'.skills-source'),destination=join(temp,'candidate');
+ mkdirSync(join(cache,'distribution'),{recursive:true});mkdirSync(join(root,'services/phone-adb-controller'),{recursive:true});
+ const git=(dir,...args)=>execFileSync('git',['-C',dir,'-c','core.hooksPath=/dev/null','-c','user.name=fixture','-c','user.email=fixture@example.invalid',...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ git(cache,'init','-q');writeFileSync(join(cache,'distribution/catalog.json'),JSON.stringify({profiles:{zenithjoy:{files:[]}}}));git(cache,'add','.');git(cache,'commit','-qm','fixture');const skillSha=git(cache,'rev-parse','HEAD');
+ git(root,'init','-q');writeFileSync(join(root,'.gitignore'),'.skills-source\n');writeFileSync(join(root,'.skills-source.json'),JSON.stringify({version:1,repository:'perfectuser21/zenithjoy-skills',revision:skillSha,profile:'zenithjoy'}));
+ const path='services/phone-adb-controller/retired.mjs',bytes='old execution';writeFileSync(join(root,path),bytes);git(root,'add','.');git(root,'commit','-qm','old');const old=git(root,'rev-parse','HEAD');
+ rmSync(join(root,path));writeFileSync(join(root,'services/phone-adb-controller/adb-host-service.py'),'# host\n');git(root,'add','-A');git(root,'commit','-qm','new');const sha=git(root,'rev-parse','HEAD');
+ const release={environment:`staging:${sha}`,payload:{components:[{kind:'skill',revision:old,path,digest:'sha256:'+createHash('sha256').update(bytes).digest('hex')}]}};
+ assert.throws(()=>materializeCandidate({root,sha,destination,release}),/归档组件已从当前源码删除/);
 });

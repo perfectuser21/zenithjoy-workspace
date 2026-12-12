@@ -323,7 +323,7 @@ test("中心基准校验失败丢弃部分输出并在远端访问前exit 2", ()
   } finally { c.cleanup(); }
 });
 
-test('旧宿主漂移检查以旧方法字节为基准，其余组件继续核当前提交',t=>{
+test('漂移检查只认可当前固定方法，不再认可历史归档字节',t=>{
   const c=setup(); t.after(c.cleanup);
   const prefix='services/phone-adb-controller', d=join(c.repo,prefix);
   const rel='skills/douyin-leadgen-activity-104-send-dm/SKILL.md';
@@ -339,7 +339,7 @@ test('旧宿主漂移检查以旧方法字节为基准，其余组件继续核�
   commit('new native source');
   c.put('mmv','.openclaw/leadgen-scripts/'+rel,'archived method');
   c.put('mmv','.openclaw/leadgen-scripts/a.js','current component');
-  const ok=c.run(); assert.equal(ok.status,0,ok.stderr);
+  const old=c.run(); assert.equal(old.status,1,old.stderr);
   c.put('mmv','.openclaw/leadgen-scripts/'+rel,'new native method');
-  assert.equal(c.run().status,1);
+  assert.equal(c.run().status,0);
 });

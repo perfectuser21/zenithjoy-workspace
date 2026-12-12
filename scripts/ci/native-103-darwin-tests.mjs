@@ -9,13 +9,13 @@ import {createRequire} from 'node:module';
 import {PHONE_DARWIN_SUITES} from './native-phone-ci-selection.mjs';
 const require=createRequire(import.meta.url),{Pool}=require('pg');
 const root=resolve(import.meta.dirname,'../..'),sha=b=>createHash('sha256').update(b).digest('hex');
-const suites=['native-103-public-executor.test.mjs','native-103-transaction.test.mjs','native-103-producers.test.mjs','native-103-claim.test.mjs','native-103-control-scope.test.mjs','native-103-public.test.mjs','native-activity-authority.test.mjs','native-task-lease.test.mjs'];
+const suites=['native-business-no-legacy.test.mjs','native-business-router.test.mjs','native-business-dispatch.test.mjs','native-action-reservation-dispatch.test.mjs','native-asr.test.mjs','native-record-evidence.test.mjs','native-external-record.test.mjs','outbox-delivery.test.mjs','scoped-record-store.test.mjs','pure-skill-workflow.test.mjs','retired-leadgen-archives.test.mjs','managed-pg-loader.test.mjs'];
 // 选择只影响测试文件分组；每组仍建立自己的真实临时PG与原预算。
 const allSuites=[...suites,...PHONE_DARWIN_SUITES];
 function selectSuites(shard){
  if(shard==='all')return allSuites;
- if(shard==='public101')return ['native-phone-public-executor.test.mjs'];
- if(shard==='remaining')return allSuites.filter(s=>s!=='native-phone-public-executor.test.mjs');
+ if(shard==='public101')return ['native-business-no-legacy.test.mjs'];
+ if(shard==='remaining')return allSuites.filter(s=>s!=='native-business-no-legacy.test.mjs');
  throw Error('NATIVE_103_CI_SHARD_INVALID');
 }
 // 只读清单用于核验CI集合，不启动PG、不伪称Darwin业务测试。

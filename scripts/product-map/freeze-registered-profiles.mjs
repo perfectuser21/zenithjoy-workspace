@@ -4,8 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {parse} from 'yaml';
-import {generateAcceptance} from '../../services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs';
-import {createRegisteredProfile, isNativeSkillRegistration, registeredProfilePath, registeredWorkflowResources, sharedWorkflowFacts, sharedWorkflowTools, workflowResultVerifier, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
+import {createRegisteredProfile, registeredProfilePath, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 
 const controller = 'services/phone-adb-controller/';
 const prefix = controller + 'registered-activity/';
@@ -41,50 +40,13 @@ export async function freezeRegisteredProfiles({root, workflows, outputRoot = ro
     for (const slot of document.activities) if (slot.ref) load(slot.ref.split('.')[0]);
   }
   workflows.forEach(load);
-  let catalog, runtimeFiles;
-  const providers = new Map();
   const outputs = [];
   for (const workflow of workflows) {
     const document = documents[workflow], registration = document.implementation.foundation_registration;
     const file = registeredProfilePath(workflow);
-    if (isNativeSkillRegistration(registration)) {
-      const profile = createRegisteredProfile({documents, workflow, lock, read});
-      verifyRegisteredProfile(profile, {documents, workflow});
-      outputs.push({file, bytes:JSON.stringify(profile, null, 2) + '\n'});
-      continue;
-    }
-    catalog ??= JSON.parse(read(prefix + 'capability-catalog.json'));
-    runtimeFiles ??= [...new Set((await Promise.all(['adapter.mjs', 'invoke.mjs', 'facts.mjs']
-      .map(name => localDependencies(root, prefix + name)))).flat().concat(prefix + 'tools.txt'))];
-    const capabilities = Object.create(null);
-    const extra = [];
-    if (Object.values(registration.activities).some(activity=>activity.native_adb_observe===true||activity.native_adb_control===true))
-      extra.push(prefix+'native-adb.mjs');
-    if (registration.workflow_agent?.resource_provider===registeredWorkflowResources)
-      extra.push(registeredWorkflowResources);
-    const verifier=workflowResultVerifier(registration.workflow_agent);
-    if(verifier) extra.push(verifier);
-    const assets = [...new Set([...runtimeFiles,...(await Promise.all(extra.map(entry=>localDependencies(root,entry)))).flat()])];
-    for (const slot of document.activities) {
-      const key = slot.key ?? slot.ref.split('.')[1];
-      const {document: activity} = generateAcceptance({documents, workflow, activity: key});
-      const config = registration.activities[key];
-      for (const [role, kinds] of [['tools', new Set([...activity.required_host_tools, ...sharedWorkflowTools(registration)])], ['facts', new Set([...config.evidence_kinds, ...sharedWorkflowFacts(registration)])]]) {
-        for (const kind of kinds) {
-          const matched = catalog.providers.filter(provider => provider[role].includes(kind));
-          if (matched.length !== 1) throw Error('REGISTERED_CAPABILITY_MISSING_' + role + '_' + kind);
-          const provider = matched[0];
-          if (!providers.has(provider.entry)) {
-            const files = [...await localDependencies(root, provider.entry), ...provider.assets];
-            providers.set(provider.entry, {entry: provider.entry, files});
-          }
-          capabilities[kind] = {...providers.get(provider.entry), usage: catalog.fact_usage?.[kind]};
-        }
-      }
-    }
-    const profile = createRegisteredProfile({documents, workflow, capabilities, runtimeFiles:assets, lock, read});
+    const profile = createRegisteredProfile({documents, workflow, lock, read});
     verifyRegisteredProfile(profile, {documents, workflow});
-    outputs.push({file, bytes: JSON.stringify(profile, null, 2) + '\n'});
+    outputs.push({file, bytes:JSON.stringify(profile, null, 2) + '\n'});
   }
   for (const {file, bytes} of outputs) {
     mkdirSync(path.join(outputRoot, path.dirname(file)), {recursive: true});

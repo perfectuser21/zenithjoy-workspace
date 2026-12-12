@@ -1,5 +1,5 @@
 // 只读消费Brain冻结运行与实际Activity/Step对账；安装观测/Pilot绿不等于业务绿。
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 import {requiresSkillAcceptance,verifyFullSkillTask,verifyIndependentTask} from './deployment-skill-acceptance.mjs';
 const need=(ok,message)=>{if(!ok)throw Error('业务发布准入: '+message);};
 const repo='perfectuser21/zenithjoy-workspace';

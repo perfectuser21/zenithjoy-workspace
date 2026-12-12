@@ -5,7 +5,7 @@ import {createHandlers} from '../leadgen-handlers.mjs';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 const api=await import('../native-phone-runtime.mjs').catch(error=>{if(error.code==='ERR_MODULE_NOT_FOUND'&&error.url===new URL('../native-phone-runtime.mjs',import.meta.url).href)return {};throw error;});
 const source='a'.repeat(40),task='11111111-1111-4111-8111-111111111111';
 function rig(t){

@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import fs from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 import {createHash} from 'node:crypto';
-import {canonical} from '../runtime-definition.mjs';
+import {canonical} from '../canonical-json.mjs';
 import {using} from './fixtures/official-control-fixture.mjs';
 
 test('运行中Task显式transport或回合预算变化须撤销后续Caller授权',async()=>{

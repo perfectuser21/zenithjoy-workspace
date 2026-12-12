@@ -87,40 +87,12 @@ test('the audio gate rejects unbound files, wrong identities, changed audio, rep
 });
 
 
-test('native ASR consumes an original completed by the existing recording producer', async t => {
-  const {scope,principal,sha256}=fixture(t,'warehouse_voice_note');
+test('旧 Activity 录音生产器不能进入通用 ASR', async t => {
+  const {scope,principal}=fixture(t,'warehouse_voice_note');
   const config=scope.resource.native_asr[scope.workflow].speech;
-  const input={audio_resource:'speech'};
-  const original=scope.business.scope.audio_resources.speech;
-  const priorHome=process.env.HOME;
-  process.env.HOME=config.receipt_dir;
-  t.after(()=>{process.env.HOME=priorHome;});
-  scope.resource.context.profile='fixture-profile';
-  scope.resource.context.serial='fixture-serial';
-  const activityKey='capture_note', actionName='extract-original';
-  scope.activities=[activityKey];
-  scope.resource.native_asr[scope.workflow].speech={
-    receipt_dir:config.receipt_dir, recording_activity:activityKey, recording_action:actionName,
-  };
-  scope.business.scope.audio_resources.speech={recording_action:actionName};
-  const binding={...principal,resource:scope.resource};
-  const artifact=capturePhoneArtifact({binding,activityKey,actionName,format:'wav',
-    file:join(config.audio_dir,original.artifact_id+'.wav'),cwd:config.receipt_dir});
-  let calls=0;
-  const transcribe=async ({scope:bound,recordProvider})=>{
-    calls++;
-    assert.equal(bound.audio_sha256,sha256);
-    recordProvider({http_status:200,raw_sha256:'a'.repeat(64),raw_bytes:150,body:{output:{text:'warehouse voice note'}}});
-    return 'warehouse voice note';
-  };
-  const run=()=>transcribeNativeAudio(scope,principal,input,{authorize:async()=>{},transcribe});
-  await assert.rejects(run(),/RECORDING_UNCONFIRMED/);
-  recordPhoneEvent({binding,activityKey,actionName,kind:'phone_record_audio',args:['session'],stage:'completed',artifact});
-  assert.equal((await run()).audio_sha256,sha256);
-  assert.equal(calls,1);
-  scope.activities=[];
-  await assert.rejects(run(),/ASR_RECORDING_SCOPE/);
-  assert.equal(calls,1);
+  scope.resource.native_asr[scope.workflow].speech={receipt_dir:config.receipt_dir,recording_activity:'capture_note',recording_action:'old-recording'};
+  scope.business.scope.audio_resources.speech={recording_action:'old-recording'};
+  await assert.rejects(transcribeNativeAudio(scope,principal,{audio_resource:'speech'},{authorize:async()=>{}}),/BUSINESS_INPUT_FIELDS/);
 });
 
 test('authorizes a same-run managed recording that did not exist when the task was frozen',async t=>{

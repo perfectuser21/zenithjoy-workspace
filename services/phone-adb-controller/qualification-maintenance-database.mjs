@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {isIP} from 'node:net';
 import {createRequire} from 'node:module';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 const fail=()=>Error('MAINTENANCE_DATABASE_IDENTITY_UNPROVEN');
 const need=value=>{if(!value)throw fail();};
 const identitySql='SELECT current_database() AS database,current_user AS role,host(inet_server_addr()) AS server_addr,inet_server_port() AS server_port,pg_backend_pid() AS backend_pid';

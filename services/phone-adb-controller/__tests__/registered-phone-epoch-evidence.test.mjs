@@ -27,7 +27,7 @@ function fixture(t) {
   const context={serial,adb_serial:locator,adb_epoch:{epoch_id,record_sha256:'a'.repeat(64)}};
   const binding={run_id,task_id,run_directory,deadline_ms:Date.now()+60000,resource:{context}};
   const frozen={foundation_worker:{run_id,task_id},
-    discovery_phone_scope:{serial,policy:{endpoint},policy_binding:{epoch_fence:{epoch_id,sha256:context.adb_epoch.record_sha256}}}};
+    phone_scope:{serial,policy:{endpoint},policy_binding:{epoch_fence:{epoch_id,sha256:context.adb_epoch.record_sha256}}}};
   function writeObservation({at=Date.now(),observedSerial=serial,observedLocator=locator,observedTask=task_id,tampered=false,substitutedStream=false}={}) {
     const observationId=randomUUID(),directory=path.join(run_directory,'epoch-fence-admission',observationId);
     const inventory=path.join(directory,'new'),hardware=path.join(directory,'hardware-serial');
@@ -111,7 +111,7 @@ printf "%s:%s:%s" "\${DOUYIN_MANAGED_NATIVE_UI:-0}" "\${DOUYIN_MANAGED_PNG_CAPTU
     phone_registry:controller,python:controller,adb_host_config:config});
   for(const key of ['phone_controller','phone_registry','python'])context[key+'_sha256']=digest(fs.readFileSync(context[key]));
   t.after(()=>fs.rmSync(evidence.runRoot(binding),{recursive:true,force:true}));
-  const scope=frozen.discovery_phone_scope;
+  const scope=frozen.phone_scope;
   scope.profile=context.profile;
   function freezePolicy(transport){
     scope.policy={...scope.policy,schema_version:2,transport};

@@ -4,7 +4,7 @@ import {mkdtempSync,writeFileSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHandlers} from '../leadgen-handlers.mjs';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 
 // Catches the unsafe branch that dispatches an unclosed RPC outer before phone admission.
 function rig(t,{metadataError,metadataGate,completePrepare=false,runtime}={}){

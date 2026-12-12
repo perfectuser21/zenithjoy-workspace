@@ -30,6 +30,10 @@ async function run(command,args,env,timeoutMs,onStart=()=>{},beforeSpawn=()=>{})
   p.once('close',(code,signal)=>{clearTimeout(timer);clearTimeout(force);if(startError){reject(startError);return;}resolve({code,signal,tainted,stdout:Buffer.concat(chunks[0]),stderr:Buffer.concat(chunks[1])});});
  });
 }
+export function classifyLeafReturn(result){
+ return [0,1].includes(result.code)&&!result.signal&&!result.tainted
+  && !/fork_denied=|fork(?:\(\))?: (?:Operation not permitted|Resource temporarily unavailable)/.test(result.stderr.toString());
+}
 // A transport ID identifies a device only within the server that assigned it.
 async function runUsbShell({port,transportId,command,deadlineMs,admit,start}){
  const failure=()=>Error('COLLECTION_USB_SHELL_CONNECTION');
@@ -170,13 +174,8 @@ export async function startCollectionLeafProducer({directory,policy,serial,deadl
       }})
     :await run(sandbox,['-p',sandboxProfile,binary,...transportArgv],childEnv,processDeadline-Date.now(),start,assertActive);
    entry.ended_at=Date.now();entry.code=result.code;entry.signal=result.signal;entry.tainted=result.tainted;
-   // This is a lifecycle proof from our nofork child close, not business success.
-   const dumpCrashReturned=result.code===137&&result.signal===null&&!result.tainted&&result.stderr.length===0
-    &&/^[A-Za-z0-9_-]{1,80}$/.test(env.P||'')
-    &&argv.length===11&&argv[6]==='shell'&&argv[7]==='uiautomator'&&argv[8]==='dump'&&argv[9]==='--compressed'
-    &&argv[10]===`/sdcard/douyin-leadgen-ui-${env.P}.xml`;
-   entry.dump_crash_returned=dumpCrashReturned;
-   entry.request_returned=(dumpCrashReturned||[0,1].includes(result.code))&&!result.signal&&!result.tainted&&!/fork_denied=|fork(?:\(\))?: (?:Operation not permitted|Resource temporarily unavailable)/.test(result.stderr.toString());
+   // A returned process is transport evidence, not a business success judgment.
+   entry.request_returned=classifyLeafReturn(result);
    if(!entry.request_returned){
     returnUnknown=true;
     // Private forensic metadata only: never persist native stderr or raw argv.

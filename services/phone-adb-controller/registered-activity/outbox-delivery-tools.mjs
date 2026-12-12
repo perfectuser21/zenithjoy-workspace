@@ -89,7 +89,7 @@ export function createOutboxDeliveryTool(deps = {}, companyOptions = {}) {
     requireBinding(Object.values(key).every(value => typeof value==='string' && value.length>0),'delivery_key');
     const store = createScopedRecordStore(pool, config.policy, {...c, run_id:binding.run_id}, {authorizeUpdate:authorize});
     const boundRow = row => isRecord(row?.payload) && row.run_tag === binding.run_id &&
-      typeof row.id==='string' && row.id.length>0 && row.qualification_status==='passed' &&
+      typeof row.id==='string' && row.id.length>0 &&
       row.payload_sha256===deliveryDigest(row.payload);
     if (kind === 'outbox_read') {
       requireBinding(Object.keys(input).length===0,'delivery_grant');
@@ -101,7 +101,7 @@ export function createOutboxDeliveryTool(deps = {}, companyOptions = {}) {
       return {...order,outbox_id:row.id,payload_sha256:row.payload_sha256};
     }
 
-    const required = ['key','outbox_id','payload_sha256','qualification_status','fields'];
+    const required = ['key','outbox_id','payload_sha256','fields'];
     requireBinding(Object.keys(input).length === required.length && required.every(key => Object.hasOwn(input,key)), 'delivery_grant');
     requireBinding(isDeepStrictEqual(input.key,key), 'delivery_key');
     requireBinding(isRecord(input.fields) && Object.entries(input.fields).every(([name,value]) =>
@@ -111,7 +111,7 @@ export function createOutboxDeliveryTool(deps = {}, companyOptions = {}) {
     return supplied.lock(c.line, async ()=>{
       const row = await store.read(key);
       requireBinding(boundRow(row) && row.id===input.outbox_id &&
-        input.qualification_status===row.qualification_status && row.payload_sha256===input.payload_sha256, 'delivery_record');
+        row.payload_sha256===input.payload_sha256, 'delivery_record');
       // Agent supplies the complete business fields. Frozen bindings reject drift before reserving the effect.
       for (const [name,path] of Object.entries(config.bound_fields)) {
         const original = get(row.payload,path);

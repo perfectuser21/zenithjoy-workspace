@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {createRequire} from 'node:module';
 import {createHandlers} from '../leadgen-workflow.mjs';
 const {queueRequest}=createRequire(import.meta.url)('../leadgen-queue.js');

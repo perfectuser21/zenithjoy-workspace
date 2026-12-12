@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {RPC_FILES} from '../leadgen-client.mjs';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 
 const CLIENT=fileURLToPath(new URL('../leadgen-client.mjs',import.meta.url));
 const RUN='codexyellow20261013s121ddc00_102',SOURCE='codexyellow20261013s121ddc00_101';

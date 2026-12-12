@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {execInput} from '../leadgen-client.mjs';
+import {execInput} from '../runtime-process.mjs';
 import {beginNativeOperation,readNativeOperation,receiptPath} from '../native-operation-receipt.mjs';
 
 test('两套 run 的原生收据只读回本 run，同 ID 不覆盖且不泄漏命令参数', {skip:process.platform==='win32'},async()=>{

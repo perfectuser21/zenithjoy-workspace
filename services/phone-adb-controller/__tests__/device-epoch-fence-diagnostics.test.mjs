@@ -161,13 +161,13 @@ test('Python epoch 外层允许真实云机只读闭包超过十五秒且按原�
  const runDir=join(root,run), verifier=join(root,'verifier.mjs');
  const sorted=value=>Array.isArray(value)?value.map(sorted):value&&typeof value==='object'
   ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,sorted(value[key])])):value;
- const frozen={deployment:{source_commit:commit},execution_mode:'agent',primary_host:'codex-exec-v1',
-  run_identity:{tag:'direct101',run_id:run},agent_input:{task_id:task,run_tag:'direct101'},
-  discovery_phone_scope:{source_commit:commit},
-  standalone_skill:{protocol:'codex-exec-v1',task_id:task,run_id:run,deadline_ms:Date.now()+25000,cleanup_deadline_ms:Date.now()+28000}};
+ const definition='b'.repeat(64),runtime='c'.repeat(64),deadline=Date.now()+25000;
+ const frozen={deployment:{source_commit:commit},phone_scope:{source_commit:commit},
+  foundation_worker:{protocol:'commander-foundation-v1',task_id:task,run_id:run,definition_sha256:definition,runtime_revision:runtime}};
  mkdirSync(runDir,{mode:0o700});
  writeFileSync(join(runDir,'run-definition.json'),JSON.stringify({...frozen,
   snapshot_sha256:createHash('sha256').update(JSON.stringify(sorted(frozen))).digest('hex')}),{mode:0o600});
+ writeFileSync(join(runDir,'manifest.json'),JSON.stringify({profile:{cwd:join(runDir,'bundle')},run:{task_id:task,run_id:run,definition_sha256:definition,runtime_revision:runtime,input:{run_tag:run},deadline_ms:deadline}}),{mode:0o600});
  writeFileSync(verifier,`
 import {setTimeout as delay} from 'node:timers/promises';
 import {existsSync,mkdirSync,statSync} from 'node:fs';
@@ -199,7 +199,8 @@ print(json.dumps(policy.verifier_answer(context,['verify-epoch','--run-dir',sys.
    {timeout:28000,env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}});
   const returned=JSON.parse(stdout);
   assert.equal(returned.value,'31');
-  assert.equal(returned.deadline,frozen.standalone_skill.deadline_ms);
+  assert.equal(returned.authorized,true);
+  assert.ok(Date.now()<deadline,'must return before the original outer deadline');
   assert.deepEqual(f.services,['host-serial:127.0.0.1:15555:features','host:transport:127.0.0.1:15555','shell,v2,raw:exec /system/bin/getprop ro.serialno']);
   const terminal=JSON.parse(readFileSync(join(runDir,'wire','diagnostic.json')));
   assert.equal(terminal.wire_complete,true);

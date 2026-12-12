@@ -7,7 +7,7 @@ import { tmpdir,hostname } from 'node:os';
 import { deploymentTarget } from '../deployment-release.mjs';
 const actualHost=deploymentTarget(hostname());
 import { join } from 'node:path';
-import { digest } from '../runtime-definition.mjs';
+import { digest } from '../canonical-json.mjs';
 import {bindRun,readBinding} from '../runtime-binding.mjs';
 import {createHandlers} from '../leadgen-handlers.mjs';
 import {execInput} from '../leadgen-client.mjs';

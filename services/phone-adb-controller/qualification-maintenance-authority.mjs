@@ -1,4 +1,4 @@
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 import {SUPPORTED_QUALIFICATION_SOURCE} from './qualification-maintenance-evidence.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const sha=/^[a-f0-9]{64}$/,commit=/^[a-f0-9]{40}$/,tag=/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;

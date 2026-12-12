@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {digest,readFrozen} from '../runtime-definition.mjs';
+import {digest,readFrozen} from '../canonical-json.mjs';
 import {writeAcceptedDiscoveryResult} from './helpers/discovery-handoff-fixture.mjs';
 import {createHandlers} from '../leadgen-workflow.mjs';
 const source='cicd24c9_101_20261023_2013',vid='7699316353698753663',other='7699406826379298531';

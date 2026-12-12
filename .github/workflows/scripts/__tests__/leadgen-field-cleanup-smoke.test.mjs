@@ -10,7 +10,7 @@ import {runCodeGate} from './helpers/run-code-gate.mjs';
 import {openclawStep,captureNodeArgs} from './helpers/openclaw-selection.mjs';
 
 const script=new URL('../smoke/leadgen-field-cleanup-smoke.sh',import.meta.url).pathname;
-const expected=['own-accounts-lib','lead-fields-lib','next-outreach-lib','account-current-nickname','video-link-restore'].map(s=>s+'.test.mjs');
+const expected=['own-accounts-lib','native-business-dispatch','outbox-delivery','single-tree-no-navigation','retired-leadgen-scripts'].map(s=>s+'.test.mjs');
 function invoke(t,failed=''){
  const dir=mkdtempSync(join(tmpdir(),'field-smoke-wiring-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const trace=join(dir,'trace');

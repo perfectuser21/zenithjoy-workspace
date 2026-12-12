@@ -5,7 +5,7 @@ import os from 'node:os';
 import {syncBuiltinESMExports} from 'node:module';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {readBrain} from '../device-epoch-fence-review.mjs';
 import {createPhoneEpochGuard} from '../phone-epoch-admission.mjs';
 import {createLeadgenAgentTools} from '../leadgen-agent-tools.mjs';

@@ -12,7 +12,7 @@ export function resolveOutboxGrants(scope) {
 
 async function openRegisteredOrders(context, deadline, route) {
   return orderRecords.orderClient(route,{
-    env:{LEADGEN_FEISHU_CREDENTIALS:privateFile(context.credentials.feishu)},deadlineAt:deadline,
+    credentialsPath:privateFile(context.credentials.feishu),deadlineAt:deadline,
   });
 }
 

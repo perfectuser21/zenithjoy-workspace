@@ -11,7 +11,7 @@ test('qualification keeps technical/no-speech unknown distinct from a policy rej
 });
 test('102 qualification verifies capture and current media identity after its executor runs',()=>{
  const a=activity('douyin_video_processing','qualification');
- const capture=a.postconditions.find(c=>c.probe==='qual_reason_present').asserts;
+ const capture=a.postconditions.find(c=>["新判断以同一资格 Act"].some(prefix => c.asserts.startsWith(prefix))).asserts;
  assert.match(a.preconditions[0],/Brain Task.*qualification_input.*VID.*覆盖/);
  assert.match(a.preconditions[0],/预检本人页原件.*实际登录账号.*phone_lease.*Brain 设备锁/);
  assert.match(a.preconditions[1],/pg\.rows.*VID.*updated_at.*数据库快照时间.*15 分钟/);
@@ -30,7 +30,7 @@ test('102 collection admits verified qualification before creating commenter evi
  const a=activity('douyin_video_processing','collection');
  assert.match(a.preconditions[0],/本轮已独立验收的 matched.*run\.progress.*通过验收与交接先于采集/);
  assert.match(a.preconditions[0],/PG.*VID.*updated_at.*15 分钟认领期/);
- const binding=a.postconditions.find(c=>c.probe==='coll_video_binding_consistent').asserts;
+ const binding=a.postconditions.find(c=>["每条评论以原生 UID、"].some(prefix => c.asserts.startsWith(prefix))).asserts;
  assert.match(binding,/原生 UID.*真实主页 URL.*recipientEvidence.*返回同一评论页.*实际 VID.*独立读回 PG/);
  assert.match(text(a.postconditions),/确切已提交且独立核验的评论可用committed_partial交103/);
 });
@@ -87,7 +87,7 @@ test('102 dedup claim scope binds the original producer and exact video', () => 
 
 test('102 dedup keeps persisted collected count separate from the page total', () => {
   const dedup = activity('douyin_video_processing','dedup');
-  const criterion = dedup.postconditions.find(item => item.probe === 'dedup_historical_filter_verified');
+  const criterion = dedup.postconditions.find(item => ["PG 按业务线和 VID"].some(prefix => item.asserts.startsWith(prefix)));
   assert.match(criterion.asserts, /outputs\.Video.*keyword 与 comment_count.*同 VID.*持久 record_read 原值/);
   assert.match(criterion.asserts, /Checker 用独立 PG 快照交叉核对/);
   assert.match(criterion.asserts, /零评论时保留原值/);
@@ -115,7 +115,7 @@ test('102 dedup verifies the CAS receipt with independent row readback within it
     harvest_batch:{context:'run_id'},
   });
   assert.deepEqual(policy.update.touch, ['updated_at']);
-  const criterion = dedup.postconditions.find(item => item.probe === 'dedup_run_dedup_verified');
+  const criterion = dedup.postconditions.find(item => ["本批 VID 不重复。先"].some(prefix => item.asserts.startsWith(prefix)));
   assert.match(criterion.asserts, /record_read.*record_update.*key、expected、changes/);
   assert.match(criterion.asserts, /updated 为 true.*再次 record_read.*Checker 独立 PG 快照/);
   assert.match(criterion.asserts, /updated 为 false.*不能当成新认领/);
@@ -150,7 +150,7 @@ test('101 and 102 use the shared preflight lock check with original tool receipt
  const discover=activity('douyin_video_discovery','preflight')
    ?? load('douyin_video_discovery').activities.find(item=>item.ref==='douyin_video_processing.preflight');
  assert.equal(discover.ref,'douyin_video_processing.preflight');
- const lock=activity('douyin_video_processing','preflight').postconditions.find(item=>item.probe==='pf_lock_acquired');
+ const lock=activity('douyin_video_processing','preflight').postconditions.find(item=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和 "].some(prefix => item.asserts.startsWith(prefix)));
  assert.match(lock.asserts,/phone_preflight 成功原回执.*Task\/run.*硬件.*owner/);
  assert.match(lock.asserts,/phone_lease.*本地锁归属及有效性/);
  assert.match(lock.asserts,/独立 brain\.device_lock 原件核硬件.*Task owner.*租约版本及有效期/);

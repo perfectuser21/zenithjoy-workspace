@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCentralDeviceLease,verifyCentralTaskAssociation,persistCentralTaskAssociation} from '../central-device-lease.mjs';
-import {createHandlers} from '../leadgen-handlers.mjs';
-import {mkdtempSync,writeFileSync,appendFileSync,rmSync,readFileSync,statSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,rmSync,readFileSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {centralDeviceLockEvidence} from '../runtime-receipts.mjs';
 import {createServer} from 'node:http';
 
 const TASK='7037d210-2af1-4af9-8635-f93a805e58b6';
@@ -164,55 +162,6 @@ test('受控 Task 关联保留原字节、0600 且拒绝同路径换绑',t=>{
   assert.equal(statSync(path).mode&0o777,0o600);
   persistCentralTaskAssociation(dir,receipt);assert.equal(readFileSync(path,'utf8'),original);
   assert.throws(()=>persistCentralTaskAssociation(dir,{...receipt,binding_id:'other'}),/CENTRAL_TASK_ASSOCIATION_CHANGED/);
-});
-
-function handlerFixture(t,{acquireError=null,localReleaseError=false}={}){
-  const dir=mkdtempSync(join(tmpdir(),'central-lock-handler-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  writeFileSync(join(dir,'accounts'),'profile\t44997267357\n');
-  const env={HOME:dir,WFR_RUN_DIR:dir,WFR_TAG:'fixture-run',WFR_RUN_ID:'processing-fixture-run',WFR_ATTEMPT:'a1',P:'profile',SERIAL:'SERIAL',LEADGEN_LINE:'jinuo',WF_BRAIN_WORKFLOW:'douyin_video_processing',WFR_HOSTKEY:'xian-m4',DOUYIN_ACCOUNT_REGISTRY:join(dir,'accounts'),DOUYIN_PHONE_ADB:'/fixture/phone',DOUYIN_ADB_BIN:'/fixture/adb'};
-  const events=[];
-  const centralLease={held:false,attempted:false,async verifyTask(){events.push('task-verified');},async acquire(){events.push('central-acquire');if(acquireError)throw Error(acquireError);this.held=true;this.attempted=true;},async ensure(){events.push('central-ensure');},async release(){events.push('central-release');this.held=false;this.attempted=false;}};
-  const execute=async(command,args)=>{
-    if(args[0]===join(dir,'adb-existing-route.py'))return {code:0,stdout:'5042\n',stderr:''};
-    const op=command==='/fixture/phone'?(args[2]==='--lock-owner'?args[4]:args[2]):args.includes('get-state')?'get-state':args.includes('telephony.registry')?'call':'';
-    if(op)events.push(op);
-    const stdout={preflight:'serial=SERIAL\n','lock-acquire':'lock=acquired\n','lock-refresh':'lock=refreshed\n','lock-release':'lock=released\n','account-current':'douyin_id=44997267357\n','get-state':'device\n',call:'mCallState=0\n'}[op]||'';
-    return {code:localReleaseError&&op==='lock-release'?1:0,stdout,stderr:localReleaseError&&op==='lock-release'?'release failed':''};
-  };
-  return {handlers:createHandlers({root:dir,env,execute,rpc:async()=>{throw Error('unexpected RPC');},taskId:TASK,centralLease}),events};
-}
-
-test('正式 M4 102 预检先拿中央锁，清场后按同 owner 放锁',async t=>{
-  const f=handlerFixture(t);await f.handlers.preflight();await f.handlers.cleanup();
-  assert.ok(f.events.indexOf('central-acquire')<f.events.indexOf('get-state'));
-  assert.ok(f.events.indexOf('central-acquire')<f.events.indexOf('lock-acquire'));
-  assert.ok(f.events.indexOf('lock-release')<f.events.indexOf('central-release'));
-});
-
-test('正式 M4 102 双核任务后中央锁冲突仍零设备动作',async t=>{
-  const f=handlerFixture(t,{acquireError:'CENTRAL_LOCK_BUSY'});
-  await assert.rejects(f.handlers.preflight(),/CENTRAL_LOCK_BUSY/);
-  assert.deepEqual(f.events,['task-verified','task-verified','central-acquire']);
-});
-
-test('本地锁归位失败时中央锁保留，清场不得误报成功',async t=>{
-  const f=handlerFixture(t,{localReleaseError:true});await f.handlers.preflight();
-  const result=await f.handlers.cleanup();
-  assert.equal(result.status,'partial');assert.equal(result.central_lock_released,0);
-  assert.ok(!f.events.includes('central-release'));
-});
-
-test('中央 Task/run 关联进入 Brain span 证据，可由 runs include=spans 读回',t=>{
-  const dir=mkdtempSync(join(tmpdir(),'central-span-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  const runId='douyin_video_processing-run__a1',sourceCommit='a'.repeat(40);
-  writeFileSync(join(dir,'central-lock-events.jsonl'),JSON.stringify({event:'acquired',task_id:TASK,run_id:runId,device_name:'SERIAL',source_commit:sourceCommit,observed_at:new Date().toISOString()})+'\n',{mode:0o600});
-  const evidence=centralDeviceLockEvidence({dir,stage:'preflight',artifact:{result:{central_lock_task_id:TASK,central_lock_run_id:runId}},
-    binding:{run_id:runId},frozen:{deployment:{source_commit:sourceCommit}},env:{WF_BRAIN_WORKFLOW:'douyin_video_processing',WF_BRAIN_TASK_ID:TASK,SERIAL:'SERIAL'}});
-  assert.deepEqual(evidence,{version:1,task_id:TASK,run_id:runId,device_name:'SERIAL',source_commit:sourceCommit,acquired:true,released:false});
-  appendFileSync(join(dir,'central-lock-events.jsonl'),JSON.stringify({event:'released',task_id:TASK,run_id:runId,device_name:'SERIAL',observed_at:new Date().toISOString()})+'\n');
-  const scope={dir,binding:{run_id:runId},frozen:{deployment:{source_commit:sourceCommit}},env:{WF_BRAIN_WORKFLOW:'douyin_video_processing',WF_BRAIN_TASK_ID:TASK,SERIAL:'SERIAL'}};
-  assert.equal(centralDeviceLockEvidence({...scope,stage:'preflight',artifact:{result:{central_lock_task_id:TASK,central_lock_run_id:runId}}}).released,false);
-  assert.equal(centralDeviceLockEvidence({...scope,stage:'cleanup',artifact:{result:{central_lock_task_id:TASK,central_lock_run_id:runId,central_lock_released:1}}}).released,true);
 });
 
 test('绑定租约版本后，同 Task 重新领锁也不能让旧运行继续或释放新租约',async()=>{

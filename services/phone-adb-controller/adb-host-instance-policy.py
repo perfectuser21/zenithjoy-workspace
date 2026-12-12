@@ -188,29 +188,26 @@ def frozen_verifier_identity(context, run, frozen):
     snapshot = frozen['snapshot_sha256']
     body = {key: value for key, value in frozen.items() if key != 'snapshot_sha256'}
     canonical = json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
-    protocols = {'standalone_skill': 'codex-exec-v1', 'public_domain': 'workflow-domain/v1',
-                 'foundation_worker': 'commander-foundation-v1'}
-    modes = protocols.keys() & body.keys()
-    need(len(modes) == 1, 'DIAGNOSTIC_BINDING')
-    mode = next(iter(modes))
-    identity = body[mode]
+    # Only the common Foundation protocol is valid for new device runs.
+    need('foundation_worker' in body and 'standalone_skill' not in body and 'public_domain' not in body,
+         'DIAGNOSTIC_BINDING')
+    identity = body['foundation_worker']
+    need(isinstance(identity, dict), 'DIAGNOSTIC_BINDING')
     source = body['deployment']['source_commit']
-    verifier_source = identity['verifier_release']['source_commit'] if mode == 'foundation_worker' else source
-    scope = body.get('discovery_phone_scope') or body.get('collection_phone_scope') or body.get('outreach_phone_scope')
+    verifier = identity.get('verifier_release')
+    need(verifier is None or isinstance(verifier, dict), 'DIAGNOSTIC_BINDING')
+    verifier_source = verifier['source_commit'] if verifier is not None else source
+    scope = body.get('phone_scope')
+    need(not any(key in body for key in ('discovery_phone_scope', 'collection_phone_scope', 'outreach_phone_scope')),
+         'DIAGNOSTIC_BINDING')
     uuid_pattern = r'[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}'
-    need(isinstance(snapshot, str) and re.fullmatch('[a-f0-9]{64}', snapshot) and sha(canonical) == snapshot
-         and identity['protocol'] == protocols[mode]
-         and re.fullmatch(uuid_pattern, identity['run_id']) and re.fullmatch(uuid_pattern, identity['task_id'])
+    need(isinstance(identity, dict) and isinstance(scope, dict)
+         and isinstance(snapshot, str) and re.fullmatch('[a-f0-9]{64}', snapshot) and sha(canonical) == snapshot
+         and identity.get('protocol') == 'commander-foundation-v1'
+         and re.fullmatch(uuid_pattern, identity.get('run_id', '')) and re.fullmatch(uuid_pattern, identity.get('task_id', ''))
          and verifier_source == context['manifest']['source_commit'] and re.fullmatch('[a-f0-9]{40}', verifier_source)
-         and re.fullmatch('[a-f0-9]{40}', source) and scope['source_commit'] == source, 'DIAGNOSTIC_BINDING')
-    if mode == 'standalone_skill':
-        need('public_domain' not in body and body['execution_mode'] == 'agent' and body['primary_host'] == 'codex-exec-v1'
-             and run.name == body['run_identity']['run_id'] == identity['run_id']
-             and re.fullmatch('[A-Za-z0-9_-]{1,120}', body['run_identity']['tag'])
-             and body['run_identity']['tag'] == body['agent_input']['run_tag']
-             and body['agent_input']['task_id'] == identity['task_id'], 'DIAGNOSTIC_BINDING')
-    if mode == 'foundation_worker':
-        need(run.name == identity['run_id'], 'DIAGNOSTIC_BINDING')
+         and re.fullmatch('[a-f0-9]{40}', source) and scope.get('source_commit') == source
+         and run.name == identity['run_id'], 'DIAGNOSTIC_BINDING')
     return identity, source, snapshot
 
 
@@ -295,38 +292,6 @@ def verifier_run(arguments):
     return run, frozen
 
 
-def standalone_verifier_deadline(context, run, frozen):
-    if not isinstance(frozen, dict) or 'standalone_skill' not in frozen:
-        return None
-    try:
-        identity, _, snapshot = frozen_verifier_identity(context, run, frozen)
-        work, cleanup = identity['deadline_ms'], identity['cleanup_deadline_ms']
-    except (KeyError, TypeError, ValueError):
-        raise ValueError('ADB_INSTANCE_EPOCH_AUTHORITY') from None
-    need(type(work) is int and type(cleanup) is int and 0 < work < cleanup <= 9007199254740991, 'EPOCH_AUTHORITY')
-    registry = Path(pwd.getpwuid(os.geteuid()).pw_dir) / '.local/state/zenithjoy/standalone-skill-hosts'
-    marker_path = registry / (identity['run_id'] + '.cleanup')
-    try:
-        directory = registry.lstat()
-        need(stat.S_ISDIR(directory.st_mode) and directory.st_uid == os.geteuid()
-             and stat.S_IMODE(directory.st_mode) == 0o700, 'EPOCH_AUTHORITY')
-        marker = read_file(marker_path, private=True)
-    except FileNotFoundError:
-        phase = work
-    else:
-        raw = read_file(registry / (identity['run_id'] + '.json'), private=True)
-        need(len(raw) <= 65536 and marker == (sha(raw) + '\n').encode(), 'EPOCH_AUTHORITY')
-        proof = json.loads(raw)
-        pid = proof.get('process_identity', {}).get('pid')
-        need(proof.get('protocol') == 'standalone-skill-host-proof/v1'
-             and proof.get('run_directory') == str(run) and proof.get('snapshot_sha256') == snapshot
-             and proof.get('source_commit') == context['manifest']['source_commit']
-             and proof.get('run_id') == identity['run_id'] and proof.get('task_id') == identity['task_id']
-             and type(pid) is int and pid > 0, 'EPOCH_AUTHORITY')
-        phase = cleanup
-    return min(phase, int(time.time() * 1000) + MANAGED_EPOCH_MAX_MS)
-
-
 def foundation_verifier_deadline(context, run, frozen):
     if not isinstance(frozen, dict) or 'foundation_worker' not in frozen:
         return None
@@ -347,13 +312,14 @@ def foundation_verifier_deadline(context, run, frozen):
 
 def verifier_answer(context, arguments, runner, *, preflight_fd=None):
     run, frozen = verifier_run(arguments)
-    standalone_deadline = standalone_verifier_deadline(context, run, frozen)
-    deadline = standalone_deadline if standalone_deadline is not None else foundation_verifier_deadline(context, run, frozen)
-    child_arguments = arguments if standalone_deadline is None else [*arguments, '--read-deadline-ms', str(standalone_deadline)]
+    if isinstance(frozen, dict) and ('standalone_skill' in frozen or 'public_domain' in frozen):
+        raise ValueError('ADB_INSTANCE_EPOCH_AUTHORITY')
+    deadline = foundation_verifier_deadline(context, run, frozen)
+    child_arguments = arguments
     options = {}
     child_env = context['env']
     if preflight_fd is not None:
-        need(deadline is not None and standalone_deadline is None, 'EPOCH_AUTHORITY')
+        need(deadline is not None, 'EPOCH_AUTHORITY')
         options['pass_fds'] = (preflight_fd,)
         child_env = dict(child_env, ZJ_REGISTERED_PREFLIGHT_FD=str(preflight_fd),
                          ZJ_REGISTERED_PREFLIGHT_DEADLINE_MS=str(deadline))

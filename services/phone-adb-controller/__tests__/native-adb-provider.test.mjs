@@ -7,7 +7,6 @@ import path from 'node:path';
 import {openWorkflowResources} from '../registered-activity/workflow-resources.mjs';
 import {callStandaloneSkillTool} from '../standalone-skill-ipc.mjs';
 import {bindActivityAdb} from '../registered-activity/native-adb.mjs';
-import {historyRows} from '../registered-activity/douyin-observation.mjs';
 
 const identity={task_id:'task',run_id:'run',activity_key:'catalogue'};
 const context={registered_binding_sha256:'registered'};
@@ -68,9 +67,6 @@ test('真实原生观察和控制回执仍交给已注册的检查事实',async(
   assert.equal(source.allowPaste,true);
   const bytes=Buffer.from('<hierarchy><node/></hierarchy>');
   assert.equal((await source.captureObservation({format:'xml',bytes,actionName:'adb-read-1'})).action_name,'adb-read-1');
-  const binding={...identity,resource:{context:{serial:'physical-device'}}};
-  const history=events.map((event,index)=>({...event,...identity,serial:'physical-device',sequence:index+1,action_name:event.actionName}));
-  assert.equal(historyRows({history,binding,activityKey:identity.activity_key})[0].action_name,'adb-read-1');
   source.recordControl({state:'attempted',operation:'input tap 10 20',actionName:'adb-control-1'});
   source.recordControl({state:'terminal',exit_code:1,operation:'input tap 10 20',actionName:'adb-control-1'});
   source.recordControl({state:'terminal',exit_code:0,operation:'input keyevent 279',actionName:'adb-paste-1'});

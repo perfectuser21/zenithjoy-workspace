@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import { digest } from './runtime-definition.mjs';
+import { digest } from './canonical-json.mjs';
 
 export const BILIBILI_WORKFLOW = 'android_bilibili_verify_existing';
 export const BILIBILI_OPERATION = 'verify_existing';

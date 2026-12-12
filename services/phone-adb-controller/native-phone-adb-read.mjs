@@ -3,7 +3,7 @@ import {Socket} from 'node:net';
 import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync,openSync,closeSync,fstatSync,writeFileSync,fsyncSync,readdirSync,constants} from 'node:fs';
 import {resolve,join,dirname} from 'node:path';import {fileURLToPath} from 'node:url';
-import {canonical,isCanonicalTcpDeviceSerial} from './runtime-definition.mjs';
+import {canonical,isCanonicalTcpDeviceSerial} from './canonical-json.mjs';
 import {readNativePhoneCommandSource} from './native-phone-command-source.mjs';
 import {adbRequest,adbPayloadLength,protocolModulePath} from './adb-shell-v2-protocol.mjs';
 const instances=new WeakSet(),bindings=new WeakMap(),receipts=new WeakMap(),sha=b=>createHash('sha256').update(b).digest('hex');
@@ -27,7 +27,7 @@ function createRead({runtimeRoot,source,directory,scope,readAuthority,freshFrame
  if(!q||q.protocol!=='native-phone-adb-read/v1'||!uuid.test(q.task_id||'')||!uuid.test(q.binding_id||'')||!/^[-A-Za-z0-9_.]{1,150}$/.test(q.run_id||'')||!/^[-A-Za-z0-9_.]{1,80}$/.test(q.profile||'')||!(/^[-A-Za-z0-9_.]{1,80}$/.test(q.serial||'')||isCanonicalTcpDeviceSerial(q.serial))||!ip||Number(ip[1])>65535||!/^[a-f0-9]{40}$/.test(q.source_commit||'')||fixed?.commit!==q.source_commit||!Number.isSafeInteger(q.epoch)||q.epoch<0||!Number.isSafeInteger(q.worker_deadline_ms)||!Number.isSafeInteger(q.cleanup_deadline_ms)||q.worker_deadline_ms>=q.cleanup_deadline_ms||typeof readAuthority!=='function'||!q.claim?.claimed_by||!Number.isFinite(Date.parse(q.claim?.claimed_at)))throw fail('SCOPE');
  const verifySource=()=>{try{
   if(realpathSync(runtimeRoot)!==resolve(runtimeRoot)||dirname(realpathSync(fileURLToPath(import.meta.url)))!==runtimeRoot||realpathSync(protocolModulePath)!==resolve(runtimeRoot,'adb-shell-v2-protocol.mjs')||!Array.isArray(fixed.files)||fixed.files.length>512||new Set(fixed.files.map(f=>f.path)).size!==fixed.files.length)throw Error();
-  for(const name of ['native-phone-adb-read.mjs','adb-shell-v2-protocol.mjs','runtime-definition.mjs'])if(fixed.files.filter(f=>f.path===name).length!==1)throw Error();
+  for(const name of ['native-phone-adb-read.mjs','adb-shell-v2-protocol.mjs','canonical-json.mjs'])if(fixed.files.filter(f=>f.path===name).length!==1)throw Error();
   for(const f of fixed.files){if(!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(f.path||'')||f.path.split('/').some(s=>s==='.'||s==='..')||!/^[a-f0-9]{64}$/.test(f.sha256||''))throw Error();const path=resolve(runtimeRoot,f.path),fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW);try{const a=fstatSync(fd),s=lstatSync(path),bytes=readFileSync(fd),z=fstatSync(fd);if(!a.isFile()||s.isSymbolicLink()||(a.mode&0o022)||![0,process.getuid()].includes(a.uid)||a.dev!==s.dev||a.ino!==s.ino||a.size!==z.size||a.mtimeMs!==z.mtimeMs||sha(bytes)!==f.sha256)throw Error();}finally{closeSync(fd);}}
  }catch{throw fail('SOURCE');}};verifySource();
  const initial=lstatSync(directory),artifacts=new Map();

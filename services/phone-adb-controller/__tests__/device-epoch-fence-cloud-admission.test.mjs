@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { digest } from '../runtime-definition.mjs';
+import { digest } from '../canonical-json.mjs';
 import { selectPublicPreflightScope, freezePublicPreflightRoute } from '../public-preflight-route.mjs';
 import { preparePublicDomainSnapshot } from '../public-domain-snapshot.mjs';
 import { freezePreflightProfile } from '../preflight-control-scope.mjs';

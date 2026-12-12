@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {stageTools,deploymentTransport,TOOLS} from './deployment-transport.mjs';
 import {readDeploymentSource} from './deployment-fixed-source.mjs';
 import {inheritedDeploymentStdio} from './deployment-protocol.mjs';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 const HERE=dirname(fileURLToPath(import.meta.url));
 const need=(value,message)=>{if(!value)throw Error('安全安装: '+message);};
 const RECOVERY_SOURCE='3fe8783b021fd9fa1a8cd4242d79a3c703c6c21b';

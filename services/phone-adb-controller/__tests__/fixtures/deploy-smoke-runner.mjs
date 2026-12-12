@@ -5,7 +5,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {resolve,join,relative} from 'node:path';
 import {tmpdir} from 'node:os';
 import {commanderMap,bindingComponents} from '../../deployment-targets.mjs';
-import {digest} from '../../runtime-definition.mjs';
+import {digest} from '../../canonical-json.mjs';
 import {skillAcceptanceDefinition} from '../../deployment-skill-acceptance.mjs';
 import {readDeploymentSource} from '../../deployment-fixed-source.mjs';
 import {normalizedDescriptions} from './normalized-description-bindings.mjs';

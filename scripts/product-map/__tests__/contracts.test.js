@@ -344,3 +344,25 @@ test('完工报告必须覆盖冻结合同的全部完工条款并引用已声�
   report.criteria.postconditions_0 = ['missing'];
   expectError(ctx, /qualification: delivery.report.criteria/);
 });
+
+test('通用 Skill 合同不依赖旧探针，其他合同仍必须声明检查器', () => {
+  const ctx = fresh();
+  for (const key of ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach']) {
+    const doc = ctx.contracts[key];
+    assert.equal(doc.checks, undefined, key);
+    for (const activity of doc.activities.filter(a => !a.ref)) {
+      for (const post of activity.postconditions) {
+        assert.equal(post.probe, undefined, `${key}.${activity.key}`);
+        assert.ok(post.asserts);
+      }
+    }
+  }
+  delete ctx.contracts.keyword_acquisition.checks;
+  expectError(ctx, /keyword_acquisition.*(checks|探针)/);
+});
+
+test('retired 合同的历史账本实现已移除时仍可读取合同',()=>{
+ const ctx=loadContractsFromDisk();
+ assert.equal(ctx.contracts.keyword_acquisition.lifecycle,'retired');
+ assert.equal(ctx.contracts.keyword_acquisition.ledger,'services/phone-adb-controller/workflow-result.sh');
+});

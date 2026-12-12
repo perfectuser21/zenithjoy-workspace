@@ -1,5 +1,5 @@
 // One request, one parent-owned SSH leaf. No remote command or local listening socket.
-import {preflightPinnedKnownHosts} from './preflight-metadata.mjs';
+import {preflightPinnedKnownHosts} from './ssh-trust.mjs';
 import {spawn} from 'node:child_process';
 import {Duplex} from 'node:stream';
 import {readFileSync,realpathSync,lstatSync,statSync,appendFileSync,openSync,writeFileSync,fsyncSync,closeSync,constants} from 'node:fs';

@@ -9,9 +9,6 @@ export {bytes};
 import {execFileSync} from 'node:child_process';
 import {brainReadFailure,projectEpochDiagnostic} from './epoch-admission-diagnostic.mjs';
 import {runDiagnostic,DIAGNOSTIC_COMMANDS,SUPPLEMENTAL_DIAGNOSTIC_COMMANDS,PROCESS_DIAGNOSTIC_COMMANDS} from './device-epoch-fence-diagnostics.mjs';
-import {readFrozen,validateFrozenProjection} from './device-epoch-fence-public-snapshot.mjs';
-export {validateFrozenProjection};
-import {readReleaseProof} from './device-epoch-fence-central.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});};
 
@@ -37,19 +34,6 @@ export function readOldDaemon({home=userInfo().homedir,endpoint,policy},{
  return {pid,uid:uids[0],start_identity:start,command,endpoint,executable:policy.adb_realpath,
   executable_sha256:executableSha,policy_path:policyPath,policy_sha256:sha(installed)};
 }
-export function validateReviewFacts(f,releaseReceipt){
- const {maintenance:m,original:o,state:s,central:c,execution:e,quarantine:q,local:l,config:cfg}=f,p=m?.payload,id=s?.identity;
- need(uuid.test(m?.id||'')&&m.status==='in_progress'&&typeof m.claimed_by==='string'&&m.claimed_by.trim()&&Number.isFinite(Date.parse(m.claimed_at))&&p?.headed_manual===true,'ACTIVE_MAINTENANCE_TASK');
- need(uuid.test(p.source_task_id||'')&&uuid.test(p.source_run_id||'')&&p.source_task_id!==m.id&&o?.id===p.source_task_id&&o.status==='blocked'&&id?.task_id===o.id&&id.run_id===p.source_run_id&&/^[a-f0-9]{64}$/.test(id.profile_sha256||''),'ORIGINAL_BINDING');
- if(releaseReceipt===undefined){need(c?.device_name===p.serial&&c.locked_by===m.id&&c.expired!==true&&Number.isFinite(Date.parse(c.locked_at))&&Date.parse(c.expires_at)>Date.now()+5000,'CENTRAL_RESERVATION');}
- else{const proof=readReleaseProof(releaseReceipt),current=Object.fromEntries(['device_name','locked_by','locked_at','expires_at','lease_version'].map(k=>[k,c?.[k]]));need(proof.scope.maintenance_task_id===m.id&&proof.scope.serial===p.serial&&canonical(proof.scope.claim)===canonical({claimed_by:m.claimed_by,claimed_at:m.claimed_at})&&canonical(current)===canonical(proof.current)&&c.expired!==true,'CENTRAL_POST_RELEASE');}
- need(e?.execution_stopped===false&&e.external_effect==='unknown'&&s.status==='unknown'&&q?.verified===true&&q.device?.verified===true,'ORIGINAL_UNKNOWN_QUARANTINE');
- need(typeof cfg?.env?.WFR_TAG==='string'&&/^[-A-Za-z0-9_]{1,120}$/.test(cfg.env.WFR_TAG)&&cfg.env.SERIAL===p.serial&&cfg.resources?.serial===p.serial&&/^[-A-Za-z0-9_.:]{1,100}$/.test(p.serial||''),'ORIGINAL_DEVICE_SCOPE');
- const localNames=Object.keys(l||{});need(['owner','pid','acquired_at','standalone_review_required'].every(k=>localNames.includes(k))&&localNames.every(k=>['owner','pid','acquired_at','standalone_review_required','standalone_quarantined'].includes(k))&&l.owner===cfg.env.WFR_TAG+'\n'&&l.standalone_review_required===l.owner&&(!Object.hasOwn(l,'standalone_quarantined')||l.standalone_quarantined===l.owner)&&/^[1-9][0-9]*\n$/.test(l.pid)&&/^[0-9]+\n$/.test(l.acquired_at),'LOCAL_QUARANTINE');
- // 原路由来自固定原profile；不允许调用者把旧epoch切到另一个server。
- const endpoint=cfg.env.ADB_SERVER_SOCKET,match=endpoint?.match(/^tcp:127\.0\.0\.1:([1-9]\d{0,4})$/);need(match&&Number(match[1])<=65535&&cfg.env.DOUYIN_ADB_PORT===match[1]&&match[1]==='5041','ORIGINAL_ROUTE');
- return {protocol:'device-epoch-fence-review/v1',scope:{maintenance_task_id:m.id,claim:{claimed_by:m.claimed_by,claimed_at:m.claimed_at},original_task_id:o.id,original_run_id:id.run_id,profile_sha256:id.profile_sha256,serial:p.serial,endpoint},central_readback:c,original_execution_stopped:false,remote_quiescence:'unknown',resource_authority:'not_attested'};
-}
 export function registeredEpochBrainReader(file,home=userInfo().homedir){
  need(typeof file==='string'&&resolve(file)===file&&dirname(file)===join(home,'.credentials')&&lstatSync(file).size<=16384,'EPOCH_REGISTERED_CREDENTIAL');
  const matches=[...recordBytes(file).toString('utf8').matchAll(/^(?:BRAIN_INTERNAL_TOKEN|CECELIA_INTERNAL_TOKEN)=([^\r\n]*)\r?$/gm)];
@@ -60,11 +44,10 @@ export function registeredEpochBrainReader(file,home=userInfo().homedir){
 }
 
 export async function readBrain(path,{deadlineMs,maxAttempts=1}={},token=process.env.BRAIN_INTERNAL_TOKEN){
- const cloudAdmission=/^\/api\/brain\/cloud-101-admission\/[a-f0-9-]{36}\?[a-zA-Z0-9_.%=&+:-]{1,768}$/.test(path);
- need(cloudAdmission||/^\/api\/brain\/(?:(?:tasks|pending-actions)\/[a-f0-9-]{36}|runs\/[a-f0-9-]{36}\/(?:definition|reconciliation)|releases\/[a-f0-9-]{36}(?:\/gate|\/observations\/[a-f0-9-]{36})?|device-locks)$/.test(path),'BRAIN_READ_PATH');
+ need(/^\/api\/brain\/(?:(?:tasks|pending-actions)\/[a-f0-9-]{36}|runs\/[a-f0-9-]{36}\/(?:definition|reconciliation)|releases\/[a-f0-9-]{36}(?:\/gate|\/observations\/[a-f0-9-]{36})?|device-locks)$/.test(path),'BRAIN_READ_PATH');
  need([1,2].includes(maxAttempts)&&(deadlineMs===undefined?maxAttempts===1:Number.isSafeInteger(deadlineMs)&&deadlineMs>Date.now()),'BRAIN_READ_BUDGET');
  need(typeof token==='string'&&token&&!/[\r\n]/.test(token),'EXPLICIT_CREDENTIAL_REQUIRED');
- const endpoint=cloudAdmission?'cloud_101_admission':path.endsWith('/device-locks')?'device_locks':path.includes('/tasks/')?'task':path.includes('/pending-actions/')?'pending_action':path.endsWith('/definition')?'definition':path.includes('/releases/')?'release':'reconciliation';
+ const endpoint=path.endsWith('/device-locks')?'device_locks':path.includes('/tasks/')?'task':path.includes('/pending-actions/')?'pending_action':path.endsWith('/definition')?'definition':path.includes('/releases/')?'release':'reconciliation';
  const url='http://127.0.0.1:5221'+path,headers={'X-Internal-Token':token};
  for(let attempt=0;attempt<maxAttempts;attempt++){
   const timeoutMs=Math.min(10000,deadlineMs===undefined?10000:deadlineMs-Date.now());need(timeoutMs>0,'BRAIN_READ_BUDGET');
@@ -86,13 +69,12 @@ export async function readBrain(path,{deadlineMs,maxAttempts=1}={},token=process
   }
  }
 }
-export function reviewSource({runtimeRoot=here,repositoryRoot=resolve(here,'../..'),includeCloudIssuer=false}={}){
+export function reviewSource({runtimeRoot=here,repositoryRoot=resolve(here,'../..')}={}){
  need(resolve(runtimeRoot)===runtimeRoot&&realpathSync(runtimeRoot)===runtimeRoot,'REVIEW_SOURCE_ROOT');let manifest=null,git,commit;
  const manifestPath=join(runtimeRoot,'deployment-manifest.json');let present=true;try{lstatSync(manifestPath);}catch(e){if(e.code==='ENOENT')present=false;else throw e;}
  if(present){manifest=JSON.parse(bytes(manifestPath));need(manifest.source_repo==='perfectuser21/zenithjoy-workspace'&&/^[a-f0-9]{40}$/.test(manifest.source_commit||'')&&manifest.target==='mmv'&&Array.isArray(manifest.files),'REVIEW_DEPLOYMENT_SOURCE');commit=manifest.source_commit;}
  else{git=(...args)=>execFileSync('git',['-C',repositoryRoot,...args],{encoding:'utf8',timeout:10000,stdio:['ignore','pipe','pipe']});commit=git('rev-parse','HEAD').trim();}
  const files={},queue=['device-epoch-fence-review.mjs'];
- if(includeCloudIssuer)queue.push('device-epoch-fence-cloud-execution.mjs','public-code-preflight.mjs');
  while(queue.length){const n=queue.shift();if(Object.hasOwn(files,'services/phone-adb-controller/'+n))continue;need(!n.startsWith('../')&&queue.length<512,'REVIEW_IMPORT_SCOPE');const path='services/phone-adb-controller/'+n,b=bytes(join(runtimeRoot,n));
   if(manifest){
    // A candidate may also archive this repository path under a frozen revision.
@@ -104,29 +86,9 @@ export function reviewSource({runtimeRoot=here,repositoryRoot=resolve(here,'../.
  }return {commit,files};
 }
 
-export async function inspectReview({taskId,stateFile,read=readBrain,home=userInfo().homedir,source=reviewSource,daemon=readOldDaemon,releaseReceipt}={}){
- need(uuid.test(taskId||'')&&typeof stateFile==='string'&&resolve(stateFile)===stateFile&&stateFile.startsWith(join(home,'.local/share')+'/'),'REVIEW_INPUT');
- const raw={},json=p=>{const b=bytes(p);raw[p]=sha(b);return JSON.parse(b);},v=await read('/api/brain/tasks/'+taskId),m=v.task??v,p=m.payload;
- need(uuid.test(p?.source_task_id||'')&&uuid.test(p?.source_run_id||'')&&basename(stateFile)===p.source_run_id+'.json','REVIEW_STATE_PATH');
- const ov=await read('/api/brain/tasks/'+p.source_task_id),original=ov.task??ov,state=json(stateFile),run=stateFile.slice(0,-5),cfg=state.profile?.domain_adapter?.config;
- const execution=json(join(run,'public-execution-preflight.json')),quarantine=json(join(run,'resource-quarantine.json')),frozen=json(join(run,'run-definition.json'));
- validateFrozenProjection({state,frozen});
- for(const [name,hash]of Object.entries(frozen.files||{})){need(/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(name)&&!name.split('/').some(x=>x==='.'||x==='..'),'FROZEN_SOURCE_PATH');const content=bytes(join(run,name));need(sha(content)===hash,'FROZEN_FILE_DIGEST');raw[join(run,name)]=hash;}
- need(canonical(readFrozen(run))===canonical(frozen),'FROZEN_READBACK');
- const centralValue=await read('/api/brain/device-locks'),rows=centralValue.locks?.filter(x=>x.device_name===p.serial);need(centralValue.success===true&&rows?.length===1,'CENTRAL_INVENTORY');
- const root=join(home,'.local/share/zenithjoy/phone-locks'),lockPath=join(root,p.serial+'.lock'),st=lstatSync(lockPath);need(st.isDirectory()&&!st.isSymbolicLink()&&st.uid===process.getuid()&&[0o700,0o755].includes(st.mode&0o777)&&realpathSync(lockPath)===lockPath,'LOCAL_LOCK_PATH');
- const rootStat=lstatSync(root);need(rootStat.isDirectory()&&!rootStat.isSymbolicLink()&&rootStat.uid===process.getuid()&&(rootStat.mode&0o777)===0o700&&realpathSync(root)===root,'LOCAL_LOCK_ROOT');
- const markerPath=join(root,'.migration-complete.json'),migration=json(markerPath);need(migration.schema_version===1&&migration.state==='complete'&&migration.legacy_root===join('/private/tmp/openclaw-phone/locks'),'LOCAL_MIGRATION');
- const legacy=migration.legacy_root;need(realpathSync(legacy)===legacy,'LEGACY_LOCK_ROOT');let legacyExists=false;try{lstatSync(join(legacy,p.serial+'.lock'));legacyExists=true;}catch(e){if(e.code!=='ENOENT')throw e;}need(!legacyExists,'LEGACY_ACTIVE_LOCK');
- const guards=[root,legacy].map(dir=>{const path=join(dir,p.serial+'.guard'),g=lstatSync(path);need(g.isFile()&&!g.isSymbolicLink()&&realpathSync(path)===path&&g.uid===process.getuid()&&(g.mode&0o777)===0o600&&g.nlink===2&&g.size===0,'LOCAL_GUARD');return {path,dev:g.dev,ino:g.ino,nlink:g.nlink};});need(guards[0].dev===guards[1].dev&&guards[0].ino===guards[1].ino,'LOCAL_GUARD_ALIAS');
- const local=Object.fromEntries(readdirSync(lockPath).map(n=>{need(/^[a-z_]+$/.test(n),'LOCAL_LOCK_FILE');const b=bytes(join(lockPath,n));raw[join(lockPath,n)]=sha(b);return [n,b.toString()];}));
- const result=validateReviewFacts({maintenance:m,original,state,central:rows[0],execution,quarantine,local,config:cfg},releaseReceipt);
- const binding=await read('/api/brain/runs/'+p.source_run_id+'/definition'),b=binding.binding;
- need(b?.id===state.identity.run_binding?.run_binding_id&&b.run_id===p.source_run_id&&b.workflow_definition_version_id===state.identity.run_binding.workflow_definition_version_id&&b.release_id===frozen.release?.id,'CENTRAL_ORIGINAL_BINDING');
- const policyPath=join(home,'.config/zenithjoy/adb-service.json'),policy=json(policyPath);need(policy.endpoint===result.scope.endpoint&&policy.transport==='tcp','ORIGINAL_POLICY');
- result.scope={...result.scope,original_evidence_sha256:sha(canonical(raw)),central_binding_sha256:sha(canonical(b)),local_quarantine:{dev:st.dev,ino:st.ino,mode:st.mode&0o777,fields_sha256:sha(canonical(local)),guards},review_source:source(),old_daemon:daemon({home,endpoint:result.scope.endpoint,policy})};
- return {...result,network_approval:m.result?.device_epoch_fence_approval,files:raw,local_quarantine:{path:lockPath,dev:st.dev,ino:st.ino,fields:local},original_binding:b,company:cfg.company,required_next:['original-controller-fixed-source-closure','old-route-continuously-revoked','private-epoch-route-authority','sdk31-reviewed-remote-quiescence','current-maintenance-central-and-local-CAS-readbacks']};
-}
+// 旧业务运行回放已退役，不为其重新启用设备或恢复业务动作。
+export async function inspectReview(){throw Object.assign(Error('EPOCH_LEGACY_RETIRED'),{code:'EPOCH_LEGACY_RETIRED'});}
+
 export const diagnosticExitCode=result=>Array.isArray(result?.diagnostics)&&result.diagnostics.some(r=>!r.wire_complete||r.exit_code!==0)?2:0;
 export function validateDiagnosticQuery(query){need(Object.hasOwn(DIAGNOSTIC_COMMANDS,query)||Object.hasOwn(SUPPLEMENTAL_DIAGNOSTIC_COMMANDS,query),'DIAGNOSTIC_QUERY');return query;}
 export async function diagnoseReview({taskId,stateFile,directory,read,home,source,processPid,supplemental=false,query:singleQuery}={}){
@@ -250,8 +212,7 @@ export async function planCleanStartupReceipt({taskId,receiptPath,read=readBrain
 }
 export async function main(args=process.argv.slice(2)){
  let result;
- if(['fence-plan','fence-materialize','fence-apply','fence-resume-plan','fence-resume-apply','fence-resume-inspect','fence-resume-auth-prepare'].includes(args[0])){result=await (await import('./device-epoch-fence-controller.mjs')).main(args);}
- else if(args[0]==='verify-epoch'){result=await (await import('./device-epoch-fence-admission.mjs')).main(args);}
+ if(args[0]==='verify-epoch'){result=await (await import('./device-epoch-fence-admission.mjs')).main(args);}
  else if(args[0]==='verify-startup'){
   need(args.length===11&&args[1]==='--receipt'&&args[3]==='--instance-id'&&args[5]==='--registry-sha256'&&args[7]==='--source'&&args[9]==='--policy-sha256','STARTUP_USAGE');result=await verifyStartupReceipt({receiptPath:args[2],instanceId:args[4],registrySha256:args[6],sourceCommit:args[8],policySha256:args[10]});
  }else if(args[0]==='diagnose-query'){

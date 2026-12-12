@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { digest } from '../runtime-definition.mjs';
+import { digest } from '../canonical-json.mjs';
 import { bindingComponents, verifyTargetRelease } from '../deployment-targets.mjs';
 import { WORKFLOWS } from '../deployment-preflight.mjs';
 import {

@@ -5,7 +5,6 @@ import {parse} from 'yaml';
 
 const contractFor = key => parse(fs.readFileSync(new URL('../../../product-map/contracts/'+key+'.yaml', import.meta.url), 'utf8'));
 const registrationFor = key => contractFor(key).implementation.foundation_registration;
-const toolsFor = (key, activity) => contractFor(key).activities.find(item => item.key === activity).required_host_tools;
 
 const nativeWorkflowKeys = [
   'douyin_video_discovery',
@@ -40,40 +39,40 @@ test('the four workflows freeze only central Skill files and data contracts', ()
   assert.equal(resourceDigests.size, 1);
 });
 
-test('101 collection keeps its database evidence requirement in the contract', () => {
-  const key = 'douyin_video_discovery';
-  assert.equal(toolsFor(key,'collect_videos').includes('video_read'), false);
-  assert.ok(registrationFor(key).activities.collect_videos.evidence_kinds.includes('pg.rows'));
+test('101 records real video evidence without a dedicated executor', () => {
+  const workflow = 'douyin_video_discovery';
+  const activity = contractFor(workflow).activities.find(item => item.key === 'collect_videos');
+  assert.ok(registrationFor(workflow).record_stores.collect_videos.operations.includes('insert'));
+  assert.ok(activity.postconditions.some(item => ["按本轮通用记录的写入回执"].some(prefix => item.asserts.startsWith(prefix))));
 });
 
-test('102 uses scoped record tools for access and lease transitions', () => {
-  const workflow = 'douyin_video_processing';
-  const registration = registrationFor(workflow);
-  const declared = contractFor(workflow).activities.flatMap(activity => activity.required_host_tools ?? []);
-  assert.deepEqual(declared.filter(kind => /^(video_(read|claim|release)|qualification_commit|comment_commit)$/.test(kind)), []);
+test('102 retains source and record policies without per-Activity tool lists', () => {
+  const registration = registrationFor('douyin_video_processing');
   for (const key of ['dedup','qualification','collection','cleanup']) {
-    const grant = registration.record_stores[key];
-    assert.equal(grant.upstream.activity,'collect_videos');
-    assert.ok(toolsFor(workflow,key).includes('record_read'));
-    if (key === 'dedup' || key === 'cleanup') {
-      assert.ok(toolsFor(workflow,key).includes('record_update'));
-    }
+    assert.equal(registration.record_stores[key].upstream.activity,'collect_videos');
+    assert.ok(registration.record_stores[key].operations.includes('read'));
   }
 });
 
-test('103 uses registered record and outbox operations without the old execution provider', () => {
-  const workflow = 'douyin_comment_scoring';
-  const registration = registrationFor(workflow);
-  const declared = contractFor(workflow).activities.flatMap(activity => activity.required_host_tools ?? []);
-  assert.deepEqual(declared.filter(kind => /^(score_input|score_submit|lead_mark|lead_dispatch)$/.test(kind)), []);
-  assert.ok(registration.activities.mark_leads.evidence_kinds.includes('dispatch.receipt'));
-  assert.ok(toolsFor(workflow,'mark_leads').includes('outbox_deliver'));
+test('103 retains scoped comments and lead records', () => {
+  const registration = registrationFor('douyin_comment_scoring');
+  assert.ok(registration.record_stores.scoring.operations.includes('read'));
+  assert.ok(registration.record_stores.mark_leads.operations.includes('insert'));
 });
 
-test('104 由 Agent 现场导航，发送仅保留原单单次提交协议', () => {
-  const tools = toolsFor('douyin_lead_outreach','send_dm');
-  assert.ok(!tools.includes('dm_phone_step'));
-  assert.ok(tools.includes('dm_commit_once'));
-  assert.equal(tools.includes('outward_send_once'),false);
-  assert.equal(tools.includes('phone_tap'),false);
+test('104 directs the child Agent to operate the phone after a generic reservation', () => {
+  const workflow = contractFor('douyin_lead_outreach');
+  const send = workflow.activities.find(activity => activity.key === 'send_dm');
+  assert.match(send.execution.via, /通用原子登记/);
+  assert.match(send.execution.via, /子 Agent.*直接操作/);
+  assert.ok(send.postconditions.some(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
+});
+
+test('四条原生 Agent Workflow 的 Activity 不指定工具白名单', () => {
+  for (const workflow of nativeWorkflowKeys) {
+    for (const activity of contractFor(workflow).activities) {
+      assert.equal(activity.required_host_tools, undefined, `${workflow}.${activity.key}`);
+      assert.equal(activity.allowed_tools, undefined, `${workflow}.${activity.key}`);
+    }
+  }
 });

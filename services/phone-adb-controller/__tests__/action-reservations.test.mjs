@@ -154,6 +154,20 @@ test('真实原生宿主通过原单版本取授权，最终读回只使用无�
   });
   await assert.rejects(request('action_reserve',{input:{...input,source_version_sha256:hash('changed')}}),/ACTION_RESERVATION_SOURCE/);
   await assert.rejects(request('action_reserve',{owner:{...principal,tenant_id:randomUUID()}}),/ACTION_RESERVATION_TENANT/);
+  // 原单和授权正文更新后必须绑定新版本，旧版本不得占用额度或发放执行许可。
+  const wrongRecord=structuredClone(scope);
+  wrongRecord.business.scope.record_id='different-fixture-order';
+  await assert.rejects(request('action_reserve',{scope:wrongRecord}),/ACTION_RESERVATION_SOURCE/);
+  const wrongAccount=structuredClone(scope);
+  wrongAccount.resource.context.account='different-fixture-sender';
+  await assert.rejects(request('action_reserve',{scope:wrongAccount}),/ACTION_RESERVATION_SOURCE/);
+  await pool.query('UPDATE fixture.prepared_actions SET body_sha256=$1, source_version_sha256=$2',
+    [hash('changed-body'),hash('changed-version')]);
+  await assert.rejects(request('action_reserve'),/ACTION_RESERVATION_SOURCE/);
+  const {rows:[beforeApproval]}=await pool.query('SELECT count(*)::int AS count FROM zenithjoy.managed_action_reservations');
+  assert.equal(beforeApproval.count,0,'错误原单、账号和正文版本不得占用额度');
+  await pool.query('UPDATE fixture.prepared_actions SET body_sha256=$1, source_version_sha256=$2',
+    [hash('body'),version]);
   await pool.query('UPDATE fixture.action_quota SET paused=true WHERE account_hash IS NULL');
   await assert.rejects(request('action_reserve'),/ACTION_QUOTA_NOT_ENABLED/);
   await pool.query('UPDATE fixture.action_quota SET paused=false WHERE account_hash IS NULL');

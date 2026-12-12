@@ -1,5 +1,5 @@
 // 从候选固定 Skill 原文提取验收要求；不维护第二份业务规则或接受调用方自报 PASS。
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 const need=(ok,message)=>{if(!ok)throw Error('业务发布准入: 独立验收 Skill '+message);};
 const skills={douyin_video_discovery:'101',douyin_video_processing:'102',douyin_comment_scoring:'103',douyin_lead_outreach:'104'};
 const inputs=['输入与交付','输入与输出'];

@@ -11,7 +11,7 @@ import {parse} from 'yaml';
 import {RPC_FILES} from '../../leadgen-client.mjs';
 import {workflowCommanderSession} from '../../commander-owner-state.mjs';
 import {skillRunKey} from '../../leadgen-skill-agent.mjs';
-import {canonical} from '../../runtime-definition.mjs';
+import {canonical} from '../../canonical-json.mjs';
 import {bindNative103TestPython} from '../helpers/native-103-test-python.mjs';
 
 const control=await import('../../official-agent-control.mjs').catch(error=>{

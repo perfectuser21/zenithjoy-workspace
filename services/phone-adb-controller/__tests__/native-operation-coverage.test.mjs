@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {execInput} from '../leadgen-client.mjs';
+import {execInput} from '../runtime-process.mjs';
 import {readNativeOperation, receiptPath} from '../native-operation-receipt.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));

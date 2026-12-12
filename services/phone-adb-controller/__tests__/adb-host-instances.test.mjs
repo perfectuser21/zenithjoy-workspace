@@ -135,7 +135,7 @@ with tempfile.TemporaryDirectory() as d:
 const diagnosticSetup=String.raw`
 TASK='11111111-1111-4111-8111-111111111111';RUN='22222222-2222-4222-8222-222222222222'
 def frozen_run(r):
- body={'metadata':{'label':'云手机诊断'},'files':{},'deployment':{'source_commit':'a'*40,'target':'mmv'},'public_domain':{'protocol':'workflow-domain/v1','task_id':TASK,'run_id':RUN},'collection_phone_scope':{'source_commit':'a'*40}}
+ body={'metadata':{'label':'云手机诊断'},'files':{},'deployment':{'source_commit':'a'*40,'target':'mmv'},'foundation_worker':{'protocol':'commander-foundation-v1','task_id':TASK,'run_id':RUN,'definition_sha256':'c'*64,'runtime_revision':'d'*64},'phone_scope':{'source_commit':'a'*40}}
  digest=lambda b:hashlib.sha256(json.dumps(b,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
  value={**body,'snapshot_sha256':digest(body)};p=r/'run-definition.json';p.write_text(json.dumps(value));p.chmod(0o600)
  return value,digest
@@ -156,70 +156,15 @@ def safe_diagnostic(path):
  return proof
 `;
 
-test('standalone 外层只消费已冻结的当前阶段期限，并保留 timeout 原件',()=>py(diagnosticSetup+String.raw`
-import subprocess
+test('退役 standalone 身份不得通过通用设备核验',()=>py(diagnosticSetup+String.raw`
 with tempfile.TemporaryDirectory() as d:
  r,p,path=fixture(d);i=load(r,'adb-host-instance-policy')
- value,digest=frozen_run(r)
- run_dir=r/RUN;run_dir.mkdir(mode=0o700)
- del value['snapshot_sha256'],value['public_domain']
- value.update(execution_mode='agent',primary_host='codex-exec-v1',run_identity={'tag':'direct101','run_id':RUN},agent_input={'task_id':TASK,'run_tag':'direct101'},
-              standalone_skill={'protocol':'codex-exec-v1','task_id':TASK,'run_id':RUN,'deadline_ms':1004000,'cleanup_deadline_ms':1100000})
- frozen=run_dir/'run-definition.json'
- frozen.write_text(json.dumps({**value,'snapshot_sha256':digest(value)}));frozen.chmod(0o600)
+ run=r/RUN;run.mkdir(mode=0o700);value,digest=frozen_run(run)
+ value.pop('snapshot_sha256');value['standalone_skill']={'protocol':'codex-exec-v1','task_id':TASK,'run_id':RUN}
+ (run/'run-definition.json').write_text(json.dumps({**value,'snapshot_sha256':digest(value)}))
  context={'node':{'path':'/fixed/node'},'module':'/fixed/verifier.mjs','manifest':{'source_commit':'a'*40},'env':{}}
- command=['verify-epoch','--run-dir',str(run_dir)]
- i.time.time=lambda:1000
- os.environ.pop('WFR_STANDALONE_EPOCH_READ_DEADLINE_MS',None)
- calls=[]
- def timeout_runner(args,**kw):
-  calls.append(args);assert args[-2:]==['--read-deadline-ms','1004000'] and kw['timeout']==4
-  raise subprocess.TimeoutExpired(args,4,b'RAW_PRIVATE_FAILURE')
- rejected(lambda:i.verifier_answer(context,command,timeout_runner),'ADB_INSTANCE_VERIFIER_TIMEOUT')
- assert len(calls)==1
- proof=safe_diagnostic(diagnostic_rows(run_dir)[0])
- assert proof['fold_branch']=='timeout' and proof['stdout_sha256']==hashlib.sha256(b'RAW_PRIVATE_FAILURE').hexdigest()
- def finish(args,**kw):
-  assert args[-2:]==['--read-deadline-ms','1050000'] and kw['timeout']==45
-  return subprocess.CompletedProcess(args,0,b'{"authorized":true}',b'')
- i.time.time=lambda:1005
- rejected(lambda:i.verifier_answer(context,command,lambda *a,**k:(_ for _ in ()).throw(AssertionError('NO_LATE_PROCESS'))),'ADB_INSTANCE_VERIFIER_TIMEOUT')
- os.environ['WFR_STANDALONE_EPOCH_READ_DEADLINE_MS']='1100000'
- rejected(lambda:i.verifier_answer(context,command,finish),'ADB_INSTANCE_VERIFIER_TIMEOUT')
- cwd_marker=run_dir/'standalone-cleanup-started'
- cwd_marker.write_text(digest(value)+'\n');cwd_marker.chmod(0o600)
- rejected(lambda:i.verifier_answer(context,command,finish),'ADB_INSTANCE_VERIFIER_TIMEOUT')
- i.pwd.getpwuid=lambda _:i.types.SimpleNamespace(pw_dir=str(r))
- registry=r/'.local/state/zenithjoy/standalone-skill-hosts';registry.mkdir(parents=True,mode=0o700)
- marker=registry/(RUN+'.cleanup')
- host=registry/(RUN+'.json')
- host_proof={'protocol':'standalone-skill-host-proof/v1','run_directory':str(run_dir),'snapshot_sha256':digest(value),
-             'source_commit':'a'*40,'run_id':RUN,'task_id':TASK,'process_identity':{'pid':os.getpid()}}
- host.write_text(json.dumps(host_proof));host.chmod(0o600)
- marker.write_text('0'*64+'\n');marker.chmod(0o600)
- rejected(lambda:i.verifier_answer(context,command,finish),'EPOCH_AUTHORITY')
- host.write_text(json.dumps({**host_proof,'task_id':RUN}))
- marker.write_text(hashlib.sha256(host.read_bytes()).hexdigest()+'\n')
- rejected(lambda:i.verifier_answer(context,command,finish),'EPOCH_AUTHORITY')
- host.write_text(json.dumps(host_proof))
- marker.write_text(hashlib.sha256(host.read_bytes()).hexdigest()+'\n')
- assert i.verifier_answer(context,command,finish)['authorized'] is True
- i.time.time=lambda:1100
- rejected(lambda:i.verifier_answer(context,command,finish),'ADB_INSTANCE_VERIFIER_TIMEOUT')
-`));
-
-test('standalone 取证拒绝非原运行目录和身份混用',()=>py(diagnosticSetup+String.raw`
-with tempfile.TemporaryDirectory() as d:
- r,p,path=fixture(d);i=load(r,'adb-host-instance-policy')
- value,digest=frozen_run(r)
- del value['snapshot_sha256']
- value.update(execution_mode='agent',primary_host='codex-exec-v1',run_identity={'tag':'direct101','run_id':RUN},agent_input={'task_id':TASK,'run_tag':'direct101'},
-              standalone_skill={'protocol':'codex-exec-v1','task_id':TASK,'run_id':RUN})
- run_dir=r/RUN;run_dir.mkdir(mode=0o700)
- for target,body in [(r,value),(run_dir,value),(run_dir,{k:v for k,v in value.items() if k!='public_domain'}|{'agent_input':{'task_id':RUN,'run_tag':'direct101'}})]:
-  path=target/'run-definition.json';path.write_text(json.dumps({**body,'snapshot_sha256':digest(body)}));path.chmod(0o600)
-  i.preserve_verifier_diagnostic({'manifest':{'source_commit':'a'*40}},['verify-epoch','--run-dir',str(target)],'timeout',None)
-  assert not diagnostic_rows(target)
+ rejected(lambda:i.verifier_answer(context,['verify-epoch','--run-dir',str(run)],lambda *a,**k:(_ for _ in ()).throw(AssertionError('must not execute'))),'ADB_INSTANCE_EPOCH_AUTHORITY')
+ assert diagnostic_rows(run)==[]
 `));
 
 test('通用 Worker 的设备核验复用原运行的有界预算和私有诊断',()=>py(diagnosticSetup+String.raw`
@@ -227,7 +172,7 @@ import subprocess
 with tempfile.TemporaryDirectory() as d:
  r,p,path=fixture(d);i=load(r,'adb-host-instance-policy')
  value,digest=frozen_run(r)
- del value['snapshot_sha256'],value['public_domain']
+ del value['snapshot_sha256']
  identity={'protocol':'commander-foundation-v1','task_id':TASK,'run_id':RUN,'definition_sha256':'c'*64,
            'runtime_revision':'d'*64,'verifier_release':{'source_commit':'b'*40}}
  value['foundation_worker']=identity
@@ -262,7 +207,7 @@ with tempfile.TemporaryDirectory() as d:
 for(const branch of ['timeout','nonzero_allowlisted','nonzero_unrecognized','nonzero_private','stdout_limit','json_invalid','not_object','not_authorized'])test('Python原epoch verifier保留有限fold原件且原拒绝不变 '+branch,()=>py(diagnosticSetup+String.raw`
 import subprocess
 with tempfile.TemporaryDirectory() as d:
- r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();frozen_run(r);os.environ['BRAIN_INTERNAL_TOKEN']='RAW_PRIVATE_FAILURE_TOKEN'
+ r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();run_dir=r/RUN;run_dir.mkdir(mode=0o700);frozen_run(run_dir);i.time.time=lambda:1000;manifest={'run':{'task_id':TASK,'run_id':RUN,'definition_sha256':'c'*64,'runtime_revision':'d'*64,'input':{'run_tag':RUN},'deadline_ms':1015000},'profile':{'cwd':str(run_dir/'bundle')}};(run_dir/'manifest.json').write_text(json.dumps(manifest));(run_dir/'manifest.json').chmod(0o600);os.environ['BRAIN_INTERNAL_TOKEN']='RAW_PRIVATE_FAILURE_TOKEN'
  branch=${JSON.stringify(branch)};private=branch=='nonzero_private';branch='nonzero_unrecognized' if private else branch;calls=[];stdout=b'';stderr=b'';returncode=None
  if branch=='nonzero_allowlisted':returncode=2;stderr=b'EPOCH_BUSINESS_TASK\n'
  if branch=='nonzero_unrecognized':returncode=2;stderr=b'Authorization: RAW_PRIVATE_FAILURE https://private.invalid\n' if private else b'DEVICE_EPOCH_FENCE_UNKNOWN\n'
@@ -271,71 +216,72 @@ with tempfile.TemporaryDirectory() as d:
  if branch=='not_object':returncode=0;stdout=b'[]'
  if branch=='not_authorized':returncode=0;stdout=b'{"authorized":false,"token":"RAW_PRIVATE_FAILURE"}'
  def runner(args,**kw):
-  calls.append(args);assert args[2:]==['verify-epoch','--run-dir',str(r)] and kw['timeout']==15
+  calls.append(args);assert args[2:]==['verify-epoch','--run-dir',str(run_dir)] and kw['timeout']==15
   if branch=='timeout':raise subprocess.TimeoutExpired(args,15)
   return subprocess.CompletedProcess(args,returncode,stdout,stderr)
  expected='ADB_INSTANCE_VERIFIER_TIMEOUT' if branch=='timeout' else 'ADB_INSTANCE_VERIFIER_EPOCH_BUSINESS_TASK' if branch=='nonzero_allowlisted' else 'Expecting value' if branch=='json_invalid' else 'ADB_INSTANCE_VERIFIER_AUTHORITY'
- rejected(lambda:i.authorize_epoch(p,'fixture-serial',str(r),runner),expected)
+ rejected(lambda:i.authorize_epoch(p,'fixture-serial',str(run_dir),runner),expected)
  assert len(calls)==1,'诊断不能重调Node或业务'
- paths=diagnostic_rows(r);assert len(paths)==1,'Python折叠分支必须留有限本地原件'
+ paths=diagnostic_rows(run_dir);assert len(paths)==1,'Python折叠分支必须留有限本地原件'
  proof=safe_diagnostic(paths[0]);assert proof['fold_branch']==branch and proof['returncode']==returncode
  assert proof['node_error_code']==('EPOCH_BUSINESS_TASK' if branch=='nonzero_allowlisted' else 'DEVICE_EPOCH_FENCE_UNKNOWN' if branch=='nonzero_unrecognized' and not private else None)
  assert proof['stdout_bytes']==len(stdout) and proof['stderr_bytes']==len(stderr)
  assert proof['stdout_sha256']==hashlib.sha256(stdout).hexdigest() and proof['stderr_sha256']==hashlib.sha256(stderr).hexdigest()
  assert 'DEVICE_EPOCH_FENCE_UNKNOWN' not in i.VERIFIER_ERROR_CODES,'诊断码绝不能获得授权allowlist资格'
- for folder in [r/'epoch-fence-admission',r/'epoch-fence-admission/diagnostics']:
+ for folder in [run_dir/'epoch-fence-admission',run_dir/'epoch-fence-admission/diagnostics']:
   st=folder.lstat();assert stat.S_ISDIR(st.st_mode) and not folder.is_symlink() and st.st_uid==os.geteuid() and stat.S_IMODE(st.st_mode)==0o700
 `));
 
 test('Python有限诊断按原run封顶32且原件不可覆盖，写满仍保持原拒绝',()=>py(diagnosticSetup+String.raw`
 import subprocess
 with tempfile.TemporaryDirectory() as d:
- r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();frozen_run(r);os.environ['BRAIN_INTERNAL_TOKEN']='RAW_PRIVATE_FAILURE_TOKEN';calls=[]
+ r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();run_dir=r/RUN;run_dir.mkdir(mode=0o700);frozen_run(run_dir);i.time.time=lambda:1000;manifest={'run':{'task_id':TASK,'run_id':RUN,'definition_sha256':'c'*64,'runtime_revision':'d'*64,'input':{'run_tag':RUN},'deadline_ms':1015000},'profile':{'cwd':str(run_dir/'bundle')}};(run_dir/'manifest.json').write_text(json.dumps(manifest));(run_dir/'manifest.json').chmod(0o600);os.environ['BRAIN_INTERNAL_TOKEN']='RAW_PRIVATE_FAILURE_TOKEN';calls=[]
  def runner(args,**kw):calls.append(args);return subprocess.CompletedProcess(args,2,b'',b'DEVICE_EPOCH_FENCE_UNKNOWN\n')
- for n in range(32):rejected(lambda:i.authorize_epoch(p,'fixture-serial',str(r),runner),'ADB_INSTANCE_VERIFIER_AUTHORITY')
- paths=diagnostic_rows(r);assert len(paths)==32
+ for n in range(32):rejected(lambda:i.authorize_epoch(p,'fixture-serial',str(run_dir),runner),'ADB_INSTANCE_VERIFIER_AUTHORITY')
+ paths=diagnostic_rows(run_dir);assert len(paths)==32
  before={str(path):(path.read_bytes(),path.stat().st_ino) for path in paths}
- rejected(lambda:i.authorize_epoch(p,'fixture-serial',str(r),runner),'ADB_INSTANCE_VERIFIER_AUTHORITY')
- assert len(calls)==33 and len(diagnostic_rows(r))==32
+ rejected(lambda:i.authorize_epoch(p,'fixture-serial',str(run_dir),runner),'ADB_INSTANCE_VERIFIER_AUTHORITY')
+ assert len(calls)==33 and len(diagnostic_rows(run_dir))==32
  for path in paths:assert before[str(path)]==(path.read_bytes(),path.stat().st_ino);safe_diagnostic(path)
 `));
 
 for(const variant of ['diagnostic-symlink','root-symlink','directory-mode','run-mode','frozen-mode','frozen-symlink','missing-source','wrong-source','invalid-task','frozen-digest'])test('Python折叠拒绝不能向不可信诊断目录写入 '+variant,()=>py(diagnosticSetup+String.raw`
 import subprocess
 with tempfile.TemporaryDirectory() as d:
- r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();value,digest=frozen_run(r);os.environ['BRAIN_INTERNAL_TOKEN']='RAW_PRIVATE_FAILURE_TOKEN';variant=${JSON.stringify(variant)};outside=r/'outside';outside.mkdir(mode=0o700)
- root=r/'epoch-fence-admission';sink=root/'diagnostics'
+ r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();run_dir=r/RUN;run_dir.mkdir(mode=0o700);value,digest=frozen_run(run_dir);i.time.time=lambda:1000;manifest={'run':{'task_id':TASK,'run_id':RUN,'definition_sha256':'c'*64,'runtime_revision':'d'*64,'input':{'run_tag':RUN},'deadline_ms':1015000},'profile':{'cwd':str(run_dir/'bundle')}};(run_dir/'manifest.json').write_text(json.dumps(manifest));(run_dir/'manifest.json').chmod(0o600);os.environ['BRAIN_INTERNAL_TOKEN']='RAW_PRIVATE_FAILURE_TOKEN';variant=${JSON.stringify(variant)};outside=r/'outside';outside.mkdir(mode=0o700)
+ root=run_dir/'epoch-fence-admission';sink=root/'diagnostics'
  if variant=='diagnostic-symlink':root.mkdir(mode=0o700);sink.symlink_to(outside,target_is_directory=True)
  if variant=='root-symlink':root.symlink_to(outside,target_is_directory=True)
  if variant=='directory-mode':root.mkdir(mode=0o700);sink.mkdir(mode=0o755)
- if variant=='run-mode':r.chmod(0o755)
- if variant=='frozen-mode':(r/'run-definition.json').chmod(0o644)
- if variant=='frozen-symlink':saved=outside/'frozen.json';(r/'run-definition.json').rename(saved);(r/'run-definition.json').symlink_to(saved)
+ if variant=='run-mode':run_dir.chmod(0o755)
+ if variant=='frozen-mode':(run_dir/'run-definition.json').chmod(0o644)
+ if variant=='frozen-symlink':saved=outside/'frozen.json';(run_dir/'run-definition.json').rename(saved);(run_dir/'run-definition.json').symlink_to(saved)
  if variant in ['missing-source','wrong-source','invalid-task','frozen-digest']:
   value.pop('snapshot_sha256')
   if variant=='missing-source':value.pop('deployment')
   if variant=='wrong-source':value['deployment']['source_commit']='b'*40
-  if variant=='invalid-task':value['public_domain']['task_id']='RAW_PRIVATE_FAILURE'
+  if variant=='invalid-task':value['foundation_worker']['task_id']='RAW_PRIVATE_FAILURE'
   value['snapshot_sha256']='0'*64 if variant=='frozen-digest' else digest(value)
-  (r/'run-definition.json').write_text(json.dumps(value))
+  (run_dir/'run-definition.json').write_text(json.dumps(value))
  calls=[]
  def runner(args,**kw):calls.append(args);return subprocess.CompletedProcess(args,2,b'',b'DEVICE_EPOCH_FENCE_UNKNOWN\n')
- rejected(lambda:i.authorize_epoch(p,'fixture-serial',str(r),runner),'ADB_INSTANCE_VERIFIER_AUTHORITY')
- assert len(calls)==1 and diagnostic_rows(r)==[],'诊断失败仍须保留原拒绝，不写不可信目录'
+ invalid=variant in ['missing-source','wrong-source','invalid-task','frozen-digest']
+ rejected(lambda:i.authorize_epoch(p,'fixture-serial',str(run_dir),runner),'ADB_INSTANCE_EPOCH_AUTHORITY' if invalid else 'ADB_INSTANCE_VERIFIER_AUTHORITY')
+ assert len(calls)==(0 if invalid else 1) and diagnostic_rows(run_dir)==[],'诊断失败仍须保留原拒绝，不写不可信目录'
  assert sorted(path.name for path in outside.iterdir())==(['frozen.json'] if variant=='frozen-symlink' else [])
 `));
 
 test('正常epoch授权和verify-startup均不创建失败诊断，不因日志增加Node调用',()=>py(diagnosticSetup+String.raw`
 import subprocess
 with tempfile.TemporaryDirectory() as d:
- r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();frozen_run(r);os.environ['BRAIN_INTERNAL_TOKEN']='RAW_PRIVATE_FAILURE_TOKEN';calls=[]
+ r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();run_dir=r/RUN;run_dir.mkdir(mode=0o700);frozen_run(run_dir);i.time.time=lambda:1000;manifest={'run':{'task_id':TASK,'run_id':RUN,'definition_sha256':'c'*64,'runtime_revision':'d'*64,'input':{'run_tag':RUN},'deadline_ms':1015000},'profile':{'cwd':str(run_dir/'bundle')}};(run_dir/'manifest.json').write_text(json.dumps(manifest));(run_dir/'manifest.json').chmod(0o600);os.environ['BRAIN_INTERNAL_TOKEN']='RAW_PRIVATE_FAILURE_TOKEN';calls=[]
  expected={'protocol':'device-epoch-fence-admission/v1','authorized':True,'epoch_id':'fixture-epoch-2','task_id':TASK,'run_id':RUN,'source_commit':'a'*40,'instance_id':p['instance_id'],'endpoint':p['endpoint'],'serial':'fixture-serial','old_route_absent':True,'original_execution_stopped':False,'android_internal':'not_attested'}
  def runner(args,**kw):calls.append(args);return subprocess.CompletedProcess(args,0,json.dumps(expected).encode(),b'')
- assert i.authorize_epoch(p,'fixture-serial',str(r),runner)==expected and len(calls)==1 and diagnostic_rows(r)==[]
+ assert i.authorize_epoch(p,'fixture-serial',str(run_dir),runner)==expected and len(calls)==1 and diagnostic_rows(run_dir)==[]
  context=i.verifier_context(p,str(path))
  def denied(args,**kw):calls.append(args);return subprocess.CompletedProcess(args,2,b'',b'DEVICE_EPOCH_FENCE_UNKNOWN\n')
  rejected(lambda:i.verifier_answer(context,['verify-startup','--receipt',str(r/'unused')],denied),'ADB_INSTANCE_VERIFIER_AUTHORITY')
- assert len(calls)==2 and diagnostic_rows(r)==[]
+ assert len(calls)==2 and diagnostic_rows(run_dir)==[]
 `));
 
 test('已批准清场启动只继承固定的已有 ADB 密钥，不继承进程凭据',()=>py(`from types import SimpleNamespace
@@ -376,7 +322,7 @@ with tempfile.TemporaryDirectory() as d:
  os.environ.pop('BRAIN_INTERNAL_TOKEN',None)
  run=r/RUN;run.mkdir(mode=0o700);_,digest=frozen_run(run)
  identity={'protocol':'commander-foundation-v1','task_id':TASK,'run_id':RUN,'verifier_release':{'source_commit':'a'*40},'definition_sha256':'c'*64,'runtime_revision':'d'*64}
- frozen={'foundation_worker':identity,'deployment':{'source_commit':'a'*40},'collection_phone_scope':{'source_commit':'a'*40},'files':{'registered-activity-binding.json':'e'*64}}
+ frozen={'foundation_worker':identity,'deployment':{'source_commit':'a'*40},'phone_scope':{'source_commit':'a'*40},'files':{'registered-activity-binding.json':'e'*64}}
  def save():
   (run/'run-definition.json').write_text(json.dumps({**frozen,'snapshot_sha256':digest(frozen)}))
  save()

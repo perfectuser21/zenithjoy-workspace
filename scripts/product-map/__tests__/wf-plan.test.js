@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadContractsFromDisk } from '../contracts-lib.mjs';
@@ -18,11 +18,15 @@ import { planFor, renderEnv, PLANS_DIR } from '../wf-plan.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI = resolve(ROOT, 'scripts/product-map/wf-plan.mjs');
-const fresh = () => loadContractsFromDisk();
+// 使用历史合同副本构造活跃测试夹具；正式合同仍保持退役，不发布这些计划。
+const retired = () => loadContractsFromDisk();
+const fresh = () => {
+  const ctx=retired();
+  for (const key of ['keyword_acquisition','benchmark_link_acquisition']) delete ctx.contracts[key].lifecycle;
+  return ctx;
+};
 const act = (ctx, cap, key) => ctx.contracts[cap].activities.find((a) => a.key === key);
 const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', cwd: ROOT });
-const versionFields = ['WF_BRAIN_WORKFLOW','WF_SOURCE_REPO','WF_CONTRACT_SHA256','WF_CONTRACT_RAW_SHA256','WF_ACTIVITY_REFS','WF_STEP_SPEC'];
-const legacyEnv = env => Object.fromEntries(Object.entries(env).filter(([key]) => !versionFields.includes(key)));
 
 test('计划含明确Brain身份、两种契约摘要与规范活动位置，无当前提交自引用', () => {
   const ctx = fresh(), r = planFor(ctx, 'benchmark_link_acquisition');
@@ -47,33 +51,20 @@ test('Brain工作流映射缺失时计划明确拒跑', () => {
   assert.equal(r.ok, false); assert.ok(r.errors.some(e => /brain_workflow_key/.test(e)));
 });
 
-test('旧关键词历史计划保留身份和来源，但正式入口标记退役', () => {
-  const r = planFor(fresh(), 'keyword_acquisition');
-  assert.deepEqual(r.errors, []);
-  assert.ok(r.ok);
-  assert.deepEqual(legacyEnv(r.env), {
-    WF_CAP: 'keyword_acquisition',
-    WF_RETIRED: '1',
-    WF_WORKFLOW: 'social-keyword-leadgen',
-    WF_STAGES: '拉Commander,预检,取词单,发现·判定·采集·评分·配送,效果回写',
-    WF_SOURCE_KIND: 'keyword',
-    WF_DISCOVER_CMD: 'discover-keyword.sh',
-    WF_MISSING: '',
-    ...BUDGETS,
-  });
+test('两个旧能力从公共 API 均拒绝生成计划',()=>{
+  for(const key of ['keyword_acquisition','benchmark_link_acquisition']) {
+    for(const options of [{},{allowMissing:true}]) {
+      const result=planFor(retired(),key,options);
+      assert.equal(result.ok,false);
+      assert.deepEqual(result.errors,['RETIRED_WORKFLOW_PLAN']);
+      assert.equal(result.env,undefined);
+    }
+  }
 });
 
 // 7d150e33（阶段1）：契约每活动 budget.max_duration_s 编进计划（WF_BUDGET_<key>），执行器按它封顶各活动段；
 // 超时时的失败分类 WF_TIMEOUT_CLASS_<key>：活动 failure.retryable 里有「超时/timeout/scp/ssh 失败」条目 → retryable（重试一次），
 // 否则 record（记账后进入下一单元）。两个能力共享同一套预算（benchmark 的非 discovery 活动都是 ref 过来的）。
-const BUDGETS = {
-  WF_BUDGET_preflight: '300', WF_BUDGET_discovery: '600', WF_BUDGET_qualification: '1800', WF_BUDGET_collection: '7200',
-  WF_BUDGET_scoring: '1800', WF_BUDGET_delivery: '600', WF_BUDGET_outreach: '1500', WF_BUDGET_cleanup: '120',
-  WF_TIMEOUT_CLASS_preflight: 'record', WF_TIMEOUT_CLASS_discovery: 'record', WF_TIMEOUT_CLASS_qualification: 'record',
-  WF_TIMEOUT_CLASS_collection: 'record', WF_TIMEOUT_CLASS_scoring: 'record', WF_TIMEOUT_CLASS_delivery: 'retryable',
-  WF_TIMEOUT_CLASS_outreach: 'record', WF_TIMEOUT_CLASS_cleanup: 'record',
-};
-
 test('活动 failure.retryable 含「超时」→ 该活动超时分类 retryable；缺 budget → 0', () => {
   const ctx = fresh();
   act(ctx, 'keyword_acquisition', 'discovery').failure.retryable.push('发现超时 timeout');
@@ -82,22 +73,6 @@ test('活动 failure.retryable 含「超时」→ 该活动超时分类 retryabl
   assert.ok(r.ok, r.errors.join('\n'));
   assert.equal(r.env.WF_TIMEOUT_CLASS_discovery, 'retryable');
   assert.equal(r.env.WF_BUDGET_scoring, '0');
-});
-
-test('旧对标历史计划保留步骤，正式入口标记退役', () => {
-  const r = planFor(fresh(), 'benchmark_link_acquisition');
-  assert.deepEqual(r.errors, []);
-  assert.ok(r.ok);
-  assert.deepEqual(legacyEnv(r.env), {
-    WF_CAP: 'benchmark_link_acquisition',
-    WF_RETIRED: '1',
-    WF_WORKFLOW: 'social-benchmark-leadgen',
-    WF_STAGES: '拉Commander,预检,取对标源,对标发现·判定·采集·评分·配送,效果回写',
-    WF_SOURCE_KIND: 'benchmark',
-    WF_DISCOVER_CMD: 'discover-benchmark.sh',
-    WF_MISSING: '',
-    ...BUDGETS,
-  });
 });
 
 test('任一步骤 implementation=missing → 默认拒跑（无实现不得跑）', () => {
@@ -159,21 +134,22 @@ test('renderEnv 输出可被 shell eval，单引号转义正确', () => {
   assert.equal(r.stdout, "x'y|拉Commander,预检");
 });
 
-test('CLI：两个能力 stdout 都可 eval，未知能力 exit 1', () => {
-  const ok = cli('keyword_acquisition');
-  assert.equal(ok.status, 0, ok.stderr);
-  const r = spawnSync('bash', ['-c', `${ok.stdout}\nprintf '%s' "$WF_SOURCE_KIND/$WF_DISCOVER_CMD"`], { encoding: 'utf8' });
-  assert.equal(r.stdout, 'keyword/discover-keyword.sh');
-  const bm = cli('benchmark_link_acquisition');
-  assert.equal(bm.status, 0, bm.stderr);
-  const rb = spawnSync('bash', ['-c', `${bm.stdout}\nprintf '%s/%s/[%s]' "$WF_SOURCE_KIND" "$WF_DISCOVER_CMD" "$WF_MISSING"`], { encoding: 'utf8' });
-  assert.equal(rb.stdout, 'benchmark/discover-benchmark.sh/[]');
+test('退役能力通过 CLI 明确拒绝，包括 allow-missing', () => {
+  for (const cap of ['keyword_acquisition', 'benchmark_link_acquisition']) {
+    for (const options of [[], ['--allow-missing']]) {
+      const result = cli(cap, ...options);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /RETIRED_WORKFLOW_PLAN/);
+      assert.equal(result.stdout, '');
+    }
+  }
   assert.equal(cli('no_such_cap').status, 1);
 });
 
-test('提交的 plans/*.plan 与契约重新生成的一致（改契约必须 --write 重生成）', () => {
-  const r = cli('--check');
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const kw = readFileSync(resolve(ROOT, PLANS_DIR, 'keyword_acquisition.plan'), 'utf8');
-  assert.match(kw, /^WF_DISCOVER_CMD='discover-keyword\.sh'$/m);
+test('现存 plans 与活跃契约一致且不含旧业务计划', () => {
+  const result = cli('--check');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  for (const cap of ['keyword_acquisition', 'benchmark_link_acquisition']) {
+    assert.equal(existsSync(resolve(ROOT, PLANS_DIR, `${cap}.plan`)), false);
+  }
 });

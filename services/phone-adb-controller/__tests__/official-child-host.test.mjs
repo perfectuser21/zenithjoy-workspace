@@ -10,7 +10,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
 import {spawnSync} from 'node:child_process';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const legacyFixture=JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/commander-global-v21.json.gz',import.meta.url))));
 for(const delivery of ['delivered','pending'])test('public production dispatch uses one durable owner RPC and preserves completion '+delivery,()=>using(async x=>{

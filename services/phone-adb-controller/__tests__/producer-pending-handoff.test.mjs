@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {validateProducerDescriptor,verifyProducerDescriptor} from '../producer-descriptor.mjs';
-import {readFrozen} from '../runtime-definition.mjs';
+import {readFrozen} from '../canonical-json.mjs';
 import {createHandlers} from '../leadgen-workflow.mjs';
 
 import {pendingDescriptor} from './fixtures/producer-pending-descriptor.mjs';

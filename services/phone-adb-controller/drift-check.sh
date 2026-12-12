@@ -114,19 +114,7 @@ main() {
   # launchd 下是 /bin/bash 3.2,没有关联数组——期望/实际 md5 全部落临时文件,用 awk 连接比对
   local work; work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  local archive="$SUBDIR/legacy-host-skill-archive.json" archive_ref='' source_ref
-  if git -C "$REPO" cat-file -e "$REF:$archive" 2>/dev/null; then
-    git -C "$REPO" show "$REF:$archive" > "$work/legacy-host.json"
-    archive_ref="$(python3 - "$work/legacy-host.json" "$work/legacy-paths" <<'ARCHIVE'
-import json, pathlib, re, sys
-pin = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
-assert re.fullmatch(r'[0-9a-f]{40}', pin['revision'])
-assert all(isinstance(p, str) and '\n' not in p for p in pin['paths'])
-pathlib.Path(sys.argv[2]).write_text('\n'.join(pin['paths']) + '\n')
-print(pin['revision'])
-ARCHIVE
-)" || exit 2
-  fi
+  local source_ref
   local f source baseline
   awk '{print $3}' <<< "$targets" | sort -u > "$work/sources"
   : > "$work/want"
@@ -134,7 +122,6 @@ ARCHIVE
     source="$SUBDIR/$f"
     [[ "$f" == apps/api/db/migrations/*.sql ]] && source="$f"
     source_ref="$REF"
-    if [[ -n "$archive_ref" ]] && grep -Fxq -- "$source" "$work/legacy-paths"; then source_ref="$archive_ref"; fi
     # Read immutable baseline bytes before making any remote calls. Migrated
     # skills are resolved using the bootstrap and lock from this same Git ref.
     if [[ "$(git -C "$REPO" cat-file -t "$source_ref:$source" 2>/dev/null)" == blob ]]; then

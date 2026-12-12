@@ -39,6 +39,8 @@ test('非原租户、运行、任务、启动模式、租约或输入均不取�
   for(const change of [
     x=>x.payload.tenant_id=randomUUID(),x=>x.status='blocked',x=>x.claimed_by='foundation:other',x=>x.payload.foundation_request.machine_id='other',
     x=>x.result.foundation_runner.run.run_id=randomUUID(),x=>x.result.foundation_runner.execution_mode='legacy',
+    x=>x.id=randomUUID(),x=>x.result.foundation_runner.task_id=randomUUID(),
+    x=>x.result.foundation_runner.run.task_id=randomUUID(),x=>x.result.foundation_runner.run.input.run_tag=randomUUID(),
     x=>x.result.foundation_runner.run.deadline_ms++,x=>x.payload.workflow_input.business={foreign:true},
     x=>x.result.foundation_runner.run.input.business={changed:true},x=>x.payload.workflow_key='unrelated',
   ]){

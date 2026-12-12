@@ -36,6 +36,7 @@ function stagesOf(acts, kind) {
 }
 
 export function planFor(ctx, capId, { allowMissing = false } = {}) {
+  if (ctx.contracts[capId]?.lifecycle === 'retired') return {ok:false,errors:['RETIRED_WORKFLOW_PLAN'],activities:[]};
   if(ctx.contracts[capId]?.runtime?.kind==='commander-foundation-v1')return {ok:false,errors:['FOUNDATION_API_ONLY: 使用正式Foundation API与冻结profile，不执行旧wf-run'],activities:[]};
   const r = assemble(ctx, capId);
   if (!r.ok) return { ok: false, errors: r.errors, activities: r.activities };
@@ -77,7 +78,6 @@ export function planFor(ctx, capId, { allowMissing = false } = {}) {
     WF_MISSING: missing.join(','),
   };
   if (doc.runner) env.WF_RUNNER = doc.runner.entry;
-  if (doc.lifecycle === 'retired') env.WF_RETIRED = '1';
   // 7d150e33（阶段1）：每活动 budget.max_duration_s 编进计划，执行器按它封顶各活动段（缺 budget = 0 = 不限）；
   // 超时时按契约 failure 分类：retryable 里声明了超时类条目 → retryable（重试一次），否则 record（记账后进入下一单元）
   for (const a of acts) env[`WF_BUDGET_${a.key}`] = String(a.budget?.max_duration_s ?? 0);
@@ -115,7 +115,7 @@ function main(argv) {
     const want = new Set();
     for (const capId of Object.keys(ctx.contracts).sort()) {
       // 明确Codex执行归属不产获客plan；直接请求仍拒绝，孤儿plan检查照常。
-      if (ctx.contracts[capId].execution_profile === 'codex_agent') continue;
+      if (ctx.contracts[capId].lifecycle === 'retired' || ctx.contracts[capId].execution_profile === 'codex_agent' || ctx.contracts[capId].runtime?.kind === 'commander-foundation-v1') continue;
       const r = planFile(ctx, capId);
       if (!r.ok) { console.error(`FAIL ${capId}:\n  ${r.errors.join('\n  ')}`); bad = 1; continue; }
       const p = join(dir, `${capId}.plan`);

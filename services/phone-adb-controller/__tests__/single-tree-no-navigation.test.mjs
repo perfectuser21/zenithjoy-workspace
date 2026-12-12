@@ -1,0 +1,23 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fixtureAdb} from './adb-existing-route.test.mjs';
+import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
+const controller=new URL('../douyin-phone-adb',import.meta.url).pathname;
+test('单次读树不做点击、媒体键或业务页面判定',t=>{
+ const d=mkdtempSync(join(tmpdir(),'one-tree-'));t.after(()=>rmSync(d,{recursive:true,force:true}));
+ const registry=join(d,'registry'),adb=join(d,'adb'),log=join(d,'calls');
+ writeFileSync(registry,'p1\tSER1\tMODEL\t1199\t2663\n');
+ writeFileSync(adb,`#!/bin/sh\nprintf '%s\\n' "$*" >> "$TEST_TREE_LOG"\ncase "$*" in\n *get-state*) echo device;;\n *'getprop ro.product.model'*) echo MODEL;;\n *' pull '*) for last; do :; done; printf '<hierarchy><node text="generic"/></hierarchy>' > "$last";;\nesac\nexit 0\n`,{mode:0o755});
+ const env={...process.env,...phoneLockFixtureEnv(registry,join(d,'tmp')),DOUYIN_ADB_BIN:fixtureAdb(adb),DOUYIN_PYTHON_BIN:spawnSync('sh',['-c','command -v python3'],{encoding:'utf8'}).stdout.trim(),TEST_TREE_LOG:log};
+ const policy=join(d,'adb-service.json');writeFileSync(policy,JSON.stringify({schema_version:1,host_id:'xian-m4',transport:'usb',endpoint:env.ADB_SERVER_SOCKET,forbidden_ports:[],adb_bin:env.DOUYIN_ADB_BIN}),{mode:0o600});env.ZJ_ADB_HOST_CONFIG=policy;
+ const run=(...args)=>spawnSync('zsh',[controller,'--profile','p1',...args],{env,encoding:'utf8',timeout:15000});
+ const lock=run('lock-acquire','one-tree');assert.equal(lock.status,0,lock.stderr);
+ const tree=run('--lock-owner','one-tree','ui-tree-once','one-tree-proof');
+ assert.equal(tree.status,0,tree.stderr);assert.match(readFileSync(tree.stdout.trim(),'utf8'),/generic/);
+ const calls=readFileSync(log,'utf8');assert.equal((calls.match(/uiautomator dump/g)||[]).length,1);assert.doesNotMatch(calls,/input (tap|swipe|keyevent)/);
+ assert.equal(run('lock-release','one-tree').status,0);
+});

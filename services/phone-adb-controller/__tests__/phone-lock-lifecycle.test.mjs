@@ -262,18 +262,14 @@ test('巡检接入每分钟claimer且helper与控制器一起部署两处',()=>{
  assert.match(claimer,/lock-reap/);assert.match(claimer,/lock-status/);
  const deploy=readFileSync(new URL('deploy.sh',base),'utf8');assert.match(deploy,/DEVICE_CTL_FILES=\([\s\S]*phone-lock-lib\.sh[\s\S]*phone-lock-helper\.py[\s\S]*?\)/);
 });
-test('正式部署先核持久迁移，再使用持久锁根；启动器先于运行冻结拒绝 review',()=>{
+test('正式部署先核持久迁移，通用控制器使用持久锁根',()=>{
  const base=new URL('../',import.meta.url);
  const deploy=readFileSync(new URL('deploy.sh',base),'utf8');
- const runner=readFileSync(new URL('leadgen-run.sh',base),'utf8');
  const controller=readFileSync(new URL('douyin-phone-adb',base),'utf8');
  assert.ok(deploy.indexOf('PHONE_LOCK_MIGRATION_PREFLIGHT')>=0);
  assert.ok(deploy.indexOf('PHONE_LOCK_MIGRATION_PREFLIGHT')<deploy.indexOf('deploy_m4_payload "$host"'));
  assert.match(deploy,/input-runtime-release\.py install-maintenance[^\n]*phone-locks/);
  assert.match(deploy,/DEVICE_CTL_FILES=\([\s\S]*phone-lock-root\.py[\s\S]*?\)/);
- assert.ok(runner.includes('phone-lock-root.py" verify-root'));
- assert.ok(runner.indexOf('phone-lock-root.py" verify-root')<runner.indexOf('phone-lock-root.py" check-serial'));
- assert.ok(runner.indexOf('phone-lock-root.py" check-serial')<runner.indexOf('runtime-receipts.mjs" prepare'));
  assert.match(controller,/phone-lock-root\.py" verify-root/);
 });
 test('lock-reap 已明确属于另一手机的任务不阻止本机回收（短profile不误匹配priority P1）',t=>{
@@ -355,19 +351,13 @@ test('采收批次 TAG 与词级 TAG-wN 共享同一锁(拿/续/放)', t => {
   assert.equal(c.run('lock-release',run+'-w3').status,0);
   assert.ok(!existsSync(c.lock));
 });
-// 对标采收(benchmark_link_acquisition)与 Commander 发起的批次(cmdMMDDHHMM)同走 wf-run → batch2 → harvest-keyword,
-// 每个对标源/词都以 <批次TAG>-w<N> 拿锁;这里钉住 batch2 的后缀格式,改后缀必须同步改 normalize_run_id。
-test('对标/Commander 批次 cmdTAG 与 cmdTAG-wN 共享锁;batch2 词级锁标识格式就是 <TAG>-w<N>', t => {
+// 独立检验现有锁 owner 兼容规则，不依赖已退役的批次执行器。
+test('同批次 owner 的词级别名沿用现有锁', t => {
   const c=setup(t), run='cmd10082215';
   assert.equal(c.run('lock-acquire',run).status,0);
-  const w=c.run('lock-acquire',run+'-w2');
-  assert.equal(w.status,0,w.stderr);
+  const held=c.run('lock-acquire',run+'-w2');
+  assert.equal(held.status,0,held.stderr);
   assert.equal(c.run('lock-release',run+'-w2').status,0);
-  const b2=readFileSync(new URL('../batch2.sh', import.meta.url),'utf8');
-  assert.match(b2,/clear_lock_acquire "\$TAG-w\$n"/);
-  assert.match(b2,/harvest-keyword\.sh\}" "\$P" "\$ENC" "\$MAXV" "\$TAG-w\$n"/);
-  const wr=readFileSync(new URL('../wf-run.sh', import.meta.url),'utf8');
-  assert.match(wr,/\/bin\/zsh "\$BATCH2" "\$P" "\$WF" "\$TAG"/, '对标与关键词同走 batch2');
 });
 test('词级后缀不放宽短前缀: auto1008-w1 / 相邻批次不能认领别批的锁', t => {
   const c=setup(t);
@@ -652,14 +642,16 @@ test('unknown execution quarantine is exact-owner persistent across TTL and dead
  assert.match(c.run('lock-reap').stdout,/preserved.*review-required/);assert.equal(readFileSync(join(c.lock,'owner'),'utf8').trim(),'probe');assert.equal(c.actions(),'');
 });
 
-test('fresh independent lock is distinct from external quarantine even while its global host proof stays live',async t=>{
- const c=setup(t),run='live-protected-root',authority=await import('../standalone-skill-authority.mjs'),{digest}=await import('../runtime-definition.mjs');
- const id=n=>`${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`,home=realpathSync(c.dir),runDirectory=join(home,'run');mkdirSync(runDirectory,{mode:0o700});
- const p={protocol:'codex-exec-v1',task_id:id('1'),run_id:id('2'),task_run_id:id('3'),claimer:'fixture-direct-host',claimed_at:new Date().toISOString(),machine_id:'mmv',profile_sha256:'a'.repeat(64),scope_sha256:'b'.repeat(64),approved_keywords:['AI办公'],skill:{name:'douyin-leadgen-direct',version:'0.1.0',source_commit:'c'.repeat(40),path:'skill/SKILL.md',sha256:'d'.repeat(64)},company:{company_id:id('4'),tenant_id:id('5'),version:1,policy_id:'original'},run_binding:{run_binding_id:id('6'),workflow_id:id('7'),workflow_definition_version_id:id('8'),attempt_key:'a1',activities:{preflight:{reference_id:id('9'),activity_id:id('a'),activity_definition_version_id:id('b')}}}};
- const body={execution_mode:'agent',primary_host:'codex-exec-v1',standalone_skill:p,deployment:{source_commit:'e'.repeat(40)},run_identity:{tag:run},files:{}},frozen={...body,snapshot_sha256:digest(body)},paths=authority.standaloneHostProofPaths(frozen,{home});mkdirSync(paths.directory,{recursive:true,mode:0o700});writeFileSync(paths.proof_path,JSON.stringify(authority.createStandaloneHostProof({frozen,runDirectory})),{flag:'wx',mode:0o600});
- assert.equal(c.run('lock-acquire-new',run).status,0);assert.equal(existsSync(join(c.lock,'standalone_quarantined')),false);assert.equal(authority.standaloneLocalLockQuarantined(frozen,readdirSync(c.lock),readFileSync(join(c.lock,'standalone_review_required'),'utf8')),false);
- const quarantined=c.run('lock-quarantine',run);assert.equal(quarantined.status,0,quarantined.stderr);assert.equal(readFileSync(join(c.lock,'standalone_quarantined'),'utf8'),run+'\n');assert.equal(authority.readStandaloneHostProof({frozen,runDirectory,home}).process_identity.pid,process.pid);
- assert.equal(authority.standaloneLocalLockQuarantined(frozen,readdirSync(c.lock),readFileSync(join(c.lock,'standalone_review_required'),'utf8')),true);assert.equal(c.actions(),'');
+test('fresh independent lock is distinct from external quarantine',t=>{
+ const c=setup(t),run='live-protected-root';
+ assert.equal(c.run('lock-acquire-new',run).status,0);
+ assert.equal(existsSync(join(c.lock,'standalone_quarantined')),false);
+ assert.equal(readFileSync(join(c.lock,'standalone_review_required'),'utf8'),run+'\n');
+ const quarantined=c.run('lock-quarantine',run);
+ assert.equal(quarantined.status,0,quarantined.stderr);
+ assert.equal(readFileSync(join(c.lock,'standalone_quarantined'),'utf8'),run+'\n');
+ assert.notEqual(c.run('lock-release-exact','other-owner').status,0);
+ assert.equal(c.actions(),'');
 });
 test('wrong quarantine owner writes neither quarantine flag nor review marker',t=>{
  const c=setup(t);assert.equal(c.run('lock-acquire','exact-owner').status,0);assert.notEqual(c.run('lock-quarantine','other-owner').status,0);assert.equal(existsSync(join(c.lock,'standalone_quarantined')),false);assert.equal(existsSync(join(c.lock,'standalone_review_required')),false);assert.equal(c.actions(),'');

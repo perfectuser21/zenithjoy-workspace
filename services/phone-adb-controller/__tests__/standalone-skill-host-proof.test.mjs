@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtempSync,realpathSync,mkdirSync,writeFileSync,readFileSync,rmSync,chmodSync,symlinkSync,linkSync} from 'node:fs';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {processIdentity} from '../native-operation-receipt.mjs';
 import {spawnSync} from 'node:child_process';
 import * as authority from '../standalone-skill-authority.mjs';

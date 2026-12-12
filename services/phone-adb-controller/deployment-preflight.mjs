@@ -3,7 +3,7 @@ import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import {checkDeploymentCompanyReadiness} from './company-config-readiness.mjs';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 export const DEPLOY_REPO='perfectuser21/zenithjoy-workspace';
 export const DEPLOY_HOSTS=['xian-m4','mmv'];
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

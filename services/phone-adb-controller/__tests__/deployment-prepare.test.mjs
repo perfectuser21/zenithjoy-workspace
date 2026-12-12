@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {execFileSync,spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {prepareAndDeploy} from '../deployment-prepare.mjs';
-import {digest} from '../runtime-definition.mjs';
+import {digest} from '../canonical-json.mjs';
 import {fixtureSkill,fixtureSkillTasks} from './fixtures/full-skill-acceptance.mjs';
 import {normalizedDescriptions} from './fixtures/normalized-description-bindings.mjs';
 const repo='perfectuser21/zenithjoy-workspace';

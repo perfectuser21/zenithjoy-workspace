@@ -26,7 +26,7 @@ TESTS=(
   # The retired batch2 delivery/scoring retry replay has no active execution entry.
   "$D/wf-limits.test.mjs"
   "$D/pipeline-v4-integration.test.mjs"
-  "$D/outreach-tick-guard.test.mjs"
+  "$D/device-job-claimer.test.mjs"
   "$D/next-outreach-guard-lib.test.mjs"
   "$D/phone-lock-lifecycle.test.mjs"
   "$D/phone-recovery.test.mjs"

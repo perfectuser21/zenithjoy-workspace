@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {dirname,join} from 'node:path';
 import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {digest} from './runtime-definition.mjs';
+import {digest} from './canonical-json.mjs';
 import {observeDeployment} from './deployment-release.mjs';
 import {brainRequest} from './deployment-preflight.mjs';
 import {localManifestView,verifyDeploymentPlan} from './deployment-targets.mjs';
