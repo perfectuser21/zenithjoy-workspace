@@ -9447,7 +9447,7 @@ tests:
   - {"id":"inventory-a2a5f34fe0545f07","path":"services/phone-adb-controller/__tests__/collection-scope-input.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用实现已删除，未声明新路径等价。"}
   - {"id":"inventory-487c361c60a35527","path":"services/phone-adb-controller/__tests__/commander-codex-agent.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-00d89988f418d83a","path":"services/phone-adb-controller/__tests__/commander-handoff.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-30e273142c56dd43","path":"services/phone-adb-controller/__tests__/commander-model-openrouter.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-30e273142c56dd43","path":"services/phone-adb-controller/__tests__/commander-model-openrouter.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用实现已删除，未声明新路径等价。"}
   - {"id":"inventory-b91c402dd22b51f8","path":"services/phone-adb-controller/__tests__/commander-model-receipt.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101 模型回执已删除；新流程模型事实需独立验收。"}
   - {"id":"inventory-aef4ea1d46094215","path":"services/phone-adb-controller/__tests__/commander-positioning.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-89437652fbf21439","path":"services/phone-adb-controller/__tests__/commander-projection-sync.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -11672,7 +11672,8 @@ tests:
     path: services/phone-adb-controller/__tests__/phone-operation-admission.test.mjs
     type: unit
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧业务专用实现已删除，未声明新路径等价。"
     product: AI员工
     note: "原scope品牌、USB5037身份/准入/真实producer关闭及云epoch兼容"
 
@@ -11968,7 +11969,8 @@ tests:
     path: services/phone-adb-controller/__tests__/phone-scope-admission.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧业务专用实现已删除，未声明新路径等价。"
     product: AI员工
     note: "官方USB必需真实同scope品牌；原Code与云epoch兼容"
 
