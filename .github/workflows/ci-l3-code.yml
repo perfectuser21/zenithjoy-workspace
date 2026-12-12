@@ -551,7 +551,6 @@ jobs:
               services/phone-adb-controller/__tests__/native-operation-ipc.test.mjs
               services/phone-adb-controller/__tests__/native-operation-identity.test.mjs
               services/phone-adb-controller/__tests__/native-operation-races.test.mjs
-              services/phone-adb-controller/__tests__/native-media-witness.test.mjs
               services/phone-adb-controller/__tests__/discovery-phase-budget.test.mjs
               services/phone-adb-controller/__tests__/discovery-cleanup-scope.test.mjs
               services/phone-adb-controller/__tests__/uiautomator-dump-crash.test.mjs

@@ -13156,7 +13156,7 @@ tests:
     ci: L3
     status: active
     product: line02
-    execution: "ci-l3-code.yml / collection-phone-darwin-test shard 1"
+    execution: "ci-l3-code.yml / collection-phone-darwin-test shard 1 via native-operation-identity.test.mjs"
 
   - id: native-asr
     path: services/phone-adb-controller/__tests__/native-asr.test.mjs

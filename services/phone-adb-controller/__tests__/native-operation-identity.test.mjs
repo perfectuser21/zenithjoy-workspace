@@ -51,3 +51,6 @@ test('并发观察耗时超过 5 秒时合成目标仍须存活，不能由夹�
   assert.equal(child.exitCode,null,'合成目标应覆盖最慢的身份观察；否则拒TERM断言可被自然退出伪造');
  }finally{child.kill('SIGKILL');await closed;rmSync(dir,{recursive:true,force:true});}
 });
+
+// 现场录制的写入者身份同样需要真实 Darwin 内核。
+if(process.platform==="darwin") await import("./native-media-witness.test.mjs");
