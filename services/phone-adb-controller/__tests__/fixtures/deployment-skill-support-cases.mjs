@@ -39,7 +39,7 @@ export function registerSkillSupportTests(centralPlanFixture) {
   const root=mkdtempSync(join(tmpdir(),'fixed-skill-support-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
   const cache=join(root,'.skills-source');mkdirSync(join(cache,'distribution'),{recursive:true});
   const repo='perfectuser21/zenithjoy-workspace',central='perfectuser21/zenithjoy-skills',path='skills/example/references/schema.json';
-  const row={path,source:'business-skills/zenithjoy/'+path,sha256:digest(Buffer.from('example')),mode:'100644'};
+  const row={path,source:'foundation-managed-resources/SKILL.md',sha256:digest(Buffer.from('example')),mode:'100644'};
   const catalog=join(cache,'distribution/catalog.json');
   writeFileSync(catalog,JSON.stringify({version:1,profiles:{zenithjoy:{origin:repo,files:[row]}}}));
   const pin=commit(cache,'catalog');writeFileSync(join(root,'.gitignore'),'.skills-source/\n');
@@ -53,5 +53,26 @@ export function registerSkillSupportTests(centralPlanFixture) {
     {resolved_source:{...binding.resolved_source,path:'other/file'}}]){
    assert.throws(()=>verify({...binding,...patch}));
   }
+ });
+}
+
+export function registerAliasedSkillSupportTests(centralPlanFixture) {
+ test('固定清单核验支持共享说明的中央真源，拒绝未验证映射',()=>{
+  const {binding:parent,report,snapshot}=centralPlanFixture();
+  const support=structuredClone(parent);
+  support.path='services/phone-adb-controller/skills/douyin-leadgen-102/references/foundation-managed-resources.md';
+  support.resolved_source.path='foundation-managed-resources/SKILL.md';
+  support.purpose='foundation_host';
+  support.content_sha256=digest(Buffer.from('shared'));support.digest='sha256:'+support.content_sha256;
+  delete support.name;delete support.version;
+  support.raw=Object.fromEntries(['kind','path','repo','revision','purpose','digest','resolved_source'].map(k=>[k,structuredClone(support[k])]));
+  snapshot.definitions.activities[0].payload.implementation_bindings.push(support);
+  const row={...report.implementation_source_set[0],path:support.path,digest:support.digest,resolved_source:structuredClone(support.resolved_source)};
+  report.implementation_source_set.push(row);report.implementation_source_set.sort((a,b)=>digest(a).localeCompare(digest(b)));
+  const seen=[];
+  assert.doesNotThrow(()=>deploymentAssertionPlan(report,snapshot,{verifySupport:b=>{seen.push(b.path);assert.equal(b.resolved_source.path,'foundation-managed-resources/SKILL.md');}}));
+  assert.deepEqual(seen,[support.path]);
+  assert.throws(()=>deploymentAssertionPlan(report,snapshot),/中央Skill派生来源无效|固定中央Skill/);
+  assert.throws(()=>deploymentAssertionPlan(report,snapshot,{verifySupport:()=>{throw Error('catalog mismatch');}}),/catalog mismatch/);
  });
 }

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {execFileSync,spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {digest} from '../runtime-definition.mjs';
-import {registerSkillSupportTests} from './fixtures/deployment-skill-support-cases.mjs';
+import {registerSkillSupportTests,registerAliasedSkillSupportTests} from './fixtures/deployment-skill-support-cases.mjs';
 import {normalizedDescriptions} from './fixtures/normalized-description-bindings.mjs';
 const moduleUrl=new URL('../deployment-preflight.mjs',import.meta.url);
 async function implementation(){assert.ok(existsSync(moduleUrl),'部署必须具备真实release预检');return import(moduleUrl);}
@@ -526,3 +526,4 @@ test('候选 release 的回执恢复与原请求共用期限', async t => {
 });
 
 registerSkillSupportTests(centralPlanFixture);
+registerAliasedSkillSupportTests(centralPlanFixture);
