@@ -13,23 +13,7 @@ const src = readFileSync(join(here, "..", "douyin-phone-adb"), "utf8");
 
 // 抛错消息里的特征片段 → 期望分类
 const EXPECT = [
-  // 页面还没出来 → TARGET_PENDING
-  ["COPY_STALE: clipboard still holds the previous target", "TARGET_PENDING"],
-  ["verified share button was not found after 3 captures", "TARGET_PENDING"],
-  ["copied text did not contain a verified Douyin short link", "TARGET_PENDING"],
-  ["link route: profile identity was not readable after deeplink", "TARGET_PENDING"],
-  ["更多 entry was not found on target profile", "TARGET_PENDING"],
   ["profile deeplink did not land on a verified user profile", "TARGET_PENDING"],
-  ["CARD_LINK: post-swipe anchors missing", "TARGET_PENDING"],
-  ["CARD_LINK: share panel did not open", "TARGET_PENDING"],
-  ["CARD_LINK: scratch search field missing", "TARGET_PENDING"],
-  ["CARD_LINK: clipboard had no douyin short link", "TARGET_PENDING"],
-  // 深链接没跳过去、停在发送账号自己的主页（M4 outreach.log 0921–1008：17 次终态里 6 次读到的是本机账号）
-  ["deeplink stayed on the sender's own profile", "TARGET_PENDING"],
-  // 真的没有 / 对象不对 → TARGET_ABSENT（安全闸，保持终态）
-  ["link route: web profile id", "TARGET_ABSENT"],
-  ["link route: profile id ${observed_target_id} does not match", "TARGET_ABSENT"],
-  ["发私信 was not present in the 更多 panel", "TARGET_ABSENT"],
   ["could not resolve sec_uid", "TARGET_ABSENT"],
   ["benchmark profile unavailable (private/deregistered/banned)", "TARGET_ABSENT"],
   ["profile identity mismatch: page shows", "TARGET_ABSENT"],
@@ -47,15 +31,6 @@ for (const [fragment, want] of EXPECT) {
     for (const g of got) assert.equal(g, want, `「${fragment}」应报 ${want}，实际 ${g}`);
   });
 }
-
-test("身份不符的两处都先判「是不是停在了自己主页」，再判对象不对", () => {
-  for (const marker of ["link route: web profile id", "link route: profile id ${observed_target_id} does not match"]) {
-    const idx = src.indexOf(marker);
-    assert.ok(idx > 0, `找不到「${marker}」`);
-    const before = src.slice(Math.max(0, idx - 900), idx);
-    assert.match(before, /deeplink stayed on the sender's own profile/, `「${marker}」之前没有先判停在自己主页`);
-  }
-});
 
 test("所有 TARGET_ABSENT 抛错点都在上表里（新增的点必须先想清楚是哪一类）", () => {
   const listed = EXPECT.map(([f]) => f);

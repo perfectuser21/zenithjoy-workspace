@@ -11623,7 +11623,8 @@ tests:
     path: services/phone-adb-controller/__tests__/official-child-host.test.mjs
     type: unit
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 official-child-host 已删除；授权撤销、未知 ACK 与防重复执行在新链未认定等价覆盖。"
     product: AI员工
     note: "公共同进程Skill宿主来源/撤销/双停保守行为；离线模型CLI夹具，不冒真机成功"
 
