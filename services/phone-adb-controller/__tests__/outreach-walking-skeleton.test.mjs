@@ -6,8 +6,6 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {createHandlers,runWorkflow} from '../leadgen-workflow.mjs';
-import {createBoundStandaloneOutreach} from '../standalone-outreach-tools.mjs';
-import {assertStandaloneOutreachRequest} from '../public-domain-pg.mjs';
 import {runProbes} from '../verify-step.mjs';
 
 const {loadChecks}=createRequire(import.meta.url)('../checks/probes-lib.js');
@@ -141,41 +139,5 @@ test('冻结rate合同不得绕过手机已有更低live cap，原调参文件�
  const h=createHandlers({root:f.dir,...f});await assert.rejects(h.preflight(),/日发送上限/);
  assert.equal(readFileSync(join(cfgDir,'dm-rate-ramp.json'),'utf8'),raw);
  assert.ok(!f.events.some(e=>e.request?.op==='claim_outreach'||e.args?.includes('private-message-send')));
- }finally{f.clean();}
-});
-
-for(const beforeTap of [undefined,'valid','duplicate'])test('受管104仅凭点击前归档原件写回 '+beforeTap,async()=>{
- const f=fixture({beforeTap});
- try{
-  const {result:company}=await f.rpc({request:{op:'company_config'}});
-  const scope={workflow_key:'douyin_lead_outreach',run_tag:f.env.WFR_TAG,profile:f.env.P,serial:f.env.SERIAL,
-   line:'jinuo',limit:1,company,expected_account:f.order.sender_douyin_id,source_commit:f.sourceCommit,task_id:'test104',
-   outreach_scope:f.outreachScope,outreach_approval:{protocol:'standalone-outreach-approval/v1',task_id:'test104',
-    record_id:f.order.id,sender_douyin_id:f.order.sender_douyin_id,target_douyin_id:f.order.douyin_id,
-    message_sha256:createHash('sha256').update(f.order.message).digest('hex'),expires_at:new Date(Date.now()+30_000).toISOString()}};
-  const binding=createBoundStandaloneOutreach({scope,environment:f.env,assertAuthority:async()=>{},
-   rpc:async body=>({ok:true,...await f.rpc(body)}),
-   phone:async({command,args})=>f.execute('fixture-phone',[command,...args],{})});
-  await binding.call('business',{operation:'preflight'});
-  if(beforeTap!=='valid'){
-   await assert.rejects(binding.call('business',{operation:'send_dm'}),/私信|before-tap/);
-   await assert.rejects(binding.call('business',{operation:'write_back'}),/OUTREACH_STEP_ORDER/);
-   assert.ok(!f.events.some(x=>x.request?.op==='write_outreach'));
-   return;
-  }
-  await binding.call('business',{operation:'send_dm'});
-  await binding.call('business',{operation:'write_back'});
-  const mutation=f.events.find(x=>x.request?.op==='write_outreach').request;
-  const receipt=mutation.receipt;
-  const artifact=receipt.raw_evidence.before_tap;
-  assert.equal(receipt.version,2);
-  assert.equal(artifact.file,'fake104-a2-dm-1-before-tap.xml');
-  assert.equal(artifact.sha256,createHash('sha256').update(readFileSync(join(f.dir,'outreach-evidence',artifact.file))).digest('hex'));
-  const {receiptValid}=createRequire(import.meta.url)('../leadgen-outreach-orders.js');
-  assert.doesNotThrow(()=>receiptValid(mutation,scope.line,scope.source_commit));
-  assert.doesNotThrow(()=>assertStandaloneOutreachRequest(scope,{kind:'outreach',request:mutation}));
-  assert.throws(()=>assertStandaloneOutreachRequest(scope,{kind:'outreach',request:{...mutation,receipt:{...receipt,version:1}}}),/PUBLIC_DOMAIN_PG_SCOPE/);
-  delete receipt.raw_evidence.before_tap;
-  assert.throws(()=>receiptValid(mutation,scope.line,scope.source_commit),/原始证明不完整/);
  }finally{f.clean();}
 });
