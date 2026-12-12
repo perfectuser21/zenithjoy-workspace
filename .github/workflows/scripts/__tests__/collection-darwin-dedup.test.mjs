@@ -15,7 +15,7 @@ const preflightFiles=readdirSync(new URL('../../../../services/phone-adb-control
 const isPreflight=c=>c[0]==='node'&&c[1]==='--test'&&c.slice(3).some(p=>p.includes('/preflight-'));
 const py=['collection-review-maintenance.test.py','collection-review-gap.test.py','collection-review-maintenance-claim.test.py']
   .map(n=>'services/phone-adb-controller/__tests__/'+n);
-const suites=['collection-phone-proof','collection-cleanup-only','collection-evidence-layout','collection-leaf-returned','collection-panel-readback','collection-leaf-scope','collection-returned-authority','proxy-version-deadline','adb-host-terminal','native-operation-ipc','native-operation-identity','native-operation-races','discovery-phase-budget','discovery-cleanup-scope','uiautomator-dump-crash']
+const suites=['collection-phone-proof','collection-cleanup-only','collection-evidence-layout','collection-leaf-returned','collection-panel-readback','collection-leaf-scope','collection-returned-authority','proxy-version-deadline','adb-host-terminal','native-operation-ipc','native-operation-identity','native-operation-races','native-media-witness','discovery-phase-budget','discovery-cleanup-scope','uiautomator-dump-crash']
   .map(n=>'services/phone-adb-controller/__tests__/'+n+'.test.mjs');
 
 function validate(w=workflow){
