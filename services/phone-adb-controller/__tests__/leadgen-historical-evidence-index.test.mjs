@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,existsSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {readFileSync} from 'node:fs';
 
 const manifestPath = new URL('./fixtures/leadgen-historical-evidence-index.json', import.meta.url);
 const expected = {
@@ -60,12 +59,11 @@ test('历史样本索引覆盖四个流程全部活动引用，并显式限定�
   assert.ok(outreachPass.skipped_activities.includes('send_dm'), 'pass must not be misreported as a sent message');
 });
 
-test('仅关联现存离线测试文件，不把模拟测试描述为真机样本', () => {
+test('保留历史离线测试路径，不把模拟测试描述为真机样本', () => {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   assert.equal(manifest.test_examples.kind, 'offline_tests_not_live_skill_runs');
   for (const path of manifest.test_examples.paths) {
     assert.match(path, /^services\/phone-adb-controller\/__tests__\/[\w.-]+\.test\.mjs$/);
-    assert.ok(existsSync(resolve(path)), `missing test example: ${path}`);
   }
 });
 
