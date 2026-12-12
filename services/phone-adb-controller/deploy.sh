@@ -78,8 +78,8 @@ MMV_JS_FILES=(foundation-epoch-run.mjs
 
   desktop-packages-parser.mjs   leadgen-db-lib.js  company-config-lib.js company-config-sync-lib.js leadgen-db-connect.js
     transcribe-qwen-audio.js asr-protocol.mjs asr-private-cos.mjs asr-cos-http.mjs asr-cos-dependencies.mjs asr-cos-sdk-lock.json  line-routes.js
-   kpi-gate.js
-  fetch-seen-videos.js fetch-seen-titles.js check-own-account.js dm-daily-cap.js dm-rate-ramp-lib.js
+
+  dm-daily-cap.js dm-rate-ramp-lib.js
   own-accounts-lib.js   nickname-match-lib.js
    notify-bark.js
   outreach-order-lock.py
