@@ -12716,7 +12716,7 @@ tests:
     status: active
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
-    note: "新101总预算含收尾、显式任务优先、新身份和旧manifest不变；仅离线候选"
+    note: "直接验证仍在用的通用预算默认值、显式覆盖和非法输入拒绝；旧101离线manifest生成器已退役"
 
   - id: activity-host-pg
     path: services/phone-adb-controller/__tests__/activity-host-pg.test.mjs
