@@ -1,24 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cpSync,mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
+import {mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join,relative} from 'node:path';
+import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {selectPreflightNativeSource} from '../native-phone-command-source.mjs';
+import {copyPreflightInventory,addSyntheticReview} from './helpers/preflight-inventory.mjs';
 
 test('account preflight selects a bounded native source even when the frozen runtime exceeds the protocol cap',t=>{
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'preflight-inventory-'))),root=join(directory,'runtime');
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
- const fixture=readFileSync(new URL('./fixtures/public-code-preflight-native.mjs',import.meta.url),'utf8');
- const copy=fixture.match(/ const sourceRoot=new URL\('\.\.\/\.\.\/',import.meta.url\),[\s\S]*?\n cpSync\([^\n]+\);/)[0];
- // Execute the actual fixture copy/filter, then its actual synthetic ROM review
- // addition. No phone, runtime import, provider or network is involved.
- const executable=copy.replace("new URL('../../',import.meta.url)",'sourceUrl');
- new Function('cpSync','relative','sourceUrl','root',executable)(cpSync,relative,new URL('../',import.meta.url),root);
- const review=fixture.match(/ const reviewPath='[^']+';writeFileSync\([^\n]+\);/)[0];
- new Function('writeFileSync','join','root',review)(writeFileSync,join,root);
+ copyPreflightInventory(new URL('../',import.meta.url),root);
+ addSyntheticReview(root);
  const files=[];function walk(base,prefix=''){for(const e of readdirSync(base,{withFileTypes:true})){const path=prefix+e.name;e.isDirectory()?walk(join(base,e.name),path+'/'):files.push(path);}}walk(root);
  assert.ok(files.includes('config/native-phone-reviews/fixture-public-code.md'));
  for(const name of ['comment-compose-rows.py','leadgen-score-context.js'])assert.equal(files.includes(name),false,'retired workflow executors must not enter the preflight inventory');
@@ -49,8 +44,7 @@ test('account preflight selects a bounded native source even when the frozen run
 test('actual fixture excludes only the generated commander mutex while retaining neighbouring source and locks',t=>{
  const directory=mkdtempSync(join(tmpdir(),'preflight-mutex-')),root=join(directory,'runtime'),source=join(directory,'source');t.after(()=>rmSync(directory,{recursive:true,force:true}));mkdirSync(join(source,'commander'),{recursive:true});
  for(const name of ['.admission.lock','.other.lock','wf-v2-io.py'])writeFileSync(join(source,'commander',name),'fixture');
- const fixture=readFileSync(new URL('./fixtures/public-code-preflight-native.mjs',import.meta.url),'utf8'),copy=fixture.match(/ const sourceRoot=new URL\('\.\.\/\.\.\/',import.meta.url\),[\s\S]*?\n cpSync\([^\n]+\);/)[0],executable=copy.replace("new URL('../../',import.meta.url)",'sourceUrl');
- new Function('cpSync','relative','sourceUrl','root',executable)(cpSync,relative,pathToFileURL(source+'/'),root);
+ copyPreflightInventory(pathToFileURL(source+'/'),root);
  assert.equal(existsSync(join(root,'commander/.admission.lock')),false);for(const name of ['.other.lock','wf-v2-io.py'])assert.equal(readFileSync(join(root,'commander',name),'utf8'),'fixture');
 });
 
