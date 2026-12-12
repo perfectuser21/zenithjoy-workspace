@@ -3,7 +3,7 @@
 //
 // 用法（workflow-result.sh stage 钩子在 POST Brain 前调用）：
 //   node verify-step.mjs --stage delivery --run-tag auto0926 --line-key jinoshengyuan-work [--word W]
-//        [--checks checks/social-keyword-leadgen.yaml] [--metrics-json f] [--timeout-ms 60000] [--deps <mjs url>]
+//        --checks <检查文件> [--metrics-json f] [--timeout-ms 60000] [--deps <mjs url>]
 // stdout 恰好一行 JSON：{"stage","probes":[{key, observed, probed_at, pass, failure_class, on_fail} | {key, probed_at, error, pass:null, ...}],
 //   "gate":{verdict, action, failed, unknown, alert}}；永远 exit 0。
 // 6b133a81 运行时拦截：读回同时按 expect 判 pass（evaluateExpect），汇总 gate（summarizeGate）——
@@ -11,7 +11,7 @@
 //   alert = 有 failure_class 为 needs_human/fatal 的探针不过。读不回（error）→ pass=null → unknown/fail_stage（不许假绿、不停跑）。
 //   --metrics '<json>'：stage 工件 metrics 直接随命令传（工件在执行机上，mmv 读不到文件），供 metric 探针与 expect.ref。
 //
-// 约定（checks/social-keyword-leadgen.yaml 头注释）：
+// 通用探针约定：
 //   sql  → leadgen-db-connect.js getPool()；占位符 '$RUN_TAG'/'$LINE_KEY'/'$WORD' 一律替换成 $1/$2 参数化，禁止拼接；
 //          单行单列 → 该值（数值化）；多行 → 逐行首列数组（not_null_all 用）。
 //   http → 飞书 Bitable：凭据 env FEISHU_APP_ID/FEISHU_APP_SECRET 优先，否则 CLAWDBOT_JSON（默认 ~/.openclaw/clawdbot.json）
@@ -237,6 +237,10 @@ function parseArgs(argv) {
   return a;
 }
 
+function unknownChecks(stage) {
+  return {stage, probes: [], gate: {verdict: "unknown", action: "fail_stage", failed: [], unknown: ["checks"], alert: false}};
+}
+
 function emit(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`, () => process.exit(0));
 }
@@ -247,10 +251,11 @@ async function main() {
   const warn = (m) => process.stderr.write(`verify-step: ${m}\n`);
   try {
     if (!stage) { warn("缺 --stage"); return emit({ stage, probes: [], gate: summarizeGate([]) }); }
-    const yamlPath = a.checks || join(HERE, "checks", "social-keyword-leadgen.yaml");
+    if (!a.checks) { warn("缺 --checks"); return emit(unknownChecks(stage)); }
+    const yamlPath = a.checks;
     const { loadChecks } = require(join(HERE, "checks", "probes-lib.js"));
     const { doc, errors } = loadChecks(yamlPath, join(HERE, "checks", "schema.json"));
-    if (errors.length) { warn(`探针文件校验失败 ${yamlPath}: ${errors.join("; ")}`); return emit({ stage, probes: [] }); }
+    if (errors.length) { warn(`探针文件校验失败 ${yamlPath}: ${errors.join("; ")}`); return emit(unknownChecks(stage)); }
     const deps = a.deps ? (await import(a.deps)).default : {};
     const params = { runTag: a["run-tag"] || "", lineKey: resolveLineKey(a["line-key"]), word: a.word || "" };
     if (a.metrics) params.metrics = JSON.parse(a.metrics);
@@ -271,7 +276,7 @@ async function main() {
     emit(out);
   } catch (e) {
     warn(String((e && e.stack) || e));
-    emit({ stage, probes: [] });
+    emit(unknownChecks(stage));
   }
 }
 

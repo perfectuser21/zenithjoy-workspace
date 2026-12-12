@@ -119,7 +119,7 @@ MMV_PROBE_FILES=(
   config/native-phone-command-sources.json config/native-phone-pillow-mmv.json config/native-phone-pillow-xian-m4.json config/native-phone-reviews/xiaolongxia-sdk35-xian-m4.md config/native-phone-reviews/jinoshengyuan-work-sdk36-xian-m4.json config/native-phone-reviews/yueshengyun-work-sdk34-xian-m4.json config/native-phone-reviews/cloud-phone-test-sdk31.md
   official-gateway-runtime.json vendor/official-gateway-sdk.json vendor/official-gateway-client.LICENSE.txt
   config/collection-phone-hosts.json config/own-accounts.json config/leadgen-outreach-rate-ramp.json
-  verify-step.mjs checks/probes-lib.js checks/schema.json checks/social-keyword-leadgen.yaml checks/social-benchmark-leadgen.yaml
+  verify-step.mjs checks/probes-lib.js checks/schema.json checks/social-benchmark-leadgen.yaml
   step-judge.mjs step-dod.json step-dod-stats.mjs
 
 

@@ -53,8 +53,8 @@ test('离线、重复行、未知协议、外host及超时均拒绝',async t=>{
  const good=await server(t,'431\tdevice\n');assert.notEqual((await route([good.port,hanging.port])).status,0,'另一既有server未核实不能假定唯一');
  assert.notEqual((await route([good.port,bad.port])).status,0,'另一既有server未知协议不能静默跳过');
 });
-test('六份旧controller夹具使用child专用Python环境，不依赖Mac默认路径且保留override',()=>{
- const suites=['account-current-nickname','back-to-results','benchmark-profile-discovery','foreground-anr-history','return-safe-desktop','screenshot-jpeg-sidecar'];
+test('现存controller夹具使用child专用Python环境，不依赖Mac默认路径且保留override',()=>{
+ const suites=['account-current-nickname','benchmark-profile-discovery','foreground-anr-history','return-safe-desktop','screenshot-jpeg-sidecar'];
  for(const name of suites){
   const source=readFileSync(new URL('./'+name+'.test.mjs',import.meta.url),'utf8');
   assert.match(source,/\.\.\.fixturePythonEnv\(\)/,name+' must select Python explicitly in child env');

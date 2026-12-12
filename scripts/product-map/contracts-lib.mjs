@@ -52,7 +52,10 @@ export function loadContractsFromDisk(repoRoot = REPO_ROOT) {
   const checks = {};
   const ledgerStages = {};
   for (const doc of Object.values(contracts)) {
-    if (doc?.checks && !checks[doc.checks]) checks[doc.checks] = readYaml(join(repoRoot, doc.checks));
+    if (doc?.checks && !checks[doc.checks]) {
+      const path = join(repoRoot, doc.checks);
+      if (doc.lifecycle !== 'retired' || existsSync(path)) checks[doc.checks] = readYaml(path);
+    }
     if (doc?.ledger && !ledgerStages[doc.ledger]) {
       const path = join(repoRoot, doc.ledger);
       // 已退役工作流保留合同历史，但不再依赖被移除的旧账本执行代码。
@@ -98,11 +101,11 @@ function validateObjectTypes(ctx, errors) {
   }
 }
 
-function validateActivity(ctx, capId, a, probesByKey, checksPath, errors) {
+function validateActivity(ctx, capId, a, probesByKey, checksPath, errors, retiredChecksMissing = false) {
   const at = `${capId}.${a.key}`;
   for (const io of [...a.inputs, ...a.outputs]) checkFields(ctx, at, io.type, io.fields, errors);
   for (const pc of a.postconditions) {
-    if (!pc.probe && !checksPath) continue;
+    if (retiredChecksMissing || !pc.probe && !checksPath) continue;
     const p = probesByKey.get(pc.probe);
     if (!p) { errors.push(`${at}: 后置条件探针 ${pc.probe} 不存在于 ${checksPath}`); continue; }
     if (p.stage !== a.key) errors.push(`${at}: 后置条件探针 ${pc.probe} stage=${p.stage} 与活动 ${a.key} 不符`);
@@ -205,12 +208,12 @@ export function validateContracts(ctx) {
     if (!ctx.productMapIds.has(doc.capability)) errors.push(`${capId}: 能力不在 product-map.yaml golden_paths`);
     validateCommanderSkill(ctx, capId, doc, errors);
     const checksDoc = ctx.checks[doc.checks];
-    if (doc.checks && !checksDoc) { errors.push(`${capId}: 探针文件 ${doc.checks} 未加载`); continue; }
+    if (doc.checks && !checksDoc && doc.lifecycle !== 'retired') { errors.push(`${capId}: 探针文件 ${doc.checks} 未加载`); continue; }
     const probesByKey = new Map((checksDoc?.probes || []).map((p) => [p.key, p]));
 
     const own = doc.activities.filter((a) => !a.ref);
     for (const a of own) {
-      validateActivity(ctx, capId, a, probesByKey, doc.checks, errors);
+      validateActivity(ctx, capId, a, probesByKey, doc.checks, errors, doc.lifecycle === 'retired' && !checksDoc);
       const report = a.delivery?.report;
       if (report) {
         const expected = ['outputs', 'postconditions', 'side_effects'].flatMap(field =>

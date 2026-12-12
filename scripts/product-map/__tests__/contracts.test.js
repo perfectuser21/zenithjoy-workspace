@@ -153,21 +153,22 @@ test('输入类型断链（采集要 Comment 以外的前序未交出类型）�
 
 test('后置条件引用不存在的探针 → 报错', () => {
   const ctx = fresh();
-  act(ctx, 'keyword_acquisition', 'preflight').postconditions.push({ probe: 'no_such_probe', asserts: '不存在的探针' });
+  act(ctx, 'benchmark_link_acquisition', 'discovery').postconditions.push({ probe: 'no_such_probe', asserts: '不存在的探针' });
   expectError(ctx, /no_such_probe/);
 });
 
 test('后置条件探针 stage 与活动不符 → 报错', () => {
   const ctx = fresh();
-  act(ctx, 'keyword_acquisition', 'preflight').postconditions.push({ probe: 'videos_readback', asserts: '挂错阶段的探针' });
-  expectError(ctx, /videos_readback.*stage/);
+  const probe = Object.values(ctx.checks).flatMap(d=>d.probes).find(p=>p.key==='bench_candidates_persisted');
+  probe.stage='preflight';
+  expectError(ctx, /bench_candidates_persisted.*stage/);
 });
 
 test('探针被降成 warn → 报错（每步拦截）', () => {
   const ctx = fresh();
-  const probe = Object.values(ctx.checks).flatMap((d) => d.probes).find((p) => p.key === 'pool_advanced');
+  const probe = Object.values(ctx.checks).flatMap((d) => d.probes).find((p) => p.key === 'bench_candidates_persisted');
   probe.severity = 'warn';
-  expectError(ctx, /pool_advanced.*error/);
+  expectError(ctx, /bench_candidates_persisted.*error/);
 });
 
 test('步骤缺确定性判定 → schema 拒', () => {
@@ -236,7 +237,7 @@ test('先判后采（8bb3af55）：候选落库/标记已采两步已实现，�
 test('每条后置条件探针的 failure_class 必须是所属活动 failure 里声明过（非空）的分类', () => {
   const ctx = fresh();
   const probes = Object.values(ctx.checks).flatMap((d) => d.probes);
-  for (const a of ctx.contracts.keyword_acquisition.activities) {
+  for (const a of ctx.contracts.benchmark_link_acquisition.activities.filter(a=>!a.ref)) {
     for (const pc of a.postconditions) {
       const p = probes.find((x) => x.key === pc.probe);
       const cls = p.failure_class;
@@ -248,9 +249,9 @@ test('每条后置条件探针的 failure_class 必须是所属活动 failure �
 
 test('探针 failure_class 落在活动未声明的分类 → 报错（proven-to-fire）', () => {
   const ctx = fresh();
-  const probe = Object.values(ctx.checks).flatMap((d) => d.probes).find((p) => p.key === 'pool_advanced');
-  probe.failure_class = 'fatal';   // scoring.failure.fatal = []
-  expectError(ctx, /pool_advanced.*fatal/);
+  const probe = Object.values(ctx.checks).flatMap((d) => d.probes).find((p) => p.key === 'bench_candidates_persisted');
+  probe.failure_class = 'fatal';   // discovery.failure.fatal = []
+  expectError(ctx, /bench_candidates_persisted.*fatal/);
 });
 
 test('契约 known_gaps 不再挂 6b133a81（运行时读回+拦截已全部落地）', () => {
@@ -367,4 +368,11 @@ test('retired 合同的历史账本实现已移除时仍可读取合同',()=>{
  const ctx=loadContractsFromDisk();
  assert.equal(ctx.contracts.keyword_acquisition.lifecycle,'retired');
  assert.equal(ctx.contracts.keyword_acquisition.ledger,'services/phone-adb-controller/workflow-result.sh');
+});
+
+test('已退役合同允许历史检查文件物理移除，在用合同仍不得缺检查文件',()=>{
+ const ctx=fresh(),doc=ctx.contracts.keyword_acquisition;
+ assert.equal(doc.lifecycle,'retired');delete ctx.checks[doc.checks];
+ assert.ok(!validateContracts(ctx).some(error=>error.includes('keyword_acquisition')&&error.includes('探针文件')));
+ doc.lifecycle='active';assert.ok(validateContracts(ctx).some(error=>error.includes('keyword_acquisition')&&error.includes('探针文件')));
 });
