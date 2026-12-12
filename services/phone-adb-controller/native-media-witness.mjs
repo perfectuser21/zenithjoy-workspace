@@ -230,9 +230,10 @@ def observe():
             break
     need(growth>=(2 if cfg['seconds']>=3 else 1) and samples>=2,'GROWTH')
     # 仅计原件打开至关闭，排除准备阶段和连接清理。为首次发现及录制启动留有限误差。
-    observed=(stopped or time.monotonic())-opened
-    need(observed>=cfg['seconds']-min(3,cfg['seconds']*.2),'DURATION')
     final=checked_file(fd)
+    # 观察进程被调度挂起或写入者空等，均不能把末次写入以后的时间算进录制。
+    observed=min((stopped or time.monotonic())-opened,final.st_mtime_ns/1e9-first.st_birthtime)
+    need(observed>=cfg['seconds']-min(3,cfg['seconds']*.2),'DURATION')
     need(final.st_size>=size and (closed is None or stamp(final)==closed),'FILE_AFTER_CLOSE')
     need(not holders(),'WRITER_REMAINING')
     need(binary()==original,'BINARY')

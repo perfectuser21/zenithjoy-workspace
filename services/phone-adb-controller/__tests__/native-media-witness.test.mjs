@@ -27,6 +27,7 @@ before(()=>{
         if(!i || !getenv("STATIC")) write(f, "abcdef", 6);
         usleep(50000);
       }
+      if(getenv("IDLE")) sleep(4);
       if(getenv("SHIFT")) usleep(210000);
       close(f);
       if(getenv("TAIL")) {
@@ -193,8 +194,15 @@ test('采样间短暂恢复写权限、写入并改回只读仍被拒绝',mac,as
   await rejected;
 });
 
+test('仅持有写句柄不计入有效录制时间',mac,async t=>{
+  const opts={...setup(),seconds:5,deadline:Date.now()+15000};
+  const pending=witnessRecording(opts);
+  writer(t,opts,{env:{IDLE:'1'}});
+  await assert.rejects(pending,/DURATION/);
+});
+
 test('实际观察时间不足，等待与关文件清理不能补齐',mac,async t=>{
-  const opts={...setup(),seconds:5,startedMs:Date.now()-10000};
+  const opts={...setup(),seconds:10,deadline:Date.now()+15000,startedMs:Date.now()-10000};
   const pending=witnessRecording(opts);
   writer(t,opts,{env:{TAIL:'1'}});
   await assert.rejects(pending,/DURATION/);
