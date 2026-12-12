@@ -9673,7 +9673,6 @@ tests:
   - {"id":"inventory-9c94ab6ef2a5530c","path":"services/phone-adb-controller/__tests__/leadgen-103-false-exclusion-recovery.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ac78775bb7f3a814","path":"services/phone-adb-controller/__tests__/leadgen-103-false-exclusion.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-5e3e03f9a6a79cbd","path":"services/phone-adb-controller/__tests__/leadgen-103-policy.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-62391d5f485cf755","path":"services/phone-adb-controller/__tests__/leadgen-103-quality-probe.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-471409e40b783eb4","path":"services/phone-adb-controller/__tests__/leadgen-103-recovery-rpc-receipt.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-24b548de3d37b232","path":"services/phone-adb-controller/__tests__/leadgen-adb-route.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e517fd7b51d4dcd9","path":"services/phone-adb-controller/__tests__/leadgen-client.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
