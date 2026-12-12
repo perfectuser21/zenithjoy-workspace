@@ -692,28 +692,20 @@ if (sameNickname('辣条&#127798;', '辣条&#128055;')) process.exit(1);
 // ③ 空昵称永远不算匹配：读不到就是读不到，当成功等于放弃了这道检查
 if (sameNickname('', '')) process.exit(1);
 if (sameNickname('', '小辣椒🌶️')) process.exit(1);
+
+// 旧的固化设备宏不得回灌；保留截图和读树原语供 Agent 现场判断。
+const controller = require('node:fs').readFileSync('services/phone-adb-controller/douyin-phone-adb', 'utf8');
+if (/^normalize_nickname\(\)\s*\{/m.test(controller)) process.exit(1);
 NODE
 
-# 真机脚本侧（zsh）必须做同样的归一，且**真跑一遍**——
-# 静态 grep 抓不住"写了但不生效"：第一版转义写错（& 转成 &amp; 后 xmllint 又还原成
-# 字面，等于没做）、去空白用了要 extendedglob 才认的写法，两处都是 grep 全绿真跑才露馅。
-if command -v zsh >/dev/null 2>&1; then
-  _GP2_NICK=$(zsh -c '
-    eval "$(awk "/^normalize_nickname\(\) \{/,/^\}/" services/phone-adb-controller/douyin-phone-adb)"
-    print -n -- "$(normalize_nickname "小辣椒&#127798;️")"
-  ' 2>/dev/null)
-  [[ "$_GP2_NICK" == "小辣椒🌶" ]] \
-    || fail "Step 40 真机脚本的 normalize_nickname 没生效: 实得[$_GP2_NICK] 期望[小辣椒🌶]" 40
-else
-  echo "  ⏭ 跳过 zsh 侧真跑（runner 无 zsh，由 openclaw-scripts-test 覆盖）"
-fi
-ok "Step 40 ✅ 认人不被名字写法绊倒（实体/已解码算同一人，不同的人仍判不同）"
+# 旧设备宏已退役；上面的 JS 比较只验证现存函数，不代表 Agent 现场识别已验收。
+ok "Step 40 ✅ 昵称比较函数覆盖实体编码与不同人的负例；现场认人须另验"
 
 # Step 41：101-104消费同公司的冻结版本，缺映射不能沿用硬编码画像。
 node --test services/phone-adb-controller/__tests__/company-config.test.mjs \
-  services/phone-adb-controller/__tests__/company-config-runtime.test.mjs \
-  || fail "Step 41 公司配置隔离、版本冻结或真实判断请求回归失败" 41
-ok "Step 41 ✅ 公司资料与规则版本随运行留证，缺项明确阻断"
+  services/phone-adb-controller/__tests__/native-business-dispatch.test.mjs \
+  || fail "Step 41 公司配置或通用数据调用回归失败" 41
+ok "Step 41 ✅ 公司配置与通用数据调用回归通过；真实任务的公司身份须另验"
 
 rm -f "$S1_TMP" "$S1_COOKIES" "$S2_TMP" "$S3_TMP" "$S5_TMP" "$S5B_TMP" "$S6_TMP" "$S7_TMP" \
       "$S11_TMP" "$S12_TMP" "$S13_TMP" "$S13_COOKIES" \

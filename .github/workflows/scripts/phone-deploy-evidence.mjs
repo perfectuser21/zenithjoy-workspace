@@ -6,7 +6,7 @@ import {mkdtempSync,writeFileSync,rmSync,realpathSync,appendFileSync} from 'node
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {digest} from '../../../services/phone-adb-controller/runtime-definition.mjs';
+import {digest} from '../../../services/phone-adb-controller/canonical-json.mjs';
 import {deploymentAssertionPlan} from '../../../services/phone-adb-controller/deployment-preflight.mjs';
 import {BILIBILI_PILOT_SCOPE} from '../../../services/phone-adb-controller/bilibili-verify-release.mjs';
 const REPO='perfectuser21/zenithjoy-workspace',WORKFLOW='.github/workflows/pilot-release-verification.yml';

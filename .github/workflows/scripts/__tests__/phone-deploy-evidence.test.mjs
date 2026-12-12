@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {digest as deploymentDigest} from '../../../../services/phone-adb-controller/runtime-definition.mjs';
+import {digest as deploymentDigest} from '../../../../services/phone-adb-controller/canonical-json.mjs';
 import {deploymentAssertionPlan} from '../../../../services/phone-adb-controller/deployment-preflight.mjs';
 const url=new URL('../phone-deploy-evidence.mjs',import.meta.url),sha='a'.repeat(40),repo='perfectuser21/zenithjoy-workspace';
 async function implementation(){assert.ok(existsSync(url),'必须验证实际GitHub run/artifact来源');return import(url);}
