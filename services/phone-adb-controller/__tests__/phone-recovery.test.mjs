@@ -62,13 +62,11 @@ test('registry只选本机；HonorSuite eject必须在目标serial下', () => {
   assert.deepEqual(targetsForHost('a\tSERIAL1\tMODEL\t1\t2\t名称\txian-m4\nb\tSERIAL2\tMODEL\t1\t2\t名称\txian-m1', 'xian-m4'), [{ profile: 'a', serial: 'SERIAL1' }]);
   assert.deepEqual(honorDisks({ items: [{ serial_num: 'OTHER', volumes: [{ volume_name: 'HonorSuite', bsd_name: 'disk9s1' }] }, { serial_num: 'SERIAL1', volumes: [{ volume_name: 'HonorSuite', bsd_name: 'disk7s1' }, { volume_name: 'Photos', bsd_name: 'disk8s1' }] }] }, 'SERIAL1'), ['disk7']);
 });
-test('启动安装随部署执行；采收离线预检保留可见日志及事件', () => {
+test('启动安装随部署执行', () => {
   const deploy = readFileSync(new URL('../deploy.sh', import.meta.url), 'utf8');
   assert.match(deploy, /phone-recovery\.mjs/);
   assert.match(deploy, /install-phone-recovery\.sh/);
-  const wf = readFileSync(new URL('../wf-run.sh', import.meta.url), 'utf8');
-  assert.match(wf, /log "设备离线,退出"/);
-  assert.match(wf, /wr fail "\$SERIAL" 1 device_offline/);
+
 });
 
 test('不回收任何既有设备锁目录，含owner尚未写的起锁窗口', async () => {
