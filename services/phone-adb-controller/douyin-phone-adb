@@ -491,6 +491,92 @@ FG_DISMISS_LABELS=("跳过" "关闭" "稍后" "取消" "我知道了" "以后再
 # 搜索页(综合tab自动播放永不idle)会毒死后续所有读树。机械退栈回 feed(MainActivity):
 # back 循环,退出抖音则 monkey 拉回,6 轮不收敛 → WRONG_FOREGROUND。
 
+node_center() {
+  local node_line bounds x1 y1 x2 y2
+  node_line="$1"
+  bounds="$(print -- "$node_line" | /usr/bin/sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')"
+  read x1 y1 x2 y2 <<< "$bounds"
+  require_uint "$x1"; require_uint "$y1"; require_uint "$x2"; require_uint "$y2"
+  (( x2 > x1 && y2 > y1 && x1 <= MAX_X && y1 <= MAX_Y && x2 <= MAX_X + 1 && y2 <= MAX_Y + 1 )) || die "semantic node bounds are outside target screen"
+  print -- "$(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))"
+}
+
+FG_DISMISS_LABELS=("跳过" "关闭" "稍后" "取消" "我知道了" "以后再说" "暂不")
+foreground_gate() {
+  local eid="$1" round fg gate_xml lbl line c gx gy acted policy="${2:-standard}" gate_rc
+  require_evidence_id "$eid"
+  for round in 1 2 3; do
+    fg="$(foreground_package)"
+    if [[ "$policy" == paused-* ]]; then
+      _foreground_is_exact_douyin "$fg" || return 3
+    fi
+    if [[ "$fg" == *"$DOUYIN_PACKAGE"* ]]; then
+      if [[ "$policy" == paused-* ]]; then
+        gate_rc=0
+        gate_xml="$(_ui_evidence_wave "${eid}-fg${round}" "$policy")" || gate_rc=$?
+        (( gate_rc == 3 )) && return 3
+        (( gate_rc == 0 )) || return 0
+      else
+        gate_xml="$(_ui_evidence_wave "${eid}-fg${round}" "$policy" 2>/dev/null)" || return 0
+      fi
+      acted=0
+      for lbl in "${FG_DISMISS_LABELS[@]}"; do
+        line="$(/usr/bin/grep -oE "<node[^>]+text=\"${lbl}[^\"]*\"[^>]*clickable=\"true\"[^>]*>" "$gate_xml" | /usr/bin/head -1 || true)"
+        [[ -n "$line" ]] || continue
+        c="$(node_center "$line")" || continue
+        read gx gy <<< "$c"
+        print -u2 -- "warning: foreground gate dismissing interstitial via [${lbl}] (round $round)"
+        "$ADB" -s "$SERIAL" shell input tap "$gx" "$gy"
+        wait_ms 900
+        acted=1
+        break
+      done
+      (( acted )) || return 0
+    else
+      print -u2 -- "warning: foreground gate: douyin not foreground (round $round): ${fg}"
+      "$ADB" -s "$SERIAL" shell monkey -p "$DOUYIN_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+      wait_ms 1500
+    fi
+  done
+  fg="$(foreground_package)"
+  [[ "$fg" == *"$DOUYIN_PACKAGE"* ]] || die "WRONG_FOREGROUND: douyin did not hold foreground after 3 gate rounds (${fg})" WRONG_FOREGROUND
+  return 0
+}
+
+# 0914 真机实证: monkey LAUNCHER 只把 app 带回前台,不清页面栈——上一轮残留的
+# 搜索页(综合tab自动播放永不idle)会毒死后续所有读树。机械退栈回 feed(MainActivity):
+# back 循环,退出抖音则 monkey 拉回,6 轮不收敛 → WRONG_FOREGROUND。
+ensure_feed() {
+  # v3(0914 三修): ① 归位手段=显式启 MainActivity(launcher activity,singleTask 清顶,
+  # 一步归位,不再靠 back 链猜栈深)。② feed 判据=树里有底部导航「我，按钮」——grep 不带
+  # 右引号:feed 页 desc="我，按钮",「我」页 desc="我，按钮，已选中",都算在 app 主框架内。
+  # ③ 荣耀 ROM mCurrentFocus/topResumedActivity 永挂 SplashActivity(截图实证),activity 名不可用。
+  local _ef feed_xml
+  "$ADB" -s "$SERIAL" shell am start -n "$DOUYIN_PACKAGE/com.ss.android.ugc.aweme.main.MainActivity" >/dev/null 2>&1
+  wait_ms 2000
+  for _ef in 1 2 3 4 5 6; do
+    feed_xml="$EVIDENCE_ROOT/ensure-feed-${_ef}.xml"
+    if _ui_evidence_wave "ensure-feed-${_ef}" >/dev/null 2>&1 \
+      && /usr/bin/grep -q 'content-desc="我，按钮' "$feed_xml" 2>/dev/null; then
+      return 0
+    fi
+    if (( _ef >= 3 )); then
+      # 0915 实证: DetailActivity 等独立task栈页面 MainActivity 直启清不掉——第3轮起 force-stop 冷启(batch2 清场同款有效)
+      print -u2 -- "warning: ensure_feed round ${_ef}: escalating to force-stop cold start"
+      "$ADB" -s "$SERIAL" shell am force-stop "$DOUYIN_PACKAGE"
+      wait_ms 2500
+      "$ADB" -s "$SERIAL" shell am start -n "$DOUYIN_PACKAGE/com.ss.android.ugc.aweme.main.MainActivity" >/dev/null 2>&1
+      wait_ms 5000
+    else
+      "$ADB" -s "$SERIAL" shell input keyevent 4
+      wait_ms 800
+      "$ADB" -s "$SERIAL" shell am start -n "$DOUYIN_PACKAGE/com.ss.android.ugc.aweme.main.MainActivity" >/dev/null 2>&1
+      wait_ms 1500
+    fi
+  done
+  die "could not return to the Douyin feed after 6 rounds (foreground: $(foreground_package))" WRONG_FOREGROUND
+}
+
 call_state() {
   local state
   state="$($ADB -s "$SERIAL" shell dumpsys telephony.registry 2>/dev/null \
@@ -612,6 +698,142 @@ _original_phone_args=("$@")
 # ── 受控录制：scrcpy 封装 ─────────────────────────────────────────────
 # 约束：证据不可覆盖；时长 5..1800s 硬上限；大文件留在节点 evidence 目录不回传 Gateway；
 # 结束必须 ffprobe 双流验证——有视频没音频要明报失败，不得静默当成功（ASR 靠的就是音频）。
+SEC_UID_RE='MS4wLjABAAAA[A-Za-z0-9_-]{8,120}'
+
+# 纯函数：从 sec_uid 本身 / 含 sec_uid 的主页链接里抠出 sec_uid。抠不到返回 1。
+sec_uid_from_text() {
+  local s="$1" m
+  if print -r -- "$s" | /usr/bin/grep -qxE "$SEC_UID_RE"; then print -r -- "$s"; return 0; fi
+  m="$(print -r -- "$s" | /usr/bin/grep -oE "(/user/|/share/user/|sec_uid=)${SEC_UID_RE}" | /usr/bin/head -1 | /usr/bin/sed -E 's#^(/user/|/share/user/|sec_uid=)##')"
+  [[ -n "$m" ]] || return 1
+  print -r -- "$m"
+}
+
+# 主页链接或 sec_uid → sec_uid。短链逐跳读 Location（最多 3 跳，不用 -L：落地页可能要登录）。
+resolve_sec_uid() {
+  local src="$1" su url loc hop
+  if su="$(sec_uid_from_text "$src")"; then print -r -- "$su"; return 0; fi
+  [[ "$src" == https://v.douyin.com/[A-Za-z0-9_-]##(/|) ]] || return 1
+  url="$src"
+  for hop in 1 2 3; do
+    loc="$("$CURL" -sSI --max-time 15 -A 'Mozilla/5.0' "$url" 2>/dev/null \
+      | /usr/bin/awk -F': ' 'tolower($1) == "location" { gsub(/\r/, "", $2); print $2; exit }')"
+    [[ -n "$loc" ]] || return 1
+    if su="$(sec_uid_from_text "$loc")"; then print -r -- "$su"; return 0; fi
+    url="$loc"
+  done
+  return 1
+}
+
+# 纯判定：一份 UI 树是不是「已就绪的他人主页」。0=是 1=不是（原因打 stderr）3=主页不可用（私密/注销/封禁）
+# 「我」页同样有「抖音号：」，靠「编辑主页」排除——deeplink 失效时抖音常把人吞回「我」页（0915 /share/user 实证）。
+_profile_check_xml() {
+  local xml="$1"
+  [[ -r "$xml" ]] || { print -u2 -- "profile-check: ui tree unreadable (${xml})"; return 1 }
+  if /usr/bin/grep -q 'text="编辑主页"' "$xml"; then
+    print -u2 -- "profile-check: landed on own 我 page (编辑主页 present), not the benchmark profile"
+    return 1
+  fi
+  if /usr/bin/grep -qE 'text="(私密账号|该账号已注销|账号已注销|帐号已注销|用户不存在|该账号已被封禁|账号已封禁)[^"]*"' "$xml"; then
+    print -u2 -- "profile-check: profile is private / deregistered / banned"
+    return 3
+  fi
+  /usr/bin/grep -qE 'text="抖音号：[^"]+"' "$xml" || { print -u2 -- "profile-check: 抖音号 line absent (not a user profile page)"; return 1 }
+  /usr/bin/grep -q 'content-desc="返回"' "$xml" || { print -u2 -- "profile-check: back button absent (not an other-user profile)"; return 1 }
+  return 0
+}
+
+# 纯函数：主页作品网格 → 每行 x<TAB>y<TAB>时长<TAB>标题（后两列留空）。
+# 只认已选中的「作品」tab 下方、宽≈屏宽 1/3、可见高≥0.6 倍宽的可点格子（被吸顶栏/屏底裁掉大半的不出）。
+# 注意用「␣clickable」匹配：long-clickable="true" 里也含 clickable="true"。
+profile_grid_cards_from_xml() {
+  local xml="$1" sw="$2" tab top line x1 y1 x2 y2 w h
+  [[ -r "$xml" ]] || return 1
+  require_uint "$sw"
+  tab="$(/usr/bin/grep -oE '<node[^>]*content-desc="作品[^"]*"[^>]*selected="true"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' "$xml" | /usr/bin/head -1)"
+  [[ -n "$tab" ]] || return 1
+  top="$(print -- "$tab" | /usr/bin/sed -E 's/.*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,([0-9]+)\]".*/\1/')"
+  /usr/bin/grep -oE '<node[^>]* clickable="true"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' "$xml" \
+  | while IFS= read -r line; do
+      read x1 y1 x2 y2 <<< "$(print -- "$line" | /usr/bin/sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')"
+      [[ "$x1" == <-> && "$y2" == <-> ]] || continue
+      w=$(( x2 - x1 )); h=$(( y2 - y1 ))
+      (( w * 100 >= sw * 28 && w * 100 <= sw * 38 )) || continue
+      (( y1 >= top && h * 10 >= w * 6 )) || continue
+      print -- "$(( (x1 + x2) / 2 ))\t$(( (y1 + y2) / 2 ))\t\t"
+    done
+}
+
+# 纯判定：前台串是不是他人主页 Activity（归位点，同 _is_search_results_fg）。
+_is_user_profile_fg() {
+  local fg="$1"
+  [[ "$fg" == *"$DOUYIN_PACKAGE"* && "$fg" == *"$USER_PROFILE_ACTIVITY"* ]]
+}
+
+# 退回对标主页网格（对标发现版的 back_to_results）。不数 back 次数：
+# current-video-link 取链时栈会多压「暂存搜索页 + deeplink 重开的详情页」两层。
+# 一旦被退出抖音就立刻停，不再盲按（再按只会越退越偏）。
+# 预算 10：0930 真机实测取链后要 7 次（暂存搜索页吃 4 次、主页点开的 UltraDetail 吃 2 次）；
+# 多给的余量不会越界——到主页即停，看见 feed/桌面也即停。
+back_to_profile() {
+  local max="${1:-10}" i fg
+  for i in {1..$max}; do
+    fg="$(foreground_package)"
+    if _is_user_profile_fg "$fg"; then print -- "back_to_profile=1 backs=$((i-1))"; return 0; fi
+    [[ "$fg" == *"$DOUYIN_PACKAGE"* ]] || { print -u2 -- "back-to-profile: left Douyin (fg=${fg}); stop pressing back"; return 1 }
+    # 正常栈里 feed(MainActivity) 在主页之下：看见它说明主页已经被退掉/被顶掉（0929 真机：别的
+    # 进程抢用同一台机时人被切回 feed）。再按 back 只会退出抖音，立刻报错交给调用方重开主页。
+    if [[ "$fg" == *"main.MainActivity"* || "$fg" == *"splash.SplashActivity"* ]]; then
+      print -u2 -- "back-to-profile: on feed/splash (fg=${fg}); profile page is gone, reopen it instead of pressing back"
+      return 1
+    fi
+    "$ADB" -s "$SERIAL" shell input keyevent 4 >/dev/null 2>&1 || true
+    wait_ms 1500
+  done
+  fg="$(foreground_package)"
+  if _is_user_profile_fg "$fg"; then print -- "back_to_profile=1 backs=$max"; return 0; fi
+  print -u2 -- "back-to-profile: still off the profile page after ${max} backs (fg=${fg})"
+  return 1
+}
+
+# 打开对标主页并回读校验。先归位 feed 再 deeplink：落地页若是他人主页，只可能来自本次 deeplink
+# （排除「上一轮残留的别人主页被当成本次落点」）；给了 EXPECTED_DOUYIN_ID 再加一道身份强校验。
+open_user_profile() {
+  local src="$1" eid="$2" expect="${3:-}" su try xml="" rc=1 did nick works
+  require_evidence_id "$eid"
+  [[ "$src" == [A-Za-z0-9._/:?=\&%-]## ]] || die "profile link / sec_uid contains unsupported characters"
+  su="$(resolve_sec_uid "$src")" || die "could not resolve sec_uid from: ${src:0:120}" TARGET_ABSENT
+  ensure_feed
+  "$ADB" -s "$SERIAL" shell am start -a android.intent.action.VIEW -d "snssdk1128://user/profile/?sec_uid=$su" >/dev/null
+  for try in 1 2 3 4; do
+    wait_ms 2000
+    [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || continue
+    (( try == 1 )) && foreground_gate "${eid}-gate"
+    xml="$EVIDENCE_ROOT/${eid}-profile.xml"
+    _ui_evidence_wave "${eid}-profile" >/dev/null 2>&1 || continue
+    rc=0; _profile_check_xml "$xml" || rc=$?
+    (( rc == 0 || rc == 3 )) && break
+  done
+  (( rc == 3 )) && die "benchmark profile unavailable (private/deregistered/banned): sec_uid=$su evidence=$xml" TARGET_ABSENT
+  (( rc == 0 )) || die "profile deeplink did not land on a verified user profile (sec_uid=$su)" TARGET_PENDING
+  did="$(/usr/bin/grep -oE 'text="抖音号：[^"]+"' "$xml" | /usr/bin/head -1 | /usr/bin/sed -E 's/^text="抖音号：//; s/"$//')"
+  if [[ -n "$expect" ]]; then
+    [[ "$(print -- "$did" | tr '[:upper:]' '[:lower:]')" == "$(print -- "$expect" | tr '[:upper:]' '[:lower:]')" ]] \
+      || die "profile identity mismatch: page shows ${did}, expected ${expect}" TARGET_ABSENT
+  fi
+  nick="$(/usr/bin/grep -oE 'content-desc="[^"]+，复制名字和修改备注"' "$xml" | /usr/bin/head -1 | /usr/bin/sed -E 's/^content-desc="//; s/，复制名字和修改备注"$//')"
+  # 作品数仅作展示；新版主页可能没有旧描述，缺省仍返回下方的 unknown。
+  works="$(/usr/bin/grep -oE 'content-desc="作品 [0-9]+' "$xml" | /usr/bin/head -1 | /usr/bin/sed -E 's/.*作品 //' || true)"
+  snapshot_evidence "${eid}-profile-ok" >/dev/null
+  print -- "profile_opened=1"
+  print -- "sec_uid=$su"
+  print -- "douyin_id=$did"
+  print -- "nickname=$nick"
+  print -- "works_count=${works:-unknown}"
+  print -- "evidence=$xml"
+  print -- "screenshot=$EVIDENCE_ROOT/${eid}-profile-ok.png"
+}
+
 locate_element() {
   local desc="$1" eid="$2" i out
   require_evidence_id "$eid"
@@ -1434,7 +1656,7 @@ fi
 
 # 所有其他触设备分支先核既有server；纯本地分析/锁/账本命令不探设备。
 case "$command" in
-  runtime-contract|lock-acquire|lock-acquire-new|lock-quarantine|lock-release|lock-release-exact|lock-status|lock-refresh|lock-reap|lock-cleanup|with-lock|outward-ledger) ;;
+  runtime-contract|lock-acquire|lock-acquire-new|lock-quarantine|lock-release|lock-release-exact|lock-status|lock-refresh|lock-reap|lock-cleanup|with-lock|outward-ledger|on-user-profile|profile-check|profile-grid-cards|resolve-sec-uid) ;;
   refresh) die 'refresh refuses shared ADB server restart; use existing target route' ;;
   *)
     if [[ -n "${ZJ_ADB_HOST_CONFIG+x}" || -e "$HOME/.config/zenithjoy/adb-service.json" || -L "$HOME/.config/zenithjoy/adb-service.json" ]]; then
@@ -1449,6 +1671,70 @@ case "$command" in
 esac
 
 case "$command" in
+  open-user-profile)
+    # 对标发现 step1：deeplink 打开对标主页并回读校验（0929 对标链接获客·发现）。
+    # TARGET = https://www.douyin.com/user/<sec_uid> | https://v.douyin.com/<code>/ 短链 | 裸 sec_uid
+    [[ "$#" == 3 || "$#" == 4 ]] || die "usage: douyin-phone-adb --profile PROFILE open-user-profile PROFILE_URL_OR_SEC_UID EVIDENCE_ID [EXPECTED_DOUYIN_ID]"
+    check_target
+    open_user_profile "$2" "$3" "${4:-}"
+    ;;
+  profile-video-cards)
+    # 对标发现 step2：读当前主页「作品」网格，输出可点卡片 x<TAB>y<TAB>时长<TAB>标题（同 search-video-cards 格式，
+    # 时长/标题树上读不到，列留空）。前置：已在他人主页（open-user-profile 成功）。
+    [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE profile-video-cards EVIDENCE_ID"
+    check_target
+    require_evidence_id "$2"
+    pvc_out=""
+    for pvc_try in 1 2 3; do
+      pvc_xml="$(ui_evidence "$2-pgrid")" || die "could not capture profile grid hierarchy"
+      /usr/bin/grep -q 'text="编辑主页"' "$pvc_xml" && die "on own 我 page, not a benchmark profile; run open-user-profile first"
+      pvc_out="$(profile_grid_cards_from_xml "$pvc_xml" "$SCREEN_W")"
+      [[ -n "$pvc_out" ]] && break
+      if /usr/bin/grep -qE 'content-desc="作品 0[,，]|text="(暂无作品|还没有作品|还没有发布作品|私密账号)[^"]*"' "$pvc_xml"; then
+        print -- "cards=0"
+        print -- "empty_results=true"
+        print -- "evidence=$pvc_xml"
+        exit 0
+      fi
+      print -u2 -- "warning: no grid cards on profile page (business retry $pvc_try/3)"
+      (( pvc_try < 3 )) && wait_seconds 5
+    done
+    [[ -n "$pvc_out" ]] || die "no profile grid cards after 3 retries and the page never said it has no works (not on a profile 作品 tab?)"
+    print -- "$pvc_out"
+    print -- "evidence=$pvc_xml"
+    ;;
+  back-to-profile)
+    # 退回对标主页网格（对标发现版采收循环的归位动作，对应关键词版 back-to-results）。
+    [[ "$#" == 1 || "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE back-to-profile [MAX_BACKS]"
+    check_target
+    back_to_profile "${2:-10}"
+    ;;
+  on-user-profile)
+    # 纯判定，不碰设备：给定前台串是不是他人主页。排障与 CI 用。
+    [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE on-user-profile FOREGROUND"
+    if _is_user_profile_fg "$2"; then print -- "on_user_profile=1"; exit 0; fi
+    print -- "on_user_profile=0"
+    exit 1
+    ;;
+  profile-check)
+    # 纯判定，不碰设备：一份 UI 树是不是已就绪的他人主页（0=是 1=不是 3=私密/注销/封禁）。
+    [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE profile-check UI_XML"
+    pc_rc=0; _profile_check_xml "$2" || pc_rc=$?
+    print -- "profile_ready=$(( pc_rc == 0 ? 1 : 0 ))"
+    exit "$pc_rc"
+    ;;
+  profile-grid-cards)
+    # 纯函数，不碰设备：从 UI 树抽主页作品网格卡片（CI 对着真机 fixture 跑）。
+    [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE profile-grid-cards UI_XML"
+    profile_grid_cards_from_xml "$2" "$SCREEN_W"
+    ;;
+  resolve-sec-uid)
+    # 主页链接/短链/sec_uid → sec_uid（短链会联网读 302 Location，不碰设备）。
+    [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE resolve-sec-uid PROFILE_URL_OR_SEC_UID"
+    [[ "$2" == [A-Za-z0-9._/:?=\&%-]## ]] || die "profile link / sec_uid contains unsupported characters"
+    rsu="$(resolve_sec_uid "$2")" || die "could not resolve sec_uid" TARGET_ABSENT
+    print -- "sec_uid=$rsu"
+    ;;
   runtime-contract)
     [[ "$#" == 1 ]] || die 'usage: runtime-contract'
     "$PYTHON_BIN" "${0:A:h}/phone-lock-helper.py" runtime-contract "${0:A}" "${0:A:h}/phone-lock-lib.sh" "${0:A:h}/phone-lock-helper.py"

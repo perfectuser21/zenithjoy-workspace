@@ -31,7 +31,7 @@ export function createProductMapFixture() {
   const deps = new Set();
   for (const cap of Object.keys(contracts.capabilities)) {
     const contract = parseYaml(readFileSync(resolve(root, `product-map/contracts/${cap}.yaml`), 'utf8'));
-    if (contract.checks) deps.add(contract.checks);
+    if (contract.checks && (contract.lifecycle !== 'retired' || existsSync(resolve(repoRoot, contract.checks)))) deps.add(contract.checks);
     // 与真实加载器一致：退役合同的旧账本已被删除时，仅保留历史声明。
     if (contract.ledger && (contract.lifecycle !== 'retired' || existsSync(resolve(repoRoot, contract.ledger)))) deps.add(contract.ledger);
   }
