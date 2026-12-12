@@ -144,13 +144,14 @@ test('authorizes a same-run managed recording that did not exist when the task w
     input:{audio_resource:'speech',seconds:41}}},deps),{reference:'sealed-audio'});
 });
 
-test('managed capture seals genuine local video and audio before an explicit ASR request',async t=>{
+function managedFixture(t) {
   const {scope,principal}=fixture(t,'meeting_summary');
   const old=scope.resource.native_asr.meeting_summary.speech;
   scope.activities=['record_meeting'];
   scope.resource.native_asr.meeting_summary.speech={
     source:'managed_recording',activity_key:'record_meeting',max_seconds:45,audio_dir:old.audio_dir,receipt_dir:old.receipt_dir,
   };
+  const wav=join(old.audio_dir,scope.business.scope.audio_resources.speech.artifact_id+'.wav');
   scope.business={};
   const adb=join(old.audio_dir,'adb.json');
   const doc=JSON.stringify({transport:'tcp',endpoint:'tcp:127.0.0.1:5045'});
@@ -158,6 +159,29 @@ test('managed capture seals genuine local video and audio before an explicit ASR
   Object.assign(scope.resource.context,{adb_host_config:adb,adb_host_config_sha256:hash(doc),
     tenant_id:principal.tenant_id,serial:'fixture-device',adb_serial:'fixture:15555'});
   delete scope.resource.context.actor;
+  return {scope,principal,wav};
+}
+
+test('managed capture allows a 12 second cold start before the recording clock begins',async t=>{
+  const {scope,principal,wav}=managedFixture(t);
+  scope.deadline=Date.now()+30000;
+  const slowRecorder=`
+    const [limit,output]=process.argv.slice(1);
+    const seconds=Number(limit.slice('--time-limit='.length));
+    setTimeout(()=>require('node:fs').writeFileSync(output.slice('--record='.length),'finished'),12000+1000*seconds);
+  `;
+  const original=await captureNativeAudio(scope,principal,{audio_resource:'speech',seconds:1},{
+    authorize:async()=>{},sealProof:async digest=>hash(digest),verifyProof:async()=>{},
+    readLease:async()=>({owner:principal.run_id}),checkDevice:async()=>{},
+    recordingSource:()=>({command:process.execPath,args:['-e',slowRecorder,'--']}),
+    extract:async(media,audio)=>writeFileSync(audio,readFileSync(wav)),checkMedia:async()=>1,
+  });
+  assert.equal(readFileSync(original.recording_path,'utf8'),'finished');
+  assert.equal(original.duration_seconds,1);
+});
+
+test('managed capture seals genuine local video and audio before an explicit ASR request',async t=>{
+  const {scope,principal}=managedFixture(t);
   let recordings=0,uploads=0,ownsLease=true,ownerActive=true;
   const secret=randomUUID();
   const sealProof=async digest=>createHmac('sha256',secret).update(digest).digest('hex');
@@ -187,6 +211,11 @@ test('managed capture seals genuine local video and audio before an explicit ASR
   await assert.rejects(asr());
   await assert.rejects(capture({...captureRequest,source:'/tmp/other.wav'}));
   await assert.rejects(capture({...captureRequest,seconds:46}),/ASR_RECORDING_LIMIT/);
+  const deadline=scope.deadline;
+  scope.deadline=Date.now()+1000;
+  await assert.rejects(capture(captureRequest),/ASR_RECORDING_DEADLINE/);
+  assert.equal(recordings,0);
+  scope.deadline=deadline;
   const original=await capture(captureRequest);
   assert.equal(original.duration_seconds,2);
   assert.equal(original.audio_sha256,hash(readFileSync(original.audio_path)));

@@ -15,6 +15,7 @@ const namePattern = /^[a-z][a-z0-9_]{0,63}$/;
 const sha = /^[a-f0-9]{64}$/;
 const maxVideo = 32 * 1024 ** 2;
 const maxAudio = 6 * 1024 ** 2;
+const recorderStartupMs = 18_000;
 
 export function nativeAudioGrant(scope, name) {
   need(typeof name === 'string' && namePattern.test(name),'ASR_NAME');
@@ -72,7 +73,7 @@ async function physicalSerial(route,identity,deadline) {
 async function recordMedia({route,media,seconds,deadline,signal}) {
   await exec(route.command,[...route.args,'--time-limit='+seconds,'--record='+media],{
     env:{HOME:homedir(),PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin',...route.env},
-    signal,timeout:Math.min((seconds+5)*1000,remaining(deadline)),killSignal:'SIGKILL',maxBuffer:65536,
+    signal,timeout:Math.min(seconds*1000+recorderStartupMs,remaining(deadline)),killSignal:'SIGKILL',maxBuffer:65536,
   });
 }
 
