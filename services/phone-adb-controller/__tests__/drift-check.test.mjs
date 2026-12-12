@@ -140,14 +140,11 @@ test("--list: 从真实 deploy.sh 解析出全部部署目标(两个控制器目
     "mmv bin/log-bridge-liveness.sh log-bridge-liveness.sh",
     "mmv bin/escort-claude-escalation.sh escort-claude-escalation.sh",
     "xian-m4 bin-harvest/ledger.mjs ledger.mjs",
-    "xian-m4 bin-harvest/harvest-cron.sh harvest-cron.sh",
-    "xian-m4 bin-harvest/wf-run.sh wf-run.sh",
-    "xian-m4 bin-harvest/discover-keyword.sh discover-keyword.sh",
-    "xian-m4 bin-harvest/plans/keyword_acquisition.plan plans/keyword_acquisition.plan",
-    "xian-m4 bin-harvest/plans/benchmark_link_acquisition.plan plans/benchmark_link_acquisition.plan",
     "xian-m4 .local/bin/douyin-phone-adb douyin-phone-adb",
     "xian-m4 bin-harvest/douyin-phone-adb douyin-phone-adb",
   ]) assert.ok(lines.includes(want), `缺 ${want}\n${r.stdout}`);
+  for (const retired of ['harvest-cron.sh','wf-run.sh','discover-keyword.sh','plans/keyword_acquisition.plan','plans/benchmark_link_acquisition.plan'])
+    assert.ok(!lines.some(line=>line.endsWith(' '+retired)),`旧执行器不应下发: ${retired}`);
 });
 
 test('配套Skill与引用文件在设备和MMV两个正式路径都纳入漂移检查',()=>{

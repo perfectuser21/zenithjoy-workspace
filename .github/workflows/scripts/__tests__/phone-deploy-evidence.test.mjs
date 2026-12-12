@@ -217,3 +217,18 @@ test('恢复来源只核main祖先，不依赖会过期的Pilot artifact，也�
  for(const input of ['', 'main', 'c'.repeat(39)])await assert.rejects(recoverySource(input,async()=>{throw Error('must reject first');}));
  for(const status of ['ahead','diverged'])await assert.rejects(recoverySource(sha,async p=>p.includes('/compare/')?{status,merge_base_commit:{sha}}:{object:{sha:'b'.repeat(40)}}));
 });
+
+test('L1 发布门禁保留候选身份、重连和结果校验，任何失败不可忽略',async()=>{
+ const {parse}=await import('yaml');
+ const doc=parse(readFileSync(new URL('../../ci-l1-process.yml',import.meta.url),'utf8'));
+ const jobs=Object.values(doc.jobs);
+ const job=jobs.find(j=>j.steps?.some(step=>step.name==='Run release admission and HK rollback regressions'));
+ assert.ok(job);assert.notEqual(job['continue-on-error'],true);
+ const step=job.steps.find(s=>s.name==='Run release admission and HK rollback regressions');
+ assert.notEqual(step['continue-on-error'],true);assert.equal(step.if,undefined);
+ for(const file of ['deployment-candidate.test.mjs','candidate-presence-retry.test.mjs','deployment-prepare.test.mjs']){
+  const path='services/phone-adb-controller/__tests__/'+file;
+  assert.ok(step.run.includes(path),path);assert.ok(existsSync(new URL('../../../../'+path,import.meta.url)),path);
+ }
+ assert.doesNotMatch(step.run,/deployment-candidate-rpc\.test\.mjs|\|\|\s*true/);
+});

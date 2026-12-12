@@ -7,7 +7,7 @@ run_leadgen_regressions() {
     return 2
   fi
   if [[ "$suite" != --phone ]]; then
-    node scripts/product-map/leadgen-methods.mjs
+    node scripts/product-map/leadgen-methods.mjs || return $?
   fi
   local -a phone_tests=(
     services/phone-adb-controller/__tests__/adb-existing-route.test.mjs
@@ -41,7 +41,8 @@ run_leadgen_regressions() {
     services/phone-adb-controller/__tests__/native-business-no-legacy.test.mjs
     services/phone-adb-controller/__tests__/managed-pg-loader.test.mjs
     services/phone-adb-controller/__tests__/outbox-delivery.test.mjs
-    services/phone-adb-controller/__tests__/runtime-receipts.test.mjs
+    services/phone-adb-controller/__tests__/native-operation-receipt.test.mjs
+    services/phone-adb-controller/__tests__/preflight-recorder.test.mjs
     services/phone-adb-controller/__tests__/legacy-release-guard.test.mjs
     services/phone-adb-controller/__tests__/deployment-current-skill-source.test.mjs
     services/phone-adb-controller/__tests__/leadgen-skill-source-contract.test.mjs
@@ -55,7 +56,7 @@ run_leadgen_regressions() {
     --workflow) tests=("${workflow_tests[@]}") ;;
     --all) tests=("${phone_tests[@]}" "${workflow_tests[@]}") ;;
   esac
-  node --test --test-concurrency=4 "${tests[@]}"
+  node --test --test-concurrency=4 "${tests[@]}" || return $?
   if [[ "$suite" == --phone ]]; then
     return 0
   fi

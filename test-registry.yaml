@@ -9535,7 +9535,7 @@ tests:
   - {"id":"inventory-61df5f84363ca084","path":"services/phone-adb-controller/__tests__/keyword-enabled.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用实现已删除，未声明新路径等价。"}
   - {"id":"inventory-432155ed59a61113","path":"services/phone-adb-controller/__tests__/keyword-stats-fields.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"对应旧获客专用脚本删除后退役；业务线隔离、判断失败及字段语义在新版 Skill 尚需独立验收。"}
   - {"id":"inventory-24e92c8feeb2e50b","path":"services/phone-adb-controller/__tests__/lead-fields-lib.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用实现已删除，未声明新路径等价。"}
-  - {"id":"inventory-5b887d41e226e189","path":"services/phone-adb-controller/__tests__/leadgen-103-commander-retry.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-5b887d41e226e189","path":"services/phone-adb-controller/__tests__/leadgen-103-commander-retry.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧获客评分或 CLI 已删除；证据引用、失败回滚与来源绑定未认定新链等价。","product":"unclassified"}
   - {"id":"inventory-f104485d10b5e066","path":"services/phone-adb-controller/__tests__/leadgen-103-double-policy.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-05696b6fe2609bb2","path":"services/phone-adb-controller/__tests__/leadgen-103-exclusion-pg.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧业务专用实现已删除；跨租户匹配、写入顺序与并发去重未认定新链等价覆盖。","product":"unclassified"}
   - {"id":"inventory-9c94ab6ef2a5530c","path":"services/phone-adb-controller/__tests__/leadgen-103-false-exclusion-recovery.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"对应旧业务执行器已移除；通用宿主与设备能力由现行回归单独验证。"}
@@ -9549,7 +9549,7 @@ tests:
   - {"id":"inventory-42c5eeea07c48ac1","path":"services/phone-adb-controller/__tests__/leadgen-db-lib.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-433a1d7cd938efe2","path":"services/phone-adb-controller/__tests__/leadgen-historical-evidence-index.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-f3bb7865d4112ef1","path":"services/phone-adb-controller/__tests__/leadgen-notion-mirror.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-15f6ef8d0b183fa1","path":"services/phone-adb-controller/__tests__/leadgen-qualify-cli.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-15f6ef8d0b183fa1","path":"services/phone-adb-controller/__tests__/leadgen-qualify-cli.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"旧获客评分或 CLI 已删除；证据引用、失败回滚与来源绑定未认定新链等价。","product":"unclassified"}
   - {"id":"inventory-5a99da0237992700","path":"services/phone-adb-controller/__tests__/lease-heartbeat.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-291dd7e111c9c99b","path":"services/phone-adb-controller/__tests__/ledger-resume.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-3c5972f65f2521be","path":"services/phone-adb-controller/__tests__/legacy-harvest-retirement.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -10953,7 +10953,8 @@ tests:
     path: services/phone-adb-controller/__tests__/native-activity-authority.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 native 活动 authority 已删除；任务 claim、授权撤销及执行停止确认未认定新链等价。"
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；隔离来源、授权、真实PG与本机收尾测试；不代表真实手机或生产业务已通过"
 
@@ -12222,7 +12223,8 @@ tests:
     path: services/phone-adb-controller/__tests__/leadgen-frozen-field-evidence.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 judge 与 policy 执行器已删除；评分证据与来源绑定未认定新链等价。"
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition；v26实际业务字段形状、冻结引用白名单、单次模型和评分落库/标记一致核验；隔离模型夹具不代表真机已验"
@@ -12513,7 +12515,8 @@ tests:
     path: services/phone-adb-controller/__tests__/metadata-recovery-guard.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 metadata 修复和 qualification 业务宏已删除；身份绑定、修复范围与原件不可覆盖未认定新链等价。"
     product: line02
     execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
     note: "仅冻结原ID和新原件命名域，禁止新采集和捕获"

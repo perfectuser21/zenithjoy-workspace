@@ -26,7 +26,7 @@ function verifyBackendSource(root,sha){
  for(const file of ['deployment-backend.mjs','deployment-drift.mjs','deployment-protocol.mjs','deployment-transport.mjs',
   'deployment-coordinator.mjs','deployment-write-set.mjs','deployment-unified-observe.mjs','deployment-fixed-source.mjs','canonical-json.mjs',
   'deployment-preflight.mjs','deployment-targets.mjs','bilibili-verify-release.mjs','deployment-release.mjs',
-  'deployment-manifest.mjs','deployment-m4-payload.sh','deployment-business-admission.mjs','deployment-skill-acceptance.mjs',
+  'deployment-manifest.mjs','deployment-m4-payload.sh','deployment-business-admission.mjs',
   'deployment-candidate-fence.py','phone-lock-root.py','preflight-pg-dependencies.mjs','preflight-pg-lock.json',
   'company-config-readiness.mjs','company-config-lib.js','line-routes.js','runtime-host.mjs',
   'runtime-release.mjs','runtime-outbox.mjs','deployment-guard.py','deployment-installed.py','commander/wf-v2-io.py',

@@ -13,7 +13,7 @@ import {stageCandidate} from './deployment-candidate.mjs';
 import {runMaintenanceInstall} from './maintenance-install-backend.mjs';
 import {verifyPreflightPgLock} from './preflight-pg-dependencies.mjs';
 const TOOL_ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
-export async function prepareAndDeploy({root,sha,bundlePath,attemptKey,brainUrl,tokenPath,mode='candidate',businessRunIds=[],acceptanceTaskIds={},transaction,
+export async function prepareAndDeploy({root,sha,bundlePath,attemptKey,brainUrl,tokenPath,mode='candidate',businessRunIds=[],transaction,
  toolRoot=TOOL_ROOT,toolSha,
  stageCandidateFn=stageCandidate,runSafetyFn=runMaintenanceInstall,automaticCandidate=false}){
  if(!['candidate','maintenance-install','maintenance-recover','promote','recover','rollback'].includes(mode))throw Error('无效手机部署操作');
@@ -55,13 +55,13 @@ export async function prepareAndDeploy({root,sha,bundlePath,attemptKey,brainUrl,
  const preflightPgLock=git('ls-tree','--name-only',sha,'--',dependencyPath)===dependencyPath?
   verifyPreflightPgLock(readDeploymentSource(root,sha,'package-lock.json')):undefined;
  if(preflightPgLock){readDeploymentSource(root,sha,dependencyPath);readDeploymentSource(root,sha,'services/phone-adb-controller/preflight-pg-dependencies.mjs');}
- const plan=await prepareTargetReleases({bundle,sha,verifySupport:pinnedSkillSupportVerifier(root),environment:mode==='promote'?'production':`staging:${sha}`,businessRunIds,acceptanceTaskIds,attemptKey,request,preflightPgLock,bilibiliRequired:hasBilibiliPilotSource(root,sha),readFile:(path,revision=sha)=>{
+ const plan=await prepareTargetReleases({bundle,sha,verifySupport:pinnedSkillSupportVerifier(root),environment:mode==='promote'?'production':`staging:${sha}`,businessRunIds,attemptKey,request,preflightPgLock,bilibiliRequired:hasBilibiliPilotSource(root,sha),readFile:(path,revision=sha)=>{
   return revision===sha?readDeploymentSource(root,sha,path,{materialize:true}):readArchivedDeploymentSource(root,revision,path);
  }});
  if(git('rev-parse','HEAD')!==sha||git('status','--porcelain=v1','--untracked-files=no'))throw Error('部署预检期间工作区变化');
  if(mode==='candidate')return stageCandidateFn({root,sha,plan,attemptKey,request,brainUrl,progressiveXianInstall:true});
  if(mode==='maintenance-install'){
-  if(businessRunIds.length||Object.keys(acceptanceTaskIds).length)throw Error('安全安装不接收业务run或验收Task');
+  if(businessRunIds.length)throw Error('安全安装不接收业务run');
   const candidate=await stageCandidateFn({root,sha,plan,attemptKey,request,brainUrl});
   if(candidate?.source_commit!==sha||candidate.environment!==`staging:${sha}`||candidate.business_runtime_status!=='not_evaluated')throw Error('安全安装候选身份不符');
   return runSafetyFn({root,sha,attemptKey,request,candidate,transaction});
@@ -72,12 +72,12 @@ export async function prepareAndDeploy({root,sha,bundlePath,attemptKey,brainUrl,
  try {
  const child=spawn('bash',[join(root,'services/phone-adb-controller/deploy.sh')],{stdio:['ignore','inherit','inherit'],env:{...fixedSourceEnvironment({network:true}),
   DEPLOY_SHA:sha,WF_RELEASE_IDS:JSON.stringify(plan.release_ids),WF_DEPLOY_PLAN_FILE:planFile,WF_COMMANDER_RELEASES_FILE:mapFile,WF_DEPLOY_ENVIRONMENT:'production',WF_DEPLOY_COLLECTOR:'phone-adb-deployer',
-  WF_BUSINESS_RUN_IDS:JSON.stringify(businessRunIds),WF_BUSINESS_ACCEPTANCE_TASK_IDS:JSON.stringify(acceptanceTaskIds),WF_DEPLOY_ATTEMPT_KEY:attemptKey,BRAIN_URL:brainUrl,BRAIN_INTERNAL_TOKEN:token}});
+  WF_BUSINESS_RUN_IDS:JSON.stringify(businessRunIds),WF_DEPLOY_ATTEMPT_KEY:attemptKey,BRAIN_URL:brainUrl,BRAIN_INTERNAL_TOKEN:token}});
  const code=await new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',resolve);});
  if(code!==0)throw Error('部署或观测未完成');
  } finally {rmSync(folder,{recursive:true,force:true});}
 }
 if(process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url))){
- try{const result=await prepareAndDeploy({root:process.cwd(),sha:process.argv[2],bundlePath:process.argv[3],attemptKey:process.argv[4],mode:process.argv[5]||'candidate',businessRunIds:JSON.parse(process.argv[6]||'[]'),transaction:process.argv[7],acceptanceTaskIds:JSON.parse(process.argv[8]||'{}'),brainUrl:process.env.BRAIN_URL||'http://localhost:5221',tokenPath:join(homedir(),'.credentials/cecelia-internal.env'),toolSha:process.env.WF_PHONE_TOOL_SHA,automaticCandidate:process.env.WF_PHONE_AUTOMATIC_CANDIDATE==='1'});if(result)process.stdout.write(JSON.stringify(result)+'\n');}
+ try{const result=await prepareAndDeploy({root:process.cwd(),sha:process.argv[2],bundlePath:process.argv[3],attemptKey:process.argv[4],mode:process.argv[5]||'candidate',businessRunIds:JSON.parse(process.argv[6]||'[]'),transaction:process.argv[7],brainUrl:process.env.BRAIN_URL||'http://localhost:5221',tokenPath:join(homedir(),'.credentials/cecelia-internal.env'),toolSha:process.env.WF_PHONE_TOOL_SHA,automaticCandidate:process.env.WF_PHONE_AUTOMATIC_CANDIDATE==='1'});if(result)process.stdout.write(JSON.stringify(result)+'\n');}
  catch(error){process.stderr.write(`${error.message}\n`);process.exitCode=1;}
 }

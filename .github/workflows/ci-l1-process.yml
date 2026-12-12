@@ -201,7 +201,7 @@ jobs:
             services/phone-adb-controller/__tests__/deployment-write-set.test.mjs \
             services/phone-adb-controller/__tests__/deployment-business-admission.test.mjs \
             services/phone-adb-controller/__tests__/deployment-candidate.test.mjs \
-            services/phone-adb-controller/__tests__/deployment-candidate-rpc.test.mjs \
+            services/phone-adb-controller/__tests__/candidate-presence-retry.test.mjs \
             services/phone-adb-controller/__tests__/deployment-prepare.test.mjs \
             services/phone-adb-controller/__tests__/maintenance-install-backend.test.mjs \
             services/phone-adb-controller/__tests__/commander-v2.test.mjs \

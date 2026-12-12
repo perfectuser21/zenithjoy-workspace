@@ -508,6 +508,69 @@ class SafetyHostTests(unittest.TestCase):
                 host_module.root_adb_write()
         self.assertEqual(self.plist.read_bytes(), original)
 
+    def test_absent_retired_outreach_and_cron_is_recorded_and_resume_is_idempotent(self):
+        (self.home / 'bin-harvest/outreach-tick.sh').unlink()
+        self.state['cron'] = ''.join(line for line in self.state['cron'].splitlines(keepends=True)
+                                     if 'outreach-tick.sh' not in line)
+        host = host_module.SafetyHost(self.home, self.transaction, self.sha, legacy_root=self.old)
+        self.assertIsNone(host.journal['outreach_sha256'])
+        original = host.journal['cron_before']
+        host.apply('close_review_cron')
+        self.assertTrue(host.verify('close_review_cron'))
+        self.assertNotIn('outreach-tick.sh', self.state['cron'])
+        self.assertEqual(host.journal['cron_before'], original)
+        again = host_module.SafetyHost(self.home, self.transaction, self.sha, legacy_root=self.old)
+        self.assertIsNone(again.journal['outreach_sha256'])
+
+    def test_absent_outreach_with_cron_still_present_fails_without_mutation(self):
+        (self.home / 'bin-harvest/outreach-tick.sh').unlink()
+        original = self.state['cron']
+        with self.assertRaisesRegex(ValueError, 'OUTREACH_ABSENT_CRON'):
+            host_module.SafetyHost(self.home, self.transaction, self.sha, legacy_root=self.old)
+        self.assertEqual(self.state['cron'], original)
+
+    def test_symlinked_outreach_is_never_treated_as_absent(self):
+        path = self.home / 'bin-harvest/outreach-tick.sh'
+        path.unlink()
+        path.symlink_to(self.home / 'missing-target')
+        self.state['cron'] = ''.join(line for line in self.state['cron'].splitlines(keepends=True)
+                                     if 'outreach-tick.sh' not in line)
+        with self.assertRaises((ValueError, OSError)):
+            host_module.SafetyHost(self.home, self.transaction, self.sha, legacy_root=self.old)
+
+    def test_symlinked_outreach_parent_is_rejected_even_if_leaf_absent(self):
+        parent = self.home / 'bin-harvest'
+        original = self.home / 'bin-harvest-original'
+        parent.rename(original)
+        (original / 'outreach-tick.sh').unlink()
+        parent.symlink_to(original, target_is_directory=True)
+        self.state['cron'] = ''.join(line for line in self.state['cron'].splitlines(keepends=True)
+                                     if 'outreach-tick.sh' not in line)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            host_module.SafetyHost(self.home, self.transaction, self.sha, legacy_root=self.old)
+
+    def test_inaccessible_outreach_is_not_classified_as_absent(self):
+        path = self.home / 'bin-harvest/outreach-tick.sh'
+        original_lstat = Path.lstat
+        def inaccessible(candidate):
+            if candidate == path:
+                raise PermissionError('fixture access denied')
+            return original_lstat(candidate)
+        with patch.object(Path, 'lstat', inaccessible):
+            with self.assertRaises(PermissionError):
+                host_module.SafetyHost(self.home, self.transaction, self.sha, legacy_root=self.old)
+
+    def test_recreated_outreach_cron_conflicts_before_mutation(self):
+        (self.home / 'bin-harvest/outreach-tick.sh').unlink()
+        self.state['cron'] = ''.join(line for line in self.state['cron'].splitlines(keepends=True)
+                                     if 'outreach-tick.sh' not in line)
+        host = host_module.SafetyHost(self.home, self.transaction, self.sha, legacy_root=self.old)
+        self.state['cron'] += '*/30 * * * * /bin/zsh /tmp/outreach-tick.sh\n'
+        before = self.state['cron']
+        with self.assertRaisesRegex(ValueError, 'CRON_CONFLICT'):
+            host.apply('close_review_cron')
+        self.assertEqual(self.state['cron'], before)
+
     def test_outreach_comment_without_canonical_exit_guard_is_not_retired(self):
         script = self.home / 'bin-harvest/outreach-tick.sh'
         script.write_text('legacy_outreach_canonical="$HOME/bin-harvest"\n'
