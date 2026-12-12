@@ -379,3 +379,24 @@ test('Darwin gate executes preflight lifecycle regressions with its own PostgreS
  const doc=parse(readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8')),job=doc.jobs['collection-phone-darwin-test'];assert.equal(job['runs-on'],'macos-latest');assert.equal(job['timeout-minutes'],10);
  const run=job.steps.filter(s=>s.run).map(s=>s.run).join('\n');assert.match(run,/brew install postgresql@17/);assert.match(run,/PREFLIGHT_TEST_PG_BIN/);for(const name of ['preflight-local-leaves.test.mjs','preflight-local-lock.test.mjs','preflight-local-step.test.mjs','preflight-native-domain.test.mjs','preflight-pg-dependencies.test.mjs'])assert.ok(run.includes('services/phone-adb-controller/__tests__/'+name),name+' must run on Darwin');assert.doesNotMatch(run,/brew services start|pg_ctl.*start/);
 });
+
+test('通用 Brain smoke 独用 Node 22，SHA 和子进程失败仍阻断',t=>{
+ const doc=parse(workflow),steps=doc.jobs['smoke-glob-shards'].steps;
+ const setup22=steps.findIndex(s=>s.name==='Prepare Node 22 for generic Brain smoke');
+ const save=steps.findIndex(s=>s.name==='Save Node 22 executable');
+ const setup20=steps.findIndex((s,i)=>i>save&&s.uses==='actions/setup-node@v4'&&s.with?.['node-version']==='20');
+ assert.ok(setup22>=0&&setup22<save&&save<setup20);assert.equal(steps[setup22].with['node-version'],'22');
+ assert.match(steps[save].run,/BRAIN_SMOKE_NODE=.*command -v node.*GITHUB_ENV/);
+ const checkout=steps.find(s=>s.name==='Checkout pinned generic Brain worker for smoke');
+ assert.equal(checkout.with.ref,'324480f3d0c714d73a3231e46854d68785772a7b');
+ const root=mkdtempSync(join(tmpdir(),'brain-node22-contract-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const bin=join(root,'bin');mkdirSync(bin);const exe=join(bin,'node22');
+ writeFileSync(join(bin,'git'),'#!/bin/sh\nprintf "%s\\n" "${FAKE_BRAIN_SHA:-324480f3d0c714d73a3231e46854d68785772a7b}"\n',{mode:0o755});
+ writeFileSync(exe,'#!/bin/sh\nif [ "$1" = -p ]; then echo "${FAKE_NODE_MAJOR:-22}"; exit 0; fi\nprintf "%s\\n" "$*" > "$TRACE"\nexit "${FAKE_NODE_EXIT:-0}"\n',{mode:0o755});
+ const script=new URL('../smoke/agent-first-leadgen-smoke.sh',import.meta.url).pathname,trace=join(root,'trace');
+ const run=extra=>spawnSync('bash',[script],{encoding:'utf8',env:{...process.env,PATH:bin+':'+process.env.PATH,BRAIN_TOOLING_DIR:root,BRAIN_SMOKE_NODE:exe,TRACE:trace,...extra}});
+ assert.equal(run({}).status,0);assert.match(readFileSync(trace,'utf8'),/--test --test-concurrency=1 .*codex-workflow-parent\.node\.mjs/);
+ rmSync(trace);assert.notEqual(run({FAKE_NODE_MAJOR:'20'}).status,0);assert.equal(existsSync(trace),false);
+ assert.equal(run({FAKE_NODE_EXIT:'17'}).status,17);rmSync(trace);
+ assert.notEqual(run({FAKE_BRAIN_SHA:'b'.repeat(40)}).status,0);assert.equal(existsSync(trace),false);
+});

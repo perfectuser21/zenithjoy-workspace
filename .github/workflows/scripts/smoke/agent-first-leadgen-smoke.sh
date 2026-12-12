@@ -8,5 +8,9 @@ EXPECTED_BRAIN_REVISION=324480f3d0c714d73a3231e46854d68785772a7b
 [[ "$(git -C "$BRAIN_TOOLING_DIR" rev-parse HEAD)" == "$EXPECTED_BRAIN_REVISION" ]] || {
   printf '%s\n' '通用 Brain 测试源码版本不符' >&2; exit 1;
 }
-node --test --test-concurrency=1 "$BRAIN_TOOLING_DIR/packages/brain/scripts/commander-workflow/__tests__/codex-workflow-parent.node.mjs"
+BRAIN_SMOKE_NODE="${BRAIN_SMOKE_NODE:-$(command -v node)}"
+[[ "$("$BRAIN_SMOKE_NODE" -p 'process.versions.node.split(".")[0]')" == 22 ]] || {
+  printf '%s\n' '通用 Brain 测试要求 Node 22' >&2; exit 1;
+}
+"$BRAIN_SMOKE_NODE" --test --test-concurrency=1 "$BRAIN_TOOLING_DIR/packages/brain/scripts/commander-workflow/__tests__/codex-workflow-parent.node.mjs"
 printf '%s\n' 'generic-worker-smoke: PASS（受控 Codex 夹具；非端到端）'

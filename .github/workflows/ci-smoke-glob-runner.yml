@@ -121,6 +121,13 @@ jobs:
         uses: ./.github/actions/skills-source
         with:
           ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+      # Only the pinned generic Brain smoke needs Node 22; restore Node 20 for the rest.
+      - name: Prepare Node 22 for generic Brain smoke
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Save Node 22 executable
+        run: echo "BRAIN_SMOKE_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
