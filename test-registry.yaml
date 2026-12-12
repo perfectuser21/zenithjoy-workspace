@@ -7246,6 +7246,14 @@ tests:
     product: 工作机排程
     note: "生产 401 事故的回归守卫：执行器面（internalAuth）挂在读写面之前，而鉴权是 router.use()，对所有方法所有路径生效——主理人带登录态 GET /api/schedule 先撞上内部 token 校验直接 401，页面整块显示「读取失败（HTTP 401）」；跑出来发现不止 GET，派单/改时间/取消全被吃掉，整条读写面等于没挂。断言两个 router 按 app.ts 同序串联时：GET 落读写面返 200、无登录态时是读写面的 NO_TENANT 而非执行器面的 UNAUTHORIZED、POST /jobs（派单，认租户）与 POST /jobs/:id/finish（回执，认内部 token）互不吃掉、PATCH /time 与 POST /cancel 也不被误吃。"
 
+  - id: dispatch-job-dialog-retired-empty
+    path: apps/dashboard/src/components/DispatchJobDialog.empty.test.tsx
+    type: unit
+    ci: L3
+    status: active
+    product: 工作机排程
+    note: "真实旧任务目录为空时展示空状态并阻止派发；表单交互使用合成任务覆盖。"
+
   - id: dispatch-job-dialog
     path: apps/dashboard/src/components/DispatchJobDialog.test.tsx
     type: unit

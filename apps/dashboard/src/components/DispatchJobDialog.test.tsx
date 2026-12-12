@@ -3,6 +3,76 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import DispatchJobDialog, { windowPresets } from './DispatchJobDialog';
 import type { ScheduleDevice } from '../api/schedule.api';
 
+// 纯合成目录，验证表单通用交互；不代表这些旧任务仍可派发。
+vi.mock('../api/job-catalog', async (orig) => {
+  const real = await orig<typeof import('../api/job-catalog')>();
+  const fixtureJobs = [
+  {
+    id: 'harvest_keyword',
+    dept: '智能获客',
+    label: '按关键词采收线索',
+    summary: '在抖音里搜这个词，把搜到的视频下面的评论人收成线索，落进线索池。',
+    outbound: true,
+    estMinutes: 8,
+    fields: [
+      {
+        name: 'keyword',
+        label: '关键词',
+        type: 'text',
+        required: true,
+        placeholder: '如：AI人工智能训练师',
+        help: '就是你在抖音搜索框里会输入的那个词。',
+      },
+      {
+        name: 'max_videos',
+        label: '最多采几条视频',
+        type: 'number',
+        required: false,
+        defaultValue: 6,
+        help: '一条视频通常能出几个到几十个线索。采太多会让这台手机占用很久。',
+      },
+    ],
+  },
+  {
+    id: 'dm_one',
+    dept: '智能获客',
+    label: '给指定的人发一条私信',
+    summary: '用这台机器上的账号，给你指定的那个人发一条私信。',
+    outbound: true,
+    estMinutes: 3,
+    fields: [
+      {
+        name: 'target',
+        label: '发给谁',
+        type: 'text',
+        required: true,
+        placeholder: '抖音号，或对方主页链接',
+        help: '填抖音号最稳；主页链接也行（会自动解析）。',
+      },
+      {
+        name: 'message',
+        label: '发什么',
+        type: 'textarea',
+        required: true,
+        placeholder: '想说的话',
+        help: '用哪个号发由这台机器自己定（按它绑的账号路由），你不用选。',
+      },
+    ],
+  },
+  {
+    id: 'outreach_round',
+    dept: '智能获客',
+    label: '跑一轮触达',
+    summary: '从待触达名单里按顺序取人，挨个发私信，发到当日额度用完或没人可发为止。',
+    outbound: true,
+    estMinutes: 20,
+    fields: [],
+  },
+];
+  return { ...real, JOB_CATALOG: fixtureJobs, jobsOfDept: (dept: string) => fixtureJobs.filter((j) => j.dept === dept),
+    deptsWithJobs: () => [...new Set(fixtureJobs.map((j) => j.dept))], findJob: (id: string) => fixtureJobs.find((j) => j.id === id) };
+});
+
 const dispatchJob = vi.fn();
 vi.mock('../api/schedule.api', async (orig) => ({
   ...(await orig<typeof import('../api/schedule.api')>()),
