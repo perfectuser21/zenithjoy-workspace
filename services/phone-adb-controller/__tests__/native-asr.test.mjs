@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash, createHmac, randomUUID} from 'node:crypto';
-import {mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {execFileSync, spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -293,4 +293,70 @@ with socket.socket(fileno=3) as guard, guard.makefile('rb') as read:
   await verifyNativeAudio(guard,digest,proof);
   await assert.rejects(verifyNativeAudio(guard,'d'.repeat(64),proof),/OWNER_REVOKED/);
   assert.deepEqual(await exited,[0,null]);
+});
+
+test('现场录制由 Agent 启动，独立核对原件后仅向原运行交付转写凭据',async t=>{
+  const {scope,principal}=managedFixture(t);
+  const grant=scope.resource.native_asr.meeting_summary.speech;
+  grant.source='agent_recording';
+  const input={audio_resource:'speech',seconds:2};
+  const key=randomUUID();
+  const proof=value=>createHmac('sha256',key).update(value).digest('hex');
+  let witnessed=0;
+  const deps={
+    authorize:async()=>{},readLease:async()=>({generation:1}),checkDevice:async()=>{},
+    sealProof:async value=>proof(value),verifyProof:async(value,tag)=>assert.equal(tag,proof(value)),
+    recordingSource:()=>({}),record:async()=>assert.fail('服务不可代启录制器'),
+    witness:async({media,onReady})=>{
+      const marker=join(media,'..','started');
+      assert.equal(existsSync(marker),false,'不得提前通知 Agent');
+      onReady();
+      assert.equal(JSON.parse(readFileSync(marker)).run_id,principal.run_id);
+      witnessed++;
+      execFileSync(process.env.DOUYIN_FFMPEG_BIN||'ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=64x64:r=12',
+        '-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','2','-c:v','libx264','-c:a','libopus',media]);
+      return {sha256:hash(readFileSync(media)),samples:4};
+    }
+  };
+  const dispatch=(operation,body)=>runBusinessRequest({principal,request:{operation,input:body}},{
+    live:async()=>{},readScope:async()=>scope,
+    recordAudio:()=>assert.fail('禁止回退'),
+    witnessAudio:(s,p,i,opts)=>witnessNativeAudio(s,p,i,{...deps,...opts})
+  });
+  const {witnessNativeAudio}=await import('../native-audio-original.mjs');
+  const {operations}=await dispatch('describe',{});
+  assert.equal(operations.capture_audio_original,undefined);
+  assert.deepEqual(operations.asr.audio_resources,['speech']);
+  const location=operations.witness_audio_original.audio_resources[0].recording_path;
+  assert.equal(location,join(grant.audio_dir,principal.task_id,principal.run_id,'speech','recording.mkv'));
+  await assert.rejects(captureNativeAudio(scope,principal,input,deps),/ASR_RECORDING_MODE/);
+  await assert.rejects(dispatch('witness_audio_original',{...input,path:'other.mkv'}),/INPUT_FIELDS/);
+  const original=await dispatch('witness_audio_original',input);
+  assert.equal(original.recording_path,location);
+  assert.deepEqual(await dispatch('witness_audio_original',input),original);
+  assert.equal(witnessed,1);
+  const transcribe=async ({recordProvider})=>{
+    recordProvider({http_status:200,raw_sha256:'b'.repeat(64),raw_bytes:150,body:{output:{text:'isolated speech'}}});
+    return 'isolated speech';
+  };
+  const transcript=await transcribeNativeAudio(scope,principal,{audio_resource:'speech'},{...deps,transcribe});
+  assert.equal(transcript.audio_action,'speech');
+  assert.equal(transcript.activity_key,'record_meeting');
+  assert.equal(transcript.audio_sha256,original.audio_sha256);
+  assert.match(transcript.action_name,/^asr-/);
+  await assert.rejects(transcribeNativeAudio(scope,{...principal,run_id:randomUUID()},{audio_resource:'speech'},{...deps,transcribe}));
+  writeFileSync(location,'different');
+  await assert.rejects(dispatch('witness_audio_original',input),/ASR_ORIGINAL_CHANGED/);
+});
+
+test('现场录制原件与独立观察摘要不符时禁止出具凭据',async t=>{
+  const {scope,principal}=managedFixture(t);
+  scope.resource.native_asr.meeting_summary.speech.source='agent_recording';
+  const {witnessNativeAudio}=await import('../native-audio-original.mjs');
+  await assert.rejects(witnessNativeAudio(scope,principal,{audio_resource:'speech',seconds:2},{
+    authorize:async()=>{},readLease:async()=>({generation:1}),checkDevice:async()=>{},recordingSource:()=>({}),
+    sealProof:async()=>assert.fail('不得签章'),verifyProof:async()=>{},
+    extract:async()=>assert.fail('不得读取未核实的媒体'),
+    witness:async({media,onReady})=>{onReady();writeFileSync(media,'modified',{mode:0o600});return {sha256:hash('original')};}
+  }),/ASR_WITNESS_MISMATCH/);
 });

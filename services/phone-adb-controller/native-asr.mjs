@@ -1,4 +1,4 @@
-import {nativeAudioGrant, readNativeAudioOriginal} from './native-audio-original.mjs';
+import {isNativeRecording, nativeAudioGrant, readNativeAudioOriginal} from './native-audio-original.mjs';
 import {existsSync} from 'node:fs';
 import {join, isAbsolute} from 'node:path';
 import {exact, need} from './registered-activity/business-scope.mjs';
@@ -47,7 +47,7 @@ export async function transcribeNativeAudio(scope, principal, input, {
 
   const recording=nativeAudioGrant(scope,name);
   let original;
-  if (recording.source==='managed_recording') {
+  if (isNativeRecording(recording)) {
     original=await readNativeAudioOriginal(scope,principal,name,recording,{verifyProof,readLease});
   } else {
     const sources=scope.business?.scope?.audio_resources;
@@ -96,7 +96,7 @@ export async function transcribeNativeAudio(scope, principal, input, {
   const provider = JSON.parse(readLocalFile(providerFile, maxProof));
   const result = validateProviderReceipt(provider);
   await authorizeSource();
-  const capture=recording.source==='managed_recording' ? {
+  const capture=isNativeRecording(recording) ? {
     audio_action:artifact_id,
     action_name:'asr-'+action,
     ...(recording.activity_key ? {activity_key:recording.activity_key} : {}),

@@ -9,7 +9,7 @@ import { readNativeBusinessScope } from './native-business-router.mjs';
 import { captureAdbOriginal } from './native-adb-original.mjs';
 import { runBusinessRequest } from './native-business-dispatch.mjs';
 import { readNativeRecord, updateNativeRecord, insertNativeRecord } from './native-record-read.mjs';
-import { captureNativeAudio } from './native-audio-original.mjs';
+import { captureNativeAudio, witnessNativeAudio } from './native-audio-original.mjs';
 import { invokeNativeOutbox } from './native-outbox-delivery.mjs';
 import { invokeNativeActionReservation } from './native-action-reservation.mjs';
 import { transcribeNativeAudio } from './native-asr.mjs';
@@ -32,6 +32,9 @@ export async function runCommand(readOnly) {
       readOnly,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,
       updateRecord:updateNativeRecord,insertRecord:insertNativeRecord,managedReceipts:managed_receipts,
       transcribeAudio:(scope,principal,body,options)=>transcribeNativeAudio(scope,principal,body,{...options,verifyProof}),
+      witnessAudio:(scope,principal,body,options)=>witnessNativeAudio(scope,principal,body,{
+        ...options,verifyProof,sealProof:digest=>sealNativeAudio(guard,digest),
+      }),
       recordAudio:(scope,principal,body,options)=>captureNativeAudio(scope,principal,body,{
         ...options,verifyProof,sealProof:digest=>sealNativeAudio(guard,digest),
       }),
