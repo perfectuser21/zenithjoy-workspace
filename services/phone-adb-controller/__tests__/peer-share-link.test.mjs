@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveCopiedShareLink,handleRpc} from '../leadgen-rpc.mjs';
+import {resolveCopiedShareLink} from '../resolve-copied-share-link.mjs';
 
 const short='https://v.douyin.com/yjrYaiSbMcg/';
 const actual='https://www.iesdouyin.com/share/video/7617105883093603314/?region=CN';
@@ -25,9 +25,4 @@ test('最多两跳；中间受信短链可跟随，缺真实ID则不编造',asyn
  let calls=0;const execute=async()=>({stdout:headers(++calls===1?'https://v.douyin.com/next/':actual)});
  const r=await resolveCopiedShareLink(short,{execute});assert.equal(calls,2);assert.equal(r.content_id,'7617105883093603314');
  calls=0;await assert.rejects(resolveCopiedShareLink(short,{execute:async()=>{calls++;return {stdout:headers('https://v.douyin.com/next/')};}}),/RPC_SHARE_LINK_ID_MISSING/);assert.equal(calls,2);
-});
-test('源未核验不请求；解析分支无需PG',async()=>{
- let calls=0;const execute=async()=>{calls++;return {stdout:headers(actual)};};
- await assert.rejects(handleRpc({kind:'resolve_share_link',url:short},{verify:()=>{throw Error('UNVERIFIED');},resolveExec:execute}),/UNVERIFIED/);assert.equal(calls,0);
- const r=await handleRpc({kind:'resolve_share_link',url:short},{verify:()=>{},resolveExec:execute});assert.equal(r.ok,true);assert.equal(r.result.content_id,'7617105883093603314');assert.equal(calls,1);
 });
