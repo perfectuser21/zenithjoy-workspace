@@ -140,18 +140,18 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_lead_outreach.yaml'), 'utf8'));
   const activity = Object.fromEntries(doc.activities.filter(a => a.key).map(a => [a.key, a]));
   assert.ok(!activity.preflight.outputs.some(output => output.type === 'OutreachOrder'));
-  assert.equal(activity.preflight.version, '5.3.6');
+  assert.equal(activity.preflight.version, '5.3.7');
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.send_dm.version, '6.2.1');
+  assert.equal(activity.send_dm.version, '6.2.2');
   assert.equal(activity.send_dm.required_host_tools, undefined);
   assert.match(activity.send_dm.postconditions.find(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))).asserts,
     /sender、baseline、draft、recipient、returned 五份原生证据.*通用原子登记/);
   assert.ok(activity.send_dm.preconditions.some(condition => /无通用原子登记.*不点击发送/.test(condition)));
   assert.equal(activity.send_dm.compatibility, 'breaking');
   assert.equal(activity.write_back.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.write_back.version, '4.1.5');
+  assert.equal(activity.write_back.version, '4.1.6');
   assert.equal(activity.write_back.compatibility, 'breaking');
   assert.ok(activity.send_dm.postconditions.some(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
   assert.ok(activity.send_dm.postconditions.some(condition => ["实际领取原单与批准公司、"].some(prefix => condition.asserts.startsWith(prefix))));

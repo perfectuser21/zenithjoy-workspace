@@ -137,6 +137,8 @@ test('哈希：稳定、按活动分项；改一个字段只变该活动与所�
 test('删掉「判定」契约 → 账本 stage 无契约 + 组装失败', () => {
   const ctx = fresh();
   ctx.contracts.keyword_acquisition.activities = ctx.contracts.keyword_acquisition.activities.filter((a) => a.key !== 'qualification');
+  // 旧账本执行文件已退役；直接构造账本声明以继续验证缺失阶段被拒绝。
+  ctx.ledgerStages[ctx.contracts.keyword_acquisition.ledger] = ['qualification'];
   expectError(ctx, /qualification.*无契约/);
   assert.equal(assemble(ctx, 'keyword_acquisition').ok, false);
 });
