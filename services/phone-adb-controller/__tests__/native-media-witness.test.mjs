@@ -16,6 +16,8 @@ before(()=>{
   const command=join(root,'writer');
   if (!mac.skip) execFileSync('/usr/bin/clang',['-x','c','-','-o',command],{input:`
     #include <unistd.h>
+    #include <time.h>
+    #include <stdint.h>
     #include <sys/stat.h>
     #include <fcntl.h>
     #include <stdlib.h>
@@ -23,9 +25,13 @@ before(()=>{
       int f=open(getenv("FILE"), O_CREAT|O_EXCL|O_WRONLY, 0600);
       if(f<0) return 2;
       if(getenv("LARGE")) ftruncate(f, 33*1024*1024);
+      // 使用绝对节拍，避免 40 次相对睡眠在繁忙的 CI 主机上累积调度延迟。
+      uint64_t start=clock_gettime_nsec_np(CLOCK_MONOTONIC);
       for(int i=0;i<40;i++) {
         if(!i || !getenv("STATIC")) write(f, "abcdef", 6);
-        usleep(50000);
+        uint64_t next=start+(i+1)*50000000ULL;
+        uint64_t now=clock_gettime_nsec_np(CLOCK_MONOTONIC);
+        if(next>now) usleep((useconds_t)((next-now)/1000));
       }
       if(getenv("IDLE")) sleep(4);
       if(getenv("SHIFT")) usleep(210000);
