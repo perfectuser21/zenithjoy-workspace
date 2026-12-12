@@ -14,3 +14,45 @@ test('Foundation cannot execute through wf-run, while legacy sh planning remains
  const shell=spawnSync('/bin/sh',['-c',foundationPlan('douyin_video_processing')+'\nprintf forbidden'],{encoding:'utf8'});assert.equal(shell.status,64);assert.equal(shell.stdout,'');
  assert.equal(planFor(c,'keyword_acquisition',{allowMissing:true}).ok,true);
 });
+
+test('四条发布合同由主 Agent 读取 Workflow，全部 Activity 仅绑定对应 Skill',async()=>{
+ const {parse}=await import('yaml');
+ const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
+ const read=path=>fs.readFileSync(new URL('../../../'+path,import.meta.url));
+ for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
+  const {skill}=skillAcceptanceDefinition(key,read);
+  const source=parse(read('product-map/contracts/'+key+'.yaml').toString());
+  const registration=source.implementation.foundation_registration;
+  assert.equal(registration.profile,'services/phone-adb-controller/registered-activity/profiles/'+key+'.json');
+  const {contract,profile}=JSON.parse(read(registration.profile));
+  assert.equal(contract.workflow,key);
+  assert.equal(profile.workflow_agent.workflow_skill,skill.path);
+  assert.deepEqual(profile.workflow_agent,registration.workflow_agent);
+  assert.equal(profile.workflow_agent.result_verifier,undefined);
+  assert.equal(profile.workflow_agent.resource_provider,undefined);
+  assert.equal(profile.registered_activity,undefined);
+  const methods=Object.fromEntries(skill.activities.map(a=>[a.activity_ref.split('.')[1],{skill:a.path}]));
+  assert.deepEqual(profile.skill_runtime.activities,methods);
+  assert.deepEqual(contract.activities.map(a=>a.key),Object.keys(methods));
+  for(const activity of contract.activities){
+   assert.equal(activity.runtime.executor_kind,'agent',activity.key);
+   assert.equal(activity.runtime.entry,'host.mjs',activity.key);
+  }
+  assert.deepEqual(source.activities.map(a=>a.ref??key+'.'+a.key),skill.activities.map(a=>a.activity_ref));
+  for(const activity of source.activities){
+   if(activity.ref)continue; // 101 共用的预检、收尾由 102 原合同核验。
+   assert.equal(activity.execution.primary_kind,'agent',activity.key);
+   assert.equal(activity.runtime.executor_kind,'agent',activity.key);
+   assert.equal(activity.runtime.entry,'host.mjs',activity.key);
+   for(const step of activity.steps)assert.equal(step.implementation.ref,methods[activity.key].skill);
+   assert.ok(activity.implementation_bindings.some(b=>b.kind==='skill'&&b.path===methods[activity.key].skill));
+   for(const binding of activity.implementation_bindings){
+    if(binding.kind==='skill')continue;
+    // 发布器将共用宿主的 JSON 配置标为 code，仅允许这一份数据引用。
+    assert.equal(binding.kind,'code');
+    assert.equal(binding.purpose,'foundation_host');
+    assert.equal(binding.path,registration.profile);
+   }
+  }
+ }
+});
