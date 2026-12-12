@@ -1,5 +1,5 @@
 // Shared fixture only: importing this module must never register tests.
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -30,8 +30,10 @@ export function createProductMapFixture() {
   const contracts = JSON.parse(readFileSync(resolve(root, 'product-map/generated/contracts.json'), 'utf8'));
   const deps = new Set();
   for (const cap of Object.keys(contracts.capabilities)) {
-    const text = readFileSync(resolve(root, `product-map/contracts/${cap}.yaml`), 'utf8');
-    for (const m of text.matchAll(/^(?:checks|ledger): (\S+)$/gm)) deps.add(m[1]);
+    const contract = parseYaml(readFileSync(resolve(root, `product-map/contracts/${cap}.yaml`), 'utf8'));
+    if (contract.checks && (contract.lifecycle !== 'retired' || existsSync(resolve(repoRoot, contract.checks)))) deps.add(contract.checks);
+    // 与真实加载器一致：退役合同的旧账本已被删除时，仅保留历史声明。
+    if (contract.ledger && (contract.lifecycle !== 'retired' || existsSync(resolve(repoRoot, contract.ledger)))) deps.add(contract.ledger);
   }
   for (const path of deps) {
     mkdirSync(dirname(resolve(root, path)), { recursive: true });
