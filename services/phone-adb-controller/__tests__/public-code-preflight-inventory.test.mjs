@@ -54,3 +54,9 @@ test('actual fixture excludes only the generated commander mutex while retaining
  new Function('cpSync','relative','sourceUrl','root',executable)(cpSync,relative,pathToFileURL(source+'/'),root);
  assert.equal(existsSync(join(root,'commander/.admission.lock')),false);for(const name of ['.other.lock','wf-v2-io.py'])assert.equal(readFileSync(join(root,'commander',name),'utf8'),'fixture');
 });
+
+// 离线103专用组装器与checker修复器不得重新进入仓库。
+test('retired 103 checker assembler and repair stay absent',()=>{
+ for(const name of ['activity-103-tool-host.py','activity-103-checker-repair.mjs'])
+  assert.equal(existsSync(new URL('../'+name,import.meta.url)),false,name+' must stay absent');
+});
