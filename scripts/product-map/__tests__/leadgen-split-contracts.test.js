@@ -122,29 +122,21 @@ test('冻结兼容版本保留旧 adapter 与独立验收条款的逐项映射',
   }
  }
 });
-test('新检查文件由正式零依赖探针加载器接受，每阶段实际有error门禁',()=>{
- const ctx=loadContractsFromDisk();
- for(const key of keys){const doc=ctx.contracts[key];
-  const loaded=loadChecks(doc.checks,'services/phone-adb-controller/checks/schema.json');assert.deepEqual(loaded.errors,[],key);
-  for(const a of assemble(ctx,key).activities)assert.ok(loaded.doc.probes.some(p=>p.stage===a.key&&p.severity==='error'),`${key}.${a.key}没有门禁`);
- }
-});
 test('评分与标记人按run真实认领ID读回，不借历史batch假扮本次评分成功',()=>{
  const doc=historical('douyin_comment_scoring');
  for(const a of doc.activities)for(const s of a.steps){assert.notEqual(s.dod.readback.type,'http');assert.notEqual(s.dod.readback.type,'none');if(s.dod.readback.query)assert.ok(!s.dod.readback.query.includes("harvest_batch = '$RUN_TAG'"));}
  const mark=doc.activities.find(a=>a.key==='mark_leads');
  assert.ok(mark.steps.every(s=>s.dod.readback.type==='evidence'));
- assert.match(readFileSync(doc.checks,'utf8'),/独立查询PG/);
  const current=loadContractsFromDisk().contracts.douyin_comment_scoring;
  const score=current.activities.find(a=>a.key==='scoring');
  assert.ok(score.preconditions.some(p=>/精确评论ID.*真实已提交/.test(p)));
- const readback=score.postconditions.find(p=>p.probe==='scores_readback');
+ const readback=score.postconditions.find(p=>["逐精确 ID 用独立 P"].some(prefix => p.asserts.startsWith(prefix)));
  assert.ok(readback);
  declares(readback.asserts,[/逐精确\s*ID/,/独立\s*PG\s*读回/,/record_update 原回执/,/relevance/,/intent_grade/,
   /公司政策版本/,/冻结输入与评分摘要/,/同 Task\/run\/Activity\/动作/,/提交与验收均不调用评分模型/]);
  const currentMark=current.activities.find(a=>a.key==='mark_leads');
  assert.ok(currentMark.preconditions.some(p=>/精确ID.*不改变历史harvest_batch/.test(p)));
- assert.ok(currentMark.postconditions.some(p=>p.probe==='pool_advanced'&&/同事务outbox逐ID可读/.test(p.asserts)));
+ assert.ok(currentMark.postconditions.some(p=>["相关对象的Lead实际落"].some(prefix => p.asserts.startsWith(prefix))&&/同事务outbox逐ID可读/.test(p.asserts)));
 });
 
 test('103终态排除与异步bridge、104独立资格均有正式合同和读回',()=>{
@@ -153,12 +145,10 @@ test('103终态排除与异步bridge、104独立资格均有正式合同和读�
  assert.ok(processing.activities.find(a=>a.key==='collection').outputs.some(o=>o.type==='Comment'&&o.fields.includes('recipient_evidence')));
  const score=scoring.activities.find(a=>a.key==='scoring');
  assert.equal(historical('douyin_comment_scoring').activities.find(a=>a.key==='scoring').version,'2.8.0');
- declares(score.postconditions.find(p=>p.probe==='exclusion_readback').asserts,[/不相关保存.*排除事实/,/无Lead\/outbox/,/技术失败不写排除/]);
- const mark=scoring.activities.find(a=>a.key==='mark_leads');assert.ok(mark.outputs.some(o=>o.type==='OutreachBridgeIntent'));declares(mark.postconditions.find(p=>p.probe==='bridge_readback').asserts,
+ declares(score.postconditions.find(p=>["不相关保存原政策要求的排"].some(prefix => p.asserts.startsWith(prefix))).asserts,[/不相关保存.*排除事实/,/无Lead\/outbox/,/技术失败不写排除/]);
+ const mark=scoring.activities.find(a=>a.key==='mark_leads');assert.ok(mark.outputs.some(o=>o.type==='OutreachBridgeIntent'));declares(mark.postconditions.find(p=>["用 outbox_del"].some(prefix => p.asserts.startsWith(prefix))).asserts,
   [/独立只读事实核对实际\s*outbox IDs/,/comment 到 lead 的映射/,/真实 Feishu GET/,/未知 POST 只查原动作，不重发/]);
  assert.ok(outreach.activities.find(a=>a.key==='send_dm').inputs.some(o=>o.type==='RecipientQualification'));
- const checks=loadChecks(scoring.checks,'services/phone-adb-controller/checks/schema.json');assert.ok(checks.doc.probes.some(p=>p.key==='bridge_readback'&&p.probe.ref==='metrics.bridge_readback_failures'&&p.expect.value===0));
- assert.ok(checks.doc.probes.some(p=>p.key==='exclusion_readback'&&p.probe.ref==='metrics.exclusion_readback_failures'&&p.expect.value===0&&p.severity==='error'));
 });
 
 
@@ -170,15 +160,13 @@ test('预检开始只要求可在开工前读取的身份，原生登录和本�
   const device=preflight.inputs.find(i=>i.type==='Device');
   assert.doesNotMatch(expectedAccount.source,/原生登录态/,key);
   assert.ok(!device.fields.includes('lock_holder'),key);
-  assert.ok(preflight.postconditions.some(p=>p.probe==='pf_account_verified'&&/原生登录/.test(p.asserts)),key);
-  const acquired=preflight.postconditions.find(p=>p.probe==='pf_lock_acquired').asserts;
-  declares(acquired,[/同一硬件/,/本地(?:锁| owner)/,/中央租约/,/phone_preflight 成功/,/独立.*phone_lease/,/有效期/]);
-  const facts=preflight.delivery.report.facts;
-  assert.deepEqual(facts.native,{operation:'phone_lease',args:{}},key);
-  assert.deepEqual(facts.central,{operation:'brain.device_lock',args:{}},key);
-  if(key===keys[3])declares(acquired,[/Brain 设备锁证明同一硬件/,/同轮精确双锁只读回/]);
-  else declares(acquired,[/独立 brain\.device_lock 原件核硬件、Task owner、租约版本及有效期/,/任一来源缺失、身份不符或锁到期均不得通过/]);
-  assert.ok(preflight.preconditions.some(p=>p.includes('run.identity')&&p.includes('resource_identity_ref')),key);
+  assert.ok(preflight.postconditions.some(p=>["手机原生登录账号与本次注","原生登录发送账号、公司/"].some(prefix => p.asserts.startsWith(prefix))&&/原生登录/.test(p.asserts)),key);
+  const acquired=preflight.postconditions.find(p=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和 "].some(prefix => p.asserts.startsWith(prefix))).asserts;
+  declares(acquired,[/同一硬件/,/本地(?:锁| owner)/,/中央租约/,/预检原件|本地锁取得回执/,/本地.*锁/,/有效期/]);
+  assert.equal(preflight.delivery.report,undefined,key);
+  if(key===keys[3])declares(acquired,[/Brain 中央租约原件证明同一硬件/,/同轮精确双锁只读回/]);
+  else declares(acquired,[/独立 Brain 中央租约原件核硬件、Task owner、租约版本及有效期/,/任一来源缺失、身份不符或锁到期均不得通过/]);
+  assert.ok(preflight.preconditions.some(p=>p.includes('本轮任务身份')&&p.includes('资源分配')),key);
  }
 });
 
@@ -189,9 +177,9 @@ test('预检未开工时，无本轮资源可收尾；已有副作用仍要按�
   const device=cleanup.inputs.find(i=>i.type==='Device');
   assert.ok(!device.fields.includes('lock_holder'),key);
   assert.ok(cleanup.failure.empty_ok.some(c=>/无本轮动作/.test(c)),key);
-  const release=cleanup.postconditions.find(p=>p.probe==='cl_lock_released').asserts;
+  const release=cleanup.postconditions.find(p=>["只释放本轮实际持有且已安","只释放本run确实持有且"].some(prefix => p.asserts.startsWith(prefix))).asserts;
   declares(release,[/只释放本(?:轮实际|run确实)持有/,/安全(?:停稳|终止)/,/prepared/,/已发/,/unknown/,/保护/]);
-  assert.ok(cleanup.postconditions.some(p=>p.probe==='cl_app_closed'&&/本轮打开/.test(p.asserts)),key);
+  assert.ok(cleanup.postconditions.some(p=>["如果 App 由本轮打开"].some(prefix => p.asserts.startsWith(prefix))&&/本轮打开/.test(p.asserts)),key);
  }
 });
 
@@ -203,10 +191,10 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
   const runHandoff=preflight.outputs.find(o=>o.type==='Run'), closeReceipt=cleanup.outputs.find(o=>o.type==='Run');
   assert.equal(runHandoff.effect,'update');
   assert.match(runHandoff.destination,/同一Run.*交接/);
-  assert.ok(preflight.preconditions.some(p=>p.includes('run.identity')));
-  const acquisition=preflight.postconditions.find(p=>p.probe==='pf_lock_acquired').asserts;
-  declares(acquisition,[/本轮/,/phone_preflight 成功(?:原)?回执/,/phone_lease/]);
-  assert.equal(preflight.delivery.report.facts.central.operation,'brain.device_lock',key);
+  assert.ok(preflight.preconditions.some(p=>p.includes('本轮任务身份')));
+  const acquisition=preflight.postconditions.find(p=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和 "].some(prefix => p.asserts.startsWith(prefix))).asserts;
+  declares(acquisition,[/本轮/,/预检原件|本地锁取得回执/,/本地.*锁/]);
+  assert.equal(preflight.delivery.report,undefined,key);
   assert.deepEqual(runHandoff.fields,['run_tag','profile','serial']);
   const {profile}=frozenWorkflow(ctx.contracts[key]);
   const skill=readFileSync(profile.skill_runtime.activities.preflight.skill,'utf8');
@@ -234,11 +222,11 @@ test('101交接要求逐VID的实际数据库字段和原始搜索收据',()=>{
  assert.deepEqual(run.fields,['status','stop_reason','all_results_scanned']);
  assert.match(run.destination,/实际操作、提交和读回终态.*执行提案状态/);
  assert.match(run.destination,/整条Workflow终态由宿主/);
- const handoff=activity.postconditions.find(p=>p.probe==='disc_candidates_persisted').asserts;
+ const handoff=activity.postconditions.find(p=>["在正式 outputs."].some(prefix => p.asserts.startsWith(prefix))).asserts;
  assert.match(handoff,/outputs\.Video.*comment_count.*discovery_metrics/);
  assert.match(handoff,/原XML.*SHA256.*原提交回执、真实读回和持久行/);
- assert.match(activity.postconditions.find(p=>p.probe==='source_completed').asserts,/原始搜索.*筛选/);
- const readback=activity.postconditions.find(p=>p.probe==='videos_readback').asserts;
+ assert.match(activity.postconditions.find(p=>["用本轮原始搜索和筛选回执"].some(prefix => p.asserts.startsWith(prefix))).asserts,/原始搜索.*筛选/);
+ const readback=activity.postconditions.find(p=>["按本轮通用记录的写入回执"].some(prefix => p.asserts.startsWith(prefix))).asserts;
  declares(readback,[/本轮通用记录的写入回执逐 VID 核对 inserted 或 updated/,/独立读回确认同一对象及证据摘要/,
   /仅已恢复的读回不证明发生了新提交/,/写前和写后原件/,/保留原处理状态、转写、实采\s*comment_count 和既有 harvest_batch/]);
 });

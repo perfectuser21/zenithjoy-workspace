@@ -15,6 +15,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const controller = resolve(ROOT, 'services/phone-adb-controller');
 const ctx = loadContractsFromDisk(), outputs = new Map();
 for (const cap of Object.keys(ctx.contracts).sort()) {
+  if (ctx.contracts[cap].runtime?.kind === 'commander-foundation-v1') continue;
   const text = `${JSON.stringify(stepDodSpec(ctx, cap), null, 2)}\n`;
   outputs.set(resolve(controller, 'plans', `${cap}.steps.json`), text);
   if (cap === 'keyword_acquisition') outputs.set(resolve(controller, 'step-dod.json'), text);

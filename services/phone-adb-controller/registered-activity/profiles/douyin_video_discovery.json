@@ -147,7 +147,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "95432f6ac0a7ff9adb60af23bffa558f60e05f56"
+      "revision": "aa98743f32c6bc2a63c4f7e51120309d1638b933"
     },
     "skill_runtime": {
       "activities": {
@@ -163,12 +163,12 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "8459b75af5c4c17d545f7ca4aa9fb855cbe2a65ec2084e69c04bd2b304f40caa",
-      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "2a7c3e48030481c61e504d3e005f6d37ab924f13fdc0d4e1478dab829a644e61",
+      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "74ba826bab758b2bde08497d1ecf48a70796c9feb24c172f62bfb1398f1f3968",
+      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "2eff36f7ebafab2da90e6ab4267b6cc079c843f0c3b7c8d63305c1de63aa99b3",
       "services/phone-adb-controller/skills/douyin-leadgen-101/references/foundation-managed-resources.md": "07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "a8b44c0ce4a601ceee538c50fb43758905143c8264fde42c7b761b6c50e7c7cf",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "ed467181686677c401487ced02dc6bb6d27eec3563492e969da48d5963f686f0",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "7b614b8e19807a11039d67ea1643f4b18bcebf7b06b407df03db5244b07c70e5"
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "b08f8df2735d8adef917fa89c1780b60da0bbc035e520b5e56ff54b550c63f87",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "510276cc8dce7c041a7f5e7a8fc86b16a41dd07591f541d7b1924faf790cf15c",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "42165107f110c8de2ed2199041343083d905cdea89788ff8eb4f55cc194cfd71"
     }
   }
 }

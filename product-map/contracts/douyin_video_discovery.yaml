@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"066e170605be42bf45e43260970b27c7686a6baf","digest":"sha256:020d0235548f944c15d54373016ca9bc889df952d68e88f02eb2105ca14b7170"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"2f6dca4112eb3c995eaf96dc258680624b08e178","digest":"sha256:70b48f777e2dcfef0fca290dc7f99bc771b4a992cab1dcc30fb987595bf817aa"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
 implementation:
@@ -11,8 +11,6 @@ implementation:
     publication: resolve_exact_revision_and_digest_from_clean_candidate
     model: gpt-6.1-terra
     goal: 按批准的本公司搜索范围交出持久化视频
-    resource_scope: '101'
-    binding_env_prefix: LEADGEN
     link_policies:
       collect_videos:
         entry_hosts: [v.douyin.com]
@@ -44,61 +42,6 @@ implementation:
       failed: stop
       partial: stop
       retry: pause
-    activities:
-      preflight:
-        native_adb_control: true
-        context_keys:
-        - keyword
-        - search_filters
-        - max_candidates
-        - max_attempts
-        - observation_mode
-        evidence_kinds:
-        - host.receipts
-        - brain.task
-        - phone_lease
-        - brain.device_lock
-        - phone_artifact
-        - pg.rows
-        - run.identity
-        - run.progress
-        - vision.receipt
-      collect_videos:
-        native_adb_control: true
-        context_keys:
-        - keyword
-        - search_filters
-        - max_candidates
-        - max_attempts
-        - observation_mode
-        evidence_kinds:
-        - phone_artifact
-        - pg.rows
-        - vision.receipt
-        - run.identity
-        - host.receipts
-        - run.progress
-        - phone_lease
-        - brain.device_lock
-        checker_phase_policy: completion_with_inputs
-      cleanup:
-        omit_host_tools: [record_read, record_update, phone_close_app, phone_return_safe_desktop]
-        context_keys:
-        - keyword
-        - search_filters
-        - max_candidates
-        - max_attempts
-        - observation_mode
-        evidence_kinds:
-        - brain.task
-        - run.identity
-        - phone_lease
-        - brain.device_lock
-        - phone_artifact
-        - pg.rows
-        - host.receipts
-        - run.progress
-        checker_phase_policy: completion_with_inputs
     resource_identity_fields:
       line:
       - line
@@ -121,12 +64,11 @@ capability: keyword_acquisition
 contract_key: douyin_video_discovery
 commander_skill:
   name: wf-douyin_video_discovery
-  version: 0.12.45
+  version: 0.12.46
 name: 抖音视频发现
 workflow: douyin-video-discovery
 brain_workflow_key: douyin_video_discovery
 source_repo: perfectuser21/zenithjoy-workspace
-checks: services/phone-adb-controller/checks/douyin-video-discovery.yaml
 dod_promotion:
   min_consecutive_pass: 20
 on_status:
@@ -161,8 +103,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 5.6.10
-    required_host_tools: ["phone_foreground", "phone_open_app", "phone_tree", "phone_screenshot", "phone_tap", "phone_swipe", "phone_back", "phone_input_focus", "phone_input_ime", "phone_input_enable", "phone_input_switch", "phone_input_insert", "phone_input_restore", "link_resolve", "record_read", "record_insert", "record_update", "phone_paste", "visual_observe", "run_read_fact"]
+    version: 5.6.11
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -177,7 +118,7 @@ activities:
           - line_key
           - word
       - type: Account
-        source: 本轮共享预检已通过 Checker 的账号交接
+        source: 本轮共享预检已由主 Agent 核实的账号交接
         cardinality: one
         fields:
           - logged_in
@@ -424,168 +365,6 @@ activities:
       item_scope:
         collection: Video
         id_field: video_id
-      report:
-        files:
-          filters:
-            scope: run
-            role: filters_receipt
-          video_tab:
-            scope: run
-            role: video_page_xml
-            optional: true
-          cards:
-            scope: run
-            role: cards_xml
-            optional: true
-          video_tab_image:
-            scope: run
-            role: video_page_screenshot
-            optional: true
-          cards_image:
-            scope: run
-            role: cards_screenshot
-            optional: true
-          selected_page:
-            scope: run
-            role: selected_page
-          results_page:
-            scope: run
-            role: results_page
-          share:
-            scope: '*'
-            role: share_xml
-            optional: true
-          share_image:
-            scope: '*'
-            role: share_screenshot
-            optional: true
-          link:
-            scope: '*'
-            role: link_receipt
-            optional: true
-          copied:
-            scope: '*'
-            role: copy_screen
-            optional: true
-          paste:
-            scope: '*'
-            role: paste_xml
-            optional: true
-          reopened:
-            scope: '*'
-            role: reopen_receipt
-            optional: true
-          write:
-            scope: '*'
-            role: write_receipt
-            optional: true
-            fields:
-            - /binding_sha256
-            - /request_sha256
-            - /state
-            - /response/exit_code
-            - /response/output/result/row/video_id
-            - /response/output/result/row/video_url
-            - /response/output/result/row/discovery_metrics/digest
-            - /response/output/result/row/judgment_status
-            - /response/output/result/inserted
-            - /response/output/result/updated
-            - /response/output/result/row/discovery_metrics/evidence/sha256
-            - /response/output/result/row/discovery_metrics/run_id
-          readback:
-            scope: '*'
-            role: readback_receipt
-            optional: true
-            fields:
-            - /binding_sha256
-            - /request_sha256
-            - /state
-            - /response/exit_code
-            - /response/output/result/judgment_status
-            - /response/output/result/process_status
-            - /response/output/result/title
-            - /response/output/result/video_url
-            - /response/output/result/discovery_metrics/digest
-            - /response/output/result/harvest_batch
-            - /response/output/result/comment_count
-            - /response/output/result/readback/handoff/discovery_metrics/evidence/sha256
-          prior_state:
-            scope: '*'
-            role: prior_state
-            optional: true
-            fields:
-            - /binding_sha256
-            - /request_sha256
-            - /state
-            - /response/exit_code
-            - /response/output/result/video_id
-            - /response/output/result/process_status
-          written_state:
-            scope: '*'
-            role: written_state
-            optional: true
-            fields:
-            - /binding_sha256
-            - /request_sha256
-            - /state
-            - /response/exit_code
-            - /response/output/result/row/video_id
-            - /response/output/result/row/process_status
-        facts:
-          source_task:
-            operation: run.identity
-            args: {}
-          persisted:
-            operation: pg.rows
-            args:
-              relation: videos
-              fields:
-              - connection.transaction_read_only
-              - scope.line
-              - rows.line_key
-              - rows.video_id
-              - rows.video_url
-              - rows.title
-              - rows.keyword
-              - rows.comment_count
-              - rows.discovery_metrics.version
-              - rows.discovery_metrics.run
-              - rows.discovery_metrics.run_id
-              - rows.discovery_metrics.profile
-              - rows.discovery_metrics.source_commit
-              - rows.discovery_metrics.line_key
-              - rows.discovery_metrics.video_id
-              - rows.discovery_metrics.video_url
-              - rows.discovery_metrics.observed_at
-              - rows.discovery_metrics.evidence_id
-              - rows.discovery_metrics.likes
-              - rows.discovery_metrics.comment_total
-              - rows.discovery_metrics.comment_tier
-              - rows.discovery_metrics.company_binding
-              - rows.discovery_metrics.digest
-              - rows.discovery_metrics.evidence.kind
-              - rows.discovery_metrics.evidence.sha256
-              - rows.harvest_batch
-              - rows.process_status
-              - rows.transcript
-              - rows.judgment_status
-          actions:
-            operation: host.receipts
-            args: {}
-          progress:
-            operation: run.progress
-            args: {}
-        criteria:
-          outputs_0: [persisted, cards, cards_image, link, write, readback]
-          outputs_1: [progress, actions, filters, results_page, cards, cards_image]
-          postconditions_0: [source_task, cards, cards_image, share, share_image, link, actions, persisted]
-          postconditions_1: [source_task, filters, selected_page, results_page, video_tab, cards, video_tab_image, cards_image, actions]
-          postconditions_2: [persisted, share, share_image, link, copied, paste, reopened, write, readback]
-          postconditions_3: [persisted, write, readback, filters, results_page, actions, prior_state, written_state]
-          postconditions_4: [source_task, persisted]
-          side_effects_0: [persisted, write, readback, prior_state, written_state]
-          idempotency: [persisted, write, readback, actions, prior_state, written_state]
-          failure: [source_task, filters, results_page, cards, cards_image, progress, persisted]
     preconditions:
       - 本轮共享设备预检已独立验收，实际登录与授权账号一致，并持有该硬件的有效本地锁和中央租约。
       - 关键词、筛选和配额取本轮 context.business，时间预算取本轮冻结期限。只接收一种候选配额。不执行历史或自家号资格过滤。
@@ -594,20 +373,15 @@ activities:
         重复、身份未明或失败都计入尝试数，遵守 Skill 的停止规则，不补槽、不翻屏，成功的唯一 VID 不超过 N。
         达到尝试上限时 all_results_scanned 为 false。
     postconditions:
-      - probe: discovery_metrics_verified
-        asserts: 每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按登记调用回执和 phone_artifact 原件交叉核对。缺失指标保留 null。
-      - probe: source_completed
-        asserts: 用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。视频页签和筛选后首屏卡片可用同一轮原生截图成对交付，Checker核对前台抖音、搜索词、已选中的视频页签及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清页签均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。
-      - probe: disc_candidates_persisted
-        asserts: 在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML或PNG及实际工具回执，Checker独立以原件、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。
-      - probe: videos_readback
-        asserts: 按本轮通用记录的写入回执逐 VID 核对 inserted 或 updated，再用独立读回确认同一对象及证据摘要。重复发现对照写前和写后原件，保留原处理状态、转写、实采 comment_count 和既有 harvest_batch；本轮发现来源记录在 discovery_metrics.run_id。仅已恢复的读回不证明发生了新提交。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
-      - probe: line_key_not_null
-        asserts: 本批每个实际持久化VID的line_key与本次业务线一致，未知或缺行不能交接。
+      - asserts: 每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按登记调用回执和 phone_artifact 原件交叉核对。缺失指标保留 null。
+      - asserts: 用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。视频页签和筛选后首屏卡片可用同一轮原生截图成对交付，主 Agent 核对前台抖音、搜索词、已选中的视频页签及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清页签均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。
+      - asserts: 在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML或PNG及实际工具回执，主 Agent 独立以原件、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。
+      - asserts: 按本轮通用记录的写入回执逐 VID 核对 inserted 或 updated，再用独立读回确认同一对象及证据摘要。重复发现对照写前和写后原件，保留原处理状态、转写、实采 comment_count 和既有 harvest_batch；本轮发现来源记录在 discovery_metrics.run_id。仅已恢复的读回不证明发生了新提交。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
+      - asserts: 本批每个实际持久化VID的line_key与本次业务线一致，未知或缺行不能交接。
     execution:
       primary_kind: agent
       location: phone
-      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。
+      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
     budget:
       max_duration_s: 2400
       heartbeat_s: 60
@@ -653,48 +427,48 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-101-collect-videos
-        version: 0.13.28
+        version: 0.13.29
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
-        revision: 066e170605be42bf45e43260970b27c7686a6baf
-        digest: sha256:020d0235548f944c15d54373016ca9bc889df952d68e88f02eb2105ca14b7170
+        revision: 2f6dca4112eb3c995eaf96dc258680624b08e178
+        digest: sha256:70b48f777e2dcfef0fca290dc7f99bc771b4a992cab1dcc30fb987595bf817aa
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md
-        revision: 066e170605be42bf45e43260970b27c7686a6baf
-        digest: sha256:8459b75af5c4c17d545f7ca4aa9fb855cbe2a65ec2084e69c04bd2b304f40caa
+        revision: 2f6dca4112eb3c995eaf96dc258680624b08e178
+        digest: sha256:74ba826bab758b2bde08497d1ecf48a70796c9feb24c172f62bfb1398f1f3968
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json
-        revision: 066e170605be42bf45e43260970b27c7686a6baf
-        digest: sha256:2a7c3e48030481c61e504d3e005f6d37ab924f13fdc0d4e1478dab829a644e61
+        revision: 2f6dca4112eb3c995eaf96dc258680624b08e178
+        digest: sha256:2eff36f7ebafab2da90e6ab4267b6cc079c843f0c3b7c8d63305c1de63aa99b3
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/references/foundation-managed-resources.md
-        revision: 066e170605be42bf45e43260970b27c7686a6baf
+        revision: 2f6dca4112eb3c995eaf96dc258680624b08e178
         digest: sha256:07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-        revision: 066e170605be42bf45e43260970b27c7686a6baf
-        digest: sha256:a8b44c0ce4a601ceee538c50fb43758905143c8264fde42c7b761b6c50e7c7cf
+        revision: 2f6dca4112eb3c995eaf96dc258680624b08e178
+        digest: sha256:b08f8df2735d8adef917fa89c1780b60da0bbc035e520b5e56ff54b550c63f87
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 066e170605be42bf45e43260970b27c7686a6baf
-        digest: sha256:ed467181686677c401487ced02dc6bb6d27eec3563492e969da48d5963f686f0
+        revision: 2f6dca4112eb3c995eaf96dc258680624b08e178
+        digest: sha256:510276cc8dce7c041a7f5e7a8fc86b16a41dd07591f541d7b1924faf790cf15c
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 066e170605be42bf45e43260970b27c7686a6baf
-        digest: sha256:7b614b8e19807a11039d67ea1643f4b18bcebf7b06b407df03db5244b07c70e5
+        revision: 2f6dca4112eb3c995eaf96dc258680624b08e178
+        digest: sha256:42165107f110c8de2ed2199041343083d905cdea89788ff8eb4f55cc194cfd71
         purpose: foundation_host
     model:
       - provider: openrouter
