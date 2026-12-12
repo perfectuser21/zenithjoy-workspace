@@ -473,7 +473,7 @@ activities:
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
-        purpose: 视频 tab / 筛选按钮视觉定位兜底
+        purpose: 视频 tab / 筛选按钮视觉定位兜底（douyin-phone-adb:905-909）
     steps:
       - key: open_search
         name: 打开搜索

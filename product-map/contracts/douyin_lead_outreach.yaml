@@ -499,7 +499,7 @@ activities:
     side_effects:
       - kind: external_visible
         target: 抖音私信
-        description: 真实向潜在客户发送私信
+        description: 真实向潜在客户发送私信（douyin-phone-adb:2372）
     invokers:
       - code
     runtime:
