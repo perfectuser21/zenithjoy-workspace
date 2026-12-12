@@ -352,6 +352,11 @@ jobs:
           echo "PREFLIGHT_TEST_PYTHON_BIN=$physical_python" >> "$GITHUB_ENV"
           echo "PREFLIGHT_TEST_PIL_ROOT=$RUNNER_TEMP/native-phone-pillow/PIL" >> "$GITHUB_ENV"
           echo "PREFLIGHT_TEST_PHONE_ARTIFACTS=$RUNNER_TEMP/native-phone-fixture-artifacts" >> "$GITHUB_ENV"
+      - name: Install ffmpeg for remaining native ASR fixtures
+        if: matrix.shard == 'remaining'
+        run: |
+          test -x /opt/homebrew/bin/ffmpeg || brew install ffmpeg
+          test -x /opt/homebrew/bin/ffmpeg
       - name: Run native 103 public executor and real transaction failure paths
         env:
           NATIVE_103_DARWIN_SHARD: ${{ matrix.shard }}

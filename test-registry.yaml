@@ -8168,7 +8168,8 @@ tests:
     path: services/phone-adb-controller/__tests__/cloud6-source-review-recovery.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "固定旧单恢复脚本已删除；原安全语义不声称由现行链路等价覆盖。"
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "隔离Python fixture验证固定cloud6 source-only归档合同；不操作真实手机或原隔离锁"
@@ -8177,7 +8178,8 @@ tests:
     path: services/phone-adb-controller/__tests__/cloud6-source-review-recovery.test.py
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "固定旧单恢复脚本已删除；原安全语义不声称由现行链路等价覆盖。"
     product: AI员工
     execution: cloud6-source-review-recovery.test.mjs invokes Python unittest
     note: "21项原件/guard/claim/中央读回/中断与幂等行为测试；真实业务另行cloud7验收"
@@ -8392,7 +8394,8 @@ tests:
     path: services/phone-adb-controller/__tests__/commander-model-only.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "旧 101 专用 Commander 回执及其上游 executor 已删除；通用 Codex 主子 Agent 执行另行验收。"
     product: AI员工
     note: "真实隔离CLI验证正式无工具Gateway判读/最终封套/unknown与ownerpending；不是手机或历史超时根因验收"
 
@@ -9435,7 +9438,7 @@ tests:
   - {"id":"inventory-487c361c60a35527","path":"services/phone-adb-controller/__tests__/commander-codex-agent.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-00d89988f418d83a","path":"services/phone-adb-controller/__tests__/commander-handoff.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-30e273142c56dd43","path":"services/phone-adb-controller/__tests__/commander-model-openrouter.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-b91c402dd22b51f8","path":"services/phone-adb-controller/__tests__/commander-model-receipt.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-b91c402dd22b51f8","path":"services/phone-adb-controller/__tests__/commander-model-receipt.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧 101 模型回执已删除；新流程模型事实需独立验收。"}
   - {"id":"inventory-aef4ea1d46094215","path":"services/phone-adb-controller/__tests__/commander-positioning.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-89437652fbf21439","path":"services/phone-adb-controller/__tests__/commander-projection-sync.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-c001f0b9a8480db1","path":"services/phone-adb-controller/__tests__/commander-returned-readback.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"旧业务专用执行实现已物理删除；安全行为不声称由新链路等价覆盖。"}
@@ -11179,7 +11182,8 @@ tests:
     path: services/phone-adb-controller/__tests__/cloud7-quarantine-supersession.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "固定旧单恢复脚本已删除；原安全语义不声称由现行链路等价覆盖。"
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；固定预检只读SDK非重放隔离迁移，保留原unknown与全部字节，不碰真实手机"
@@ -11188,7 +11192,8 @@ tests:
     path: services/phone-adb-controller/__tests__/cloud7-quarantine-supersession.test.py
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "固定旧单恢复脚本已删除；原安全语义不声称由现行链路等价覆盖。"
     product: AI员工
     execution: cloud7-quarantine-supersession.test.mjs invokes Python unittest
     note: "私有目录测试真实guard/原子rename/断电重入，拒绝新命令、Worker、副作用与外来owner"
@@ -11197,7 +11202,8 @@ tests:
     path: services/phone-adb-controller/__tests__/cloud8-quarantine-supersession.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "固定旧单恢复脚本已删除；原安全语义不声称由现行链路等价覆盖。"
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；固定observer-only非重放隔离迁移，保留原unknown与全部字节，不碰真实手机"
@@ -11206,7 +11212,8 @@ tests:
     path: services/phone-adb-controller/__tests__/cloud8-quarantine-supersession.test.py
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "固定旧单恢复脚本已删除；原安全语义不声称由现行链路等价覆盖。"
     product: AI员工
     execution: cloud8-quarantine-supersession.test.mjs invokes Python unittest
     note: "私有目录测试真实guard/原子rename/断电重入，保留旧owner pending并拒绝额外leaf、未封闭域、错review pin及外来owner"
@@ -11225,7 +11232,8 @@ tests:
     path: services/phone-adb-controller/__tests__/cloud9-quarantine-supersession.test.mjs
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "固定旧单恢复脚本已删除；原安全语义不声称由现行链路等价覆盖。"
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；固定只读RECV未知非重放迁移、中央精确owner CAS与失ACK阻断，不接触手机"
@@ -11234,7 +11242,8 @@ tests:
     path: services/phone-adb-controller/__tests__/cloud9-quarantine-supersession.test.py
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: "固定旧单恢复脚本已删除；原安全语义不声称由现行链路等价覆盖。"
     product: AI员工
     execution: cloud9-quarantine-supersession.test.mjs invokes Python unittest
     note: "私有目录永久回归；四wire、producer关闭、原件与owner保护、release未知不重试、rename竞态"

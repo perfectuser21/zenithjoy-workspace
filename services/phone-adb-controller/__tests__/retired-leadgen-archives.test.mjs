@@ -45,8 +45,7 @@ test('retired workflow runner adapter is absent from source and deployment', () 
 });
 
 test('shared runtime does not import the retired lead-generation acceptance handler', () => {
-  const source=readFileSync(new URL('../runtime-definition.mjs',import.meta.url),'utf8');
-  assert.equal(source.includes('control-acceptance-tools.mjs'), false);
+  assert.equal(existsSync(new URL('../runtime-definition.mjs',import.meta.url)), false);
   assert.equal(existsSync(new URL('../control-acceptance-tools.mjs',import.meta.url)), false);
   assert.equal(readFileSync(new URL('../deploy.sh',import.meta.url),'utf8').includes('control-acceptance-tools.mjs'), false);
 });
@@ -122,7 +121,9 @@ test('retired workflow-specific partial and incident recovery scripts stay absen
 });
 
 test('shared digest-only modules do not depend on the old workflow runtime', () => {
-  for(const file of ['maintenance-install-backend.mjs','epoch-source-compatibility.mjs','qualification-maintenance-database.mjs','public-preflight-route.mjs','qualification-maintenance-authority.mjs','bilibili-verify-worker.mjs']) {
+  for(const file of ['epoch-source-compatibility.mjs','public-preflight-route.mjs'])
+    assert.equal(existsSync(new URL(`../${file}`,import.meta.url)),false,file);
+  for(const file of ['maintenance-install-backend.mjs','qualification-maintenance-database.mjs','qualification-maintenance-authority.mjs','bilibili-verify-worker.mjs']) {
     const source=readFileSync(new URL(`../${file}`,import.meta.url),'utf8');
     assert.equal(source.includes("from './runtime-definition.mjs'"),false,file);
     assert.ok(source.includes("from './canonical-json.mjs'"),file);
@@ -130,7 +131,8 @@ test('shared digest-only modules do not depend on the old workflow runtime', () 
 });
 
 test('shared frozen snapshot readers do not depend on old workflow runtime', () => {
-  for(const file of ['collection-acceptance-probe.mjs','foundation-epoch-run.mjs']) {
+  assert.equal(existsSync(new URL('../collection-acceptance-probe.mjs',import.meta.url)),false);
+  for(const file of ['foundation-epoch-run.mjs']) {
     const source=readFileSync(new URL(`../${file}`,import.meta.url),'utf8');
     assert.equal(source.includes("from './runtime-definition.mjs'"),false,file);
     assert.ok(source.includes("from './canonical-json.mjs'"),file);
@@ -180,7 +182,7 @@ test('retired 101 and 102 preflight scope does not return through the generic re
   const file='preflight-control-scope.mjs';
   assert.equal(existsSync(new URL(`../${file}`,import.meta.url)),false);
   assert.equal(readFileSync(new URL('../deploy.sh',import.meta.url),'utf8').includes(file),false);
-  assert.equal(readFileSync(new URL('../runtime-receipts.mjs',import.meta.url),'utf8').includes(file),false);
+  assert.equal(existsSync(new URL('../runtime-receipts.mjs',import.meta.url)),false);
 });
 
 test('retired Douyin UI macros and hard-coded visual execution layer stay absent', () => {
