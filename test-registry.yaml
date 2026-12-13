@@ -11734,11 +11734,11 @@ tests:
 
   - id: leadgen-official-recording-producer
     path: services/phone-adb-controller/__tests__/official-recording-producer.test.mjs
-    type: unit
+    type: integration
     ci: L3
     status: active
     product: AI员工
-    note: "真实capture进程登记与独立媒体停止证据；只覆盖本登记域"
+    note: "验证退役录制器不可调用、转写程序不再分发给 Agent，发布清单与 RPC 一致"
 
   - id: leadgen-official-child-capture-chain
     path: services/phone-adb-controller/__tests__/official-child-capture.integration.test.mjs
@@ -12399,7 +12399,6 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test / sdk31-runtime.test.mjs invokes stdlib unittest discover"
     note: "私有固定ABI依赖闭包、失败关闭、末端DYLD与启动自检；不访问手机"
 
-  - {"id":"asr-private-cos-single-attempt","path":"services/phone-adb-controller/__tests__/asr-private-cos.test.mjs","type":"unit","ci":"L3","status":"active","product":"line02"}
 
   - id: sdk33-recorder-live-header-native
     path: services/phone-adb-controller/runtime/tests/recorder_header_regression.py
@@ -13144,22 +13143,6 @@ tests:
 
   - id: legacy-host-skill-archive
     path: services/phone-adb-controller/__tests__/legacy-host-skill-archive.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: line02
-    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
-
-  - id: native-media-witness
-    path: services/phone-adb-controller/__tests__/native-media-witness.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: line02
-    execution: "ci-l3-code.yml / collection-phone-darwin-test shard 1 via native-operation-identity.test.mjs"
-
-  - id: native-asr
-    path: services/phone-adb-controller/__tests__/native-asr.test.mjs
     type: integration
     ci: L3
     status: active

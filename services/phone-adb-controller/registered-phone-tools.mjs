@@ -1,6 +1,5 @@
-import {checkRecordingGrant} from './registered-activity/qualification-budget.mjs';
 import path from 'node:path';
-import {captureId,extractPhoneFrame,observePhoneRecording,readPhoneRecording} from './registered-phone-recording.mjs';
+import {captureId,extractPhoneFrame,readPhoneRecording} from './registered-phone-recording.mjs';
 import {capturePhoneArtifact,digest,name,need,readLocalFile,readPhoneArtifact,readPhoneActivityHistory,recordPhoneEvent,serializePhone,withEpochPreflightObservation} from './registered-phone-evidence.mjs';
 import {acquirePhoneLease,inspectCentralLease,inspectLease,phoneHost,preparePhoneEpoch,releasePhoneLease,requirePhoneLease} from './registered-phone-lease.mjs';
 
@@ -57,20 +56,6 @@ export function phoneCommand(kind,args,evidenceId,recordId,binding) {
     requireApprovedText(binding,args);
     return {argv:['text-input-focused',pkg,args[0],name(evidenceId)]};
   }
-  if(kind==='phone_record_start'){
-    need(args.length>=1&&args.length<=2&&decimal(args[0])&&Number(args[0])>=5&&Number(args[0])<=320 &&
-      (args.length===1||/^\d{12,24}$/.test(args[1])),'RECORD_SCOPE');
-    return {argv:['record-bound-start',boundAndroidPackage(binding,'APP_PACKAGE'),name(evidenceId),args[0]]};
-  }
-  if(kind==='phone_record_status'&&!args.length){
-    return {argv:['record-bound-observe',boundAndroidPackage(binding,'APP_PACKAGE'),name(evidenceId)]};
-  }
-  if(['phone_record_status','phone_record_stop','phone_record_audio'].includes(kind)){
-    need(args.length===1 && name(recordId),'RECORD_SCOPE');
-    if(kind==='phone_record_status')return {argv:['record-status',recordId]};
-    if(kind==='phone_record_stop')return {argv:['record-bound-stop',boundAndroidPackage(binding,'APP_PACKAGE'),recordId]};
-    return {argv:['record-extract-audio',recordId],format:'wav',stem:recordId+'.16k'};
-  }
   throw Error('REGISTERED_PHONE_CAPABILITY');
 }
 
@@ -82,7 +67,7 @@ export async function withPhoneSession(binding,callback) {
   });
 }
 const invocationKind=kind=>isPhoneInput(kind)||Object.hasOwn(noArgs,kind)||['phone_preflight','phone_release','phone_screenshot','phone_tree',
-  'phone_tap','phone_swipe','phone_text','phone_close_app','phone_open_app','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_start','phone_record_status','phone_record_stop','phone_record_audio','phone_record_frame'].includes(kind);
+  'phone_tap','phone_swipe','phone_text','phone_close_app','phone_open_app','phone_open_url','phone_open_pasted_profile','phone_open_self','phone_record_frame'].includes(kind);
 function describeCapture(fact,binding) {
   if(fact.format==='png') return {artifact:fact,image_ref:{path:fact.path,sha256:fact.sha256,mime_type:'image/png'}};
   if(fact.format==='wav')return {artifact:fact};
@@ -182,11 +167,7 @@ export async function invokeCapability(request) {
       need(args.length===3&&args.slice(0,2).every(name)&&decimal(args[2]),'RECORD_FRAME');
     }else {
       if(kind==='phone_open_url')need(typeof args[0]==='string'&&binding.business?.scope?.video_ids?.includes(args[0].split('/').at(-1)),'URL_SCOPE');
-      const record=kind==='phone_record_status'?args.length>0:['phone_record_stop','phone_record_audio'].includes(kind);
-      if(record)need(prior.some(e=>e.kind==='phone_record_start'&&e.stage==='completed'&&e.action_name===args[0]),'RECORD_BINDING');
-      if(kind==='phone_record_start'&&args.length===2)need(binding.business?.scope?.video_ids?.includes(args[1]),'RECORD_TARGET');
-      if(kind==='phone_record_start')checkRecordingGrant(binding.business,args,prior);
-      let reference=record?captureId(activityKey,args[0]):undefined;
+      let reference;
       if(kind==='phone_open_self'){
         need(args.length===2 && androidBounds.test(args[1]) && prior.at(-1)?.stage==='completed' && prior.at(-1)?.kind==='phone_tree' && prior.at(-1)?.action_name===args[0],'SELF_TAB_HISTORY');
         const proof=readPhoneArtifact({binding,activityKey,actionName:args[0],format:'xml'});
@@ -251,10 +232,7 @@ export async function invokeCapability(request) {
         return {device:host.context.profile,action_name:actionName,...part};
       }
       if(kind==='phone_open_app')need(output==='open_app=app_foreground','APP_FOREGROUND');
-      if(kind==='phone_record_stop'){
-        const artifact=await observePhoneRecording({binding,activityKey,startAction:args[0]});
-        result={artifact,observation:output.slice(0,10000)};
-      }else if(command.format){
+      if(command.format){
         const file=path.join(host.evidenceRoot,command.stem+'.'+command.format);
         const fact=capturePhoneArtifact({binding,activityKey,actionName,format:command.format,cwd,file});
         result=describeCapture(fact,binding);

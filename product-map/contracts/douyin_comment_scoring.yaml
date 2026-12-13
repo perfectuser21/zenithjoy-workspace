@@ -1,11 +1,11 @@
 # 四流程独立契约：同一智能获客能力，每活动Commander，PG交接。
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"9e773b0d0914cba6f2db37787cffdc76822f0451","digest":"sha256:82d72ae75161484c9046bae29a3b2748288d663431f600cca602ec130d667887"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}}}}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"3f372c0207ac30c42d1e70645f6133d871c2660c","digest":"sha256:02ef04a31392437d8275cad72ffe36fdd04ad2da48b0c943b1aa5e340294ca5b"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}}}}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
   foundation_registration:
-    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json","services/phone-adb-controller/skills/douyin-leadgen-103/references/foundation-managed-resources.md"]}
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json"]}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
     input_schema: services/phone-adb-controller/leadgen-foundation/schemas/103.json
@@ -255,7 +255,7 @@ capability: keyword_acquisition
 contract_key: douyin_comment_scoring
 commander_skill:
   name: wf-douyin_comment_scoring
-  version: 0.20.16
+  version: 0.20.17
 name: 抖音评论评分
 workflow: douyin-comment-scoring
 brain_workflow_key: douyin_comment_scoring
@@ -372,42 +372,36 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-scoring
-        version: 0.19.16
+        version: 0.19.17
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
-        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
-        digest: sha256:82d72ae75161484c9046bae29a3b2748288d663431f600cca602ec130d667887
+        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        digest: sha256:02ef04a31392437d8275cad72ffe36fdd04ad2da48b0c943b1aa5e340294ca5b
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md
-        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
-        digest: sha256:e0a745ba90f6ec7573e0f573e7ae80854bdd84219a53e1e866e40c125345f85d
+        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        digest: sha256:3ca74ed63443f9601536845a7ba806280bb460bfda873d2f69f155a849002927
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json
-        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
-        digest: sha256:338b6b1a9a209e86496b7328c25bab0d4e2974b1452aaf0fcdcfcbbb148956e1
-        purpose: foundation_host
-      - kind: skill
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/skills/douyin-leadgen-103/references/foundation-managed-resources.md
-        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
-        digest: sha256:07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693
+        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        digest: sha256:206c30df1dea95761ba043408b2586c6cb5461c0ede3705203cdc5e3513761b8
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
-        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
-        digest: sha256:c3d3a1bc272c019e51e8b48e40e6700e66464219466b122e6f04f518c77fec95
+        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        digest: sha256:c7c5f165b1af2bf5b12e1d28a7c792257b8f149aae328bdddcec59b92d806c23
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
-        revision: 9e773b0d0914cba6f2db37787cffdc76822f0451
-        digest: sha256:d4a27bb3da7ddf5e27be86df9649a282f8cced9d93fc550b528dbd940aaa0aeb
+        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        digest: sha256:35121e6b45fca415844f4783f13c697e7d6156bd6507e5f67b6d305ede764560
         purpose: foundation_host
     model:
       - provider: codex
@@ -604,7 +598,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-mark-leads
-        version: 0.19.12
+        version: 0.19.13
     steps:
       - key: upsert_lead
         name: 合格行进线索表

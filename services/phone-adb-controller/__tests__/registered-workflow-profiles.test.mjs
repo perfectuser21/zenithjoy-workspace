@@ -8,7 +8,6 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {parse} from 'yaml';
 import Ajv from 'ajv';
-import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 import {freezeBinding, loadCapability} from '../registered-activity/binding.mjs';
 import {createRecordTools} from '../registered-activity/record-store-tools.mjs';
 import {createLinkResolutionTool} from '../registered-activity/link-resolution.mjs';
@@ -431,11 +430,10 @@ test('102 判重验收把已授权的原始记录读回与现场分享原件分�
 });
 
 for (const [index, name] of names.entries()) {
-  test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', () => {
+  test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', async () => {
     const source = documents[name];
     assert.deepEqual(source.runtime.input_schema, JSON.parse(read(source.input_schema.$ref)));
     const profileDocument = JSON.parse(read(source.runtime.profile_ref.path));
-    assert.equal(verifyRegisteredProfile(profileDocument, {documents, workflow: name}), true);
     const {contract, profile} = profileDocument;
     assert.equal(profile.adapter, adapter);
     assert.equal(profile.leadgen, undefined);
@@ -470,6 +468,17 @@ for (const [index, name] of names.entries()) {
       const script = 'for(const file of process.argv.slice(1)) await import(file)';
       execFileSync(process.execPath, ['--input-type=module', '-e', script, ...modules.map(file => pathToFileURL(path.join(dir, file)).href)],
         {cwd: dir, env: {PATH: process.env.PATH}, stdio: 'pipe', timeout: 15000});
+      // 回滚包必须由同一历史版本的能力目录及合同验证，当前服务已撤销录制和转写。
+      const verifier='services/phone-adb-controller/registered-activity/profile-definition.mjs';
+      for(const module of [verifier,'services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs',
+        'services/phone-adb-controller/registered-activity/native-adb.mjs']){
+        if(Object.hasOwn(profile.files,module))continue;
+        const file=path.join(dir,module);
+        mkdirSync(path.dirname(file),{recursive:true});
+        writeFileSync(file,readLegacy(module));
+      }
+      const {verifyRegisteredProfile}=await import(pathToFileURL(path.join(dir,verifier)));
+      assert.equal(verifyRegisteredProfile(profileDocument,{documents,workflow:name}),true);
     } finally {
       rmSync(dir, {recursive: true, force: true});
     }

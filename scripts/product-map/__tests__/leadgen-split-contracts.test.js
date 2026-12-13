@@ -49,13 +49,10 @@ test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目�
    assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(readFileSync(path)),digest,path);
   }
-  assert.equal(profile.workflow_agent.support_files.length,2);
+  assert.equal(profile.workflow_agent.support_files.length,1);
   const methodsPath=profile.workflow_agent.support_files.find(path=>path.endsWith('/activity-methods.json'));
-  const managedResourcesPath=profile.workflow_agent.support_files.find(path=>path.endsWith('/foundation-managed-resources.md'));
   assert.ok(methodsPath && profile.files[methodsPath],methodsPath);
-  assert.ok(managedResourcesPath && profile.files[managedResourcesPath],managedResourcesPath);
-  assert.match(workflowSkill,/references\/foundation-managed-resources\.md/);
-  assert.equal(profile.files[managedResourcesPath],'07d0b533ba50275fb6801da7eea9bb7d257f7c358248ed626d99af940d1eb693');
+  assert.doesNotMatch(workflowSkill,/foundation-managed-resources|witness_audio_original|capture_audio_original/);
   const methods=JSON.parse(readFileSync(methodsPath));
   assert.equal(methods.workflow_key,key);
   const activities=assemble(ctx,key).activities;

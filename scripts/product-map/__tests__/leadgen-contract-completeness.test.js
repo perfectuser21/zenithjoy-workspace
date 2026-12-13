@@ -179,9 +179,11 @@ test('102 判定和采集按本轮资源、实际登录与原生视频身份证�
     assert.match(preconditions, /规范链接/);
     assert.doesNotMatch(preconditions, /host\.receipts|checker-input\/identity\.json|phone\/account-current/);
   }
-  const qualification = activities.qualification.postconditions.find(c => ["新判断以同一资格 Act"].some(prefix => c.asserts.startsWith(prefix))).asserts;
-  assert.match(qualification, /唯一 record_update 成功原回执及独立 PG 读回.*同一原生视频身份/);
-  assert.match(qualification, /实际授权捕获路径.*真实 PTS.*asr\.receipt.*保持 unknown/);
+  const qualification = activities.qualification.postconditions.map(item => item.asserts).join('\n');
+  assert.match(qualification, /同一 VID.*租户、认领、政策与播放进度/);
+  assert.match(qualification, /原音频和 WAV 的摘要、百炼原始响应及请求标识/);
+  assert.match(qualification, /断音、跳播或换片未排除时保留 unknown/);
+  assert.match(qualification, /持久化读回.*唯一一次转写与写入/);
   assert.doesNotMatch(qualification, /qualify-prepare|qualify-submit|receipts\//);
   const collection = activities.collection.postconditions.find(c => ["每条评论以原生 UID、"].some(prefix => c.asserts.startsWith(prefix))).asserts;
   assert.match(collection, /原生页面与登记工具序列.*已验收的资格视频身份.*连续性未证须重新取得原生身份/);

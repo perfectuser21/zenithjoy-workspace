@@ -15,7 +15,6 @@ const nativeWorkflowKeys = [
 
 test('the four workflows freeze only central Skill files and data contracts', () => {
   const lock = JSON.parse(fs.readFileSync(new URL('../../../.skills-source.json', import.meta.url)));
-  const resourceDigests = new Set();
   for (const key of nativeWorkflowKeys) {
     const profileUrl = new URL('../registered-activity/profiles/' + key + '.json', import.meta.url);
     const { profile } = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
@@ -25,10 +24,11 @@ test('the four workflows freeze only central Skill files and data contracts', ()
     assert.equal(profile.workflow_agent.resource_provider, undefined, key);
     assert.equal(profile.registered_activity, undefined, key);
     assert.ok(Object.hasOwn(profile.files, profile.workflow_agent.workflow_skill), key);
-    const guide = profile.workflow_agent.workflow_skill.replace(/SKILL\.md$/, 'references/foundation-managed-resources.md');
-    assert.ok(profile.workflow_agent.support_files.includes(guide), key);
-    assert.match(profile.files[guide], /^[a-f0-9]{64}$/, key);
-    resourceDigests.add(profile.files[guide]);
+    const methods = profile.workflow_agent.workflow_skill.replace(/SKILL\.md$/, 'references/activity-methods.json');
+    assert.deepEqual(profile.workflow_agent.support_files, [methods], key);
+    const expected = [methods, profile.workflow_agent.workflow_skill,
+      ...Object.values(profile.skill_runtime.activities).map(activity => activity.skill)];
+    assert.deepEqual(Object.keys(profile.files).sort(), [...new Set(expected)].sort(), key);
     assert.ok(Object.keys(profile.files).every(file => /\.(?:md|json)$/.test(file)), key);
     assert.ok(Object.values(profile.skill_runtime.activities).every(
       activity => typeof activity.skill === 'string'
@@ -36,7 +36,6 @@ test('the four workflows freeze only central Skill files and data contracts', ()
         && Object.hasOwn(profile.files, activity.skill),
     ), key);
   }
-  assert.equal(resourceDigests.size, 1);
 });
 
 test('101 records real video evidence without a dedicated executor', () => {
@@ -52,6 +51,16 @@ test('102 retains source and record policies without per-Activity tool lists', (
     assert.equal(registration.record_stores[key].upstream.activity,'collect_videos');
     assert.ok(registration.record_stores[key].operations.includes('read'));
   }
+});
+
+test('102 的资格合同允许纯音频，不能再把录屏或专用转写程序设为前置', () => {
+  const activity = contractFor('douyin_video_processing').activities.find(item => item.key === 'qualification');
+  const checks = activity.postconditions.map(condition => condition.asserts).join('\n');
+  assert.match(checks, /1\.5 倍速/);
+  assert.match(checks, /只录播放音频/);
+  assert.match(checks, /不需要视频轨/);
+  assert.match(checks, /百炼原始响应/);
+  assert.doesNotMatch(JSON.stringify(activity), /transcribe-qwen-audio|witness_audio_original|capture_audio_original/);
 });
 
 test('103 retains scoped comments and lead records', () => {
