@@ -13,15 +13,12 @@ import {businessModuleSources} from './business-module-sources.mjs';
 import {lightweight101Entry,lightweight101Tool} from './profile-contract.mjs';
 const HERE=path.dirname(fileURLToPath(import.meta.url));
 const {validateOutreachScope}=createRequire(import.meta.url)('../leadgen-outreach-scope.js');
-const ASR_TARBALLS=new Set(['cos-nodejs-sdk-v5-3.0.0.tgz','cos-fast-xml-parser-1.0.0.tgz','strnum-1.1.2.tgz'].map(n=>'_dependencies/asr-cos/tarballs/'+n));
 export function sourceArchive(file){
  const doc=JSON.parse(fs.readFileSync(file));need(doc.schema==='leadgen-host-source/v1'&&doc.files,'SOURCE_ARCHIVE');
  return Object.fromEntries(Object.entries(doc.files).map(([name,item])=>{
-  relative(name);need(typeof item.source==='string','SOURCE_BYTES');let bytes=item.source;
-  if(item.encoding!==undefined){
-   need(item.encoding==='base64'&&ASR_TARBALLS.has(name)&&item.source.length>0&&item.source.length<=6*1024*1024,'SOURCE_ENCODING');
-   bytes=Buffer.from(item.source,'base64');need(bytes.toString('base64')===item.source,'SOURCE_ENCODING');
-  }
+  relative(name);need(typeof item.source==='string','SOURCE_BYTES');
+  need(item.encoding===undefined,'SOURCE_ENCODING');
+  const bytes=item.source;
   need(hash(bytes)===item.sha256,'SOURCE_DIGEST');return [name,bytes];
  }));
 }
@@ -43,7 +40,6 @@ function localCredentials(files,c){
  t=replaceRequired(t,"str(H/'.credentials/leadgen-feishu-yuesheng-live.json')","c['credentials']['feishu']");
  t=replaceRequired(t," for f in ['cecelia-internal.env','openrouter.env','dashscope.env']:e.update(envfile(H/'.credentials'/f))"," for f in [c['credentials']['brain']]+c['credentials']['provider_env_files']:e.update(envfile(f))");
  t=replaceRequired(t," e=envfile(H/'.credentials/cecelia-internal.env');token="," c=read(P/'context.json');e=envfile(c['credentials']['brain']);token=");
- if(t.includes("read(H/'.credentials/cos-delivery-source-20261117.json')"))t=t.replaceAll("read(H/'.credentials/cos-delivery-source-20261117.json')","read(c['credentials']['cos'])");
  files['tools.py']=t;
  const manifest=JSON.parse(files['activity-host-tools.json']);for(const name of Object.keys(manifest.sha256))manifest.sha256[name]=hash(files[name]);files['activity-host-tools.json']=JSON.stringify(manifest,null,2)+'\n';
 }
@@ -297,7 +293,6 @@ export async function assembleSources({context:c,profile,contract,input,hostRoot
      ' import os\n'+blocked.replace("and args[0] in","and os.environ.get('LEADGEN_LIGHT101_HOST_CALL')!='1' and args[0] in"));
    }
    localCredentials(files,c);
-   if(workflow==='102')for(const [name,bytes]of Object.entries(sourceArchive(path.join(HERE,'sources/asr.json'))))files['asr-runtime/'+name]=bytes;
   }
   const managedAccountVisual=c.adb_epoch!==undefined&&c.transport==='local'&&profile.skill_runtime.activities.preflight?.skill===
    'services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md';
@@ -406,17 +401,6 @@ export async function assembleSources({context:c,profile,contract,input,hostRoot
     ' 一次，action_name 设为 light101，args 为空。只把本次确认并可读回的交付对象和原件引用提交给独立 Checker。脚本拒绝或未知时报告原因，不要改名重做。\n';
   }
   files['invoke.mjs']="import fs from 'node:fs';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import path from 'node:path';const root=path.dirname(fileURLToPath(import.meta.url)),c=JSON.parse(fs.readFileSync(path.join(root,'context.json')));"+lightweightDispatch+"const r=spawnSync(c.python,[path.join(root,'tools.py'),...process.argv.slice(2)],{stdio:'inherit',env:{...process.env,..."+JSON.stringify(exactEnv)+"}});process.exit(r.status??1);\n";
-  const hostTools = profile.skill_runtime.host_tools;
-  if (hostTools?.kinds?.some(kind => kind === 'qualify-prepare' || kind === 'qualify-submit')) {
-   const {deriveQualificationAgentHost} = await import('../qualification-agent-candidate.mjs');
-   const decisionSource = 'services/phone-adb-controller/qualification-agent-decision.mjs';
-   const expected = Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, hash(bytes)]));
-   return deriveQualificationAgentHost({
-    files, expected, frozenContract: contract,
-    candidateSource: fs.readFileSync(path.join(profile.cwd, decisionSource), 'utf8'),
-    candidateSha256: profile.files[decisionSource], hostTools,
-   }).files;
-  }
   return files;
  }finally{fs.rmSync(temporary,{recursive:true,force:true});}
 }

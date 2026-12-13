@@ -2,76 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import https from 'node:https';
 import {createHash} from 'node:crypto';
-import {pathToFileURL} from 'node:url';
 import {foundationFixture} from './helpers/leadgen-foundation-fixture.mjs';
 import {prepareLeadgenHost} from '../leadgen-foundation/adapter.mjs';
 import {sourceArchive} from '../leadgen-foundation/assembly.mjs';
-const hash=b=>createHash('sha256').update(b).digest('hex');
-function assertNoActionEvidence(host){
- for(const name of ['receipts','qualification-receipts']){
-  const dir=path.join(host,name);assert.deepEqual(fs.readdirSync(dir),['.keep']);
-  assert.equal(fs.readFileSync(path.join(dir,'.keep')).length,0);
- }
-}
+import {verifyBoundContract} from '../leadgen-foundation/profile-contract.mjs';
 
-test('actual assembled 102 has the complete original ASR SDK closure and signs offline before any action',async()=>{
+test('102 工具声明和冻结源码均无旧资格脚本入口',()=>{
+ const {contract,profile}=JSON.parse(fs.readFileSync(new URL('../leadgen-foundation/profiles/102.json',import.meta.url)));
+ verifyBoundContract(contract,profile);
+ const qualification=contract.activities.find(activity=>activity.key==='qualification').acceptance.document;
+ for(const kind of ['proof','qualify','qualify-prepare','qualify-submit']){
+  assert.equal(qualification.required_host_tools.includes(kind),false);
+  assert.equal(profile.skill_runtime.host_tools.kinds.includes(kind),false);
+ }
+ const sources=sourceArchive(new URL('../leadgen-foundation/sources/102.json',import.meta.url));
+ assert.doesNotMatch(sources['tools.py'],/COS_SECRET_|qualification\/main\.mjs/);
+ assert.equal(fs.existsSync(new URL('../leadgen-foundation/sources/asr.json',import.meta.url)),false);
+});
+
+test('102 新装配与恢复均不携带预制转写脚本，也不生成动作证据',async()=>{
  const f=await foundationFixture('102');
  try{
-  const a=await prepareLeadgenHost(f),root=path.join(a.profile.cwd,'asr-runtime');
-  const {verifyAsrCosSdk}=await import(pathToFileURL(path.join(root,'asr-cos-dependencies.mjs')));
-  const {manifest}=verifyAsrCosSdk();assert.equal(manifest.files.length,72);
-  for(const item of manifest.files){const bytes=fs.readFileSync(path.join(root,'_dependencies/asr-cos',item.path));assert.equal(hash(bytes),item.sha256,item.path);}
-  const {officialSign}=await import(pathToFileURL(path.join(root,'asr-cos-http.mjs')));
-  const oldRequest=https.request,oldGet=https.get;let calls=0;
-  try{
-   https.request=https.get=()=>{calls++;throw Error('NETWORK_FORBIDDEN');};
-   const signature=officialSign({SecretId:'offline-fixture',SecretKey:'offline-fixture',Method:'GET',Pathname:'/offline',KeyTime:'1700000000;1700000180'});
-   assert.equal(new URLSearchParams(signature).get('q-sign-algorithm'),'sha1');assert.equal(calls,0);
-  }finally{https.request=oldRequest;https.get=oldGet;}
-  assertNoActionEvidence(a.profile.cwd);
-  await a.verifySource();
+  for(let attempt=0;attempt<2;attempt++){
+   const host=await prepareLeadgenHost(f);
+   const root=host.profile.cwd;
+   assert.equal(fs.existsSync(path.join(root,'asr-runtime')),false);
+   assert.equal(fs.existsSync(path.join(root,'qualification/runtime-deps.mjs')),false);
+   assert.doesNotMatch(fs.readFileSync(path.join(root,'tools.py'),'utf8'),/qualification\/main\.mjs/);
+   for(const name of ['receipts','qualification-receipts']){
+    assert.deepEqual(fs.readdirSync(path.join(root,name)),['.keep']);
+   }
+   await host.verifySource();
+  }
  }finally{f.close();}
 });
 
-test('ASR locked tarball archive bytes are binary and reject malformed or unapproved encoding',()=>{
- const root=fs.mkdtempSync('/tmp/asr-archive-'),file=path.join(root,'archive.json');
- const name='_dependencies/asr-cos/tarballs/cos-nodejs-sdk-v5-3.0.0.tgz',bytes=Buffer.from([31,139,8,0,255,128,0,254]);
- const entry={encoding:'base64',source:bytes.toString('base64'),sha256:hash(bytes)};
- const write=(key,value)=>fs.writeFileSync(file,JSON.stringify({schema:'leadgen-host-source/v1',files:{[key]:value}}));
+test('冻结源码只接受摘要一致的纯文本',()=>{
+ const root=fs.mkdtempSync('/tmp/leadgen-source-'),file=path.join(root,'archive.json');
+ const source='YWJj',sha256=createHash('sha256').update(source).digest('hex');
+ const write=item=>fs.writeFileSync(file,JSON.stringify({schema:'leadgen-host-source/v1',files:{'entry.js':item}}));
  try{
-  write(name,entry);assert.deepEqual(sourceArchive(file)[name],bytes);
-  for(const [key,value]of [[name,{...entry,source:entry.source+'\n'}],[name,{...entry,sha256:'0'.repeat(64)}],['arbitrary.bin',entry],[name,{...entry,encoding:'utf8'}]]){
-   write(key,value);assert.throws(()=>sourceArchive(file),/SOURCE/);
-  }
+  write({source,sha256});assert.equal(sourceArchive(file)['entry.js'],source);
+  write({source,sha256,encoding:'base64'});assert.throws(()=>sourceArchive(file),/SOURCE_ENCODING/);
+  write({source,sha256:'0'.repeat(64)});assert.throws(()=>sourceArchive(file),/SOURCE_DIGEST/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
-});
-
-test('formal 102 preparation refuses incomplete frozen ASR before returning an executable host',async()=>{
- const f=await foundationFixture('102'),read=fs.readFileSync;
- const archive=new URL('../leadgen-foundation/sources/asr.json',import.meta.url);
- const broken=JSON.parse(read(archive));delete broken.files['_dependencies/asr-cos/node_modules/cos-nodejs-sdk-v5/sdk/util.js'];
- try{
-  fs.readFileSync=function(file,...args){return String(file)===archive.pathname?JSON.stringify(broken):read.call(this,file,...args);};
-  await assert.rejects(prepareLeadgenHost(f),/ASR_COS_DEPENDENCY_UNVERIFIED/);
-  assertNoActionEvidence(path.join(f.profile.cwd,'.leadgen-run/host'));
- }finally{fs.readFileSync=read;f.close();}
-});
-
-for(const kind of ['missing_text','extra_file','self_consistent_bad_tarball'])test('original SDK lock rejects '+kind+' during actual preparation',async()=>{
- const f=await foundationFixture('102'),read=fs.readFileSync;
- const archive=new URL('../leadgen-foundation/sources/asr.json',import.meta.url),broken=JSON.parse(read(archive));
- const prefix='_dependencies/asr-cos/';
- if(kind==='missing_text')delete broken.files[prefix+'node_modules/cos-nodejs-sdk-v5/LICENSE'];
- if(kind==='extra_file')broken.files[prefix+'unexpected.txt']={source:'extra',sha256:hash('extra')};
- if(kind==='self_consistent_bad_tarball'){
-  const entry=broken.files[prefix+'tarballs/cos-nodejs-sdk-v5-3.0.0.tgz'],bytes=Buffer.from(entry.source,'base64');bytes[bytes.length-1]^=1;
-  entry.source=bytes.toString('base64');entry.sha256=hash(bytes);
- }
- try{
-  fs.readFileSync=function(file,...args){return String(file)===archive.pathname?JSON.stringify(broken):read.call(this,file,...args);};
-  await assert.rejects(prepareLeadgenHost(f),/ASR_COS_DEPENDENCY_UNVERIFIED/);
-  assertNoActionEvidence(path.join(f.profile.cwd,'.leadgen-run/host'));
- }finally{fs.readFileSync=read;f.close();}
 });

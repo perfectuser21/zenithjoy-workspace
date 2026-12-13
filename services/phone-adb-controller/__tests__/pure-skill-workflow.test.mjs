@@ -15,7 +15,6 @@ const nativeWorkflowKeys = [
 
 test('the four workflows freeze only central Skill files and data contracts', () => {
   const lock = JSON.parse(fs.readFileSync(new URL('../../../.skills-source.json', import.meta.url)));
-  const resourceDigests = new Set();
   for (const key of nativeWorkflowKeys) {
     const profileUrl = new URL('../registered-activity/profiles/' + key + '.json', import.meta.url);
     const { profile } = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
@@ -25,10 +24,11 @@ test('the four workflows freeze only central Skill files and data contracts', ()
     assert.equal(profile.workflow_agent.resource_provider, undefined, key);
     assert.equal(profile.registered_activity, undefined, key);
     assert.ok(Object.hasOwn(profile.files, profile.workflow_agent.workflow_skill), key);
-    const guide = profile.workflow_agent.workflow_skill.replace(/SKILL\.md$/, 'references/foundation-managed-resources.md');
-    assert.ok(profile.workflow_agent.support_files.includes(guide), key);
-    assert.match(profile.files[guide], /^[a-f0-9]{64}$/, key);
-    resourceDigests.add(profile.files[guide]);
+    const methods = profile.workflow_agent.workflow_skill.replace(/SKILL\.md$/, 'references/activity-methods.json');
+    assert.deepEqual(profile.workflow_agent.support_files, [methods], key);
+    const expected = [methods, profile.workflow_agent.workflow_skill,
+      ...Object.values(profile.skill_runtime.activities).map(activity => activity.skill)];
+    assert.deepEqual(Object.keys(profile.files).sort(), [...new Set(expected)].sort(), key);
     assert.ok(Object.keys(profile.files).every(file => /\.(?:md|json)$/.test(file)), key);
     assert.ok(Object.values(profile.skill_runtime.activities).every(
       activity => typeof activity.skill === 'string'
@@ -36,7 +36,6 @@ test('the four workflows freeze only central Skill files and data contracts', ()
         && Object.hasOwn(profile.files, activity.skill),
     ), key);
   }
-  assert.equal(resourceDigests.size, 1);
 });
 
 test('101 records real video evidence without a dedicated executor', () => {

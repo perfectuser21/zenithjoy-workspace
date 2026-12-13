@@ -19,7 +19,6 @@ const xmlOnlyRecipientReaders=new Set([
 const fail=(code,unknown=false)=>Object.assign(Error('OFFICIAL_CLI_'+code),{code:'OFFICIAL_CLI_'+code,executionStopped:!unknown,resourceUnknown:unknown,notStarted:!unknown});
 const cli=new Set(['runtime-contract','preflight','status','foreground','window','outward-ledger','wake','unlock','open-app','account-current','snapshot-evidence','ui-evidence','close-app','return-safe-desktop','lock-acquire','lock-acquire-new','lock-refresh','lock-status','lock-release','lock-release-exact','lock-quarantine','open-search','search-time-layer','search-video-tab','search-video-cards','search-kw-matches','search-grid-scroll','back-to-results','back-evidence','tap-evidence','swipe-evidence','current-video-link','open-video','open-comments','commenter-identity','set-playback-speed','native-audio-evidence','detail-restored']);
 const metadata=new Set(['runtime-contract','lock-acquire','lock-acquire-new','lock-refresh','lock-status','lock-release','lock-release-exact','lock-quarantine']);
-const recording=new Set(['record-start','record-stop','record-status','record-extract-audio']);
 const identity=(command,args,receipt,root,frozen)=>key({command,args,receipt,root,snapshot_sha256:frozen?.snapshot_sha256});
 export const isOfficialCliOperationStopped=(result,{command,args,receipt,root,frozen}={})=>stopped.get(result)===identity(command,args,receipt,root,frozen);
 export const isOfficialCliOuterReturned=(result,{command,args,receipt,root,frozen}={})=>outerOnly.get(result)===identity(command,args,receipt,root,frozen);
@@ -34,14 +33,14 @@ export function describeOfficialCliInvocation({root,command,args,executables,pro
  else throw fail('INVOCATION');
  if(argv[0]!=='--profile'||argv[1]!==profile)throw fail('PROFILE');let offset=2;
  if(argv[2]==='--lock-owner'){if(argv[3]!==owner)throw fail('OWNER');offset=4;}
- const operation=argv[offset];if(!cli.has(operation)&&!recording.has(operation))throw fail('UNREVIEWED_OPERATION');
+ const operation=argv[offset];if(!cli.has(operation))throw fail('UNREVIEWED_OPERATION');
  if(['status','window'].includes(operation)&&(offset!==2||argv.length!==3))throw fail('INVOCATION');
  if(operation==='open-app'&&argv.length!==offset+1)throw fail('INVOCATION');
  if(operation==='account-current'&&argv.length!==offset+2)throw fail('INVOCATION');
  if(operation==='back-evidence'&&argv.includes('--require-app-focus'))throw fail('INVOCATION');
  if(operation==='outward-ledger'&&(offset!==2||argv.length!==4||argv[3]!==owner))throw fail('OWNER');
  if(metadata.has(operation)){const tail=argv.slice(offset+1);if(offset!==2||(['runtime-contract','lock-status'].includes(operation)?tail.length!==0:tail.length!==1||tail[0]!==owner))throw fail('OWNER');}
- return {kind:metadata.has(operation)?'local-metadata':recording.has(operation)?'recording-outer-only':'synchronous-cli',operation,binary:executables.zsh.path,args:['-f',controller,...argv]};
+ return {kind:metadata.has(operation)?'local-metadata':'synchronous-cli',operation,binary:executables.zsh.path,args:['-f',controller,...argv]};
 }
 export function createOfficialCliClosure({root,env,frozen,binding,taskId,assertAdmission,scope,operationAdmission}={}){
  if(realpathSync(root)!==dirname(fileURLToPath(import.meta.url))||!frozen||!/^([a-f0-9]{64})$/.test(frozen.snapshot_sha256||'')||frozen.agent_input?.task_id!==taskId||typeof binding?.run_id!=='string')throw fail('SCOPE');
@@ -106,7 +105,7 @@ export function createOfficialCliClosure({root,env,frozen,binding,taskId,assertA
    dispatched=true;const result=await execInput(invocation.binary,invocation.args,actual);
    if(!executionOuterReturned(result,invocation.binary,invocation.args,receipt)||!Number.isInteger(result.code)||existsSync(marker)||/NATIVE_INNER_EXECUTION_TERMINATION_UNKNOWN|RECORD_CAPTURE_EXIT_UNVERIFIED/.test(result.stderr||''))throw fail('STOP_UNKNOWN',true);
    if(result.code===0&&['lock-acquire','lock-acquire-new','lock-refresh','lock-status'].includes(invocation.operation))rememberProtection();
-   await admission({phase:'after',resourceOnly:invocation.kind==='local-metadata'});outerOnly.set(result,request);if(invocation.kind!=='recording-outer-only')stopped.set(result,request);return result;
+   await admission({phase:'after',resourceOnly:invocation.kind==='local-metadata'});outerOnly.set(result,request);stopped.set(result,request);return result;
   })();pending.add(operation);
   try{return await operation;}catch(error){if(dispatched||error.resourceUnknown||error.executionStopped===false||!error.notStarted)unknown=true;throw error;}finally{pending.delete(operation);}
  }

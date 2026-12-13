@@ -19,7 +19,7 @@ import {createStandaloneSkillTools} from './standalone-skill-tools.mjs';
 import {createStandaloneScoringTools} from './standalone-scoring-tools.mjs';
 import {createBoundStandaloneOutreach} from './standalone-outreach-tools.mjs';
 import {createStandaloneCollectionTools} from './standalone-collection-tools.mjs';
-import {createStandaloneQualificationEvidenceReader} from './standalone-qualification-preparation.mjs';
+
 import {createStandaloneCommentObserver} from './standalone-comment-observer.mjs';
 import {serveStandaloneSkillTools,callStandaloneSkillTool,requestsAtomicVideoLink,atomicVideoLinkTimeoutMs} from './standalone-skill-ipc.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
@@ -47,7 +47,7 @@ export async function readStandaloneCallRegistry({root,environment,serial,deadli
 export function createStandalonePhoneProvider({root,environment,frozen,execute=execInput,isCleanup=()=>false,beforeCommand}){
  const fixed=frozen.agent_input;
  return async function invoke({command,args,profile,owner,playback,verifyAccountOnly}){
-  if(profile!==fixed.profile||owner!==fixed.run_tag)fail('SCOPE');
+  if(profile!==fixed.profile||owner!==fixed.run_tag||String(command).startsWith('record-'))fail('SCOPE');
   const resolveLink=requestsAtomicVideoLink({command,args});
   const managedCollection=playback==='continuous_identity'&&fixed.workflow_key==='douyin_video_processing';
   if(resolveLink&&(!managedCollection||isCleanup()))fail('SCOPE');
@@ -338,7 +338,7 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
     cleanupActive=true;
     try{
      if(phoneScope.policy.schema_version===2)writeFileSync(hostPath.replace(/\.json$/,'.cleanup'),digest(readFileSync(hostPath))+'\n',{flag:'wx',mode:0o600});
-     await guard({cleanup:true});if(collectionTools)await collectionTools.stopRecording();
+     await guard({cleanup:true});
      desktop=await createStandalonePhoneProvider({root,environment:env,frozen,execute,isCleanup:()=>true,beforeCommand:renewLocalLease})({command:'return-safe-desktop',args:[],profile:scope.profile,owner:scope.run_tag});
     }catch(error){failed('DESKTOP_UNKNOWN',error);}finally{cleanupActive=false;}
    }
@@ -389,9 +389,7 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
    for(const name of ['native','receipts'])mkdirSync(join(dir,name),{mode:0o700,recursive:true});
   }
   if(collection)collectionTools=createStandaloneCollectionTools({scope,assertAuthority,phone,rpc,evidenceRoot:phoneScope.evidence_root,runDirectory:dir,activityPlaybook:frozen.activity_playbook,
-    runIdentity,verifyQualificationProof:frozen.activity_playbook?
-      createStandaloneQualificationEvidenceReader({frozen,runDirectory:dir,runIdentity,execute}):undefined,
-    readCentralLease:frozen.activity_playbook?()=>lease.verifyHeld():undefined,
+    runIdentity,readCentralLease:frozen.activity_playbook?()=>lease.verifyHeld():undefined,
     readDeviceContext:frozen.activity_playbook?async()=>{
       const central=await lease.verifyHeld(),localStatus=await controller('lock-status');
       const localLine=localStatus.stdout.split('\n').filter(line=>line.startsWith('lock='));
@@ -416,29 +414,7 @@ export async function startStandaloneSkillRuntime({runDirectory,environment=proc
       }
     },
     commentObserver:createStandaloneCommentObserver({scope,evidenceRoot:phoneScope.evidence_root,root,frozen,phone,execute}),
-    transcribe:async (audio,expectedSha)=>{
-      const key=env.DASHSCOPE_API_KEY;
-      if(!key)fail('ASR_CREDENTIAL');
-      const {transcribeAudio,ENDPOINT,MODEL}=createRequire(import.meta.url)('./transcribe-qwen-audio.js');
-      let receipt;
-      const transcript=await transcribeAudio(audio,{apiKey:key,httpPost:async(url,body,credential)=>{
-        if(expectedSha){
-          const data=body.input.messages[0].content[0].audio.split(',')[1];
-          if(digest(Buffer.from(data,'base64'))!==expectedSha)fail('ASR_AUDIO_CHANGED');
-        }
-        const remaining=identity.deadline_ms-Date.now();
-        if(url!==ENDPOINT||remaining<1000)fail('ASR_DEADLINE');
-        const response=await fetch(url,{method:'POST',redirect:'error',headers:{
-          Authorization:'Bearer '+credential,'Content-Type':'application/json',
-        },body:JSON.stringify(body),signal:AbortSignal.timeout(Math.min(75000,remaining))});
-        if(!response.ok)fail('ASR_HTTP');
-        const result=await response.json();
-        receipt={provider:'dashscope',model:MODEL,http_status:response.status,
-          request_id:result.request_id??response.headers.get('x-request-id')??'unknown',audio_sha256:expectedSha};
-        return result;
-      }});
-      return expectedSha?{text:transcript,receipt}:transcript;
-    }});
+  });
   let outreachRpc=rpc;
   if(outreach&&localUsb){
    const relay=(dependencies.rpcFactory??createRpc)({frozen,managedOutreach:true,environment:env,

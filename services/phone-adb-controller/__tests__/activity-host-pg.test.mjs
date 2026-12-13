@@ -24,20 +24,20 @@ test.before(async()=>{
  const expectedSource=Object.fromEntries(['preflight-pg-dependencies.mjs','preflight-pg-lock.json'].map(n=>[n,sha(readFileSync(join(runtime,n)))]));
  f={root,runtime,base,sourceCommit,expectedSource,expectedDeployment:preflightPgDeployment({runtimeRoot:runtime,sourceCommit})};
 });
-for(const name of ['qualification/runtime-deps.mjs','collection-evidence/runtime-deps.mjs'])test(`102 ${name} real initialization uses verified PG with sanitized host environment`,async()=>{
- const targetRoot=join(f.root,'102-'+name.split('/')[0]);
+test(`102 collection real initialization uses verified PG with sanitized host environment`,async()=>{
+ const name='collection-evidence/runtime-deps.mjs',targetRoot=join(f.root,'102-collection');
  const assembled=await (await import(implementation)).assembleActivityPgHost({baseRoot:f.base,targetRoot,runtimeRoot:f.runtime,sourceCommit:f.sourceCommit,expectedSource:f.expectedSource,expectedDeployment:f.expectedDeployment,workflow:'102'});
  const file=join(targetRoot,name),raw=existsSync(file)?readFileSync(file,'utf8'):fixture102.files[name].source;
  const line=raw.split('\n').find(l=>l.includes('pool=')&&l.includes('require('));
  const context={source_commit:f.sourceCommit,runtime_root:f.runtime,verification:{runtime_sha256:f.expectedSource,pg:assembled.pg}};
  const imports=raw.includes('loadActivityHostPg')?`import {loadActivityHostPg} from ${JSON.stringify(pathToFileURL(join(targetRoot,'activity-host-pg.mjs')).href)};`:'';
- const result=child(`import {createRequire} from 'node:module';${imports}const c=${JSON.stringify(context)},ROOT=c.runtime_root,need=()=>{};${name.startsWith('qualification/')?"const require=createRequire(ROOT+'/package.json');":''}${line}\nconsole.log(typeof pool.query);await pool.end();`,targetRoot);
+ const result=child(`import {createRequire} from 'node:module';${imports}const c=${JSON.stringify(context)},ROOT=c.runtime_root,need=()=>{};${line}\nconsole.log(typeof pool.query);await pool.end();`,targetRoot);
  assert.equal(result.status,0,result.stderr);assert.equal(result.stdout.trim(),'function');assert.ok(existsSync(file));
  assert.ok(raw.includes(JSON.stringify(f.runtime)),'runtime is fixed from approved assembly input');assert.ok(raw.includes(f.sourceCommit));
- assert.match(readFileSync(join(targetRoot,'qualification/helper.mjs'),'utf8'),/deps=injectedDeps\|\|await createRuntimeDeps\(c\)/);
+ assert.equal(existsSync(join(targetRoot,'qualification/helper.mjs')),false);
 });
 test('102 wrapper original drift rejects before creating an output directory',async()=>{
- const base=join(f.root,'102-bad-base');cpSync(f.base,base,{recursive:true});writeFileSync(join(base,'qualification/runtime-deps.mjs'),'modified');
+ const base=join(f.root,'102-bad-base');cpSync(f.base,base,{recursive:true});writeFileSync(join(base,'collection-evidence/runtime-deps.mjs'),'modified');
  const targetRoot=join(f.root,'102-bad-output');
  await assert.rejects((await import(implementation)).assembleActivityPgHost({baseRoot:base,targetRoot,runtimeRoot:f.runtime,sourceCommit:f.sourceCommit,expectedSource:f.expectedSource,expectedDeployment:f.expectedDeployment,workflow:'102'}),/ACTIVITY_HOST_PG_BASE/);
  assert.equal(existsSync(targetRoot),false);
@@ -116,5 +116,5 @@ test('agent checker PG assembly does not require or emit legacy business verdict
  const removed=['checker.mjs','production-readback-local.mjs','cleanup-result.mjs'];for(const name of removed)rmSync(join(base,name));
  const targetRoot=join(f.root,'agent-output'),r=await(await import(implementation)).assembleActivityPgHost({baseRoot:base,targetRoot,runtimeRoot:f.runtime,sourceCommit:f.sourceCommit,expectedSource:f.expectedSource,expectedDeployment:f.expectedDeployment,workflow:'102',checkerMode:'agent'});
  for(const name of removed){assert.equal(existsSync(join(targetRoot,name)),false);assert.equal(r.receipt.base_sha256[name],undefined);}
- assert.ok(existsSync(join(targetRoot,'business.mjs')));assert.ok(existsSync(join(targetRoot,'qualification/runtime-deps.mjs')));
+ assert.ok(existsSync(join(targetRoot,'business.mjs')));assert.ok(existsSync(join(targetRoot,'collection-evidence/runtime-deps.mjs')));assert.equal(existsSync(join(targetRoot,'qualification/runtime-deps.mjs')),false);
 });

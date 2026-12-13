@@ -7,7 +7,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {publishNativeFile} from '../standalone-native-evidence.mjs';
 import {
-  createStandaloneQualificationPreparation,reviewStandalonePreparedDecision,standaloneQualificationDecisionId,
+  reviewStandalonePreparedDecision,standaloneQualificationDecisionId,
 } from '../standalone-qualification-preparation.mjs';
 import {claimStandaloneCollectionVideo,readStandaloneCollectionSource,recordStandaloneCollectionQualification} from '../standalone-collection-tools.mjs';
 
@@ -62,13 +62,16 @@ test('原来源和实采数在隔离 PostgreSQL 事务中认领，正式资格�
   const runIdentity={task_id:randomUUID(),run_id:randomUUID(),run_tag:run,workflow:'102'};
   const audio=join(runDirectory,'sample.wav');
   const proof=publishNativeFile(runDirectory,'qualification-proof.json',Buffer.from('{}'));
-  const prepare=createStandaloneQualificationPreparation({runDirectory,runIdentity,
-    verifyProof:async()=>({audio_sha256:'b'.repeat(64),duration_seconds:20,
-      visual:{sha256:'c'.repeat(64),frames:[{label:'A',text:'测试材料'}]}}),
-    getPolicy:async()=>({video_id:videoId,policy,policy_sha256:sha(policy)}),
-    transcribe:async()=>({text:'测试转写',receipt:{request_id:'test-asr'}}),
-  });
-  const prepared=await prepare({args:[videoId,audio],action_name:'prepare'},proof,videoId);
+  // 历史材料只作为隔离库回放输入，业务服务没有生成或转写入口。
+  const asr=publishNativeFile(runDirectory,'qualification-asr.json',Buffer.from('{"request_id":"test-asr"}'));
+  const dossier={scope:{...runIdentity,video_id:videoId,proof_sha256:proof.sha256},policy_sha256:sha(policy),
+    transcript:'测试转写',visual:{sha256:'c'.repeat(64),frames:[{label:'A',text:'测试材料'}]},
+    audio_sha256:'b'.repeat(64),duration_seconds:20,asr_receipt_sha256:asr.sha256};
+  const ref=publishNativeFile(runDirectory,'qualification-dossier.json',Buffer.from(JSON.stringify(dossier)));
+  const prepared={identity:runIdentity,args:[videoId,audio],proof_sha256:proof.sha256,status:'prepared',
+    preparation_action_name:'prepare',dossier_sha256:sha(JSON.stringify(dossier)),
+    dossier_ref:{...ref,path:join(runDirectory,ref.path)},asr_receipt:asr};
+  prepared.preparation_receipt=publishNativeFile(runDirectory,'qualification-prepared.json',Buffer.from(JSON.stringify(prepared)));
   const proposal={dossier_sha256:prepared.dossier_sha256,preparation_action_name:'prepare',
     verdict:'matched',reason:'符合资格',transcript_quote:'测试转写',frame_labels:['A']};
   const preparationSha=prepared.preparation_receipt.sha256;

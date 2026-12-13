@@ -1,9 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
-import {digest,durableFile,name,privateDirectory,readLocalFile,readPhoneActivityHistory,readPhoneArtifact,runRoot} from '../registered-phone-evidence.mjs';
+import {digest,name,privateDirectory,readLocalFile,readPhoneActivityHistory,readPhoneArtifact,runRoot} from '../registered-phone-evidence.mjs';
 import {qualificationBudget} from './qualification-budget.mjs';
-import {transcribeRecording} from './asr-source.mjs';
 import {parseCompatibleTranscript} from '../asr-protocol.mjs';
 
 const maxProof=4*1024**2;
@@ -13,19 +10,9 @@ function exact(input,keys){
     && keys.every(k=>Object.hasOwn(input,k)),'INPUT');
 }
 function dir(binding,activityKey){
-  return privateDirectory(path.join(runRoot(binding),name(activityKey),'.asr'),true);
+  return privateDirectory(path.join(runRoot(binding),name(activityKey),'.asr'));
 }
 function read(file){return JSON.parse(readLocalFile(file,maxProof));}
-export function publishAsrReceipt(file,object){
-  const data=Buffer.from(JSON.stringify(object));need(data.length<=maxProof,'RECEIPT_SIZE');
-  const temp=path.join(path.dirname(file),'.new-'+randomUUID());
-  durableFile(temp,data);
-  try{
-    try{fs.linkSync(temp,file);}catch(e){if(e.code!=='EEXIST')throw e;}
-  }finally{fs.unlinkSync(temp);}
-  const fd=fs.openSync(path.dirname(file),'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
-  need(readLocalFile(file,maxProof).equals(data),'RECEIPT_CONFLICT');
-}
 export function wavDuration(bytes,maximum=185){
   need(bytes.length>=44 && bytes.readUInt32LE(4)+8===bytes.length,'WAV_LENGTH');
   let size,format=false;
@@ -91,53 +78,10 @@ export function readTranscription({binding,activityKey,actionName}){
     result.provider_receipt_sha256===digest(JSON.stringify(raw)),'RECEIPT_DRIFT');
   return {...result,action_name:actionName};
 }
-export function createAsrTools({transcribe=transcribeRecording}={}){
-  async function invokeCapability({kind,actionName,args,binding,activityKey,identity}){
-    need(kind==='asr_transcribe' && identity?.task_id===binding.task_id && identity.run_id===binding.run_id,'IDENTITY');
-    need(Number.isSafeInteger(binding.deadline_ms) && binding.deadline_ms>Date.now(),'DEADLINE');
-    name(actionName);need(Array.isArray(args) && args.length===1 && typeof args[0]==='string' && args[0].length<=256,'INPUT');
-    const input=JSON.parse(args[0]);exact(input,['audio_action']);
-    const maximum=audioLimit(binding);
-    const fact=original(binding,activityKey,input.audio_action),seconds=wavDuration(fact.bytes,maximum);
-    const ids=binding.business?.scope?.video_ids;
-    need(Array.isArray(ids)&&ids.length===1&&/^\d{16,24}$/.test(ids[0]),'VIDEO_SCOPE');
-    const root=dir(binding,activityKey),directory=privateDirectory(path.join(root,'audio-'+digest(input.audio_action)),true);
-    publishAsrReceipt(path.join(root,actionName+'.json'),{audio_action:input.audio_action});
-    if(fs.existsSync(path.join(directory,'result.json')))return readTranscription({binding,activityKey,actionName});
-    const providerFile=path.join(directory,'provider.json');
-    const scope={task_id:binding.task_id,run_id:binding.run_id,owner:binding.resource.context.actor,
-      action_id:'asr-'+digest(activityKey+'\n'+input.audio_action),audio_sha256:fact.sha256,video_id:ids[0]};
-    const audioFile=path.join(runRoot(binding),name(activityKey),name(input.audio_action)+'.wav');
-    if(maximum!==undefined){
-      publishAsrReceipt(path.join(root,'.qualification-audio.json'),{audio_action:input.audio_action,audio_sha256:fact.sha256});
-      if(!fs.existsSync(providerFile)){
-        // 无供应商回执时，网络结果未知也不能再花一次派单额度。
-        try{durableFile(path.join(root,'.qualification-asr-started'),Buffer.from(scope.action_id));}
-        catch(error){if(error.code!=='EEXIST')throw error;need(false,'ATTEMPT_ALREADY_RESERVED');}
-      }
-    }
-    const text=maximum!==undefined&&fs.existsSync(providerFile)?validateProviderReceipt(read(providerFile)).text:
-      await transcribe({binding,scope,audioFile,directory,recordProvider:raw=>{
-      if(raw.http_status!==200)return;
-      validateProviderReceipt(raw);
-      // 重放会省略最初的网络计时/请求 ID；沿用已落盘的同一份供应商响应。
-      if(fs.existsSync(providerFile)){need(read(providerFile).raw_sha256===raw.raw_sha256,'PROVIDER_DRIFT');return;}
-      publishAsrReceipt(providerFile,raw);
-    }});
-    const raw=read(providerFile),provider=validateProviderReceipt(raw);
-    need(text===provider.text,'PROVIDER_TRANSCRIPT');
-    publishAsrReceipt(path.join(directory,'result.json'),{...provider,task_id:fact.task_id,run_id:fact.run_id,profile:fact.profile,serial:fact.serial,
-      activity_key:activityKey,audio_action:input.audio_action,audio_sha256:fact.sha256,duration_seconds:seconds,
-      provider_receipt_sha256:digest(JSON.stringify(raw))});
-    return readTranscription({binding,activityKey,actionName});
-  }
-  async function readFact({kind,args,identity,binding,activityKey}){
+export async function readFact({kind,args,identity,binding,activityKey}){
     try{
       need(kind==='asr.receipt' && identity?.task_id===binding.task_id && identity.run_id===binding.run_id,'FACT_IDENTITY');
       exact(args,['action_name']);
       return {status:'available',source:'registered-asr-provider',facts:readTranscription({binding,activityKey,actionName:args.action_name})};
     }catch{return {status:'unavailable',source:'registered-asr-provider',reason:'ASR_RECEIPT_UNAVAILABLE'};}
   }
-  return {invokeCapability,readFact};
-}
-export const {invokeCapability,readFact}=createAsrTools();

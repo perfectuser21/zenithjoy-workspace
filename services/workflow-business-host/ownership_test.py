@@ -9,8 +9,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 from ownership import Ownership, PROTOCOL
-from service import Request
-from audio_proof import audio_proof_reply
+from service import Request, guard_owner
 from business_receipts import BusinessReceipts
 
 def uid(): return str(uuid4())
@@ -63,38 +62,24 @@ class ControlContract(unittest.TestCase):
         self.assertFalse(owners.active)
 
     def test_protected_result_revocation_after_backend_before_http_reply(self):
-        for operation in ('record_read','record_update','record_insert','company_snapshot','describe','asr',
-                          'capture_audio_original','witness_audio_original',
+        for operation in ('record_read','record_update','record_insert','company_snapshot','describe',
                           'outbox_fields','outbox_deliver','outbox_read','external_record_read','action_reserve','action_reservation_read'):
             with self.subTest(operation=operation):
                 self.assert_revoked_reply(operation)
 
-    def test_audio_proof_requires_the_signed_manifest_and_original_principal(self):
-        owner = dict(task_id=uid(), run_id=uid(), tenant_id=uid(), machine_id='host')
-        key, digest = b'fixture-key', b'c' * 64
-        seal = b'seal-audio ' + digest + b'\n'
-        self.assertIsNone(audio_proof_reply(seal, 'asr', owner, key))
-        self.assertIsNone(audio_proof_reply(seal, 'record_read', owner, key))
-        for operation in ('capture_audio_original', 'witness_audio_original'):
-            with self.subTest(operation=operation):
-                reply = audio_proof_reply(seal, operation, owner, key)
-                self.assertIsNotNone(reply)
-                proof = reply.split()[1]
-                self.assert_audio_verification(operation, owner, key, digest, proof)
-
-    def assert_audio_verification(self, operation, owner, key, digest, proof):
-        verify = b'verify-audio ' + digest + b' ' + proof + b'\n'
-        self.assertEqual(audio_proof_reply(verify, operation, owner, key), b'yes\n')
-        self.assertEqual(audio_proof_reply(verify, 'asr', owner, key), b'yes\n')
-        self.assertIsNone(audio_proof_reply(verify, 'record_read', owner, key))
-        self.assertIsNone(audio_proof_reply(verify[:-1], 'asr', owner, key))
-        self.assertIsNone(audio_proof_reply(verify, 'asr', owner, b'other-key'))
-        for field in owner:
-            with self.subTest(field=field):
-                changed = dict(owner, **{field:uid()})
-                self.assertIsNone(audio_proof_reply(verify, operation, changed, key))
-                self.assertIsNone(audio_proof_reply(verify, 'asr', changed, key))
-        self.assertIsNone(audio_proof_reply(verify.replace(digest,b'd'*64), 'asr', owner, key))
+    def test_guard_only_confirms_current_ownership(self):
+        digest = b'c' * 64
+        for command in (b'seal-audio ' + digest, b'verify-audio ' + digest + b' ' + digest, b'check'):
+            with self.subTest(command=command):
+                server, client = socket.socketpair()
+                with client:
+                    with server:
+                        client.sendall(b'check\n' + command + b'\n')
+                        client.shutdown(socket.SHUT_WR)
+                        approvals = iter([True, command != b'check'])
+                        guard_owner(server, lambda: next(approvals))
+                    with client.makefile('rb') as stream:
+                        self.assertEqual(stream.read(), b'yes\n')
 
     def assert_revoked_reply(self, operation):
         original = object()
@@ -166,16 +151,15 @@ class BusinessReceiptContract(unittest.TestCase):
             self.receipts.output(self.owner,self.source,response,lambda:False)
         self.assertFalse(self.receipts.entries)
 
-    def test_native_asr_uses_the_existing_transcript_proof_kind(self):
-        request = {'operation': 'asr', 'input': {'audio_resource': 'sample'}}
-        result = {'text': 'trusted transcript', 'provider_receipt_sha256': 'c'*64}
+    def test_retired_audio_operations_cannot_issue_receipts(self):
         response = {'protocol':'foundation-business-receipt/v1','sha256':'d'*64,
-                    'result':result,'deadline_ms':self.deadline}
-        receipt = self.receipts.output(self.owner, request, response, lambda:True)
-        self.action['input']['payload']['receipts'] = {'audio':receipt['receipt']['reference']}
-        entry = self.receipts.for_request(self.owner, self.action)['audio']
-        self.assertEqual(entry['kind'], 'asr_transcribe')
-        self.assertEqual(entry['result'], result)
+                    'result':{'text':'sample'},'deadline_ms':self.deadline}
+        for operation in ('capture_audio_original', 'witness_audio_original', 'asr'):
+            with self.subTest(operation=operation):
+                request = {'operation':operation, 'input':{'audio_resource':'sample'}}
+                with self.assertRaisesRegex(ValueError, 'BUSINESS_RECEIPT_KIND'):
+                    self.receipts.output(self.owner, request, response, lambda:True)
+                self.assertEqual(list(self.receipts.entries), [self.reference])
 
 
 if __name__=='__main__': unittest.main()

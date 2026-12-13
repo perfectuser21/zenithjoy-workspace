@@ -4,15 +4,13 @@ import { readFileSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { requireBusiness,verifyOwnerConnection,sealNativeAudio,verifyNativeAudio } from './native-business-task.mjs';
+import { requireBusiness,verifyOwnerConnection } from './native-business-task.mjs';
 import { readNativeBusinessScope } from './native-business-router.mjs';
 import { captureAdbOriginal } from './native-adb-original.mjs';
 import { runBusinessRequest } from './native-business-dispatch.mjs';
 import { readNativeRecord, updateNativeRecord, insertNativeRecord } from './native-record-read.mjs';
-import { captureNativeAudio, witnessNativeAudio } from './native-audio-original.mjs';
 import { invokeNativeOutbox } from './native-outbox-delivery.mjs';
 import { invokeNativeActionReservation } from './native-action-reservation.mjs';
-import { transcribeNativeAudio } from './native-asr.mjs';
 import { loadPool } from './registered-activity/business-scope.mjs';
 
 export async function runCommand(readOnly) {
@@ -27,17 +25,9 @@ export async function runCommand(readOnly) {
     guard=new Socket({fd,readable:true,writable:true});
   }
   try {
-    const verifyProof=(digest,proof)=>verifyNativeAudio(guard,digest,proof);
     const result=await runBusinessRequest(input,{
       readOnly,connect:loadPool,capture:captureAdbOriginal,readRecord:readNativeRecord,
       updateRecord:updateNativeRecord,insertRecord:insertNativeRecord,managedReceipts:managed_receipts,
-      transcribeAudio:(scope,principal,body,options)=>transcribeNativeAudio(scope,principal,body,{...options,verifyProof}),
-      witnessAudio:(scope,principal,body,options)=>witnessNativeAudio(scope,principal,body,{
-        ...options,verifyProof,sealProof:digest=>sealNativeAudio(guard,digest),
-      }),
-      recordAudio:(scope,principal,body,options)=>captureNativeAudio(scope,principal,body,{
-        ...options,verifyProof,sealProof:digest=>sealNativeAudio(guard,digest),
-      }),
       invokeOutbox:invokeNativeOutbox,invokeActionReservation:invokeNativeActionReservation,
       readScope:async(principal,mode)=>{
         scope=await readNativeBusinessScope(principal,process.env,mode);
@@ -46,7 +36,7 @@ export async function runCommand(readOnly) {
       live:()=>verifyOwnerConnection(guard)
     });
     const resultJson=JSON.stringify(result);
-    const producer=managed&&scope?.skillOnly&&['record_read','company_snapshot','asr'].includes(input.request.operation);
+    const producer=managed&&scope?.skillOnly&&['record_read','company_snapshot'].includes(input.request.operation);
     process.stdout.write(producer ? JSON.stringify({
       protocol:'foundation-business-receipt/v1',result,deadline_ms:scope.deadline,
       sha256:createHash('sha256').update(resultJson).digest('hex'),
