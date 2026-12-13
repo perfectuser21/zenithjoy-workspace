@@ -87,12 +87,16 @@ def regular(path):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         before = os.fstat(fd)
-        require(stat.S_ISREG(before.st_mode) and before.st_size <= 32 * 1024 * 1024, 'bounded regular file required')
+        limit = 32 * 1024 * 1024
+        require(stat.S_ISREG(before.st_mode) and before.st_size <= limit, 'bounded regular file required')
         chunks = []
+        total = 0
         while True:
-            chunk = os.read(fd, 65536)
+            chunk = os.read(fd, min(65536, limit - total + 1))
             if not chunk:
                 break
+            total += len(chunk)
+            require(total <= limit, 'bounded regular file required')
             chunks.append(chunk)
         after = os.fstat(fd)
         named = path.lstat()
@@ -102,6 +106,59 @@ def regular(path):
         return b''.join(chunks), stat.S_IMODE(before.st_mode)
     finally:
         os.close(fd)
+
+
+def registry_snapshot(registry):
+    """冻结台账逻辑入口、单代指针和双表字节，不改旧事务记录格式。"""
+    registry = Path(registry)
+    paths = (registry, registry.with_name('douyin-account-routes.tsv'),
+             registry.parent / '.phone-registry-current')
+
+    def identity(path):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        return (info.st_dev, info.st_ino, info.st_uid, info.st_mode, info.st_nlink,
+                info.st_size, info.st_mtime_ns, info.st_ctime_ns,
+                os.readlink(path) if stat.S_ISLNK(info.st_mode) else None)
+
+    def capture():
+        current = paths[2]
+        if current.exists() or current.is_symlink():
+            require(current.is_symlink() and re.fullmatch(
+                r'\.phone-registry-generations/[a-f0-9]{64}', os.readlink(current)) is not None,
+                'registry current pointer invalid')
+            for entry, target in ((paths[0], '.phone-registry-current/profiles.tsv'),
+                                  (paths[1], '.phone-registry-current/accounts.tsv')):
+                require(entry.is_symlink() and os.readlink(entry) == target,
+                        'registry table pointer invalid')
+        result = []
+        for index, path in enumerate(paths):
+            named = identity(path)
+            if named is None:
+                require(index != 0, 'registry missing')
+                result.append(None)
+                continue
+            if index == 2:
+                result.append((named, None, None))
+                continue
+            try:
+                target = path.resolve(strict=True)
+            except (OSError, RuntimeError) as error:
+                raise ValueError('registry target unavailable') from error
+            require(all(not part.is_symlink() for part in (target, *target.parents)),
+                    'registry resolved path changed')
+            physical = identity(target)
+            raw, _ = regular(target)
+            require(identity(path) == named and identity(target) == physical,
+                    'registry changed during snapshot')
+            result.append((named, physical, digest(raw)))
+        return result
+
+    first = capture()
+    require(first == capture(), 'registry changed during snapshot')
+    return first
 
 
 def describe(path):

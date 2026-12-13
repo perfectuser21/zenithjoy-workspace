@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,readdirSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {readFileSync,readdirSync,mkdtempSync,mkdirSync,writeFileSync,rmSync,copyFileSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {join,dirname} from 'node:path';
@@ -35,6 +35,34 @@ test('frozen deployment write set includes every physical alias and all metadata
  assert.equal(result.mmv.find(e=>e.path==='.codex-team1/skills/multi-platform-publish').after.kind,'symlink');
  assert.ok(result.mmv.some(e=>e.path.startsWith('.openclaw/leadgen-scripts/release-evidence/')));
  assert.ok(!result.mmv.some(e=>e.path.includes('credentials')||e.path.includes('node_modules')));
+});
+
+test('台账guard的同目录依赖进入双机四处执行包，固定真实源码摘要及模式',()=>{
+ const names=['input-runtime-release.py','deployment-maintenance.py','deployment-transaction.py','phone-lock-root.py'];
+ const result=buildWriteSet({groups,sha:'b'.repeat(40),homes:{mmv:'/Users/mmv','xian-m4':'/Users/m4'},
+  read:path=>names.some(name=>path===prefix+name)?readFileSync(root+'/'+path):readSource(path),mode:()=>0o644,
+  commanderFiles:['wf-v2.py','AGENTS.md','contracts/workflow-report.json','skills/workflow-commander/SKILL.md'],commanderManifest:Buffer.from('{"protocol":"commander-v2"}')});
+ for(const name of names){
+  const expected=createHash('sha256').update(readFileSync(service+'/'+name)).digest('hex');
+  for(const [host,dir] of [['mmv','bin-harvest'],['mmv','.openclaw/leadgen-scripts'],['xian-m4','bin-harvest'],['xian-m4','.local/bin']]){
+   const entry=result[host].find(row=>row.path===dir+'/'+name);
+   assert.ok(entry,`${host}:${dir}/${name}`);
+   assert.equal(entry.after.sha256,expected);
+   assert.equal(entry.after.mode,0o755);
+  }
+ }
+});
+
+test('隔离安装副本可冷启动台账guard，缺少依赖时拒绝',t=>{
+ const dir=realpathSync(mkdtempSync(join(tmpdir(),'phone-guard-closure-')));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const names=['input-runtime-release.py','deployment-maintenance.py','deployment-transaction.py','phone-lock-root.py'];
+ const code=`import importlib.util,pathlib,sys\nroot=pathlib.Path(sys.argv[1]);home=root/'home';config=home/'.config/openclaw';config.mkdir(parents=True)\nregistry=config/'douyin-phone-profiles.tsv';registry.write_text('#profile\\tserial\\nenabled\\tSER1\\n');(config/'.phone-registry-agent.guard').touch(mode=0o600)\nlocks=home/'locks';locks.mkdir();(locks/'SER1.guard').touch()\ns=importlib.util.spec_from_file_location('input_runtime',root/'input-runtime-release.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m)\nwith m.device_barrier(registry,locks) as verify: verify()\n`;
+ for(const label of ['mmv-bin','mmv-runtime','xian-bin','xian-local']){
+  const root=join(dir,label);mkdirSync(root);for(const name of names)copyFileSync(join(service,name),join(root,name));
+  const pass=spawnSync('python3',['-c',code,root],{encoding:'utf8'});assert.equal(pass.status,0,pass.stderr);
+ }
+ const broken=join(dir,'broken');mkdirSync(broken);for(const name of names.filter(name=>name!=='deployment-transaction.py'))copyFileSync(join(service,name),join(broken,name));
+ const fail=spawnSync('python3',['-c',code,broken],{encoding:'utf8'});assert.notEqual(fail.status,0);assert.match(fail.stderr,/deployment-transaction\.py/);
 });
 
 test('write set parser refuses missing arrays or executable shell fragments',()=>{
