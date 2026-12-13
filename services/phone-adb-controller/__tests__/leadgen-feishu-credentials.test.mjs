@@ -46,6 +46,18 @@ test('真实探针入口按业务线选择账号，缺失账号不借用其他�
  }finally{rmSync(f.dir,{recursive:true,force:true});}
 });
 
+test('真实探针保留显式飞书环境变量优先级',()=>{
+ const f=fixture();
+ try{
+  const url=new URL('../verify-step.mjs',import.meta.url).href;
+  const code=`import {loadFeishuCreds} from ${JSON.stringify(url)};console.log(JSON.stringify(loadFeishuCreds('jinuo')));`;
+  const env={...f.env,FEISHU_APP_ID:'fake-explicit-id',FEISHU_APP_SECRET:'fake-explicit-secret',LEADGEN_FEISHU_CREDENTIALS:join(f.dir,'missing')};
+  const r=spawnSync(process.execPath,['--require',f.preload,'--input-type=module','-e',code],{encoding:'utf8',env,timeout:10000});
+  assert.equal(r.status,0,r.stderr);assert.deepEqual(JSON.parse(r.stdout),{appId:'fake-explicit-id',appSecret:'fake-explicit-secret'});
+  assert.equal(existsSync(f.marker),false);
+ }finally{rmSync(f.dir,{recursive:true,force:true});}
+});
+
 test('真实视频查重入口使用批准缓存，缺失账号时不请求飞书',()=>{
  const f=fixture();
  try{
