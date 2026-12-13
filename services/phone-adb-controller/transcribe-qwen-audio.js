@@ -20,11 +20,22 @@ const MODEL = "qwen-audio-3.0-asr-flash";
 
 function resolveApiKey(env = process.env) {
   if (env.DASHSCOPE_API_KEY) return env.DASHSCOPE_API_KEY;
-  const keyfile = env.DASHSCOPE_API_KEY_FILE || `${env.HOME || ""}/.config/openclaw/dashscope-api-key`;
+  if (env.DASHSCOPE_API_KEY_FILE) {
+    try { return fs.readFileSync(env.DASHSCOPE_API_KEY_FILE, "utf8").trim(); } catch { return ""; }
+  }
+  if (!env.HOME) return "";
+  let fd;
   try {
-    return fs.readFileSync(keyfile, "utf8").trim();
+    fd = fs.openSync(`${env.HOME}/.credentials/dashscope.env`, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const info = fs.fstatSync(fd);
+    if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 || (info.mode & 0o777) !== 0o600 || info.size > 16384) return "";
+    const data = fs.readFileSync(fd, "utf8");
+    const entries = [...data.matchAll(/^\s*(?:export\s+)?DASHSCOPE_API_KEY\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#\r\n]+))\s*$/gm)];
+    return entries.length === 1 ? (entries[0][1] ?? entries[0][2] ?? entries[0][3]) : "";
   } catch {
     return "";
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
@@ -62,7 +73,7 @@ async function defaultHttpPost(url, body, apiKey) {
 // 本文件不负责录制这一步,只负责把已提取好的音频文件转写成文字)。
 async function transcribeAudio(audioPath, { format = "wav", httpPost = defaultHttpPost, apiKey, env } = {}) {
   const key = apiKey || resolveApiKey(env);
-  if (!key) throw new Error("transcribeAudio: 找不到DASHSCOPE_API_KEY(env或~/.config/openclaw/dashscope-api-key)");
+  if (!key) throw new Error("transcribeAudio: 找不到DASHSCOPE_API_KEY或受保护的凭据缓存");
   const audioB64 = fs.readFileSync(audioPath).toString("base64");
   const body = {
     model: MODEL,
