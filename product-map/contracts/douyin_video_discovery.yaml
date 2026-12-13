@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"8a111480f4e6f2f0caf171c89d67a569037e76e0","digest":"sha256:e5929e2dcf1174d6574a775243978cf67639193a420f39b92a92ad0c63f3d62b"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"89ab0710637a61343e363ef122949c9cdab1a49d","digest":"sha256:46831d99408a682fb8d389a2af368e6a4d89701ce160b0aed92ebd01c9a87460"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
 implementation:
@@ -434,38 +434,38 @@ activities:
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:e5929e2dcf1174d6574a775243978cf67639193a420f39b92a92ad0c63f3d62b
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:46831d99408a682fb8d389a2af368e6a4d89701ce160b0aed92ebd01c9a87460
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:b42792f3f07084240f68d0bac01d7ac9532b651ac7911f6e2f74b43d56a71062
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:0414e06f1153fc4dc8b13f04208b236e60832928ed81a5146e7299e9ee83b1aa
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:5ef099be1c9d5083b7fd6a9d49930a28fe1750a7ba4105dd48b410dc74aaf675
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:5cbe1ecac5c18556c8efd748766acdcfee084fd08e604374b8de3f859e730f02
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:47b524f7cfb8c6233e01d1dc46fef5779505069e93ac501565d23d23c0a98de1
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:0dc1f887d9d7fa5d9eea6a22bacd77cd025b322dc39c9720005313f5fdd6dd3d
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:1db655783577369bf4741762e16bd45bdac9c39c0efe3ea8e2dba8041627075a
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:681cd844493c8f5120dcf7bbb6dc6f2291993800af8f309d08206742b8b8fa35
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:705a83cbab7bcb9b20943f951589207fb42988dac4897d72fc80ab1bdfa69e7c
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:5b7ffe411a419e5460ee9a46f6b598e634b5d98e670d6e9f956b5cebe12542a8
         purpose: foundation_host
     model:
       - provider: openrouter
