@@ -53,7 +53,7 @@ test('cleanup permits legitimate empty work and protects unresolved prepared sid
 test('102 dedup claim scope binds the original producer and exact video', () => {
   const flow = load('douyin_video_processing');
   const dedup = flow.activities.find(item => item.key === 'dedup');
-  const {policy, upstream} = flow.implementation.foundation_registration.record_stores.dedup;
+  const {policy, upstream} = flow.implementation.data_policy.activities.dedup;
   assert.deepEqual(policy.scope, {line_key:'line'});
   assert.deepEqual(policy.key, ['video_id']);
   assert.deepEqual(upstream.task_input, ['producer_key']);
@@ -96,7 +96,7 @@ test('102 dedup keeps persisted collected count separate from the page total', (
 test('102 dedup verifies the CAS receipt with independent row readback within its budget', () => {
   const flow = load('douyin_video_processing');
   const dedup = flow.activities.find(item => item.key === 'dedup');
-  const {policy} = flow.implementation.foundation_registration.record_stores.dedup;
+  const {policy} = flow.implementation.data_policy.activities.dedup;
   assert.deepEqual(policy.update.expected,
     ['video_url','discovery_metrics','process_status','harvest_batch','judgment_status']);
   assert.deepEqual(policy.update.fields, []);

@@ -3,19 +3,10 @@ runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
 implementation:
-  foundation_registration:
-    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json"]}
-    protocol: commander-foundation-v1
-    profile: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
-    input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
-    publication: resolve_exact_revision_and_digest_from_clean_candidate
-    model: gpt-6.1-terra
-    goal: 按批准的本公司搜索范围交出持久化视频
-    link_policies:
-      collect_videos:
-        entry_hosts: [v.douyin.com]
-        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
-    record_stores:
+  data_policy:
+    scope: 仅声明本单数据范围、原子条件及证据来源，不授予额外权限。按 Skill 核对本单授权后用原生客户端现场操作。
+    evidence: 保留实际动作、脱敏参数、原始结果与独立读回。摘要取对应原件，字段映射不要求特定工具或回包格式。
+    activities:
       collect_videos:
         operations: [read, insert, update]
         policy:
@@ -33,8 +24,20 @@ implementation:
             expected: [discovery_metrics, harvest_batch, process_status, comment_count, judgment_status]
         evidence:
           column: discovery_metrics
-          formats: {xml: phone_tree, png: phone_screenshot}
+          formats: {xml: 本次原生控件树, png: 本次原生截图}
           kinds: {xml: android_ui_xml, png: android_screenshot}
+  foundation_registration:
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json"]}
+    protocol: commander-foundation-v1
+    profile: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
+    input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
+    publication: resolve_exact_revision_and_digest_from_clean_candidate
+    model: gpt-6.1-terra
+    goal: 按批准的本公司搜索范围交出持久化视频
+    link_policies:
+      collect_videos:
+        entry_hosts: [v.douyin.com]
+        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
     on_status:
       done: next
       empty: stop

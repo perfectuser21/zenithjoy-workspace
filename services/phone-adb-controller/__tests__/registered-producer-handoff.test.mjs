@@ -1,6 +1,4 @@
-import {readFileSync as readContractBytes} from 'node:fs';
-import {parse} from 'yaml';
-const configuredRecordStores = key => parse(readContractBytes(new URL('../../../product-map/contracts/'+key+'.yaml', import.meta.url), 'utf8')).implementation.foundation_registration.record_stores;
+import {archivedRecordPolicy as configuredRecordStores} from './fixtures/historical-leadgen-contract.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';

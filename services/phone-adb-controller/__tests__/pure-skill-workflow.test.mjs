@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {parse} from 'yaml';
+import { archivedRecordPolicy } from './fixtures/historical-leadgen-contract.mjs';
 
 const contractFor = key => parse(fs.readFileSync(new URL('../../../product-map/contracts/'+key+'.yaml', import.meta.url), 'utf8'));
-const registrationFor = key => contractFor(key).implementation.foundation_registration;
+const policyFor = key => contractFor(key).implementation.data_policy?.activities;
 
 const nativeWorkflowKeys = [
   'douyin_video_discovery',
@@ -41,15 +42,15 @@ test('the four workflows freeze only central Skill files and data contracts', ()
 test('101 records real video evidence without a dedicated executor', () => {
   const workflow = 'douyin_video_discovery';
   const activity = contractFor(workflow).activities.find(item => item.key === 'collect_videos');
-  assert.ok(registrationFor(workflow).record_stores.collect_videos.operations.includes('insert'));
+  assert.ok(policyFor(workflow).collect_videos.operations.includes('insert'));
   assert.ok(activity.postconditions.some(item => ["按本轮原生 PG 客户端参数化写入的原始回执"].some(prefix => item.asserts.startsWith(prefix))));
 });
 
 test('102 retains source and record policies without per-Activity tool lists', () => {
-  const registration = registrationFor('douyin_video_processing');
+  const policy = policyFor('douyin_video_processing');
   for (const key of ['dedup','qualification','collection','cleanup']) {
-    assert.equal(registration.record_stores[key].upstream.activity,'collect_videos');
-    assert.ok(registration.record_stores[key].operations.includes('read'));
+    assert.equal(policy[key].upstream.activity,'collect_videos');
+    assert.ok(policy[key].operations.includes('read'));
   }
 });
 
@@ -64,9 +65,9 @@ test('102 的资格合同允许纯音频，不能再把录屏或专用转写程�
 });
 
 test('103 retains scoped comments and lead records', () => {
-  const registration = registrationFor('douyin_comment_scoring');
-  assert.ok(registration.record_stores.scoring.operations.includes('read'));
-  assert.ok(registration.record_stores.mark_leads.operations.includes('insert'));
+  const policy = policyFor('douyin_comment_scoring');
+  assert.ok(policy.scoring.operations.includes('read'));
+  assert.ok(policy.mark_leads.operations.includes('insert'));
 });
 
 test('104 directs the child Agent to operate the phone after a generic reservation', () => {
@@ -83,5 +84,32 @@ test('四条原生 Agent Workflow 的 Activity 不指定工具白名单', () => 
       assert.equal(activity.required_host_tools, undefined, `${workflow}.${activity.key}`);
       assert.equal(activity.allowed_tools, undefined, `${workflow}.${activity.key}`);
     }
+  }
+});
+
+
+test('新数据策略保留旧合同全部授权、原子条件、审计字段与证据摘要，仅替换旧操作名称', () => {
+  const sources = {
+    record_read:'本单参数化 PG 查询原件',
+    company_snapshot:'本单冻结的公司政策快照原件',
+    asr_transcribe:'本次音频对应的百炼转写原始响应',
+  };
+  for (const key of nativeWorkflowKeys) {
+    assert.equal(contractFor(key).implementation.foundation_registration.record_stores,undefined,key);
+    const prior = archivedRecordPolicy(key);
+    if (!prior) {
+      assert.equal(policyFor(key),undefined,key);
+      continue;
+    }
+    const expected = JSON.parse(JSON.stringify(prior, (_key, value) => {
+      if (value?.kind && Object.hasOwn(sources,value.kind)) {
+        const {kind,...rest}=value;
+        return {source:sources[kind],...rest};
+      }
+      if (value==='phone_tree') return '本次原生控件树';
+      if (value==='phone_screenshot') return '本次原生截图';
+      return value;
+    }));
+    assert.deepEqual(policyFor(key),expected,key);
   }
 });

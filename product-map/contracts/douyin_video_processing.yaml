@@ -3,22 +3,10 @@ runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
 implementation:
-  foundation_registration:
-    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json"]}
-    protocol: commander-foundation-v1
-    profile: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
-    input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
-    publication: resolve_exact_revision_and_digest_from_clean_candidate
-    model: gpt-6.1-terra
-    goal: 独立核验视频资格并交出持久评论
-    link_policies:
-      dedup:
-        entry_hosts: [v.douyin.com]
-        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
-      qualification:
-        entry_hosts: [v.douyin.com]
-        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
-    record_stores:
+  data_policy:
+    scope: 仅声明本单数据范围、原子条件及证据来源，不授予额外权限。按 Skill 核对本单授权后用原生客户端现场操作。
+    evidence: 保留实际动作、脱敏参数、原始结果与独立读回。摘要取对应原件，字段映射不要求特定工具或回包格式。
+    activities:
       dedup:
         operations: [read, update]
         upstream: &registered_video_source
@@ -112,7 +100,7 @@ implementation:
                 transcript: [{value: null}, {value: ''}]
         receipts:
           asr:
-            kind: asr_transcribe
+            source: 本次音频对应的百炼转写原始响应
             fields:
               transcript: [text]
               judgment_config.transcript_sha256: {sha256: [text]}
@@ -127,7 +115,7 @@ implementation:
               judgment_config.registered_proof.provider_receipt_sha256: [provider_receipt_sha256]
               judgment_config.registered_proof.asr_receipt_sha256: receipt_sha256
           company:
-            kind: company_snapshot
+            source: 本单冻结的公司政策快照原件
             fields:
               judgment_config.policy_sha256: receipt_sha256
         metadata:
@@ -181,7 +169,7 @@ implementation:
             artifacts:
               profile:
                 target: recipient_evidence.originals.profile
-                formats: &comment_artifact_modes {xml: phone_tree, png: phone_screenshot}
+                formats: &comment_artifact_modes {xml: 本次原生控件树, png: 本次原生截图}
               panel:
                 target: recipient_evidence.originals.panel
                 formats: *comment_artifact_modes
@@ -215,6 +203,21 @@ implementation:
                   parts: [{path: [nickname]}, {path: [douyin_id]}, {path: [comment_body], max: 20}]
               hashes:
                 recipient_evidence.original_sha256: [recipient_evidence, originals]
+  foundation_registration:
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json"]}
+    protocol: commander-foundation-v1
+    profile: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
+    input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
+    publication: resolve_exact_revision_and_digest_from_clean_candidate
+    model: gpt-6.1-terra
+    goal: 独立核验视频资格并交出持久评论
+    link_policies:
+      dedup:
+        entry_hosts: [v.douyin.com]
+        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
+      qualification:
+        entry_hosts: [v.douyin.com]
+        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
     on_status:
       done: next
       empty: stop

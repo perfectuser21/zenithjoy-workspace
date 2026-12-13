@@ -4,15 +4,10 @@ runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/
 input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
-  foundation_registration:
-    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json"]}
-    protocol: commander-foundation-v1
-    profile: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
-    input_schema: services/phone-adb-controller/leadgen-foundation/schemas/103.json
-    publication: resolve_exact_revision_and_digest_from_clean_candidate
-    model: gpt-6.1-terra
-    goal: 独立消费持久评论评分并配送合格线索
-    record_stores:
+  data_policy:
+    scope: 仅声明本单数据范围、原子条件及证据来源，不授予额外权限。按 Skill 核对本单授权后用原生客户端现场操作。
+    evidence: 保留实际动作、脱敏参数、原始结果与独立读回。摘要取对应原件，字段映射不要求特定工具或回包格式。
+    activities:
       scoring:
         operations: [read, update]
         upstream: &approved_102_comment
@@ -64,12 +59,12 @@ implementation:
             judgment_config.tenant_id: {context: tenant_id}
         receipts:
           material:
-            kind: record_read
+            source: 本单参数化 PG 查询原件
             fields:
               judgment_config.model_audit.input_sha256: receipt_sha256
               judgment_config.transcript_sha256: {sha256: [related, transcript]}
           company:
-            kind: company_snapshot
+            source: 本单冻结的公司政策快照原件
             fields:
               judgment_config.policy_snapshot_sha256: receipt_sha256
         metadata:
@@ -244,6 +239,14 @@ implementation:
           marker: {field: 合规核验状态, prefix: '[103 bridge:', suffix: ']'}
           id_field: feishu_record_id
           attempt_field: attempted_at
+  foundation_registration:
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json"]}
+    protocol: commander-foundation-v1
+    profile: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
+    input_schema: services/phone-adb-controller/leadgen-foundation/schemas/103.json
+    publication: resolve_exact_revision_and_digest_from_clean_candidate
+    model: gpt-6.1-terra
+    goal: 独立消费持久评论评分并配送合格线索
     on_status:
       done: next
       empty: stop

@@ -50,7 +50,7 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(skill,/评论面板、原生主页、重新打开的同一主页与返回同一评论四份原件/);
  assert.doesNotMatch(skill,/phone_open_pasted_profile/);
  assert.equal(collection.required_host_tools,undefined);
- assert.ok(contract.implementation.foundation_registration.record_stores.collection.operations.includes('insert'));
+ assert.ok(contract.implementation.data_policy.activities.collection.operations.includes('insert'));
  assert.match(JSON.stringify(collection.postconditions),/独立读回 PG/);
 });
 

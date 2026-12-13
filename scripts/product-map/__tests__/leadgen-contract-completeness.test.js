@@ -65,7 +65,7 @@ test('101 按原Video字段交接指标结构并核对原始证据', () => {
   assert.match(readback.asserts, /写前和写后原件.*保留原处理状态、转写、实采 comment_count 和既有 harvest_batch/);
   assert.match(readback.asserts, /参数化写入的原始回执.*新增或更新.*事务提交结果.*独立读回.*仅已恢复的读回不证明发生了新提交/);
   assert.equal(collect.required_host_tools, undefined);
-  assert.deepEqual(doc.implementation.foundation_registration.record_stores.collect_videos.operations, ['read', 'insert', 'update']);
+  assert.deepEqual(doc.implementation.data_policy.activities.collect_videos.operations, ['read', 'insert', 'update']);
   assert.match(collect.side_effects[0].description, /写前 process_status 为“评论已采”/);
   assert.match(collect.side_effects[0].description, /写入表为 zenithjoy\.leadgen_videos/);
   assert.doesNotMatch(collect.side_effects[0].description, /评论行的历史来源/);

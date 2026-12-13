@@ -1,3 +1,6 @@
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {parse} from 'yaml';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
@@ -25,3 +28,13 @@ export const historicalActivitySkill = name =>
   historicalLeadgenText('services/phone-adb-controller/skills/douyin-leadgen-activity-'+name+'/SKILL.md');
 export const historicalSteps=flow=>JSON.parse(historicalLeadgenText('services/phone-adb-controller/plans/'+flow+'.steps.json'));
 export const historicalContract=flow=>historicalLeadgenText('product-map/contracts/'+flow+'.yaml');
+
+// 旧登记工具仍须以其真实发行合同回归。当前派单只消费独立数据策略。
+export function archivedRecordPolicy(key) {
+  const path='product-map/contracts/'+key+'.yaml';
+  if(!contract.test(path))throw Error('HISTORICAL_FIXTURE_PATH');
+  const root=fileURLToPath(new URL('../../../../',import.meta.url));
+  const revision='8a111480f4e6f2f0caf171c89d67a569037e76e0';
+  const raw=execFileSync('git',['--no-replace-objects','-C',root,'show',revision+':'+path],{encoding:'utf8'});
+  return parse(raw).implementation.foundation_registration.record_stores;
+}
