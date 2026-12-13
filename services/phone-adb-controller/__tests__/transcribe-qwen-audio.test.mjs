@@ -50,7 +50,7 @@ test("resolveApiKey: 哪里都读不到时返回空字符串(不抛错)", () => 
 });
 
 test("resolveApiKey: 从受限权限的1Password缓存读取，不依赖旧目录", (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dashscope-cache-"));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dashscope-cache-")));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, ".credentials"), { mode: 0o700 });
   const cache = path.join(home, ".credentials", "dashscope.env");
@@ -66,7 +66,7 @@ test("resolveApiKey: 从受限权限的1Password缓存读取，不依赖旧目�
 });
 
 test("transcribeAudio: 使用正式缓存中的密钥调用转写入口", async (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dashscope-transcribe-"));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dashscope-transcribe-")));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, ".credentials"), { mode: 0o700 });
   fs.writeFileSync(path.join(home, ".credentials", "dashscope.env"), "DASHSCOPE_API_KEY=sk-fixture\n", { mode: 0o600 });
@@ -82,7 +82,7 @@ test("transcribeAudio: 使用正式缓存中的密钥调用转写入口", async 
 });
 
 test("transcribeAudio: 不安全或重复的默认凭据不得调用外部服务", async (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dashscope-reject-"));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dashscope-reject-")));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, ".credentials"), { mode: 0o700 });
   const cache = path.join(home, ".credentials", "dashscope.env");
@@ -96,6 +96,36 @@ test("transcribeAudio: 不安全或重复的默认凭据不得调用外部服务
   fs.linkSync(cache, path.join(home, "hardlink"));
   await assert.rejects(() => transcribeAudio(audio, { env: { HOME: home }, httpPost }), /找不到DASHSCOPE_API_KEY/);
   assert.equal(calls, 0);
+});
+
+test("resolveApiKey: 拒绝凭据目录软链接及读取期间发生变化的缓存", (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dashscope-race-")));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const directory = path.join(home, ".credentials");
+  fs.mkdirSync(directory, { mode: 0o700 });
+  const cache = path.join(directory, "dashscope.env");
+  fs.writeFileSync(cache, "DASHSCOPE_API_KEY=initial\n", { mode: 0o600 });
+  fs.renameSync(directory, path.join(home, "real-credentials"));
+  fs.symlinkSync(path.join(home, "real-credentials"), directory);
+  assert.equal(resolveApiKey({ HOME: home }), "");
+  fs.unlinkSync(directory);
+  fs.renameSync(path.join(home, "real-credentials"), directory);
+  const original = fs.readSync;
+  let changed = false;
+  fs.readSync = function (...args) {
+    if (!changed) { changed = true; fs.writeFileSync(cache, "DASHSCOPE_API_KEY=replaced\n"); }
+    return original.apply(this, args);
+  };
+  try { assert.equal(resolveApiKey({ HOME: home }), ""); }
+  finally { fs.readSync = original; }
+  fs.writeFileSync(cache, "DASHSCOPE_API_KEY=initial\n");
+  changed = false;
+  fs.readSync = function (...args) {
+    if (!changed) { changed = true; fs.writeFileSync(cache, "x".repeat(20000)); }
+    return original.apply(this, args);
+  };
+  try { assert.equal(resolveApiKey({ HOME: home }), ""); }
+  finally { fs.readSync = original; }
 });
 
 test("transcribeAudio: 必传parameters.format(0911真机实证:不传会UNSUPPORTED_FORMAT)", async () => {
