@@ -269,3 +269,22 @@ test('103 既有采样单无需恢复参数，恢复单只引用原任务和授�
   }
   assert.equal(scope.additionalProperties, false);
 });
+
+test('103 实际派单校验拒绝半份恢复依据和调用者自报的授权', () => {
+  const Ajv = createRequire(import.meta.url)('ajv');
+  const schema = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_comment_scoring.yaml'), 'utf8')).runtime.input_schema;
+  const validate = new Ajv({strict: true}).compile(schema);
+  const comment = '10000000-0000-4000-8000-000000000001';
+  const task = '20000000-0000-4000-8000-000000000002';
+  const decision = '30000000-0000-4000-8000-000000000003';
+  const accepts = extra => validate({binding_key: 'sample', business: {scope: {
+    input_mode: 'committed_partial_ids', comment_ids: [comment], sources: {[comment]: task}, ...extra,
+  }}});
+  assert.equal(accepts({}), true);
+  const refs = {prior_scoring_task_id: task, delivery_decision_id: decision};
+  assert.equal(accepts(refs), true);
+  assert.equal(accepts({prior_scoring_task_id: task}), false);
+  assert.equal(accepts({delivery_decision_id: decision}), false);
+  assert.equal(accepts({...refs, approved: true}), false);
+  assert.equal(accepts({...refs, delivery_decision_id: 'approved'}), false);
+});
