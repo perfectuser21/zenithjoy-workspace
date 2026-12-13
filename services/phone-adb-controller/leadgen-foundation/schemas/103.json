@@ -55,6 +55,16 @@
                 "type": "string",
                 "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
               }
+            },
+            "prior_scoring_task_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+              "description": "恢复用原评分任务引用。只读核验同一评论及真实终态。"
+            },
+            "delivery_decision_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+              "description": "本次配送决定的引用。须从 Brain 独立核对主理人批准的原文、公司、评论、目标、次数和有效状态。编号本身不构成授权。"
             }
           }
         }
