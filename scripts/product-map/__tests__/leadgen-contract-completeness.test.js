@@ -223,3 +223,24 @@ test('四条流程发行仅加载 Workflow 和 Activity Skill', () => {
     }
   }
 });
+
+test('正式交件按现场原始证据验收，不强制预制业务调用、回包格式或脚本', () => {
+  for (const flow of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']) {
+    const {activities} = parse(readFileSync(resolve(root,'product-map/contracts/'+flow+'.yaml'),'utf8'));
+    for (const activity of activities.filter(a => !a.ref)) {
+      const legacy = JSON.stringify(activity).match(/\b(?:record_read|record_update|record_insert|phone_artifact|phone_close_app|phone_foreground|phone_return_safe_desktop|phone_release|video_release|pg\.rows|link_resolve|outbox_deliver)\b|key、expected、changes|登记工具|[\w-]+\.(?:sh|js)\b/);
+      assert.equal(legacy?.[0],undefined,flow+'.'+activity.key+' 强制旧执行路径 '+legacy?.[0]);
+    }
+  }
+});
+
+test('102 认领需要逐行比较与独立读回，向 103 交付同一条评论的点击和返回证据', () => {
+  const {activities} = parse(readFileSync(resolve(root,'product-map/contracts/douyin_video_processing.yaml'),'utf8'));
+  const criteria = key => activities.find(a => a.key === key).postconditions.map(c => c.asserts).join(' ');
+  const claim = criteria('dedup');
+  assert.match(claim,/参数化 SELECT.*video_url、discovery_metrics、process_status、harvest_batch、judgment_status.*同一事务.*UPDATE.*处理中:<run_id>.*harvest_batch.*updated_at/);
+  assert.match(claim,/恰好一行.*独立 PG 快照.*零行.*竞争.*多行.*回滚.*未知.*不重发/);
+  const proof = criteria('collection');
+  assert.match(proof,/点击前的评论行.*头像坐标.*时间.*现场动作回执.*同一主页.*同一评论.*四份原件引用/);
+  assert.match(proof,/同一 VID.*连续.*独立.*103/);
+});
