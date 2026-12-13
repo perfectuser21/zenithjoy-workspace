@@ -1,5 +1,6 @@
 """真实flock与原手机owner目录，部署不能回收正在使用的设备。"""
 import fcntl
+from contextlib import contextmanager
 import base64
 import importlib.util
 import json
@@ -115,6 +116,45 @@ class MaintenanceTest(unittest.TestCase):
         self.registry.symlink_to(self.home / 'untrusted.tsv')
         with self.assertRaisesRegex(ValueError, 'registry|symlink'):
             self.module.verify(self.home, 't1', self.registry, self.locks)
+
+    def test_registry_writer_cannot_switch_generation_during_device_release(self):
+        config = self.registry.parent
+        root = config / '.phone-registry-generations'
+        first = root / ('a' * 64) / 'profiles.tsv'
+        first.parent.mkdir(parents=True)
+        self.registry.rename(first)
+        second = root / ('b' * 64) / 'profiles.tsv'
+        second.parent.mkdir(parents=True)
+        second.write_text(first.read_text() + 'p3\tSERIAL3\ttrue\n')
+        current = config / '.phone-registry-current'
+        current.symlink_to(first.parent.relative_to(config), target_is_directory=True)
+        self.registry.symlink_to('.phone-registry-current/profiles.tsv')
+        registry_guard = config / '.phone-registry-agent.guard'
+        registry_guard.touch(mode=0o600)
+        self.acquire()
+        original_guards = self.module.guards
+        attempts = []
+        writer = '''import fcntl, os, pathlib, sys
+guard, current, destination = map(pathlib.Path, sys.argv[1:])
+with guard.open('a') as handle:
+ try: fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+ except BlockingIOError: sys.exit(19)
+ temporary = current.with_name('.writer-next')
+ temporary.symlink_to(destination, target_is_directory=True)
+ os.replace(temporary, current)
+'''
+        @contextmanager
+        def race(record):
+            with original_guards(record) as check:
+                result = subprocess.run([sys.executable, '-c', writer, str(registry_guard),
+                                         str(current), str(second.parent)], capture_output=True, timeout=5)
+                attempts.append(result.returncode)
+                yield check
+        with patch.object(self.module, 'guards', race):
+            result = self.module.release(self.home, 't1', self.registry, self.locks)
+        self.assertTrue(result['released'])
+        self.assertEqual(attempts, [19], '台账写入必须等待设备维护释放结束')
+        self.assertEqual(self.registry.resolve(), first)
 
     def test_input_pair_accepts_only_its_frozen_transaction_quarantine(self):
         self.acquire()
