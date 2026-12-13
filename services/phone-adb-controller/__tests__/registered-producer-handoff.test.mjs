@@ -1,4 +1,6 @@
-import {archivedRecordPolicy as configuredRecordStores} from './fixtures/historical-leadgen-contract.mjs';
+import {parse} from 'yaml';
+import {archivedRecordContract} from './fixtures/historical-leadgen-contract.mjs';
+const configuredRecordStores = key => parse(archivedRecordContract(key)).implementation.foundation_registration.record_stores;
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';

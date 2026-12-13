@@ -1,4 +1,3 @@
-import {parse} from 'yaml';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
@@ -32,10 +31,10 @@ const recordArchive=readFileSync(new URL('./historical-leadgen-8a111.json.gz',im
 const recordSource=JSON.parse(readFileSync(new URL('./historical-leadgen-8a111.provenance.json',import.meta.url)));
 if(recordSource.revision!=='8a111480f4e6f2f0caf171c89d67a569037e76e0'||hash(recordArchive)!==recordSource.archive_sha256)throw Error('HISTORICAL_RECORD_SOURCE');
 const recordContracts=JSON.parse(gunzipSync(recordArchive));
-export function archivedRecordPolicy(key) {
+export function archivedRecordContract(key) {
   const path='product-map/contracts/'+key+'.yaml';
   if(!contract.test(path))throw Error('HISTORICAL_FIXTURE_PATH');
   const raw=recordContracts[path];
   if(typeof raw!=='string'||hash(raw)!==recordSource.files[path]?.sha256)throw Error('HISTORICAL_RECORD_DIGEST');
-  return parse(raw).implementation.foundation_registration.record_stores;
+  return raw;
 }

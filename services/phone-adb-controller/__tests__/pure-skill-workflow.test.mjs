@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {parse} from 'yaml';
-import { archivedRecordPolicy } from './fixtures/historical-leadgen-contract.mjs';
+import { archivedRecordContract } from './fixtures/historical-leadgen-contract.mjs';
 
 const contractFor = key => parse(fs.readFileSync(new URL('../../../product-map/contracts/'+key+'.yaml', import.meta.url), 'utf8'));
 const policyFor = key => contractFor(key).implementation.data_policy?.activities;
@@ -96,7 +96,7 @@ test('新数据策略保留旧合同全部授权、原子条件、审计字段�
   };
   for (const key of nativeWorkflowKeys) {
     assert.equal(contractFor(key).implementation.foundation_registration.record_stores,undefined,key);
-    const prior = archivedRecordPolicy(key);
+    const prior = parse(archivedRecordContract(key)).implementation.foundation_registration.record_stores;
     if (!prior) {
       assert.equal(policyFor(key),undefined,key);
       continue;
