@@ -186,6 +186,9 @@ jobs:
         run: |
           python3 services/phone-adb-controller/__tests__/deployment-transaction.test.py
           python3 services/phone-adb-controller/__tests__/deployment-maintenance.test.py
+          python3 services/phone-adb-controller/__tests__/deployment-maintenance-legacy-alias.test.py
+          python3 services/phone-adb-controller/__tests__/deployment-maintenance-registry-guard.test.py
+          python3 services/phone-adb-controller/__tests__/deployment-registry-closure-rollback.test.py
           python3 services/phone-adb-controller/__tests__/deployment-effects.test.py
           python3 services/phone-adb-controller/__tests__/deployment-service.test.py
           sudo -n python3 services/phone-adb-controller/__tests__/deployment-service-root.test.py
@@ -216,6 +219,7 @@ jobs:
             services/phone-adb-controller/__tests__/deployment-candidate-rpc.test.mjs \
             services/phone-adb-controller/__tests__/deployment-prepare.test.mjs \
             services/phone-adb-controller/__tests__/maintenance-install-backend.test.mjs \
+            services/phone-adb-controller/__tests__/deployment-historical-staging.test.mjs \
             services/phone-adb-controller/__tests__/commander-v2.test.mjs \
             .github/workflows/scripts/__tests__/phone-deploy-evidence.test.mjs \
             .github/workflows/scripts/__tests__/deploy-phone-adb-remote-lib.test.mjs
