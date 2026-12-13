@@ -242,3 +242,49 @@ test('102 认领需要逐行比较与独立读回，向 103 交付同一条评�
   assert.match(proof,/点击前的评论行.*头像坐标.*时间.*现场动作回执.*同一主页.*同一评论.*四份原件引用/);
   assert.match(proof,/同一 VID.*连续.*独立.*103/);
 });
+
+test('103 恢复已评分评论时保留原评分运行，配送仍绑定本次动作', () => {
+  const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_comment_scoring.yaml'), 'utf8'));
+  const mark = doc.implementation.data_policy.activities.mark_leads;
+  const {lead, outbox, finalize} = mark.by_store;
+  const score = {context: 'scoring_run_id'};
+  assert.deepEqual(lead.policy.prerequisite.match['judgment_config.run_id'], score);
+  assert.deepEqual(outbox.policy.prerequisite[0].match['judgment_config.run_id'], score);
+  assert.deepEqual(finalize.policy.update.expected_context['judgment_config.run_id'], score);
+  assert.deepEqual(outbox.metadata.context['payload.scoring_run'], ['scoring_run_id']);
+  assert.deepEqual(outbox.metadata.context['payload.run'], ['run_id']);
+  assert.equal(outbox.policy.fixed_fields.run_tag.context, 'run_id');
+  assert.equal(finalize.policy.update.prerequisite.match.run_tag.context, 'run_id');
+  assert.deepEqual(finalize.policy.update.prerequisite.match.state.one_of.map(item => item.value), ['confirmed', 'protected']);
+  assert.match(mark.scoring_run_id, /score_sha256/);
+});
+
+test('103 既有采样单无需恢复参数，恢复单只引用原任务和授权决定', () => {
+  const schema = JSON.parse(readFileSync(resolve(root, 'services/phone-adb-controller/leadgen-foundation/schemas/103.json')));
+  const scope = schema.properties.business.properties.scope;
+  for (const name of ['prior_scoring_task_id', 'delivery_decision_id']) {
+    assert.equal(scope.required.includes(name), false);
+    assert.equal(scope.properties[name].pattern, scope.properties.comment_ids.items.pattern);
+    assert.equal(scope.properties[name].type, 'string');
+  }
+  assert.equal(scope.additionalProperties, false);
+});
+
+test('103 实际派单校验拒绝半份恢复依据和调用者自报的授权', () => {
+  const Ajv = createRequire(import.meta.url)('ajv');
+  const schema = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_comment_scoring.yaml'), 'utf8')).runtime.input_schema;
+  const validate = new Ajv({strict: true}).compile(schema);
+  const comment = '10000000-0000-4000-8000-000000000001';
+  const task = '20000000-0000-4000-8000-000000000002';
+  const decision = '30000000-0000-4000-8000-000000000003';
+  const accepts = extra => validate({binding_key: 'sample', business: {scope: {
+    input_mode: 'committed_partial_ids', comment_ids: [comment], sources: {[comment]: task}, ...extra,
+  }}});
+  assert.equal(accepts({}), true);
+  const refs = {prior_scoring_task_id: task, delivery_decision_id: decision};
+  assert.equal(accepts(refs), true);
+  assert.equal(accepts({prior_scoring_task_id: task}), false);
+  assert.equal(accepts({delivery_decision_id: decision}), false);
+  assert.equal(accepts({...refs, approved: true}), false);
+  assert.equal(accepts({...refs, delivery_decision_id: 'approved'}), false);
+});
