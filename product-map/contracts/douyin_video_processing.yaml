@@ -760,7 +760,7 @@ activities:
       - pg.rows 参数 relation=policy，args.fields 取 rows.company_id、rows.tenant_id、rows.version、rows.run_id、rows.snapshot.policy_id。核本 run 冻结的公司、租户和版本，复用已取视频状态；仅 matched 缓存候选才需要核原判据材料。
     postconditions:
       - asserts: 只有持久行与本轮资格原回执均证明合法 matched 的 VID 才能交采集。技术捕获或 ASR 失败报 unknown；真实 no_speech 单列，未有冻结政策明确授权时不作内容拒绝。历史缓存仅使用独立证实的原判断，不重新评分。
-      - asserts: 新判断由本次资格子 Agent 在同一 VID 上核对任务、租户、认领、政策与播放进度。默认原生 1.5 倍速，只录播放音频。保留实际倍速、起止与覆盖证据、原音频和 WAV 的摘要、百炼原始响应及请求标识、逐字引文和判定理由。不需要视频轨。不能仅按录音时长推定覆盖，断音、跳播或换片未排除时保留 unknown。凭原件和持久化读回核对同一 VID、run、政策、转写和结论，核实唯一一次转写与写入，未知写入先查原记录。缓存须核对原判断运行及原音频、转写、政策、本轮身份，保留原判断 run。
+      - asserts: 新判断由本次资格子 Agent 在同一 VID 上核对任务、租户、认领、政策与播放进度。默认原生 1.5 倍速，只录播放音频。保留实际倍速、起止与覆盖证据、原音频和 WAV 的摘要、百炼原始响应及请求标识、逐字引文和判定理由。不需要视频轨。不能仅按录音时长推定覆盖，断音、跳播或换片未排除时保留 unknown。凭原件和持久化读回核对同一 VID、run、政策、转写和结论，核实唯一一次转写与写入，未知写入先查原记录。缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份，保留原判断 run。缺证或相冲突保持 unknown，不重跑主判补证。
     execution:
       primary_kind: agent
       location: phone

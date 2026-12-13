@@ -72,7 +72,7 @@
     },
     "douyin_video_processing.qualification": {
       "activity_version": "3.6.12",
-      "contract_digest": "6045f6603d4836c405f76e57b12180219147470d810a373b88351c422bced84f",
+      "contract_digest": "38a5b21babb021c8ee521f3404dd5d5ba956db74fa118e7d651bd67dbdc988d8",
       "method_version": "0.9.30",
       "skill": {
         "name": "douyin-leadgen-activity-102-qualification",

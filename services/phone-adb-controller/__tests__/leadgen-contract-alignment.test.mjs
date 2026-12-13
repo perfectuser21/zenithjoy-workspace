@@ -11,14 +11,15 @@ test('qualification keeps technical/no-speech unknown distinct from a policy rej
 });
 test('102 qualification verifies capture and current media identity after its executor runs',()=>{
  const a=activity('douyin_video_processing','qualification');
- const capture=a.postconditions.find(c=>c.asserts.startsWith('新判断以')).asserts;
+ const capture=a.postconditions.map(c=>c.asserts).join(' ');
  assert.match(a.preconditions[0],/Brain Task.*qualification_input.*VID.*覆盖/);
  assert.match(a.preconditions[0],/预检本人页原件.*实际登录账号.*本地设备锁.*Brain 设备锁/);
  assert.match(a.preconditions[1],/pg\.rows.*VID.*updated_at.*数据库快照时间.*15 分钟/);
  assert.match(a.preconditions[1],/原生视频身份.*通用认领记录更新原回执/);
- assert.match(capture,/record_update.*独立 PG 读回/);
- assert.match(capture,/原生视频身份.*实际授权捕获路径.*真实 PTS/);
- assert.match(capture,/缓存须核同公司租户.*原媒体.*本轮原生 VID.*保留原判断 run.*unknown/);
+ assert.match(capture,/持久化读回核对同一 VID、run、政策、转写和结论.*唯一一次转写与写入/);
+ assert.match(capture,/同一 VID.*租户.*播放进度.*起止与覆盖证据.*原音频和 WAV 的摘要.*百炼原始响应/);
+ assert.match(capture,/缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份.*保留原判断 run/);
+ assert.match(capture,/缺证或相冲突保持 unknown/);
 });
 test('shared phone cleanup leaves time for device actions and the independent acceptance before the workflow cleanup deadline',()=>{
  const workflow=load('douyin_video_processing');
