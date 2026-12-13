@@ -53,6 +53,16 @@ test('102 retains source and record policies without per-Activity tool lists', (
   }
 });
 
+test('102 的资格合同允许纯音频，不能再把录屏或专用转写程序设为前置', () => {
+  const activity = contractFor('douyin_video_processing').activities.find(item => item.key === 'qualification');
+  const checks = activity.postconditions.map(condition => condition.asserts).join('\n');
+  assert.match(checks, /1\.5 倍速/);
+  assert.match(checks, /只录播放音频/);
+  assert.match(checks, /不需要视频轨/);
+  assert.match(checks, /百炼原始响应/);
+  assert.doesNotMatch(JSON.stringify(activity), /transcribe-qwen-audio|witness_audio_original|capture_audio_original/);
+});
+
 test('103 retains scoped comments and lead records', () => {
   const registration = registrationFor('douyin_comment_scoring');
   assert.ok(registration.record_stores.scoring.operations.includes('read'));
