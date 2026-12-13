@@ -61,9 +61,9 @@ test('101 按原Video字段交接指标结构并核对原始证据', () => {
   assert.match(run.destination, /实际操作、提交和读回终态.*执行提案状态/);
   assert.match(check.asserts, /仅原始XML .*evidence\.xml.*可由原件引用交付/);
   assert.match(check.asserts, /原XML或PNG.*SHA256.*持久行/);
-  const readback = collect.postconditions.find(condition => ["按本轮通用记录的写入回执"].some(prefix => condition.asserts.startsWith(prefix)));
+  const readback = collect.postconditions.find(condition => ["按本轮原生 PG 客户端参数化写入的原始回执"].some(prefix => condition.asserts.startsWith(prefix)));
   assert.match(readback.asserts, /写前和写后原件.*保留原处理状态、转写、实采 comment_count 和既有 harvest_batch/);
-  assert.match(readback.asserts, /通用记录的写入回执.*inserted 或 updated.*独立读回.*仅已恢复的读回不证明发生了新提交/);
+  assert.match(readback.asserts, /参数化写入的原始回执.*新增或更新.*事务提交结果.*独立读回.*仅已恢复的读回不证明发生了新提交/);
   assert.equal(collect.required_host_tools, undefined);
   assert.deepEqual(doc.implementation.foundation_registration.record_stores.collect_videos.operations, ['read', 'insert', 'update']);
   assert.match(collect.side_effects[0].description, /写前 process_status 为“评论已采”/);
@@ -130,28 +130,28 @@ test('101 与 102 共用收尾契约并按本轮真实资源核验', () => {
   assert.match(cleanup.outputs.find(output => output.type === 'Run').destination, /本次检查之后生成.*无须另有收尾成功回执/);
   const lock = cleanup.postconditions.find(condition => ["只释放本轮实际持有且已安","只释放本run确实持有且"].some(prefix => condition.asserts.startsWith(prefix)));
   assert.match(lock.asserts, /只释放本轮实际持有且已安全停稳/);
-  assert.match(lock.asserts, /phone_release、video_release.*独立资源读回核验/);
+  assert.match(lock.asserts, /设备锁和视频租约各自的释放原回执.*独立资源读回核验/);
   assert.match(lock.asserts, /保留 prepared、已发或 unknown/);
   assert.match(lock.asserts, /无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属/);
-  assert.match(cleanup.failure.needs_human.cases.join(' '), /独立可读的工件.*旧 finalize 脚本/);
+  assert.match(cleanup.failure.needs_human.cases.join(' '), /独立可读的工件.*仅凭汇总自检不能证明交件完整/);
 });
 
 test('104 订单生命周期与发送结果由完整合同规定', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_lead_outreach.yaml'), 'utf8'));
   const activity = Object.fromEntries(doc.activities.filter(a => a.key).map(a => [a.key, a]));
   assert.ok(!activity.preflight.outputs.some(output => output.type === 'OutreachOrder'));
-  assert.equal(activity.preflight.version, '5.3.7');
+  assert.equal(activity.preflight.version, '5.3.8');
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.send_dm.version, '6.2.2');
+  assert.equal(activity.send_dm.version, '6.2.3');
   assert.equal(activity.send_dm.required_host_tools, undefined);
   assert.match(activity.send_dm.postconditions.find(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))).asserts,
     /sender、baseline、draft、recipient、returned 五份原生证据.*通用原子登记/);
   assert.ok(activity.send_dm.preconditions.some(condition => /无通用原子登记.*不点击发送/.test(condition)));
   assert.equal(activity.send_dm.compatibility, 'breaking');
   assert.equal(activity.write_back.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.write_back.version, '4.1.6');
+  assert.equal(activity.write_back.version, '4.1.7');
   assert.equal(activity.write_back.compatibility, 'breaking');
   assert.ok(activity.send_dm.postconditions.some(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
   assert.ok(activity.send_dm.postconditions.some(condition => ["实际领取原单与批准公司、"].some(prefix => condition.asserts.startsWith(prefix))));
@@ -162,7 +162,7 @@ test('103 评分与线索交付分段验收', () => {
   const scoring = doc.activities.find(activity => activity.key === 'scoring');
   const markLeads = doc.activities.find(activity => activity.key === 'mark_leads');
   const score = scoring.postconditions.find(condition => ["逐精确 ID 用独立 P"].some(prefix => condition.asserts.startsWith(prefix))).asserts;
-  assert.match(score, /独立 PG 读回.*record_update.*同 Task\/run\/Activity\/动作/);
+  assert.match(score, /独立 PG 读回.*参数化条件更新原回执.*同 Task\/run\/Activity\/动作/);
   assert.match(score, /只作一次业务判断.*不创建 Lead\/outbox/);
   const marking = markLeads.postconditions.find(condition => ["相关对象的Lead实际落"].some(prefix => condition.asserts.startsWith(prefix))).asserts;
   assert.match(marking, /Lead实际落地后才推进评论.*不相关对象不得有Lead\/outbox/);
@@ -186,7 +186,7 @@ test('102 判定和采集按本轮资源、实际登录与原生视频身份证�
   assert.match(qualification, /持久化读回.*唯一一次转写与写入/);
   assert.doesNotMatch(qualification, /qualify-prepare|qualify-submit|receipts\//);
   const collection = activities.collection.postconditions.find(c => ["每条评论以原生 UID、"].some(prefix => c.asserts.startsWith(prefix))).asserts;
-  assert.match(collection, /原生页面与登记工具序列.*已验收的资格视频身份.*连续性未证须重新取得原生身份/);
+  assert.match(collection, /原生页面与现场动作序列.*已验收的资格视频身份.*连续性未证须重新取得原生身份/);
 });
 
 

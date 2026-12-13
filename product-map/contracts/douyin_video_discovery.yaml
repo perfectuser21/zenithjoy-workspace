@@ -64,7 +64,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_discovery
 commander_skill:
   name: wf-douyin_video_discovery
-  version: 0.12.47
+  version: 0.12.48
 name: 抖音视频发现
 workflow: douyin-video-discovery
 brain_workflow_key: douyin_video_discovery
@@ -103,7 +103,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 5.6.11
+    version: 5.6.12
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -373,10 +373,10 @@ activities:
         重复、身份未明或失败都计入尝试数，遵守 Skill 的停止规则，不补槽、不翻屏，成功的唯一 VID 不超过 N。
         达到尝试上限时 all_results_scanned 为 false。
     postconditions:
-      - asserts: 每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按登记调用回执和 phone_artifact 原件交叉核对。缺失指标保留 null。
+      - asserts: 每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按现场 ADB 动作回执和对应时间、设备、页面 XML 或 PNG 原件交叉核对。缺失指标保留 null。
       - asserts: 用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。视频页签和筛选后首屏卡片可用同一轮原生截图成对交付，主 Agent 核对前台抖音、搜索词、已选中的视频页签及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清页签均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。
-      - asserts: 在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML或PNG及实际工具回执，主 Agent 独立以原件、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。
-      - asserts: 按本轮通用记录的写入回执逐 VID 核对 inserted 或 updated，再用独立读回确认同一对象及证据摘要。重复发现对照写前和写后原件，保留原处理状态、转写、实采 comment_count 和既有 harvest_batch；本轮发现来源记录在 discovery_metrics.run_id。仅已恢复的读回不证明发生了新提交。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
+      - asserts: 在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML或PNG及实际动作回执，主 Agent 独立以原件、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。
+      - asserts: 按本轮原生 PG 客户端参数化写入的原始回执逐 VID 核对新增或更新、公司和业务线、受影响行及事务提交结果，再用独立读回确认同一对象及证据摘要。重复发现对照写前和写后原件，保留原处理状态、转写、实采 comment_count 和既有 harvest_batch；本轮发现来源记录在 discovery_metrics.run_id。仅已恢复的读回不证明发生了新提交。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
       - asserts: 本批每个实际持久化VID的line_key与本次业务线一致，未知或缺行不能交接。
     execution:
       primary_kind: agent
@@ -407,7 +407,7 @@ activities:
           - TARGET_ABSENT 连续出现，疑抖音改版
         alert:
           channel: bark
-          object: escort 升级（harvest-cron.sh 陪跑员）→ Bark
+          object: 主 Agent 按现有告警渠道升级至 Bark
       fatal:
         - hash_mismatch 词单在 run 中被改
     side_effects:
@@ -427,7 +427,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-101-collect-videos
-        version: 0.13.30
+        version: 0.13.31
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json

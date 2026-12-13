@@ -263,7 +263,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.12.69
+  version: 0.12.70
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -309,7 +309,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 2.6.10
+    version: 2.6.11
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object", "additionalProperties": false, "properties": {"online": {"type": ["boolean", "null"]}, "call_state": {"type": ["string", "null"]}, "lock_holder": {"type": ["string", "null"]}, "serial": {"type": "string"}, "hardware_serial": {"type": "string"}, "adb_serial": {"type": "string"}, "host": {"type": "string"}, "profile": {"type": "string"}}}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -361,7 +361,7 @@ activities:
       - 读取 Brain 原始派单及本轮冻结的绝对截止时间，当前时间须在截止内。开工仅核授权及期限，不要求已有设备动作或用旧定时器和 KPI 作准入。
     postconditions:
       - asserts: 设备原生在线，硬件身份与受控ADB路由和本次设备绑定一致。
-      - asserts: 手机原生登录账号与本次注册账号及公司/租户绑定一致，读取本run冻结政策版本，不借旧快照替代。
+      - asserts: 手机原生登录账号与本次注册账号及公司/租户绑定一致，用原生客户端参数化只读核对本 run 冻结政策版本并保存本单原始结果，不借旧快照替代。
       - asserts: 当前手机不在通话中，未知状态不得等同idle。
       - asserts: 本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮设备预检原件的 Task/run、硬件与 owner，用本地锁取得回执核 profile、锁归属及有效性，用独立 Brain 中央租约原件核硬件、Task owner、租约版本及有效期。交接的 Device.lock_holder 填本次中央原件的 locked_by，另核本地 owner 对应本轮。原件未知时保留 null；任一来源缺失、身份不符或锁到期均不得通过；交接与任一原件冲突时退回，不把矛盾的状态传给后继。
     execution:
@@ -389,7 +389,7 @@ activities:
           - call_busy 设备通话中（未挂断的电话）
         alert:
           channel: bark
-          object: harvest-cron.sh:121-125 离线升级分身 → Bark
+          object: 主 Agent 将设备离线事件升级至 Bark
       fatal:
         - 冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果
     side_effects: []
@@ -406,7 +406,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-preflight
-        version: 0.12.17
+        version: 0.12.18
     steps:
       - key: acquire_device_lock
         name: 拿设备锁
@@ -524,7 +524,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.3.16
+    version: 3.3.17
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -535,7 +535,7 @@ activities:
       agent: 获客采收员
     inputs:
       - type: Video
-        source: 本单指定的同租户持久视频及待处理队列，以本轮同 VID 的终态 record_read 原回执核实上游来源，作者由同 VID 的原生身份原件核实。
+        source: 本单指定的同租户持久视频及待处理队列，以本轮同 VID 的原生 PG 参数化查询的成功终态原件核实上游来源，作者由同 VID 的原生身份原件核实。
         cardinality: many
         fields:
           - video_id
@@ -554,11 +554,11 @@ activities:
           - keyword
     preconditions:
       - 本 run 的公司政策及自家号名单可读取，精确 VID 的持久行业务线、公司、租户和政策版本与本次冻结资源一致。
-      - 只读取和认领本次 scope.video_ids 冻结的 VID，独立接单使用 source_mode=tenant_record 和冻结的规范视频链接；交付来源模式以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的成功终态 record_read 原回执归档为 upstream；独立接单模式核本单规范链接、同公司同租户持久行、来源记录摘要与原件摘要。交付来源模式核原交付或宿主已批准的来源别名。主 Agent 用本轮任务身份验冻结输入，用本轮可信工具回执核该原件的本 Task、Run、Activity、工具种类、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。本单真实终态回执与持久行一致时可作为来源证据；任一必需证据缺失或不一致保持未决。
+      - 只读取和认领本次 scope.video_ids 冻结的 VID，独立接单使用 source_mode=tenant_record 和冻结的规范视频链接；交付来源模式以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的原生 PG 参数化查询的成功终态原件归档为 upstream；独立接单模式核本单规范链接、同公司同租户持久行、来源记录摘要与原件摘要。交付来源模式核原交付或宿主已批准的来源别名。子 Agent 按 Skill 现场使用授权原生客户端。主 Agent 用本轮任务身份验冻结输入，以本轮审计记录核该原件的本 Task、Run、Activity、执行身份、动作、时间、脱敏绑定参数、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。本单真实终态回执与持久行一致时可作为来源证据；任一必需证据缺失或不一致保持未决。
     postconditions:
-      - asserts: PG 按业务线和 VID 核实历史处理状态，不合并同标题的不同视频。outputs.Video 的 keyword 与 comment_count 逐条取同 VID 的持久 record_read 原值；主 Agent 用独立 PG 快照交叉核对。持久行明确给出空关键词或零评论时保留原值；字段缺失保持未决。discovery_metrics、搜索词、标题和原生页面评论总数均不能填补持久值。
-      - asserts: 已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链只用已授权 link_resolve 的真实跳转路径读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。
-      - asserts: 本批 VID 不重复。先以 record_read 的 {video_id} 得到同业务线同 VID 原行，再以 record_update 的三个顶层字段 key、expected、changes 尝试认领。key 只含 video_id，expected 逐值使用原行的 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，changes 为空对象。用本轮任务身份的冻结范围和输入来源模式、已验来源及可信工具回执 关联本 Activity 终态更新原件。成功认领要求 updated 为 true、返回同一 VID 及本 run 的状态和批次，并以再次 record_read 及主 Agent 独立 PG 快照读回同一业务线、VID、状态、批次和更新时间；updated 为 false 只交付竞争读回，不能当成新认领。按 updated_at 加冻结的 15 分钟重领阈值与数据库 snapshot_at 核验本轮持有窗口。保留原 101 发现证据和合法缓存的原判断 run。
+      - asserts: PG 按业务线和 VID 核实历史处理状态，不合并同标题的不同视频。outputs.Video 的 keyword 与 comment_count 逐条取同 VID 的持久行参数化查询原值；主 Agent 用独立 PG 快照交叉核对。持久行明确给出空关键词或零评论时保留原值；字段缺失保持未决。discovery_metrics、搜索词、标题和原生页面评论总数均不能填补持久值。
+      - asserts: 已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链按 Skill 在冻结授权域内用原生 HTTPS 客户端逐跳 HEAD，禁自动跟跳，核实际 Location 并保留完整跳转原件读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。
+      - asserts: 本批 VID 不重复。子 Agent 按 Skill 在授权原生 PG 客户端中现场执行参数化 SELECT，按冻结公司、租户、业务线和精确 VID 取得原行。核对来源、原生作者与排除名单，逐值比较原行 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，空值也须相等。在同一事务内以原值、行归属、可认领状态和有效租约为原子条件执行一次参数化 UPDATE。仅原状态为待判定或待采评论且资格为 pending 或 matched 的合法候选可新领，已有本轮同一有效 owner 先读回恢复，其他 owner 的有效租约不可覆盖。仅写 process_status 为“处理中:<run_id>”（冒号后为本轮真实 run_id）、harvest_batch 为同一 run_id，updated_at 由数据库刷新。保留本单脱敏参数、完整原行、执行身份、动作时间、终态更新原件及事务提交结果，按 Task/run/Activity、冻结范围及来源模式关联审计。恰好一行生效且提交成功后，按同一 VID 再次独立 SELECT，并由主 Agent 独立 PG 快照核同一业务线、公司、租户、VID、状态、批次、updated_at 和 15 分钟有效期，以数据库 snapshot_at 为准。零行只交竞争读回，不能当成新认领，多行须回滚。超时或提交结果未知先查原动作及同一行归属，不重发，未核清保持未决。保留原 101 发现证据和合法缓存的原判断 run。
     execution:
       primary_kind: agent
       location: phone
@@ -606,7 +606,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-dedup
-        version: 0.8.34
+        version: 0.8.35
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
@@ -719,7 +719,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 3
-    version: 3.6.12
+    version: 3.6.13
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -756,8 +756,8 @@ activities:
           - transcript
     preconditions:
       - 用 Brain Task 的冻结 qualification_input 核对本 VID、捕获覆盖和次数，用本轮预检本人页原件核出实际登录账号并和本轮资源分配信息核对。以本轮预检原件、本地设备锁原件和 Brain 设备锁读回核同硬件、同本轮的有效双锁；单独的预期账号或设备在线不能代替真实登录。
-      - 用 pg.rows 按冻结 VID 独立核视频行、业务线、规范链接、处理状态、批次和 updated_at，以数据库快照时间和 15 分钟普通认领有效期核同本轮租约。交叉读判重的原生视频身份与 通用认领记录更新原回执；每份原件只取一次，缺项报 unknown。
-      - pg.rows 参数 relation=policy，args.fields 取 rows.company_id、rows.tenant_id、rows.version、rows.run_id、rows.snapshot.policy_id。核本 run 冻结的公司、租户和版本，复用已取视频状态；仅 matched 缓存候选才需要核原判据材料。
+      - 用原生 PG 客户端参数化 SELECT 按冻结 VID 独立核视频行、业务线、规范链接、处理状态、批次和 updated_at，以数据库快照时间和 15 分钟普通认领有效期核同本轮租约。交叉读判重的原生视频身份与本轮条件更新原回执；每份原件只取一次，缺项报 unknown。
+      - 用授权原生客户端参数化读取本单冻结政策的 company_id、tenant_id、version、run_id、snapshot.policy_id，保留原件和审计记录。核本 run 冻结的公司、租户和版本，复用已取视频状态；仅 matched 缓存候选才需要核原判据材料。
     postconditions:
       - asserts: 只有持久行与本轮资格原回执均证明合法 matched 的 VID 才能交采集。技术捕获或 ASR 失败报 unknown；真实 no_speech 单列，未有冻结政策明确授权时不作内容拒绝。历史缓存仅使用独立证实的原判断，不重新评分。
       - asserts: 新判断由本次资格子 Agent 在同一 VID 上核对任务、租户、认领、政策与播放进度。默认原生 1.5 倍速，只录播放音频。保留实际倍速、起止与覆盖证据、原音频和 WAV 的摘要、百炼原始响应及请求标识、逐字引文和判定理由。不需要视频轨。不能仅按录音时长推定覆盖，断音、跳播或换片未排除时保留 unknown。凭原件和持久化读回核对同一 VID、run、政策、转写和结论，核实唯一一次转写与写入，未知写入先查原记录。缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份，保留原判断 run。缺证或相冲突保持 unknown，不重跑主判补证。
@@ -915,7 +915,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-qualification
-        version: 0.9.30
+        version: 0.9.31
   - key: collection
     name: 采集评论
     promise: 从合格视频采集并持久化身份可验证的评论，更新视频处理状态
@@ -927,7 +927,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 2.8.14
+    version: 2.8.15
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -1008,13 +1008,13 @@ activities:
           - process_status
     preconditions:
       - 只接收本轮已独立验收的 matched 视频。核 本轮进度 中资格活动的通过验收与交接先于采集，再对照 PG 的同业务线、VID、规范链接、原判断 run、批次及 updated_at。按数据库快照核 15 分钟认领期并读本轮资格原回执；缓存须能追溯原判断。
-      - 从本轮资源分配信息与 Brain 任务核同一运行及首个动作前冻结的公司、租户、业务线、设备和预期账号。核本轮预检的本人页原件与登记工具执行身份，按原生实际账号、本地设备锁原件及中央租约交叉核对；评论原件不授予设备权限。
+      - 从本轮资源分配信息与 Brain 任务核同一运行及首个动作前冻结的公司、租户、业务线、设备和预期账号。核本轮预检的本人页原件与本单动作的实际执行身份，按原生实际账号、本地设备锁原件及中央租约交叉核对；评论原件不授予设备权限。
       - 读取 Brain 本轮 Task、运行身份、冻结输入和截止。用同一回执及冻结 Activity 预算和剩余截止核验本轮采样目标、真实来源、数量上限与剩余窗口。普通 persisted_run 的 source_run 可以为 null，目标上游按 scope.upstream 对照。可选 HistoricalComment 只在本轮真实提供该对象或冻结输入显式启用历史消耗时要求输入条目；无历史输入不读取全库，采集后发现的历史命中仍须验收。不得增加配额或延长任何截止。
     postconditions:
       - asserts: 交付评论仅来自合法matched视频；合法缓存的原判断run及政策/原证据保持，不能改历史run以通过。
-      - asserts: 每条评论以原生 UID、完整正文、真实主页 URL、recipientEvidence 和返回同一评论页的原件绑定实际 VID，并逐行独立读回 PG。可选 profileLinkEvidence 不等同已有 PG ID。仅在本轮同一设备与有效锁、无切换接管或未知导航，且原生页面与登记工具序列证明当前仍为对应视频详情或评论页时，才可用原路径及原 SHA-256 引用已验收的资格视频身份；复用时不得复制、改名或冒充新动作。连续性未证须重新取得原生身份。复用仅替代入口重复取链，逐条评论的 UID、全文、URL 和返回页面仍须取证。
+      - asserts: 每条评论以原生 UID、完整正文、真实主页 URL、recipientEvidence 和返回同一评论页的原件绑定实际 VID，并逐行独立读回 PG。可选 profileLinkEvidence 不等同已有 PG ID。仅在本轮同一设备与有效锁、无切换接管或未知导航，且原生页面与现场动作序列证明当前仍为对应视频详情或评论页时，才可用原路径及原 SHA-256 引用已验收的资格视频身份；复用时不得复制、改名或冒充新动作。连续性未证须重新取得原生身份。复用仅替代入口重复取链，逐条评论的 UID、全文、URL 和返回页面仍须取证。保留点击前的评论行、头像坐标及边界、设备和时间、进入该行主页的现场动作回执，以评论面板、原生主页、重新打开的同一主页、返回同一评论的四份原件引用及摘要绑定本 Task/run、批次和评论 ID。逐项证明同一 VID 下从该行到主页再返回的连续性，原件须可由主 Agent 独立读回后交 103。缺口保持未决，不补造历史动作。
       - asserts: 真实身份错位后的重定位次数与实际合格视频数有原始记录，其比率不超过原0.3上限；无合格视频时说明不适用依据，不能编计数。
-      - asserts: PG逐精确ID读取实际新提交评论及其完整recipientEvidence，与本次原生证据/主页URL相符；执行提案、计数或工具exit0不能替代持久行。 按当前原生作者UID及冻结自有账号清单过滤作者本人和自有账号，不用昵称猜测；已提交集合不得含被排除对象。
+      - asserts: PG逐精确ID读取实际新提交评论及其完整recipientEvidence，与本次原生证据/主页URL相符；执行提案、计数或命令退出码为零不能替代持久行。 按当前原生作者UID及冻结自有账号清单过滤作者本人和自有账号，不用昵称猜测；已提交集合不得含被排除对象。
       - asserts: 本次最高限额、目标配额、实际distinct数、真实footer/no_comments及stop_reason分别有证据。未达目标的已提交成果为partial，不报全部完成；确切已提交且独立核验的评论可用committed_partial交103。视频只有真实穷尽才能评论已采，明确采样不伪称穷尽。
       - asserts: 可选历史集合限定同line/VID/真实URL及本次受信来源，未启用时提供本次未启用事实，不强造历史证据。
       - asserts: 历史消费逐精确ID只读原PG事实并核验完整身份与当前原生证据；只有完整正文与新鲜原生身份一致才能免重复取链，不把未核历史表总数计入本次目标。
@@ -1041,8 +1041,8 @@ activities:
       empty_ok:
         - 视频无新评论
       retryable:
-        - 评论区打不开重试 1 次（harvest-keyword.sh:115-125）
-        - commenter-identity 重试 3 次（harvest-keyword.sh:197-214）
+        - 评论区打不开重试 1 次
+        - commenter-identity 重试 3 次
       needs_human:
         cases:
           - 评论数>0 却整词 0 评论，疑改版
@@ -1069,7 +1069,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-collection
-        version: 0.10.30
+        version: 0.10.31
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
@@ -1200,7 +1200,7 @@ activities:
           - Comment.dedup_key
           - Comment.line_key
           - Comment.recipient_evidence
-        check: 用本轮通用 record_insert 原回执及独立 PG 精确 ID 读回核实际新增评论、历史去重命中与观察数量。仅观察到评论不能证明已持久化；合法部分提交按原回执与真实停止原因验收。
+        check: 用本轮原生 PG 客户端参数化插入原回执、事务提交结果及独立 PG 精确 ID 读回核实际新增评论、历史去重命中与观察数量。仅观察到评论不能证明已持久化；合法部分提交按原回执与真实停止原因验收。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
@@ -1211,7 +1211,7 @@ activities:
           readback:
             type: none
     known_gaps:
-      - gap: coll_video_binding_consistent 只能核对孤儿归属（评论来源视频必须是本批落过库的视频），抓不住漂移到同批另一条真实视频的语义错配；行内防线是 harvest-keyword.sh video_drifted（0929）。要抓同批错配需账本记每条评论采集时的视频身份序列做交叉核验
+      - gap: coll_video_binding_consistent 只能核对孤儿归属（评论来源视频必须是本批落过库的视频），抓不住漂移到同批另一条真实视频的语义错配；主 Agent 须逐条核对账本中的原始视频身份序列，排除同批错配
         task: 878fe194
   - key: cleanup
     name: 收尾
@@ -1225,7 +1225,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 5
-    version: 2.6.12
+    version: 2.6.13
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -1259,12 +1259,12 @@ activities:
         fields:
           - status
     preconditions:
-      - 用本轮任务身份和本轮进度 核对本轮身份与前序是否启动。核本轮登记调用的原始回执、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。
+      - 用本轮任务身份和本轮进度 核对本轮身份与前序是否启动。核本轮按 Skill 现场执行的原始动作回执与审计记录、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。
       - 用本轮任务身份和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。
     postconditions:
-      - asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。当前 Activity 获授 phone_close_app 的流程，用本任务持有双锁时的终态动作原件及之后独立 phone_foreground 原件印证关闭；空或不明确的前台保留未决。
-      - asserts: 只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以 phone_release、video_release 等登记原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。
-      - asserts: 本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。当前 Activity 获授 phone_return_safe_desktop 的流程，交本轮终态归位原件和释放设备前另一次 phone_foreground 原件，核独立读回的前台包与设备解析的默认 HOME 包一致。
+      - asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。当前 Activity 经授权后，以本任务持有双锁时的原生 ADB 关闭动作终态回执及之后独立读取的前台原件印证关闭；空或不明确的前台保留未决。
+      - asserts: 只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以设备锁和视频租约各自的释放原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。
+      - asserts: 本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。当前 Activity 经授权后，交本轮原生 ADB 归位终态动作回执和释放设备前另一次独立读取的前台原件，核独立读回的前台包与设备解析的默认 HOME 包一致。
     execution:
       primary_kind: agent
       location: phone
@@ -1286,7 +1286,7 @@ activities:
         - 若本轮工件传输动作实际失败，则保留原件并按适用路径处理；以原传输返回和本轮文件事实核实。
       needs_human:
         cases:
-          - 本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；没有旧 finalize 脚本的单独自检回执不构成失败。
+          - 本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；仅凭汇总自检不能证明交件完整。
         alert:
           channel: brain_alert
           object: 本次收尾的原失败回执与待处置工件标识
@@ -1305,7 +1305,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-cleanup
-        version: 0.11.24
+        version: 0.11.25
     steps:
       - key: close_app
         name: 关App

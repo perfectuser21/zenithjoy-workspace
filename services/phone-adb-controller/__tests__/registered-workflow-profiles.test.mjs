@@ -399,7 +399,15 @@ test('102 判重和资格判定复用同一通用短链解析器核对 VID', asy
   assert.deepEqual(requests, [short,short,short,short]);
 });
 
-test('102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
+test('当前 102 判重核验本轮原生查询与独立读回，动作身份及来源可查', () => {
+  const source = parse(readFileSync(new URL('product-map/contracts/douyin_video_processing.yaml',root),'utf8'));
+  const dedup = source.activities.find(a => a.key === 'dedup');
+  assert.match(dedup.inputs[0].source,/原生 PG 参数化查询的成功终态原件/);
+  assert.match(dedup.preconditions[1],/本轮审计记录.*Task、Run、Activity、执行身份、动作、时间、脱敏绑定参数、终态和摘要.*独立 PG 读回.*来源 run.*原证据摘要.*缺失或不一致保持未决/);
+  assert.match(dedup.postconditions[1].asserts,/授权域.*逐跳 HEAD.*禁自动跟跳.*Location.*完整跳转原件/);
+});
+
+test('历史回滚包的 102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
   const {contract} = JSON.parse(read(documents.douyin_video_processing.runtime.profile_ref.path));
   const dedup = contract.activities.find(slot => slot.key === 'dedup').acceptance.document;
   const {files, facts, criteria} = dedup.delivery.report;

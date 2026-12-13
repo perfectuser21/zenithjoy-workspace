@@ -42,7 +42,7 @@ test('101 records real video evidence without a dedicated executor', () => {
   const workflow = 'douyin_video_discovery';
   const activity = contractFor(workflow).activities.find(item => item.key === 'collect_videos');
   assert.ok(registrationFor(workflow).record_stores.collect_videos.operations.includes('insert'));
-  assert.ok(activity.postconditions.some(item => ["按本轮通用记录的写入回执"].some(prefix => item.asserts.startsWith(prefix))));
+  assert.ok(activity.postconditions.some(item => ["按本轮原生 PG 客户端参数化写入的原始回执"].some(prefix => item.asserts.startsWith(prefix))));
 });
 
 test('102 retains source and record policies without per-Activity tool lists', () => {

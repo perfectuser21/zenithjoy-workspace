@@ -129,7 +129,7 @@ test('评分与标记人按run真实认领ID读回，不借历史batch假扮本�
  assert.ok(score.preconditions.some(p=>/精确评论ID.*真实已提交/.test(p)));
  const readback=score.postconditions.find(p=>["逐精确 ID 用独立 P"].some(prefix => p.asserts.startsWith(prefix)));
  assert.ok(readback);
- declares(readback.asserts,[/逐精确\s*ID/,/独立\s*PG\s*读回/,/record_update 原回执/,/relevance/,/intent_grade/,
+ declares(readback.asserts,[/逐精确\s*ID/,/独立\s*PG\s*读回/,/参数化条件更新原回执/,/relevance/,/intent_grade/,
   /公司政策版本/,/冻结输入与评分摘要/,/同 Task\/run\/Activity\/动作/,/提交与验收均不调用评分模型/]);
  const currentMark=current.activities.find(a=>a.key==='mark_leads');
  assert.ok(currentMark.preconditions.some(p=>/精确ID.*不改变历史harvest_batch/.test(p)));
@@ -143,8 +143,8 @@ test('103终态排除与异步bridge、104独立资格均有正式合同和读�
  const score=scoring.activities.find(a=>a.key==='scoring');
  assert.equal(historical('douyin_comment_scoring').activities.find(a=>a.key==='scoring').version,'2.8.0');
  declares(score.postconditions.find(p=>["不相关保存原政策要求的排"].some(prefix => p.asserts.startsWith(prefix))).asserts,[/不相关保存.*排除事实/,/无Lead\/outbox/,/技术失败不写排除/]);
- const mark=scoring.activities.find(a=>a.key==='mark_leads');assert.ok(mark.outputs.some(o=>o.type==='OutreachBridgeIntent'));declares(mark.postconditions.find(p=>["用 outbox_del"].some(prefix => p.asserts.startsWith(prefix))).asserts,
-  [/独立只读事实核对实际\s*outbox IDs/,/comment 到 lead 的映射/,/真实 Feishu GET/,/未知 POST 只查原动作，不重发/]);
+ const mark=scoring.activities.find(a=>a.key==='mark_leads');assert.ok(mark.outputs.some(o=>o.type==='OutreachBridgeIntent'));declares(mark.postconditions.find(p=>["按 Skill 现场用授权原生客户端，凭本单配送动作"].some(prefix => p.asserts.startsWith(prefix))).asserts,
+  [/原始请求标识、终态回执、审计记录/,/独立只读事实核对实际\s*outbox IDs/,/comment 到 lead 的映射/,/真实 Feishu GET/,/未知 POST 只查原动作，不重发/]);
  assert.ok(outreach.activities.find(a=>a.key==='send_dm').inputs.some(o=>o.type==='RecipientQualification'));
 });
 
@@ -158,7 +158,7 @@ test('预检开始只要求可在开工前读取的身份，原生登录和本�
   assert.doesNotMatch(expectedAccount.source,/原生登录态/,key);
   assert.ok(!device.fields.includes('lock_holder'),key);
   assert.ok(preflight.postconditions.some(p=>["手机原生登录账号与本次注","原生登录发送账号、公司/"].some(prefix => p.asserts.startsWith(prefix))&&/原生登录/.test(p.asserts)),key);
-  const acquired=preflight.postconditions.find(p=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和 "].some(prefix => p.asserts.startsWith(prefix))).asserts;
+  const acquired=preflight.postconditions.find(p=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和独立读取的 "].some(prefix => p.asserts.startsWith(prefix))).asserts;
   declares(acquired,[/同一硬件/,/本地(?:锁| owner)/,/中央租约/,/预检原件|本地锁取得回执/,/本地.*锁/,/有效期/]);
   assert.equal(preflight.delivery.report,undefined,key);
   if(key===keys[3])declares(acquired,[/Brain 中央租约原件证明同一硬件/,/同轮精确双锁只读回/]);
@@ -189,7 +189,7 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
   assert.equal(runHandoff.effect,'update');
   assert.match(runHandoff.destination,/同一Run.*交接/);
   assert.ok(preflight.preconditions.some(p=>p.includes('本轮任务身份')));
-  const acquisition=preflight.postconditions.find(p=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和 "].some(prefix => p.asserts.startsWith(prefix))).asserts;
+  const acquisition=preflight.postconditions.find(p=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和独立读取的 "].some(prefix => p.asserts.startsWith(prefix))).asserts;
   declares(acquisition,[/本轮/,/预检原件|本地锁取得回执/,/本地.*锁/]);
   assert.equal(preflight.delivery.report,undefined,key);
   assert.deepEqual(runHandoff.fields,['run_tag','profile','serial']);
@@ -223,7 +223,7 @@ test('101交接要求逐VID的实际数据库字段和原始搜索收据',()=>{
  assert.match(handoff,/outputs\.Video.*comment_count.*discovery_metrics/);
  assert.match(handoff,/原XML.*SHA256.*原提交回执、真实读回和持久行/);
  assert.match(activity.postconditions.find(p=>["用本轮原始搜索和筛选回执"].some(prefix => p.asserts.startsWith(prefix))).asserts,/原始搜索.*筛选/);
- const readback=activity.postconditions.find(p=>["按本轮通用记录的写入回执"].some(prefix => p.asserts.startsWith(prefix))).asserts;
- declares(readback,[/本轮通用记录的写入回执逐 VID 核对 inserted 或 updated/,/独立读回确认同一对象及证据摘要/,
+ const readback=activity.postconditions.find(p=>["按本轮原生 PG 客户端参数化写入的原始回执"].some(prefix => p.asserts.startsWith(prefix))).asserts;
+ declares(readback,[/本轮原生 PG 客户端参数化写入的原始回执逐 VID 核对新增或更新/,/独立读回确认同一对象及证据摘要/,
   /仅已恢复的读回不证明发生了新提交/,/写前和写后原件/,/保留原处理状态、转写、实采\s*comment_count 和既有 harvest_batch/]);
 });

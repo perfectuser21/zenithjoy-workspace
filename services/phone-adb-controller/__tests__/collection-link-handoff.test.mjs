@@ -36,7 +36,7 @@ test('清楚的原生页面和连续设备锁才能复用，错 VID 和未知导
  assert.match(skill,/无切页、锁交接、外部接管或未知导航.*新鲜页面.*免重复分享取链/);
  assert.match(skill,/连续性不成立.*重新核出精确 VID/);
  assert.match(policy,/同一设备与有效锁.*无切换接管或未知导航/);
- assert.match(policy,/原生页面与登记工具序列.*视频详情或评论页/);
+ assert.match(policy,/原生页面与现场动作序列.*视频详情或评论页/);
  assert.match(policy,/连续性未证须重新取得原生身份/);
 });
 

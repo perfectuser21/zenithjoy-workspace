@@ -14,8 +14,8 @@ test('102 qualification verifies capture and current media identity after its ex
  const capture=a.postconditions.map(c=>c.asserts).join(' ');
  assert.match(a.preconditions[0],/Brain Task.*qualification_input.*VID.*覆盖/);
  assert.match(a.preconditions[0],/预检本人页原件.*实际登录账号.*本地设备锁.*Brain 设备锁/);
- assert.match(a.preconditions[1],/pg\.rows.*VID.*updated_at.*数据库快照时间.*15 分钟/);
- assert.match(a.preconditions[1],/原生视频身份.*通用认领记录更新原回执/);
+ assert.match(a.preconditions[1],/原生 PG 客户端参数化 SELECT.*VID.*updated_at.*数据库快照时间.*15 分钟/);
+ assert.match(a.preconditions[1],/原生视频身份.*本轮条件更新原回执/);
  assert.match(capture,/持久化读回核对同一 VID、run、政策、转写和结论.*唯一一次转写与写入/);
  assert.match(capture,/同一 VID.*租户.*播放进度.*起止与覆盖证据.*原音频和 WAV 的摘要.*百炼原始响应/);
  assert.match(capture,/缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份.*保留原判断 run/);
@@ -86,11 +86,11 @@ test('102 dedup claim scope binds the original producer and exact video', () => 
 test('102 dedup keeps persisted collected count separate from the page total', () => {
   const dedup = activity('douyin_video_processing','dedup');
   const criterion = dedup.postconditions.find(item => item.asserts.startsWith('PG 按业务线和 VID'));
-  assert.match(criterion.asserts, /outputs\.Video.*keyword 与 comment_count.*同 VID.*持久 record_read 原值/);
+  assert.match(criterion.asserts, /outputs\.Video.*keyword 与 comment_count.*同 VID.*持久行参数化查询原值/);
   assert.match(criterion.asserts, /主 Agent 用独立 PG 快照交叉核对/);
   assert.match(criterion.asserts, /零评论时保留原值/);
   assert.match(criterion.asserts, /原生页面评论总数均不能填补持久值/);
-  assert.match(criterion.asserts, /outputs\.Video.*同 VID.*持久 record_read 原值/);
+  assert.match(criterion.asserts, /outputs\.Video.*同 VID.*持久行参数化查询原值/);
 });
 
 test('102 dedup verifies the CAS receipt with independent row readback within its budget', () => {
@@ -106,10 +106,10 @@ test('102 dedup verifies the CAS receipt with independent row readback within it
   });
   assert.deepEqual(policy.update.touch, ['updated_at']);
   const criterion = dedup.postconditions.find(item => item.asserts.startsWith('本批 VID 不重复'));
-  assert.match(criterion.asserts, /record_read.*record_update.*key、expected、changes/);
-  assert.match(criterion.asserts, /updated 为 true.*再次 record_read.*主 Agent 独立 PG 快照/);
-  assert.match(criterion.asserts, /updated 为 false.*不能当成新认领/);
-  assert.match(criterion.asserts, /终态更新原件.*updated 为 true.*同一 VID.*再次 record_read.*独立 PG 快照/);
+  assert.match(criterion.asserts, /参数化 SELECT.*逐值比较原行.*空值也须相等.*同一事务.*原子条件.*一次参数化 UPDATE/);
+  assert.match(criterion.asserts, /恰好一行生效且提交成功.*再次独立 SELECT.*主 Agent 独立 PG 快照/);
+  assert.match(criterion.asserts, /零行.*不能当成新认领.*多行须回滚/);
+  assert.match(criterion.asserts, /终态更新原件.*恰好一行.*同一 VID.*再次独立 SELECT.*独立 PG 快照/);
   assert.match(criterion.asserts, /updated_at.*15 分钟.*snapshot_at/);
   assert.equal(dedup.budget.max_duration_s,780);
   assert.equal(flow.runtime.timeout_ms,2400000);
