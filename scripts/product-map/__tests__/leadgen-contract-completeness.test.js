@@ -226,11 +226,9 @@ test('四条流程发行仅加载 Workflow 和 Activity Skill', () => {
 
 test('正式交件按现场原始证据验收，不强制预制业务调用、回包格式或脚本', () => {
   for (const flow of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']) {
-    const {activities} = parse(readFileSync(resolve(root,'product-map/contracts/'+flow+'.yaml'),'utf8'));
-    for (const activity of activities.filter(a => !a.ref)) {
-      const legacy = JSON.stringify(activity).match(/\b(?:record_read|record_update|record_insert|phone_artifact|phone_close_app|phone_foreground|phone_return_safe_desktop|phone_release|video_release|pg\.rows|link_resolve|outbox_deliver)\b|key、expected、changes|登记工具|[\w-]+\.(?:sh|js)\b/);
-      assert.equal(legacy?.[0],undefined,flow+'.'+activity.key+' 强制旧执行路径 '+legacy?.[0]);
-    }
+    const raw = readFileSync(resolve(root,'product-map/contracts/'+flow+'.yaml'),'utf8');
+    const legacy = raw.match(/\b(?:record_stores|record_read|record_update|record_insert|asr_transcribe|company_snapshot|phone_tree|phone_screenshot|phone_artifact|phone_close_app|phone_foreground|phone_return_safe_desktop|phone_release|video_release|pg\.rows|link_resolve|outbox_deliver)\b|key、expected、changes|登记工具|[\w-]+\.(?:sh|js)\b/);
+    assert.equal(legacy?.[0],undefined,flow+' 强制旧执行路径 '+legacy?.[0]);
   }
 });
 
