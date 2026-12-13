@@ -9693,6 +9693,7 @@ tests:
   - {"id":"inventory-9250f47d3ea7bee7","path":"services/phone-adb-controller/__tests__/producer-descriptor-intake.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-74b2a822daf5dd1a","path":"services/phone-adb-controller/__tests__/publish-runner-adapter.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-aff9b8c74b8a185a","path":"services/phone-adb-controller/__tests__/push-leads-provenance.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"leadgen-feishu-credentials-regression","path":"services/phone-adb-controller/__tests__/leadgen-feishu-credentials.test.mjs","type":"integration","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-6bd46130a3900f63","path":"services/phone-adb-controller/__tests__/push-stats-lib.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-8927a75a7c65079e","path":"services/phone-adb-controller/__tests__/qualification-quarantine-recovery-102n.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-00db2557382f3646","path":"services/phone-adb-controller/__tests__/qualify-video.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
