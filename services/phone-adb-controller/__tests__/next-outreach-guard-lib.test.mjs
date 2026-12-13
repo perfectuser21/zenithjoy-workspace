@@ -177,6 +177,7 @@ for(const kind of ['claim','prepared','sent','rate_limited','restricted'])test('
  runInNewContext(source,{
   require(name){
    if(name==='fs')return {readFileSync:()=>JSON.stringify({channels:{feishu:{accounts:{[route.account]:{appId:'fake',appSecret:'fake'}}}}})};
+   if(name==='./leadgen-feishu-account.js')return {loadFeishuAccount(account){assert.equal(account,route.account);return {appId:'fake',appSecret:'fake'};}};
    if(name==='./leadgen-outreach-orders.js')return {withOrderLock(_line,fn){terminal=fn();return terminal;}};
    return createRequire(new URL('../next-outreach.js',import.meta.url))(name);
   },
