@@ -305,3 +305,17 @@ test('有宿主声明的方法逐段提取合同；未知、重复、空段拒�
   });assert.ok(legacy.checks.length>0);
  }
 });
+
+test('历史合同归档在未安装第三方依赖的发布预检中仍可独立读取',async t=>{
+ const {mkdtempSync,copyFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {pathToFileURL}=await import('node:url');
+ const dir=mkdtempSync(join(tmpdir(),'leadgen-fixtures-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const names=['contract.mjs',...['c3de','8a111'].flatMap(id=>[id+'.json.gz',id+'.provenance.json'])];
+ for(const name of names)copyFileSync(new URL('./fixtures/historical-leadgen-'+name,import.meta.url),join(dir,'historical-leadgen-'+name));
+ const fixture=await import(pathToFileURL(join(dir,'historical-leadgen-contract.mjs')).href);
+ assert.match(fixture.historicalContract('douyin_video_processing'),/douyin_video_processing/);
+ assert.match(fixture.archivedRecordContract('douyin_comment_scoring'),/record_stores:/);
+});
