@@ -24,7 +24,7 @@
             ],
             "alert": {
               "channel": "bark",
-              "object": "harvest-cron.sh:121-125 离线升级分身 → Bark"
+              "object": "主 Agent 将设备离线事件升级至 Bark"
             }
           },
           "fatal": [
@@ -69,7 +69,7 @@
             ],
             "alert": {
               "channel": "bark",
-              "object": "escort 升级（harvest-cron.sh 陪跑员）→ Bark"
+              "object": "主 Agent 按现有告警渠道升级至 Bark"
             }
           },
           "fatal": [
@@ -107,7 +107,7 @@
           ],
           "needs_human": {
             "cases": [
-              "本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；没有旧 finalize 脚本的单独自检回执不构成失败。"
+              "本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；仅凭汇总自检不能证明交件完整。"
             ],
             "alert": {
               "channel": "brain_alert",
@@ -146,7 +146,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "1a8ff2d0921ed5b00f25f349265701b0481eaa05"
+      "revision": "6c2e0bd2219aa0a30f64e4fae4d6782a6b2ca8d7"
     },
     "skill_runtime": {
       "activities": {
@@ -162,11 +162,11 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "b42792f3f07084240f68d0bac01d7ac9532b651ac7911f6e2f74b43d56a71062",
-      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "5ef099be1c9d5083b7fd6a9d49930a28fe1750a7ba4105dd48b410dc74aaf675",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "47b524f7cfb8c6233e01d1dc46fef5779505069e93ac501565d23d23c0a98de1",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "1db655783577369bf4741762e16bd45bdac9c39c0efe3ea8e2dba8041627075a",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "705a83cbab7bcb9b20943f951589207fb42988dac4897d72fc80ab1bdfa69e7c"
+      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "0414e06f1153fc4dc8b13f04208b236e60832928ed81a5146e7299e9ee83b1aa",
+      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "5cbe1ecac5c18556c8efd748766acdcfee084fd08e604374b8de3f859e730f02",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "0dc1f887d9d7fa5d9eea6a22bacd77cd025b322dc39c9720005313f5fdd6dd3d",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "681cd844493c8f5120dcf7bbb6dc6f2291993800af8f309d08206742b8b8fa35",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "5b7ffe411a419e5460ee9a46f6b598e634b5d98e670d6e9f956b5cebe12542a8"
     }
   }
 }

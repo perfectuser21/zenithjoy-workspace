@@ -36,7 +36,7 @@ test('清楚的原生页面和连续设备锁才能复用，错 VID 和未知导
  assert.match(skill,/无切页、锁交接、外部接管或未知导航.*新鲜页面.*免重复分享取链/);
  assert.match(skill,/连续性不成立.*重新核出精确 VID/);
  assert.match(policy,/同一设备与有效锁.*无切换接管或未知导航/);
- assert.match(policy,/原生页面与登记工具序列.*视频详情或评论页/);
+ assert.match(policy,/原生页面与现场动作序列.*视频详情或评论页/);
  assert.match(policy,/连续性未证须重新取得原生身份/);
 });
 
@@ -50,7 +50,7 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(skill,/评论面板、原生主页、重新打开的同一主页与返回同一评论四份原件/);
  assert.doesNotMatch(skill,/phone_open_pasted_profile/);
  assert.equal(collection.required_host_tools,undefined);
- assert.ok(contract.implementation.foundation_registration.record_stores.collection.operations.includes('insert'));
+ assert.ok(contract.implementation.data_policy.activities.collection.operations.includes('insert'));
  assert.match(JSON.stringify(collection.postconditions),/独立读回 PG/);
 });
 

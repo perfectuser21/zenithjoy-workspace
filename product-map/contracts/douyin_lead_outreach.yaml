@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"8a111480f4e6f2f0caf171c89d67a569037e76e0","digest":"sha256:8f18bc0be35310c55a4b081f725f56ba821f0e480d891946b32a73f59342f4b2"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["record_id","comment_id","lead_id","target_douyin_id","profile_url","source_102_run","source_103_run"],"properties":{"record_id":{"type":"string","minLength":1},"comment_id":{"type":"string","minLength":1},"lead_id":{"type":"string","minLength":1},"target_douyin_id":{"type":"string","minLength":1},"profile_url":{"type":"string","minLength":1},"source_102_run":{"type":"string","minLength":1},"source_103_run":{"type":"string","minLength":1}}},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"89ab0710637a61343e363ef122949c9cdab1a49d","digest":"sha256:b272b03122e895987153418cf97bd1f2bc3316f3558cd995456e0a725b2294bb"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["record_id","comment_id","lead_id","target_douyin_id","profile_url","source_102_run","source_103_run"],"properties":{"record_id":{"type":"string","minLength":1},"comment_id":{"type":"string","minLength":1},"lead_id":{"type":"string","minLength":1},"target_douyin_id":{"type":"string","minLength":1},"profile_url":{"type":"string","minLength":1},"source_102_run":{"type":"string","minLength":1},"source_103_run":{"type":"string","minLength":1}}},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
 implementation:
@@ -40,7 +40,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.9.23
+  version: 0.9.24
 name: 抖音线索触达
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach
@@ -74,7 +74,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 5.3.7
+    version: 5.3.8
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -131,7 +131,7 @@ activities:
       - asserts: 设备原生在线且真实硬件/路由与授权设备一致。
       - asserts: 原生登录发送账号、公司/租户、批准正文和当前政策版本一致；资产授权及每日/本轮剩余额度有独立来源。
       - asserts: 手机当前不在通话中，未知不当idle。
-      - asserts: 用本轮本地锁取得回执和 Brain 中央租约原件证明同一硬件的本地 owner、中央租约及有效期。既有同轮精确双锁只读回；预检无旁单领取或发送。
+      - asserts: 用本轮本地锁取得回执和独立读取的 Brain 中央租约原件证明同一硬件的本地 owner、中央租约及有效期。既有同轮精确双锁只读回；预检无旁单领取或发送。
     execution:
       primary_kind: agent
       location: phone
@@ -157,7 +157,7 @@ activities:
           - call_busy 设备通话中（未挂断的电话）
         alert:
           channel: bark
-          object: harvest-cron.sh:121-125 离线升级分身 → Bark
+          object: 主 Agent 将设备离线事件升级至 Bark
       fatal:
         - 冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果
     side_effects: []
@@ -174,48 +174,48 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-preflight
-        version: 1.4.17
+        version: 1.4.18
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:8f18bc0be35310c55a4b081f725f56ba821f0e480d891946b32a73f59342f4b2
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:b272b03122e895987153418cf97bd1f2bc3316f3558cd995456e0a725b2294bb
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:0b723968166ff8824f4b58a1bb3cf2e3fe7386cd7f6b4f3cea53c52dc5d099ff
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:154ec6351009f36430e3d1f82f54f936e1bb0df4c917e51ed69f3051979cbd15
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:5d32332c12acadf76e165fc35b74ef88e09eb3c76bd250b870d5143129d5b5cb
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:149b01d79ef36099fa458e6cdc538b902c43316b3cf227085bd6fd14917db751
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:31ff3a682427e46b66886204adf831348e4aff2241b4d7eaa220de7ca3eecfc9
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:e07da66d1642dfeea98b061415133bc332d84f57a5597f63f1477eb17f017783
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:af07db666e99cce1da0b907c927bdb86c8b1dedcd272bd55585c22ae046fb514
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:a8508e5b38b13d8da023a7a9cc735ca2f996a7da7e5a766476cc72223ccd510d
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:a20d1b6882d6460408bfaeb0baa085935dbd8fe516fcc603f7428e83186dc884
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:7e91075427a7ea844fb11d4b7040a4d9ee7ef36312082c7a45ef30e0f04fe7e9
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
-        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
-        digest: sha256:ca3ba6aeea9e70c74808cb45969a3a6ee5f7ba465a178206d1575bbf75864f6d
+        revision: 89ab0710637a61343e363ef122949c9cdab1a49d
+        digest: sha256:124042c39fa2dba0d501bbd55f05c735cc0614f732cbebd8d96dac8521ed5918
         purpose: foundation_host
     steps:
       - key: acquire_device_lock
@@ -367,7 +367,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 6.2.2
+    version: 6.2.3
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"properties": {"OutreachOrder": true}, "required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -453,7 +453,7 @@ activities:
     postconditions:
       - asserts: 暂停/未授权/额度不足阶段零发送；未发送如实标记，不造成功。
       - asserts: 实际领取原单与批准公司、目标及102/103来源一致，旁单零领取；发送不超过本轮与每日批准上限。
-      - asserts: 本轮保留 sender、baseline、draft、recipient、returned 五份原生证据，并与通用原子登记回执关联。分别核对发送账号、空草稿、批准正文、收件人稳定身份、回到同会话后的最终草稿和唯一发送键。保留真实发送前后原件及限制提示。结果未知不报成功且不重发；出现气泡不宣称对方已送达。
+      - asserts: 本轮保留 sender、baseline、draft、recipient、returned 五份原生证据，并按同一 Task/run、Activity 和实际执行身份与通用原子登记回执关联。分别核对发送账号、空草稿、批准正文、收件人稳定身份、回到同会话后的最终草稿和唯一发送键。保留真实发送前后原件及限制提示。结果未知不报成功且不重发；出现气泡不宣称对方已送达。
     execution:
       primary_kind: agent
       location: phone
@@ -488,7 +488,7 @@ activities:
           - NO_SCRIPT批准正文缺失
         alert:
           channel: bark
-          object: 熔断即 Bark（notify-bark.js，去重 24h）
+          object: 熔断即通过现有渠道上报 Bark，去重 24h
       fatal: []
     side_effects:
       - kind: external_visible
@@ -507,7 +507,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-send-dm
-        version: 1.6.5
+        version: 1.6.6
     steps:
       - key: pick_order
         name: 取单预写触达中
@@ -576,7 +576,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 3
-    version: 4.1.6
+    version: 4.1.7
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}, "Lead": {"type": "object"}}, "required": ["OutreachOrder", "Lead"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -641,7 +641,7 @@ activities:
       - 已有本run原订单永久预留及实际发送/受阻/未知原件；不重新执行发送准入或再发一次消息。
       - PG线索、Feishu原订单、发送账号、话术版本及原收件人关联可从真实持久来源核对。
     postconditions:
-      - asserts: 原Feishu订单与PG线索触达状态都写回并独立读取真实一致结果，含状态/send_status/reached_at及原单与话术版本关联；sender_id/script_id从真实原订单关联核验，不虚构PG列。未知保留prepared/发送待核实、不重新发送；未发送不得造成功或送达。
+      - asserts: 按 Skill 现场用授权原生客户端精确定位原 Feishu 订单和 PG 线索，参数化条件写回触达状态，保留本单动作原回执及审计记录，并独立读取真实一致结果，含状态/send_status/reached_at及原单与话术版本关联；sender_id/script_id从真实原订单关联核验，不虚构PG列。未知保留prepared/发送待核实、不重新发送；未发送不得造成功或送达。
     execution:
       primary_kind: agent
       location: phone
@@ -685,7 +685,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-write-back
-        version: 1.2.9
+        version: 1.2.10
     steps:
       - key: write_back_result
         name: 结果回写
@@ -719,7 +719,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 3.5.7
+    version: 3.5.8
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -753,11 +753,11 @@ activities:
         fields:
           - status
     preconditions:
-      - 用本轮任务身份和本轮进度 核对本轮身份与前序是否启动。核本轮登记调用的原始回执、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。
+      - 用本轮任务身份和本轮进度 核对本轮身份与前序是否启动。核本轮按 Skill 现场执行的原始动作回执与审计记录、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。
       - 用本轮任务身份和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。
     postconditions:
       - asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。
-      - asserts: 只释放本run确实持有且已安全终止的设备/业务资源，精确owner与回执一致；prepared/已发/unknown副作用及其必要保护保留，不释放他人。未prepared且明确本人可释放的claim用原接口释放并读回。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。
+      - asserts: 只释放本run确实持有且已安全终止的设备/业务资源，精确owner与回执一致；prepared/已发/unknown副作用及其必要保护保留，不释放他人。未prepared且明确本人可释放的claim按原授权和 owner 条件释放，保留实际回执并独立读回。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。
       - asserts: 本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。
     execution:
       primary_kind: agent
@@ -799,7 +799,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-104-cleanup
-        version: 0.7.14
+        version: 0.7.15
     steps:
       - key: close_app
         name: 关App

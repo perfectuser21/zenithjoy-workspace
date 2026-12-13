@@ -24,7 +24,7 @@
             ],
             "alert": {
               "channel": "bark",
-              "object": "harvest-cron.sh:121-125 离线升级分身 → Bark"
+              "object": "主 Agent 将设备离线事件升级至 Bark"
             }
           },
           "fatal": [
@@ -145,8 +145,8 @@
             "视频无新评论"
           ],
           "retryable": [
-            "评论区打不开重试 1 次（harvest-keyword.sh:115-125）",
-            "commenter-identity 重试 3 次（harvest-keyword.sh:197-214）"
+            "评论区打不开重试 1 次",
+            "commenter-identity 重试 3 次"
           ],
           "needs_human": {
             "cases": [
@@ -193,7 +193,7 @@
           ],
           "needs_human": {
             "cases": [
-              "本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；没有旧 finalize 脚本的单独自检回执不构成失败。"
+              "本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；仅凭汇总自检不能证明交件完整。"
             ],
             "alert": {
               "channel": "brain_alert",
@@ -232,7 +232,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "1a8ff2d0921ed5b00f25f349265701b0481eaa05"
+      "revision": "6c2e0bd2219aa0a30f64e4fae4d6782a6b2ca8d7"
     },
     "skill_runtime": {
       "activities": {
@@ -254,13 +254,13 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "d170a9b1a52420be67566f0b1bf18f9bfaae2fe4003c42b59c247be21195bd5a",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "45333bf51affe940d8f2807baa16d744171e29d82d4dc5454630357b71030c25",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "1db655783577369bf4741762e16bd45bdac9c39c0efe3ea8e2dba8041627075a",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "49403ea28ca3ad09b1b1bbfa0bc491004666fde803c98f2c78dbb9f47c6431f9",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "672b90058ef53a66c0db0989619bfd5c2dbb555469e0aee4e66a5eccda8b4583",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "705a83cbab7bcb9b20943f951589207fb42988dac4897d72fc80ab1bdfa69e7c",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "ca6775287323276ce43dc668ffdce2aedb1a66c0d6288ee3dbdef05f3124f71d"
+      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "3bd1fc1166dd12058589934c27f8222df3d78cfc47584270ad6460f04324b30b",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "95cfa56e5b410154592ddbf386e1a5a9d79c29beb8f9c35e0448ec77d6d4dedf",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "681cd844493c8f5120dcf7bbb6dc6f2291993800af8f309d08206742b8b8fa35",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "4535f989d144dba5071aebbfb3946e0f8ef798ec981f63573f764ad8d8da480a",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "8e6fcfab28e5fb1e7bb3b06dc338559504ba798d15f3c9d46ea2ca9b836697b3",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "5b7ffe411a419e5460ee9a46f6b598e634b5d98e670d6e9f956b5cebe12542a8",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "82afa58b357cb798375589b04ef2c35754b682f584ef3b8905b44b59e0800ee1"
     }
   }
 }
