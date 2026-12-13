@@ -242,3 +242,19 @@ test('102 认领需要逐行比较与独立读回，向 103 交付同一条评�
   assert.match(proof,/点击前的评论行.*头像坐标.*时间.*现场动作回执.*同一主页.*同一评论.*四份原件引用/);
   assert.match(proof,/同一 VID.*连续.*独立.*103/);
 });
+
+test('103 恢复已评分评论时保留原评分运行，配送仍绑定本次动作', () => {
+  const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_comment_scoring.yaml'), 'utf8'));
+  const mark = doc.implementation.data_policy.activities.mark_leads;
+  const {lead, outbox, finalize} = mark.by_store;
+  const score = {context: 'scoring_run_id'};
+  assert.deepEqual(lead.policy.prerequisite.match['judgment_config.run_id'], score);
+  assert.deepEqual(outbox.policy.prerequisite[0].match['judgment_config.run_id'], score);
+  assert.deepEqual(finalize.policy.update.expected_context['judgment_config.run_id'], score);
+  assert.deepEqual(outbox.metadata.context['payload.scoring_run'], ['scoring_run_id']);
+  assert.deepEqual(outbox.metadata.context['payload.run'], ['run_id']);
+  assert.equal(outbox.policy.fixed_fields.run_tag.context, 'run_id');
+  assert.equal(finalize.policy.update.prerequisite.match.run_tag.context, 'run_id');
+  assert.deepEqual(finalize.policy.update.prerequisite.match.state.one_of.map(item => item.value), ['confirmed', 'protected']);
+  assert.match(mark.scoring_run_id, /score_sha256/);
+});
