@@ -56,3 +56,15 @@ test('四条发布合同由主 Agent 读取 Workflow，全部 Activity 仅绑定
   }
  }
 });
+
+test('发布档案必须引用主线可达提交，避免压缩合并后引用丢失',async()=>{
+ const {parse}=await import('yaml');
+ const git=(...args)=>spawnSync('git',['--no-replace-objects',...args],{encoding:'utf8'});
+ const base=git('rev-parse','--verify','refs/remotes/origin/main^{commit}').status===0?'refs/remotes/origin/main':'HEAD';
+ for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
+  const source=parse(fs.readFileSync(new URL('../../../product-map/contracts/'+key+'.yaml',import.meta.url),'utf8'));
+  const {revision}=source.runtime.profile_ref;
+  assert.match(revision,/^[a-f0-9]{40}$/);
+  assert.equal(git('merge-base','--is-ancestor',revision,base).status,0,key+' 的档案引用在主线不可达 '+revision);
+ }
+});
