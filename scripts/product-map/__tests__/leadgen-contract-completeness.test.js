@@ -258,3 +258,14 @@ test('103 恢复已评分评论时保留原评分运行，配送仍绑定本次�
   assert.deepEqual(finalize.policy.update.prerequisite.match.state.one_of.map(item => item.value), ['confirmed', 'protected']);
   assert.match(mark.scoring_run_id, /score_sha256/);
 });
+
+test('103 既有采样单无需恢复参数，恢复单只引用原任务和授权决定', () => {
+  const schema = JSON.parse(readFileSync(resolve(root, 'services/phone-adb-controller/leadgen-foundation/schemas/103.json')));
+  const scope = schema.properties.business.properties.scope;
+  for (const name of ['prior_scoring_task_id', 'delivery_decision_id']) {
+    assert.equal(scope.required.includes(name), false);
+    assert.equal(scope.properties[name].pattern, scope.properties.comment_ids.items.pattern);
+    assert.equal(scope.properties[name].type, 'string');
+  }
+  assert.equal(scope.additionalProperties, false);
+});
