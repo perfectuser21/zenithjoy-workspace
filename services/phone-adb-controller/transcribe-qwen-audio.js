@@ -14,6 +14,7 @@
 // 本次把这份已验证的正确实现搬进本仓库(此前它只活在M4本地,从没进过版本控制)。
 "use strict";
 const fs = require("fs");
+const path = require("path");
 
 const ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation";
 const MODEL = "qwen-audio-3.0-asr-flash";
@@ -24,18 +25,31 @@ function resolveApiKey(env = process.env) {
     try { return fs.readFileSync(env.DASHSCOPE_API_KEY_FILE, "utf8").trim(); } catch { return ""; }
   }
   if (!env.HOME) return "";
-  let fd;
+  let fd, dirFd;
   try {
-    fd = fs.openSync(`${env.HOME}/.credentials/dashscope.env`, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    const info = fs.fstatSync(fd);
-    if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 || (info.mode & 0o777) !== 0o600 || info.size > 16384) return "";
-    const data = fs.readFileSync(fd, "utf8");
+    const home = path.resolve(env.HOME), directory = path.join(home, ".credentials"), file = path.join(directory, "dashscope.env");
+    const homeStat = fs.lstatSync(home), dirStat = fs.lstatSync(directory);
+    if (home !== env.HOME || homeStat.isSymbolicLink() || !homeStat.isDirectory() || homeStat.uid !== process.getuid() || (homeStat.mode & 0o022) || fs.realpathSync(home) !== home || dirStat.isSymbolicLink() || !dirStat.isDirectory() || dirStat.uid !== process.getuid() || (dirStat.mode & 0o077)) return "";
+    dirFd = fs.openSync(directory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+    const openedDir = fs.fstatSync(dirFd);
+    if (openedDir.dev !== dirStat.dev || openedDir.ino !== dirStat.ino) return "";
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const info = fs.fstatSync(fd, { bigint: true });
+    if (!info.isFile() || info.uid !== BigInt(process.getuid()) || info.nlink !== 1n || (info.mode & 0o777n) !== 0o600n || info.size > 16384n) return "";
+    const buffer = Buffer.alloc(16385);
+    let length = 0, count;
+    while (length < buffer.length && (count = fs.readSync(fd, buffer, length, buffer.length - length, null)) > 0) length += count;
+    const after = fs.fstatSync(fd, { bigint: true }), named = fs.lstatSync(file, { bigint: true }), dirAfter = fs.lstatSync(directory), homeAfter = fs.lstatSync(home);
+    const stable = (a, b) => ["dev", "ino", "uid", "nlink", "mode", "size", "mtimeNs", "ctimeNs"].every(k => a[k] === b[k]);
+    if (length > 16384 || BigInt(length) !== info.size || !stable(info, after) || !stable(after, named) || dirAfter.isSymbolicLink() || dirAfter.dev !== openedDir.dev || dirAfter.ino !== openedDir.ino || dirAfter.uid !== dirStat.uid || (dirAfter.mode & 0o077) || homeAfter.isSymbolicLink() || homeAfter.dev !== homeStat.dev || homeAfter.ino !== homeStat.ino || homeAfter.uid !== homeStat.uid || (homeAfter.mode & 0o022)) return "";
+    const data = buffer.subarray(0, length).toString("utf8");
     const entries = [...data.matchAll(/^\s*(?:export\s+)?DASHSCOPE_API_KEY\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#\r\n]+))\s*$/gm)];
     return entries.length === 1 ? (entries[0][1] ?? entries[0][2] ?? entries[0][3]) : "";
   } catch {
     return "";
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
+    if (dirFd !== undefined) fs.closeSync(dirFd);
   }
 }
 
