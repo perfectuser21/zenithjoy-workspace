@@ -66,6 +66,14 @@
               "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
               "description": "本次配送决定的引用。须从 Brain 独立核对主理人批准的原文、公司、评论、目标、次数和有效状态。编号本身不构成授权。"
             }
+          },
+          "dependencies": {
+            "prior_scoring_task_id": [
+              "delivery_decision_id"
+            ],
+            "delivery_decision_id": [
+              "prior_scoring_task_id"
+            ]
           }
         }
       }
