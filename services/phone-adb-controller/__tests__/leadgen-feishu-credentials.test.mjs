@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,writeFileSync,readFileSync,existsSync,chmodSync,rmSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,chmodSync,rmSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -69,5 +69,18 @@ test('真实视频查重入口使用批准缓存，缺失账号时不请求飞�
   r=spawnSync(process.execPath,args,{encoding:'utf8',env:f.env,timeout:10000});
   assert.notEqual(r.status,0);assert.equal(r.stdout,'');assert.match(r.stderr,/凭据/);
   assert.equal(readFileSync(f.marker,'utf8'),'','账号缺失不得请求飞书');
+ }finally{rmSync(f.dir,{recursive:true,force:true});}
+});
+
+test('未覆盖路径时，真实查重入口读取当前 HOME 的批准缓存',()=>{
+ const f=fixture();
+ try{
+  const dir=join(f.dir,'.credentials');mkdirSync(dir);
+  writeFileSync(join(dir,'leadgen-feishu-accounts.json'),JSON.stringify(fakeAccounts),{mode:0o600});
+  const env={...f.env};delete env.LEADGEN_FEISHU_CREDENTIALS;
+  const args=['--require',f.preload,new URL('../fetch-seen-videos.js',import.meta.url).pathname,'jinuo'];
+  const r=spawnSync(process.execPath,args,{encoding:'utf8',env,timeout:10000});
+  assert.equal(r.status,0,r.stderr);assert.equal(r.stdout.trim(),'video-123');
+  assert.equal(readFileSync(f.marker,'utf8'),'request\nrequest\n');
  }finally{rmSync(f.dir,{recursive:true,force:true});}
 });
