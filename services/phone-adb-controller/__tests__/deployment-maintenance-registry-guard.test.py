@@ -170,6 +170,14 @@ with guard.open('a') as handle:
         with guard.open('a') as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
+    def test_guard_token_cannot_authorize_another_registry(self):
+        other = self.case.home / 'other-registry.tsv'
+        other.write_text(self.case.registry.read_text())
+        with self.case.module.registry_guard(self.case.registry) as token:
+            with self.assertRaisesRegex(ValueError, 'scope mismatch'):
+                token.check(other)
+        self.assertFalse(list(self.case.locks.glob('*.lock')))
+
     def test_mismatched_account_pointer_preserves_owners(self):
         config = self.case.registry.parent
         generation = config / '.phone-registry-generations' / ('a' * 64)
