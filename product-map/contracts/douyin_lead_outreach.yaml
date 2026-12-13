@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"3f372c0207ac30c42d1e70645f6133d871c2660c","digest":"sha256:8f18bc0be35310c55a4b081f725f56ba821f0e480d891946b32a73f59342f4b2"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["record_id","comment_id","lead_id","target_douyin_id","profile_url","source_102_run","source_103_run"],"properties":{"record_id":{"type":"string","minLength":1},"comment_id":{"type":"string","minLength":1},"lead_id":{"type":"string","minLength":1},"target_douyin_id":{"type":"string","minLength":1},"profile_url":{"type":"string","minLength":1},"source_102_run":{"type":"string","minLength":1},"source_103_run":{"type":"string","minLength":1}}},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"8a111480f4e6f2f0caf171c89d67a569037e76e0","digest":"sha256:8f18bc0be35310c55a4b081f725f56ba821f0e480d891946b32a73f59342f4b2"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["record_id","comment_id","lead_id","target_douyin_id","profile_url","source_102_run","source_103_run"],"properties":{"record_id":{"type":"string","minLength":1},"comment_id":{"type":"string","minLength":1},"lead_id":{"type":"string","minLength":1},"target_douyin_id":{"type":"string","minLength":1},"profile_url":{"type":"string","minLength":1},"source_102_run":{"type":"string","minLength":1},"source_103_run":{"type":"string","minLength":1}}},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
 implementation:
@@ -178,43 +178,43 @@ activities:
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
-        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
         digest: sha256:8f18bc0be35310c55a4b081f725f56ba821f0e480d891946b32a73f59342f4b2
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md
-        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
         digest: sha256:0b723968166ff8824f4b58a1bb3cf2e3fe7386cd7f6b4f3cea53c52dc5d099ff
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json
-        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
         digest: sha256:5d32332c12acadf76e165fc35b74ef88e09eb3c76bd250b870d5143129d5b5cb
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
-        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
         digest: sha256:31ff3a682427e46b66886204adf831348e4aff2241b4d7eaa220de7ca3eecfc9
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
-        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
         digest: sha256:af07db666e99cce1da0b907c927bdb86c8b1dedcd272bd55585c22ae046fb514
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
-        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
         digest: sha256:a20d1b6882d6460408bfaeb0baa085935dbd8fe516fcc603f7428e83186dc884
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
-        revision: 3f372c0207ac30c42d1e70645f6133d871c2660c
+        revision: 8a111480f4e6f2f0caf171c89d67a569037e76e0
         digest: sha256:ca3ba6aeea9e70c74808cb45969a3a6ee5f7ba465a178206d1575bbf75864f6d
         purpose: foundation_host
     steps:
