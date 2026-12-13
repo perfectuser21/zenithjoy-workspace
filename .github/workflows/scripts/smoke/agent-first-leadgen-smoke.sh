@@ -7,6 +7,8 @@ node scripts/ci/implementation-skill-source.mjs --install-regression-skills "$TA
 node --test --test-concurrency=1 \
   services/phone-adb-controller/__tests__/runtime-definition.test.mjs \
   services/phone-adb-controller/__tests__/runtime-receipts.test.mjs \
+  services/phone-adb-controller/__tests__/pure-skill-workflow.test.mjs \
+  services/phone-adb-controller/__tests__/agent-media-boundary.test.mjs \
   services/phone-adb-controller/__tests__/agent-first-input.test.mjs \
   services/phone-adb-controller/__tests__/agent-first-runtime.test.mjs \
   services/phone-adb-controller/__tests__/agent-first-executor.test.mjs \
