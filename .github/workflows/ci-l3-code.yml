@@ -210,9 +210,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # 两片主集合实测494秒，加准备79秒及Durable core36秒已超10分钟。
-    # 三片覆盖完整同一文件集合，不筛用例、不延长job或生产deadline。
-    timeout-minutes: 10
+    # 三片保留全部用例。第一片还需执行无设备验证和发布恢复回归。
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
