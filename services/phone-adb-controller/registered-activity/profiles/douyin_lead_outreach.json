@@ -133,7 +133,7 @@
         "key": "cleanup",
         "order": 4,
         "budget": {
-          "max_duration_s": 600,
+          "max_duration_s": 480,
           "heartbeat_s": 30
         },
         "failure": {
