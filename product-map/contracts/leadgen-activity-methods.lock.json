@@ -102,32 +102,48 @@
     "douyin_comment_scoring.scoring": {
       "activity_version": "2.10.9",
       "contract_digest": "560c0a62d2e987c917f950388752d4195fb9f7bf994f1e6454186e39db8517bb",
-      "method_version": "0.19.21",
+      "method_version": "0.19.22",
       "skill": {
         "name": "douyin-leadgen-activity-103-scoring",
-        "version": "0.19.21",
+        "version": "0.19.22",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md",
-        "sha256": "56cdaa858259ac3b0b305d374b3466fc36a767f33d755a137192cc6f82612028",
+        "sha256": "3a15d82c8a14a8db9e792e7a8cc5c0050440ff1877c3d959e4f4d5fbfc090334",
         "support_files": [],
-        "content_digest": "a08af24ffc07fae0fa67acae13fcd1a43d85a7de9f94b1470df77ae5f32e2b3d"
+        "content_digest": "14e4f14b4cd285e7422ab550236447ba2c91a2d3f241c5b6fce0e069bc6434bb"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "interactive-dev-skill",
+        "reason": "仅传递核验所需的结果标识、证据摘要和原件引用。保留完整数据库审计、评分语义与客户外发授权边界。",
+        "previous_skill_digest": "a08af24ffc07fae0fa67acae13fcd1a43d85a7de9f94b1470df77ae5f32e2b3d",
+        "current_skill_digest": "14e4f14b4cd285e7422ab550236447ba2c91a2d3f241c5b6fce0e069bc6434bb",
+        "contract_digest": "560c0a62d2e987c917f950388752d4195fb9f7bf994f1e6454186e39db8517bb"
+      }
     },
     "douyin_comment_scoring.mark_leads": {
       "activity_version": "3.10.9",
       "contract_digest": "2166040fd68f2b832549764758cafd532613ff209b9fb292d24608bad98c9378",
-      "method_version": "0.19.19",
+      "method_version": "0.19.20",
       "skill": {
         "name": "douyin-leadgen-activity-103-mark-leads",
-        "version": "0.19.19",
+        "version": "0.19.20",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md",
-        "sha256": "1e70d69ccea3f4b846b4b0900ea5c9d91285d8dfa43e8b5dbf80b2008cbeb373",
+        "sha256": "4a6812d9955d884b4310ec9e91112c51d79822274fd5fb7f73b194e88c78cf06",
         "support_files": [],
-        "content_digest": "36c3ece8523a19cd6fba142378f502029ac296d8b79d4e071521f1b9aeb0b67e"
+        "content_digest": "b2d4842121a5ea37ab0a20f8ce31016ff422a6430ee8239208bff1a2403e2fc4"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "interactive-dev-skill",
+        "reason": "仅传递核验所需的结果标识、证据摘要和原件引用。保留完整数据库审计、评分语义与客户外发授权边界。",
+        "previous_skill_digest": "36c3ece8523a19cd6fba142378f502029ac296d8b79d4e071521f1b9aeb0b67e",
+        "current_skill_digest": "b2d4842121a5ea37ab0a20f8ce31016ff422a6430ee8239208bff1a2403e2fc4",
+        "contract_digest": "2166040fd68f2b832549764758cafd532613ff209b9fb292d24608bad98c9378"
+      }
     },
     "douyin_lead_outreach.preflight": {
       "activity_version": "5.3.9",
@@ -300,40 +316,40 @@
     "douyin_comment_scoring": {
       "workflow_skill": {
         "name": "douyin-leadgen-103",
-        "version": "0.22.28",
+        "version": "0.22.29",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md",
-        "sha256": "af41a7cd858f13516aae3bac73ee2523441fa227a942edf06e256618f5b493df",
+        "sha256": "4dc7afdd9b476fe2b9de59f6288fc2f0169f64d991b25b769d25bda3e4764db9",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json",
-            "sha256": "8a2f0cf4995488ac964dee94e89d4aa4eb7f37d3cff6656db37a02f237137dfd"
+            "sha256": "776a7f162a2dfac4cedd099db98dea119fbae0f37b646f010a53f0f2a03a217f"
           }
         ],
-        "content_digest": "f4b38735e97292e61466f90452efabd21bd9e00dcd1deb592cd9b9ee61d52521"
+        "content_digest": "47d4b5878fefba82cb23122f98a75d13bb2f837b09c04f2234867b593d534a7e"
       },
       "commander_skill": {
         "name": "wf-douyin_comment_scoring",
-        "version": "0.20.23",
+        "version": "0.20.24",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_comment_scoring/SKILL.md",
-        "sha256": "f5b05ea4857ac71c0c30d527c2abae063ef9e1e37473258903fd4dda4d6ec1f9",
+        "sha256": "9d029959a924717992a54a2e29a7c4d0f5d4207ceb5e4ede89d444f0963f3698",
         "support_files": [],
-        "content_digest": "8940e783629cbf236a30159f81bfdcdb24c8186cce83a37953b46df79d5095ce"
+        "content_digest": "c2a480b9cf39c82be55dca8280b3953e3eb904e1af2d4e00d08a0f5ed304c571"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json",
-        "sha256": "8a2f0cf4995488ac964dee94e89d4aa4eb7f37d3cff6656db37a02f237137dfd"
+        "sha256": "776a7f162a2dfac4cedd099db98dea119fbae0f37b646f010a53f0f2a03a217f"
       },
       "activities": [
         {
           "activity_ref": "douyin_comment_scoring.scoring",
           "skill_name": "douyin-leadgen-activity-103-scoring",
-          "skill_version": "0.19.21",
+          "skill_version": "0.19.22",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md"
         },
         {
           "activity_ref": "douyin_comment_scoring.mark_leads",
           "skill_name": "douyin-leadgen-activity-103-mark-leads",
-          "skill_version": "0.19.19",
+          "skill_version": "0.19.20",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md"
         }
       ]
