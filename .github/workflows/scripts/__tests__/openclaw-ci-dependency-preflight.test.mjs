@@ -9,7 +9,7 @@ const workflow=YAML.parse(readFileSync(new URL('../../ci-l3-code.yml',import.met
 const ids=['openclaw-os-packages','openclaw-pillow'];
 function setup(w=workflow){return ids.map(id=>w.jobs['openclaw-scripts-test'].steps.find(s=>s.id===id));}
 function validate(w){
- assert.equal(w.jobs['openclaw-scripts-test']['timeout-minutes'],20);
+ assert.equal(w.jobs['openclaw-scripts-test']['timeout-minutes'],10);
  for(const [i,s] of setup(w).entries()){
   assert.ok(s,`missing separately visible dependency phase ${ids[i]}`);
   assert.equal(s['timeout-minutes'],i===0?6:2);assert.equal(s['continue-on-error'],undefined);assert.equal(s.if,undefined);
@@ -18,7 +18,7 @@ function validate(w){
  assert.match(setup(w)[0].run,/for pair in zsh:zsh xmllint:libxml2-utils ffmpeg:ffmpeg/);assert.match(setup(w)[0].run,/prepare-openclaw-os-packages\.sh --runner-sources .*"\$\{missing\[@\]\}"/);
  assert.match(setup(w)[1].run,/pip install.*Pillow/);
 }
-test('依赖准备保留有界系统包与Pillow阶段，整组上限20分钟且保留全量检查',()=>validate(workflow));
+test('依赖准备保留有界系统包与Pillow阶段，10分钟和全量门禁保持',()=>validate(workflow));
 function invoke(t,failed='',present=[],broken='',expired=false){
  validate(workflow);const top=mkdtempSync(join(tmpdir(),'ci-dependency-preflight-'));t.after(()=>rmSync(top,{recursive:true,force:true}));
  const trace=join(top,'trace');
@@ -92,7 +92,7 @@ test('install请求超时20秒/失败文件仅重试1次，外层限定300秒',t
 test('PATH可找到但真实工具不可执行时硬失败，不发OS完成或进Pillow',t=>{const r=invoke(t,'',['zsh','xmllint','ffmpeg'],'ffmpeg');assert.equal(r.status,44,r.output);assert.doesNotMatch(r.output,/PREFLIGHT_DONE os-packages|PREFLIGHT_START pillow/);assert.doesNotMatch(r.trace,/pip install/);});
 test('安装失败前也保留三工具实际已有路径/缺失证据',t=>{const r=invoke(t,'os-packages',['ffmpeg']);assert.equal(r.status,43,r.output);assert.match(r.output,/PREFLIGHT_TOOL ffmpeg existing_path=\S+/);assert.match(r.output,/PREFLIGHT_TOOL zsh existing_path=missing/);assert.match(r.output,/PREFLIGHT_TOOL xmllint existing_path=missing/);assert.doesNotMatch(r.output,/PREFLIGHT_DONE os-packages/);});
 
-test('仅OS安装采用300秒外层与6分钟step，其余阶段预算保持',()=>{const steps=setup();assert.equal(steps[0]['timeout-minutes'],6);assert.match(steps[0].run,/timeout 300s /);assert.equal(workflow.jobs['openclaw-scripts-test']['timeout-minutes'],20);assert.equal(steps[1]['timeout-minutes'],2);});
+test('仅OS安装采用300秒外层与6分钟step，其余阶段预算保持',()=>{const steps=setup();assert.equal(steps[0]['timeout-minutes'],6);assert.match(steps[0].run,/timeout 300s /);assert.equal(workflow.jobs['openclaw-scripts-test']['timeout-minutes'],10);assert.equal(steps[1]['timeout-minutes'],2);});
 test('实际bash中OS外层300秒耗尽仍硬失败且不执行Pillow/测试',t=>{const r=invoke(t,'',[], '',true);assert.equal(r.status,124,r.output);assert.doesNotMatch(r.output,/PREFLIGHT_DONE os-packages|PREFLIGHT_START pillow/);assert.doesNotMatch(r.trace,/pip install/);assert.match(r.trace,/timeout 300s bash .*prepare-openclaw-os-packages/);});
 
 test('缺工具时校验两个签名源并从已验对照源安装，已有工具时不调用APT',t=>{
