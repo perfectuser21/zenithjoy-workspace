@@ -83,8 +83,8 @@ on_status:
   needs_review: pause
 always_run: [ cleanup ]
 recovery:
-  total_timeout_sec: 3000
-  cleanup_timeout_sec: 300
+  total_timeout_sec: 2880
+  cleanup_timeout_sec: 480
 trigger_inputs:
   - Keyword
   - Account

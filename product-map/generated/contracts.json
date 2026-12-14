@@ -41,7 +41,7 @@
       }
     },
     "douyin_video_discovery": {
-      "sha256": "b49e4cb19b2da56b6810fa761ffb02f62ea65a04ab94a24f4b34dcc8e9554d4c",
+      "sha256": "3f1ccb0ea7d70200279a24e115b02cf5474eb6fdc61dc7e9317fc2f151d468c8",
       "activities": {
         "preflight": "d33495673acd46348622fdd1320f44be8c1167b1c52ea102847827bd1fc159ee",
         "collect_videos": "80171ac535351997082cb55880e0caf2d9c5ddead89e645c55114e42fd36935b",
@@ -49,7 +49,7 @@
       }
     },
     "douyin_video_processing": {
-      "sha256": "e92d90ab148a30156d3991d980fb217bf37a67cc1b1cf2754ed317bc42be7bae",
+      "sha256": "47273a3ba7e30b7c533a3e12984054f2d0d3db317210276f9c368ebec32c43e5",
       "activities": {
         "preflight": "d33495673acd46348622fdd1320f44be8c1167b1c52ea102847827bd1fc159ee",
         "dedup": "92c073159d45226edd9cfb7d4eb801ea5b2da38166307ad4ef204ffb4cbc3922",

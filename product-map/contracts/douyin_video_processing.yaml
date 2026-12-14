@@ -282,8 +282,8 @@ on_status:
   needs_review: pause
 always_run: [ cleanup ]
 recovery:
-  total_timeout_sec: 10020
-  cleanup_timeout_sec: 120
+  total_timeout_sec: 2880
+  cleanup_timeout_sec: 480
 trigger_inputs:
   - Video
   - Account
