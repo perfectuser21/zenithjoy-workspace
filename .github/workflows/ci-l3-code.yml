@@ -210,7 +210,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # 三片保留全部用例。第一片还需执行无设备验证和发布恢复回归。
+    # 第一片两次跑满 10 分钟，仍需完成无设备验证和发布恢复回归。保留三片及全部用例。
     timeout-minutes: 20
     strategy:
       fail-fast: false
