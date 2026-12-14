@@ -57,17 +57,25 @@
     "douyin_video_processing.qualification": {
       "activity_version": "3.6.14",
       "contract_digest": "20080824d36d1c4e54589718fe1a4cd2c6e32848feb657f59f311f8ea56b83d4",
-      "method_version": "0.9.36",
+      "method_version": "0.9.37",
       "skill": {
         "name": "douyin-leadgen-activity-102-qualification",
-        "version": "0.9.36",
+        "version": "0.9.37",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md",
-        "sha256": "853982d3414a2f3fcb5d3a13573b661c3cb9130ef25e359ed7335eef6d67c596",
+        "sha256": "5b0de8a23624b6023abecf8c6b9fbc0e2e91842c4ffd11a69fd50fbebe953300",
         "support_files": [],
-        "content_digest": "9d3561aeba68260faa56fc8596931f298b421e6ba00b3ecceb3d3ad67faebd95"
+        "content_digest": "cb75a59846ac4e23f8e1c4d5f70176304d286ccd073d86d80171b57f775dcde1"
       },
       "code_bindings": [],
-      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "method_compatibility": {
+        "kind": "contract_preserving",
+        "reviewed_by": "interactive-dev-skill",
+        "reason": "复用现有录音能力并核实单轮首尾，只调整现场判断和转写前复核，保留实际 1.5 倍纯音频、百炼、原件和额度约束。",
+        "previous_skill_digest": "9d3561aeba68260faa56fc8596931f298b421e6ba00b3ecceb3d3ad67faebd95",
+        "current_skill_digest": "cb75a59846ac4e23f8e1c4d5f70176304d286ccd073d86d80171b57f775dcde1",
+        "contract_digest": "20080824d36d1c4e54589718fe1a4cd2c6e32848feb657f59f311f8ea56b83d4"
+      }
     },
     "douyin_video_processing.collection": {
       "activity_version": "2.8.16",
@@ -257,28 +265,28 @@
     "douyin_video_processing": {
       "workflow_skill": {
         "name": "douyin-leadgen-102",
-        "version": "0.13.91",
+        "version": "0.13.92",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md",
-        "sha256": "3c93fd720b9fbc661e6432d30078ef44c5673d92ba356ccc81160e6bbcd67916",
+        "sha256": "2112cf1dbcbdd5ecd36315d1fd8f4c7ec51cb73418f9d427e60450d348688b6d",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
-            "sha256": "6b4c0f94bf316532506cb1c3147810776eed8a63185275ae23da699201c2f97a"
+            "sha256": "d9dbda304f6acbe18d15414536eeb4fb42e757a4fceb2c6d71ac4709c6b06235"
           }
         ],
-        "content_digest": "381740df3441ead7a241d215bb3a237dc1c9c4c9717eaf46e3dbe10a7705479f"
+        "content_digest": "626377b2669dafd20080ea6544ec48c2973dae865f9eb83890c345ef36804309"
       },
       "commander_skill": {
         "name": "wf-douyin_video_processing",
-        "version": "0.12.77",
+        "version": "0.12.78",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_video_processing/SKILL.md",
-        "sha256": "bbf5e76e6ec0ad0c116b5bb08ee3a201108ebde28834859c8f54e84d090f5544",
+        "sha256": "bc596225601adaba30ff3dab29c5daacbbf53511e08666fd5a61578c80e9d4fa",
         "support_files": [],
-        "content_digest": "2b874c11bdbf42c139329657d5c33b6767d776fdf16523df9ed7158719388e34"
+        "content_digest": "07ac6f8d455bb7d478ceba7ca399e9633588e3c378d2420c6c58d716ad7db62e"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
-        "sha256": "6b4c0f94bf316532506cb1c3147810776eed8a63185275ae23da699201c2f97a"
+        "sha256": "d9dbda304f6acbe18d15414536eeb4fb42e757a4fceb2c6d71ac4709c6b06235"
       },
       "activities": [
         {
@@ -296,7 +304,7 @@
         {
           "activity_ref": "douyin_video_processing.qualification",
           "skill_name": "douyin-leadgen-activity-102-qualification",
-          "skill_version": "0.9.36",
+          "skill_version": "0.9.37",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md"
         },
         {
