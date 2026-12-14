@@ -8,7 +8,7 @@
         "key": "preflight",
         "order": 1,
         "budget": {
-          "max_duration_s": 300,
+          "max_duration_s": 2400,
           "heartbeat_s": 60
         },
         "failure": {
@@ -50,7 +50,7 @@
         "key": "send_dm",
         "order": 2,
         "budget": {
-          "max_duration_s": 1500,
+          "max_duration_s": 2400,
           "heartbeat_s": 60
         },
         "failure": {
@@ -95,7 +95,7 @@
         "key": "write_back",
         "order": 3,
         "budget": {
-          "max_duration_s": 1500,
+          "max_duration_s": 2400,
           "heartbeat_s": 60
         },
         "failure": {
@@ -133,7 +133,7 @@
         "key": "cleanup",
         "order": 4,
         "budget": {
-          "max_duration_s": 120,
+          "max_duration_s": 600,
           "heartbeat_s": 30
         },
         "failure": {
@@ -184,7 +184,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "51ba960305037474e3858cb052d4771dac7688ed"
+      "revision": "01104d729a8189b3bc7add50a8933e93090073f1"
     },
     "skill_runtime": {
       "activities": {
@@ -203,12 +203,12 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md": "cc4a47540719f015c46357d0d355ef0e050914e417f7981b75ebda9d8b117e02",
-      "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json": "52f8d6a4eccba1c07964d785806996a19228dde9eca8b8d821099a5f2267650e",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "48308e22267bbf135782a6fc0b9cf0fef891157688618889a66905ff29addb16",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "649f2797e50c87f07fe0f236dcdaf00dc125f139b354611b2d04a3294b81a352",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "c07b01ba15e3824beda6ad18245ede9343cdbd930a67a2091554a29bfd7a02a4",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md": "2cd078b9712768660b5df5da00977fe0927955b4366dca3079a32bb76ad378a4"
+      "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md": "dca75ef1edbfc56626fd6b7e2f160001838ce339c7441b91b40014cd6c57be4f",
+      "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json": "6e6e7e4a6aaa11f9a7fb5b25fecfd2e847547e1ce89643c58a0c747e65c48697",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "ce5766bbe7536499dc597d453912fabda9dd1128747382b41731adcb38c36b5c",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "48ec4cc8493266bb2240f84b86dc21f0027a080892032e44cc327ad05a715fcd",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "60ccd28f9677faeb1b9cee02b1241d69767d0d4b0b03796c839458898bad4644",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md": "effdd4aa4ea9c4ac6164388b45f865e963a4bf1c231634f3ff300e20951a7175"
     }
   }
 }
