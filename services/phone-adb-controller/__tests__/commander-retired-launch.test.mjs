@@ -80,3 +80,27 @@ for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) 
     }
   }
 }
+
+for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) {
+  for (const scenario of [
+    {name:'合同文件缺失', prepare(f) { f.env.WF_CONTRACTS_JSON = join(f.home, 'missing-contracts.json'); }},
+    {name:'合同 JSON 损坏', prepare(f) { writeFileSync(f.env.WF_CONTRACTS_JSON, '{"contracts":'); }},
+    {name:'合同根结构无效', prepare(f) { writeFileSync(f.env.WF_CONTRACTS_JSON, JSON.stringify([])); }},
+    {name:'合同条目结构无效', prepare(f) { writeFileSync(f.env.WF_CONTRACTS_JSON, JSON.stringify({contracts:{[capability]:null}})); }},
+    {name:'合同执行类型无效', prepare(f) { writeFileSync(f.env.WF_CONTRACTS_JSON, JSON.stringify({contracts:{[capability]:{execution_profile:'unknown'}}})); }},
+  ]) {
+    test(`已退役 ${capability} 的${scenario.name}时不得回退旧入口`, () => {
+      const f = fixture();
+      scenario.prepare(f);
+      const args = [join(f.runtime, 'wf-launch.sh'), capability, 'xian-m4', 'legacy', 'SERIAL1', 'fixture',
+        '--sources', 'fixture-a,fixture-b', '--allow-missing'];
+      const result = spawnSync('/bin/bash', args, {env:f.env, encoding:'utf8', timeout:10000});
+      assert.notEqual(result.status, null, result.error?.message || '启动器超时');
+      assert.notEqual(result.status, 0, `损坏合同回退到旧入口：${result.stdout}`);
+      assert.match(result.stderr, /退役|retired/i);
+      assert.equal(read(join(f.home, 'external-actions.log')), '', '合同不可用时不得执行 SSH、OpenClaw 或 Brain 外部动作');
+      assert.equal(existsSync(join(f.home, 'wf-sources')), false, '合同不可用时不得写入来源文件');
+      assert.doesNotMatch(result.stdout, /WF_LAUNCHED/);
+    });
+  }
+}
