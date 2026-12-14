@@ -42,6 +42,20 @@ for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) 
     assert.match(result.stdout, /profile=codex_agent/);
     assert.doesNotMatch(read(join(f.home, 'external-actions.log')), /openclaw|curl/);
   });
+  test(`同名 ${capability} 固定为 codex_agent 时可实际启动隔离原生外壳`, () => {
+    const f = fixture({contracts:{[capability]:{execution_profile:'codex_agent'}}});
+    const runner = join(f.runtime, 'fake-native-runner');
+    writeFileSync(runner, '#!/bin/sh\nprintf "WF_RUN_STARTED\\n"\nprintf "native-started\\n" > "$HOME/native-started"\n');
+    chmodSync(runner, 0o755);
+    const args = [join(f.runtime, 'wf-launch.sh'), capability, 'xian-m4', 'legacy', 'SERIAL1', 'fixture',
+      '--run-id', 'fixture-run', '--task-id', '11111111-1111-4111-8111-111111111111',
+      '--parent-session', 'agent:work-commander:fixture'];
+    const result = spawnSync('/bin/bash', args, {env:{...f.env, WF_AGENT_RUNNER:runner, WF_START_WAIT:'1'}, encoding:'utf8', timeout:10000});
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /profile=codex_agent/);
+    assert.equal(read(join(f.home, 'native-started')), 'native-started\n');
+    assert.doesNotMatch(read(join(f.home, 'external-actions.log')), /openclaw|curl/);
+  });
 }
 
 for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) {
