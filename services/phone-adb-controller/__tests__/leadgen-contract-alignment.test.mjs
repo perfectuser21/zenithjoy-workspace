@@ -111,7 +111,7 @@ test('102 dedup verifies the CAS receipt with independent row readback within it
   assert.match(criterion.asserts, /零行.*不能当成新认领.*多行须回滚/);
   assert.match(criterion.asserts, /终态更新原件.*恰好一行.*同一 VID.*再次独立 SELECT.*独立 PG 快照/);
   assert.match(criterion.asserts, /updated_at.*15 分钟.*snapshot_at/);
-  assert.equal(dedup.budget.max_duration_s,780);
+  assert.equal(dedup.budget.max_duration_s * 1000,flow.runtime.timeout_ms);
   assert.equal(flow.runtime.timeout_ms,2400000);
 });
 test('scoring deduplicates exact comment IDs rather than merging people into Leads',()=>{
