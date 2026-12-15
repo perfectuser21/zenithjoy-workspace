@@ -257,3 +257,20 @@ test('T7: assertBootstrapParity — 正常 doc 通过；注入 customer_app 抛 
     '须抛出 "duplicates Product Map fact"'
   );
 });
+
+test('Workspace 两个启动文件从同一固定 P-Stack 入口开发并保留业务验收', () => {
+  const read = path => readFileSync(resolve(__dirname, '../../..', path), 'utf8');
+  const agents = read('AGENTS.md');
+  const claude = read('.claude/CLAUDE.md');
+  for (const entry of [claude, agents]) {
+    assert.doesNotMatch(entry, /harness-planner|\/dev\s*路径\s*[ABC]|git (?:checkout -b|switch -c|push origin) (?:feature|hotfix)\//i);
+    assert.match(entry, /P-Stack/);
+    assert.match(entry, /\/dev\b/);
+    assert.match(entry, /npm run product-map:check/);
+  }
+  assert.match(claude, /\(\.\.\/AGENTS\.md(?:#[^)]*)?\)/);
+  assert.match(claude, /真机 bug 修复 PR 必须回流 smoke/);
+  for (const rule of ['ensure-coding-skills-source.sh', '.claude/skills/dev/SKILL.md', 'Poteto Mode', 'PLAY', 'poteto/independent-e2e-v1']) {
+    assert.ok(agents.includes(rule), rule);
+  }
+});
