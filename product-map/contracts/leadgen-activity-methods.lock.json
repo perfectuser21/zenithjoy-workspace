@@ -73,23 +73,23 @@
     "douyin_video_processing.qualification": {
       "activity_version": "3.6.14",
       "contract_digest": "20080824d36d1c4e54589718fe1a4cd2c6e32848feb657f59f311f8ea56b83d4",
-      "method_version": "0.9.38",
+      "method_version": "0.9.39",
       "skill": {
         "name": "douyin-leadgen-activity-102-qualification",
-        "version": "0.9.38",
+        "version": "0.9.39",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md",
-        "sha256": "67f9f8a83303149b7fc3515ebf7e3f054ba3546430d37966c79d7fa9e59f2423",
+        "sha256": "c04eaf583318328671fdd53a695c71d17d30622bab98478e8e5468e76a2f80c8",
         "support_files": [],
-        "content_digest": "e8d480e2f23a918856218a80d30aa3834030d607781c695c577bdc56866b13c4"
+        "content_digest": "395242a8e59657600a5726c474a5fc108f60328466d810d170534761d5c01936"
       },
       "code_bindings": [],
       "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "method_compatibility": {
         "kind": "contract_preserving",
         "reviewed_by": "interactive-dev-skill",
-        "reason": "录音前核验同片有效总量，保留百炼 1.5 倍纯音频，转写与资格结果格式不变。",
-        "previous_skill_digest": "cb75a59846ac4e23f8e1c4d5f70176304d286ccd073d86d80171b57f775dcde1",
-        "current_skill_digest": "e8d480e2f23a918856218a80d30aa3834030d607781c695c577bdc56866b13c4",
+        "reason": "沿用同片 1.5 倍纯音频、百炼转写和原资格凭证，明确正向转发和原受管 ADB 边界，不改变输入、交件与设备归属。",
+        "previous_skill_digest": "e8d480e2f23a918856218a80d30aa3834030d607781c695c577bdc56866b13c4",
+        "current_skill_digest": "395242a8e59657600a5726c474a5fc108f60328466d810d170534761d5c01936",
         "contract_digest": "20080824d36d1c4e54589718fe1a4cd2c6e32848feb657f59f311f8ea56b83d4"
       }
     },
@@ -313,28 +313,28 @@
     "douyin_video_processing": {
       "workflow_skill": {
         "name": "douyin-leadgen-102",
-        "version": "0.13.95",
+        "version": "0.13.96",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md",
-        "sha256": "557d6f2ec77a35e679bef9fa3c617c33b043e4287a07363dc4bf2f3573ccbe27",
+        "sha256": "e70f6fe4a968ceed68ab4073181f0042b3a498d87b86b1e5f2c13f8809ea4492",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
-            "sha256": "56756dbbd06be9e3a1b39815d7d39401ffcbbdd429fd6fbdc22440f1f5aa4629"
+            "sha256": "270d63005fb9db993d9a83f3602e3225c7100b44e1b38535404f1a38087d2278"
           }
         ],
-        "content_digest": "5d667bfc74b19aaa4ea95aa99375dec7c96df9e7c08eb636a1b79b06255bc9c2"
+        "content_digest": "e2b7991c4da0f81bc752ad765140565806a9ab122c4bcbc3741a60be8d78db02"
       },
       "commander_skill": {
         "name": "wf-douyin_video_processing",
-        "version": "0.12.81",
+        "version": "0.12.82",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_video_processing/SKILL.md",
-        "sha256": "9004d997e6a834584bbb4bfe140735e67443654cdf560878f8f143483c2796ce",
+        "sha256": "5920f363283b2bccc4521429be9a2144c29ab60a9748b8329ccf853b7c488847",
         "support_files": [],
-        "content_digest": "a8d34f89cfcc082e11c54f789f644cf8a920fe98622db48e54e7216662067dce"
+        "content_digest": "71d51749b84a304c32e8cb7b3292fbe09ebc136b3aab5ebb216ae1f787903339"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
-        "sha256": "56756dbbd06be9e3a1b39815d7d39401ffcbbdd429fd6fbdc22440f1f5aa4629"
+        "sha256": "270d63005fb9db993d9a83f3602e3225c7100b44e1b38535404f1a38087d2278"
       },
       "activities": [
         {
@@ -352,7 +352,7 @@
         {
           "activity_ref": "douyin_video_processing.qualification",
           "skill_name": "douyin-leadgen-activity-102-qualification",
-          "skill_version": "0.9.38",
+          "skill_version": "0.9.39",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md"
         },
         {
