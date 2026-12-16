@@ -20,6 +20,17 @@ const fixture=()=>{
  input.implementations.workflow={validator:{...bind('validator.mjs'),acceptance:{ref:'workflow'}}};
  return input;
 };
+test('新发布配置拒绝旧 OpenClaw Commander，保留独立执行技能',()=>{
+ const x=fixture();
+ try{
+  const skill=x.implementations.publish.executor.skill;
+  const profile=buildPublishProfile(x);
+  assert.equal(Object.hasOwn(profile,'commander'),false);
+  assert.deepEqual(profile.metadata.publish.skill,{entry:skill.entry,version:skill.version});
+  assert.equal(profile.files[skill.entry],skill.sha256);
+  assert.throws(()=>buildPublishProfile({...x,commander:{skill}}),/publish_commander_retired/);
+ }finally{fs.rmSync(x.cwd,{recursive:true,force:true});}
+});
 test('builds fixed file order with no replay of outward publish',()=>{const x=fixture();try{const p=buildPublishProfile(x);assert.deepEqual(p.contract.activities.map(a=>a.key),['publish','cleanup']);assert.equal(p.contract.activities[0].runtime.max_attempts,1);assert.equal(p.contract.activities[0].runtime.recovery_safe,false);assert.equal(p.contract.activities[1].runtime.phase,'finalize');assert.equal(p.metadata.publish.identity.activity_definition_version_id,x.activityBindings[0].activity_definition_version_id);}finally{fs.rmSync(x.cwd,{recursive:true,force:true});}});
 test('rejects worker input trying to substitute an unpinned skill',()=>{const x=fixture();try{x.implementations.publish.executor.skill.entry='../external.md';assert.throws(()=>buildPublishProfile(x),/source_binding_invalid/);}finally{fs.rmSync(x.cwd,{recursive:true,force:true});}});
 test('rejects filesystem replacement after source was frozen',()=>{const x=fixture();try{fs.writeFileSync(path.join(x.cwd,'exec.mjs'),'changed');assert.throws(()=>buildPublishProfile(x),/source_changed/);}finally{fs.rmSync(x.cwd,{recursive:true,force:true});}});
