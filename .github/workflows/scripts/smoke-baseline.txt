@@ -40,6 +40,7 @@ line04-version-lock-closure-smoke.sh
 mashup-candidate-generation-smoke.sh
 mashup-history-smoke.sh
 mashup-slot-assignment-smoke.sh
+mashup-worker-smoke.sh
 material-tagging-smoke.sh
 media-contracts-smoke.sh
 media-extra-contracts-smoke.sh
