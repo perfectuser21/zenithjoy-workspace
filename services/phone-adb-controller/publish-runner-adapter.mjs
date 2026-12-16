@@ -1,4 +1,4 @@
-/** 发布只提供固定Activity实现映射；执行循环/判定/Commander/记录由公共Runner持有。 */
+/** 发布只提供固定Activity实现映射；执行循环/判定/记录由公共Runner持有。 */
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -7,7 +7,7 @@ const fail=reason=>{throw Error(reason);};
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const routes={done:'next',retry:'stop',failed:'stop',empty:'stop',partial:'stop',needs_review:'pause'};
 export function buildPublishProfile({cwd,contract,definition,activityBindings,implementations={},components=[],commander,files:closure={}}={}){
- if(commander!==undefined)fail('publish_commander_retired');
+ if(commander)fail('publish_commander_retired');
  const activities=[...(contract?.activities??[])].sort((a,b)=>a.order-b.order);
  if(!activities.length||activities.some(a=>!implementations[a.key]?.executor||!implementations[a.key]?.validator||!implementations[a.key]?.precondition))fail('publish_activity_binding_required');
  if(!path.isAbsolute(cwd??'')||!definition||!activityBindings||new Set(activities.map(a=>a.key)).size!==activities.length)fail('publish_profile_source_required');
@@ -36,5 +36,5 @@ export function buildPublishProfile({cwd,contract,definition,activityBindings,im
  for(const key of ['workflow','cleanup']){if(!implementations[key]?.validator)fail('publish_workflow_validator_required');const v=implementations[key].validator;if(!v.acceptance?.ref)fail('publish_workflow_acceptance_required');validators[key]={...pinned(v),acceptance:v.acceptance};}
  // Verify the complete imported executor/helper closure too, not only top-level entries.
  for(const [entry,digest]of Object.entries(files)){const full=fs.realpathSync(path.join(root,entry));if(path.isAbsolute(entry)||entry.split('/').includes('..')||!full.startsWith(root+path.sep)||hash(fs.readFileSync(full))!==digest)fail('publish_source_changed');}
- return {cwd:root,files,resources:[contract.resources],cleanup_required:true,contract:{workflow:contract.workflow,on_status:routes,activities:mapped},metadata,validators,preconditions,brief:{purpose:contract.name,done_criteria:contract.verification?.criteria,boundaries:{resources:contract.resources,publish_attempts:1,privacy:'private'}},rules:['执行顺序来自冻结Activity文件','未知发布效果只读回，禁止重发','Commander仅观察与指导，独立validator判定','同task/run精确owner锁，停止未知时隔离']};
+ return {cwd:root,files,resources:[contract.resources],cleanup_required:true,contract:{workflow:contract.workflow,on_status:routes,activities:mapped},metadata,validators,preconditions,brief:{purpose:contract.name,done_criteria:contract.verification?.criteria,boundaries:{resources:contract.resources,publish_attempts:1,privacy:'private'}},rules:['执行顺序来自冻结Activity文件','未知发布效果只读回，禁止重发','由独立验证器判定发布结果','同task/run精确owner锁，停止未知时隔离']};
 }
