@@ -15,10 +15,21 @@ import {GatewayProtocolClient} from '@openclaw/gateway-client/browser';
 import {rawDataToString} from '@openclaw/gateway-client/websocket-data';
 import fs from 'node:fs';import childProcess,{execFileSync} from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 
+async function withFixtureHome(f, run) {
+ const previous = process.env.HOME;
+ try {
+  process.env.HOME = f.options.home;
+  return await run(f);
+ } finally {
+  if (previous === undefined) delete process.env.HOME;
+  else process.env.HOME = previous;
+ }
+}
+
 // Real copied Caller, SDK and bounded owner. Only the central HTTP authority
 // and model server are isolated fixtures; positive closure is never fabricated.
 async function realPhone(fn,{processing=false,cloneClosure=false,gateway,nativeRuntimeFactory,ownerCheckDelayMs=0,beforeSdkExecute=()=>{}}={}){
- await using(async f=>{
+ await using(fixture=>withFixtureHome(fixture,async f=>{
   const cold=await import('file://'+join(f.runtimeRoot,'runner-official-commander.mjs'));
   const sdk=await import('file://'+join(f.runtimeRoot,'official-commander-sdk.mjs'));
   const owner=await import('file://'+join(f.runtimeRoot,'commander-bounded-owner.mjs'));
@@ -40,7 +51,7 @@ async function realPhone(fn,{processing=false,cloneClosure=false,gateway,nativeR
   };
   const nativePhoneRuntime=nativeRuntimeFactory?nativeRuntimeFactory(await import('file://'+join(f.runtimeRoot,'native-phone-runtime.mjs'))):undefined;
   let router;try{router=await cold.createRunnerPhoneCommander({runtimeRoot:f.runtimeRoot,source:f.source,runDir:f.runDir,activities,nativePhoneRuntime,workflowDeadlineMs:q.deadline_ms,prepareRequest:activity=>requests.find(r=>r.activity_key===activity.key),createObserver});await fn({home:f.options.home,router,cold,q,keys,activities,requests,allocated,proofs,ownerPins,owner,sdkDomains,runtimeRoot:f.runtimeRoot,source:f.source});}catch(error){reviewError={message:error.message,code:error.code,commanderDiagnostic:error.commanderDiagnostic};throw error;}finally{try{reviewClose=await router?.close();}finally{childProcess.spawn=originalSpawn;syncBuiltinESMExports();const base=process.env.PREFLIGHT_TEST_PHONE_ARTIFACTS;if(base){fs.mkdirSync(base,{recursive:true,mode:0o700});const dest=fs.mkdtempSync(join(base,'phone-commander-review-'));fs.writeFileSync(join(dest,'diagnostic.json'),JSON.stringify({processing,cloneClosure,reviewError,reviewClose,trace:reviewTrace,leaves:reviewLeaves,frames:gateway?.frames,ownerPins,proofs},null,2));for(const [name,from]of [['run',f.runDir],['caller',f.journalDirectory],['owner',join(f.options.home,'.openclaw/leadgen-owner-turns')]])if(fs.existsSync(from))fs.cpSync(from,join(dest,name),{recursive:true});console.log('PHONE_COMMANDER_REVIEW_ARTIFACT '+dest);}}}
- },{rawTransport:true,phone:true});
+ }),{rawTransport:true,phone:true});
 }
 for(const processing of [false,true])test('真实私有close后顺序分配所有Phone AV，隔离Caller/SDK且不授业务权 '+(processing?'102':'101'),async()=>{
  await realPhone(async({router,cold,q,keys,activities,allocated,proofs})=>{
