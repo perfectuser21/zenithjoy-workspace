@@ -100,4 +100,19 @@ with tempfile.TemporaryDirectory() as root:
     resume = json.dumps(dict(ticket=ticket, delivered=receipt["sha256"])).encode() + b"\n"
     if run_worker(resume).stdout != b"CLEAN\n":
         sys.exit("已交付清理确认不可重复")
+
+    # 本地进程模拟原节点，确保补确认不依赖新任务预算和不可用的原素材。
+    import shlex
+    shim = directory / "ssh"
+    shim.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(worker / "worker.py")]) + "\n")
+    shim.chmod(0o700)
+    receipt["clean"] = False
+    (target / "receipt.json").write_text(json.dumps(receipt))
+    assignment = target.parent / ".assigned-169.json"
+    assignment.write_text(json.dumps(dict(ticket=ticket, host=receipt["host"])))
+    batch["jobs"].append(dict(id="170", clips=job["clips"]))
+    source.unlink()
+    dispatch("空间不足")
+    if not json.loads((target / "receipt.json").read_text())["clean"] or assignment.exists():
+        sys.exit("低预算不能阻止已落盘的成片补确认")
 PY

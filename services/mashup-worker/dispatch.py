@@ -85,7 +85,6 @@ def plan(batch, folder):
     if not isinstance(batch["jobs"], list) or not batch["jobs"]:
         raise ValueError("混剪任务不能为空")
     declared = Path(batch["inputRoot"])
-    input_root = checked_root(declared)
     scope = (batch["site"], batch["account"], batch["batch"])
     jobs = {}
     for entry in batch["jobs"]:
@@ -99,13 +98,6 @@ def plan(batch, folder):
         for path in paths:
             if declared not in path.parents or ".." in path.parts:
                 raise ValueError(f"素材越界 {path}")
-            current = input_root
-            for part in path.relative_to(declared).parts:
-                current /= part
-                if current.is_symlink():
-                    raise ValueError(f"拒绝素材软链 {path}")
-            if path.resolve() != current:
-                raise ValueError(f"素材路径变更 {path}")
         jobs[key.lower()] = Job(key, paths, folder / key / "video.mp4", folder / key / "receipt.json",
                                 folder / (".assigned-" + key + ".json"), scope)
     for job in jobs.values():
@@ -136,12 +128,20 @@ def digest(path):
     return result.hexdigest()
 
 
-def inputs(jobs):
+def inputs(jobs, declared):
+    input_root = checked_root(declared)
     files, owners = {}, {}
     for job in jobs:
         for path in job.clips:
             if path in files:
                 continue
+            current = input_root
+            for part in path.relative_to(declared).parts:
+                current /= part
+                if current.is_symlink():
+                    raise ValueError(f"拒绝素材软链 {path}")
+            if path.resolve() != current:
+                raise ValueError(f"素材路径变更 {path}")
             if not path.is_file() or not 0 < path.stat().st_size <= 100 * MIB:
                 raise ValueError(f"无效素材 {path}")
             files[path] = (path.stat().st_size, digest(path))
@@ -158,15 +158,14 @@ def inputs(jobs):
                     or record["host"] not in ("xian-m4", "xian-m1") or record["sha256"] != digest(job.movie)
                     or owners.get(job, record["host"]) != record["host"]):
                 raise ValueError(f"{job.key} 输入或成片已改变，拒绝覆盖")
-            if record["clean"]:
-                owners.pop(job, None)
-                print(f"{job.key} 已校验，跳过", flush=True)
-            else:
-                owners[job] = record["host"]
+            if not record["clean"]:
+                raise ValueError(f"{job.key} 尚未确认交付")
+            owners.pop(job, None)
+            print(f"{job.key} 已校验，跳过", flush=True)
     return files, owners
 
 
-def confirm(job, record, proc, resume):
+def confirm(job, record, resume, proc):
     if digest(job.movie) != record["sha256"]:
         raise RuntimeError("成片读盘校验失败")
     sync_dir(job.movie.parent)
@@ -186,10 +185,31 @@ def confirm(job, record, proc, resume):
         sync_dir(job.assignment.parent)
 
 
-def transfer(job, files, proc, limit, host):
-    if job.movie.exists():
-        confirm(job, json.loads(job.receipt.read_text()), proc, True)
-        return
+def recover(jobs, nodes):
+    outstanding = []
+    for job in jobs:
+        if not job.receipt.exists():
+            continue
+        record = json.loads(job.receipt.read_text())
+        if record["clean"] is True:
+            continue
+        hashes = record["inputs"]
+        if (record["clean"] is not False or not isinstance(hashes, list)
+                or not 2 <= len(hashes) <= 15
+                or not all(isinstance(h, str) and re.fullmatch("[0-9a-f]{64}", h) for h in hashes)
+                or record["ticket"] != job.ticket(hashes) or record["host"] not in nodes
+                or not job.assignment.exists() or record["sha256"] != digest(job.movie)):
+            raise ValueError(f"{job.key} 待确认回执或原处理设备不符，拒绝覆盖")
+        assignment = json.loads(job.assignment.read_text())
+        if assignment != {"ticket": record["ticket"], "host": record["host"]}:
+            raise ValueError(f"{job.key} 分配记录冲突，拒绝覆盖")
+        outstanding.append((job, record))
+    for job, record in outstanding:
+        nodes[record["host"]].exchange(confirm, job, record, True)
+        print(f"{job.key} 原设备已确认交付", flush=True)
+
+
+def transfer(job, files, limit, host, proc):
     sizes = [files[path][0] for path in job.clips]
     hashes = [files[path][1] for path in job.clips]
     ticket = job.ticket(hashes)
@@ -249,7 +269,7 @@ def transfer(job, files, proc, limit, host):
         write_record(receipt, record)
         sync_dir(stage)
         stage.rename(job.movie.parent)
-    confirm(job, record, proc, False)
+    confirm(job, record, False, proc)
 
 
 class Node:
@@ -261,20 +281,20 @@ class Node:
 
     def render(self, job, files, limit):
         try:
-            self.exchange(job, files, limit)
+            self.exchange(transfer, job, files, limit, self.host)
         except Exception:
             if not job.assignment.exists() or job.movie.exists():
                 raise
             print(f"{self.host} 原机重试 {job.key}", flush=True)
-            self.exchange(job, files, limit)
+            self.exchange(transfer, job, files, limit, self.host)
 
-    def exchange(self, job, files, limit):
+    def exchange(self, operation, *args):
         if self.proc is None:
             self.proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         watchdog = threading.Timer(900, self.proc.kill)
         watchdog.start()
         try:
-            transfer(job, files, self.proc, limit, self.host)
+            operation(*args, self.proc)
         except Exception:
             self.close()
             raise
@@ -311,16 +331,7 @@ def dispatch(batch):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         folder = output_folder(batch, folder)
         jobs = plan(batch, folder)
-        pending = [job for job in jobs if not job.movie.exists()]
-        capacity(folder, len(pending), budget, limit)
-        files, owners = inputs(jobs)
-        if any(host not in hosts for host in owners.values()):
-            raise ValueError("请启用原处理设备以恢复交付")
-        pending.extend(job for job in owners if job.movie.exists())
-        if not pending:
-            return
         worker = Path(__file__).with_name("worker.py").read_text()
-        pending.sort(key=lambda job: job not in owners)
         available = hosts.copy()
         running = {}
         uncertain = []
@@ -328,6 +339,15 @@ def dispatch(batch):
             nodes = {host: Node(host, worker) for host in hosts}
             for node in nodes.values():
                 sessions.callback(node.close)
+            recover(jobs, nodes)
+            pending = [job for job in jobs if not job.movie.exists()]
+            capacity(folder, len(pending), budget, limit)
+            files, owners = inputs(jobs, Path(batch["inputRoot"]))
+            if any(host not in hosts for host in owners.values()):
+                raise ValueError("请启用原处理设备以恢复交付")
+            if not pending:
+                return
+            pending.sort(key=lambda job: job not in owners)
             while pending or running:
                 for host in available.copy():
                     job = next((item for item in pending if owners.get(item, host) == host), None)
