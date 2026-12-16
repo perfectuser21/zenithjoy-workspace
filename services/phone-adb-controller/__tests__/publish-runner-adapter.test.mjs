@@ -31,6 +31,22 @@ test('新发布配置拒绝旧 OpenClaw Commander，保留独立执行技能',()
   assert.throws(()=>buildPublishProfile({...x,commander:{skill}}),/publish_commander_retired/);
  }finally{fs.rmSync(x.cwd,{recursive:true,force:true});}
 });
+for(const commander of [undefined,null,false,0,'']){
+ test('兼容未配置 Commander 的值 '+String(JSON.stringify(commander)),()=>{
+  const x=fixture();
+  try{
+   assert.deepEqual(buildPublishProfile({...x,commander}),buildPublishProfile(x));
+  }finally{fs.rmSync(x.cwd,{recursive:true,force:true});}
+ });
+}
+test('发布规则仅由独立验证器判定，不再提及旧指挥流程',()=>{
+ const x=fixture();
+ try{
+  const {rules}=buildPublishProfile(x);
+  assert.doesNotMatch(rules.join(' '),/commander|openclaw/i);
+  assert.ok(rules.includes('由独立验证器判定发布结果'));
+ }finally{fs.rmSync(x.cwd,{recursive:true,force:true});}
+});
 test('builds fixed file order with no replay of outward publish',()=>{const x=fixture();try{const p=buildPublishProfile(x);assert.deepEqual(p.contract.activities.map(a=>a.key),['publish','cleanup']);assert.equal(p.contract.activities[0].runtime.max_attempts,1);assert.equal(p.contract.activities[0].runtime.recovery_safe,false);assert.equal(p.contract.activities[1].runtime.phase,'finalize');assert.equal(p.metadata.publish.identity.activity_definition_version_id,x.activityBindings[0].activity_definition_version_id);}finally{fs.rmSync(x.cwd,{recursive:true,force:true});}});
 test('rejects worker input trying to substitute an unpinned skill',()=>{const x=fixture();try{x.implementations.publish.executor.skill.entry='../external.md';assert.throws(()=>buildPublishProfile(x),/source_binding_invalid/);}finally{fs.rmSync(x.cwd,{recursive:true,force:true});}});
 test('rejects filesystem replacement after source was frozen',()=>{const x=fixture();try{fs.writeFileSync(path.join(x.cwd,'exec.mjs'),'changed');assert.throws(()=>buildPublishProfile(x),/source_changed/);}finally{fs.rmSync(x.cwd,{recursive:true,force:true});}});
