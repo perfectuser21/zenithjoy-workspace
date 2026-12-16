@@ -10,15 +10,15 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
+import stat
+import uuid
 
 MIB = 1024**2
 MIN_RESERVE = 20 * 1024**3
 MOV = ["-protocol_whitelist", "file", "-f", "mov"]
 
 
-def request(line):
-    header = json.loads(line)
+def request(header):
     sizes, limit, reserve = header["sizes"], header["limit"], header["reserve"]
     if (not isinstance(sizes, list) or not 2 <= len(sizes) <= 15
             or any(type(n) is not int or not 0 < n <= 100 * MIB for n in sizes)
@@ -89,9 +89,10 @@ def render(paths, output, limit):
 
 
 def trim(directory, cache, needed, pinned=()):
+    cap = 256 if shutil.disk_usage(directory).free < 30 * 1024**3 else 1024
     total = sum(path.stat().st_size for path in cache.values())
     for key in list(cache):
-        if total <= 1024 * MIB and len(cache) <= 256 and shutil.disk_usage(directory).free >= needed:
+        if total <= cap * MIB and len(cache) <= 256 and shutil.disk_usage(directory).free >= needed:
             break
         if key not in pinned:
             path = cache.pop(key)
@@ -99,9 +100,8 @@ def trim(directory, cache, needed, pinned=()):
             path.unlink()
 
 
-def run(directory, cache, line):
-    source, sink = sys.stdin.buffer, sys.stdout.buffer
-    sizes, hashes, limit, reserve = request(line)
+def generate(directory, cache, sizes, hashes, limit, reserve):
+    source = sys.stdin.buffer
     wanted = {}
     for index, key in enumerate(hashes):
         if key in cache:
@@ -136,18 +136,148 @@ def run(directory, cache, line):
     output = directory / "result.mp4"
     render([cache[key] for key in hashes], output, limit)
     trim(directory, cache, reserve)
-    with output.open("rb") as result:
-        digest = hashlib.sha256()
-        for chunk in iter(lambda: result.read(MIB), b""):
+    return output
+
+
+def file_digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(MIB), b""):
             digest.update(chunk)
-        print(json.dumps({"size": result.tell(), "sha256": digest.hexdigest()}), flush=True)
-        result.seek(0)
-        shutil.copyfileobj(result, sink, MIB)
-    sink.flush()
-    signal.alarm(60)
-    if source.readline(8) != b"ACK\n":
-        raise ValueError("未收到交付确认")
-    output.unlink()
+    return digest.hexdigest()
+
+
+# Store the receipt on the same inode so a crash cannot split it from the movie.
+ATTRIBUTE = "user.zenithjoy.mashup"
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def publish(path, target, hashes):
+    receipt = json.dumps([target.stem, hashes, file_digest(path)])
+    if sys.platform == "darwin":
+        subprocess.run(["/usr/bin/xattr", "-w", ATTRIBUTE, receipt, str(path)], check=True, timeout=10)
+    else:
+        os.setxattr(path, ATTRIBUTE, receipt.encode())
+    with path.open("rb") as stream:
+        os.fsync(stream.fileno())
+    os.link(path, target)
+    sync_directory(target.parent)
+    path.unlink()
+
+
+def verify(target, hashes):
+    if sys.platform == "darwin":
+        receipt = subprocess.check_output(["/usr/bin/xattr", "-p", ATTRIBUTE, str(target)], timeout=10)
+    else:
+        receipt = os.getxattr(target, ATTRIBUTE)
+    ticket, inputs, digest = json.loads(receipt)
+    if ticket != target.stem or (hashes is not None and hashes != inputs) or file_digest(target) != digest:
+        raise ValueError("待回传成片校验失败")
+    return digest
+
+
+def pending_status(pending):
+    sizes = [movie.lstat().st_size for movie in pending.glob("*.mp4")]
+    return {"pending": len(sizes), "pendingBytes": sum(sizes)}
+
+
+def run(directory, pending, cache, line):
+    header = json.loads(line)
+    delivered = "delivered" in header
+    if not delivered:
+        sizes, hashes, limit, reserve = request(header)
+    ticket = header["ticket"]
+    if not re.fullmatch("[a-f0-9]{64}", ticket):
+        raise ValueError("任务标识无效")
+    target = pending / f"{ticket}.mp4"
+    exists = os.path.lexists(target)
+    if exists and not stat.S_ISREG(target.lstat().st_mode):
+        raise ValueError("待回传路径异常")
+    if delivered:
+        digest = header["delivered"]
+        if not re.fullmatch("[a-f0-9]{64}", digest) or (exists and verify(target, None) != digest):
+            raise ValueError("交付凭证与成片不符")
+    else:
+        if not exists:
+            if pending_status(pending)["pendingBytes"] + limit > 1024 * MIB:
+                raise ValueError("待回传空间不足，请先确认已有成片")
+            output = generate(directory, cache, sizes, hashes, limit, reserve)
+            publish(output, target, hashes)
+        digest = verify(target, hashes)
+        size = target.stat().st_size
+        if size > limit:
+            raise ValueError("待回传成片超出大小上限")
+        if exists:
+            print("READY []", flush=True)
+        print(json.dumps({"size": size, "sha256": digest}), flush=True)
+        with target.open("rb") as result:
+            shutil.copyfileobj(result, sys.stdout.buffer, MIB)
+        sys.stdout.buffer.flush()
+        signal.alarm(60)
+        if sys.stdin.buffer.readline(80) != f"ACK {digest}\n".encode():
+            raise ValueError("未收到正确交付确认")
+    if not delivered or exists:
+        target.unlink()
+        sync_directory(pending)
+    print("CLEAN", flush=True)
+
+
+def private_directory(path):
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("混剪目录不私有或存在链接")
+    return path
+
+
+def remove_session(path):
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        return False
+    marker = path / ".owner"
+    files = list(path.iterdir())
+    if marker not in files or any(not stat.S_ISREG(f.lstat().st_mode) or
+            (f != marker and not re.fullmatch(r"(result|[a-f0-9]{64})\.mp4", f.name)) for f in files):
+        return False
+    if marker.stat().st_size != len(path.name) or marker.read_bytes() != path.name.encode():
+        return False
+    for item in files:
+        if item != marker:
+            item.unlink()
+    marker.unlink()
+    path.rmdir()
+    return True
+
+
+def serve():
+    root = private_directory(Path.home() / ".zenithjoy-mashup")
+    pending = private_directory(root / "pending")
+    swept = sum(remove_session(d) for d in root.iterdir() if re.fullmatch("session-[a-f0-9]{32}", d.name))
+    if sys.argv[1:] == ["--sweep"]:
+        print(json.dumps(dict(pending_status(pending), swept=swept)))
+        return
+    directory = root / ("session-" + uuid.uuid4().hex)
+    directory.mkdir(mode=0o700)
+    (directory / ".owner").write_bytes(directory.name.encode())
+    cache = {}
+    try:
+        while True:
+            signal.alarm(1200)
+            line = sys.stdin.buffer.readline(4096)
+            if not line:
+                break
+            signal.alarm(1200)
+            run(directory, pending, cache, line)
+    finally:
+        signal.alarm(0)
+        remove_session(directory)
 
 
 def interrupt(signum, frame):
@@ -161,17 +291,11 @@ if __name__ == "__main__":
         signal.signal(sig, interrupt)
     signal.alarm(1200)
     try:
-        with (Path.home() / ".zenithjoy-mashup.lock").open("a") as lock:
+        os.umask(0o077)
+        fd = os.open(Path.home() / ".zenithjoy-mashup.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "r+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with tempfile.TemporaryDirectory(prefix="mashup-") as directory:
-                cache = {}
-                while True:
-                    signal.alarm(1200)
-                    line = sys.stdin.buffer.readline(4096)
-                    if not line:
-                        break
-                    signal.alarm(1200)
-                    run(Path(directory), cache, line)
+            serve()
     except subprocess.CalledProcessError as error:
         if error.returncode == -signal.SIGXFSZ:
             sys.exit("混剪停止，成片超出大小上限")
