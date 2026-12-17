@@ -1,3 +1,4 @@
+import { syncTodo } from './todo.mjs'
 import { createServer } from 'node:http'
 import { randomUUID, randomBytes, createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
@@ -60,14 +61,22 @@ async function exchangeCode(code, env) {
   const user = await dingPost('https://oapi.dingtalk.com/topapi/v2/user/getuserinfo?access_token=' +
     encodeURIComponent(token.accessToken), {code})
   if (user.errcode !== 0 || !user.result?.userid) throw new RequestError(401, '钉钉登录失败，请重新打开应用')
-  return {userId:user.result.userid, name:user.result.name, corpId:user.result.corp_id ?? env.DING_CORP_ID}
+  return {unionId:user.result.unionid, userId:user.result.userid, name:user.result.name, corpId:user.result.corp_id ?? env.DING_CORP_ID}
 }
 
-export function createWorkbench(env, directory, exchange = exchangeCode) {
+export function createWorkbench(env, directory, exchange = exchangeCode, transport = fetch) {
   const required = ['DING_APP_KEY','DING_APP_SECRET','DING_CORP_ID','DING_USER_ID']
   const real = required.some(key => key in env)
   if (real && !required.every(key => env[key]?.trim())) throw new Error('钉钉配置不完整，拒绝启动')
+  const todoEnabled = Boolean(real && env.DING_TASK_URL)
+  if (todoEnabled && new URL(env.DING_TASK_URL).protocol !== 'https:') throw Error('待办链接必须使用 HTTPS')
   const sessions = new Map()
+  const syncing = new Set()
+  function view(task) {
+    const {requestId, ...fields} = task
+    if (task.sync === 'pending' && !syncing.has(task.id)) fields.sync = 'unknown'
+    return {sync:'off', ...fields}
+  }
   mkdirSync(directory, {recursive:true, mode:0o700})
 
   return createServer(async (req, res) => {
@@ -116,12 +125,12 @@ export function createWorkbench(env, directory, exchange = exchangeCode) {
         name = identity.name || '本人'
         for (const [sid, item] of sessions) if (item.expires <= Date.now()) sessions.delete(sid)
         sessions.delete(existing)
-        sessions.set(id,{name, expires:Date.now()+ttl*1000})
+        sessions.set(id,{name, unionId:identity.unionId, expires:Date.now()+ttl*1000})
         setSession(id)
         return send({user:{name}})
       }
       if (get && path === '/api/session')
-        return send({mode:real?'ding':'demo',user:name?{name}:null,corpId:env.DING_CORP_ID||'',clientId:env.DING_APP_KEY||''})
+        return send({todoEnabled,mode:real?'ding':'demo',user:name?{name}:null,corpId:env.DING_CORP_ID||'',clientId:env.DING_APP_KEY||''})
       if (!name) return send({error:'请从钉钉打开工作台'},401)
       // One loopback process. Keep the read, transition and atomic replace synchronous.
       const file = join(directory, hash(owner)+'.json')
@@ -131,26 +140,67 @@ export function createWorkbench(env, directory, exchange = exchangeCode) {
       } catch (err) {
         if (err.code !== 'ENOENT') throw err
       }
-      if (get && path === '/api/tasks') return send({tasks})
+      if (get && path === '/api/tasks') return send({tasks:tasks.map(view)})
       if (get) return send({error:'未找到'},404)
       let task
+      let sync = false
+      let create = false
       if (path === '/api/tasks') {
         const title = field(body.title, 200)
         const description = body.description?.trim?.() ? field(body.description, 5000) : ''
-        task = {id:randomUUID(),title,description,status:'open',result:'',createdAt:new Date().toISOString()}
+        const requestId = body.requestId
+        if (todoEnabled || requestId !== undefined) {
+          if (typeof requestId !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId))
+            throw new RequestError(400,'创建请求缺少有效标识')
+          const prior = tasks.find(t => t.requestId === requestId)
+          if (prior) {
+            if (prior.title !== title || prior.description !== description)
+              throw new RequestError(409,'该请求已用于另一项任务')
+            return send({task:view(prior)})
+          }
+        }
+        sync = create = todoEnabled
+        task = {id:randomUUID(),requestId,sync:'off',title,description,status:'open',result:'',createdAt:new Date().toISOString()}
         tasks.unshift(task)
       } else {
-        const match = /^\/api\/tasks\/([a-f0-9-]+)\/(submit|accept)$/.exec(path)
+        const match = /^\/api\/tasks\/([a-f0-9-]+)\/(submit|accept|sync)$/.exec(path)
         task = match && tasks.find(item => item.id === match[1])
         if (!task) return send({error:'找不到任务'},404)
-        const [from, to] = transitions[match[2]]
-        if (task.status !== from) return send({error:'任务状态已变更，请刷新'},409)
-        if (to === 'submitted') task.result = field(body.result, 10000)
-        task.status = to
+        if (syncing.has(task.id)) return send({error:'待办同步中，请稍后刷新'},409)
+        if (match[2] === 'sync') {
+          if (!todoEnabled || !['failed','unknown'].includes(view(task).sync))
+            return send({error:'当前任务无法重新同步'},409)
+          sync = true
+          create = task.sync === 'failed' && task.status !== 'accepted'
+          if (task.sync === 'failed' && task.status === 'accepted') return send({task:view(task)})
+        } else {
+          const [from, to] = transitions[match[2]]
+          if (task.status !== from) return send({error:'任务状态已变更，请刷新'},409)
+          if (to === 'submitted') task.result = field(body.result, 10000)
+          task.status = to
+          sync = todoEnabled && to === 'accepted' && !['off','failed'].includes(view(task).sync)
+        }
       }
-      writeFileSync(file+'.tmp', JSON.stringify(tasks), {mode:0o600})
-      renameSync(file+'.tmp', file)
-      return send({task})
+      function save() {
+        writeFileSync(file+'.tmp', JSON.stringify(tasks), {mode:0o600})
+        renameSync(file+'.tmp', file)
+      }
+      if (sync) task.sync = 'pending'
+      save()
+      if (sync) {
+        syncing.add(task.id)
+        try {
+          const state = await syncTodo(task, env, session.unionId, transport, create)
+          // Other tasks may have changed while DingTalk processed this one.
+          tasks = JSON.parse(readFileSync(file,'utf8'))
+          task = tasks.find(t => t.id === task.id)
+          task.sync = state
+          save()
+        } finally {
+          syncing.delete(task.id)
+        }
+      }
+      return send({task:view(task)})
     } catch (err) {
       if (err instanceof RequestError) return send({error:err.message},err.status)
       if (err instanceof SyntaxError) return send({error:'数据格式错误'},400)

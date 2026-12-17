@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createWorkbench } from './server.mjs'
 
@@ -117,4 +118,40 @@ test('lost response never repeats a create on manual reconciliation', async t =>
   assert.equal(task.sync,'unknown')
   await request('tasks/'+task.id+'/sync',cookie,{})
   assert.equal(writes,1)
+})
+
+test('simultaneous retries never send duplicate native tasks or overwrite later local changes', async t => {
+  let begin, proceed
+  const started = new Promise(resolve => { begin = resolve })
+  const resume = new Promise(resolve => { proceed = resolve })
+  const native = new Map()
+  let writes = 0
+  const request = await start(t,{...pilot,DING_AGENT_ID:'123'},identity,async (url,opts) => {
+    if (url.endsWith('/accessToken')) return Response.json({accessToken:'test'})
+    if (opts.method === 'GET') return Response.json(native.get(url.split('/').pop()))
+    const body = JSON.parse(opts.body)
+    writes++
+    native.set(body.sourceId,{...body,id:String(writes),done:false})
+    if (writes === 1) {
+      begin()
+      await resume
+    }
+    return Response.json(native.get(body.sourceId))
+  })
+  const {cookie} = await request('login','',{code:'ok'})
+  const creating = request('tasks',cookie,item)
+  await started
+  const duplicate = await request('tasks',cookie,item)
+  assert.equal(duplicate.task.sync,'pending')
+  await request('tasks/'+duplicate.task.id+'/sync',cookie,{},409)
+  const second = await request('tasks',cookie,{...item,requestId:randomUUID()})
+  assert.equal(second.task.sync,'synced')
+  proceed()
+  const first = await creating
+  assert.equal(first.task.id,duplicate.task.id)
+  const deep = new URL(native.get(first.task.id).detailUrl.appUrl)
+  assert.equal(deep.searchParams.get('app_id'),'0_123')
+  assert.equal(deep.searchParams.get('redirect_url'),pilot.DING_TASK_URL+'?task='+first.task.id)
+  assert.equal(writes,2)
+  assert.deepEqual((await request('tasks',cookie)).tasks,[second.task,first.task])
 })
