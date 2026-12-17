@@ -34,6 +34,7 @@ export async function syncTodo(task, env, unionId, transport, create) {
     if (create) {
       const target = new URL(env.DING_TASK_URL)
       target.searchParams.set('task',task.id)
+      if (task.kind) target.searchParams.set('fde','1')
       const url = env.DING_AGENT_ID
         ? 'dingtalk://dingtalkclient/action/openapp?'+new URLSearchParams({
           corpid:env.DING_CORP_ID,container_type:'work_platform',app_id:'0_'+env.DING_AGENT_ID,redirect_type:'jump',redirect_url:target.href

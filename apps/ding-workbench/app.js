@@ -172,7 +172,7 @@ $('#create').onclick = () => show(null)
 $('#date').textContent = new Date().toLocaleDateString('zh-CN', {month:'long', day:'numeric', weekday:'long'})
 
 async function refresh() {
-  tasks = (await api('tasks')).tasks
+  tasks = (await api('tasks')).tasks.filter(t => !t.kind)
   render()
 }
 function enablePilot(id) {
@@ -240,6 +240,7 @@ async function init() {
     : demo ? '仅在当前浏览器会话中保存。这里创建的任务不会发送到钉钉。' : '任务只保存在工作台，不会发送到钉钉。'
   $('#user').textContent = session.user.name
   await refresh()
+  if (new URLSearchParams(location.search).has('fde')) return location.replace('/fde'+location.search)
   enablePilot(session.pilotCheckId)
   $('#create').disabled = false
   const linkedId = new URLSearchParams(location.search).get('task')

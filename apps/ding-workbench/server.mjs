@@ -1,3 +1,4 @@
+import {inspect,extract} from './review.mjs'
 import { syncTodo } from './todo.mjs'
 import { createServer } from 'node:http'
 import { randomUUID, randomBytes, createHash } from 'node:crypto'
@@ -8,6 +9,9 @@ import { pathToFileURL } from 'node:url'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const pages = new Map([
+  ['/fde', ['fde.html','text/html']],
+  ['/fde.css', ['fde.css','text/css']],
+  ['/fde.js', ['fde.js','text/javascript']],
   ['/', ['index.html', 'text/html']],
   ['/index.html', ['index.html', 'text/html']],
   ['/app.js', ['app.js', 'text/javascript']],
@@ -64,16 +68,19 @@ async function exchangeCode(code, env) {
   return {unionId:user.result.unionid, userId:user.result.userid, name:user.result.name, corpId:user.result.corp_id ?? env.DING_CORP_ID}
 }
 
-export function createWorkbench(env, directory, exchange = exchangeCode, transport = fetch) {
+export function createWorkbench(env, directory, exchange = exchangeCode, transport = fetch, table) {
   const required = ['DING_APP_KEY','DING_APP_SECRET','DING_CORP_ID','DING_USER_ID']
   const real = required.some(key => key in env)
   if (real && !required.every(key => env[key]?.trim())) throw new Error('钉钉配置不完整，拒绝启动')
+  if (table && !real) throw Error("表格只允许本人登录使用")
+  let locked=false
   const todoEnabled = Boolean(real && env.DING_TASK_URL)
   if (todoEnabled && new URL(env.DING_TASK_URL).protocol !== 'https:') throw Error('待办链接必须使用 HTTPS')
   const pilotCheckId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(env.DING_PILOT_CHECK_ID)
     ? env.DING_PILOT_CHECK_ID : undefined
   const sessions = new Map()
   const syncing = new Set()
+  const busy = new Set()
   function view(task) {
     const {requestId, ...fields} = task
     if (task.sync === 'pending' && !syncing.has(task.id)) fields.sync = 'unknown'
@@ -89,6 +96,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'})
       res.end(JSON.stringify(data))
     }
+    let holdsLock=false
     try {
       const path = req.url.split('?')[0]
       const get = req.method === 'GET'
@@ -133,43 +141,69 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       }
       if (get && path === '/api/session')
         return send({
-          todoEnabled, mode:real?'ding':'demo', user:name?{name}:null,
+          table:Boolean(name && table),ai:Boolean(env.FDE_QWEN_KEY && name), todoEnabled, mode:real?'ding':'demo', user:name?{name}:null,
           corpId:env.DING_CORP_ID||'', clientId:env.DING_APP_KEY||'',
           pilotCheckId:todoEnabled && name && session?.unionId?.trim() ? pilotCheckId : undefined
         })
       if (!name) return send({error:'请从钉钉打开工作台'},401)
-      // One loopback process. Keep the read, transition and atomic replace synchronous.
+      const sheet = table && req.headers['x-fde']==='1' && path!=='/api/extract'
+      if (sheet) {
+        if (locked) return send({error:'正在同步表格，请稍后刷新'},409)
+        holdsLock=locked=true
+      }
       const file = join(directory, hash(owner)+'.json')
       let tasks = []
       try {
-        tasks = JSON.parse(readFileSync(file,'utf8'))
+        tasks = sheet ? await table.load() : JSON.parse(readFileSync(file,'utf8'))
       } catch (err) {
-        if (err.code !== 'ENOENT') throw err
+        if (sheet || err.code !== 'ENOENT') throw err
       }
       if (get && path === '/api/tasks') return send({tasks:tasks.map(view)})
       if (get) return send({error:'未找到'},404)
+      if (busy.has(owner)) return send({error:'正在处理，请稍后刷新'},409)
+      if (path === '/api/extract') {
+        busy.add(owner)
+        try { return send({draft:await extract(env,field(body.text,5000))}) }
+        finally { busy.delete(owner) }
+      }
+      const approval = path === '/api/approvals'
       let task
       let sync = false
       let create = false
-      if (path === '/api/tasks') {
+      if (approval || path === '/api/tasks') {
         const title = field(body.title, 200)
         const description = body.description?.trim?.() ? field(body.description, 5000) : ''
+        const kind = approval ? 'approval' : body.kind === 'task' ? 'task' : undefined
+        if (table && Boolean(kind)!==Boolean(sheet)) throw new RequestError(400,'请使用对应的工作台入口')
+        const details = kind === 'task' ? {
+          owner:field(body.owner,100), criteria:field(body.criteria,3000), due:field(body.due,10)
+        } : {}
+        if (details.due && (!/^\d{4}-\d{2}-\d{2}$/.test(details.due) ||
+          !Number.isFinite(Date.parse(details.due)) || new Date(details.due).toISOString().slice(0,10)!==details.due))
+          throw new RequestError(400,'请确认截止日期')
+        const result = approval ? field(body.result,10000) : ''
         const requestId = body.requestId
         if (todoEnabled || requestId !== undefined) {
           if (typeof requestId !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId))
             throw new RequestError(400,'创建请求缺少有效标识')
           const prior = tasks.find(t => t.requestId === requestId)
           if (prior) {
-            if (prior.title !== title || prior.description !== description)
+            if (prior.title !== title || prior.description !== description || prior.kind !== kind ||
+                (approval && prior.history[0].note !== result) || Object.keys(details).some(k=>prior[k]!==details[k]))
               throw new RequestError(409,'该请求已用于另一项任务')
             return send({task:view(prior)})
           }
         }
-        sync = create = todoEnabled
+        sync = create = todoEnabled && !approval
         task = {id:randomUUID(),requestId,sync:'off',title,description,status:'open',result:'',createdAt:new Date().toISOString()}
+        if (kind) {
+          Object.assign(task,details,{kind,history:[]})
+          if (approval) await submit(result)
+          else record('确认下达', task.criteria)
+        }
         tasks.unshift(task)
       } else {
-        const match = /^\/api\/tasks\/([a-f0-9-]+)\/(submit|accept|sync)$/.exec(path)
+        const match = /^\/api\/tasks\/([a-f0-9-]+)\/(submit|accept|sync|reject|progress)$/.exec(path)
         task = match && tasks.find(item => item.id === match[1])
         if (!task) return send({error:'找不到任务'},404)
         if (syncing.has(task.id)) return send({error:'待办同步中，请稍后刷新'},409)
@@ -179,7 +213,21 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
           sync = true
           create = task.sync === 'failed' && task.status !== 'accepted'
           if (task.sync === 'failed' && task.status === 'accepted') return send({task:view(task)})
+        } else if (task.kind) {
+          const action=match[2]
+          const working=['open','returned'].includes(task.status)
+          if (working && action==='progress') record('反馈进度', field(body.note,2000))
+          else if (working && action==='submit') await submit(field(body.result,10000))
+          else if (task.status==='submitted' && action==='reject') {
+            record('退回整改',field(body.note,2000))
+            task.status='returned'
+          } else if (task.status==='submitted' && action==='accept') {
+            record('人工通过', task.kind==='approval'?'审批通过':'验收通过')
+            task.status='accepted'
+            sync=todoEnabled && !['off','failed'].includes(view(task).sync)
+          } else return send({error:'当前阶段不允许此操作'},409)
         } else {
+          if (!(match[2] in transitions)) return send({error:'不支持此操作'},409)
           const [from, to] = transitions[match[2]]
           if (task.status !== from) return send({error:'任务状态已变更，请刷新'},409)
           if (to === 'submitted') task.result = field(body.result, 10000)
@@ -187,21 +235,40 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
           sync = todoEnabled && to === 'accepted' && !['off','failed'].includes(view(task).sync)
         }
       }
+      function record(action,note,review) {
+        task.history.push({at:new Date().toISOString(),action,note,review})
+      }
+      async function submit(result) {
+        busy.add(owner)
+        try {
+          const review=await inspect(env,task,result)
+          // A native Todo callback may have updated the store during model inference.
+          if (!sheet) {
+            try { tasks=JSON.parse(readFileSync(file,'utf8')) }
+            catch (err) { if (err.code!=='ENOENT') throw err }
+          }
+          task=tasks.find(t=>t.id===task.id) || task
+          Object.assign(task,{status:'submitted',result,review})
+          record('提交预审',result,review)
+        } finally { busy.delete(owner) }
+      }
       function save() {
         writeFileSync(file+'.tmp', JSON.stringify(tasks), {mode:0o600})
         renameSync(file+'.tmp', file)
       }
       if (sync) task.sync = 'pending'
-      save()
+      if (sheet) await table.save(task)
+      else save()
       if (sync) {
         syncing.add(task.id)
         try {
           const state = await syncTodo(task, env, session.unionId, transport, create)
           // Other tasks may have changed while DingTalk processed this one.
-          tasks = JSON.parse(readFileSync(file,'utf8'))
+          if (!sheet) tasks = JSON.parse(readFileSync(file,'utf8'))
           task = tasks.find(t => t.id === task.id)
           task.sync = state
-          save()
+          if (sheet) await table.save(task)
+          else save()
         } finally {
           syncing.delete(task.id)
         }
@@ -211,6 +278,8 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       if (err instanceof RequestError) return send({error:err.message},err.status)
       if (err instanceof SyntaxError) return send({error:'数据格式错误'},400)
       return send({error:'服务异常，请稍后重试'},500)
+    } finally {
+      if (holdsLock) locked=false
     }
   })
 }

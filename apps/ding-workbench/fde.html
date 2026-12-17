@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>任务与审批 · 企业智能工作台</title>
+<link rel="stylesheet" href="/fde.css">
+<script defer src="/fde.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#1260e6"/><path d="M9 11h18l-9 16z" fill="#9bc9ff"/><path d="M9 11l8 9 10-9" fill="none" stroke="white" stroke-width="3"/></svg>
+<strong>企业智能工作台</strong><span class="tag">单人演示</span><a href="/">返回我的任务 ↗</a>
+</div></header>
+<main class="wrap">
+<div id="notice" role="status">正在读取工作台…</div>
+<div hidden id="workspace">
+<div class="bar tabs"><button data-mode="task">任务督办</button><button data-mode="approval">审批预审</button><small id="engine"></small></div>
+<div id="summary"></div>
+<div class="layout">
+<aside>
+<div class="bar"><strong id="listTitle"></strong><button id="refresh" class="plain">刷新</button><button id="new"></button></div>
+<div id="items"></div>
+</aside>
+<section id="panel" tabindex="-1"></section>
+</div>
+<p class="foot">本页模拟员工与主管操作，仅使用测试数据。角色切换由流程驱动，审批在工作台内完成。</p>
+</div>
+</main>
+</body>
+</html>
