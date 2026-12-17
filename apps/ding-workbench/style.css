@@ -87,3 +87,6 @@ article>.secondary,.tag{flex:none}
 article{align-items:flex-start}
 article>.tag{margin-top:1px}
 }
+#pilot{margin:0 0 20px;border:1px solid var(--line);border-radius:12px;background:white;padding:14px 18px}
+#pilot button{display:inline-flex;margin-bottom:7px}
+#pilot-status:not(:empty){margin-top:6px;color:#163b40;font-weight:600}

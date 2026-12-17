@@ -175,6 +175,39 @@ async function refresh() {
   tasks = (await api('tasks')).tasks
   render()
 }
+function enablePilot(id) {
+  if (!todoEnabled || typeof id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return
+  const button = $('#pilot button')
+  const status = $('#pilot-status')
+  $('#pilot').hidden = false
+  button.onclick = async () => {
+    button.disabled = true
+    status.textContent = '正在核对钉钉待办…'
+    try {
+      let {task} = await api('tasks', {
+        requestId:id,
+        title:'【AI 工作台内测】验证待办创建与验收',
+        description:'仅本人测试，验收后自动关闭钉钉待办。'
+      })
+      const path = 'tasks/' + task.id
+      if (task.sync === 'synced' && task.status === 'open') {
+        task = (await api(path + '/submit', {result:'已核对钉钉待办创建成功'})).task
+      }
+      if (task.sync === 'synced' && task.status === 'submitted') {
+        task = (await api(path + '/accept', {})).task
+      }
+      status.textContent = task.sync === 'done' && task.status === 'accepted'
+        ? '验证通过，已确认钉钉测试待办完成。'
+        : '尚未确认完成。' + (syncLabels[task.sync] || syncLabels.unknown) + '，请查看任务列表。'
+    } catch {
+      status.textContent = '验证结果未确认，请查看任务列表，勿重复创建。'
+    }
+    filter = 'all'
+    try { await refresh() } catch { notice('任务列表读取失败，请刷新页面核对。') }
+    button.disabled = false
+  }
+}
+
 async function init() {
   let session = await api('session')
   const demo = session.mode === 'demo'
@@ -207,6 +240,7 @@ async function init() {
     : demo ? '仅在当前浏览器会话中保存。这里创建的任务不会发送到钉钉。' : '任务只保存在工作台，不会发送到钉钉。'
   $('#user').textContent = session.user.name
   await refresh()
+  enablePilot(session.pilotCheckId)
   $('#create').disabled = false
   const linkedId = new URLSearchParams(location.search).get('task')
   if (linkedId) {
