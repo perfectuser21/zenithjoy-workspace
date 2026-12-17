@@ -59,3 +59,12 @@ test('表格仅提供给已授权本人，不能用于匿名预览',async t=>{
   assert.equal((await post('tasks/'+tasks[0].id+'/accept',{})).status,200)
   assert.equal(rows.get(tasks[0].id).status,'accepted')
 })
+
+test('有业务编号的表格行缺少有效快照时停止处理',async ()=>{
+  const {decodeRecord}=await import('./table.mjs')
+  const keys={'业务编号':'id','操作记录':'raw'}
+  assert.deepEqual(decodeRecord(keys,{cells:{}}),[])
+  for (const raw of ['', '修改后无法解析', 'FDE1:{}']) {
+    assert.throws(()=>decodeRecord(keys,{cells:{id:'123',raw}}))
+  }
+})

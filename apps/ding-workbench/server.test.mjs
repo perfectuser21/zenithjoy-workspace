@@ -175,3 +175,21 @@ test('pilot check ID is restricted to a signed-in native todo user with unionId'
     assert.equal((await request('session',cookie)).pilotCheckId,expected)
   }
 })
+
+test('预览服务不采用未经签发的会话标识',async t=>{
+  const request=await start(t)
+  const forged='demo_session='+'1'.repeat(64)
+  const {cookie}=await request('session',forged)
+  assert.ok(cookie && cookie!==forged)
+})
+
+test('单次内测下普通任务与表格任务只能在工作台保存',async t=>{
+  let attempts=0
+  const request=await start(t,{...pilot,DING_PILOT_CHECK_ID:randomUUID()},identity,async()=>{attempts++;throw Error()})
+  const {cookie}=await request('login','',{code:'ok'})
+  const {task}=await request('tasks',cookie,item)
+  const extra=await request('tasks',cookie,{...item,kind:'task',owner:'负责人',due:'2026-12-31',criteria:'验收',requestId:randomUUID()})
+  assert.equal(task.sync,'off')
+  assert.equal(extra.task.sync,'off')
+  assert.equal(attempts,0)
+})
