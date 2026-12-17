@@ -33,3 +33,29 @@ test('员工提交、退回、整改、人工验收与审批分开',async t=>{
   cookie=''
   assert.equal((await call('tasks')).tasks.length,0)
 })
+
+test('表格仅提供给已授权本人，不能用于匿名预览',async t=>{
+  const dir=mkdtempSync(tmpdir()+'/fde-')
+  t.after(()=>rmSync(dir,{recursive:true}))
+  const table={load:async()=>[],save:async()=>{}}
+  assert.throws(()=>createWorkbench({},dir,undefined,undefined,table),/本人/)
+  const env={DING_APP_KEY:'key',DING_APP_SECRET:'secret',DING_USER_ID:'me',DING_CORP_ID:'org'}
+  const rows=new Map()
+  table.load=async()=>structuredClone([...rows.values()])
+  table.save=async row=>rows.set(row.id,structuredClone(row))
+  const server=createWorkbench(env,dir,async()=>({corpId:'org',userId:'me'}),undefined,table)
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  t.after(()=>server.close())
+  const base='http://127.0.0.1:'+server.address().port+'/api/'
+  const headers={'x-workbench':'1','content-type':'application/json','x-fde':'1'}
+  const post=(path,data)=>fetch(base+path,{method:'POST',headers,body:JSON.stringify(data)})
+  assert.equal((await post('approvals',{})).status,401)
+  headers.cookie=(await post('login',{code:'test'})).headers.get('set-cookie').split(';')[0]
+  const r=await post('approvals',{title:'加班',result:'盘点'})
+  assert.equal(r.status,200)
+  assert.equal(rows.size,1)
+  const {tasks}=await (await fetch(base+'tasks',{headers})).json()
+  assert.equal(tasks[0].status,'submitted')
+  assert.equal((await post('tasks/'+tasks[0].id+'/accept',{})).status,200)
+  assert.equal(rows.get(tasks[0].id).status,'accepted')
+})
