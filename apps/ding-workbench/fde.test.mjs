@@ -72,7 +72,7 @@ test('有业务编号的表格行缺少有效快照时停止处理',async ()=>{
 
 test('表格任务关联待办，创建结果不明时只读核对，验收后才关闭',async t=>{
   const dir=mkdtempSync(tmpdir()+'/fde-')
-  const env={DING_APP_KEY:'key',DING_APP_SECRET:'test',DING_USER_ID:'me',DING_CORP_ID:'org',DING_TASK_URL:'https://example.org/'}
+  const env={DING_APP_KEY:'key',DING_APP_SECRET:'test',DING_USER_ID:'me',DING_CORP_ID:'org',DING_TODO_MODE:'personal',DING_TASK_URL:'https://example.org/'}
   const rows=new Map()
   const table={load:async()=>structuredClone([...rows.values()]),save:async row=>rows.set(row.id,structuredClone(row))}
   const writes=[]

@@ -60,7 +60,7 @@ test('DingTalk requires a complete config and the designated account', async t =
   assert.equal((await request('session', cookie)).user.name, '测试')
 })
 
-const pilot = {DING_APP_KEY:'a', DING_APP_SECRET:'b', DING_USER_ID:'me', DING_CORP_ID:'co', DING_TASK_URL:'https://pilot.example/'}
+const pilot = {DING_TODO_MODE:'personal', DING_APP_KEY:'a', DING_APP_SECRET:'b', DING_USER_ID:'me', DING_CORP_ID:'co', DING_TASK_URL:'https://pilot.example/'}
 const identity = async () => ({userId:'me',corpId:'co',unionId:'trusted'})
 const item = {title:'跟进',requestId:'70cff668-98dd-4ec4-a1e7-04a3aefa5c11',unionId:'forged'}
 
@@ -192,4 +192,37 @@ test('单次内测下普通任务与表格任务只能在工作台保存',async 
   assert.equal(task.sync,'off')
   assert.equal(extra.task.sync,'off')
   assert.equal(attempts,0)
+})
+
+test('普通模式需显式开启派单，内测标识拒绝替换待办内容',async t=>{
+  let calls=0
+  const transport=async()=>{calls++; throw Error()}
+  const id=randomUUID()
+  for(const config of [{...pilot,DING_TODO_MODE:undefined},{...pilot,DING_PILOT_CHECK_ID:id}]){
+    const request=await start(t,config,identity,transport)
+    const {cookie}=await request('login','',{code:'ok'})
+    assert.equal((await request('tasks',cookie,item)).task.sync,'off')
+    if(config.DING_PILOT_CHECK_ID) await request('tasks',cookie,{...item,requestId:id},400)
+  }
+  assert.equal(calls,0)
+})
+
+test('核对已验收待办仅回读，不重发完成请求',async t=>{
+  let remote,puts=0
+  const request=await start(t,pilot,identity,async (url,opts)=>{
+    if(url.endsWith('/accessToken')) return Response.json({accessToken:'test'})
+    if(opts.method==='POST') remote={...JSON.parse(opts.body),id:'remote',done:false}
+    if(opts.method==='PUT'){puts++;throw Error('模拟超时')}
+    return Response.json(remote)
+  })
+  const {cookie}=await request('login','',{code:'ok'})
+  const {task}=await request('tasks',cookie,item)
+  const path='tasks/'+task.id
+  await request(path+'/submit',cookie,{result:'ok'})
+  assert.equal((await request(path+'/accept',cookie,{})).task.sync,'unknown')
+  assert.equal((await request(path+'/sync',cookie,{})).task.sync,'unknown')
+  assert.equal(puts,1)
+  remote.done=true
+  assert.equal((await request(path+'/sync',cookie,{})).task.sync,'done')
+  assert.equal(puts,1)
 })
