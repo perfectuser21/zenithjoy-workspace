@@ -70,6 +70,8 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
   if (real && !required.every(key => env[key]?.trim())) throw new Error('钉钉配置不完整，拒绝启动')
   const todoEnabled = Boolean(real && env.DING_TASK_URL)
   if (todoEnabled && new URL(env.DING_TASK_URL).protocol !== 'https:') throw Error('待办链接必须使用 HTTPS')
+  const pilotCheckId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(env.DING_PILOT_CHECK_ID)
+    ? env.DING_PILOT_CHECK_ID : undefined
   const sessions = new Map()
   const syncing = new Set()
   function view(task) {
@@ -130,7 +132,11 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
         return send({user:{name}})
       }
       if (get && path === '/api/session')
-        return send({todoEnabled,mode:real?'ding':'demo',user:name?{name}:null,corpId:env.DING_CORP_ID||'',clientId:env.DING_APP_KEY||''})
+        return send({
+          todoEnabled, mode:real?'ding':'demo', user:name?{name}:null,
+          corpId:env.DING_CORP_ID||'', clientId:env.DING_APP_KEY||'',
+          pilotCheckId:todoEnabled && name && session?.unionId?.trim() ? pilotCheckId : undefined
+        })
       if (!name) return send({error:'请从钉钉打开工作台'},401)
       // One loopback process. Keep the read, transition and atomic replace synchronous.
       const file = join(directory, hash(owner)+'.json')
