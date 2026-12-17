@@ -34,14 +34,7 @@ export function pilotTable({binary,base,table,corp,user,name}) {
     if (rows.data.records.length>=100) throw Error('请先归档单人试点数据')
     const keys=Object.fromEntries(fields.data.fields.map(f=>[f.fieldName,f.fieldId]))
     if (!keys['操作记录'] || !keys['业务编号']) throw Error('字段缺失')
-    return rows.data.records.flatMap(({recordId,cells})=>{
-      const raw=cells[keys['操作记录']]
-      if (!raw?.startsWith('FDE1:')) return []
-      const item=JSON.parse(raw.slice(5))
-      if (item.id!==cells[keys['业务编号']] || !Object.hasOwn(labels,item.status) ||
-          !['task','approval'].includes(item.kind)) throw Error('记录不一致')
-      return [{...item,recordId}]
-    }).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
+    return rows.data.records.flatMap(row=>decodeRecord(keys,row)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
   }
   async function save(item){
     await verify()
@@ -64,4 +57,16 @@ export function pilotTable({binary,base,table,corp,user,name}) {
     } finally { rmSync(dir,{recursive:true}) }
   }
   return {load,save}
+}
+
+export function decodeRecord(keys,{recordId,cells}){
+  const raw=cells[keys['操作记录']]
+  const id=cells[keys['业务编号']]
+  if (!raw && !id) return []
+  if (!id || !raw?.startsWith('FDE1:')) throw Error('请核对表格中的操作记录')
+  const item=JSON.parse(raw.slice(5))
+  if (item.id!==id || !Object.hasOwn(labels,item.status) ||
+      !['task','approval'].includes(item.kind) || !Array.isArray(item.history) ||
+      typeof item.createdAt!=='string') throw Error('记录不一致')
+  return [{...item,recordId}]
 }

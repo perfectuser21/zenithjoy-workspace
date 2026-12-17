@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createWorkbench} from './server.mjs'
@@ -67,4 +68,40 @@ test('有业务编号的表格行缺少有效快照时停止处理',async ()=>{
   for (const raw of ['', '修改后无法解析', 'FDE1:{}']) {
     assert.throws(()=>decodeRecord(keys,{cells:{id:'123',raw}}))
   }
+})
+
+test('表格任务关联待办，创建结果不明时只读核对，验收后才关闭',async t=>{
+  const dir=mkdtempSync(tmpdir()+'/fde-')
+  const env={DING_APP_KEY:'key',DING_APP_SECRET:'test',DING_USER_ID:'me',DING_CORP_ID:'org',DING_TASK_URL:'https://example.org/'}
+  const rows=new Map()
+  const table={load:async()=>structuredClone([...rows.values()]),save:async row=>rows.set(row.id,structuredClone(row))}
+  const writes=[]
+  let remote
+  const server=createWorkbench(env,dir,async()=>({corpId:'org',userId:'me',unionId:'test'}),async (url,opts)=>{
+    if (url.endsWith('accessToken')) return Response.json({accessToken:'test'})
+    if (opts.method!=='GET') writes.push(opts.method)
+    if (opts.method==='POST') {
+      remote={...JSON.parse(opts.body),id:'remote',done:false}
+      throw Error('模拟已写入后断线')
+    }
+    if (opts.method==='PUT') remote.done=true
+    return Response.json(remote)
+  },table)
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  t.after(()=>{server.close();rmSync(dir,{recursive:true})})
+  const base='http://127.0.0.1:'+server.address().port+'/api/'
+  const headers={'x-workbench':'1','content-type':'application/json','x-fde':'1'}
+  const post=(path,data={})=>fetch(base+path,{method:'POST',headers,body:JSON.stringify(data)})
+  headers.cookie=(await post('login',{code:'test'})).headers.get('set-cookie').split(';')[0]
+  const input={kind:'task',requestId:randomUUID(),title:'盘点',criteria:'批号',owner:'本人',due:'2026-12-31'}
+  const {task}=await (await post('tasks',input)).json()
+  assert.equal(task.sync,'unknown')
+  assert.equal(task.id,remote.sourceId)
+  const path='tasks/'+task.id+'/'
+  assert.equal((await (await post(path+'sync')).json()).task.sync,'synced')
+  assert.equal((await post(path+'submit',{result:'批号 A'})).status,200)
+  assert.deepEqual(writes,['POST'])
+  assert.equal((await post(path+'accept')).status,200)
+  assert.deepEqual(writes,['POST','PUT'])
+  assert.equal(rows.get(task.id).sync,'done')
 })

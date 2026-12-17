@@ -234,8 +234,8 @@ async function init() {
   todoEnabled = session.mode === 'ding' && session.todoEnabled === true
   $('#delivery').hidden = false
   $('#delivery').classList.toggle('connected', todoEnabled)
-  $('#delivery b').textContent = todoEnabled ? '已启用钉钉待办' : demo ? '浏览器预览' : '钉钉待办未启用'
-  $('#delivery p').textContent = todoEnabled
+  $('#delivery b').textContent = session.pilotOnly ? '单人内测 · 限一次待办验证' : todoEnabled ? '已启用钉钉待办' : demo ? '浏览器预览' : '钉钉待办未启用'
+  $('#delivery p').textContent = session.pilotOnly ? '普通任务仅在工作台记录。验证按钮复用同一条测试待办。' : todoEnabled
     ? '新建任务会同步到你的钉钉待办。提交结果后待办仍会保留，确认验收后才会标记完成。'
     : demo ? '仅在当前浏览器会话中保存。这里创建的任务不会发送到钉钉。' : '任务只保存在工作台，不会发送到钉钉。'
   $('#user').textContent = session.user.name

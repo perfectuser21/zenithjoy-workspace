@@ -96,12 +96,12 @@ function createForm(){
     <label>模拟负责人<input id="owner" value="${escapeText(draft.owner)}"></label>
     <label>截止日期<input id="due" type="date" value="${escapeText(draft.due)}"></label>
     <label>验收标准<textarea id="criteria">${escapeText(draft.criteria)}</textarea></label>
-    <p>${session.todoEnabled?'将向当前登录的本人发送真实钉钉待办。模拟负责人不会收到通知。':'仅在工作台记录，不发送钉钉待办。'}</p>
+    <p>${session.todoEnabled && !session.pilotOnly?'将向当前登录的本人发送真实钉钉待办。模拟负责人不会收到通知。':'仅在工作台记录，不发送钉钉待办。'}</p>
     <div class="bar"><button id="confirmTask">确认下达</button><button class="secondary" id="back">修改指令</button></div>`
     $('#back').onclick=()=>{createForm();$('#text').value=text}
     $('#confirmTask').onclick=()=>run(async()=>{
       const body={kind:'task',requestId,title:value('title'),owner:value('owner'),due:value('due'),criteria:value('criteria'),engine:draft.engine}
-      if(session.todoEnabled && !confirm('确认向你本人发送一条真实钉钉待办？')) return
+      if(session.todoEnabled && !session.pilotOnly && !confirm('确认向你本人发送一条真实钉钉待办？')) return
       await save('tasks',body)
     })
   })
@@ -132,6 +132,7 @@ function detail(t){
   const action=(name,data)=>run(()=>save('tasks/'+t.id+'/'+name,data()))
   panel.innerHTML=`<h1>${escapeText(t.title)} ${tag(t)}</h1>
     ${task?`<small>${escapeText(t.owner)} · 截止 ${escapeText(t.due)} · ${escapeText(syncLabel[t.sync])}</small><div class="box"><b>验收标准</b><br>${escapeText(t.criteria)}</div>`:''}
+    ${task && session.todoEnabled && ['unknown','failed'].includes(t.sync)?'<button class="secondary" id="reconcile">'+(t.sync==='failed'?'重试待办同步':'核对待办状态')+'</button>':''}
     ${t.result?'<h2>'+(task?'交付内容':'申请内容')+'</h2><article>'+escapeText(t.result)+'</article>':''}
     ${report(t.review)}
     ${history.length?'<h2>最近更新</h2><article>'+escapeText(history.at(-1).action)+'　'+escapeText(history.at(-1).note)+'</article>':''}
@@ -140,6 +141,7 @@ function detail(t){
     ${deciding?`<label>主管 · 退回原因（退回时必填）<input id="note" placeholder="请说明需要补充的材料"></label>
       <div class="bar"><button id="accept">${task?'验收通过':'审批通过'}</button><button class="secondary" id="reject">退回整改</button></div>`:''}
     <details><summary>操作记录 · ${history.length} 条</summary>${history.slice().reverse().map(h=>`<article><small>${escapeText(new Date(h.at).toLocaleString('zh-CN'))}</small><br><b>${escapeText(h.action)}</b>　${escapeText(h.note)}${report(h.review)}</article>`).join('')}</details>`
+  if($('#reconcile')) $('#reconcile').onclick=()=>action('sync',()=>({}))
   if(editing){
     bindAttachment()
     if(task) $('#update').onclick=()=>action('progress',()=>({note:value('progress')}))
@@ -148,7 +150,7 @@ function detail(t){
   if(deciding){
     $('#reject').onclick=()=>action('reject',()=>({note:value('note')}))
     $('#accept').onclick=()=>{
-      if(confirm('确认已完成人工复核并通过？'+(task && session.todoEnabled?'关联待办也将标记完成。':''))) action('accept',()=>({}))
+      if(confirm('确认已完成人工复核并通过？'+(task && session.todoEnabled && !session.pilotOnly?'关联待办也将标记完成。':''))) action('accept',()=>({}))
     }
   }
 }

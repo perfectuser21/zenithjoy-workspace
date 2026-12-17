@@ -78,6 +78,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
   if (todoEnabled && new URL(env.DING_TASK_URL).protocol !== 'https:') throw Error('待办链接必须使用 HTTPS')
   const pilotCheckId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(env.DING_PILOT_CHECK_ID)
     ? env.DING_PILOT_CHECK_ID : undefined
+  const pilotOnly=Boolean(env.DING_PILOT_CHECK_ID)
   const sessions = new Map()
   const syncing = new Set()
   const busy = new Set()
@@ -120,8 +121,10 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       let owner = 'ding:'+JSON.stringify([env.DING_CORP_ID, env.DING_USER_ID])
       if (!real) {
         let id = existing
-        if (!/^[a-f0-9]{64}$/.test(id || '')) {
+        if (!session || session.expires<=Date.now()) {
           id = randomBytes(32).toString('hex')
+          for (const [sid, item] of sessions) if (item.expires <= Date.now()) sessions.delete(sid)
+          sessions.set(id,{expires:Date.now()+ttl*1000})
           setSession(id)
         }
         owner = 'demo:'+id
@@ -141,7 +144,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       }
       if (get && path === '/api/session')
         return send({
-          table:Boolean(name && table),ai:Boolean(env.FDE_QWEN_KEY && name), todoEnabled, mode:real?'ding':'demo', user:name?{name}:null,
+          pilotOnly,table:Boolean(name && table),ai:Boolean(env.FDE_QWEN_KEY && name), todoEnabled, mode:real?'ding':'demo', user:name?{name}:null,
           corpId:env.DING_CORP_ID||'', clientId:env.DING_APP_KEY||'',
           pilotCheckId:todoEnabled && name && session?.unionId?.trim() ? pilotCheckId : undefined
         })
@@ -158,6 +161,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       } catch (err) {
         if (sheet || err.code !== 'ENOENT') throw err
       }
+      if (table) tasks=tasks.filter(t=>Boolean(t.kind)===Boolean(sheet))
       if (get && path === '/api/tasks') return send({tasks:tasks.map(view)})
       if (get) return send({error:'未找到'},404)
       if (busy.has(owner)) return send({error:'正在处理，请稍后刷新'},409)
@@ -194,7 +198,8 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
             return send({task:view(prior)})
           }
         }
-        sync = create = todoEnabled && !approval
+        const allowed = !pilotOnly || (!kind && pilotCheckId && requestId===pilotCheckId)
+        sync = create = Boolean(todoEnabled && !approval && allowed)
         task = {id:randomUUID(),requestId,sync:'off',title,description,status:'open',result:'',createdAt:new Date().toISOString()}
         if (kind) {
           Object.assign(task,details,{kind,history:[]})
@@ -208,6 +213,8 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
         if (!task) return send({error:'找不到任务'},404)
         if (syncing.has(task.id)) return send({error:'待办同步中，请稍后刷新'},409)
         if (match[2] === 'sync') {
+          if (pilotOnly && (task.kind || !pilotCheckId || task.requestId!==pilotCheckId) && task.sync==='failed')
+            return send({error:'单人试点仅允许核对已有待办'},409)
           if (!todoEnabled || !['failed','unknown'].includes(view(task).sync))
             return send({error:'当前任务无法重新同步'},409)
           sync = true
@@ -247,7 +254,10 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
             try { tasks=JSON.parse(readFileSync(file,'utf8')) }
             catch (err) { if (err.code!=='ENOENT') throw err }
           }
-          task=tasks.find(t=>t.id===task.id) || task
+          const latest=tasks.find(t=>t.id===task.id)
+          if (latest && (latest.status!==task.status || latest.history?.length!==task.history.length))
+            throw new RequestError(409,'预审期间任务有变动，请刷新')
+          task=latest || task
           Object.assign(task,{status:'submitted',result,review})
           record('提交预审',result,review)
         } finally { busy.delete(owner) }
@@ -264,8 +274,10 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
         try {
           const state = await syncTodo(task, env, session.unionId, transport, create)
           // Other tasks may have changed while DingTalk processed this one.
-          if (!sheet) tasks = JSON.parse(readFileSync(file,'utf8'))
-          task = tasks.find(t => t.id === task.id)
+          if (!sheet) {
+            tasks = JSON.parse(readFileSync(file,'utf8'))
+            task = tasks.find(t => t.id === task.id)
+          }
           task.sync = state
           if (sheet) await table.save(task)
           else save()
