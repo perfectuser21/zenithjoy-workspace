@@ -99,7 +99,7 @@ test('共享预检外层截止保留已测账号读回和独立验收的时间',
     + independentEvidenceLimitMs + heartbeatReserveMs;
   assert.ok(budget.max_duration_s * 1_000 >= minimumBudgetMs,
     `冻结预检预算 ${budget.max_duration_s * 1_000} ms 短于已测前置步骤及账号取证所需 ${minimumBudgetMs} ms`);
-  assert.deepEqual(budget, { max_duration_s: 1_200, heartbeat_s: 60 });
+  assert.deepEqual(budget, { max_duration_s: processing.runtime.timeout_ms / 1000, heartbeat_s: 60 });
 
   for (const key of ['douyin_video_discovery', 'douyin_video_processing']) {
     const profile = JSON.parse(readFileSync(resolve(root, `services/phone-adb-controller/registered-activity/profiles/${key}.json`), 'utf8'));
@@ -140,18 +140,18 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_lead_outreach.yaml'), 'utf8'));
   const activity = Object.fromEntries(doc.activities.filter(a => a.key).map(a => [a.key, a]));
   assert.ok(!activity.preflight.outputs.some(output => output.type === 'OutreachOrder'));
-  assert.equal(activity.preflight.version, '5.3.8');
+  assert.equal(activity.preflight.version, '5.3.9');
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.send_dm.version, '6.2.3');
+  assert.equal(activity.send_dm.version, '6.2.4');
   assert.equal(activity.send_dm.required_host_tools, undefined);
   assert.match(activity.send_dm.postconditions.find(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))).asserts,
     /sender、baseline、draft、recipient、returned 五份原生证据.*通用原子登记/);
   assert.ok(activity.send_dm.preconditions.some(condition => /无通用原子登记.*不点击发送/.test(condition)));
   assert.equal(activity.send_dm.compatibility, 'breaking');
   assert.equal(activity.write_back.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.write_back.version, '4.1.7');
+  assert.equal(activity.write_back.version, '4.1.8');
   assert.equal(activity.write_back.compatibility, 'breaking');
   assert.ok(activity.send_dm.postconditions.some(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
   assert.ok(activity.send_dm.postconditions.some(condition => ["实际领取原单与批准公司、"].some(prefix => condition.asserts.startsWith(prefix))));
@@ -287,4 +287,15 @@ test('103 实际派单校验拒绝半份恢复依据和调用者自报的授权'
   assert.equal(accepts({delivery_decision_id: decision}), false);
   assert.equal(accepts({...refs, approved: true}), false);
   assert.equal(accepts({...refs, delivery_decision_id: 'approved'}), false);
+});
+
+test('业务步骤共享整单剩余窗口，收尾预留独立读回时间', () => {
+  for (const key of workflows) {
+    const { runtime } = parse(readFileSync(resolve(root, `product-map/contracts/${key}.yaml`), 'utf8'));
+    const profile = JSON.parse(readFileSync(resolve(root, runtime.profile_ref.path), 'utf8'));
+    for (const item of profile.contract.activities) {
+      const limit = item.runtime.phase === 'finalize' ? runtime.cleanup_timeout_ms - 120_000 : runtime.timeout_ms;
+      assert.equal(item.budget.max_duration_s * 1000, limit, `${key}.${item.key}`);
+    }
+  }
 });
