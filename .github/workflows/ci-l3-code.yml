@@ -206,17 +206,17 @@ jobs:
   # 两份回归测试写了半年从未跑过，同一类误判复发 4 次）。运行真实契约需安装已锁定根依赖。
   # 仅经 Git 差异核验的独立文档 PR 可跳过。
   openclaw-scripts-test:
-    name: OpenClaw Scripts Test (${{ matrix.shard }}/6)
+    name: OpenClaw Scripts Test (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    # 三片时依赖安装耗时可达 250 秒，首片两次超过 10 分钟。
-    # 六片覆盖相同文件集合，恢复测试仍仅在第一片运行。
+    # 两片主集合实测494秒，加准备79秒及Durable core36秒已超10分钟。
+    # 三片覆盖完整同一文件集合，不筛用例、不延长job或生产deadline。
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:17
@@ -299,7 +299,7 @@ jobs:
             [[ "$path" =~ /official-(child-capture\.integration|cli-closure|cli-quarantine|recording-producer)\.test\.mjs$|/adb-private-(auth|supervisor)\.test\.mjs$|/device-epoch-fence-(resume|continuation)-native\.integration\.test\.mjs$|/device-epoch-fence-stop-continuation-native\.test\.mjs$|/(private-session-native|resume-delayed-authority-native|diagnostic-recovery-native\.integration)\.test\.mjs$ ]] && continue
             phone_tests+=("$path")
           done
-          node --test --test-shard=${{ matrix.shard }}/6 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs
+          node --test --test-shard=${{ matrix.shard }}/3 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs
       - name: Agent 主执行与 Commander 无设备 smoke
         if: matrix.shard == 1
         run: bash .github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh
