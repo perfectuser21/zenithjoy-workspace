@@ -155,3 +155,23 @@ test('simultaneous retries never send duplicate native tasks or overwrite later 
   assert.equal(writes,2)
   assert.deepEqual((await request('tasks',cookie)).tasks,[second.task,first.task])
 })
+
+test('pilot check ID is restricted to a signed-in native todo user with unionId', async t => {
+  const id = randomUUID()
+  const enabled = {...pilot,DING_PILOT_CHECK_ID:id}
+  const demo = await start(t,{DING_PILOT_CHECK_ID:id})
+  assert.equal('pilotCheckId' in await demo('session'),false)
+  for (const [env, unionId, expected] of [
+    [enabled,'trusted',id],
+    [enabled,undefined,undefined],
+    [enabled,' ',undefined],
+    [pilot,'trusted',undefined],
+    [{...enabled,DING_TASK_URL:''},'trusted',undefined],
+    [{...enabled,DING_PILOT_CHECK_ID:'invalid'},'trusted',undefined]
+  ]) {
+    const request = await start(t,env,async () => ({...await identity(),unionId}))
+    assert.equal('pilotCheckId' in await request('session'),false)
+    const {cookie} = await request('login','',{code:'ok'})
+    assert.equal((await request('session',cookie)).pilotCheckId,expected)
+  }
+})
