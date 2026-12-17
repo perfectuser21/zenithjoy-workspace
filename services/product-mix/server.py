@@ -1,7 +1,6 @@
 """Office workbench. One process serves one product over loopback."""
 import argparse
 import json
-import mimetypes
 import os
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -47,7 +46,8 @@ class Handler(BaseHTTPRequestHandler):
                 end = min(end, int(parts[2] or end))
                 if start > end:
                     return self.send_error(416)
-            self.headers_for(206 if partial else 200, mimetypes.guess_type(file)[0], end - start + 1)
+            kinds = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".mp4": "video/mp4"}
+            self.headers_for(206 if partial else 200, kinds[file.suffix], end - start + 1)
             self.send_header("Accept-Ranges", "bytes")
             if partial:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{length}")
