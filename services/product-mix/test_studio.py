@@ -127,3 +127,16 @@ class Workflow(unittest.TestCase):
             response.status = 503
             app.edit(dict(row, transcript='换一句话', status='pending'))
             self.assertIn('模型不可用', ''.join(app.assets()[0]['issues']))
+
+    def test_replaced_delivery_on_restart(self):
+        app = self.app
+        app.close()
+        offline = self.home / "offline"
+        self.out.rename(offline)
+        self.out.mkdir()
+        with self.assertRaisesRegex(ValueError, '交付目录标记'):
+            Studio(app.product, self.source, app.work, self.out)
+        self.assertFalse(list(self.out.iterdir()))
+        self.out.rmdir()
+        offline.rename(self.out)
+        Studio(app.product, self.source, app.work, self.out).close()

@@ -82,9 +82,20 @@ class Studio:
         if self.db.exists():
             self.data = json.loads(self.db.read_text())
             if any(self.data[k] != v for k, v in binding.items()):
+                self.close()
                 raise ValueError("该工作目录已绑定其他项目或路径")
+            try:
+                self.verify_delivery()
+            except Exception:
+                self.close()
+                raise
         else:
-            self.data = dict(**binding, records={}, active={}, batches=[])
+            marker = uuid.uuid4().hex
+            self.data = dict(**binding, records={}, active={}, batches=[], marker=marker)
+            with (self.delivery / (".product-mix-" + marker)).open("x") as f:
+                f.write(marker)
+                f.flush()
+                os.fsync(f.fileno())
         with self.change():
             for b in self.data["batches"]:
                 if b["status"] in ("running", "queued"):
@@ -311,8 +322,15 @@ class Studio:
             raise ValueError("交付目录不可用")
         return path
 
+    def verify_delivery(self):
+        token = self.data.get("marker", "")
+        file = self.delivery / (".product-mix-" + token)
+        if not token or file.is_symlink() or not file.is_file() or file.read_text() != token:
+            raise ValueError("交付目录标记不匹配，请恢复原挂载位置")
+
     def destination(self, batch):
         path = Path(batch["path"])
+        self.verify_delivery()
         root = self.delivery.stat()
         if path.resolve() != path or (root.st_dev, root.st_ino) != (self.device, self.root_inode):
             raise ValueError("交付磁盘已变更")
@@ -366,6 +384,7 @@ class Studio:
                     if dest.exists() or dest.is_symlink():
                         raise ValueError("交付位置已占用")
                     part.rename(dest)
+        self.verify_delivery()
         if digest(dest) != details["sha256"]:
             raise ValueError("交付文件校验失败，保留待交付副本")
         with self.change():
