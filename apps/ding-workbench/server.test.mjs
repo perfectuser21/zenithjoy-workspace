@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { once } from 'node:events'
 import { createWorkbench } from './server.mjs'
 
-async function start(t, env = {}, exchange) {
+async function start(t, env = {}, exchange, transport) {
   const dir = mkdtempSync(join(tmpdir(), 'ding-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const server = createWorkbench(env, dir, exchange)
+  const server = createWorkbench(env, dir, exchange, transport)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
@@ -35,6 +35,7 @@ test('demo isolates task owners, validates transitions and persists results', as
   await request('tasks', cookie, {title:'abc'})
   const {tasks: [task]} = await request('tasks', cookie)
   assert.equal(task.status, 'open')
+  assert.equal(task.sync, "off")
   assert.deepEqual((await request('tasks', other)).tasks, [])
   const path = 'tasks/' + task.id
   await request(path+'/accept', cookie, {}, 409)
@@ -56,4 +57,64 @@ test('DingTalk requires a complete config and the designated account', async t =
   await request('login', '', {code:'other'}, 403)
   const {cookie} = await request('login', '', {code:'owner'})
   assert.equal((await request('session', cookie)).user.name, '测试')
+})
+
+const pilot = {DING_APP_KEY:'a', DING_APP_SECRET:'b', DING_USER_ID:'me', DING_CORP_ID:'co', DING_TASK_URL:'https://pilot.example/'}
+const identity = async () => ({userId:'me',corpId:'co',unionId:'trusted'})
+const item = {title:'跟进',requestId:'70cff668-98dd-4ec4-a1e7-04a3aefa5c11',unionId:'forged'}
+
+test('native task is created once for the logged-in user and completed only after acceptance', async t => {
+  const writes = []
+  let remote
+  const request = await start(t, pilot, identity, async (url, opts) => {
+    if (url.endsWith('/accessToken')) return Response.json({accessToken:'test'})
+    assert.equal(opts.headers['x-acs-dingtalk-access-token'],'test')
+    const {pathname,search} = new URL(url)
+    const root = '/v1.0/todo/users/trusted/tasks'
+    if (opts.method === 'GET') {
+      assert.equal(pathname,root+'/sources/'+remote.sourceId)
+      return Response.json(remote)
+    }
+    writes.push(opts.method)
+    assert.equal(search,'?operatorId=trusted')
+    const body = JSON.parse(opts.body)
+    if (opts.method === 'POST') {
+      assert.equal(pathname,root)
+      remote = {...body,id:'remote',done:false}
+    } else {
+      assert.equal(pathname,root+'/remote')
+      assert.deepEqual(body,{done:true})
+      remote.done = true
+    }
+    return Response.json(remote)
+  })
+  const {cookie} = await request('login','',{code:'ok'})
+  assert.equal((await request('session',cookie)).todoEnabled,true)
+  const {task} = await request('tasks',cookie,item)
+  assert.equal(task.sync,'synced')
+  assert.equal(remote.creatorId,'trusted')
+  assert.deepEqual(remote.executorIds,['trusted'])
+  assert.equal(remote.detailUrl.pcUrl,pilot.DING_TASK_URL+'?task='+task.id)
+  assert.equal(remote.sourceId,task.id)
+  assert.deepEqual((await request('tasks',cookie,item)).task,task)
+  await request('tasks',cookie,{...item,title:'changed'},409)
+  const path = 'tasks/'+task.id
+  await request(path+'/submit',cookie,{result:'ok'})
+  assert.deepEqual(writes,['POST'])
+  assert.equal((await request(path+'/accept',cookie,{})).task.sync,'done')
+  assert.deepEqual(writes,['POST','PUT'])
+})
+
+test('lost response never repeats a create on manual reconciliation', async t => {
+  let writes = 0
+  const request = await start(t,pilot,identity,async (url,opts) => {
+    if (url.endsWith('/accessToken')) return Response.json({accessToken:'test'})
+    if (opts.method === 'POST') writes++
+    throw Error('timeout')
+  })
+  const {cookie} = await request('login','',{code:'ok'})
+  const {task} = await request('tasks',cookie,item)
+  assert.equal(task.sync,'unknown')
+  await request('tasks/'+task.id+'/sync',cookie,{})
+  assert.equal(writes,1)
 })
