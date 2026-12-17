@@ -115,7 +115,7 @@ def main():
     parser.add_argument("--product", required=True)
     for opt in ("source", "work", "delivery"):
         parser.add_argument("--" + opt, required=True, type=Path)
-    parser.add_argument("--model", type=Path, help="whisper.cpp 多语言模型路径")
+    parser.add_argument("--model", type=Path, help="本机 Whisper .pt 或 whisper.cpp 多语言模型路径")
     parser.add_argument("--ai-model", help="可选，本机 Ollama 已安装的离线模型名")
     parser.add_argument("--open", action="store_true", help="启动后打开浏览器")
     parser.add_argument("--port", type=int, default=9176)

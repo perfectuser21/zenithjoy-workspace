@@ -46,9 +46,13 @@ def transcribe(path, model, directory):
     wav = directory / "voice.wav"
     subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-vn", "-ar", "16000",
                     "-ac", "1", wav], check=True, timeout=180)
-    subprocess.run(["whisper-cli", "-m", model, "-f", wav, "-l", "zh", "-otxt",
-                    "-of", directory / "voice"], check=True, timeout=600,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if model.suffix == ".pt":
+        command = ["whisper", wav, "--model", model.resolve(strict=True), "--language", "zh",
+                   "--output_format", "txt", "--output_dir", directory, "--device", "cpu",
+                   "--fp16", "False", "--threads", "4", "--verbose", "False"]
+    else:
+        command = ["whisper-cli", "-m", model, "-f", wav, "-l", "zh", "-otxt", "-of", directory / "voice"]
+    subprocess.run(command, check=True, timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return text((directory / "voice.txt").read_text())
 
 

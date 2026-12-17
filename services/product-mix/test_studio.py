@@ -140,3 +140,16 @@ class Workflow(unittest.TestCase):
         self.out.rmdir()
         offline.rename(self.out)
         Studio(app.product, self.source, app.work, self.out).close()
+
+    def test_transcribe_with_offline_model(self):
+        from unittest.mock import patch
+        from studio import transcribe
+        clip = self.source / '1开头/片段.mp4'
+        (self.home / 'voice.txt').write_text('中文口播')
+        model = self.home / 'small.pt'
+        model.touch()
+        with patch('studio.subprocess.run') as call:
+            self.assertEqual(transcribe(clip, model, self.home), '中文口播')
+            args = call.call_args.args[0]
+            self.assertEqual(args[0], 'whisper')
+            self.assertEqual(args[args.index('--model') + 1], model.resolve())
