@@ -153,3 +153,26 @@ class Workflow(unittest.TestCase):
             args = call.call_args.args[0]
             self.assertEqual(args[0], 'whisper')
             self.assertEqual(args[args.index('--model') + 1], model.resolve())
+
+
+class Launcher(unittest.TestCase):
+    def test_zsh_arguments(self):
+        import shutil
+        if not shutil.which("zsh"):
+            self.skipTest("macOS launcher needs zsh")
+        with tempfile.TemporaryDirectory() as home:
+            script = Path(__file__).with_name("启动混剪.command").read_text()
+            script = script.replace('open "$dir/素材"', ':').replace(
+                'exec python3 -B server.py', 'printf "%s\\n"')
+            for enabled in [False, True]:
+                model = Path(home) / ".cache/whisper/small.pt"
+                if enabled:
+                    model.parent.mkdir(parents=True)
+                    model.touch()
+                shims = 'whisper(){ :; }; shasum(){ echo 9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794; };\n'
+                launcher = Path(home) / "launch.command"
+                launcher.write_text(shims + script)
+                result = subprocess.run(["zsh", "-f", launcher], env={"HOME": home, "PATH": "/usr/bin:/bin"},
+                                        input="样品\n", text=True, capture_output=True, check=True)
+                args = result.stdout.split("--open\n")[-1].splitlines()
+                self.assertEqual(args, ["--model", str(model)] if enabled else [])

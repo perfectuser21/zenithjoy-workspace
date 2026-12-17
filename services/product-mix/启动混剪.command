@@ -20,10 +20,10 @@ dir="$root/$product"
 mkdir -p "$dir/素材"/{01-开头,02-卖点,03-结尾} "$dir/成片"
 open "$dir/素材"
 echo '放入分组后点击扫描，关闭服务请按 Control+C。'
-options=()
+mix_args=()
 model="$HOME/.cache/whisper/small.pt"
 if command -v whisper >/dev/null && [[ -f "$model" ]] && [[ "$(shasum -a 256 < "$model")" == 9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794* ]]; then
-  options+=(--model "$model")
+  mix_args+=(--model "$model")
   echo '已启用本机 Whisper 中文转写'
 fi
-exec python3 -B server.py --product "$product" --source "$dir/素材" --work "$dir/工作" --delivery "$dir/成片" --port 0 --open "${options[@]}"
+exec python3 -B server.py --product "$product" --source "$dir/素材" --work "$dir/工作" --delivery "$dir/成片" --port 0 --open "${mix_args[@]}"
