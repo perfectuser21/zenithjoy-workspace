@@ -9,6 +9,59 @@ const actions = {open:'提交结果', submitted:'确认验收', accepted:'查看
 let tasks = []
 let filter = 'all'
 let current
+let requestId
+let todoEnabled = false
+const syncLabels = {
+  pending: '待办同步中',
+  synced: '已添加到钉钉待办',
+  failed: '待办同步失败',
+  unknown: '待办状态未确认',
+  done: '钉钉待办已完成',
+  off: '仅工作台'
+}
+const checking = new Set()
+
+function newRequestId() {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = bytes[6] & 15 | 64
+  bytes[8] = bytes[8] & 63 | 128
+  return Array.from(bytes, (b,i) =>
+    ([4,6,8,10].includes(i) ? '-' : '') + b.toString(16).padStart(2,'0')).join('')
+}
+
+function notice(text) {
+  $('#notice').hidden = !text
+  $('#notice').textContent = text
+}
+
+function deliveryStatus(task) {
+  const state = Object.keys(syncLabels).includes(task.sync) ? task.sync : 'unknown'
+  const box = element('div', '', 'delivery-status')
+  box.append(element('span', syncLabels[state], 'sync ' + state))
+  if (['pending','failed','unknown'].includes(state)) {
+    const retry = element('button', state === 'failed' ? '重试同步' : '核对状态', 'retry')
+    retry.type = 'button'
+    retry.disabled = checking.has(task.id)
+    retry.onclick = async () => {
+      if (checking.has(task.id)) return
+      checking.add(task.id)
+      retry.disabled = true
+      notice('')
+      try {
+        await api('tasks/' + task.id + '/sync', {})
+      } catch {
+        notice('暂时无法核对钉钉待办，请稍后再试，勿重复创建任务。')
+      } finally {
+        checking.delete(task.id)
+        retry.disabled = false
+      }
+      try { await refresh() } catch { notice('无法读取最新状态，请刷新页面。') }
+    }
+    box.append(retry)
+  }
+  return box
+}
 const dialog = $('dialog')
 
 function element(tag, text, className = '') {
@@ -53,6 +106,7 @@ function render() {
     const row = element('article','')
     const info = element('div','')
     info.append(element('h2', task.title), element('time', new Date(task.createdAt).toLocaleString('zh-CN')))
+    if (todoEnabled) info.append(deliveryStatus(task))
     const button = element('button', actions[task.status], 'secondary')
     button.onclick = () => show(task)
     row.append(element('span', filters[task.status][0], 'tag ' + task.status), info, button)
@@ -70,10 +124,19 @@ function show(task, sample = false) {
   $('#confirm').textContent = task ? (task.status === 'accepted' ? '关闭' : actions[task.status]) : '创建任务'
   $('#summary').replaceChildren()
   if (task) {
+    if (todoEnabled) {
+      $('#summary').append(element('p', syncLabels[task.sync] || syncLabels.unknown))
+      if (task.sync === 'synced' && task.status !== 'accepted') {
+        $('#summary').append(element('p', '提交后钉钉待办仍保留，确认验收后才会标记完成。'))
+      }
+    }
     $('#summary').append(element('b', task.title), element('p', task.description))
     if (task.result) $('#summary').append(element('b','执行结果'),element('p',task.result))
   } else {
-    $('#summary').append(element('p','执行与验收均由本人完成'))
+    requestId = newRequestId()
+    $('#summary').append(element('p', todoEnabled
+      ? '创建后会给你本人发送一条钉钉待办。'
+      : '仅保存到当前工作台，不会发送钉钉待办。'))
     if (sample) {
       $('#title').value = '整理本周客户跟进情况'
       $('#description').value = '汇总本周新增需求，列出下周需要跟进的事项。'
@@ -87,15 +150,16 @@ $('form').onsubmit = async event => {
   event.preventDefault()
   if (current?.status === 'accepted') return dialog.close()
   $('#confirm').disabled = $('#close').disabled = true
+  notice('')
   try {
-    if (!current) await api('tasks', {title:$('#title').value, description:$('#description').value})
+    if (!current) await api('tasks', {requestId, title:$('#title').value, description:$('#description').value})
     else {
       const submit = current.status === 'open'
       await api('tasks/' + current.id + (submit ? '/submit' : '/accept'), submit ? {result:$('#result').value} : {})
     }
     dialog.close()
     filter = 'all'
-    await refresh()
+    try { await refresh() } catch { notice('任务已保存，刷新页面可查看最新状态。') }
   } catch (error) {
     $('#error').textContent = error.message + '。若网络中断，请先刷新核对结果。'
   } finally {
@@ -115,7 +179,7 @@ async function init() {
   let session = await api('session')
   const demo = session.mode === 'demo'
   $('#mode').textContent = demo ? '个人预览' : '钉钉内测'
-  $('#foot').textContent = (demo ? '预览任务仅当前浏览器会话可见' : '仅本人可见') + ' · 不发送钉钉待办 · AI 尚未接入'
+  $('#foot').textContent = '仅本人可见 · AI 尚未接入'
   if (!demo && !session.user) {
     const fail = Error('请在授权的钉钉工作台中重新打开')
     const code = await new Promise((resolve, reject) => {
@@ -134,9 +198,22 @@ async function init() {
     await api('login',{code})
     session = await api('session')
   }
+  todoEnabled = session.mode === 'ding' && session.todoEnabled === true
+  $('#delivery').hidden = false
+  $('#delivery').classList.toggle('connected', todoEnabled)
+  $('#delivery b').textContent = todoEnabled ? '已启用钉钉待办' : demo ? '浏览器预览' : '钉钉待办未启用'
+  $('#delivery p').textContent = todoEnabled
+    ? '新建任务会同步到你的钉钉待办。提交结果后待办仍会保留，确认验收后才会标记完成。'
+    : demo ? '仅在当前浏览器会话中保存。这里创建的任务不会发送到钉钉。' : '任务只保存在工作台，不会发送到钉钉。'
   $('#user').textContent = session.user.name
   await refresh()
   $('#create').disabled = false
+  const linkedId = new URLSearchParams(location.search).get('task')
+  if (linkedId) {
+    const linked = tasks.find(task => task.id === linkedId)
+    if (linked) show(linked)
+    else notice('当前账号下找不到该任务，请检查待办链接和登录组织。')
+  }
 }
 init().catch(error => {
   $('#notice').hidden = false

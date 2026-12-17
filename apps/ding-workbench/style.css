@@ -65,3 +65,25 @@ article{padding:14px 10px;gap:8px}
 article h2{font-size:14px}
 .empty{padding:40px 12px}
 }
+#delivery{display:flex;gap:12px;border-radius:12px;align-items:flex-start;background:#e8eff4;color:#385576;padding:15px 18px;margin-bottom:18px}
+#delivery.connected{background:#dff3ec;color:#006458}
+#delivery p{margin-top:2px;color:inherit}
+#delivery svg{flex:none}
+#delivery[hidden]{display:none}
+.delivery-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.sync,.retry{font-size:12px}
+.sync{border-radius:6px;padding:3px 7px;background:#edf2f5;color:#506176}
+.sync.synced,.sync.done{color:#026451;background:#e3f7ee}
+.sync.failed,.sync.unknown{color:#914711;background:#fff0df}
+.retry{padding:4px;color:#09695d;text-decoration:underline;text-underline-offset:3px}
+article>div{min-width:0}
+article>.secondary,.tag{flex:none}
+@media(max-width:720px){
+#delivery{padding:12px;gap:8px;font-size:14px;margin-bottom:14px}
+#delivery svg{width:20px;height:20px}
+#delivery p{font-size:13px}
+.delivery-status{gap:4px}
+.retry{min-height:36px}
+article{align-items:flex-start}
+article>.tag{margin-top:1px}
+}
