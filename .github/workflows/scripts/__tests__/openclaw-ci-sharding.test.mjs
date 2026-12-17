@@ -30,11 +30,11 @@ function validate(w) {
   assert.equal(job.if, "needs.changes.outputs.docs_only != 'true'");assert.equal(job.needs, 'changes');
   assert.equal(job['continue-on-error'], undefined);
   assert.equal(job['timeout-minutes'], 10);
-  assert.deepEqual(job.strategy, {'fail-fast': false, matrix: {shard: [1, 2, 3]}});
+  assert.deepEqual(job.strategy, {'fail-fast': false, matrix: {shard: [1, 2, 3, 4]}});
   const step=openclawStep(w);assert.equal(step.if,undefined);assert.equal(step['continue-on-error'],undefined);
   const actual=captureNodeArgs(command(w));
-  assert.deepEqual(actual.filter(arg=>arg.startsWith('--')),['--test','--test-shard=1/3']);
-  const baseline=captureNodeArgs('node --test --test-shard=1/3 '+globs.join(' '));
+  assert.deepEqual(actual.filter(arg=>arg.startsWith('--')),['--test','--test-shard=1/4']);
+  const baseline=captureNodeArgs('node --test --test-shard=1/4 '+globs.join(' '));
   const darwinOnly=/\/native-103-(transaction|public-executor|producers)\.test\.mjs$/;
   const officialNative=['official-child-capture.integration.test.mjs','official-cli-closure.test.mjs','official-cli-quarantine.test.mjs','official-recording-producer.test.mjs'];
   const nativeJob=w.jobs['public-code-phone-darwin-test'];
@@ -105,7 +105,7 @@ function shardCommand(index) {
 }
 function aggregate(result) { return runCodeGate(workflow,result); }
 
-test('OpenClaw keeps original four selectors in three independent ten-minute native shards', () => {
+test('OpenClaw 保持原文件范围，使用四组各十分钟的并行测试', () => {
   validate(workflow);
 });
 test('resume/auth suites leave the actual Linux selector and remain required on Darwin',t=>{
@@ -125,14 +125,14 @@ test('the real aggregate rejects missing, skipped, failed and cancelled epoch Da
     assert.match(result.stderr, /epoch-resume-darwin-test/);
   }
 });
-test('actual matrix commands execute the original file union exactly once across all three shards', t => {
+test('四组实际命令合计覆盖原文件集合且只执行一次', t => {
   const f = fixture(t), all = run(f, original, 'all');
   assert.equal(all.status, 0, all.stdout + all.stderr);
   assert.deepEqual(all.rows.slice().sort(), f.files.slice().sort());
   const previous = [1, 2].map(i => run(f, 'node --test --test-shard='+i+'/2 '+globs.join(' '), 'previous-'+i));
   for (const r of previous) assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(previous.flatMap(r=>r.rows).sort(),all.rows.slice().sort(),'the original two-shard union is the fixed baseline');
-  const parts = [1, 2, 3].map(i => run(f, shardCommand(i), 'part-' + i));
+  const parts = [1, 2, 3, 4].map(i => run(f, shardCommand(i), 'part-' + i));
   for (const r of parts) assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(parts.every(r => r.rows.length > 0));
   const combined = parts.flatMap(r => r.rows);
@@ -141,8 +141,8 @@ test('actual matrix commands execute the original file union exactly once across
 });
 test('a real fixture failure fails exactly one native shard and the unchanged L3 aggregate rejects it', t => {
   const f = fixture(t);
-  const results = [1, 2, 3].map(i => run(f, shardCommand(i), 'failed-' + i, f.files[0]));
-  assert.deepEqual(results.map(r => r.status).sort(), [0, 0, 1]);
+  const results = [1, 2, 3, 4].map(i => run(f, shardCommand(i), 'failed-' + i, f.files[0]));
+  assert.deepEqual(results.map(r => r.status).sort(), [0, 0, 0, 1]);
   assert.equal(aggregate('success').status, 0);
   for (const status of ['failure', 'cancelled', 'skipped']) assert.equal(aggregate(status).status, 1, status);
 });
@@ -159,7 +159,7 @@ test('missing or duplicate shards, filters, larger timeout and detached aggregat
   ]) {
     const w = structuredClone(workflow);
     // Shape mutations also remain meaningful before the RED implementation.
-    w.jobs['openclaw-scripts-test'].strategy ??= {'fail-fast': false, matrix: {shard: [1, 2, 3]}};
+    w.jobs['openclaw-scripts-test'].strategy ??= {'fail-fast': false, matrix: {shard: [1, 2, 3, 4]}};
     mutate(w.jobs['openclaw-scripts-test']);
     assert.throws(() => validate(w));
   }
@@ -219,24 +219,25 @@ function matrixExecutions(f, w, name, failed = '') {
   });
 }
 function assertRecoveryExecution(f, parts) {
-  assert.deepEqual(parts.map(p => p.shard), [1, 2, 3]);
+  assert.deepEqual(parts.map(p => p.shard), [1, 2, 3, 4]);
   const recovered = parts.map(p => p.rows.filter(row => row.startsWith('services/listing-workflow/')));
   assert.deepEqual(recovered[0].slice().sort(), f.recoveryCases.slice().sort(),
     'shard 1 must execute every recovery case exactly once');
   assert.deepEqual(recovered[1], [], 'shard 2 must not repeat recovery');
   assert.deepEqual(recovered[2], [], 'shard 3 must not repeat recovery');
+  assert.deepEqual(recovered[3], [], '第 4 组不得重复执行恢复测试');
   const all = recovered.flat();
   assert.equal(new Set(all).size, all.length, 'recovery cases must never repeat');
   assert.deepEqual(all.slice().sort(), f.recoveryCases.slice().sort(), 'no recovery case may disappear');
 }
-test('actual three-leg workflow executes the complete recovery suite only on shard 1', t => {
+test('四组工作流仅在第一组执行完整恢复测试', t => {
   const f = recoveryFixture(t), parts = matrixExecutions(f, workflow, 'recovery-once');
   for (const p of parts) assert.equal(p.status, 0, p.stdout + p.stderr);
   assertRecoveryExecution(f, parts);
 });
 test('a real recovery failure fails shard 1 and the required YAML aggregate', t => {
   const f = recoveryFixture(t), parts = matrixExecutions(f, workflow, 'recovery-failure', f.recoveryCases[0]);
-  assert.deepEqual(parts.map(p => p.status), [1, 0, 0]);
+  assert.deepEqual(parts.map(p => p.status), [1, 0, 0, 0]);
   assertRecoveryExecution(f, parts);
   assert.equal(aggregate(parts.some(p => p.status !== 0) ? 'failure' : 'success').status, 1);
 });
