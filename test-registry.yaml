@@ -13262,3 +13262,11 @@ tests:
     status: active
     product: line00
     execution: "ci-smoke-glob-runner.yml / ding-workbench-smoke.sh"
+
+  - id: ding-workbench-fde-pilot
+    path: apps/ding-workbench/fde.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"

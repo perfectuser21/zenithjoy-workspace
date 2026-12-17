@@ -72,3 +72,4 @@ phone-account-patrol-smoke.sh
 simple-video-workflow-smoke.sh
 content-brain-handoff-smoke.sh
 managed-records-pg-smoke.sh
+fde-pilot-smoke.sh
