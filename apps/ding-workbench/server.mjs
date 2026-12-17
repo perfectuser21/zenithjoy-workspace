@@ -78,7 +78,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
   if (todoEnabled && new URL(env.DING_TASK_URL).protocol !== 'https:') throw Error('待办链接必须使用 HTTPS')
   const pilotCheckId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(env.DING_PILOT_CHECK_ID)
     ? env.DING_PILOT_CHECK_ID : undefined
-  const pilotOnly=Boolean(env.DING_PILOT_CHECK_ID)
+  const pilotOnly=todoEnabled && (Boolean(env.DING_PILOT_CHECK_ID) || env.DING_TODO_MODE!=='personal')
   const sessions = new Map()
   const syncing = new Set()
   const busy = new Set()
@@ -97,7 +97,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'})
       res.end(JSON.stringify(data))
     }
-    let holdsLock=false
+    let holdsLock=false, modelOwner
     try {
       const path = req.url.split('?')[0]
       const get = req.method === 'GET'
@@ -154,6 +154,11 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
         if (locked) return send({error:'正在同步表格，请稍后刷新'},409)
         holdsLock=locked=true
       }
+      if (!get && busy.has(owner)) return send({error:'正在处理，请稍后刷新'},409)
+      if (!get && (path==='/api/approvals' || path==='/api/extract' || path.endsWith('/submit'))) {
+        modelOwner=owner
+        busy.add(owner)
+      }
       const file = join(directory, hash(owner)+'.json')
       let tasks = []
       try {
@@ -164,12 +169,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       if (table) tasks=tasks.filter(t=>Boolean(t.kind)===Boolean(sheet))
       if (get && path === '/api/tasks') return send({tasks:tasks.map(view)})
       if (get) return send({error:'未找到'},404)
-      if (busy.has(owner)) return send({error:'正在处理，请稍后刷新'},409)
-      if (path === '/api/extract') {
-        busy.add(owner)
-        try { return send({draft:await extract(env,field(body.text,5000))}) }
-        finally { busy.delete(owner) }
-      }
+      if (path === '/api/extract') return send({draft:await extract(env,field(body.text,5000))})
       const approval = path === '/api/approvals'
       let task
       let sync = false
@@ -198,6 +198,11 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
             return send({task:view(prior)})
           }
         }
+        if (pilotCheckId && requestId===pilotCheckId &&
+            (kind || title!=='【AI 工作台内测】验证待办创建与验收' ||
+             description!=='仅本人测试，验收后自动关闭钉钉待办。'))
+          throw new RequestError(400,'内测待办内容与授权不符')
+        if (sheet && table.full) throw new RequestError(409,'试点表已满，已有记录仍可处理，请先归档')
         const allowed = !pilotOnly || (!kind && pilotCheckId && requestId===pilotCheckId)
         sync = create = Boolean(todoEnabled && !approval && allowed)
         task = {id:randomUUID(),requestId,sync:'off',title,description,status:'open',result:'',createdAt:new Date().toISOString()}
@@ -246,21 +251,18 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
         task.history.push({at:new Date().toISOString(),action,note,review})
       }
       async function submit(result) {
-        busy.add(owner)
-        try {
-          const review=await inspect(env,task,result)
-          // A native Todo callback may have updated the store during model inference.
-          if (!sheet) {
-            try { tasks=JSON.parse(readFileSync(file,'utf8')) }
-            catch (err) { if (err.code!=='ENOENT') throw err }
-          }
-          const latest=tasks.find(t=>t.id===task.id)
-          if (latest && (latest.status!==task.status || latest.history?.length!==task.history.length))
-            throw new RequestError(409,'预审期间任务有变动，请刷新')
-          task=latest || task
-          Object.assign(task,{status:'submitted',result,review})
-          record('提交预审',result,review)
-        } finally { busy.delete(owner) }
+        const review=await inspect(env,task,result)
+        // A native Todo callback may have updated the store during model inference.
+        if (!sheet) {
+          try { tasks=JSON.parse(readFileSync(file,'utf8')) }
+          catch (err) { if (err.code!=='ENOENT') throw err }
+        }
+        const latest=tasks.find(t=>t.id===task.id)
+        if (latest && (latest.status!==task.status || latest.history?.length!==task.history.length))
+          throw new RequestError(409,'预审期间任务有变动，请刷新')
+        task=latest || task
+        Object.assign(task,{status:'submitted',result,review})
+        record('提交预审',result,review)
       }
       function save() {
         writeFileSync(file+'.tmp', JSON.stringify(tasks), {mode:0o600})
@@ -272,7 +274,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       if (sync) {
         syncing.add(task.id)
         try {
-          const state = await syncTodo(task, env, session.unionId, transport, create)
+          const state = await syncTodo(task, env, session.unionId, transport, create, path.endsWith('/accept'))
           // Other tasks may have changed while DingTalk processed this one.
           if (!sheet) {
             tasks = JSON.parse(readFileSync(file,'utf8'))
@@ -291,6 +293,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       if (err instanceof SyntaxError) return send({error:'数据格式错误'},400)
       return send({error:'服务异常，请稍后重试'},500)
     } finally {
+      if (modelOwner) busy.delete(modelOwner)
       if (holdsLock) locked=false
     }
   })

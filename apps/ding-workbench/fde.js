@@ -157,6 +157,7 @@ function detail(t){
 
 function select(t){
   current=t
+  if (t) mode=t.kind
   renderList()
   if(t) detail(t)
   else createForm()

@@ -1,5 +1,5 @@
 // An ambiguous create may already have succeeded. Only a pre-write failure can retry it.
-export async function syncTodo(task, env, unionId, transport, create) {
+export async function syncTodo(task, env, unionId, transport, create, complete) {
   let wrote = false
   try {
     if (!unionId) throw Error()
@@ -47,6 +47,7 @@ export async function syncTodo(task, env, unionId, transport, create) {
     const remote = await read()
     if (task.status !== 'accepted') return remote.done ? 'unknown' : 'synced'
     if (remote.done) return 'done'
+    if (!complete) return 'unknown'
     await call('PUT','/'+encodeURIComponent(remote.id)+operator,{done:true})
     return (await read()).done ? 'done' : 'unknown'
   } catch {

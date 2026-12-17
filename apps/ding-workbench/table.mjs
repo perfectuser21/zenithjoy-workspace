@@ -27,11 +27,12 @@ export function pilotTable({binary,base,table,corp,user,name}) {
         acl.permissions[0]?.role!=='OWNER' || acl.permissions[0].name!==name ||
         acl.permissions[0].id!==user || acl.permissions[0].corpId!==corp) throw Error('非单人表格')
   }
+  let full=false
   async function load(){
     await verify()
     const [fields,rows]=await Promise.all([
       run('aitable','field','list',...ids),run('aitable','record','list',...ids,'--limit','100')])
-    if (rows.data.records.length>=100) throw Error('请先归档单人试点数据')
+    full=rows.data.records.length>=100
     const keys=Object.fromEntries(fields.data.fields.map(f=>[f.fieldName,f.fieldId]))
     if (!keys['操作记录'] || !keys['业务编号']) throw Error('字段缺失')
     return rows.data.records.flatMap(row=>decodeRecord(keys,row)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
@@ -56,7 +57,7 @@ export function pilotTable({binary,base,table,corp,user,name}) {
       if (!item.recordId || !r.success || (recordId && !r.data.recordIds?.includes(recordId))) throw Error('未确认写入')
     } finally { rmSync(dir,{recursive:true}) }
   }
-  return {load,save}
+  return {load,save,get full(){return full}}
 }
 
 export function decodeRecord(keys,{recordId,cells}){

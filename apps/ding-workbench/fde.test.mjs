@@ -52,8 +52,19 @@ test('表格仅提供给已授权本人，不能用于匿名预览',async t=>{
   const post=(path,data)=>fetch(base+path,{method:'POST',headers,body:JSON.stringify(data)})
   assert.equal((await post('approvals',{})).status,401)
   headers.cookie=(await post('login',{code:'test'})).headers.get('set-cookie').split(';')[0]
-  const r=await post('approvals',{title:'加班',result:'盘点'})
-  assert.equal(r.status,200)
+  let enter,resume
+  const reading=new Promise(resolve=>{enter=resolve})
+  const gate=new Promise(resolve=>{resume=resolve})
+  table.load=async()=>{enter();await gate;return structuredClone([...rows.values()])}
+  const input={title:'加班',result:'盘点',requestId:randomUUID()}
+  const first=post('approvals',input)
+  await reading
+  try { assert.equal((await post('approvals',input)).status,409) }
+  finally { resume() }
+  assert.equal((await first).status,200)
+  table.full=true
+  assert.equal((await post('approvals',input)).status,200)
+  assert.equal((await post('approvals',{...input,requestId:randomUUID()})).status,409)
   assert.equal(rows.size,1)
   const {tasks}=await (await fetch(base+'tasks',{headers})).json()
   assert.equal(tasks[0].status,'submitted')
