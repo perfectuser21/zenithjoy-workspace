@@ -359,3 +359,24 @@ test('101 多屏补池入参有界，保留旧首屏和单次采样', () => {
   assert.equal(valid({...filters,time_layer:'all'}),false);
   assert.equal(valid(filters,{max_candidates:4}),false);
 });
+
+test('102 独立来源保留抖音分享短链、分享页和标准视频地址，拒绝站外和非视频路径', () => {
+  const Ajv = createRequire(import.meta.url)('ajv');
+  const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_processing.yaml'), 'utf8'));
+  assert.deepEqual(doc.runtime.input_schema, JSON.parse(readFileSync(resolve(root, doc.input_schema.$ref))));
+  const accepts = new Ajv({strict:true}).compile(doc.runtime.input_schema.properties.business.properties.scope.properties.video_url);
+  const id = '7711111111111111111';
+  for (const link of [
+    'https://v.douyin.com/Ab_12-Cd/',
+    'https://v.douyin.com/Ab12',
+    `https://www.iesdouyin.com/share/video/${id}/`,
+    `https://www.douyin.com/video/${id}`,
+  ]) assert.ok(accepts(link), link);
+  for (const link of [
+    'http://v.douyin.com/Ab12/', 'https://v.douyin.com.evil.test/Ab12/',
+    'https://v.douyin.com@evil.test/Ab12/', 'https://v.douyin.com/',
+    'https://v.douyin.com/Ab12/?next=evil', 'https://v.douyin.com/Ab12/\n',
+    'https://www.iesdouyin.com/share/video/123/', `https://www.iesdouyin.com/share/user/${id}/`,
+    `https://www.douyin.com/video/${id}/extra`, '复制打开抖音 https://v.douyin.com/Ab12/',
+  ]) assert.equal(accepts(link), false, link);
+});
