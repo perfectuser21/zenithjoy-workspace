@@ -34,11 +34,28 @@ if (a[0] === "-s") a = a.slice(2);
 const out = (s) => process.stdout.write(s);
 const tapped = () => fs.existsSync(path.join(S, "tapped"));
 if (a[0] === "get-state") { out("device\\n"); process.exit(0); }
-if (a[0] === "pull") { fs.writeFileSync(a[2], "PNGDATA"); process.exit(0); }
+if (a[0] === "pull") { if(process.env.FAKE_TREE_XML && a[1].endsWith(".xml"))fs.copyFileSync(process.env.FAKE_TREE_XML,a[2]);else fs.writeFileSync(a[2], "PNGDATA"); process.exit(0); }
 if (a[0] === "exec-out") { out("PNGDATA"); process.exit(0); }
 if (a[0] !== "shell") process.exit(0);
 const sh = a.slice(1);
 const cmd = sh.join(" ");
+if (process.env.FAKE_TREE_XML && cmd.startsWith("stat -c %s ")) {out(String(fs.statSync(process.env.FAKE_TREE_XML).size));process.exit(0);}
+if (cmd.startsWith("cmd package resolve-activity ")) {out("packageName=org.fixture.launcher");process.exit(0);}
+if (cmd === "dumpsys input_method") {
+  const served=process.env.FAKE_FOCUS_DRIFT && fs.existsSync(path.join(S,"ime"))?"bb22":"aa11";
+  out([
+    "  mServedView=android.widget.EditText{"+served+" V.ED..CL.}",
+    "  mServedConnecting=false", "  mCurrentEditorInfo:",
+    "    inputType="+(process.env.FAKE_PASSWORD === "1"?"0x81":"0x1")+" imeOptions=0x3",
+    "    packageName="+(process.env.FAKE_EDITOR_PACKAGE||"com.ss.android.ugc.aweme")+" autofillId=1 fieldId=11",
+    "  mServedInputConnection=RemoteInputConnectionImpl{mDeactivateRequested=false mServedView=android.widget.EditText{"+served+" V.ED..CL.}}"
+  ].join("\\n")+"\\n");
+  process.exit(0);
+}
+if (cmd === "settings get secure default_input_method") {out((fs.existsSync(path.join(S,"ime"))?fs.readFileSync(path.join(S,"ime"),"utf8"):"com.example.ime/.Keyboard")+"\\n");process.exit(0);}
+if (cmd.startsWith("ime enable ")){out("already enabled\\n");process.exit(0);}
+if (cmd.startsWith("ime set ")){fs.writeFileSync(path.join(S,"ime"),sh[2]);process.exit(0);}
+if (cmd === "dumpsys window displays") { out("mCurrentFocus=Window{fixture u0 "+(process.env.FAKE_WINDOW_PACKAGE||"com.ss.android.ugc.aweme")+"/.Chat}\\n"); process.exit(0); }
 if (cmd.startsWith("getprop ro.product.model")) { out("ANY-MODEL\\n"); process.exit(0); }
 if (sh[0] === "input" && sh[1] === "tap") { fs.appendFileSync(path.join(S, "tapped"), sh[2] + "," + sh[3] + "\\n"); process.exit(0); }
 if (sh[0] === "screencap" && process.env.FAKE_HANG_AFTER_TAP === "1" && tapped()) { setTimeout(() => process.exit(0), 30000); }
@@ -85,7 +102,7 @@ function run(ctx, args, extraEnv = {}, { owner = RUN } = {}) {
   return new Promise((resolve) => {
     const p = spawn("zsh", [SCRIPT, "--profile", "legacy", ...pre, ...args], {
       env: {
-        ...process.env, ...phoneLockFixtureEnv(ctx.reg, ctx.tmpRoot), STATE_DIR: ctx.state, DOUYIN_ADB_BIN: fixtureAdb(ctx.adb),
+        ...process.env, HOME: ctx.dir, ...phoneLockFixtureEnv(ctx.reg, ctx.tmpRoot), STATE_DIR: ctx.state, DOUYIN_ADB_BIN: fixtureAdb(ctx.adb),
         DOUYIN_PHONE_TMP_ROOT: ctx.tmpRoot, DOUYIN_PYTHON_BIN: PYTHON, DOUYIN_SIPS_BIN: ctx.sips,
         DOUYIN_LOCATE_SCRIPT: ctx.locate, DOUYIN_LOCATE_KEY_FILE: ctx.keyFile, ...extraEnv,
       },
@@ -432,4 +449,131 @@ test("受管 104 私信 CLI 只在持有精确锁时进入参数校验", async (
   const ordinary = await run(unbound, args, { DOUYIN_MANAGED_OUTREACH: "" });
   assert.match(ordinary.err, /required lock owner is unsupported for this command/);
   assert.equal(readFileSync(join(unbound.state, "calls.log"), "utf8"), "");
+});
+
+test('注册 Worker 的设备锁转交保留单次私信标记及截止时间', async () => {
+  const ctx=setup(), eid=RUN+'-registered';
+  const env={DOUYIN_REGISTERED_GUARD:'1',DOUYIN_OUTWARD_FOREGROUND:'foreground=mCurrentFocus=Window{fixture u0 com.ss.android.ugc.aweme/.Chat}',DOUYIN_OUTWARD_DEADLINE_MS:String(Date.now()+90000)};
+  const result=await run(ctx,['tap-evidence','600','2400',eid,'0','--outward','dm'],env);
+  assert.equal(result.code,0,result.err);
+  assert.match(result.out,/outward=ok action=dm/);
+  assert.deepEqual(taps(ctx),['600,2400']);
+  assert.equal(ledger(ctx).filter(row=>row.action==='dm').length,2);
+});
+
+test('注册 Worker 外发前的当前窗口变化时设备未点击', async () => {
+  const ctx=setup();
+  const env={DOUYIN_REGISTERED_GUARD:'1',DOUYIN_OUTWARD_FOREGROUND:'foreground=old conversation',
+    DOUYIN_OUTWARD_DEADLINE_MS:String(Date.now()+90000)};
+  const result=await run(ctx,['tap-evidence','600','2400',RUN+'-stale','0','--outward','dm'],env);
+  assert.notEqual(result.code,0);
+  assert.match(result.err,/OUTWARD_FOREGROUND_CHANGED/);
+  assert.deepEqual(taps(ctx),[]);
+});
+
+
+test("纯视觉中文输入固定一次提交，回收输入法和截图，全程没有控件树与回车", async () => {
+  const ctx=setup(), text='装修设计公司',eid=RUN+'-visual-keyword';
+  mkdirSync(ctx.evidence,{recursive:true});
+  const env={DOUYIN_REGISTERED_GUARD:'1',DOUYIN_OBSERVATION_MODE:'vision_only'};
+  const result=await run(ctx,['text-input-visual',text,eid],env);
+  assert.equal(result.code,0,result.err);
+  const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').map(l=>JSON.parse(l));
+  assert.equal(calls.filter(a=>a.includes('ADB_INPUT_B64')&&a.at(-1)===Buffer.from(text).toString('base64')).length,1);
+  assert.ok(!calls.some(a=>a.includes('uiautomator')||a.includes('ADB_CLEAR_TEXT')||a.includes('keyevent')));
+  assert.equal(readFileSync(join(ctx.state,'ime'),'utf8'),'com.example.ime/.Keyboard');
+  assert.ok(existsSync(join(ctx.evidence,eid+'.png')));
+});
+
+test("纯视觉误聚焦密码框或要求读取控件树时不接触内容", async () => {
+  const ctx=setup(),eid=RUN+'-visual-denied';
+  mkdirSync(ctx.evidence,{recursive:true});
+  const env={DOUYIN_REGISTERED_GUARD:'1',DOUYIN_OBSERVATION_MODE:'vision_only',FAKE_PASSWORD:'1'};
+  const input=await run(ctx,['text-input-visual','装修设计公司',eid],env);
+  assert.notEqual(input.code,0);assert.match(input.err,/VISION_INPUT_FOCUS/);
+  const tree=await run(ctx,['ui-tree-once',eid],env);assert.notEqual(tree.code,0);assert.match(tree.err,/VISION_ONLY_TREE_FORBIDDEN/);
+  const calls=readFileSync(join(ctx.state,'calls.log'),'utf8');
+  assert.ok(!calls.includes('ADB_INPUT_B64'));assert.ok(!calls.includes('uiautomator'));
+});
+
+test('注册焦点输入只在指定包的同一活动编辑器写一次 UTF-8，由 Agent 自己选择并复核',async()=>{
+  const pkg='org.example.workspace',text='中文📱',eid=RUN+'-field';
+  const env={DOUYIN_REGISTERED_GUARD:'1',FAKE_EDITOR_PACKAGE:pkg,FAKE_WINDOW_PACKAGE:pkg};
+  for(const [label,changes,allowed] of [
+    ['正常',{},true],['其他前台',{FAKE_WINDOW_PACKAGE:'org.example.other'},false],
+    ['其他编辑器',{FAKE_EDITOR_PACKAGE:'org.example.other'},false],
+    ['焦点漂移',{FAKE_FOCUS_DRIFT:'1'},false],['敏感框',{FAKE_PASSWORD:'1'},false],
+    ['未授权控制器',{DOUYIN_REGISTERED_GUARD:''},false],
+  ]){
+    const ctx=setup();mkdirSync(ctx.evidence,{recursive:true});
+    const result=await run(ctx,['text-input-focused',pkg,text,eid],{...env,...changes});
+    assert.equal(result.code===0,allowed,label+' '+result.err);
+    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    const writes=calls.filter(a=>a.includes('ADB_INPUT_B64'));
+    assert.equal(writes.length,allowed?1:0,label);
+    if(allowed){
+      assert.match(result.out,/^focused_input=dispatched$/m);
+      assert.equal(writes[0].at(-1),Buffer.from(text).toString('base64'));
+    }
+    assert.ok(!calls.some(a=>a.some(v=>['uiautomator','screencap','ADB_CLEAR_TEXT','keyevent','tap','swipe'].includes(v))),label);
+    if(allowed||changes.FAKE_FOCUS_DRIFT)assert.equal(readFileSync(join(ctx.state,'ime'),'utf8'),'com.example.ime/.Keyboard');
+  }
+});
+
+test('注册 HOME 单次返回实屏，未到桌面由 Agent 决定；旧入口仍按原预算重试',async()=>{
+  for(const [args,registered,expected,didReach] of [
+    [['home-once'],true,1,false],[['home-once'],true,1,true],
+    [['home-once'],false,0,false],[['return-safe-desktop'],false,3,false],
+  ]){
+    const ctx=setup(),current=didReach?'org.fixture.launcher':'org.fixture.other';
+    const got=await run(ctx,args,{DOUYIN_REGISTERED_GUARD:registered?'1':'',FAKE_WINDOW_PACKAGE:current});
+    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.equal(calls.filter(a=>a.slice(-3).join(' ')==='input keyevent 3').length,expected,got.err);
+    if(registered){
+      assert.equal(got.code,0,got.err);
+      assert.ok(got.out.includes('launcher=org.fixture.launcher\nforeground_package='+current+'\n'),got.out);
+      assert.ok(got.out.includes('home_reached='+String(didReach)),got.out);
+    }else assert.notEqual(got.code,0);
+  }
+});
+
+test('104 本人导航从 Agent 指定的实树边界只点一次，错选或现场变化均不点击',async()=>{
+  const tree=readFileSync(new URL('./fixtures/feed-home.xml',import.meta.url),'utf8');
+  const selected='[1052,2547][1107,2622]',other='[65,2547][175,2622]';
+  for(const [bounds,current,expected] of [
+    [selected,tree,['1079,2584']],[other,tree,[]],[selected,tree.replace(selected,'[1051,2547][1108,2622]'),[]],
+    [selected,tree.replace('</hierarchy>','<node package="com.ss.android.ugc.aweme" text="发送"/></hierarchy>'),[]],
+  ]){
+    const ctx=setup(),before=RUN+'-tree',now=RUN+'-verify';
+    mkdirSync(ctx.evidence,{recursive:true});writeFileSync(join(ctx.evidence,before+'.xml'),tree);
+    const live=join(ctx.state,'observed.xml');writeFileSync(live,current);
+    const got=await run(ctx,['open-self-tab',before,now,bounds],{DOUYIN_REGISTERED_GUARD:'1',FAKE_TREE_XML:live});
+    assert.equal(got.code===0,expected.length===1,got.err);
+    assert.deepEqual(taps(ctx),expected);
+    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.equal(calls.filter(a=>a.includes('uiautomator')).length,1);
+  }
+});
+
+test('注册关闭只 force-stop 冻结应用一次，不夹带 HOME、点击或截图',async()=>{
+  const ctx=setup(),pkg='org.fixture.bound';
+  const got=await run(ctx,['close-bound-app',pkg],{DOUYIN_REGISTERED_GUARD:'1',FAKE_WINDOW_PACKAGE:'org.fixture.other'});
+  assert.equal(got.code,0,got.err);assert.match(got.out,/foreground=.*org[.]fixture[.]other/);
+  const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+  assert.deepEqual(calls.filter(a=>a.includes('force-stop')).map(a=>a.slice(-3)),[['am','force-stop',pkg]]);
+  assert.ok(!calls.some(a=>a.some(v=>['keyevent','tap','screencap','uiautomator'].includes(v))));
+  assert.notEqual((await run(setup(),['close-bound-app',pkg])).code,0);
+});
+
+test('注册启动只请求冻结包的 Launcher 一次，核对准确前台，旧包和相似包不得通过',async()=>{
+  const pkg='org.fixture.bound';
+  for(const [focus,expected] of [[pkg,'app_foreground'],[pkg+'.clone','foreground_timeout'],['com.ss.android.ugc.aweme','foreground_timeout']]){
+    const ctx=setup();
+    const got=await run(ctx,['open-bound-app',pkg],{DOUYIN_REGISTERED_GUARD:'1',FAKE_WINDOW_PACKAGE:focus});
+    assert.equal(got.code,0,got.err);assert.match(got.out,new RegExp('^open_app='+expected+'$','m'));
+    const calls=readFileSync(join(ctx.state,'calls.log'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.deepEqual(calls.filter(a=>a.includes('monkey')).map(a=>a.slice(-6)),[['monkey','-p',pkg,'-c','android.intent.category.LAUNCHER','1']]);
+    assert.ok(!calls.some(a=>a.some(v=>['keyevent','tap','screencap','uiautomator'].includes(v))));
+  }
+  assert.notEqual((await run(setup(),['open-bound-app',pkg])).code,0);
 });

@@ -2,6 +2,9 @@
 # 原部署函数机械归位；调用顺序由 deploy.sh 保持。
 push_atomic() {
   local src="$1" host="$2" rdir="$3" name="$4" mode="${5:-}" tmp
+  if [[ -n "${LEGACY_HOST_PAYLOAD:-}" && "$src" == "$D/"* && -f "$LEGACY_HOST_PAYLOAD/${src#"$D/"}" ]]; then
+    src="$LEGACY_HOST_PAYLOAD/${src#"$D/"}"
+  fi
   tmp="$rdir/.$name.deploy-new"
   scp -q -p "$src" "$host:$tmp"
   if [[ "$mode" == "x" ]]; then

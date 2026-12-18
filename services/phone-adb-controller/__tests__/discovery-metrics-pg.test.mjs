@@ -54,7 +54,7 @@ test('真实PG：101独立观测读回、102实采数隔离、重发现不覆盖
   const contract=parseYaml(readFileSync(new URL('../../../product-map/contracts/douyin_video_discovery.yaml',import.meta.url),'utf8'));
   const activity=contract.activities.find(item=>item.key==='collect_videos');
   assert.ok(activity.outputs.find(item=>item.type==='Video').fields.includes('discovery_metrics'));
-  assert.ok(activity.postconditions.some(item=>item.probe==='discovery_metrics_verified'));
+  assert.ok(activity.postconditions.some(item=>/discovery_metrics.*同VID持久指标/.test(item.asserts)));
   const {company_binding:companyBinding,...storedObservation}=persisted;
   assert.deepEqual(storedObservation,f.video.metrics,'正式Video.discovery_metrics由真实RPC将运行Video.metrics映射至专用PG列');
   assert.deepEqual(companyBinding,{company_id:company.company_id,tenant_id:company.tenant_id,version:company.version,run_id:company.run_id,line_key:'jinuo'});

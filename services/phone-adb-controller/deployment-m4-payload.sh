@@ -13,7 +13,9 @@ m4_install_phase() {
 deploy_m4_payload() {
   local host="$1" local_stage stage hash has_zsh=0 _before _chk
   local_stage="$(mktemp -d)"
-  hash="$(python3 "$M4_PAYLOAD_TOOL_DIR/deployment-m4-payload.py" pack "$D" "$local_stage/payload.tar" \
+  local overlay_args=()
+  if [[ -n "${LEGACY_HOST_PAYLOAD:-}" ]]; then overlay_args=(--overlay "$LEGACY_HOST_PAYLOAD"); fi
+  hash="$(python3 "$M4_PAYLOAD_TOOL_DIR/deployment-m4-payload.py" pack "$D" "$local_stage/payload.tar" ${overlay_args[@]+"${overlay_args[@]}"} \
     --sh ${DEVICE_SH_FILES[@]+"${DEVICE_SH_FILES[@]}"} --node ${DEVICE_NODE_FILES[@]+"${DEVICE_NODE_FILES[@]}"} ${M4_BILIBILI_NODE_FILES[@]+"${M4_BILIBILI_NODE_FILES[@]}"} \
     --probe ${DEVICE_RPC_PROBE_FILES[@]+"${DEVICE_RPC_PROBE_FILES[@]}"} --plan ${DEVICE_PLAN_FILES[@]+"${DEVICE_PLAN_FILES[@]}"})"
   [[ "$hash" =~ ^[a-f0-9]{64}$ ]] || return 1

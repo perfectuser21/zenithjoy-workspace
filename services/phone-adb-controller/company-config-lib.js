@@ -67,6 +67,8 @@ async function freezeCompanyConfig(pool, {lineHint,runId,step,sourceRun,taskInpu
   } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
 }
 // 来源授权只能读既有102快照；禁止用freezeCompanyConfig为旧评论补造来源。
+const visualKeys=new WeakMap();
+function visualVerificationKey(binding){return visualKeys.get(binding);}
 async function readCollectionAccountBinding(pool,{lineKey,run,sourceRun}) {
   const fail=()=>{throw Error('COMPANY_COLLECTION_BINDING_INVALID');};
   if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(run||''))fail();
@@ -89,7 +91,13 @@ async function readCollectionAccountBinding(pool,{lineKey,run,sourceRun}) {
     ||a.enabled!==true||a.verification_status!=='verified'||a.device_serial!==pick.device_serial
     ||a.company_id!==s.company_id||a.tenant_id!==s.tenant_id||a.platform!=='douyin'
     ||typeof a.douyin_id!=='string'||!a.douyin_id||a.douyin_id.trim()!==a.douyin_id)fail();
-  return {company_id:s.company_id,tenant_id:s.tenant_id,version:s.version,run_id:run,line_key:lineKey,
+  const binding={company_id:s.company_id,tenant_id:s.tenant_id,version:s.version,run_id:run,line_key:lineKey,
     source_run:row.source_run||null,profile:a.profile,device_serial:a.device_serial,douyin_id:a.douyin_id,verification_status:'verified',enabled:true};
+  if(row.task_inputs.visual_recipient_public_key!==undefined){
+    const key=row.task_inputs.visual_recipient_public_key;
+    if(typeof key!=='string'||!/^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(key))fail();
+    visualKeys.set(binding,key);
+  }
+  return binding;
 }
-module.exports={freezeCompanyConfig,configTargetProfile,runtimeSnapshot,readCollectionAccountBinding};
+module.exports={freezeCompanyConfig,configTargetProfile,runtimeSnapshot,readCollectionAccountBinding,visualVerificationKey};

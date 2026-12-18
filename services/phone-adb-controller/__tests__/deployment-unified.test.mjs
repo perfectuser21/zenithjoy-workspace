@@ -169,3 +169,15 @@ test('中央派生身份仅允许规范Skill三字段，错来源/穿越/坏SHA/
   const b=centralSkillCommander(),e=b.commander,index=e.report.implementation_source_set.findIndex(x=>x.kind==='skill');if(mode==='missing-row')e.report.implementation_source_set.splice(index,1);else if(mode==='duplicate-row')e.report.implementation_source_set.push(structuredClone(e.report.implementation_source_set[index]));else delete e.report.implementation_source_set[index].resolved_source;sealPlan(e);assert.throws(()=>targetDefinitions(b,sha,()=>bytes),undefined,mode);
  }
 });
+
+test('没有 PG Activity 声明时，候选以同版宿主 descriptor 验证共享 PG', async()=>{
+ const {targetDefinitions}=await import('../deployment-targets.mjs');
+ const {preflightPgLockIdentity}=await import('../preflight-pg-dependencies.mjs');
+ const path='services/phone-adb-controller/preflight-pg-lock.json';
+ const data=readFileSync(new URL('../preflight-pg-lock.json',import.meta.url));
+ const bundle=fixture(),lock=preflightPgLockIdentity();
+ const out=targetDefinitions(bundle,sha,name=>name===path?data:bytes,{preflightPgLock:lock});
+ assert.deepEqual(Object.keys(out),['xian-m4','mmv']);
+ assert.ok(Object.values(out).every(target=>!target.components.some(component=>component.path===path)));
+ assert.throws(()=>targetDefinitions(bundle,sha,()=>bytes,{preflightPgLock:lock}),/宿主.*摘要/);
+});

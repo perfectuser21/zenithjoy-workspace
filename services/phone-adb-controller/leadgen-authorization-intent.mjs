@@ -37,10 +37,10 @@ function createFile(file,bytes){
  try{fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
 }
 /** 同步：调用方必须来自已验证配置与真实run，不可将本API交给Agent或业务input。 */
-export function bindAuthorizationIntent({intentAsset,stateRoot,machineId,taskId,runId,expectedScope}){
+function verifiedIntent({intentAsset,machineId,expectedScope}){
  keys(intentAsset,['path','sha256']);need(SHA.test(intentAsset.sha256),'DIGEST');
- need(/^[a-zA-Z0-9_.-]{1,100}$/.test(machineId??'')&&UUID.test(taskId??'')&&UUID.test(runId??''),'RUN_IDENTITY');
- scope(expectedScope);directory(stateRoot);
+ need(/^[a-zA-Z0-9_.-]{1,100}$/.test(machineId??''),'RUN_IDENTITY');
+ scope(expectedScope);
  const bytes=privateBytes(intentAsset.path);need(hash(bytes)===intentAsset.sha256,'DIGEST');
  const intent=JSON.parse(bytes);keys(intent,INTENT);scope(intent.scope);
  need(intent.schema==='leadgen-send-authorization-intent/v1'&&intent.machine_id===machineId,'MACHINE_OR_SCHEMA');
@@ -49,6 +49,24 @@ export function bindAuthorizationIntent({intentAsset,stateRoot,machineId,taskId,
  need(typeof intent.message==='string'&&intent.message.length>0&&intent.message.length<=600&&!/[\r\n"&<>]/.test(intent.message),'MESSAGE');
  need(SHA.test(intent.message_sha256)&&hash(intent.message)===intent.message_sha256&&intent.message_sha256===expectedScope.message_sha256,'MESSAGE_DIGEST');
  need(intent.max_new_recipients===1&&intent.max_send_attempts===1&&intent.test_execution_daily_cap===100&&intent.company_policy_changed===false&&intent.requires_current_pause_and_daily_count_readback===true,'LIMITS');
+ return intent;
+}
+export function inspectAuthorizationIntent(args){
+ const intent=verifiedIntent(args);
+ directory(args.stateRoot);
+ const entry=path.join(args.stateRoot,args.intentAsset.sha256);
+ let claimed=true;
+ try{fs.lstatSync(entry);}catch(error){if(error.code!=='ENOENT')throw error;claimed=false;}
+ return {decision_id:intent.decision_id,authorizing_root_task_id:intent.authorizing_root_task_id,
+   intent_sha256:args.intentAsset.sha256,message_sha256:intent.message_sha256,order_sha256:hash(intent.scope.scope.record_id),
+   scope_sha256:hash(canonical(intent.scope.scope).trimEnd()),sender_sha256:hash(intent.scope.sender_id),
+   max_new_recipients:intent.max_new_recipients,max_send_attempts:intent.max_send_attempts,
+   requires_current_pause_and_daily_count_readback:true,claimed};
+}
+export function bindAuthorizationIntent({intentAsset,stateRoot,machineId,taskId,runId,expectedScope}){
+ need(UUID.test(taskId??'')&&UUID.test(runId??''),'RUN_IDENTITY');
+ directory(stateRoot);
+ const intent=verifiedIntent({intentAsset,machineId,expectedScope});
  // stateRoot由可信全机配置固定，不能按Task/run/cwd派生；目录存在即代表该意图已消费。
  const reservation=path.join(stateRoot,intentAsset.sha256),authPath=path.join(reservation,'authorization.json'),receiptPath=path.join(reservation,'binding-receipt.json');
  const authorization={schema:'run-send-authorization/v1',decision_id:intent.decision_id,root_task_id:taskId,message:intent.message,message_sha256:intent.message_sha256,max_new_recipients:1,max_send_attempts:1,test_execution_daily_cap:100,company_policy_changed:false,requires_current_pause_and_daily_count_readback:true};

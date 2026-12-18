@@ -11,11 +11,11 @@ import {metricPhoneReceipt} from './helpers/discovery-metrics-fixture.mjs';
 import {runLightweightDiscovery101} from '../leadgen-foundation/lightweight-101-discovery.mjs';
 import {generateLightweight101Profile} from '../leadgen-foundation/lightweight-101-release.mjs';
 
-test('轻量 101 生成单独候选配置并冻结受管发现脚本的依赖闭包',()=>{
+test('新合同不再将旧发现脚本注册为宿主工具',()=>{
   const profile=generateLightweight101Profile();
   assert.equal(profile.profile.leadgen.discovery_variant,'lightweight-host-script-v1');
   assert.deepEqual(profile.contract.activities.map(activity=>activity.runtime.executor_kind),['agent','agent','agent']);
-  assert.ok(profile.profile.skill_runtime.host_tools.kinds.includes('light101-discover'));
+  assert.ok(!profile.profile.skill_runtime.host_tools.kinds.includes('light101-discover'));
   for(const name of ['leadgen-discovery.mjs','discovery-metrics.js','leadgen-foundation/lightweight-101-worker.mjs']){
     assert.match(profile.profile.files['services/phone-adb-controller/'+name],/^[a-f0-9]{64}$/);
   }

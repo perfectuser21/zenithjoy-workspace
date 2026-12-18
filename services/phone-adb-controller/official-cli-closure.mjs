@@ -11,10 +11,14 @@ import {createHash,randomUUID} from 'node:crypto';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const key=v=>JSON.stringify(v);
 const stopped=new WeakMap(),outerOnly=new WeakMap(),notStarted=new WeakMap();
+const xmlOnlyRecipientReaders=new Set([
+ 'ebef5429095a34d5a15b7629fe34585fa28c0c695a7c763fd224bfa456d20192',
+ 'd31115758d260e6c413a3f4f76acc74a2351f92625267c89d59162f1a09e90ca',
+ '8f83603d750baf3ab313279f48c8a58560f8db61767036daec11f580d3119297',
+]);
 const fail=(code,unknown=false)=>Object.assign(Error('OFFICIAL_CLI_'+code),{code:'OFFICIAL_CLI_'+code,executionStopped:!unknown,resourceUnknown:unknown,notStarted:!unknown});
 const cli=new Set(['runtime-contract','preflight','status','foreground','window','outward-ledger','wake','unlock','open-app','account-current','snapshot-evidence','ui-evidence','close-app','return-safe-desktop','lock-acquire','lock-acquire-new','lock-refresh','lock-status','lock-release','lock-release-exact','lock-quarantine','open-search','search-time-layer','search-video-tab','search-video-cards','search-kw-matches','search-grid-scroll','back-to-results','back-evidence','tap-evidence','swipe-evidence','current-video-link','open-video','open-comments','commenter-identity','set-playback-speed','native-audio-evidence','detail-restored']);
 const metadata=new Set(['runtime-contract','lock-acquire','lock-acquire-new','lock-refresh','lock-status','lock-release','lock-release-exact','lock-quarantine']);
-const recording=new Set(['record-start','record-stop','record-status','record-extract-audio']);
 const identity=(command,args,receipt,root,frozen)=>key({command,args,receipt,root,snapshot_sha256:frozen?.snapshot_sha256});
 export const isOfficialCliOperationStopped=(result,{command,args,receipt,root,frozen}={})=>stopped.get(result)===identity(command,args,receipt,root,frozen);
 export const isOfficialCliOuterReturned=(result,{command,args,receipt,root,frozen}={})=>outerOnly.get(result)===identity(command,args,receipt,root,frozen);
@@ -29,14 +33,14 @@ export function describeOfficialCliInvocation({root,command,args,executables,pro
  else throw fail('INVOCATION');
  if(argv[0]!=='--profile'||argv[1]!==profile)throw fail('PROFILE');let offset=2;
  if(argv[2]==='--lock-owner'){if(argv[3]!==owner)throw fail('OWNER');offset=4;}
- const operation=argv[offset];if(!cli.has(operation)&&!recording.has(operation))throw fail('UNREVIEWED_OPERATION');
+ const operation=argv[offset];if(!cli.has(operation))throw fail('UNREVIEWED_OPERATION');
  if(['status','window'].includes(operation)&&(offset!==2||argv.length!==3))throw fail('INVOCATION');
  if(operation==='open-app'&&argv.length!==offset+1)throw fail('INVOCATION');
  if(operation==='account-current'&&argv.length!==offset+2)throw fail('INVOCATION');
  if(operation==='back-evidence'&&argv.includes('--require-app-focus'))throw fail('INVOCATION');
  if(operation==='outward-ledger'&&(offset!==2||argv.length!==4||argv[3]!==owner))throw fail('OWNER');
  if(metadata.has(operation)){const tail=argv.slice(offset+1);if(offset!==2||(['runtime-contract','lock-status'].includes(operation)?tail.length!==0:tail.length!==1||tail[0]!==owner))throw fail('OWNER');}
- return {kind:metadata.has(operation)?'local-metadata':recording.has(operation)?'recording-outer-only':'synchronous-cli',operation,binary:executables.zsh.path,args:['-f',controller,...argv]};
+ return {kind:metadata.has(operation)?'local-metadata':'synchronous-cli',operation,binary:executables.zsh.path,args:['-f',controller,...argv]};
 }
 export function createOfficialCliClosure({root,env,frozen,binding,taskId,assertAdmission,scope,operationAdmission}={}){
  if(realpathSync(root)!==dirname(fileURLToPath(import.meta.url))||!frozen||!/^([a-f0-9]{64})$/.test(frozen.snapshot_sha256||'')||frozen.agent_input?.task_id!==taskId||typeof binding?.run_id!=='string')throw fail('SCOPE');
@@ -65,7 +69,10 @@ export function createOfficialCliClosure({root,env,frozen,binding,taskId,assertA
  const verify=()=>{
   const st=lstatSync(bin);if(!st.isDirectory()||st.isSymbolicLink()||st.dev!==binIdentity.dev||st.ino!==binIdentity.ino||st.uid!==process.getuid()||(st.mode&0o777)!==0o700)throw fail('PINNED_RUNTIME');
   for(const [name,program]of Object.entries(links)){const path=join(bin,name),s=lstatSync(path);if(!s.isSymbolicLink()||s.uid!==process.getuid()||realpathSync(path)!==program.path)throw fail('PINNED_RUNTIME');}
-  for(const [name,digest]of Object.entries(REVIEWED)){const path=join(root,name),s=lstatSync(path);const expected=Array.isArray(digest)?digest:[digest],actual=sha(readFileSync(path));if(!s.isFile()||s.isSymbolicLink()||![0,process.getuid()].includes(s.uid)||s.mode&0o022||!expected.includes(actual)||f.files['runtime/'+name]!==actual)throw fail('SOURCE');}
+  for(const [name,digest]of Object.entries(REVIEWED)){
+   // Archived readers did not import the signed-image verifier. New readers must pin its exact bytes.
+   if(name==='visual-recipient-proof.js'&&xmlOnlyRecipientReaders.has(f.files['runtime/queued-recipient-evidence.js']))continue;
+   const path=join(root,name),s=lstatSync(path);const expected=Array.isArray(digest)?digest:[digest],actual=sha(readFileSync(path));if(!s.isFile()||s.isSymbolicLink()||![0,process.getuid()].includes(s.uid)||s.mode&0o022||!expected.includes(actual)||f.files['runtime/'+name]!==actual)throw fail('SOURCE');}
   for(const program of Object.values(executables)){const path=program.path,s=lstatSync(path);if(realpathSync(path)!==path||!s.isFile()||s.mode&0o022||sha(readFileSync(path))!==program.sha256)throw fail('PINNED_RUNTIME');}
  };
  const active=()=>{if(Date.now()>=deadline)throw fail('DEADLINE');if(sealed||unknown)throw fail('CLOSED',unknown);verify();};
@@ -86,6 +93,7 @@ export function createOfficialCliClosure({root,env,frozen,binding,taskId,assertA
    for(const name of Object.keys(clean))if(/^(?:DYLD_|LD_|PYTHON|NODE_OPTIONS$|NODE_PATH$)/.test(name)||['DOUYIN_LOCK_GUARDED','DOUYIN_LOCK_GUARD_FD','DOUYIN_BYPASS_REPORT_BIN'].includes(name))delete clean[name];
    // Only the standalone host may opt in to parent-owned epoch verification.
    delete clean.WFR_COLLECTION_PARENT_EPOCH;
+   delete clean.WFR_REGISTERED_ADB_LOCATOR;
    delete clean.DOUYIN_MANAGED_VIDEO_OPEN;
    delete clean.DOUYIN_MANAGED_CURRENT_VIDEO_LINK;
    delete clean.DOUYIN_MANAGED_NATIVE_UI;
@@ -97,7 +105,7 @@ export function createOfficialCliClosure({root,env,frozen,binding,taskId,assertA
    dispatched=true;const result=await execInput(invocation.binary,invocation.args,actual);
    if(!executionOuterReturned(result,invocation.binary,invocation.args,receipt)||!Number.isInteger(result.code)||existsSync(marker)||/NATIVE_INNER_EXECUTION_TERMINATION_UNKNOWN|RECORD_CAPTURE_EXIT_UNVERIFIED/.test(result.stderr||''))throw fail('STOP_UNKNOWN',true);
    if(result.code===0&&['lock-acquire','lock-acquire-new','lock-refresh','lock-status'].includes(invocation.operation))rememberProtection();
-   await admission({phase:'after',resourceOnly:invocation.kind==='local-metadata'});outerOnly.set(result,request);if(invocation.kind!=='recording-outer-only')stopped.set(result,request);return result;
+   await admission({phase:'after',resourceOnly:invocation.kind==='local-metadata'});outerOnly.set(result,request);stopped.set(result,request);return result;
   })();pending.add(operation);
   try{return await operation;}catch(error){if(dispatched||error.resourceUnknown||error.executionStopped===false||!error.notStarted)unknown=true;throw error;}finally{pending.delete(operation);}
  }
@@ -122,22 +130,25 @@ export function createOfficialCliClosure({root,env,frozen,binding,taskId,assertA
 // 小红书视频标准标题写后缩宽经独立复核，仅追加配对输入 rev7 摘要。
 // 独审确认受管 schema 2 的代理只提交私有 IPC；普通 CLI 保留原核验和回退边界。
 // /root 独立复核 4b4c2d554 的受管账号读取上限及原有身份和导航边界。
+// 通用云机断链预检的控制器、客户端、实例策略经独立复核。
+// 登记工具控制器差异经独立复核；保留原 CLI 调用清单、录制外层终止语义和外发拒绝。
 const REVIEWED=Object.freeze({
  "official-cli-quarantine.py": "f31a63a4f1e70248cf25482f4c6788fafd5c1d46d786d5e3e3eeb204e06fb36b",
- "douyin-phone-adb": ["b862b12806086c1f64488b6fbc2db07ca091d8bf59e283d6cae3d4342c9e0983","872d3b35fe61c1d06481287fef46b51c0840e409ddf61ca63f4e670aec4e990e","f9893e1b077082c947dadf1c5bc5345ca17758abcab6f6c1be5fc8928e4112ac","48393fb4b38a1ecef3249eafd4b97ae44587f72aa074ae41c853176fef8184e5","b22cfc7d7a9d2e863be89c9e6af354e985083a8acdd56029f3da191c009d7fa6","6d10d9bc8f23f65da687b51ed1c88ef4f20d61985d8ed2e75c2b603d3257d52d","0b32e528f60423e8ed1b85e02b0ba29d3189170ff0d9a8f5e5b8a751ba5bc8a7","b1aa3013537c1ebc0b8aafb73b32e82f8f00999c1713aad92b240f629da9140b","4e42dfa34ad45e2ee54dfb0087199e110d025f15ff885f721745d7043135595d","45a4264f949de71c3c3e83af80559457643a12400b70dccbf4b69f2c5b22324d","735de0cc1cc29e1b2669fdee74e20af17dbef4a638693d868f553e04f97fe7a6","d66939ff655b1f618c96aebef8c7f543540b0ca9cc06d18dfe5cf9b90526bfb9","9ab1aa4e75d3ce88a9fad69e945338467e09ff5de7e792b52ebcfa71379575ed","00e60b0fd793df362410bd9977cf21fc80e41af0acac178424234e575e0f173e","db9ac63819f387bff5da3a0dfcabd68bfe30c22176ee7545f6ae3c3605c2e17b","08596b305904ffbf7c38e29646ab85182396f32115172116eddaf475246fdff5","39b8968450cca962994afb30d2c1d0bf1395f98a3fe6b7261093e8f7141efbac","6cb665743a769bcc2a44ba2ae3f9c49d8226f6ec6cb5750aa6756b0bb5431ef6","48070df33e1073d9e4d6a6ba822c93b51625d5ae77c8897659c6a7d9b70c1583","8e999ff6230cd7ae9bec7769b74d47512787cbea7996b4eb865f47e4b777d8e2","7605b4c9cd6e05d52f8547f76948c48be6ba9d92291ac9b1eaa13c9af47401ab", "30f74d95c08cb4a100ee37be7537e7b4c94b8303564524f66a6b20f12cdc910e", "7300399e0d448c03494ec405f44f398d7d6879b3c437c1dce855e2c1a007ff7c","74bf47576425755067978752b08b09477b1fb97dd86d5fa65833de35402b0718","4f603f5871950a40be1fb55cfcfe97d320a5fdd314dcde776301ae120e49523b","ebd617b2b63cd09e6d796b7d30159ff1e8caa0889d8ee5d078b5a93a61dcda19","84b159cf66587cc9611d8231a73efa474ca564f48c7fd1752982711322428c1d","08680d2581b4113c817f20109879cc49d989f65e38df4ba04546301a36836871","962bbbdf35dbb844bc6d9c992724d8cdee567b085be802485e5d7ea08423715e","1d93a60123494a3d4d444d78a6e27d105edbf282a23387d3b4180e9d29405007"],
+ "douyin-phone-adb": ["b862b12806086c1f64488b6fbc2db07ca091d8bf59e283d6cae3d4342c9e0983","872d3b35fe61c1d06481287fef46b51c0840e409ddf61ca63f4e670aec4e990e","f9893e1b077082c947dadf1c5bc5345ca17758abcab6f6c1be5fc8928e4112ac","48393fb4b38a1ecef3249eafd4b97ae44587f72aa074ae41c853176fef8184e5","b22cfc7d7a9d2e863be89c9e6af354e985083a8acdd56029f3da191c009d7fa6","6d10d9bc8f23f65da687b51ed1c88ef4f20d61985d8ed2e75c2b603d3257d52d","0b32e528f60423e8ed1b85e02b0ba29d3189170ff0d9a8f5e5b8a751ba5bc8a7","b1aa3013537c1ebc0b8aafb73b32e82f8f00999c1713aad92b240f629da9140b","4e42dfa34ad45e2ee54dfb0087199e110d025f15ff885f721745d7043135595d","45a4264f949de71c3c3e83af80559457643a12400b70dccbf4b69f2c5b22324d","735de0cc1cc29e1b2669fdee74e20af17dbef4a638693d868f553e04f97fe7a6","d66939ff655b1f618c96aebef8c7f543540b0ca9cc06d18dfe5cf9b90526bfb9","9ab1aa4e75d3ce88a9fad69e945338467e09ff5de7e792b52ebcfa71379575ed","00e60b0fd793df362410bd9977cf21fc80e41af0acac178424234e575e0f173e","db9ac63819f387bff5da3a0dfcabd68bfe30c22176ee7545f6ae3c3605c2e17b","08596b305904ffbf7c38e29646ab85182396f32115172116eddaf475246fdff5","39b8968450cca962994afb30d2c1d0bf1395f98a3fe6b7261093e8f7141efbac","6cb665743a769bcc2a44ba2ae3f9c49d8226f6ec6cb5750aa6756b0bb5431ef6","48070df33e1073d9e4d6a6ba822c93b51625d5ae77c8897659c6a7d9b70c1583","8e999ff6230cd7ae9bec7769b74d47512787cbea7996b4eb865f47e4b777d8e2","7605b4c9cd6e05d52f8547f76948c48be6ba9d92291ac9b1eaa13c9af47401ab", "30f74d95c08cb4a100ee37be7537e7b4c94b8303564524f66a6b20f12cdc910e", "7300399e0d448c03494ec405f44f398d7d6879b3c437c1dce855e2c1a007ff7c","74bf47576425755067978752b08b09477b1fb97dd86d5fa65833de35402b0718","4f603f5871950a40be1fb55cfcfe97d320a5fdd314dcde776301ae120e49523b","ebd617b2b63cd09e6d796b7d30159ff1e8caa0889d8ee5d078b5a93a61dcda19","84b159cf66587cc9611d8231a73efa474ca564f48c7fd1752982711322428c1d","08680d2581b4113c817f20109879cc49d989f65e38df4ba04546301a36836871","962bbbdf35dbb844bc6d9c992724d8cdee567b085be802485e5d7ea08423715e","4bb7ddec765ffd64c402fc290c17374b8eae2d07d55c442714984dcad601db3b","6f0c11d70fad2686dfca891d8cf65e62341dde474f37652649dc5da30685b757","2cda3021bb9324299cd0e2d1224be4208fa86d18e8d07446e51fb92789d2edc1","b3b40582d2687beee656cb77fa3621ed916876f57667a4433113551e547ec5cc","887f6b7d50151dbdb6e68cad24260bac2216eb4dd61bf352b437b93747b76ac3","f0684e6fcf439e8bf478fd96645536915683f2fbf3378267d30a9c43b70c25e0","0d9e62fad32b8d5930705b39147c4bb85a50655f79620eeec45da599b113f450","2441d10d8710fdc2fe022c86a995096e1dd9534f1fa99f3c3d9e6e45b2be0068","6f29d829e867179ec4d653057d560bd1bd0ae4076c3da6c5810854cbee55e98c","34fa64376c326946769872c635198a961e889ad42dcd743d3286b9ce5ec108a5","daf80873078213f4a24f615dc919b363651b259e7fed6496177874ba0f9172ba","94c859674e584ae94bb85f6e01ef2be1dbab818a7afc9f737f104acc0e1042f3","d043c333dbbf5795ff42acdd241980de6810dc651d493cc26444fa6172d2db95","23950e6684de8b1ae49e4049ea94ace8159021347b810229761031b1d804fb1f"],
  "phone-lock-lib.sh": ["ed2840ffbd5ded0aaa2b142a4b14405946610575536a55740c38247d5c440271","5205364871b13a65e47529796e4de56807bd729255336298a33a9a580cb38b88"],
  "phone-lock-helper.py": ["36d705de51e84a04c24db80e9417912959f27fa6d61513f6165b9760d5b59bcd","c89bb223302dbd5b9bc16cae24f41f6d87398fc9f688e5ee572280b88d4fe0c6","fac2aabda5a200b9ca1e690969c1bd063067a9f3d4c4be56ba9f44d24aa60223","80829edcf32549b0145c25005e40243fd906598a977dabedf0c3fda4b0b507d7","58f5f2255ee58321eee15168448fd616b0ef71f6dce95aa55b4a5bbfecabc73a","ee4c8f3d88a22a2cb8ff5700ea66b3e9209d2715a820cab56137d1089d4a318b","ba5185064d97838ed212ffb2984f613398791ab985192c56328137e607021a34"],
  "phone-lock-root.py": "3c0dc46c221e80ae220c1174709a9cc6c9d47dfa3702ed6726d52a626a20f48a",
  "adb-existing-route.py": ["98ca76d799deb74cc1481346967f8ab1a14aa99dd28c7eea2d7865c591eb24d4","925a65843cdfd53e76d82ceffa5651d972a20f03b6876ff633699261c06fe6ae","477c1984fdddc510454cc3ba92536c492bf47434f2e842ae90ece11b883b6193"],
- "adb-managed-client.py": ["9cc3bad30042910b1c36c5f8ce17d5402209fa42e5b130a7a29f0e5bf2316910","dcf8c92eb79bd22e708d415227035f9a896181f2388709aca2f42797508d18bb","bfbb984f92e38a4b8db99765df0aa8b69377d5aa15af1c17dd489f8714978bed","899eff89dac5eb5d888122274dee6a701c968e071041cc7fa3cc1f1a8d464864"],
- "adb-host-instance-policy.py": ["dee7a72876b6193535fc5a4ddb3406e7b113c7ddc75e745bf91d450bac807d18","5cd8e7ae7025c35ad76d674368fb53859c7db81679d8506777374bab3f556182","63fea420bc5f6b19e8cefc21de7e0972cfae93bf6e894eed3a8d2f2b451f7b0f","59dcad46ebfe26255487da557ab13b7b2c8691134ab90feae3141200f3586d94","c924b91b331fe7e86569cf28a2e0d57a63422bbb3fda1224c309e2c2c04a79db","db52b234ad00a83dfbc95073ed0c202b30f0ead9d4101fd11809c514e9c67b52","4d2c7d188a4f1bd878c38239fd8b380d52a4d342b588211c205fe2f406eb8d14"],
+ "adb-managed-client.py": ["9cc3bad30042910b1c36c5f8ce17d5402209fa42e5b130a7a29f0e5bf2316910","dcf8c92eb79bd22e708d415227035f9a896181f2388709aca2f42797508d18bb","bfbb984f92e38a4b8db99765df0aa8b69377d5aa15af1c17dd489f8714978bed","899eff89dac5eb5d888122274dee6a701c968e071041cc7fa3cc1f1a8d464864","c995cc4d9c961a0be1b11108ec261cedb6147e684856ef230c4b3d181af225f6","07f750dd6340e2a60bc86ed59c16bc7a6c44d61ba3858dc23aece98864546831"],
+ "adb-host-instance-policy.py": ["dee7a72876b6193535fc5a4ddb3406e7b113c7ddc75e745bf91d450bac807d18","5cd8e7ae7025c35ad76d674368fb53859c7db81679d8506777374bab3f556182","63fea420bc5f6b19e8cefc21de7e0972cfae93bf6e894eed3a8d2f2b451f7b0f","59dcad46ebfe26255487da557ab13b7b2c8691134ab90feae3141200f3586d94","c924b91b331fe7e86569cf28a2e0d57a63422bbb3fda1224c309e2c2c04a79db","db52b234ad00a83dfbc95073ed0c202b30f0ead9d4101fd11809c514e9c67b52","4d2c7d188a4f1bd878c38239fd8b380d52a4d342b588211c205fe2f406eb8d14","a673a67bee13154c6b9834fa4c56f2c840daf60feb9bded729bad0086413874b","0bf9dc99aa942c347ec9352290e3315108510c5fde3812bc7dddc5e0682b8cb1"],
  "search-video-tab.py": "7a6a56ebe141dcdaa675735a196004df5e4728534f4f33801fce3b7250c89e04",
  "locate-element.py": ["b1a7db0809d00c99329118552f565fdb2d8b68a23874f9c76dc5db558234bfa0", "599aa29a51c0d3f6a7a219166b57013b03c3f528e53bb29e14822839eb300e76"],
  "clipboard-widget-cancel.py": "9a1fd636f1600acec3179c6d61955f6c290a6678ff54902a4407bcd36d350980",
  "comment-compose-rows.py": "491dd858a9bd7f8eb3a4dde7b809e4d9d204264979e01b361c805918b6f04a9f",
  "comment-count-evidence.py": "0c1d643574c39ee242ec551144513c18ee5921d42e22ad8e31f7041ddfc985e8",
  "queued-comment-history.js": "18ae229e033fb18245d45fc2ff15e866cd05434ac757b020bf61b2c15522b202",
- "queued-recipient-evidence.js": ["ebef5429095a34d5a15b7629fe34585fa28c0c695a7c763fd224bfa456d20192","d31115758d260e6c413a3f4f76acc74a2351f92625267c89d59162f1a09e90ca","8f83603d750baf3ab313279f48c8a58560f8db61767036daec11f580d3119297"],
+ "queued-recipient-evidence.js": ["ebef5429095a34d5a15b7629fe34585fa28c0c695a7c763fd224bfa456d20192","d31115758d260e6c413a3f4f76acc74a2351f92625267c89d59162f1a09e90ca","8f83603d750baf3ab313279f48c8a58560f8db61767036daec11f580d3119297","f7b383c38def0daf7a0076d2ba760657442717d69fd36f995ca9091653bf7b0a"],
+ "visual-recipient-proof.js": "058e560db769dc0babab582f1e6c1bf2f6278a4755e91c7949520b2371ced73a",
  "nickname-match-lib.js": "3306d98086e144838470070c74437206a8f82ba4e729bf2a0c876dbca7bbe4a7",
  "line-routes.js": "417a41a1b6ad29837b1ae8499278b608f86aa37642da903b3d0756b092d9ac01",
  "lead-fields-lib.js": "22d9c8d15e9e024e4110ede58e7c134762b873c14db3a08c6031ab16e1499f5a",

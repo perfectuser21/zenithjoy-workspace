@@ -1,0 +1,168 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "binding_key",
+    "business"
+  ],
+  "properties": {
+    "binding_key": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"
+    },
+    "business": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "keyword",
+        "search_filters"
+      ],
+      "properties": {
+        "keyword": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "search_filters": {
+          "type": "object"
+        },
+        "max_candidates": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "observation_mode": {
+          "type": "string",
+          "enum": [
+            "tree_first",
+            "vision_only"
+          ],
+          "default": "tree_first"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "max_candidates": true
+          },
+          "required": [
+            "max_candidates"
+          ]
+        },
+        {
+          "properties": {
+            "max_attempts": true
+          },
+          "required": [
+            "max_attempts"
+          ]
+        }
+      ],
+      "if": {
+        "properties": {
+          "search_filters": {
+            "type": "object",
+            "properties": {
+              "pool": true
+            },
+            "required": [
+              "pool"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "max_attempts": true,
+          "search_filters": {
+            "type": "object",
+            "required": [
+              "sort",
+              "scope",
+              "duration",
+              "location",
+              "time_layer",
+              "pool"
+            ],
+            "properties": {
+              "sort": {
+                "const": "most_liked"
+              },
+              "scope": {
+                "const": "unlimited"
+              },
+              "duration": {
+                "const": "unlimited"
+              },
+              "location": {
+                "const": "unlimited"
+              },
+              "time_layer": {
+                "enum": [
+                  "one_day",
+                  "one_week",
+                  "thirty_days",
+                  "six_months"
+                ]
+              },
+              "pool": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "target_new",
+                  "max_screens"
+                ],
+                "properties": {
+                  "target_new": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "max_screens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "max_attempts"
+        ]
+      }
+    },
+    "device_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "device_name",
+        "adb_serial",
+        "adb_port"
+      ],
+      "properties": {
+        "device_name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,160}$"
+        },
+        "adb_serial": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,160}$"
+        },
+        "adb_port": {
+          "type": "integer",
+          "enum": [
+            5037,
+            5045
+          ]
+        }
+      }
+    }
+  }
+}

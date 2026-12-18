@@ -368,3 +368,54 @@ with tempfile.TemporaryDirectory() as d:
  key.chmod(0o600)
  key.write_text('changed');rejected(lambda:i.clean_authenticated_environment(expected,{}),'CLEAN_STARTUP_KEY')
 `));
+
+test('注册手机从硬件号进入固定 epoch verifier 时，控制器及校验子进程均无需继承 Brain 凭据',()=>py(diagnosticSetup+String.raw`
+import subprocess,time
+with tempfile.TemporaryDirectory() as d:
+ r,p,policy=fixture(d);i=load(r,'adb-host-instance-policy')
+ os.environ.pop('BRAIN_INTERNAL_TOKEN',None)
+ run=r/RUN;run.mkdir(mode=0o700);_,digest=frozen_run(run)
+ identity={'protocol':'commander-foundation-v1','task_id':TASK,'run_id':RUN,'verifier_release':{'source_commit':'a'*40},'definition_sha256':'c'*64,'runtime_revision':'d'*64}
+ frozen={'foundation_worker':identity,'deployment':{'source_commit':'a'*40},'collection_phone_scope':{'source_commit':'a'*40},'files':{'registered-activity-binding.json':'e'*64}}
+ def save():
+  (run/'run-definition.json').write_text(json.dumps({**frozen,'snapshot_sha256':digest(frozen)}))
+ save()
+ manifest={'run':{**identity,'input':{'run_tag':RUN},'deadline_ms':int(time.time()*1000)+60000},'profile':{'cwd':str(run/'bundle')}}
+ m=run/'manifest.json';m.write_text(json.dumps(manifest));m.chmod(0o600)
+ answer={'protocol':'device-epoch-fence-admission/v1','authorized':True,'epoch_id':'current','task_id':TASK,'run_id':RUN,'source_commit':'a'*40,'instance_id':p['instance_id'],'endpoint':p['endpoint'],'serial':'hardware','adb_serial':'127.0.0.1:15555','old_route_absent':True,'original_execution_stopped':False,'android_internal':'not_attested'}
+ def verifier(args,**kwargs):
+  assert args[-3:]==['verify-epoch','--run-dir',str(run)] and 'BRAIN_INTERNAL_TOKEN' not in kwargs['env']
+  return subprocess.CompletedProcess(args,0,json.dumps(answer),'')
+ assert i.authorize_epoch(p,'hardware',str(run),verifier)==answer
+ rejected(lambda:i.authorize_epoch(p,'wrong',str(run),verifier),'EPOCH_AUTHORITY')
+ wrong=lambda a,**k:subprocess.CompletedProcess(a,0,json.dumps({**answer,'task_id':RUN}),'')
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),wrong),'EPOCH_AUTHORITY')
+
+ # The recovery proof must cross the same fixed Python/Node boundary with the
+ # real flock descriptor, and unauthorized handles must not spawn the verifier.
+ from types import SimpleNamespace
+ i.pwd.getpwuid=lambda *_:SimpleNamespace(pw_dir=str(r))
+ lock_root=r/'.local/share/zenithjoy/phone-locks';lock_root.mkdir(parents=True,mode=0o700)
+ guard=lock_root/'hardware.guard'
+ fd=os.open(guard,os.O_RDWR|os.O_CREAT,0o600)
+ os.environ['DOUYIN_LOCK_GUARD_FD']=str(fd)
+ i.fcntl.flock(fd,i.fcntl.LOCK_EX|i.fcntl.LOCK_NB)
+ def recovery_verifier(args,**kwargs):
+  assert kwargs['pass_fds']==(fd,) and kwargs['env']['ZJ_REGISTERED_PREFLIGHT_FD']==str(fd)
+  assert 0<int(kwargs['env']['ZJ_REGISTERED_PREFLIGHT_DEADLINE_MS'])-int(time.time()*1000)<=45000
+  return verifier(args,**kwargs)
+ assert i.authorize_epoch(p,'hardware',str(run),recovery_verifier,registered_preflight=True)==answer
+ def recovery_timeout(args,**kwargs):
+  raise subprocess.TimeoutExpired(args,kwargs['timeout'])
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),recovery_timeout,registered_preflight=True),
+          'ADB_INSTANCE_VERIFIER_TIMEOUT')
+ foreign_fd=os.open(guard,os.O_RDWR)
+ os.environ['DOUYIN_LOCK_GUARD_FD']=str(foreign_fd)
+ def no_verifier(*args,**kwargs): raise AssertionError('no verifier for wrong guard')
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),no_verifier,registered_preflight=True),
+          'ADB_INSTANCE_VERIFIER_EPOCH_LOCAL_HANDOFF')
+ os.close(foreign_fd);os.close(fd);os.environ.pop('DOUYIN_LOCK_GUARD_FD')
+
+ frozen['files']={};save()
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),verifier),'CREDENTIAL_REQUIRED')
+`));

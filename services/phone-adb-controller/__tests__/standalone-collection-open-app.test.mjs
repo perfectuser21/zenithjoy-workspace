@@ -17,6 +17,7 @@ case "$*" in
   *monkey*) exit 0 ;;
   *'dumpsys window displays')
     echo 'mFocusedApp=ActivityRecord{ignored com.ss.android.ugc.aweme/.OldActivity}'
+    if [ -n "$FOCUS_OUTPUT_DELAY" ]; then sleep "$FOCUS_OUTPUT_DELAY"; fi
     if [ "$APP_FOREGROUND" = yes ]; then
       echo 'mCurrentFocus=Window{active u0 com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.splash.SplashActivity}'
     else
@@ -60,7 +61,7 @@ test('受管账号入口遇到 dump 返回 0 但页面一直不空闲，只探�
   *) exit 98 ;;`), { mode: 0o755 });
   const env = { ...process.env, ...fixturePythonEnv({ DOUYIN_PYTHON_BIN: '/usr/bin/python3' }),
     ...phoneLockFixtureEnv(registry, join(dir, 'phone')), DOUYIN_ADB_BIN: fixtureAdb(adb),
-    HOME: dir, ADB_LOG: log, APP_FOREGROUND: 'yes' };
+    HOME: dir, ADB_LOG: log, APP_FOREGROUND: 'yes', FOCUS_OUTPUT_DELAY: '0.25' };
   const run = (...argv) => spawnSync('zsh', [controller, '--profile', 'legacy', ...argv], { env, encoding: 'utf8', timeout: 15000 });
   assert.equal(run('lock-acquire-new', 'entry').status, 0);
   const reply = run('--lock-owner', 'entry', 'account-current', 'entry-first', '--single-dump');

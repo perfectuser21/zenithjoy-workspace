@@ -252,6 +252,19 @@ const calls = (ctx) => readFileSync(join(ctx.state, "calls.log"), "utf8");
 const ime = (ctx) => readFileSync(join(ctx.state, "ime"), "utf8");
 const parse = (line) => Object.fromEntries(line.split(" ").filter((t) => t.includes("=")).map((t) => [t.slice(0, t.indexOf("=")), t.slice(t.indexOf("=") + 1)]));
 
+test('原 USB 输入保留逐条输入法调用顺序', async () => {
+  const ctx = setup();
+  const result = await run(ctx, ['text-input', '保留顺序']);
+  assert.equal(result.code, 0, result.err);
+  const operations = calls(ctx).trim().split('\n').map(line => JSON.parse(line));
+  const imeCommands = operations.map(argv => argv.slice(argv.indexOf('shell') + 1))
+    .filter(([command]) => command === 'settings' || command === 'ime');
+  const readIme = ['settings', 'get', 'secure', 'default_input_method'];
+  assert.deepEqual(imeCommands, [readIme,
+    ['ime', 'enable', 'com.android.adbkeyboard/.AdbIME'], ['ime', 'set', 'com.android.adbkeyboard/.AdbIME'],
+    readIme, ['ime', 'set', ORIG_IME], readIme]);
+});
+
 // ── media-push ─────────────────────────────────────────────────────────
 
 test("media-push 查询媒体库使用 /sdcard 的真实路径，避免已上传文件被误删", async () => {

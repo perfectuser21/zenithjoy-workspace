@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {isIPv4} from 'node:net';
 // 轻量且唯一的冻结epoch引用：不加载维护执行器或完整业务运行内核。
 import {lstatSync,realpathSync,openSync,fstatSync,readSync,closeSync,constants,writeSync} from 'node:fs';
@@ -219,4 +220,37 @@ export function freezeFenceReference({scope,epochId,home=userInfo().homedir}){
  const policyRaw=readPrivatePolicy(record.new_route.policy_path);need(sha(policyRaw)===record.new_route.policy_sha256&&same(JSON.parse(policyRaw),scope.policy),'EPOCH_REFERENCE_POLICY');if(isYueshengCleanEpoch(record))readYueshengEpochCompletion(record,{home});
  if(isCloudExistingEpoch(record))readCloudExistingEpochCompletion(record,{home});
  return {protocol:'device-epoch-fence-reference/v1',epoch_id:epochId,path,sha256:sha(raw)};
+}
+
+const definitionKeys = [
+  'workflow_id', 'workflow_definition_version_id', 'attempt_key', 'release_id',
+  'observation_id', 'runtime_snapshot_sha256',
+];
+
+// 设备准入和受限的 Checker 读回使用同一组派单、归属及不可变版本核验。
+export function verifyFoundationRunBinding({run, task, binding, tenantId, cleanup = false}) {
+  const {task_id, run_id} = run;
+  const job = task?.result?.foundation_runner, machine = job?.machine_id, key = run.contract?.workflow;
+  const deadline = cleanup ? run.cleanup_deadline_ms ?? run.deadline_ms : run.deadline_ms;
+  const hash = /^[a-f0-9]{64}$/;
+  const need = condition => { if (!condition) throw Error('FOUNDATION_EPOCH_RUN_AUTHORITY'); };
+  need(uuid.test(task_id ?? '') && uuid.test(run_id ?? '') && uuid.test(binding?.id ?? '')
+   && hash.test(run.definition_sha256 ?? '') && hash.test(run.runtime_revision ?? '')
+   && run.input?.run_tag === run_id && Number.isSafeInteger(run.deadline_ms) && Number.isSafeInteger(deadline) && deadline > Date.now());
+  need(typeof machine === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(machine)
+   && /^[a-z][a-z0-9_]{0,99}$/.test(key ?? ''));
+  need(task.id === task_id && task.status === 'in_progress' && task.claimed_by === 'foundation:' + machine
+   && task.tenant_id === tenantId && task.payload?.commander_protocol === 'commander-foundation-v1'
+   && task.payload.workflow_key === key && task.payload.foundation_request?.machine_id === machine
+   && job.task_id === task_id && job.run_id === run_id && isDeepStrictEqual(job.run, run)
+   && job.release?.id === binding.release_id && job.release.target === machine + '/' + key
+   && job.release.environment === 'production');
+  need(binding.source_kind === 'internal' && binding.run_id === run_id
+   && [binding.workflow_id, binding.workflow_definition_version_id, binding.release_id, binding.observation_id].every(id => uuid.test(id ?? ''))
+   && binding.attempt_key === task_id + ':1' && hash.test(binding.payload?.runtime_snapshot_sha256 ?? ''));
+  const definition = Object.fromEntries(definitionKeys.map(key => [key,
+    key === 'runtime_snapshot_sha256' ? binding.payload[key] : binding[key]
+  ]));
+  need(definitionKeys.every(key => job.definition?.[key] === definition[key]));
+  return definition;
 }

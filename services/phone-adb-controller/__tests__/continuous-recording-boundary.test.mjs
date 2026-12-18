@@ -8,13 +8,14 @@ import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
 const controller=new URL('../douyin-phone-adb',import.meta.url).pathname;
 const fixtures=new URL('./fixtures/',import.meta.url).pathname;
-function recordBoundary({session='playing',playFails=false,mediaTarget='com.ss.android.ugc.aweme/FeedPlayerSession/8101',targetChanges=false,native='started',nativeSequence=[],uidMode='unique',playControl=true,nativeAfterTap='started',nativeAfterTapSequence=[],probeMode='record',foregroundChanges=false,recoveryAfterVolume='started',activeRecording=false,initialWrong=false,volumeReadAfterUp='normal',volumeUpSaturated=false,serial='test',sdk='36',scrcpyOptOut=false,sdkRace='',captureMode='ready',captureOwner='normal',sdk31Runtime=false,sdk33Runtime=true,sdk31Codec='pcm_s16le',workflowRemainingSeconds=null,captureMaxSeconds=25,captureStop='graceful',expectedVideoId='',observedVideoId='7690206754872817819'}={}){
+function recordBoundary({registered=false,volume=1,application='com.ss.android.ugc.aweme',session='playing',playFails=false,mediaTarget='com.ss.android.ugc.aweme/FeedPlayerSession/8101',targetChanges=false,native='started',nativeSequence=[],uidMode='unique',playControl=true,nativeAfterTap='started',nativeAfterTapSequence=[],probeMode='record',foregroundChanges=false,recoveryAfterVolume='started',activeRecording=false,initialWrong=false,volumeReadAfterUp='normal',volumeUpSaturated=false,serial='test',sdk='36',scrcpyOptOut=false,sdkRace='',captureMode='ready',captureOwner='normal',sdk31Runtime=false,sdk33Runtime=true,sdk31Codec='pcm_s16le',workflowRemainingSeconds=null,captureMaxSeconds=25,captureStop='graceful',expectedVideoId='',observedVideoId='7690206754872817819'}={}){
  const d=mkdtempSync(join(tmpdir(),'record-playback-boundary-'));
  try{
   // 只读RED可指定冻结git源的私有副本；生产及默认GREEN仍用仓库实际控制器。
   const text=readFileSync(process.env.RECORD_BOUNDARY_FROZEN_SOURCE||controller,'utf8');
   const fn=text.slice(text.indexOf('record_start() {'),text.indexOf('\nrecord_status() {')).replaceAll("'/bin/ps'",JSON.stringify(join(d,'capture-ps')));
   const adb=join(d,'adb');
+  writeFileSync(join(d,'volume'),String(volume));
   for(const kind of ['paused','playing'])writeFileSync(join(d,'native-'+kind),readFileSync(join(fixtures,'real-honor-native-audio-'+kind+'.txt')));
   if(sdk31Runtime)writeFileSync(join(d,'native-playing'),readFileSync(join(fixtures,'sdk31-native/actual-current-audio.txt'),'utf8').replaceAll('10095/','10203/'));
   const playXml=readFileSync(join(fixtures,'real-honor-paused-play-control.xml'),'utf8');
@@ -28,7 +29,7 @@ function recordBoundary({session='playing',playFails=false,mediaTarget='com.ss.a
 print -r -- "$*" >> "$FIXTURE/calls"
 if [[ "$*" == *'getprop ro.build.version.sdk'* ]]; then print -r -- "$SDK";exit 0;fi
 if [[ "$*" == *'cmd package list packages'* ]]; then
- print 'package:com.ss.android.ugc.aweme uid:10203'
+ print "package:$FIXTURE_PACKAGE uid:10203"
  [[ "$UID_MODE" != shared || "$*" != *'--uid'* ]] || print 'package:com.other.shared uid:10203'
  exit 0
 fi
@@ -68,6 +69,7 @@ if [[ "$*" == *'dumpsys audio'* ]]; then
  other) sed 's#u/pid:10203/#u/pid:10999/#' "$FIXTURE/native-playing";;
  history) cat "$FIXTURE/native-paused";cat "$FIXTURE/native-playing";;
  foreignUnparsed) awk 'index($0,"u/pid:10099/") {sub(/state:paused/,"state:started");sub(/mutedState:[^{}]*FormatInfo/,"FormatInfo")} {print}' "$FIXTURE/native-playing";;
+ otherPlayer) sed -e 's@type:android.media.AudioTrack u/pid:10099/@type:android.media.MediaPlayer u/pid:10099/@' -e 's/state:paused/state:started/' "$FIXTURE/native-playing";;
  foreign) sed -e 's/state:paused/state:started/' -e 's/mutedState:streamVolume portVolume/mutedState:none/' "$FIXTURE/native-playing";;
  muted) sed 's/mutedState:none/mutedState:clientVolume/' "$FIXTURE/native-playing";;
  *) print unknown;;
@@ -147,8 +149,8 @@ if [[ "$*" == *pipe:1* ]]; then /usr/bin/python3 -c 'import sys;sys.stdout.buffe
   const approved=pinnedKind?JSON.parse(readFileSync(new URL('../runtime/runtime-policy'+(pinnedKind==='sdk33'?'-sdk33':'')+'.json',import.meta.url),'utf8')):null;
   if(approved)writeFileSync(join(d,'probe.capture-runtime.json'),JSON.stringify({runtime:{verified:true,schema:approved.schema,version:approved.version,client_sha256:approved.client_sha256,server_sha256:approved.server_sha256},stage:{verified:true}}));
   const runtimeStub=approved?`record_sdk31_runtime(){ [[ "$2" == ${pinnedKind} ]] || return 1; SCRCPY=$FIXTURE/scrcpy; CAPTURE_RUNTIME_FIELDS='capture_runtime_client_sha256=${approved.client_sha256} capture_runtime_server_sha256=${approved.server_sha256}'; }`:'';
-  const script=`setopt NO_UNSET\nADB=$FIXTURE/adb\nSCRCPY=$FIXTURE/scrcpy\nFFPROBE=$FIXTURE/ffprobe\nFFMPEG=$FIXTURE/ffmpeg\nSERIAL=$FIXTURE_SERIAL\nLOCK_OWNER=fixture-sdk31-owner\nDOUYIN_PACKAGE=com.ss.android.ugc.aweme\nEVIDENCE_ROOT=$FIXTURE\nRECORD_MEDIA_VOLUME=1\nPYTHON_BIN=/usr/bin/python3\nREMOTE_UI=/fake/ui\nSCREEN_W=1200\nSCREEN_H=2664\nrequire_evidence_id(){ return 0; }\nrequire_uint(){ return 0; }\ndie(){ print -u2 -- "$*"; exit 2; }\nwait_ms(){ if [[ "$1" == (500|2000) ]]; then /bin/sleep 0.02; fi; if [[ "$1" == 1500 ]]; then for i in {1..20}; do [[ ! -f "$FIXTURE/scrcpy-started" ]] || return 0; /bin/sleep 0.01; done; fi; return 0; }\n${volumeHelpers}\nforeground_package(){ if [[ -f "$FIXTURE/fg-switched" ]]; then print "mCurrentFocus=Window{1 u0 com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.search.activity.SearchResultActivity}"; else print "mCurrentFocus=Window{1 u0 com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.detail.ui.DetailActivity}"; fi; }\n_foreground_is_exact_douyin(){ return 0; }\n_on_video_detail(){ return 0; }\nforeground_gate(){ return 0; }\ncurrent_video_link(){ print -r -- "current-video-link $1 $DETAIL_PLAYBACK" >> "$FIXTURE/calls"; print -- "content_type=video"; print -- "video_id=$OBSERVED_VIDEO_ID"; }\n${helpers}\n${extra}\n${runtimeStub}\n${fn}\n${stopFn}\n${activeRecording?'print $$ > $FIXTURE/other.rec.pid':''}\n${initialWrong?'touch $FIXTURE/fg-switched':''}\n${sdkRace?`print ORIGINAL > $FIXTURE/sdk-protected\nTRAPDEBUG(){ if [[ \"$ZSH_DEBUG_CMD\" == *'capture-sdk.txt'* && \"$ZSH_DEBUG_CMD\" == *'$sdk'* && \"$ZSH_DEBUG_CMD\" != '[['* && ! -e $FIXTURE/sdk-race-injected ]]; then touch $FIXTURE/sdk-race-injected; ${sdkRace==='symlink'?'ln -s $FIXTURE/sdk-protected $FIXTURE/probe.capture-sdk.txt':'print PREEXISTING > $FIXTURE/probe.capture-sdk.txt'}; fi; }`:''}\n${probeMode==='session'?'record_playback_state probe':probeMode==='stop'?'record_start probe '+captureMaxSeconds+'; record_stop probe':'record_start probe '+captureMaxSeconds+' "$EXPECTED_VIDEO_ID"'}\n`;
-  const r=spawnSync('zsh',['-c',script],{encoding:'utf8',env:{...process.env,FIXTURE:d,PHONE_CONTROLLER_DIR:new URL('../',import.meta.url).pathname,SESSION:session,MEDIA_TARGET:mediaTarget,TARGET_CHANGES:targetChanges?'1':'0',NATIVE:native,UID_MODE:uidMode,AFTER_TAP:nativeAfterTap,FG_CHANGES:foregroundChanges?'1':'0',AFTER_VOLUME:recoveryAfterVolume,READ_AFTER_UP:volumeReadAfterUp,UP_SATURATED:volumeUpSaturated?'1':'0',SDK:sdk,FIXTURE_SERIAL:serial,DOUYIN_SDK31_RUNTIME_ROOT:join(d,'absent-sdk31'),DOUYIN_SDK33_RUNTIME_ROOT:join(d,'absent-sdk33'),SDK31_RUNTIME:sdk31Runtime?'1':'0',SDK31_CODEC:sdk31Codec,SCRCPY_OPTOUT:scrcpyOptOut?'1':'0',CAPTURE_MODE:captureMode,CAPTURE_OWNER:captureOwner,CAPTURE_STOP:captureStop,EXPECTED_VIDEO_ID:expectedVideoId,OBSERVED_VIDEO_ID:observedVideoId,...(workflowRemainingSeconds===null?{}:{WF_RUN_START_TS:String(Date.now()/1000),WF_RUN_MAX_SECONDS:String(workflowRemainingSeconds)})},timeout:20000});
+  const script=`setopt NO_UNSET\nADB=$FIXTURE/adb\nSCRCPY=$FIXTURE/scrcpy\nFFPROBE=$FIXTURE/ffprobe\nFFMPEG=$FIXTURE/ffmpeg\nSERIAL=$FIXTURE_SERIAL\nLOCK_OWNER=fixture-sdk31-owner\nrecord_bound_package=''\nDOUYIN_PACKAGE=com.ss.android.ugc.aweme\nEVIDENCE_ROOT=$FIXTURE\nRECORD_MEDIA_VOLUME=1\nPYTHON_BIN=/usr/bin/python3\nREMOTE_UI=/fake/ui\nSCREEN_W=1200\nSCREEN_H=2664\nrequire_evidence_id(){ return 0; }\nrequire_uint(){ return 0; }\ndie(){ print -u2 -- "$*"; exit 2; }\nwait_ms(){ if [[ "$1" == (500|2000) ]]; then /bin/sleep 0.02; fi; if [[ "$1" == 1500 ]]; then for i in {1..20}; do [[ ! -f "$FIXTURE/scrcpy-started" ]] || return 0; /bin/sleep 0.01; done; fi; return 0; }\n${volumeHelpers}\nforeground_package(){ if [[ -f "$FIXTURE/fg-switched" ]]; then print "mCurrentFocus=Window{1 u0 com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.search.activity.SearchResultActivity}"; else print "mCurrentFocus=Window{1 u0 $FIXTURE_PACKAGE/$FIXTURE_ACTIVITY}"; fi; }\n_foreground_is_exact_douyin(){ return 0; }\n_on_video_detail(){ return 0; }\nforeground_gate(){ return 0; }\ncurrent_video_link(){ print -r -- "current-video-link $1 $DETAIL_PLAYBACK" >> "$FIXTURE/calls"; print -- "content_type=video"; print -- "video_id=$OBSERVED_VIDEO_ID"; }\n${helpers}\n${extra}\n${runtimeStub}\n${fn}\n${stopFn}\n${activeRecording?'print $$ > $FIXTURE/other.rec.pid':''}\n${initialWrong?'touch $FIXTURE/fg-switched':''}\n${sdkRace?`print ORIGINAL > $FIXTURE/sdk-protected\nTRAPDEBUG(){ if [[ \"$ZSH_DEBUG_CMD\" == *'capture-sdk.txt'* && \"$ZSH_DEBUG_CMD\" == *'$sdk'* && \"$ZSH_DEBUG_CMD\" != '[['* && ! -e $FIXTURE/sdk-race-injected ]]; then touch $FIXTURE/sdk-race-injected; ${sdkRace==='symlink'?'ln -s $FIXTURE/sdk-protected $FIXTURE/probe.capture-sdk.txt':'print PREEXISTING > $FIXTURE/probe.capture-sdk.txt'}; fi; }`:''}\n${probeMode==='registeredStatus'?'record_bound_audio_observation probe "$FIXTURE_PACKAGE"':registered?('record_start probe '+captureMaxSeconds+' "$EXPECTED_VIDEO_ID" "$FIXTURE_PACKAGE"'+(probeMode==='stop'?'; record_stop probe "$FIXTURE_PACKAGE"':'')):probeMode==='session'?'record_playback_state probe':probeMode==='stop'?'record_start probe '+captureMaxSeconds+'; record_stop probe':'record_start probe '+captureMaxSeconds+' "$EXPECTED_VIDEO_ID"'}\n`;
+  const r=spawnSync('zsh',['-c',script],{encoding:'utf8',env:{...process.env,FIXTURE:d,FIXTURE_PACKAGE:application,FIXTURE_ACTIVITY:registered?'.Player':application+'.detail.ui.DetailActivity',PHONE_CONTROLLER_DIR:new URL('../',import.meta.url).pathname,SESSION:session,MEDIA_TARGET:mediaTarget,TARGET_CHANGES:targetChanges?'1':'0',NATIVE:native,UID_MODE:uidMode,AFTER_TAP:nativeAfterTap,FG_CHANGES:foregroundChanges?'1':'0',AFTER_VOLUME:recoveryAfterVolume,READ_AFTER_UP:volumeReadAfterUp,UP_SATURATED:volumeUpSaturated?'1':'0',SDK:sdk,FIXTURE_SERIAL:serial,DOUYIN_SDK31_RUNTIME_ROOT:join(d,'absent-sdk31'),DOUYIN_SDK33_RUNTIME_ROOT:join(d,'absent-sdk33'),SDK31_RUNTIME:sdk31Runtime?'1':'0',SDK31_CODEC:sdk31Codec,SCRCPY_OPTOUT:scrcpyOptOut?'1':'0',CAPTURE_MODE:captureMode,CAPTURE_OWNER:captureOwner,CAPTURE_STOP:captureStop,EXPECTED_VIDEO_ID:expectedVideoId,OBSERVED_VIDEO_ID:observedVideoId,...(workflowRemainingSeconds===null?{}:{WF_RUN_START_TS:String(Date.now()/1000),WF_RUN_MAX_SECONDS:String(workflowRemainingSeconds)})},timeout:20000});
   const readyPath=join(d,sdk31Runtime?'probe.rec.wav':'probe.rec.mkv');const captureReadyAtReturn=existsSync(readyPath)&&statSync(readyPath).size>0;const captureSignalSeen=existsSync(join(d,'capture-signal-seen'))?readFileSync(join(d,'capture-signal-seen'),'utf8').trim().split('\n'):[];
   let fixtureExitAtReturn='unknown';
   const fixturePidPath=join(d,'fixture-recorder.pid');
@@ -435,4 +437,26 @@ for(const [serial,sdk,forward] of [['127.0.0.1:15555','33',true],['phone.local:5
  assert.equal(r.scrcpyArgs.includes('--force-adb-forward'),forward);assert.equal(r.scrcpyArgs.includes('--no-control'),false);
  assert.ok(r.scrcpyArgs.includes('--require-audio'));assert.ok(r.scrcpyArgs.includes('--time-limit=25'));
  assert.ok(r.scrcpyArgs.includes(sdk==='31'?'--audio-source=output':'--audio-source=playback'));
+});
+
+test('注册录音原语不恢复音量、播放或打开视频，只有原生音轨已播放且音量非零才起录',()=>{
+ for(const [native,volume,expected] of [['started',2,true],['started',0,false],['paused',2,false],['pausedClient',2,false],['streamPort',2,false],['foreign',2,false],['otherPlayer',2,false]]){
+  const r=recordBoundary({registered:true,volume,native,session:'namedStopped',application:'org.fixture.player',expectedVideoId:'7690206754872817819'});
+  assert.equal(r.started,expected,r.stderr);assert.equal(r.status===0,expected,r.stderr);
+  assert.doesNotMatch(r.calls,/input (tap|keyevent)|volume --stream 3 --set|current-video-link|uiautomator dump/);
+  if(expected)assert.match(r.stdout,/playback_package=org[.]fixture[.]player/);
+ }
+});
+test('注册录音空状态调用只观察当前静音和音轨，保留录制预算',()=>{
+ const r=recordBoundary({registered:true,probeMode:'registeredStatus',native:'streamPort',volume:0});
+ assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/media_volume=0/);assert.match(r.stdout,/capture_ready=false/);assert.match(r.stdout,/native_audio_state=recoverable_muted/);
+ assert.equal(r.started,false);assert.doesNotMatch(r.calls,/input (tap|keyevent)|--set|current-video-link|uiautomator dump/);
+ const ready=recordBoundary({registered:true,probeMode:'registeredStatus',volume:2,application:'org.fixture.player'});
+ assert.equal(ready.status,0,ready.stderr);assert.match(ready.stdout,/capture_ready=true/);assert.equal(ready.started,false);
+});
+test('注册停止录音在音轨未自然恢复时终止自有进程并保留原件，无音量调整',()=>{
+ const r=recordBoundary({registered:true,probeMode:'stop',native:'streamPort',nativeSequence:['started','started','streamPort']});
+ assert.notEqual(r.status,0);assert.match(r.stderr,/RECORD_AUDIO_RESTORE_UNVERIFIED/);
+ assert.doesNotMatch(r.calls,/input (tap|keyevent)|--set|current-video-link|uiautomator dump/);
+ assert.equal(r.stoppedBeforeHarnessCleanup,true);
 });

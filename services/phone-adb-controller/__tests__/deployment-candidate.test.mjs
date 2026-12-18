@@ -28,3 +28,43 @@ test('真实Git候选物化保持生产文件不动，逐字节manifest能读回
  assert.throws(()=>materializeCandidate({root,sha,destination,release}));
  assert.equal(existsSync(join(destination,'deployment-manifest.json')),false,'观测ACK前不能宣称候选已安装');
 });
+
+test('候选保留只在历史宿主归档中的资源，并保持当前 Skill 发布组件字节', t => {
+ const root=mkdtempSync(join(tmpdir(),'phone-candidate-archive-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const prefix='services/phone-adb-controller/';
+ const source=join(root,'repo'),cache=join(source,'.skills-source'),destination=join(root,'runtime');
+ const historicalPath=prefix+'skills/douyin-leadgen-103/references/runtime-calls.json';
+ const currentPath=prefix+'skills/douyin-leadgen-103/SKILL.md';
+ const archived=Buffer.from('{"historical":true}'), current=Buffer.from('当前 Activity Skill');
+ const git=(directory,...args)=>execFileSync('git',['-C',directory,'-c','core.hooksPath=/dev/null','-c','user.name=fixture','-c','user.email=fixture@example.invalid',...args],{encoding:'utf8'}).trim();
+ function commit(directory) {
+  git(directory,'add','.');git(directory,'commit','-qm','fixture');
+  return git(directory,'rev-parse','HEAD');
+ }
+ function write(path,bytes) {
+  mkdirSync(join(path,'..'),{recursive:true});writeFileSync(path,bytes);
+ }
+ mkdirSync(cache,{recursive:true});
+ git(cache,'init','-q');git(source,'init','-q');
+ write(join(cache,'distribution/catalog.json'),JSON.stringify({profiles:{zenithjoy:{files:[]}}}));
+ write(join(source,'.gitignore'),'.skills-source\n');
+ write(join(source,'.skills-source.json'),JSON.stringify({repository:'perfectuser21/zenithjoy-skills',revision:commit(cache),profile:'zenithjoy'}));
+ write(join(source,historicalPath),archived);
+ write(join(source,currentPath),'历史 Activity Skill');
+ const revision=commit(source);
+ rmSync(join(source,historicalPath));
+ write(join(source,currentPath),current);
+ write(join(source,prefix,'legacy-host-skill-archive.json'),JSON.stringify({revision,paths:[historicalPath,currentPath]}));
+ for(const file of ['leadgen-run.sh','leadgen-rpc.mjs'])write(join(source,prefix,file),file);
+ const sha=commit(source);
+ const digest=createHash('sha256').update(current).digest('hex');
+ const release={environment:`staging:${sha}`,payload:{components:[{kind:'skill',revision:sha,path:currentPath,digest:'sha256:'+digest}]}};
+ const materialized=materializeCandidate({root:source,sha,destination,release});
+ const archiveEntry=materialized.files.find(file=>file.path===historicalPath);
+ assert.ok(archiveEntry,'物理候选缺少归档中的历史宿主资源');
+ assert.deepEqual(readFileSync(join(destination,archiveEntry.deployed_path)),archived);
+ assert.deepEqual(readFileSync(join(destination,currentPath.slice(prefix.length))),current);
+ assert.equal(collectDeployment(destination,materialized).files.length,materialized.files.length);
+ assert.equal(existsSync(join(source,historicalPath)),false);
+});

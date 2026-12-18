@@ -2,7 +2,7 @@
 import fs from'node:fs';import path from'node:path';import{fileURLToPath,pathToFileURL}from'node:url';
 const HERE=path.dirname(fileURLToPath(import.meta.url));
 export const BUSINESS_MODULES=['leadgen-queue.js','discovery-metrics-queue.js','leadgen-committed-partial.js','judge-comment.js','leadgen-score-context.js'];
-const AGENT_SCORE_MODULES=['leadgen-agent-score.js','leadgen-policy-review.js','leadgen-score-exclusion.js','judge-recipient.js','leadgen-outreach-bridge.js'];
+const AGENT_SCORE_MODULES=['leadgen-agent-score.js','leadgen-policy-review.js','leadgen-score-exclusion.js','judge-recipient.js','leadgen-outreach-bridge.js','lead-record-outbox.js','order-record-client.js'];
 const OUTREACH_SCORE_MODULES=['leadgen-policy-review.js','leadgen-score-context.js','leadgen-frozen-policy-evidence.js'];
 export function businessModuleSources(context){
  const modules=context.assigned_workflow==='104'?OUTREACH_SCORE_MODULES

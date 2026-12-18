@@ -1,9 +1,8 @@
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {fetchStandaloneNativeEvidence,publishStandaloneQualificationProof,withStandaloneQualificationReceipt} from './standalone-native-evidence.mjs';
-import {createStandaloneQualificationPreparation,createStandaloneQualificationSubmission,prepareStandaloneCollectionAudio,reviewStandalonePreparedDecision,standaloneQualificationDecisionId} from './standalone-qualification-preparation.mjs';
-export {prepareStandaloneCollectionAudio};
+import {fetchStandaloneNativeEvidence} from './standalone-native-evidence.mjs';
+import {reviewStandalonePreparedDecision,standaloneQualificationDecisionId} from './standalone-qualification-preparation.mjs';
 import {standaloneCollectionHandoff,readCommittedCollection,createCollectionEvidenceReceipt,createCollectionDeviceReader,collectionHostToolInputs, authorizeAccountNavigation, accountNavigationOutcome} from './standalone-collection-handoff.mjs';
 import {checkSource,observedOrigin} from './standalone-collection-origin.mjs';
 export {readStandaloneCollectionSource} from './standalone-collection-origin.mjs';
@@ -177,30 +176,22 @@ export async function readStandaloneCollectionComment(pool,request,scope){
 
 const accountCommand = 'account-current';
 const links = 'current-video-link';
-const waitForRecord = new Set(['record-status','record-stop','record-extract-audio']);
 const captureCommands = new Set(['ui-evidence','snapshot-evidence']);
-const commandList = ['open-app',accountCommand,'open-video',links,'record-start',...waitForRecord,...captureCommands,'account-visual-tap','back-evidence'];
-const operations = ['company_config','collect_claim','qualification_input','qualification_submit','qualification_readback','scan_comments','scroll_comments','prepare_comment','collect_submit'];
+const commandList = ['open-app',accountCommand,'open-video',links,...captureCommands,'account-visual-tap','back-evidence'];
+const operations = ['company_config','collect_claim','qualification_readback','scan_comments','scroll_comments','prepare_comment','collect_submit'];
 const projectFields = stdout => Object.fromEntries(String(stdout).split('\n')
   .filter(line=>line.includes('=')).map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]));
 
-export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority,evidenceRoot,runDirectory,runIdentity,transcribe,verifyQualificationProof,commentObserver,activityPlaybook,readSourceHandoff,readAuthor,readDeviceContext,readCentralLease}) {
+export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority,evidenceRoot,runDirectory,runIdentity,commentObserver,activityPlaybook,readSourceHandoff,readAuthor,readDeviceContext,readCentralLease}) {
   const {line,run_tag:run,source_run:origin,profile,serial,expected_account:account,company}=scope;
   checkSource({op:'collect_claim',line,run,source_run:null,committed_origin_run:origin,limit:1},scope);
-  let verifiedAccount=false, binding=null, owned=null, verifiedVideo=false, recording=null, busy=false, claimInDoubt=false;
-  const evidenceIds=new Set(),returnedEvidenceIds=new Set(),observationFiles=new Set(),qualificationReceipts=new Map(),fetchedArtifacts=new Map();
+  let verifiedAccount=false, binding=null, owned=null, verifiedVideo=false, busy=false, claimInDoubt=false;
+  const evidenceIds=new Set(),returnedEvidenceIds=new Set(),observationFiles=new Set();
   let linkFollowup=null;
   let accountNavigation=null, openedApp=false, reviewedVideo=null, openedReviewVideo=null, verifiedReviewVideo=false, authorProof=null, reviewedDigest=null;
   let deviceReady=!readDeviceContext;
-  let asrAttempted=false, submitted=false, qualificationInput, qualified=false;
+  let qualified=false;
   const preparedComments=new Map(),committedLookups=new Map(),pendingLookups=new Set();
-  let publishedProof,preparedQualification;
-  const prepare=runIdentity&&verifyQualificationProof?createStandaloneQualificationPreparation({
-    runDirectory,runIdentity,verifyProof:verifyQualificationProof,transcribe,
-    getPolicy:vid=>queue('qualification_policy',{video_id:vid,committed_origin_run:origin}),
-  }):null;
-  const submit=prepare?createStandaloneQualificationSubmission({runDirectory,runIdentity,scope,queue}):null;
-  const offeredOperations=prepare?operations.filter(op=>!['qualification_input','qualification_submit'].includes(op)):operations;
   const readDevice=readDeviceContext?createCollectionDeviceReader(readDeviceContext,value=>{deviceReady=value;}):undefined;
   const handoff=activityPlaybook&&runDirectory&&runIdentity?standaloneCollectionHandoff({runDirectory,runIdentity,scope,
     readCentralLease,readDevice,
@@ -312,29 +303,6 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
     }
     if(!owned||!verifiedVideo)fail('VIDEO_UNVERIFIED');
     if(['scan_comments','scroll_comments','prepare_comment','collect_submit'].includes(operation))return performComments(operation,proposal);
-    if(operation==='qualification_input'){
-      if(qualificationInput)return structuredClone(qualificationInput);
-      if(!recording?.stopped||!recording.audioOutput)fail('RECORDING_PROOF');
-      if(asrAttempted)fail('ASR_ATTEMPTED');
-      asrAttempted=true;
-      const policy=await queue('qualification_policy',{video_id:owned.video_id,committed_origin_run:origin});
-      if(policy.video_id!==owned.video_id||typeof policy.policy!=='string'||policy.policy_sha256!==sha(policy.policy))fail('QUALIFICATION_POLICY_CHANGED');
-      const prepared=await prepareStandaloneCollectionAudio({evidenceRoot,recordingId:recording.id,
-        stoppedOutput:recording.stoppedOutput,audioOutput:recording.audioOutput,transcribe});
-      qualificationInput={video_id:owned.video_id,video_title:owned.title,source_run:origin,...prepared,policy:policy.policy,policy_sha256:policy.policy_sha256};
-      return structuredClone(qualificationInput);
-    }
-    if(operation==='qualification_submit'){
-      if(!qualificationInput)fail('RECORDING_PROOF');
-      if(submitted)fail('QUALIFICATION_CONFLICT');
-      const vote=reviewStandaloneCollectionQuote(proposal,qualificationInput);
-      const {video_id,transcript,policy_sha256,audio_sha256,duration_seconds}=qualificationInput;
-      submitted=true;
-      const result=await queue('qualification_submit',{video_id,transcript,policy_sha256,audio_sha256,duration_seconds,
-        committed_origin_run:origin,proposal:vote});
-      if(result.verified!==true||result.video_id!==video_id||result.verdict!==vote.verdict)fail('QUALIFICATION_WRITE');
-      return result;
-    }
     const rows=await queue('inspect_videos',{video_ids:[owned.video_id]});
     const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
     if(!row||row.video_id!==owned.video_id||row.harvest_batch!==run||row.process_status!=='处理中:'+run)fail('LEASE_READBACK');
@@ -380,19 +348,11 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
       } else fail('VIDEO_SCOPE');
     } else {
       if(command==='open-video') {
-        if(args.length!==2||args[0]!==owned.video_id||recording&&!recording.stopped)fail('VIDEO_SCOPE');
+        if(args.length!==2||args[0]!==owned.video_id)fail('VIDEO_SCOPE');
         evidence(args[1]);verifiedVideo=false;commentObserver?.reset();
       } else if(command===links||captureCommands.has(command)) {
-        if(args.length!==1||recording&&!recording.stopped&&command===links)fail('PHONE_INPUT');
+        if(args.length!==1)fail('PHONE_INPUT');
         evidence(args[0]);if(command===links)verifiedVideo=false;
-      } else if(command==='record-start') {
-        if(!verifiedVideo)fail('VIDEO_UNVERIFIED');
-        if(args.length!==3||recording||args[2]!==owned.video_id||!Number.isInteger(args[1])||args[1]<10||args[1]>180)fail('RECORDING_SCOPE');
-        evidence(args[0]);recording={id:args[0],stopped:false};
-      } else if(waitForRecord.has(command)) {
-        if(args.length!==1||recording?.id!==args[0]||command==='record-stop'&&recording.stopped
-          ||command==='record-extract-audio'&&(!recording.stopped||recording.audioOutput))fail('RECORDING_SCOPE');
-        evidence(args[0],{existing:true});
       }
     }
     if(command==='open-video')linkFollowup=null;
@@ -466,12 +426,7 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
       if(!matched)fail('VIDEO_IDENTITY');
       linkFollowup=null;
     }
-    if(command==='record-stop'){
-      recording.stopped=true;
-      recording.stoppedOutput=result.stdout;
-    }
-    if(command==='record-extract-audio')recording.audioOutput=result.stdout;
-    return owned&&activityPlaybook&&runDirectory?withStandaloneQualificationReceipt({runDirectory,command,args,result,qualificationReceipts}):result;
+    return result;
   }
 
   const readOwnedComments=()=>readCommittedCollection({owned,qualified,pendingLookups,committedLookups,readComment,scope});
@@ -489,9 +444,6 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
         throw error;
       }
     },
-    async stopRecording(){
-      if(recording&&!recording.stopped)await performPhone('record-stop',[recording.id]);
-    },
     async releaseOwned() {
       if(claimInDoubt)fail('CLAIM_RECEIPT');
       if(!owned)return;
@@ -507,9 +459,9 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
         if(kind==='inspect'&&readDeviceContext&&input?.view==='device_context'&&Object.keys(input).length===1) {
           result=await readDevice({refresh:true});
         } else if(kind==='inspect'&&Object.keys(input??{}).length===0) {
-          const tools=['fetch-native',...(runIdentity?['proof']:[]),...(prepare?['qualify-prepare','qualify-submit']:[]),...(handoff?.tools??[])];
+          const tools=['fetch-native',...(handoff?.tools??[])];
           const activityTools={activity_tools:tools,activity_tool_inputs:Object.fromEntries(tools.map(key=>[key,collectionHostToolInputs[key]]))};
-          result={stage:'102',source_run:origin,...(activityPlaybook&&runDirectory?activityTools:{}),...(readDeviceContext?{inspect_views:['device_context']}:{}),phone_commands:[...commandList],business_operations:activityPlaybook?['collect_source_read',...(readAuthor?['collect_author_read']:[]),...offeredOperations]:[...offeredOperations],
+          result={stage:'102',source_run:origin,...(activityPlaybook&&runDirectory?activityTools:{}),...(readDeviceContext?{inspect_views:['device_context']}:{}),phone_commands:[...commandList],business_operations:activityPlaybook?['collect_source_read',...(readAuthor?['collect_author_read']:[]),...operations]:[...operations],
             account_entry:'先 open-app 再 account-current；仅 visual_required 时按工具返回的 next_action 看截图、点「我」、再核验绑定账号。',
             ...(activityPlaybook?{activity_playbook:structuredClone(activityPlaybook),
               capabilities:{open_video_resolve_link:true},
@@ -517,27 +469,17 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
               instructions:'执行本单前，先读取冻结的 Playbook 和方法清单，按清单顺序读取及执行对应的 Activity Skill。'}:{})};
         } else if(handoff?.tools.includes(kind)) {
           result=await handoff.call(kind,input);
-        } else if(kind==='qualify-prepare'&&prepare) {
-          result=await prepare(input,publishedProof,verifiedVideo&&owned?.video_id);
-          preparedQualification=result;
-        } else if(kind==='qualify-submit'&&submit) {
-          result=await submit(input,preparedQualification,verifiedVideo&&owned?.video_id);
-          qualified=result.verdict==='matched';
-        } else if(kind==='proof'&&activityPlaybook&&runDirectory&&runIdentity) {
-          result=publishStandaloneQualificationProof({input,runDirectory,runIdentity,videoId:verifiedVideo&&owned?.video_id,recording,qualificationReceipts,fetchedArtifacts});
-          publishedProof=result.proof_manifest;
         } else if(kind==='fetch-native'&&activityPlaybook&&runDirectory) {
           result=fetchStandaloneNativeEvidence({input,evidenceRoot,runDirectory,startSeconds:scope.run_start_ts,returnedEvidenceIds,observationFiles});
-          fetchedArtifacts.set(join(runDirectory,result.path),result.sha256);
         } else if(kind==='phone'&&Object.keys(input??{}).sort().join(',')==='args,command'){
           result=await performPhone(input.command,input.args);
-        } else if(kind==='business'&&(offeredOperations.includes(input?.operation)||activityPlaybook&&input?.operation==='collect_source_read'||readAuthor&&input?.operation==='collect_author_read')){
+        } else if(kind==='business'&&(operations.includes(input?.operation)||activityPlaybook&&input?.operation==='collect_source_read'||readAuthor&&input?.operation==='collect_author_read')){
           const keys=Object.keys(input).sort().join(',');
           const sourceRead=input.operation==='collect_source_read';
           const exactClaim=activityPlaybook&&input.operation==='collect_claim';
           const inputFields=exactClaim?'video_id':{prepare_comment:'index',collect_submit:'reference'}[input.operation];
           const optionalSourceId=sourceRead&&keys==='input,operation'&&Object.keys(input.input??{}).join(',')==='video_id';
-          const requiresInput=input.operation==='qualification_submit'||inputFields;
+          const requiresInput=inputFields;
           if(!optionalSourceId&&keys!==(requiresInput?'input,operation':'operation')
             ||inputFields&&Object.keys(input.input??{}).join(',')!==inputFields)fail('OPERATION');
           result=await performBusiness(input.operation,input.input);

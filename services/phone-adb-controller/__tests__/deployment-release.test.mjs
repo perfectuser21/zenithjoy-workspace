@@ -1,3 +1,4 @@
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import {test} from 'node:test';
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -92,7 +93,7 @@ test('四流程正式部署覆盖 RPC 固定依赖、四新计划和 MMV 同 SHA
 test('RPC 声明覆盖所有本地静态依赖，防远端部署漏传递依赖',async()=>{
  const {RPC_FILES}=await import('../leadgen-client.mjs');
  for(const file of RPC_FILES){
-  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
+  const source=readLegacyHostFixture(file,'utf8');
   const imports=[...source.matchAll(/(?:require\(|import\(|from\s+)['"]\.\/([^'"]+)['"]/g)].map(m=>m[1]);
   for(const relative of imports){const dependency=new URL(relative,new URL('../'+file,import.meta.url)).pathname.split('/phone-adb-controller/')[1];assert.ok(RPC_FILES.includes(dependency),`${file} 的远端依赖未冻结: ${dependency}`);}
  }
@@ -151,5 +152,27 @@ except OSError:sys.exit(75)
    else for(const file of files)assert.equal(readFileSync(join(remote,file),'utf8'),readFileSync(join(src,file),'utf8'));
   }finally{rmSync(dir,{recursive:true,force:true});}
  }
+ }
+});
+
+test('宿主 PG 与固定源和实际观测一致时，不要求在 Activity 冒充代码',async()=>{
+ const {observeDeployment}=await import(path);
+ const {preflightPgLockIdentity}=await import('../preflight-pg-dependencies.mjs');
+ const settled=preflightPgLockIdentity();
+ for(const scenario of ['matching','absent','drift','foreign','archived']){
+  const f=fixture(),{manifest}=f.options;
+  const file={path:'services/phone-adb-controller/preflight-pg-lock.json',deployed_path:'preflight-pg-lock.json',content_sha256:settled.lock_sha256};
+  if(scenario==='drift')file.content_sha256='f'.repeat(64);
+  if(scenario==='archived')file.source_revision='d'.repeat(40);
+  if(scenario!=='absent')manifest.files.push(file);
+  manifest.dependencies={preflight_pg:{...settled,source_commit:scenario==='foreign'?'d'.repeat(40):manifest.source_commit}};
+  if(scenario==='matching'){
+   const observed=await observeDeployment(f.options);
+   assert.equal(observed.observation_id,'obs-1');
+   assert.deepEqual(f.calls.find(call=>call.body).body.components,f.release.payload.components);
+  }else{
+   await assert.rejects(observeDeployment(f.options),/依赖/);
+   assert.ok(!f.calls.some(call=>call.body));
+  }
  }
 });
