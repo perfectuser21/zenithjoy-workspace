@@ -36,12 +36,13 @@ vi.mock('../../../db/connection', () => ({
         const data = JSON.parse(value);
         const prior = rows.get(wechatId);
         // 新行取迁移默认值，冲突更新只写 SQL 实际赋值的字段。
-        const row = prior ? { ...prior } : { takeover_mode: 'blacklist', blacklist: [] };
+        const defaults = { takeover_mode: 'blacklist', blacklist: [] };
         const update = sql.split(/DO UPDATE/i)[1] ?? '';
-        for (const key of ['takeover_mode', 'blacklist']) {
+        for (const [key, value] of Object.entries(defaults)) {
+          if (!sql.includes("'" + key + "'")) data[key] = value;
           if (prior && !update.includes(key + ' = EXCLUDED.' + key)) delete data[key];
         }
-        rows.set(wechatId, { ...row, ...data });
+        rows.set(wechatId, { ...prior, ...data });
         return { rows: [] };
       }
       if (/SELECT[\s\S]+wechat_cs_account_config/i.test(sql)) {
