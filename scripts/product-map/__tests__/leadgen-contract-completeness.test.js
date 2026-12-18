@@ -314,6 +314,7 @@ for (const [workflow, specified, limits] of [
     const Ajv = createRequire(import.meta.url)('ajv');
     const doc = parse(readFileSync(resolve(root, 'product-map/contracts/' + workflow + '.yaml'), 'utf8'));
     const schema = JSON.parse(readFileSync(resolve(root, doc.input_schema.$ref)));
+    assert.deepEqual(doc.runtime.input_schema, schema);
     const validate = new Ajv({strict: true, allErrors: false}).compile(schema);
     const dispatch = scope => ({binding_key: 'fixture', business: {scope}});
     const accepts = scope => validate(dispatch(scope));
