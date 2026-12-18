@@ -19,6 +19,7 @@ customer-workspace-http-smoke.sh
 deploy-version-selfcheck-smoke.sh
 device-readiness-smoke.sh
 device-type-ui-gate-smoke.sh
+ding-workbench-smoke.sh
 fields-smoke.sh
 find-adb-lib-smoke.sh
 geoai-legal-pages-smoke.sh
@@ -72,3 +73,4 @@ phone-account-patrol-smoke.sh
 simple-video-workflow-smoke.sh
 content-brain-handoff-smoke.sh
 managed-records-pg-smoke.sh
+fde-pilot-smoke.sh
