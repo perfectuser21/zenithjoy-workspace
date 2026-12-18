@@ -13,7 +13,7 @@ async function client(t,env={}) {
   let cookie=''
   return async function api(data,status=200,path='/api/desk') {
     const r=await fetch('http://127.0.0.1:'+server.address().port+path,{
-      method:data?'POST':'GET',body:JSON.stringify(data),
+      method:data?'POST':'GET',body:data?JSON.stringify(data):undefined,
       headers:{cookie,'x-workbench':'1','content-type':'application/json'}
     })
     cookie=r.headers.get('set-cookie')?.split(';')[0] || cookie
@@ -62,4 +62,13 @@ test('真实入口无本人登录不可读取演示或调用模型',async t=>{
   const api=await client(t,{DING_APP_KEY:'test',DING_APP_SECRET:'test',DING_CORP_ID:'org',DING_USER_ID:'owner'})
   await api(null,401)
   await api({action:'report',period:'day'},401)
+})
+
+test('图片转录仅员工能发起，拒绝非法文件，未配置模型时不伪造结果',async t=>{
+  const api=await client(t)
+  const photo=x=>({action:'photo',jpeg:x})
+  await api(photo('bad'),403)
+  await api({action:'switch',user:'林悦'})
+  await api(photo('bad'),400)
+  await api(photo('/9j/2Q=='),503)
 })

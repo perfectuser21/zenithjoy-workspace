@@ -1,4 +1,7 @@
-import {inspect,extract} from './review.mjs'
+import {createDesk} from './workflow.mjs'
+import {policies,batches,reviewApproval} from './policy.mjs'
+import {meeting,briefing,report} from './secretary.mjs'
+import {inspect,extract,readPhoto} from './review.mjs'
 import { syncTodo } from './todo.mjs'
 import { createServer } from 'node:http'
 import { randomUUID, randomBytes, createHash } from 'node:crypto'
@@ -9,6 +12,9 @@ import { pathToFileURL } from 'node:url'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const pages = new Map([
+  ['/desk', ['desk.html','text/html']],
+  ['/desk.js', ['desk.js','text/javascript']],
+  ['/desk.css', ['desk.css','text/css']],
   ['/fde', ['fde.html','text/html']],
   ['/fde.css', ['fde.css','text/css']],
   ['/fde.js', ['fde.js','text/javascript']],
@@ -32,14 +38,14 @@ function field(value, max) {
   return value.trim()
 }
 
-async function bodyOf(req) {
+async function bodyOf(req,limit) {
   if (req.headers['x-workbench'] !== '1' || !/^application\/json(;|$)/i.test(req.headers['content-type'] || ''))
     throw new RequestError(403, '请求验证失败')
   let size = 0
   const chunks = []
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 65536) throw new RequestError(413, '提交内容过长')
+    if (size > limit) throw new RequestError(413, '提交内容过长')
     chunks.push(chunk)
   }
   const body = JSON.parse(Buffer.concat(chunks).toString())
@@ -89,7 +95,11 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
   }
   mkdirSync(directory, {recursive:true, mode:0o700})
 
-  return createServer(async (req, res) => {
+  const desk=createDesk({directory,ai:Boolean(env.FDE_QWEN_KEY),
+    review:(item,result)=>item.kind==='approval'
+      ? reviewApproval(env,item,result)
+      : inspect(env,item,result)})
+  const server=createServer(async (req, res) => {
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -108,7 +118,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
         return res.end(content)
       }
       if (!path.startsWith('/api/') || (!get && req.method !== 'POST')) return send({error:'未找到'},404)
-      const body = get ? null : await bodyOf(req)
+      const body = get ? null : await bodyOf(req,path==="/api/desk"?1000000:65536)
       const key = real ? 'ding_session' : 'demo_session'
       const existing = req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(key+'='))?.slice(key.length+1)
       const ttl = real ? 8*3600 : 7*86400
@@ -119,6 +129,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       const session = sessions.get(existing)
       let name = session?.expires > Date.now() ? session.name : null
       let owner = 'ding:'+JSON.stringify([env.DING_CORP_ID, env.DING_USER_ID])
+      let deskSession=existing
       if (!real) {
         let id = existing
         if (!session || session.expires<=Date.now()) {
@@ -127,6 +138,7 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
           sessions.set(id,{expires:Date.now()+ttl*1000})
           setSession(id)
         }
+        deskSession=id
         owner = 'demo:'+id
         name = '体验用户'
       }
@@ -149,6 +161,36 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
           pilotCheckId:todoEnabled && name && session?.unionId?.trim() ? pilotCheckId : undefined
         })
       if (!name) return send({error:'请从钉钉打开工作台'},401)
+      if (path==='/api/desk') {
+        if (body?.action==='policies') return send({policies,batches})
+        const assistant=['extract','report','photo'].includes(body?.action)
+        let state
+        try {
+          state=await desk.request(owner,deskSession,assistant?null:body)
+        } catch (err) {
+          if ([400,403,409,503].includes(err.status)) throw new RequestError(err.status,err.message)
+          throw err
+        }
+        if (assistant) {
+          const photo=body.action==='photo'
+          if (state.role!==(photo?'employee':'manager')) return send({error:'当前角色无权操作'},403)
+          if (busy.has(owner)) return send({error:'正在处理上一条指令'},409)
+          modelOwner=owner
+          busy.add(owner)
+          if (photo) {
+            const b=body.jpeg
+            if(typeof b!=='string'||!b.startsWith('/9j/')||/[^A-Za-z0-9+/=]/.test(b)||Buffer.from(b,'base64').subarray(-2).toString('hex')!=='ffd9')
+              return send({error:'请使用有效的 JPEG 图片'},400)
+            if(env.FDE_QWEN_KEY) try{return send(await readPhoto(env.FDE_QWEN_KEY,b))}catch{}
+            return send({error:'图片识别不可用，请手动输入或导入文本'},503)
+          }
+          if (body.action==='extract') return send(await meeting(env,state.people,field(body.text,5000)))
+          if (!['day','week'].includes(body.period)) return send({error:'请选择日报或周报'},400)
+          return send(await report(env,state.items,body.period))
+        }
+        if (state.role==='manager') state.briefing=briefing(state.items)
+        return send(state)
+      }
       const sheet = table && req.headers['x-fde']==='1' && path!=='/api/extract'
       if (sheet) {
         if (locked) return send({error:'正在同步表格，请稍后刷新'},409)
@@ -297,6 +339,10 @@ export function createWorkbench(env, directory, exchange = exchangeCode, transpo
       if (holdsLock) locked=false
     }
   })
+  const timer=setInterval(()=>desk.tick().catch(()=>console.error('工作台提醒检查失败，请核对数据目录')),60000)
+  timer.unref()
+  server.once('close',()=>clearInterval(timer))
+  return server
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

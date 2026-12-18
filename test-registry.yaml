@@ -13270,3 +13270,27 @@ tests:
     status: active
     product: line00
     execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-workflow
+    path: apps/ding-workbench/workflow.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-policy
+    path: apps/ding-workbench/policy.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-desk
+    path: apps/ding-workbench/desk.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
