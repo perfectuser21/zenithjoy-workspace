@@ -35,7 +35,7 @@ test('four archived profiles retain their original frozen Skill revision and sou
   assert.ok(size<8*1024*1024);assert.equal(/\/Users\/|\/artifacts\/|"task_id"|"company_id"|"serial"|"credentials"/.test(JSON.stringify(p)),false);
   for(const a of doc.contract.activities)assert.ok(p.files[a.runtime.entry]);
   const schema=JSON.parse(fs.readFileSync(path.join(repo,prefix,'schemas',id+'.json')));assert.equal(schema.additionalProperties,false);assert.equal(schema.properties.run_tag,undefined);
-  if(id==='103')assert.equal(schema.properties.business.properties.scope.properties.comment_ids.maxItems,1);
+  if(id==='103')assert.equal(schema.properties.business.properties.scope.oneOf[0].properties.comment_ids.maxItems,1);
  }
 });
 function fixture({skillResource=false}={}){

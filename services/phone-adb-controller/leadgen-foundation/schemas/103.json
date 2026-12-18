@@ -18,63 +18,96 @@
       ],
       "properties": {
         "scope": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "input_mode",
-            "comment_ids",
-            "sources"
-          ],
-          "properties": {
-            "input_mode": {
-              "const": "committed_partial_ids"
-            },
-            "comment_ids": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 1,
-              "items": {
-                "type": "string",
-                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
-              }
-            },
-            "sources": {
+          "oneOf": [
+            {
               "type": "object",
-              "minProperties": 1,
-              "maxProperties": 1,
-              "additionalProperties": {
-                "type": "string",
-                "minLength": 1
+              "additionalProperties": false,
+              "required": [
+                "input_mode",
+                "comment_ids",
+                "sources"
+              ],
+              "properties": {
+                "input_mode": {
+                  "const": "committed_partial_ids"
+                },
+                "comment_ids": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                  }
+                },
+                "sources": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 1,
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "source_tasks": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 1,
+                  "additionalProperties": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                  }
+                },
+                "prior_scoring_task_id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+                  "description": "恢复用原评分任务引用。只读核验同一评论及真实终态。"
+                },
+                "delivery_decision_id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+                  "description": "本次配送决定的引用。须从 Brain 独立核对主理人批准的原文、公司、评论、目标、次数和有效状态。编号本身不构成授权。"
+                }
+              },
+              "dependencies": {
+                "prior_scoring_task_id": [
+                  "delivery_decision_id"
+                ],
+                "delivery_decision_id": [
+                  "prior_scoring_task_id"
+                ]
               }
             },
-            "source_tasks": {
+            {
               "type": "object",
-              "minProperties": 1,
-              "maxProperties": 1,
-              "additionalProperties": {
-                "type": "string",
-                "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              "additionalProperties": false,
+              "required": [
+                "input_mode",
+                "company_scope",
+                "check_limit",
+                "order"
+              ],
+              "properties": {
+                "input_mode": {
+                  "const": "company_queue"
+                },
+                "company_scope": {
+                  "const": "binding_key",
+                  "description": "仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。"
+                },
+                "check_limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50,
+                  "description": "本单最多检查的候选数，跳过及未决项均计入。"
+                },
+                "order": {
+                  "const": "oldest_first",
+                  "description": "按入队时间升序，同一时间按候选唯一标识升序。"
+                }
               }
-            },
-            "prior_scoring_task_id": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
-              "description": "恢复用原评分任务引用。只读核验同一评论及真实终态。"
-            },
-            "delivery_decision_id": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
-              "description": "本次配送决定的引用。须从 Brain 独立核对主理人批准的原文、公司、评论、目标、次数和有效状态。编号本身不构成授权。"
             }
-          },
-          "dependencies": {
-            "prior_scoring_task_id": [
-              "delivery_decision_id"
-            ],
-            "delivery_decision_id": [
-              "prior_scoring_task_id"
-            ]
-          }
+          ]
         }
       }
     }
