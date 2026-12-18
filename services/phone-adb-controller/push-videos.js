@@ -5,7 +5,7 @@
 // 0922阶段3建的)从建成起就没有任何数据源,因为这里只写飞书,Postgres那张表永远是空的。
 // 双写不是迁移,是补齐judge-video.js唯一缺失的输入,飞书那份写法不动。
 const fs = require("fs");
-const cfg = JSON.parse(fs.readFileSync("/Users/administrator/.openclaw/clawdbot.json"));
+const { loadFeishuAccount } = require("./leadgen-feishu-account.js");
 // 0916: 按业务线路由 base/table(悦升有独立 base,写死会让它的数据无处可去——见 line-routes.js)
 const { routeOf } = require("./line-routes.js");
 const { getPool } = require("./leadgen-db-connect.js");
@@ -14,7 +14,7 @@ const { statsLine } = require("./stats-line.js");
 const { pushAllFailed } = require("./push-stats-lib.js");
 const [,, TSV, BATCH, LINE] = process.argv;
 const ROUTE = routeOf(LINE);
-const acc = cfg.channels.feishu.accounts[ROUTE.account];
+const acc = loadFeishuAccount(ROUTE.account);
 const B = ROUTE.base, VPOOL = ROUTE.video;
 if (!B || !VPOOL) { console.error("line-route: 该业务线未配视频池(业务线=" + (LINE||"(空)") + "),跳过写视频"); process.exit(0); }
 console.error("line-route: " + ROUTE.key + " base=" + B + " VPOOL=" + VPOOL);
