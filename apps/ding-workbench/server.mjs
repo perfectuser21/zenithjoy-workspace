@@ -1,6 +1,6 @@
 import {createDesk} from './workflow.mjs'
 import {policies,batches,reviewApproval} from './policy.mjs'
-import {meeting,briefing,report} from './secretary.mjs'
+import {meeting,briefing,report} from './meeting.mjs'
 import {inspect,extract,readPhoto} from './review.mjs'
 import { syncTodo } from './todo.mjs'
 import { createServer } from 'node:http'
