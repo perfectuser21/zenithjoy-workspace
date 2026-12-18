@@ -49,6 +49,10 @@ exit 0
 [ "$1 $2" = 'window displays' ] || exit 8
 echo poll >> "$UI_DIR/polls"
 if [ "$UI_POLL_FORBID" = error ]; then exit 42; fi
+if [ "$UI_POLL_FORBID" = ambiguous ] && [ "$(wc -l < "$UI_DIR/polls")" -eq 1 ]; then
+  echo 'mCurrentFocus=Window{focus u0 com.ss.android.ugc.aweme/.Detail com.other.app/.Page}'
+  exit 0
+fi
 if [ "$UI_POLL_FORBID" = 1 ] || { [ "$UI_POLL_FORBID" = late ] && [ "$(wc -l < "$UI_DIR/polls")" -lt 3 ]; }; then echo 'mCurrentFocus=Window{focus u0 com.other.app/.Page}'
 else echo 'mCurrentFocus=Window{focus u0 com.ss.android.ugc.aweme/.Detail}'; fi
 `,0o700);
@@ -231,6 +235,14 @@ test('受管账号保留本人判据并单次取回树，空闲缺树仅交回�
     assert.notEqual(rejected.status,0);
     assert.doesNotMatch(rejected.stdout,/douyin_id=|visual_required/);
   }
+});
+
+test('同一行出现多个前台组件时继续等待下一次唯一结果',t=>{
+  const f=fixture(t);
+  const res=f.call({UI_POLL_FORBID:'ambiguous',DOUYIN_MANAGED_VIDEO_OPEN:'1',UI_MODE:'absent'},['open-video','7711111111111111111','ambiguous']);
+  assert.equal(res.status,0,res.stderr);
+  assert.equal(res.polls,2);
+  assert.equal(res.calls.filter(a=>a.at(-1).startsWith('timeout 5 sh -c ')).length,1);
 });
 
 test('固定云机一次等待视频前台，只读前台并在应用匹配后继续',t=>{
