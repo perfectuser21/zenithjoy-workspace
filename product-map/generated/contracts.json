@@ -25,14 +25,14 @@
       }
     },
     "douyin_comment_scoring": {
-      "sha256": "96fdf294fc992c756f03738ea8cecf333b9c4b914a060e883e4329bf47044c89",
+      "sha256": "2730a42527189337af7b65cba7e406073211911c49cdd86507116026de1dbf54",
       "activities": {
         "scoring": "84c648a073e90bc899835e5a6aa29e5d47c255b7838e3a3e49e665474f7ea458",
         "mark_leads": "c40afadbf65f7956881b2c971ec49971eca134c319e78657fba9f589532354ae"
       }
     },
     "douyin_lead_outreach": {
-      "sha256": "b5281860601173c25393b22cb76c39453487bd69d8626d243a227e7e3ed4ec05",
+      "sha256": "e7a3335420c9e236497418e9882549c94ec5bf5f33f4840f01b5df3799730058",
       "activities": {
         "preflight": "4dde3c1e80a41fbad791948bfef909304d921146fe205f6cdc212f11ebe40e4b",
         "send_dm": "63fc71d8f8a01008998f776cd7f080f1d1efa451bb766bc04adc95f6a3e55c3a",
