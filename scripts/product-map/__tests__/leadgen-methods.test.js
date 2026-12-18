@@ -57,7 +57,7 @@ function fixture(t,{legacy=false}={}){
   }
   const generated=call(root,'--write');assert.equal(generated.status,0,generated.stderr);
   git(root,'init','-q');git(root,'add','.');git(root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture baseline');
-  return {root,base:git(root,'rev-parse','HEAD')};
+  return {root,revision,base:git(root,'rev-parse','HEAD')};
 }
 function approveFixtureMethod(root,before,ref){
  const current=json(root,lockPath).activities[ref];
@@ -273,9 +273,9 @@ for(const name of ['preflight-judge.mjs','preflight-local-leaves.mjs','preflight
 });
 
 test('固定1f81代码方法闭包精确覆盖四个历史profile的非Skill源；事实、评分与104写回源变异均改变绑定',t=>{
- const {root}=fixture(t),before=collectMethods(root);
+ const {root,revision}=fixture(t),before=collectMethods(root);
  for(const [i,flow] of flows.entries()){
-  const profile=json(source,`services/phone-adb-controller/leadgen-foundation/profiles/${101+i}.json`).profile;
+  const profile=JSON.parse(archived(revision,`services/phone-adb-controller/leadgen-foundation/profiles/${101+i}.json`)).profile;
   const expected=Object.entries(profile.files).filter(([p])=>!p.includes('/skills/')).sort(([a],[b])=>a.localeCompare(b));
   for(const [ref,method]of Object.entries(before.activities).filter(([ref])=>ref.startsWith(flow+'.'))){
    assert.deepEqual(method.code_bindings.map(b=>[b.path,b.sha256]).sort(([a],[b])=>a.localeCompare(b)),expected,ref);

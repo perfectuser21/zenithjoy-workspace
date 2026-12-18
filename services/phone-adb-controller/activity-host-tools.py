@@ -22,11 +22,11 @@ BASE_SHA = {
     'tool_scope.py': 'd749f352fa037f73996493e8b441d550aac327b23c951ceb01c596aa5d458073',
 }
 BASE_SHA102 = {
-    'TOOLS.txt': '16fef3edcf1b3f9043c62df020abb484647f0a5d2e643b3ae661d5a1b9141282',
-    'tools.py': 'eded963eea2d469182eb6367a679e8b01d14594a70cc91775e733d29d5850698',
+    'TOOLS.txt': 'f0ca8fdaa7e9f6bac0cbe8761ccbb6f8d34cc5db03278c2c39cab64740c69344',
+    'tools.py': '3a735cb1987db48cf3387b808861fb51e6b126e9e2809982b381b1cd0bfdd6ea',
     'tool_scope.py': 'b5d39b61efc42dac48ca76a3d77d7f1bef63eed734ea076231facaf554b6386b',
 }
-BASE_SHA103 = {**BASE_SHA102, 'TOOLS.txt': 'eea676142e7e50920bc5631b1388425140b0c74a8d84c20c5e9a34c173d96d16'}
+BASE_SHA103 = {**BASE_SHA102, 'tools.py': 'eded963eea2d469182eb6367a679e8b01d14594a70cc91775e733d29d5850698', 'TOOLS.txt': 'eea676142e7e50920bc5631b1388425140b0c74a8d84c20c5e9a34c173d96d16'}
 spec = importlib.util.spec_from_file_location('activity_host_typed', ROOT/'activity-tool-result.py')
 typed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(typed)
@@ -267,14 +267,14 @@ def render102(original, method):
         '先读本轮qualification_input、source_duration_evidence及101完整原件链；只处理上述唯一VID。公司、账号、SDK和音轨以本轮原生读回为准。',
         f'本轮唯一record-start的EID格式为{m["run_tag"]}-v{m["video_id"]}-capture；原验收要求run前缀及-vVID-段。派发前拒绝不占录制次数，纠正必须新action；录制已派发或unknown不得换EID追加。',
         '先完成双锁、公司、VID、工具签名和fresh原生唯一enabled SeekBar/实屏轨道定位。必要同VID页面恢复严格沿前述一次恢复范围；不复制历史坐标。',
-        f'唯一一次capture上限{m["capture_max_seconds"]}秒，单次ASR和单次主判。所有准备在record-start前完成；ready后以同EID record-status确认，再连贯执行唯一向左全轨swipe-evidence，时长<=1500ms，无补滑或二次capture。',
+        f'唯一一次capture上限{m["capture_max_seconds"]}秒。所有准备在record-start前完成；ready后以同EID record-status确认，再连贯执行唯一向左全轨swipe-evidence，时长<=1500ms，无补滑或二次capture。',
         '录制前不归零；录制期间不调用有no_active_capture守卫的native-audio-evidence，不打开分享页；完成上文唯一归零操作后不再操作手机或改变播放。不得以STOPPED position=0或tap/swipe成功代替原录制零点证据。',
         f'必须在本次原视频中找到真实00:00或可独立核验的原生等价零点及媒体PTS，并证明完整结束/同首帧循环；连续播放路线须真实1x无暂停跳播且覆盖本轮{m["duration_seconds"]}秒完整视频，另满足qualification_input.completion_anchor要求。墙钟等待和容器总时长不能证明覆盖，证据充分即正常stop，不必耗尽上限。',
         f'同一次录制内，归零后继续通过原record-status读media_progress：capture_state、progress_status、video.last_pts_seconds与audio.last_pts_seconds分别核对；墙钟或音频增加不能替代视频进展。可只读提取本次MKV已写入原帧定位真实零点PTS；零点未证或video进展不足本轮{m["duration_seconds"]}秒及completion_anchor余量时不因固定sleep结束就stop。',
         f'在原{m["capture_max_seconds"]}秒单次上限内继续观察；progress unknown只是缺读回，不是通过，也不重发record-start。确认完整周期或已证零点后的所需媒体区间后正常stop；达到原上限仍不足或无法证明则准确unknown并按原cleanup收尾，不得换EID或追加录制。停止后的最终原帧/PTS核验保持原标准，media_progress.coverage_verified=false不是资格结论。',
         '原record-stop支持录制自行停止：沿同EID核状态、结束音轨并验证原件，auto time-limit不是另起capture理由。停止和extract后核真实MKV/WAV，分别ffprobe视频/音频轨、PCM非静音、原生音轨/SDK/固定scrcpy摘要及当前VID。',
         '按实际视频PTS先每2或5秒联系图定位内容，在本次归零附近抽全部帧并用showinfo保存实际PTS及原尺寸零点/开头/结尾/循环帧；粗抽可能漏短暂零点。两个PTS下同intro且中间完整内容顺序可核才能证明循环。不得用旧帧或固定诊断时间戳。',
-        '覆盖不能证明就保持unknown，不调用ASR。合法音频仅交既有qualification助手；固定私有COS负责上传、SHA读回、私有性、单次ASR及清理，Agent不自行上传/调用模型或重试未知。',
+        '覆盖不能证明就保持unknown。按资格 Skill 处理原始材料，未知动作不重试。',
         f'只有真实matched才采本轮最多{m["comment_limit"]}条原生身份评论；rejected按原合同empty，模型失败/证据不足不能伪装业务不合格或成功。recipientEvidence构造与持久化按上文原接口，prepared/unknown不重发。',
         '模型HTTP未知保留unknown且禁重发；若同步helper已退出、无在途手机进程/录制、原工具回执终态，模型远端不会回调手机，可按原cleanup释放本人资源并读回。手机终态未知则查原进程，不碰别人锁。',
         '内部exit124或NATIVE_INNER_EXECUTION_TERMINATION_UNKNOWN按未知处理，不能因工具terminal就导航或释放。录制启动失败读同EID startup/rec.log，不假报ready或另起capture。全部绝对截止以context为准，不改Skill、政策、合同或检查器。',
@@ -478,6 +478,11 @@ def patch_agent_score(tools, scope, *, use_agent_only=False):
 
 
 def patch_sources(tools, scope):
+    # Older 101 and 103 templates also carried the shared dispatcher.
+    if " if kind=='qualify':" in tools:
+        start = tools.index(" if kind=='qualify':")
+        tools = tools[:start] + tools[tools.index(" if kind=='fetch-native':", start):]
+    tools = ''.join(line for line in tools.splitlines(keepends=True) if not line.startswith(" cos=read(H/'.credentials/cos-delivery-source-"))
     tools = replace_once(tools, 'from tool_scope import phone_args,scoped_business,READ', '''from tool_scope import phone_args,scoped_business,READ,OPS
 import importlib.util
 _spec=importlib.util.spec_from_file_location('activityhost',pathlib.Path(__file__).resolve().parent/'activity-host-tools.py')

@@ -15,10 +15,21 @@ import {GatewayProtocolClient} from '@openclaw/gateway-client/browser';
 import {rawDataToString} from '@openclaw/gateway-client/websocket-data';
 import fs from 'node:fs';import childProcess,{execFileSync} from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 
+async function withFixtureHome(f, run) {
+ const previous = process.env.HOME;
+ try {
+  process.env.HOME = f.options.home;
+  return await run(f);
+ } finally {
+  if (previous === undefined) delete process.env.HOME;
+  else process.env.HOME = previous;
+ }
+}
+
 // Real copied Caller, SDK and bounded owner. Only the central HTTP authority
 // and model server are isolated fixtures; positive closure is never fabricated.
 async function realPhone(fn,{processing=false,cloneClosure=false,gateway,nativeRuntimeFactory,ownerCheckDelayMs=0,beforeSdkExecute=()=>{}}={}){
- await using(async f=>{
+ await using(fixture=>withFixtureHome(fixture,async f=>{
   const cold=await import('file://'+join(f.runtimeRoot,'runner-official-commander.mjs'));
   const sdk=await import('file://'+join(f.runtimeRoot,'official-commander-sdk.mjs'));
   const owner=await import('file://'+join(f.runtimeRoot,'commander-bounded-owner.mjs'));
@@ -39,8 +50,8 @@ async function realPhone(fn,{processing=false,cloneClosure=false,gateway,nativeR
    return {...observer,close:async()=>{const proof=await observer.close();proofs.push(proof);assert.equal(cold.runnerCommanderClosureKnown(proof,options.request),true);return cloneClosure?{...proof}:proof;}};
   };
   const nativePhoneRuntime=nativeRuntimeFactory?nativeRuntimeFactory(await import('file://'+join(f.runtimeRoot,'native-phone-runtime.mjs'))):undefined;
-  let router;try{router=await cold.createRunnerPhoneCommander({runtimeRoot:f.runtimeRoot,source:f.source,runDir:f.runDir,activities,nativePhoneRuntime,workflowDeadlineMs:q.deadline_ms,prepareRequest:activity=>requests.find(r=>r.activity_key===activity.key),createObserver});await fn({router,cold,q,keys,activities,requests,allocated,proofs,ownerPins,owner,sdkDomains,runtimeRoot:f.runtimeRoot,source:f.source});}catch(error){reviewError={message:error.message,code:error.code,commanderDiagnostic:error.commanderDiagnostic};throw error;}finally{try{reviewClose=await router?.close();}finally{childProcess.spawn=originalSpawn;syncBuiltinESMExports();const base=process.env.PREFLIGHT_TEST_PHONE_ARTIFACTS;if(base){fs.mkdirSync(base,{recursive:true,mode:0o700});const dest=fs.mkdtempSync(join(base,'phone-commander-review-'));fs.writeFileSync(join(dest,'diagnostic.json'),JSON.stringify({processing,cloneClosure,reviewError,reviewClose,trace:reviewTrace,leaves:reviewLeaves,frames:gateway?.frames,ownerPins,proofs},null,2));for(const [name,from]of [['run',f.runDir],['caller',f.journalDirectory],['owner',join(f.options.home,'.openclaw/leadgen-owner-turns')]])if(fs.existsSync(from))fs.cpSync(from,join(dest,name),{recursive:true});console.log('PHONE_COMMANDER_REVIEW_ARTIFACT '+dest);}}}
- },{rawTransport:true,phone:true});
+  let router;try{router=await cold.createRunnerPhoneCommander({runtimeRoot:f.runtimeRoot,source:f.source,runDir:f.runDir,activities,nativePhoneRuntime,workflowDeadlineMs:q.deadline_ms,prepareRequest:activity=>requests.find(r=>r.activity_key===activity.key),createObserver});await fn({home:f.options.home,router,cold,q,keys,activities,requests,allocated,proofs,ownerPins,owner,sdkDomains,runtimeRoot:f.runtimeRoot,source:f.source});}catch(error){reviewError={message:error.message,code:error.code,commanderDiagnostic:error.commanderDiagnostic};throw error;}finally{try{reviewClose=await router?.close();}finally{childProcess.spawn=originalSpawn;syncBuiltinESMExports();const base=process.env.PREFLIGHT_TEST_PHONE_ARTIFACTS;if(base){fs.mkdirSync(base,{recursive:true,mode:0o700});const dest=fs.mkdtempSync(join(base,'phone-commander-review-'));fs.writeFileSync(join(dest,'diagnostic.json'),JSON.stringify({processing,cloneClosure,reviewError,reviewClose,trace:reviewTrace,leaves:reviewLeaves,frames:gateway?.frames,ownerPins,proofs},null,2));for(const [name,from]of [['run',f.runDir],['caller',f.journalDirectory],['owner',join(f.options.home,'.openclaw/leadgen-owner-turns')]])if(fs.existsSync(from))fs.cpSync(from,join(dest,name),{recursive:true});console.log('PHONE_COMMANDER_REVIEW_ARTIFACT '+dest);}}}
+ }),{rawTransport:true,phone:true});
 }
 for(const processing of [false,true])test('真实私有close后顺序分配所有Phone AV，隔离Caller/SDK且不授业务权 '+(processing?'102':'101'),async()=>{
  await realPhone(async({router,cold,q,keys,activities,allocated,proofs})=>{
@@ -130,8 +141,9 @@ test('cleanup例外仍不能越过上一个Observer原私有close证明',async()
 test('valid owned reservation latency still permits the same bounded Commander call inside its original AV deadline',async t=>{const gateway=await loopbackGateway(t);gateway.release();await realPhone(async({router,q})=>{const result=await router.commander({...q,commander_role:'observer',phase:'event',activity:'preflight'});assert.equal(result.action,'none');},{gateway,ownerCheckDelayMs:1200});});
 
 test('owned reservation cannot borrow cleanup time when less than one worker second remains',async t=>{
- const gateway=await loopbackGateway(t);gateway.release();await realPhone(async({router,q})=>{
+ const gateway=await loopbackGateway(t);gateway.release();await realPhone(async({router,q,home})=>{
   await assert.rejects(router.commander({...q,commander_role:'observer',phase:'event',activity:'preflight'}),/COMMANDER_UNAVAILABLE/);
+  assert.equal(fs.readdirSync(join(home,'.openclaw/leadgen-owner-turns')).filter(name=>name.endsWith('.diagnostic.json')).length,1,'诊断必须写入测试目录');
   assert.equal(gateway.frames.length,0,'expired dispatch admission must not open model WS');const closed=await router.close();assert.equal(closed.execution_stopped,true);
   for(const leaf of closed.activities[0].evidence.owner.leaves)for(const key of ['process_closed','stdin_closed','stdout_closed','stderr_closed','fd_closed'])assert.equal(leaf[key],true);
  },{gateway,ownerCheckDelayMs:11400});
@@ -178,10 +190,11 @@ test('102自生成timeout跨整秒仍按原截止缩短并保留全桥调用预�
 
 test('自生成调用进入SDK前耗尽worker秒数不得借cleanup预算',async t=>{
  const gateway=await loopbackGateway(t);gateway.release();let advanced=false;
- await realPhone(async({router,q,requests})=>{
+ await realPhone(async({router,q,requests,home})=>{
   const original=structuredClone(requests);t.mock.timers.enable({apis:['Date'],now:requests[0].worker_deadline_ms-11007});
   try{
    await assert.rejects(router.commander({...q,commander_role:'observer',phase:'event',activity:'preflight'}),/COMMANDER_UNAVAILABLE/);
+  assert.equal(fs.readdirSync(join(home,'.openclaw/leadgen-owner-turns')).filter(name=>name.endsWith('.diagnostic.json')).length,1,'诊断必须写入测试目录');
    assert.equal(advanced,true);assert.equal(gateway.frames.length,0);assert.deepEqual(requests,original);assert.equal((await router.close()).execution_stopped,true);
   }finally{t.mock.timers.reset();}
  },{processing:true,gateway,beforeSdkExecute:()=>{if(!advanced){advanced=true;t.mock.timers.tick(10008);}}});

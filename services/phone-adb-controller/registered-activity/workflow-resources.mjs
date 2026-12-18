@@ -40,7 +40,7 @@ export async function openWorkflowResources({profile,run,signal,verify,bindDevic
     const {kind,action_name,args}=input;
     const kinds=tools;
     const needsLease=kind.startsWith('phone_') || kind.startsWith('dm_') || kind==='outward_send_once' ||
-      kind==='asr_transcribe' || requiresDevice && recordKinds.has(kind) && kind!=='record_read';
+      requiresDevice && recordKinds.has(kind) && kind!=='record_read';
     if(Object.keys(input).sort().join(',')!=='action_name,activity_key,args,kind'||!kinds.includes(kind)||
       operation==='record'&&!recordKinds.has(kind)||needsLease&&(!acquired||released||unconfirmed||active?.adb.hasUnconfirmedControl()))
       throw Error('registered_workflow_capability_grant');

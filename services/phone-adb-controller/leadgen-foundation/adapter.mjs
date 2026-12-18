@@ -49,13 +49,6 @@ export async function prepareLeadgenHost({profile,run,verifySource=async()=>{},e
   const {freezeFoundationEpochRun}=await import(pathToFileURL(path.join(context.runtime_root,name)));
   await freezeFoundationEpochRun({runDirectory,run,context,read:endpoint=>factDependencies.brainGet(endpoint,context)});
  }
- if(workflow==='102'){
-  // The emitted SDK must satisfy its original complete lock before a worker can act.
-  // This signer only verifies/loads local utilities; it has no HTTP dispatch path.
-  const {officialSign}=await import(pathToFileURL(path.join(hostRoot,'asr-runtime/asr-cos-http.mjs')));
-  const signature=officialSign({SecretId:'offline-readiness',SecretKey:'offline-readiness',Method:'GET',Pathname:'/offline',KeyTime:'1700000000;1700000180'});
-  need(new URLSearchParams(signature).get('q-sign-algorithm')==='sha1','ASR_OFFLINE_READINESS');
- }
  const verify=async()=>{
   await verifySource();verifyProfile(profile);
   need(readHostConfiguration(environment).configuration_sha256===identity.configuration_sha256,'RECOVERY_IDENTITY');

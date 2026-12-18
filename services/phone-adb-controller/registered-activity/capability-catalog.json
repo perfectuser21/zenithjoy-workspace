@@ -23,10 +23,6 @@
         "phone_input_restore",
         "phone_paste",
         "phone_release",
-        "phone_record_start",
-        "phone_record_status",
-        "phone_record_stop",
-        "phone_record_audio",
         "phone_open_pasted_profile",
         "phone_open_self",
         "phone_record_frame"
@@ -141,15 +137,11 @@
     },
     {
       "entry": "services/phone-adb-controller/registered-activity/asr-tools.mjs",
-      "tools": [
-        "asr_transcribe"
-      ],
+      "tools": [],
       "facts": [
         "asr.receipt"
       ],
-      "assets": [
-        "services/phone-adb-controller/leadgen-foundation/sources/asr.json"
-      ]
+      "assets": []
     },
     {
       "entry": "services/phone-adb-controller/registered-activity/visual-observation.mjs",

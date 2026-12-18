@@ -8,7 +8,6 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {parse} from 'yaml';
 import Ajv from 'ajv';
-import {verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 import {freezeBinding, loadCapability} from '../registered-activity/binding.mjs';
 import {createRecordTools} from '../registered-activity/record-store-tools.mjs';
 import {createLinkResolutionTool} from '../registered-activity/link-resolution.mjs';
@@ -400,7 +399,15 @@ test('102 判重和资格判定复用同一通用短链解析器核对 VID', asy
   assert.deepEqual(requests, [short,short,short,short]);
 });
 
-test('102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
+test('当前 102 判重核验本轮原生查询与独立读回，动作身份及来源可查', () => {
+  const source = parse(readFileSync(new URL('product-map/contracts/douyin_video_processing.yaml',root),'utf8'));
+  const dedup = source.activities.find(a => a.key === 'dedup');
+  assert.match(dedup.inputs[0].source,/原生 PG 参数化查询的成功终态原件/);
+  assert.match(dedup.preconditions[1],/本轮审计记录.*Task、Run、Activity、执行身份、动作、时间、脱敏绑定参数、终态和摘要.*独立 PG 读回.*来源 run.*原证据摘要.*缺失或不一致保持未决/);
+  assert.match(dedup.postconditions[1].asserts,/授权域.*逐跳 HEAD.*禁自动跟跳.*Location.*完整跳转原件/);
+});
+
+test('历史回滚包的 102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
   const {contract} = JSON.parse(read(documents.douyin_video_processing.runtime.profile_ref.path));
   const dedup = contract.activities.find(slot => slot.key === 'dedup').acceptance.document;
   const {files, facts, criteria} = dedup.delivery.report;
@@ -431,11 +438,10 @@ test('102 判重验收把已授权的原始记录读回与现场分享原件分�
 });
 
 for (const [index, name] of names.entries()) {
-  test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', () => {
+  test(name + ' 的正式入口按每个 Activity 的唯一 Skill 执行', async () => {
     const source = documents[name];
     assert.deepEqual(source.runtime.input_schema, JSON.parse(read(source.input_schema.$ref)));
     const profileDocument = JSON.parse(read(source.runtime.profile_ref.path));
-    assert.equal(verifyRegisteredProfile(profileDocument, {documents, workflow: name}), true);
     const {contract, profile} = profileDocument;
     assert.equal(profile.adapter, adapter);
     assert.equal(profile.leadgen, undefined);
@@ -470,6 +476,17 @@ for (const [index, name] of names.entries()) {
       const script = 'for(const file of process.argv.slice(1)) await import(file)';
       execFileSync(process.execPath, ['--input-type=module', '-e', script, ...modules.map(file => pathToFileURL(path.join(dir, file)).href)],
         {cwd: dir, env: {PATH: process.env.PATH}, stdio: 'pipe', timeout: 15000});
+      // 回滚包必须由同一历史版本的能力目录及合同验证，当前服务已撤销录制和转写。
+      const verifier='services/phone-adb-controller/registered-activity/profile-definition.mjs';
+      for(const module of [verifier,'services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs',
+        'services/phone-adb-controller/registered-activity/native-adb.mjs']){
+        if(Object.hasOwn(profile.files,module))continue;
+        const file=path.join(dir,module);
+        mkdirSync(path.dirname(file),{recursive:true});
+        writeFileSync(file,readLegacy(module));
+      }
+      const {verifyRegisteredProfile}=await import(pathToFileURL(path.join(dir,verifier)));
+      assert.equal(verifyRegisteredProfile(profileDocument,{documents,workflow:name}),true);
     } finally {
       rmSync(dir, {recursive: true, force: true});
     }

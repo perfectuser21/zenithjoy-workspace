@@ -45,11 +45,11 @@ try {
   const result={text:'same-run result'};
   const reference='native:'+randomUUID();
   const sha256=createHash('sha256').update(JSON.stringify(result)).digest('hex');
-  const receipts=readManagedReceipt({audio:{reference,kind:'asr_transcribe',result,sha256}});
-  assert.deepEqual(receipts({actionName:reference,kind:'asr_transcribe'}).result,result);
+  const receipts=readManagedReceipt({material:{reference,kind:'record_read',result,sha256}});
+  assert.deepEqual(receipts({actionName:reference,kind:'record_read'}).result,result);
   assert.throws(()=>receipts({actionName:reference,kind:'company_snapshot'}),/record_receipt_scope/);
   result.text='tampered';
-  assert.throws(()=>receipts({actionName:reference,kind:'asr_transcribe'}),/record_receipt_scope/);
+  assert.throws(()=>receipts({actionName:reference,kind:'record_read'}),/record_receipt_scope/);
   const raw=await pool.query('SELECT tenant_id,item_id,body,phase FROM generic_fixture.records');
   assert.deepEqual(raw.rows,[{tenant_id:tenant,item_id:'example',body:'first',phase:'claimed'}]);
   const workflowCalls=[];

@@ -15,7 +15,6 @@ import threading
 from http.server import BaseHTTPRequestHandler
 from business_receipts import BusinessReceipts
 from ownership import Kernel, Ownership
-from audio_proof import audio_proof_reply
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -49,7 +48,7 @@ class Request(BaseHTTPRequestHandler):
             def authorized():
                 return self.owners.authorize(self.connection) == principal
             result = self.execute(principal,req,authorized)
-            if req['operation'] in ('record_read','record_update','record_insert','company_snapshot','describe','asr','capture_audio_original',
+            if req['operation'] in ('record_read','record_update','record_insert','company_snapshot','describe',
                                     'outbox_fields','outbox_deliver','outbox_read','external_record_read',
                                     'action_reserve','action_reservation_read') and not authorized():
                 raise PermissionError('RUN_NOT_OWNED')
@@ -69,6 +68,20 @@ class Request(BaseHTTPRequestHandler):
         self.send_header('Content-Length',str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+
+def guard_owner(server, authorized):
+    try:
+        with server.makefile('rb') as stream:
+            while stream.readline(160) == b'check\n' and authorized():
+                server.sendall(b'yes\n')
+    except (OSError, PermissionError, subprocess.SubprocessError):
+        pass
+    finally:
+        try:
+            server.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
 
 def start(*, address, control, owners, execute):
@@ -146,7 +159,6 @@ if __name__ == '__main__':
         if len(output.stdout)>32768:
             raise ValueError('READBACK_RESULT_SIZE')
         return json.loads(output.stdout)
-    audio_proof_key = os.urandom(32)
 
     def execute(owner,request,authorized):
         principal = {k:getattr(owner,k) for k in ('task_id','run_id','machine_id','tenant_id')}
@@ -156,25 +168,7 @@ if __name__ == '__main__':
             backend_input['managed_receipts'] = held
         server,client = socket.socketpair()
         with server,client:
-            def guard():
-                try:
-                    with server.makefile('rb') as stream:
-                        while line := stream.readline(160):
-                            if not authorized():
-                                break
-                            reply = b'yes\n' if line == b'check\n' else audio_proof_reply(
-                                line, request['operation'], principal, audio_proof_key)
-                            if reply is None:
-                                break
-                            server.sendall(reply)
-                except (OSError,PermissionError,subprocess.SubprocessError):
-                    pass
-                finally:
-                    try:
-                        server.shutdown(socket.SHUT_RDWR)
-                    except OSError:
-                        pass
-            checker = threading.Thread(target=guard,daemon=True)
+            checker = threading.Thread(target=guard_owner, args=(server, authorized), daemon=True)
             checker.start()
             with subprocess.Popen(([args.backend_node] if args.backend_node else [])+[args.backend],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                                   pass_fds=(client.fileno(),),env={**os.environ,'FOUNDATION_BUSINESS_GUARD_FD':str(client.fileno()),

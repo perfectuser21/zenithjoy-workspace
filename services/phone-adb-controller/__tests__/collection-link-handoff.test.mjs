@@ -36,7 +36,7 @@ test('清楚的原生页面和连续设备锁才能复用，错 VID 和未知导
  assert.match(skill,/无切页、锁交接、外部接管或未知导航.*新鲜页面.*免重复分享取链/);
  assert.match(skill,/连续性不成立.*重新核出精确 VID/);
  assert.match(policy,/同一设备与有效锁.*无切换接管或未知导航/);
- assert.match(policy,/原生页面与登记工具序列.*视频详情或评论页/);
+ assert.match(policy,/原生页面与现场动作序列.*视频详情或评论页/);
  assert.match(policy,/连续性未证须重新取得原生身份/);
 });
 
@@ -44,13 +44,15 @@ test('复用仅覆盖入口，持久化仍须逐人核对原生主页、正文�
  assert.match(policy,/复用仅替代入口重复取链/);
  for(const field of ['原生 UID','完整正文','真实主页 URL','recipientEvidence','返回同一评论页的原件'])assert.ok(policy.includes(field),field);
  assert.match(skill,/返回同一视频的同一条评论.*核完整正文和昵称/);
- assert.match(skill,/从当前控件树确定目标，树读不到时看当前截图/);
- assert.match(skill,/确认唯一链接.*打开该抖音 HTTPS 主页.*按新页面核同一完整抖音号/);
- assert.match(skill,/纯视觉回到该行时重新读取昵称、正文和 comment_author/);
- assert.match(skill,/评论面板、原生主页、重新打开的同一主页与返回同一评论四份原件/);
+ assert.match(skill,/每步先查当前控件树，读取失败或无法定位时现场查看新截图/);
+ assert.match(skill,/分享名片.*复制链接.*核唯一完整的抖音主页链接/);
+ assert.match(skill,/最多尝试 3 次.*同一设备实际打开刚复制的链接.*执行时间、完整 HTTPS 链接、设备标识和成功结果.*逐字核同一完整抖音号/);
+ assert.match(skill,/仅把原页面切回前台.*不能证明重开.*禁止用文件时间、截图补填回执或跨次拼凑/);
+ assert.match(skill,/返回同一 VID 的原评论.*昵称和完整正文核对原行.*comment_author.*归属为 commenter.*回执字段缺失.*不得入库/);
+ assert.match(skill,/评论面板原件.*原生主页、重新打开的同一主页、返回同一 VID 同一评论的原件与各步时间.*四份原件引用、摘要和动作证据/);
  assert.doesNotMatch(skill,/phone_open_pasted_profile/);
  assert.equal(collection.required_host_tools,undefined);
- assert.ok(contract.implementation.foundation_registration.record_stores.collection.operations.includes('insert'));
+ assert.ok(contract.implementation.data_policy.activities.collection.operations.includes('insert'));
  assert.match(JSON.stringify(collection.postconditions),/独立读回 PG/);
 });
 
