@@ -195,25 +195,29 @@ test('公开原生方法按本单现场预检、收尾并独立读回',async()=>
  ])assert.throws(()=>skillAcceptanceDefinition(key,p=>p===path?Buffer.from(read(p).toString().replace(from,to)):read(p)),/未知|规范段落/);
 });
 
-test('受管录音及转写正文进入验收，拒绝重复、空子节或错误层级',async()=>{
+test('纯音频原件与百炼回执进入验收，拒绝重复、空子节或错误层级',async()=>{
  const {readFileSync}=await import('node:fs');const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
  const key='douyin_video_processing',path='services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md';
  const read=name=>readFileSync(new URL('../../../'+name,import.meta.url));
  const skill=read(path).toString();
  const controls=definition=>definition.checks.filter(c=>c.section===key+'.qualification/通用底座 1.0 直连设备');
  const captured=controls(skillAcceptanceDefinition(key,read));
- assert.ok(captured.some(c=>c.text.includes('"operation":"capture_audio_original"')));
- assert.ok(captured.some(c=>c.text.includes('"operation":"asr"')));
- const recovery=captured.find(c=>c.text.includes('连接或请求结果未知'));
- assert.ok(recovery?.text.includes('保留同一请求身份'));
- // 验证规范子节的约束，同时以当前固定 Skill 的录制恢复原文作为正文。
- const heading='### 录制连接恢复';
- const nested=skill.replace(recovery.text,heading+'\n\n'+recovery.text);
+ const body=captured.map(c=>c.text).join('\n');
+ assert.doesNotMatch(body,/"operation"\s*:\s*"(?:capture_audio_original|asr)"/);
+ const evidence=captured.find(c=>['recording_path','audio_path','duration_seconds'].every(field=>c.text.includes(field)));
+ assert.ok(evidence,'原音频、WAV 与时长须进入同一证据清单');
+ assert.match(evidence.text,/audio_sha256/);
+ assert.match(evidence.text,/绑定 Task\/run、VID、租约/);
+ assert.match(evidence.text,/无视频流/);
+ assert.ok(captured.some(c=>['百炼','request_id','原始回执','关联 WAV 摘要与任务身份'].every(field=>c.text.includes(field))),'百炼原回执须能通过 WAV 摘要关联本单和本轮音频');
+ assert.match(body,/\btranscript\b/);
+ const heading='### 影音证据';
+ const nested=skill.replace(evidence.text,heading+'\n\n'+evidence.text);
  assert.notEqual(nested,skill);
  const check=body=>skillAcceptanceDefinition(key,name=>name===path?Buffer.from(body):read(name));
  assert.ok(controls(check(nested)).some(c=>c.text===heading));
  for(const malformed of [
-  nested.replace(heading,'#### 录制连接恢复'),
+  nested.replace(heading,'#### 影音证据'),
   nested.replace(heading,heading+'\n\n'+heading),
   nested.replace(heading,heading+'\n\n### 新子节'),
   nested.replace(heading,'### '),
@@ -300,4 +304,18 @@ test('有宿主声明的方法逐段提取合同；未知、重复、空段拒�
    return Buffer.from(raw.toString().replace(/^## 合同、执行提案与独立验收\n[\s\S]*?(?=^## )/m,'').replace('## 宿主恢复能力声明\n',p===index?'## 历史宿主兼容声明\n':'## 宿主恢复声明\n'));
   });assert.ok(legacy.checks.length>0);
  }
+});
+
+test('历史合同归档在未安装第三方依赖的发布预检中仍可独立读取',async t=>{
+ const {mkdtempSync,copyFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {pathToFileURL}=await import('node:url');
+ const dir=mkdtempSync(join(tmpdir(),'leadgen-fixtures-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const names=['contract.mjs',...['c3de','8a111'].flatMap(id=>[id+'.json.gz',id+'.provenance.json'])];
+ for(const name of names)copyFileSync(new URL('./fixtures/historical-leadgen-'+name,import.meta.url),join(dir,'historical-leadgen-'+name));
+ const fixture=await import(pathToFileURL(join(dir,'historical-leadgen-contract.mjs')).href);
+ assert.match(fixture.historicalContract('douyin_video_processing'),/douyin_video_processing/);
+ assert.match(fixture.archivedRecordContract('douyin_comment_scoring'),/record_stores:/);
 });

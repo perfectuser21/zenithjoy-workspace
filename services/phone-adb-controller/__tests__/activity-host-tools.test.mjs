@@ -258,7 +258,7 @@ for(const op of ['discover','discover_readback'])test(`101 ${op} missing metrics
  const corrected=JSON.parse(r.second.receipt.binding.args[0]);assert.equal(corrected.op,op);assert.deepEqual(corrected.video.metrics,{schema:'test-opaque-original',evidence:{xml:'fixture original XML'},digest:'a'.repeat(64)});
  assert.match(r.instructions,/discover.*discover_readback.*video\.metrics/);
 });
-test('102 typed host retains COS and original methods while rendering current input without historical execution claims',()=>{
+test('102 typed host omits the old transcription command and COS credentials while rendering current input without historical execution claims',()=>{
  const r=probe('normal','102');assert.notEqual(r.first.stdout,'',r.first.error);const v=JSON.parse(r.first.stdout);
  assert.equal(v.result.error,'BUSINESS_ACTIVITY_SCOPE');assert.equal(v.result.data.dispatched,false);
  assert.deepEqual(v.result.data.allowed_operations,['claim_videos','inspect_videos','renew_video']);assert.deepEqual(r.before,{dispatch:0,credentials:0,resource:0});
@@ -266,10 +266,10 @@ test('102 typed host retains COS and original methods while rendering current in
  assert.doesNotMatch(r.instructions,/native_artifacts\.py|artifact_checker|gate-contract\.md/);
  assert.match(r.instructions,/collect_partial\.comments\[0\]传recipientEvidenceAction/);
  assert.doesNotMatch(r.instructions,/读该JSON并原样放/);
- assert.equal(r.original,fixture102.files['TOOLS.txt'].source);assert.match(r.tools,/COS_SECRET_ID/);assert.match(r.tools,/COS_SECRET_KEY/);
+ assert.equal(r.original,fixture102.files['TOOLS.txt'].source);assert.doesNotMatch(r.tools,/COS_SECRET_|qualification\/main\.mjs/);assert.doesNotMatch(r.instructions,/tools.py qualify|传tools qualify|固定私有COS/);
  assert.match(r.instructions,/7711111111111111111/);assert.match(r.instructions,/37/);assert.match(r.instructions,/fixture-new-run/);assert.match(r.instructions,/a{40}/);
  for(const old of ['7707600173446204723','原97e','r7原件','caa47f8ba3ae','00:58','至少14秒','约90秒墙钟'])assert.ok(!r.instructions.includes(old),old);
- for(const needed of ['started_at_epoch_seconds','recipientEvidence','record-status','swipe-evidence','ffprobe','单次ASR','unknown','cleanup','no_active_capture','video.last_pts_seconds','media_progress','同一次录制','不得换EID'])assert.ok(r.instructions.includes(needed),needed);
+ for(const needed of ['started_at_epoch_seconds','recipientEvidence','record-status','swipe-evidence','ffprobe','unknown','cleanup','no_active_capture','video.last_pts_seconds','media_progress','同一次录制','不得换EID'])assert.ok(r.instructions.includes(needed),needed);
 });
 for(const mode of ['same-text','after-dispatch','network','persist-failure'])test(`102 ${mode} remains unknown without dispatch replay`,()=>{
  const r=probe(mode,'102');assert.equal(r.first.stdout,'');assert.equal(r.first.receipt.state,'unknown');assert.deepEqual(r.calls,r.before);assert.match(r.second.error,/PRIOR_ACTION_UNKNOWN/);

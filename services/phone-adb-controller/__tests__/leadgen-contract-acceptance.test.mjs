@@ -44,3 +44,22 @@ test('an output or preserved side-effect obligation has its own result criterion
  }
  assert.ok(a.criteria.some(x=>x.source_pointer==='/idempotency'));assert.ok(a.criteria.some(x=>x.source_pointer==='/failure'));
 });
+
+for (const [workflow,activity] of [[owners[2],'mark_leads'],[owners[3],'send_dm'],[owners[3],'write_back']]) {
+  test(`${activity} 按企业工作台核对 PG 原订单，飞书标识仅限飞书分支`,()=>{
+    const {criteria}=generateAcceptance(args(documents(),workflow,activity));
+    const requirements=prefix=>criteria.filter(c=>c.source_pointer.startsWith('/'+prefix+'/')).map(c=>c.requirement);
+    for(const output of requirements('outputs')) assert.ok(!output.fields.includes('feishu_record_id'),output.type);
+    const start=requirements('preconditions').join('\n');
+    assert.match(start,/tenant_company_profiles\.runtime_config\.workspace\.platform/);
+    assert.match(start,/leadgen_bridge_outbox\.id.*lead_id.*comment_id/);
+    const end=requirements('postconditions').map(c=>c.asserts).join('\n');
+    if(activity==='send_dm'){
+      assert.match(start,/exact.*feishu_record_id/);
+      assert.match(end,/company_queue.*零发送.*零写回/);
+    }else{
+      assert.match(end,/notion.*记录标识.*lead_id.*订单标识.*outbox\.id/);
+      assert.match(end,/feishu.*feishu_record_id/);
+    }
+  });
+}

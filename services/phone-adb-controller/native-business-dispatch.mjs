@@ -9,7 +9,7 @@ import { readExternalRecord } from './native-external-record.mjs';
 
 export async function runBusinessRequest(input, {
   readOnly=false, readScope, connect, live, capture, readRecord, updateRecord, insertRecord,
-  transcribeAudio, recordAudio, managedReceipts, invokeOutbox, openExternalRecords, invokeActionReservation,
+  managedReceipts, invokeOutbox, openExternalRecords, invokeActionReservation,
 }) {
   exact(input,readOnly?['principal']:['principal','request']);
   const {principal,request}=input;
@@ -25,15 +25,13 @@ export async function runBusinessRequest(input, {
   const managedRecordInsert=!readOnly && request.operation==='record_insert';
   const managedCompanySnapshot=!readOnly && request.operation==='company_snapshot';
   const managedDescribe=!readOnly && request.operation==='describe';
-  const audioCapture=!readOnly && request.operation==='capture_audio_original';
   const managedOutbox=!readOnly && outboxOperations.includes(request.operation);
   const managedActionReservation=!readOnly && actionReservationOperations.includes(request.operation);
-  const managedAsr=!readOnly && request.operation==='asr';
   const mode={deviceCapture,...(managedRecordRead?{managedRecordRead}: {}),
     ...(managedRecordUpdate?{managedRecordUpdate}: {}),...(managedRecordInsert?{managedRecordInsert}: {}),
     ...(managedCompanySnapshot?{managedCompanySnapshot}: {}),...(managedDescribe?{managedDescribe}: {}),
     ...(managedExternalRecordRead?{managedExternalRecordRead}: {}),
-    ...((managedAsr || audioCapture)?{managedAsr:true}: {}),...(managedOutbox?{managedOutbox}: {}),
+    ...(managedOutbox?{managedOutbox}: {}),
     ...(managedActionReservation?{managedActionReservation}: {})};
   const scope=await readScope(principal,mode);
   async function sameScope() {
@@ -43,7 +41,7 @@ export async function runBusinessRequest(input, {
   if (deviceCapture) {
     return capture(scope.resource.context,principal,request.input,{deadline:scope.deadline,revalidate});
   }
-  if (managedRecordUpdate || managedRecordInsert || managedAsr || audioCapture || managedOutbox || managedActionReservation) {
+  if (managedRecordUpdate || managedRecordInsert || managedOutbox || managedActionReservation) {
     const authorize=async()=>{
       await sameScope();
       await live();
@@ -58,9 +56,7 @@ export async function runBusinessRequest(input, {
     } else if (managedOutbox) {
       result=await invokeOutbox(scope,principal,request,{authorize});
       await authorize();
-    } else if (managedAsr) result=await transcribeAudio(scope,principal,request.input,{authorize});
-    else if (audioCapture) result=await recordAudio(scope,principal,request.input,{authorize});
-    else if (managedRecordInsert) result=await insertRecord(scope,principal,request.input,{authorizeInsert:authorize, ...(receipts && {managedReceipts:receipts})});
+    } else if (managedRecordInsert) result=await insertRecord(scope,principal,request.input,{authorizeInsert:authorize, ...(receipts && {managedReceipts:receipts})});
     else result=await updateRecord(scope,principal,request.input,{authorizeUpdate:authorize, ...(receipts && {managedReceipts:receipts})});
     await live();
     return result;

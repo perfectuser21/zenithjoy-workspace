@@ -532,6 +532,26 @@
       "status": "active"
     },
     {
+      "id": "ding_workbench",
+      "app_id": "staff_app",
+      "line_id": "line00",
+      "name": "钉钉任务工作台内部试用",
+      "status": "proposed",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "个人创建任务、提交成果并验收"
+        },
+        {
+          "id": "step2",
+          "name": "钉钉工作台免登并同步待办"
+        }
+      ],
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/ding-workbench-smoke.sh"
+      ]
+    },
+    {
       "id": "f1_dev_loop",
       "app_id": "staff_app",
       "line_id": "line00",
@@ -655,5 +675,5 @@
       ]
     }
   ],
-  "digest": "0bbb8208fc5616cbeb7917e166d2fbba11b9a9d5ef97d1ed84c8db5b1009fc7f"
+  "digest": "304925e51bba6af68a586603fe98bfa6d5fe1b526d6556d0c0b4fb325ddee96b"
 }

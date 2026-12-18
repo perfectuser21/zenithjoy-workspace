@@ -33,8 +33,8 @@ test('只为对应受管视频命令启用各自的有界观察',async()=>{
  assert.equal(calls[1].env.DOUYIN_MANAGED_CURRENT_VIDEO_LINK,'1');
  await invoke({...owner,playback:undefined,command:'current-video-link',args:['direct101-unmanaged-link']});
  assert.equal(calls[2].env.DOUYIN_MANAGED_CURRENT_VIDEO_LINK,undefined);
- await invoke({...owner,command:'record-start',args:['direct101-record',90,'1234567890123456789']});
- assert.equal(calls[3].env.DOUYIN_MANAGED_CURRENT_VIDEO_LINK,undefined);
+ await assert.rejects(invoke({...owner,command:'record-start',args:['direct101-record',90,'1234567890123456789']}),{code:'STANDALONE_NATIVE_SCOPE'});
+ assert.equal(calls.length,3);
 
  assert.ok(calls.slice(0,2).every(call=>call.env.DOUYIN_DETAIL_PLAYBACK==='continuous_identity'));
 });

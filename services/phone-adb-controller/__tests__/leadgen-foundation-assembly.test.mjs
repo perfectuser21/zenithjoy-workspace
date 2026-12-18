@@ -1,7 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {createHash} from 'node:crypto';
 import {foundationFixture} from './helpers/leadgen-foundation-fixture.mjs';
 import {prepareLeadgenHost,createRuntime} from '../leadgen-foundation/adapter.mjs';
-import {buildQualificationAgentOverlay} from '../qualification-agent-overlay.mjs';
 test('独立 101 profile 装配脚本工具并保留原设备锁准入和 Agent Checker',async()=>{
  const f=await foundationFixture('101');try{
   const entry='services/phone-adb-controller/leadgen-foundation/lightweight-101-worker.mjs';
@@ -125,7 +124,7 @@ for args in [['foreground'],['snapshot-evidence',run+'-fixture'],['tap-evidence'
    assert.equal(a.receipt.files['codex-exact'], undefined);
   }
   await a.verifySource();
-  for(const name of Object.keys(a.receipt.files).filter(n=>n.endsWith('.mjs')&&!n.startsWith('asr-runtime/'))){const r=spawnSync(process.execPath,['--check',path.join(a.profile.cwd,name)],{encoding:'utf8'});assert.equal(r.status,0,name+': '+r.stderr);}
+  for(const name of Object.keys(a.receipt.files).filter(n=>n.endsWith('.mjs'))){const r=spawnSync(process.execPath,['--check',path.join(a.profile.cwd,name)],{encoding:'utf8'});assert.equal(r.status,0,name+': '+r.stderr);}
   const python=spawnSync('python3',['-c',"import pathlib,sys; [compile(p.read_text(),str(p),'exec') for p in pathlib.Path(sys.argv[1]).rglob('*.py')]",a.profile.cwd],{encoding:'utf8'});assert.equal(python.status,0,python.stderr);
   fs.appendFileSync(contextFile,' ');await assert.rejects(a.verifySource(),/LEADGEN_RECOVERY_SOURCE/);
  }finally{f.close();}
@@ -300,16 +299,9 @@ test('现役 102 装配不包含 Agent 资格提交候选和工具入口',async(
   const assembled=await prepareLeadgenHost(fixture);
   assert.equal(fs.existsSync(path.join(assembled.profile.cwd,'qualification/agent-decision.mjs')),false);
   assert.equal(assembled.profile.skill_runtime.host_tools?.kinds?.includes('qualify-submit')??false,false);
-  const helper=fs.readFileSync(path.join(assembled.profile.cwd,'qualification/helper.mjs'),'utf8');
-  const runtimeDeps=fs.readFileSync(path.join(assembled.profile.cwd,'qualification/runtime-deps.mjs'),'utf8');
-  assert.doesNotMatch(helper,/submit_activity_agent/);
-  const proposed=buildQualificationAgentOverlay({helper,runtimeDeps,expected:{
-   helper:assembled.receipt.files['qualification/helper.mjs'],
-   runtimeDeps:assembled.receipt.files['qualification/runtime-deps.mjs'],
-  }});
-  assert.match(proposed.helper,/submit_activity_agent/);
-  assert.match(proposed.runtimeDeps,/activityPolicy:snapshot/);
-  assert.equal(fs.readFileSync(path.join(assembled.profile.cwd,'qualification/helper.mjs'),'utf8'),helper);
+  for(const name of ['helper.mjs','runtime-deps.mjs','main.mjs','provider-http.mjs']){
+   assert.equal(assembled.receipt.files['qualification/'+name],undefined);
+  }
  }finally{fixture.close();}
 });
 
