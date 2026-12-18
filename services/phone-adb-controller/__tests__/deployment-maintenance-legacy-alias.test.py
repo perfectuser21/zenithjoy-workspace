@@ -26,6 +26,9 @@ class LegacyAliasTest(unittest.TestCase):
         self.runtime = self.home / 'Library/Application Support/ZenithJoy/phone-runtime-20261011'
         self.physical = self.runtime / 'locks'
         self.physical.mkdir(parents=True)
+        # 夹具固定两层目录的合同权限，避免继承调用方的严格 umask。
+        self.runtime.chmod(0o755)
+        self.physical.chmod(0o755)
         self.alias = self.shared / 'openclaw-phone'
         self.alias.symlink_to(self.runtime)
         self.logical = self.alias / 'locks'
@@ -102,6 +105,34 @@ class LegacyAliasTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
+
+    def test_static_input_verifies_without_relocking_device_guards(self):
+        self.acquire()
+        with self.input_tool().device_barrier(self.registry, self.durable, (self.home, 't1')) as verify:
+            verify()
+        self.assert_guards_free()
+
+    def test_managed_registry_requires_mirror_guard_before_legacy_maintenance(self):
+        # 首次维护前必须由台账镜子建立 guard，维护器不代建或接管它。
+        config = self.home / '.config/openclaw'
+        config.mkdir(parents=True)
+        self.registry = self.registry.rename(config / 'douyin-phone-profiles.tsv')
+        guard = config / '.phone-registry-agent.guard'
+        with self.assertRaisesRegex(ValueError, 'registry guard unavailable'):
+            self.acquire()
+        self.assertFalse(guard.exists())
+        self.assertFalse((self.home / '.local/share/zenithjoy/phone-transactions/t1/maintenance.json').exists())
+        self.assert_guards_free()
+        guard.touch(mode=0o600)
+        record = self.acquire()
+        with self.input_tool().device_barrier(self.registry, self.durable, (self.home, 't1')) as verify:
+            verify()
+            for path in [guard, *map(Path, record['guard_identity'])]:
+                with path.open('r+') as handle, self.assertRaises(BlockingIOError):
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assert_guards_free()
+        with guard.open('r+') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def test_known_alias_keeps_logical_marker_but_locks_physical_full_snapshot(self):
         before = [self.module.lock_root_tool.inventory(root) for root in (self.logical, self.durable)]
