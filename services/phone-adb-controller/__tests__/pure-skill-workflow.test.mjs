@@ -125,3 +125,14 @@ test('新数据策略保留旧合同全部授权、原子条件、审计字段�
     assert.deepEqual(policyFor(key),expected,key);
   }
 });
+
+test('102 认领续期只绑定支持同单续期的判重方法，采集不更新视频', () => {
+  const key = 'douyin_video_processing';
+  const slot = contractFor(key).activities.find(item => item.key === 'dedup');
+  const method = slot.implementation_bindings.find(item => item.name === 'douyin-leadgen-activity-102-dedup');
+  const [major, minor, patch] = method.version.split('.').map(Number);
+  assert.ok(major > 0 || minor > 10 || (minor === 10 && patch >= 1), '判重方法至少需要 0.10.1');
+  assert.ok(slot.side_effects.some(item => item.description?.includes('本run续期仅刷新本owner记录的更新时间')));
+  assert.deepEqual(policyFor(key).dedup.operations, ['read', 'update']);
+  assert.deepEqual(policyFor(key).collection.operations, ['read', 'insert']);
+});
