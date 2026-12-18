@@ -41,8 +41,8 @@ test('103 explicitly accepts validated partial IDs without requiring the entire 
   assert.doesNotMatch(text(a.preconditions),/金诺102[gd]|失败102不得推进|104云profile仍未获授权/);
  }
 });
-test('104 write-back retains both real PG and Feishu obligations, never reuses send-admission conditions',()=>{
- const a=activity('douyin_lead_outreach','write_back');assert.match(text(a.postconditions),/PG/);assert.match(text(a.postconditions),/Feishu/);
+test('104 write-back retains PG facts and company-specific Notion or Feishu verification, never reuses send-admission conditions',()=>{
+ const a=activity('douyin_lead_outreach','write_back');assert.match(text(a.postconditions),/PG/);assert.match(text(a.postconditions),/feishu 另按 feishu_record_id/);assert.match(text(a.postconditions),/notion .*lead_id.*outbox\.id/);assert.match(text(a.postconditions),/投影失败单列，保留 PG 发送事实，不重发/);
  assert.doesNotMatch(text(a.preconditions),/发送账号可用|话术库有可用话术/);
 });
 test('cleanup permits legitimate empty work and protects unresolved prepared side effects',()=>{
@@ -111,7 +111,7 @@ test('102 dedup verifies the CAS receipt with independent row readback within it
   assert.match(criterion.asserts, /零行.*不能当成新认领.*多行须回滚/);
   assert.match(criterion.asserts, /终态更新原件.*恰好一行.*同一 VID.*再次独立 SELECT.*独立 PG 快照/);
   assert.match(criterion.asserts, /updated_at.*15 分钟.*snapshot_at/);
-  assert.equal(dedup.budget.max_duration_s,780);
+  assert.equal(dedup.budget.max_duration_s * 1000,flow.runtime.timeout_ms);
   assert.equal(flow.runtime.timeout_ms,2400000);
 });
 test('scoring deduplicates exact comment IDs rather than merging people into Leads',()=>{

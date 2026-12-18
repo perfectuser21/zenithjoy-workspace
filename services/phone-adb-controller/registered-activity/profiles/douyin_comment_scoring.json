@@ -8,7 +8,7 @@
         "key": "scoring",
         "order": 1,
         "budget": {
-          "max_duration_s": 1800,
+          "max_duration_s": 2400,
           "heartbeat_s": 120
         },
         "failure": {
@@ -46,7 +46,7 @@
         "key": "mark_leads",
         "order": 2,
         "budget": {
-          "max_duration_s": 1800,
+          "max_duration_s": 2400,
           "heartbeat_s": 120
         },
         "failure": {
@@ -97,7 +97,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "790008bb45189897ce042c814ad6159ec26a059a"
+      "revision": "6137b25b5d90b15b080d4f2da670011a19d7c04f"
     },
     "skill_runtime": {
       "activities": {
@@ -110,10 +110,10 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "28dcb2427ef26fe315df486ad3825605da74c887a83e98f01ce7dd12c21a8a4d",
-      "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json": "225698bb79ec9c2343ae6f675b595e9a848cf859de011f1583c2061620712b97",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "be6da8814c25795ff74a5dfe31f9a59c642286cd1228c8afb27e4b5f8375371d",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "1773da4283b05ef5fe898318eec381fc89cb575a40b39d163017e2e8656267dc"
+      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "3706a4ea296c81fd11c804dce16d4af7700459ea0378b9ec6d77dfb4c4fded2b",
+      "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json": "f225d3d8cdb481ad709c4cb28c46e08fe72b7d75e527847fd7fc9bf63ffe2322",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "0259dd92c9ce79a4da56febb036333a077a2af18ed6d0324f7b3264161f0b7c5",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "ec89d2989e284246079035c9275609aff05d6151db84537bc0886238948b9336"
     }
   }
 }

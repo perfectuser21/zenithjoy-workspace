@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"6f6d1df81b57a3b69a4b2382dad86af06072e14c","digest":"sha256:96e955824fffb40c6d65144d046c3a930b5c79e1b913de03a7fe7d311eef06d0"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"8214ffff292bb98441e204a79971fbdcea4133f8","digest":"sha256:29904fde572a674db2d5168eab80677f95ebb3812dfeaa646b52c7159b26f487"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}],"if":{"properties":{"search_filters":{"type":"object","properties":{"pool":true},"required":["pool"]}}},"then":{"properties":{"max_attempts":true,"search_filters":{"type":"object","required":["sort","scope","duration","location","time_layer","pool"],"properties":{"sort":{"const":"most_liked"},"scope":{"const":"unlimited"},"duration":{"const":"unlimited"},"location":{"const":"unlimited"},"time_layer":{"enum":["one_day","one_week","thirty_days","six_months"]},"pool":{"type":"object","additionalProperties":false,"required":["target_new","max_screens"],"properties":{"target_new":{"type":"integer","minimum":1,"maximum":100},"max_screens":{"type":"integer","minimum":1,"maximum":100}}}}}},"required":["max_attempts"]}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
 implementation:
@@ -67,7 +67,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_discovery
 commander_skill:
   name: wf-douyin_video_discovery
-  version: 0.12.49
+  version: 0.15.0
 name: 抖音视频发现
 workflow: douyin-video-discovery
 brain_workflow_key: douyin_video_discovery
@@ -83,8 +83,8 @@ on_status:
   needs_review: pause
 always_run: [ cleanup ]
 recovery:
-  total_timeout_sec: 3000
-  cleanup_timeout_sec: 300
+  total_timeout_sec: 2880
+  cleanup_timeout_sec: 480
 trigger_inputs:
   - Keyword
   - Account
@@ -106,7 +106,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 5.6.12
+    version: 5.7.0
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -371,16 +371,20 @@ activities:
     preconditions:
       - 本轮共享设备预检已独立验收，实际登录与授权账号一致，并持有该硬件的有效本地锁和中央租约。
       - 关键词、筛选和配额取本轮 context.business，时间预算取本轮冻结期限。只接收一种候选配额。不执行历史或自家号资格过滤。
-        context.business.max_candidates 是旧首屏卡片上限，超限时不打开候选。
-        context.business.max_attempts 是有界采样，按首屏原顺序最多尝试前 N 个原槽位，首屏多于 N 张不阻断采样。
-        重复、身份未明或失败都计入尝试数，遵守 Skill 的停止规则，不补槽、不翻屏，成功的唯一 VID 不超过 N。
-        达到尝试上限时 all_results_scanned 为 false。
+        未显式启用补池时仅看视频页签首屏，不补槽、不翻屏。context.business.max_candidates 是首屏卡片上限，超限时不打开候选。
+        旧单按 context.business.max_attempts 有界采样时，按首屏原顺序最多尝试前 N 个原槽位，首屏多于 N 张不阻断采样。
+        重复、身份未明或失败都计入尝试数，成功的唯一 VID 不超过 N。旧单达到尝试上限时 all_results_scanned 为 false。
+      - 仅冻结合同允许且显式提供 context.business.search_filters.pool 时启用多屏补池。仅用 max_attempts，pool.target_new 和 pool.max_screens 均为 1–100 的整数，target_new 不超过 max_attempts。参数缺失或冲突时先停止纠正。
+        单一关键词，最多点赞，时长、地区和范围不限。time_layer 仅允许 one_day、one_week、thirty_days 或 six_months。近 30 天选半年内，按北京时间含今天的 30 个自然日逐卡筛选，日期跨界不明的排除。
+        按列表顺序排除广告、图文及超期卡。同卡气泡显示零评论不打开，复看仍不明记未核实，只有可靠正数才进详情复核。每个新检查的槽位消耗一次尝试，含排除、未核实、重复及失败，跨屏重叠的同一槽位不重复计。
     postconditions:
       - asserts: 每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按现场 ADB 动作回执和对应时间、设备、页面 XML 或 PNG 原件交叉核对。缺失指标保留 null。
-      - asserts: 用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。视频页签和筛选后首屏卡片可用同一轮原生截图成对交付，主 Agent 核对前台抖音、搜索词、已选中的视频页签及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清页签均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。
+      - asserts: 用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。旧单视频页签或补池综合单列的已选视频选项与筛选后首屏卡片可用同一轮原生截图成对交付，主 Agent 核对前台抖音、搜索词、对应选中项及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清选中项均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。
       - asserts: 在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML或PNG及实际动作回执，主 Agent 独立以原件、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。
       - asserts: 按本轮原生 PG 客户端参数化写入的原始回执逐 VID 核对新增或更新、公司和业务线、受影响行及事务提交结果，再用独立读回确认同一对象及证据摘要。重复发现对照写前和写后原件，保留原处理状态、转写、实采 comment_count 和既有 harvest_batch；本轮发现来源记录在 discovery_metrics.run_id。仅已恢复的读回不证明发生了新提交。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
       - asserts: 本批每个实际持久化VID的line_key与本次业务线一致，未知或缺行不能交接。
+      - asserts: 取链和写入前须有同一作品详情的可靠正数或经评论面板核实的真实评论正文，明确为零或仍有疑义不得入库。补池逐屏核对筛选、卡片原件、槽位、累计计数和末卡锚点，恢复时核清未知写入及原筛选和锚点，不重置预算。滚动保留重叠，连续两屏无新卡先核加载及滚动，恢复无进展交断点。
+      - asserts: 补池按公司、业务线和 VID 去重，仅新增且提交并独立读回的 VID 计入 target_new。核对实际屏数、尝试、重复、排除、未核实、新增和停止原因。达到新增目标、尝试或屏数上限、截止或真实到底即停。仅从头连续覆盖、末屏处理完且有明确到底证据才可报穷尽，否则 all_results_scanned=false。
     execution:
       primary_kind: agent
       location: phone
@@ -430,42 +434,42 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-101-collect-videos
-        version: 0.13.32
+        version: 0.16.0
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
-        revision: 6f6d1df81b57a3b69a4b2382dad86af06072e14c
-        digest: sha256:96e955824fffb40c6d65144d046c3a930b5c79e1b913de03a7fe7d311eef06d0
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:29904fde572a674db2d5168eab80677f95ebb3812dfeaa646b52c7159b26f487
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md
-        revision: 6f6d1df81b57a3b69a4b2382dad86af06072e14c
-        digest: sha256:8e699bead965875201d4546a5f8a4d5497a601de0e992f762d2db9bbc591a21d
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:834a87c2ab09e9d213adf60893bd88726a248e02eb846a0ceeae1300ff8a8cd7
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json
-        revision: 6f6d1df81b57a3b69a4b2382dad86af06072e14c
-        digest: sha256:3f8b1e8f6ddc6eff89018e71934327215212bc29379b5bc6ffb1cffa2c19dd7e
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:372bce9b20fd0726b8d7538cd3968db423c71298342d6a8752770b5399a0e504
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-        revision: 6f6d1df81b57a3b69a4b2382dad86af06072e14c
-        digest: sha256:aef2c58bca3772bef0d88c5418ae7c27b7d0b6c0521d5fdc6f748791c71d2905
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:de6732fafe3921ee5802773ce800fc4ebfe8cad5340f436a2ef3fc349875fa32
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 6f6d1df81b57a3b69a4b2382dad86af06072e14c
-        digest: sha256:284a1d4d2777e980949c8498cf92f0e29cc0c96547857107245e226a0efbcad8
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:a933fe02e78c871c9ef931bd11d79bbfe8a3d021a3a7a4e4fa8e6a74849d4875
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 6f6d1df81b57a3b69a4b2382dad86af06072e14c
-        digest: sha256:10e7aefb62e6e38d65d1d16eb7a096d5ae1c36896cecbc176a9d3afd9ae42640
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:f37ec34b55aeaf483389781b553be6b981844989e41fa679b898ba2e6b73cb5e
         purpose: foundation_host
     model:
       - provider: openrouter
