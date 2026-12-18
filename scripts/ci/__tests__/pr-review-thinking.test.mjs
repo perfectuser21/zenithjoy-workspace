@@ -25,3 +25,45 @@ test('a UTF-8 byte order mark at a chunk boundary reaches the model',async()=>{
  await sendReview({chunk:chunkDiff(marked)[0],system:'s',total:1},{token:'fixture',fetchFn:async(_url,opts)=>{body=JSON.parse(opts.body);return {ok:true,json:async()=>({choices:[{message:{content:'ok'},finish_reason:'stop'}]})};},sleep:async()=>{}});
  assert.ok(body.messages[1].content.includes('\ufeffabc'));
 });
+
+test('审查只向固定地址发送一次 POST，拒绝跟随重定向',async()=>{
+ const calls=[];
+ const fetchFn=async(url,opts)=>{
+  calls.push({url,opts});
+  return new Response(JSON.stringify({choices:[{message:{content:'完成'},finish_reason:'stop'}]}));
+ };
+ await sendReview({chunk,system:'审查',total:1},{token:'fixture',fetchFn});
+ assert.equal(calls.length,1);
+ const [{url,opts}]=calls;
+ assert.equal(url,'https://openrouter.ai/api/v1/chat/completions');
+ assert.equal(opts.method,'POST');
+ assert.equal(opts.redirect,'error');
+ assert.equal(opts.headers.Authorization,'Bearer fixture');
+ assert.equal(opts.headers['Content-Type'],'application/json');
+ assert.ok(opts.signal instanceof AbortSignal);
+});
+
+const finalChoice={message:{content:'不可接受的正文'},finish_reason:'stop'};
+for(const [name,body] of [
+ ['额度错误',{error:{code:402}}],
+ ['错误同时带有正文',{error:{code:402},choices:[finalChoice]}],
+ ['分块错误同时带有正文',{choices:[{...finalChoice,error:{code:500}}]}],
+ ['拒绝回答同时带有正文',{choices:[{message:{...finalChoice.message,refusal:'拒绝'}}]}],
+ ['正文类型错误',{choices:[{message:{content:{text:'无效'}}}]}],
+ ['仅有推理',{choices:[{message:{reasoning:'不能替代正文'}}]}],
+ ['空白响应',' \n  \t '],
+ ['读取超时',null]
+])test(name+' 必须失败并保留三次请求预算',async()=>{
+ let count=0;
+ const delays=[];
+ const fetchFn=async()=>{
+  count++;
+  if(body===null)throw new DOMException('fixture-sensitive-error','TimeoutError');
+  return new Response(typeof body==='string'?body:JSON.stringify(body));
+ };
+ await assert.rejects(sendReview({chunk,system:'测试',total:1},
+  {token:'fixture-key',fetchFn,sleep:async ms=>delays.push(ms)}),
+  error=>/review chunk 1\/1 failed/.test(error.message)&&!/fixture|不可接受/.test(error.message));
+ assert.equal(count,3);
+ assert.deepEqual(delays,[5000,5000]);
+});
