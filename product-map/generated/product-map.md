@@ -1,6 +1,6 @@
 # Product Map
 
-<!-- digest: ed0981adf1374c1c12c4b6cb2c561d434e4cb79cbe4055b12064dad411aad16a -->
+<!-- digest: 40a1aded9996ab1d244a8b2b18675a25e53524aaf95af27e3e362d423434f99f -->
 
 > 此文件由 `npm run product-map:generate` 自动生成，请勿手工编辑。
 > 唯一手写源：`product-map/product-map.yaml`
@@ -51,6 +51,7 @@
 | viral_video_remake | customer_app | line07 | active | — | .github/workflows/scripts/smoke/media-contracts-smoke.sh |
 | pdd_product_listing | customer_app | line08 | proposed | step1:形成可核对的待提交商品内容和单次提交执行计划 | .github/workflows/scripts/smoke/product-delivery-contracts-smoke.sh |
 | ability_acceptance | staff_app | line00 | active | — | — |
+| ding_workbench | staff_app | line00 | proposed | step1:个人创建任务、提交成果并验收<br>step2:钉钉工作台免登并同步待办 | .github/workflows/scripts/smoke/ding-workbench-smoke.sh |
 | f1_dev_loop | staff_app | line00 | active | step1:接单进车间即分档<br>step2:合同即法律<br>step3:造完真验<br>step4:交付有回执<br>step5:kernel-contract-a20 | — |
 | gp_anchor_enforcement | staff_app | line00 | active | — | .github/workflows/scripts/smoke/gp-anchor-contracts-smoke.sh |
 | line_health | staff_app | line00 | active | — | — |
