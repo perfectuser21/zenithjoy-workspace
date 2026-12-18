@@ -25,34 +25,34 @@
       }
     },
     "douyin_comment_scoring": {
-      "sha256": "b5bba5c585f4efc01025e7e46fd0d351333dfdb0bd0900fa778fcd9196a77938",
+      "sha256": "76a824bdfcafa9db61d0c7d2db4b9cfc687f58e099ec0476ac20aad38e3117b4",
       "activities": {
-        "scoring": "487d47edc908149e87fc6bca3e270f16ee59ea91c5ead9c4ac2c5aaa1c6bfd2e",
+        "scoring": "94fd6a5267dd737d3b853df1af92a53fe3d479265792084d70529dea69782625",
         "mark_leads": "1abc73826831cceeef96fe74a617296f14b618a0296880f3a990777cc5cdea58"
       }
     },
     "douyin_lead_outreach": {
-      "sha256": "27e080da4e0a7e69fe312ffb3d60f1c9be6cfa276b68b44c1682f9d0ffc3fa2a",
+      "sha256": "95bddb59f5ce651d50f66c2dc92243d71cb7b46b05903b068b28a461a17545a1",
       "activities": {
-        "preflight": "9d44ebb173f1cbce909c70db434ed4f1897b888d8d576444121402ff4b03b3a3",
+        "preflight": "ebf38f171b385e5793d28db46f1393b2981d24dc1d71ff8271d332700352397f",
         "send_dm": "1e6d57a53f2036ca77f26c5f7cac31fac1e64dbca7351eca5e5b65027d341a45",
         "write_back": "d1e15ede2e26cda7f83f4278394a70a3236fcdb2e0ab2e62167fd1504d3f9380",
         "cleanup": "0597b44bbdc9ea5f458b538728920da4bed4b8b3ece7eda971e0c0826cccbc28"
       }
     },
     "douyin_video_discovery": {
-      "sha256": "e6ef8e052f1d4b15427999a7c398da08f6ed486c479f7aea7d76c5e0faac3441",
+      "sha256": "e6921d9685592474e4c8a84602e2d428e4e9bc4dc4fded6233150d8e7db4381d",
       "activities": {
         "preflight": "f276b6b83d60e7226688b91dade99937b0791e70b25d877c7d54bce1da843939",
-        "collect_videos": "866c133c642537fd1d4031e8016d2da1437d14fdff4b7cbe65e84942eba2358b",
+        "collect_videos": "1d76473130584902a4fa06b31cb9c038374a7d9182fc852fe68fd9143ec5f552",
         "cleanup": "8bd356ce739c51757820f31c60358602bbdfb5d3baa498077e5b7544a5a56931"
       }
     },
     "douyin_video_processing": {
-      "sha256": "c8a43360e950db716f467d425ddd85ca270e9503251fa6444db6551e3f984f99",
+      "sha256": "e62490916248bd33fb9f02f6ccbb514fa23e68987c7c16faf6e22dee63b3683a",
       "activities": {
         "preflight": "f276b6b83d60e7226688b91dade99937b0791e70b25d877c7d54bce1da843939",
-        "dedup": "e9de73b3fd386355a042e5a95056d6ef57970701fee58c88841a6113a9cc6d5f",
+        "dedup": "182a2d164689c4649f5c41ff5cf425bdc8e6856a9323139d83a93bc0db0374f6",
         "qualification": "20ae91171a4b07ce2e0ba588640806164866c756f190ad777549c1494d2ff131",
         "collection": "7c189f64ece66588d8badbdfba0942d2fe6f2fa7ccdb23bcec86260e437675cc",
         "cleanup": "8bd356ce739c51757820f31c60358602bbdfb5d3baa498077e5b7544a5a56931"
