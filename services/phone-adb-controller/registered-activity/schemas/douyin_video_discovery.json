@@ -62,7 +62,81 @@
             "max_attempts"
           ]
         }
-      ]
+      ],
+      "if": {
+        "properties": {
+          "search_filters": {
+            "type": "object",
+            "properties": {
+              "pool": true
+            },
+            "required": [
+              "pool"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "max_attempts": true,
+          "search_filters": {
+            "type": "object",
+            "required": [
+              "sort",
+              "scope",
+              "duration",
+              "location",
+              "time_layer",
+              "pool"
+            ],
+            "properties": {
+              "sort": {
+                "const": "most_liked"
+              },
+              "scope": {
+                "const": "unlimited"
+              },
+              "duration": {
+                "const": "unlimited"
+              },
+              "location": {
+                "const": "unlimited"
+              },
+              "time_layer": {
+                "enum": [
+                  "one_day",
+                  "one_week",
+                  "thirty_days",
+                  "six_months"
+                ]
+              },
+              "pool": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "target_new",
+                  "max_screens"
+                ],
+                "properties": {
+                  "target_new": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "max_screens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "max_attempts"
+        ]
+      }
     },
     "device_binding": {
       "type": "object",
