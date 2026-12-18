@@ -75,7 +75,7 @@ test('104 directs the child Agent to operate the phone after a generic reservati
   const send = workflow.activities.find(activity => activity.key === 'send_dm');
   assert.match(send.execution.via, /通用原子登记/);
   assert.match(send.execution.via, /子 Agent.*直接操作/);
-  assert.ok(send.postconditions.some(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
+  assert.ok(send.postconditions.some(condition => ["仅实际发送路径保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
 });
 
 test('四条原生 Agent Workflow 的 Activity 不指定工具白名单', () => {
