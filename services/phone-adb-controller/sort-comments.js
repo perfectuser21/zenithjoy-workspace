@@ -7,8 +7,7 @@
 // 现在合并成一个模式:扫池→逐条直接送judge-comment.js(Jev主判+大模型兜底)→写回,
 // 不再需要人工中转,也不再有"规则闸判不了才麻烦模型"这道形同虚设的关卡。
 "use strict";
-const fs = require("fs");
-const cfg = JSON.parse(fs.readFileSync("/Users/administrator/.openclaw/clawdbot.json"));
+const { loadFeishuAccount } = require("./leadgen-feishu-account.js");
 // 0916: 按业务线路由 —— 悦升有独立 base,写死金诺会让它池里的评论永远没人消化(见 line-routes.js)
 const { routeOf } = require("./line-routes.js");
 const { extractSeenEntries } = require("./lead-fields-lib.js");
@@ -20,7 +19,7 @@ const { statsLine } = require("./stats-line.js");
 
 const LINE = process.argv[2] || "";
 const ROUTE = routeOf(LINE);
-const acc = cfg.channels.feishu.accounts[ROUTE.account];
+const acc = loadFeishuAccount(ROUTE.account);
 const B = ROUTE.base, POOL = ROUTE.pool, LEADS = ROUTE.lead;
 console.error("line-route: " + ROUTE.key + " base=" + B + " POOL=" + POOL + " LEADS=" + LEADS);
 

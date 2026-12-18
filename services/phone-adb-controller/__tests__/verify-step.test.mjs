@@ -223,12 +223,12 @@ test("CLI: 缺 --stage / YAML 不存在 → 仍 exit 0 且 stdout 一行 {stage,
   assert.equal(b.status, 0); assert.deepEqual(JSON.parse(b.out.trim()), { stage: "delivery", probes: [] }); assert.match(b.err, /verify-step/);
 });
 
-test("CLI: 飞书凭据缺失（无 env、CLAWDBOT_JSON 指向不存在）→ http 条目带 error，sql 条目由假 pool 正常", () => {
+test("CLI: 飞书凭据缺失（无 env、LEADGEN_FEISHU_CREDENTIALS 指向不存在）→ http 条目带 error，sql 条目由假 pool 正常", () => {
   const d = mkdtempSync(join(tmpdir(), "vs-"));
   const depsFile = join(d, "deps.mjs");
   writeFileSync(depsFile, `export default { pool: { query: async () => ({ rows: [{ count: "7" }], fields: [{ name: "count" }] }) } };\n`);
   const r = cli(["--stage", "delivery", "--run-tag", "auto0926", "--line-key", "jinuo", "--deps", pathToFileURL(depsFile).href],
-    { FEISHU_APP_ID: "", FEISHU_APP_SECRET: "", CLAWDBOT_JSON: join(d, "none.json") });
+    { FEISHU_APP_ID: "", FEISHU_APP_SECRET: "", LEADGEN_FEISHU_CREDENTIALS: join(d, "none.json") });
   assert.equal(r.status, 0, r.err);
   const by = Object.fromEntries(JSON.parse(r.out.trim()).probes.map((p) => [p.key, p]));
   assert.equal(by.videos_readback.observed, 7);
