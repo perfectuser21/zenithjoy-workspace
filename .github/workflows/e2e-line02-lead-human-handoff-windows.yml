@@ -1,17 +1,13 @@
 name: E2E — Line02 留言人工跟进 & LeadsTable 统一
 
+# 可 required 设计：去掉原生 on.pull_request.paths 门（否则不相关 PR 整条 workflow 不跑、
+# required check 永远等不到会锁死全仓 PR）。改为 workflow 每 PR 都跑，内部 changes job
+# 用 git diff 判定是否跑真 job；always() 聚合 gate「Line02 Lead Gate Passed」在真 job
+# 跳过时照样报绿。required 挂聚合 gate，不挂原始 job。
 on:
+  merge_group:
   pull_request:
     branches: [main]
-    paths:
-      - 'apps/api/src/routes/acquisition.ts'
-      - 'apps/api/src/services/acquisition-dispatch.ts'
-      - 'apps/dashboard/src/components/LeadsTable.tsx'
-      - 'apps/dashboard/src/pages/LeadsPage.tsx'
-      - 'apps/dashboard/src/pages/AcquisitionTasksPage.tsx'
-      - 'apps/dashboard/e2e/leads-unified-table.spec.ts'
-      - 'services/agent/src/line02/reply-poller.ts'
-      - 'sprints/07032333-line02-lead-human-handoff/**'
   workflow_dispatch:
     inputs:
       e2e_database_url:
@@ -23,10 +19,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: changes — 变更路径检测
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lead: ${{ steps.filter.outputs.lead }}
+      lead_windows: ${{ steps.filter.outputs.lead_windows }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Detect changed files
+        id: filter
+        run: node scripts/ci/detect-changes.mjs lead
+
   # PR CI job: ubuntu-latest + Postgres + apps/api + Vite dev server（第3条测试打真实 API，需要真后端）
   e2e:
     name: Playwright — Line02 LeadsTable 统一（ubuntu chromium）
-    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.lead == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:
@@ -127,7 +143,9 @@ jobs:
         working-directory: apps/dashboard
         env:
           E2E_BASE_URL: 'http://localhost:5174'
-        run: npx playwright test e2e/leads-unified-table.spec.ts --reporter=list
+          E2E_API_URL: 'http://localhost:5200'
+          E2E_DISPOSABLE_DB: '1'
+        run: npx playwright test e2e/leads-history-real-api.spec.ts --reporter=list
 
       - name: Dump apps/api log on failure
         if: failure()
@@ -183,3 +201,22 @@ jobs:
             apps/dashboard/test-results/
             apps/dashboard/screenshots/
           retention-days: 7
+
+  # ─── 聚合 gate（required context）───────────────────────────────────────────
+  # 每 PR 都跑；真 e2e job 跳过（不相关 PR）视为通过，失败才红。required 挂这个。
+  # e2e-windows 保持 dispatch-only；仅手动执行时纳入本次 gate。
+  lead-gate:
+    name: Line02 Lead Gate Passed
+    needs: [changes, e2e, e2e-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Line02 Lead Gate
+        env:
+          GATE_NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/required-gate.mjs lead

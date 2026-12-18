@@ -1,0 +1,48 @@
+# ───────────────────────────────────────────────────────────────────────────
+# ZenithJoy 生产 API — HK 容器实例（拆库刀3-T5，2026-07-15）
+#   取代美国本机 launchd com.zenithjoy.api（:5200）。用户在场拍板切换（decision 07-15 01:15）。
+#   方案 SSOT：cecelia repo docs/architecture/2026-07-14-zj-migrate-hk/architecture.md
+#
+#   连库：zenithjoy-net 内按容器名连 zenithjoy-db-postgres:5432（zenithjoy 库）
+#   Brain 回连：host.docker.internal:5221 = HK 宿主 socat → 美国 Brain
+#   env：/opt/zenithjoy/prod-api/.env（chmod 600，密钥不落 git）
+#
+#   历史配置。2026-11-23 起生产 API 运行于杭州。
+#   当前生产发布与回退见 scripts/deploy/HANGZHOU_API_RELEASE.md。
+# ───────────────────────────────────────────────────────────────────────────
+networks:
+  zenithjoy-net:
+    name: zenithjoy-net
+    external: true
+
+services:
+  zenithjoy-api-prod:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+      args:
+        BUILD_SHA: ${BUILD_SHA:-unknown}
+    image: zenithjoy-api-prod:latest
+    container_name: zenithjoy-api-prod
+    restart: unless-stopped
+    networks:
+      - zenithjoy-net
+    ports:
+      - "127.0.0.1:5200:5200"   # 宿主 5200 仅本机调试；域名流量走 nginx→容器名:5200
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "aidge.cn-beijing.aliyuncs.com:100.79.41.61" # Aidge 固定 TLS 中继，沿用 staging 的证书校验
+    env_file:
+      - /opt/zenithjoy/prod-api/.env
+    environment:
+      TZ: Asia/Shanghai
+      PORT: "5200"
+      VIDEO_TOOLS_DATA_DIR: /data/video-tools
+    volumes:
+      - /opt/zenithjoy/prod-api/video-tools:/data/video-tools
+      - /opt/zenithjoy/prod-api/content-output:/data/content-output
+      - /opt/zenithjoy/prod-api/install-pack:/data/install-pack
+      # Task 11：积分充值支付凭据（微信/支付宝私钥+证书）。PEM 绝不进 .env 变量本体，
+      # 只把「文件路径」写进 .env（WX_PAY_PRIVATE_KEY_PATH 等），实际文件走只读卷挂载。
+      - /opt/zenithjoy/prod-api/secrets:/run/secrets/payment:ro
+    mem_limit: 1g

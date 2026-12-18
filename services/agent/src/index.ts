@@ -22,7 +22,12 @@ import { handleToutiaoPublish } from './handlers/toutiao-publish';
 import { handleWeiboPublish } from './handlers/weibo-publish';
 import { handleShipinhaoPublish } from './handlers/shipinhao-publish';
 import { handleZhihuPublish } from './handlers/zhihu-publish';
+import { handleDevQuickVerify, isDevMachineFromEnv, runRegisteredAction } from './handlers/dev-quick-verify';
 import { registerLeaseBrokerRoutes } from './handlers/wechat-rpa';
+import { registerPanelEventRoutes } from './handlers/panel-events-route';
+import { launchAgentPanelHost } from './agent-panel-launcher';
+import { PanelEventBus } from './shared/panel-event-bus';
+import { PanelEventsTail } from './shared/panel-events-tail';
 import { startTray, updateTrayStatus, updateTrayModules, showModuleError, destroyTray } from './tray';
 // Walking Skeleton #1 — HTTP heartbeat 链路（与上面 WS 链路并存）
 import {
@@ -33,11 +38,10 @@ import {
 // Sprint 06081700 — Core 模块管理器（下载/解压/preflight/fork）。
 // Line 特有逻辑（wechat-rpa / preflight）下沉到按需下载的 Line 模块包，core 不再直接引用。
 import { ModuleManager } from './module-manager';
-import { mapRawCommenters } from './utils/comment-mapper';
 // Sprint 06222100 — 核心运行时本体自升级（下载新核心包→解压→写 .active-core 指针→优雅退出）。
 import { CoreUpgrader } from './core-upgrader';
 import { acquireSingleInstanceLock } from './single-instance-lock';
-import { gatherEnvState, planConvergence, executeConvergence } from './bootstrap-convergence';
+import { gatherEnvState, planConvergence, executeConvergence, buildStartupResetReport, mergeStartupReset, type StartupResetReport } from './bootstrap-convergence';
 // Sprint cp-06262240 — 任务观测上报：把 handler 开始/失败/成功接进 reportEvent 管子
 import {
   reportTaskStart,
@@ -56,7 +60,6 @@ import { handleQrBindOperator } from './handlers/qr-bind-operator';
 import { createFolderWatchManager } from './handlers/folder-watch';
 import { startHealthServer, setWsState } from './handlers/health-server';
 import { startVideoPipelineLoop } from './handlers/video-pipeline';
-import { searchDouyinVideosByKeyword } from './handlers/keyword-search-douyin';
 import { ensureChromeHeadlessShell, ensureChromiumHeadful } from './handlers/ensure-chrome';
 import { ensureFfmpeg } from './handlers/ensure-ffmpeg';
 import { ensureHyperframes } from './handlers/ensure-hyperframes';
@@ -142,7 +145,7 @@ function loadOrInitConfig(): AgentConfig {
       apiUrl:
         process.env.ZENITHJOY_API_URL ||
         existing?.apiUrl ||
-        'wss://api.zenithjoy.com/agent-ws',
+        'wss://autopilot.zenjoymedia.media/agent-ws',
       loggedInAt: Date.now(),
     };
     writeConfig(cfg);
@@ -173,6 +176,9 @@ const VERSION: string = (require('../package.json') as { version: string }).vers
 const startTime = Date.now();
 let backoff = 1000;
 const MAX_BACKOFF = 30000;
+
+// startup-reset checklist（decision 391063ef）：bootstrap 块填充，随心跳 module_status.startup_reset 上报
+let startupResetReport: StartupResetReport = { ok: true, reason: 'startup-reset 未执行' };
 
 // Sprint 06081700 — Core 模块管理器单例。
 // 收到心跳 modules 响应后按需下载/解压/preflight/fork Line 模块；
@@ -404,6 +410,7 @@ function connect(cfg: AgentConfig): void {
     console.log(`[agent] connected as ${cfg.agentId}`);
     backoff = 1000;
     updateTrayStatus('online');
+    launchAgentPanelHost();
     ws.send(JSON.stringify(makeMsg('hello', buildHelloPayload(cfg))));
     heartbeatTimer = setInterval(() => {
       if (ws.readyState === ws.OPEN) {
@@ -446,6 +453,18 @@ function connect(cfg: AgentConfig): void {
         } else {
           console.warn('[agent] unsupported platform:', platform);
         }
+      } else if (msg.type === 'dev_quick_verify') {
+        // T1 RPA 开发快验通道：仅研发机（ZENITHJOY_DEV_MACHINE=1）受理，
+        // 白名单红线 + 超时在 handler 内 enforce。生产机默认不设 env → 一律拒绝。
+        const result = await handleDevQuickVerify(
+          { type: 'dev_quick_verify', payload: msg.payload ?? { action: '', params: {} } },
+          {
+            isDevMachine: isDevMachineFromEnv(),
+            runAction: runRegisteredAction,
+            timeoutMs: typeof msg.payload?.timeout_ms === 'number' ? msg.payload.timeout_ms : undefined,
+          },
+        );
+        emit(makeMsg('dev_quick_verify_result', result, msg.taskId));
       }
     } catch (err) {
       console.warn('[agent] invalid message:', err);
@@ -492,20 +511,24 @@ async function main(): Promise<void> {
   // 修计划任务指向、报配置缺口。全 best-effort，收敛失败绝不阻断启动。
   try {
     const rootDir = path.dirname(path.dirname(path.dirname(process.execPath)));
+    // CI 护栏：GHA/CI 里破坏性动作 plan-only（纵深防御，windows-latest E2E 断言确定性）
+    const planOnly = process.env.GITHUB_ACTIONS === 'true' || process.env.CI === 'true';
     const envState = gatherEnvState({
       selfPid: process.pid,
       activeCorePointerPath: path.join(rootDir, '.active-core'),
       licensePresent: Boolean(cfg.licenseKey || process.env.ZENITHJOY_LICENSE),
+      envApiBase: process.env.ZENITHJOY_API_URL || process.env.ZENITHJOY_API_BASE || null,
+      configApiUrl: cfg.apiUrl || null,
     });
     const actions = planConvergence(envState);
-    if (actions.length) {
-      console.log(`[bootstrap] 环境收敛：${actions.length} 项脏状态待处理`);
-      executeConvergence(actions);
-    } else {
-      console.log('[bootstrap] 环境收敛：干净，无需处理');
-    }
+    if (actions.length) console.log(`[bootstrap] 环境收敛：${actions.length} 项脏状态待处理${planOnly ? '（plan-only）' : ''}`);
+    else console.log('[bootstrap] 环境收敛：干净，无需处理');
+    const results = executeConvergence(actions, {}, { planOnly });
+    startupResetReport = buildStartupResetReport(envState, results, planOnly);
+    console.log(`[bootstrap] startup-reset checklist: ok=${startupResetReport.ok} ${startupResetReport.reason ?? ''}`);
   } catch (e) {
     console.warn('[bootstrap] 环境收敛失败（non-fatal，继续启动）:', e);
+    startupResetReport = { ok: false, reason: `startup-reset 异常: ${(e as Error).message}`.slice(0, 400) };
   }
 
   // v1.2 Day 1-2: License 注册流程
@@ -589,12 +612,6 @@ async function main(): Promise<void> {
   startWs1HeartbeatLoop(cfg);
 
   // Path 4 微信监听已下沉到 line04 模块（按需下载 + fork），core 不再直接启动。
-
-  // 智能获客：关键词任务轮询 + 抖音视频搜索 + collect 任务轮询
-  if (process.env.ZENITHJOY_DISABLE_ACQUISITION !== '1') {
-    startAcquisitionKeywordLoop(cfg);
-    startAcquisitionCollectLoop(cfg);
-  }
 
   const _hbApiBase = sanitizeApiBase(process.env.ZENITHJOY_API_BASE);
   if (_hbApiBase) {
@@ -795,9 +812,7 @@ async function syncModulesFromHeartbeat(
   if (!modules) return;
   await moduleManager.syncModules(modules);
   const report = moduleManager.getModuleStatusReport();
-  if (Object.keys(report).length > 0) {
-    loop.setModuleStatus(report);
-  }
+  loop.setModuleStatus(mergeStartupReset(report, startupResetReport));
   updateTrayModules(buildTrayModules(modules));
 }
 
@@ -1067,6 +1082,7 @@ function startWs1HeartbeatLoop(cfg: AgentConfig): void {
     },
     onError: (err) => console.warn('[ws1:heartbeat] error:', err),
   });
+  loop.setModuleStatus(mergeStartupReset({}, startupResetReport));
   loop.start();
   console.log(`[ws1] heartbeat-loop started → ${apiBase}/api/agent/heartbeat`);
 
@@ -1119,6 +1135,13 @@ function startLocalDiscoveryServer(loop: HeartbeatLoop): void {
   // 到 agent 本地唯一的 http.Server 上——listen_chat.py 经此 IPC 通道申请/续租/归还桌面租约。
   registerLeaseBrokerRoutes(server);
 
+  // 作战窗 Agent Panel 刀1：panel-events.jsonl(listen_chat.py写)→PanelEventBus(看门狗+灯态聚合)
+  // →本地SSE(/api/agent/panel/events/stream)，供WebView2壳订阅。
+  const panelEventBus = new PanelEventBus();
+  const panelEventsTail = new PanelEventsTail(panelEventBus);
+  panelEventsTail.start();
+  registerPanelEventRoutes(server, panelEventBus);
+
   server.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE') {
       console.warn(`[local-discovery] port ${port} already in use — skipping`);
@@ -1130,246 +1153,6 @@ function startLocalDiscoveryServer(loop: HeartbeatLoop): void {
   server.listen(port, '127.0.0.1', () => {
     console.log(`[local-discovery] listening on http://127.0.0.1:${port}/agent-id`);
   });
-}
-
-// ────── 智能获客：关键词任务轮询 ──────
-function startAcquisitionKeywordLoop(cfg: AgentConfig): void {
-  const apiBase = deriveHttpApiBase(cfg);
-  if (!apiBase) {
-    console.log('[acquisition] 无法推导 apiBase，跳过 keyword 轮询');
-    return;
-  }
-
-  const POLL_INTERVAL_MS = 30_000;
-
-  // Sprint cp-06262240 — 观测上报 cfg（与 ws1 heartbeat 同源）。
-  // 身份统一（cp-06270030）：agentId 用 register 返的 agentUuid。
-  const eventCfg: EventReporterConfig = buildEventReporterConfig(cfg, apiBase);
-
-  async function pollAndProcess(): Promise<void> {
-    try {
-      const resp = await fetch(`${apiBase}/api/acquisition/pending-keyword-tasks`, {
-        headers: { 'x-agent-license': cfg.licenseKey },
-      });
-      if (!resp.ok) return;
-      const data = await resp.json() as { tasks?: Array<{ task_id: string; keyword: string; keywords: string[]; max_videos_per_keyword?: number }>; total?: number };
-      const tasks = data.tasks ?? [];
-      if (tasks.length === 0) return;
-
-      console.log(`[acquisition] 发现 ${tasks.length} 个关键词任务`);
-
-      for (const task of tasks) {
-        const { task_id, keywords } = task;
-        const allVideoUrls: string[] = [];
-
-        void reportTaskStart(eventCfg, { platform: 'keyword_search_douyin', taskId: task_id });
-
-        // 逐词搜索热门视频
-        for (const kw of keywords) {
-          const result = await searchDouyinVideosByKeyword(kw, { maxVideosPerKeyword: task.max_videos_per_keyword ?? 5 });
-          if (result.ok && result.video_urls.length > 0) {
-            allVideoUrls.push(...result.video_urls);
-          } else if (!result.ok) {
-            void reportTaskFail(eventCfg, {
-              platform: 'keyword_search_douyin',
-              taskId: task_id,
-              error: `关键词「${kw}」搜索失败: ${(result as { error?: string }).error ?? 'unknown'}`,
-            });
-          }
-        }
-
-        if (allVideoUrls.length > 0) {
-          // 上报视频搜索结果
-          await fetch(`${apiBase}/api/acquisition/video-search-result`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              keyword_task_id: task_id,
-              keyword: task.keyword,
-              videos: allVideoUrls.map((url) => ({ video_url: url })),
-            }),
-          }).catch((e) => console.warn('[acquisition] video-search-result POST failed:', e.message));
-
-          // 逐视频抓评论（复用 burner 评论抓取逻辑）
-          for (const videoUrl of allVideoUrls.slice(0, 10)) {
-            const crawlResult = await handleCrawlCommentsBurner({
-              account_label: 'main',
-              video_url: videoUrl,
-              max_comments: 50,
-            });
-            // crawl-comments-douyin.cjs --stdout-only 返回 {commenters:[{sec_uid,nickname}]}
-            // 映射成 comment-score-result 期望的 {commenter_id, text} 格式
-            const rawCommenters = Array.isArray((crawlResult as Record<string, unknown>).commenters)
-              ? (crawlResult as Record<string, unknown>).commenters as Array<{ sec_uid?: string | null; nickname?: string; comment_text?: string }>
-              : [];
-            if (crawlResult.ok && rawCommenters.length > 0) {
-              const comments = mapRawCommenters(rawCommenters);
-              await fetch(`${apiBase}/api/acquisition/comment-score-result`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  keyword_task_id: task_id,
-                  video_url: videoUrl,
-                  comments,
-                }),
-              }).catch((e) => console.warn('[acquisition] comment-score-result POST failed:', e.message));
-            }
-          }
-        }
-
-        // 标记任务完成
-        await fetch(`${apiBase}/api/acquisition/video-search-result`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            keyword_task_id: task_id,
-            keyword: task.keyword,
-            videos: [],
-          }),
-        }).catch(() => null);
-      }
-    } catch (err) {
-      console.warn('[acquisition] poll error:', (err as Error).message);
-    }
-  }
-
-  // 首次立即执行，然后每 30 秒轮询
-  pollAndProcess();
-  const timer = setInterval(pollAndProcess, POLL_INTERVAL_MS);
-  console.log(`[acquisition] keyword 轮询已启动，间隔 ${POLL_INTERVAL_MS / 1000}s`);
-  // 防止 timer 阻止进程退出
-  if (timer.unref) timer.unref();
-}
-
-// ────── 智能获客：collect 任务轮询（来自 /collect/start 写入的 acquisition_collect_tasks）──────
-// 处理单个采集任务（SSE 触发或降级轮询触发共用）
-async function processCollectTask(
-  apiBase: string,
-  task: { task_id: string; keywords: string[] },
-): Promise<void> {
-  const { task_id, keywords } = task;
-  const allVideoIds: string[] = [];
-
-  let sessionExpired = false;
-  for (const kw of keywords) {
-    const kwStr: string = typeof kw === 'string' ? kw : ((kw as { word?: string }).word ?? String(kw));
-    const result = await searchDouyinVideosByKeyword(kwStr);
-    if (result.ok && result.video_urls.length > 0) {
-      for (const url of result.video_urls) {
-        const m = url.match(/\/video\/(\d+)/);
-        if (m) allVideoIds.push(m[1]);
-      }
-    } else if (!result.ok) {
-      const errCode = (result as { error?: string }).error ?? 'unknown';
-      console.warn(`[acquisition] collect 关键词「${kwStr}」失败: ${errCode}`);
-      if (errCode === 'DOUYIN_SESSION_EXPIRED') sessionExpired = true;
-    }
-  }
-
-  if (sessionExpired) {
-    await fetch(`${apiBase}/api/agent/burner/sessions/invalidate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: 'DOUYIN_SESSION_EXPIRED' }),
-    }).catch(() => null);
-    console.warn('[acquisition] Douyin burner session 已过期，已标记 needs_rebind，跳过本批');
-    await fetch(`${apiBase}/api/acquisition/collect/report`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task_id, video_id: 'no_videos', commenters: [], terminal: 'failed', error_code: 'DOUYIN_SESSION_EXPIRED' }),
-    }).catch(() => null);
-    return;
-  }
-
-  for (const videoId of allVideoIds.slice(0, 10)) {
-    await fetch(`${apiBase}/api/acquisition/collect/report`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task_id, video_id: videoId, commenters: [], terminal: false }),
-    }).catch((e) => console.warn('[acquisition] collect/report POST failed:', e.message));
-  }
-
-  const finalVideoId = allVideoIds[0] ?? 'no_videos';
-  await fetch(`${apiBase}/api/acquisition/collect/report`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ task_id, video_id: finalVideoId, commenters: [], terminal: true }),
-  }).catch(() => null);
-}
-
-// SSE 客户端：订阅中台推送的采集任务，断线指数退避重连
-function startAcquisitionCollectLoop(cfg: AgentConfig): void {
-  const apiBase = deriveHttpApiBase(cfg);
-  if (!apiBase) {
-    console.log('[acquisition] 无法推导 apiBase，跳过采集监听');
-    return;
-  }
-  const base: string = apiBase;
-
-  const streamUrl = `${base}/api/acquisition/agent/task-stream`;
-  let retryDelay = 5_000;
-  const MAX_RETRY_DELAY = 60_000;
-
-  async function connect(): Promise<void> {
-    try {
-      console.log('[acquisition] 连接任务推送 SSE...');
-      const resp = await fetch(streamUrl, {
-        headers: { 'x-license-key': cfg.licenseKey },
-      });
-
-      if (!resp.ok || !resp.body) {
-        throw new Error(`SSE 连接失败 ${resp.status}`);
-      }
-
-      retryDelay = 5_000; // 连上就重置退避
-      console.log('[acquisition] 采集任务 SSE 已连接，等待中台推送...');
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-
-        // SSE 格式：每个事件以 \n\n 结束
-        const events = buf.split('\n\n');
-        buf = events.pop() ?? '';
-
-        for (const block of events) {
-          const dataLine = block.split('\n').find((l) => l.startsWith('data:'));
-          if (!dataLine) continue;
-          try {
-            const payload = JSON.parse(dataLine.slice(5).trim()) as {
-              type?: string;
-              task_id?: string;
-              tenant_id?: string;
-              keywords?: string[];
-            };
-            if (payload.type === 'collect_task' && payload.task_id && payload.keywords) {
-              console.log(`[acquisition] SSE 收到任务 ${payload.task_id}，立即处理`);
-              processCollectTask(base, {
-                task_id: payload.task_id,
-                keywords: payload.keywords,
-              }).catch((e) => console.warn('[acquisition] 任务处理错误:', e.message));
-            }
-          } catch {
-            // 忽略心跳等非 JSON 行
-          }
-        }
-      }
-    } catch (err) {
-      console.warn(`[acquisition] SSE 断开: ${(err as Error).message}，${retryDelay / 1000}s 后重连`);
-    }
-
-    // 断线重连（指数退避，上限 60s）
-    await new Promise((r) => setTimeout(r, retryDelay));
-    retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY);
-    connect().catch(() => {});
-  }
-
-  connect().catch(() => {});
 }
 
 // H-2 Bug 9: 仅作为入口脚本时运行 main()。test import 不触发 main()，让 buildHelloPayload 等纯函数可单测。

@@ -6,11 +6,12 @@
  */
 
 import { useState, useMemo } from 'react';
-import { Route, Link, useLocation } from 'react-router-dom';
+import { Route, Link, Navigate, useLocation } from 'react-router-dom';
 import { LogOut, PanelLeftClose, PanelLeft, Sun, Moon, Monitor } from 'lucide-react';
 // 配置驱动
-import { getAutopilotNavGroups, filterNavGroups, additionalRoutes } from './config/navigation.config';
+import { getAutopilotNavGroups, filterNavGroups, filterAidgeOnlyNavGroups, isAidgeOnlyPath, additionalRoutes } from './config/navigation.config';
 import DynamicRouter from './components/DynamicRouter';
+import { isFullBleedPath } from './lib/full-bleed-routes';
 // Context
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
@@ -19,11 +20,6 @@ import { InstanceProvider, useInstance } from './contexts/InstanceContext';
 import EnvBadge from './components/EnvBadge';
 // 方案C：顶栏常驻机器感知（任务默认绑定选中机器，多机时才弹选）
 import MachineSelector from './components/MachineSelector';
-// Path 2 Sprint A: FeishuBindTenant 通过 navigation.config 'feishu-bind' 路径懒加载（DynamicRouter 注册）
-// 静态引用避免 tree-shake 误删懒加载入口
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-import type { default as _FeishuBindTenant } from './pages/FeishuBindTenant';
-
 // 只有登录页需要静态导入
 import SignIn from './pages/SignIn';
 import SignUp from './pages/SignUp';
@@ -38,7 +34,7 @@ function isAuthPath(pathname: string): boolean {
 
 function AppContent() {
   const location = useLocation();
-  const { user, logout, isAuthenticated, isSuperAdmin, authLoading } = useAuth();
+  const { user, logout, isAuthenticated, isSuperAdmin, isStaff, isAidgeOnly, authLoading } = useAuth();
   const { theme, setTheme } = useTheme();
   const { config, loading: instanceLoading, isFeatureEnabled } = useInstance();
   const [collapsed, setCollapsed] = useState(false);
@@ -65,7 +61,9 @@ function AppContent() {
   const baseNavGroups = useMemo(() => {
     return getAutopilotNavGroups();
   }, []);
-  const navGroups = filterNavGroups(baseNavGroups, isFeatureEnabled, isSuperAdmin);
+  const navGroups = isAidgeOnly
+    ? filterAidgeOnlyNavGroups(baseNavGroups)
+    : filterNavGroups(baseNavGroups, isFeatureEnabled, isSuperAdmin, isStaff);
 
   // 兼容旧代码
   const navItems = navGroups.flatMap(g => g.items);
@@ -84,7 +82,7 @@ function AppContent() {
   });
 
   // 全宽独立页面（不渲染 sidebar / header / p-8）
-  const isFullBleed = /^\/content-factory\/[^/]+\/output\/?$/.test(location.pathname);
+  const isFullBleed = isFullBleedPath(location.pathname);
 
   // 配置或认证加载中时显示加载状态
   if (instanceLoading || authLoading) {
@@ -106,6 +104,10 @@ function AppContent() {
     !currentRouteAllowsUnauthenticated
   ) {
     return <SignIn />;
+  }
+
+  if (isAuthenticated && isAidgeOnly && !isAidgeOnlyPath(location.pathname)) {
+    return <Navigate to="/aidge" replace />;
   }
 
   return (
@@ -300,7 +302,7 @@ function AppContent() {
 
             {/* 右侧：机器选择器 + 主题切换 */}
             <div className="flex items-center gap-3">
-              <MachineSelector />
+              {!isAidgeOnly && <MachineSelector />}
               <button
                 onClick={cycleTheme}
                 className={`relative p-2 rounded-lg transition-colors ${

@@ -53,6 +53,15 @@ import auto_reply  # type: ignore  # noqa: E402
 # 每客服真发 gate（按 machine_id 拉自己那份配置；真发跟随中台 auto_agent 开关，拉失败强制 dryrun）。
 import cs_config_gate  # type: ignore  # noqa: E402
 
+# 作战窗 Agent Panel 刀1：独立事件打点（panel-events.jsonl，与现有 events.jsonl 完全分离，
+# 不碰单写者约束）。面板是旁观者——打点失败绝不能影响真实回复流程，import 失败也只降级为 no-op。
+try:
+    from panel.panel_events import write_panel_event, new_task_id  # type: ignore  # noqa: E402
+except Exception as exc:  # pragma: no cover
+    write_panel_event = None  # type: ignore[assignment]
+    new_task_id = None  # type: ignore[assignment]
+    print(f"[listen_chat] panel_events import failed: {exc}", file=sys.stderr)
+
 # AI 失败占位 —— 与 apps/api wechat-draft.ts 的 FAIL_PLACEHOLDER 对齐。
 # 自动回模式下中台 AI 失败时 reply 为 undefined；万一拿到占位文案也必须跳过不发给客户。
 FAIL_PLACEHOLDER = "AI 生成失败（请人审决定是否重试）"
@@ -67,6 +76,7 @@ try:
         OFFSCREEN_REPLY as _OFFSCREEN_REPLY,
         OFFSCREEN_X as _OFFSCREEN_X,
         OFFSCREEN_Y as _OFFSCREEN_Y,
+        compute_offscreen_x as _compute_offscreen_x,
         SENDER_COOLDOWN_SECONDS as _SENDER_COOLDOWN,
         REPLIED_TTL_SECONDS as _REPLIED_TTL,
         REPLY_FAILURE_COOLDOWN_SECONDS as _REPLY_FAIL_COOLDOWN,
@@ -104,6 +114,8 @@ except ImportError:
     _OFFSCREEN_REPLY = True
     _OFFSCREEN_X = -2600
     _OFFSCREEN_Y = 60
+    def _compute_offscreen_x(win_width: int = 1200) -> int:
+        return -2600
     _SENDER_COOLDOWN = 30.0
     _REPLIED_TTL = 120
     _REPLY_FAIL_COOLDOWN = 60
@@ -132,11 +144,18 @@ except ImportError:
     def _print_config(): pass
 
 # 最小化/可见场景：保存 hwnd → 原始坐标，让 _restore_window_state 还原（v1.0.29）
-# _saved_normal_pos: (left, top, right, bottom) —— WINDOWPLACEMENT.rcNormalPosition
+# _saved_normal_pos: (left, top, right, bottom, flags, showCmd) —— WINDOWPLACEMENT
+#   原始 rcNormalPosition + flags/showCmd（v1.0.135 扩展保存 flags/showCmd，
+#   确保清掉的 WPF_RESTORETOMAXIMIZED 真还给用户，不是永久改动）
 # _saved_visible_pos: (left, top) —— GetWindowRect 屏幕实时坐标
 _saved_normal_pos: dict = {}
 _saved_visible_pos: dict = {}
 _saved_normal_pos_lock = threading.Lock()  # 保护两个字典的并发访问
+
+# wxid 缓存：好友扫描建档后 name → wechat_id，消息热路径查此缓存传 sender_wxid。
+# 只在 run_friend_scan 完成后写入（BEHAVIOR-3：_read_contact_wechat_id 不进消息热路径）。
+# name 改备注后缓存失效 → 降级显示名匹配（旧行为），下次扫描自动用新 name 更新。
+_sender_wxid_cache: Dict[str, str] = {}
 
 # 会话列表里要过滤掉的系统/非客户账号（按 element_info.name 首行匹配）。
 SKIP_SENDERS = (
@@ -254,8 +273,9 @@ def _is_system_bubble(text: str) -> bool:
 
 
 def strip_system_bubbles(bubbles: List[Dict[str, str]]) -> List[Dict[str, str]]:
-    """剔除系统气泡，保序。bubbles: [{"text","direction"}]。"""
-    return [b for b in bubbles if not _is_system_bubble(b.get("text", ""))]
+    """剔除系统气泡，保序。media=True 的非文本气泡（图片/语音）不剔。"""
+    return [b for b in bubbles
+            if b.get("media") or not _is_system_bubble(b.get("text", ""))]
 
 
 # ─── 已发送文本历史 + 回复锚点（2026-07-02 真机重构 v1.0.94）──────────────────────
@@ -271,6 +291,14 @@ def strip_system_bubbles(bubbles: List[Dict[str, str]]) -> List[Dict[str, str]]:
 # 测试垃圾覆盖 sent_texts/anchor → 判向失灵自回自话 + 锚点切错丢消息）。
 _STATE_DIR: str = (os.environ.get("ZJ_STATE_DIR")
                    or os.environ.get("PUBLIC", r"C:\Users\Public"))
+
+# 启动自检消息（Step6，decision 05871b00）：Agent 每次启动发一条给固定测试联系人，
+# 验证整条后台静默发送链路真的通了（不是每天定时，是每次进程启动一次）。
+# 收件人为空 = 功能关闭（deny by default，绝不误发给未配置的联系人）。
+_STARTUP_SELFCHECK_CONTACT: str = os.environ.get("ZJ_STARTUP_SELFCHECK_CONTACT", "").strip()
+_STARTUP_SELFCHECK_MESSAGE: str = os.environ.get(
+    "ZJ_STARTUP_SELFCHECK_MESSAGE", "🟢 智能客服 Agent 已启动，链路自检"
+)
 _SENT_TEXTS_FILE: str = os.path.join(_STATE_DIR, "zj-sent-texts.json")
 _REPLY_ANCHOR_FILE: str = os.path.join(_STATE_DIR, "zj-reply-anchor.json")
 _SENT_TEXTS: List[str] = []
@@ -382,6 +410,27 @@ def split_trailing_incoming(bubbles: List[Dict[str, str]], badge_n: int = 0,
     return []
 
 
+def _count_non_text_trailing(bubbles: List[Dict[str, str]],
+                             replied_anchor: Optional[str] = None) -> int:
+    """Trailing 区间内 media（图片/语音）incoming 气泡数（纯函数）。
+    锚点逻辑与 split_trailing_incoming 一致，仅计 media=True 的 incoming 条目。
+    """
+    anchor_idx = -1
+    if replied_anchor:
+        _na = "".join(replied_anchor.split())
+        for i, b in enumerate(bubbles):
+            if b.get("direction") != "incoming":
+                continue
+            if "".join((b.get("text") or "").split()) == _na:
+                anchor_idx = i
+    if anchor_idx < 0:
+        for i, b in enumerate(bubbles):
+            if b.get("direction") == "outgoing":
+                anchor_idx = i
+    return sum(1 for b in bubbles[anchor_idx + 1:]
+               if b.get("direction") == "incoming" and b.get("media"))
+
+
 def _stale_badge_confirmed(preview_content: str, bubbles: List[Dict[str, str]]) -> bool:
     """陈旧角标确认闸（纯函数，CI 可测）：仅当会话列表预览显示的最新消息就是我方
     最后一条 outgoing 气泡（_delivery_confirmed 同款规范化前缀匹配）时，才允许把
@@ -452,7 +501,83 @@ def _parse_item_name(name: str, require_unread: bool = True) -> Optional[Dict[st
 # ─── pywinauto 真模式：扫未读 + 自动回（函数体内 import）─────────────────────────
 
 
-def _ensure_tray_visible(mw: Any) -> str:
+def _safe_offscreen_x(width: int) -> int:
+    """按窗口实际宽度现算一个真正安全的离屏 X（真机铁证，2026-07-18 用户实时反馈）。
+
+    根因：模块级 _OFFSCREEN_X 是启动时算好的固定常量，假设窗口宽度=1200px 推导
+    （`compute_offscreen_x(win_width=1200)`，ROG 单屏上算出 -1400）。但窗口若处于
+    最大化态（真机实测宽度约 1707px），用这个固定值挪窗口后，右边缘落在
+    -1400+1707=307——屏幕左侧 307px 那一块露出来了，肉眼可见（用户原话"过两秒
+    它在左边"）。窗口越宽，固定偏移量越不够。
+
+    修法：每次挪窗口前，用**这一次实际的窗口宽度**重新推导安全偏移量（`_compute_offscreen_x`
+    本就支持 win_width 参数，只是模块级常量从没传实际宽度）。取现算值和模块级常量中更靠左
+    （更负）的一个，双保险——现算值理论上总是够用，但保留常量兜底以防现算异常。
+    """
+    try:
+        derived = _compute_offscreen_x(win_width=max(int(width), 1))
+        return min(derived, _OFFSCREEN_X)
+    except Exception:
+        return _OFFSCREEN_X
+
+
+def _should_move_offscreen(offscreen_reply: bool, for_reply: bool) -> bool:
+    """是否把窗口挪到屏幕外坐标——唯一真正生效的隐藏手段（cloak 跨进程永久 E_ACCESSDENIED
+    从不生效，真机铁证 decision ee2890bb）。
+
+    - 扫描态（for_reply=False）：无论 OFFSCREEN_REPLY 都挪。纯扫描不该让用户看到窗口，
+      真机 OFFSCREEN_REPLY=False（config.py:36 默认）时旧代码只 cloak 不挪坐标 → 窗口真实
+      可见每 ~10s 弹闪（2026-07-17 根治，decision 7b8857f7）。
+    - 回复态（for_reply=True）：由 OFFSCREEN_REPLY 决定，False 时保持可见（B 方案 #811/#812
+      可见 + 送达确认 + 焦点安全）。
+    """
+    return offscreen_reply or not for_reply
+
+
+def _neutralize_maximize_restore(flags: int, show_cmd: int) -> tuple:
+    """清掉 WINDOWPLACEMENT.flags 里的 WPF_RESTORETOMAXIMIZED，强制 showCmd=SW_SHOWNORMAL。
+
+    真机铁证（decision 433b117c，2026-07-18 xian-rog）：微信窗口一旦被最大化过，
+    WINDOWPLACEMENT.flags 就带 WPF_RESTORETOMAXIMIZED——此时 ShowWindow(SW_SHOWNOACTIVATE)
+    还原会直接按最大化展开，完全无视调用方刚用 SetWindowPlacement 设的离屏 rcNormalPosition，
+    窗口整屏可见（真机 20 秒内复现 2 次，rect 与显示器 work area 吻合）。清掉这个 flag
+    才能让 rcNormalPosition 真正生效。纯函数：不碰 ctypes，CI 可单测。
+    """
+    WPF_RESTORETOMAXIMIZED = 0x0002
+    SW_SHOWNORMAL = 1
+    return (flags & ~WPF_RESTORETOMAXIMIZED, SW_SHOWNORMAL)
+
+
+def _set_min_animate(value: int) -> Optional[int]:
+    """临时设置系统级最小化/还原动画开关（SPI_SETANIMATION=0x0049），返回旧值供调用方还原。
+
+    用途：从离屏坐标直接 ShowWindow(SW_MINIMIZE) 时，Windows 的最小化动画会从当前
+    （离屏）位置动画到任务栏（屏内）——轨迹必然经过屏内可见区域，与目标坐标是否离屏
+    无关。调用方应在动画敏感的 ShowWindow 调用前后配对调用本函数（关→操作→用返回值还原），
+    避免长期篡改用户桌面动画偏好。fail-open：任何异常返回 None，调用方据此跳过还原。
+    """
+    import ctypes as _ct
+
+    class _ANIMATIONINFO(_ct.Structure):
+        _fields_ = [("cbSize", _ct.c_uint), ("iMinAnimate", _ct.c_int)]
+
+    SPI_GETANIMATION, SPI_SETANIMATION, SPIF_SENDCHANGE = 0x0048, 0x0049, 0x0002
+    try:
+        _ai = _ANIMATIONINFO()
+        _ai.cbSize = _ct.sizeof(_ANIMATIONINFO)
+        if not _ct.windll.user32.SystemParametersInfoW(
+                SPI_GETANIMATION, _ct.sizeof(_ANIMATIONINFO), _ct.byref(_ai), 0):
+            return None
+        _prev = _ai.iMinAnimate
+        _ai.iMinAnimate = value
+        _ct.windll.user32.SystemParametersInfoW(
+            SPI_SETANIMATION, _ct.sizeof(_ANIMATIONINFO), _ct.byref(_ai), SPIF_SENDCHANGE)
+        return _prev
+    except Exception:
+        return None
+
+
+def _ensure_tray_visible(mw: Any, for_reply: bool = False) -> str:
     """若微信在托盘或最小化，将其移到离屏可操作位置。
 
     返回原始状态字符串（调用方须持有，操作完成后调 _restore_window_state 还原）：
@@ -465,6 +590,15 @@ def _ensure_tray_visible(mw: Any) -> str:
     - 最小化：先用 SetWindowPlacement 把 rcNormalPosition 改到 (-2600,60)，再
       SW_SHOWNOACTIVATE(4) 还原——窗口直接出现在屏外，无任何可见闪烁（v1.0.29）。
       禁止直接 SW_SHOWNA(8)：留在幽灵坐标 (-32000,-32000)，UIA 事件无订阅者。
+      v1.0.135：曾被最大化过的窗口必须先清 WPF_RESTORETOMAXIMIZED，否则 ShowWindow(4)
+      无视离屏坐标直接按最大化展开（decision 433b117c），还原后再用 SetWindowPos 兜底。
+      v1.0.136：① 操作者正在前台使用微信时整个函数直接 no-op（不挪窗口，原地读，
+      真机反馈每 1-3 秒闪一次)；② 恢复到离屏坐标这一步同样临时关最小化动画，避免
+      任务栏→离屏路径经过屏内可见区域（与 _restore_window_state 的反向处理对称）。
+      v1.0.138：托盘分支回复态（for_reply=True 且 OFFSCREEN_REPLY=False）之前只是
+      "跳过继续挪到离屏"，没有把已经因扫描态常驻隐身停在离屏坐标的窗口挑回屏内——
+      真机反馈"回复静默发生，窗口没弹出来"。现在显式检测仍在离屏坐标就挪回最近一次
+      真实可见的位置。
     """
     import ctypes as _ct
     import ctypes.wintypes as _wt
@@ -474,6 +608,14 @@ def _ensure_tray_visible(mw: Any) -> str:
             return ''
         _is_visible = bool(_ct.windll.user32.IsWindowVisible(_hwnd))
         _is_iconic = bool(_ct.windll.user32.IsIconic(_hwnd))
+        # v1.0.136 真机反馈（2026-07-18）：操作者正在前台使用微信时，"可见非最小化"
+        # 分支仍无条件挪窗口屏外再挪回——UIA 读取本不需要挪动一个已经可见的窗口
+        # （挪坐标只对救活 tray/minimized 这种真正隐藏、读不到内容的窗口有意义），
+        # 结果操作者每次扫描周期（1-3 秒一次）都看到窗口消失又跳回来，肉眼可见的
+        # 持续闪烁。托盘/最小化窗口不可能同时是前台窗口（操作系统语义），故这个
+        # 判断只在"可见非最小化"场景生效，不影响另外两个分支的挪窗口逻辑。
+        if _wechat_is_foreground(mw):
+            return ''
         if not _is_visible:
             # 托盘：v1.0.93 无论 OFFSCREEN_REPLY=True/False 都先 DWM cloak 再 ShowWindow，
             # compositor 层不渲染（用户不可见）。OFFSCREEN_REPLY 只控制"是否移出屏幕坐标"，
@@ -485,12 +627,28 @@ def _ensure_tray_visible(mw: Any) -> str:
                 pass
             _ct.windll.user32.ShowWindow(_hwnd, 8)  # SW_SHOWNA = 8：还原但不激活
             time.sleep(0.05)
-            if _OFFSCREEN_REPLY:
-                _rc = _wt.RECT()
-                _ct.windll.user32.GetWindowRect(_hwnd, _ct.byref(_rc))
+            _rc = _wt.RECT()
+            _ct.windll.user32.GetWindowRect(_hwnd, _ct.byref(_rc))
+            if _should_move_offscreen(_OFFSCREEN_REPLY, for_reply):
                 if _rc.left > -2000:
                     _SWP = 0x0001 | 0x0004 | 0x0010  # NOSIZE | NOZORDER | NOACTIVATE
-                    _ct.windll.user32.SetWindowPos(_hwnd, 0, _OFFSCREEN_X, _OFFSCREEN_Y, 0, 0, _SWP)
+                    with _saved_normal_pos_lock:
+                        _saved_visible_pos[_hwnd] = (_rc.left, _rc.top)
+                    _safe_x = _safe_offscreen_x(_rc.right - _rc.left)
+                    _ct.windll.user32.SetWindowPos(_hwnd, 0, _safe_x, _OFFSCREEN_Y, 0, 0, _SWP)
+            else:
+                # v1.0.138 真机反馈（2026-07-18）："回复时窗口没弹出来，静默回复了"——
+                # 扫描态的常驻隐身（_CLOAK_OWNED）会把窗口留在上一轮挪到的离屏坐标上；
+                # 回复态虽然正确跳过了"继续挪到离屏"，但从没把已经在离屏坐标的窗口挑
+                # 回屏内，导致真送达确认全程发生在离屏、用户看不见。这里显式检测当前
+                # 是否仍在离屏坐标，若是则挪回上次真实可见坐标（_saved_visible_pos 记录
+                # 的即最近一次挪出去之前的位置；无记录时退回一个安全的屏内默认位置）。
+                if _rc.left <= -2000:
+                    with _saved_normal_pos_lock:
+                        _orig = _saved_visible_pos.get(_hwnd)
+                    _restore_x, _restore_y = _orig if _orig is not None else (100, 100)
+                    _SWP = 0x0001 | 0x0004 | 0x0010  # NOSIZE | NOZORDER | NOACTIVATE
+                    _ct.windll.user32.SetWindowPos(_hwnd, 0, _restore_x, _restore_y, 0, 0, _SWP)
             time.sleep(_TRAY_RESTORE_SLEEP)  # 等 Qt 重建 UIA 虚拟列表渲染
             # v1.0.105 常驻隐身：托盘弹出后保持 cloak+shown 跨轮常驻（调用方看到
             # _CLOAK_OWNED=True 就不再收窗）——1s 扫描周期下每轮弹/收的漏帧会聚合成
@@ -502,12 +660,18 @@ def _ensure_tray_visible(mw: Any) -> str:
             # 最小化：v1.0.33 先 DWM cloak（防 WeChat 自身 activate 时移回可视区域被用户看到）
             # v1.0.29 SetWindowPlacement 预改 rcNormalPosition → ShowWindow(4) 直接恢复到屏外
             # （v1.0.28 遗留 bug：ShowWindow(4) 先在原始坐标出现 ~50ms 再 SetWindowPos 移走，用户看到弹跳）
-            if _OFFSCREEN_REPLY:
-                try:
-                    _cv = _ct.c_int(1)
-                    _ct.windll.dwmapi.DwmSetWindowAttribute(_hwnd, 13, _ct.byref(_cv), 4)
-                except Exception:
-                    pass
+            # 挪坐标（SetWindowPlacement 预改 rcNormalPosition → 屏外）是唯一真正生效的隐藏；
+            # cloak 跨进程 E_ACCESSDENIED 从不生效（真机铁证 ee2890bb），已移除。
+            # 扫描态无论 OFFSCREEN_REPLY 都挪（根治闪烁）。
+            # v1.0.135 真机铁证（decision 433b117c）：WeChat 窗口若曾被最大化，
+            # WINDOWPLACEMENT.flags 带 WPF_RESTORETOMAXIMIZED——此时下面 ShowWindow(4)
+            # 完全无视刚设的离屏 rcNormalPosition，直接按最大化还原、窗口整屏可见
+            # （rog 真机 20 秒内复现 2 次）。清掉该 flag + 强制 showCmd=SW_SHOWNORMAL
+            # 才让 rcNormalPosition 真正生效；即便清了，SetWindowPlacement 对 rcLeft
+            # 仍可能被 Windows 钳制贴边（真机实测 X 被夹到 0，只有 Y 生效）——还原后
+            # 必须像 tray/visible 分支一样读 GetWindowRect 校验，仍在屏内就补一次
+            # SetWindowPos（不受钳制）强制挪走，双保险。
+            if _should_move_offscreen(_OFFSCREEN_REPLY, for_reply):
                 try:
                     class _WP(_ct.Structure):
                         _fields_ = [
@@ -522,31 +686,52 @@ def _ensure_tray_visible(mw: Any) -> str:
                     if _ct.windll.user32.GetWindowPlacement(_hwnd, _ct.byref(_wp)):
                         _w = max(_wp.rcRight - _wp.rcLeft, 400)
                         _h = max(_wp.rcBottom - _wp.rcTop, 300)
-                        _saved_normal_pos[_hwnd] = (_wp.rcLeft, _wp.rcTop, _wp.rcRight, _wp.rcBottom)
-                        _wp.rcLeft, _wp.rcTop = _OFFSCREEN_X, _OFFSCREEN_Y
-                        _wp.rcRight, _wp.rcBottom = _OFFSCREEN_X + _w, _OFFSCREEN_Y + _h
+                        _saved_normal_pos[_hwnd] = (
+                            _wp.rcLeft, _wp.rcTop, _wp.rcRight, _wp.rcBottom,
+                            _wp.flags, _wp.showCmd,
+                        )
+                        _wp.flags, _wp.showCmd = _neutralize_maximize_restore(_wp.flags, _wp.showCmd)
+                        _safe_x = _safe_offscreen_x(_w)
+                        _wp.rcLeft, _wp.rcTop = _safe_x, _OFFSCREEN_Y
+                        _wp.rcRight, _wp.rcBottom = _safe_x + _w, _OFFSCREEN_Y + _h
                         _ct.windll.user32.SetWindowPlacement(_hwnd, _ct.byref(_wp))
                 except Exception:
                     pass
-            _ct.windll.user32.ShowWindow(_hwnd, 4)  # SW_SHOWNOACTIVATE = 4：恢复到 rcNormalPosition（已改为离屏）
+            # v1.0.136：从最小化恢复到离屏坐标这一步，动画方向是"任务栏（屏内）→
+            # 离屏目标"，路径同样必然经过屏内可见区域（与 _restore_window_state 的
+            # 反向"离屏→再最小化"是对称问题）——临时关掉最小化/还原动画让这一步
+            # 瞬间切换，不产生任何可渲染的过渡帧。
+            _prev_anim_restore = _set_min_animate(0)
+            try:
+                _ct.windll.user32.ShowWindow(_hwnd, 4)  # SW_SHOWNOACTIVATE = 4：恢复到 rcNormalPosition（已改为离屏）
+            finally:
+                if _prev_anim_restore is not None:
+                    _set_min_animate(_prev_anim_restore)
+            if _should_move_offscreen(_OFFSCREEN_REPLY, for_reply):
+                try:
+                    _rc2 = _wt.RECT()
+                    _ct.windll.user32.GetWindowRect(_hwnd, _ct.byref(_rc2))
+                    if _rc2.left > -2000:
+                        _SWP2 = 0x0001 | 0x0004 | 0x0010  # NOSIZE | NOZORDER | NOACTIVATE
+                        _safe_x2 = _safe_offscreen_x(_rc2.right - _rc2.left)
+                        _ct.windll.user32.SetWindowPos(_hwnd, 0, _safe_x2, _OFFSCREEN_Y, 0, 0, _SWP2)
+                except Exception:
+                    pass
             time.sleep(_MINIMIZED_RESTORE_SLEEP)  # 最小化恢复比托盘需要更长 UIA 树重建时间
             return 'minimized'
         else:
-            # 可见非最小化（SPI 激活后常见后台状态）：v1.0.33 cloak 仅在确认需要移动时才执行
-            # （避免 already-offscreen 时 cloak 无配对 uncloak）
-            if _OFFSCREEN_REPLY:
+            # 可见非最小化（SPI 激活后常见后台状态）：cloak 跨进程 E_ACCESSDENIED 从不生效
+            # （真机铁证 ee2890bb），已移除，只保留挪坐标屏外（唯一真正生效的隐藏）。
+            # 扫描态无论 OFFSCREEN_REPLY 都挪。
+            if _should_move_offscreen(_OFFSCREEN_REPLY, for_reply):
                 _rc = _wt.RECT()
                 _ct.windll.user32.GetWindowRect(_hwnd, _ct.byref(_rc))
                 if _rc.left > -2000:
-                    try:
-                        _cv = _ct.c_int(1)
-                        _ct.windll.dwmapi.DwmSetWindowAttribute(_hwnd, 13, _ct.byref(_cv), 4)
-                    except Exception:
-                        pass
                     _SWP = 0x0001 | 0x0004 | 0x0010  # NOSIZE | NOZORDER | NOACTIVATE
                     with _saved_normal_pos_lock:
                         _saved_visible_pos[_hwnd] = (_rc.left, _rc.top)
-                    _ct.windll.user32.SetWindowPos(_hwnd, 0, _OFFSCREEN_X, _OFFSCREEN_Y, 0, 0, _SWP)
+                    _safe_x = _safe_offscreen_x(_rc.right - _rc.left)
+                    _ct.windll.user32.SetWindowPos(_hwnd, 0, _safe_x, _OFFSCREEN_Y, 0, 0, _SWP)
                     time.sleep(_VISIBLE_MOVE_SLEEP)
                     return 'visible'
     except Exception:
@@ -554,7 +739,7 @@ def _ensure_tray_visible(mw: Any) -> str:
     return ''
 
 
-def _restore_window_state(mw: Any, original_state: str) -> None:
+def _restore_window_state(mw: Any, original_state: str, for_reply: bool = False) -> None:
     """将微信还原到 original_state 指定的状态，须与 _ensure_tray_visible 配对使用。
 
     'tray'      → SW_HIDE(0) 送回系统托盘
@@ -569,9 +754,23 @@ def _restore_window_state(mw: Any, original_state: str) -> None:
         if original_state == 'tray':
             _ct.windll.user32.ShowWindow(_hwnd, 0)  # SW_HIDE = 0
         elif original_state == 'minimized':
-            _ct.windll.user32.ShowWindow(_hwnd, 6)  # SW_MINIMIZE = 6
-            # 还原 rcNormalPosition（v1.0.29）：确保用户手动从任务栏恢复时窗口在原始屏幕位置
-            if _OFFSCREEN_REPLY and _hwnd in _saved_normal_pos:
+            # v1.0.135 真机铁证（decision 433b117c）：从离屏坐标直接 ShowWindow(6) 再最小化，
+            # Windows 最小化动画会从当前（离屏）位置动画到任务栏（屏内）——轨迹必然经过
+            # 屏内可见区域，与目标是否离屏无关。临时关掉系统级最小化/还原动画让这一步
+            # 瞬间切换、不经过任何中间可见帧，操作完立即恢复用户原有动画偏好。
+            _prev_anim = _set_min_animate(0)
+            try:
+                _ct.windll.user32.ShowWindow(_hwnd, 6)  # SW_MINIMIZE = 6
+            finally:
+                if _prev_anim is not None:
+                    _set_min_animate(_prev_anim)
+            # 还原 rcNormalPosition + flags/showCmd（v1.0.29，v1.0.135 扩展保存 flags/showCmd）：
+            # 确保用户手动从任务栏恢复时窗口回到原始屏幕位置 **和** 原始最大化还原偏好——
+            # _ensure_tray_visible 为了让离屏坐标生效清过 WPF_RESTORETOMAXIMIZED，此处必须
+            # 还给用户真实原状，不能让"为隐藏做的临时调整"变成永久改动。
+            # 门控从 OFFSCREEN_REPLY 放宽为"存过坐标就还原"——扫描态也挪坐标了（decision 7b8857f7），
+            # 与 _ensure_tray_visible 的 _should_move_offscreen 挪坐标对称。
+            if _hwnd in _saved_normal_pos:
                 try:
                     _orig = _saved_normal_pos.pop(_hwnd)
                     class _WP(_ct.Structure):
@@ -585,24 +784,28 @@ def _restore_window_state(mw: Any, original_state: str) -> None:
                     _wp = _WP()
                     _wp.length = _ct.sizeof(_WP)
                     if _ct.windll.user32.GetWindowPlacement(_hwnd, _ct.byref(_wp)):
-                        _wp.rcLeft, _wp.rcTop, _wp.rcRight, _wp.rcBottom = _orig
+                        _wp.rcLeft, _wp.rcTop, _wp.rcRight, _wp.rcBottom = _orig[0:4]
+                        if len(_orig) >= 6:
+                            _wp.flags, _wp.showCmd = _orig[4], _orig[5]
                         _ct.windll.user32.SetWindowPlacement(_hwnd, _ct.byref(_wp))
                 except Exception:
                     pass
         elif original_state == 'visible':
-            # v1.0.33：移回原始坐标后 uncloak（NOACTIVATE 不抢焦点）
-            if _OFFSCREEN_REPLY:
-                with _saved_normal_pos_lock:
-                    _orig = _saved_visible_pos.pop(_hwnd, None)
-                if _orig is not None:
-                    try:
-                        _SWP = 0x0001 | 0x0004 | 0x0010  # NOSIZE | NOZORDER | NOACTIVATE
-                        _ct.windll.user32.SetWindowPos(_hwnd, 0, _orig[0], _orig[1], 0, 0, _SWP)
-                    except Exception:
-                        pass
-        # DWM uncloak（与 _ensure_tray_visible 中的 cloak 配对，v1.0.93）
-        # tray 分支无论 OFFSCREEN_REPLY 都 cloak，其他分支仅 OFFSCREEN_REPLY=True cloak
-        if original_state == 'tray' or (original_state and _OFFSCREEN_REPLY):
+            # v1.0.33：移回原始坐标后 uncloak（NOACTIVATE 不抢焦点）。门控放宽为"存过坐标就还原"
+            # ——扫描态也挪坐标了（decision 7b8857f7），与 _should_move_offscreen 挪坐标对称；
+            # pop 返回 None（没挪过）时天然跳过还原。
+            with _saved_normal_pos_lock:
+                _orig = _saved_visible_pos.pop(_hwnd, None)
+            if _orig is not None:
+                try:
+                    _SWP = 0x0001 | 0x0004 | 0x0010  # NOSIZE | NOZORDER | NOACTIVATE
+                    _ct.windll.user32.SetWindowPos(_hwnd, 0, _orig[0], _orig[1], 0, 0, _SWP)
+                except Exception:
+                    pass
+        # DWM uncloak（与 _ensure_tray_visible 中的 cloak 配对，v1.0.93）——minimized/visible
+        # 分支的 cloak 已移除（跨进程 E_ACCESSDENIED 从不生效，真机铁证 ee2890bb，2026-07-17），
+        # 只剩 tray 分支仍 cloak，故只在 tray 时才需要 uncloak。
+        if original_state == 'tray':
             try:
                 _cv = _ct.c_int(0)
                 _ct.windll.dwmapi.DwmSetWindowAttribute(_hwnd, 13, _ct.byref(_cv), 4)
@@ -619,6 +822,32 @@ def _restore_tray(mw: Any) -> None:
 
 # ─── 锚点气泡扫描：模块级状态 ─────────────────────────────────────────────────
 _KNOWN_GROUPS: set = set()        # _is_group_by_header 判过的群 sender：发现层直接跳过
+_KNOWN_GROUPS_FILE: str = os.path.join(_STATE_DIR, "zj-known-groups.json")
+
+
+def _load_known_groups() -> set:
+    """从磁盘加载已知群集合（2026-07-16 根治：纯内存重启清零，重启后第一个群前科丢失）。
+
+    文件不存在（全新机器）/ 损坏（非法 JSON）→ fail-safe 返回空集合，不抛异常
+    （同 _load_replied 容错约定）。
+    """
+    try:
+        with open(_KNOWN_GROUPS_FILE, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        return set(data) if isinstance(data, list) else set()
+    except Exception:
+        return set()
+
+
+def _save_known_groups(s: set) -> None:
+    """把已知群集合持久化到磁盘（同 _save_replied 容错约定：失败不抛出）。"""
+    try:
+        with open(_KNOWN_GROUPS_FILE, "w", encoding="utf-8") as f:
+            json.dump(sorted(s), f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
 _ANCHOR_STALL: Dict[str, int] = {}  # sender → 连续 emit 未走到 DELIVERED 的轮数（熔断告警）
 SCAN_OPEN_BUDGET = 3              # 每轮最多开窗读气泡的会话数（#984 延迟教训机制化）
 _BUBBLE_READ_POLLS = 3            # 气泡读空重试轮数（同 _confirm_delivery 轮询模式）
@@ -742,6 +971,7 @@ def _read_trailing_for(mw: Any, cand: Dict[str, Any],
             cand["_is_group"] = True
             if _should_cache_known_group(cand["sender"], header_texts, title_ok):
                 _KNOWN_GROUPS.add(cand["sender"])
+                _save_known_groups(_KNOWN_GROUPS)  # 立即落盘，重启不丢前科（2026-07-16 根治）
                 if title_ok:
                     _log(f"known_group cached sender={cand['sender']}")
                 else:
@@ -780,8 +1010,11 @@ def _read_trailing_for(mw: Any, cand: Dict[str, Any],
             _log(f"bubble_incomplete sender={cand['sender']} badge={cand['badge']} "
                  f"首读={len(msgs)} 双读={len(msgs2)} → 用双读结果")
             stripped, msgs = stripped2, msgs2
-    # 角标加严：双读后仍少于角标数 → 再滚一次重读（最后一搏，绝不静默）
-    if cand["badge"] > 0 and len(msgs) < cand["badge"]:
+    # 角标加严：双读后仍少于文本消息期望数 → 再滚一次重读（最后一搏，绝不静默）
+    # badge 含图片/语音计数，须扣除已知非文本气泡数再比较，防图片场景恒判不完整
+    # （Issue 4024c90b：图片到达后下条文字消息被 jiggle 滚出视口永久丢失）
+    _non_text = _count_non_text_trailing(stripped, _REPLY_ANCHOR.get(cand["sender"]))
+    if cand["badge"] > 0 and len(msgs) < max(0, cand["badge"] - _non_text):
         if record_skip is not None:
             record_skip("bubble_incomplete_reread")
         _jiggle_msg_list(mw)
@@ -909,6 +1142,13 @@ def scan_unread(mw: Any, last_preview: Optional[Dict[str, str]] = None,
     if operator_fg and _CLOAK_OWNED:
         _uncloak_window(mw)
         _CLOAK_OWNED = False
+    # 不抢前台焦点（真机反馈 2026-07-17：抢键盘鼠标，人没法用）：本轮读取层若真的
+    # 打开过候选会话（_open_chat 的 Select() 会短暂抢前台 ~2s），扫完必须把焦点还给
+    # 操作前的前台窗口——同 reply_in_chat 已验证的 _should_restore_foreground 机制
+    # （PrepPRD 需求 2）。之前只有回复路径接了这套归还，扫描路径（每 6-10s 一轮，
+    # 比回复频繁得多）从未接入，是用户感知"抢键盘鼠标"的真正主因。
+    prev_fg = _get_foreground_window()
+    wechat_hwnd = _safe_hwnd(mw)
     orig_state = _ensure_tray_visible(mw)
     # 记录【可见态】整树大小(窗口此刻已 ensure_visible，与 _is_uia_tree_collapsed 同口径)：主循环据此
     # 更新 last_readable_scan_at——心跳块裸读处于隐藏态恒报塌缩假象，读到健康树=微信能读会话=没塌缩。
@@ -1026,9 +1266,15 @@ def scan_unread(mw: Any, last_preview: Optional[Dict[str, str]] = None,
             # （客户发[图片]/[语音]、或纯文本恰被 _is_system_bubble 剔除）且角标在
             # → 旧单条路径 emit（用预览 content），宁可上下文不全也不漏回，绝不静默提交。
             # v1.0.95：预览命中已发送历史 → 掉入下方 else 走提交（自回自话护栏）。
+            # ⚠️ 不传 _last_incoming（issue 4024c90b）：c["content"] 是预览兜底文本
+            # （如"[图片]"），图片/语音从不产生 bubble 条目，这个文本在真实 bubbles 里
+            # 永远匹配不到 —— 若拿它毒化 _REPLY_ANCHOR，下一轮 split_trailing_incoming
+            # 找不到锚点会回退成"最后一条 outgoing"，把排在 bot 这条兜底回复之前、
+            # 客户紧跟图片发的真实文字问题误判成"锚点之前的旧消息"永久丢弃。
+            # 不传 _last_incoming → _commit_reply_success 保留原 _REPLY_ANCHOR 不动，
+            # 下一轮仍按上一个真实文本锚点切分，能正常捞到该文字。
             out.append({"sender": c["sender"], "content": c["content"],
-                        "_item": c["_item"], "_preview_name": c["name"],
-                        "_last_incoming": c["content"]})
+                        "_item": c["_item"], "_preview_name": c["name"]})
         else:
             # 开窗失败/读空/trailing 无解 且无角标：触发态保留，下轮重试——但必须有熔断
             # （v1.0.94）：连续 TRAILING_STALL_LIMIT 轮无解 → 回退 emit 预览单条。
@@ -1051,9 +1297,11 @@ def scan_unread(mw: Any, last_preview: Optional[Dict[str, str]] = None,
                     record_skip("trailing_stall_fallback")
                 _log(f"trailing_stall sender={c['sender']} rounds={_n} → 熔断回退 emit "
                      f"预览单条（防死循环开窗）")
+                # 同 F1（issue 4024c90b）：不传 _last_incoming，避免用不可复现的预览
+                # 兜底文本毒化 _REPLY_ANCHOR，导致下一轮把图片/语音后紧跟的真实文字
+                # 消息误判成"锚点之前的旧消息"永久丢弃。
                 out.append({"sender": c["sender"], "content": c["content"],
-                            "_item": c["_item"], "_preview_name": c["name"],
-                            "_last_incoming": c["content"]})
+                            "_item": c["_item"], "_preview_name": c["name"]})
                 _TRAILING_STALL.pop(c["sender"], None)
     # v1.0.107+ 复读双闸：①同内容 60s 内二次 emit → 丢弃（提交触发止空转）
     # ②存活 emit 标记处理中（记加入时刻，本轮草稿/发送期间扫描不再碰该会话；TTL 兜底防泄漏）。
@@ -1085,6 +1333,11 @@ def scan_unread(mw: Any, last_preview: Optional[Dict[str, str]] = None,
         pass  # 常驻隐身：不 SW_HIDE 不 uncloak，下一轮 ensure 直接 no-op
     else:
         _restore_window_state(mw, orig_state)
+    # 还前台焦点（真机反馈 2026-07-17）：本轮真打开过候选会话才可能偷过焦点，
+    # 没开过（opened==0）则什么都没偷，不触发任何前台操作。
+    if opened > 0 and _should_restore_foreground(prev_fg, wechat_hwnd):
+        _set_foreground_window(prev_fg)
+        _log(f"scan_unread: 焦点已归还操作前前台窗口(hwnd={prev_fg})")
     return out
 
 
@@ -1192,6 +1445,48 @@ def _is_group_by_header(texts: List[Optional[str]]) -> Optional[int]:
     return None
 
 
+_HEADER_READ_RETRIES = 3          # 判群标题读空重试轮数（同 _BUBBLE_READ_POLLS 模式）
+_HEADER_READ_RETRY_SLEEP = 0.3
+
+
+def _header_confirms_not_group(read_fn: Any,
+                                retries: int = _HEADER_READ_RETRIES,
+                                retry_delay_s: float = _HEADER_READ_RETRY_SLEEP,
+                                sleep_fn: Any = time.sleep,
+                                title_matches_fn: Optional[Any] = None) -> bool:
+    """fail-closed 判群闸（2026-07-16 真机事故根治：招商雍澜湾业主群被自动回复）。
+
+    read_fn() -> List[str]：读一次标题文本（通常是 `lambda: _read_chat_header_texts(mw)`）。
+    有界重试覆盖 UIA 瞬态；**重试耗尽后标题仍读空 → 视为"无法判定"，按不安全处理，
+    返回 False（不允许发送）**——群一旦误发不可逆，语义必须是"读不清就不发"，
+    不能像旧逻辑那样"读不清就当私聊放行"（fail-open，是本次事故根因）。
+
+    title_matches_fn() -> Optional[bool]（同 `_read_trailing_for` 的 F3 同款面板归属校验，
+    通常是 `lambda: _chat_title_matches(mw, sender)`）：2026-07-16 真机回归——连续切换会话
+    时标题面板渲染滞后，读到**上一个会话**残留的标题（如上一个是群，这一个是私聊），旧版
+    只看"有没有 (N) 人数模式"会把残留的群标题误判成当前联系人是群。`title_matches_fn`
+    明确返回 False（读到标题但确定不属于当前联系人）时本轮不可信，重试等面板追上；
+    True/None 不拦截（群聊标题本身不会跟纯联系人名精确匹配，`_chat_title_matches` 对
+    真群天然返回 False，最终仍会走到 fail-closed，结果不变）。不传（None）=向后兼容，
+    不做归属校验。
+
+    返回 True = 确认标题非群（可以发送）；False = 确认是群，或重试后仍无法判定。
+    纯逻辑（CI 可测，read_fn/title_matches_fn/sleep_fn 全部注入）。
+    """
+    for i in range(retries):
+        if title_matches_fn is not None and title_matches_fn() is False:
+            # 读到的标题存在但确定不属于当前联系人（很可能是上一个会话残留）→ 不采信
+            if i < retries - 1:
+                sleep_fn(retry_delay_s)
+            continue
+        texts = read_fn()
+        if texts:
+            return _is_group_by_header(texts) is None
+        if i < retries - 1:
+            sleep_fn(retry_delay_s)
+    return False  # 重试耗尽仍读空/仍未确认归属 → fail-closed
+
+
 def _should_cache_known_group(sender: str,
                               header_texts: List[Optional[str]],
                               title_ok: bool) -> bool:
@@ -1295,18 +1590,22 @@ def _filter_left_column_item_names(items: List[tuple], x_max: int = 460) -> List
 
 
 def _find_left_nav_button_point(
-    buttons: List[tuple], name: str, left_max: int = 90
+    buttons: List[tuple], name: str, left_max: int = 90, win_left: int = 0
 ) -> Optional[tuple]:
-    """在最左导航栏（rect.left < left_max）按 name 找按钮，返回其中心屏幕坐标点（纯函数）。
+    """在最左导航栏（相对窗口左缘 rect.left - win_left < left_max）按 name 找按钮，
+    返回其中心屏幕坐标点（纯函数）。
 
     入参 buttons = [(name, rect), ...]，rect 有 .left/.top/.right/.bottom。
-    用于切 tab 回顶：定位「通讯录」「微信」导航按钮（不写死坐标）。右侧同名控件（x>=left_max）不选。
+    win_left = 主窗口 rect.left。2026-07-08 真机实锤（issue 8e163d87）：旧版判
+    屏幕绝对坐标 r.left < 90，窗口不贴屏幕左边缘（如 left=964）时导航按钮永远
+    "不全" → 回顶失败。改窗口相对坐标后与窗口位置无关；win_left=0 兼容旧调用。
+    右侧同名控件（相对 x >= left_max）不选。
     """
     for nm, r in buttons:
         if nm != name:
             continue
         try:
-            if r.left < left_max:
+            if r.left - win_left < left_max:
                 return ((r.left + r.right) // 2, (r.top + r.bottom) // 2)
         except AttributeError:
             continue
@@ -1456,18 +1755,27 @@ def _read_contact_earliest_date(mw: Any) -> Optional[str]:
         return None
 
 
-# 标题区判定参数：聊天面板标题在窗口右侧上方（会话列表在左列，标题在其右）。
-_HEADER_TOP_MAX = 210     # 标题 Text 控件 rect.top 上限（顶部标题栏）
-_HEADER_LEFT_MIN = 460    # 标题 Text 控件 rect.left 下限（会话列表右侧）
+# 标题区判定参数：聊天面板标题在窗口顶部、会话列表右侧（相对窗口自身几何，不是绝对屏幕坐标——
+# 2026-07-16 真机事故：微信窗口不在屏幕左上角时绝对坐标把标题区整块滤空，判群三道闸全瞎）。
+_HEADER_TOP_OFFSET_MAX = 150   # 标题 Text 控件相对窗口顶部的 top 偏移上限（同 _chat_title_matches 约定）
+_HEADER_LEFT_WIDTH_FRACTION = 4  # 标题 Text 控件 left 须超过窗口左侧 + 宽度/N（排除左侧会话列表）
 
 
 def _read_chat_header_texts(mw: Any) -> List[str]:
     """读当前打开会话右上角标题区的 Text 文本（供 _is_group_by_header 判群）。
 
-    真机：标题在聊天面板顶部、会话列表右侧 → 过滤 rect.top<_HEADER_TOP_MAX 且 left>=_HEADER_LEFT_MIN
-    的 Text 控件名。拿不到 rect 的也收（宽松，纯函数那层只认 "(N)"）。任何异常吞掉返回 []。
+    真机：标题在聊天面板顶部、会话列表右侧 → 过滤 rect.top < wr.top+150 且
+    rect.left > wr.left + width//4 的 Text 控件名（**相对窗口自身几何**，对齐
+    `_chat_title_matches` 的区域约定——绝对屏幕坐标会在窗口不在左上角时把标题区整块滤空）。
+    读不到窗口 rect 时退化为不过滤（宽松，纯函数那层只认 "(N)"）。任何异常吞掉返回 []。
     """
     out: List[str] = []
+    try:
+        wr = mw.rectangle()
+        width = wr.right - wr.left
+    except Exception:
+        wr = None
+        width = None
     try:
         for c in _iter_all_controls(mw, "Text"):
             try:
@@ -1478,8 +1786,10 @@ def _read_chat_header_texts(mw: Any) -> List[str]:
                 continue
             try:
                 r = c.rectangle()
-                if r.top >= _HEADER_TOP_MAX or r.left < _HEADER_LEFT_MIN:
-                    continue
+                if wr is not None:
+                    if not (r.left > wr.left + width // _HEADER_LEFT_WIDTH_FRACTION
+                            and r.top < wr.top + _HEADER_TOP_OFFSET_MAX):
+                        continue
             except Exception:
                 pass  # 拿不到坐标 → 仍纳入候选（_is_group_by_header 只认 "(N)"）
             out.append(txt)
@@ -1592,6 +1902,42 @@ def _session_list_center_point(mw: Any) -> Optional[tuple]:
 # 真硬件滚轮档数：clicks 负=下滚，每 click=120（一档）。-3 ≈ 旧 _WHEEL_DELTA -360。
 _WHEEL_CLICKS = -3
 
+# 滚轮避让阈值（2026-07-16 用户真机反馈：抢键盘鼠标，人没法用）：真实硬件滚轮扫描
+# 前先查用户最近一次真实输入距今多久，低于此阈值视为"正在活跃使用"，本轮跳过滚动
+# 扫描避免打断，下一轮再试（不影响已排队回复的发送时效）。
+_SCROLL_DEFER_IDLE_THRESHOLD_MS = 1500
+
+
+def should_defer_scroll_for_active_user(idle_ms: int) -> bool:
+    """纯函数（CI 可测）：用户最近 idle_ms 毫秒内有过真实输入 → 本轮该不该避让滚动扫描。
+
+    idle_ms < 阈值 → True（避让，跳过本次真实鼠标滚轮扫描）；
+    idle_ms >= 阈值（含等于）→ False（用户已经够久没操作，可以安全滚动）。
+    """
+    return idle_ms < _SCROLL_DEFER_IDLE_THRESHOLD_MS
+
+
+def _get_system_idle_ms() -> Optional[int]:
+    """读系统级"距上次真实鼠标/键盘输入过去多少毫秒"（GetLastInputInfo，跨进程/跨窗口）。
+
+    读不到（非 Windows / API 失败）→ None，调用方应视为"无法判断，按不打扰处理"
+    （即不做滚动避让判断本身失败时的降级不属于本函数职责，由调用方决定兜底）。
+    """
+    try:
+        import ctypes as _ct
+
+        class _LASTINPUTINFO(_ct.Structure):
+            _fields_ = [("cbSize", _ct.c_uint), ("dwTime", _ct.c_uint)]
+
+        lii = _LASTINPUTINFO()
+        lii.cbSize = _ct.sizeof(_LASTINPUTINFO)
+        if not _ct.windll.user32.GetLastInputInfo(_ct.byref(lii)):
+            return None
+        tick_count = _ct.windll.kernel32.GetTickCount()
+        return max(0, tick_count - lii.dwTime)
+    except Exception:
+        return None
+
 
 def _scroll_session_list_wheel(mw: Any) -> None:
     """滚动会话列表翻屏（不抢前台焦点）。
@@ -1607,7 +1953,15 @@ def _scroll_session_list_wheel(mw: Any) -> None:
     （WM_MOUSEMOVE 建悬停 + WM_MOUSEWHEEL），别硬崩。
 
     每屏滚 _WHEEL_PULSES_PER_PAGE 次（单次不够一屏）。失败吞掉（滚不动 = 累计按无新增自然终止）。
+
+    2026-07-16 根治（用户真机反馈：抢键盘鼠标，人没法用）：真实硬件滚轮会挪动客户机
+    操作者的真实光标——扫描前先查系统级空闲时间，用户刚操作过（默认 1.5s 内）就
+    跳过本轮滚动，下一轮再试，避免打断正在使用电脑的人。
     """
+    idle_ms = _get_system_idle_ms()
+    if idle_ms is not None and should_defer_scroll_for_active_user(idle_ms):
+        _log(f"_scroll_session_list_wheel: 用户 {idle_ms}ms 前刚操作过，本轮避让跳过滚动扫描")
+        return
     try:
         import ctypes as _ct
         main_hwnd = mw.element_info.handle
@@ -1707,15 +2061,79 @@ def _click_screen_point(mw: Any, pt: tuple) -> bool:
         return False
 
 
-def _reset_session_list_to_top(mw: Any) -> bool:
-    """把会话列表弹回真顶 = 切 tab：点左侧导航「通讯录」→ 再点「微信」（rog 真机唯一验证有效的回顶法）。
+def _on_contacts_tab(mw: Any) -> bool:
+    """当前是否在通讯录 tab：以"通讯录管理"Button 是否在树里判定。
 
-    真因：会话列表向上滚彻底失效（正 delta wheel / Home / Ctrl+Home / WM_VSCROLL SB_TOP / 拖滚动条
-    全试过不动）。切到通讯录再切回微信，会话列表重建并停在真顶。按钮用 UIA Button name + 左列 x<90
-    动态定位（不写死坐标），render 子窗口 client 坐标点击。失败吞掉返回 False（不拖垮扫描）。
+    ⚠️ 只在【刚切完 tab、列表在顶部】时可靠——该按钮在列表顶部，用户/滚动把列表
+    滚下去后会被虚拟列表滚出 UIA 树（2026-07-08 真机踩坑实录，skill §3 铁律）。
+    本函数仅供 _reset_session_list_to_top 切换后的即时验证，别用作全局状态判定。
     """
     try:
+        for b in mw.descendants(control_type="Button"):
+            if "通讯录管理" in (b.element_info.name or ""):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _attempt_welcome_screen_heal() -> bool:
+    """欢迎回来确认屏自动点击自愈（issue e78d98bc，2026-07-08 控制性复现实证）。
+
+    实证有效路径：AttachThreadInput 拉前台（_set_foreground_window 同款）+ click_input
+    真实鼠标注入。UIA Invoke / 不抢前台的 PostMessage 对 mmui 按钮均无效（真机两次
+    截图坐实）；DPI 假设已推翻（pywinauto import 即置 per-monitor aware）。
+    点击后主窗口 ~10s 才出现 → 轮询最长 20s。任何异常吞掉返回 False。
+    """
+    try:
+        from find_weixin import find_welcome_enter_button, get_main_window
+        found = find_welcome_enter_button()
+        if not found:
+            return False  # 真隐私锁或树未就绪，交回人工提示路径
+        login_hwnd, enter_btn = found
+        prev_fg = _get_foreground_window()
+        _set_foreground_window(login_hwnd)
+        time.sleep(0.5)
+        try:
+            enter_btn.click_input()
+        except Exception as exc:
+            _log(f"[欢迎屏自愈] click_input 异常: {exc}")
+            return False
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            time.sleep(2)
+            try:
+                if get_main_window() is not None:
+                    _log("[欢迎屏自愈] 已自动点『进入微信』，主窗口恢复")
+                    if _should_restore_foreground(prev_fg, login_hwnd):
+                        _set_foreground_window(prev_fg)
+                    return True
+            except Exception:
+                pass
+        _log("[欢迎屏自愈] 点击后 20s 主窗口未出现，本次自愈失败")
+        return False
+    except Exception as exc:
+        _log(f"[欢迎屏自愈] 异常（已吞，不拖垮监听）: {exc}")
+        return False
+
+
+def _reset_session_list_to_top(mw: Any) -> bool:
+    """把会话列表弹回真顶 = 切 tab：点左侧导航「通讯录」→ 再点「微信」。
+
+    2026-07-08 真机实锤两处根治（issue 8e163d87 / skill §2.I §2.J）：
+    ① 按钮定位改窗口相对坐标（win_left）——旧绝对坐标窗口不贴屏幕左边缘必"不全"；
+    ② 点击前必须拉前台（AttachThreadInput），mmui 按钮对后台 PostMessage 无响应；
+       PostMessage 未生效时升级 click_input（真实鼠标注入，实证有效兜底）。
+    原子不变量保持：先找齐「通讯录」+「微信」再动手；任一步失败绝不留在通讯录 tab。
+    操作完按 _should_restore_foreground 归还焦点。失败吞掉返回 False（不拖垮扫描）。
+    """
+    try:
+        try:
+            win_left = mw.rectangle().left
+        except Exception:
+            win_left = 0
         buttons: List[tuple] = []
+        wrappers: dict = {}
         for b in _iter_all_controls(mw, "Button"):
             try:
                 nm = (b.element_info.name or "").strip()
@@ -1723,25 +2141,51 @@ def _reset_session_list_to_top(mw: Any) -> bool:
             except Exception:
                 continue
             buttons.append((nm, r))
-        # 原子：先找齐「通讯录」+「微信」两个按钮再切。绝不"切去通讯录又找不到微信按钮回不来"——
-        # 那会把微信卡在通讯录 tab、会话列表消失（回归根因）。任一按钮缺失 → 直接跳过不切。
-        pt_contacts = _find_left_nav_button_point(buttons, "通讯录", left_max=90)
-        pt_wechat = _find_left_nav_button_point(buttons, "微信", left_max=90)
+            if nm in ("通讯录", "微信") and r.left - win_left < 90 and nm not in wrappers:
+                wrappers[nm] = b
+        pt_contacts = _find_left_nav_button_point(buttons, "通讯录", win_left=win_left)
+        pt_wechat = _find_left_nav_button_point(buttons, "微信", win_left=win_left)
         if pt_contacts is None or pt_wechat is None:
             _log(
                 f"_reset_session_list_to_top: 导航按钮不全("
                 f"通讯录={pt_contacts is not None},微信={pt_wechat is not None})，跳过切tab(不卡死会话列表)"
             )
             return False
-        # 切通讯录 → 切回微信；务必收尾在微信 tab（点不回就再试一次，绝不留在通讯录）。
-        if not _click_screen_point(mw, pt_contacts):
-            return False
+
+        main_hwnd = _safe_hwnd(mw)
+        prev_fg = _get_foreground_window()
+        _set_foreground_window(main_hwnd)
         time.sleep(0.3)
-        ok = _click_screen_point(mw, pt_wechat)
-        time.sleep(0.3)
-        if not ok:
-            ok = _click_screen_point(mw, pt_wechat)  # 兜底重试，确保回到微信
+
+        def _click_with_ladder(pt: tuple, nm: str, want_contacts: bool) -> bool:
+            """PostMessage → 验证 → click_input 升级梯；返回切换是否生效。"""
+            _click_screen_point(mw, pt)
+            time.sleep(0.5)
+            if _on_contacts_tab(mw) == want_contacts:
+                return True
+            w = wrappers.get(nm)
+            if w is not None:
+                try:
+                    w.click_input()
+                except Exception as exc:
+                    _log(f"_reset_session_list_to_top: click_input({nm}) 异常: {exc}")
+            time.sleep(0.5)
+            return _on_contacts_tab(mw) == want_contacts
+
+        ok = False
+        try:
+            if not _click_with_ladder(pt_contacts, "通讯录", want_contacts=True):
+                _log("_reset_session_list_to_top: 切通讯录未生效（升级梯用尽），放弃本轮回顶")
+                return False
             time.sleep(0.3)
+            ok = _click_with_ladder(pt_wechat, "微信", want_contacts=False)
+            if not ok:
+                ok = _click_with_ladder(pt_wechat, "微信", want_contacts=False)  # 兜底重试，绝不留在通讯录
+            if not ok:
+                _log("_reset_session_list_to_top: ⚠️ 切回微信 tab 未确认，会话列表可能不可见（下轮自愈重试）")
+        finally:
+            if _should_restore_foreground(prev_fg, main_hwnd):
+                _set_foreground_window(prev_fg)
         return ok
     except Exception as exc:
         _log(f"_reset_session_list_to_top: 切 tab 回顶异常: {exc}")
@@ -2063,7 +2507,8 @@ def _uia_send(uia_edit: Any, mw: Any, reply_text: str) -> bool:
                 _u32.GetWindowRect(main_hwnd, _ct.byref(_rc))
                 if _rc.left > -2000:
                     _SWP = 0x0001 | 0x0004 | 0x0010  # NOSIZE | NOZORDER | NOACTIVATE
-                    _u32.SetWindowPos(main_hwnd, 0, _OFFSCREEN_X, _OFFSCREEN_Y, 0, 0, _SWP)
+                    _safe_x = _safe_offscreen_x(_rc.right - _rc.left)
+                    _u32.SetWindowPos(main_hwnd, 0, _safe_x, _OFFSCREEN_Y, 0, 0, _SWP)
                 time.sleep(_OFFSCREEN_MOVE_SLEEP)
             else:
                 _u32.ShowWindow(main_hwnd, 9)  # SW_RESTORE=9（弹窗模式保留原始行为）
@@ -2393,8 +2838,6 @@ def read_chat_bubbles(mw: Any) -> List[Dict[str, str]]:
                 nm = (it.element_info.name or "").strip()
             except Exception:
                 continue
-            if not nm:
-                continue
             try:
                 r = it.rectangle()
                 top = r.top
@@ -2405,6 +2848,7 @@ def read_chat_bubbles(mw: Any) -> List[Dict[str, str]]:
                 if r.bottom <= lrect.top or r.top >= lrect.bottom:
                     continue
             # 显示序 = 时序；rect 取不到的 item 保持树序垫底
+            # nm 为空 = 图片/语音等非文本消息节点，以空字符串保留（供 badge 扣除计数）
             keyed.append(((0, top) if top is not None else (1, i), nm, r))
         keyed.sort(key=lambda x: x[0])
         # v1.0.104 像素判向为主：右侧采样带有微信绿 = outgoing（我方绿泡永远
@@ -2420,7 +2864,11 @@ def read_chat_bubbles(mw: Any) -> List[Dict[str, str]]:
             # v1.0.109 兜底：verdict=False（有效像素但非绿，如渲染未就绪）时仍查
             # 已发送历史——刚 DELIVERED 的气泡像素可能还是背景色，但文本在 _SENT_TEXTS。
             direction = "outgoing" if (verdict or _matches_any_sent(nm)) else "incoming"
-            out_bubbles.append({"text": nm, "direction": direction})
+            if nm:
+                out_bubbles.append({"text": nm, "direction": direction})
+            else:
+                # 非文本消息（图片/语音等）：以 media=True 标记，供 badge 扣除用
+                out_bubbles.append({"text": "", "direction": direction, "media": True})
         return out_bubbles
     # ── legacy 回退：Text 几何扫描 ────────────────────────────────────────────
     width = wr.right - wr.left
@@ -2474,7 +2922,9 @@ def _delivery_confirmed(readback_text: str, sent_text: str) -> bool:
 
 # 送达读回【轮询】参数（decision/rog E2E 2026-06-29）：微信会话列表预览异步更新 + 刚 _open_chat
 # 切完会话那刻 UIA 读偶发空 → 单次 _read_session_preview 读空 ≠ 未送达。轮询几轮给预览更新留时间。
-_DELIVERY_READBACK_POLLS = 5            # 最多读回 5 轮
+_DELIVERY_READBACK_POLLS = 10           # 5→10（issue，2026-07-08：图片较多的对话预览刷新更慢，
+                                         # 1.5s 窗口读回假阴性；配合 record_reply_failure 重试队列，
+                                         # 恢复到收紧前的 3s 总窗口，降低假阴性概率）
 _DELIVERY_READBACK_POLL_SLEEP = 0.3     # 0.6→0.3（延迟收紧：成功通常 1-2 轮命中；失败窗口 3s→1.5s）
 
 
@@ -2588,6 +3038,103 @@ def _find_render_subwindow(main_hwnd: int) -> int:
     return found["hwnd"]
 
 
+def _ensure_onscreen_for_reply(hwnd: int) -> None:
+    """回复态屏内可见不变量（2026-07-18 结构性修复，替代此前五个分支补丁的打法）。
+
+    结构性根因：主循环每轮先跑扫描态 _ensure_tray_visible()，把托盘/最小化窗口
+    弹出并挪到屏外、常驻隐身；随后同轮的 reply_in_chat 再调 for_reply=True 的
+    ensure 时，窗口已处于"可见但在屏外"状态 → 落入"可见"分支（对回复态是空操作）
+    → 回复全程发生在屏外，用户看不见（"最小化了它还静默回复"）。PR #1383 修的
+    托盘分支在这条真实路径上根本执行不到。
+
+    不变量：OFFSCREEN_REPLY=False 时，本函数返回后窗口必须屏内可见——不管进入
+    时是最小化/幽灵(-32000)/扫描态屏外(-2600)/隐藏，统一收口在这一个函数，
+    在 reply_in_chat 里 _ensure_tray_visible 之后调用，不再依赖各分支副作用。
+    fail-open：任何异常静默返回（发送链路上游还有 _open_chat 验证兜底）。
+    """
+    import ctypes as _ct
+    import ctypes.wintypes as _wt
+    try:
+        if not hwnd:
+            return
+        _u32 = _ct.windll.user32
+        if _u32.IsIconic(hwnd) or not _u32.IsWindowVisible(hwnd):
+            # 最小化/隐藏 → 先还原（不激活、临时关动画，同 v1.0.136 处理）
+            _prev = _set_min_animate(0)
+            try:
+                _u32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+            finally:
+                if _prev is not None:
+                    _set_min_animate(_prev)
+            time.sleep(0.3)
+        _rc = _wt.RECT()
+        _u32.GetWindowRect(hwnd, _ct.byref(_rc))
+        if _rc.left <= -2000 or abs(_rc.left) > 20000 or abs(_rc.top) > 20000:
+            with _saved_normal_pos_lock:
+                _orig = _saved_visible_pos.get(hwnd)
+            _x, _y = _orig if _orig is not None else (100, 100)
+            _SWP = 0x0001 | 0x0004 | 0x0010  # NOSIZE | NOZORDER | NOACTIVATE
+            _u32.SetWindowPos(hwnd, 0, _x, _y, 0, 0, _SWP)
+            time.sleep(_VISIBLE_MOVE_SLEEP)
+    except Exception:
+        pass
+
+
+def _refresh_ghost_item(mw: Any, item: Any, sender: str, main_hwnd: int) -> Any:
+    """每次切换尝试前的幽灵态复查（2026-07-18 真机实锤，decision 见 PR）。
+
+    真实故障签名：回复中途窗口被上一轮收窗竞态收回最小化（本体停在幽灵坐标
+    -32000），item 坐标缓存旧值 → ScreenToClient 算出 client=(3xxxx,3xxxx) 幽灵
+    点击坐标（真机日志 (30153,32228)，复现实测 (32352,32168)）→ PostMessage 全部
+    点在虚空。旧代码的幽灵检查只在 _open_chat 循环开头查一次，重试中状态再变
+    就没人管了——本函数改为每次 attempt 前都调。
+
+    ① 窗口本体最小化/幽灵 → ShowWindow(4) 还原（临时关动画，同 v1.0.136 处理）；
+    ② item 坐标幽灵(|坐标|>20000) → Select() 激活滚入可视区 + 重扫拿新引用。
+    返回（可能已更新的）item。fail-open：任何异常返回原 item。
+    """
+    import ctypes as _ct
+    # 单测护栏（2026-07-18 CI 栈溢出实锤）：老测试用裸 MagicMock 当 mw/item，
+    # abs(MagicMock)>20000 恒 truthy、Mock 句柄还会被送进【真】Windows API
+    # （self-hosted CI 的 ctypes.windll 是真的）→ 假对象一律短路成"非幽灵"。
+    # 生产路径 handle/rect 全是真 int，不受影响。
+    try:
+        if isinstance(main_hwnd, int) and main_hwnd and _ct.windll.user32.IsIconic(main_hwnd):
+            _log("_open_chat: 窗口中途被最小化(幽灵态)，还原后重试")
+            _prev = _set_min_animate(0)
+            try:
+                _ct.windll.user32.ShowWindow(main_hwnd, 4)  # SW_SHOWNOACTIVATE
+            finally:
+                if _prev is not None:
+                    _set_min_animate(_prev)
+            time.sleep(0.3)
+    except Exception:
+        pass
+    try:
+        r = item.rectangle()
+        _l, _t = int(r.left), int(r.top)  # 非数值（单测 Mock）→ 异常 → 视为非幽灵
+        if abs(_l) > 20000 or abs(_t) > 20000:
+            _log(f"_open_chat: {sender!r} item 坐标离屏 ({r.left},{r.top})，Select() 激活后重扫…")
+            # Qt 虚拟列表只渲染可视区，离屏 item 不在 descendants 里。
+            # 先 Select() 强制虚拟列表把目标项滚进可视区渲染出有效坐标，再重扫。
+            try:
+                item.iface_selection_item.Select()
+                time.sleep(0.3)
+            except Exception:
+                pass
+            for _new_it in mw.descendants(control_type="ListItem"):
+                try:
+                    _first_line = (_new_it.element_info.name or "").split("\n")[0].strip()
+                    if _first_line == sender:
+                        _log(f"_open_chat: 重扫找到 {sender!r} 新 item")
+                        return _new_it
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return item
+
+
 def _open_chat(mw: Any, item: Any, sender: str, expect_content: str = "") -> bool:
     """切到 sender 的会话并验证归属（防串台核心）。三策略切换 × 标题/选中验证，全失败返回 False。
 
@@ -2597,6 +3144,8 @@ def _open_chat(mw: Any, item: Any, sender: str, expect_content: str = "") -> boo
       attempt 1：PostMessage 点击 MMUIRenderSubWindowHW 渲染子窗口
       attempt 2：PostMessage 点击主窗口
     每次切换后等 2s，再用 标题==sender / 会话项处于选中态 任一验证；命中即返回 True。
+    幽灵态复查（2026-07-18）：每次 attempt 前调 _refresh_ghost_item——窗口/item
+    状态在重试间隙可能被收窗竞态改变，只在循环开头查一次不够（24 秒三连灭实锤）。
     """
     import ctypes as _ct
     try:
@@ -2616,32 +3165,8 @@ def _open_chat(mw: Any, item: Any, sender: str, expect_content: str = "") -> boo
             pass
         return False
 
-    # tray 恢复后 UIA 坐标可能仍停在离屏占位值（~31989,32000），PostMessage 打不到真实位置。
-    # 检测到离屏则重新扫描列表找到新 item 引用，避免后续三次 PostMessage 全部打空。
-    try:
-        r = item.rectangle()
-        if abs(r.left) > 20000 or abs(r.top) > 20000:
-            _log(f"_open_chat: {sender!r} item 坐标离屏 ({r.left},{r.top})，Select() 激活后重扫…")
-            # Qt 虚拟列表只渲染可视区，离屏 item 不在 descendants 里。
-            # 先 Select() 强制虚拟列表把目标项滚进可视区渲染出有效坐标，再重扫。
-            try:
-                item.iface_selection_item.Select()
-                time.sleep(0.3)
-            except Exception:
-                pass
-            for _new_it in mw.descendants(control_type="ListItem"):
-                try:
-                    _first_line = (_new_it.element_info.name or "").split("\n")[0].strip()
-                    if _first_line == sender:
-                        item = _new_it
-                        _log(f"_open_chat: 重扫找到 {sender!r} 新 item")
-                        break
-                except Exception:
-                    continue
-    except Exception:
-        pass
-
     for attempt in range(_OPEN_CHAT_MAX_ATTEMPTS):
+        item = _refresh_ghost_item(mw, item, sender, main_hwnd)
         try:
             if attempt == 0:
                 try:
@@ -2692,7 +3217,12 @@ def reply_in_chat(mw: Any, item: Any, reply_text: str, sender: str = "") -> bool
     prev_fg = _get_foreground_window()
     wechat_hwnd = _safe_hwnd(mw)
     # 确保窗口可见，UIA 坐标才有效（_open_chat PostMessage 点击依赖有效坐标）
-    orig_state = _ensure_tray_visible(mw)
+    orig_state = _ensure_tray_visible(mw, for_reply=True)
+    # 回复态屏内可见不变量（2026-07-18）：扫描态常驻隐身会把窗口留在屏外可见态，
+    # 上面的 ensure 落入"可见"分支时对回复态是空操作——统一在这里收口保证屏内可见，
+    # 用户能亲眼看到回复发生（B 方案核心语义），不再依赖各分支副作用。
+    if not _OFFSCREEN_REPLY:
+        _ensure_onscreen_for_reply(wechat_hwnd)
     try:
         fmw = _fresh_mw()
         if sender:
@@ -2702,8 +3232,14 @@ def reply_in_chat(mw: Any, item: Any, reply_text: str, sender: str = "") -> bool
             # 群一律不回（用户拍板：只回一对一私聊）。开会话后读右上角标题，带"(人数)"=群 → 跳过。
             # 根因(2026-07-01)：回复路径此前从不判群、也不给中台传 is_group → 中台默认 is_group=false
             # → decideAutoSendRoute 落 send → 群被自动回。判群唯一可靠信号 = 标题人数（同 enrich 层）。
-            if _is_group_by_header(_read_chat_header_texts(fmw)) is not None:
-                _log(f"reply_in_chat: {sender!r} 是群聊（标题带人数）→ 跳过不回（skip_group）")
+            # fail-closed（2026-07-16 根治）：标题读空≠私聊——重试耗尽仍读不到才允许发送这条
+            # 判断本身必须反过来，读不清就不发（_header_confirms_not_group），不能像旧逻辑
+            # 那样把"读不到"和"确认是私聊"混为一谈。
+            if not _header_confirms_not_group(
+                lambda: _read_chat_header_texts(fmw),
+                title_matches_fn=lambda: _chat_title_matches(fmw, sender),
+            ):
+                _log(f"reply_in_chat: {sender!r} 判群不通过（是群，或标题读不到=fail-closed）→ 跳过不回（skip_group）")
                 return False
         else:
             # 无 sender 信息：退回旧行为（仅 Invoke），不阻塞
@@ -2756,7 +3292,7 @@ def reply_in_chat(mw: Any, item: Any, reply_text: str, sender: str = "") -> bool
     except Exception as exc:
         _log(f"reply_in_chat: 失败: {exc}")
     finally:
-        _restore_window_state(mw, orig_state)
+        _restore_window_state(mw, orig_state, for_reply=True)
         # Qt 上切会话 Select() 会短暂抢前台 ~2s → 操作完把焦点还给操作前的窗口，不抢用户键鼠焦点
         if _should_restore_foreground(prev_fg, wechat_hwnd):
             # 等切会话 / _navigate_away 的前台激活落定，再还焦点（否则被晚到的激活覆盖，焦点留在微信）
@@ -2790,6 +3326,45 @@ def reply_in_chat_with_lease(
         return reply_in_chat(mw, item, reply_text, sender=sender)
     finally:
         desktop_lease_release()
+
+
+def _should_send_startup_selfcheck(done: bool, contact: "str | None") -> bool:
+    """纯函数：是否该发启动自检消息（Step6）。收件人未配置 / 本进程已发过 → deny by default。"""
+    return bool(contact) and not done
+
+
+def _find_session_item(mw: Any, target: str) -> Any:
+    """按显示名找会话列表里的 ListItem（同 run_verify_silent 的查找逻辑）。找不到返回 None，不抛异常。"""
+    try:
+        for it in mw.descendants(control_type="ListItem"):
+            first = (it.element_info.name or "").split("\n")[0].strip()
+            if first == target:
+                return it
+    except Exception:
+        pass
+    return None
+
+
+def send_startup_selfcheck(mw: Any, middleware_url: str) -> bool:
+    """启动自检消息（Step6）：给固定测试联系人发一条消息，确认整条后台静默发送链路真通。
+
+    收件人来自 ZJ_STARTUP_SELFCHECK_CONTACT 环境变量，未配置则不发（deny by default）。
+    找不到目标会话 / 发送异常 → 软失败，返回 False，不抛出、不影响主循环。
+    """
+    contact = _STARTUP_SELFCHECK_CONTACT
+    if not contact:
+        return False
+    item = _find_session_item(mw, contact)
+    if item is None:
+        _log(f"[启动自检] 找不到固定测试联系人会话: {contact!r}，跳过（不影响主循环）")
+        return False
+    try:
+        return reply_in_chat_with_lease(
+            mw, item, _STARTUP_SELFCHECK_MESSAGE, sender=contact, middleware_url=middleware_url
+        )
+    except Exception as exc:
+        _log(f"[启动自检] 发送异常（已吞）: {exc}")
+        return False
 
 
 def _pywinauto_available() -> bool:
@@ -3118,6 +3693,91 @@ def desktop_lease_renew() -> bool:
         return False
 
 
+def desktop_lease_status() -> Optional[dict]:
+    """只读窥视本机 Broker 当前桌面租约（GET /status，不申请/不占用）。
+
+    返回 broker 的 {held, client_id, priority, expires_at} 字典；
+    Broker 不可达（老 core 无此路由 / core 未起）→ 返回 None（调用方据此降级=不暂停，
+    对齐 f26e099c：core 没起就没 CI 争用，绝不因 Broker 缺席误暂停监听）。
+    超时设 2s，绝不拖慢主循环。
+    """
+    url = _get_local_discovery_base() + "/api/agent/desktop-lease-broker/status"
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def desktop_lease_ack_yield(status: dict) -> bool:
+    """确认当前高优先级租约已在主循环安全点获得桌面静默。"""
+    lease_id = status.get("lease_id")
+    if not lease_id:
+        print(
+            "[desktop_lease] yield acknowledge skipped reason=missing_lease_id",
+            file=sys.stderr,
+        )
+        return False
+    url = _get_local_discovery_base() + \
+        "/api/agent/desktop-lease-broker/ack-yield"
+    payload = json.dumps({
+        "leaseId": lease_id,
+        "clientId": _DESKTOP_LEASE_CLIENT_ID,
+    }).encode("utf-8")
+    try:
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(
+            f"[desktop_lease] yield acknowledge error={exc}",
+            file=sys.stderr,
+        )
+        return False
+    if result.get("ok"):
+        print(
+            f"[desktop_lease] yield acknowledged lease_id={lease_id}",
+            file=sys.stderr,
+        )
+        return True
+    print(
+        f"[desktop_lease] yield acknowledge rejected "
+        f"lease_id={lease_id} reason={result.get('reason')}",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _should_yield_desktop(status: Optional[dict], my_client_id: str, my_priority: int) -> bool:
+    """纯函数（CI 可测）：给定 broker /status 响应，判断监听本轮是否应整轮让位。
+
+    桌面互斥（CI×常驻监听，rog）——CI self-hosted runner 抢 session-1 交互桌面前会 acquire
+    priority<50 的全局桌面租约。监听主循环顶部据本函数判定：
+      - status is None（Broker 不可达）→ False（降级不暂停，core 没起=无 CI 争用）
+      - 未持有 → False
+      - 自己持有（发送路径临时租约）→ False（绝不因自己持租饿死自己）
+      - 他人持有 且 优先级更高（数字 < 自己）→ True（让位）
+      - 他人持有 但 优先级同级/更低 → False（不该发生，CI 用更高优先级；防被低优先级 client 拖死）
+      - 他人持有 但 优先级字段缺失/非法 → True（保守让位，宁可暂停也别撞 CI）
+    """
+    if not status or not status.get("held"):
+        return False
+    holder = status.get("client_id")
+    if holder == my_client_id:
+        return False
+    priority = status.get("priority")
+    try:
+        return int(priority) < my_priority
+    except (TypeError, ValueError):
+        return True
+
+
 # ─── 进程守护：监听心跳上报（每分钟一次，失败不影响监听）────────────────────────
 
 
@@ -3305,6 +3965,12 @@ def run_friend_scan(
         contacts = enrich_contacts_with_details(mw, contacts)
         res = post_friend_scan(middleware_url, cs_wechat_id, contacts)
         if res.get("ok"):
+            # 建档成功：把 name→wechat_id 写入内存缓存，消息热路径可查 sender_wxid（BEHAVIOR-4）
+            for c in contacts:
+                cname = c.get("name") or ""
+                cwid = c.get("wechat_id") or ""
+                if cname and cwid:
+                    _sender_wxid_cache[cname] = cwid
             return {"ok": True, "count": len(contacts), "ingested": res.get("ingested")}
         return {"ok": False, "count": len(contacts), "error": res.get("error")}
     except Exception as exc:
@@ -3376,6 +4042,72 @@ def _build_should_open(*, roster_pred: Optional[Any],
             return False
         return True
     return _pred
+
+
+# ── 发送失败重试队列（issue，2026-07-08：切窗清角标导致冷却重试永不触发根治）──
+#
+# 根因：_open_chat（打开会话尝试回复）本身会让微信清掉原生未读角标。旧逻辑的冷却重试
+# （reply_failed_at + REPLY_FAIL_COOLDOWN）只在这条消息还出现在本轮 scan_unread 探测到
+# 的 unread 列表里才会被求值——一旦角标被清掉，消息永远不会再出现在 unread 里，冷却重试
+# 条件永远没机会被求值，消息被永久静默丢弃。
+#
+# 修法：_PENDING_RETRY 独立于 unread 角标检测，按 sender 记住"发送失败、还欠一个回复"，
+# 主循环每轮独立检查这个队列（不依赖角标重新出现），冷却到期后主动按名字重新找会话重发。
+MAX_REPLY_RETRY_ATTEMPTS = 3  # 连续失败达此值放弃（防无限重试卡死），交由关键人告警兜底
+
+
+def select_due_retries(
+    pending: Dict[str, Dict[str, Any]],
+    now: float,
+    cooldown_seconds: float,
+    max_age_seconds: float = 0,
+) -> list:
+    """纯函数：待重试队列里哪些 sender 冷却已到期，该被重新尝试。
+
+    不依赖 unread/scan_unread——这是本次修复要证明的核心：即使微信原生角标已经被
+    _open_chat 清掉、下轮 scan_unread 完全探测不到这条消息，这个队列依然记得它欠回复。
+
+    max_age_seconds（L4 过期上限）：若 > 0，超过该时长的条目（按 enqueued_at 计）不选中；
+    防止积压 30 分钟以上的旧失败消息被无限重试干扰当前对话。默认 0 = 不过期过滤（向后兼容）。
+    """
+    due = []
+    for sender, info in pending.items():
+        if max_age_seconds > 0:
+            enqueued_at = info.get("enqueued_at", info.get("failed_at", 0))
+            if now - enqueued_at >= max_age_seconds:
+                continue  # 超过最大年龄，跳过（不重试积压旧消息）
+        if now - info.get("failed_at", 0) >= cooldown_seconds:
+            due.append(sender)
+    return due
+
+
+def record_reply_failure(
+    pending: Dict[str, Dict[str, Any]], *, sender: str, content: str, reply: str, now: float,
+) -> None:
+    """发送失败时调用：记进待重试队列（或续期已有条目）。达到最大重试次数则放弃。
+
+    L4 增强：首次记录时写入 enqueued_at（入队时刻），后续续期不覆盖，
+    供 select_due_retries(max_age_seconds=1800) 过期清除。
+    """
+    existing = pending.get(sender)
+    attempts = (existing["attempts"] + 1) if existing else 1
+    if attempts >= MAX_REPLY_RETRY_ATTEMPTS:
+        pending.pop(sender, None)
+        return
+    # L4：首次入队记录 enqueued_at；续期保留原值（基于首次失败时刻计算最大年龄）
+    enqueued_at = existing.get("enqueued_at", now) if existing else now
+    pending[sender] = {
+        "content": content,
+        "reply": reply,
+        "failed_at": now,
+        "attempts": attempts,
+        "enqueued_at": enqueued_at,
+    }
+
+
+def clear_pending_retry(pending: Dict[str, Dict[str, Any]], *, sender: str) -> None:
+    """发送最终成功（或客户又发了新消息走了正常路径）时调用：清掉待重试记录。"""
+    pending.pop(sender, None)
 
 
 def classify_unread(
@@ -3704,12 +4436,145 @@ class _SkipCounter:
 # Phase 0 观测：模块版本由 line04 spawn 时经 env ZENITHJOY_MODULE_VERSION 注入（缺=unknown，绝不抛）。
 _MODULE_VERSION = os.environ.get("ZENITHJOY_MODULE_VERSION", "unknown")
 
+# 窗口自愈冷却（issue 99741ff9）：可见非最大化 → SW_MAXIMIZE，300s 冷却防与操作者拉锯
+_WINDOW_MAXIMIZE_COOLDOWN = 300
+
+# 窗口自愈排版停留时长（2026-07-16 xian-rog 真机验证）：SW_MAXIMIZE 后需要停留这么久
+# 让微信真正完成单栏→多栏排版重建，才能 SW_MINIMIZE 收回而不退回坏态（真机验证过
+# 1.5s 内 sessions 已从 5 恢复到 32 且收回后保持住，不可再缩短，未在更短值上验证过）。
+_WINDOW_HEAL_SETTLE_SLEEP = 1.5
+
+# 欢迎屏自愈节流（issue e78d98bc）：最多 3 次、每次间隔 120s；超限转人工告警绝不无限点击
+_WELCOME_CLICK_MAX_ATTEMPTS = 3
+_WELCOME_CLICK_COOLDOWN = 120.0
+
+
+def should_attempt_welcome_click(
+    attempts: int, last_attempt_at: float, now: float,
+    max_attempts: int = _WELCOME_CLICK_MAX_ATTEMPTS,
+    cooldown: float = _WELCOME_CLICK_COOLDOWN,
+) -> bool:
+    """纯函数(CI可测)：本轮是否允许尝试欢迎屏自动点击（重试上限 + 冷却节流）。"""
+    if attempts >= max_attempts:
+        return False
+    return (now - last_attempt_at) >= cooldown
+
+
+def window_needs_maximize(is_zoomed: bool, is_iconic: bool) -> bool:
+    """纯函数(CI可测)：主窗口是否需要最大化自愈（issue 99741ff9，2026-07-08 真机坐实）。
+
+    窗口宽 <~700px 时微信进单栏布局，会话列表整个不在 UIA 树（scan 读到聊天气泡），
+    新消息永远检测不到且心跳"一切正常"极隐蔽；微信重启后默认非最大化必掉坑。
+    只救【可见+非最大化】；iconic（托盘/最小化）是合法运行态（"微信最小化也能跑"），
+    强行弹最大化窗口会打扰客户机操作者，绝不动。
+    """
+    return (not is_iconic) and (not is_zoomed)
+
+
+# ─── L1：判群前窗口形态不变量 ──────────────────────────────────────────────────────────────
+# 双栏布局阈值：宽度 < 600px 时微信进单栏，标题 pane 可能不渲染，强读必 title_unreadable。
+_DUAL_PANE_WIDTH_THRESHOLD = 600
+
+
+def assert_window_shape_for_header(hwnd: int, ctypes_mod=None) -> bool:
+    """纯函数(CI可测)：判群前窗口形态不变量。
+
+    回答"当前窗口是否处于可靠读取标题区的形态"：
+      - iconic=True（最小化/托盘）→ False（标题 pane 不渲染，强读必 title_unreadable）
+      - zoomed=True + iconic=False → True（最大化，双栏布局，标题 pane 就绪）
+      - zoomed=False + iconic=False + 宽度 >= 阈值 → True（窗口够宽，双栏就绪）
+      - zoomed=False + iconic=False + 宽度 < 阈值 → False（单栏布局，标题不渲染）
+
+    ctypes_mod：可注入 mock（含 windll.user32.IsZoomed/IsIconic/GetWindowRect），
+    便于 macOS/Linux CI 测试；生产代码传 None 时自动 import ctypes。
+    """
+    if ctypes_mod is None:
+        try:
+            import ctypes as _ctypes
+            ctypes_mod = _ctypes
+        except ImportError:
+            return True  # 非 Windows 环境：跳过形态检查，不阻断流程
+
+    user32 = ctypes_mod.windll.user32
+
+    if user32.IsIconic(hwnd):
+        return False  # 最小化/托盘：标题 pane 不可读
+
+    if user32.IsZoomed(hwnd):
+        return True  # 已最大化：双栏布局，标题就绪
+
+    # 非最大化：检查窗口宽度是否达到双栏阈值
+    try:
+        import ctypes as _ctypes
+
+        class _RECT(_ctypes.Structure):
+            _fields_ = [("left", _ctypes.c_long), ("top", _ctypes.c_long),
+                        ("right", _ctypes.c_long), ("bottom", _ctypes.c_long)]
+
+        rect = _RECT()
+        user32.GetWindowRect(hwnd, _ctypes.byref(rect))
+        width = rect.right - rect.left
+    except Exception:
+        # GetWindowRect 失败：保守返回 False，触发修形
+        return False
+
+    return width >= _DUAL_PANE_WIDTH_THRESHOLD
+
+
+# ─── L2：半死区梯度自愈 ──────────────────────────────────────────────────────────────────────
+# 跨 sender 连续 title_unreadable 计数器（模块级，跨轮次累计）
+_title_unreadable_counter: Dict[str, int] = {}
+
+# zj-deadzone-dump 诊断文件路径（%PUBLIC% = C:\Users\Public，失败不阻断发送）
+_DEADZONE_DUMP_PATH = os.path.join(
+    os.environ.get("PUBLIC", "C:\\Users\\Public"), "zj-deadzone-dump.json"
+)
+
+
+def should_heal_half_deadzone(
+    title_fail_counts_by_sender: Dict[str, int],
+    threshold: int = 3,
+    min_senders: int = 2,
+) -> bool:
+    """纯函数(CI可测)：是否应触发半死区梯度自愈。
+
+    当跨 >= min_senders 个不同 sender 均连续 title_unreadable 达 threshold 次时，
+    认为是系统级半死区（非单个联系人的冷门问题），触发修形复测。
+
+    防冷门联系人误触发：单 sender 再多次失败也不触发，必须跨多个 sender 同时达阈值。
+    """
+    qualifying = sum(
+        1 for count in title_fail_counts_by_sender.values()
+        if count >= threshold
+    )
+    return qualifying >= min_senders
+
+
+def _dump_deadzone_diag(reason: str, extra: Optional[Dict] = None) -> None:
+    """将半死区诊断信息写盘（%PUBLIC%\zj-deadzone-dump.json）。
+
+    失败不抛、不阻断发送——诊断不能影响主流程。
+    """
+    try:
+        data = {
+            "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "reason": reason,
+            "title_unreadable_counter": dict(_title_unreadable_counter),
+        }
+        if extra:
+            data.update(extra)
+        with open(_DEADZONE_DUMP_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass  # 诊断写盘失败不阻断发送
+
 
 def build_diag(*, main_window_found, login_present, logged_in, screen_locked,
                sessions_seen, unread_senders, replied_count, last_error,
-               skip_snapshot) -> dict:
+               skip_snapshot, window_state=None, welcome_click_fails=0) -> dict:
     """组装心跳诊断 dict（纯函数，便于单测）。module_version + skip_reasons 是 Phase 0 新增，
-    让中台看板显示版本 + 每条未读为何没回，无需 SSH 进客户机。"""
+    让中台看板显示版本 + 每条未读为何没回，无需 SSH 进客户机。
+    window_state / welcome_click_fails（2026-07-08）：窗口最大化自愈 + 欢迎屏点击自愈观测。"""
     return {
         "main_window_found": main_window_found,
         "login_present": login_present,
@@ -3722,6 +4587,8 @@ def build_diag(*, main_window_found, login_present, logged_in, screen_locked,
         "last_error": last_error,
         "module_version": _MODULE_VERSION,
         "skip_reasons": skip_snapshot,
+        "window_state": window_state or {},
+        "welcome_click_fails": welcome_click_fails,
     }
 
 
@@ -3733,6 +4600,68 @@ def _log(msg: str) -> None:
             f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
     except Exception:
         pass
+
+
+def _redact(text: str, max_len: int = 6) -> str:
+    """脱敏函数：保留前 max_len 个字符，其余替换为 '***'，防止明文消息内容写入日志。"""
+    if not isinstance(text, str) or len(text) <= max_len:
+        return text
+    return text[:max_len] + "***"
+
+
+def _write_event(
+    event_type: str,
+    contact: str,
+    reasoning: "str | None" = None,
+    stage: "str | None" = None,
+) -> None:
+    """向 _STATE_DIR/events.jsonl 追加一行事件记录（软失败：任何异常仅 log，不上抛）。
+
+    FR-2 规格：
+    - reasoning 先走 PII 过滤，再截断到 ≤30 字
+    - event_id 格式：{epoch_ms}-{6位hex}-{seq}
+    - 写入失败不抛异常（软失败）
+    """
+    try:
+        try:
+            from overlay.pii_filter import filter_pii  # noqa: PLC0415
+        except ImportError:
+            try:
+                from pii_filter import filter_pii  # type: ignore[no-redef]  # noqa: PLC0415
+            except ImportError:
+                def filter_pii(x: str) -> str:  # type: ignore[misc]  # noqa: E731
+                    return x
+
+        import uuid as _uuid  # noqa: PLC0415
+
+        safe_reasoning: "str | None" = None
+        if reasoning:
+            filtered = filter_pii(reasoning)
+            if len(filtered) > 30:
+                filtered = filtered[:30]
+            safe_reasoning = filtered or None
+
+        epoch_ms = int(time.time() * 1000)
+        event_id = f"{epoch_ms}-{_uuid.uuid4().hex[:6]}-1"
+
+        event = {
+            "v": 1,
+            "event_id": event_id,
+            "date": time.strftime("%Y-%m-%d"),
+            "type": event_type,
+            "contact": contact,
+            "stage": stage,
+            "reasoning": safe_reasoning,
+            "ts": time.time(),
+        }
+        # 运行时读取 _STATE_DIR（允许测试通过 ZJ_STATE_DIR 环境变量覆盖）
+        _state = (os.environ.get("ZJ_STATE_DIR") or _STATE_DIR)
+        events_path = os.path.join(_state, "events.jsonl")
+        import json as _json  # noqa: PLC0415
+        with open(events_path, "a", encoding="utf-8") as _f:
+            _f.write(_json.dumps(event, ensure_ascii=False) + "\n")
+    except Exception as _e:
+        _log(f"[events_writer] 写入失败（软失败）: {_e}")
 
 
 def _activate_uia() -> None:
@@ -3799,6 +4728,18 @@ def _ensure_uia_flag() -> bool:
 # 在 screenreader 激活态下重建完整树（实测 descendants 1→71、ListItem 0→6、默忆[5条] 读出）。
 _COLLAPSED_TREE_MAX_DESCENDANTS = 2      # 整树 descendants ≤ 此值 = 塌缩(仅 render pane);树建好即便0会话也有几十控件
 _COLLAPSED_SUSTAIN_SECONDS = 90         # 树持续塌缩 ≥ 此时长才重启(避开启动过渡/瞬时态)
+# ✕关闭快速自愈（2026-07-18 真机实测）：用户 ✕ 关闭到托盘 = 主窗口隐藏态 + 微信自身
+# 撕掉 UI 内容树（确定性，SHOWNA/maximize/jiggle 均救不回，多轮真机证实）。走通用
+# 90s 宽限毫无意义（树不可能自己恢复），600s 冷却还会饿死（18:24 重启后 18:34 ✕关闭
+# 被卡 2 分多钟才恢复，期间客户消息无人回）——隐藏态+塌缩给独立短防抖+短冷却。
+_HIDDEN_COLLAPSED_SUSTAIN_SECONDS = 15  # ✕关闭撕树是确定性的，只留短防抖（防瞬时态误杀）
+_HIDDEN_HEAL_COOLDOWN_SECONDS = 120     # 独立短冷却（不与树塌 600s 共享，防饿死）
+# ⭐ 可读时效守卫（2026-07-18 二次修正，替掉会误判的"托盘唤回时间戳"信号）：
+# 判"微信是不是真坏了"的唯一真相 = scan 最近还能不能读到会话。scan 每 1-3s 把窗口
+# 挪屏外读一次、读到健康树就刷新 last_readable_scan_at。心跳每 60s 裸读会撞上 agent
+# 自己挪屏外的隐身瞬间 → 误报塌缩(假塌)；只有 scan 连续超过此时长真读不到，才是真坏
+# (✕关闭撕树 / 标志丢)。此守卫同时把关塌缩检测 + 快速自愈，根治"能发消息却报塌→误重启"。
+_HEAL_READABLE_GRACE_SECONDS = 15
 _WECHAT_RESTART_COOLDOWN_SECONDS = 600  # 两次重启间隔 ≥ 10min(重启重而慢,防抖)
 _WECHAT_RESTART_MAX = 5                 # 单 listener 进程生命周期内最多重启 5 次(防无限重启 loop)
 
@@ -3833,6 +4774,40 @@ def _is_uia_tree_collapsed(descendants_count: int) -> bool:
     所以不能只靠 ListItem==0 判定(会误伤刚开机/真无会话的正常态)。
     """
     return descendants_count <= _COLLAPSED_TREE_MAX_DESCENDANTS
+
+
+def _should_fast_heal_hidden_collapsed(
+    now: float, collapsed_since: Optional[float], last_readable_scan_at: float,
+    last_restart_at: float, restarts_done: int, max_restarts: int,
+) -> bool:
+    """纯函数(CI可测)：树真塌（scan 连续读不到会话）且短暂持续 → 现在快速自愈。
+
+    2026-07-18 二次修正（真机日志实锤：22:02 刚成功 DELIVERED、心跳随即报塌、快速自愈
+    误召唤一个其实好好的微信）：首版用"最近托盘唤回时间戳"当 ✕关闭信号——但托盘唤回
+    每轮扫描都在发生，等于恒命中，把 agent 自己挪屏外造成的【假塌】也当真塌处理。
+
+    真相信号改为【可读时效守卫】：scan 每 1-3s 把窗口挪屏外读一次，读到健康树就刷新
+    last_readable_scan_at。
+    - last_readable 在 _HEAL_READABLE_GRACE_SECONDS 内（微信刚才还能读会话）→ 假塌
+      （心跳裸读撞上隐身瞬间），绝不自愈。
+    - 超出该时长（scan 连续多轮真读不到）→ 真坏（✕关闭撕树 / 标志丢）→ 自愈。
+    这一条守卫同时覆盖 ✕关闭 与自塌，不再靠会误命中的代理信号。
+
+    与通用 _should_restart_for_collapsed_tree 的差异：短防抖 15s（真坏是确定性的，不用
+    等 90s）+ 独立 120s 短冷却（不被树塌 600s 饿死）。全局重启上限照旧（防无限 loop）。
+    """
+    if collapsed_since is None:
+        return False
+    # 可读守卫：微信最近还能读会话 → 假塌，绝不自愈（根治"能发消息却报塌→误重启"）
+    if now - last_readable_scan_at < _HEAL_READABLE_GRACE_SECONDS:
+        return False
+    if now - collapsed_since < _HIDDEN_COLLAPSED_SUSTAIN_SECONDS:
+        return False
+    if restarts_done >= max_restarts:
+        return False
+    if now - last_restart_at < _HIDDEN_HEAL_COOLDOWN_SECONDS:
+        return False
+    return True
 
 
 def _should_restart_for_collapsed_tree(
@@ -3898,11 +4873,291 @@ def track_window_lost_since(
     return lost_since if lost_since is not None else now
 
 
+def _rect_center(rect: Any) -> tuple:
+    """UIA rectangle → (cx, cy) 屏幕坐标中心。纯函数(CI可测)。"""
+    return ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+
+
+def _is_tray_overflow_host(class_name: str) -> bool:
+    """是否 Win11 通知区"隐藏图标"溢出浮层宿主窗口类名。纯函数(CI可测)。
+
+    真机实测(rog Win11 Build 26100，2026-07-18)：点通知区 ^ chevron 展开后，
+    微信托盘图标落在 class=TopLevelWindowForOverflowXamlIsland 的浮层里；早期版本
+    /其它形态一并宽松匹配，找不到 → 上层退回重启兜底。
+    """
+    c = class_name or ""
+    return (c == "TopLevelWindowForOverflowXamlIsland"
+            or "Overflow" in c or "SystemTray" in c)
+
+
+_HOTKEY_SUMMON_MAX_ATTEMPTS = 3  # 处理奇偶次数(toggle)：最多重发这么多次仍未恢复才降级
+_HOTKEY_SUMMON_POLL_INTERVAL = 0.4
+_HOTKEY_SUMMON_POLL_ROUNDS = 8  # 每次发送后轮询等 UIA 树重建的最长时间 ≈ POLL_ROUNDS * POLL_INTERVAL
+
+
+def _should_continue_hotkey_retry(attempt: int, max_attempts: int, tree_ready: bool) -> bool:
+    """纯函数(CI可测)：热键召唤重试循环是否该再发一次 Ctrl+Alt+W。
+
+    verify 驱动守卫（关键安全性）：Ctrl+Alt+W 是显示/隐藏 toggle，树已恢复(tree_ready=True)
+    时绝不再发——否则会把刚救活的窗口重新藏回去。只有仍未恢复且重试预算未耗尽才继续。
+    """
+    if tree_ready:
+        return False
+    return attempt < max_attempts
+
+
+# ─── SendInput 键盘注入结构（全局热键触发）──────────────────────────────────
+# x64 铁坑（2026-07-19 真机根因，曾误判"热键路线不通"）：INPUT 的 union 必须含最大成员
+# MOUSEINPUT，否则 sizeof(INPUT)=32≠40 → SendInput 每次返回 0 + GetLastError=87
+# (ERROR_INVALID_PARAMETER)，一个键都注入不进系统输入流。
+# ⚠️ 字段必须用定宽类型（c_uint32/c_uint16/c_int32），不能用 c_ulong——Windows(LLP64) 的
+# DWORD 恒 4 字节，但 mac/linux(LP64) 的 c_ulong 是 8 字节，用 c_ulong 会让 CI/单测机上
+# sizeof 算错。dwExtraInfo(ULONG_PTR) 用 c_void_p（指针宽度，x64=8）。这样任何 64 位平台
+# 都算出 40，且跟 Windows x64 真实布局字节一致（只有 SendInput 调用本身是 Windows-only）。
+import ctypes as _ctypes  # noqa: E402
+
+_KB_PTR = _ctypes.c_void_p
+
+
+class _MOUSEINPUT(_ctypes.Structure):
+    _fields_ = [("dx", _ctypes.c_int32), ("dy", _ctypes.c_int32),
+                ("mouseData", _ctypes.c_uint32), ("dwFlags", _ctypes.c_uint32),
+                ("time", _ctypes.c_uint32), ("dwExtraInfo", _KB_PTR)]
+
+
+class _KEYBDINPUT(_ctypes.Structure):
+    _fields_ = [("wVk", _ctypes.c_uint16), ("wScan", _ctypes.c_uint16),
+                ("dwFlags", _ctypes.c_uint32), ("time", _ctypes.c_uint32),
+                ("dwExtraInfo", _KB_PTR)]
+
+
+class _HARDWAREINPUT(_ctypes.Structure):
+    _fields_ = [("uMsg", _ctypes.c_uint32), ("wParamL", _ctypes.c_uint16),
+                ("wParamH", _ctypes.c_uint16)]
+
+
+class _INPUT_UNION(_ctypes.Union):
+    _fields_ = [("mi", _MOUSEINPUT), ("ki", _KEYBDINPUT), ("hi", _HARDWAREINPUT)]
+
+
+class INPUT(_ctypes.Structure):
+    _fields_ = [("type", _ctypes.c_uint32), ("u", _INPUT_UNION)]
+
+
+_INPUT_KEYBOARD = 1
+_KEYEVENTF_KEYUP = 0x0002
+
+
+def _make_kb_input(vk: int, up: bool = False) -> "INPUT":
+    """构造一条键盘 INPUT（纯构造，无副作用，CI 可测 sizeof / vk / up 标志）。"""
+    inp = INPUT()
+    inp.type = _INPUT_KEYBOARD
+    inp.u.ki = _KEYBDINPUT(vk, 0, (_KEYEVENTF_KEYUP if up else 0), 0, None)
+    return inp
+
+
+def _send_hotkey_ctrl_alt_w() -> None:
+    """发送全局热键 Ctrl+Alt+W（微信设置里「显示/隐藏窗口」快捷键，范围需设「所有窗口」）。
+
+    用 SendInput 模拟真实物理按键，不用 PostMessage 发到微信窗口——全局热键走系统级
+    RegisterHotKey/WM_HOTKEY 分发，只有真实按键才能触发，PostMessage 打不中（与
+    _summon_wechat_from_tray 里托盘图标必须真实鼠标点击同理）。
+
+    2026-07-19 真机改用 SendInput（替换已废弃的 keybd_event）：结构体尺寸走上面修正过的
+    INPUT（sizeof=40），真机验证 SendInput 与 keybd_event 都能把微信从后台拉到前台。
+    """
+    _u32 = _ctypes.windll.user32
+    _VK_CONTROL, _VK_MENU, _VK_W = 0x11, 0x12, 0x57
+    _sz = _ctypes.sizeof(INPUT)
+    for _inp in (_make_kb_input(_VK_CONTROL), _make_kb_input(_VK_MENU), _make_kb_input(_VK_W)):
+        _u32.SendInput(1, _ctypes.byref(_inp), _sz)
+    time.sleep(0.05)
+    for _inp in (_make_kb_input(_VK_W, True), _make_kb_input(_VK_MENU, True),
+                 _make_kb_input(_VK_CONTROL, True)):
+        _u32.SendInput(1, _ctypes.byref(_inp), _sz)
+
+
+def _summon_wechat_via_hotkey() -> bool:
+    """发微信全局热键 Ctrl+Alt+W 召唤窗口，触发微信自身"显示/隐藏"→ 重建内容树(不重启)。
+
+    handoff 0719 发现1（真机 rog 验证）：原召唤主路 _summon_wechat_from_tray() 要去系统
+    托盘溢出区(XamlIsland)真实鼠标双击微信图标，图标位置/DPI/Win11 UWP 化跨机器不稳定，
+    换台机器必翻车。微信自带全局热键不依赖任何坐标/图标识别——用户在微信设置里把
+    「显示/隐藏窗口」设为 Ctrl+Alt+W、范围「所有窗口」后，发这个热键即可唤回。真机验证：
+    关进托盘→发 Ctrl+Alt+W→窗口弹回前台+UIA 树重建(descendants 100)。
+
+    Ctrl+Alt+W 是 toggle，因此每次发送前都用 _should_continue_hotkey_retry 做 verify
+    驱动判断（树已恢复就不再发，防止把刚救活的窗口重新藏起来），最多重试
+    _HOTKEY_SUMMON_MAX_ATTEMPTS 次处理奇偶次数，仍未恢复则返回 False 交给上层降级
+    （托盘双击 _summon_wechat_from_tray() / 重启）。
+
+    非 Windows / 无 windll / find_weixin 缺失 → False。全程 fail-open，不抛。
+    """
+    if platform.system() != "Windows":
+        return False
+    import ctypes as _ct
+    try:
+        from find_weixin import get_main_window
+    except Exception:
+        return False
+
+    def _tree_ready() -> bool:
+        try:
+            mw = get_main_window()
+            if mw is None:
+                return False
+            return not _is_uia_tree_collapsed(len(mw.descendants()))
+        except Exception:
+            return False
+
+    attempt = 0
+    while _should_continue_hotkey_retry(attempt, _HOTKEY_SUMMON_MAX_ATTEMPTS, _tree_ready()):
+        try:
+            _send_hotkey_ctrl_alt_w()
+        except Exception as exc:
+            _log(f"热键召唤发送异常: {exc}")
+            return False
+        for _p in range(_HOTKEY_SUMMON_POLL_ROUNDS):
+            time.sleep(_HOTKEY_SUMMON_POLL_INTERVAL)
+            if _tree_ready():
+                break
+        attempt += 1
+
+    if _tree_ready():
+        _log(f"热键召唤成功(attempt={attempt}): Ctrl+Alt+W 唤回窗口+UIA树重建，无需重启")
+        return True
+    _log(f"热键召唤耗尽{_HOTKEY_SUMMON_MAX_ATTEMPTS}次仍未恢复，退回托盘双击召唤")
+    return False
+
+
+def _summon_wechat_from_tray() -> bool:
+    """真实双击通知区微信托盘图标，触发微信自身"从托盘恢复"→ 重建内容树(不重启)。
+
+    真机 9+3 轮实验实锤(2026-07-18，decision 待补)：用户 ✕ 关闭微信到托盘 = 主窗口
+    SW_HIDE + 微信自身撕掉 UI 内容树(会话列表读不到)。SW_SHOWNA/最大化/滚轮/任务栏
+    按钮点击/UIA Invoke 均救不回内容——唯有【真实鼠标双击通知区那个微信托盘图标】
+    触发微信自己的恢复逻辑才重建内容(真机双击后 content 0→12 会话，~5s)。
+
+    步骤(每次尝试都重新展开溢出，防浮层自动收起)：
+      ① 找通知区"显示隐藏的图标"chevron，真实点击展开溢出浮层；
+      ② 浮层里找微信图标(轮询等浮层稳定)；
+      ③ 真实鼠标双击图标中心(SetCursorPos+mouse_event，非 UIA Invoke——Invoke 触发
+         不了托盘图标的鼠标消息转发，实测无效)；
+      ④ 轮询 get_main_window().descendants(ListItem) 确认内容重建(>0)。
+    成功返回 True(内容已重建，无需重启)；重试耗尽仍失败返回 False(上层退回重启兜底)。
+    非 Windows / 无 windll / pywinauto 缺失 → False。全程 fail-open，不抛。
+
+    副作用：真实移动鼠标光标(测完还原到原位)。仅在 ✕关闭恢复路径调用(罕见)，不在
+    常规扫描路径，不影响静默后台运行。
+    """
+    if platform.system() != "Windows":
+        return False
+    import ctypes as _ct
+    try:
+        import ctypes.wintypes as _wt
+        from pywinauto import Desktop
+        from find_weixin import get_main_window
+    except Exception:
+        return False
+
+    _u32 = _ct.windll.user32
+
+    def _real_click(x: int, y: int, double: bool = False) -> None:
+        _u32.SetCursorPos(int(x), int(y))
+        time.sleep(0.15)
+        for _i in range(2 if double else 1):
+            _u32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
+            _u32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+            if double:
+                time.sleep(0.08)
+
+    def _find_chevron_center():
+        for w in Desktop(backend="uia").windows(visible_only=False):
+            try:
+                if (w.element_info.class_name or "") == "Shell_TrayWnd":
+                    for b in w.descendants(control_type="Button"):
+                        if "显示隐藏的图标" in (b.element_info.name or ""):
+                            return _rect_center(b.rectangle())
+            except Exception:
+                continue
+        return None
+
+    def _find_wx_icon_center():
+        for w in Desktop(backend="uia").windows(visible_only=False):
+            try:
+                if _is_tray_overflow_host(w.element_info.class_name):
+                    for b in w.descendants(control_type="Button"):
+                        if "微信" in (b.element_info.name or ""):
+                            return _rect_center(b.rectangle())
+            except Exception:
+                continue
+        return None
+
+    def _content_ready() -> bool:
+        try:
+            mw = get_main_window()
+            if mw is None:
+                return False
+            return len(mw.descendants(control_type="ListItem")) > 0
+        except Exception:
+            return False
+
+    # 记录光标原位，测完还原（不永久抢用户鼠标）
+    _p0 = _wt.POINT()
+    try:
+        _u32.GetCursorPos(_ct.byref(_p0))
+    except Exception:
+        _p0 = None
+
+    ok = False
+    try:
+        for _attempt in range(3):
+            _cc = _find_chevron_center()
+            if _cc is None:
+                continue
+            _real_click(_cc[0], _cc[1])
+            # 轮询等溢出浮层里微信图标稳定出现（round0 失败根因=浮层未稳就找）
+            _ic = None
+            for _p in range(6):
+                time.sleep(0.35)
+                _ic = _find_wx_icon_center()
+                if _ic is not None:
+                    break
+            if _ic is None:
+                continue
+            _real_click(_ic[0], _ic[1], double=True)
+            # 轮询内容重建（微信恢复重建树需 1-3s）
+            for _p in range(8):
+                time.sleep(0.4)
+                if _content_ready():
+                    ok = True
+                    break
+            if ok:
+                _log(f"✕关闭托盘召唤成功：双击托盘图标重建内容树(attempt={_attempt})，无需重启")
+                break
+    except Exception as exc:
+        _log(f"托盘召唤异常: {exc}")
+        ok = False
+    finally:
+        if _p0 is not None:
+            try:
+                _u32.SetCursorPos(_p0.x, _p0.y)
+            except Exception:
+                pass
+    return ok
+
+
 def _restart_wechat_for_uia() -> bool:
     """微信进程在跑但 mmui 无障碍树塌缩(UIA 读不到会话)时，重启微信以重建 a11y 树。
 
     步骤：① _activate_uia() 确保 screenreader 标志已置位(这样微信重启时就能读到 → mmui 构建完整树)
-         ② taskkill /F Weixin.exe(微信吞 WM_CLOSE，优雅退无效，只能强杀；实测 /F + 等待 + 重启不崩)
+         ② taskkill /F Weixin.exe + WeChatAppEx.exe（微信吞 WM_CLOSE，优雅退无效，只能强杀；
+            实测 /F + 等待 + 重启不崩）—— Weixin.exe 只是启动器，正常几秒就自然退出（见
+            is_weixin_running() 注释）；真正常驻、扛着 UIA 状态的是 WeChatAppEx.exe。只杀
+            Weixin.exe（issue 05630ae5，2026-07-07 客户实测）等于每次自愈都杀一个早已退出
+            的空壳、再叠加启动一个新 Weixin.exe，真正卡死的 WeChatAppEx.exe 从未被杀过，
+            UIA 死区从未真正修复——客户机实测残留 5 个 Weixin.exe，与 _WECHAT_RESTART_MAX=5
+            精确对应，自愈配额耗尽而问题从未解决。
          ③ launch_weixin() 重启。返回是否成功发起重启。非 Windows 直接 False。
     """
     if platform.system() != "Windows":
@@ -3912,6 +5167,10 @@ def _restart_wechat_for_uia() -> bool:
         import subprocess
         subprocess.run(
             ["taskkill", "/F", "/IM", "Weixin.exe", "/T"],
+            capture_output=True, timeout=20,
+        )
+        subprocess.run(
+            ["taskkill", "/F", "/IM", "WeChatAppEx.exe", "/T"],
             capture_output=True, timeout=20,
         )
         time.sleep(6)  # 等进程真正退出 + 文件锁释放(防紧接重启崩 crashpad)
@@ -3969,8 +5228,14 @@ def run_real_listen(args: argparse.Namespace) -> int:
     _SENT_TEXTS[:] = _load_sent_texts()
     _REPLY_ANCHOR.update(_load_reply_anchor())
     _log(f"已加载 sent_texts: {len(_SENT_TEXTS)} 条 / reply_anchor: {len(_REPLY_ANCHOR)} 会话")
+    # 2026-07-16 根治：_KNOWN_GROUPS 纯内存重启清零 → 升级/重启后第一个群前科丢失被误回。
+    _KNOWN_GROUPS.update(_load_known_groups())
+    _log(f"已加载 known_groups: {len(_KNOWN_GROUPS)} 个")
     reply_failed_at: dict[tuple[str, str], float] = {}
     REPLY_FAIL_COOLDOWN = _REPLY_FAIL_COOLDOWN
+    # issue（2026-07-08）：独立于 unread 角标检测的待重试队列——见 record_reply_failure/
+    # select_due_retries/clear_pending_retry 文档（切窗清角标导致冷却重试永不触发根治）。
+    pending_retry: dict[str, dict] = {}
     sender_reply_cooldown: dict[str, float] = {}
     _skip_logged: set[tuple[str, str]] = set()  # 只对每个 key 打一次 skip log，避免刷屏
     _skip_counter = _SkipCounter()  # Phase 0 观测：累计每条 skip reason → 心跳 diag（中台可见）
@@ -3998,6 +5263,9 @@ def run_real_listen(args: argparse.Namespace) -> int:
     # UIA 树塌缩自愈（decision 4ab9b6f7）：微信在跑+主窗口找到但 a11y 树未构建(descendants≤2)→
     # 会话永远扫不到。持续 _COLLAPSED_SUSTAIN_SECONDS 后重启微信重建树（冷却+上限保护）。
     collapsed_tree_since: Optional[float] = None
+    # scan 主循环快速自愈计时（2026-07-18）：用每轮 scan 的可见态读判塌，塌缩后 ~15s 就自愈，
+    # 不用等 60s 心跳块（用户反馈"很慢"根治）。与 collapsed_tree_since(心跳块，慢备份)分开。
+    scan_collapse_since: Optional[float] = None
     last_wechat_restart = 0.0
     wechat_restart_count = 0
     # UIA 死区自愈（issue e6203ac4）：「进程在+mw=None」状态的起始时刻；mw 找到/进程不在即清零。
@@ -4006,6 +5274,14 @@ def run_real_listen(args: argparse.Namespace) -> int:
     # scan_unread 最近一次读到【健康可见态树】的时刻：塌缩自愈据此绝不重启正在能读会话的微信
     # (心跳裸读隐藏态恒报塌缩假象，rog 0629 铁证；decision 6fc13ca3)。
     last_readable_scan_at = 0.0
+    # 窗口最大化自愈（issue 99741ff9）：可见非最大化=单栏布局漏检测 → SW_MAXIMIZE（300s 冷却）
+    last_window_maximize = 0.0
+    maximize_heals = 0
+    window_state: Dict[str, Any] = {}
+    # 欢迎屏点击自愈（issue e78d98bc）：3 次上限 + 120s 冷却，超限转人工告警
+    welcome_click_attempts = 0
+    last_welcome_click_at = 0.0
+    welcome_click_fails = 0
     # replied 过期清理：每 REPLIED_TTL 扫一次，确保过期条目在 TTL 后立即清除
     last_replied_purge = time.time()
     # 每客服配置：按 machine_id 周期性拉「自己那份」→ 缓存（断网用缓存继续判定，强制 dryrun）。
@@ -4018,6 +5294,9 @@ def run_real_listen(args: argparse.Namespace) -> int:
     last_friend_scan = 0.0
     friend_scan_done_once = False
     FRIEND_SCAN_INTERVAL = 24 * 3600  # 每日一次
+    # 启动自检消息（Step6，decision 05871b00）：每次进程启动、微信主窗口首次就绪后发一次，
+    # 不是每天定时；本进程生命周期内只发一次（对齐 friend_scan_done_once 同款 do-once 模式）。
+    startup_selfcheck_done_once = False
     # 「立即扫好友」强制标志（运营在 Dashboard 点按钮 → 中台置 force_scan_requested_at）。
     # 主循环每轮 poll 太频（~3s），按 FORCE_SCAN_POLL_INTERVAL 节流拉 pending，
     # force=true 时本轮无视 24h 间隔立刻扫一遍；ingest 成功后由后端清标志。
@@ -4026,6 +5305,23 @@ def run_real_listen(args: argparse.Namespace) -> int:
     try:
         while time.time() < deadline:
             now = time.time()
+
+            # ⭐ 桌面互斥（CI×常驻监听，rog；2026-07-18 实证=持续真塌根因）：CI self-hosted runner
+            # 抢 session-1 交互桌面前 acquire priority<50 全局桌面租约。本轮若查到他人持更高优先级
+            # 租约 → 整轮让位（不碰心跳/扫描/发送/UIA 标志），CI 释放后下一轮自动恢复；期间不扫描=
+            # last_readable_scan_at 不推进但扫描块也不跑，不会误触发 scan 自愈（#1402）。CI 弄乱微信
+            # 由 #1402 的 ~15s scan 自愈在恢复后接管。Broker 不可达 → 不暂停（降级，对齐 f26e099c）。
+            _desktop_status = desktop_lease_status()
+            if _should_yield_desktop(
+                _desktop_status, _DESKTOP_LEASE_CLIENT_ID, _DESKTOP_LEASE_PRIORITY
+            ):
+                desktop_lease_ack_yield(_desktop_status)
+                _log(
+                    "桌面租约被他人(CI)持有，已到安全点并整轮让位"
+                    "（不扫描/不发送/不动 UIA 标志）"
+                )
+                time.sleep(args.interval)
+                continue
 
             # 每客服 gate：machine_id 在册 → 周期拉自己那份 → 真发跟随中台 auto_agent 开关；
             # 不在册 → 回落旧 env 真发判定（向后兼容）。拉失败 resolve_send_mode 强制 dryrun，绝不误真发。
@@ -4089,6 +5385,43 @@ def run_real_listen(args: argparse.Namespace) -> int:
             if mw is not None:
                 window_lost_since = None
 
+            # 欢迎回来确认屏自动点击自愈（issue e78d98bc）：locked 常是"欢迎回来"屏而非真隐私锁
+            if mw is None and screen_locked:
+                if should_attempt_welcome_click(
+                    welcome_click_attempts, last_welcome_click_at, now
+                ):
+                    welcome_click_attempts += 1
+                    last_welcome_click_at = now
+                    if _attempt_welcome_screen_heal():
+                        welcome_click_attempts = 0
+                        try:
+                            mw = get_main_window()
+                            screen_locked = False
+                        except Exception:
+                            pass
+                    else:
+                        welcome_click_fails += 1
+                        if welcome_click_attempts >= _WELCOME_CLICK_MAX_ATTEMPTS:
+                            _log(
+                                "⚠️ 告警：欢迎回来屏自动点击已达 3 次上限仍未恢复，"
+                                "需人工点击『进入微信』（sessions=0 生产中断中）"
+                            )
+            elif mw is not None:
+                welcome_click_attempts = 0
+
+            # 启动自检消息（Step6）：主窗口首次就绪后发一次，验证后台静默发送链路真通。
+            # 软失败（找不到会话/发送异常都不上抛），不影响主循环；未配置收件人则永远不发。
+            if mw is not None and _should_send_startup_selfcheck(
+                startup_selfcheck_done_once, _STARTUP_SELFCHECK_CONTACT
+            ):
+                try:
+                    if send_startup_selfcheck(mw, args.middleware_url):
+                        _log(f"[启动自检] 已发送给 {_STARTUP_SELFCHECK_CONTACT!r}，链路自检通过")
+                    startup_selfcheck_done_once = True
+                except Exception as _sscexc:
+                    _log(f"[启动自检] 处理异常（已吞，下轮不重试）: {_sscexc}")
+                    startup_selfcheck_done_once = True
+
             # 心跳 + 扫描诊断上报中台（运营在 Dashboard「监听健康」看板一眼定位卡在哪）
             if now - last_heartbeat >= heartbeat_interval:
                 sessions_seen = 0
@@ -4102,6 +5435,39 @@ def run_real_listen(args: argparse.Namespace) -> int:
                 # 遗留④：心跳 login= 项改打真实登录态(主窗口就绪+无登录窗口+sessions>0)，
                 # 消除"sessions>0 却 login=False"的矛盾；login_present 字段语义不动(dashboard 需扫码标志)。
                 logged_in = interpret_logged_in(mw is not None, login, sessions_seen)
+
+                # 窗口最大化自愈（issue 99741ff9）：可见非最大化=单栏布局，会话列表不在 UIA 树
+                window_state = {}
+                if mw is not None and platform.system() == "Windows":
+                    try:
+                        import ctypes as _ctm
+                        _mh = _safe_hwnd(mw)
+                        _zoomed = bool(_ctm.windll.user32.IsZoomed(_mh))
+                        _iconic = bool(_ctm.windll.user32.IsIconic(_mh))
+                        try:
+                            _wr = mw.rectangle()
+                            _w, _h = _wr.right - _wr.left, _wr.bottom - _wr.top
+                        except Exception:
+                            _w, _h = 0, 0
+                        window_state = {"zoomed": _zoomed, "iconic": _iconic,
+                                        "w": _w, "h": _h, "maximize_heals": maximize_heals}
+                        if (window_needs_maximize(_zoomed, _iconic)
+                                and now - last_window_maximize >= _WINDOW_MAXIMIZE_COOLDOWN):
+                            # 2026-07-16 根治（xian-rog 真机验证）：用户反馈微信被强制全屏
+                            # 且从不还原，永久霸占屏幕。真机测过"直接改 SW_MINIMIZE"这条路——
+                            # 不行，直接最小化不会触发排版，sessions 仍卡在单栏坏态(5)。
+                            # 真正有效的是"先 SW_MAXIMIZE 真触发一次排版 → 短暂停留让树重建 →
+                            # 再 SW_MINIMIZE 收回"，真机验证过 sessions 32 不会退回坏态。
+                            _ctm.windll.user32.ShowWindow(_mh, 3)  # SW_MAXIMIZE：触发排版，不可省
+                            time.sleep(_WINDOW_HEAL_SETTLE_SLEEP)
+                            _ctm.windll.user32.ShowWindow(_mh, 6)  # SW_MINIMIZE：收回，不占用户屏幕
+                            last_window_maximize = now
+                            maximize_heals += 1
+                            window_state["maximize_heals"] = maximize_heals
+                            _log(f"[窗口自愈] 主窗口非最大化({_w}x{_h}，单栏布局漏检测风险)→已 MAXIMIZE 触发排版后 MINIMIZE 收回（不抢用户屏幕）")
+                    except Exception as exc:
+                        _log(f"[窗口自愈] 检测/最大化-最小化异常（已吞）: {exc}")
+
                 diag = build_diag(
                     main_window_found=mw is not None,
                     login_present=login,
@@ -4112,6 +5478,7 @@ def run_real_listen(args: argparse.Namespace) -> int:
                     replied_count=len(replied),
                     last_error=last_error,
                     skip_snapshot=_skip_counter.snapshot(),
+                    window_state=window_state, welcome_click_fails=welcome_click_fails,
                 )
                 lock_suffix = " [隐私锁屏！请在微信设置里关闭隐私保护]" if screen_locked else ""
                 _log(
@@ -4126,23 +5493,37 @@ def run_real_listen(args: argparse.Namespace) -> int:
                 )
                 # 自愈件4：写本地健康文件（line04 模块读它合成真实健康 → IPC 上报 core）
                 write_health_file(diag, last_delivery_ts)
+                # 2026-07-16 根治：同步写一条 heartbeat 事件到 events.jsonl，overlay 的
+                # EventTailConsumer 才能真实判定"AI 客服在线"（此前从未写过，degraded
+                # 状态因此永久成立，跟真实运行状态无关）。
+                _write_event("heartbeat", "")
                 last_heartbeat = now
                 if not hb.get("ok"):
                     _log(f"心跳上报失败: {hb.get('error')}")
 
                 # UIA 树塌缩自愈（decision 4ab9b6f7）：主窗口找到(mw非空)但整树塌缩(descendants≤2,
                 # mmui a11y 树未构建,会话列表完全不暴露)→ sessions 永远 0 → 永不回复。事后置标志/
-                # 广播都救不了已运行进程，唯一根因修法 = 重启微信(标志已置位态下 mmui 重建完整树)。
-                # 持续 _COLLAPSED_SUSTAIN_SECONDS 才动手(避开启动过渡)，且冷却+上限防抖防无限重启。
-                if mw is not None and tree_size is not None and _is_uia_tree_collapsed(tree_size):
+                # 广播都救不了已运行进程，根因修法 = 托盘召唤(优先)/重启(兜底)让 mmui 重建完整树。
+                # ⭐ 2026-07-18 二次修正（可读时效守卫）：心跳块的 tree_size 是【裸读】，会撞上
+                # agent 自己挪屏外的隐身瞬间恒报塌缩(假塌)。必须叠加"scan 连续读不到会话"才认定
+                # 真塌——否则对着能正常发消息的微信误报塌缩→误召唤/误重启（真机 22:02 实锤）。
+                _really_collapsed = (
+                    mw is not None and tree_size is not None
+                    and _is_uia_tree_collapsed(tree_size)
+                    and (now - last_readable_scan_at) >= _HEAL_READABLE_GRACE_SECONDS
+                )
+                if _really_collapsed:
                     if collapsed_tree_since is None:
                         collapsed_tree_since = now
                         _log(
-                            f"检测到微信 UIA 树塌缩(descendants={tree_size},mmui a11y 树未构建,会话不可见)，"
-                            f"持续 {_COLLAPSED_SUSTAIN_SECONDS}s 未恢复将重启微信重建树"
+                            f"检测到微信 UIA 树真塌(descendants={tree_size} 且 scan 连续 "
+                            f"{_HEAL_READABLE_GRACE_SECONDS}s 读不到会话)，将召唤/重启重建树"
                         )
                 else:
                     collapsed_tree_since = None
+                # 快速自愈已挪到 scan 主循环（1-3s 周期，~15s 响应，见下方 scan 块），此处
+                # 心跳块只保留【慢备份】：collapsed_tree_since 持续满 _COLLAPSED_SUSTAIN_SECONDS
+                # 且 scan 快速通道没救回（罕见）才走通用重启兜底。
                 if (
                     collapsed_tree_since is not None
                     and now - collapsed_tree_since >= _COLLAPSED_SUSTAIN_SECONDS
@@ -4225,6 +5606,33 @@ def run_real_listen(args: argparse.Namespace) -> int:
                     time.sleep(args.interval)
                     continue
 
+            # 扫描前守卫（issue 99741ff9 补丁 v1.0.120）：可见+非最大化=单栏布局→先 SW_MAXIMIZE，
+            # 跳过本轮扫描等 UIA 树重建。心跳 maximize 后同轮立即 scan 仍读旧单栏树的竞态根治。
+            # 2026-07-16 根治（xian-rog 真机验证同上）：MAXIMIZE 触发排版后须 MINIMIZE 收回，
+            # 不能让这里也把窗口永久留在全屏（真机测过直接 minimize 不触发排版，此步不可省）。
+            # 2026-07-17 根治（真机反馈：窗口每隔几秒反复 maximize→minimize）：minimize 后
+            # _ensure_tray_visible 恢复到的 rcNormalPosition 若本身仍是非最大化小窗，
+            # 下一个 scan interval 会再次判定 needs_maximize=True 无限重触发——必须与心跳
+            # 自愈共享同一个 last_window_maximize + _WINDOW_MAXIMIZE_COOLDOWN 节流窗口。
+            if mw is not None and platform.system() == "Windows":
+                try:
+                    import ctypes as _ctg
+                    _mh_scan = _safe_hwnd(mw)
+                    if (_mh_scan and window_needs_maximize(
+                        bool(_ctg.windll.user32.IsZoomed(_mh_scan)),
+                        bool(_ctg.windll.user32.IsIconic(_mh_scan)),
+                    ) and now - last_window_maximize >= _WINDOW_MAXIMIZE_COOLDOWN):
+                        _ctg.windll.user32.ShowWindow(_mh_scan, 3)  # SW_MAXIMIZE：触发排版，不可省
+                        time.sleep(_WINDOW_HEAL_SETTLE_SLEEP)
+                        _ctg.windll.user32.ShowWindow(_mh_scan, 6)  # SW_MINIMIZE：收回，不占用户屏幕
+                        last_window_maximize = now
+                        maximize_heals += 1
+                        _log("[扫描守卫] 非最大化(单栏布局)→已 MAXIMIZE 触发排版后 MINIMIZE 收回，跳过本轮扫描等 UIA 树重建")
+                        time.sleep(args.interval)
+                        continue
+                except Exception:
+                    pass
+
             # 接管名单门（CRM 重做：黑名单主模型 + whitelist 兼容回退，见 cs_config_gate.should_reply）：
             # - blacklist 模式（takeover_mode='blacklist'）：默认全接管，sender∈blacklist 才跳过。
             # - whitelist 模式 / 无 takeover_mode 存量配置：配了 whitelist 则只回名单内；没配（空）→ 不限，保持现状。
@@ -4239,7 +5647,8 @@ def run_real_listen(args: argparse.Namespace) -> int:
             # 开窗会清掉操作者本人的未读角标 + 烧光 SCAN_OPEN_BUDGET（对抗审查 ISSUE-2）。
             # v1.0.96：冷却也前置到这里（撞冷却不开窗，触发态保留冷却后重试）。
             _should_open = _build_should_open(
-                roster_pred=((lambda s: cs_config_gate.should_reply(_cs_cfg, s))
+                roster_pred=((lambda s: cs_config_gate.should_reply(
+                    _cs_cfg, s, sender_wxid=_sender_wxid_cache.get(s)))
                              if _roster_gate_on else None),
                 cooldown_map=sender_reply_cooldown,
                 cooldown_seconds=SENDER_COOLDOWN,
@@ -4258,6 +5667,41 @@ def run_real_listen(args: argparse.Namespace) -> int:
                 # scan_unread 可见态读到健康树(非塌缩)=微信能读会话→记录时刻供塌缩自愈守卫(绝不误重启)
                 if _LAST_VISIBLE_TREE_SIZE is not None and not _is_uia_tree_collapsed(_LAST_VISIBLE_TREE_SIZE):
                     last_readable_scan_at = now
+
+                # ⭐ 真塌快速自愈（2026-07-18，从心跳块 60s 周期挪进 scan 主循环 1-3s，恢复 ~60s→~15s）：
+                # 用本轮 scan 的可见态读(_LAST_VISIBLE_TREE_SIZE，最新最准)判塌，配可读时效守卫短防抖，
+                # 塌缩后 ~15s 就优先托盘召唤、失败重启。不用等下一个 60s 心跳（用户反馈"很慢"根治）。
+                # 可读守卫已保证：scan 最近读到过健康(last_readable 新)时绝不触发=假塌不误动。
+                if _LAST_VISIBLE_TREE_SIZE is not None and _is_uia_tree_collapsed(_LAST_VISIBLE_TREE_SIZE):
+                    if scan_collapse_since is None:
+                        scan_collapse_since = now
+                else:
+                    scan_collapse_since = None
+                if _should_fast_heal_hidden_collapsed(
+                    now, scan_collapse_since, last_readable_scan_at,
+                    last_wechat_restart, wechat_restart_count, _WECHAT_RESTART_MAX,
+                ):
+                    _log("真塌自愈(scan快速通道~15s)：先试热键召唤 Ctrl+Alt+W(不重启)")
+                    if _summon_wechat_via_hotkey():
+                        scan_collapse_since = None
+                        collapsed_tree_since = None
+                        time.sleep(args.interval)
+                        continue
+                    _log("热键召唤失败，退回托盘双击召唤")
+                    if _summon_wechat_from_tray():
+                        scan_collapse_since = None
+                        collapsed_tree_since = None
+                        time.sleep(args.interval)
+                        continue
+                    _log("scan快速通道托盘召唤也失败，退回重启兜底")
+                    if _restart_wechat_for_uia():
+                        last_wechat_restart = now
+                        last_wechat_launch = now
+                        wechat_restart_count += 1
+                    scan_collapse_since = None
+                    collapsed_tree_since = None
+                    time.sleep(args.interval)
+                    continue
 
                 # CRM 好友采集（Ability B）：【只】由中台显式「立即扫好友」触发，绝不开机自动 / 周期自动。
                 # 决策 bug-fix 4062a5af（做法二 PR1）：B 与客服回复(Ability A)共用同一微信窗口/UIA/焦点，
@@ -4376,7 +5820,9 @@ def run_real_listen(args: argparse.Namespace) -> int:
                     _reason, _next_at = classify_unread(
                         roster_gate_on=_roster_gate_on,
                         roster_should_reply=(not _roster_gate_on)
-                        or cs_config_gate.should_reply(_cs_cfg, m["sender"]),
+                        or cs_config_gate.should_reply(
+                            _cs_cfg, m["sender"],
+                            sender_wxid=_sender_wxid_cache.get(m["sender"])),
                         in_sender_cooldown=(now - sender_reply_cooldown.get(m["sender"], 0) < SENDER_COOLDOWN),
                         already_replied=(key in replied) and not m.get("_anchor"),
                         in_fail_cooldown=(
@@ -4401,16 +5847,16 @@ def run_real_listen(args: argparse.Namespace) -> int:
                             _skip_logged.add(key)
                     elif _reason == "dup":
                         if key not in _skip_logged:
-                            _log(f"skip(dup) sender={m['sender']} content={m['content'][:20]!r}")
+                            _log(f"skip(dup) sender={m['sender']} content={_redact(m['content'])!r}")
                             _skip_logged.add(key)
                     elif _reason == "replied":
                         if key not in _skip_logged:
-                            _log(f"skip(replied) sender={m['sender']} content={m['content'][:20]!r}")
+                            _log(f"skip(replied) sender={m['sender']} content={_redact(m['content'])!r}")
                             _skip_logged.add(key)
                     elif _reason == "cooldown":
                         left = int(REPLY_FAIL_COOLDOWN - (now - reply_failed_at[key]))
                         if key not in _skip_logged:
-                            _log(f"skip(cooldown {left}s) sender={m['sender']} content={m['content'][:20]!r}")
+                            _log(f"skip(cooldown {left}s) sender={m['sender']} content={_redact(m['content'])!r}")
                             _skip_logged.add(key)
                     elif _reason == "rate_limited":
                         _log(f"rate_limiter: {m['sender']} 24h限额已满，跳过回复（下次允许: {_next_at}）")
@@ -4421,10 +5867,26 @@ def run_real_listen(args: argparse.Namespace) -> int:
                 # 并行 dict：按 id(m) 存 draft-generate 返回的 message_id（送达回执用，bug2 下半）。
                 # 与 drafts 分开存，取用点少改动；message_id 缺省 None → post_message_receipt 自动跳过。
                 draft_message_ids = {}
+                # 并行 dict：按 id(m) 存 draft-generate 返回的 reasoning（events_writer 用）。
+                draft_reasonings: "dict[int, str | None]" = {}
+                # 并行 dict：按 id(m) 存作战窗刀1的 panel task_id（done/failed 打点时取回）。
+                panel_task_ids: "dict[int, str]" = {}
                 if eligible:
                     import concurrent.futures
 
                     def _gen_draft(mm):
+                        # FR-3（F3.1）：在调 post_draft_generate 前写 thinking 事件，
+                        # 激活 overlay setThinking() 蓝色动画（Gate D，Inv-14）
+                        _write_event("thinking", mm["sender"])
+                        # 作战窗刀1：task_started（PrepPRD Golden Path Step5）
+                        if write_panel_event and new_task_id:
+                            _panel_tid = new_task_id(mm["sender"])
+                            panel_task_ids[id(mm)] = _panel_tid
+                            write_panel_event(
+                                "task_started", task_id=_panel_tid, line="line04",
+                                device=getattr(args, "machine_id", None) or "unknown-device",
+                                title=f"回复客户{mm['sender']}",
+                            )
                         return post_draft_generate(
                             args.middleware_url, mm["sender"],
                             mm.get("wxid") or mm.get("sender_wxid") or mm.get("sender", ""),
@@ -4449,6 +5911,7 @@ def run_real_listen(args: argparse.Namespace) -> int:
                                 continue
                             drafts[id(m)] = reply
                             draft_message_ids[id(m)] = (result or {}).get("message_id")
+                            draft_reasonings[id(m)] = (result or {}).get("reasoning")
 
                 # ── Phase 2: 串行发送（单微信窗口，切窗+发送只能逐个；_open_chat 身份闸门防串台）──
                 for m in eligible:
@@ -4499,8 +5962,18 @@ def run_real_listen(args: argparse.Namespace) -> int:
                         _save_replied(replied)  # 持久化，防重启重复回复
                         _skip_logged.discard(key)
                         reply_failed_at.pop(key, None)
+                        clear_pending_retry(pending_retry, sender=m["sender"])
                         sender_reply_cooldown[m["sender"]] = time.time()  # per-sender 30s 冷却
                         _commit_reply_success(m, last_preview)  # DELIVERED
+                        _write_event("reply_sent", m["sender"], draft_reasonings.pop(id(m), None))
+                        # 作战窗刀1：done（PrepPRD Golden Path Step5）
+                        _panel_tid = panel_task_ids.pop(id(m), None)
+                        if write_panel_event and _panel_tid:
+                            write_panel_event(
+                                "done", task_id=_panel_tid, line="line04",
+                                device=getattr(args, "machine_id", None) or "unknown-device",
+                                title=f"回复客户{m['sender']}",
+                            )
                         # 真送达确认 → 回执中台 ok=True（bug2 下半：中台据此销账，不再记假账）。
                         # 不进 _commit_reply_success 本体——它还被 replied/dup/roster_gate 终态复用，
                         # 那些场景无 message_id。message_id 缺省时 post_message_receipt 自动跳过。
@@ -4511,6 +5984,21 @@ def run_real_listen(args: argparse.Namespace) -> int:
                         _log(f"auto-replied OK sender={m['sender']} receipt={receipt['status']}")
                     else:
                         reply_failed_at[key] = time.time()
+                        # 作战窗刀1：failed（PrepPRD Golden Path Step5）
+                        _panel_tid = panel_task_ids.pop(id(m), None)
+                        if write_panel_event and _panel_tid:
+                            write_panel_event(
+                                "failed", task_id=_panel_tid, line="line04",
+                                device=getattr(args, "machine_id", None) or "unknown-device",
+                                title=f"回复客户{m['sender']}", detail="发送失败，冷却后重试",
+                            )
+                        # issue（2026-07-08）：_open_chat 已经清掉了微信原生角标，reply_failed_at
+                        # 单独存在不够——它只在这条消息还出现在 unread 里才会被求值，角标一清就
+                        # 永远没机会重试。record_reply_failure 记进独立队列，主循环每轮单独检查。
+                        record_reply_failure(
+                            pending_retry, sender=m["sender"], content=m["content"], reply=reply,
+                            now=time.time(),
+                        )
                         # 发送失败 = 冷却后下轮重试同一条（非终态）。中台 markMessageReceipt 只翻
                         # status='draft'，一旦记 failed 即终态，冷却重试后真送达也永久钉死 failed。
                         # 故这里绝不调 post_message_receipt(ok=False)——保持 draft="尚未确认送达"
@@ -4548,6 +6036,52 @@ def run_real_listen(args: argparse.Namespace) -> int:
             # v1.0.103 双弹窗修复的另一半：本轮回复全部处理完，统一收窗一次
             # （scan_unread 有 emit 时不收，orig_state 暂存在 _SCAN_WINDOW_STATE）。
             _finish_scan_window(mw)
+
+            # issue（2026-07-08）：独立于 unread 角标检测的待重试队列——_open_chat 已经清掉了
+            # 微信原生角标，靠"这条消息重新出现在 unread 里"触发重试永远不会发生。这里每轮单独
+            # 检查 pending_retry，不依赖角标，冷却到期就主动按名字重新找会话重发已缓存的回复文本
+            # （不重新生成草稿——发送失败不代表内容有问题，原样重发）。
+            for _retry_sender in select_due_retries(pending_retry, time.time(), REPLY_FAIL_COOLDOWN):
+                _retry_info = pending_retry.get(_retry_sender)
+                if _retry_info is None:
+                    continue
+                _retry_item = None
+                try:
+                    for _it in mw.descendants(control_type="ListItem"):
+                        _first_line = (_it.element_info.name or "").split("\n")[0].strip()
+                        if _first_line == _retry_sender:
+                            _retry_item = _it
+                            break
+                except Exception as exc:
+                    _log(f"[重试队列] 扫会话列表找 {_retry_sender!r} 异常: {exc}")
+                if _retry_item is None:
+                    _log(f"[重试队列] {_retry_sender!r} 当前不在会话列表可视范围，本轮跳过，下次再试")
+                    continue
+                _log(f"[重试队列] 重发 sender={_retry_sender!r} attempts={_retry_info['attempts']}")
+                try:
+                    _retry_ok = reply_in_chat_with_lease(
+                        mw, _retry_item, _retry_info["reply"], _retry_sender,
+                        getattr(args, "middleware_url", "") or "",
+                    )
+                except Exception as exc:
+                    _log(f"[重试队列] reply_in_chat 异常 sender={_retry_sender!r}: {exc}")
+                    _retry_ok = False
+                if _retry_ok:
+                    clear_pending_retry(pending_retry, sender=_retry_sender)
+                    _retry_key = (_retry_sender, _retry_info["content"])
+                    replied.add(_retry_key)
+                    _save_replied(replied)
+                    reply_failed_at.pop(_retry_key, None)
+                    sender_reply_cooldown[_retry_sender] = time.time()
+                    _log(f"[重试队列] 重发成功 DELIVERED sender={_retry_sender!r}")
+                else:
+                    record_reply_failure(
+                        pending_retry, sender=_retry_sender, content=_retry_info["content"],
+                        reply=_retry_info["reply"], now=time.time(),
+                    )
+                    _log(f"[重试队列] 重发仍失败 sender={_retry_sender!r}，继续冷却重试或达上限放弃")
+                time.sleep(1)  # 操作间隔 ≥1s
+
             time.sleep(args.interval)
     except KeyboardInterrupt:
         pass

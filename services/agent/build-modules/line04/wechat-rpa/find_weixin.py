@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Any, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -374,30 +375,157 @@ def discover_weixin_exe() -> Optional[str]:
     return None
 
 
-def launch_weixin(exe_path: Optional[str] = None) -> bool:
+_LAUNCH_LOCK_STALE_SECONDS = 30
+_DEFAULT_LAUNCH_LOCK_PATH = os.path.join(
+    os.environ.get("PUBLIC", r"C:\Users\Public"), "zj-launch-weixin.lock"
+)
+
+
+def acquire_launch_lock(
+    lock_path: Optional[str] = None, stale_after: float = _LAUNCH_LOCK_STALE_SECONDS
+) -> bool:
+    """跨进程互斥锁（原子文件创建，os.open O_CREAT|O_EXCL 在 Windows/POSIX 语义一致）。
+
+    xian-rog 按既定设计同时兼任 CI self-hosted runner（job2/job3）和常驻 staging Line04
+    agent，两者独立判断"要不要启动微信"时若无协调，会同时 Popen 出多个 Weixin.exe（2026-07-17
+    实锤：4 个 Weixin.exe + 8 个 WeChatAppEx.exe 几乎同时诞生，其一卡进幽灵坐标）。本锁包住
+    "检查是否运行→决定要不要启动"整个临界区，确保同一时刻只有一个调用方能真正启动。
+
+    锁文件超过 stale_after 秒未更新（持有者大概率已崩溃/异常退出，从未释放）→ 视为陈旧锁，
+    自动清理后重新获取一次，防止一个崩溃的持锁进程永久卡死后续所有启动。
+    """
+    lock_path = lock_path or _DEFAULT_LAUNCH_LOCK_PATH
+    try:
+        fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return True
+    except FileExistsError:
+        try:
+            age = time.time() - os.path.getmtime(lock_path)
+        except OSError:
+            return False
+        if age > stale_after:
+            try:
+                os.remove(lock_path)
+            except OSError:
+                return False
+            return acquire_launch_lock(lock_path, stale_after)
+        return False
+    except OSError:
+        return False
+
+
+def release_launch_lock(lock_path: Optional[str] = None) -> None:
+    """释放跨进程启动锁。锁文件不存在（已被释放/从未获取）时静默忽略，不抛异常。"""
+    lock_path = lock_path or _DEFAULT_LAUNCH_LOCK_PATH
+    try:
+        os.remove(lock_path)
+    except OSError:
+        pass
+
+
+def launch_weixin(exe_path: Optional[str] = None, lock_path: Optional[str] = None) -> bool:
     """
     启动 Weixin.exe（微信 4.x 客户端）。
 
     - exe_path 未指定时自动探测（discover_weixin_exe），适配任意机器无需手动配置。
     - 成功启动返回 True；文件不存在 / 非 Windows / spawn 异常返回 False。
-    - 已在运行时也返回 True（幂等）。
+    - 已在运行时也返回 True（幂等——2026-07-17 前实现只在文档里承诺过这一点，从未真正检查，
+      是 xian-rog CI+常驻staging并发启动微信、堆积僵尸进程的根因之一，现已补上真实检查）。
+    - 跨进程互斥（acquire_launch_lock）：拿不到锁（另一调用方正在检查/启动）→ 不重试等待，
+      直接返回当前 is_weixin_running() 的结果，交给下一轮循环。
     """
     import subprocess  # noqa: PLC0415
-    path = exe_path or discover_weixin_exe()
-    if not path or not os.path.isfile(path):
-        logger.warning("找不到 Weixin.exe（已自动探测所有路径），无法自动启动微信。")
-        return False
+    if not acquire_launch_lock(lock_path):
+        logger.info("launch_weixin: 另一调用方持有启动锁，跳过本次（跨进程互斥，防重复启动）")
+        return is_weixin_running()
     try:
-        CREATE_NO_WINDOW = 0x08000000
-        subprocess.Popen(
-            [path],
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", CREATE_NO_WINDOW),
-        )
-        logger.info("已 Popen 启动 Weixin.exe（path=%r）", path)
+        if is_weixin_running():
+            logger.info("launch_weixin: 微信已在运行，跳过启动（幂等）")
+            return True
+        path = exe_path or discover_weixin_exe()
+        if not path or not os.path.isfile(path):
+            logger.warning("找不到 Weixin.exe（已自动探测所有路径），无法自动启动微信。")
+            return False
+        try:
+            CREATE_NO_WINDOW = 0x08000000
+            subprocess.Popen(
+                [path],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", CREATE_NO_WINDOW),
+            )
+            logger.info("已 Popen 启动 Weixin.exe（path=%r）", path)
+            return True
+        except Exception as exc:
+            logger.warning("启动 Weixin.exe 失败（path=%r）：%s", path, exc)
+            return False
+    finally:
+        release_launch_lock(lock_path)
+
+
+def _is_main_window_candidate(cls: str, title: str) -> bool:
+    """win32 层主窗口候选初筛（纯函数，CI 可测）。
+
+    只做宽初筛：类名命中 mmui::MainWindow / Qt5 外框，标题含"微信"或=="Weixin"。
+    终审在 UIA 类名层（_build_uia_wrapper_from_hwnd 后复核）——win32 外框类名/标题
+    区分不了主窗口和登录窗（第二实例登录窗外框与主窗口完全同名同类，2026-07-18
+    真机 9 轮实验中 3 轮打错窗口实锤）。
+    """
+    if cls == MAIN_WINDOW_CLASS:
         return True
-    except Exception as exc:
-        logger.warning("启动 Weixin.exe 失败（path=%r）：%s", path, exc)
-        return False
+    if cls == QT5_WINDOW_CLASS and ("微信" in (title or "") or title == "Weixin"):
+        return True
+    return False
+
+
+def _enum_hidden_main_hwnds() -> list:
+    """raw Win32 EnumWindows 找【不可见】的主窗口候选 hwnd（含被 ✕ 关闭到托盘的）。
+
+    pywinauto Desktop.windows() 只枚举可见窗口——用户点 ✕ 关闭到托盘后主窗口被
+    SW_HIDE（窗口对象仍存活，真机证实非销毁），可见枚举永远 miss。此处用 raw
+    EnumWindows 补盲区。非 Windows / 无 windll → 返回 []（fail-safe）。
+    """
+    import ctypes as _ct
+    wd = getattr(_ct, "windll", None)
+    if wd is None:
+        return []
+    u32 = wd.user32
+    found: list = []
+    try:
+        WNDENUMPROC = _ct.WINFUNCTYPE(_ct.c_bool, _ct.c_void_p, _ct.c_void_p)
+
+        def _cb(hwnd, _lparam):
+            try:
+                buf = _ct.create_unicode_buffer(256)
+                u32.GetClassNameW(hwnd, buf, 256)
+                tbuf = _ct.create_unicode_buffer(256)
+                u32.GetWindowTextW(hwnd, tbuf, 256)
+                if _is_main_window_candidate(buf.value or "", tbuf.value or ""):
+                    if not u32.IsWindowVisible(hwnd):
+                        found.append(int(hwnd) if hwnd else 0)
+            except Exception:
+                pass
+            return True
+
+        u32.EnumWindows(WNDENUMPROC(_cb), 0)
+    except Exception:
+        return []
+    return [h for h in found if h]
+
+
+def _build_uia_wrapper_from_hwnd(hwnd: int) -> Any:
+    """从 win32 hwnd 直接构造 UIA 元素+wrapper（绕开可见性枚举限制）。
+
+    真机验证（2026-07-18）：✕ 关闭隐藏态的主窗口可以这样构造，且 UIA 层类名
+    正是 mmui::MainWindow（与 win32 外框类名 Qt51514QWindowIcon 不同——UIA 层
+    类名才能区分主窗口/登录窗/空壳）。返回 (element_info, wrapper)；失败抛异常
+    由调用方兜。
+    """
+    from pywinauto.uia_element_info import UIAElementInfo
+    from pywinauto.controls.uiawrapper import UIAWrapper
+
+    ei = UIAElementInfo(hwnd)
+    return ei, UIAWrapper(ei)
 
 
 def get_main_window() -> Optional[Any]:
@@ -407,6 +535,14 @@ def get_main_window() -> Optional[Any]:
     - mmui::MainWindow：UIA 控件树完整，可 RPA 操作
     - Qt51514QWindowIcon（title 含"微信"）：xwechat 4.1.10+ 框架，UIA 子树可能为空
     - UI 自动化必须在微信登录的交互桌面会话里运行，否则读不到元素。
+
+    ✕ 关闭到托盘 fallback（2026-07-18 真机 9 轮实验实锤）：用户点右上角 ✕
+    （关闭到托盘设置）→ 主窗口被 SW_HIDE → 可见枚举永远 miss → 旧代码返回 None
+    → 主循环卡"跳过重复启动"，唯一出路是重量级重启微信（用户明确否定）。
+    现在可见枚举 miss 后，raw EnumWindows 找隐藏候选 → UIAElementInfo 直接构造
+    → UIA 类名终审（mmui::MainWindow / Qt5+中文微信 命中；mmui::LoginWindow
+    第二实例登录窗、title=Weixin 空壳排除）→ 返回 wrapper。此后调用方的托盘
+    分支（SW_SHOWNA 唤回+挪屏外）与扫描守卫自动接管，不重启微信。
     """
     from pywinauto import Desktop  # 仅 Windows 运行时需要，顶层不 import
 
@@ -421,6 +557,25 @@ def get_main_window() -> Optional[Any]:
                 return w
         except Exception:
             continue
+
+    # 可见枚举 miss → 隐藏窗口 fallback（✕ 关闭到托盘）
+    try:
+        for hwnd in _enum_hidden_main_hwnds():
+            try:
+                ei, wrapper = _build_uia_wrapper_from_hwnd(hwnd)
+                uia_cls = ei.class_name or ""
+                uia_name = ei.name or ""
+            except Exception:
+                continue
+            if uia_cls == MAIN_WINDOW_CLASS:
+                logger.info("get_main_window: 可见枚举 miss，经隐藏窗口 fallback 找到主窗口 hwnd=%s", hwnd)
+                return wrapper
+            if uia_cls == QT5_WINDOW_CLASS and "微信" in uia_name:
+                logger.info("get_main_window: 可见枚举 miss，经隐藏窗口 fallback 找到 Qt5 主窗口 hwnd=%s", hwnd)
+                return wrapper
+            # mmui::LoginWindow（第二实例登录窗）/ title=Weixin 空壳 → 排除，继续找
+    except Exception:
+        pass
     return None
 
 
@@ -468,6 +623,45 @@ def is_privacy_locked() -> bool:
     except Exception:
         pass
     return False
+
+
+def classify_login_window(button_names: list) -> str:
+    """纯函数(CI可测)：mmui::LoginWindow title='微信' 的两种真身分类（issue e78d98bc）。
+
+    实测该窗口常是重启后的"欢迎回来"确认屏（Button 进入微信/切换账号/仅传输文件，
+    不需要密码，可自动点击自愈），而非真隐私锁（需密码，只能人工）。
+    按钮名含"进入微信" → 'welcome_screen'；否则保守判 'privacy_lock'。
+    """
+    for nm in button_names:
+        if "进入微信" in (nm or ""):
+            return "welcome_screen"
+    return "privacy_lock"
+
+
+def find_welcome_enter_button():
+    """枚举欢迎回来确认屏，返回 (login_hwnd, "进入微信"按钮 wrapper)；找不到返回 None。
+
+    2026-07-08 控制性复现坐实的树结构：mmui::LoginWindow title='微信'，
+    Button "进入微信"/"切换账号"/"仅传输文件" UIA name 全暴露。
+    枚举失败（UIA 未就绪）保守返回 None，不阻断监听主循环。
+    """
+    from pywinauto import Desktop  # 仅 Windows 运行时需要，顶层不 import
+
+    try:
+        for w in Desktop(backend="uia").windows():
+            try:
+                cls = w.element_info.class_name
+                title = w.element_info.name or ""
+                if cls != LOGIN_WINDOW_CLASS or title != "微信":
+                    continue
+                for b in w.descendants(control_type="Button"):
+                    if "进入微信" in (b.element_info.name or ""):
+                        return (w.element_info.handle, b)
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return None
 
 
 if __name__ == "__main__":

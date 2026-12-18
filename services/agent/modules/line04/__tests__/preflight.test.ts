@@ -32,6 +32,9 @@ import {
   downloadFile,
   installWeChat,
   installPywinauto,
+  installPywebview,
+  PIP_INDEX_URL,
+  PYPI_OFFICIAL_URL,
   autoRepair,
   lockWechatUpdate,
   interpretUpdateLock,
@@ -273,20 +276,76 @@ describe('fixGuide 中文修复指引', () => {
 });
 
 describe('runPreflight 跨平台行为', () => {
-  it('返回结构化结果（checks + ok 为 boolean）', async () => {
-    const r = await runPreflight(os.tmpdir());
-    expect(r).toHaveProperty('checks');
-    expect(typeof r.ok).toBe('boolean');
+  it('CI fixture 返回结构化结果，Win32 分支不安装或调用设备', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    const env = {
+      CI_MODE: '1',
+      MOCK_WECHAT_VERSION: '4.1.8.107',
+      MOCK_VERIFY_SILENT: 'skip',
+      MOCK_VERIFY_DELIVERY: 'skip',
+      MOCK_UPDATE_LOCK: 'skip',
+    };
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    const forbidden = () => { throw new Error('CI structural fixture must not install or invoke external tools'); };
+    const exec = vi.mocked(execSync);
+    const execImplementation = exec.getMockImplementation();
+    const spies = [
+      vi.spyOn(_repairFuncs, 'installWeChat').mockImplementation(forbidden),
+      vi.spyOn(_repairFuncs, 'installPywinauto').mockImplementation(forbidden),
+      vi.spyOn(_repairFuncs, 'installPywebview').mockImplementation(forbidden),
+      vi.spyOn(childProcessModule, 'spawn').mockImplementation(forbidden),
+      vi.spyOn(childProcessModule, 'spawnSync').mockImplementation(forbidden),
+      vi.spyOn(https, 'get').mockImplementation(forbidden),
+    ];
+    // The running-process hint has no dedicated MOCK seam. Isolate its read-only
+    // tasklist boundary here; all preflight logic and outcome assertions are real.
+    exec.mockReturnValue('WeChatAppEx.exe');
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    try {
+      const r = await runPreflight(os.tmpdir());
+      expect(r).toHaveProperty('checks');
+      expect(typeof r.ok).toBe('boolean');
+      expect(r.ok).toBe(true);
+      expect(r.checks.wechat_version).toBe(true);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+      for (const spy of spies.reverse()) spy.mockRestore();
+      exec.mockReset();
+      if (execImplementation) exec.mockImplementation(execImplementation);
+      vi.unstubAllEnvs();
+    }
   });
 
-  it('非 Windows 平台不崩溃且返回 ok:true', async () => {
-    if (process.platform === 'win32') return; // 仅在非 Windows 断言
-    const r = await runPreflight(os.tmpdir());
-    expect(r.ok).toBe(true);
-    expect(r.checks.wechat_version).toBe(true);
-    expect(r.checks.pywinauto).toBe(true);
-    expect(r.checks.memory).toBe(true);
-    expect(r.fixGuide).toBeUndefined();
+  it('显式 Linux fixture 不崩溃且返回 ok:true（Windows 也执行全部断言）', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    const forbidden = () => { throw new Error('Linux fixture must not install or invoke external tools'); };
+    const exec = vi.mocked(execSync);
+    const execImplementation = exec.getMockImplementation();
+    exec.mockImplementation(forbidden);
+    const spies = [
+      vi.spyOn(_repairFuncs, 'installWeChat').mockImplementation(forbidden),
+      vi.spyOn(_repairFuncs, 'installPywinauto').mockImplementation(forbidden),
+      vi.spyOn(_repairFuncs, 'installPywebview').mockImplementation(forbidden),
+      vi.spyOn(childProcessModule, 'spawn').mockImplementation(forbidden),
+      vi.spyOn(childProcessModule, 'spawnSync').mockImplementation(forbidden),
+      vi.spyOn(https, 'get').mockImplementation(forbidden),
+    ];
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    try {
+      const r = await runPreflight(os.tmpdir());
+      expect(r.ok).toBe(true);
+      expect(r.checks.wechat_version).toBe(true);
+      expect(r.checks.pywinauto).toBe(true);
+      expect(r.checks.memory).toBe(true);
+      expect(r.fixGuide).toBeUndefined();
+      for (const spy of [...spies, exec]) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+      for (const spy of spies.reverse()) spy.mockRestore();
+      exec.mockReset();
+      if (execImplementation) exec.mockImplementation(execImplementation);
+    }
   });
 });
 
@@ -669,6 +728,67 @@ describe('installPywinauto — get-pip + pip install 清华源', () => {
 
     const pipCall = spawnSyncMock.mock.calls.find((c) => (c[1] ?? []).includes('pywinauto'));
     expect((pipCall?.[1] ?? []).join(' ')).toContain('tuna.tsinghua.edu.cn');
+  });
+});
+
+describe('installPywebview — 客机自修复:双源回退+失败冒泡', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const mockDownload = () => {
+    vi.spyOn(https, 'get').mockImplementation((_url: any, cb: any) => {
+      const fakeRes = {
+        pipe: vi.fn(),
+        on: (ev: string, fn: () => void) => { if (ev === 'end') fn(); return fakeRes; },
+      } as any;
+      setImmediate(() => cb(fakeRes));
+      return { on: vi.fn() } as any;
+    });
+    vi.spyOn(fs, 'createWriteStream').mockReturnValue({
+      on: (_ev: string, fn: () => void) => { fn(); return {}; },
+      close: (fn: () => void) => fn(),
+    } as any);
+  };
+
+  it('清华源失败回退官方源,两源都失败返回 ok:false reason:pywebview_install_failed', async () => {
+    mockDownload();
+    vi.spyOn(childProcessModule, 'spawnSync').mockReturnValue({ status: 1 } as any);
+
+    const r = await installPywebview('C:\\py\\python.exe', os.tmpdir());
+
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe('pywebview_install_failed');
+  });
+
+  it('清华源成功即返回 ok:true 且不再调官方源', async () => {
+    mockDownload();
+    const spawnSyncMock = vi
+      .spyOn(childProcessModule, 'spawnSync')
+      .mockReturnValueOnce({ status: 1 } as any) // get-pip bootstrap（结果不影响后续判定）
+      .mockReturnValueOnce({ status: 0 } as any); // 清华源 pip install 成功
+
+    const r = await installPywebview('C:\\py\\python.exe', os.tmpdir());
+
+    expect(r.ok).toBe(true);
+    // 精确比对 --index-url 实参(不用子串匹配,CodeQL js/incomplete-url-substring-sanitization)
+    const indexUrls = spawnSyncMock.mock.calls.flatMap((c) => c[1] ?? []);
+    expect(indexUrls).not.toContain(PYPI_OFFICIAL_URL);
+  });
+
+  it('清华源失败,官方源成功 → 回退成功路径 ok:true 且两个 index-url 均被调用', async () => {
+    mockDownload();
+    const spawnSyncMock = vi
+      .spyOn(childProcessModule, 'spawnSync')
+      .mockReturnValueOnce({ status: 1 } as any) // get-pip bootstrap（结果不影响后续判定）
+      .mockReturnValueOnce({ status: 1 } as any) // 清华源 pip install 失败
+      .mockReturnValueOnce({ status: 0 } as any); // 官方源 pip install 成功
+
+    const r = await installPywebview('C:\\py\\python.exe', os.tmpdir());
+
+    expect(r.ok).toBe(true);
+    // 精确比对 --index-url 实参(不用子串匹配,CodeQL js/incomplete-url-substring-sanitization)
+    const indexUrls = spawnSyncMock.mock.calls.flatMap((c) => c[1] ?? []);
+    expect(indexUrls).toContain(PIP_INDEX_URL);
+    expect(indexUrls).toContain(PYPI_OFFICIAL_URL);
   });
 });
 

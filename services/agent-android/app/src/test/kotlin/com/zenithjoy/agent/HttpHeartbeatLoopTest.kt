@@ -31,7 +31,7 @@ class HttpHeartbeatLoopTest {
         machineId = "machine-abc",
         hostname = "test-device",
         osType = "android",
-        version = AgentConfig.AGENT_VERSION,
+        version = "test-version",
     )
 
     @Test
@@ -55,6 +55,28 @@ class HttpHeartbeatLoopTest {
         assert(body.contains("\"version\"")) { "body should contain version: $body" }
         assert(body.contains("\"os_type\"")) { "body should contain os_type: $body" }
         assert(body.contains("\"machine_id\"")) { "body should contain machine_id: $body" }
+    }
+
+    @Test
+    fun `default cadence leaves headroom under thirty second cancellation SLA`() = runTest {
+        repeat(2) {
+            server.enqueue(MockResponse().setBody("""{"ok":true,"agent_id":"uuid-1"}"""))
+        }
+
+        val loop = HttpHeartbeatLoop(
+            params = makeParams(server.url("/").toString().trimEnd('/')),
+            scope = this,
+            httpClient = OkHttpClient(),
+        )
+        loop.start()
+        advanceTimeBy(25_000)
+        loop.stop()
+
+        assertEquals(
+            "A 30s default interval plus network/scheduler jitter violates the <=30s delivery contract",
+            2,
+            server.requestCount,
+        )
     }
 
     @Test

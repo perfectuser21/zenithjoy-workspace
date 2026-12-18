@@ -7,6 +7,14 @@ import {
   registerAgent,
   isValidLicenseKeyFormat,
 } from '../services/license.service';
+import { simpleRateLimit } from '../middleware/simple-rate-limit';
+
+// CodeQL js/missing-rate-limiting: /boot-fail 无鉴权但触发 DB 写，按 machine_id 限流防滥发
+const bootFailRateLimit = simpleRateLimit({
+  windowMs: 60_000,
+  max: 10,
+  keyFn: (req: Request) => (req.body && typeof req.body.machine_id === 'string' ? req.body.machine_id : 'anonymous'),
+});
 
 export const agentRouter = Router();
 
@@ -18,11 +26,13 @@ export const agentRouter = Router();
 //     200 OK: { ok:true, license_id, tier, max_machines, registered_machine_id, ws_token,
 //               success:true, agent_id (UUID), license_tier, device_count, device_limit }
 //     401   : { ok:false, code:'INVALID_LICENSE', success:false, error:'INVALID_LICENSE' }
-//     403   : { ok:false, code:'EXPIRED' | 'SUSPENDED' | 'QUOTA_EXCEEDED',
-//               success:false, error:'EXPIRED' | 'SUSPENDED' | 'LICENSE_DEVICE_LIMIT_EXCEEDED',
+//     403   : { ok:false, code:'EXPIRED' | 'SUSPENDED' | 'QUOTA_EXCEEDED' | 'TEST_LICENSE_IN_PRODUCTION',
+//               success:false, error:'EXPIRED' | 'SUSPENDED' | 'LICENSE_DEVICE_LIMIT_EXCEEDED' | 'TEST_LICENSE_IN_PRODUCTION',
 //               current_count?, limit? }
 //     400   : { ok:false, code:'BAD_REQUEST' }
 // 注意：QUOTA_EXCEEDED 老 code 映射 LICENSE_DEVICE_LIMIT_EXCEEDED 新 error 名。
+// TEST_LICENSE_IN_PRODUCTION（Brain issue 88d15763）：license.is_test=true 且当前
+// 进程 NODE_ENV=production → 拒绝，防止测试专用 license 在生产环境"注册成功"。
 agentRouter.post('/register', async (req: Request, res: Response) => {
   const { license_key, machine_id, hostname, agent_id, version } =
     req.body ?? {};
@@ -165,3 +175,57 @@ for (const { slug, label } of DRY_RUN_PLATFORMS) {
     res.json({ ok: true, taskId, agentId: agent.agentId });
   });
 }
+
+// POST /api/agent/boot-fail
+// No auth required (N-2): used by start.bat when license is 401 (can't use bearer token)
+// Falls under agentRouter which is mounted at /api/agent
+agentRouter.post('/boot-fail', bootFailRateLimit, async (req: Request, res: Response) => {
+  const { machine_id, hostname, reason, timestamp } = req.body ?? {};
+
+  // Validate required fields
+  if (typeof machine_id !== 'string' || machine_id.length < 1) {
+    return res.status(400).json({ ok: false, success: false, error: 'machine_id required' });
+  }
+  if (typeof reason !== 'string' || reason.length < 1) {
+    return res.status(400).json({ ok: false, success: false, error: 'reason required' });
+  }
+
+  const payload = {
+    machine_id: machine_id.slice(0, 200),
+    hostname: typeof hostname === 'string' ? hostname.slice(0, 200) : null,
+    reason: reason.slice(0, 200),
+    timestamp: typeof timestamp === 'string' ? timestamp : new Date().toISOString(),
+    reported_at: new Date().toISOString(),
+  };
+
+  try {
+    // Try to update the agent's last_boot_error by machine_id
+    // If machine_id not found, return 202 (accepted but not recorded)
+    //
+    // zenithjoy.agents 没有 machine_id 列（该列只在 license_machines 上），
+    // 必须先按 machine_id 从 license_machines 反查 agent_id 再更新 agents
+    // （2026-07-27 发现：旧 SQL 直接 WHERE machine_id=$2 查 agents，Postgres
+    // 报 42703 column does not exist，无论机器是否注册都必 500）。
+    const pool = (await import('../db/connection')).default;
+    const result = await pool.query(
+      `UPDATE zenithjoy.agents a
+          SET last_boot_error = $1::jsonb
+         FROM zenithjoy.license_machines lm
+        WHERE lm.machine_id = $2
+          AND lm.agent_id IS NOT NULL
+          AND lm.agent_id = a.agent_id
+       RETURNING a.id`,
+      [JSON.stringify(payload), payload.machine_id]
+    );
+
+    if (result.rowCount === 0) {
+      // Machine not registered: accept graciously (avoid 401 dead-loop)
+      return res.status(202).json({ ok: true, success: true, recorded: false, message: 'machine not registered' });
+    }
+
+    return res.status(200).json({ ok: true, success: true, recorded: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'unknown';
+    return res.status(500).json({ ok: false, success: false, error: msg });
+  }
+});

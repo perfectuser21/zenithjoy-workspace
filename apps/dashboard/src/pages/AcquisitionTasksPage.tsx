@@ -2,13 +2,12 @@
  * AcquisitionTasksPage — 智能获客 · 采集任务（两级视图）
  *
  * Line02 获客工作台 IA 重设计 Track A：
- *   一级（/area/acquisition/tasks）        — 关键词输入 + 历史任务列表
+ *   一级（/area/acquisition/tasks）        — 历史任务列表
  *   二级（/area/acquisition/tasks/:taskId）— 该任务下的视频卡片列表 + 展开评论
  */
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronDown, ChevronRight, Search, AlertTriangle } from 'lucide-react';
-import { fetchMachines, fetchBurnerSessions, type Machine, type BurnerSession } from '../api/machines.api';
+import { ChevronLeft, ChevronDown, ChevronRight } from 'lucide-react';
 import LeadsTable from '../components/LeadsTable';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -70,6 +69,8 @@ interface Task {
   created_at: string | null;
   video_count: number;
   lead_count_raw: number;
+  cancel_phase: 'requested' | 'sent' | 'confirmed' | null;
+  cooldown_remaining_seconds: number;
 }
 
 interface Video {
@@ -100,11 +101,6 @@ function TaskListView() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [keyword, setKeyword] = useState('');
-  const [starting, setStarting] = useState(false);
-  const [machines, setMachines] = useState<Machine[] | null>(null);
-  const [burnerSessions, setBurnerSessions] = useState<BurnerSession[]>([]);
-  const [selectedAccount, setSelectedAccount] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -124,112 +120,53 @@ function TaskListView() {
     }
   };
 
-  useEffect(() => {
-    load();
-    fetchMachines().then(setMachines).catch(() => setMachines([]));
-    fetchBurnerSessions().then(setBurnerSessions).catch(() => setBurnerSessions([]));
-  }, []);
+  useEffect(() => { load(); }, []);
 
-  const onlineMachines = (machines ?? []).filter((m) => m.status === 'online');
-  const activeBurnerSessions = burnerSessions.filter((s) => s.status === 'active');
-  const selectedSession = activeBurnerSessions.find((s) => s.account_label === selectedAccount);
-  const noOnlineMachine = machines !== null && onlineMachines.length === 0;
-
-  async function handleStart() {
-    const words = keyword.split(/[,，\s]+/).map((w) => w.trim()).filter(Boolean);
-    if (words.length === 0) return;
-    setStarting(true);
+  async function handleCancel(taskId: string) {
     setError('');
+    setTasks((current) => current.map((task) => task.id === taskId
+      ? { ...task, status: 'cancelling', cancel_phase: 'requested' }
+      : task));
     try {
-      const preferredAgentId = localStorage.getItem('preferred_agent_id') || undefined;
-      const r = await fetch('/api/acquisition/collect/start', {
+      const response = await fetch('/api/acquisition/collect/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          keywords: words,
-          ...(selectedAccount ? { account_label: selectedAccount } : {}),
-          ...(preferredAgentId ? { agent_id: preferredAgentId } : {}),
-        }),
+        body: JSON.stringify({ task_id: taskId }),
       });
-      const j = await r.json();
-      if (!j?.success) {
-        setError(j?.error?.message || '发起采集失败');
-        return;
-      }
-      setKeyword('');
+      const body = await response.json();
+      if (!body?.success) throw new Error(body?.error?.message || '放弃任务失败');
       await load();
-    } catch (e) {
-      setError(String((e as Error).message || e));
-    } finally {
-      setStarting(false);
+    } catch (cause) {
+      setError(String((cause as Error).message || cause));
+      await load();
     }
   }
+
+  const cancelLabel = (task: Task) => {
+    if (task.status === 'cancelled') return '已取消';
+    if (task.cancel_phase === 'sent') return '取消指令已发送，等待设备响应';
+    if (task.status === 'cancelling') return '取消中';
+    return '放弃';
+  };
 
   return (
     <div className="max-w-4xl mx-auto py-2 space-y-6">
       <div>
         <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-1">采集任务</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400">输入关键词发起采集，或查看历史任务的视频+评论明细。</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400">旧版获客已停用，可继续查看历史任务的视频和评论明细。</p>
       </div>
 
       {error ? (
         <div className="rounded border border-red-300 bg-red-50 dark:bg-red-900/20 p-3 text-red-700 dark:text-red-300 text-sm">{error}</div>
       ) : null}
 
-      {noOnlineMachine ? (
-        <div className="flex items-center gap-1.5 rounded border border-red-300 bg-red-50 dark:bg-red-900/20 p-3 text-red-700 dark:text-red-300 text-sm">
-          <AlertTriangle className="w-4 h-4" />
-          无在线机器，无法创建采集任务 — 请先确认客户端在线
-        </div>
-      ) : null}
-
-      <section className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2">
-        <div className="flex gap-2">
-          <input
-            type="text"
-            placeholder="关键词（逗号或空格分隔多个），例：美甲"
-            className="flex-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleStart()}
-          />
-          <select
-            aria-label="使用账号"
-            className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-2 text-sm"
-            value={selectedAccount}
-            onChange={(e) => setSelectedAccount(e.target.value)}
-          >
-            <option value="">不指定账号</option>
-            {activeBurnerSessions.map((s) => (
-              <option key={s.account_label} value={s.account_label}>
-                {s.account_nickname || s.account_label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={!keyword.trim() || starting || noOnlineMachine}
-            onClick={handleStart}
-            className="flex items-center gap-1 rounded bg-emerald-600 px-4 py-2 text-white text-sm disabled:bg-gray-300 dark:disabled:bg-slate-700"
-          >
-            <Search className="w-4 h-4" />
-            开始采集
-          </button>
-        </div>
-        {selectedSession ? (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            将在 {selectedSession.nickname || selectedSession.hostname} 上运行
-          </p>
-        ) : null}
-      </section>
-
       <section className="rounded-xl border border-slate-200 dark:border-slate-700 p-4">
         <h3 className="mb-3 text-sm font-medium text-gray-900 dark:text-white">历史任务</h3>
         {loading ? (
           <div className="text-sm text-gray-500 dark:text-gray-400">载入中…</div>
-        ) : tasks.length === 0 ? (
+        ) : error ? null : tasks.length === 0 ? (
           <div className="text-sm text-gray-500 dark:text-gray-400 py-6 text-center">
-            暂无任务 — 在上方输入关键词发起第一次采集
+            暂无历史任务
           </div>
         ) : (
           <table className="w-full text-sm">
@@ -252,9 +189,25 @@ function TaskListView() {
                   <td className="py-2 text-gray-700 dark:text-gray-300">{t.lead_count_raw}</td>
                   <td className="py-2 text-gray-500 dark:text-gray-400">{t.created_at ? new Date(t.created_at).toLocaleString('zh-CN') : '—'}</td>
                   <td className="py-2">
-                    <Link to={`/area/acquisition/tasks/${t.id}`} className="flex items-center gap-1 text-emerald-600 hover:text-emerald-700 text-xs">
-                      查看详情 <ChevronRight className="w-3 h-3" />
-                    </Link>
+                    <div className="flex items-center gap-2">
+                      <Link to={`/area/acquisition/tasks/${t.id}`} className="flex items-center gap-1 text-emerald-600 hover:text-emerald-700 text-xs">
+                        查看详情 <ChevronRight className="w-3 h-3" />
+                      </Link>
+                      {['running', 'cancelling', 'cancelled'].includes(t.status) ? (
+                        <button
+                          type="button"
+                          data-testid={`cancel-${t.cancel_phase ?? 'available'}`}
+                          disabled={t.status !== 'running'}
+                          onClick={() => handleCancel(t.id)}
+                          className="text-xs text-red-600 disabled:text-gray-400"
+                        >
+                          {cancelLabel(t)}
+                        </button>
+                      ) : null}
+                      {t.cooldown_remaining_seconds > 0 ? (
+                        <span className="text-xs text-amber-600">设备冷却中，还需等待 {t.cooldown_remaining_seconds} 秒</span>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -391,7 +344,7 @@ function TaskDetailView({ taskId }: { taskId: string }) {
 
       {loading ? (
         <div className="text-sm text-gray-500 dark:text-gray-400">载入中…</div>
-      ) : !videos || videos.length === 0 ? (
+      ) : error ? null : !videos || videos.length === 0 ? (
         <div className="text-sm text-gray-500 dark:text-gray-400 py-10 text-center rounded-xl border border-slate-200 dark:border-slate-700">
           {emptyStateMessage(taskStatus)}
         </div>

@@ -11,6 +11,7 @@ import {
   Send, Music2, Folder, Database, Factory, Sparkles,
   Target, KeyRound,
   Scissors, Video, Building2, MonitorCheck, Activity, ShieldCheck,
+  Smartphone, Layers,
 } from 'lucide-react';
 
 interface HubCard {
@@ -28,6 +29,14 @@ interface AreaHub {
 
 // 各区配置：title = 客户看到的人话名（无 Line）；cards = 下钻入口（复用现有子页路由）
 export const AREA_HUBS: Record<string, AreaHub> = {
+  'video-tools': {
+    title: '视频工具',
+    subtitle: '从创意生成到清晰成片，选择一个工具开始。',
+    cards: [
+      { label: 'Wan Playground', desc: '使用 Wan 3.0，根据文字和参考素材生成视频', to: '/wan-playground', Icon: Sparkles, color: 'text-violet-500' },
+      { label: '视频超分', desc: '上传已有视频，两倍放大并增强画面细节', to: '/video-upscale', Icon: Video, color: 'text-blue-500' },
+    ],
+  },
   publish: {
     title: '智能发布',
     subtitle: '一处管好多平台内容发布：绑号、出内容、发布、看数据。',
@@ -48,6 +57,7 @@ export const AREA_HUBS: Record<string, AreaHub> = {
       { label: '获客 Leads', desc: '收集到的客户线索', to: '/dashboard/leads', Icon: Target, color: 'text-green-500' },
       { label: '分析+指派', desc: '调获客参数、跑分析把 Leads 指派给小号排期、盯 Cookie 健康', to: '/dashboard/acquisition-config', Icon: Activity, color: 'text-emerald-500' },
       { label: '机器管理', desc: '客户机器与抖音号管理（主/副机、添加号）', to: '/dashboard/machines', Icon: MonitorCheck, color: 'text-sky-500' },
+      { label: '下载安卓客户端', desc: '手机装 Agent，扫码自动绑定，手机端采集', to: '/dashboard/android', Icon: Smartphone, color: 'text-lime-500' },
       { label: '账号管理', desc: '绑定并查看用于触达的小号与绑定机器', to: '/area/acquisition/accounts', Icon: KeyRound, color: 'text-orange-500' },
       { label: '智能对标', desc: '找对标账号与爆款视频', to: '/competitor-research', Icon: Target, color: 'text-teal-500' },
       { label: '飞书绑定', desc: '绑定飞书企业，自动建表', to: '/dashboard/feishu-bind', Icon: KeyRound, color: 'text-blue-500' },
@@ -61,13 +71,14 @@ export const AREA_HUBS: Record<string, AreaHub> = {
     cards: [
       { label: '本地视频处理', desc: '上传视频走本地剪辑流水线', to: '/local-video', Icon: Scissors, color: 'text-rose-500' },
       { label: '内容采集', desc: '从平台采集视频素材', to: '/clips', Icon: Scissors, color: 'text-amber-500' },
+      { label: '批量混剪', desc: '素材自动分配到套路模板，挑候选出高清成片', to: '/mashup', Icon: Layers, color: 'text-fuchsia-500' },
     ],
   },
   remake: {
     title: '爆款翻拍',
     subtitle: '上传视频 + 模特图 + 产品图，AI 翻拍出新爆款。',
     cards: [
-      { label: 'AI 视频翻拍', desc: '9 节点画布翻拍流水线', to: '/video-remake', Icon: Video, color: 'text-violet-500' },
+      { label: 'AI 视频翻拍', desc: '9 步视频翻拍流水线', to: '/video-remake', Icon: Video, color: 'text-violet-500' },
     ],
   },
   settings: {

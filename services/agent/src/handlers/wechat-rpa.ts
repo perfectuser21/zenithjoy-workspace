@@ -120,7 +120,11 @@ export const leaseBroker = new DesktopLeaseBroker({
 });
 
 export interface LeaseBrokerIpcRequest {
-  type: 'desktop_lease_acquire' | 'desktop_lease_renew' | 'desktop_lease_release';
+  type:
+    | 'desktop_lease_acquire'
+    | 'desktop_lease_renew'
+    | 'desktop_lease_release'
+    | 'desktop_lease_ack_yield';
   payload: Record<string, unknown>;
 }
 
@@ -149,6 +153,12 @@ export async function handleDesktopLeaseIpc(req: LeaseBrokerIpcRequest): Promise
       });
       return r as unknown as Record<string, unknown>;
     }
+    case 'desktop_lease_ack_yield': {
+      return leaseBroker.acknowledgeYield({
+        leaseId: String(req.payload.leaseId ?? ''),
+        clientId: String(req.payload.clientId ?? ''),
+      }) as unknown as Record<string, unknown>;
+    }
     default:
       return Promise.resolve({ ok: false, reason: 'unknown_type' });
   }
@@ -166,6 +176,17 @@ export function registerLeaseBrokerRoutes(server: http.Server, tenantId?: string
 
   server.on('request', async (req, res) => {
     const url = req.url ?? '';
+
+    // 只读窥视端点（GET）：常驻监听主循环顶部靠它判断 CI 是否正持有更高优先级桌面租约 → 让位。
+    // apps/agent-panel 的 useRpaGuard hook 也从浏览器 fetch 这个端点（fail-closed判定）——
+    // 壳网页经 SetVirtualHostNameToFolderMapping 跑在虚拟host，与Agent本地服务器跨源，
+    // 缺 CORS 头会被浏览器静默拦截（xian-rog真机验证实测复现）。
+    if (req.method === 'GET' && url === '/api/agent/desktop-lease-broker/status') {
+      const s = leaseBroker.status();
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify(s));
+      return;
+    }
 
     if (req.method === 'POST' && url.startsWith('/api/agent/desktop-lease-broker/')) {
       let body = '';
@@ -196,6 +217,7 @@ export function registerLeaseBrokerRoutes(server: http.Server, tenantId?: string
             '/api/agent/desktop-lease-broker/acquire': 'desktop_lease_acquire',
             '/api/agent/desktop-lease-broker/renew': 'desktop_lease_renew',
             '/api/agent/desktop-lease-broker/release': 'desktop_lease_release',
+            '/api/agent/desktop-lease-broker/ack-yield': 'desktop_lease_ack_yield',
           };
           const ipcType = typeMap[url];
           if (ipcType) {

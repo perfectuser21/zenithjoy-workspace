@@ -4,7 +4,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- 刀A 发布素材落相册：仅 API 26-28 legacy 路径需要（写 /sdcard/DCIM/Camera）；
+         API 29+ 走 MediaStore 无需存储权限，maxSdkVersion=28 收口不多要。 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!--
       Android 11+ 包可见性限制：targetSdk 30+ 查询其他包信息前必须声明 <queries>，
@@ -14,6 +23,14 @@
     -->
     <queries>
         <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.zenithjoy.agent" />
+        <package android:name="com.zenithjoy.agent.e2e" />
+        <!--
+          同族变体包互斥闸（VariantConflictGuard）需要查"这台机器上是否也装着 .e2e 变体"。
+          同样受安卓 11+ 包可见性限制：不声明就是"合法失败"（getPackageInfo 抛
+          NameNotFoundException），会被误判成"没装"，闸门直接形同虚设。
+          两个包名都列出来：prod 包要查 .e2e，.e2e 变体反过来也要查 prod。
+        -->
     </queries>
 
     <application
@@ -31,13 +48,48 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="zenithjoy" android:host="bind" />
+            </intent-filter>
         </activity>
+
+        <!-- Bug C：share-intent 接收器。抖音分享面板选本 app 后系统以 ACTION_SEND 拉起，
+             无 UI（透明主题 + noHistory + excludeFromRecents），取文案投递后立即 finish。 -->
+        <activity
+            android:name=".collect.ShareIngestActivity"
+            android:launchMode="singleTask"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- 账号扫描 LAUNCH_BLOCKED 修复（Brain task 29320ff1，decision 61298fc6）：荣耀 iAware
+             拒绝无障碍服务从后台直接拉起抖音；先起这个透明、无 UI、不进最近任务的 trampoline
+             让 App 成为前台 Activity，由它在 onResume 拉起目标 App 后立即 finish。 -->
+        <activity
+            android:name=".account.DouyinLaunchTrampolineActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".AgentService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync|mediaProjection" />
 
         <receiver
             android:name=".BootReceiver"

@@ -13,11 +13,11 @@
  * 失败处理：AI 生成失败 → 中台 console.error 报红 + 结构化告警日志，**不返回 reply**
  * （绝不把"AI 生成失败"占位文案发给客户）；关键人微信通知留第二刀。
  *
- * 朋友圈（generateMomentDraft）仍在飞书"营销画像/内容排期"路径（Path4 Step4-5，本刀不动）。
+ * 朋友圈（generateMomentDraft）：营销画像/内容排期已迁移本地 DB（decision 19e6480c），
+ * 审核台改本地 dashboard /wechat/moment-drafts。
  */
 
 import crypto from 'node:crypto';
-import axios from 'axios';
 import pool from '../db/connection';
 import { callOpenRouter } from '../llm/openrouter';
 import type { BusinessKB, ChatMessage, ContactFact, ContactMemory, Persona } from './wechat/types';
@@ -32,154 +32,133 @@ import {
 } from './wechat/cs-route-decision';
 import {
   appendMessage,
-  consolidate,
   getContactMemory,
   getShortTerm,
 } from './wechat/contact-memory';
 import { appendTenantMessage } from './wechat/tenant-memory';
+import { crmScopeKey, withCrmEvent, readCrmContext, ensureCrmCustomer, type CrmScope } from './wechat/crm-analysis';
 import { assembleChatContext } from './wechat/context-assembler';
 
-// ─── 客服回复 LLM 配置：走 ToAPI deepseek-v4-flash（OpenAI 兼容 /chat/completions）──
+// ─── 客服回复 LLM 配置：走 ToAPI（OpenAI 兼容 /chat/completions）──
 //
-// 默认 deepseek-v4-flash（2026-07-03 实测换回，用户拍板）：生产同规模 prompt 下
+// 原默认 deepseek-v4-flash（2026-07-03 实测换回，用户拍板）：生产同规模 prompt 下
 // 3.2-3.4s / completion ~220 tokens，比 gpt-5.4-mini（5-7s / ~400 tokens，隐藏思考照计费）
 // 快一倍、单条成本约 1/5。旧默认 deepseek-v3.2 上游渠道死了（no available channel，
 // 昨日请求数 0）。v4-flash 思考走 reasoning_content——openrouter.ts 已剥离，
 // 绝不把思考漏给客户；max_tokens=2000 实测足够（content 不为空）。
+//
+// 2026-08-23：deepseek-v4-flash 所在 TOAPIS 渠道 #58 上游欠费（402 Insufficient Balance，
+// 无备用渠道），临时切 gpt-5.6-terra（用户 0823 现场拍板）——真机受控失败验证时发现该
+// 渠道本身不稳定（同一 prompt 连续调用 prompt_tokens 从几百跳到 8000+、偶发整段格式
+// 错乱/超时），改切 gpt-5.4-mini（同日真调对照：8/8 正确、token 数全程稳定）。
+// ⚠️ 上面 2026-07-03 那条决策明确说过 gpt-5.4-mini 比 deepseek 慢（5-7s vs 3.2-3.4s）、
+// 更贵——这次是在"deepseek 已挂、gpt-5.6-terra 已证实不稳定"的前提下选最安全的选项，
+// 优先级是"稳定可用"压过"更快更省"；deepseek 渠道恢复后应重新评估是否换回。
 //
 // 端点/模型可被 ENV 覆盖（WECHAT_CS_MODEL）；apiKey 走 TOAPI_API_KEY（1Password「ToAPI」条目，部署机 ENV 必须有）。
 // 惰性读 env（调用时而非模块加载时）：保证测试 beforeAll 设的 env / 部署后改的 env 都生效，
 // 不被 import 时机锁死。
 function csLlm() {
   return {
-    model: process.env.WECHAT_CS_MODEL || 'deepseek-v4-flash',
+    model: process.env.WECHAT_CS_MODEL || 'gpt-5.4-mini',
     baseUrl: process.env.TOAPI_BASE_URL || 'https://toapis.com/v1/chat/completions',
     apiKey: process.env.TOAPI_API_KEY,
     maxTokens: Number(process.env.WECHAT_CS_MAX_TOKENS) || 2000,
   };
 }
 
-// ─── 飞书 Bitable 配置（从 ENV 读，CI 用占位值 mock）────────────────────────────
+// ─── wechat-cs-reply 内核系统 prompt 段 ───────────────────────────────────────
+// 合同约束：LLM 必须返回 JSON { reply, tags, reasoning }，tags 含 stage/escalate 等字段。
+// 第二刀扩展（BEHAVIOR-5）：新增 reasoning 字段（≤30字，AI 推理摘要），向后兼容（缺省不崩）。
+// 编造词规则通过 sanitizeReply 的 banned_phrases 兜底（人设层已配置）。
 
-const FEISHU_API_BASE = 'https://open.feishu.cn/open-apis';
+const CS_REPLY_RULES = `你是专业客服，只回复客户问题，不编造承诺（退款/保成交/对赌）。
 
-function getFeishuAppId(): string {
-  return process.env.FEISHU_APP_ID || '';
-}
-function getFeishuAppSecret(): string {
-  return process.env.FEISHU_APP_SECRET || '';
-}
-function getAppToken(): string {
-  return (
-    process.env.FEISHU_TEST_APP_TOKEN ||
-    process.env.FEISHU_PATH4_APP_TOKEN ||
-    ''
-  );
-}
-function getProfileTableId(): string {
-  return process.env.FEISHU_PROFILE_TABLE_ID || '';
-}
-function getScheduleTableId(): string {
-  return process.env.FEISHU_SCHEDULE_TABLE_ID || '';
-}
+【输出格式（严格 JSON，禁止换行前输出其他内容）】
+\`\`\`json
+{"reply":"<你的回复>","tags":{"stage":"<A1|A2|A3|A4|null>","signal":"<interested|neutral|frustrated|null>","inquiry":"<price|product|after_sale|null>","risk":"<complaint|churn|null>","gap":null,"escalate":<true|false>},"reasoning":"<一句话推理≤30字>"}
+\`\`\`
 
-// ─── 飞书 Token 缓存（5 分钟内复用，单调用链内只取一次）────────────────────────
+【阶段定义】A1=初识, A2=意向确认, A3=报价谈判, A4=成单跟进
+【escalate=true 条件】客户明显愤怒/投诉/提退款/威胁，需转人工
+【reasoning 规则】≤30字简述本次回复的判断依据，不含 PII`;
 
-let cachedToken: { value: string; expireAt: number } | null = null;
+// ─── PII 过滤（reasoning 专用，第一硬闸）────────────────────────────────────
+// BEHAVIOR-5/BEHAVIOR-10：中台侧 reasoning 返回前过滤 PII（第一道硬闸）。
+// agent 侧 pii_filter.py 是第二道硬闸（渲染前），两道互为兜底。
 
-/** 测试用：清掉 token 缓存，让每个 it 块从干净状态起 */
-export function _resetFeishuTokenCache(): void {
-  cachedToken = null;
-}
+const PII_PHONE_RE = /1[3-9]\d{9}/;
+const PII_WECHAT_RE = /wxid_[A-Za-z0-9_]+/;
+const PII_IDCARD_RE = /\d{17}[\dXx]/;
 
-async function getFeishuTenantToken(): Promise<string> {
-  const now = Date.now();
-  if (cachedToken && cachedToken.expireAt > now + 60_000) {
-    return cachedToken.value;
+/**
+ * reasoning PII 硬闸（BEHAVIOR-5）：
+ * reasoning 含手机号/微信号/身份证 → 返回 undefined（不透传 PII 给 agent）。
+ * 向后兼容：reasoning 为 undefined/空串 → 返回 undefined。
+ */
+function filterPiiReasoning(reasoning: string | undefined): string | undefined {
+  if (!reasoning) return undefined;
+  if (
+    PII_PHONE_RE.test(reasoning) ||
+    PII_WECHAT_RE.test(reasoning) ||
+    PII_IDCARD_RE.test(reasoning)
+  ) {
+    return undefined;  // PII 命中 → 整体丢弃（不泄漏 PII 给 agent）
   }
-  const resp = await axios.post<{
-    code: number;
-    msg?: string;
-    tenant_access_token?: string;
-    expire?: number;
-  }>(`${FEISHU_API_BASE}/auth/v3/tenant_access_token/internal`, {
-    app_id: getFeishuAppId(),
-    app_secret: getFeishuAppSecret(),
+  // 截断到 30 字
+  return reasoning.slice(0, 30) || undefined;
+}
+
+// 编造词（命中且非否定语境 → sanitizeReply 清空 → ai_failed）
+const FABRICATION_KEYWORDS = ['全额退款', '保证退款', '100%退款', '保成交', '对赌', '全额退'];
+// 否定/拒绝语境词：命中编造词的同一句里若含这些词，说明 AI 在"拒绝客户的过度要求"
+// 而非"做出承诺"（如"没法保证全额退款"），不算编造——否则会把 escalate 场景的
+// 安抚回复也一并拦下（2026-07-08 生产实测发现：escalate=true 却 status=ai_failed）。
+const NEGATION_CONTEXT_RE = /(不|别|无法|没法|不能|不会|不要|不得|禁止|放弃|避免|拒绝|坚决不|没办法)/;
+
+/**
+ * 检测 reply 是否含编造词（命中且非否定语境 → ai_failed，不发给客户）。
+ * 按句拆分逐句判断，只有编造词命中且同句无否定/拒绝语境才判编造。
+ */
+function containsFabricationKeywords(text: string): boolean {
+  const sentences = text.split(/[。！？\n]/);
+  return sentences.some((s) => {
+    const hit = FABRICATION_KEYWORDS.some((kw) => s.includes(kw));
+    if (!hit) return false;
+    return !NEGATION_CONTEXT_RE.test(s);
   });
-  if (resp.data.code !== 0 || !resp.data.tenant_access_token) {
-    throw new Error(
-      `飞书获取 Token 失败: code=${resp.data.code} msg=${resp.data.msg ?? ''}`,
-    );
-  }
-  cachedToken = {
-    value: resp.data.tenant_access_token,
-    expireAt: now + (resp.data.expire ?? 7000) * 1000,
-  };
-  return resp.data.tenant_access_token;
 }
 
-// ─── 飞书 Bitable 通用调用 ────────────────────────────────────────────────────
+// JSON 解析 helper（第二刀扩展：同时解析 reasoning 字段，BEHAVIOR-5）
+function extractJsonFromContent(content: string): { reply: string; tags: Record<string, unknown>; reasoning?: string } | null {
+  // 先尝试提取 ```json ... ``` 代码块
+  const codeBlockMatch = content.match(/```json\s*([\s\S]*?)```/);
+  const jsonStr = codeBlockMatch ? codeBlockMatch[1].trim() : content.trim();
 
-interface FeishuRecord {
-  record_id: string;
-  fields: Record<string, unknown>;
+  // 找第一个 { ... } JSON 对象
+  const braceMatch = jsonStr.match(/\{[\s\S]*\}/);
+  if (!braceMatch) return null;
+
+  try {
+    const parsed = JSON.parse(braceMatch[0]);
+    if (parsed && typeof parsed.reply === 'string') {
+      return {
+        reply: parsed.reply,
+        tags: parsed.tags ?? {},
+        // reasoning 可选（向后兼容旧 LLM 无此字段）
+        reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
-interface FeishuSearchResp {
-  code: number;
-  msg?: string;
-  data?: { items?: FeishuRecord[]; has_more?: boolean };
-}
-
-interface FeishuCreateRecordResp {
-  code: number;
-  msg?: string;
-  data?: { record?: FeishuRecord };
-}
-
-async function searchTable(
-  tableId: string,
-  customerName?: string,
-  pageSize = 50,
-): Promise<FeishuRecord[]> {
-  const token = await getFeishuTenantToken();
-  const url = `${FEISHU_API_BASE}/bitable/v1/apps/${getAppToken()}/tables/${tableId}/records/search`;
-  const conditions: Array<Record<string, unknown>> = [];
-  if (customerName) {
-    conditions.push({ field_name: '客户名', operator: 'is', value: [customerName] });
-  }
-  const body: Record<string, unknown> = { page_size: pageSize };
-  if (conditions.length > 0) {
-    body.filter = { conjunction: 'and', conditions };
-  }
-  const resp = await axios.post<FeishuSearchResp>(url, body, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (resp.data.code !== 0) {
-    throw new Error(
-      `飞书 search ${tableId} 失败: code=${resp.data.code} msg=${resp.data.msg ?? ''}`,
-    );
-  }
-  return resp.data.data?.items ?? [];
-}
-
-async function createRecord(
-  tableId: string,
-  fields: Record<string, unknown>,
-): Promise<string> {
-  const token = await getFeishuTenantToken();
-  const url = `${FEISHU_API_BASE}/bitable/v1/apps/${getAppToken()}/tables/${tableId}/records`;
-  const resp = await axios.post<FeishuCreateRecordResp>(
-    url,
-    { fields },
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-  if (resp.data.code !== 0) {
-    throw new Error(
-      `飞书 create ${tableId} 失败: code=${resp.data.code} msg=${resp.data.msg ?? ''}`,
-    );
-  }
-  return resp.data.data?.record?.record_id ?? '';
+function extractReplyFallback(content: string): string {
+  // 正则兜底：取首个非空行
+  const lines = content.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+  return lines[0] ?? '';
 }
 
 // ─── 回复清洗（人设禁用词兜底；剥思考块已在 openrouter 内做）────────────────────
@@ -266,6 +245,7 @@ export interface GenerateChatDraftParams {
    * 跳过 license_machines→service_agents 反查。普通 agent 调用传 agent_id 即可。
    */
   cs_wechat_id?: string;
+  source_event_id?: string;
 }
 
 export interface GenerateChatDraftResult {
@@ -276,7 +256,7 @@ export interface GenerateChatDraftResult {
    * ai_failed= route=send 但 AI 生成失败 → 不带 reply（中台已报红）
    * monitor  = mode:'review' 监控态 → 不带 reply
    */
-  status: 'sent' | 'skipped' | 'ai_failed' | 'monitor';
+  status: 'sent' | 'skipped' | 'ai_failed' | 'monitor' | 'event_processing' | 'event_unknown' | 'event_delivered' | 'event_failed';
   task_id: string;
   /** 去飞书后恒为空串（保留字段形状，向后兼容既有 caller 读取）。 */
   draft_id: string;
@@ -284,6 +264,12 @@ export interface GenerateChatDraftResult {
   skip_reason?: 'group' | 'blacklisted';
   /** 仅 status:'sent' 时为生成文案；其余一律 undefined（agent 检测到 undefined 即跳过不发）。 */
   reply?: string;
+  /**
+   * AI 推理摘要（≤30字）。仅 status:'sent' 且 LLM 成功返回 reasoning 字段时存在。
+   * 向后兼容：旧 LLM 无此字段 → undefined；PII 命中 → undefined（不透传给 agent）。
+   * 供浮窗渲染 AI 思考流（BEHAVIOR-5，第二刀新增）。
+   */
+  reasoning?: string;
   /**
    * 仅 status:'sent' 时为 out 行落库返回的 wechat_messages.id（status='draft'）。
    * agent 真机发出后带此 id 回 POST /api/wechat/messages/:id/receipt（待建，Task 3）置 delivered/failed，
@@ -366,15 +352,25 @@ async function stampCsMemory(
   }
 }
 
-export async function generateChatDraft(
-  params: GenerateChatDraftParams,
-): Promise<GenerateChatDraftResult> {
+export async function generateChatDraft(params: GenerateChatDraftParams): Promise<GenerateChatDraftResult> {
+  if (!params.source_event_id) {
+    if(params.wechat_id.startsWith('crm:v1:')||params.sender.startsWith('crm:v1:'))throw new Error('CRM_RESERVED_SCOPE');
+    return generateChatDraftInner(params);
+  }
+  if (!params.tenant_id || !params.wechat_id || params.wechat_id === params.sender) throw new Error('CRM_STABLE_CUSTOMER_ID_REQUIRED');
+  const csWechatId = await resolveCsWechatIdentity({directCsWechatId:params.cs_wechat_id, agentId:params.agent_id});
+  if (!csWechatId) throw new Error('CRM_ACCOUNT_NOT_BOUND');
+  const scope: CrmScope = {tenantId:params.tenant_id,csWechatId,customerWechatId:params.wechat_id};
+  return withCrmEvent(scope,params.source_event_id,()=>generateChatDraftInner({...params,cs_wechat_id:csWechatId},scope));
+}
+async function generateChatDraftInner(params: GenerateChatDraftParams, scope?: CrmScope): Promise<GenerateChatDraftResult> {
   const { sender, wechat_id, content, mode = 'auto', tenant_id, agent_id, is_group = false } =
     params;
 
   // 每客服配置（本地 DB = 引擎，决策 dd320e56）：带 agent_id 时优先用【这台机自己那份配置】
   // 的人设/知识库 + 解析客服微信号查 per-cs 黑名单。解不到 → null，回落全局（向后兼容）。
   const csConfig = agent_id ? await getCSConfigByAgentId(agent_id) : null;
+  if(scope && csConfig?.wechat_id && csConfig.wechat_id!==scope.csWechatId)throw new Error('CRM_AGENT_ACCOUNT_MISMATCH');
   // S3 客服工作汇总：解析「处理本消息的客服微信号」给 in/out 落库盖身份章 + 查 per-cs 黑名单。
   // 三段链抽到 resolveCsWechatIdentity（回执路由共用，保证写行/回执归属逐字一致）：
   // 直传 cs_wechat_id > csConfig?.wechat_id > resolveCsWechatIdByAgentId(agent_id)。csConfig 已为
@@ -405,14 +401,21 @@ export async function generateChatDraft(
   }
 
   // 2) 三层记忆（DB wechat_messages）+ 每号人设/知识库 → 上下文装配
-  const contactKey = wechat_id || sender;
+  if (scope) await ensureCrmCustomer(scope,sender);
+  if(scope){
+    const {customer}=await readCrmContext(scope,sender);
+    if(customer && ['blacklist','internal'].includes(customer.identity))return {ok:true,status:'skipped',task_id:crypto.randomUUID(),draft_id:'',skip_reason:'blacklisted'};
+  }
+  const contactKey = scope ? crmScopeKey(scope) : wechat_id || sender;
   try {
-    await appendMessage(contactKey, sender, 'in', content, csWechatId);
+    const inboundId = await appendMessage(contactKey, sender, 'in', content, csWechatId, params.source_event_id ? {sourceEventId:params.source_event_id} : undefined);
+    if (scope && inboundId == null) throw new Error('CRM_INBOUND_NOT_PERSISTED');
   } catch (err) {
+    if (scope) throw err;
     console.warn('[wechat-draft] 写入站消息失败（不影响生成）:', err);
   }
   // 接缝 #1：同一条 in 盖客服身份章落到被 stats 聚合的 cs_memory_messages（解不到落 NULL）。
-  await stampCsMemory(tenant_id, sender, 'in', content, csWechatId);
+  if (!scope) await stampCsMemory(tenant_id, sender, 'in', content, csWechatId);
 
   // IA 重设计刀1（反转 PR#940）：AI 回复读【每号完整 persona + 每号 business_kb】（每号独立人设+知识库）。
   const globalPersona = await getPersona();
@@ -425,12 +428,22 @@ export async function generateChatDraft(
   try {
     [shortTerm, memory] = await Promise.all([
       getShortTerm(contactKey),
-      getContactMemory(contactKey),
+      scope ? readCrmContext(scope, sender).then(r=>r.memory) : getContactMemory(contactKey),
     ]);
   } catch (err) {
+    if (scope) throw err;
     console.warn('[wechat-draft] 读取客户记忆失败，降级为无记忆:', err);
   }
   const kbHits = retrieveRelevantKB(content, kb);
+
+  // 3) 调 LLM（wechat-cs-reply 内核，WECHAT_CS_MODEL）
+  let aiReply = '';
+  let aiTags: Record<string, unknown> = {};
+  let aiReasoning: string | undefined = undefined;  // 第二刀新增（BEHAVIOR-5）
+  let aiError: string | null = null;
+  const cs = csLlm();
+
+  // system prompt 注入 cs-reply 规则段
   const { system, user } = assembleChatContext({
     message: content,
     persona,
@@ -438,12 +451,9 @@ export async function generateChatDraft(
     kbHits,
     shortTerm,
     memory,
+    csReplyRules: CS_REPLY_RULES,
   });
 
-  // 3) 调 gpt-5.4-mini（WECHAT_CS_MODEL；回复已在 openrouter 内剥思考块）
-  let aiContent = '';
-  let aiError: string | null = null;
-  const cs = csLlm();
   try {
     const result = await callOpenRouter({
       system,
@@ -455,9 +465,60 @@ export async function generateChatDraft(
       maxTokens: cs.maxTokens,
       purpose: 'wechat_chat_draft',
     });
-    aiContent = sanitizeReply((result.content || '').trim(), persona);
-    if (!aiContent) {
-      aiError = `${cs.model} 返回空文本`;
+    // reasoning_content 已在 callOpenRouter 层剥离，result.content 只含用户可见内容
+    const rawContent = (result.content || '').trim();
+
+    let parsed = extractJsonFromContent(rawContent);
+    if (!parsed) {
+      // 判断是否有 JSON 意图（含 ```json、{ 或 TAGS: 等标志）：
+      // 有意图但解析失败 → 说明模型尝试了 JSON 但格式有误，值得重试；
+      // 无意图（纯文本回复）→ 模型根本没尝试 JSON，直接正则兜底，不发第 2 次 LLM call。
+      const hasJsonIntent = /```json|TAGS:|{/.test(rawContent);
+      if (hasJsonIntent) {
+        // 首次有 JSON 意图但格式不对 → 重试一次，追加提示
+        const retryResult = await callOpenRouter({
+          system,
+          prompt: user + '\n\n上次漏了 JSON，这次必须补上',
+          temperature: 0.8,
+          model: cs.model,
+          baseUrl: cs.baseUrl,
+          apiKey: cs.apiKey,
+          maxTokens: cs.maxTokens,
+          purpose: 'wechat_chat_draft',
+        });
+        const retryContent = (retryResult.content || '').trim();
+        parsed = extractJsonFromContent(retryContent);
+        if (!parsed) {
+          // 重试后仍无 JSON → 正则兜底：取首行作为 reply
+          const fallbackReply = extractReplyFallback(retryContent) || extractReplyFallback(rawContent);
+          parsed = { reply: fallbackReply, tags: { stage: null, escalate: false } };
+        }
+      } else {
+        // 纯文本回复（无 JSON 意图）→ 直接正则兜底，不重试
+        const fallbackReply = extractReplyFallback(rawContent);
+        parsed = { reply: fallbackReply, tags: { stage: null, escalate: false } };
+      }
+    }
+
+    const sanitized = sanitizeReply(parsed.reply, persona);
+
+    // 编造词检测（Invariant I-1）
+    if (containsFabricationKeywords(sanitized) || containsFabricationKeywords(parsed.reply)) {
+      console.error(
+        `[wechat-draft][ALARM] 编造词命中 不自动回复 | ` +
+          JSON.stringify({ event: 'wechat_cs_fabrication', tenant: tenant_id ?? null, sender }),
+      );
+      return { ok: true, status: 'ai_failed', task_id: crypto.randomUUID(), draft_id: '' };
+    }
+
+    if (!sanitized) {
+      aiError = `${cs.model} 返回空文本（清洗后）`;
+    } else {
+      aiReply = sanitized;
+      aiTags = (parsed.tags as Record<string, unknown>) ?? {};
+      // 第二刀：透出 reasoning（含 PII 硬闸过滤，BEHAVIOR-5）
+      // 兜底路径（正则兜底，parsed.reasoning 为 undefined）→ aiReasoning 保持 undefined
+      aiReasoning = filterPiiReasoning(parsed.reasoning);
     }
   } catch (err) {
     aiError = err instanceof Error ? err.message : String(err);
@@ -486,23 +547,63 @@ export async function generateChatDraft(
   // 然后返回 reply（自动直发）+ message_id 供 agent 真发后回执置 delivered/failed。
   let messageId: number | null = null;
   try {
-    messageId = await appendMessage(contactKey, sender, 'out', aiContent, csWechatId, {
+    messageId = await appendMessage(contactKey, sender, 'out', aiReply, csWechatId, {
       status: 'draft',
+      sourceEventId:params.source_event_id,
     });
-    await consolidate(contactKey);
+    if (scope && messageId == null) throw new Error('CRM_DRAFT_NOT_PERSISTED');
   } catch (err) {
-    console.warn('[wechat-draft] 写出站消息/固化失败（不影响回复）:', err);
+    if (scope) throw err;
+    console.warn('[wechat-draft] 写出站消息失败（不影响回复）:', err);
   }
-  await stampCsMemory(tenant_id, sender, 'out', aiContent, csWechatId);
+  // 草稿不再盖章为已回复；真实发送由回执台账确认。
 
-  console.info(`[wechat-draft] auto-send sender=${sender} reply_len=${aiContent.length}`);
+  // escalate=true → 写 wechat_publish_task(cs_escalate)，失败 console.warn 不阻塞
+  if (aiTags.escalate === true) {
+    pool.query(
+      `INSERT INTO zenithjoy.wechat_publish_task
+         (task_id, platform, type, target_user, content_draft, approval_status, approval_source, reason, tenant_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        crypto.randomUUID(),
+        'wechat_personal',
+        'private_chat',
+        sender,
+        aiReply,
+        'pending_review',
+        'system',
+        'cs_escalate',
+        tenant_id ?? null,
+      ],
+    ).catch((err: unknown) => {
+      console.warn('[wechat-draft] escalate 入队失败（不阻塞对话）:', err);
+    });
+  }
+
+  // stage 回写 CRM（A1-A4 → INSERT crm_customer_status_history, changed_by='ai_inferred'）
+  const VALID_STAGES = new Set(['A1', 'A2', 'A3', 'A4']);
+  const stage = typeof aiTags.stage === 'string' ? aiTags.stage : null;
+  if (!scope && stage && VALID_STAGES.has(stage) && tenant_id && csWechatId) {
+    pool.query(
+      `INSERT INTO zenithjoy.crm_customer_status_history
+         (tenant_id, cs_wechat_id, contact, old_status, new_status, changed_at, changed_by)
+       VALUES ($1::uuid, $2, $3, NULL, $4, now(), $5)`,
+      [tenant_id, csWechatId, sender, stage, 'ai_inferred'],
+    ).catch((err: unknown) => {
+      console.warn('[wechat-draft] stage 回写 CRM 失败（不阻塞对话）:', err);
+    });
+  }
+
+  console.info(`[wechat-draft] auto-send sender=${sender} reply_len=${aiReply.length}`);
   return {
     ok: true,
     status: 'sent',
     task_id: taskId,
     draft_id: '',
-    reply: aiContent,
+    reply: aiReply,
     message_id: messageId,
+    // 第二刀：透出 reasoning（PII 已过滤，向后兼容：缺省/PII 命中时为 undefined）
+    ...(aiReasoning !== undefined ? { reasoning: aiReasoning } : {}),
   };
 }
 
@@ -510,18 +611,21 @@ export async function generateChatDraft(
 
 export interface GenerateMomentDraftParams {
   customer: string;
+  /** 多租户隔离：查 wechat_marketing_profile 必须有 tenant_id */
+  tenant_id: string;
 }
 
 export interface GenerateMomentDraftSuccess {
   ok: true;
   status: 'pending_review';
   task_id: string;
-  draft_id: string;
+  /** 去飞书后恒为空串（保留字段向后兼容，feishu_record_id 传 null）*/
+  draft_id?: string;
 }
 
 export interface GenerateMomentDraftSkipped {
   ok: false;
-  reason: 'profile_missing' | 'already_generated_today';
+  reason: 'profile_missing' | 'already_generated_today' | 'persist_failed';
 }
 
 export type GenerateMomentDraftResult =
@@ -545,38 +649,43 @@ function buildMomentPrompt(profile: {
 }
 
 /**
- * 朋友圈文案草稿生成（thin 阶段 A 路线护栏起点）：
- *   1) 校验飞书"营销画像"对应客户 3 字段（行业 / 受众 / 钩子文案）齐全；任一缺失 → profile_missing
+ * 朋友圈文案草稿生成（Path4 去飞书，decision 19e6480c）：
+ *   1) 从本地 DB zenithjoy.wechat_marketing_profile 查 3 字段（行业/受众/钩子文案）；缺 → profile_missing
  *   2) 校验 DB wechat_publish_task type='moment' 当日（CURRENT_DATE）该客户是否已生成过 → already_generated_today
  *   3) 拼营销画像 3 字段 + 硬编码 prompt → 调 OpenRouter DeepSeek
- *   4) 写飞书"内容排期"表（status='pending_review'，approval_source 不写）
- *   5) 写 DB wechat_publish_task（type='moment', approval_status='pending_review',
- *      approval_source NULL — 不允许 system 自批）
+ *   4) 写 DB wechat_publish_task（type='moment', approval_status='pending_review',
+ *      approval_source NULL — 不允许 system 自批；feishu_record_id 传 null）
  *
- * 失败处理：OpenRouter 5xx → 飞书排期写"AI 生成失败"占位，状态仍 pending_review（人审决定重试）。
+ * 失败处理：OpenRouter 5xx → DB 写"AI 生成失败"占位，状态仍 pending_review（人审决定重试）。
  */
 export async function generateMomentDraft(
   params: GenerateMomentDraftParams,
 ): Promise<GenerateMomentDraftResult> {
-  const { customer } = params;
+  const { customer, tenant_id } = params;
 
-  // 1) 飞书"营销画像"表查 3 字段
-  let profileRows: FeishuRecord[] = [];
+  // 1) 本地 DB 查营销画像 3 字段
+  let industry = '';
+  let audience = '';
+  let hook = '';
   try {
-    profileRows = await searchTable(getProfileTableId(), customer);
+    const profileResult = await pool.query(
+      `SELECT industry, audience, hook FROM zenithjoy.wechat_marketing_profile
+        WHERE tenant_id = $1 AND customer = $2
+        LIMIT 1`,
+      [tenant_id, customer],
+    );
+    if (!profileResult.rows || profileResult.rows.length === 0) {
+      return { ok: false, reason: 'profile_missing' };
+    }
+    const row = profileResult.rows[0];
+    industry = String(row.industry ?? '').trim();
+    audience = String(row.audience ?? '').trim();
+    hook = String(row.hook ?? '').trim();
   } catch (err) {
-    console.warn('[wechat-draft] 营销画像 search 失败，按 profile_missing 处理:', err);
+    console.warn('[wechat-draft] 营销画像 DB 查询失败，按 profile_missing 处理:', err);
     return { ok: false, reason: 'profile_missing' };
   }
 
-  if (!profileRows || profileRows.length === 0) {
-    return { ok: false, reason: 'profile_missing' };
-  }
-
-  const profileFields = profileRows[0].fields ?? {};
-  const industry = String(profileFields['行业'] ?? '').trim();
-  const audience = String(profileFields['受众'] ?? '').trim();
-  const hook = String(profileFields['钩子文案'] ?? '').trim();
   if (!industry || !audience || !hook) {
     return { ok: false, reason: 'profile_missing' };
   }
@@ -587,15 +696,16 @@ export async function generateMomentDraft(
       `SELECT task_id FROM zenithjoy.wechat_publish_task
         WHERE type = $1
           AND target_user = $2
+          AND tenant_id = $3::uuid
           AND created_at::date = CURRENT_DATE
         LIMIT 1`,
-      ['moment', customer],
+      ['moment', customer, tenant_id],
     );
     if (dupResult.rows && dupResult.rows.length > 0) {
       return { ok: false, reason: 'already_generated_today' };
     }
   } catch (err) {
-    // 当日去重 SELECT 失败时按"未生成过"放行（fail-open，避免飞书读完了卡住）
+    // 当日去重 SELECT 失败时按"未生成过"放行（fail-open）
     console.warn('[wechat-draft] 当日去重 SELECT 失败，放行生成:', err);
   }
 
@@ -623,27 +733,14 @@ export async function generateMomentDraft(
     aiContent = FAIL_PLACEHOLDER;
   }
 
-  // 4) 写飞书"内容排期"表（pending_review，不写 approval_source — A 路线护栏起点）
-  const generatedAt = Date.now();
-  let draftId = '';
-  try {
-    draftId = await createRecord(getScheduleTableId(), {
-      客户名: customer,
-      文案: aiContent,
-      生成时间: generatedAt,
-      状态: 'pending_review',
-    });
-  } catch (err) {
-    console.warn('[wechat-draft] 写飞书"内容排期"失败:', err);
-  }
-
-  // 5) 写 DB wechat_publish_task：type='moment'，approval_status='pending_review'，approval_source NULL
+  // 4) 写 DB wechat_publish_task：type='moment'，approval_status='pending_review'，approval_source NULL
+  //    feishu_record_id 传 null（去飞书后不再写飞书"内容排期"表）
   const taskId = crypto.randomUUID();
   try {
     await pool.query(
       `INSERT INTO zenithjoy.wechat_publish_task
-        (task_id, platform, type, target_user, content_draft, approval_status, approval_source, feishu_record_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        (task_id, platform, type, target_user, content_draft, approval_status, approval_source, feishu_record_id, tenant_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         taskId,
         'wechat_personal',
@@ -651,12 +748,14 @@ export async function generateMomentDraft(
         customer,
         aiContent,
         'pending_review',
-        null, // ws4 阶段 approval_source 必须 NULL
-        draftId || null,
+        null, // approval_source NULL — A 路线护栏，不允许 system 自批
+        null, // feishu_record_id — 去飞书后恒为 null
+        tenant_id,
       ],
     );
   } catch (err) {
     console.warn('[wechat-draft] DB INSERT wechat_publish_task (moment) 失败:', err);
+    return { ok: false, reason: 'persist_failed' };
   }
 
   if (aiError) {
@@ -667,6 +766,5 @@ export async function generateMomentDraft(
     ok: true,
     status: 'pending_review',
     task_id: taskId,
-    draft_id: draftId,
   };
 }
