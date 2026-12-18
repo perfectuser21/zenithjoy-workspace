@@ -340,3 +340,22 @@ for (const [workflow, specified, limits] of [
     }
   });
 }
+
+test('101 多屏补池入参有界，保留旧首屏和单次采样', () => {
+  const Ajv = createRequire(import.meta.url)('ajv');
+  const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_discovery.yaml'), 'utf8'));
+  assert.deepEqual(doc.runtime.input_schema, JSON.parse(readFileSync(resolve(root, doc.input_schema.$ref))));
+  const validate = new Ajv({strict:true}).compile(doc.runtime.input_schema);
+  const valid = (search_filters, quota = {max_attempts:60}) =>
+    validate({binding_key:'test',business:{keyword:'AI办公',search_filters,...quota}});
+  const pool = {target_new:20,max_screens:30};
+  const filters = {sort:'most_liked',duration:'unlimited',location:'unlimited',scope:'unlimited',time_layer:'one_week',pool};
+  assert.ok(valid({}, {max_candidates:4}));
+  assert.ok(valid({}, {max_attempts:1}));
+  for (const time_layer of ['one_day','one_week','thirty_days','six_months']) assert.ok(valid({...filters,time_layer}));
+  for (const bad of [{target_new:1},{max_screens:1},{...pool,max_screens:101},{...pool,target_new:0},null]) {
+    assert.equal(valid({...filters,pool:bad}),false);
+  }
+  assert.equal(valid({...filters,time_layer:'all'}),false);
+  assert.equal(valid(filters,{max_candidates:4}),false);
+});
