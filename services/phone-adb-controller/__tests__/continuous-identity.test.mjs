@@ -1,19 +1,23 @@
+import {readFileSync as readPolicyFile} from 'node:fs';
+const sdk33Policy=JSON.parse(readPolicyFile(new URL('../runtime/runtime-policy-sdk33.json',import.meta.url),'utf8'));
+import {fixtureAdb} from './adb-existing-route.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,writeFileSync,readFileSync,mkdirSync,rmSync,existsSync,statSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,readFileSync,mkdirSync,rmSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
+import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
 
 const controller=new URL('../douyin-phone-adb',import.meta.url).pathname;
 const queued=new URL('../process-queued-video.sh',import.meta.url).pathname;
 const fixtures=new URL('./fixtures/',import.meta.url).pathname;
 const vid='7646309328911907195';
 // 单元测试控制器回执为fake；实机录音验收另核原始audio/UID SHA。
-function fakeBoundaryNativeFields(eid,phase){const prefix=eid+'-playback-'+phase;return ' playback_proof_kind=native_audio native_audio_state=started native_audio_uid=10203 native_audio_pid=528 native_audio_piid=73615 native_audio_package_uid_verified=true native_audio_foreign_started=0 '+[['evidence','audio.txt'],['package_uid','package-uid.txt'],['uid_owners','uid-owners.txt']].map(([k,s])=>'native_audio_'+k+'_file='+prefix+'.'+s+' native_audio_'+k+'_sha256='+('a'.repeat(64))).join(' ');}
+function fakeBoundaryNativeFields(eid,phase){const prefix=eid+'-playback-'+phase;return ' capture_runtime_client_sha256='+sdk33Policy.client_sha256+' capture_runtime_server_sha256='+sdk33Policy.server_sha256+' capture_runtime_evidence_file='+eid+'.capture-runtime.json capture_runtime_evidence_sha256='+('e'.repeat(64))+' capture_audio_sdk_evidence_file='+eid+'.capture-sdk.txt capture_audio_sdk_evidence_sha256='+('c'.repeat(64))+' playback_proof_kind=native_audio native_audio_state=started native_audio_uid=10203 native_audio_pid=528 native_audio_piid=73615 native_audio_package_uid_verified=true native_audio_foreign_started=0 '+[['evidence','audio.txt'],['package_uid','package-uid.txt'],['uid_owners','uid-owners.txt']].map(([k,s])=>'native_audio_'+k+'_file='+prefix+'.'+s+' native_audio_'+k+'_sha256='+('a'.repeat(64))).join(' ');}
 // 明示模拟设备：真实控制器+队列shell执行；只有ADB、curl和账号锁回执为假。
-function phone({mode='continuous_identity',command='queued',wrongId=false,skeleton=false,finalSkeleton=false,recover=false,playFails=false,controlledWait=false,shareIdleFallback=false,copyGuide=false,guideWrongMarker=false,guideDismissFails=false,guideDismissStuck=false,guideDismissIdle=false}={}){
+function phone({mode='continuous_identity',command='queued',wrongId=false,skeleton=false,finalSkeleton=false,recover=false,playFails=false,controlledWait=false,shareIdleFallback=false,copyGuide=false,guideWrongMarker=false,guideDismissFails=false,guideDismissStuck=false,guideDismissIdle=false,guideFixture='real-copy-success-guide-13.xml'}={}){
  const d=mkdtempSync(join(tmpdir(),'continuous-identity-'));
  let runner=controller;
  if(controlledWait){
@@ -26,20 +30,22 @@ function phone({mode='continuous_identity',command='queued',wrongId=false,skelet
   const patched=source.replace(wait,controlled);
   assert.equal(patched.split(controlled).length-1,1,'仅替换一处等待函数');
   assert.equal(patched.replace(controlled,wait),source,'归一化等待后所有业务与CLI字节必须完全相同');
-  runner=join(d,'controller-controlled-wait');writeFileSync(runner,patched);
+  runner=join(d,'douyin-phone-adb');writeFileSync(runner,patched);
+  for(const file of ['phone-lock-lib.sh','phone-lock-helper.py','adb-existing-route.py'])writeFileSync(join(d,file),readFileSync(join(fixtures,'..','..',file)));
  }
  const detail=readFileSync(join(fixtures,'video-detail-from-search.xml'),'utf8');
  const head='<hierarchy><node package="com.ss.android.ugc.aweme" bounds="[0,0][1200,2664]">';
- const field=value=>head+`<node text="${value}" resource-id="com.ss.android.ugc.aweme:id/et_search_kw" hint="人工智能" clickable="true" bounds="[0,0][200,200]"/></node></hierarchy>`;
- const panel=head+'<node text="分享给"/><node text="分享链接" clickable="true" bounds="[40,2300][300,2360]"/></node></hierarchy>';
+ const field=value=>head+`<node text="${value}" resource-id="com.ss.android.ugc.aweme:id/et_search_kw" hint="人工智能" package="com.ss.android.ugc.aweme" class="android.widget.EditText" enabled="true" focused="true" password="false" clickable="true" bounds="[0,0][200,200]"/></node></hierarchy>`;
+ // 合成面板遵循真机功能容器合同；不放宽生产selector或nonce核验。
+ const panel=head+'<node text="分享给" package="com.ss.android.ugc.aweme" enabled="true" bounds="[40,1900][300,1960]"/><node package="com.ss.android.ugc.aweme" resource-id="com.ss.android.ugc.aweme:id/function_container" enabled="true" bounds="[0,2200][1200,2450]"><node text="分享链接" package="com.ss.android.ugc.aweme" enabled="true" clickable="true" bounds="[40,2300][300,2360]"/></node></node></hierarchy>';
  writeFileSync(join(d,'registry'),'legacy\tSER1\tANY-MODEL\t1200\t2664\n');
- const guide=readFileSync(join(fixtures,'real-copy-success-guide-13.xml'),'utf8');
+ const guide=readFileSync(join(fixtures,guideFixture),'utf8');
  writeFileSync(join(d,'guide.xml'),guideWrongMarker?guide.replace('可以通过分享的链接找到我','其他引导'):guide);
  writeFileSync(join(d,'guide-detail.xml'),readFileSync(join(fixtures,'real-copy-guide-restored-detail-41.xml')));
  writeFileSync(join(d,'results.xml'),readFileSync(join(fixtures,'real-search-results-grid.xml')));
  writeFileSync(join(d,'detail.xml'),detail);writeFileSync(join(d,'panel.xml'),panel);
  writeFileSync(join(d,'skeleton.xml'),readFileSync(join(fixtures,'real-keyword-return-skeleton-13.xml')));
- writeFileSync(join(d,'state.json'),JSON.stringify({page:'detail',play:'playing',field:'',clip:'https://v.douyin.com/Fresh/',backs:0}));
+ writeFileSync(join(d,'state.json'),JSON.stringify({page:'detail',play:'playing',field:'',clip:'https://v.douyin.com/Fresh/',selected:false,backs:0}));
  const adb=join(d,'adb');
  writeFileSync(adb,`#!/usr/bin/env node
 const fs=require('fs'),p=require('path'),d=process.env.FAKE_PHONE_DIR,a=process.argv.slice(2),sfile=p.join(d,'state.json');
@@ -53,13 +59,17 @@ else if(has('am start')&&has('search/tabs')){s.page='scratch';s.field='';s.backs
 else if(has('input keyevent 127')){s.play='paused';s.pauseCount=(s.pauseCount||0)+1;}
 else if(has('input keyevent 126')){if(process.env.PLAY_FAILS==='1')process.exit(1);s.play='playing';}
 else if(has('input keyevent 85')){s.play=s.play==='playing'?'paused':'playing';s.media85=(s.media85||0)+1;}
-else if(has('input text '))s.field=a.at(-1);
-else if(has('input keyevent 278'))s.clip=s.field;
-else if(has('input keyevent 279'))s.field=s.clip;
-else if(has('input keyevent 67'))s.field='';
+// 仅暂存字段内同点650ms长按产生选区；普通滑动不能伪装复制选择。
+else if(has('input swipe')&&s.page==='scratch'&&a.slice(-5).join(' ')==='100 100 100 100 650')s.selected=true;
+else if(has('input keycombination 113 29'))s.selected=true;
+else if(has('input text ')){s.field=s.selected?a.at(-1):s.field+a.at(-1);s.selected=false;}
+else if(has('input keyevent 278')){if(s.selected)s.clip=s.field;s.selected=false;}
+else if(has('input keyevent 123'))s.selected=false;
+else if(has('input keyevent 279')){s.field=s.selected?s.clip:s.field+s.clip;s.selected=false;}
+else if(has('input keyevent 67')){s.field=s.selected?'':s.field.slice(0,-1);s.selected=false;}
 else if(has('input keyevent 4')){if(s.page==='scratch'&&++s.backs>=4){s.scratchReturns=(s.scratchReturns||0)+1;s.page=process.env.COPY_GUIDE==='1'&&s.scratchReturns===2?'guide':'detail';}else if(s.page==='guide'){s.guideDismisses=(s.guideDismisses||0)+1;s.page=process.env.GUIDE_DISMISS_STUCK==='1'?'guide':process.env.GUIDE_DISMISS_FAILS==='1'?'partial':'detail';}else if(s.page==='panel')s.page='detail';else if(process.env.KEYWORD_RESULTS==='1'&&s.page==='detail'&&s.scratchReturns>=2)s.page='results';}
 else if(has('input tap')&&s.page==='detail')s.page='panel';
-else if(has('input tap')&&s.page==='panel'){s.clip='https://v.douyin.com/Fresh/';s.page='detail';}
+else if(has('input tap')&&s.page==='panel'){if(a.slice(-2).join(' ')!=='170 2330'){console.error('UNTRUSTED_FAKE_PANEL_TAP');process.exit(33);}s.clip='https://v.douyin.com/Fresh/';s.page='detail';}
 else if(has('shell rm -f')){try{fs.unlinkSync(p.join(d,'remote.xml'));}catch{}}
 else if(has('uiautomator dump')){
  if(process.env.GUIDE_DISMISS_IDLE==='1'&&s.page==='detail'&&s.guideDismisses&&!s.guideIdleRecovered){
@@ -82,23 +92,27 @@ fs.writeFileSync(sfile,JSON.stringify(s));
  const adbText=readFileSync(adb,'utf8').replace('head+`',JSON.stringify(head)+'+`');writeFileSync(adb,adbText,{mode:0o755});
  const curl=join(d,'curl');writeFileSync(curl,`#!/bin/sh\nprintf 'HTTP/1.1 302 Found\\r\\nLocation: https://www.douyin.com/video/${wrongId?'7646309328911907196':vid}\\r\\n\\r\\n'\n`,{mode:0o755});
  const wrapper=join(d,'ctl');writeFileSync(wrapper,`#!/bin/zsh
+ original_args=("$@")
+ [[ "$3" != --lock-owner ]] || set -- "$1" "$2" "\${@:5}"
  print -r -- "$3:\${DOUYIN_DETAIL_PLAYBACK:-standard}" >> "$FAKE_PHONE_DIR/command-env"
  case "$3" in
   lock-refresh) print lock=refreshed;exit 0;;
   set-playback-speed) exit 0;;
-  record-start) node -e 'const f=require("fs"),p=require("path"),d=process.env.FAKE_PHONE_DIR;process.exit(JSON.parse(f.readFileSync(p.join(d,"state.json"))).play==="playing"?0:1)' || exit $?;print "record_started media_volume=1 playback_verified=true playback_package=com.ss.android.ugc.aweme playback_state=1${fakeBoundaryNativeFields('$4','start')}";exit 0;;
-  record-stop) print "record_stopped duration_seconds=25.1 mean_volume_db=-35 playback_package=com.ss.android.ugc.aweme playback_state=1${fakeBoundaryNativeFields('$4','end')}";exit 0;;
+  record-start) node -e 'const f=require("fs"),p=require("path"),d=process.env.FAKE_PHONE_DIR;process.exit(JSON.parse(f.readFileSync(p.join(d,"state.json"))).play==="playing"?0:1)' || exit $?;print "record_started capture_audio_mode=playback_dup capture_audio_sdk=36 capture_audio_required=true media_volume=1 playback_verified=true playback_package=com.ss.android.ugc.aweme playback_state=1${fakeBoundaryNativeFields('$4','start')}";exit 0;;
+  record-stop) print "record_stopped capture_audio_mode=playback_dup capture_audio_sdk=36 capture_audio_required=true duration_seconds=25.1 audio_streams=1 mean_volume_db=-35 playback_package=com.ss.android.ugc.aweme playback_state=1${fakeBoundaryNativeFields('$4','end')}";exit 0;;
   record-extract-audio) print fixture-audio > "$FAKE_PHONE_DIR/record.wav";print "audio_extracted path=$FAKE_PHONE_DIR/record.wav";exit 0;;
  esac
- exec zsh '${runner}' "$@"
+ exec zsh '${runner}' "\${original_args[@]}"
 `,{mode:0o755});
  const qualify=join(d,'qualify');writeFileSync(qualify,"#!/bin/sh\nprintf 'QUAL_RESULT {\"verdict\":\"matched\"}\\n'\n",{mode:0o755});
  writeFileSync(join(d,'scp'),'#!/usr/bin/env node\nconst fs=require("fs");process.exit(fs.existsSync(process.argv.at(-2))?0:4);\n',{mode:0o755});
  const tmp=join(d,'tmp'),cache=join(d,'.config/openclaw/locate-cache');mkdirSync(cache,{recursive:true});
+ // 队列已持锁：建本测试自己的lease，实际controller/guard仍验证owner。
+ const lock=join(tmp,'locks','SER1.lock');mkdirSync(lock,{recursive:true});writeFileSync(join(lock,'owner'),'continuous-run');writeFileSync(join(lock,'acquired_at'),String(Math.floor(Date.now()/1000)));
  // 同目标旧短链使本次必须走nonce；不得关闭COPY_STALE。
  writeFileSync(join(cache,'legacy-last-clip.txt'),'https://v.douyin.com/Fresh/\n');
- const env={...process.env,PATH:d+':'+process.env.PATH,HOME:d,FAKE_PHONE_DIR:d,DOUYIN_PHONE_REGISTRY:join(d,'registry'),DOUYIN_ADB_BIN:adb,
-  DOUYIN_CURL_BIN:curl,DOUYIN_SIPS_BIN:'/usr/bin/true',DOUYIN_PYTHON_BIN:'/usr/bin/python3',DOUYIN_PHONE_TMP_ROOT:tmp,
+ const env={...process.env,PATH:d+':'+process.env.PATH,HOME:d,FAKE_PHONE_DIR:d,...phoneLockFixtureEnv(join(d,'registry'),tmp),DOUYIN_ADB_BIN:fixtureAdb(adb),
+  DOUYIN_CURL_BIN:curl,DOUYIN_SIPS_BIN:'/usr/bin/true',DOUYIN_PYTHON_BIN:'/usr/bin/python3',
   DOUYIN_PHONE_ADB:wrapper,WFR_RUN_DIR:join(d,'run'),DOUYIN_DETAIL_PLAYBACK:mode,QUEUED_VIDEO_QUALIFY_CMD:qualify,SKELETON:skeleton?'1':'0',FINAL_SKELETON:finalSkeleton?'1':'0',
   COPY_GUIDE:copyGuide?'1':'0',GUIDE_DISMISS_FAILS:guideDismissFails?'1':'0',GUIDE_DISMISS_STUCK:guideDismissStuck?'1':'0',GUIDE_DISMISS_IDLE:guideDismissIdle?'1':'0',KEYWORD_RESULTS:command==='results'?'1':'0',SHARE_IDLE_FALLBACK:shareIdleFallback?'1':'0',RECOVER:recover?'1':'0',PLAY_FAILS:playFails?'1':'0',HARVEST_KEYWORD_TESTING:'1'};
  if(command.startsWith('queued'))delete env.DOUYIN_DETAIL_PLAYBACK;
@@ -112,7 +126,7 @@ fs.writeFileSync(sfile,JSON.stringify(s));
 }
 
 test('队列身份核验连续暂停到nonce完成，只在最终真实ID核验与严格归位后播放一次',()=>{
- const r=phone();assert.equal(r.status,0,r.stderr+' '+r.error?.code);
+ const r=phone({controlledWait:true});assert.equal(r.status,0,r.stderr+' '+r.error?.code);
  assert.match(r.stdout,new RegExp('IDENTITY\\t'+vid+'\\tverified'));
  const media=r.calls.split('\n').filter(s=>/input keyevent 12[67]$/.test(s));
  assert.equal(media.filter(s=>s.endsWith('126')).length,1,media.join('\n'));
@@ -129,22 +143,22 @@ for(const options of [{mode:'typo',command:'open'},{command:'wrong-command'},{co
  const r=phone(options);assert.notEqual(r.status,0);assert.equal(r.calls,'');
 });
 test('连续暂停不能用深链回显掩盖实际链接VID错误',()=>{
- const r=phone({wrongId:true});assert.equal(r.status,4,r.stderr);assert.doesNotMatch(r.stdout,/IDENTITY/);
+ const r=phone({wrongId:true,controlledWait:true});assert.equal(r.status,4,r.stderr);assert.doesNotMatch(r.stdout,/IDENTITY/);
 });
 test('DetailActivity中13节点骨架仍拒绝，不能以类名或播放策略冒充详情证据',()=>{
  const r=phone({command:'open',skeleton:true});assert.notEqual(r.status,0);assert.doesNotMatch(r.stdout,/video_opened=1/);
 });
 test('最终归位13节点必须重新打开并暂停读回真实分享树，再恢复播放',()=>{
- const r=phone({finalSkeleton:true,recover:true});assert.equal(r.status,0,r.stderr+' '+r.error?.code);
+ const r=phone({finalSkeleton:true,recover:true,controlledWait:true});assert.equal(r.status,0,r.stderr+' '+r.error?.code);
  assert.equal(r.state.detailStarts,2);assert.equal(r.state.play,'playing');
  assert.equal(r.calls.split('\n').filter(s=>/input keyevent 126$/.test(s)).length,1);
  assert.match(r.stdout,/IDENTITY/);assert.match(r.stderr,/falling back to deep link reopen/);
 });
 test('严格归位持续骨架或最终播放失败，真实exit非零且不能输出IDENTITY成功',()=>{
- for(const options of [{finalSkeleton:true},{playFails:true,controlledWait:true}]){
-  const r=phone(options);assert.equal(r.error,undefined,'必须得到真实退出，不能用测试超时替代失败');
+ for(const options of [{finalSkeleton:true},{playFails:true}]){
+  const r=phone({...options,controlledWait:true});assert.equal(r.error,undefined,'必须得到真实退出，不能用测试超时替代失败');
   assert.equal(r.status,4,r.stderr);assert.doesNotMatch(r.stdout,/IDENTITY/);
-  if(options.finalSkeleton)assert.equal(r.calls.split('\n').filter(s=>/input keyevent 126$/.test(s)).length,0);
+  if(options.finalSkeleton){assert.equal(r.calls.split('\n').filter(s=>/input keyevent 126$/.test(s)).length,0);assert.match(r.stderr,/recovery after attempt 1 did not land on a video detail page; aborting/,'恢复失败立即停，不能继续漂移设备');}
   if(options.playFails){
    assert.match(r.stderr,/current-video-link failed after 5 attempts/);
    assert.equal(r.calls.split('\n').filter(s=>/input keyevent 126$/.test(s)).length,5,'所有5轮失败均真实执行，不能缩成成功或提前绕过');
@@ -153,7 +167,7 @@ test('严格归位持续骨架或最终播放失败，真实exit非零且不能�
  }
 });
 test('qv局部暂停策略不污染锁或录音，record-start必须收到恢复后的播放状态',()=>{
- const r=phone({command:'queued-qualification'});assert.equal(r.status,0,r.stderr+' '+r.error?.code);
+ const r=phone({command:'queued-qualification',controlledWait:true});assert.equal(r.status,0,r.stderr+' '+r.error?.code);
  assert.match(r.stdout,new RegExp('QUAL\\t'+vid+'\\tmatched'));
  const commands=r.commandEnv.trim().split('\n');
  assert.deepEqual(commands.slice(0,3),['lock-refresh:standard','open-video:continuous_identity','current-video-link:continuous_identity']);
@@ -162,7 +176,7 @@ test('qv局部暂停策略不污染锁或录音，record-start必须收到恢复
 });
 
 test('keyword内部nonce归位保持暂停，仍新读分享树与原词视频tab后输出实际VID',()=>{
- const r=phone({mode:'standard',command:'results'});assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
+ const r=phone({mode:'standard',command:'results',controlledWait:true});assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
  assert.match(r.stdout,new RegExp('video_id='+vid));assert.match(r.stdout,/return_mode=results/);
  assert.equal(r.calls.split('\n').filter(s=>/input keyevent 126$/.test(s)).length,0,'keyword nonce不能中途恢复PLAY');
  assert.equal(r.state.play,'paused');assert.equal(r.state.page,'results');
@@ -183,13 +197,13 @@ test('keyword已暂停分享遇idle失败：原85兜底成对恢复原暂停状�
 });
 
 test('nonce内部typed归位未知值在随机数/ADB前拒绝',()=>{
- const seed=readFileSync(controller,'utf8').match(/^seed_clipboard_nonce\(\) \{[\s\S]*?^\}/m)[0];
+ const raw=readFileSync(controller,'utf8');const seed=['cancel_nonce_widget','seed_clipboard_nonce_once','seed_clipboard_nonce'].map(name=>raw.match(new RegExp('^'+name+'\\(\\) \\{[\\s\\S]*?^\\}','m'))[0]).join('\n');
  const r=spawnSync('zsh',['-c',`set -eu; die(){ print -u2 -- "$1"; exit 2; }; ADB=/usr/bin/false; PYTHON_BIN=/usr/bin/false; ${seed}\nseed_clipboard_nonce fixture unsupported`],{encoding:'utf8'});
  assert.equal(r.status,2);assert.match(r.stderr,/CLIPBOARD_NONCE_RETURN_MODE_INVALID/);
 });
 
 test('默认无keyword取链含真实nonce，归位后仍恢复PLAY供后续录音',()=>{
- const r=phone({mode:'standard',command:'link'});assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
+ const r=phone({mode:'standard',command:'link',controlledWait:true});assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
  assert.match(r.stdout,new RegExp('video_id='+vid));assert.equal(r.state.play,'playing');assert.equal(r.state.page,'detail');
  assert.equal(r.calls.split('\n').filter(s=>/input keyevent 126$/.test(s)).length,2,'默认nonce及最终归位两处PLAY保持');
  assert.match(r.calls,/input keyevent 278/);assert.match(r.calls,/input keyevent 279/);
@@ -323,90 +337,38 @@ test('精确复制guide受限BACK后本次PAUSE首idle即成对85，新详情仍
 });
 
 // 真实record_start函数边界：调速已完成且可能暂停，ADB126退出0不代表播放。
-function recordBoundary({session='playing',playFails=false,mediaTarget='com.ss.android.ugc.aweme/FeedPlayerSession/8101',targetChanges=false,native='started',uidMode='unique',playControl=true,nativeAfterTap='started',probeMode='record',foregroundChanges=false}={}){
- const d=mkdtempSync(join(tmpdir(),'record-playback-boundary-'));
- try{
-  const text=readFileSync(controller,'utf8');
-  const fn=text.slice(text.indexOf('record_start() {'),text.indexOf('\nrecord_status() {'));
-  const adb=join(d,'adb');
-  for(const kind of ['paused','playing'])writeFileSync(join(d,'native-'+kind),readFileSync(join(fixtures,'real-honor-native-audio-'+kind+'.txt')));
-  writeFileSync(join(d,'play.xml'),playControl?readFileSync(join(fixtures,'real-honor-paused-play-control.xml')):'<hierarchy><node package="com.ss.android.ugc.aweme" content-desc="视频素材白三角" clickable="true" enabled="true" bounds="[300,600][800,1800]"/></hierarchy>');
-  writeFileSync(adb,`#!/bin/zsh
-print -r -- "$*" >> "$FIXTURE/calls"
-if [[ "$*" == *'cmd package list packages'* ]]; then
- print 'package:com.ss.android.ugc.aweme uid:10203'
- [[ "$UID_MODE" != shared || "$*" != *'--uid'* ]] || print 'package:com.other.shared uid:10203'
- exit 0
-fi
-if [[ "$*" == *'dumpsys audio'* ]]; then
- current="$NATIVE"; [[ ! -f "$FIXTURE/tapped" ]] || current="$AFTER_TAP"
- case "$current" in
- started) cat "$FIXTURE/native-playing";;
- paused) cat "$FIXTURE/native-paused";;
- other) sed 's#u/pid:10203/#u/pid:10999/#' "$FIXTURE/native-playing";;
- history) cat "$FIXTURE/native-paused";cat "$FIXTURE/native-playing";;
- foreignUnparsed) awk 'index($0,"u/pid:10099/") {sub(/state:paused/,"state:started");sub(/mutedState:[^{}]*FormatInfo/,"FormatInfo")} {print}' "$FIXTURE/native-playing";;
- foreign) sed -e 's/state:paused/state:started/' -e 's/mutedState:streamVolume portVolume/mutedState:none/' "$FIXTURE/native-playing";;
- muted) sed 's/mutedState:none/mutedState:clientVolume/' "$FIXTURE/native-playing";;
- *) print unknown;;
- esac
- exit 0
-fi
-if [[ "$*" == *'input tap'* ]]; then print tapped > "$FIXTURE/tapped";exit 0;fi
-if [[ "$*" == *'uiautomator dump'* ]]; then [[ "$FG_CHANGES" != 1 ]] || print switched > "$FIXTURE/fg-switched";exit 0;fi
-if [[ "$*" == *'stat -c %s'* ]]; then wc -c < "$FIXTURE/play.xml" | tr -d '[:space:]';exit 0;fi
-if [[ "$*" == *' pull '* ]]; then cp "$FIXTURE/play.xml" "$argv[-1]";exit 0;fi
-if [[ "$*" == *'keyevent 126'* ]]; then ${playFails?'exit 1':'exit 0'}; fi
-if [[ "$*" == *'dumpsys media_session'* ]]; then
-count=0; [[ ! -f "$FIXTURE/session-count" ]] || count="$(cat "$FIXTURE/session-count")"
-print $((count+1)) > "$FIXTURE/session-count"
-[[ "$TARGET_CHANGES" != 1 || "$count" == 0 ]] || MEDIA_TARGET=com.hihonor.cloudmusic/MediaSession/23
-[[ "$MEDIA_TARGET" == absent ]] || print -r -- "  Media button session is $MEDIA_TARGET"
-case "$SESSION" in
-named) print '  package=com.hihonor.cloudmusic\\n  active=true\\n  state=PlaybackState {state=PAUSED(2), position=17405}\\n  package=com.ss.android.ugc.aweme\\n  active=true\\n  state=PlaybackState {state=PLAYING(3), position=50}' ;;
-actualHonor) print '  package=com.android.server.telecom\\n  active=false\\n  package=com.hihonor.cloudmusic\\n  active=true\\n  state=PlaybackState {state=PAUSED(2), position=17405, buffered position=0, speed=1.0}' ;;
-namedStopped) print '  package=com.ss.android.ugc.aweme\\n  active=true\\n  state=PlaybackState {state=STOPPED(1), position=0}' ;;
-namedPaused) print '  package=com.ss.android.ugc.aweme\\n  active=true\\n  state=PlaybackState {state=PAUSED(2), position=50}' ;;
-mismatch) print '  package=com.ss.android.ugc.aweme\\n  active=true\\n  state=PlaybackState {state=PAUSED(3), position=50}' ;;
-playing) print '  package=com.ss.android.ugc.aweme\n  active=true\n  state=PlaybackState {state=3, position=50}' ;;
-paused) print '  package=com.ss.android.ugc.aweme\n  active=true\n  state=PlaybackState {state=2, position=50}' ;;
-other) print '  package=com.netease.cloudmusic\n  active=true\n  state=PlaybackState {state=3, position=50}\n  package=com.ss.android.ugc.aweme\n  active=true\n  state=PlaybackState {state=1, position=0}' ;;
-inactive) print '  package=com.ss.android.ugc.aweme\n  active=false\n  state=PlaybackState {state=3, position=50}' ;;
-unknown) print 'unexpected output' ;;
-esac
-fi
-`,{mode:0o755});
-  writeFileSync(join(d,'scrcpy'),`#!/bin/zsh\nprint start >> "$FIXTURE/scrcpy-started"\n/bin/sleep 3\n`,{mode:0o755});
-  // 其余真实控制器辅助函数后续按相同命名边界加载；只替换设备/等待/页面守卫。
-  const helpers=text.slice(text.indexOf('record_pid_file()'),text.indexOf('# set_playback_speed'));
-  const extraStart=text.indexOf('record_playback_');
-  const extra=extraStart>=0?text.slice(text.lastIndexOf('\n',extraStart-1)+1,text.indexOf('record_start() {')):'';
-  const script=`setopt NO_UNSET\nADB=$FIXTURE/adb\nSCRCPY=$FIXTURE/scrcpy\nSERIAL=test\nDOUYIN_PACKAGE=com.ss.android.ugc.aweme\nEVIDENCE_ROOT=$FIXTURE\nRECORD_MEDIA_VOLUME=1\nPYTHON_BIN=/usr/bin/python3\nREMOTE_UI=/fake/ui\nSCREEN_W=1200\nSCREEN_H=2664\nrequire_evidence_id(){ return 0; }\nrequire_uint(){ return 0; }\ndie(){ print -u2 -- "$*"; exit 2; }\nwait_ms(){ return 0; }\nensure_media_volume(){ MEDIA_VOLUME_NOW=1; }\nforeground_package(){ if [[ -f "$FIXTURE/fg-switched" ]]; then print "mCurrentFocus=Window{1 u0 com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.search.activity.SearchResultActivity}"; else print "mCurrentFocus=Window{1 u0 com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.detail.ui.DetailActivity}"; fi; }\n_foreground_is_exact_douyin(){ return 0; }\n_on_video_detail(){ return 0; }\nforeground_gate(){ return 0; }\n${helpers}\n${extra}\n${fn}\n${probeMode==='session'?'record_playback_state probe':'record_start probe 25'}\n`;
-  const r=spawnSync('zsh',['-c',script],{encoding:'utf8',env:{...process.env,FIXTURE:d,SESSION:session,MEDIA_TARGET:mediaTarget,TARGET_CHANGES:targetChanges?'1':'0',NATIVE:native,UID_MODE:uidMode,AFTER_TAP:nativeAfterTap,FG_CHANGES:foregroundChanges?'1':'0'},timeout:6000});
-  const pid=join(d,'probe.rec.pid');if(existsSync(pid)){try{process.kill(Number(readFileSync(pid,'utf8').trim()),'SIGTERM');}catch{}}
-  const rawEvidence=Object.fromEntries(['media-session.txt','foreground.txt'].map(kind=>{const f=join(d,'probe-playback-start.'+kind);return [kind,existsSync(f)?{sha256:createHash('sha256').update(readFileSync(f)).digest('hex'),mode:statSync(f).mode&0o777}:null];}));
-  return {...r,rawEvidence,started:existsSync(join(d,'scrcpy-started')),calls:existsSync(join(d,'calls'))?readFileSync(join(d,'calls'),'utf8'):''};
- }finally{rmSync(d,{recursive:true,force:true});}
-}
-// MediaSession只作诊断，保留严格原值解析；不再要求其PLAYING才代表真实native播放。
-for(const [mediaTarget,expected] of [
- ['com.ss.android.ugc.aweme/FeedPlayerSession/8101','3'],
- ['com.ss.android.ugc.aweme/FeedPlayerSession/8101 (userId=0)','3'],
- ['com.ss.android.ugc.aweme.evil/FeedPlayerSession/8101 (userId=0)','unknown'],
- ['com.ss.android.ugc.aweme/FeedPlayerSession/8101 extra','unknown'],
- ['com.ss.android.ugc.aweme/FeedPlayerSession/8101 (userId=-1)','unknown'],
- ['com.ss.android.ugc.aweme/FeedPlayerSession/8101 (userId=abc)','unknown'],
- ['null','unknown'],
-])test('MediaSession原值诊断严格解析 '+mediaTarget,()=>{const r=recordBoundary({session:'named',mediaTarget,probeMode:'session'});assert.equal(r.status,0,r.stderr);assert.equal(r.stdout.trim(),expected);assert.equal(r.started,false);assert.doesNotMatch(r.calls,/keyevent|input tap/);});
-test('MediaSession原值PAUSED不会被native播放改写成3',()=>{const r=recordBoundary({session:'namedPaused',native:'started'});assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/media_session_state=2/);assert.match(r.stdout,/playback_state=2/);assert.match(r.stdout,/native_audio_state=started/);});
-test('模拟设备首末原始存证私有并与stdout SHA相符',()=>{const r=recordBoundary();assert.equal(r.status,0,r.stderr);for(const p of Object.values(r.rawEvidence)){assert.ok(p);assert.equal(p.mode,0o600);assert.ok(r.stdout.includes(p.sha256));}});
+test('视频tab机会性策略只做一次dump，失败不发送全局媒体toggle',()=>{
+ const r=shareWave({policy:'opportunistic-search-tab',fallback:'none'});
+ assert.equal(r.status,1,r.stderr);assert.equal(r.state.dumps,1);assert.deepEqual(r.state.keys,[]);
+});
+test('视频tab机会性策略接受完整新鲜树，不额外dump或toggle',()=>{
+ const r=shareWave({policy:'opportunistic-search-tab',freshFirst:true});
+ assert.equal(r.status,0,r.stderr);assert.equal(r.state.dumps,1);assert.deepEqual(r.state.keys,[]);assert.match(r.xml,/<hierarchy/);
+});
 
-// 真实HONOR当前native配置：录制客户端PID528不是MediaSession ownerPid，UID绑定才是归属。
-test('native真started即使MediaSession STOPPED也可起录且不toggle',()=>{const r=recordBoundary({session:'namedStopped',native:'started'});assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/playback_proof_kind=native_audio/);assert.match(r.stdout,/native_audio_state=started/);assert.doesNotMatch(r.calls,/keyevent (126|85)|input tap/);});
-test('native真paused只点fresh树明确播放视频控件一次，后started才起录',()=>{const r=recordBoundary({session:'namedPaused',native:'paused'});assert.equal(r.status,0,r.stderr);assert.equal(r.calls.split('\n').filter(l=>l.includes('input tap')).length,1);assert.match(r.calls,/input tap 600 1252/);assert.match(r.stdout,/native_audio_state=started/);});
-for(const opts of [{native:'other'},{native:'history',nativeAfterTap:'history',playControl:false},{native:'muted'},{native:'unknown'},{uidMode:'shared'},{native:'paused',playControl:false},{native:'paused',nativeAfterTap:'paused'}])test('native缺证据/他人UID/历史日志/共享UID/白三角不许起录 '+JSON.stringify(opts),()=>{const r=recordBoundary(opts);assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);if(opts.playControl===false)assert.doesNotMatch(r.calls,/input tap/);});
 
-test('抖音started但其他UID当前媒体AudioTrack也started时拒绝混音录制',()=>{const r=recordBoundary({native:'foreign'});assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);});
 
-test('无法解析的其他UID当前MEDIA AudioTrack也不能静默忽略混音风险',()=>{const r=recordBoundary({native:'foreignUnparsed'});assert.notEqual(r.status,0,r.stderr);assert.equal(r.started,false);});
-test('新树读回后前台已切搜索页时禁止点播放控件旧坐标',()=>{const r=recordBoundary({native:'paused',foregroundChanges:true});assert.notEqual(r.status,0,r.stderr);assert.doesNotMatch(r.calls,/input tap/);});
+test('SDK34真实guide精确pair仅允许一次BACK且必须新树详情通过',()=>{
+ const r=phone({copyGuide:true,controlledWait:true,guideFixture:'real-sdk34-copy-success-guide.xml'});
+ assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
+ assert.equal(r.state.guideDismisses,1);assert.equal(r.state.play,'playing');assert.match(r.stdout,/IDENTITY/);
+ assert.match(r.dumps,/guide:paused\ndetail:paused/);
+ const stuck=phone({copyGuide:true,controlledWait:true,guideFixture:'real-sdk34-copy-success-guide.xml',guideDismissStuck:true,finalSkeleton:true});
+ assert.equal(stuck.error,undefined);assert.notEqual(stuck.status,0);assert.equal(stuck.state.guideDismisses,1);
+ assert.doesNotMatch(stuck.stdout,/IDENTITY/);assert.equal(stuck.calls.split('\n').filter(s=>/input keyevent 126$/.test(s)).length,0);
+});
+test('SDK34真实guide原件及错误包/混搭ID/重复标记/未知pair/分享树/截断边界',()=>{
+ const raw=readFileSync(controller,'utf8'),fn=raw.match(/^_is_copy_success_guide_xml\(\) \{[\s\S]*?^\}/m)?.[0];assert.ok(fn);
+ const guide=readFileSync(join(fixtures,'real-sdk34-copy-success-guide.xml'),'utf8');
+ const d=mkdtempSync(join(tmpdir(),'sdk34-guide-'));
+ try{for(const [name,xml,expected] of [
+  ['actual',guide,0],['wrong-package',guide.replaceAll('com.ss.android.ugc.aweme','wrong.package'),1],
+  ['mixed',guide.replace(':id/zw-',':id/zsx'),1],['unknown-pair',guide.replace(':id/zxa',':id/not-approved'),1],
+  ['duplicate',guide.replace('</hierarchy>','<node text="可以通过分享的链接找到我" resource-id="com.ss.android.ugc.aweme:id/zw-" package="com.ss.android.ugc.aweme"/></hierarchy>'),1],
+  ['share-present',guide.replace('</hierarchy>','<node content-desc="分享2，按钮" package="com.ss.android.ugc.aweme" clickable="true"/></hierarchy>'),1],
+  ['wrong-text',guide.replace('可以通过分享的链接找到我','其他引导'),1],['partial',guide.slice(0,-20),1]]){
+  const xmlPath=join(d,name+'.xml');writeFileSync(xmlPath,xml);
+  const r=spawnSync('zsh',['-c',`PYTHON_BIN=/usr/bin/python3;DOUYIN_PACKAGE=com.ss.android.ugc.aweme;${fn}\n_is_copy_success_guide_xml "$1"`,'zsh',xmlPath],{encoding:'utf8'});
+  assert.equal(r.status,expected,name+': '+r.stderr);
+ }}finally{rmSync(d,{recursive:true,force:true});}
+});

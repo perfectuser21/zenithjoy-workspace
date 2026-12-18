@@ -3,6 +3,12 @@
 # 用法: harvest-keyword.sh PROFILE KEYWORD_URLENC MAX_VIDEOS RUN_TAG
 # 输出: LEAD\t昵称\t抖音号\taccount_type\t评论\t日期\t地区\t视频标题\t关键词 到 stdout
 # 全部动作走 douyin-phone-adb(锁/守卫/频控内建),本脚本只做序列编排。
+# 共享claimer不能经此旧job-kind绕开四流程；在参数、依赖和所有副作用前拒绝。
+legacy_harvest_canonical="$HOME/bin-harvest"
+if [[ -z "${HARVEST_KEYWORD_LIB:-}" && "${0:A:h}" == "${legacy_harvest_canonical:A}" ]]; then
+  print -u2 -- 'HARVEST_KEYWORD_RETIRED: 旧采集入口已退役；请使用 leadgen-run.sh douyin_video_discovery。'
+  exit 1
+fi
 set -uo pipefail
 C="${DOUYIN_PHONE_ADB:-$HOME/.local/bin/douyin-phone-adb}"
 P="$1"; KW="$2"; MAXV="${3:-4}"; TAG="$4"; LOC="${5:-same_city}"
@@ -254,7 +260,7 @@ while (( i < ${#CARD_ARR[@]} )); do
     continue
   fi
   # 先判后采①: 候选落库(pending) + 取缓存判定——以前判过的 rejected 不再录不再判,matched 直接采
-  QD="$(qual_remote discover --line "$LINE" --video-id "$VID" --video-url "$VURL" --title-b64 "$(b64 "$TITLE")" --keyword-b64 "$(b64 "$KWTXT")" --batch "$HBATCH")"
+  QD="$(qual_remote discover --line "$LINE" --video-id "$VID" --video-url "$VURL" --title-b64 "$(b64 "$TITLE")" --keyword-b64 "$(b64 "$KWTXT")" --batch "$HBATCH" --source-run "${LEADGEN_SOURCE_RUN:-}")"
   QV="$(qual_field "$QD" status)"; QSRC=cached; QR=""
   case "$QV" in
     matched|rejected) log "  已判定过($QV),沿用库里结论,不重录不重判";;
@@ -333,7 +339,7 @@ while (( i < ${#CARD_ARR[@]} )); do
       if scp -o ConnectTimeout=20 -o BatchMode=yes "$AUDIO_PATH" "mmv:$RAUD" </dev/null >/dev/null 2>&1; then QAUD=(--audio "$RAUD")
       else log "  音频传 mmv 失败,本视频退回标题判定"; fi
     fi
-    QR="$(qual_remote judge --line "$LINE" --video-id "$VID" "${QAUD[@]}")"
+    QR="$(qual_remote judge --line "$LINE" --run "$HBATCH" --source-run "${LEADGEN_SOURCE_RUN:-}" --video-id "$VID" "${QAUD[@]}")"
     QV="$(qual_field "$QR" verdict)"
     [[ -n "$QV" ]] || { QV=pending; QR="判定无回话(ssh不通): ${QR:-空}"; }
   fi

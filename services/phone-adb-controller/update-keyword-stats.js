@@ -6,12 +6,11 @@
 // ——0916 那次「按业务线路由」改了四个写库脚本,漏了这一个。后果是悦升的效果回写
 // 从来没跑过:关键词表 35 行,最后测试时间/有效线索数/搜索视频数/最近效果 全部 0 行有值
 // (金诺同期 39/2/29/52)。词的赛马数据是选词的依据,没有数据 = 悦升一直在盲选。
-const fs = require("fs");
-const cfg = JSON.parse(fs.readFileSync("/Users/administrator/.openclaw/clawdbot.json"));
+const { loadFeishuAccount } = require("./leadgen-feishu-account.js");
 const { routeOf } = require("./line-routes.js");
 const { buildStatFields, enabledValueFor, tallyFromPool } = require("./keyword-stats-lib.js");
 const ROUTE = routeOf(process.argv[2]);
-const acc = cfg.channels.feishu.accounts[ROUTE.account];
+const acc = loadFeishuAccount(ROUTE.account);
 const B = ROUTE.base;
 const KW = ROUTE.keyword, LEADS = ROUTE.lead, POOL = ROUTE.pool, VPOOL = ROUTE.video;
 console.error("line-route: " + ROUTE.key + " base=" + B + " KW=" + KW);

@@ -1,16 +1,18 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import {randomUUID} from 'node:crypto';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {homedir} from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const exec = promisify(execFile);
+import {execFileReceipt,executionDidNotStart} from './leadgen-client.mjs';
+import {commanderModelReceipt} from './commander-model-receipt.mjs';
+const exec = execFileReceipt;
 const require = createRequire(import.meta.url);
 const safeError = error => String(error?.message || error)
   .replace(/Bearer\s+[^\s"']+/gi, 'Bearer ***')
   .replace(/(?:api[_-]?key|token|password)\s*[=:]\s*[^\s"']+/gi, '凭据=***').slice(0, 400);
-const workflowProgressRule = 'workflow_progress.remaining_activity_keys列出当前活动之后的剩余活动，不含当前活动；当前活动pending表示即将执行，不表示已跳过。单个活动成功不等于全流程完成；当前活动成功且还有剩余活动时应continue。evidence.status为partial/failed表示本活动未完整完成，不能称其成功，须依据stop_reason及实际保存数量说明。finish是停止整个流程并清场，正常完成只能在最后活动成功后使用；提前安全停止必须明确停止原因，不能把活动完成当全流程完成。';
+const workflowProgressRule = '活动顺序、通过与否、重试及清场均由代码负责。remaining_activity_keys是剩余活动，单活动完成不表示整轮完成。你只能观察、回答问题、给执行Agent一条具体纠偏或请求中止当前Agent；不得批准发送、发布、删除、付款。';
 
 export function parseCommanderResponse(raw) {
   const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -19,28 +21,61 @@ export function parseCommanderResponse(raw) {
       || !Array.isArray(payloads)) throw Error('Commander没有成功响应');
   const text = payloads.map(p => p.text || '').join('\n').trim();
   const decision = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
-  if (!['continue', 'retry', 'finish', 'escalate'].includes(decision.action)
-      || typeof decision.reason !== 'string' || !decision.reason.trim()) throw Error('Commander回执格式无效');
-  return { action: decision.action, reason: decision.reason.slice(0, 400) };
+  if (decision.action==='none')return {action:'none'};
+  if (['steer','answer'].includes(decision.action)&&typeof decision.text==='string'&&decision.text.trim())return {action:decision.action,text:decision.text.slice(0,16000),...(typeof decision.reason==='string'?{reason:decision.reason.slice(0,400)}:{}),...(typeof decision.trace==='string'?{trace:decision.trace.slice(0,16000)}:{})};
+  if (!['abort','continue','retry','finish','escalate'].includes(decision.action)||typeof decision.reason!=='string'||!decision.reason.trim())throw Error('Commander回执格式无效');
+  return {action:decision.action,reason:decision.reason.slice(0,400),...(typeof decision.trace==='string'?{trace:decision.trace.slice(0,16000)}:{})};
 }
 
-// 会话按run+活动隔离；活动前后共用上下文。执行权仍属于已冻结的脚本，模型不产生shell命令。
-export function openClawCommander({ agent = 'media', model, timeoutMs = 60000, execute = exec } = {}) {
+// Activity changes do not create a new owner. Source changes cannot adopt an
+// existing owner's context; the run's frozen source is part of the identity.
+export {workflowCommanderSession,reserveWorkflowCommanderTurn,assertWorkflowOwnerAvailable} from './commander-owner-state.mjs';
+import {workflowCommanderSession,reserveWorkflowCommanderTurn,ownerPending} from './commander-owner-state.mjs';
+export {reconcileWorkflowCommanderTurn} from './commander-owner-reconcile.mjs';
+
+export function openClawCommander({ agent = 'work-commander', model, timeoutMs = 60000, execute = exec,home=homedir(),reserveOwner=reserveWorkflowCommanderTurn } = {}) {
+  if(agent!=='work-commander')throw Error('COMMANDER_OWNER_AGENT_INVALID');
   return async receipt => {
-    const key = `leadgen-${receipt.run_id}-${receipt.activity}`.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const prompt = `你是智能获客逐活动Commander。只分析提供的本次证据，不调用任何工具、不自行发私信或改网络、账号、代码、定时器。`
-      + `只输出JSON {"action":"continue|retry|finish|escalate","reason":"证据与理由"}。`
-      + `retry仅建议失败活动重试，finish要求执行器保留产物并清场。读不到必须写读不到，不得编造成功。\n${JSON.stringify(receipt)}`;
-    const args = ['agent', '--agent', agent, '--session-id', key, '--thinking', 'low',
-      '--timeout', String(Math.floor(timeoutMs / 1000)), '--json', '--message', workflowProgressRule+prompt];
-    if (model) args.push('--model', model);
+    const key = workflowCommanderSession(receipt);
+    const prompt = `你是本Workflow唯一的Commander负责人，本轮是节点证据判读，不是新的执行任务。当前判读只分析提供的证据，不调用任何工具、不自行发私信或改网络、账号、代码、定时器。`
+      + `只输出JSON action=none|answer|steer|abort；answer/steer必须附text，abort必须附reason。steer/abort附trace：发生了什么→告诉执行者怎么改→对应规则。固定Commander Skill：\n${receipt.skill?.content||'未提供固定Skill，明确证据不足。'}\n`
+      + `你只观察与纠偏，不判定状态、不选择下一活动、不批准外部动作。steer应指出规则或完成标准；读不到必须说明证据不足。\n${JSON.stringify(receipt)}`;
+    const requestId=randomUUID(),params={agentId:agent,sessionKey:key,thinking:'low',timeout:Math.floor(timeoutMs/1000),
+      modelRun:true,idempotencyKey:requestId,message:workflowProgressRule+prompt};
+    if(model)params.model=model;
+    const args=['gateway','call','agent','--expect-final','--json','--timeout',String(timeoutMs+5000),'--params',JSON.stringify(params)];
+    const reservation=await reserveOwner(receipt,{home});
+    const started=performance.now();let status='transport_error';
     try {
+      await reservation.check();
       const { stdout } = await execute('openclaw', args, { timeout: timeoutMs + 5000, maxBuffer: 1024 * 1024 });
-      return parseCommanderResponse(stdout);
+      status='protocol_invalid';const body=JSON.parse(stdout);
+      if(body?.status==='accepted'){status='nonfinal';throw Error('COMMANDER_GATEWAY_FINAL_REQUIRED');}
+      if(body?.status==='timeout'){status='execution_timeout';throw Error('COMMANDER_GATEWAY_TIMEOUT');}
+      if(body?.runId!==requestId){status='identity_conflict';throw Error('COMMANDER_GATEWAY_IDENTITY_INVALID');}
+      const decision=parseCommanderResponse(stdout);
+      if(receipt.workflow_key==='douyin_video_discovery'){
+        status='identity_conflict';decision.model_receipt=commanderModelReceipt(stdout,receipt);
+      }
+      // Only this request's verified final can release the original reservation.
+      await reservation.returned(stdout);
+      return decision;
     } catch (error) {
-      // execFile错误通常包含完整prompt/argv；绝不把它原样写进回执。
-      throw Error(`COMMANDER_UNAVAILABLE code=${String(error.code || 'invalid_response')} signal=${String(error.signal || '')}`);
-    }
+      const notStarted=executionDidNotStart(error,'openclaw',args);
+      if(notStarted)await reservation.notStarted(error,'openclaw',args);
+      if(error.killed||error.code==='ETIMEDOUT')status='transport_timeout';
+      const code=Number.isInteger(error.code)&&error.code>=0&&error.code<=255?String(error.code):['ENOENT','EACCES','ETIMEDOUT'].includes(error.code)?error.code:'invalid_response';
+      const signal=['SIGTERM','SIGKILL','SIGINT'].includes(error.signal)?error.signal:'';
+      const unavailable=Error(error.message==='COMMANDER_MODEL_RECEIPT_INVALID'?'COMMANDER_MODEL_RECEIPT_INVALID':'COMMANDER_UNAVAILABLE code='+code+' signal='+signal);
+      unavailable.executionStopped=notStarted;
+      unavailable.commanderDiagnostic={activity:receipt.activity,phase:receipt.phase,run_id:receipt.run_id,gateway_run_id:requestId,status,elapsed_ms:Math.max(0,Math.round(performance.now()-started)),timeout_ms:timeoutMs};
+      try{
+        const {file}=ownerPending(receipt,home),scope=Object.fromEntries(['workflow_key','run_id','binding_id','task_id','source_commit','activity','phase'].map(k=>[k,receipt[k]??null]));
+        writeFileSync(file.replace(/\.pending\.json$/,'.'+requestId+'.diagnostic.json'),JSON.stringify({protocol:'commander-diagnostic-v1',scope,diagnostic:unavailable.commanderDiagnostic})+'\n',{flag:'wx',mode:0o600});
+        unavailable.commanderDiagnosticPersisted=true;
+      }catch{unavailable.commanderDiagnosticPersisted=false;}
+      throw unavailable;
+    }finally{await reservation.close();}
   };
 }
 
@@ -55,7 +90,7 @@ export function openRouterCommander({ model = 'google/gemini-2.5-flash', timeout
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, temperature: 0, max_tokens: 350,
         response_format: { type: 'json_object' }, messages: [
-          { role: 'system', content: '你是逐活动Commander。reason必须是简体中文。只根据本次证据判断；缺信息说读不到，不编造成功。不能发私信或变更网络、账号、凭据、代码和定时器。只输出JSON action=continue|retry|finish|escalate和reason。失败仅建议安全重试；finish由执行器保留产物后清场。'+workflowProgressRule },
+          { role: 'system', content: '你是逐活动Commander。reason必须是简体中文。只根据本次证据判断；缺信息说读不到，不编造成功。不能发私信或变更网络、账号、凭据、代码和定时器。只输出JSON action=none|answer|steer|abort，answer/steer附text、abort附reason。只观察与纠偏，不判定状态或顺序，不批准外部动作。'+workflowProgressRule+'\n固定Commander Skill：\n'+(receipt.skill?.content||'未提供固定Skill，明确证据不足。') },
           { role: 'user', content: JSON.stringify(receipt) },
         ] }),
     });
@@ -67,42 +102,10 @@ export function openRouterCommander({ model = 'google/gemini-2.5-flash', timeout
   };
 }
 
-export async function runActivity({ activity, context, execute, commander, record }) {
-  const cleanup = activity.key === 'cleanup';
-  let commanderStatus = 'available';
-  const consult = async (phase, evidence) => {
-    const receipt = { ...context, activity: activity.key, phase, evidence };
-    try {
-      const decision = await commander(receipt);
-      if (!['continue', 'retry', 'finish', 'escalate'].includes(decision?.action)) throw Error('COMMANDER_INVALID_DECISION');
-      await record({ ...receipt, commander_status: 'available', decision });
-      return decision;
-    } catch (error) {
-      commanderStatus = 'unavailable';
-      await record({ ...receipt, commander_status: commanderStatus, error: safeError(error) });
-      if (!cleanup) throw error;
-      return { action: 'continue', reason: 'Commander不可达，仍必须在持锁状态下清场' };
-    }
-  };
-  const before = await consult('before', { status: 'pending' });
-  if (!cleanup && ['finish', 'escalate'].includes(before.action)) {
-    return { status: 'partial', commander_status: commanderStatus, decision: before };
-  }
-  const maxAttempts = activity.retry_safe === true ? 2 : 1;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    let evidence;
-    try {
-      const result=await execute();
-      const status=result?.status==='paused'?'partial':['partial','failed','skipped'].includes(result?.status)?result.status:'completed';
-      evidence = { status, attempt, result };
-    }
-    catch (error) { evidence = { status: 'failed', attempt, error: safeError(error) }; }
-    await record({ ...context, activity: activity.key, phase: 'execution', evidence });
-    const after = await consult('after', evidence);
-    if (evidence.status === 'failed' && after.action === 'retry' && attempt < maxAttempts) continue;
-    return { ...evidence, commander_status: commanderStatus, decision: after };
-  }
-}
+// Exact producer error names: capability/strategy/evidence gaps are not UI repair requests.
+export const isCaptureContractFailure=evidence=>/\b(?:RECORD_AUDIO_STRATEGY_UNSUPPORTED|RECORD_AUDIO_CAPTURE_UNAVAILABLE|RECORD_AUDIO_TRACK_UNVERIFIED|RECORD_CAPTURE_STRATEGY_UNVERIFIED|RECORD_CAPTURE_SILENT|RECORD_AUDIO_DECODE_UNVERIFIED)\b/.test(JSON.stringify(evidence));
+
+export {runWorkflow,runActivity} from './leadgen-runner-adapter.mjs';
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
@@ -114,3 +117,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1;
   }
 }
+

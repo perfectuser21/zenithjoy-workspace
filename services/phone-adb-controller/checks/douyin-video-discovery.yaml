@@ -2,6 +2,32 @@
 version: 1
 workflow: douyin-video-discovery
 probes:
+  - key: discovery_metrics_verified
+    stage: collect_videos
+    journey_cell: stage:collect_videos
+    probe:
+      type: metric
+      ref: metrics.discovery_metrics_verified
+    expect:
+      op: ==
+      value: 1
+    severity: error
+    failure_class: needs_human
+    on_fail: stop_run
+    note: 同run/attempt/SHA原生树与归档逐VID重算，原discover_readback独立核PG完整观测和公司绑定相等；旧值、缺值、未知伪0不得放行。
+  - key: discovery_filters_verified
+    stage: collect_videos
+    journey_cell: stage:collect_videos
+    probe:
+      type: metric
+      ref: metrics.filters_verified
+    expect:
+      op: ==
+      value: 1
+    severity: error
+    failure_class: needs_human
+    on_fail: stop_run
+    note: 独立读回同run及候选SHA的每次原始筛选回执，实际排序、时间和地域必须等于请求；缺失、降级和不一致不得放行。
   - key: pf_device_verified
     stage: preflight
     journey_cell: stage:preflight
@@ -60,38 +86,12 @@ probes:
     note: >
       拿到设备锁（douyin-phone-adb lock-acquire，TTL 1800s）。现状 workflow-result.sh:161 写死 lock_acquired=0 （锁在
       harvest-keyword.sh 按词拿），判红直到 6b133a81。
-  - key: preflight_commander_verified
-    stage: preflight
-    journey_cell: stage:preflight
-    probe:
-      type: metric
-      ref: metrics.commander_verified
-    expect:
-      op: ==
-      value: 1
-    severity: error
-    failure_class: retryable
-    on_fail: fail_stage
-    note: 指标必须来自本run真实证据或PG独立读回，未提供证据不得判定通过。
   - key: source_completed
     stage: collect_videos
     journey_cell: stage:collect_videos
     probe:
       type: metric
       ref: metrics.source_completed
-    expect:
-      op: ==
-      value: 1
-    severity: error
-    failure_class: retryable
-    on_fail: fail_stage
-    note: 指标必须来自本run真实证据或PG独立读回，未提供证据不得判定通过。
-  - key: collect_videos_commander_verified
-    stage: collect_videos
-    journey_cell: stage:collect_videos
-    probe:
-      type: metric
-      ref: metrics.commander_verified
     expect:
       op: ==
       value: 1

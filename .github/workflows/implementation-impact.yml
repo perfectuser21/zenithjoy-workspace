@@ -29,15 +29,37 @@ jobs:
         run: test "$RUN_REF" = refs/heads/main
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts --workspaces=false
       - run: node --test scripts/ci/__tests__/implementation-impact-workflow.test.mjs
+      - run: node --test scripts/ci/__tests__/orphan-test-workflow.test.mjs
       - run: node --test scripts/ci/__tests__/pilot-release-workflow.test.mjs
+      - run: node --test scripts/ci/__tests__/authoring-main-source.test.mjs scripts/ci/__tests__/authoring-source-version.test.mjs
       - run: node --test scripts/ci/__tests__/implementation-patrol-scope.test.mjs
+      - run: node --test scripts/ci/__tests__/implementation-skill-source.test.mjs scripts/ci/__tests__/implementation-skill-source-transport.test.mjs
+      - name: 固定已合并Brain真实冻结校验器
+        uses: actions/checkout@v4
+        with:
+          repository: perfectuser21/cecelia
+          ref: 095d81687079f975c65f14babc27364b4da3e374
+          path: .ci-brain-tooling
+          persist-credentials: false
+      - run: npm ci --ignore-scripts --workspace packages/brain
+        working-directory: .ci-brain-tooling
+      - name: 真实跨仓Commander技能与完整定义冻结回归
+        env:
+          COMMANDER_BRAIN_ROOT: ${{ github.workspace }}/.ci-brain-tooling
+        run: node --test scripts/ci/__tests__/commander-skill-freeze.test.mjs
 
   scope-classification:
     name: Implementation scope classification
@@ -52,6 +74,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -60,6 +87,7 @@ jobs:
       - name: Classify fixed patrol contract and complete Git diff
         id: scope
         env:
+          SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
           BASE: ${{ github.event.pull_request.base.sha || inputs.base_revision || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/ci/implementation-patrol-scope.mjs "$GITHUB_WORKSPACE" "$BASE" "$HEAD" "$RUNNER_TEMP/implementation-scope"
@@ -74,16 +102,18 @@ jobs:
     name: Implementation impact
     needs: [caller-contract, scope-classification]
     if: needs['scope-classification'].outputs.classification == 'applicable'
-    uses: perfectuser21/cecelia/.github/workflows/implementation-impact.yml@68ee3bd092ad6c0d765d26b64799529fe4a0f773
+    uses: perfectuser21/cecelia/.github/workflows/implementation-impact.yml@095d81687079f975c65f14babc27364b4da3e374
     with:
       source_repo: perfectuser21/zenithjoy-workspace
       scope: cecelia-device-patrol
       base_revision: ${{ github.event.pull_request.base.sha || inputs.base_revision || github.event.before }}
       head_revision: ${{ github.event.pull_request.head.sha || github.sha }}
       mode: ${{ github.event_name == 'pull_request' && 'pr' || 'main' }}
-      tooling_revision: 68ee3bd092ad6c0d765d26b64799529fe4a0f773
+      # The fixed reusable workflow selects tools and identity evidence independently.
+      tooling_revision: 8dfe1b4af891879e0adbbc5d1256ae6e6da6e509
     secrets:
       TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
       CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
       BRAIN_DEPLOY_URL: ${{ secrets.BRAIN_DEPLOY_URL }}
+      SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       CECELIA_ACTIONS_READ_TOKEN: ${{ secrets.CECELIA_ACTIONS_READ_TOKEN }}

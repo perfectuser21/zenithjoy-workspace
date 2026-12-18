@@ -15,8 +15,10 @@
 import https from 'https';
 import http from 'http';
 import fs from 'fs';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
-const BARK_URL = process.env.BARK_URL || 'https://api.day.app/QU7ktbzPJxZbNx9pEHcstW';
+const BARK_URL = process.env.BARK_URL || '';
 const FORCE_NOTIFY = process.env.FORCE_NOTIFY === 'true';
 const SKIP_HTTP_CHECK = process.env.SKIP_HTTP_CHECK === 'true';
 const FEISHU_BOT_WEBHOOK = process.env.FEISHU_BOT_WEBHOOK || '';
@@ -24,19 +26,43 @@ const FEISHU_BOT_WEBHOOK = process.env.FEISHU_BOT_WEBHOOK || '';
 // ── validate 函数 ─────────────────────────────────────────────────
 
 const validateDouyin = (text) => {
-  try { const d = JSON.parse(text); return d.status_code === 0 || !!d.user_info || !!d.creator_info; } catch { return false; }
+  try {
+    const d = JSON.parse(text);
+    return d !== null && typeof d === 'object' && !Array.isArray(d)
+      && (!Object.hasOwn(d, 'status_code') || d.status_code === 0)
+      && (d.status_code === 0 || !!d.user_info || !!d.creator_info);
+  } catch { return false; }
 };
 const validateKuaishou = (text) => {
-  try { const d = JSON.parse(text); return d.result === 1 || !!d.data; } catch { return false; }
+  try {
+    const d = JSON.parse(text);
+    return d !== null && typeof d === 'object' && !Array.isArray(d)
+      && (!Object.hasOwn(d, 'result') || d.result === 1)
+      && (d.result === 1 || !!d.data);
+  } catch { return false; }
 };
 const validateXhs = (text) => {
-  try { const d = JSON.parse(text); return d.code === 0 || d.success === true; } catch { return false; }
+  try {
+    const d = JSON.parse(text);
+    return d !== null && typeof d === 'object' && !Array.isArray(d)
+      && (!Object.hasOwn(d, 'code') || d.code === 0)
+      && (!Object.hasOwn(d, 'success') || d.success === true)
+      && (d.code === 0 || d.success === true);
+  } catch { return false; }
+};
+// Negative-only guard from the existing Weibo/Zhihu response consumers.
+// This is not a complete /profile/me or /api/v4/me identity schema.
+const validateJsonWithoutError = (text) => {
+  try {
+    const body = JSON.parse(text);
+    return body !== null && typeof body === 'object' && !Array.isArray(body) && !body.error;
+  } catch { return false; }
 };
 const validateTrue = () => true;
 
 // ── 平台定义（8×4=32 平台账号 + 3 API key = 35 条目）────────────────
 
-const PLATFORMS = [
+export const PLATFORMS = [
   // ── 抖音（4 账号）────────────────────────────────────────────────
   { platform: '抖音主号',  secretEnv: 'DOUYIN_COOKIES',  healthUrl: 'https://creator.douyin.com/web/api/base/creator/user/info', referer: 'https://creator.douyin.com/', keyCookies: ['sessionid', 'sid_tt', 'sid_guard'], validateResponse: validateDouyin },
   { platform: '抖音小号1', secretEnv: 'DOUYIN_SUB_1', healthUrl: 'https://creator.douyin.com/web/api/base/creator/user/info', referer: 'https://creator.douyin.com/', keyCookies: ['sessionid', 'sid_tt', 'sid_guard'], validateResponse: validateDouyin },
@@ -63,15 +89,15 @@ const PLATFORMS = [
   { platform: '头条小号2', secretEnv: 'TOUTIAO_SUB_2', healthUrl: 'https://mp.toutiao.com/mp/agw/creator_center/homepage/userinfo', referer: 'https://mp.toutiao.com/', keyCookies: ['sso_uid_tt', 'sessionid'], validateResponse: validateTrue },
   { platform: '头条小号3', secretEnv: 'TOUTIAO_SUB_3', healthUrl: 'https://mp.toutiao.com/mp/agw/creator_center/homepage/userinfo', referer: 'https://mp.toutiao.com/', keyCookies: ['sso_uid_tt', 'sessionid'], validateResponse: validateTrue },
   // ── 微博（4 账号）────────────────────────────────────────────────
-  { platform: '微博主号',  secretEnv: 'WEIBO_COOKIES',  healthUrl: 'https://weibo.com/ajax/profile/me', referer: 'https://weibo.com/', keyCookies: ['SUB', 'SUBP'], validateResponse: validateTrue },
-  { platform: '微博小号1', secretEnv: 'WEIBO_SUB_1', healthUrl: 'https://weibo.com/ajax/profile/me', referer: 'https://weibo.com/', keyCookies: ['SUB', 'SUBP'], validateResponse: validateTrue },
-  { platform: '微博小号2', secretEnv: 'WEIBO_SUB_2', healthUrl: 'https://weibo.com/ajax/profile/me', referer: 'https://weibo.com/', keyCookies: ['SUB', 'SUBP'], validateResponse: validateTrue },
-  { platform: '微博小号3', secretEnv: 'WEIBO_SUB_3', healthUrl: 'https://weibo.com/ajax/profile/me', referer: 'https://weibo.com/', keyCookies: ['SUB', 'SUBP'], validateResponse: validateTrue },
+  { platform: '微博主号',  secretEnv: 'WEIBO_COOKIES',  healthUrl: 'https://weibo.com/ajax/profile/me', referer: 'https://weibo.com/', keyCookies: ['SUB', 'SUBP'], validateResponse: validateJsonWithoutError },
+  { platform: '微博小号1', secretEnv: 'WEIBO_SUB_1', healthUrl: 'https://weibo.com/ajax/profile/me', referer: 'https://weibo.com/', keyCookies: ['SUB', 'SUBP'], validateResponse: validateJsonWithoutError },
+  { platform: '微博小号2', secretEnv: 'WEIBO_SUB_2', healthUrl: 'https://weibo.com/ajax/profile/me', referer: 'https://weibo.com/', keyCookies: ['SUB', 'SUBP'], validateResponse: validateJsonWithoutError },
+  { platform: '微博小号3', secretEnv: 'WEIBO_SUB_3', healthUrl: 'https://weibo.com/ajax/profile/me', referer: 'https://weibo.com/', keyCookies: ['SUB', 'SUBP'], validateResponse: validateJsonWithoutError },
   // ── 知乎（4 账号）────────────────────────────────────────────────
-  { platform: '知乎主号',  secretEnv: 'ZHIHU_COOKIES',  healthUrl: 'https://www.zhihu.com/api/v4/me', referer: 'https://www.zhihu.com/', keyCookies: ['z_c0'], validateResponse: validateTrue },
-  { platform: '知乎小号1', secretEnv: 'ZHIHU_SUB_1', healthUrl: 'https://www.zhihu.com/api/v4/me', referer: 'https://www.zhihu.com/', keyCookies: ['z_c0'], validateResponse: validateTrue },
-  { platform: '知乎小号2', secretEnv: 'ZHIHU_SUB_2', healthUrl: 'https://www.zhihu.com/api/v4/me', referer: 'https://www.zhihu.com/', keyCookies: ['z_c0'], validateResponse: validateTrue },
-  { platform: '知乎小号3', secretEnv: 'ZHIHU_SUB_3', healthUrl: 'https://www.zhihu.com/api/v4/me', referer: 'https://www.zhihu.com/', keyCookies: ['z_c0'], validateResponse: validateTrue },
+  { platform: '知乎主号',  secretEnv: 'ZHIHU_COOKIES',  healthUrl: 'https://www.zhihu.com/api/v4/me', referer: 'https://www.zhihu.com/', keyCookies: ['z_c0'], validateResponse: validateJsonWithoutError },
+  { platform: '知乎小号1', secretEnv: 'ZHIHU_SUB_1', healthUrl: 'https://www.zhihu.com/api/v4/me', referer: 'https://www.zhihu.com/', keyCookies: ['z_c0'], validateResponse: validateJsonWithoutError },
+  { platform: '知乎小号2', secretEnv: 'ZHIHU_SUB_2', healthUrl: 'https://www.zhihu.com/api/v4/me', referer: 'https://www.zhihu.com/', keyCookies: ['z_c0'], validateResponse: validateJsonWithoutError },
+  { platform: '知乎小号3', secretEnv: 'ZHIHU_SUB_3', healthUrl: 'https://www.zhihu.com/api/v4/me', referer: 'https://www.zhihu.com/', keyCookies: ['z_c0'], validateResponse: validateJsonWithoutError },
   // ── 公众号（4 账号）──────────────────────────────────────────────
   { platform: '公众号主号',  secretEnv: 'GONGZHONGHAO_COOKIES',  healthUrl: 'https://mp.weixin.qq.com/cgi-bin/homepage', referer: 'https://mp.weixin.qq.com/', keyCookies: ['token', 'ticket'], validateResponse: validateTrue },
   { platform: '公众号小号1', secretEnv: 'GONGZHONGHAO_SUB_1', healthUrl: 'https://mp.weixin.qq.com/cgi-bin/homepage', referer: 'https://mp.weixin.qq.com/', keyCookies: ['token', 'ticket'], validateResponse: validateTrue },
@@ -112,6 +138,7 @@ async function httpGet(url, cookieStr, referer) {
 }
 
 async function barkNotify(title, body) {
+  if (!BARK_URL) return;
   const encoded = `${encodeURIComponent(title)}/${encodeURIComponent(body)}`;
   const url = `${BARK_URL}/${encoded}?group=ZenithJoy`;
   return new Promise((resolve) => {
@@ -128,9 +155,10 @@ async function sendFeishuAlert(title, content) {
     msg_type: 'text',
     content: { text: `${title}\n${content}` },
   });
-  const timeout = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error('feishu timeout')), 3000)
-  );
+  let timeoutId;
+  const timeout = new Promise((resolve) => {
+    timeoutId = setTimeout(() => resolve(0), 3000);
+  });
   const request = new Promise((resolve) => {
     try {
       const u = new URL(FEISHU_BOT_WEBHOOK);
@@ -152,19 +180,21 @@ async function sendFeishuAlert(title, content) {
     }
   });
   try {
-    await Promise.race([request, timeout]);
+    return await Promise.race([request, timeout]);
   } catch (_e) {
-    // timeout — fire and forget
+    return 0;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
 // ── 检查单个平台 ─────────────────────────────────────────────────
 
-async function checkPlatform(p) {
+export async function checkPlatform(p, { env = process.env, skipHttpCheck = SKIP_HTTP_CHECK, request = httpGet } = {}) {
   const checkedAt = new Date().toISOString();
 
   if (p.type === 'api_key') {
-    const raw = process.env[p.secretEnv];
+    const raw = env[p.secretEnv];
     let status = 'ok';
     if (!raw) {
       status = 'missing';
@@ -172,19 +202,25 @@ async function checkPlatform(p) {
     return { platform: p.platform, secretEnv: p.secretEnv, status, checkedAt, expiresAt: null };
   }
 
-  const raw = process.env[p.secretEnv];
+  const raw = env[p.secretEnv];
   if (!raw) {
     return { platform: p.platform, secretEnv: p.secretEnv, status: 'missing', checkedAt, expiresAt: null };
   }
 
   let cookies;
   try {
-    cookies = JSON.parse(raw.replace(/^﻿/, ''));
+    const state = JSON.parse(raw.replace(/^﻿/, ''));
+    cookies = Array.isArray(state) ? state : state?.cookies;
   } catch (_e) {
     return { platform: p.platform, secretEnv: p.secretEnv, status: 'invalid', checkedAt, expiresAt: null };
   }
 
-  if (!Array.isArray(cookies) || cookies.length === 0) {
+  if (!Array.isArray(cookies) || !cookies.every(cookie => cookie && typeof cookie === 'object'
+    && typeof cookie.name === 'string' && cookie.name.trim() && typeof cookie.value === 'string')) {
+    return { platform: p.platform, secretEnv: p.secretEnv, status: 'invalid', checkedAt, expiresAt: null };
+  }
+
+  if (cookies.length === 0) {
     return { platform: p.platform, secretEnv: p.secretEnv, status: 'expired', checkedAt, expiresAt: null };
   }
 
@@ -207,13 +243,13 @@ async function checkPlatform(p) {
 
   const expiresAt = earliestExpiry ? new Date(earliestExpiry * 1000).toISOString() : null;
 
-  if (SKIP_HTTP_CHECK) {
-    return { platform: p.platform, secretEnv: p.secretEnv, status: 'ok', checkedAt, expiresAt };
+  if (skipHttpCheck) {
+    return { platform: p.platform, secretEnv: p.secretEnv, status: 'unknown', checkedAt, expiresAt };
   }
 
   // ── 检查 2：HTTP 调用验证 ──
   const cookieStr = cookies.map(c => `${c.name}=${c.value}`).join('; ');
-  const resp = await httpGet(p.healthUrl, cookieStr, p.referer);
+  const resp = await request(p.healthUrl, cookieStr, p.referer);
 
   if (resp.status === 0) {
     return { platform: p.platform, secretEnv: p.secretEnv, status: 'unknown', checkedAt, expiresAt };
@@ -234,18 +270,29 @@ async function checkPlatform(p) {
     return { platform: p.platform, secretEnv: p.secretEnv, status: 'ok', checkedAt, expiresAt };
   }
 
-  return { platform: p.platform, secretEnv: p.secretEnv, status: 'ok', checkedAt, expiresAt };
+  return { platform: p.platform, secretEnv: p.secretEnv, status: 'unknown', checkedAt, expiresAt };
 }
 
 // ── DB 回写 ──────────────────────────────────────────────────────
 
-async function postSessionStatus(results) {
-  const apiBase = process.env.OPERATOR_API_URL || 'http://localhost:3000';
-  const secret = process.env.INTERNAL_API_SECRET || '';
+export async function postSessionStatus(results, { env = process.env } = {}) {
+  const apiBase = env.OPERATOR_API_URL || '';
+  const secret = env.ZENITHJOY_INTERNAL_TOKEN || '';
+  // The status API and Dashboard expose eight main accounts. Subaccounts and
+  // API-key presence remain in the 35-slot report; they cannot overwrite a main.
+  const mainPlatforms = { DOUYIN_COOKIES: 'douyin', KUAISHOU_COOKIES: 'kuaishou',
+    XIAOHONGSHU_COOKIES: 'xiaohongshu', SHIPINHAO_COOKIES: 'shipinhao',
+    TOUTIAO_COOKIES: 'toutiao', WEIBO_COOKIES: 'weibo',
+    ZHIHU_COOKIES: 'zhihu', GONGZHONGHAO_COOKIES: 'gongzhonghao' };
   const updates = results
-    .filter(r => r.status === 'ok' || r.status === 'expired')
-    .map(r => ({ platform: r.platform, status: r.status === 'ok' ? 'active' : r.status, checkedAt: r.checkedAt }));
+    .filter(r => mainPlatforms[r.secretEnv] && (r.status === 'ok' || r.status === 'expired'))
+    .map(r => ({ platform: mainPlatforms[r.secretEnv], status: r.status === 'ok' ? 'active' : r.status, checkedAt: r.checkedAt }));
   if (updates.length === 0) return;
+  const missing = [!apiBase && 'OPERATOR_API_URL', !secret && 'ZENITHJOY_INTERNAL_TOKEN'].filter(Boolean);
+  if (missing.length > 0) {
+    console.error('[session-health] missing required writeback configuration: ' + missing.join(', '));
+    return 0;
+  }
   const payload = JSON.stringify({ updates });
   const url = `${apiBase}/api/operator/sessions/status`;
   return new Promise((resolve) => {
@@ -259,11 +306,23 @@ async function postSessionStatus(results) {
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
-          'x-internal-secret': secret,
+          'X-Internal-Token': secret,
         },
       };
       const mod = url.startsWith('https') ? https : http;
-      const req = mod.request(options, (res) => { res.resume(); resolve(res.statusCode); });
+      const req = mod.request(options, (res) => {
+        let body = '';
+        res.on('data', chunk => { body += chunk; });
+        res.on('error', () => resolve(0));
+        res.on('end', () => {
+          if (!(res.statusCode >= 200 && res.statusCode < 300)) return resolve(res.statusCode);
+          try {
+            const acknowledgement = JSON.parse(body);
+            resolve(acknowledgement.ok === true && acknowledgement.updated === updates.length ? res.statusCode : 0);
+          } catch { resolve(0); }
+        });
+      });
+      req.setTimeout(8000, () => { req.destroy(); resolve(0); });
       req.on('error', () => resolve(0));
       req.write(payload);
       req.end();
@@ -275,7 +334,17 @@ async function postSessionStatus(results) {
 
 // ── 主逻辑 ───────────────────────────────────────────────────────
 
-async function main() {
+export async function main() {
+  const configuredRequired = process.env.SESSION_HEALTH_REQUIRED_ACCOUNTS;
+  let required = null;
+  if (configuredRequired !== undefined) {
+    const names = configuredRequired.split(',').map(name => name.trim());
+    const known = new Set(PLATFORMS.filter(p => p.type !== 'api_key').map(p => p.secretEnv));
+    if (names.some(name => !name || !known.has(name)) || new Set(names).size !== names.length) {
+      throw new Error('SESSION_HEALTH_REQUIRED_ACCOUNTS must be a nonempty unique list of known account secret names');
+    }
+    required = new Set(names);
+  }
   console.log(`[session-health] 开始巡检 @ ${new Date().toISOString()}`);
 
   const results = [];
@@ -293,17 +362,37 @@ async function main() {
   fs.writeFileSync('session-health-report.json', JSON.stringify(results, null, 2));
 
   const expired = results.filter(r => r.status === 'expired');
-  const missing = results.filter(r => r.status === 'missing');
+  const missing = results.filter(r => r.status === 'missing' && (!required || required.has(r.secretEnv)));
+  const optionalMissing = results.filter(r => r.status === 'missing' && required && !required.has(r.secretEnv));
+  const uncertain = results.filter(r => r.status === 'unknown' || r.status === 'invalid');
   const ok = results.filter(r => r.status === 'ok');
+  const verifiedAccounts = ok.filter(r => PLATFORMS.some(p => p.secretEnv === r.secretEnv && p.type !== 'api_key'));
+  if (missing.length > 0) {
+    console.error(`[session-health] ${missing.length} 个必需配置缺失`);
+    process.exitCode = 1;
+  }
+  if (verifiedAccounts.length === 0) {
+    console.error('[session-health] 没有任何账号通过实际健康检查');
+    process.exitCode = 1;
+  }
 
   // missing 不等于 ok — 有 missing 的平台也需要告警
-  const needNotify = FORCE_NOTIFY || expired.length > 0 || missing.length > 0;
+  const needNotify = FORCE_NOTIFY || expired.length > 0 || missing.length > 0 || uncertain.length > 0;
 
   // 回写 DB（无论是否需要通知都执行）
-  await postSessionStatus(results);
+  const writebackStatus = await postSessionStatus(results);
+  const writebackFailed = writebackStatus !== undefined && !(writebackStatus >= 200 && writebackStatus < 300);
+  if (writebackFailed) {
+    console.error(`[session-health] Session状态回写失败（HTTP ${writebackStatus || 'network error'}）`);
+    process.exitCode = 1;
+  }
 
   if (!needNotify) {
-    console.log(`[session-health] 全部正常（ok=${ok.length}），无需通知`);
+    if (writebackFailed) {
+      console.log(`[session-health] Session检测完成（ok=${ok.length}），状态回写失败`);
+    } else {
+      console.log(verifiedAccounts.length ? `[session-health] 已检查账号通过（ok=${verifiedAccounts.length}, optional_missing=${optionalMissing.length}），无需通知` : '[session-health] 未验证任何账号，巡检失败');
+    }
     return;
   }
 
@@ -316,16 +405,30 @@ async function main() {
     title = `⚠️ Session缺失`;
     const missingNames = missing.map(r => r.platform).join('、');
     body = `${missingNames} 尚未绑定，请完成初始登录`;
+  } else if (uncertain.length > 0) {
+    title = `⚠️ Session状态未确认`;
+    body = `${uncertain.map(r => r.platform).join('、')} 检测失败或配置无效，请检查巡检报告后重试`;
   } else {
     title = `✅ Session全部正常`;
     body = ok.map(r => r.platform).join('、');
   }
+  if (uncertain.length > 0 && (expired.length > 0 || missing.length > 0)) {
+    body += `\n状态未确认: ${uncertain.map(r => r.platform).join('、')}`;
+  }
 
   console.log(`[session-health] 发送告警: ${title}`);
-  await Promise.all([
+  const deliveries = await Promise.all([
     barkNotify(title, body),
     sendFeishuAlert(title, body),
   ]);
+  if (deliveries.some(status => status !== undefined && !(status >= 200 && status < 300))) {
+    console.error('[session-health] 告警发送失败，请检查通知通道');
+    process.exitCode = 1;
+  }
+  if (uncertain.length > 0) {
+    console.error(`[session-health] ${uncertain.length} 个平台 session 状态未确认`);
+    process.exitCode = 1;
+  }
 
   if (expired.length > 0) {
     console.error(`[session-health] ${expired.length} 个平台 session 已过期`);
@@ -333,7 +436,9 @@ async function main() {
   }
 }
 
-main().catch(e => {
-  console.error('[session-health] 崩溃:', e.message);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(e => {
+    console.error('[session-health] 崩溃:', e.message);
+    process.exitCode = 1;
+  });
+}

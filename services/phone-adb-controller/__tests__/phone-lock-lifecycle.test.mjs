@@ -1,28 +1,187 @@
+import {fixtureAdb} from './adb-existing-route.test.mjs';
+import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
+import {randomUUID} from 'node:crypto';
+import {acquirePhoneLease,requirePhoneLease,releasePhoneLease} from '../registered-phone-lease.mjs';
+import {runRoot} from '../registered-phone-evidence.mjs';
 // 297d7f32：真实控制器 + 隔离锁目录/fakeADB，人工会话退出必须收尾，不操作手机。
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, realpathSync, readdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const script = new URL('../douyin-phone-adb', import.meta.url).pathname;
+const rootScript = new URL('../phone-lock-root.py', import.meta.url).pathname;
 const python = spawnSync('sh', ['-c', 'command -v python3'], {encoding:'utf8'}).stdout.trim();
+test('受控测试夹具拒绝仓库路径或非测试目录冒充手机锁根',()=>{
+ assert.throws(()=>phoneLockFixtureEnv('/Users/jinnuoshengyuan/profiles.tsv','/tmp/fixture-phone'),/PHONE_LOCK_FIXTURE_UNSAFE/);
+ assert.throws(()=>phoneLockFixtureEnv('/tmp/fixture-profiles.tsv','/Users/jinnuoshengyuan/.local/share/zenithjoy/phone-locks'),/PHONE_LOCK_FIXTURE_UNSAFE/);
+});
+test('生产锁根验证只返回状态并拒绝伪造路径，不输出系统账户 home',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'phone-root-verify-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const home=realpathSync(dir),otherHome=join(home,'other-account'),root=join(home,'.local','share','zenithjoy','phone-locks');
+ mkdirSync(otherHome);
+ mkdirSync(root,{recursive:true,mode:0o700});
+ writeFileSync(join(root,'.migration-complete.json'),JSON.stringify({schema_version:1,state:'complete',source_sha256:'a'.repeat(64),legacy_root:'/private/tmp/openclaw-phone/locks'}));
+ const probe=`import importlib.util, runpy, sys, types\nspec=importlib.util.spec_from_file_location('phone_lock_root',${JSON.stringify(rootScript)})\nmod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)\nmod.pwd.getpwuid=lambda uid:types.SimpleNamespace(pw_dir=${JSON.stringify(home)})\nmod.verify_root(${JSON.stringify(root)})\ntry: mod.verify_root(${JSON.stringify(join(home,'forged-locks'))})\nexcept ValueError: pass\nelse: raise AssertionError('forged root admitted')\nmod.pwd.getpwuid=lambda uid:types.SimpleNamespace(pw_dir=${JSON.stringify(otherHome)})\ntry: mod.verify_root(${JSON.stringify(root)})\nexcept ValueError: pass\nelse: raise AssertionError('wrong system account admitted')\nmod.pwd.getpwuid=lambda uid:types.SimpleNamespace(pw_dir=${JSON.stringify(home)})\nsys.argv=[${JSON.stringify(rootScript)},'verify-root',${JSON.stringify(root)}]\nrunpy.run_path(${JSON.stringify(rootScript)},run_name='__main__')\n`;
+ const result=spawnSync(python,['-c',probe],{encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'');
+ const legacy=spawnSync(python,[rootScript,'trusted-root'],{encoding:'utf8'});
+ assert.notEqual(legacy.status,0,'旧命令不得输出系统账户 home');assert.equal(legacy.stdout,'');
+});
 function setup(t) {
   const dir=mkdtempSync(join(tmpdir(),'phone-lock-')); t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const reg=join(dir,'registry.tsv'), adb=join(dir,'adb'), ssh=join(dir,'ssh'), pgrep=join(dir,'pgrep');
   writeFileSync(pgrep,'#!/bin/sh\n[ -f "$TEST_DIR/local-running" ] && exit 0\nexit 1\n',{mode:0o755});
   writeFileSync(reg,'p1\tSER1\tMODEL\t1199\t2663\n');
   writeFileSync(adb,`#!/bin/sh\nprintf '%s\\n' "$*" >> "$TEST_DIR/adb.log"\ncase "$*" in\n *get-state*) echo device;;\n *'getprop ro.product.model'*) echo MODEL;;\n *'dumpsys window'*) echo 'mCurrentFocus=Window{abc u0 com.android.launcher/.Launcher}';;\n *' pull '*) for last; do :; done; printf fake > "$last";;\nesac\nexit 0\n`,{mode:0o755});
-  writeFileSync(ssh,`#!/bin/sh\nprintf '%s\\n' "$*" >> "$TEST_DIR/ssh.log"\n[ -f "$TEST_DIR/ssh-fail" ] && exit 255\ncat "$TEST_DIR/tasks.json"\n`,{mode:0o755});
+  writeFileSync(ssh,`#!/bin/sh\nprintf '%s\\n' "$*" >> "$TEST_DIR/ssh.log"\n[ -f "$TEST_DIR/ssh-fail" ] && exit 255\nfor last; do :; done\nexec /bin/sh -c "$last"\n`,{mode:0o755});
+  writeFileSync(join(dir,'curl'),'#!/bin/sh\ncat "$TEST_DIR/tasks.json"\n',{mode:0o755});
   writeFileSync(join(dir,'tasks.json'),'[]');
-  const env={...process.env,TEST_DIR:dir,DOUYIN_PHONE_REGISTRY:reg,DOUYIN_ADB_BIN:adb,DOUYIN_PHONE_TMP_ROOT:join(dir,'tmp'),DOUYIN_PYTHON_BIN:python,DOUYIN_LOCK_SSH_BIN:ssh,DOUYIN_LOCK_PGREP_BIN:pgrep};
+  const env={...process.env,PATH:dir+':'+process.env.PATH,TEST_DIR:dir,...phoneLockFixtureEnv(reg,join(dir,'tmp')),DOUYIN_ADB_BIN:fixtureAdb(adb),DOUYIN_PYTHON_BIN:python,DOUYIN_LOCK_SSH_BIN:ssh,DOUYIN_LOCK_PGREP_BIN:pgrep};
+  const policy=join(dir,'adb-service.json');
+  writeFileSync(policy,JSON.stringify({schema_version:1,host_id:'xian-m4',transport:'usb',endpoint:env.ADB_SERVER_SOCKET,forbidden_ports:[],adb_bin:env.DOUYIN_ADB_BIN}),{mode:0o600});
+  env.ZJ_ADB_HOST_CONFIG=policy;
   const lock=join(dir,'tmp','locks','SER1.lock');
   const run=(...args)=>spawnSync('zsh',[script,'--profile','p1',...args],{env,encoding:'utf8',timeout:20000});
   const stale=(owner='probe-btr-budget')=>{mkdirSync(lock,{recursive:true});writeFileSync(join(lock,'owner'),owner+'\n');writeFileSync(join(lock,'acquired_at'),String(Math.floor(Date.now()/1000)-1900));};
   const actions=()=>existsSync(join(dir,'adb.log'))?readFileSync(join(dir,'adb.log'),'utf8'):'';
   return {dir,env,lock,run,stale,actions};
 }
+test('注册 Worker 识别真实 lock-acquire-new 三行回执及真实 lock-refresh，不做 ADB',async t=>{
+ const fixture=setup(t), task_id=randomUUID(), run_id=randomUUID(), owner='registered-'+run_id;
+ const token=join(realpathSync(fixture.dir),'brain.env');
+ writeFileSync(token,'BRAIN_INTERNAL_TOKEN=fixture',{mode:0o600});
+ const binding={task_id,run_id,cleanup_deadline_ms:Date.now()+120000,resource:{context:{serial:'SER1',profile:'p1',credentials:{brain:token}}}};
+ const root=runRoot(binding);t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const host={owner,context:binding.resource.context,evidenceRoot:join(fixture.env.DOUYIN_PHONE_TMP_ROOT,'evidence','p1'),
+   call:async args=>{
+     const command=fixture.run(...args);
+     assert.equal(command.status,0,command.stderr);
+     const stdout=command.stdout.trim();
+     if(args[0]==='lock-acquire-new'){
+       const lines=stdout.split('\n');
+       assert.equal(lines[0],'run_claim=recorded owner='+owner);
+       assert.equal(lines[1],'lock=acquired owner='+owner);
+       assert.equal(lines[2],'lock_evidence_id='+owner+'-lock-acquire lock_evidence='+join(host.evidenceRoot,owner+'-lock-acquire.json')+' readback_state=held');
+     }
+     if(args[0]==='lock-refresh')assert.match(stdout,new RegExp('^lock=refreshed owner='+owner+' ttl=[1-9][0-9]*s$'));
+     return stdout;
+   }
+ };
+ let lockedBy=null;
+ const row=()=>({device_name:'SER1',locked_by:lockedBy,lease_version:'1',expires_at:new Date(Date.now()+90000).toISOString()});
+ t.mock.method(globalThis,'fetch',async (url,{method})=>{
+  if(url.endsWith('/acquire')){assert.equal(method,'POST');lockedBy=task_id;return {ok:true,json:async()=>({acquired:true,lock:row()})};}
+  if(url.endsWith('/release')){assert.equal(method,'POST');lockedBy=null;return {ok:true,json:async()=>({success:true,released:row()})};}
+  assert.equal(method,'GET');
+  return {ok:true,json:async()=>({success:true,locks:[row()]})};
+ });
+ await acquirePhoneLease(binding,host);
+ const raw=JSON.parse(readFileSync(join(host.evidenceRoot,owner+'-lock-acquire.json')));
+ assert.equal(raw.latest.readback_owner,owner);
+ assert.equal(raw.latest.readback_state,'held');
+ const stamp=join(root,'local-refresh.json');
+ writeFileSync(stamp,JSON.stringify({owner,time:Date.now()-301000}));
+ await requirePhoneLease(binding,host);
+ assert.ok(JSON.parse(readFileSync(stamp)).time>Date.now()-1000);
+ await releasePhoneLease(binding,host);
+ assert.equal(lockedBy,null);
+ assert.equal(fixture.actions(),'');
+});
+test('临时根被重启清空时，未完成持久迁移的手机不能被判空闲或重新领锁',t=>{
+ const c=setup(t);
+ const durable=join(c.dir,'durable-phone-locks');
+ mkdirSync(c.lock,{recursive:true});
+ writeFileSync(join(c.lock,'owner'),'unknown-native-run\n');
+ writeFileSync(join(c.lock,'standalone_review_required'),'unknown-native-run\n');
+ rmSync(join(c.dir,'tmp'),{recursive:true,force:true});
+ const env={...c.env,DOUYIN_PHONE_LOCK_ROOT:durable,DOUYIN_PHONE_LOCK_TEST_MODE:''};
+ const invoke=(...args)=>spawnSync('zsh',[script,'--profile','p1',...args],{env,encoding:'utf8',timeout:20000});
+ const status=invoke('lock-status');
+ assert.notEqual(status.status,0,'未迁移持久根不能返回 lock=free');
+ assert.doesNotMatch(status.stdout,/lock=free/);
+ assert.notEqual(invoke('lock-acquire-new','another-run').status,0);
+ assert.equal(c.actions(),'');
+});
+test('外部环境不能把正式锁根指向伪造的空持久目录',t=>{
+ const c=setup(t),fake=join(realpathSync(c.dir),'fake-lock-root');
+ mkdirSync(fake,{mode:0o700});
+ writeFileSync(join(fake,'.migration-complete.json'),JSON.stringify({schema_version:1,state:'complete',source_sha256:'a'.repeat(64),legacy_root:join(c.dir,'missing-old')}));
+ const env={...c.env,DOUYIN_PHONE_LOCK_ROOT:fake,DOUYIN_PHONE_LOCK_TEST_MODE:''};
+ const r=spawnSync('zsh',[script,'--profile','p1','lock-status'],{env,encoding:'utf8',timeout:20000});
+ assert.notEqual(r.status,0,'正式锁根必须精确绑定 HOME 的持久路径');
+ assert.doesNotMatch(r.stdout,/lock=free/);assert.equal(c.actions(),'');
+ const forgedHome=spawnSync('zsh',[script,'--profile','p1','lock-status'],{env:{...env,HOME:realpathSync(c.dir)},encoding:'utf8',timeout:20000});
+ assert.notEqual(forgedHome.status,0,'同时伪造 HOME 和锁根也不能替换系统账户 home');
+ assert.doesNotMatch(forgedHome.stdout,/lock=free/);
+ const forgedFixture=spawnSync('zsh',[script,'--profile','p1','lock-status'],{env:{...env,DOUYIN_PHONE_LOCK_TEST_MODE:'1',NODE_TEST_CONTEXT:''},encoding:'utf8',timeout:20000});
+ assert.notEqual(forgedFixture.status,0,'生产调用不能只设测试模式绕过持久根');
+});
+test('受控迁移完整保留 review、一次性 claim 和 orphan 历史；重启后仍拒重领',t=>{
+ const c=setup(t),old=join(c.dir,'tmp','locks'),durable=join(realpathSync(c.dir),'durable-phone-locks');
+ mkdirSync(c.lock,{recursive:true});
+ writeFileSync(join(c.lock,'owner'),'original-run\n');
+ writeFileSync(join(c.lock,'standalone_review_required'),'original-run\n');
+ writeFileSync(join(c.lock,'acquired_at'),'1\n');
+ writeFileSync(join(old,'SER1.guard'),'');
+ mkdirSync(join(old,'standalone-claims','SER1'),{recursive:true});
+ writeFileSync(join(old,'standalone-claims','SER1','original-run'),'original-run\n');
+ mkdirSync(join(old,'.orphan-quarantine-old'),{recursive:true});
+ writeFileSync(join(old,'.orphan-quarantine-old','owner'),'earlier-run\n');
+ const migrated=spawnSync(python,[new URL('../phone-lock-root.py',import.meta.url).pathname,'migrate',old,durable],{encoding:'utf8'});
+ assert.equal(migrated.status,0,migrated.stderr);
+ assert.equal(JSON.parse(migrated.stdout).review_owners,1);
+ assert.equal(readFileSync(join(durable,'standalone-claims','SER1','original-run'),'utf8'),'original-run\n');
+ assert.equal(readFileSync(join(durable,'.orphan-quarantine-old','owner'),'utf8'),'earlier-run\n');
+ rmSync(join(c.dir,'tmp'),{recursive:true,force:true});
+ const env={...c.env,DOUYIN_PHONE_LOCK_ROOT:durable};
+ const invoke=(...args)=>spawnSync('zsh',[script,'--profile','p1',...args],{env,encoding:'utf8',timeout:20000});
+ const status=invoke('lock-status');
+ assert.equal(status.status,0,status.stderr);assert.match(status.stdout,/owner=original-run.*reclaimable=false/);
+ const preflight=spawnSync(python,[new URL('../phone-lock-root.py',import.meta.url).pathname,'check-serial',durable,'SER1'],{encoding:'utf8'});
+ assert.notEqual(preflight.status,0,'正式启动前必须挡住持久 review');
+ assert.match(preflight.stderr,/review|owner|held/);
+ assert.notEqual(invoke('lock-acquire-new','another-run').status,0);
+ assert.equal(c.actions(),'');
+});
+test('代码安装准入逐字复核旧根与持久根，旧 claim 或 review 漂移即拒绝',t=>{
+ const c=setup(t),old=join(c.dir,'tmp','locks'),durable=join(realpathSync(c.dir),'durable-phone-locks');
+ mkdirSync(c.lock,{recursive:true});
+ for(const name of ['owner','standalone_review_required'])writeFileSync(join(c.lock,name),'frozen-run\n');
+ writeFileSync(join(c.lock,'acquired_at'),'1\n');
+ writeFileSync(join(old,'SER1.guard'),'');
+ mkdirSync(join(old,'standalone-claims','SER1'),{recursive:true});
+ writeFileSync(join(old,'standalone-claims','SER1','frozen-run'),'frozen-run\n');
+ mkdirSync(join(old,'.orphan-quarantine-old'));
+ writeFileSync(join(old,'.orphan-quarantine-old','owner'),'earlier-run\n');
+ const run=(...args)=>spawnSync(python,[rootScript,...args],{encoding:'utf8'});
+ assert.equal(run('migrate',old,durable).status,0);
+ assert.equal(run('verify-review',old,durable).status,0,'精确原件应可准入代码安装');
+ writeFileSync(join(old,'standalone-claims','SER1','frozen-run'),'changed\n');
+ assert.notEqual(run('verify-review',old,durable).status,0,'claim 漂移必须阻断');
+ writeFileSync(join(old,'standalone-claims','SER1','frozen-run'),'frozen-run\n');
+ writeFileSync(join(durable,'SER1.lock','standalone_review_required'),'wrong-owner\n');
+ assert.notEqual(run('verify-review',old,durable).status,0,'持久 review 漂移必须阻断');
+ assert.equal(readFileSync(join(old,'SER1.lock','owner'),'utf8'),'frozen-run\n');
+ assert.equal(c.actions(),'');
+});
+test('迁移拒绝活锁、缺 review 或持有中的旧 guard，不发布半成品持久根',t=>{
+ const c=setup(t),old=join(c.dir,'tmp','locks'),durable=join(realpathSync(c.dir),'durable-phone-locks');
+ mkdirSync(c.lock,{recursive:true});writeFileSync(join(c.lock,'owner'),'active-run\n');
+ writeFileSync(join(old,'SER1.guard'),'');
+ const migrate=()=>spawnSync(python,[new URL('../phone-lock-root.py',import.meta.url).pathname,'migrate',old,durable],{encoding:'utf8'});
+ let result=migrate();assert.notEqual(result.status,0);assert.match(result.stderr,/review/);assert.ok(!existsSync(durable));
+ writeFileSync(join(c.lock,'standalone_review_required'),'active-run\n');
+ const code=`import fcntl,subprocess,sys\nf=open(sys.argv[1],'r+');fcntl.flock(f,fcntl.LOCK_EX)\nr=subprocess.run(sys.argv[2:],capture_output=True,text=True);print(r.stderr,file=sys.stderr);sys.exit(r.returncode)`;
+ result=spawnSync(python,['-c',code,join(old,'SER1.guard'),python,new URL('../phone-lock-root.py',import.meta.url).pathname,'migrate',old,durable],{encoding:'utf8'});
+ assert.notEqual(result.status,0);assert.match(result.stderr,/guard busy/);assert.ok(!existsSync(durable));
+ writeFileSync(join(c.lock,'acquired_at'),'1\n');
+ rmSync(join(old,'SER1.guard'));
+ writeFileSync(join(old,'OTHER.guard'),'');
+ result=migrate();assert.notEqual(result.status,0);assert.match(result.stderr,/owner guard missing/);assert.ok(!existsSync(durable));
+});
 test('with-lock 正常退出：命令先持锁，关App在释放之前，锁最后free',t=>{
  const c=setup(t); const r=c.run('with-lock','probe','--','sh','-c','test "$(cat "$TEST_DIR/tmp/locks/SER1.lock/owner")" = probe');
  assert.equal(r.status,0,r.stderr); assert.match(c.actions(),/am force-stop/); assert.ok(!existsSync(c.lock));
@@ -102,6 +261,20 @@ test('巡检接入每分钟claimer且helper与控制器一起部署两处',()=>{
  const base=new URL('../',import.meta.url);const claimer=readFileSync(new URL('device-job-claimer.sh',base),'utf8');
  assert.match(claimer,/lock-reap/);assert.match(claimer,/lock-status/);
  const deploy=readFileSync(new URL('deploy.sh',base),'utf8');assert.match(deploy,/DEVICE_CTL_FILES=\([\s\S]*phone-lock-lib\.sh[\s\S]*phone-lock-helper\.py[\s\S]*?\)/);
+});
+test('正式部署先核持久迁移，再使用持久锁根；启动器先于运行冻结拒绝 review',()=>{
+ const base=new URL('../',import.meta.url);
+ const deploy=readFileSync(new URL('deploy.sh',base),'utf8');
+ const runner=readFileSync(new URL('leadgen-run.sh',base),'utf8');
+ const controller=readFileSync(new URL('douyin-phone-adb',base),'utf8');
+ assert.ok(deploy.indexOf('PHONE_LOCK_MIGRATION_PREFLIGHT')>=0);
+ assert.ok(deploy.indexOf('PHONE_LOCK_MIGRATION_PREFLIGHT')<deploy.indexOf('deploy_m4_payload "$host"'));
+ assert.match(deploy,/input-runtime-release\.py install-maintenance[^\n]*phone-locks/);
+ assert.match(deploy,/DEVICE_CTL_FILES=\([\s\S]*phone-lock-root\.py[\s\S]*?\)/);
+ assert.ok(runner.includes('phone-lock-root.py" verify-root'));
+ assert.ok(runner.indexOf('phone-lock-root.py" verify-root')<runner.indexOf('phone-lock-root.py" check-serial'));
+ assert.ok(runner.indexOf('phone-lock-root.py" check-serial')<runner.indexOf('runtime-receipts.mjs" prepare'));
+ assert.match(controller,/phone-lock-root\.py" verify-root/);
 });
 test('lock-reap 已明确属于另一手机的任务不阻止本机回收（短profile不误匹配priority P1）',t=>{
  const c=setup(t);c.stale();writeFileSync(join(c.dir,'tasks.json'),JSON.stringify([{id:'other',status:'in_progress',task_type:'qiumi_task',priority:'P1',payload:{phone:{serial:'OTHER',profile:'other-profile'}}}]));
@@ -254,7 +427,9 @@ test('独立前台复合命令有整条硬截止并终止子进程，保留原�
  const c=setup(t), run='qiumi-a1234567-1791427263848';c.run('lock-acquire',run);
  const adb=join(c.dir,'adb'),original=readFileSync(adb,'utf8');
  writeFileSync(adb,original.replace('case "$*" in','case "$*" in\n *"am force-stop"*) touch "$TEST_DIR/acting"; sleep 2; touch "$TEST_DIR/late-ui"; exit 0;;'),{mode:0o755});
- const r=spawnSync('zsh',[script,'--profile','p1','--lock-owner',run,'close-app'],{env:{...c.env,DOUYIN_GUARDED_COMMAND_TIMEOUT_SECONDS:'1'},encoding:'utf8',timeout:10000});
+ const unknownFile=join(c.dir,'native-inner.unknown');
+ const r=spawnSync('zsh',[script,'--profile','p1','--lock-owner',run,'close-app'],{env:{...c.env,DOUYIN_GUARDED_COMMAND_TIMEOUT_SECONDS:'1',WFR_NATIVE_UNKNOWN_FILE:unknownFile},encoding:'utf8',timeout:10000});
+ assert.match(readFileSync(unknownFile,'utf8'),/guard_canceled_or_timeout/);
  assert.equal(r.status,124,r.stderr);assert.match(r.stderr,/guarded command timeout/);assert.ok(!existsSync(join(c.dir,'late-ui')));
  assert.equal(readFileSync(join(c.lock,'owner'),'utf8').trim(),run);assert.equal(c.run('lock-release-exact',run).status,0);
 });
@@ -466,4 +641,49 @@ test('新认领部分写入失败不发布无标记锁，claim保留且不能重
  assert.notEqual(r.status,0);assert.ok(!existsSync(c.lock),'部分写入不能留下可被旧回收器认领的锁');
  assert.ok(existsSync(join(c.dir,'tmp','locks','standalone-claims','SER1','qiumi-a1234567-1791427263848')));
  assert.notEqual(c.run('lock-acquire-new','qiumi-a1234567-1791427263848').status,0);assert.equal(c.actions(),'');
+});
+
+test('unknown execution quarantine is exact-owner persistent across TTL and dead PID',t=>{
+ const c=setup(t);assert.equal(c.run('lock-acquire','probe').status,0);
+ assert.notEqual(c.run('lock-quarantine','another').status,0);assert.ok(!existsSync(join(c.lock,'standalone_review_required')));
+ const q=c.run('lock-quarantine','probe');assert.equal(q.status,0,q.stderr);assert.match(q.stdout,/lock=quarantined owner=probe review_required=true/);
+ c.stale('probe');writeFileSync(join(c.lock,'pid'),'99999999\n');
+ assert.notEqual(c.run('lock-acquire','next-run').status,0);assert.notEqual(c.run('lock-release','probe').status,0);
+ assert.match(c.run('lock-reap').stdout,/preserved.*review-required/);assert.equal(readFileSync(join(c.lock,'owner'),'utf8').trim(),'probe');assert.equal(c.actions(),'');
+});
+
+test('fresh independent lock is distinct from external quarantine even while its global host proof stays live',async t=>{
+ const c=setup(t),run='live-protected-root',authority=await import('../standalone-skill-authority.mjs'),{digest}=await import('../runtime-definition.mjs');
+ const id=n=>`${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`,home=realpathSync(c.dir),runDirectory=join(home,'run');mkdirSync(runDirectory,{mode:0o700});
+ const p={protocol:'codex-exec-v1',task_id:id('1'),run_id:id('2'),task_run_id:id('3'),claimer:'fixture-direct-host',claimed_at:new Date().toISOString(),machine_id:'mmv',profile_sha256:'a'.repeat(64),scope_sha256:'b'.repeat(64),approved_keywords:['AI办公'],skill:{name:'douyin-leadgen-direct',version:'0.1.0',source_commit:'c'.repeat(40),path:'skill/SKILL.md',sha256:'d'.repeat(64)},company:{company_id:id('4'),tenant_id:id('5'),version:1,policy_id:'original'},run_binding:{run_binding_id:id('6'),workflow_id:id('7'),workflow_definition_version_id:id('8'),attempt_key:'a1',activities:{preflight:{reference_id:id('9'),activity_id:id('a'),activity_definition_version_id:id('b')}}}};
+ const body={execution_mode:'agent',primary_host:'codex-exec-v1',standalone_skill:p,deployment:{source_commit:'e'.repeat(40)},run_identity:{tag:run},files:{}},frozen={...body,snapshot_sha256:digest(body)},paths=authority.standaloneHostProofPaths(frozen,{home});mkdirSync(paths.directory,{recursive:true,mode:0o700});writeFileSync(paths.proof_path,JSON.stringify(authority.createStandaloneHostProof({frozen,runDirectory})),{flag:'wx',mode:0o600});
+ assert.equal(c.run('lock-acquire-new',run).status,0);assert.equal(existsSync(join(c.lock,'standalone_quarantined')),false);assert.equal(authority.standaloneLocalLockQuarantined(frozen,readdirSync(c.lock),readFileSync(join(c.lock,'standalone_review_required'),'utf8')),false);
+ const quarantined=c.run('lock-quarantine',run);assert.equal(quarantined.status,0,quarantined.stderr);assert.equal(readFileSync(join(c.lock,'standalone_quarantined'),'utf8'),run+'\n');assert.equal(authority.readStandaloneHostProof({frozen,runDirectory,home}).process_identity.pid,process.pid);
+ assert.equal(authority.standaloneLocalLockQuarantined(frozen,readdirSync(c.lock),readFileSync(join(c.lock,'standalone_review_required'),'utf8')),true);assert.equal(c.actions(),'');
+});
+test('wrong quarantine owner writes neither quarantine flag nor review marker',t=>{
+ const c=setup(t);assert.equal(c.run('lock-acquire','exact-owner').status,0);assert.notEqual(c.run('lock-quarantine','other-owner').status,0);assert.equal(existsSync(join(c.lock,'standalone_quarantined')),false);assert.equal(existsSync(join(c.lock,'standalone_review_required')),false);assert.equal(c.actions(),'');
+});
+for(const kind of ['regular','directory','dangling-link'])test('partial standalone quarantine remains protected from old adoption and cleanup: '+kind,t=>{
+ const c=setup(t);c.stale('partial-owner');writeFileSync(join(c.lock,'pid'),'99999999\n');const flag=join(c.lock,'standalone_quarantined');
+ if(kind==='directory')mkdirSync(flag);else if(kind==='dangling-link')symlinkSync(join(c.dir,'missing-target'),flag);else writeFileSync(flag,'partial-owner\n');
+ assert.notEqual(c.run('lock-acquire','next-owner').status,0);assert.notEqual(c.run('lock-release','partial-owner').status,0);assert.notEqual(c.run('lock-cleanup','partial-owner','99999999').status,0);assert.notEqual(c.run('close-app').status,0);assert.match(c.run('lock-reap').stdout,/preserved.*review-required/);assert.match(c.run('lock-status').stdout,/reclaimable=false/);assert.equal(c.actions(),'');
+});
+
+test('failed legacy marker persistence retains the already durable independent quarantine flag',t=>{
+ const c=setup(t),run='partial-persist-owner';assert.equal(c.run('lock-acquire',run).status,0);mkdirSync(join(c.lock,'standalone_review_required'));
+ const r=c.run('lock-quarantine',run);assert.notEqual(r.status,0);assert.match(r.stderr,/partial.*retain|partial.*protection/);assert.equal(readFileSync(join(c.lock,'standalone_quarantined'),'utf8'),run+'\n');assert.ok(existsSync(join(c.lock,'standalone_review_required')));
+ assert.notEqual(c.run('lock-acquire','another').status,0);assert.notEqual(c.run('lock-cleanup',run,'99999999').status,0);assert.notEqual(c.run('close-app').status,0);assert.equal(c.actions(),'');
+ assert.notEqual(c.run('lock-release-exact','wrong-owner').status,0);assert.equal(c.run('lock-release-exact',run).status,0);
+});
+test('quarantine persistence helper requires the inherited real device guard before writing either flag',t=>{
+ const c=setup(t),run='guarded-owner';assert.equal(c.run('lock-acquire',run).status,0);
+ const r=spawnSync(python,[new URL('../phone-lock-helper.py',import.meta.url).pathname,'persist-quarantine',c.lock,run],{env:c.env,encoding:'utf8'});assert.notEqual(r.status,0);assert.equal(existsSync(join(c.lock,'standalone_quarantined')),false);assert.equal(existsSync(join(c.lock,'standalone_review_required')),false);assert.equal(c.actions(),'');
+});
+
+test('persistent lock-root migration preserves the independent quarantine flag in both inventories',t=>{
+ const c=setup(t),old=join(c.dir,'tmp','locks'),durable=join(realpathSync(c.dir),'durable-lock-root');mkdirSync(c.lock,{recursive:true});
+ for(const name of ['owner','standalone_review_required','standalone_quarantined'])writeFileSync(join(c.lock,name),'quarantined-owner\n');writeFileSync(join(c.lock,'pid'),'99999999\n');writeFileSync(join(c.lock,'acquired_at'),'1\n');writeFileSync(join(old,'SER1.guard'),'');
+ const migrated=spawnSync(python,[rootScript,'migrate',old,durable],{encoding:'utf8'});assert.equal(migrated.status,0,migrated.stderr);assert.equal(readFileSync(join(durable,'SER1.lock','standalone_quarantined'),'utf8'),'quarantined-owner\n');assert.equal(readFileSync(join(c.lock,'standalone_quarantined'),'utf8'),'quarantined-owner\n');
+ const verified=spawnSync(python,[rootScript,'verify-review',old,durable],{encoding:'utf8'});assert.equal(verified.status,0,verified.stderr);assert.equal(c.actions(),'');
 });

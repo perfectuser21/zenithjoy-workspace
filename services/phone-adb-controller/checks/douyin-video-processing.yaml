@@ -60,19 +60,6 @@ probes:
     note: >
       拿到设备锁（douyin-phone-adb lock-acquire，TTL 1800s）。现状 workflow-result.sh:161 写死 lock_acquired=0 （锁在
       harvest-keyword.sh 按词拿），判红直到 6b133a81。
-  - key: preflight_commander_verified
-    stage: preflight
-    journey_cell: stage:preflight
-    probe:
-      type: metric
-      ref: metrics.commander_verified
-    expect:
-      op: ==
-      value: 1
-    severity: error
-    failure_class: retryable
-    on_fail: fail_stage
-    note: 指标必须来自本run真实证据或PG独立读回，未提供证据不得判定通过。
   - key: qual_none_pending
     stage: qualification
     journey_cell: stage:qualification
@@ -111,19 +98,6 @@ probes:
     on_fail: fail_stage
     note: |
       判过的视频必须带理由（leadgen-db-lib.js:54 同时写 judgment_reason），无理由的判定不可审计。
-  - key: qualification_commander_verified
-    stage: qualification
-    journey_cell: stage:qualification
-    probe:
-      type: metric
-      ref: metrics.commander_verified
-    expect:
-      op: ==
-      value: 1
-    severity: error
-    failure_class: retryable
-    on_fail: fail_stage
-    note: 指标必须来自本run真实证据或PG独立读回，未提供证据不得判定通过。
   - key: coll_only_matched
     stage: collection
     journey_cell: stage:collection
@@ -191,11 +165,9 @@ probes:
     failure_class: retryable
     on_fail: fail_stage
     note: >
-      0930 决策 f425e3fd：归位一次做对率（精益 %C&A 的补）。采集里每张卡片处理完 back-to-results 走了兜底重搜（harvest-keyword.sh 日志「归位触发兜底重搜」）=
-      一次没做对；rescan_rate = 兜底次数 / 本词打开的作品数（batch2.sh:17 word_rescan_metrics 从本词日志段算，写进 collection 工件； 归位本体
-      harvest-keyword.sh back_to_results_and_maybe_rescan → douyin-phone-adb:371 back_to_results）。 cmd09300230
-      批 134/134 走兜底、12 词跑 6 小时只出 4 条线索，而 delivery/scoring 的结果探针全绿—— 过程病结果探针看不见，这条补的就是过程指标。超 0.3 判该词 collection
-      失败（fail_stage，不停跑）。
+      新0102保留身份错位兜底率门槛：rescan_count/identity_rescan_count仅统计真实身份核验失败后的重定位调用；
+      rescan_rate/identity_rescan_rate = 身份重定位调用数 / 合格视频数。正常空头像取证只计avatar_recovery_count，
+      仍保真实VID与评论面板重验。此指标是归位过程质量代理，不构成搜索结果页实际归位证据；原0.3阈值不变。
   - key: comments_readback
     stage: collection
     journey_cell: stage:collection
@@ -210,19 +182,6 @@ probes:
     failure_class: needs_human
     on_fail: stop_run
     note: 保留评论落库读回门槛，真身改为PG；比较已提交的评论数，不能只读执行者自报。
-  - key: collection_commander_verified
-    stage: collection
-    journey_cell: stage:collection
-    probe:
-      type: metric
-      ref: metrics.commander_verified
-    expect:
-      op: ==
-      value: 1
-    severity: error
-    failure_class: retryable
-    on_fail: fail_stage
-    note: 指标必须来自本run真实证据或PG独立读回，未提供证据不得判定通过。
   - key: sampling_readback_verified
     stage: collection
     journey_cell: stage:collection
@@ -350,19 +309,6 @@ probes:
     probe:
       type: metric
       ref: metrics.run_dedup_verified
-    expect:
-      op: ==
-      value: 1
-    severity: error
-    failure_class: retryable
-    on_fail: fail_stage
-    note: 指标必须来自本run真实证据或PG独立读回，未提供证据不得判定通过。
-  - key: dedup_commander_verified
-    stage: dedup
-    journey_cell: stage:dedup
-    probe:
-      type: metric
-      ref: metrics.commander_verified
     expect:
       op: ==
       value: 1

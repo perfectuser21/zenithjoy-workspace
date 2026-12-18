@@ -52,7 +52,7 @@ md5_stdin() {
 list_targets() {
   local deploy f h d
   deploy="$(git -C "$REPO" show "$REF:$SUBDIR/deploy.sh" 2>/dev/null)" || { log "读不到 $REF:$SUBDIR/deploy.sh"; return 2; }
-  local -a js top probe sh node plan ctl dirs
+  local -a js top probe sh node plan ctl dirs evidence rpc_probe
   read -ra js <<< "$(parse_array MMV_JS_FILES <<< "$deploy")"
   read -ra top <<< "$(parse_array MMV_TOPLEVEL_FILES <<< "$deploy")"
   read -ra probe <<< "$(parse_array MMV_PROBE_FILES <<< "$deploy")"
@@ -60,17 +60,31 @@ list_targets() {
   read -ra sh <<< "$(parse_array DEVICE_SH_FILES <<< "$deploy")"
   read -ra node <<< "$(parse_array DEVICE_NODE_FILES <<< "$deploy")"
   read -ra plan <<< "$(parse_array DEVICE_PLAN_FILES <<< "$deploy")"
+  read -ra rpc_probe <<< "$(parse_array DEVICE_RPC_PROBE_FILES <<< "$deploy")"
   read -ra ctl <<< "$(parse_array DEVICE_CTL_FILES <<< "$deploy")"
   read -ra dirs <<< "$(parse_array DEVICE_CTL_DIRS <<< "$deploy")"
+  read -ra evidence <<< "$(parse_array RELEASE_EVIDENCE_FILES <<< "$deploy")"
   if (( ${#js[@]} == 0 || ${#sh[@]} == 0 || ${#ctl[@]} == 0 || ${#dirs[@]} == 0 )); then
     log "deploy.sh 清单解析为空(数组被改名/改形状?),拒绝给出假绿"; return 2
   fi
+  for f in ${evidence[@]+"${evidence[@]}"}; do
+    local source="${f%%=*}" destination="${f#*=}"
+    [[ "$source" == apps/api/db/migrations/*.sql && "$destination" == release-evidence/"${source##*/}" && "$source" != *..* ]] || return 2
+    echo "$MMV_HOST bin-harvest/$destination $source"
+    echo "$MMV_HOST .openclaw/leadgen-scripts/$destination $source"
+    for h in "${DEVICE_HOSTS[@]}"; do echo "$h bin-harvest/$destination $source"; done
+  done
   for f in "${js[@]}"; do echo "$MMV_HOST .openclaw/leadgen-scripts/$f $f"; done
   for f in ${top[@]+"${top[@]}"}; do echo "$MMV_HOST .openclaw/$f $f"; done
   for f in ${probe[@]+"${probe[@]}"}; do echo "$MMV_HOST .openclaw/leadgen-scripts/$f $f"; done
   for f in ${mbin[@]+"${mbin[@]}"}; do echo "$MMV_HOST bin/$f $f"; done
+  # 嵌套探针与配套Skill与正式manifest同步，MMV两个执行路径均核对。
+  for f in ${rpc_probe[@]+"${rpc_probe[@]}"}; do
+    echo "$MMV_HOST bin-harvest/$f $f"
+    echo "$MMV_HOST .openclaw/leadgen-scripts/$f $f"
+  done
   for h in "${DEVICE_HOSTS[@]}"; do
-    for f in "${sh[@]}" ${node[@]+"${node[@]}"} ${plan[@]+"${plan[@]}"}; do echo "$h bin-harvest/$f $f"; done
+    for f in "${sh[@]}" ${node[@]+"${node[@]}"} ${plan[@]+"${plan[@]}"} ${rpc_probe[@]+"${rpc_probe[@]}"}; do echo "$h bin-harvest/$f $f"; done
     for f in "${ctl[@]}"; do
       for d in "${dirs[@]}"; do echo "$h $d/$f $f"; done
     done
@@ -100,10 +114,47 @@ main() {
   # launchd 下是 /bin/bash 3.2,没有关联数组——期望/实际 md5 全部落临时文件,用 awk 连接比对
   local work; work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  local f
-  awk '{print $3}' <<< "$targets" | sort -u | while read -r f; do
-    echo "$f $(git -C "$REPO" show "$REF:$SUBDIR/$f" 2>/dev/null | md5_stdin)"
-  done > "$work/want"
+  local archive="$SUBDIR/legacy-host-skill-archive.json" archive_ref='' source_ref
+  if git -C "$REPO" cat-file -e "$REF:$archive" 2>/dev/null; then
+    git -C "$REPO" show "$REF:$archive" > "$work/legacy-host.json"
+    archive_ref="$(python3 - "$work/legacy-host.json" "$work/legacy-paths" <<'ARCHIVE'
+import json, pathlib, re, sys
+pin = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+assert re.fullmatch(r'[0-9a-f]{40}', pin['revision'])
+assert all(isinstance(p, str) and '\n' not in p for p in pin['paths'])
+pathlib.Path(sys.argv[2]).write_text('\n'.join(pin['paths']) + '\n')
+print(pin['revision'])
+ARCHIVE
+)" || exit 2
+  fi
+  local f source baseline
+  awk '{print $3}' <<< "$targets" | sort -u > "$work/sources"
+  : > "$work/want"
+  while IFS= read -r f; do
+    source="$SUBDIR/$f"
+    [[ "$f" == apps/api/db/migrations/*.sql ]] && source="$f"
+    source_ref="$REF"
+    if [[ -n "$archive_ref" ]] && grep -Fxq -- "$source" "$work/legacy-paths"; then source_ref="$archive_ref"; fi
+    # Read immutable baseline bytes before making any remote calls. Migrated
+    # skills are resolved using the bootstrap and lock from this same Git ref.
+    if [[ "$(git -C "$REPO" cat-file -t "$source_ref:$source" 2>/dev/null)" == blob ]]; then
+      git -C "$REPO" show "$source_ref:$source" > "$work/baseline" 2>/dev/null || {
+        log "读不到基准 $REF:$source"; exit 2;
+      }
+    else
+      if [[ ! -f "$work/skills-source-$source_ref.py" ]]; then
+        git -C "$REPO" show "$source_ref:scripts/skills-source.py" > "$work/skills-source-$source_ref.py" 2>/dev/null || {
+          log "读不到基准或技能加载器 $REF:$source"; exit 2;
+        }
+      fi
+      python3 "$work/skills-source-$source_ref.py" cat --workspace "$REPO" --ref "$source_ref" --path "$source" > "$work/baseline" || {
+        log "技能基准读取或校验失败 $REF:$source"; exit 2;
+      }
+    fi
+    baseline="$(md5_stdin < "$work/baseline")" || { log "基准摘要失败 $REF:$source"; exit 2; }
+    [[ "$baseline" =~ ^[[:xdigit:]]{32}$ ]] || { log "基准摘要无效 $REF:$source"; exit 2; }
+    printf '%s %s\n' "$f" "$baseline" >> "$work/want"
+  done < "$work/sources"
 
   local total=0 hosts h paths out line
   : > "$work/problems"

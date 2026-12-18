@@ -1,380 +1,245 @@
-import {readFileSync,writeFileSync,appendFileSync,existsSync,renameSync,readdirSync,lstatSync} from 'node:fs';
-import {join,resolve} from 'node:path';
+import {readPublicDomainBinding} from './public-domain-authority.mjs';
+import {createNativePhoneRuntime,isNativePhoneRuntime} from './native-phone-runtime.mjs';
+import {createNativeScoringWorkflow,isNativeScoringWorkflow} from './native-scoring-workflow.mjs';
+import {readFileSync,writeFileSync,appendFileSync,existsSync,openSync,closeSync,fsyncSync,fstatSync,lstatSync,realpathSync,constants} from 'node:fs';
+import {join,resolve,dirname,basename,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {runActivity} from './activity-commander.mjs';
-import {readFrozen,commentSamplingInput,assertCommentSampling,collectionBudgetSeconds} from './runtime-definition.mjs';
+import {createHash} from 'node:crypto';
+import {runWorkflow} from './activity-commander.mjs';
+import {createPreflightRuntime,attachNativePhoneRuntime} from './preflight-phone-scope.mjs';
+import {runnerCommanderPreparation,runnerCommanderClosureKnown} from './runner-official-commander.mjs';
+import {createControlAcceptanceHandlers,validateControlScope,validateFrozenControlAcceptance} from './control-acceptance-tools.mjs';
+import {createHandlers} from './leadgen-handlers.mjs';
+export {runWorkflow} from './activity-commander.mjs';
+import {collectionEvidenceProof,collectionCleanupEvidence} from './collection-phone-scope.mjs';
+import {discoveryCleanupEvidence} from './discovery-phone-scope.mjs';
+
+export async function invokeNativeActivity(execute,state){
+  try{
+    const result=await execute();
+    if(state.nativeStopUnproven&&(state.currentActivity==='collect_videos'||['partial','failed'].includes(result?.status))){
+      const scope={run_id:state.run_id,task_id:state.task_id,source_commit:state.source_commit,activity:state.currentActivity};
+      const proof=collectionEvidenceProof(result,scope)||collectionCleanupEvidence(result,scope)||discoveryCleanupEvidence(result,scope);
+      if(!proof)state.executionUnknown=true;
+      return {...result,execution_stopped:false};
+    }
+    return result;
+  }catch(error){
+    if(state.nativeStopUnproven){state.executionUnknown=true;error.executionStopped=false;error.externalEffect='unknown';}
+    throw error;
+  }
+}
+export {parseCollection,createHandlers} from './leadgen-handlers.mjs';
+export function createWorkflowHandlers(options){
+ if(validateFrozenControlAcceptance(options.frozen))return createControlAcceptanceHandlers(options);
+ const scoring=options.frozen?.execution_mode==='agent'&&options.env.WF_BRAIN_WORKFLOW==='douyin_comment_scoring'?createNativeScoringWorkflow(options):undefined;
+ const phoneMode=options.frozen?.execution_mode==='agent'&&options.frozen.execution_transport==='raw-model-v1'&&options.env.WF_BRAIN_WORKFLOW==='douyin_video_discovery';
+ const preflight=options.preflightRuntime||(phoneMode&&options.frozen.preflight_profile?createPreflightRuntime({...options}):undefined);
+ const phone=phoneMode?createNativePhoneRuntime({root:options.root,env:options.env,frozen:options.frozen,binding:options.binding,taskId:options.taskId,preflightRuntime:preflight,createAuthorityControl:options.createAuthorityControl,poolFactory:options.poolFactory,requestImpl:options.requestImpl,visionCredential:options.visionCredential}):undefined;
+ if(phone&&preflight)attachNativePhoneRuntime(preflight,phone);
+ const handlers=createHandlers({...options,preflightRuntime:preflight,scoringRuntime:scoring,phoneRuntime:phone});return scoring?{...handlers,prepareNativeScoring:()=>scoring.prepare(),nativeScoringRuntime:scoring}:phone?{...handlers,prepareNativePhone:()=>phone.prepare(),nativePhoneRuntime:phone}:handlers;
+}
+import {createActivityRecovery} from './activity-skill-recovery.mjs';
+import {createActivitySkillExecutor} from './activity-skill-executor.mjs';
+import {readFrozen,digest,assertCommentSampling,assertOutreachScope,assertExecutionMode,assertAgentInput} from './runtime-definition.mjs';
 import {readBinding} from './runtime-binding.mjs';
-import {createRpc,execInput} from './leadgen-client.mjs';
-import {createDiscoveryHandlers} from './leadgen-discovery.mjs';
-import history from './queued-comment-history.js';
-import {judgeSteps} from './step-judge.mjs';
+import {createRpc,execInput,rpcSource} from './leadgen-client.mjs';
+import {judgePreflightInProcess} from './preflight-judge.mjs';
+import {judgeSteps,workflowReadbackPassed} from './step-judge.mjs';
+import {verifyDiscoveryFilterEvidence} from './leadgen-discovery.mjs';
+import discoveryMetrics from './discovery-metrics.js';
+import lineRoutes from './line-routes.js';
+import {verifyCleanupReadback} from './discovery-cleanup-readback.mjs';
+import {summarizeCommanderEvidence} from './commander-model-receipt.mjs';
+import {markActivityStart} from './runtime-receipts.mjs';
+import {setLedgerStage} from './ledger.mjs';
 
-// 任一普通活动失败或Commander叫停，停止后续业务；清场总在最后执行。
-export async function runWorkflow({activities,context,handlers,commander,record,verify}) {
-  const results=[];let status='completed',stopped=false;
-  const ordered=[...activities.filter(a=>a.key!=='cleanup'),...activities.filter(a=>a.key==='cleanup')];
-  const execute=async activity=>{
-    if(typeof handlers[activity.key]!=='function')throw Error(`活动缺实现: ${activity.key}`);
-    try {
-      const remaining=ordered.slice(ordered.indexOf(activity)+1).map(a=>a.key);
-      const activityContext={...context,workflow_progress:{completed_activity_keys:results.filter(r=>['completed','skipped'].includes(r.status)).map(r=>r.activity),
-        remaining_activity_keys:remaining}};
-      const result=await runActivity({activity,context:activityContext,execute:handlers[activity.key],commander,record});
-      if(['paused','partial'].includes(result.result?.status))result.status='partial';
-      if(result.result?.status==='skipped')result.status='skipped';
-      const verifySamplePartial=activity.key==='collection'&&result.status==='partial'&&result.result?.sampling_receipts?.length>0;
-      if((result.status==='completed'||verifySamplePartial)&&verify){
-        result.verification=await verify(activity,result);
-        if(result.verification.verified!==true)result.status='failed';
-      }
-      results.push({activity:activity.key,...result});
-      // 清场完成后Commander正常finish是收尾结果；业务提前停止、失败与升级仍如实保留。
-      const normalCleanupFinish=activity.key==='cleanup'&&['completed','skipped'].includes(result.status)&&result.decision?.action==='finish';
-      const normalFinalFinish=remaining.length===0&&result.status==='completed'&&result.decision?.action==='finish';
-      if(result.status==='failed'){status='failed';stopped=true;}
-      else if(result.status==='partial'||(['finish','escalate'].includes(result.decision?.action)&&!normalCleanupFinish&&!normalFinalFinish)
-        ||result.result?.status==='partial'||result.result?.status==='paused'){
-        if(status!=='failed')status='partial';stopped=true;
-      }
-    }catch(error){
-      status='failed';stopped=true;
-      const result={activity:activity.key,status:'failed',error:String(error.message).slice(0,400)};
-      results.push(result);await record({...context,...result,phase:'failure'});
-    }
-  };
-  try {for(const a of activities.filter(a=>a.key!=='cleanup')){
-    if(stopped){results.push({activity:a.key,status:'blocked',reason:'前序活动未通过或Commander要求收工'});continue;}
-    await execute(a);
-  }}finally{for(const a of activities.filter(a=>a.key==='cleanup'))await execute(a);}
-  return {status,results};
+export function readCommanderSkill(frozen,runDir){
+ const path='runtime/skills/runner-commander/SKILL.md',bytes=readFileSync(join(runDir,path));
+ const sha256=createHash('sha256').update(bytes).digest('hex');
+ if(frozen.files?.[path]!==sha256)throw Error('COMMANDER_SKILL_BYTES_MISMATCH');
+ const content=bytes.toString('utf8'),front=content.match(/^---\n([\s\S]*?)\n---/),name=front?.[1].match(/^name:\s*(\S+)$/m)?.[1],version=front?.[1].match(/^  version:\s*(\S+)$/m)?.[1];
+ if(name!=='runner-commander'||!/^\d+\.\d+\.\d+$/.test(version||''))throw Error('COMMANDER_SKILL_VERSION_INVALID');
+ return {name,version,sha256,content};
 }
 
-export function parseCollection(result,videoId,{allowPartial=false}={}) {
-  if(result.code!==0&&!(allowPartial&&result.code===7))throw Error(`采集未完成 code=${result.code}`);
-  const lines=result.stdout.split('\n').map(s=>s.replace(/\r$/,''));
-  const marker=lines.find(s=>s.startsWith(`COLLECTION\t${videoId}\t`))?.split('\t');
-  const allowed=result.code===7?['partial']:['collected','no_comments','sampled'];
-  if(!marker||!allowed.includes(marker[2]))throw Error('缺同视频采集完成标记');
-  const comments=lines.filter(s=>s.startsWith('LEAD\t')).map(s=>{
-    const f=s.split('\t');if(f.length!==12)throw Error('评论字段损坏');
-    return {nickname:f[1],douyinId:f[2],accountType:f[3],commentBody:f[4],commentTime:f[5],
-      region:f[6],sourceVideo:f[7],keyword:f[8],profileIp:f[9],profileUrl:f[10],sourceVideoUrl:f[11]};
-  });
-  if(Number(marker[3])!==comments.length||marker[2]==='no_comments'&&comments.length)throw Error('采集完成数量与评论证据不符');
-  return comments;
+export function activityExecutionDeadline({activity,env,previous,now=Date.now(),cleanupReserveMs=0}){
+  const budget=Number(activity.budget?.max_duration_s||120);
+  const requested=activity.key==='collect_videos'?Number(env.LEADGEN_DISCOVERY_MAX_SECONDS||budget):budget;
+  const start=Number(env.WF_RUN_START_TS),whole=Number(env.WF_RUN_MAX_SECONDS);
+  if(!Number.isSafeInteger(budget)||budget<1||!Number.isSafeInteger(requested)||requested<1||requested>budget||!Number.isSafeInteger(start)||start<=0||!Number.isSafeInteger(whole)||whole<1)throw Error('请求预算超过Activity合同或全局预算非法');
+  if(previous!==undefined&&!Number.isSafeInteger(previous))throw Error('原Activity截止非法');
+  if(!Number.isSafeInteger(cleanupReserveMs)||cleanupReserveMs<0||cleanupReserveMs>=whole*1000)throw Error('原全局清场预留非法');
+  return Math.min(previous??now+requested*1000,(start+whole)*1000-(activity.key==='collect_videos'?cleanupReserveMs:0));
 }
 
-export function createHandlers({root,env,rpc,execute=execInput}) {
-  const sampleInput=commentSamplingInput(env),collectionBudget=collectionBudgetSeconds(env),collectionBudgetExplicit=Object.hasOwn(env,'QUEUED_VIDEO_COLLECTION_SECONDS');
-  if(sampleInput||(env.WFR_RUN_DIR&&existsSync(join(env.WFR_RUN_DIR,'run-definition.json'))))assertCommentSampling(readFrozen(env.WFR_RUN_DIR),env);
-  const {P:profile,SERIAL:serial,WFR_TAG:run,LEADGEN_LINE:line}=env;
-  let locked=false,leased=[],qualified=[],discovery,historyScoped=0;
-  const state={profile,line,run};
-  const bounded=async(command,args,opts={})=>{const result=await execute(command,args,{...opts,
-    timeoutMs:Math.max(1,Math.min(opts.timeoutMs||Number(opts.maxDurationS||120)*1000,
-      state.budgetDeadline?state.budgetDeadline-Date.now():Number(env.WF_RUN_MAX_SECONDS||1800)*1000)),
-    env:{...env,DOUYIN_LOCK_PID:String(process.pid),...opts.env}});appendFileSync(join(env.WFR_RUN_DIR,'activity.log'),result.stderr||'',{mode:0o600});return result;};
-  const checked=async(command,args,opts)=>{const r=await bounded(command,args,opts);if(r.code!==0)throw Error(`动作失败 code=${r.code}: ${r.stderr?.slice(-500)||command}`);return r.stdout;};
-  const phone=async(command,...args)=>{
-    const ctl=env.DOUYIN_PHONE_ADB||join(env.HOME,'.local/bin/douyin-phone-adb');
-    if(!locked&&!['lock-acquire','preflight'].includes(command))throw Error('设备操作未持本批锁');
-    if(locked&&!['lock-refresh','lock-release'].includes(command)){
-      const held=await checked(ctl,['--profile',profile,'lock-refresh',run]);
-      if(!held.startsWith('lock=refreshed'))throw Error('设备锁续期未确认');
-    }
-    const ownerArgs=['close-app','return-safe-desktop'].includes(command)?['--lock-owner',run]:[];
-    // 取链包含nonce、UI重抓、复制与归位；仍由bounded夹在活动剩余预算内。
-    return checked(ctl,['--profile',profile,...ownerArgs,command,...args],
-      command==='current-video-link'?{maxDurationS:300}:{});
+// Main and tests consume this same mode/deadline boundary. It never downgrades
+// an Agent-first request into the original Code implementation.
+export function createWorkflowExecution({runDir,frozen,binding,env,handlers,rpc,activities,taskId,createOfficialControl,beforeRawTurn}){
+ const executionMode=assertExecutionMode(frozen,env),activityDeadlines=new Map();
+ const fixedAgentInput=assertAgentInput(frozen,env);
+ if(fixedAgentInput&&taskId!=null&&taskId!==fixedAgentInput.task_id)throw Object.assign(Error('AGENT_INPUT_TASK_CONFLICT'),{executionStopped:true});
+ let agentCleanupReserveMs=0;
+ if(executionMode==='agent'&&['douyin_video_discovery','douyin_video_processing'].includes(fixedAgentInput.workflow_key)){
+  const cleanup=frozen.activities.filter(entry=>entry.reference.slot_key==='cleanup');
+  const seconds=cleanup[0]?.version?.payload?.contract?.budget?.max_duration_s;
+  if(cleanup.length!==1||!Number.isSafeInteger(seconds)||seconds<1||seconds>=fixedAgentInput.run_max_seconds)throw Object.assign(Error('AGENT_PRIMARY_CLEANUP_BUDGET_UNAVAILABLE'),{executionStopped:true});
+  agentCleanupReserveMs=seconds*1000;
+ }
+ const deadlineFor=activity=>{
+  const cleanupReserveMs=executionMode==='code'&&env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'?Number(activities.find(a=>a.key==='cleanup')?.budget?.max_duration_s||120)*1000:0;
+  let deadline=activityExecutionDeadline({activity,env,previous:activityDeadlines.get(activity.key),cleanupReserveMs});
+  if(agentCleanupReserveMs&&activity.key!=='cleanup')deadline=Math.min(deadline,(fixedAgentInput.run_start_ts+fixedAgentInput.run_max_seconds)*1000-agentCleanupReserveMs);
+  activityDeadlines.set(activity.key,deadline);handlers.state.budgetDeadline=deadline;handlers.state.currentActivity=activity.key;
+  if(handlers.state.executionUnknown)throw Object.assign(Error('OLD_EXECUTION_TERMINATION_UNKNOWN'),{executionStopped:false});
+  if(deadline<=Date.now())throw Object.assign(Error('EXECUTION_DEADLINE: 原Activity或整轮预算已尽'),{executionStopped:true});
+  return deadline;
+ };
+ if(executionMode==='agent'){
+  if(typeof handlers.createAgentTools!=='function')throw Object.assign(Error('AGENT_PRIMARY_TOOLS_UNAVAILABLE'),{executionStopped:true});
+  const execute=createActivitySkillExecutor({runDir,frozen,binding,env,rpc,deadlineFor,beforeRawTurn,
+   createOfficialControl:createOfficialControl|| (async options=>{
+    const {createOfficialAgentControlFactory}=await import('./official-agent-control.mjs');
+    return createOfficialAgentControlFactory({runtimeRoot:join(runDir,'runtime'),source:rpcSource(frozen)})(options);
+   }),
+   nativeState:()=>handlers.agentNativeState?.()||{execution_unknown:true},
+   supportsNativeScope:activity=>handlers.agentSupportsNativeScope?.(activity)===true,
+   createTools:(activity,scope)=>handlers.createAgentTools(activity,scope)});
+  const executeAgent=async(activity,options)=>{
+   if(activity.key!=='cleanup'&&env.WF_STOP_FILE&&existsSync(env.WF_STOP_FILE))return {status:'partial',execution_stopped:true,result:{status:'partial',reason:'已收到停止请求'}};
+   return execute(activity,options);
   };
-  const queue=async(op,fields={})=>{if(op==='sample_readback'&&state.budgetDeadline&&Date.now()>=state.budgetDeadline)throw Error('EXECUTION_DEADLINE: 采样PG读回预算已尽');return (await rpc({kind:'queue',request:{op,line,run,source_run:env.LEADGEN_SOURCE_RUN||undefined,limit:Number(env.LEADGEN_LIMIT||2),...fields}},
-    ['discover','comment_history','comment_history_readback','sample_readback','collect','collect_partial'].includes(op)?{timeoutMs:Math.max(1,Math.min(60000,state.budgetDeadline?state.budgetDeadline-Date.now():60000))}:{})).result;};
-  const preflight=async()=>{
-    if(env.WF_BRAIN_WORKFLOW==='douyin_lead_outreach'){
-      const flag=join(env.HOME,`bin-harvest/state/dm-paused-${profile}.flag`);
-      if(existsSync(flag))return {status:'paused',reason:'私信暂停标记生效',sent:0};
-      // 私信须另有用户授权及完整队列回写，本次恢复验收始终保持暂停。
-      return {status:'paused',reason:'本次获客恢复验收保持私信暂停',sent:0};
-    }
-    const device=await checked('adb',['-s',serial,'get-state']);
-    if(device.trim()!=='device')throw Error('设备未在线');
-    const target=await phone('preflight');
-    if(!target.split('\n').includes(`serial=${serial}`))throw Error('profile注册设备与本次serial不一致');
-    const held=await phone('lock-acquire',run);
-    if(!/^lock=(acquired|held)/m.test(held))throw Error('设备锁未确认');
-    locked=true;
-    const calls=await checked('adb',['-s',serial,'shell','dumpsys','telephony.registry']);
-    const call=calls.match(/mCallState=(\d+)/)?.[1];if(call!=='0')throw Error('通话状态未知或设备通话中');
-    await checked('adb',['-s',serial,'shell','input','keyevent','KEYCODE_WAKEUP']);
-    await checked('adb',['-s',serial,'shell','input','swipe','600','2200','600','800','300']);
-    await phone('close-app');
-    await checked('adb',['-s',serial,'shell','am','start','-n','com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.main.MainActivity']);
-    await checked('/bin/sleep',['4']);
-    const account=await phone('account-current',`${run}-account`);
-    const id=account.match(/^douyin_id=(.+)$/m)?.[1]?.trim();
-    const registry=readFileSync(env.DOUYIN_ACCOUNT_REGISTRY||join(env.HOME,'.config/openclaw/douyin-account-routes.tsv'),'utf8');
-    if(!id||!registry.split('\n').some(s=>{const f=s.split('\t');return f[0]===profile&&f[1]===id;}))throw Error('当前账号未在本profile注册');
-    state.account=id;return {device_verified:true,lock_acquired:true,call_state_idle:true,account_verified:true,douyin_id:id};
-  };
-  const getDiscovery=async()=>{
-    if(discovery)return discovery;
-    const sources=env.LEADGEN_SOURCES_FILE?readFileSync(env.LEADGEN_SOURCES_FILE,'utf8').split('\n').filter(Boolean)
-      :(await rpc({kind:'keywords',line,count:2})).result;
-    discovery=createDiscoveryHandlers({phone,execute:bounded,queue,profile,run,root,
-      sources,sourceKind:env.LEADGEN_SOURCE_KIND||'keyword',location:env.LEADGEN_LOCATION||'same_city',limit:Number(env.LEADGEN_LIMIT??0),env,budgetDeadline:()=>state.budgetDeadline||0});
-    return discovery;
-  };
-  const intake=async()=>{
-    const sourceRun=env.LEADGEN_SOURCE_RUN;
-    if(!/^[a-zA-Z0-9_-]{1,120}$/.test(sourceRun||''))throw Error('102缺有效上游101运行号');
-    const upstreamDir=resolve(env.WFR_RUN_DIR,'..',`douyin_video_discovery-${sourceRun}`);
-    const upstream=readFrozen(upstreamDir),current=readFrozen(env.WFR_RUN_DIR);
-    if(upstream.run_identity?.capability!=='douyin_video_discovery'||upstream.run_identity.tag!==sourceRun
-      ||upstream.run_identity.profile!==profile||upstream.deployment.source_commit!==current.deployment.source_commit)throw Error('上游101冻结身份或发布来源不一致');
-    const input=JSON.parse(readFileSync(join(upstreamDir,'discovery-progress.json'),'utf8'));
-    if(input.run!==sourceRun||input.profile!==profile||!Array.isArray(input.videos)||input.videos.length>1000
-      ||!Array.isArray(input.captures)||input.captures.length>10000)throw Error('上游101交接清单身份或数量无效');
-    const all=[...input.videos,...input.captures];
-    if(all.some(v=>!/^\d{16,24}$/.test(v.videoId||'')||typeof v.author!=='string'||!v.author.trim()))throw Error('上游视频ID或作者证据无效');
-    const ids=[...new Set(input.videos.map(v=>v.videoId))];
-    if(ids.length!==input.videos.length||input.captures.some(v=>!ids.includes(v.videoId))||ids.some(id=>!input.captures.some(v=>v.videoId===id)))throw Error('上游真实取链与保存ID清单不一致');
-    const rows=await queue('inspect_videos',{video_ids:ids});
-    if(!Array.isArray(rows)||rows.length!==ids.length||ids.some(id=>rows.filter(r=>r.video_id===id).length!==1))throw Error('PG读回缺上游真实视频ID');
-    const own=JSON.parse(readFileSync(env.OWN_ACCOUNTS_CONF||join(env.HOME,'bin-harvest/config/own-accounts.json'),'utf8'));
-    if(!Array.isArray(own.nicknames)||!Array.isArray(own.ids))throw Error('自家账号配置缺失');
-    const normalize=v=>String(v??'').normalize('NFKC').replace(/\s+/g,' ').trim();
-    const ownNames=new Set([...own.nicknames,...own.ids].map(normalize));
-    const fulfilled=new Set(),priorProofs=[];
-    if(sampleInput){
-      const siblings=readdirSync(resolve(env.WFR_RUN_DIR,'..'));
-      if(siblings.length>2000)throw Error('采样前序运行索引超界');
-      for(const name of siblings.filter(n=>/^douyin_video_processing-[A-Za-z0-9_-]+$/.test(n))){
-        const priorDir=resolve(env.WFR_RUN_DIR,'..',name);
-        if(priorDir===resolve(env.WFR_RUN_DIR)||lstatSync(priorDir).isSymbolicLink()||!lstatSync(priorDir).isDirectory())continue;
-        const file=join(priorDir,name.slice('douyin_video_processing-'.length)+'-sampling-readback.json');
-        if(!existsSync(file))continue;
-        if(lstatSync(file).isSymbolicLink()||(lstatSync(file).mode&0o077)!==0||lstatSync(file).size>10000000)throw Error('采样回执不得使用符号链接或公开权限或超界正文');
-        const prior=readFrozen(priorDir),si=prior.sampling_input;
-        if(!si||si.source_run!==sourceRun||si.comment_limit!==sampleInput.comment_limit)continue;
-        if(si.profile!==profile||si.serial!==serial||si.line!==line||prior.deployment.source_commit!==current.deployment.source_commit||prior.run_identity?.tag!==si.run_tag||prior.run_identity?.capability!=='douyin_video_processing'||prior.run_identity?.profile!==profile||prior.run_identity?.serial!==si.serial||prior.run_identity?.serial!==serial||prior.run_identity?.run_id!==name)throw Error('前序采样冻结scope不符');
-        const receipt=JSON.parse(readFileSync(file,'utf8')),final=JSON.parse(readFileSync(join(priorDir,'split-result.json'),'utf8'));
-        const attempt=typeof final.run_id==='string'?final.run_id.slice((name+'__').length):'';
-        if(!/^a[1-9][0-9]*$/.test(attempt)||final.run_id!==name+'__'+attempt||!['completed','partial'].includes(final.status))throw Error('前序采样缺真实run及attempt终态');
-        const binding=readBinding(priorDir,attempt,prior);if(binding.run_id!==final.run_id||receipt.run_id!==binding.run_id)throw Error('前序采样运行绑定不一致');
-        const activity=final.results?.find(r=>r.activity==='collection');
-        if(receipt.verified!==true||JSON.stringify(receipt.sampling_input)!==JSON.stringify(si)||final.profile!==profile||JSON.stringify(final.sampling_input)!==JSON.stringify(si)||final.source_commit!==current.deployment.source_commit||final.workflow_key!=='douyin_video_processing'||activity?.verification?.verified!==true||!['completed','partial'].includes(activity?.status)||!Array.isArray(receipt.videos)||receipt.videos.length>1000||JSON.stringify(activity.result?.sampling_receipts)!==JSON.stringify(receipt.videos.map(({pg_rows,...publicReceipt})=>publicReceipt)))throw Error('前序采样缺真实已验收Activity回执');
-        for(const v of receipt.videos){
-          if(!ids.includes(v.video_id)||v.source_run!==sourceRun||v.comment_limit!==si.comment_limit||!Array.isArray(v.pg_rows)||v.pg_rows.length!==v.coverage||!['quota_reached','footer_reached','no_comments'].includes(v.stop_reason)||v.stop_reason==='quota_reached'&&v.coverage!==si.comment_limit||v.coverage>si.comment_limit)throw Error('前序采样配额或上游范围不符');
-          const proof=await queue('sample_readback',{video_id:v.video_id,video_url:v.video_url,rows:v.pg_rows});
-          if(proof.verified!==true||proof.video_id!==v.video_id||proof.coverage!==v.coverage||JSON.stringify(proof.rows)!==JSON.stringify(v.pg_rows))throw Error('前序采样实际PG读回缺失');
-          fulfilled.add(v.video_id);priorProofs.push({prior_run:si.run_tag,video_id:v.video_id,coverage:proof.coverage});
-        }
-      }
-    }
-    const skipped=[],eligible=[];
-    for(const v of input.videos){const row=rows.find(r=>r.video_id===v.videoId);
-      if(!['pending','matched','rejected'].includes(row.judgment_status)||typeof row.process_status!=='string')throw Error('PG视频状态缺合法终态');
-      const reason=row.judgment_status==='rejected'?'rejected':row.process_status==='评论已采'?'completed':fulfilled.has(v.videoId)?'sample_fulfilled':ownNames.has(normalize(v.author))?'own':null;
-      if(reason)skipped.push({video_id:v.videoId,reason});else eligible.push(v.videoId);
-    }
-    state.intakeVideoIds=eligible;
-    const proof={verified:true,source_run:sourceRun,source_commit:upstream.deployment.source_commit,
-      prior_sampling_readbacks:priorProofs,observed_at:new Date().toISOString(),video_ids:ids,eligible_video_ids:eligible,skipped,rows,
-      duplicate_observations:input.captures.length-ids.length};
-    writeFileSync(join(env.WFR_RUN_DIR,`${run}-intake-readback.json`),JSON.stringify(proof),{mode:0o600});
-    return {historical_filter_verified:Number(rows.length===ids.length),own_filter_verified:Number(Array.isArray(own.nicknames)&&Array.isArray(own.ids)),run_dedup_verified:Number(new Set(eligible).size===eligible.length),
-      received:ids.length,eligible:eligible.length,skipped_completed:skipped.filter(v=>v.reason==='completed').length,
-      skipped_sample_fulfilled:skipped.filter(v=>v.reason==='sample_fulfilled').length,skipped_rejected:skipped.filter(v=>v.reason==='rejected').length,skipped_own:skipped.filter(v=>v.reason==='own').length,duplicate_observations:proof.duplicate_observations};
-  };
-  const collectionTiming=()=>{
-    const actionMax=collectionBudgetExplicit?collectionBudget+480:960;
-    const now=Date.now(),start=env.WF_RUN_START_TS===undefined?null:Number(env.WF_RUN_START_TS),globalSeconds=Number(env.WF_RUN_MAX_SECONDS||1800);
-    if(!Number.isSafeInteger(globalSeconds)||globalSeconds<1||(start!==null&&(!Number.isSafeInteger(start)||start<=0)))throw Error('评论采集全局预算或起点无效');
-    const globalRemaining=start===null?globalSeconds*1000:start*1000+globalSeconds*1000-now;
-    const activityRemaining=state.budgetDeadline?state.budgetDeadline-now:Infinity;
-    const timeoutMs=Math.min(actionMax*1000,globalRemaining,activityRemaining);
-    if(timeoutMs<=0)throw Error('EXECUTION_DEADLINE: 评论采集剩余预算已尽');
-    return {action_max_duration_s:actionMax,timeout_ms:timeoutMs,global_remaining_ms:globalRemaining,activity_remaining_ms:Number.isFinite(activityRemaining)?activityRemaining:null};
-  };
-  const collectionBudgetVideos=[];
-  const videoAction=async(mode,v)=>{
-    let historyFile='';
-    if(mode==='collection')collectionTiming();
-    if(mode==='collection'){
-      const receipt=await queue('comment_history',{video_id:v.video_id,video_url:v.video_url});
-      historyFile=join(env.WFR_RUN_DIR,`${run}-history-${v.video_id}.json`);
-      const temp=historyFile+`.tmp-${process.pid}`;
-      writeFileSync(temp,JSON.stringify(receipt),{mode:0o600,flag:'wx'});renameSync(temp,historyFile);
-      history.load(historyFile,env.WFR_RUN_DIR,{line,run,source_run:env.LEADGEN_SOURCE_RUN||null,video_id:v.video_id,video_url:v.video_url});
-      historyScoped++;
-    }
-    let timing;
-    if(mode==='collection'){
-      timing=collectionTiming();
-      collectionBudgetVideos.push({video_id:v.video_id,...timing,observed_at:new Date().toISOString()});
-      writeFileSync(join(env.WFR_RUN_DIR,`${run}-collection-budget-readback.json`),JSON.stringify({run_tag:run,profile,serial,line,source_run:env.LEADGEN_SOURCE_RUN||null,collection_budget_s:collectionBudget,requested_explicit:collectionBudgetExplicit,global_start_ts:env.WF_RUN_START_TS===undefined?null:Number(env.WF_RUN_START_TS),global_max_seconds:Number(env.WF_RUN_MAX_SECONDS||1800),activity_deadline_ms:state.budgetDeadline||null,action_max_duration_s:timing.action_max_duration_s,sampling_input:sampleInput,videos:collectionBudgetVideos}),{mode:0o600});
-    }
-    return bounded('zsh',[join(root,'process-queued-video.sh'),mode,profile,
-      v.video_id,v.video_url,Buffer.from(v.title||'').toString('base64'),Buffer.from(v.keyword||'').toString('base64'),run,line],
-      {maxDurationS:mode==='qualification'?900:mode==='collection'?timing.action_max_duration_s:480,...(timing?{timeoutMs:timing.timeout_ms}:{}),
-        env:{...(mode==='collection'?{QUEUED_VIDEO_COLLECTION_SECONDS:String(collectionBudget)}:{}),QUEUED_VIDEO_QUALIFY_CMD:join(root,'leadgen-qualify.sh'),QUEUED_COMMENT_HISTORY_FILE:historyFile,...(sampleInput?{LEADGEN_COMMENT_LIMIT:String(sampleInput.comment_limit)}:{})}});
-  };
-  const consumedHistory=(result,v)=>{
-    const file=join(env.WFR_RUN_DIR,`${run}-history-${v.video_id}.json`);
-    const h=history.load(file,env.WFR_RUN_DIR,{line,run,source_run:env.LEADGEN_SOURCE_RUN||null,video_id:v.video_id,video_url:v.video_url});
-    const consumed=[],ids=new Set();
-    for(const line of result.stdout.split('\n').filter(s=>s.startsWith('HISTORY\t'))){
-      const f=line.split('\t'),r=h.rows.get(f[3]);
-      if(f.length!==6||f[1]!==v.video_id||h.receipt.status!=='verified'||!r||r.id!==f[2]||ids.has(r.id)||f[5]!==h.sha256||!/^[-a-zA-Z0-9]+$/.test(f[4]))throw Error('历史消费证据scope不符');
-      const proof=JSON.parse(readFileSync(join(env.WFR_RUN_DIR,f[4]+'-history-readback.json'),'utf8'));
-      if(proof.verified!==true||proof.id!==r.id||proof.video_id!==v.video_id||proof.douyin_id!==r.douyin_id||proof.comment_body!==r.comment_body||proof.history_sha256!==h.sha256||proof.identity_eid!==f[4]||proof.comment_context_verified!==true||!/^([a-f0-9]{64})$/.test(proof.profile_sha256)||!/^([a-f0-9]{64})$/.test(proof.returned_sha256))throw Error('历史新鲜身份或评论返回读回失败');
-      ids.add(r.id);consumed.push({id:r.id,douyinId:r.douyin_id,commentBody:r.comment_body,identity_eid:f[4],history_sha256:h.sha256,...(r.source_video_url?{sourceVideoUrl:r.source_video_url}:{})});
-    }
-    return {consumed,status:h.receipt.status,receipt:h.receipt,sha256:h.sha256};
-  };
-  return {state,preflight,
-    source:async()=>(await getDiscovery()).source(),
-    dedup:intake,
-    collect_videos:async()=>{const result=await (await getDiscovery()).collect_videos();
-      const readback=await queue('inspect_videos',{video_ids:result.videos.map(v=>v.videoId)});
-      const readbackFailures=result.videos.filter(v=>!readback.some(r=>r.video_id===v.videoId&&r.line_key)).length;
-      return {...result,persisted:result.counts.created,candidates:result.videos.length,videos_pushed:result.counts.created,
-        video_manifest_readback_failures:readbackFailures,manifest_verified:Number(readbackFailures===0),
-        ...(readbackFailures?{status:'partial'}:{}),
-        ...(result.failures.length||result.known_gaps.some(g=>g.kind!=='candidate_disappeared'||result.stop_reason!=='limit_reached')?{status:'partial'}:{})};},
-    qualification:async()=>{
-      if(env.WF_BRAIN_WORKFLOW==='douyin_video_processing'&&!Array.isArray(state.intakeVideoIds))throw Error('102必须先核验101明确ID交接');
-      leased=await queue('claim_videos',{...(Array.isArray(state.intakeVideoIds)?{video_ids:state.intakeVideoIds}:{}),...(sampleInput?{prefer_matched:true}:{})});
-      state.remainingVideoIds=state.intakeVideoIds?.filter(id=>!leased.some(v=>v.video_id===id))||[];
-      const failures=[];qualified=[];let recordingsRequired=0,mediaVerified=0,recordingSilentRejected=0,recordingOutcomesFailures=0;
-      for(const v of leased){await queue('renew_video',{video_id:v.video_id});
-        if(v.judgment_status==='matched'){
-          const identity=await videoAction('identity',v);
-          if(identity.code===0)qualified.push(v);else failures.push({video_id:v.video_id,code:identity.code,reason:identity.stderr.slice(-500)});
-          continue;
-        }
-        const result=await videoAction('qualification',v);
-        recordingsRequired++;
-        appendFileSync(join(env.WFR_RUN_DIR,'qualification.tsv'),result.stdout);
-        const marker=result.stdout.split('\n').find(s=>s.startsWith(`QUAL\t${v.video_id}\t`))?.split('\t');
-        const verdict=marker?.[2];
-        try{
-          const path=join(env.WFR_RUN_DIR,`${run}-recording-${v.video_id}.json`);
-          if(lstatSync(path).isSymbolicLink())throw Error('本轮录音工件不得是symlink');
-          const proof=JSON.parse(readFileSync(path,'utf8'));
-          if(proof.version!==2||proof.run!==run||proof.video_id!==v.video_id||proof.evidence_id!==`${run}-v${v.video_id}-qualification-record`)throw Error('本轮录音工件scope不符');
-          if(proof.media_volume_verified!==true||!Number.isSafeInteger(proof.media_volume)||proof.media_volume<=0)throw Error('本轮媒体音量未实际读回正数');
-          mediaVerified++;
-          if(proof.playback_verified!==true||proof.playback_proof_kind!=='native_audio'||proof.playback_package!=='com.ss.android.ugc.aweme')throw Error('本轮native播放未实际核验');
-          const nativePhases=['start','end'].map(phase=>{const p=proof.native_audio?.[phase],prefix=proof.evidence_id+'-playback-'+phase;
-            if(p?.state!=='started'||p.package_uid_verified!==true||p.foreign_started!==0||!['uid','pid','piid'].every(k=>Number.isSafeInteger(p[k])&&p[k]>0)
-              ||!['evidence','package_uid','uid_owners'].every((k,i)=>p[k+'_file']===prefix+'.'+['audio.txt','package-uid.txt','uid-owners.txt'][i]&&/^[0-9a-f]{64}$/.test(p[k+'_sha256']||'')))throw Error('本轮native音轨或UID/raw证据不符');return p;});
-          if(nativePhases[0].uid!==nativePhases[1].uid)throw Error('本轮native音轨UID发生变化');
-          if(result.code===0&&verdict==='rejected'&&marker[3]==='recording_silent'){
-            const receipt=await queue('reject_recording',{video_id:v.video_id,recording:proof});
-            if(receipt?.verified!==true||receipt.video_id!==v.video_id||receipt.verdict!=='rejected'||receipt.kind!=='recording_silent')throw Error('本轮录音拒绝缺真实PG回执');
-            writeFileSync(join(env.WFR_RUN_DIR,`${run}-recording-rejection-${v.video_id}.json`),JSON.stringify({run,video_id:v.video_id,recording_evidence_id:proof.evidence_id,...receipt}),{mode:0o600});
-            recordingSilentRejected++;continue;
-          }
-          if(proof.audio_status!=='usable'||!Number.isFinite(proof.mean_volume_db)||proof.mean_volume_db<=-80)throw Error('本轮音轨不可用，禁止标题或旧转写冒充ASR');
-        }catch(error){recordingOutcomesFailures++;failures.push({video_id:v.video_id,reason:error.message});continue;}
-        if(result.code===0&&verdict==='matched')qualified.push(v);
-        else if(result.code!==0||verdict!=='rejected'){recordingOutcomesFailures++;failures.push({video_id:v.video_id,code:result.code,reason:result.stderr.slice(-500)});}
-      }
-      const verified=leased.filter(v=>{try {const proof=JSON.parse(readFileSync(join(env.WFR_RUN_DIR,`${run}-identity-${v.video_id}.json`),'utf8'));
-        return proof.verified===true&&proof.observed_video_id===v.video_id&&proof.content_type==='video';}catch{return false;}}).length;
-      return {claimed:leased.length,matched:qualified.length,videos_verified:verified,recordings_required:recordingsRequired,media_volume_verified:mediaVerified,media_volume_failures:recordingsRequired-mediaVerified,recordings_silent_rejected:recordingSilentRejected,recording_outcomes_failures:recordingOutcomesFailures,failures,...(failures.length?{status:'partial'}:{})};
-    },
-    collection:async()=>{historyScoped=0;let comments=0,collected=0,sampled=0,rescans=0,inserted=0,historyVerified=0,coverage=0,historyConsumed=0;const failures=[],sampleReceipts=[];
-      // 空候选也产出可读回的空工件；保留已有行，缺文件判定仍由统一裁判严格执行。
-      appendFileSync(join(env.WFR_RUN_DIR,'comments.tsv'),'',{mode:0o600});
-      for(const v of qualified){try{
-        collectionTiming();
-        await queue('renew_video',{video_id:v.video_id});const result=await videoAction('collection',v);
-        appendFileSync(join(env.WFR_RUN_DIR,'comments.tsv'),result.stdout);
-        const rows=parseCollection(result,v.video_id,{allowPartial:true});
-        const telemetry=result.stdout.split('\n').find(s=>s.startsWith(`RESCAN\t${v.video_id}\t`))?.split('\t')[2];
-        if(!/^\d+$/.test(telemetry||''))throw Error('缺实际重扫计数，不能宣称采集通过');
-        rescans+=Number(telemetry);
-        const partial=result.code===7;
-        const marker=result.stdout.split('\n').find(s=>s.startsWith(`COLLECTION\t${v.video_id}\t`))?.split('\t');
-        const quota=marker?.[2]==='sampled';
-        if(quota&&(!sampleInput||Number(marker[5])!==sampleInput.comment_limit||Number(marker[4])!==sampleInput.comment_limit))throw Error('采样配额完成证据与冻结请求不符');
-        if(sampleInput&&marker?.[2]==='collected'&&(marker[6]!=='footer=1'||Number(marker[5])!==sampleInput.comment_limit))throw Error('采样请求缺真实footer或配额完成证据');
-        const old=consumedHistory(result,v);
-        if(sampleInput&&(new Set([...old.consumed,...rows].map(r=>JSON.stringify([r.douyinId,r.commentBody]))).size!==old.consumed.length+rows.length||old.consumed.length+rows.length>sampleInput.comment_limit))throw Error('采样覆盖重复或超过冻结配额');
-        const stored=await queue(partial||quota?'collect_partial':'collect',{video_id:v.video_id,video_url:v.video_url,comments:rows,history:old.consumed});
-        if(quota&&(stored.coverage!==sampleInput.comment_limit||stored.coverage!==old.consumed.length+rows.length))throw Error('实际PG核验覆盖数未达到冻结采样配额');
-        if(stored.history_verified!==old.consumed.length)throw Error('历史PG事务重验回执缺失');
-        const readback=await queue('comment_history_readback',{video_id:v.video_id,video_url:v.video_url,history:old.consumed});
-        if(readback.verified!==true||readback.video_id!==v.video_id||readback.history_verified!==old.consumed.length||!Array.isArray(readback.ids)||readback.ids.length!==old.consumed.length||old.consumed.some(r=>!readback.ids.includes(r.id)))throw Error('历史独立PG读回缺失');
-        historyConsumed++;
-        inserted+=stored.inserted;historyVerified+=stored.history_verified;coverage+=stored.coverage;
-        writeFileSync(join(env.WFR_RUN_DIR,`${run}-history-consumption-${v.video_id}.json`),JSON.stringify({version:1,verified:true,line,line_key:old.receipt.line_key,run,source_run:old.receipt.source_run,video_id:v.video_id,video_url:v.video_url,history_status:old.status,history_sha256:old.sha256,ids:old.consumed.map(r=>r.id),rows:old.consumed.map(r=>({id:r.id,douyin_id:r.douyinId,comment_body:r.commentBody,source_video_url:r.sourceVideoUrl||v.video_url,identity_eid:r.identity_eid})),history_verified:stored.history_verified,coverage:stored.coverage}),{mode:0o600});
-        if(sampleInput&&!partial){
-          const stopReason=quota?'quota_reached':marker[2]==='no_comments'?'no_comments':'footer_reached';
-          if(marker[2]==='collected'&&Number(marker[4])!==stored.coverage)throw Error('footer覆盖数与实际PG回执不符');
-          const wanted=[...old.consumed,...rows].map(r=>({...(r.id?{id:r.id}:{}),douyinId:r.douyinId,commentBody:r.commentBody,sourceVideoUrl:r.sourceVideoUrl||v.video_url}));
-          const pg=await queue('sample_readback',{video_id:v.video_id,video_url:v.video_url,rows:wanted});
-          if(pg.verified!==true||pg.video_id!==v.video_id||pg.coverage!==stored.coverage||!Array.isArray(pg.rows)||pg.rows.length!==stored.coverage)throw Error('采样完整身份独立PG读回缺失');
-          sampleReceipts.push({video_url:v.video_url,pg_rows:pg.rows,video_id:v.video_id,source_run:sampleInput.source_run,comment_limit:sampleInput.comment_limit,stop_reason:stopReason,coverage:stored.coverage,comments:stored.comments,comments_inserted:stored.inserted,history_verified:stored.history_verified,all_comments_scanned:!quota});
-          writeFileSync(join(env.WFR_RUN_DIR,`${run}-sampling-readback.json`),JSON.stringify({run_id:`${env.WFR_RUN_ID}__${env.WFR_ATTEMPT}`,sampling_input:sampleInput,verified:true,videos:sampleReceipts}),{mode:0o600});
-        }
-        comments+=stored.comments;
-        if(partial)failures.push({video_id:v.video_id,code:7,reason:'采集在预算或停止边界结束，已保存核验评论，视频仍未采完',comments_saved:stored.comments});
-        else if(quota){sampled++;}
-        else {collected++;leased=leased.filter(p=>p.video_id!==v.video_id);}
-      }catch(error){failures.push({video_id:v.video_id,reason:error.message});}}
-      if(state.remainingVideoIds?.length)failures.push({reason:'本次认领上限或并发租约留下待处理视频',remaining_video_ids:state.remainingVideoIds});
-      return {sampling_receipts:sampleReceipts.map(({pg_rows,...publicReceipt})=>publicReceipt),fulfilled_sample_video_ids:sampleReceipts.map(v=>v.video_id),sampling_required_count:sampleInput?qualified.length:0,sampling_readback_count:sampleReceipts.length,collected,videos_collected:collected,videos_sampled:sampled,comment_sample_limit:sampleInput?.comment_limit||0,comments,comments_collected:comments,comments_inserted:inserted,history_verified:historyVerified,coverage,history_required_count:qualified.length,history_scoped_count:historyScoped,history_consumption_count:historyConsumed,history_failures:qualified.length-historyConsumed,history_scope_verified:Number(qualified.length>0&&historyScoped===qualified.length),history_consumption_readback:Number(qualified.length>0&&historyConsumed===qualified.length),videos_processed:collected+sampled,rescan_count:rescans,
-        rescan_rate:qualified.length?rescans/qualified.length:0,failures,...(failures.length?{status:'partial'}:{})};},
-    scoring:async()=>{const r=await queue('score');
-      appendFileSync(join(env.WFR_RUN_DIR,'activity.log'),`SORT_STATS ${JSON.stringify(r)}\n`,{mode:0o600});
-      const readback=await queue('score_readback',{ids:r.ids});
-      writeFileSync(join(env.WFR_RUN_DIR,`${run}-scoring-readback.json`),JSON.stringify(readback));
-      return {...r,scoring_readback_failures:readback.failures};},
-    mark_leads:async()=>{const r=await queue('mark_leads');const readback=await queue('mark_readback',{ids:r.ids,lead_ids:r.lead_ids});
-      writeFileSync(join(env.WFR_RUN_DIR,`${run}-mark_leads-readback.json`),JSON.stringify(readback));
-      return {...r,mark_leads_readback_failures:readback.failures};},
-    send_dm:async()=>{throw Error('本次私信保持暂停');},write_back:async()=>{throw Error('没有发送事实，不能回写发送成功');},
-    cleanup:async()=>{const failures=[];let closed=false,desktop=false,released=false;
-      for(const v of leased)try{await queue('release_video',{video_id:v.video_id});}catch(error){failures.push({video_id:v.video_id,reason:error.message});}
-      if(!locked&&failures.length===0)return {status:'skipped',reason:'本批没有取得设备锁，无需清场',no_lock:true};
-      if(locked){try{const refreshed=await phone('lock-refresh',run);if(!refreshed.startsWith('lock=refreshed'))throw Error('锁所有权不可确认');
-        await phone('close-app');closed=true;await phone('return-safe-desktop');desktop=true;
-        const result=await phone('lock-release',run);if(!result.startsWith('lock=released'))throw Error('锁释放未确认');released=true;locked=false;
-      }catch(error){failures.push({reason:error.message});}}
-      return {close_app:closed,close_app_attempts:Number(closed),safe_desktop:desktop,safe_desktop_visible:Number(desktop),lock_released:Number(released),no_lock:!locked,failures,
-        ...(failures.length?{status:'partial'}:{})};},
-  };
+  if(frozen.execution_transport==='raw-model-v1'){executeAgent.recoverAfterCheck=execute.recoverAfterCheck;executeAgent.prepareObserverRequest=execute.prepareObserverRequest;}
+  return {executionMode,execution:{},executeAgent};
+ }
+ const execution=Object.fromEntries(activities.map(activity=>[activity.key,async options=>{
+  deadlineFor(activity);
+  if(activity.key!=='cleanup'&&env.WF_STOP_FILE&&existsSync(env.WF_STOP_FILE))return {status:'partial',reason:'已收到停止请求'};
+  const result=await invokeNativeActivity(()=>handlers[activity.key](options),handlers.state);
+  if(handlers.state.executionUnknown){const error=Error('OLD_EXECUTION_TERMINATION_UNKNOWN');error.executionStopped=false;error.activityResult=result;throw error;}
+  return result;
+ }]));
+ return {executionMode,execution};
 }
 
-async function main(){
-  const env=process.env,dir=env.WFR_RUN_DIR;
-  const frozen=readFrozen(dir);assertCommentSampling(frozen,env);const binding=readBinding(dir,env.WFR_ATTEMPT,frozen);
-  if(binding.run_id!==`${env.WFR_RUN_ID}__${env.WFR_ATTEMPT}`)throw Error('运行绑定身份不符');
-  const root=resolve(dir,'runtime');
-  env.DOUYIN_PHONE_ADB=join(root,'douyin-phone-adb');
-  if(resolve(env.WF_HOME)!==root||resolve(fileURLToPath(import.meta.url))!==join(root,'leadgen-workflow.mjs'))throw Error('执行器必须来自本批冻结字节');
-  if(frozen.runtime_transport){env.LEADGEN_MMV_HOSTNAME=frozen.runtime_transport.ssh_hostname;env.LEADGEN_MMV_HOSTKEY_ALIAS=frozen.runtime_transport.ssh_hostkey_alias;}
-  const rpc=createRpc({frozen,local:env.LEADGEN_LOCAL_RPC==='1'});
-  const context={sampling_input:frozen.sampling_input||null,run_id:binding.run_id,workflow_key:env.WF_BRAIN_WORKFLOW,profile:env.P,source_commit:frozen.deployment.source_commit};
-  writeFileSync(join(dir,'activity.log'),'');
-  const records=[];const record=async r=>{
-    r={...r,observed_at:new Date().toISOString()};
-    records.push(r);appendFileSync(join(dir,'activity-events.jsonl'),JSON.stringify(r)+'\n',{mode:0o600});
-    if(r.phase==='execution'){
-      const ledgerStatus=['partial','paused','skipped'].includes(r.evidence.result?.status)?'blocked':r.evidence.status;
-      const updated=await execInput(process.execPath,[join(root,'ledger.mjs'),'set','--run-dir',dir,
+export async function recordActivityBookkeeping(r,{root,env,executionMode,controlScope,nativeScoring,nativePhone,execute=execInput}){
+    const control=controlScope===undefined?null:validateControlScope(controlScope);
+    const dir=env.WFR_RUN_DIR,inProcess=executionMode==='agent'&&(isNativePhoneRuntime(nativePhone)&&nativePhone.snapshot().prepared===true&&['preflight','collect_videos','cleanup'].includes(r.activity)||['preflight','cleanup'].includes(r.activity)&&['douyin_video_discovery','douyin_video_processing'].includes(env.WF_BRAIN_WORKFLOW)||control&&r.activity===control.activity_key||env.WF_BRAIN_WORKFLOW==='douyin_comment_scoring'&&isNativeScoringWorkflow(nativeScoring)&&nativeScoring.snapshot().prepared===true&&['scoring','mark_leads'].includes(r.activity));
+    if(r.phase==='start'){
+      if(inProcess)markActivityStart({dir,attempt:env.WFR_ATTEMPT,activity:r.activity,n:1});
+      else {const mark=await execute(process.execPath,[join(root,'runtime-receipts.mjs'),'mark-start',r.activity,'1']);
+      if(mark.code!==0)throw Error('活动起始证据未登记');}
+    }
+    if(['execution','verification'].includes(r.phase)){
+      const ledgerStatus=r.evidence.status==='failed'?'failed':[r.evidence.status,r.evidence.result?.status].some(status=>['partial','paused','skipped','needs_review'].includes(status))?'blocked':r.evidence.status;
+      if(inProcess)setLedgerStage({runDir:dir,stage:r.activity,status:ledgerStatus,n:'1',word:''});
+      else {const updated=await execute(process.execPath,[join(root,'ledger.mjs'),'set','--run-dir',dir,
         '--stage',r.activity,'--status',ledgerStatus,'--n','1','--word','']);
-      if(updated.code!==0)throw Error('实际活动账本更新失败');
+      if(updated.code!==0)throw Error('实际活动账本更新失败');}
     }
-  };
-  const activities=frozen.activities.map(a=>({...a.version.payload.contract,key:a.reference.slot_key}));
-  const verify=async(activity,result)=>{
-    const receipts=records.filter(r=>r.activity===activity.key&&['before','after'].includes(r.phase));
-    const metrics={...(result.result?.counts||{}),...result.result,commander_verified:Number(receipts.length>=2&&receipts.every(r=>r.commander_status==='available'))};
-    const response=await rpc({kind:'verify',workflow:env.WF_BRAIN_WORKFLOW,stage:activity.key,run:env.WFR_TAG,line:env.LEADGEN_LINE,metrics},{timeoutMs:100000});
+}
+
+export async function readbackActivityChecks({executionMode,activity,root,frozen,env,metrics,rpc,deadline_ms,signal,nativeScoring,nativePhone}){
+  if(executionMode==='agent'&&frozen.primary_host!=='official-child-v1'&&validateFrozenControlAcceptance(frozen)){
+    return {result:{gate:{verdict:'fail',reason:'CONTROL_ACCEPTANCE_IS_NOT_103_OUTPUT'},steps:[],probes:[{name:'actual_103_business_result',pass:false,reason:'control acceptance has no scoring/PG capability'}]}};
+  }
+  if(executionMode==='agent'&&frozen.primary_host!=='official-child-v1'&&env.WF_BRAIN_WORKFLOW==='douyin_comment_scoring'){if(!isNativeScoringWorkflow(nativeScoring))throw Error('NATIVE_103_JUDGE_DOMAIN_UNSUPPORTED');return nativeScoring.readbackChecks(activity.key,{deadlineMs:deadline_ms,signal});}
+  if(executionMode==='agent'&&frozen.primary_host!=='official-child-v1'&&activity.key==='collect_videos'&&isNativePhoneRuntime(nativePhone))return nativePhone.readbackChecks(activity.key,{metrics,deadlineMs:deadline_ms,signal});
+  if(executionMode==='agent'&&frozen.primary_host!=='official-child-v1'&&['preflight','cleanup'].includes(activity.key)&&['douyin_video_discovery','douyin_video_processing'].includes(env.WF_BRAIN_WORKFLOW)){
+    if(signal?.aborted)throw Error('PREFLIGHT_JUDGE_DEADLINE');
+    return judgePreflightInProcess({root,source:rpcSource(frozen),workflow:env.WF_BRAIN_WORKFLOW,stage:activity.key,run:env.WFR_TAG,line:env.LEADGEN_LINE,metrics,deadlineMs:deadline_ms});
+  }
+  return rpc({kind:'verify',workflow:env.WF_BRAIN_WORKFLOW,stage:activity.key,run:env.WFR_TAG,line:env.LEADGEN_LINE,metrics},{timeoutMs:100000});
+}
+
+export async function prepareWorkflowCommander({runDir,frozen,activities,executeAgent,context,rpc,createObserver,nativePhoneRuntime}){
+ if(frozen.execution_transport!=='raw-model-v1')return {commander:async receipt=>{if(context.commander_skill_unavailable)throw Error('COMMANDER_SKILL_SOURCE_UNAVAILABLE');return (await rpc({kind:'commander',receipt},{timeoutMs:75000})).decision;},close:async()=>null};
+ if(!validateFrozenControlAcceptance(frozen)){
+  if(['douyin_video_discovery','douyin_video_processing'].includes(frozen.workflow_version?.payload?.key)){
+   if(!frozen.native_task_lease||!frozen.preflight_control_scope||typeof executeAgent.prepareObserverRequest!=='function')throw Error('RAW_OBSERVER_ACTIVITY_DOMAIN_UNSUPPORTED');
+   const input=frozen.agent_input,deadline=(input.run_start_ts+input.run_max_seconds)*1000,{createRunnerPhoneCommander}=await import('./runner-official-commander.mjs');
+   return createRunnerPhoneCommander({nativePhoneRuntime,runtimeRoot:join(runDir,'runtime'),runDir,source:rpcSource(frozen),activities,workflowDeadlineMs:deadline,prepareRequest:(activity,options={})=>executeAgent.prepareObserverRequest(activity,{context:{task_id:input.task_id},deadline_ms:Math.min(deadline,options.deadline_ms??Infinity)}),...(createObserver?{createObserver}:{})});
+  }
+  if(frozen.workflow_version?.payload?.key!=='douyin_comment_scoring'||!frozen.scoring_control_scope||!frozen.scoring_pg||!frozen.native_task_lease||typeof executeAgent.prepareObserverRequest!=='function')throw Error('RAW_OBSERVER_ACTIVITY_DOMAIN_UNSUPPORTED');
+  const input=frozen.agent_input,deadline=(input.run_start_ts+input.run_max_seconds)*1000;
+  const {createRunnerScoringCommander}=await import('./runner-official-commander.mjs');
+  return createRunnerScoringCommander({runtimeRoot:join(runDir,'runtime'),runDir,source:rpcSource(frozen),activities,workflowDeadlineMs:deadline,prepareRequest:(activity,options={})=>executeAgent.prepareObserverRequest(activity,{context:{task_id:input.task_id},deadline_ms:Math.min(deadline,options.deadline_ms??Infinity)}),...(createObserver?{createObserver}:{})});
+ }
+ if(typeof executeAgent.prepareObserverRequest!=='function')throw Error('RAW_OBSERVER_ACTIVITY_DOMAIN_UNSUPPORTED');
+ const activity=activities.find(value=>value.key===frozen.control_scope.activity_key);if(!activity)throw Error('RAW_OBSERVER_ACTIVITY_MISSING');
+ const input=frozen.agent_input,request=executeAgent.prepareObserverRequest(activity,{context:{task_id:input.task_id},deadline_ms:(input.run_start_ts+input.run_max_seconds)*1000});
+ const factory=createObserver||(await import('./runner-official-commander.mjs')).createRunnerOfficialCommander;
+ const observer=await factory({runtimeRoot:join(runDir,'runtime'),runDir,source:rpcSource(frozen),request});
+ return {commander:async receipt=>{if(context.commander_skill_unavailable)throw Error('COMMANDER_SKILL_SOURCE_UNAVAILABLE');return observer.commander(receipt);},waitForIdle:observer.waitForIdle,dispatchSafety:observer.dispatchSafety,canDispatchWorker:observer.canDispatchWorker,close:observer.close};
+}
+
+export async function runWorkflowWithCommander({frozen,prepareCommander=prepareWorkflowCommander,observerSafety,...options}){
+ const raw=frozen.execution_transport==='raw-model-v1',record=options.record|| (async()=>{});let observer,safetyUnknown=false,preparedAlreadyClosed=false;
+ const quarantine=async()=>{try{return options.quarantine?await options.quarantine():{verified:false,reason:'quarantine unavailable'};}catch{return {verified:false,reason:'quarantine failed'};}};
+ try{observer=await prepareCommander({...options,frozen});}
+ catch(error){
+  const facts=raw?runnerCommanderPreparation(error,options.context):null;
+  let recordError;
+  try{await record({...options.context,phase:raw&&facts?.closed&&!facts.unavailable?'commander_authority_rejected':'commander_unavailable',commander_status:'unavailable'});}catch(cause){recordError=cause;}
+  if(raw&&facts?.closed&&!facts.unavailable)throw recordError||error;
+  if(raw&&(!facts?.unavailable||facts.closed!==true)){
+   const resource_quarantine=await quarantine();
+   if(recordError){recordError.executionStopped=false;recordError.commanderExecutionUnknown=true;recordError.resourceQuarantine=resource_quarantine;throw recordError;}
+   return {status:'needs_review',execution_stopped:false,commander_execution_unknown:true,resource_quarantine,results:options.activities.map(activity=>({activity:activity.key,status:'blocked',not_started:true,execution_stopped:false,reason:'Observer authority or lifecycle not verified'}))};
+  }
+  if(recordError)throw recordError;
+  preparedAlreadyClosed=raw&&facts?.closed===true;
+  observer={commander:async()=>{throw Error('COMMANDER_UNAVAILABLE');},canDispatchWorker:()=>true,close:async()=>null};
+ }
+ const allowed=()=>{if(!raw)return true;const facts=observer.dispatchSafety?.()||{safe:observer.canDispatchWorker?.()===true,execution_unknown:observer.canDispatchWorker?.()!==true};if(facts.execution_unknown===true)safetyUnknown=true;return facts.safe===true;};
+ const ready=async input=>{
+  if(!raw)return true;
+  try{if(typeof observer.waitForIdle==='function'&&await observer.waitForIdle(input)!==true){allowed();return false;}}
+  catch(error){const facts=observer.dispatchSafety?.();if(!facts||facts.execution_unknown===true||facts.pending>0)safetyUnknown=true;throw error;}
+  return allowed();
+ };
+ if(observerSafety){observerSafety.safe=allowed;observerSafety.ready=ready;}
+ const guarded=options.executeAgent&& (async(activity,input)=>{await observer.selectActivity?.(activity,input);if(!await ready({deadlineMs:input?.deadline_ms,signal:input?.signal}))throw Object.assign(Error('OBSERVER_EXECUTION_UNVERIFIED'),{executionStopped:false});return options.executeAgent(activity,input);});
+ if(guarded&&typeof options.executeAgent.recoverAfterCheck==='function')guarded.recoverAfterCheck=async(...args)=>{if(!await ready({signal:args[1]?.signal}))throw Object.assign(Error('OBSERVER_EXECUTION_UNVERIFIED'),{executionStopped:false});return options.executeAgent.recoverAfterCheck(...args);};
+ let result,runError,closed,resourceQuarantine;
+ try{result=await runWorkflow({...options,executeAgent:guarded,commander:observer.commander});}catch(error){runError=error;}
+ // Safety work is independent of both the executor and the Recorder. In
+ // particular, a failed close record cannot bypass persistent isolation.
+ try{closed=await observer.close();}catch{safetyUnknown=true;}
+ if(raw&&!preparedAlreadyClosed&&!runnerCommanderClosureKnown(closed,options.context))safetyUnknown=true;
+ if(safetyUnknown)resourceQuarantine=await quarantine();
+ if(closed)try{await record({...options.context,phase:'commander_domain_closed',evidence:closed});}catch(error){runError??=error;}
+ if(runError){if(safetyUnknown){runError.executionStopped=false;runError.commanderExecutionUnknown=true;runError.resourceQuarantine=resourceQuarantine;}throw runError;}
+ if(safetyUnknown)result={...result,status:'needs_review',execution_stopped:false,commander_execution_unknown:true,resource_quarantine:resourceQuarantine};
+ return result;
+}
+
+export function createWorkflowContext({frozen,binding,env,taskId,executionMode=assertExecutionMode(frozen,env)}){
+ const workflowContract=frozen.workflow_version?.payload?.contract||{};
+ const context={brief:{purpose:workflowContract.name||env.WF_BRAIN_WORKFLOW,done_criteria:{checks:workflowContract.checks,outputs:workflowContract.outputs},boundaries:{resources:workflowContract.resources,recovery:workflowContract.recovery}},rules:workflowContract.rules||[],require_routing:true,workflow_routes:frozen.workflow_version?.payload?.contract?.on_status,always_run:frozen.workflow_version?.payload?.contract?.always_run,sampling_input:frozen.sampling_input||null,run_id:binding.run_id,binding_id:binding.id,task_id:taskId,workflow_key:env.WF_BRAIN_WORKFLOW,profile:env.P,source_commit:frozen.deployment.source_commit};
+  if(executionMode==='agent')context.execution_mode='agent';
+ const control=validateFrozenControlAcceptance(frozen);
+ if(control){context.control_scope=structuredClone(control.control_scope);context.control_acceptance={purpose:'本次只验证Runner与Commander的inspect/finish控制往返，不授权评分或业务执行；请按真实观察回答或纠偏，不为演示伪造steer。',allowed_intents:[...control.control_scope.allowed_intents],physical_actions:0,pg_connections:0,business_judge:'independent_needs_review',business_boundary:'原业务done_criteria与rules不变；本轮无评分证据，由Code独立输出needs_review，不能声称业务通过。'};}
+ return context;
+}
+
+export async function verifyWorkflowActivity({root,runDir:dir,frozen,env,binding,rpc,handlers,preflightRuntime,records=[],executionMode=assertExecutionMode(frozen,env)},activity,result,options={}){
+    const receipts=records.filter(r=>r.activity===activity.key&&r.phase==='commander_exchange');
+    const metrics={...(result.result?.counts||{}),...result.result,commander_verified:Number(receipts.length>0&&receipts.every(r=>r.commander_status==='available'))};
+    if(env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'&&activity.key==='cleanup'){
+      const valid=result.result?.cleanup_readback_verified===1&&verifyCleanupReadback({runDir:dir,digest:result.result.cleanup_readback_digest,
+        scope:{run:env.WFR_TAG,run_id:binding.run_id,source_commit:frozen.deployment.source_commit,profile:env.P,serial:env.SERIAL,...(readPublicDomainBinding(dir)?{task_id:binding.task_id}:{})},nativeOptions:preflightRuntime?.desktopVerificationOptions()||handlers.publicCodePreflightVerification?.()});
+      metrics.close_app_attempts=metrics.safe_desktop_visible=Number(valid);
+    }
+    if(env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'&&activity.key==='collect_videos'){
+      metrics.filters_verified=Number(verifyDiscoveryFilterEvidence({runDir:dir,runId:binding.run_id,run:env.WFR_TAG,profile:env.P,sourceCommit:frozen.deployment.source_commit,
+        requested:{sort:env.LEADGEN_SORT||'latest',time_layer:env.LEADGEN_TIME_LAYER||'six_months',location:env.LEADGEN_LOCATION||'same_city'},invocations:result.result?.filter_invocations}));
+      if(!handlers.nativePhoneRuntime)metrics.discovery_metrics_verified=Number(await discoveryMetrics.verifyArchivedObservations({videos:result.result?.videos,runDir:dir,
+        scope:{run:env.WFR_TAG,run_id:binding.run_id,profile:env.P,source_commit:frozen.deployment.source_commit,line_key:lineRoutes.routeOf(env.LEADGEN_LINE).key},
+        readback:async video=>(await rpc({kind:'queue',request:{op:'discover_readback',run:env.WFR_TAG,line:env.LEADGEN_LINE,video}},{timeoutMs:60000})).result}));
+    }
+    const response=await readbackActivityChecks({executionMode,activity,root,frozen,env,metrics,rpc,nativeScoring:handlers.nativeScoringRuntime,nativePhone:handlers.nativePhoneRuntime,...options});
+    if(isNativePhoneRuntime(handlers.nativePhoneRuntime)&&response.result.metrics)Object.assign(metrics,response.result.metrics);
     const spec=JSON.parse(readFileSync(join(dir,'step-dod.json'),'utf8'));
     // 多源取证分别按真实source索引检查，不能拿一个来源的截图代替另一个。
     const phoneEvidence=env.LEADGEN_EVIDENCE_DIR||join('/private/tmp/openclaw-phone/evidence',env.P);
@@ -385,41 +250,98 @@ async function main(){
     const local=[{steps}];
     const probes=response.result.probes||[];
     const expected=spec.steps.filter(s=>(s.at||s.activity)===activity.key);
-    const verified=probes.length>0&&probes.every(p=>p.pass===true)&&local.every(r=>r.steps.length===expected.length&&r.steps.every(s=>s.pass===true));
+    const verified=workflowReadbackPassed({probes,steps,expected});
     return {verified,metrics,probes,step_dod:local};
+}
+
+// Only finite Code-authored identifiers are diagnostic data. Never serialize an
+// exception, its message/body/stack, or an arbitrary uppercase error.code.
+const startupCodes=new Set(['CLI_STARTUP_FAILURE','CENTRAL_LOCK_TASK_CONFLICT',
+ 'EXECUTION_MODE_INVALID','EXECUTION_MODE_FROZEN_INVALID','EXECUTION_MODE_RESUME_MISMATCH','EXECUTION_MODE_BINDING_ACTOR_MISMATCH','EXECUTION_TRANSPORT_INVALID','EXECUTION_TRANSPORT_RESUME_MISMATCH','PREFLIGHT_PROFILE_FROZEN_MISMATCH','PREFLIGHT_CONTROL_SCOPE',
+ 'AGENT_INPUT_INTEGER_INVALID','AGENT_INPUT_IDENTITY_INVALID','AGENT_INPUT_SOURCE_DEVICE_INVALID','AGENT_INPUT_BUDGET_INVALID','AGENT_INPUT_FILTERS_INVALID','AGENT_INPUT_COMMENT_QUOTA_INVALID','AGENT_INPUT_FROZEN_INVALID','AGENT_INPUT_RESUME_MISMATCH',
+ 'NATIVE_TASK_LEASE_BINDING','NATIVE_TASK_LEASE_DIRECTORY','NATIVE_TASK_LEASE_ORIGIN','NATIVE_TASK_LEASE_CREDENTIAL','NATIVE_TASK_LEASE_UNKNOWN','NATIVE_TASK_LEASE_UNBRANDED','NATIVE_TASK_LEASE_FROZEN','NATIVE_TASK_LEASE_RUN_ASSOCIATION',
+ 'NATIVE_PHONE_SCOPE','NATIVE_PHONE_SOURCE','NATIVE_PHONE_UNSUPPORTED','NATIVE_PHONE_INCOMPLETE_COMMAND_POLICY',
+ 'ENOENT','EACCES','EPERM','ENOTDIR','ELOOP','EEXIST','ETIMEDOUT','ECONNREFUSED']);
+export function workflowStartupFailureCode(error){
+ try{for(const code of [error?.code,error?.message])if(typeof code==='string'&&startupCodes.has(code))return code;}catch{}
+ return 'CLI_STARTUP_FAILURE';
+}
+function recordCliStartupFailure(error,env){
+ const modulePath=fileURLToPath(import.meta.url),runtime=dirname(modulePath),dir=dirname(runtime),uid=process.getuid();
+ const reject=()=>{throw Error('CLI_STARTUP_FAILURE_RECORD_UNSAFE');};
+ if(basename(runtime)!=='runtime'||!isAbsolute(env.WFR_RUN_DIR||'')||env.WFR_RUN_DIR!==dir||env.WF_HOME!==runtime||realpathSync(modulePath)!==modulePath)reject();
+ const directory=path=>{const s=lstatSync(path);if(realpathSync(path)!==path||!s.isDirectory()||s.isSymbolicLink()||s.uid!==uid||(s.mode&0o022))reject();return s;};
+ const parent=directory(dir);directory(runtime);
+ const unchanged=()=>{const s=directory(dir);if(s.dev!==parent.dev||s.ino!==parent.ino)reject();};
+ const readOwned=(path,{privateFile=false,max=4*1024*1024}={})=>{
+  const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{const s=fstatSync(fd),named=lstatSync(path);if(!s.isFile()||named.isSymbolicLink()||s.uid!==uid||s.nlink!==1||(s.mode&0o022)||privateFile&&(s.mode&0o777)!==0o600||s.size>max||s.dev!==named.dev||s.ino!==named.ino)reject();
+   const bytes=readFileSync(fd),after=fstatSync(fd),current=lstatSync(path);if(current.isSymbolicLink()||current.dev!==s.dev||current.ino!==s.ino||bytes.length!==s.size||s.size!==after.size||s.mtimeMs!==after.mtimeMs||s.ctimeMs!==after.ctimeMs)reject();return bytes;
+  }finally{closeSync(fd);}
+ };
+ const frozen=JSON.parse(readOwned(join(dir,'run-definition.json'),{privateFile:true})),{snapshot_sha256,...body}=frozen;
+ const identity=frozen.run_identity,attempt=env.WFR_ATTEMPT,source=frozen.deployment?.source_commit;
+ if(digest(body)!==snapshot_sha256||!/^[a-f0-9]{64}$/.test(snapshot_sha256||'')||!/^[a-f0-9]{40}$/.test(source||'')||!/^a[1-9][0-9]{0,8}$/.test(attempt||'')
+  ||!identity||!/^[-A-Za-z0-9_]{1,200}$/.test(identity.run_id||'')||identity.run_id!==basename(dir)||identity.run_id!==env.WFR_RUN_ID
+  ||!['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'].includes(identity.capability)||identity.capability!==env.WF_BRAIN_WORKFLOW||frozen.workflow_version?.payload?.key!==identity.capability
+  ||frozen.files?.['runtime/leadgen-workflow.mjs']!==createHash('sha256').update(readOwned(modulePath)).digest('hex'))reject();
+ const value={schema_version:1,phase:'startup_failure',status:'failed',error_code:workflowStartupFailureCode(error),observed_at:new Date().toISOString(),run_id:identity.run_id+'__'+attempt,base_run_id:identity.run_id,attempt,workflow_key:identity.capability,source_commit:source,runtime_snapshot_sha256:snapshot_sha256};
+ unchanged();const path=join(dir,'startup-failure-'+attempt+'.json'),fd=openSync(path,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
+ try{unchanged();const s=fstatSync(fd);if(!s.isFile()||s.uid!==uid||s.nlink!==1||(s.mode&0o777)!==0o600)reject();writeFileSync(fd,JSON.stringify(value)+'\n');fsyncSync(fd);unchanged();const current=lstatSync(path);if(current.isSymbolicLink()||current.dev!==s.dev||current.ino!==s.ino||current.uid!==uid||current.nlink!==1||(current.mode&0o777)!==0o600)reject();}finally{closeSync(fd);}
+ const parentFd=openSync(dir,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);try{unchanged();const s=fstatSync(parentFd);if(s.dev!==parent.dev||s.ino!==parent.ino)reject();fsyncSync(parentFd);}finally{closeSync(parentFd);}
+}
+let cliStartupPending=true;
+async function main(){
+  const env=process.env,dir=env.WFR_RUN_DIR;
+  const frozen=readFrozen(dir);assertCommentSampling(frozen,env);assertOutreachScope(frozen,env);assertAgentInput(frozen,env);const executionMode=assertExecutionMode(frozen,env),binding=readBinding(dir,env.WFR_ATTEMPT,frozen);
+  if(binding.run_id!==`${env.WFR_RUN_ID}__${env.WFR_ATTEMPT}`)throw Error('运行绑定身份不符');
+  const centralWorkflow=['douyin_video_discovery','douyin_video_processing'].includes(env.WF_BRAIN_WORKFLOW);
+  const taskIds=(centralWorkflow||executionMode==='agent'?[env.WF_BRAIN_TASK_ID,env.BRAIN_TASK_ID,env.WFR_BRAIN_TASK_ID,binding.task_id]:[binding.task_id]).filter(Boolean);
+  if(new Set(taskIds).size>1)throw Error('CENTRAL_LOCK_TASK_CONFLICT');
+  const taskId=taskIds[0]||null;
+  const root=resolve(dir,'runtime');
+  env.DOUYIN_PHONE_ADB=join(root,'douyin-phone-adb');
+  if(resolve(env.WF_HOME)!==root||resolve(fileURLToPath(import.meta.url))!==join(root,'leadgen-workflow.mjs'))throw Error('执行器必须来自本批冻结字节');
+  if(frozen.runtime_transport){env.LEADGEN_MMV_HOSTNAME=frozen.runtime_transport.ssh_hostname;env.LEADGEN_MMV_HOSTKEY_ALIAS=frozen.runtime_transport.ssh_hostkey_alias;}
+  const rpc=createRpc({frozen,local:env.LEADGEN_LOCAL_RPC==='1',runContext:{run:env.WFR_TAG,run_id:binding.run_id,profile:env.P,line:env.LEADGEN_LINE}});
+  const context=createWorkflowContext({frozen,binding,env,taskId,executionMode});
+  try{context.commander_skill=readCommanderSkill(frozen,dir);}catch{context.commander_skill_unavailable=true;}
+  writeFileSync(join(dir,'activity.log'),'');
+  const records=[];const record=async r=>{
+    r={...r,observed_at:new Date().toISOString()};
+    records.push(r);appendFileSync(join(dir,'activity-events.jsonl'),JSON.stringify(r)+'\n',{mode:0o600});
+    await recordActivityBookkeeping(r,{root,env,executionMode,controlScope:frozen.control_scope,nativeScoring:handlers.nativeScoringRuntime,nativePhone:handlers.nativePhoneRuntime});
   };
-  const handlers=createHandlers({root,env,rpc});
-  const execution=Object.fromEntries(activities.map(activity=>[activity.key,async()=>{
-    const budget=Number(activity.budget?.max_duration_s||120);
-    const requested=activity.key==='collect_videos'?Number(env.LEADGEN_DISCOVERY_MAX_SECONDS||budget):budget;
-    if(!Number.isSafeInteger(requested)||requested<1||requested>budget)throw Error('请求预算超过Activity合同');
-    handlers.state.budgetDeadline=Date.now()+requested*1000;
-    if(activity.key!=='cleanup'&&env.WF_STOP_FILE&&existsSync(env.WF_STOP_FILE))return {status:'partial',reason:'已收到停止请求'};
-    return handlers[activity.key]();
-  }]));
-  const result=await runWorkflow({activities,context,handlers:execution,
-    commander:async receipt=>{
-      if(receipt.phase==='before'){
-        const mark=await execInput(process.execPath,[join(root,'runtime-receipts.mjs'),'mark-start',receipt.activity,'1']);
-        if(mark.code!==0)throw Error('活动起始证据未登记');
-      }
-      return (await rpc({kind:'commander',receipt},{timeoutMs:75000})).decision;
-    },record,verify});
+  const activities=frozen.activities.map(a=>({...a.version.payload.contract,key:a.reference.slot_key}));
+  const verify=(activity,result,options={})=>verifyWorkflowActivity({root,runDir:dir,frozen,env,binding,rpc,handlers,preflightRuntime,records,executionMode},activity,result,options);
+  const preflightRuntime=executionMode==='agent'&&centralWorkflow?createPreflightRuntime({root,env,frozen,binding,taskId}):undefined;
+  const handlers=createWorkflowHandlers({runDir:dir,frozen,binding,preflightRuntime,root,env,rpc,sourceCommit:frozen.deployment.source_commit,taskId,outreachScope:frozen.outreach_scope||null});
+  if(executionMode==='agent'&&frozen.execution_transport==='raw-model-v1'&&env.WF_BRAIN_WORKFLOW==='douyin_comment_scoring'&&!validateFrozenControlAcceptance(frozen))await handlers.prepareNativeScoring();
+  if(handlers.prepareNativePhone)await handlers.prepareNativePhone();
+  const observerSafety={};
+  const {execution,executeAgent}=createWorkflowExecution({runDir:dir,frozen,binding,env,handlers,rpc,activities,taskId,beforeRawTurn:input=>observerSafety.ready?.(input)});
+  const recover=executionMode==='agent'?undefined:createActivityRecovery({runDir:dir,frozen,binding,env,handlers,rpc,verify});
+  cliStartupPending=false;
+  const result=await runWorkflowWithCommander({runDir:dir,frozen,rpc,activities,context,handlers:execution,executeAgent,recover,observerSafety,nativePhoneRuntime:handlers.nativePhoneRuntime,quarantine:handlers.quarantineResources,
+    record,verify,terminationUnverified:()=>handlers.state.nativeStopUnproven===true});
   for(const item of result.results){
     const file=join(dir,`activity-${item.activity}.json`);
     writeFileSync(file,JSON.stringify({...item,observed_at:new Date().toISOString(),metrics:item.verification?.metrics||item.result||{},commander:records.filter(r=>r.activity===item.activity)},null,2));
     // 中央证据失败使验收不通过，不能只凭本地日志宣称已完成。
     const sent=await execInput(process.execPath,[join(root,'runtime-receipts.mjs'),'span',item.activity,
-      item.status==='completed'?'completed':['blocked','skipped'].includes(item.status)||item.result?.status==='paused'?'blocked':'failed','1',file]);
+      item.status==='completed'?'completed':['blocked','skipped','needs_review'].includes(item.status)||item.result?.status==='paused'?'blocked':'failed','1',file]);
     if(sent.code!==0)result.status='failed';
   }
   const delivery=await execInput(process.execPath,[join(root,'runtime-receipts.mjs'),'flush']);
   result.evidence_status=delivery.code===0&&/WFR_EVIDENCE_STATUS=sent/.test(delivery.stdout)?'sent':'pending_or_blocked';
   if(result.evidence_status!=='sent')result.status='failed';
+  if(env.WF_BRAIN_WORKFLOW==='douyin_video_discovery')result.model_call_evidence=summarizeCommanderEvidence(records,context);
   writeFileSync(join(dir,'split-result.json'),JSON.stringify({...context,...result},null,2));
   process.stdout.write(JSON.stringify({...context,...result})+'\n');
   if(result.status!=='completed')process.exitCode=1;
 }
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(()=>{
-  process.stderr.write('新流程执行失败，请读取本批固定定义与活动证据\n');process.exitCode=1;
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{
+  let persistence='';
+  if(cliStartupPending)try{recordCliStartupFailure(error,process.env);}catch{persistence=' CLI_STARTUP_FAILURE_RECORD_FAILED';}
+  process.stderr.write('新流程执行失败，请读取本批固定定义与活动证据 ['+workflowStartupFailureCode(error)+']'+persistence+'\n');process.exitCode=1;
 });

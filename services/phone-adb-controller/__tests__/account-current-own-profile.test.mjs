@@ -1,3 +1,5 @@
+import {fixtureAdb} from './adb-existing-route.test.mjs';
+import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
 // douyin-phone-adb account-current 误读他人主页回归测试（0930 新建）。
 //
 // 事故（0930 00:39 后，xian-m4 legacy）：抖音重开时恢复到了**别人的主页**（outreach-tick 刚私信过的
@@ -60,7 +62,18 @@ function setup(fixtures) {
   chmodSync(adb, 0o755);
   fixtures.forEach((xml, i) => writeFileSync(join(dir, `${i + 1}.xml`), xml));
   writeFileSync(join(dir, "last.xml"), fixtures[fixtures.length - 1]);
-  return { dir, reg, adb, count: join(dir, "dump-count") };
+  const adbBin = fixtureAdb(adb);
+  const endpoint = process.env.ADB_SERVER_SOCKET;
+  const adbPolicy = join(dir, "adb-service.json");
+  writeFileSync(adbPolicy, JSON.stringify({
+    schema_version: 1,
+    host_id: "xian-m4",
+    transport: "usb",
+    endpoint,
+    forbidden_ports: [],
+    adb_bin: adbBin,
+  }), { mode: 0o600 });
+  return { dir, reg, adb, adbPolicy, endpoint, count: join(dir, "dump-count") };
 }
 
 function run(ctx, args) {
@@ -68,8 +81,9 @@ function run(ctx, args) {
     const p = spawn("zsh", [SCRIPT, "--profile", PROFILE, ...args], {
       env: {
         ...process.env,
-        DOUYIN_PHONE_REGISTRY: ctx.reg,
-        DOUYIN_ADB_BIN: ctx.adb,
+        ...phoneLockFixtureEnv(ctx.reg, join(ctx.dir, 'phone-tmp')),
+        ZJ_ADB_HOST_CONFIG: ctx.adbPolicy,
+        ADB_SERVER_SOCKET: ctx.endpoint,
         DOUYIN_PYTHON_BIN: spawnSync("sh",["-c","command -v python3"],{encoding:"utf8"}).stdout.trim(),
         DOUYIN_PHONE_TMP_ROOT: join(ctx.dir, "phone-tmp"),
         FIXTURE_DIR: ctx.dir,

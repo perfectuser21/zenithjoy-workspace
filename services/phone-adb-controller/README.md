@@ -2,6 +2,26 @@
 
 纯 ADB 外驱真机 RPA:skill 层判据焊死为确定性命令,融合 Kotlin RPA(NodeAwait/DouyinCollectService)教义——等待用条件、坐标从树取、失败必归因。
 
+[安卓获客执行模式与命名](../../docs/android-rpa-execution-modes.md)
+
+## ADB 宿主管理（任务 c9eff684-0f1a-48df-b694-9459216ee81e）
+
+管理归属：基础设施部／系统看护／设备与手机台账。代码真身在本目录，设备与租约以 Brain 为准。M4 的实体 USB 使用一个受管服务；MMV 云手机保留自己的网络入口，不复制 M4 的策略、密钥或隔离状态。
+
+普通业务使用 `adb-managed-client.py`，由本人私有的 `~/.config/zenithjoy/adb-service.json` 固定宿主与端点。坏配置、额外服务、错误端口、设备不在线均报错；普通调用禁止 `start-server`、`kill-server`、`connect` 等生命周期命令。受管策略尚未安装的宿主保留原入口，不能据源码已发布就声称完成切换。
+
+正式发布先沿原 Source／Pilot／部署关卡交付代码，保持原设备 all-free barrier。之后维护者另持四台设备的中央租约和正式本地维护锁，运行已安装目录的 `adb-host-maintenance.py plan`，核对计划摘要，再运行同一版本的 `apply`。入口会核实际 M4 用户、来源文件字节、任务归属、端点、旧进程身份和 sudo 权限；不操作未知进程。`install-adb-host-service.sh` 只暂存，不激活。
+
+维护完成后独立读回 `adb-host-service.py status --config "$HOME/.config/zenithjoy/adb-service.json"`、launchd 实际子进程与各 serial；再释放本人维护锁。退出码成功或服务只剩一个，不代表四台设备都在线，更不代表获客验收成功。中途失败保留 `~/.config/zenithjoy/adb-maintenance.journal.jsonl` 与业务锁，禁止删除 journal 重放；先核清现场再处理。
+
+MMV 云手机使用已安装候选目录的 `install-adb-host-service.sh --mmv-policy --manifest <该目录/deployment-manifest.json> --source <完整候选SHA>`。该分支只安装官方 `collection-phone-hosts.json` 中的 mmv/cloud-phone-test 策略；核实际 MMV 主机、administrator/HOME、manifest 字节、ADB realpath/hash 和既有 5041 在线设备，按本人 0600 普通文件独占创建 active policy。已有一致配置幂等，冲突拒绝，不启动、停止或重连 ADB，不安装 M4 launchd。独立验收用 `ADB_SERVER_SOCKET=tcp:127.0.0.1:5041 python3 adb-existing-route.py 47.100.213.173:10001 /opt/homebrew/bin/adb` 及 preflight route；`adb-host-service.py status` 仍限定 M4，不用于 MMV 准入。
+
+## 102 公司绑定与失败清场
+
+正式冻结的101/102在首个设备动作前核同一公司、租户、版本、run、设备与账号的PG绑定；102以私有文件将绑定传给原生收件人证据核验。宿主名称不决定租户身份，M4仍保留本机账号登记核验。Honor的e1b/fod/jqh/kj+布局按唯一原生面板配对识别，仍逐项核UID、昵称、评论全文与包名；作者评论过滤后即使已到底也可以合法为0条，不能据此制造客户评论。
+
+`cleanup_phone_scope`只在原进程、同run及完整已归还叶请求下授权原收尾活动。非零业务退出不等于未知执行，但该能力不允许Skill读回、resume或重新collect；序列化、复制、改名均不能取得能力。原生`execution_stopped=false`、原业务失败和错误证据保留，不将手机域归还声称为OS任意后代已停止。既有失败run不从磁盘重建此能力，现场维护须另走独立审查与固定工具。
+
 ## 五件套清单
 
 | 文件 | 用途 |
@@ -180,3 +200,136 @@ harvest-keyword.sh 出口码契约（账本 stage 映射依赖，勿改）：`3`
 - 运行时接线的四条(全 `error`):delivery `videos_readback` / `comments_readback` / `line_key_not_null`,scoring `pool_advanced`。`effective_count` 已删(评分是批级的,`$WORD` 无意义,回写在批次收工后才跑)。
 - 业务线无关:http 探针 url 用 `$BASE/$POOL/$KEYWORD/$LEAD` 占位,`verify-step.mjs` 按 `routeOf(--line-key)` 展开;blocked 占位工件(init 的 scoring/qualification、PUSH=0 的 delivery)不读回、不判。
 - 对账基准取脚本真实统计:`push-videos.js` / `push-raw-comments.js` / `sort-comments.js` 在人读输出后各多打一行 `PUSH_VIDEOS_STATS` / `PUSH_COMMENTS_STATS` / `SORT_STATS {json}`(`stats-line.js`),batch2.sh 解析后写 delivery(`leads_written`/`duplicates_skipped`/`videos_pushed`)与 scoring 工件。
+
+## 搜索页签证据
+
+`search-video-tab EID` 的成功证据固定为 `${EID}-aftertab.xml`，供原步骤checkpoint读取。
+若首次点击后重定位成功，先保首点为 `${EID}-aftertab-first.xml`，保留重试原件，再原子提交最终严格selected树。
+保存或提交失败不会返回 `video_tab=1`；诊断/重试文件不增加成功来源计数。该说明不代表真机验收已完成。
+
+### Runner vs Commander
+
+云手机输入支持规范的 `IPv4:端口` 序列号，身份仍需与冻结的 Task、profile、主机和设备模板精确一致。`cloud-phone-test` 的源码模板绑定 MMV 已有的本机 `5041` ADB 通道及固定解释器摘要，仅用于 101、102。设备语法和模板验收通过后，仍须完成受信执行域、当前原生账号、媒体与真实业务读回验收，才能声明可执行或业务通过。
+
+在原正式启动输入上设置 `LEADGEN_EXECUTION_MODE=agent`，可选择 101、102、103 的 Agent 主执行路径。执行模式、任务身份、输入范围与预算冻结到本 run，不能在续跑时切换为 Code，也不适用于 104。原 Code 路径保持独立。
+
+Agent 在分配工具或派发 Worker 前，还必须通过受信代码的执行域能力检查。103 的原生执行路径限定 MMV、`mmv-scoring`、`serial=none`，要求完整冻结的数据库依赖、主机身份、Task 归属及真实租约；缺少这些条件则返回 `needs_review`、`not_started=true`。101、102 的完整手机执行域仍需另外验收。环境变量、Agent 返回内容或 JSON 标记不能开启此能力。旧执行的停止状态若仍未证明，必须保留 `execution_stopped=false`，不能因为本次没有启动 Worker 就覆盖它。
+
+Agent 主执行时，每个 Activity 加载自己的冻结 Skill，通过当前活动允许的手机、录音、提交和读回原语完成工作；不会调用原业务 handler 或 `resume`。底层控制器、事务、资源管理和规则校验仍由代码提供。`inspect`、`phone`、`business` 只使用本次原请求给出的入口，Agent 不创建绑定或直接调用内部队列。
+
+Agent 路径沿公共 Runner 的实际剩余时间设置一次绝对截止，在原 Activity 与整轮预算内为 Worker、父会话返回、精确停止读证和终检留时间；阶段字段只能缩短截止，预算不足不启动。Worker 截止限制新业务准入及官方子会话超时，不代表原生执行域已停止；此前已发起的操作仍需独立终止证明。普通超时也请求停止同一绑定对象，缺父子双方终态证明仍隔离。旧官方子会话路径中，Parent 只负责官方派发，Child 分页读取同一冻结方法、支持材料和合同，完整原件保留。
+
+以下描述新运输的合同与验收要求；组件测试通过不代表默认入口已部署或真实模型往返已通过。
+
+新中央方法版本显式支持 `raw-model-v1`：正式输入同时冻结运输类型与 `max_turns`（1–64），缺少声明不能借此运行旧方法。模型只提出结构化意图；父 Code 加载冻结方法、调用原 broker 白名单、保存工具回执，独立 Judge 决定状态。模型侧以官方 Gateway 的 `modelRun=true` 禁用工具，使用已配置的执行账号和模型，不伪造官方 Child 或其停止证明。冷候选包含固定摘要的 SDK，不从全局安装或运行时网络补依赖。
+
+部署的冷 Skill 源只由固定 bootstrap 读取系统用户主目录内的 `~/.credentials/zenithjoy-skills-source-read.key`。此镜像按 credentials skill 从 1Password 同步，要求同用户、普通单链接文件及 `0600` 权限；密钥仅进入该短命 bootstrap，后代环境擦除密钥。已有固定 Git 缓存不读取密钥，缺少合法镜像时在创建 release 前拒绝。
+
+新的冻结来源以 `direct-final-plus-run-wait/v1` 声明成功终态协议。Worker 和 Commander 共用通信原语，在同一不重连连接取得真正的模型最终回包，再独立查询同一次运行的终态。代码分别保存请求的来源会话和路由，以及派发前按受审官方规则计算的内部执行会话 ID；实际模型元数据和回执都必须精确匹配内部期望，不能从回包倒推期望。来源路由与原 run ID 仍用于取消寻址。查询可以完全缺少重复身份回执，但已有回执为空、残缺或矛盾时必须拒绝。仅收到 accepted ACK 或会话索引存在都不能通过。
+
+同一运行的错误事件或序列缺口立即撤权，不能借旧成功快照通过。该协议只适用于新来源中的唯一运行和单次派发；取消、超时、丢失最终回包及旧未知运行仍沿原停止合同处理。两次 RPC 分别记录请求及结果摘要，共享连接只记录一套真实关闭证据，之后还需原 owner 关闭证明。失败诊断只保存受限字段和摘要，不保存提示词、模型回复正文或凭据。官方实现的关键文件随来源固定；磁盘源码校验不冒充进程内存证明，组件测试也不替代真实控制或业务验收。
+
+此路径在 Runner 唤醒 Commander 前创建独立 Observer 调用域。Commander 的本机锁助手使用固定解释器和禁止派生进程的沙箱；助手关闭、SDK 请求与连接关闭、模型终态分别留证，任何一个都不能代替其他域的停止证明。超时或进程中断保留未决原件，不覆盖锁，也不将对象重建当作旧调用已停止。
+
+同一 Observer 的请求由 Code 串行处理。Worker 下一回合在原截止内等待已拥有的观察工作及停滞提醒完成，再读取指导；派发前同步校验 Broker 私有快照版本，并保留读取期间到达的指导与中止状态。正常在途请求排空后重新检查各域状态；真实终态未知、超时或中止仍保留隔离，旧运行的未知记录保持原样。
+
+受限控制验收只能由真实 Task 的 `payload.scope.control_scope` 授权，沿正式 MMV `mmv-scoring`、`serial=none` 入口运行；仅允许 `inspect` 和 `finish`，不构造手机、业务数据库或队列写入能力。它用于验证真实模型、Commander 纠偏和收尾往返，业务 Judge 仍应拒绝缺少真实评分证据的结果，不能据此宣称 103 或获客完成。
+
+当前新增的 end-check 后恢复只开放一次只读续棒：保留原 Task、来源、剩余总轮数和绝对截止，Commander 指导进入下一轮，随后由 Code 再检查；第二次仍不通过进入 `needs_review`。这证明纠偏和复查链路，不代表已经具备修复手机或补写业务结果的能力。未知副作用仍只读回；完整 101–103 执行及业务修复必须另有真实验收，生产能力检查不能因控制验收通过而放开。
+
+`inspect.pending_write_readbacks` 是未确认写入的精确读回集合；指导和中止字段缺省分别为 `[]`、`false`。问题、进度、错误通过真实 inspect 事件传递。普通上下文 inspect 不额外等待 Observer；显式事件在剩余预算内有界等待，不可达记录为 unavailable，晚到指导记录为未应用，不能改变已判状态。原生或业务提交未知仍保隔离。
+
+新路径的结果来自服务端持久工具回执和原始证据，由原独立校验确认。Skill 文件、源码测试或 Agent 的完成文字都不构成实机通过；101 视频、102 评论、103 评分及精确来源读回需要分别提供真实运行证据。
+
+获客入口复用 Cecelia 公共 Activity Runner 的固定源副本；同步工具及 `common-runner/source.json` 记录来源与摘要。`leadgen-runner-adapter.mjs` 只连接业务执行、独立读回与手机安全证据，顺序、恢复次数和状态路由统一由公共 Runner 执行。
+
+Commander 在开始时唤醒、结束时休眠，只观察、答疑、纠偏和请求中止 Agent。不可达只记录 `commander_status=unavailable`；它的回复不能判定状态、改变顺序或批准发送。旧 `*_commander_verified` 可用性硬闸已移除，身份、来源、业务读回及发送安全闸保留。检查失败可在原预算内指导一次 Skill 接手，仍由独立检查再次判定；失败进入 `needs_review`。原代码失败与 Skill 救回分别记录，接手不覆盖失败事实。
+
+`checkpoint` 在步骤裁判和工作流读回中统一只记录；`hard` 缺失、未知或失败均不能通过。正常异常与中止仍进入清场；旧执行是否停止未知时禁止重放和清场，持久隔离手机。未知发送效果只读回，不重发。104 的发送实现、账号与审批行为不变。
+
+每个 Caller 关闭后另存 `official-caller-final-*.json`，绑定原请求、来源、原始日志与逐回合证据。它只供独立审计，不能凭 JSON 或文件存在授予停止证明、恢复权限或洗掉旧 unknown；记录失败继续保留 unknown。取消、deadline 或客户端关闭抛错时，仍尝试关闭其它本人资源，并在原收尾预算内记录实际结果。
+
+103 每个 Activity 分别关闭 Worker、Code 授权、数据库和原生辅助进程；结束检查另建只能读回的调用域，执行原评分政策与步骤检查。Task 显式修改运输或回合上限后，下一次授权即拒绝旧请求。SQL 提交或 CRM 请求失去确认时只按原已发行对象读回，保留 unknown，不重复提交、不进入下一活动。
+
+103 原队列发行空范围时，scoring 与 mark 仍按合同 `empty→next` 顺序执行并记账为 `empty`。独立只读检查确认公司与原空范围，前活动完全关闭后 Code 才能交接空范围事实；质量评审和 CRM 配送记录为 `not_applicable`，不评分、不生成线索、不请求配送。任何未知状态仍阻断后续活动，空批不代表新增获客产出。
+
+`phone-lock-root.py bootstrap-clean-production` 是安装时的空锁根初始化入口。它要求旧根没有 owner、未决锁或 claim 文件，持有全部 guard，并用同一 guard inode 保护新旧根；运行中的 Worker 只能验证，不能初始化。任何提交或 fsync 结果未知都保留现场，不能凭标记存在宣称初始化成功。
+
+Code 可用 `readAuthorizedTaskClaim` 取得同次完整授权实际读到的 Task 归属投影，不新增模型或业务操作。该投影不包含租约，也不是权限凭据；正常业务仍需自己的正式来源、租约、原生资源域和独立结果核验。
+
+101 在原生 XML 证实评论为 0 后只将证据写入本 run 的 `zero_comment_candidates`，不调用业务入队；远端 discover 入口独立重算原件并在任何 SQL 前拒绝 confirmed 0。未知评论数保持 unknown，不冒充 0。这条入队守卫由 101 原生 XML→发现执行→队列调用的专项回归验证，与 102 的零评论采集结局分开。
+
+### 原安全事务的历史 guard 兼容
+
+`review-preserve` 保持当前 registry 的业务设备集合不变，允许其 guard 是原迁移快照的子集。旧、新根的全部 guard 都必须互锁，并核对完整 inventory、摘要、owner 原件和每个 guard 的 inode/ctime；registry 外的 owner、忙 guard 或任一漂移仍拒绝。历史 TCP guard 只保留原件，不增加业务设备，也不删除旧 owner。
+
+`maintenance-install-backend.mjs` 的 `review-guard-snapshot-v1` 仅用于固定原 3fe 事务的恢复：变更集合恰为 host、maintenance、input 三文件，host 新摘要及后两文件新旧摘要均固定，其他工具字节不得变化。原 host-only 条件保留；不得把新增文件泛化加入恢复白名单。测试的 `review-guard-3fe-source.json.gz` 是该原提交两份公开源码的压缩原文，供浅克隆 CI 核对摘要。
+
+候选重开入口为 SSH 远端 shell 显式保留空 release 参数；输入断言显式失败退出，不依赖 Bash 版本的隐式 `errexit` 行为。安全事务完成不代表候选业务验收通过，现有生产业务准入不变。
+
+
+### 本次失败102的独立维护
+
+`collection-review-maintenance-host.py plan <新候选SHA> <release-id> --gap-evidence <绝对授权JSON>` 只读核对本次
+`ys20261103235714_102` 的原件、当前维护claim、现行中央归属、十个guard和候选实际字节。
+合同来自已保存原件SHA，包含旧101归档及其他owner历史盘点；调用者不能替换owner或预期hash。
+仅legacy的`ANGYVB4227006983.lock`与`standalone-claims/ANGYVB4227006983`精确子树
+允许与历史盘点不同；这些外部业务状态只被保留，不据此认定其合法或已停止。
+其他legacy条目（包括431历史claims）、durable、迁移标记、alias与十个guard继续固定原合同。
+全guard下双次稳定盘点后，`apply`先独占持久化`inventory-snapshot.json`，绑定完整当前中央租约、
+维护claim、候选业务版本、维护工具40位版本目录及15文件实际哈希、原合同SHA和目标inode。
+所有后续阶段要求当前legacy完整等于此快照；pre-retirement及completion绑定其原始字节SHA。
+已有任何意图或结果但缺快照、快照不完整或其后状态变化均拒绝，崩溃重入不会重新采纳新盘点。
+原migration摘要只作历史锚，不冒充当前legacy全盘一致；新快照不修改原合同或旧run。
+
+`apply` 在同一组guard下复核。仅当原生双焦点明确为该抖音应用、电话空闲、录制器静默时，
+新授权允许两个独立受限nofork请求：关闭固定抖音包、返回HOME；随后读取物理屏幕尺寸、
+PNG、XML和HOME双焦点。写动作先持久化独占意图，超时、信号或未知结果保持原owner，
+再次调用只读回，不重发。全部核实后只归档本次102的目录，其他owner、旧101归档和迁移标记不变。
+中央锁由协调者另行精确CAS释放；本工具没有中央写接口。
+
+维护记录在独立私有目录，原102的failed与`execution_stopped=false`保持原样。
+这只证明本次同步手机请求域已关闭，不证明任意OS后代全停，不恢复原WeakMap、Skill或采集权限。
+维护测试使用隔离C客户端和本地文件夹具，不操作真实手机或业务库；真实Darwin内核nofork测试进入L3，真实原件集成由受控本地副本提供。
+
+断档授权v1只接受原始精确认领；原维护任务被降级blocked并清claim后不可使用。v2把原
+`maintenance`历史常量与`current_maintenance_claim`分开：绑定完整blocked原件、正式
+4小时新claim、恢复PATCH短回执、成功heartbeat和两次Task读回；每次准入再GET同一新claim
+和全部冻结payload。新claim不改写旧timestamp，不恢复旧业务。具体17文件格式、真实API
+回执及保守租约边界见 `docs/runner/collection-review-gap-evidence.md`。已有journal不能迁移。
+
+### 预检的私有 pg 依赖
+
+`preflight-pg-lock.json` 固定根 `package-lock.json` 的精确 pg 8.18.0 运行闭包（14 包，包含原有 pg-cloudflare；不扩装 pg-native）。原 Git 锁的 13 个传递包没有 tarball integrity，新描述符补齐各自精确版本的官方 registry URL/SSRI，不重新解版本范围。
+
+候选构建在 `runtime/_dependencies/preflight-pg` 私有目录解包，不调用 npm 或安装脚本。每个 tarball 先验 SSRI，再拒绝路径穿越、重复项、软硬链接和扩展路径记录。全部文件和目录落盘后，排他原子提交完成清单；半成品不自动复用或覆盖，失败不进入部署观测。
+
+描述符须先在正式 Activity implementation_bindings 冻结，缺绑定在中央请求及候选运输前拒绝，不临时添加未绑定组件。中央 release 固定真实 Git 描述符的 code 组件；第三方文件保留独立的 `dependencies.preflight_pg` 观测。候选运输先核实际文件和权限，原 collector 再验归档、完整文件集合及字节；完整观测摘要进入原中央 observation。中央 code/skill gate 和第三方依赖证明分别保留。
+
+运行时 `loadPreflightPg({runtimeRoot,frozen})` 只接受服务端目录、`frozen.deployment.source_commit` 与冻结的两份锁摘要。它重新核所有归档、文件及 Unix owner/mode，禁止 NODE_PATH/native 偏移，只返回官方 Pool；缺包不能借 HOME/global 包兜底。此路径不下载、不写文件、不启动进程。当前交付仅接候选安装；传统晋级不自动安装依赖，缺依赖必须拒绝新预检入口。
+
+### Agent 预检的受控执行域（42e）
+
+101 的正常 `raw-model-v1` 入口接入同一公共 Runner 和生产 Judge，按 preflight → collect_videos → cleanup 原槽序运行。Code 创建手机与数据库执行域，沿原搜索筛选、nonce 取链、同视频指标和队列持久化方法执行；结束检查另建只读调用域，复核原筛选证据、三个硬 SQL probe 与原步骤检查。`checkpoint` 仍只记录，未知执行或硬检查失败仍阻断。102 尚未完成完整录制、资格与评论执行域，继续在派发前拒绝；源码支持和隔离测试不等于真实 101→102→103 已跑通。
+
+101/102 Agent 预检使用父进程内的原关键词、公司冻结函数及独立 Judge、记录函数。物理操作只有固定、来源绑定的 nofork ADB/Python 叶，不再启动旧 controller shell。PG 控制面、本机物理叶和官方 Commander/Worker 双停分别留证：本机叶关闭不证明远端 PG 服务或 Android 应用进程全集停止；PG 提交未知仍保留未知，官方停证也不能由本机证明代替。
+
+正常失败可凭同源码、Task、binding、owner、epoch 的私有能力进入一次独立清理域。桌面解析在该域 seal 前执行原完整解析器，随后只读核验原件摘要和最后物理序号；资源释放后 Judge 仍可核验这份不可变事实，不再启动解析子进程。未派发 Worker 且未进行界面操作的失败只归还本人已知资源，跳过关闭应用、Home 和清理 Worker；缺桌面条件仍由原 Judge 判失败，不伪造成功指标。
+
+Worker 截止后不再准入新业务或手机动作，原 receipt 窗口只用于收口、纯读验收和停证。超时或未知之后，原有独立 20 秒隔离保护窗仅允许固定 nofork 叶核对本人 owner+epoch 并写持久隔离标记；不续租、不释放、不恢复业务，也不把标记当停止证明。整轮后的 span/flush 属于独立交付域，这份预检能力不声称覆盖它们。
+
+若候选 manifest 明确声明 `dependencies.preflight_pg`，冻结事务先完整核验候选实际依赖摘要，再用其 14 个已验证 tarball 离线重建 run 私有依赖并独立读回，零下载、零安装脚本、不建立软链或全局 fallback。Code/104 只获得声明中不可变 artifact 的副本，不新增 Agent 字段或业务能力；原无依赖输入保持原快照格式。
+
+预检在第一次 ADB 请求（包括只读请求）前原子发布带 epoch 与强制审查标记的本人本地锁。普通命令失败与 host 叶子停止证明分开记录；缺停止证明时标记保留，旧 TTL 回收入口不得重领。Worker 从未派发且未做 UI 操作时，仅 Code 私有 NoLaunch 能力可授权释放同 owner/epoch 的资源，原桌面指标保持 0，原 Judge 仍可判 needs_review。
+
+控制面拒绝带 query/hash 或歧义 authority 的数据库 URI，并拒绝非空 PG* 环境覆盖；不改进程全局环境。SSH 只使用由已冻结 known_hosts 提取的唯一期望 key 的 run 私有副本与精确 HostKeyAlgorithms，原全局文件不变。上述证明覆盖本机受控叶子与连接返还，不代表远端 PG 提交结果、Android App 全集或尚未闭合的正式 Caller。
+
+Agent 101/102 的 `preflight_profile` 在正式 prepare 阶段冻结规范 registry 路径、全文件摘要及唯一所选 profile/serial/model/尺寸/enabled。运行和续跑逐项复核，缺字段的旧 Agent 快照不能绑定当前表补齐。MMV 云入口必须显式传入既有 `DOUYIN_PHONE_REGISTRY=$HOME/.config/openclaw/cloud-phone-test-profiles.tsv`；不新建或修改全局表，这份静态元数据也不代表本轮账号或媒体验证已通过。
+
+采证的同一公开 ID+扩展名仅允许提交一次，重复文件、目录或悬空链接均在新手机操作前拒绝；XML/PNG 可以同 ID 各一次配对。提交采用排他/no-follow写入并 fsync，随机采证原件同时保留，竞争失败不删除赢家、不重发手机动作。
+
+101 的云手机命令来源固定在 `config/native-phone-command-sources.json`：当前仅声明 MMV 的 cloud-phone-test / Android 12 SDK31。有限编译命令绑定真实系统入口和直接 Java 依赖原件，Pillow 配置固定与该机 Python 3.14 匹配的完整既有文件清单；Worker 不能指定程序、路径或来源凭据。来源吻合不是停止证明，shell-v2 EXIT、真实 EOF、所有原生域和 Caller 关闭须分别验证；断线、未知提交或未决输入恢复不得重放或释放手机。
+
+101 的独立协议验收使用合成设备页面与私有 PostgreSQL，沿同一生产裁判覆盖完整三槽及未启动模型的 always_run 清理。真实视频、评论、评分的业务验收仍须以同一候选、真实账号与独立读回结果为准；这些隔离测试不生成或授权104触达。
+
+外部入口的中央 ACK 按协议没有 Task 外键；原生执行器用固定运行 ACK 和代码签发的 Task 租约验证关联，不修改 ACK，每次执行前仍由 Caller 重新核验真实任务。启动阶段失败会保留受控错误码和运行身份，不能据此宣称活动完成或资源已归还。
