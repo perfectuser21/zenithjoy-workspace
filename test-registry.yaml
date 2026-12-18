@@ -13263,3 +13263,43 @@ tests:
     status: active
     product: line02
     execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"
+
+  - id: ding-workbench-personal-task
+    path: apps/ding-workbench/server.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / ding-workbench-smoke.sh"
+
+  - id: ding-workbench-fde-pilot
+    path: apps/ding-workbench/fde.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-workflow
+    path: apps/ding-workbench/workflow.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-policy
+    path: apps/ding-workbench/policy.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-desk
+    path: apps/ding-workbench/desk.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
