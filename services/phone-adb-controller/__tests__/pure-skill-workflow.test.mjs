@@ -136,3 +136,12 @@ test('102 认领续期只绑定支持同单续期的判重方法，采集不更�
   assert.deepEqual(policyFor(key).dedup.operations, ['read', 'update']);
   assert.deepEqual(policyFor(key).collection.operations, ['read', 'insert']);
 });
+
+test('101 补池须显式启用，旧单仍限首屏且零评论不打开', () => {
+  const slot = contractFor('douyin_video_discovery').activities.find(item => item.key === 'collect_videos');
+  const scope = slot.preconditions.join(' ');
+  for (const token of ['search_filters.pool', 'max_screens', 'target_new', '不翻屏', '零评论不打开']) {
+    assert.ok(scope.includes(token), token);
+  }
+  assert.ok(slot.postconditions.some(item => item.asserts.includes('综合单列')));
+});
