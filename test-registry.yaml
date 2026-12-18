@@ -7600,6 +7600,14 @@ tests:
     product: AI员工
     note: "正式退役计划拒绝启动，设备与外部动作零调用"
 
+  - id: leadgen-retired-launcher
+    path: services/phone-adb-controller/__tests__/commander-retired-launch.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: AI员工
+    note: "退役旧入口禁止登记陪跑，隔离验证原生 Codex 入口保持可用"
+
   - id: keyword-return-route-smoke
     path: .github/workflows/scripts/smoke/keyword-return-route-smoke.sh
     type: smoke
