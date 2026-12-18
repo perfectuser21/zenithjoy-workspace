@@ -41,8 +41,8 @@ test('103 explicitly accepts validated partial IDs without requiring the entire 
   assert.doesNotMatch(text(a.preconditions),/金诺102[gd]|失败102不得推进|104云profile仍未获授权/);
  }
 });
-test('104 write-back retains both real PG and Feishu obligations, never reuses send-admission conditions',()=>{
- const a=activity('douyin_lead_outreach','write_back');assert.match(text(a.postconditions),/PG/);assert.match(text(a.postconditions),/Feishu/);
+test('104 write-back retains PG facts and company-specific Notion or Feishu verification, never reuses send-admission conditions',()=>{
+ const a=activity('douyin_lead_outreach','write_back');assert.match(text(a.postconditions),/PG/);assert.match(text(a.postconditions),/feishu 另按 feishu_record_id/);assert.match(text(a.postconditions),/notion .*lead_id.*outbox\.id/);assert.match(text(a.postconditions),/投影失败单列，保留 PG 发送事实，不重发/);
  assert.doesNotMatch(text(a.preconditions),/发送账号可用|话术库有可用话术/);
 });
 test('cleanup permits legitimate empty work and protects unresolved prepared side effects',()=>{

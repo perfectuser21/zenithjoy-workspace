@@ -4,13 +4,12 @@
 //                     预写「触达中」防重入,输出 JSON 单
 //   done <rid> sent|failed <备注b64> → 按结果回写(已触达/发送状态/触达时间/分发号/话术四件)
 // 话术分配(话术库表规则近似): 每10单 B=5 / A1=3 / A2=2;账号轮流: 主号/小诺各半。
-const fs = require("fs");
 const lib = require("./next-outreach-lib.js");
 const { routeOf } = require("./line-routes.js");
 // base/表 id 一律取自路由表（line-routes.js 死规矩：禁止各脚本写死）。触达目前只跑金诺线。
 const ROUTE = routeOf("jinuo");
-const cfg = JSON.parse(fs.readFileSync("/Users/administrator/.openclaw/clawdbot.json"));
-const acc = cfg.channels.feishu.accounts[ROUTE.account];
+const { loadFeishuAccount } = require("./leadgen-feishu-account.js");
+const acc = loadFeishuAccount(ROUTE.account);
 const B = ROUTE.base, LEADS = ROUTE.lead, SCRIPTS = ROUTE.script;
 const MODE = process.argv[2] || "next";
 const txt = lib.txt;

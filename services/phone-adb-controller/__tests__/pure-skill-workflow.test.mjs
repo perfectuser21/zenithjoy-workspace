@@ -75,7 +75,7 @@ test('104 directs the child Agent to operate the phone after a generic reservati
   const send = workflow.activities.find(activity => activity.key === 'send_dm');
   assert.match(send.execution.via, /通用原子登记/);
   assert.match(send.execution.via, /子 Agent.*直接操作/);
-  assert.ok(send.postconditions.some(condition => ["本轮保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
+  assert.ok(send.postconditions.some(condition => ["仅实际发送路径保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
 });
 
 test('四条原生 Agent Workflow 的 Activity 不指定工具白名单', () => {
@@ -124,4 +124,24 @@ test('新数据策略保留旧合同全部授权、原子条件、审计字段�
     }
     assert.deepEqual(policyFor(key),expected,key);
   }
+});
+
+test('102 认领续期只绑定支持同单续期的判重方法，采集不更新视频', () => {
+  const key = 'douyin_video_processing';
+  const slot = contractFor(key).activities.find(item => item.key === 'dedup');
+  const method = slot.implementation_bindings.find(item => item.name === 'douyin-leadgen-activity-102-dedup');
+  const [major, minor, patch] = method.version.split('.').map(Number);
+  assert.ok(major > 0 || minor > 10 || (minor === 10 && patch >= 1), '判重方法至少需要 0.10.1');
+  assert.ok(slot.side_effects.some(item => item.description?.includes('本run续期仅刷新本owner记录的更新时间')));
+  assert.deepEqual(policyFor(key).dedup.operations, ['read', 'update']);
+  assert.deepEqual(policyFor(key).collection.operations, ['read', 'insert']);
+});
+
+test('101 补池须显式启用，旧单仍限首屏且零评论不打开', () => {
+  const slot = contractFor('douyin_video_discovery').activities.find(item => item.key === 'collect_videos');
+  const scope = slot.preconditions.join(' ');
+  for (const token of ['search_filters.pool', 'max_screens', 'target_new', '不翻屏', '零评论不打开']) {
+    assert.ok(scope.includes(token), token);
+  }
+  assert.ok(slot.postconditions.some(item => item.asserts.includes('综合单列')));
 });
