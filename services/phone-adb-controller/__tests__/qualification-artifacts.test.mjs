@@ -129,3 +129,47 @@ test('轻盈资格准备复用冻结 Python 校验和五帧校验，绑定实际
   writeFileSync(join(directory,'receipts/C.png'),'篡改');
   await assert.rejects(reader(proof,input),{code:'STANDALONE_COLLECTION_PREPARE_ARTIFACT'});
 });
+
+test('登记物理串号时，以冻结 TCP 地址实读物理设备，错任一方拒绝',async()=>{
+ const {verifyQualificationDeviceBinding}=await import('../qualification-artifacts.mjs');
+ const f=fixture();
+ try{
+  const c=f.input.context;
+  writeFileSync(c.phone_registry,'profile\tserial\tenabled\ncloud\tPHYSICAL1\ttrue\n');
+  c.phone_registry_sha256=sha(readFileSync(c.phone_registry));
+  const probes=[];
+  const read=(_c,locator)=>{probes.push(locator);return 'PHYSICAL1';};
+  const live=verifyQualificationDeviceBinding(f.input,f.env,read);
+  assert.equal(live.physical_serial,'PHYSICAL1');
+  assert.equal(live.adb_serial,c.adb_serial);
+  assert.deepEqual(probes,[c.adb_serial]);
+  assert.throws(()=>verifyQualificationDeviceBinding(f.input,f.env,()=> 'WRONG'));
+  assert.throws(()=>verifyQualificationDeviceBinding({...f.input,spec:{...f.spec,serial:'127.0.0.1:35555'}},f.env,read));
+  assert.throws(()=>verifyQualificationDeviceBinding({...f.input,context:{...c,serial:'FOREIGN'}},f.env,read));
+  c.adb_serial='PHYSICAL1';
+  const usb=verifyQualificationDeviceBinding({...f.input,spec:{...f.spec,serial:c.adb_serial}},f.env,()=>{throw Error('USB rerouted');});
+  assert.equal(usb.adb_serial,'PHYSICAL1');
+ }finally{f.cleanup();}
+});
+
+test('按 PNG 实际位深核对同源帧并拒绝错 PTS',async()=>{
+ const {verifyRecordingFrames}=await import('../native-playback-rail.mjs');
+ const root=mkdtempSync(join(tmpdir(),'frame-precision-'));
+ try {
+  mkdirSync(join(root,'receipts'));
+  const recording=join(root,'sample.mkv');
+  const ff=(...args)=>{
+   const result=spawnSync(process.env.DOUYIN_FFMPEG_BIN||'ffmpeg',['-v','error',...args],{encoding:'utf8'});
+   assert.equal(result.status,0,result.stderr);
+  };
+  ff('-f','lavfi','-i','color=c=gray:s=192x144:r=4:d=1','-f','lavfi','-i','color=c=white:s=192x144:r=4:d=1',
+   '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0','-c:v','ffv1',recording);
+  for(const format of ['rgb24','rgb48be']){
+   const frame='receipts/'+format+'.png';
+   ff('-i',recording,'-frames:v','1','-pix_fmt',format,'-threads','1',join(root,frame));
+   const check=pts=>verifyRecordingFrames({spec:{recording:{path:recording}},panels:[{frame,pts_seconds:pts}],root});
+   await check(0);
+   await assert.rejects(check(1.25),/COVERAGE_FRAME_MEDIA_MISMATCH/);
+  }
+ }finally{rmSync(root,{recursive:true,force:true});}
+});

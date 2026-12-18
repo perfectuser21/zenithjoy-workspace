@@ -107,6 +107,13 @@ PY
   exit 0
 fi
 
+# 这两条旧获客计划已正式退役；必须在远端探测、来源写入和登记 escort 前拒绝。
+# 同名 codex_agent 合同已在上方走原生分支，不受旧入口门禁影响。
+case "$CAP" in
+  keyword_acquisition|benchmark_link_acquisition)
+    die 4 '旧获客入口已退役；请使用 leadgen-run.sh 的独立流程' ;;
+esac
+
 # ① 能力已部署到执行机（plans/<cap>.plan 由 wf-plan 生成、deploy 同步）
 rsh "test -r ~/bin-harvest/plans/$CAP.plan && test -x ~/bin-harvest/wf-run.sh" \
   || die 4 "$HOST 上没有 plans/$CAP.plan 或 wf-run.sh（能力未部署/未组装通过）"

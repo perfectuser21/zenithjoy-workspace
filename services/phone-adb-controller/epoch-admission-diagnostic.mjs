@@ -1,5 +1,5 @@
 const stages=new Set(['scope','frozen','record','policy','initial_business','source','initial_old_daemon','initial_new_daemon','initial_daemon_pair','evidence_root','new_inventory','old_inventory','route_inventory_pair','hardware_serial','fresh_business','business_drift','final_old_daemon','final_new_daemon','final_daemon_pair','final_record_policy','final_facts','unknown']);
-const endpoints=new Set(['task','definition','reconciliation','device_locks','pending_action','release','cloud_101_admission','none']);
+const endpoints=new Set(['task','definition','reconciliation','device_locks','pending_action','release','cloud_101_admission','daemon_binding','none']);
 const phases=new Set(['request','response','body','json','none']);
 const failures=new Set(['timeout','socket','http_status','content_type','body_limit','invalid_json','native_or_fs','coded_guard','unknown']);
 const transportCodes=new Set(['UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT','ECONNRESET','ECONNREFUSED','EHOSTUNREACH','ENETUNREACH','ETIMEDOUT','ENOTFOUND','ENOENT','EACCES','EIO']);
@@ -21,6 +21,10 @@ function failureError(error,diagnostic){const code=epochErrorCode(error);return 
 export function brainReadFailure(error,{endpoint,read_phase,http_status,signal,failure}){
  const code=transportCode(error),reason=failure??(signal.aborted?'timeout':code?'socket':'unknown');
  return failureError(error,{protocol:'epoch-admission-diagnostic/v1',stage:'unknown',endpoint,read_phase,failure:reason,http_status,transport_code:code});
+}
+export function daemonBindingFailure(failure,read_phase='response'){
+ return failureError({code:'YUESHENG_MIGRATION_DAEMON_IDENTITY'},{protocol:'epoch-admission-diagnostic/v1',
+  stage:'unknown',endpoint:'daemon_binding',read_phase,failure,http_status:null,transport_code:null});
 }
 export function admissionFailure(error,stage){
  const previous=projectEpochDiagnostic(error),code=transportCode(error);

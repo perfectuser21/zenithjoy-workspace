@@ -2,7 +2,7 @@
   "version": 1,
   "capability": "douyin_comment_scoring",
   "brain_workflow_key": "douyin_comment_scoring",
-  "contract_sha256": "2d2294277e9f438b0ff2d3558423df9cd5282224e8d87ff9a4c5aa01a39b7718",
+  "contract_sha256": "4c8bbf88e1b919e101a0b5307428179c08d99354c3eb24fabf6afb90637086b9",
   "promotion": {
     "min_consecutive_pass": 20
   },
@@ -20,7 +20,7 @@
         "slot_key": "scoring",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_comment_scoring.scoring.judge_grade",
@@ -35,7 +35,7 @@
         "slot_key": "scoring",
         "sequence_no": 1
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_comment_scoring.mark_leads.upsert_lead",
@@ -50,7 +50,7 @@
         "slot_key": "mark_leads",
         "sequence_no": 2
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/0及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。"
     },
     {
       "key": "douyin_comment_scoring.mark_leads.advance_pool",
@@ -65,7 +65,7 @@
         "slot_key": "mark_leads",
         "sequence_no": 2
       },
-      "reason": "旧脚本指标不作为独立业务裁判；本步骤真实交付由本Activity权威后置条款/postconditions/1及原始证据验收。"
+      "reason": "本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。"
     }
   ]
 }

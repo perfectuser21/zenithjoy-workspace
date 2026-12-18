@@ -44,11 +44,17 @@ ZenithJoy 是一个综合性的业务管理和自动化平台。技术栈详见�
 
 ---
 
-最后更新: 2026-07-28
+最后更新: 2026-12-16
 
 ## 技能维护源
 
-技能正文与参考资料只在 `perfectuser21/zenithjoy-skills` 维护。本仓 `.skills-source.json` 固定版本；首次使用运行 `bash scripts/ensure-skills-source.sh`（还原并验证），原路径为生成文件。修改技能应改中心仓后更新本仓版本引用，禁止把正文重新提交到本仓。运行实现仍在本仓。 开发任务启动时先运行 `bash scripts/ensure-coding-skills-source.sh`，用固定的中央快照加载开发、候选交付和 PR 跟进入口。
+技能正文与参考资料只在 `perfectuser21/zenithjoy-skills` 维护。本仓 `.skills-source.json` 固定版本；首次使用运行 `bash scripts/ensure-skills-source.sh`（还原并验证），原路径为生成文件。修改技能应改中心仓后更新本仓版本引用，禁止把正文重新提交到本仓。运行实现仍在本仓。
+
+## P-Stack 编程入口
+
+收到自然语言编程请求时，先运行 `bash scripts/ensure-coding-skills-source.sh`，从 `.claude/skills/.skills-source.json` 固定的发行加载团队 `/dev`（`.claude/skills/dev/SKILL.md`）。按入口读取 Poteto Mode 和适用的 PLAY。先核实用户意图、现状和验收条件，再按原稿执行。范围与授权已明确时，写完 PrepPRD 直接继续。
+
+使用绑定原任务的隔离工作树和 `cp-MMDDHHNN-任务名` 分支，任务名用小写英文、数字和连字符。原负责人按 Babysit 跟进 PR，按 Shipping 核对下方验收与基线，合并到 `main` 后读回交付结果、结单并清理本任务分支。
 
 ## P-Stack 候选交付
 

@@ -28,6 +28,26 @@ function pinnedCache(root,revision){
  try{git(cache,'cat-file','-e',lock.revision+'^{commit}');}catch{throw Error('Skill Git缓存缺少固定版本；请先安装');}
  return {lock,cache};
 }
+// Compare the frozen binding with the distribution catalog selected by its own workspace revision.
+export function pinnedSkillSupportVerifier(root){
+ const locks=new Map(),profiles=new Map();
+ return binding=>{
+  if(!locks.has(binding.revision))locks.set(binding.revision,pinnedCache(root,binding.revision));
+  const {lock,cache}=locks.get(binding.revision),source=binding.resolved_source;
+  if(source.repo!==lock.repository||source.revision!==lock.revision)throw Error('中央Skill支持文件与固定锁不符');
+  const key=lock.revision+':'+lock.profile;
+  if(!profiles.has(key)){
+   const catalog=JSON.parse(git(cache,'show',lock.revision+':distribution/catalog.json'));
+   const profile=catalog.profiles?.[lock.profile];
+   if(catalog.version!==1||profile?.origin!==binding.repo||!Array.isArray(profile.files))throw Error('中央Skill发行清单无效');
+   const files=new Map(profile.files.map(file=>[file.path,file]));
+   if(files.size!==profile.files.length)throw Error('中央Skill发行清单路径重复');
+   profiles.set(key,files);
+  }
+  const file=profiles.get(key).get(binding.path);
+  if(!file||file.source!==source.path||file.sha256!==binding.content_sha256)throw Error('中央Skill支持文件未按清单登记');
+ };
+}
 // Only the fixed cold bootstrap owns this credential. No environment/path fallback.
 function bootstrapKey(){
  let fd;

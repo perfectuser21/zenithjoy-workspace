@@ -1,3 +1,4 @@
+import {stageLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -145,6 +146,7 @@ for(const variant of ['raw','close-failure','real-tools'])test(variant==='real-t
  const f=fixture(t),source=join(f.root,'source'),run=join(f.root,'run');
  const controller=fileURLToPath(new URL('../',import.meta.url));
  cpSync(controller,source,{recursive:true,filter:p=>!p.includes('/__tests__')&&!p.includes('/node_modules')});
+  stageLegacyHostFixture(source);
  writeFileSync(join(source,'native-scoring-workflow.mjs'),`export const isNativeScoringWorkflow=v=>v?.brand===true;
  export const createNativeScoringWorkflow=()=>({brand:true,prepare:async()=>{},supports:()=>false,nativeState:()=>({execution_unknown:false}),snapshot:()=>({prepared:true})});`);
  writeFileSync(join(source,'native-scoring-control.mjs'),`export const freezeScoringControlScope=()=>({fixture:true});`);

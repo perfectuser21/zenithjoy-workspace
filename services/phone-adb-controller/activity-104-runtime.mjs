@@ -4,8 +4,11 @@ import {asset,need,canonical,verify104Context} from './activity-104-context.mjs'
 const day=n=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date(n));
 function directory(p){try{const s=fs.lstatSync(p);return s.isDirectory()&&!s.isSymbolicLink()&&fs.realpathSync(p)===path.resolve(p);}catch{return false;}}
 function text(p){const s=fs.lstatSync(p);need(s.isFile()&&!s.isSymbolicLink(),'SOURCE_PATH');return fs.readFileSync(p,'utf8');}
-export function observe104Runtime(c,{now=Date.now(),orders=[]}={}){
- verify104Context(c);const cfg=c.outreach_runtime,date=day(now),tag=date.replaceAll('-','');
+export function observe104Runtime(c,options){
+ verify104Context(c);return readOutreachRuntimeSources(c,options);
+}
+export function readOutreachRuntimeSources(c,{now=Date.now(),orders=[]}={}){
+ const cfg=c.outreach_runtime,date=day(now),tag=date.replaceAll('-','');
  const r={observed_at:new Date(now).toISOString(),host:c.host,profile:c.profile,serial:c.serial,adb_serial:c.adb_serial,date,pause:false,halt:false,today_dm_attempts:0,current_run_dm_attempts:0,unparsed_ledger_rows:0,legacy_daily_count_file_exists:false,legacy_daily_count:null,state_directory_exists:directory(cfg.state_directory),ledger_base_exists:directory(cfg.evidence_base),profile_ledger_directory_exists:directory(path.join(cfg.evidence_base,c.profile)),account_day_coverage_complete:true,missing_sources:[]};
  if(!r.state_directory_exists)r.missing_sources.push('state_directory');if(!r.ledger_base_exists||!r.profile_ledger_directory_exists)r.missing_sources.push('ledger_directory');
  const history=cfg.history_assets.map(a=>JSON.parse(asset(a))),seen=new Set();

@@ -10,10 +10,11 @@ import {assembleProjectVideo,splitProjectVideo,validateVideoBoundaries} from '..
 import {parseRemake,type RemakeConfig} from '../services/wan-remake-workflow';
 interface OwnerRequest extends Request {videoStaffId?:string}
 export interface ProjectAsset {id:string;url:string;kind:'video'|'image';name:string;width:number;height:number;duration:number;size:number;fps:number;createdAt?:string}
+type ProjectSource = { kind: 'asset'; url: string } | { kind: 'result'; jobId: string };
 interface ProjectJob {id:string;clientRequestId?:string;status:string;videoUrl?:string;error?:string;remake?:RemakeConfig}
 interface Segment {id:string;revision?:number;start:number;end:number;assetId:string;videoUrl?:string;remake?:RemakeConfig;jobId?:string;job?:ProjectJob;approved:boolean;useOriginal:boolean;clientRequestId?:string;jobHistory?:string[]}
 interface Project {id:string;name:string;sourceAssetId:string;source:ProjectAsset;status:'splitting'|'review'|'editing'|'assembling'|'completed'|'failed';confirmed:boolean;segments:Segment[];createdAt:string;updatedAt:string;error?:string;outputAssetId?:string;outputUrl?:string;clientRequestId?:string;runId?:string}
-interface Dependencies {directory:string;asset:(req:OwnerRequest,id:string)=>Promise<ProjectAsset>;store:(req:OwnerRequest,file:string,name:string,meta:{width:number;height:number;duration:number;size:number;fps:number})=>Promise<ProjectAsset>;job:(req:OwnerRequest,id:string)=>Promise<ProjectJob>;findJob?:(req:OwnerRequest,clientRequestId:string)=>Promise<ProjectJob|undefined>;download:(url:string,result:boolean)=>Promise<globalThis.Response>}
+interface Dependencies {directory:string;asset:(req:OwnerRequest,id:string)=>Promise<ProjectAsset>;store:(req:OwnerRequest,file:string,name:string,meta:{width:number;height:number;duration:number;size:number;fps:number})=>Promise<ProjectAsset>;job:(req:OwnerRequest,id:string)=>Promise<ProjectJob>;findJob?:(req:OwnerRequest,clientRequestId:string)=>Promise<ProjectJob|undefined>;download:(url:string)=>Promise<globalThis.Response>;downloadResult:(req:OwnerRequest,jobId:string)=>Promise<globalThis.Response>}
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const PROCESS_ID=randomUUID();
 const activeOwners=new Map<string,{projectId:string;token:string}>();
@@ -62,10 +63,10 @@ export function createVideoProjectsRouter(deps:Dependencies) {
   const current=new Promise<void>(done=>{release=done;});locks.set(key,current);await previous;
   try{return await fn();}finally{release();if(locks.get(key)===current)locks.delete(key);}
  }
- async function download(url:string,path:string,result=false,budget={bytes:0}){
-  const response=await deps.download(url,result);
+ async function download(req:OwnerRequest, source:ProjectSource, path:string, budget={bytes:0}){
+  const response=source.kind==='result' ? await deps.downloadResult(req,source.jobId) : await deps.download(source.url);
   if(!response.ok||!response.body) return fail(410,'素材读取失败，请重新连接或上传');
-  let bytes=0;const maximum=(result?200:100)*1024*1024;
+  let bytes=0;const maximum=(source.kind==='result'?200:100)*1024*1024;
   const limiter=new Transform({transform(chunk:Buffer,_enc,next){bytes+=chunk.length;budget.bytes+=chunk.length;next(bytes>maximum||budget.bytes>512*1024*1024?new Error('素材文件过大，无法处理'):null,chunk);}});
   await pipeline(Readable.fromWeb(response.body as never),limiter,createWriteStream(path,{mode:0o600,flags:'wx'}),{signal:AbortSignal.timeout(120000)});
   if(!bytes) fail(422,'素材文件为空');
@@ -91,7 +92,7 @@ export function createVideoProjectsRouter(deps:Dependencies) {
   project.status='splitting';project.runId=PROCESS_ID;project.confirmed=false;delete project.error;delete project.outputAssetId;
   await save(req,project);
   start(req,project,async dir=>{
-   const path=join(dir,'source');await download(source.url,path);
+   const path=join(dir,'source');await download(req,{kind:'asset',url:source.url},path);
    const clips=await splitProjectVideo(path,dir,source.duration,cuts);
    const segments:Segment[]=[];
    for(const clip of clips){const asset=await deps.store(req,clip.file,`分镜-${segments.length+1}.mp4`,clip.metadata);segments.push({id:randomUUID(),revision:0,start:clip.start,end:clip.end,assetId:asset.id,approved:false,useOriginal:true});}
@@ -166,20 +167,20 @@ export function createVideoProjectsRouter(deps:Dependencies) {
  router.post('/:id/assemble',wrap(async(req,res)=>serialized(req,async()=>{
   const project=await load(req,req.params.id);checkIdle(req,project);
   if(!project.confirmed||!project.segments.length||project.segments.some(s=>!s.approved))fail(409,'请先逐段审核通过，再合成成片');
-  const inputs:Array<{url:string;result:boolean;duration:number}>=[];
-  for(const segment of project.segments){if(segment.useOriginal)inputs.push({url:(await deps.asset(req,segment.assetId)).url,result:false,duration:segment.end-segment.start});else{if(!segment.jobId)fail(409,'有分段尚未生成');const job=await deps.job(req,segment.jobId);if(job.status!=='succeeded'||!job.videoUrl)fail(409,'有分段尚未生成成功');inputs.push({url:job.videoUrl,result:true,duration:segment.end-segment.start});}}
+  const inputs:Array<{source:ProjectSource;duration:number}>=[];
+  for(const segment of project.segments){if(segment.useOriginal)inputs.push({source:{kind:'asset',url:(await deps.asset(req,segment.assetId)).url},duration:segment.end-segment.start});else{if(!segment.jobId)fail(409,'有分段尚未生成');const job=await deps.job(req,segment.jobId);if(job.status!=='succeeded'||!job.videoUrl)fail(409,'有分段尚未生成成功');inputs.push({source:{kind:'result',jobId:job.id},duration:segment.end-segment.start});}}
   const source=await deps.asset(req,project.sourceAssetId);
   project.status='assembling';project.runId=PROCESS_ID;delete project.error;await save(req,project);
   start(req,project,async dir=>{
-   const sourcePath=join(dir,'source'),budget={bytes:0};await download(source.url,sourcePath,false,budget);
-   const clips=[];for(let i=0;i<inputs.length;i++){const path=join(dir,`input-${i}`);await download(inputs[i].url,path,inputs[i].result,budget);clips.push({file:path,duration:inputs[i].duration});}
+   const sourcePath=join(dir,'source'),budget={bytes:0};await download(req,{kind:'asset',url:source.url},sourcePath,budget);
+   const clips=[];for(let i=0;i<inputs.length;i++){const path=join(dir,`input-${i}`);await download(req,inputs[i].source,path,budget);clips.push({file:path,duration:inputs[i].duration});}
    const output=join(dir,'output.mp4');const meta=await assembleProjectVideo(sourcePath,clips,output,source);
    const asset=await deps.store(req,output,'完整成片.mp4',meta);project.outputAssetId=asset.id;project.status='completed';
   });res.status(202).json(await visible(req,project));
  })));
  router.get('/:id/download',wrap(async(req,res)=>{
   const project=await load(req,req.params.id);if(project.status!=='completed'||!project.outputAssetId)fail(409,'成片尚未准备好');
-  const asset=await deps.asset(req,project.outputAssetId),response=await deps.download(asset.url,false);
+  const asset=await deps.asset(req,project.outputAssetId),response=await deps.download(asset.url);
   if(!response.ok||!response.body)fail(410,'成片链接已失效，请重试');
   res.setHeader('Content-Type','video/mp4');res.setHeader('Content-Disposition',`attachment; filename="video-${project.id}.mp4"`);res.setHeader('Cache-Control','private, no-store');
   await pipeline(Readable.fromWeb(response.body as never),res,{signal:AbortSignal.timeout(120000)});

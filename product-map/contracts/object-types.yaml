@@ -78,6 +78,7 @@ types:
       - dedup_key
     source_of_truth: pg zenithjoy.leadgen_comments；飞书评论池为投影
     fields:
+      - id
       - line_key
       - dedup_key
       - nickname

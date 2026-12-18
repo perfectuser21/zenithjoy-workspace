@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // fetch-seen-videos.js [业务线] —— 拉取「视频池」表已存在的视频ID,逐行打印到 stdout
 // 供 harvest-keyword.sh 采集前查重用。不传业务线时按 line-routes.js 默认路由(金诺)。
-const fs = require("fs");
-const cfg = JSON.parse(fs.readFileSync("/Users/administrator/.openclaw/clawdbot.json"));
+const { loadFeishuAccount } = require("./leadgen-feishu-account.js");
 const { routeOf } = require("./line-routes.js");
 const LINE = process.argv[2] || "";
 const ROUTE = routeOf(LINE);
 if (!ROUTE.video) process.exit(0); // 该业务线无视频池,视为无历史记录
-const acc = cfg.channels.feishu.accounts[ROUTE.account];
+const acc = loadFeishuAccount(ROUTE.account);
 (async () => {
   const tr = await fetch("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ app_id: acc.appId, app_secret: acc.appSecret }) });
   const tok = (await tr.json()).tenant_access_token;

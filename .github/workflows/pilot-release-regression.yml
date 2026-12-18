@@ -203,6 +203,15 @@ jobs:
           (cd tooling && npm ci --ignore-scripts)
           (cd source && npm ci --ignore-scripts)
           mkdir -p output
+      - name: 预热获客回归的固定 PG 包
+        if: inputs.scope == 'zenithjoy'
+        run: |
+          set -euo pipefail
+          jq -re '.packages | if length == 0 then error("empty PG lock") else . end
+            | map(.resolved | if test("^https://registry[.]npmjs[.]org/[a-z0-9-]+/-/[a-z0-9-]+-[0-9.]+[.]tgz$")
+              then . else error("invalid PG package URL") end) | .[]' \
+            source/services/phone-adb-controller/preflight-pg-lock.json |
+            xargs npm cache add --ignore-scripts --
       - uses: actions/download-artifact@v4
         with:
           name: pilot-release-snapshot-${{ inputs.scope }}-${{ inputs.head_revision || github.sha }}-attempt-${{ needs.snapshot.outputs.run_attempt }}

@@ -6,8 +6,7 @@
 # 「这里排的东西不算数」，那比不上线更糟。
 #
 # 边界（本刀只做这一半，另一半留给第二刀）：
-#   · 只领 **一次性单**（source=oneoff）。每晚采收、每半小时触达那些周期活仍归
-#     crontab，本脚本一条都不碰 —— 两套调度同时盯同一批活，一件活会跑两遍。
+#   · 只领 **一次性单**（source=oneoff）；旧业务专用任务已退役。
 #   · 只认本机 `adb devices` 里真实在线的手机，不按配置文件猜。
 #
 # 三道自保：
@@ -39,11 +38,6 @@ PHONE_CTL="${ZJ_PHONE_CTL:-$HOME/bin-harvest/douyin-phone-adb}"
 # profile 是**工作机本地**的概念（douyin-phone-adb 的 registry：<profile名>\t<serial>\t…），
 # 中台不知道也不该知道。派单只给机身序列号，profile 在这里按 serial 现查。
 PHONE_REGISTRY="${DOUYIN_PHONE_REGISTRY:-$HOME/.config/openclaw/douyin-phone-profiles.tsv}"
-# 发送方账号也是本机概念：<profile>\t<抖音号>\t<昵称>\t<角色标签>，私信用带 distribution 的那个
-ACCOUNT_REGISTRY="${DOUYIN_ACCOUNT_REGISTRY:-$HOME/.config/openclaw/douyin-account-routes.tsv}"
-# 业务脚本落点（都在本机 ~/bin-harvest 下；测试用 env 覆盖）
-HARVEST_KEYWORD="${ZJ_HARVEST_KEYWORD:-$HOME/bin-harvest/harvest-keyword.sh}"
-OUTREACH_TICK="${ZJ_OUTREACH_TICK:-$HOME/bin-harvest/outreach-tick.sh}"
 WR="${WALL_REPORT:-$HOME/bin-harvest/wall-report.sh}"
 LOG="${ZJ_CLAIMER_LOG:-$HOME/device-job-claimer.log}"
 LOCK_DIR="${ZJ_CLAIMER_LOCK:-/tmp/zj-device-job-claimer.lock}"
@@ -166,56 +160,15 @@ resolve_profile() {
 }
 
 if [[ -n "${JOB_TYPE}" ]]; then
-  # ── 业务工作：主理人在页面上派的"活" ──────────────────────────
-  P=$(resolve_profile)
+  # 旧预制业务任务已退役。失败回执明确告知调用方，绝不启动业务脚本。
   case "${JOB_TYPE}" in
-    harvest_keyword)
-      KW=$(jp keyword); MAXV=$(jp max_videos)
-      if [[ ! -x "${HARVEST_KEYWORD}" ]]; then
-        ERR_CODE="NO_SCRIPT"; log "找不到采收脚本 ${HARVEST_KEYWORD}"
-      elif [[ -z "${KW}" ]]; then
-        ERR_CODE="NO_KEYWORD"; log "采收单没带关键词"
-      else
-        # 脚本要的是 URL 编码后的词（它自己不编码）
-        KW_ENC=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "${KW}" 2>/dev/null)
-        OUT=$("${HARVEST_KEYWORD}" "${P}" "${KW_ENC}" "${MAXV:-6}" "dj$(date +%m%d%H%M%S)" </dev/null 2>&1)
-        RC=$?; (( RC == 0 )) && OK=true || { ERR_CODE="EXEC_RC_${RC}"; log "采收失败 rc=${RC}: $(printf '%s' "${OUT}" | tail -3)"; }
-      fi
-      ;;
-    outreach_round)
-      if [[ ! -x "${OUTREACH_TICK}" ]]; then
-        ERR_CODE="NO_SCRIPT"; log "找不到触达脚本 ${OUTREACH_TICK}"
-      else
-        OUT=$("${OUTREACH_TICK}" </dev/null 2>&1)
-        RC=$?; (( RC == 0 )) && OK=true || { ERR_CODE="EXEC_RC_${RC}"; log "触达失败 rc=${RC}: $(printf '%s' "${OUT}" | tail -3)"; }
-      fi
-      ;;
-    dm_one)
-      TARGET=$(jp target); MSG=$(jp message)
-      # 发送方账号由本机路由表定：取该 profile 下带 distribution 角色的第一个号。
-      # 中台不知道这台机绑了哪些号，也不该知道（同 profile，上一轮的教训）。
-      SENDER=""
-      if [[ -r "${ACCOUNT_REGISTRY}" ]]; then
-        SENDER=$(awk -F'\t' -v p="${P}" '$1 == p && $4 ~ /distribution/ { print $2; exit }' "${ACCOUNT_REGISTRY}")
-        [[ -z "${SENDER}" ]] && SENDER=$(awk -F'\t' -v p="${P}" '$1 == p { print $2; exit }' "${ACCOUNT_REGISTRY}")
-      fi
-      if [[ ! -x "${PHONE_CTL}" ]]; then
-        ERR_CODE="NO_PHONE_CTL"; log "找不到 ${PHONE_CTL}"
-      elif [[ -z "${SENDER}" ]]; then
-        # 宁可判失败说清楚，也不拿个不确定的号去发——发错号比不发更糟
-        ERR_CODE="NO_SENDER"; log "本机账号路由表里查不到 ${P} 的发送号，不发"
-      elif [[ -z "${TARGET}" || -z "${MSG}" ]]; then
-        ERR_CODE="NO_TARGET_OR_MSG"; log "私信单缺发给谁或发什么"
-      else
-        # 话术走 base64：引号、$、换行都不会在传参路上被吃掉
-        MSG_B64=$(printf '%s' "${MSG}" | /usr/bin/base64 | tr -d '\n')
-        OUT=$("${PHONE_CTL}" --profile "${P}" private-message-send "${SENDER}" "${TARGET}" "${MSG_B64}" "dj$(date +%m%d%H%M%S)" </dev/null 2>&1)
-        RC=$?; (( RC == 0 )) && OK=true || { ERR_CODE="EXEC_RC_${RC}"; log "私信失败 rc=${RC}: $(printf '%s' "${OUT}" | tail -3)"; }
-      fi
+    harvest_keyword|outreach_round|dm_one)
+      ERR_CODE="LEGACY_JOB_RETIRED"
+      log "旧业务任务已退役：${JOB_TYPE}"
       ;;
     *)
       ERR_CODE="UNKNOWN_JOB_TYPE"
-      log "不认识的活：${JOB_TYPE}（页面上的工作目录与本机分派对不上，八成是有一边没更新）"
+      log "不认识的任务类型：${JOB_TYPE}"
       ;;
   esac
 elif [[ -z "${JOB_ACTION}" ]]; then

@@ -15,8 +15,6 @@ const BASE={
 };
 const PG_SOURCE=['preflight-pg-dependencies.mjs','preflight-pg-lock.json'];
 const BASE102={
- 'qualification/runtime-deps.mjs':'e456238788ca8c1e6c64ef5de73dd02ad127c3b2990636e713b1b73385bbbdcd',
- 'qualification/helper.mjs':'df17982052891e1afdefd628a06e8f339ff646867b2b4bcd858e057288e33adc',
  'qualification/visual-evidence.mjs':'c9856cba758087d07bdc449544c3b74c76609a20757c58c13387d6eb0e9766b6',
  'collection-evidence/runtime-deps.mjs':'e4212d2945f9f27c0302dcb8365cd443bc836e247399cfc357d21eec5453b597',
 };
@@ -60,16 +58,10 @@ export async function assembleActivityPgHost({baseRoot,targetRoot,runtimeRoot,so
  for(const name of Object.keys(hostBase))files[name]="import {loadActivityHostPg} from './activity-host-pg.mjs';\n"+files[name];
  if(workflow==='102'){
   const oldRoot='/Users/administrator/.local/share/zenithjoy/leadgen-api-candidates/composite-97eac7e35dc3-phone-caa47f8ba3ae/services/phone-adb-controller';
-  for(const name of ['qualification/runtime-deps.mjs','collection-evidence/runtime-deps.mjs']){
-   files[name]=replaceOnce(files[name],"'97eac7e35dc3e098a4d7fdde76cdca6dbfb691fd'",JSON.stringify(sourceCommit));
-   // Original files use distinct quote styles. Both exact original hashes were checked above.
-   files[name]=replaceOnce(files[name],name.startsWith('qualification/')?JSON.stringify(oldRoot):"'"+oldRoot+"'",JSON.stringify(runtimeRoot));
-   files[name]="import {loadActivityHostPg} from '../activity-host-pg.mjs';\n"+files[name];
-  }
-  const q='qualification/runtime-deps.mjs';
-  files[q]=replaceOnce(files[q],'export function createRuntimeDeps(c){','export async function createRuntimeDeps(c){');
-  files[q]=replaceOnce(files[q],"queue=require('./leadgen-queue.js'),pool=require('./leadgen-db-connect.js').getPool();","queue=require('./leadgen-queue.js'),{Pool}=await loadActivityHostPg(c),pool=new Pool(process.env.DATABASE_URL?{connectionString:process.env.DATABASE_URL}:{host:process.env.PGHOST,port:Number(process.env.PGPORT||5432),user:process.env.PGUSER,password:process.env.PGPASSWORD,database:process.env.PGDATABASE||'zenithjoy'});");
-  files['qualification/helper.mjs']=replaceOnce(files['qualification/helper.mjs'],'deps=injectedDeps||createRuntimeDeps(c);','deps=injectedDeps||await createRuntimeDeps(c);');
+  const name='collection-evidence/runtime-deps.mjs';
+  files[name]=replaceOnce(files[name],"'97eac7e35dc3e098a4d7fdde76cdca6dbfb691fd'",JSON.stringify(sourceCommit));
+  files[name]=replaceOnce(files[name],"'"+oldRoot+"'",JSON.stringify(runtimeRoot));
+  files[name]="import {loadActivityHostPg} from '../activity-host-pg.mjs';\n"+files[name];
   files['collection-evidence/runtime-deps.mjs']=replaceOnce(files['collection-evidence/runtime-deps.mjs'],"{Pool}=require('pg')","{Pool}=await loadActivityHostPg(c)");
  }
  files['activity-host-pg.mjs']=regular(self).toString();

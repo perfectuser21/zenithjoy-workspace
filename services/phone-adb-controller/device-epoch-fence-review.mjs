@@ -4,7 +4,7 @@ import {join,dirname,resolve,basename} from 'node:path';
 import {userInfo} from 'node:os';
 import {isIPv4} from 'node:net';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {bytes,canonical,digest as sha,writeAll,FENCE_ACTIONS,approvalScopeFor} from './device-epoch-fence-reference.mjs';
+import {bytes,recordBytes,canonical,digest as sha,writeAll,FENCE_ACTIONS,approvalScopeFor} from './device-epoch-fence-reference.mjs';
 export {bytes};
 import {execFileSync} from 'node:child_process';
 import {brainReadFailure,projectEpochDiagnostic} from './epoch-admission-diagnostic.mjs';
@@ -50,11 +50,20 @@ export function validateReviewFacts(f,releaseReceipt){
  const endpoint=cfg.env.ADB_SERVER_SOCKET,match=endpoint?.match(/^tcp:127\.0\.0\.1:([1-9]\d{0,4})$/);need(match&&Number(match[1])<=65535&&cfg.env.DOUYIN_ADB_PORT===match[1]&&match[1]==='5041','ORIGINAL_ROUTE');
  return {protocol:'device-epoch-fence-review/v1',scope:{maintenance_task_id:m.id,claim:{claimed_by:m.claimed_by,claimed_at:m.claimed_at},original_task_id:o.id,original_run_id:id.run_id,profile_sha256:id.profile_sha256,serial:p.serial,endpoint},central_readback:c,original_execution_stopped:false,remote_quiescence:'unknown',resource_authority:'not_attested'};
 }
-export async function readBrain(path,{deadlineMs,maxAttempts=1}={}){
+export function registeredEpochBrainReader(file,home=userInfo().homedir){
+ need(typeof file==='string'&&resolve(file)===file&&dirname(file)===join(home,'.credentials')&&lstatSync(file).size<=16384,'EPOCH_REGISTERED_CREDENTIAL');
+ const matches=[...recordBytes(file).toString('utf8').matchAll(/^(?:BRAIN_INTERNAL_TOKEN|CECELIA_INTERNAL_TOKEN)=([^\r\n]*)\r?$/gm)];
+ const tokens=new Set(matches.map(row=>row[1].replace(/^(['"])(.*)\1$/,'$2')));
+ const [token]=tokens;
+ need(tokens.size===1&&token&&!/[\s\x00]/.test(token),'EPOCH_REGISTERED_CREDENTIAL');
+ return (path,budget)=>readBrain(path,budget,token);
+}
+
+export async function readBrain(path,{deadlineMs,maxAttempts=1}={},token=process.env.BRAIN_INTERNAL_TOKEN){
  const cloudAdmission=/^\/api\/brain\/cloud-101-admission\/[a-f0-9-]{36}\?[a-zA-Z0-9_.%=&+:-]{1,768}$/.test(path);
  need(cloudAdmission||/^\/api\/brain\/(?:(?:tasks|pending-actions)\/[a-f0-9-]{36}|runs\/[a-f0-9-]{36}\/(?:definition|reconciliation)|releases\/[a-f0-9-]{36}(?:\/gate|\/observations\/[a-f0-9-]{36})?|device-locks)$/.test(path),'BRAIN_READ_PATH');
  need([1,2].includes(maxAttempts)&&(deadlineMs===undefined?maxAttempts===1:Number.isSafeInteger(deadlineMs)&&deadlineMs>Date.now()),'BRAIN_READ_BUDGET');
- const token=process.env.BRAIN_INTERNAL_TOKEN;need(typeof token==='string'&&token&&!/[\r\n]/.test(token),'EXPLICIT_CREDENTIAL_REQUIRED');
+ need(typeof token==='string'&&token&&!/[\r\n]/.test(token),'EXPLICIT_CREDENTIAL_REQUIRED');
  const endpoint=cloudAdmission?'cloud_101_admission':path.endsWith('/device-locks')?'device_locks':path.includes('/tasks/')?'task':path.includes('/pending-actions/')?'pending_action':path.endsWith('/definition')?'definition':path.includes('/releases/')?'release':'reconciliation';
  const url='http://127.0.0.1:5221'+path,headers={'X-Internal-Token':token};
  for(let attempt=0;attempt<maxAttempts;attempt++){

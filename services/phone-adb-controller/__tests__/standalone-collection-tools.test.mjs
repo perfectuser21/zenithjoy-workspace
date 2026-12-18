@@ -68,7 +68,7 @@ test('102 认领保留原记录空实采数，异常值不提交认领事务',as
   assert.equal(invalid.calls.some(call=>call.sql==='ROLLBACK'),true);
 });
 
-test('102 未确认账号不领单，打开及录制只允许原批次实际领到的视频',async()=>{
+test('102 未确认账号不领单，打开只允许原批次实际领到的视频，录制入口关闭',async()=>{
   const {createStandaloneCollectionTools}=await import('../standalone-collection-tools.mjs');
   const effects=[];
   const tools=createStandaloneCollectionTools({
@@ -110,17 +110,17 @@ test('102 未确认账号不领单，打开及录制只允许原批次实际领�
   assert.equal(observation.video_open_status,'visual_required');
   assert.equal(observation.observation_file,eid+'-video-observation.png');
   assert.match(observation.next_action,/fetch-native.*current-video-link/);
-  await assert.rejects(phone('record-start',[run+'-capture',90,videoId]),/STANDALONE_COLLECTION_VIDEO_UNVERIFIED/);
+  await assert.rejects(phone('record-start',[run+'-capture',90,videoId]),/PHONE_INPUT/);
   await assert.rejects(phone('current-video-link',[run+'-ambiguous-link']),/STANDALONE_COLLECTION_VIDEO_OBSERVATION/);
   const linkObservation=await phone('current-video-link',[run+'-link-fallback']);
   assert.equal(linkObservation.video_link_status,'visual_required');
   assert.equal(linkObservation.observation_file,run+'-link-fallback-video-observation.png');
-  await assert.rejects(phone('record-start',[run+'-capture',90,videoId]),/STANDALONE_COLLECTION_VIDEO_UNVERIFIED/);
+  await assert.rejects(phone('record-start',[run+'-capture',90,videoId]),/PHONE_INPUT/);
   await phone('current-video-link',[run+'-link']);
-  await phone('record-start',[run+'-capture',90,videoId]);
+  await assert.rejects(phone('record-start',[run+'-capture',90,videoId]),/PHONE_INPUT/);
   assert.deepEqual(effects.map(effect=>effect.command??effect.op),[
     'open-app','account-current','company_config','collect_claim','open-video',
-    'current-video-link','current-video-link','current-video-link','record-start',
+    'current-video-link','current-video-link','current-video-link',
   ]);
 });
 
@@ -141,30 +141,6 @@ test('视频观察图需要精确的同轮回执，较短证据 ID 不能借前�
   } finally {rmSync(root,{recursive:true,force:true});}
 });
 
-test('102 只从本轮已停止、带原生播放佐证的音频生成转写',async()=>{
-  const {prepareStandaloneCollectionAudio}=await import('../standalone-collection-tools.mjs');
-  const {mkdtempSync,realpathSync,writeFileSync,rmSync}=await import('node:fs');
-  const {tmpdir}=await import('node:os');
-  const {join}=await import('node:path');
-  const root=mkdtempSync(join(realpathSync(tmpdir()),'direct-102-audio-'));
-  try {
-    const recordingId=run+'-capture',path=join(root,recordingId+'.16k.wav');
-    const wav=Buffer.alloc(32044);
-    wav.write('RIFF');wav.write('WAVE',8);writeFileSync(path,wav,{mode:0o600});
-    const o={evidenceRoot:root,recordingId,
-      stoppedOutput:'record_stopped video_streams=1 audio_streams=1 playback_restored=true mean_volume_db=-28 playback_proof_kind=native_audio',
-      audioOutput:`audio_extracted path=${path} duration_seconds=1 sample_rate=16000 channels=1`};
-    let calls=0;
-    const transcribe=async file=>{assert.equal(file,path);calls++;return '本轮录音原文';};
-    const data=await prepareStandaloneCollectionAudio({...o,transcribe});
-    assert.equal(data.transcript,'本轮录音原文');
-    assert.match(data.audio_sha256,/^[a-f0-9]{64}$/);
-    await assert.rejects(prepareStandaloneCollectionAudio({...o,stoppedOutput:'record_stopped audio_streams=0',transcribe}),/STANDALONE_COLLECTION_RECORDING_PROOF/);
-    await assert.rejects(prepareStandaloneCollectionAudio({...o,audioOutput:o.audioOutput.replace('.16k.wav','-stale.16k.wav'),transcribe}),/STANDALONE_COLLECTION_AUDIO_FILE/);
-    assert.equal(calls,1);
-  } finally {rmSync(root,{recursive:true,force:true});}
-});
-
 test('102 资格提交仅接受原转写和冻结政策的真实引用',async()=>{
   const {reviewStandaloneCollectionQuote}=await import('../standalone-collection-tools.mjs');
   const policy='{"policy":{"qualification":"教育内容相关"}}',transcript='这里是教育教程的原转写。';
@@ -176,24 +152,18 @@ test('102 资格提交仅接受原转写和冻结政策的真实引用',async()=
 
 test('102 只在原批次样本达到目标并再次读回后给出成功证据',async()=>{
   const {createStandaloneCollectionTools}=await import('../standalone-collection-tools.mjs');
-  const {mkdtempSync,realpathSync,writeFileSync,rmSync}=await import('node:fs');
+  const {mkdtempSync,realpathSync,rmSync}=await import('node:fs');
   const {tmpdir}=await import('node:os');
   const {join}=await import('node:path');
-  const {createHash}=await import('node:crypto');
   const root=mkdtempSync(join(realpathSync(tmpdir()),'direct-102-handoff-'));
   try {
     const commentId='6415775b-7b37-4c55-bf25-d6bad8ed73a7';
-    const recordingId=run+'-capture',path=join(root,recordingId+'.16k.wav');
-    const wav=Buffer.alloc(32044);wav.write('RIFF');wav.write('WAVE',8);
-    writeFileSync(path,wav,{mode:0o600});
-    const present='实际有原转写的内容',policy='{} 教程适用';
-    const sha=createHash('sha256').update(policy).digest('hex');
     const expectedScope={...scope,profile:'fixture-profile',serial:'fixture-device',expected_account:'fixture-account',comment_limit:1};
     const device={company_id:scope.company.company_id,tenant_id:scope.company.tenant_id,version:34,profile:expectedScope.profile,
       device_serial:expectedScope.serial,douyin_id:expectedScope.expected_account,verification_status:'verified',enabled:true,run_id:run};
     const comment={douyinId:'commenter',commentBody:'实际正文',profileUrl:'https://v.douyin.com/test/'};
     let collected=false,qualified=false,reads=0,attempts=0;
-    const tools=createStandaloneCollectionTools({scope:expectedScope,evidenceRoot:root,transcribe:async()=>present,
+    const tools=createStandaloneCollectionTools({scope:expectedScope,evidenceRoot:root,
       assertAuthority:async()=>{},commentObserver:{
         reset(){},
         async scan(){return {comments:[{index:0}],exhausted:false};},
@@ -203,8 +173,6 @@ test('102 只在原批次样本达到目标并再次读回后给出成功证据'
         const outputs={
           'account-current':'douyin_id=fixture-account',
           'current-video-link':`content_type=video\nvideo_id=${videoId}`,
-          'record-stop':'record_stopped audio_streams=1 playback_restored=true mean_volume_db=-20 playback_proof_kind=native_audio',
-          'record-extract-audio':`audio_extracted path=${path} duration_seconds=1 sample_rate=16000 channels=1`,
         };
         return {stdout:outputs[command]??''};
       },
@@ -213,11 +181,6 @@ test('102 只在原批次样本达到目标并再次读回后给出成功证据'
         let result;
         if(op==='company_config')result={...scope.company,run_id:run,device_binding:device};
         if(op==='collect_claim')result={source_run:origin,video};
-        if(op==='qualification_policy')result={video_id:videoId,policy,policy_sha256:sha};
-        if(op==='qualification_submit'){
-          assert.equal(request.transcript,present);
-          qualified=true;result={verified:true,video_id:videoId,verdict:'matched'};
-        }
         if(op==='inspect_videos')result=[{...video,judgment_status:qualified?'matched':'pending',
           judgment_config:qualified?{...scope.company,run_id:run}:null}];
         if(op==='collect_partial'){
@@ -244,13 +207,9 @@ test('102 只在原批次样本达到目标并再次读回后给出成功证据'
     await business('collect_claim');
     await phone('open-video',[videoId,run+'-open']);
     await phone('current-video-link',[run+'-link']);
-    await phone('record-start',[recordingId,90,videoId]);
-    await phone('record-stop',[recordingId]);
-    await phone('record-extract-audio',[recordingId]);
     assert.equal(await tools.readEvidence(),null);
     await assert.rejects(business('scan_comments'),/STANDALONE_COLLECTION_QUALIFICATION_REQUIRED/);
-    await business('qualification_input');
-    await business('qualification_submit',{verdict:'matched',reason:'符合课程范围',quote:'原转写',policy_quote:'教程适用'});
+    qualified=true;
     await business('qualification_readback');
     await business('scan_comments');
     const {reference}=await business('prepare_comment',{index:0});
@@ -451,7 +410,7 @@ test('102 正式判重只能补读候选视频，采集写操作仍需认领',as
   await assert.rejects(phone('open-video',[videoId,run+'-mismatch','--resolve-link']),/VIDEO_IDENTITY/);
   await phone('open-video',[videoId,run+'-open','--resolve-link']);
   await phone('ui-evidence',[run+'-tree']);
-  await assert.rejects(phone('record-start',[run+'-record',90,videoId]),/VIDEO_SCOPE/);
+  await assert.rejects(phone('record-start',[run+'-record',90,videoId]),/PHONE_INPUT/);
   await assert.rejects(business('collect_claim',{video_id:videoId}),/AUTHOR_UNVERIFIED/);
   assert.equal((await business('collect_author_read')).own_account,true);
   await assert.rejects(business('collect_claim',{video_id:videoId}),/AUTHOR_UNVERIFIED/);
@@ -466,7 +425,7 @@ test('102 正式判重只能补读候选视频，采集写操作仍需认领',as
   await assert.rejects(business('collect_claim',{video_id:videoId}),/AUTHOR_UNVERIFIED/);
   assert.equal((await business('collect_author_read')).own_account,false);
   await business('collect_claim',{video_id:videoId});
-  await assert.rejects(phone('record-start',[run+'-record',90,videoId]),/VIDEO_UNVERIFIED/);
+  await assert.rejects(phone('record-start',[run+'-record',90,videoId]),/PHONE_INPUT/);
   await assert.rejects(phone('open-video',[videoId,run+'-owned-combined','--resolve-link']),/VIDEO_SCOPE/);
   assert.deepEqual(actions,['open-app','account-current','company_config','collect_source_read',
     'open-video','open-video','ui-evidence','current-video-link','current-video-link',

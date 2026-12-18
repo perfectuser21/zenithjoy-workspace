@@ -1,6 +1,6 @@
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {join} from 'node:path';
-import {constants,closeSync,fstatSync,openSync,readFileSync,realpathSync} from 'node:fs';
+import {readFileSync,realpathSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 import {publishNativeFile,readArtifact} from './standalone-native-evidence.mjs';
 
@@ -10,55 +10,6 @@ const fail=(reason,cause)=>{
   const code='STANDALONE_COLLECTION_PREPARE_'+reason;
   throw Object.assign(Error(code,{cause}),{code});
 };
-
-export function createStandaloneQualificationPreparation({runDirectory,runIdentity,verifyProof,getPolicy,transcribe}) {
-  let attempted,prepared;
-  return async function prepare(input,proof,videoId) {
-    const {args,action_name:actionName}=input??{};
-    const keys=Object.keys(input??{}).sort().join(',');
-    if(!proof||!/^\d{16,24}$/.test(videoId??'')||!Array.isArray(args)||args.length!==2||args[0]!==videoId
-      ||typeof args[1]!=='string'||!['args','action_name,args'].includes(keys)||actionName!==undefined&&!action.test(actionName))
-      fail('SCOPE');
-    const request=JSON.stringify({args,actionName,proof:proof.sha256});
-    if(attempted){
-      if(attempted!==request)fail('CONFLICT');
-      if(!prepared)fail('ASR_UNRESOLVED');
-      try {
-        if(sha(readArtifact(prepared.dossier_ref.path,0))!==prepared.dossier_ref.sha256)fail('DOSSIER');
-      } catch { fail('DOSSIER'); }
-      return structuredClone(prepared);
-    }
-    const original=await verifyProof(proof,args);
-    const actualPolicy=await getPolicy(videoId);
-    if(actualPolicy.video_id!==videoId||typeof actualPolicy.policy!=='string'||actualPolicy.policy_sha256!==sha(actualPolicy.policy))
-      fail('POLICY');
-    let policy;
-    try { policy=JSON.parse(actualPolicy.policy); } catch { fail('POLICY'); }
-    attempted=request;
-    let response;
-    try { response=await transcribe(args[1],original.audio_sha256); } catch { fail('ASR_UNRESOLVED'); }
-    if(typeof response?.text!=='string'||!response.text.trim()||Buffer.byteLength(response.text)>256*1024||!response.receipt)
-      fail('ASR_UNRESOLVED');
-    const provenance=Buffer.from(JSON.stringify(response.receipt)+'\n');
-    if(provenance.length>65536)fail('ASR_UNRESOLVED');
-    const asr=publishNativeFile(runDirectory,'qualification-asr.json',provenance);
-    const dossier={
-      scope:{...runIdentity,video_id:videoId,proof_sha256:proof.sha256},
-      policy,policy_sha256:actualPolicy.policy_sha256,transcript:response.text,
-      transcript_sha256:sha(JSON.stringify(response.text)),visual:original.visual,
-      asr_receipt_sha256:asr.sha256,audio_sha256:original.audio_sha256,duration_seconds:original.duration_seconds,
-    };
-    const bytes=Buffer.from(JSON.stringify(dossier)+'\n');
-    const ref=publishNativeFile(runDirectory,'qualification-dossier.json',bytes);
-    const receipt={status:'prepared',preparation_action_name:actionName??randomUUID(),
-      dossier_sha256:sha(JSON.stringify(dossier)),dossier_ref:{...ref,path:join(runDirectory,ref.path)},asr_receipt:asr};
-    const proofOfPreparation=publishNativeFile(runDirectory,'qualification-prepared.json',Buffer.from(
-      JSON.stringify({identity:runIdentity,args,proof_sha256:proof.sha256,...receipt})+'\n',
-    ));
-    prepared={...receipt,preparation_receipt:proofOfPreparation};
-    return structuredClone(prepared);
-  };
-}
 
 function checkedBytes(path,expected) {
   if(!/^[a-f0-9]{64}$/.test(expected??''))fail('SOURCE');
@@ -96,17 +47,21 @@ export function createStandaloneQualificationEvidenceReader({frozen,runDirectory
         ||recording.audio_sha256!==spec.wav.sha256||!Number.isFinite(recording.audio_seconds)
         ||recording.audio_seconds<1||recording.audio_seconds>185)fail('ARTIFACT');
 
-      const {collectVisualEvidence}=await loadVisualVerifier(readFrozenFile);
-      const reference=publishVisualReceipt({runDirectory,runIdentity,spec});
-      const visual=collectVisualEvidence({proof:{...manifest,qualification_evidence:{
-        ...spec,...evidence,audio:spec.wav,video_identity:reference,
-      }},hostRoot:runDirectory,identity:runIdentity,videoId,audio,audioSha:recording.audio_sha256});
-      return {audio_sha256:recording.audio_sha256,duration_seconds:recording.audio_seconds,visual};
+      return await reviewQualificationVisualOriginals({readFrozenFile,runDirectory,runIdentity,spec,manifest,evidence,videoId,audio,recording});
     }catch(error){
       if(error.code?.startsWith('STANDALONE_COLLECTION_PREPARE_'))throw error;
       fail('ARTIFACT',error);
     }
   };
+}
+
+export async function reviewQualificationVisualOriginals({readFrozenFile,runDirectory,runIdentity,spec,manifest,evidence,videoId,audio,recording}) {
+  const {collectVisualEvidence}=await loadVisualVerifier(readFrozenFile);
+  const reference=publishVisualReceipt({runDirectory,runIdentity,spec});
+  const visual=collectVisualEvidence({proof:{...manifest,qualification_evidence:{
+    ...spec,...evidence,audio:spec.wav,video_identity:reference,
+  }},hostRoot:runDirectory,identity:runIdentity,videoId,audio,audioSha:recording.audio_sha256});
+  return {audio_sha256:recording.audio_sha256,duration_seconds:recording.audio_seconds,visual};
 }
 
 async function loadVisualVerifier(readFrozenFile) {
@@ -127,52 +82,6 @@ function publishVisualReceipt({runDirectory,runIdentity,spec}) {
   const ref=publishNativeFile(runDirectory,'qualification-visual-identity.json',bytes,'receipts');
   return {...ref,path:join(runDirectory,ref.path)};
 }
-
-const failLegacy=reason=>{
-  const code='STANDALONE_COLLECTION_'+reason;
-  throw Object.assign(Error(code),{code});
-};
-
-function nativeFields(output,marker){
-  const lines=String(output).split('\n').filter(line=>line.startsWith(marker+' '));
-  if(lines.length!==1)return {};
-  return Object.fromEntries([...lines[0].matchAll(/(?:^| )([a-z0-9_]+)=([^ ]+)/g)]
-    .map(([,key,value])=>[key,value]));
-}
-function verifiedWav(path){
-  let fd;
-  try {
-    fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-    const stat=fstatSync(fd);
-    if(!stat.isFile()||stat.size<1000||stat.size>16*1024*1024||stat.mode&0o022
-      ||stat.uid!==process.getuid()||realpathSync(path)!==path)failLegacy('AUDIO_FILE');
-    const bytes=readFileSync(fd),after=fstatSync(fd);
-    if(bytes.length!==stat.size||after.mtimeMs!==stat.mtimeMs||after.ctimeMs!==stat.ctimeMs
-      ||bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WAVE')failLegacy('AUDIO_FILE');
-    return createHash('sha256').update(bytes).digest('hex');
-  } catch {
-    failLegacy('AUDIO_FILE');
-  } finally {
-    if(fd!==undefined)closeSync(fd);
-  }
-}
-
-export async function prepareStandaloneCollectionAudio({evidenceRoot,recordingId,stoppedOutput,audioOutput,transcribe}){
-  const stopped=nativeFields(stoppedOutput,'record_stopped');
-  if(!(Number(stopped.audio_streams)>0)||stopped.playback_restored!=='true'||stopped.playback_proof_kind!=='native_audio'
-    ||!Number.isFinite(Number(stopped.mean_volume_db))||Number(stopped.mean_volume_db)<=-80)failLegacy('RECORDING_PROOF');
-  const audio=nativeFields(audioOutput,'audio_extracted'),duration=Number(audio.duration_seconds);
-  if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(recordingId??'')||!evidenceRoot||realpathSync(evidenceRoot)!==evidenceRoot
-    ||audio.path!==join(evidenceRoot,recordingId+'.16k.wav')||audio.sample_rate!=='16000'||audio.channels!=='1'
-    ||!Number.isFinite(duration)||duration<1||duration>185)failLegacy('AUDIO_FILE');
-  const hash=verifiedWav(audio.path);
-  if(typeof transcribe!=='function')failLegacy('ASR_UNAVAILABLE');
-  const transcript=await transcribe(audio.path);
-  if(typeof transcript!=='string'||!transcript.trim()||Buffer.byteLength(transcript)>256*1024)failLegacy('ASR_EMPTY');
-  if(verifiedWav(audio.path)!==hash)failLegacy('AUDIO_CHANGED');
-  return {transcript,audio_sha256:hash,duration_seconds:duration};
-}
-
 
 export function reviewStandalonePreparedDecision({runDirectory,runIdentity,videoId,audio,preparationSha,proposal}) {
   const reject=reason=>{

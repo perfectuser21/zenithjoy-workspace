@@ -9,6 +9,7 @@ import {digest} from './runtime-definition.mjs';
 import {atomic} from './runtime-outbox.mjs';
 import {deploymentTarget} from './runtime-host.mjs';
 import {candidateArchivePath} from './runtime-release.mjs';
+import {preflightPgLockIdentity} from './preflight-pg-dependencies.mjs';
 export {deploymentTarget} from './runtime-host.mjs';
 export {candidateArchivePath} from './runtime-release.mjs';
 function actualComponents(release,observed,manifest){
@@ -20,7 +21,16 @@ function actualComponents(release,observed,manifest){
  if(manifest.dependencies!==undefined||observed.dependencies!==undefined){
   if(!manifest.dependencies||!observed.dependencies||digest(observed.dependencies)!==digest(manifest.dependencies))throw Error('实际依赖组件与部署manifest不符');
   const pg=manifest.dependencies.preflight_pg;
-  if(!dependencyComponent||dependencyComponent.digest!=='sha256:'+pg?.lock_sha256||pg.source_commit!==manifest.source_commit)throw Error('依赖来源未绑定中央Git descriptor');
+  if(!pg||pg.source_commit!==manifest.source_commit)throw Error('依赖来源未绑定本次宿主 Git SHA');
+  if(dependencyComponent){
+   if(dependencyComponent.digest!=='sha256:'+pg.lock_sha256)throw Error('依赖来源未绑定中央Git descriptor');
+  }else{
+   const expected=preflightPgLockIdentity();
+   const fixed=observed.files.filter(f=>f.path===pgPath&&f.deployed_path==='preflight-pg-lock.json'&&f.source_revision===undefined);
+   const repo=(release.payload.components||[]).some(c=>c.kind==='repo'&&c.repo===observed.source_repo&&c.revision===observed.source_commit);
+   if(!repo||fixed.length!==1||fixed[0].content_sha256!==expected.lock_sha256||
+    pg.lock_sha256!==expected.lock_sha256||pg.package_lock_sha256!==expected.package_lock_sha256)throw Error('依赖来源未绑定宿主 Git descriptor');
+  }
  }
  return (release.payload.components||[]).map(component=>{
   const historical=component.revision!==observed.source_commit;
