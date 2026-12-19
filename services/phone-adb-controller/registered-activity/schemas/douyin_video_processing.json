@@ -58,7 +58,7 @@
             },
             "video_url": {
               "type": "string",
-              "pattern": "^https://www\\.douyin\\.com/video/[0-9]{16,24}$"
+              "pattern": "^https://(?:www\\.douyin\\.com/video/[0-9]{16,24}|www\\.iesdouyin\\.com/share/video/[0-9]{16,24}/?|v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?)(?![\\s\\S])"
             }
           }
         },
