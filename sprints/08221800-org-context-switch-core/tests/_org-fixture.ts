@@ -2,8 +2,8 @@
  * 多组织切换第一刀测试夹具 —— 在路③ Sprint A 双企业种子之上加一个「跨两企业成员 dave」
  *
  * 禁 mock 边（合同 ## 禁 mock 边清单）：
- *   - 真 Postgres：tenants / tenant_members / db_* / public.session 全真插真查，不 stub DB 层；
- *   - 真 better-auth 会话：走 /api/staff/feishu-login 真签发，active_org 真落 public.session；
+ *   - 真 Postgres：tenants / tenant_members / db_* / session 全真插真查，不 stub DB 层；
+ *   - 真 better-auth 会话：走 /api/staff/feishu-login 真签发，active_org 真落 session；
  *   - resolveActiveOrg / 两闸 / switch-org 端点真调，不 vi.mock 顶替。
  * 唯一允许 mock 的边：飞书 OAuth 上游（FEISHU_API_BASE 指向本地假上游）——沿用路①③ 先例。
  *
@@ -65,6 +65,7 @@ export async function loginRaw(code: string) {
  */
 export async function seedMultiOrg(prefix: string): Promise<MultiOrgSeed> {
   const base = await seedTwoTenants(prefix);
+  await base.client.query('SET search_path=zenithjoy,public');
   const daveOpenId = `ou_wb_dave_${base.sfx}`;
 
   // dave 进员工目录：扁平名单 + ORGA 分组（登录「是不是员工」看整本目录，归属看分组）。
@@ -82,13 +83,13 @@ export async function seedMultiOrg(prefix: string): Promise<MultiOrgSeed> {
   return { ...base, daveOpenId, daveCookie };
 }
 
-/** 清理：base cleanup + dave 的 public.session/user + org_audit（session 在 public schema，与 base 不同 key） */
+/** 清理：base cleanup + dave 的 session/user + org_audit（与 API 一致优先 zenithjoy） */
 export async function cleanupMultiOrg(s: MultiOrgSeed): Promise<void> {
   const swallow = () => undefined;
   const allIds = [s.aliceOpenId, s.bobOpenId, s.carolOpenId, s.daveOpenId];
   await s.client.query('DELETE FROM zenithjoy.org_audit WHERE member_id = ANY($1)', [allIds]).catch(swallow);
-  await s.client.query('DELETE FROM public.session WHERE "userId" = ANY($1)', [allIds]).catch(swallow);
-  await s.client.query('DELETE FROM public."user" WHERE id = ANY($1)', [[s.daveOpenId]]).catch(swallow);
+  await s.client.query('DELETE FROM session WHERE "userId" = ANY($1)', [allIds]).catch(swallow);
+  await s.client.query('DELETE FROM "user" WHERE id = ANY($1)', [[s.daveOpenId]]).catch(swallow);
   await s.client
     .query('DELETE FROM zenithjoy.tenant_members WHERE feishu_user_id = ANY($1)', [[s.daveOpenId]])
     .catch(swallow);

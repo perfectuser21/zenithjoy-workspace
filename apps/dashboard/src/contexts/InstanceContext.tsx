@@ -37,6 +37,7 @@ const autopilotConfig: InstanceConfig = {
     'accounts': true,        // 账号管理
     'works-management': true, // 作品管理 (Database View)
     'works-gallery': true,   // 作品库 (Gallery View)
+    'materials': true,       // 素材库（三入口上传的素材池）
     'platform-data': true,   // 平台数据展示
     'ai-video-generation': true, // AI 视频生成
     'local-video-pipeline': true, // 本地视频处理（Path 1 Step 5）
@@ -72,6 +73,12 @@ const autopilotConfig: InstanceConfig = {
     'operator-dashboard': true,  // /operator Session 健康监控（superAdmin only）
     // Sprint 06081603 — 模块健康看板（客户机器 × Line 状态矩阵，superAdmin only）
     'module-health': true,       // /module-health
+    // 工作机控制塔第一刀（决策 e14297d4）— 工作机总览 + 单机实时详情
+    'workers': true,             // /dashboard/workers
+    // line01 刀5a — 我的作品（dashboard 侧第二发布入口；漏加=菜单整项不显示）
+    'my-works': true,            // /dashboard/my-works
+    // Task 10 — 积分自助充值页（漏加=菜单整项静默不显示）
+    'credits': true,             // /credits
   },
 };
 

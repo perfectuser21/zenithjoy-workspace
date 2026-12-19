@@ -1,0 +1,184 @@
+name: PR Auto Review (GPT-6.1 Terra)
+
+# AI 代码审查 — 每个 PR 创建/更新时自动触发
+# 通过 OpenRouter 使用固定的 GPT-6.1 Terra。只有收到最终正文才发布审查。
+# 结果以评论形式发布到 PR
+# 若发现🔴严重问题 → 记录在 PR 评论里供人工参考，不再阻断合并（0929 决策 703c1532：
+# 单轮 AI 审查判定不收敛，见 issue c115e952）
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions: {}
+
+jobs:
+  candidate-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout 代码
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 验证审查请求参数（防推理耗尽最终输出）
+        run: node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs scripts/ci/__tests__/pr-review-chunks.test.mjs
+
+      - name: 检测器自检（回归测试，防复发——已4次真实事故：PR#1527/1528/1539/1768）
+        run: |
+          echo "检测器本身先跑一遍回归测试，测试红就不该用它去判真实审查结果"
+          node --test scripts/devgate/detect-review-issues.test.js
+          node --test scripts/devgate/__tests__/detect-review-issues.test.js
+
+  terra-review:
+    name: 固定审查器分块审查
+    needs: candidate-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      pages_digest: ${{ steps.seal.outputs.digest }}
+      review_artifact: ${{ steps.archive.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: review-source
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            !/*
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 校验固定工具，候选仅作为 Git 差异数据
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_DIR="$GITHUB_WORKSPACE/review-source/.git"
+          export GIT_WORK_TREE="$GITHUB_WORKSPACE/review-source"
+          export GIT_NO_REPLACE_OBJECTS=1
+          mkdir -m 700 "$RUNNER_TEMP/verified"
+          cd "$RUNNER_TEMP/verified"
+          mkdir -p scripts/ci scripts/devgate
+          # 首次从已审提交取出。合并后若旧对象不可达，基线副本也必须逐字相同。
+          pinned=2f65f050969ce054ce45cf4a247d96556b6aa78a
+          if ! git cat-file -e "$pinned^{commit}" 2>/dev/null; then
+            pinned="$PR_BASE_SHA"
+          fi
+          for file in scripts/ci/pr-review-diff.mjs scripts/ci/pr-review-chunks.mjs scripts/devgate/detect-review-issues.js; do
+            git cat-file blob "$pinned:$file" > "$file"
+          done
+          sha256sum --check --strict <<'HASHES'
+          5559e2758d525155e756abcc7374db943ca4f561f06c5567fc9d4550b57525aa  scripts/ci/pr-review-diff.mjs
+          dfd3c8dce6b3aac8c6abd50e4953c9da9f4ed012282e6892df9e18a242542c15  scripts/ci/pr-review-chunks.mjs
+          2ea69027797bb8c624bd65b3fc1c4f8d1d4ba5e4e3889cfbcb55d19ae68e6af1  scripts/devgate/detect-review-issues.js
+          HASHES
+          node scripts/ci/pr-review-diff.mjs
+
+      - name: 调用 OpenRouter API 进行代码审查（含重试，fail-closed）
+        id: ai-review
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          cat > "$RUNNER_TEMP/pr-review-system.txt" <<'SYSTEM_EOF'
+          你是 ZenithJoy 项目的代码审查员，请用中文对以下代码变更进行审查。
+
+          重点关注以下方面：
+          1. **逻辑问题**：是否有潜在的逻辑错误、边界条件处理不当、空指针/异常未处理
+          2. **安全风险**：是否有凭据泄露、SQL 注入、XSS、不安全的依赖等安全隐患
+          3. **DoD 符合度**：变更是否符合 PR 描述中的 DoD（Definition of Done）条目，是否所有 DoD 条目均已勾选 [x]
+          4. **代码质量**：是否有重复代码、过度复杂的实现、缺少错误处理
+          5. **测试覆盖**：feat 类型的变更是否包含对应的测试文件
+
+          输出格式：
+          - 用简洁的 Markdown 列表总结发现的问题
+          - 区分严重问题（🔴）、建议优化（🟡）、正面反馈（🟢）
+          - 如果没有发现问题，说明代码质量良好
+          SYSTEM_EOF
+
+          # 完整差异按固定字节区间分块，全部分块成功后才生成结果。
+          cd "$RUNNER_TEMP/verified"
+          node scripts/ci/pr-review-chunks.mjs
+
+      - name: 检测严重问题（按决策 703c1532 仅记录）
+        run: |
+          cd "$RUNNER_TEMP/verified"
+          node scripts/devgate/detect-review-issues.js < "$RUNNER_TEMP/review-result.txt" || echo "⚠️ 发现🔴标记，仅记录"
+
+      - name: 固定本次审查的分页内容和顺序
+        id: seal
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/review-parts"
+          sha256sum -- *.txt > ../pages.sha256
+          echo "digest=$(sha256sum ../pages.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: 保存审查覆盖与完整结果
+        id: archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-review-coverage-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/pr-review-coverage.json
+            ${{ runner.temp }}/review-result.txt
+            ${{ runner.temp }}/review-parts/*.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-review:
+    name: GPT-6.1 Terra Code Review
+    needs: terra-review
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: 核对审查任务交回的制件标识
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.terra-review.outputs.review_artifact }}
+          EXPECTED_DIGEST: ${{ needs.terra-review.outputs.pages_digest }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$EXPECTED_DIGEST" =~ ^[a-f0-9]{64}$ ]] || exit 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.terra-review.outputs.review_artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/review-output
+
+      - name: 只发布本次审查的完整分页
+        shell: bash
+        env:
+          EXPECTED_DIGEST: ${{ needs.terra-review.outputs.pages_digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/review-output/review-parts"
+          pages=(*.txt)
+          for page in "${pages[@]}"; do
+            [[ "$page" =~ ^[0-9]{5}\.txt$ && -f "$page" && ! -L "$page" ]] || exit 1
+          done
+          actual=$(sha256sum -- "${pages[@]}" | sha256sum | cut -d' ' -f1)
+          [[ "$actual" == "$EXPECTED_DIGEST" ]] || exit 1
+          for page in "${pages[@]}"; do
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$page"
+          done

@@ -1,3 +1,4 @@
+vi.mock('../src/auth', () => import('./helpers/works-session'));
 import request from 'supertest';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import app from '../src/app';
@@ -7,11 +8,18 @@ vi.mock('../src/db/connection', () => ({
   default: { query: vi.fn(), end: vi.fn(), connect: vi.fn() },
 }));
 
-vi.mock('../src/services/credits.service', () => ({
-  getBalance: vi.fn(),
-  recharge: vi.fn(),
-  listTransactions: vi.fn(),
-}));
+vi.mock('../src/services/credits.service', async (importOriginal) => {
+  // 部分 mock：CREDIT_COSTS / consume / InsufficientCreditsError 保留真实实现——
+  // app.ts 加载时会一并装配 competitor-research 路由，其 createCreditCharger()
+  // 在模块顶层就要读 CREDIT_COSTS，全量替换会让它读到 undefined 而在 import 期炸掉。
+  const actual = await importOriginal<typeof import('../src/services/credits.service')>();
+  return {
+    ...actual,
+    getBalance: vi.fn(),
+    recharge: vi.fn(),
+    listTransactions: vi.fn(),
+  };
+});
 
 import { getBalance, recharge, listTransactions } from '../src/services/credits.service';
 
@@ -41,7 +49,7 @@ describe('Credits API', () => {
       });
       const res = await request(app)
         .get('/api/credits/balance')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data).toHaveProperty('balance');
@@ -51,7 +59,7 @@ describe('Credits API', () => {
       mockGetBalance.mockResolvedValueOnce(null);
       const res = await request(app)
         .get('/api/credits/balance')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.data.balance).toBe(0);
     });
@@ -63,7 +71,7 @@ describe('Credits API', () => {
       mockListTx.mockResolvedValueOnce([txRow]);
       const res = await request(app)
         .get('/api/credits/transactions')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       // route returns { data: { transactions: [...], total: n } }
@@ -74,7 +82,7 @@ describe('Credits API', () => {
       mockListTx.mockResolvedValueOnce([]);
       const res = await request(app)
         .get('/api/credits/transactions')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.data.total).toBe(0);
     });

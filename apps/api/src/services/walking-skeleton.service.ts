@@ -1,3 +1,4 @@
+import { ApiError } from '../middleware/error';
 /**
  * Walking Skeleton #1 业务服务
  *
@@ -79,7 +80,7 @@ export type ModuleStatusMap = Record<string, ModuleStatusEntry>;
 export const HEARTBEAT_MODULES: Record<string, ModuleDescriptor> = {
   'line04-wechat-cs': { status: 'active', required_version: '1.0.153' },
   'line01-publish': { status: 'active', required_version: '1.0.1' },
-  'line02-lead-gen': { status: 'active', required_version: '1.0.11' },
+  'line02-lead-gen': { status: 'active', required_version: '1.0.12' },
   'line05-video': { status: 'active', required_version: '1.0.1' },
 };
 
@@ -411,12 +412,16 @@ export async function upsertAgentByHeartbeat(args: {
  * (canonical per H-1 status enum migration)。本方法旧版仅 status='pending' →
  * 漏 'queued' task → Agent 永远拉不到 → chrome 没弹。今日 ssh rog 真验暴露。
  * 修：扩到 H-1 canonical pre-execution 三态 (pending / queued / dispatched)。
+ *
+ * 刀1(line01)：content_publish 是新执行器（GET /api/publish-tasks）的作业单，
+ * 旧 agent 不认识其 payload——中台侧排除（IS DISTINCT FROM 保住 NULL 与既有 task_type）。
  */
 export async function getQueuedTasks(agentId: string): Promise<PublishTaskRow[]> {
   const { rows } = await pool.query<PublishTaskRow>(
     `SELECT id, agent_id, platform, status, type, task_type, folder_path, result, receipt_at, created_at, payload
        FROM zenithjoy.publish_tasks
       WHERE agent_id = $1 AND status IN ('pending', 'queued', 'dispatched')
+        AND task_type IS DISTINCT FROM 'content_publish'
       ORDER BY created_at ASC`,
     [agentId]
   );
@@ -555,15 +560,15 @@ export async function getPublishTask(taskId: string): Promise<PublishTaskRow | n
 }
 
 /** 查找 tenant 下最近活跃（10 分钟内有心跳）的 agent */
-export async function findActiveAgentByTenantId(tenantId: string): Promise<AgentRow | null> {
-  const { rows } = await pool.query<AgentRow>(
+export async function findActiveAgentByTenantId(tenantId: string, db: Pick<typeof pool, 'query'> = pool): Promise<AgentRow | null> {
+  const { rows } = await db.query<AgentRow>(
     `SELECT id, tenant_id, agent_id, hostname, version, license_id,
             bound_folder_path, last_heartbeat_at, status, last_seen
        FROM zenithjoy.agents
-      WHERE tenant_id = $1
+      WHERE tenant_id = $1 AND status = 'online'
         AND last_heartbeat_at > NOW() - INTERVAL '10 minutes'
       ORDER BY last_heartbeat_at DESC
-      LIMIT 1`,
+      LIMIT 1 FOR SHARE`,
     [tenantId]
   );
   return rows[0] ?? null;
@@ -673,16 +678,17 @@ export async function dispatchPublishTask(args: {
 }): Promise<{ task_id: string; status: 'queued' }> {
   const { workId, tenantId } = args;
 
-  const agent = await findActiveAgentByTenantId(tenantId);
-  if (!agent) {
-    throw new NoAgentError();
-  }
-
   const resultJson = JSON.stringify({ payload: { work_id: workId } });
-
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const work = await client.query(
+      'SELECT id FROM zenithjoy.works WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL FOR UPDATE',
+      [workId, tenantId]
+    );
+    if (!work.rows.length) throw new ApiError('NOT_FOUND', 'Work not found', 404);
+    const agent = await findActiveAgentByTenantId(tenantId, client);
+    if (!agent) throw new NoAgentError();
 
     const ins = await client.query<{ id: string }>(
       `INSERT INTO zenithjoy.publish_tasks (agent_id, platform, type, status, result)
@@ -695,8 +701,8 @@ export async function dispatchPublishTask(args: {
     await client.query(
       `UPDATE zenithjoy.works
           SET publish_status = 'queued', updated_at = now()
-        WHERE id = $1`,
-      [workId]
+        WHERE id = $1 AND tenant_id = $2`,
+      [workId, tenantId]
     );
 
     await client.query('COMMIT');
@@ -765,12 +771,16 @@ export async function ackPublishTask(args: {
     );
 
     if (workId) {
-      await client.query(
-        `UPDATE zenithjoy.works
+      const changed = await client.query(
+        `UPDATE zenithjoy.works w
             SET publish_status = 'success', updated_at = now()
-          WHERE id = $1`,
-        [workId]
+          FROM zenithjoy.agents a
+          JOIN zenithjoy.licenses l ON l.id = a.license_id AND l.tenant_id = a.tenant_id
+          WHERE w.id = $1 AND a.id = $2 AND l.id = $3 AND w.tenant_id = a.tenant_id
+          RETURNING w.id`,
+        [workId, task.agent_id, licenseId]
       );
+      if (!changed.rows.length) throw new TaskForbiddenError();
     }
 
     if (isQrBindSuccess) {

@@ -26,6 +26,7 @@ import {
   resolveSessionContext,
   queryMemberOrgIds,
   resolveActiveOrg,
+  organizationChanged,
   setSessionActiveOrg,
   auditOrgEvent,
 } from './active-org';
@@ -84,7 +85,7 @@ export async function workbenchAuthGuard(req: Request, res: Response, next: Next
   if (!resolution.ok) {
     if (resolution.code === 'ORG_FORBIDDEN') {
       // A7：active_org 已不在成员集合（伪造 / 被移出）→ 当次挡并清 active_org；A11：deny 审计。
-      if (ctx.sessionToken) await setSessionActiveOrg(ctx.sessionToken, null);
+      if (ctx.sessionToken) await setSessionActiveOrg(ctx.sessionToken, null, undefined, ctx.activeOrg ?? undefined).catch(() => undefined);
       await auditOrgEvent(
         'resolve_deny',
         ctx.memberId,
@@ -96,6 +97,10 @@ export async function workbenchAuthGuard(req: Request, res: Response, next: Next
     return;
   }
 
+  if (organizationChanged(req, resolution.orgId)) {
+    res.status(409).json(workbenchErrorBody('ORG_CONTEXT_CHANGED', '当前企业已切换，请刷新'));
+    return;
+  }
   req.workbenchIdentity = { memberId: ctx.memberId, orgId: resolution.orgId };
   next();
 }

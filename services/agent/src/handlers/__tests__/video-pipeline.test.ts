@@ -69,3 +69,38 @@ describe('reportComplete', () => {
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('视频任务许可证边界', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+  it('只向配置的 API 发送进度及完成重试，不跟随重定向', async () => {
+    vi.useFakeTimers();
+    const api = 'https://fixture.invalid';
+    vi.stubEnv('ZENITHJOY_API_BASE', api);
+    const send = vi.fn()
+      .mockResolvedValueOnce(new Response('{}'))
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+      .mockResolvedValueOnce(new Response('{}'));
+    vi.stubGlobal('fetch', send);
+    fireProgress(api, 'job', 33, 'probe', 'fixture');
+    const done = reportComplete(api, 'job', { output_dir: '/out' }, 'fixture');
+    await vi.runAllTimersAsync();
+    await done;
+    expect(send).toHaveBeenCalledTimes(3);
+    for (const [url, options] of send.mock.calls) {
+      expect(new URL(url).origin).toBe(api);
+      expect(options.headers.Authorization).toBe('Bearer fixture');
+      expect(options.redirect).toBe('error');
+    }
+  });
+
+  it('第三方或非本机明文地址不能收到凭据', () => {
+    vi.stubEnv('ZENITHJOY_API_BASE', 'https://fixture.invalid');
+    const send = vi.fn();
+    vi.stubGlobal('fetch', send);
+    for (const host of ['https://other.invalid','http://fixture.invalid']) {
+      expect(() => fireProgress(host, 'job', 1, undefined, 'fixture')).toThrow();
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+});

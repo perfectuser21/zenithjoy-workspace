@@ -19,9 +19,9 @@ import request from 'supertest';
 const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }));
 vi.mock('../db/connection', () => ({ default: { query: mockQuery } }));
 
-// better-auth session 一律返 null → tenantContext 回落 X-Feishu-User-Id 头路径
+// 只替换会话签发，组织取自成员表。
 vi.mock('../auth', () => ({
-  auth: { api: { getSession: vi.fn().mockResolvedValue(null) } },
+  auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: 'user-uid-xyz' } }) } },
 }));
 
 import { tenantContext } from './tenant-context';

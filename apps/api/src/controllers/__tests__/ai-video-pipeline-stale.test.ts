@@ -46,3 +46,11 @@ describe('GET /api/ai-video/jobs?status=processing&stale_minutes=5', () => {
     expect(res.body.data).toEqual([]);
   });
 });
+
+// The PostgreSQL route suite exercises the actual credential boundary.
+vi.mock('../../routes/ai-video-pipeline-auth', () => ({
+  pipelineAuth(req: {pipelineLicenseId: string}, _res: unknown, next: () => void) {
+    req.pipelineLicenseId = 'license-a';
+    next();
+  },
+}));

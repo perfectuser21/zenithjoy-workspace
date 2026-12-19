@@ -1,5 +1,6 @@
 package com.zenithjoy.agent
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,10 +9,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.IBinder
+import android.telephony.TelephonyManager
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.google.gson.Gson
 import com.zenithjoy.agent.account.DeviceAccountModel
 import com.zenithjoy.agent.account.DeviceAccountRegistry
@@ -30,6 +34,25 @@ import com.zenithjoy.agent.collect.DmOutreachRateLimiter
 import com.zenithjoy.agent.collect.DouyinCollectService
 import com.zenithjoy.agent.collect.DouyinDmOutreachService
 import com.zenithjoy.agent.collect.RandomDelay
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import com.zenithjoy.agent.account.ScanMutex
+import com.zenithjoy.agent.command.AutomationLease
+import com.zenithjoy.agent.command.CmdOutcome
+import com.zenithjoy.agent.command.CommandExecutor
+import com.zenithjoy.agent.command.CommandProtocol
+import com.zenithjoy.agent.command.CommandQueue
+import com.zenithjoy.agent.command.GestureRunner
+import com.zenithjoy.agent.command.LaunchRunner
+import com.zenithjoy.agent.command.OpenSearchRunner
+import com.zenithjoy.agent.command.ParseOutcome
+import com.zenithjoy.agent.command.ScreenshotRunner
+import com.zenithjoy.agent.command.TypeRunner
+import com.zenithjoy.agent.uia.UiTreeSnapshot
+import com.zenithjoy.agent.uia.awaitNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,6 +89,7 @@ class AgentService : Service() {
     private lateinit var config: AgentConfig
     private var wsClient: WsClient? = null
     private var heartbeatLoop: HttpHeartbeatLoop? = null
+    private var framePushLoop: FramePushLoop? = null
     // initAgent 只允许执行一次（真机复现 2026-07-10：多次 onStartCommand 泄漏多套轮询 loop）
     @Volatile private var agentInitialized = false
     // register 重试进行中标志：onStartCommand 重试分支用它避免重复 launch 协程
@@ -81,7 +105,11 @@ class AgentService : Service() {
     // bug 本身的诱因（License 装机配额限制）更容易被触发。
     private val registerCallInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private var collectPollLoop: AcquisitionCollectPollLoop? = null
+    // 刀A（发布基座段）：第 4 条轮询线——发布单 queued 轮询 → claim → 下载 → 落相册。
+    private var publishPollLoop: com.zenithjoy.agent.publish.PublishPollLoop? = null
     private var accountScanLoopJob: kotlinx.coroutines.Job? = null
+    // OpenClaw 信号桥·件1：统一指令队列（initAgent 内装配，onDestroy 清理）
+    private var commandQueue: CommandQueue? = null
 
     private val collectTaskQueue = CollectTaskQueue()
     private var reporter: CollectReporter? = null
@@ -296,6 +324,9 @@ class AgentService : Service() {
         // type，这里重跑一次把已授权的服务从纯 DATA_SYNC 升级到 DATA_SYNC|MEDIA_PROJECTION，
         // 不需要重启整个服务。
         startForegroundCompat()
+        // 用户在 App 里拨「上墙」开关会重启服务，但 initAgent 只跑一次（防轮询 loop 泄漏），
+        // 接线段不会再走 —— 开关的生效点必须放在这里，每次交付都按当前配置重评一次。
+        sharedScreenCaptureService?.let { startOrStopFramePush(it) }
         // 真机复现(2026-07-10)：lastStartId=3 → initAgent 跑了 3 次，泄漏 3 套轮询
         // loop（旧 loop 只在 onDestroy 停），同一任务每周期被投递 N 次。只初始化一次。
         if (shouldRunInitAgent(agentInitialized)) {
@@ -318,10 +349,47 @@ class AgentService : Service() {
         return START_STICKY
     }
 
+    /**
+     * 按「上墙」开关启停 [FramePushLoop]。可重复调用（每次 onStartCommand 都会走），
+     * 已在跑就不重复起 —— 重复起会泄漏第二套 8fps 循环，两套一起推等于双倍流量。
+     *
+     * 帧来源复用传入的 [ScreenCaptureService]（进程内唯一那个），JPEG base64 解回字节。
+     * 多这一趟 base64 编解码是有意的取舍：ScreenCaptureReal 的截图路径全进程只有一个
+     * 调用点（A14 纪律），为了省这趟转码而另开一条出字节的路径，等于开第二个调用点。
+     */
+    private fun startOrStopFramePush(screenCaptureService: ScreenCaptureService) {
+        if (!config.wallPushEnabled) {
+            framePushLoop?.let {
+                android.util.Log.i(TAG, "wall push disabled — stopping frame push loop")
+                it.stop()
+            }
+            framePushLoop = null
+            return
+        }
+        if (framePushLoop != null) return
+        if (!MediaProjectionHolder.hasAuthorization()) {
+            android.util.Log.w(TAG, "wall push enabled but MediaProjection not authorized — frames will be skipped until user authorizes")
+        }
+        android.util.Log.i(TAG, "wall push enabled — starting frame push loop (agentUuid=${config.agentUuid})")
+        framePushLoop = FramePushLoop(
+            // 每帧现取参数会更"新"，但 register 收敛 agentUuid 之后服务会被重启一次，
+            // 届时这里重建；未收敛时 SKIPPED_NOT_CONFIGURED 分支自带 5s 退避，不空转。
+            params = config.toFramePushParams(),
+            scope = scope,
+            frameProvider = {
+                screenCaptureService.captureToBase64()?.let {
+                    android.util.Base64.decode(it, android.util.Base64.NO_WRAP)
+                }
+            },
+        ).also { it.start() }
+    }
+
     override fun onDestroy() {
         wsClient?.stop()
         heartbeatLoop?.stop()
+        framePushLoop?.stop()
         collectPollLoop?.stop()
+        publishPollLoop?.stop()
         accountScanLoopJob?.cancel()
         serviceJob.cancel()
         unregisterReceiver(collectResultReceiver)
@@ -330,6 +398,8 @@ class AgentService : Service() {
         unregisterReceiver(warmupResultReceiver)
         DouyinCollectService.onCollectResult = null
         DouyinCollectService.onVideoCardResult = null
+        commandQueue?.close()
+        commandQueue = null
         sharedScreenCaptureService = null
         super.onDestroy()
     }
@@ -346,9 +416,15 @@ class AgentService : Service() {
         wsClient = WsClient(
             config = config,
             scope = scope,
-            onMessage = { type, payload ->
+            onMessage = { type, payload, msgId ->
                 android.util.Log.d(TAG, "ws0 message: $type")
-                if (type == "collect_task") routeCollectTask(payload)
+                when (type) {
+                    "collect_task" -> routeCollectTask(payload)
+                    "cmd" -> routeCommand(payload, msgId)
+                }
+            },
+            busyProbe = {
+                AutomationLease.currentOwner() != null || ScanMutex.busy
             },
         )
         wsClient?.start()
@@ -446,6 +522,226 @@ class AgentService : Service() {
         // createVirtualDisplay 崩溃并殃及本类下面 ContentJudgmentService 的截图能力）。
         // DeviceAccountScanService.captureFailureDiagnostics() 复用这个共享引用，不再自建实例。
         sharedScreenCaptureService = screenCaptureService
+
+        // ── OpenClaw 信号桥·件1：统一指令处理器装配（sprint 09041528）────────────
+        val cmdWhitelist = setOf(
+            "com.ss.android.ugc.aweme",          // 抖音
+            "com.ss.android.ugc.aweme.lite",     // 抖音极速版
+        )
+        val cmdForegroundPkg: () -> String? = {
+            DouyinCollectService.commandHost()?.rootInActiveWindow?.packageName?.toString()
+        }
+        val executor = CommandExecutor(
+            remoteControlEnabled = { config.remoteControlEnabled },
+            nativeBusy = { ScanMutex.busy },
+            foregroundPkg = cmdForegroundPkg,
+            gesture = GestureRunner(dispatch = { points, durationMs, onResult ->
+                val svc = DouyinCollectService.commandHost()
+                if (svc == null) {
+                    false
+                } else {
+                    val path = Path().apply {
+                        moveTo(points.first().first, points.first().second)
+                        points.drop(1).forEach { lineTo(it.first, it.second) }
+                    }
+                    val g = GestureDescription.Builder()
+                        .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+                        .build()
+                    svc.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
+                        override fun onCompleted(gd: GestureDescription?) { onResult(true) }
+                        override fun onCancelled(gd: GestureDescription?) { onResult(false) }
+                    }, null)
+                }
+            }),
+            screenshot = ScreenshotRunner(
+                initialized = { sharedScreenCaptureService != null },
+                hasAuthorization = { MediaProjectionHolder.hasAuthorization() },
+                capture = { sharedScreenCaptureService?.captureToBase64() },
+                screenSize = { realScreenSize() },
+            ),
+            type = TypeRunner(
+                foregroundPkg = cmdForegroundPkg,
+                whitelist = cmdWhitelist,
+                setTextOnFocusedEditable = { text ->
+                    val focus = DouyinCollectService.commandHost()
+                        ?.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                    if (focus == null || !focus.isEditable) {
+                        null
+                    } else {
+                        val args = Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                        }
+                        focus.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    }
+                },
+            ),
+            launch = LaunchRunner(
+                whitelist = cmdWhitelist,
+                packageExists = { pkg ->
+                    try { packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
+                },
+                startLaunch = { pkg ->
+                    try {
+                        val li = packageManager.getLaunchIntentForPackage(pkg)
+                            ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                        if (li == null) {
+                            false
+                        } else {
+                            try {
+                                applicationContext.startActivity(
+                                    DouyinLaunchTrampoline.buildTrampolineIntentForTarget(applicationContext, li),
+                                )
+                            } catch (e: Exception) {
+                                applicationContext.startActivity(li)
+                            }
+                            true
+                        }
+                    } catch (e: Exception) { false }
+                },
+                foregroundPkg = cmdForegroundPkg,
+            ),
+            openSearch = OpenSearchRunner(
+                foregroundPkg = cmdForegroundPkg,
+                whitelist = cmdWhitelist,
+                openSearchEntry = {
+                    val svc = DouyinCollectService.commandHost()
+                    if (svc == null) {
+                        false
+                    } else {
+                        // content-desc 优先于 resource-id：抖音的 id 是混淆短乱码，
+                        // 人类可读 id 只是兜底（真机根因见 DouyinCollectService.openSearchBar）。
+                        val outcome = svc.awaitNode(24, 500L, expectPkg = "com.ss.android.ugc.aweme") { r ->
+                            openSearchFindNodeByContentDescCheap(r, "搜索") ?: openSearchFindNodeByIds(
+                                r,
+                                "com.ss.android.ugc.aweme:id/search_btn",
+                                "com.ss.android.ugc.aweme:id/iv_search",
+                                "com.ss.android.ugc.aweme:id/action_search",
+                            )
+                        }
+                        val btn = outcome.value
+                        if (btn == null) {
+                            false
+                        } else {
+                            openSearchClickRobustly(svc, btn)
+                            true
+                        }
+                    }
+                },
+                typeKeyword = { keyword ->
+                    val svc = DouyinCollectService.commandHost()
+                    // 点完入口必须先等窗口真的切到搜索页再读 root：OpenSearchRunner 是零延时
+                    // 串起三个回调的，这里若立刻读 rootInActiveWindow 拿到的还是点击前的旧快照，
+                    // 下面的判空短路会直接返回 null，后面 8×500ms 的轮询根本没机会跑
+                    // （参照 DouyinCollectService.openSearchBar 点击后的同款延时）。
+                    delay(RandomDelay.sample(RandomDelay.CLICK_MS))
+                    val root = svc?.rootInActiveWindow
+                    if (svc == null || root == null) {
+                        null
+                    } else {
+                        // finder 每轮都跑，只能用系统索引查询；无界 BFS 的 findFirstEditText
+                        // 放在轮询之外兜底一次（Lynx 巨树上单次遍历要几十秒）。
+                        val inputOutcome = svc.awaitNode(8, 500L, expectPkg = "com.ss.android.ugc.aweme") { r ->
+                            openSearchFindNodeByIds(
+                                r,
+                                "com.ss.android.ugc.aweme:id/search_input",
+                                "com.ss.android.ugc.aweme:id/search_edit_text",
+                                "com.ss.android.ugc.aweme:id/et_search_kw",
+                            )
+                        }
+                        val input = inputOutcome.value
+                            ?: openSearchFindFirstEditText(svc.rootInActiveWindow ?: root)
+                        if (input == null) {
+                            null
+                        } else {
+                            input.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                            val args = Bundle().apply {
+                                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, keyword)
+                            }
+                            input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                        }
+                    }
+                },
+                submitSearch = {
+                    // 写完关键词到提交之间留出确认按钮/联想词的渲染窗口（参照
+                    // DouyinCollectService.typeKeyword 调 triggerSearch 前的同款延时）。
+                    // 本回调与 triggerSearch 一样是一次性查询、不轮询，全靠这段延时兜住时机。
+                    delay(RandomDelay.sample(RandomDelay.SEARCH_MS))
+                    val svc = DouyinCollectService.commandHost()
+                    val root = svc?.rootInActiveWindow
+                    if (svc == null || root == null) {
+                        false
+                    } else {
+                        val confirmBtn = openSearchFindNodeByIds(
+                            root,
+                            "com.ss.android.ugc.aweme:id/search_confirm",
+                            "com.ss.android.ugc.aweme:id/btn_search",
+                        )
+                        val searchTextNode = openSearchFindNodeByText(root, "搜索")
+                        when {
+                            confirmBtn != null -> confirmBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                            searchTextNode != null -> {
+                                openSearchTapNodeCenter(svc, searchTextNode)
+                                true
+                            }
+                            else -> {
+                                val input = openSearchFindFirstEditText(root)
+                                input?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) ?: false
+                            }
+                        }
+                    }
+                },
+            ),
+            globalAction = { name ->
+                val svc = DouyinCollectService.commandHost()
+                when {
+                    svc == null -> false
+                    name == "back" -> svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    else -> svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                }
+            },
+            deviceInfo = {
+                val (sw, sh) = realScreenSize()
+                mapOf(
+                    "model" to android.os.Build.MODEL,
+                    "manufacturer" to android.os.Build.MANUFACTURER,
+                    "androidVersion" to android.os.Build.VERSION.RELEASE,
+                    "agentVersion" to BuildConfig.VERSION_NAME,
+                    "screenWidth" to sw,
+                    "screenHeight" to sh,
+                    "callState" to callStateProbe(),
+                )
+            },
+            treeDump = {
+                DouyinCollectService.commandHost()?.rootInActiveWindow?.let { root ->
+                    UiTreeSnapshot.serialize(UiTreeSnapshot.fromAccessibilityNode(root))?.let { tree ->
+                        mapOf(
+                            "tree" to tree,
+                            "truncated" to tree.endsWith(UiTreeSnapshot.TRUNCATION_MARK),
+                            // 格式契约（UiTreeSnapshot.formatLine）：每节点恰好一行，行首为
+                            // `d{深度}`（d+数字）；唯一的非节点行是截断标记 "...[truncated]"，
+                            // 以 '.' 开头不会被误计。按行前缀计数即节点数，不改 serialize 签名。
+                            "nodeCount" to tree.lineSequence().count { line ->
+                                line.firstOrNull() == 'd' && line.getOrNull(1)?.isDigit() == true
+                            },
+                        )
+                    }
+                }
+            },
+        )
+        commandQueue = CommandQueue(
+            scope = scope,
+            execute = { req -> executor.execute(req) },
+            sendResult = { payload -> wsClient?.sendResult(payload) ?: false },
+        )
+
+        // 「上墙」：把同一个 screenCaptureService 的帧循环推给中台工作机控制塔。
+        // 复用共享实例而不是新建一个——ScreenCaptureReal 是进程级单例，第二个调用点会撞上
+        // A14 的「同一 projection 只能 createVirtualDisplay 一次」纪律（见上面那段注释）。
+        // 与内容判定抢同一个 ImageReader 时由 ScreenCaptureService 的单飞锁裁决，撞上的那
+        // 一帧返回 null，FramePushLoop 记 SKIPPED_NO_FRAME 跳过，不重试也不报错。
+        // 开关默认关（config.wallPushEnabled），由用户在 App 里显式打开：推屏幕是持续把
+        // 客户机画面外传，不能装完就默默开始推。
+        startOrStopFramePush(screenCaptureService)
         // 用户2026-07-17拍板（判定点1d078987）：视频类内容判定改用真实音频转写，固定录制
         // 开头20秒系统音频（AudioRecordService.RECORD_DURATION_MS）。复用同一个 MediaProjection
         // 授权换出实例，不额外弹权限框。
@@ -455,19 +751,12 @@ class AgentService : Service() {
                     ?.let { AudioRecordService(it).captureAudioSnippet() }
             },
         )
-        val judgmentService = ContentJudgmentService(
-            agentId = { config.agentId },
-            httpBase = config.deriveHttpBase(),
-            // tenantId 由服务端按 agent_id 反查，设备端不持有；/judge-video 服务端兼容 header 反查
-            tenantId = { config.agentId },
-            screenCaptureService = screenCaptureService,
-            audioCaptureService = audioCaptureService,
-        )
-        collectPollLoop = AcquisitionCollectPollLoop(
+        collectPollLoop = createJudgedCollectPollLoop(
             agentId = { config.agentId },
             httpBase = config.deriveHttpBase(),
             scope = scope,
-            contentJudgmentService = judgmentService,
+            screenCaptureService = screenCaptureService,
+            audioCaptureService = audioCaptureService,
             // 判决门截图前打开视频（Brain issue 2b85b616 修复）：深链打开目标视频 +
             // 固定导航等待，保证 judgmentService 截图时屏幕上是这个视频，不是搜索结果页。
             // 复用与 DouyinCollectService.launchVideoByDeepLink 相同的 URI scheme。
@@ -528,6 +817,23 @@ class AgentService : Service() {
             },
         )
         collectPollLoop?.start()
+
+        // 刀A（line01 智能发布基座段）：发布单轮询线。30s 轮询 queued → CAS claim →
+        // 领发布包 → 流式下载到 cacheDir → MediaSaver 落相册 → 清 cache。之后 AI 执行器
+        // （android-publish skill）接手 App 内操作时素材已在相册，跳过 ADB push 环节。
+        // 鉴权 X-Upload-Token: licenseKey——与 AI 执行器同一凭据，不新造第四套。
+        publishPollLoop = com.zenithjoy.agent.publish.PublishPollLoop(
+            licenseKey = { config.licenseKey },
+            httpBase = config.deriveHttpBase(),
+            scope = scope,
+            cacheDir = cacheDir,
+            saveToGallery = { file, fileName, mimeType ->
+                com.zenithjoy.agent.publish.MediaSaver.saveToGallery(
+                    this@AgentService, file, fileName, mimeType,
+                )
+            },
+        )
+        publishPollLoop?.start()
 
         // Sprint 07061301-device-account-scan-wiring — 定时触发设备账号扫描（30-60 分钟随机间隔，
         // 与 RandomDelay 一样禁止用固定常量），扫描服务自身会先判互斥锁再决定是否真的执行。
@@ -760,6 +1066,138 @@ class AgentService : Service() {
             .setContentText(getString(R.string.notification_text))
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .build()
+    }
+
+    /**
+     * 物理屏幕尺寸（含系统栏）。截图（ScreenCaptureReal 用 getRealMetrics 建 VirtualDisplay）
+     * 与手势/点击坐标都基于物理分辨率；Resources 的 metrics 是 app 可用区（不含系统
+     * 导航栏，实测 2543<2664，见 DeviceAccountScanService.realScreenSize 血泪注释），
+     * 混用会让坐标校验/换算整体错位。
+     */
+    private fun realScreenSize(): Pair<Int, Int> {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val b = wm.currentWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
+    /**
+     * 通话状态探测：下游 douyin-phone-runtime skill 的安全停止判断依赖 call_state!=idle
+     * 这个信号，未授权 READ_PHONE_STATE 时必须显式返回 "permission_denied"，
+     * 绝不能静默当 "idle" ——那会让上游误判为"可以继续操作"，
+     * 万一手机正在通话中会被自动化操作打断。
+     */
+    private fun callStateProbe(): String {
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.READ_PHONE_STATE,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return "permission_denied"
+        return try {
+            val tm = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
+            when (tm.callState) {
+                TelephonyManager.CALL_STATE_IDLE -> "idle"
+                TelephonyManager.CALL_STATE_RINGING -> "ringing"
+                TelephonyManager.CALL_STATE_OFFHOOK -> "offhook"
+                else -> "unknown"
+            }
+        } catch (e: SecurityException) {
+            "permission_denied"
+        } catch (e: Exception) {
+            "unknown"
+        }
+    }
+
+    // ── open_search 专属节点查找工具 ──────────────────────────────────────────
+    // 算法参照 DouyinCollectService 的同名私有方法（那边是真机踩坑加固过的原型），
+    // 但按本仓库既定模式各持一份：无障碍节点工具不跨服务类共享抽象。
+
+    /**
+     * 廉价版 content-desc 精确匹配：先走系统索引 findAccessibilityNodeInfosByText
+     * （它匹配 text，但**不保证**匹配 content-desc），未命中再带上限 BFS。
+     * 轮询 finder 每轮都执行，无界 BFS 会把协程拖死——getChild() 每次都是跨进程调用。
+     */
+    private fun openSearchFindNodeByContentDescCheap(root: AccessibilityNodeInfo, desc: String): AccessibilityNodeInfo? {
+        root.findAccessibilityNodeInfosByText(desc)?.firstOrNull {
+            it.contentDescription?.toString()?.trim() == desc || it.text?.toString()?.trim() == desc
+        }?.let { return it }
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < OPEN_SEARCH_MAX_NODES_PER_PROBE) {
+            val node = queue.removeFirst()
+            visited++
+            if (node.contentDescription?.toString()?.trim() == desc) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    private fun openSearchFindNodeByIds(root: AccessibilityNodeInfo, vararg ids: String): AccessibilityNodeInfo? {
+        for (id in ids) {
+            val list = root.findAccessibilityNodeInfosByViewId(id)
+            if (list.isNotEmpty()) return list[0]
+        }
+        return null
+    }
+
+    private fun openSearchFindNodeByText(root: AccessibilityNodeInfo, text: String): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            if (node.text?.toString() == text) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    private fun openSearchFindFirstEditText(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            if (node.className?.contains("EditText") == true) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    /**
+     * 自身可点击走 ACTION_CLICK，否则退回坐标手势。判据取【命中节点自身】而非祖先链：
+     * ACTION_CLICK 不冒泡，且真机实证对可点击祖先 performAction 也点不动抖音的混淆节点。
+     */
+    private fun openSearchClickRobustly(svc: AccessibilityService, node: AccessibilityNodeInfo) {
+        if (node.isClickable) {
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        } else {
+            openSearchTapNodeCenter(svc, node)
+        }
+    }
+
+    private fun openSearchTapNodeCenter(svc: AccessibilityService, node: AccessibilityNodeInfo) {
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.isEmpty) return
+        val path = Path().apply { moveTo(bounds.centerX().toFloat(), bounds.centerY().toFloat()) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
+            .build()
+        svc.dispatchGesture(gesture, null, null)
+    }
+
+    /** cmd 指令入口：解析→入队。解析失败立即回执（不进队列）。 */
+    private fun routeCommand(payload: Map<*, *>, msgId: String?) {
+        val (screenW, screenH) = realScreenSize()
+        routeDeviceCommand(
+            payload, msgId, screenW, screenH,
+            submit = { commandQueue?.submit(it) },
+            sendResult = { wsClient?.sendResult(it) ?: false },
+        )
     }
 
     private fun routeCollectTask(payload: Map<*, *>) {
@@ -1043,7 +1481,53 @@ class AgentService : Service() {
     }
 
     companion object {
+        /** Production assembly shared by initAgent and isolated JVM HTTP tests. */
+        internal fun createJudgedCollectPollLoop(
+            agentId: () -> String,
+            httpBase: String,
+            scope: kotlinx.coroutines.CoroutineScope,
+            screenCaptureService: ScreenCaptureService,
+            audioCaptureService: AudioCaptureService? = null,
+            httpClient: okhttp3.OkHttpClient = AcquisitionCollectPollLoop.defaultClient(),
+            judgmentHttpClient: okhttp3.OkHttpClient = ContentJudgmentService.defaultClient(),
+            videoOpener: ((String) -> Unit)? = null,
+            onStage1Task: ((String, String) -> Unit)? = null,
+            onStage2Task: ((String, List<String>, Map<String, Any>?) -> Unit)? = null,
+            onCancel: ((String) -> Unit)? = null,
+        ): AcquisitionCollectPollLoop {
+            // 与原 initAgent 一致：设备传 agentId，tenant 由中台按 agent 身份反查。
+            val judgment = ContentJudgmentService(
+                agentId = agentId, httpBase = httpBase, tenantId = agentId,
+                httpClient = judgmentHttpClient,
+                screenCaptureService = screenCaptureService,
+                audioCaptureService = audioCaptureService,
+            )
+            return AcquisitionCollectPollLoop(
+                agentId = agentId, httpBase = httpBase, scope = scope,
+                httpClient = httpClient, contentJudgmentService = judgment,
+                videoOpener = videoOpener, onStage1Task = onStage1Task,
+                onStage2Task = onStage2Task, onCancel = onCancel,
+            )
+        }
+
+        /** Same parse/queue/rejection path used by the live WebSocket cmd handler. */
+        internal fun routeDeviceCommand(
+            payload: Map<*, *>, msgId: String?, screenW: Int, screenH: Int,
+            submit: (com.zenithjoy.agent.command.CmdRequest) -> Unit,
+            sendResult: (Map<String, Any?>) -> Boolean,
+        ) {
+            when (val parsed = CommandProtocol.parse(msgId, payload, screenW, screenH)) {
+                is ParseOutcome.Ok -> submit(parsed.request)
+                is ParseOutcome.Err -> if (msgId != null) sendResult(
+                    CommandProtocol.buildResult(msgId, CmdOutcome(false, parsed.code, mapOf("detail" to parsed.detail)), null),
+                )
+            }
+        }
+
         private const val TAG = "AgentService"
+
+        /** 单次 content-desc BFS 的节点上限，对齐 DouyinCollectService 真机验证过的取值。 */
+        private const val OPEN_SEARCH_MAX_NODES_PER_PROBE = 1_500
         private const val NOTIFICATION_ID = 1001
 
         /**

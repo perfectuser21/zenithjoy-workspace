@@ -20,6 +20,12 @@ export interface QueryablePool {
   query: (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
 }
 
+type QueryableClient = import('pg').PoolClient;
+
+export class InvalidAcquisitionConfigError extends Error {
+  readonly code = 'INVALID_CONFIG';
+}
+
 // ── 配置默认值（与 migration DEFAULT 对齐，无配置行时返回它）──────────────
 export interface AcquisitionConfig {
   tenant_id: string;
@@ -138,9 +144,50 @@ export async function upsertConfig(
   patch: Record<string, unknown>,
   currentConfig?: AcquisitionConfig
 ): Promise<AcquisitionConfig> {
-  const current = currentConfig ?? await getConfig(pool, tenantId);
+  const transactionPool = pool as QueryablePool & { connect?: () => Promise<QueryableClient> };
+  if (!transactionPool.connect) {
+    return upsertConfigWithQueryable(pool, tenantId, patch, currentConfig);
+  }
+
+  const client = await transactionPool.connect();
+  // pg-pool 只监听空闲连接。借出期间断线还会单独派发 error 事件。
+  let discard = false;
+  const onDisconnect = () => { discard = true; };
+  client.on('error', onDisconnect);
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tenantId]);
+    const next = await upsertConfigWithQueryable(client, tenantId, patch);
+    await client.query('COMMIT');
+    return next;
+  } catch (error) {
+    if (!discard) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // 断线或回滚失败的连接不可复用，向调用方保留原始写入错误。
+        discard = true;
+      }
+    }
+    throw error;
+  } finally {
+    client.removeListener('error', onDisconnect);
+    client.release(discard);
+  }
+}
+
+async function upsertConfigWithQueryable(
+  queryable: QueryablePool,
+  tenantId: string,
+  patch: Record<string, unknown>,
+  currentConfig?: AcquisitionConfig
+): Promise<AcquisitionConfig> {
+  const current = currentConfig ?? await getConfig(queryable, tenantId);
   const next = mergeConfigPatch(current, patch, tenantId);
-  await pool.query(
+  const effectiveConfigError = validateConfigPatch(next as unknown as Record<string, unknown>);
+  if (effectiveConfigError) throw new InvalidAcquisitionConfigError(effectiveConfigError);
+
+  await queryable.query(
     `INSERT INTO zenithjoy.acquisition_config (
        tenant_id, collect_rounds_per_day, keywords_per_round_min, keywords_per_round_max,
        collect_active_start, collect_active_end, burner_count, dm_per_hour, dm_per_day,

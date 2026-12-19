@@ -75,6 +75,26 @@ class LocatorAssistClientTest {
         assertNull(LocatorAssistClient.boundsCenter(null))
     }
 
+    // ── 真机撞出的真bug（0823）：tryLocatorAssist 之前只认 view_id，AI 答对了纯坐标
+    // 候选（真机常见——很多自定义渲染的按钮没有 view_id）却被当成"没找到"直接扔掉。
+    // parseBounds 是这个修复的纯逻辑核心：把 candidate.bounds 解析成矩形，供调用方
+    // 在树里按坐标匹配节点（不再要求必须有 view_id）。
+    @Test
+    fun `parseBounds 解析候选bounds为矩形——view_id为空时的兜底匹配依据`() {
+        val r = LocatorAssistClient.parseBounds("[673,891][838,1014]")
+        assertEquals(673, r?.left)
+        assertEquals(891, r?.top)
+        assertEquals(838, r?.right)
+        assertEquals(1014, r?.bottom)
+    }
+
+    @Test
+    fun `parseBounds 对畸形-空值返回null`() {
+        assertNull(LocatorAssistClient.parseBounds("garbage"))
+        assertNull(LocatorAssistClient.parseBounds(null))
+        assertNull(LocatorAssistClient.parseBounds(""))
+    }
+
     @Test
     fun `verified 回执体——true-false 都能构造`() {
         val ok = LocatorAssistClient.buildVerifyBody("aid-123", true)
@@ -107,5 +127,72 @@ class LocatorAssistClientTest {
     fun `extract unavailable 或畸形解析为 null`() {
         assertNull(LocatorAssistClient.parseExtractResponse("""{"success":true,"data":{"status":"unavailable"}}"""))
         assertNull(LocatorAssistClient.parseExtractResponse("garbage"))
+    }
+
+    // ── 铺满第三批：extract_list（多值提取，如扫号链读账号昵称列表）──────────────
+    @Test
+    fun `extract_list 请求体带 mode=extract_list`() {
+        val body = LocatorAssistClient.buildAssistBody(
+            step = "scan_account_list", targetDesc = "所有已登录账号的昵称",
+            uiTree = "d0 x", errorCode = "NO_ACCOUNT_LIST",
+            deviceModel = "HONOR", osVersion = "12", douyinVersion = "28.5.0", appVersion = "2.1.44",
+            mode = "extract_list",
+        )
+        assertTrue(body.contains("\"mode\":\"extract_list\""))
+    }
+
+    @Test
+    fun `extract_list 响应解析出 extracted_values 列表`() {
+        val json = """{"success":true,"data":{"status":"ok","assist_id":"a","mode":"extract_list","extracted_values":["张三","李四"]}}"""
+        val v = LocatorAssistClient.parseExtractListResponse(json)
+        assertEquals(listOf("张三", "李四"), v?.first)
+        assertEquals("a", v?.second)
+    }
+
+    @Test
+    fun `extract_list 真答出空列表也解析成功——AI确认没有不等于失败`() {
+        val json = """{"success":true,"data":{"status":"ok","assist_id":"a","mode":"extract_list","extracted_values":[]}}"""
+        val v = LocatorAssistClient.parseExtractListResponse(json)
+        assertEquals(emptyList<String>(), v?.first)
+        assertEquals("a", v?.second)
+    }
+
+    @Test
+    fun `extract_list unavailable 或畸形解析为 null`() {
+        assertNull(LocatorAssistClient.parseExtractListResponse("""{"success":true,"data":{"status":"unavailable"}}"""))
+        assertNull(LocatorAssistClient.parseExtractListResponse("garbage"))
+        // extracted_values 字段缺失/为 null（真失败）跟 [](AI确认没有)必须区分
+        assertNull(LocatorAssistClient.parseExtractListResponse("""{"success":true,"data":{"status":"ok","assist_id":"a"}}"""))
+    }
+
+    // ── 刀B2：vision_select（截图选结果行）──────────────────────────────────
+    @Test
+    fun `vision 请求体带 mode=vision_select 与截图`() {
+        val body = LocatorAssistClient.buildAssistBody(
+            step = "dm_result_select", targetDesc = "抖音号 zz_88",
+            uiTree = "", errorCode = "NO_MATCH",
+            deviceModel = "HONOR", osVersion = "12", douyinVersion = "40.0.0", appVersion = "2.1.41",
+            mode = "vision_select", screenshotB64 = "ZmFrZQ==", visionCandidateCount = 8,
+        )
+        assertTrue(body.contains("\"mode\":\"vision_select\""))
+        assertTrue(body.contains("\"screenshot_b64\":\"ZmFrZQ==\""))
+        assertTrue(body.contains("\"vision_candidate_count\":8"))
+    }
+
+    @Test
+    fun `vision 响应解析 match_index（含 -1）`() {
+        assertEquals(2, LocatorAssistClient.parseVisionResponse("""{"success":true,"data":{"status":"ok","assist_id":"a","match_index":2}}""")?.first)
+        assertEquals(-1, LocatorAssistClient.parseVisionResponse("""{"success":true,"data":{"status":"ok","match_index":-1}}""")?.first)
+        assertNull(LocatorAssistClient.parseVisionResponse("""{"success":true,"data":{"status":"unavailable"}}"""))
+        assertNull(LocatorAssistClient.parseVisionResponse("garbage"))
+    }
+
+    @Test
+    fun `行坐标 row0 加 idx 乘 pitch`() {
+        assertEquals(0.21f, LocatorAssistClient.rowFractionForIndex(0), 0.0001f)
+        assertEquals(0.21f + 0.084f, LocatorAssistClient.rowFractionForIndex(1), 0.0001f)
+        assertEquals(0.21f + 2 * 0.084f, LocatorAssistClient.rowFractionForIndex(2), 0.0001f)
+        // 负数被夹到 0（row0）
+        assertEquals(0.21f, LocatorAssistClient.rowFractionForIndex(-5), 0.0001f)
     }
 }

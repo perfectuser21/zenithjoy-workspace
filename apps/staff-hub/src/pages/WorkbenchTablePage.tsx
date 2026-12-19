@@ -8,7 +8,8 @@
  *
  * 上限不写死在前端：row_limit 由服务端随行列表下发。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRenameDraft } from '../lib/useRenameDraft';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import WorkbenchRowGrid, { type RelationMeta, type RollupMeta } from '../components/WorkbenchRowGrid';
 import WorkbenchRowDetailPanel from '../components/WorkbenchRowDetailPanel';
@@ -32,6 +33,8 @@ import {
   patchRow,
   patchView,
   pasteRows,
+  renameField,
+  renameTable,
   restoreRow,
   RELATION_FIELD_TYPE,
   ROLLUP_FIELD_TYPE,
@@ -66,6 +69,9 @@ export function parseClipboardTable(text: string): { header: string[]; rows: str
 
 export default function WorkbenchTablePage() {
   const { tableId = '' } = useParams<{ tableId: string }>();
+  const currentTable = useRef({ id: tableId });
+  if (currentTable.current.id !== tableId) currentTable.current = { id: tableId };
+  const tableContext = currentTable.current;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tableName, setTableName] = useState('');
@@ -85,6 +91,7 @@ export default function WorkbenchTablePage() {
   const [exported, setExported] = useState<{ rows: number; href: string } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  // 行内改名（表名双击编辑）
 
   // ── 视图状态（S3）──────────────────────────────────────────────────────────
   const [views, setViews] = useState<WorkbenchView[]>([]);
@@ -93,7 +100,14 @@ export default function WorkbenchTablePage() {
   const [filterValue, setFilterValue] = useState('');
   const [sortFieldId, setSortFieldId] = useState('');
   const [sortDir, setSortDir] = useState('asc');
-  const [viewPrefsError, setViewPrefsError] = useState('');
+  const [viewPrefsErrors, setViewPrefsErrors] = useState<Record<string, string>>({});
+  const viewPrefsError = activeViewId ? viewPrefsErrors[activeViewId] ?? '' : '';
+  const setViewPrefsError = (message: string, viewId = activeViewId) => {
+    if (viewId) setViewPrefsErrors((prev) => ({ ...prev, [viewId]: message }));
+  };
+  const viewSaves = useRef(new Map<string, Promise<void>>());
+  const viewFieldEdits = useRef(new Map<string, Map<keyof Parameters<typeof patchView>[1], symbol>>());
+  const unsavedViewFields = useRef(new Map<string, Set<keyof Parameters<typeof patchView>[1]>>());
   const [kanbanError, setKanbanError] = useState('');
   const [kanbanConflict, setKanbanConflict] = useState('');
 
@@ -104,6 +118,7 @@ export default function WorkbenchTablePage() {
 
   const fetchRows = useCallback(async () => {
     const out = await listRows(tableId);
+    if (currentTable.current !== tableContext) return out.rows;
     setRows(out.rows);
     setRowLimit(out.row_limit);
     return out.rows;
@@ -163,7 +178,9 @@ export default function WorkbenchTablePage() {
   );
 
   const refreshViews = useCallback(async (): Promise<WorkbenchView[]> => {
+    if (currentTable.current !== tableContext) return [];
     const out = await listViews(tableId);
+    if (currentTable.current !== tableContext) return [];
     let list = out.views;
     let active = out.active_view_id;
     // 首次进表没有任何视图 → 建一个默认表格视图（前端建默认视图，S1）
@@ -173,10 +190,17 @@ export default function WorkbenchTablePage() {
         view_type: 'grid',
         is_active: true,
       });
+      if (currentTable.current !== tableContext) return [];
       list = [created];
       active = created.view_id;
     }
-    setViews(list);
+    setViews((prev) => list.map((server) => {
+      const local = prev.find((v) => v.view_id === server.view_id);
+      const dirty = unsavedViewFields.current.get(server.view_id);
+      return local && dirty?.size ? { ...server, ...Object.fromEntries(
+        [...dirty].map((key) => [key, local[key]])
+      ) } : server;
+    }));
     setActiveViewId((prev) => (prev && list.some((v) => v.view_id === prev) ? prev : active ?? list[0].view_id));
     return list;
   }, [tableId]);
@@ -185,18 +209,21 @@ export default function WorkbenchTablePage() {
     setLoading(true);
     try {
       const detail = await getTable(tableId);
+      if (currentTable.current !== tableContext) return;
       setTableName(detail.name);
       setFields(detail.fields);
       await refreshViews();
+      if (currentTable.current !== tableContext) return;
       await fetchRows();
+      if (currentTable.current !== tableContext) return;
       await fetchTrash();
       await refreshRelationMeta(detail.fields);
       await refreshRollupMeta(detail.fields);
       setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : '加载失败');
+      if (currentTable.current === tableContext) setError(e instanceof Error ? e.message : '加载失败');
     } finally {
-      setLoading(false);
+      if (currentTable.current === tableContext) setLoading(false);
     }
   }, [tableId, refreshViews, fetchRows, fetchTrash, refreshRelationMeta, refreshRollupMeta]);
 
@@ -395,23 +422,69 @@ export default function WorkbenchTablePage() {
     }
   }, [tableId]);
 
+  // ── 行内改名（表名 / 字段名，cp-08230010）──────────────────────────────────
+  const title = useRenameDraft(tableName, async next => {
+    try {
+      const updated = await renameTable(tableId, next);
+      setTableName(updated.name);
+      setError('');
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '改表名失败');
+      return false;
+    }
+  });
+
+  const renameFieldInline = useCallback(
+    async (fieldId: string, name: string) => {
+      try {
+        const updated = await renameField(tableId, fieldId, name);
+        setFields((prev) => prev.map((f) => (f.field_id === fieldId ? updated : f)));
+        setError('');
+        return true;
+      } catch (e) {
+        setError(e instanceof Error ? e.message : '改字段名失败');
+        return false;
+      }
+    },
+    [tableId]
+  );
+
   // ── 视图偏好持久化（S3 / A21 / A23）─────────────────────────────────────────
   // 保存失败 → 可见提示「视图偏好未保存」，页面主体不白屏、本地状态保留可重试（禁静默吞）。
   const saveView = useCallback(
-    async (patch: Parameters<typeof patchView>[1]) => {
-      if (!activeViewId) return;
-      // 本地先乐观回填，保证保存失败时用户改的东西还在
-      setViews((prev) => prev.map((v) => (v.view_id === activeViewId ? { ...v, ...patch } : v)));
-      try {
-        const updated = await patchView(activeViewId, patch);
-        setViews((prev) => prev.map((v) => (v.view_id === activeViewId ? updated : v)));
-        setViewPrefsError('');
-      } catch (e) {
-        const err = e instanceof WorkbenchRequestError ? e : null;
-        setViewPrefsError(`视图偏好未保存${err ? `（${err.message}）` : ''}，请重试`);
-      }
+    async (patch: Parameters<typeof patchView>[1], viewId = activeViewId) => {
+      if (!viewId) return;
+      const keys = Object.keys(patch) as Array<keyof typeof patch>;
+      const edit = Symbol();
+      const edits = viewFieldEdits.current.get(viewId) ?? new Map<keyof typeof patch, symbol>();
+      keys.forEach((key) => edits.set(key, edit));
+      viewFieldEdits.current.set(viewId, edits);
+      const failed = unsavedViewFields.current.get(viewId) ?? new Set<keyof typeof patch>();
+      keys.forEach((key) => failed.add(key));
+      unsavedViewFields.current.set(viewId, failed);
+      setViews((prev) => prev.map((v) => (v.view_id === viewId ? { ...v, ...patch } : v)));
+      // 同一视图串行落库，防止服务端增量补丁的读改写互相覆盖。
+      const previous = viewSaves.current.get(viewId) ?? Promise.resolve();
+      const saving = previous.then(async () => {
+        try {
+          const updated = await patchView(viewId, patch);
+          const accepted = Object.fromEntries(keys
+            .filter((key) => edits.get(key) === edit)
+            .map((key) => [key, updated[key]]));
+          if (currentTable.current === tableContext) setViews((prev) => prev.map((v) => (v.view_id === viewId ? { ...v, ...accepted } : v)));
+          keys.forEach((key) => { if (edits.get(key) === edit) failed.delete(key); });
+          if (failed.size === 0 && currentTable.current === tableContext) setViewPrefsError('', viewId);
+        } catch (e) {
+          keys.forEach((key) => failed.add(key));
+          const err = e instanceof WorkbenchRequestError ? e : null;
+          if (currentTable.current === tableContext) setViewPrefsError(`视图偏好未保存${err ? `（${err.message}）` : ''}，请重试`, viewId);
+        }
+      });
+      viewSaves.current.set(viewId, saving);
+      await saving;
     },
-    [activeViewId]
+    [activeViewId, tableId]
   );
 
   const retrySaveView = useCallback(() => {
@@ -432,10 +505,12 @@ export default function WorkbenchTablePage() {
     const sorts: ViewSort[] = sortFieldId ? [{ field_id: sortFieldId, dir: sortDir }] : [];
     try {
       const out = await listRowsWith(tableId, { filter: filters, sort: sorts });
+      if (currentTable.current !== tableContext) return;
       setRows(out.rows);
       setRowLimit(out.row_limit);
       setError('');
     } catch (e) {
+      if (currentTable.current !== tableContext) return;
       setError(e instanceof Error ? e.message : '筛选排序失败');
     }
     await saveView({ filters, sorts });
@@ -445,14 +520,16 @@ export default function WorkbenchTablePage() {
     async (viewId: string) => {
       setActiveViewId(viewId);
       try {
-        await patchView(viewId, { is_active: true });
+        await saveView({ is_active: true }, viewId);
+        if (currentTable.current !== tableContext) return;
         await refreshViews();
+        if (currentTable.current !== tableContext) return;
         await fetchRows();
       } catch (e) {
-        setError(e instanceof Error ? e.message : '切换视图失败');
+        if (currentTable.current === tableContext) setError(e instanceof Error ? e.message : '切换视图失败');
       }
     },
-    [refreshViews, fetchRows]
+    [refreshViews, fetchRows, saveView]
   );
 
   const handleCreateView = useCallback(async () => {
@@ -521,14 +598,45 @@ export default function WorkbenchTablePage() {
   const isKanban = currentView?.view_type === 'kanban';
 
   return (
-    <div className="page" data-testid="workbench-table-page">
-      <p>
+    <div className="page wb" data-testid="workbench-table-page">
+      <div className="wb-breadcrumb">
         <Link to="/workbench">← 回到工作台</Link>
-      </p>
-      <h1>{tableName || '表格视图'}</h1>
+      </div>
+      <div className="wb-page-head">
+        <div>
+          <h1 className="wb-title">
+            <span className="wb-title-ico">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+                <rect x="3.5" y="4.5" width="17" height="15" rx="2.2" />
+                <path d="M3.5 9.5h17M3.5 14.5h17M9 9.5v10" />
+              </svg>
+            </span>
+            {title.editing ? (
+              <input
+                className="wb-title-input"
+                data-testid="table-name-rename-input"
+                autoFocus
+                {...title.input}
+              />
+            ) : (
+              <span
+                className="wb-title-text"
+                data-testid="table-name-title"
+                title="双击改表名"
+                onDoubleClick={title.begin}
+              >
+                {tableName || '表格视图'}
+              </span>
+            )}
+          </h1>
+          <p className="wb-title-meta">
+            {rows.length} 行{rowLimit != null ? ` · 上限 ${rowLimit}` : ''} · {fields.length} 个字段
+          </p>
+        </div>
+      </div>
 
       {error && (
-        <div className="error-banner" data-testid="table-page-error">
+        <div className="wb-notice wb-notice-error" data-testid="table-page-error">
           {error}
         </div>
       )}
@@ -558,26 +666,33 @@ export default function WorkbenchTablePage() {
       )}
 
       {viewPrefsError && (
-        <div className="view-prefs-error" data-testid="view-prefs-error">
+        <div className="wb-notice wb-notice-error" data-testid="view-prefs-error">
           {viewPrefsError}
-          <button type="button" data-testid="view-prefs-retry" onClick={retrySaveView}>
+          <button type="button" className="wb-note-btn" data-testid="view-prefs-retry" onClick={retrySaveView}>
             重试
           </button>
         </div>
       )}
 
-      <div className="row-toolbar">
-        <button type="button" data-testid="add-row-button" disabled={atLimit} onClick={() => void addRow()}>
-          新增行
+      <div className="row-toolbar wb-rowbar">
+        <button
+          type="button"
+          className="wb-btn wb-btn-primary"
+          data-testid="add-row-button"
+          disabled={atLimit}
+          onClick={() => void addRow()}
+        >
+          + 新增行
         </button>
-        <span data-testid="row-limit-hint">
+        <span className="wb-count-hint" data-testid="row-limit-hint">
           已有 {rows.length} 行 / 上限 {rowLimit ?? '…'} 行
         </span>
-        <button type="button" data-testid="export-json-button" onClick={() => void doExport()}>
+        <div className="wb-toolbar-spacer" />
+        <button type="button" className="wb-btn" data-testid="export-json-button" onClick={() => void doExport()}>
           导出 JSON
         </button>
         {exported && (
-          <span data-testid="export-summary">
+          <span className="wb-count-hint" data-testid="export-summary">
             已导出 {exported.rows} 行 ·{' '}
             <a href={exported.href} download={`${tableName || 'table'}.json`}>
               下载
@@ -588,27 +703,27 @@ export default function WorkbenchTablePage() {
       </div>
 
       {pasteNotice && (
-        <div className="paste-notice" data-testid="paste-notice">
+        <div className="wb-notice wb-notice-info" data-testid="paste-notice">
           {pasteNotice}
         </div>
       )}
 
       {isKanban && (
-        <div className="kanban-notices">
+        <div className="wb-kanban-notices">
           {kanbanError && (
-            <div className="kanban-drop-error" data-testid="kanban-drop-error">
+            <div className="wb-notice wb-notice-error" data-testid="kanban-drop-error">
               {kanbanError}
             </div>
           )}
           {kanbanConflict && (
-            <div className="kanban-drop-conflict" data-testid="kanban-drop-conflict">
+            <div className="wb-notice wb-notice-info" data-testid="kanban-drop-conflict">
               {kanbanConflict}
             </div>
           )}
         </div>
       )}
 
-      <div className="table-layout">
+      <div className={`wb-table-layout${!detailRow && !rowGone ? ' no-side' : ''}`}>
         <div className="table-main">
           {loading ? (
             <p>加载中…</p>
@@ -636,13 +751,15 @@ export default function WorkbenchTablePage() {
               onRelationEdit={(id, field) => void openRelationPicker(id, field)}
               onRelationJump={relationJump}
               rollupMeta={rollupMeta}
+              onAddRow={() => void addRow()}
+              onRenameField={renameFieldInline}
             />
           )}
         </div>
 
-        <div className="table-side">
+        <div className="wb-side-col">
           {rowGone && (
-            <div className="row-gone" data-testid="row-gone-notice">
+            <div className="wb-notice wb-notice-error" data-testid="row-gone-notice">
               该行已被删除，你的改动未保存
             </div>
           )}
@@ -667,10 +784,14 @@ export default function WorkbenchTablePage() {
               <h3>配置关联 · {relationPicker.field.name}</h3>
               <button
                 type="button"
+                className="wb-icon-btn"
+                aria-label="取消"
                 data-testid="relation-picker-close"
                 onClick={() => setRelationPicker(null)}
               >
-                取消
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden>
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
               </button>
             </header>
             {relationError && (
@@ -695,30 +816,37 @@ export default function WorkbenchTablePage() {
                 <li data-testid="relation-candidate-empty">目标表暂无可关联记录</li>
               )}
             </ul>
-            <button type="button" data-testid="relation-picker-save" onClick={() => void saveRelationPicker()}>
+            <button type="button" className="wb-btn wb-btn-primary" data-testid="relation-picker-save" onClick={() => void saveRelationPicker()}>
               保存关联
             </button>
           </div>
         </div>
       )}
 
-      <section>
-        <h2>行回收站</h2>
-        <ul data-testid="row-trash-list">
-          {trash.map((t) => (
-            <li key={t.row_id} data-testid={`row-trash-${t.row_id}`}>
-              行 {t.row_id.slice(0, 8)}（可还原至 {t.restorable_until.slice(0, 10)}）
-              <button
-                type="button"
-                data-testid={`row-restore-${t.row_id}`}
-                onClick={() => void restoreFromTrash(t.row_id)}
-              >
-                还原
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {trash.length > 0 && (
+        <section className="wb-section" style={{ marginTop: 28 }}>
+          <div className="wb-section-head">
+            <h2 className="wb-section-title">行回收站</h2>
+            <p className="wb-section-sub">删除的行可在此还原</p>
+          </div>
+          <ul className="wb-trash-list" data-testid="row-trash-list">
+            {trash.map((t) => (
+              <li key={t.row_id} className="wb-trash-row" data-testid={`row-trash-${t.row_id}`}>
+                <span>行 {t.row_id.slice(0, 8)} · 可还原至 {t.restorable_until.slice(0, 10)}</span>
+                <button
+                  type="button"
+                  className="wb-btn"
+                  data-testid={`row-restore-${t.row_id}`}
+                  onClick={() => void restoreFromTrash(t.row_id)}
+                >
+                  还原
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {trash.length === 0 && <ul data-testid="row-trash-list" style={{ display: 'none' }} />}
     </div>
   );
 }

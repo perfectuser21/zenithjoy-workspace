@@ -23,6 +23,7 @@ import {
   resolveSessionContext,
   queryMemberOrgIds,
   resolveActiveOrg,
+  organizationChanged,
   setSessionActiveOrg,
   auditOrgEvent,
 } from './active-org';
@@ -69,7 +70,7 @@ export async function knowledgeAuthGuard(req: Request, res: Response, next: Next
   const resolution = resolveActiveOrg(orgIds, ctx.activeOrg);
   if (!resolution.ok) {
     if (resolution.code === 'ORG_FORBIDDEN') {
-      if (ctx.sessionToken) await setSessionActiveOrg(ctx.sessionToken, null);
+      if (ctx.sessionToken) await setSessionActiveOrg(ctx.sessionToken, null, undefined, ctx.activeOrg ?? undefined).catch(() => undefined);
       await auditOrgEvent(
         'resolve_deny',
         ctx.memberId,
@@ -81,6 +82,10 @@ export async function knowledgeAuthGuard(req: Request, res: Response, next: Next
     return;
   }
 
+  if (organizationChanged(req, resolution.orgId)) {
+    res.status(409).json(errorBody('ORG_CONTEXT_CHANGED', '当前企业已切换，请刷新'));
+    return;
+  }
   req.knowledgeIdentity = { memberId: ctx.memberId, orgId: resolution.orgId };
   next();
 }

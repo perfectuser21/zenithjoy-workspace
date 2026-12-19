@@ -6,10 +6,11 @@
 -- 另建 org_audit：org 解析越权 deny / 切换 各落一条审计行（A11，中间件自动副作用），
 -- 跨企业越权是安全事件，必须留下不可抵赖的取证链，且不依赖各端点自记。
 
--- better-auth 的 session 表在 public schema（见 20260428 better_auth_schema，无 schema 前缀＝public）。
+-- 与运行时一致，迁移优先选择业务 schema，兼容早期安装的 public 表。
 -- 列名用 camelCase "activeOrg"，与既有 "expiresAt"/"userId" 同口径，让 better-auth session.additionalFields
 -- 能原样读写这一列。可空：单企业账号与「≥2 家未选」都是 NULL（前者透明解析、后者要求先选）。
-ALTER TABLE public.session ADD COLUMN IF NOT EXISTS "activeOrg" text;
+SET LOCAL search_path = zenithjoy, public;
+ALTER TABLE session ADD COLUMN IF NOT EXISTS "activeOrg" text;
 
 -- org 审计表。member_id=会话身份(open_id/user.id)，event=resolve_deny|switch，
 -- org_id=本次涉及的企业（deny 时可为被伪造/越权的目标），detail=文字线索（不含姓名/邮箱）。

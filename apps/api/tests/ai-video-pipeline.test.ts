@@ -218,3 +218,11 @@ describe('AI Video Pipeline API', () => {
     });
   });
 });
+
+// The PostgreSQL route suite exercises the actual credential boundary.
+vi.mock('../src/routes/ai-video-pipeline-auth', () => ({
+  pipelineAuth(req: {pipelineLicenseId: string}, _res: unknown, next: () => void) {
+    req.pipelineLicenseId = 'license-a';
+    next();
+  },
+}));

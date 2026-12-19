@@ -119,15 +119,12 @@ describe('agentContext middleware [ARCH]', () => {
     expect(r.body.error.code).toBe('AGENT_LOOKUP_FAILED');
   });
 
-  it('body explicit agent_id 已传 → middleware skip resolve（向后兼容）', async () => {
-    const app = buildApp();
-    const r = await request(app)
-      .post('/test')
-      .set('X-Test-Tenant-Id', '22222222-2222-2222-2222-222222222222')
-      .send({ agent_id: '44444444-4444-4444-4444-444444444444' });
-    expect(r.status).toBe(200);
-    expect(r.body.agentId).toBe('44444444-4444-4444-4444-444444444444');
-    // pool 不应被 query — 显式 body 优先
-    expect((pool.query as any).mock.calls.length).toBe(0);
+  it.each([true, false])('指定机器也必须核对当前组织，归属匹配=%s', async allowed => {
+    const agent = '44444444-4444-4444-4444-444444444444';
+    (pool.query as any).mockResolvedValueOnce({ rows: allowed ? [{id:agent}] : [] });
+    const r = await request(buildApp()).post('/test').set('X-Test-Tenant-Id','A').send({agent_id:agent});
+    expect(pool.query).toHaveBeenCalledWith(expect.stringContaining('a.tenant_id = $1'), ['A',agent]);
+    expect(r.status).toBe(allowed ? 200 : 401);
+    if (allowed) expect(r.body.agentId).toBe(agent);
   });
 });

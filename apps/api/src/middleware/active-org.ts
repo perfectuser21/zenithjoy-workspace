@@ -105,17 +105,27 @@ export async function queryMemberOrgIds(memberId: string, db: Pool = pool): Prom
 
 /**
  * 会话 active_org 写入（切换 / 清空）。绝不信请求体：调用方（switch-org 端点）已校验
- * orgId ∈ 该成员成员集合；A7 清空传 null。session 表在 public schema（better-auth 默认）。
+ * orgId ∈ 该成员成员集合；A7 清空传 null。与 better-auth 共用连接池的 schema 查找顺序。
  */
 export async function setSessionActiveOrg(
   token: string,
   orgId: string | null,
-  db: Pool = pool
+  db: Pool = pool,
+  expectedOrg?: string
 ): Promise<void> {
-  await db.query('UPDATE public.session SET "activeOrg" = $1, "updatedAt" = now() WHERE token = $2', [
-    orgId,
-    token,
-  ]);
+  // 清理失效组织时仅清除本次读取的旧值，避免覆盖并发完成的新选择。
+  const result = await db.query(
+    'UPDATE session SET "activeOrg" = $1, "updatedAt" = now() WHERE token = $2 AND "expiresAt" > now()' +
+    (expectedOrg === undefined ? '' : ' AND "activeOrg" = $3'),
+    expectedOrg === undefined ? [orgId, token] : [orgId, token, expectedOrg]
+  );
+  if (orgId !== null && result.rowCount === 0) throw new Error('会话已失效');
+}
+
+/** 前端只能要求服务端已解析出的企业与当前页面相同，不能指定使用哪个企业。 */
+export function organizationChanged(req: Request, orgId: string): boolean {
+  const expected = req.headers['if-org-match'];
+  return expected !== undefined && expected !== orgId;
 }
 
 /**
@@ -136,5 +146,19 @@ export async function auditOrgEvent(
     );
   } catch (err) {
     console.error('[org-audit] 审计写入失败:', (err as Error).message);
+  }
+}
+
+/** 独立机器凭证只能访问其绑定企业。浏览器同时带会话时，两种身份必须一致。 */
+export async function licenseMatchesSession(req: Request, tenantId: string | null): Promise<boolean> {
+  if (!tenantId) return false;
+  if (!req.headers.cookie) return !organizationChanged(req, tenantId);
+  const ctx = await resolveSessionContext(req);
+  if (!ctx) return false;
+  try {
+    const org = resolveActiveOrg(await queryMemberOrgIds(ctx.memberId), ctx.activeOrg);
+    return org.ok && org.orgId === tenantId && !organizationChanged(req, org.orgId);
+  } catch {
+    return false;
   }
 }

@@ -27,7 +27,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 cd "$REPO_ROOT"
 
-fail() { echo "❌ FAIL: $*"; exit 1; }
+fail() { echo "❌ FAIL: $*" >&2; exit 1; }
 ok()   { echo "  ✅ $*"; }
 
 SPRINT_DIR="sprints/08201151-员工知识中枢-路-结构化工作台-c86e37ff"
@@ -50,6 +50,7 @@ API_LOG="/tmp/wb-smoke-api.log"
 
 API_PORT="${WORKBENCH_SMOKE_PORT:-52320}"
 MUT_PORT=$((API_PORT + 1))
+source "$REPO_ROOT/.github/workflows/scripts/smoke/lib/workbench-api-process.sh"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 段1 静态守卫（无需 DB / 服务）
@@ -212,6 +213,11 @@ run_static_inv() {
 }
 
 run_static() {
+  # 启动失败必须保留真实日志，包含 stdout 被 fixture 重定向的路径。
+  # 先执行错误路径回归，避免后续数据库启动失败时丢失诊断证据。
+  node --test \
+    "$REPO_ROOT/.github/workflows/scripts/__tests__/structured-workbench-startup-diagnostics.test.mjs" \
+    || fail "启动失败诊断回归未过"
   run_a2
   run_a35
   run_a33
@@ -692,21 +698,6 @@ seed_two_tenants() {
   export NODE_ENV=development
 }
 
-start_api() {
-  local port="$1" log="$2"
-  if curl -sf -m 2 "http://localhost:$port/api/health" >/dev/null 2>&1; then
-    fail "端口 $port 已被占用（改 WORKBENCH_SMOKE_PORT 或先停掉那个进程）—— 继续跑会验到别人的进程上去"
-  fi
-  PORT="$port" node apps/api/dist/index.js > "$log" 2>&1 &
-  API_PID=$!
-  local up=0
-  for _ in $(seq 1 40); do
-    curl -sf "http://localhost:$port/api/health" >/dev/null 2>&1 && { up=1; break; }
-    kill -0 "$API_PID" 2>/dev/null || break
-    sleep 1
-  done
-  [ "$up" = "1" ] || { tail -30 "$log"; fail "apps/api 未在 40s 内就绪（端口 ${port}）"; }
-}
 
 login_cookie() {
   local openid="$1" hdr; hdr=$(mktemp)
@@ -772,7 +763,12 @@ fixture_down() {
     . "$FIXTURE_ENV"
   fi
   if [ -f "$FIXTURE_PID" ]; then
-    kill "$(cat "$FIXTURE_PID")" 2>/dev/null
+    if [ -n "${API_OWNER_PID:-}" ]; then
+      [ "$(cat "$FIXTURE_PID")" = "$API_PID" ] || fail "fixture PID 与本人启动身份不符"
+      workbench_stop_started_child || fail "本人 fixture child 停止未确认"
+    else
+      kill "$(cat "$FIXTURE_PID")" 2>/dev/null
+    fi
     rm -f "$FIXTURE_PID"
   fi
   if [ -n "${ORGA_TENANT_ID:-}" ]; then
@@ -995,12 +991,12 @@ run_a11() {
   ok "多组织态+维度齐备：进程正常 listen（多组织合法，A11→A12 反转）"
 
   # 请求期：多组织成员未选 active_org → 409 ORG_SELECTION_REQUIRED（要求先选，绝不静默取第一条）
-  psql "$PGURL" -q -c "UPDATE public.session SET \"activeOrg\" = NULL WHERE \"userId\" = '$ALICE_OPENID'" >/dev/null
+  psql "$PGURL" -q -c "SET search_path=zenithjoy,public; UPDATE session SET \"activeOrg\" = NULL WHERE \"userId\" = '$ALICE_OPENID'" >/dev/null
   local c409
   c409=$(curl -s -o /tmp/wb-a11-req.json -w '%{http_code}' -b "$COOKIE_A" "$API/tables")
   # 复原：删 ORGB 行 + 恢复 alice 的 active_org=ORGA（后续段仍用 COOKIE_A）
   psql "$PGURL" -q -c "DELETE FROM zenithjoy.tenant_members WHERE tenant_id = '$ORGB_TENANT_ID' AND feishu_user_id = '$ALICE_OPENID'" >/dev/null
-  psql "$PGURL" -q -c "UPDATE public.session SET \"activeOrg\" = '$ORGA_TENANT_ID' WHERE \"userId\" = '$ALICE_OPENID'" >/dev/null
+  psql "$PGURL" -q -c "SET search_path=zenithjoy,public; UPDATE session SET \"activeOrg\" = '$ORGA_TENANT_ID' WHERE \"userId\" = '$ALICE_OPENID'" >/dev/null
   [ "$c409" = "409" ] || { cat /tmp/wb-a11-req.json; fail "请求期多组织未选返 ${c409}（应 409 ORG_SELECTION_REQUIRED）"; }
   jq -e '.error.code == "ORG_SELECTION_REQUIRED" and .data == null' < /tmp/wb-a11-req.json >/dev/null \
     || fail "请求期错误码不是 ORG_SELECTION_REQUIRED 或 data 非 null"
@@ -1746,10 +1742,18 @@ run_view_delete() {
 }
 
 run_a24_pure() {
-  echo "== A24 拖卡纯函数：resolveDropPatch 映射被拖那一行（staff-hub 单测，不碰 DB/服务）=="
-  ( cd apps/staff-hub && npx vitest run src/lib/workbenchKanban.test.ts --reporter=dot ) \
-    >/tmp/wb-c-a24.log 2>&1 || { tail -20 /tmp/wb-c-a24.log; fail "拖卡纯函数单测未过（A24-drag-wrong-row 应让它红）"; }
-  echo "✅ A24 拖卡纯函数通过"
+  echo "== A24 拖卡纯函数 + 视图偏好组件回归（deferred mock patchView，不碰 DB/服务）=="
+  (
+    cd apps/staff-hub &&
+    npx vitest run \
+      src/lib/workbenchKanban.test.ts \
+      src/pages/WorkbenchTablePage.test.tsx \
+      --reporter=dot
+  ) >/tmp/wb-c-a24.log 2>&1 || {
+    tail -20 /tmp/wb-c-a24.log
+    fail "拖卡纯函数或视图偏好保存回归未过"
+  }
+  echo "✅ A24 拖卡纯函数和视图偏好保存回归通过"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1918,6 +1922,41 @@ run_a30_field() {
   ok "A30③ 软删字段：确认闸 + db_fields 行仍在 deleted_at 置位 + 值保留"
   section_down
   echo "✅ A30③ 通过"
+}
+
+run_rename() {
+  echo "== 行内改名 PATCH /tables/:id（改表名）+ PATCH /tables/:id/fields/:fieldId（改字段名）=="
+  section_up
+  local on="WB-RENAME-$SFX" nn="WB-RENAMED-$SFX" resp tid fid fnn empty x404 dbn dbf
+  resp=$(create_table_as "$COOKIE_A" "$on" 'org')
+  tid=$(echo "$resp" | jq -r '.data.table_id')
+  fid=$(echo "$resp" | jq -r '.data.fields[0].field_id')
+  [ -n "$tid" ] && [ "$tid" != "null" ] || fail "改名段建表失败"
+  [ -n "$fid" ] && [ "$fid" != "null" ] || fail "改名段拿不到 field_id"
+  # 改表名：200 且返回体 name 逐字 + 落库 name 逐字
+  curl -sf -b "$COOKIE_A" -H 'Content-Type: application/json' -X PATCH "$API/tables/$tid" \
+    -d "{\"name\":\"$nn\"}" | jq -e --arg n "$nn" '.data.name == $n' >/dev/null || fail "改表名返回体 name 不符"
+  dbn=$(psql_q "SELECT name FROM zenithjoy.db_tables WHERE id='$tid'")
+  [ "$dbn" = "$nn" ] || fail "改表名未落库（db=${dbn} 期望=${nn}）"
+  # 空名 → 400 且不改
+  empty=$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_A" -H 'Content-Type: application/json' \
+    -X PATCH "$API/tables/$tid" -d '{"name":"   "}')
+  [ "$empty" = "400" ] || fail "空表名未返 400（得 ${empty}）"
+  # 改字段名：200 且落库 name 逐字，field_type 不变
+  fnn="改后的字段名-$SFX"
+  curl -sf -b "$COOKIE_A" -H 'Content-Type: application/json' -X PATCH "$API/tables/$tid/fields/$fid" \
+    -d "{\"name\":\"$fnn\"}" | jq -e --arg n "$fnn" '.data.name == $n' >/dev/null || fail "改字段名返回体 name 不符"
+  dbf=$(psql_q "SELECT name FROM zenithjoy.db_fields WHERE id='$fid'")
+  [ "$dbf" = "$fnn" ] || fail "改字段名未落库（db=${dbf} 期望=${fnn}）"
+  # 跨企业会话改表名 → 404 同形反枚举（乙企业 COOKIE_B 改甲企业的表）。
+  # 注意用 COOKIE_B（不同企业）而非 COOKIE_A2（同企业另一成员）：org 可见表本就org内共享，
+  # 同企业成员改它返 200 是正确的；真正要防的是跨企业越权。
+  x404=$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_B" -H 'Content-Type: application/json' \
+    -X PATCH "$API/tables/$tid" -d '{"name":"越权改名"}')
+  [ "$x404" = "404" ] || fail "跨企业改表名未返 404（得 ${x404}，会泄漏存在性）"
+  ok "改表名/改字段名 200 落库逐字 + 空名 400 + 跨企业 404 同形"
+  section_down
+  echo "✅ 行内改名通过"
 }
 
 run_a31() {
@@ -2142,6 +2181,7 @@ case "${1:-}" in
   --a30-row-only)           run_a30_row; exit 0;;
   --a30-table-only)         run_a30_table; exit 0;;
   --a30-field-only)         run_a30_field; exit 0;;
+  --rename-only)            run_rename; exit 0;;
   --a31-only)               run_a31; exit 0;;
   --rollup-a37-only)        run_rollup_a37; exit 0;;
   --rollup-a38-only)        run_rollup_a38; exit 0;;
@@ -2187,6 +2227,7 @@ run_a7
 run_a8
 run_a9
 run_a10
+run_rename
 run_inv_tenant_isolation
 run_inv_endpoint_auth
 run_inv_two_tenant_seed

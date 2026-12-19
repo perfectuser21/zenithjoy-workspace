@@ -1,11 +1,9 @@
-import { execSync, exec } from 'child_process';
-import { promisify } from 'util';
+import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { ensureHyperframes } from './ensure-hyperframes';
+import { ensureHyperframes, getHyperframesProcess } from './ensure-hyperframes';
 
-const execAsync = promisify(exec);
 
 // ── withRetry: retry a step up to maxAttempts times with exponential backoff ─
 async function withRetry<T>(
@@ -32,13 +30,39 @@ async function withRetry<T>(
   throw new Error(`[${stepName}] unreachable`);
 }
 
-// PKG's execFile wrapper fails with spawn UNKNOWN on Windows; shell-based exec works
-function quoteArg(a: string): string {
-  return `"${a.replace(/"/g, '\\"')}"`;
+type VideoProcessOptions = { timeout?: number; maxBuffer?: number; cwd?: string; env?: NodeJS.ProcessEnv; windowsHide?: boolean };
+// Direct spawn avoids pkg's execFile wrapper while preserving argv boundaries.
+// A video path, filter or output name is always data, never shell source.
+export function runVideoProcess(file: string, args: string[], opts: VideoProcessOptions = {}): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { shell: false, windowsHide: true, cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const stdout: Buffer[] = [], stderr: Buffer[] = [];
+    let bytes = 0, settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true; if (timer) clearTimeout(timer); child.kill(); reject(error);
+    };
+    const capture = (target: Buffer[], chunk: Buffer) => {
+      if (settled) return;
+      bytes += chunk.length;
+      if (bytes > (opts.maxBuffer ?? 64 * 1024 * 1024)) { fail(new Error('Video process output exceeded maxBuffer')); return; }
+      target.push(chunk);
+    };
+    child.stdout.on('data', (chunk: Buffer) => capture(stdout, chunk));
+    child.stderr.on('data', (chunk: Buffer) => capture(stderr, chunk));
+    child.once('error', fail);
+    child.once('close', (code, signal) => {
+      if (settled) return;
+      if (code !== 0) { fail(new Error(`Video process exited ${code ?? signal}: ${Buffer.concat(stderr).toString().slice(-4000)}`)); return; }
+      settled = true; if (timer) clearTimeout(timer);
+      resolve({ stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() });
+    });
+    if (opts.timeout) timer = setTimeout(() => fail(new Error(`Video process timed out after ${opts.timeout}ms`)), opts.timeout);
+  });
 }
-async function runFfmpeg(args: string[], opts: { timeout?: number } = {}): Promise<void> {
-  const cmd = [findFfmpeg(), ...args].map(quoteArg).join(' ');
-  await execAsync(cmd, { windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeout });
+export async function runFfmpeg(args: string[], opts: { timeout?: number } = {}): Promise<void> {
+  await runVideoProcess(findFfmpeg(), args, opts);
 }
 
 // ── rotationToTranspose: map signed rotation angle → ffmpeg vf filter string ─
@@ -174,13 +198,26 @@ export async function fetchWithTimeout(
   }
 }
 
+// Only the configured API may receive a license. Never follow provider redirects.
+function pipelineHeaders(apiBase: string, licenseKey?: string): Record<string, string> {
+  if (!licenseKey) return {};
+  const base = new URL(apiBase);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+  const configured = process.env.ZENITHJOY_API_BASE?.trim().replace(/\/+$/, '');
+  if (base.username || base.password || base.search || base.hash ||
+      (!local && (base.protocol !== 'https:' || apiBase !== configured))) {
+    throw new Error('untrusted video API base');
+  }
+  return { Authorization: `Bearer ${licenseKey}` };
+}
+
 // ── fireProgress: fire-and-forget, includes step name for diagnostics ────────
-export function fireProgress(apiBase: string, jobId: string, pct: number, step?: string): void {
+export function fireProgress(apiBase: string, jobId: string, pct: number, step?: string, licenseKey?: string): void {
   fetchWithTimeout(
     `${apiBase}/api/ai-video/jobs/${jobId}/progress`,
     {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...pipelineHeaders(apiBase, licenseKey) }, redirect: 'error',
       body: JSON.stringify({ progress: pct, status: 'processing', ...(step ? { step } : {}) }),
     },
     5_000,
@@ -193,13 +230,14 @@ async function _reportCompleteWithRetry(
   jobId: string,
   payload: { output_dir?: string; error_msg?: string },
   attempt: number,
+  licenseKey?: string,
 ): Promise<void> {
   try {
     const r = await fetchWithTimeout(
       `${apiBase}/api/ai-video/jobs/${jobId}/complete`,
       {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...pipelineHeaders(apiBase, licenseKey) }, redirect: 'error',
         body: JSON.stringify(payload),
       },
       15_000,
@@ -208,7 +246,7 @@ async function _reportCompleteWithRetry(
   } catch (err) {
     if (attempt < 3) {
       await new Promise((r) => setTimeout(r, 2_000));
-      return _reportCompleteWithRetry(apiBase, jobId, payload, attempt + 1);
+      return _reportCompleteWithRetry(apiBase, jobId, payload, attempt + 1, licenseKey);
     }
     console.error(`[video-pipeline] reportComplete failed after 3 retries, job=${jobId}:`, err);
   }
@@ -218,18 +256,19 @@ export async function reportComplete(
   apiBase: string,
   jobId: string,
   payload: { output_dir?: string; error_msg?: string },
+  licenseKey?: string,
 ): Promise<void> {
-  return _reportCompleteWithRetry(apiBase, jobId, payload, 0);
+  return _reportCompleteWithRetry(apiBase, jobId, payload, 0, licenseKey);
 }
 
 // ── postJson: returns null on HTTP error or network failure ──────────────────
 async function postJson<T>(
-  apiBase: string, p: string, body: unknown, timeoutMs: number,
+  apiBase: string, licenseKey: string | undefined, p: string, body: unknown, timeoutMs: number,
 ): Promise<T | null> {
   try {
     const r = await fetchWithTimeout(`${apiBase}${p}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...pipelineHeaders(apiBase, licenseKey) }, redirect: 'error',
       body: JSON.stringify(body),
     }, timeoutMs);
     if (!r.ok) {
@@ -244,11 +283,11 @@ async function postJson<T>(
 }
 
 // ── Stale job recovery ───────────────────────────────────────────────────────
-export async function recoverStaleJobs(apiBase: string): Promise<void> {
+export async function recoverStaleJobs(apiBase: string, licenseKey?: string): Promise<void> {
   try {
     const r = await fetchWithTimeout(
       `${apiBase}/api/ai-video/jobs?status=processing&stale_minutes=5`,
-      {}, 10_000,
+      { headers: pipelineHeaders(apiBase, licenseKey), redirect: 'error' }, 10_000,
     );
     if (!r.ok) return;
     const data = await r.json() as { data?: Array<{ id: string }> };
@@ -260,7 +299,7 @@ export async function recoverStaleJobs(apiBase: string): Promise<void> {
         `${apiBase}/api/ai-video/jobs/${j.id}/progress`,
         {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...pipelineHeaders(apiBase, licenseKey) }, redirect: 'error',
           body: JSON.stringify({ status: 'failed', progress: 0 }),
         },
         5_000,
@@ -285,6 +324,7 @@ export interface VideoPipelineJob {
 export async function processVideoPipelineJob(
   apiBase: string,
   job: VideoPipelineJob,
+  licenseKey?: string,
 ): Promise<void> {
   const { id, topic } = job;
   const videoPath = job.src_video;
@@ -294,7 +334,7 @@ export async function processVideoPipelineJob(
       `${apiBase}/api/ai-video/jobs/${id}/progress`,
       {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...pipelineHeaders(apiBase, licenseKey) }, redirect: 'error',
         body: JSON.stringify({ status: 'pending', progress: 0 }),
       },
       5_000,
@@ -304,7 +344,7 @@ export async function processVideoPipelineJob(
   if (!fs.statSync(videoPath).isFile()) {
     const msg = `src_video is a directory, not a video file: ${videoPath}`;
     console.error('[video-pipeline] ❌ [Step 0 FAILED]', msg);
-    await reportComplete(apiBase, id, { error_msg: `[Step 0 FAILED] ${msg}` });
+    await reportComplete(apiBase, id, { error_msg: `[Step 0 FAILED] ${msg}` }, licenseKey);
     return;
   }
 
@@ -315,7 +355,7 @@ export async function processVideoPipelineJob(
   console.log(`[video-pipeline] ▶ job ${id} template=${job.template_id ?? 'none'} src=${videoPath}`);
 
   try {
-    fireProgress(apiBase, id, 2, 'start');
+    fireProgress(apiBase, id, 2, 'start', licenseKey);
 
     // ── Step 1: ffprobe — duration + rotation (REQUIRED, retry 3x) ──
     console.log(`[Step 1/7] ffprobe: measuring duration + rotation`);
@@ -325,8 +365,7 @@ export async function processVideoPipelineJob(
     const ffprobePath = findFfmpeg().replace(/ffmpeg(\.exe)?$/i, (m) =>
       m.replace(/ffmpeg/i, 'ffprobe'));
     await withRetry('Step 1/7 ffprobe-duration', async () => {
-      const durationCmd = `${quoteArg(ffprobePath)} -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 ${quoteArg(videoPath)}`;
-      const { stdout } = await execAsync(durationCmd, { windowsHide: true, timeout: 30_000, maxBuffer: 1024 * 1024 });
+      const { stdout } = await runVideoProcess(ffprobePath, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', videoPath], { windowsHide: true, timeout: 30_000, maxBuffer: 1024 * 1024 });
       duration = parseFloat(stdout.trim());
       if (!(duration > 0)) throw new Error(`invalid duration output: "${stdout.trim()}"`);
     }, 3, 1_000);
@@ -341,8 +380,7 @@ export async function processVideoPipelineJob(
     let signedVideoRotation = 0;
     let rotationSource: 'display_matrix' | 'legacy_tag' | 'none' = 'none';
     try {
-      const rotCmd = `${quoteArg(ffprobePath)} -v error -select_streams v:0 -print_format json -show_streams ${quoteArg(videoPath)}`;
-      const { stdout: rotOut } = await execAsync(rotCmd, { windowsHide: true, timeout: 10_000, maxBuffer: 512 * 1024 });
+      const { stdout: rotOut } = await runVideoProcess(ffprobePath, ['-v', 'error', '-select_streams', 'v:0', '-print_format', 'json', '-show_streams', videoPath], { windowsHide: true, timeout: 10_000, maxBuffer: 512 * 1024 });
       interface FfprobeStream {
         width?: number;
         height?: number;
@@ -378,7 +416,7 @@ export async function processVideoPipelineJob(
     // PATCH detected_aspect back to API (fire-and-forget, non-fatal)
     fetch(`${apiBase}/api/ai-video/jobs/${id}/progress`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...pipelineHeaders(apiBase, licenseKey) }, redirect: 'error',
       body: JSON.stringify({ detected_aspect: detectedAspect }),
     }).catch((e: Error) => console.warn('[Step 1/7] detected_aspect PATCH failed (non-fatal):', e.message));
 
@@ -389,7 +427,7 @@ export async function processVideoPipelineJob(
         : detectedAspect;
 
     console.log(`[Step 1/7] ✓ duration=${duration.toFixed(1)}s rotation=${videoRotation}° dim=${effectiveWidth}×${effectiveHeight} detectedAspect=${detectedAspect} effectiveTarget=${effectiveTarget}`);
-    fireProgress(apiBase, id, 20, 'step1_probe');
+    fireProgress(apiBase, id, 20, 'step1_probe', licenseKey);
 
     // ── Step 1.5: vision-based orientation check (non-fatal) ─────────────────
     // Extract a raw frame with -noautorotate (pixels as stored on disk, no
@@ -412,7 +450,7 @@ export async function processVideoPipelineJob(
         const timer = setTimeout(() => ctrl.abort(), 25_000);
         try {
           const r = await fetch(`${apiBase}/api/ai-video/jobs/${id}/detect-frame-orientation`, {
-            method: 'POST', body: form, signal: ctrl.signal,
+            method: 'POST', body: form, signal: ctrl.signal, headers: pipelineHeaders(apiBase, licenseKey), redirect: 'error',
           });
           if (r.ok) {
             const data = await r.json() as { orientation?: string; confidence?: number; reasoning?: string };
@@ -429,7 +467,7 @@ export async function processVideoPipelineJob(
     } catch (e) {
       console.warn('[Step 1.5/7] ⚠ vision orientation check failed (non-fatal):', (e as Error).message?.slice(0, 120));
     }
-    fireProgress(apiBase, id, 22, 'step15_vision_orient');
+    fireProgress(apiBase, id, 22, 'step15_vision_orient', licenseKey);
 
     // ── Step 2: audio extraction (REQUIRED, retry 3x) ──────────────────────
     console.log(`[Step 2/7] audio: extracting WAV`);
@@ -452,7 +490,7 @@ export async function processVideoPipelineJob(
       }
     }, 3, 2_000);
     console.log(`[Step 2/7] ✓ audio ready`);
-    fireProgress(apiBase, id, 28, 'step2_audio');
+    fireProgress(apiBase, id, 28, 'step2_audio', licenseKey);
 
     // ── Step 3: transcription (retry 3x, topic fallback if all fail) ────────
     console.log(`[Step 3/7] transcribe: uploading ${Math.round(fs.statSync(audioPath).size / 1024)}KB audio`);
@@ -467,7 +505,7 @@ export async function processVideoPipelineJob(
         const timer = setTimeout(() => ctrl.abort(), 60_000);
         try {
           const r = await fetch(`${apiBase}/api/ai-video/jobs/${id}/transcribe`, {
-            method: 'POST', body: form, signal: ctrl.signal,
+            method: 'POST', body: form, signal: ctrl.signal, headers: pipelineHeaders(apiBase, licenseKey), redirect: 'error',
           });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           const data = await r.json() as { transcript?: string; segments?: typeof segments };
@@ -488,7 +526,7 @@ export async function processVideoPipelineJob(
       throw new Error('[Step 3 FAILED after 3 retries] no transcript and no topic');
     }
     console.log(`[Step 3/7] ✓ transcript ready (${transcript.length} chars)`);
-    fireProgress(apiBase, id, 40, 'step3_transcribe');
+    fireProgress(apiBase, id, 40, 'step3_transcribe', licenseKey);
 
     // ── Step 3.5: analyze (non-critical, soft warn) ──────────────────────────
     console.log(`[Step 3.5/7] analyze: AI keep/remove on ${segments.length} segments`);
@@ -497,7 +535,7 @@ export async function processVideoPipelineJob(
 
     if (segments.length > 0) {
       const analyzeResult = await postJson<{ segments: AnalyzedSegment[] }>(
-        apiBase, `/api/ai-video/jobs/${id}/analyze-transcript`,
+        apiBase, licenseKey, `/api/ai-video/jobs/${id}/analyze-transcript`,
         { segments, duration, topic },
         90_000,
       );
@@ -511,7 +549,7 @@ export async function processVideoPipelineJob(
     } else {
       console.log(`[Step 3.5/7] ✓ no segments (no Whisper output), skipping`);
     }
-    fireProgress(apiBase, id, 44, 'step35_analyze');
+    fireProgress(apiBase, id, 44, 'step35_analyze', licenseKey);
 
     // ── Step 3.6: rough cut (REQUIRED if any cuts needed) ───────────────────
     const keptIntervals = analyzedSegments
@@ -568,7 +606,7 @@ export async function processVideoPipelineJob(
     } else {
       console.log('[Step 3.6/7] ✓ no cuts needed, using original video');
     }
-    fireProgress(apiBase, id, 48, 'step36_roughcut');
+    fireProgress(apiBase, id, 48, 'step36_roughcut', licenseKey);
 
     // ── Step 3.6.5: 画面检测 — probe rough-cut actual frame dimensions ────────
     // ffprobe the rough cut to get real pixel dimensions (rcW × rcH).
@@ -636,7 +674,7 @@ export async function processVideoPipelineJob(
       let composeResult!: { html?: string; aspect?: string; phoneRect?: PhoneRect | null };
       await withRetry('Step 4/7 compose-template', async () => {
         const _cr = await postJson<{ html?: string; aspect?: string; phoneRect?: PhoneRect | null }>(
-          apiBase, `/api/ai-video/jobs/${id}/compose-template`,
+          apiBase, licenseKey, `/api/ai-video/jobs/${id}/compose-template`,
           {
             transcript: transcript || topic || '精彩视频',
             segments: refinedSegments,
@@ -652,7 +690,7 @@ export async function processVideoPipelineJob(
       const templateAspect = composeResult.aspect ?? '16:9';
       const phoneRect = composeResult.phoneRect ?? null;
       console.log(`[Step 4/7] ✓ HTML ${htmlContent.length} chars, aspect=${templateAspect}, phoneRect=${JSON.stringify(phoneRect)}`);
-      fireProgress(apiBase, id, 60, 'step4_compose');
+      fireProgress(apiBase, id, 60, 'step4_compose', licenseKey);
 
       // Step 5: HyperFrames render (REQUIRED)
       console.log(`[Step 5/7] HyperFrames: rendering template to video`);
@@ -660,16 +698,17 @@ export async function processVideoPipelineJob(
       fs.mkdirSync(hfDir, { recursive: true });
       fs.writeFileSync(path.join(hfDir, 'index.html'), htmlContent, 'utf-8');
       const rendered = path.join(hfDir, 'rendered.mp4');
-      const hfCmd = await ensureHyperframes();
+      await ensureHyperframes();
+      const hfCmd = getHyperframesProcess();
       await withRetry('Step 5/7 hf-render', async () => {
-        await execAsync(hfCmd + ' render --output ' + JSON.stringify(rendered), {
+        await runVideoProcess(hfCmd.executable, [...hfCmd.args, 'render', '--output', rendered], {
           cwd: hfDir, timeout: 600_000, maxBuffer: 10 * 1024 * 1024, windowsHide: true,
           env: _hfEnv(),
         });
         if (!fs.existsSync(rendered)) throw new Error('HyperFrames produced no output file');
       }, 2, 3_000);
       console.log(`[Step 5/7] ✓ HyperFrames rendered`);
-      fireProgress(apiBase, id, 75, 'step5_hf');
+      fireProgress(apiBase, id, 75, 'step5_hf', licenseKey);
 
       // Step 6: phone overlay (REQUIRED if phoneRect exists, throw on failure)
       console.log(`[Step 6/7] overlay: compositing rough-cut into template phone screen`);
@@ -710,7 +749,7 @@ export async function processVideoPipelineJob(
         }
         console.log(`[Step 6/7] ✓ audio merged`);
       }
-      fireProgress(apiBase, id, 92, 'step6_overlay');
+      fireProgress(apiBase, id, 92, 'step6_overlay', licenseKey);
 
       // Step 7: copy to output
       console.log(`[Step 7/7] output: writing to ${outputDir}`);
@@ -722,7 +761,7 @@ export async function processVideoPipelineJob(
         throw new Error(`[Step 7 FAILED] unsupported aspect: ${templateAspect}`);
       }
       console.log(`[Step 7/7] ✓ template job ${id} done → ${outputDir}`);
-      await reportComplete(apiBase, id, { output_dir: outputDir });
+      await reportComplete(apiBase, id, { output_dir: outputDir }, licenseKey);
       return;
     }
 
@@ -734,7 +773,7 @@ export async function processVideoPipelineJob(
     let designResult: { scenes: SceneItem[] } | null = null;
     await withRetry('Step 4/7 design', async () => {
       designResult = await postJson<{ scenes: SceneItem[] }>(
-        apiBase, `/api/ai-video/jobs/${id}/design`,
+        apiBase, licenseKey, `/api/ai-video/jobs/${id}/design`,
         {
           transcript: transcript || '精彩内容',
           segments: refinedSegments.length
@@ -751,14 +790,14 @@ export async function processVideoPipelineJob(
     }
     const scenes = (designResult as { scenes: SceneItem[] }).scenes;
     console.log(`[Step 4/7] ✓ design: ${scenes.length} scenes`);
-    fireProgress(apiBase, id, 55, 'step4_design');
+    fireProgress(apiBase, id, 55, 'step4_design', licenseKey);
 
     // Step 5B: compose HTML
     console.log(`[Step 5/7] compose-html: building HyperFrames HTML`);
     let htmlResult!: { html?: string; videoRect?: { x: number; y: number; w: number; h: number } };
     await withRetry('Step 5/7 compose-html', async () => {
       const _hr = await postJson<{ html?: string; videoRect?: { x: number; y: number; w: number; h: number } }>(
-        apiBase, `/api/ai-video/jobs/${id}/compose-html`,
+        apiBase, licenseKey, `/api/ai-video/jobs/${id}/compose-html`,
         { scenes, duration: refinedDuration, video_filename: path.basename(roughCutPath) },
         20_000,
       );
@@ -766,7 +805,7 @@ export async function processVideoPipelineJob(
       htmlResult = _hr;
     }, 3, 3_000);
     console.log(`[Step 5/7] ✓ compose-html: ${htmlResult.html!.length} chars`);
-    fireProgress(apiBase, id, 65, 'step5_html');
+    fireProgress(apiBase, id, 65, 'step5_html', licenseKey);
 
     // Step 6B: HyperFrames render
     console.log(`[Step 6/7] HyperFrames: rendering HTML animation (target=${effectiveTarget})`);
@@ -778,9 +817,10 @@ export async function processVideoPipelineJob(
     fs.copyFileSync(roughCutPath, path.join(hfDir2, path.basename(roughCutPath)));
     fs.writeFileSync(path.join(hfDir2, 'index.html'), htmlResult.html!, 'utf-8');
     const rendered2 = path.join(hfDir2, 'rendered.mp4');
-    const hfCmd2 = await ensureHyperframes();
+    await ensureHyperframes();
+    const hfCmd2 = getHyperframesProcess();
     await withRetry('Step 6/7 hf-render', async () => {
-      await execAsync(hfCmd2 + ' render --resolution landscape --output ' + JSON.stringify(rendered2), {
+      await runVideoProcess(hfCmd2.executable, [...hfCmd2.args, 'render', '--resolution', 'landscape', '--output', rendered2], {
         cwd: hfDir2, timeout: 600_000, maxBuffer: 10 * 1024 * 1024, windowsHide: true,
         env: _hfEnv(),
       });
@@ -789,14 +829,13 @@ export async function processVideoPipelineJob(
     // Probe rendered2 dimensions for diagnostics
     try {
       const ffprobeExe = findFfmpeg().replace(/ffmpeg(\.exe)?$/i, (m) => m.replace(/ffmpeg/i, 'ffprobe'));
-      const probeCmd = `${quoteArg(ffprobeExe)} -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 ${quoteArg(rendered2)}`;
-      const { stdout: probeOut } = await execAsync(probeCmd, { timeout: 15_000 });
+      const { stdout: probeOut } = await runVideoProcess(ffprobeExe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', rendered2], { timeout: 15_000 });
       console.log(`[Step 6/7] rendered2 dimensions: ${probeOut.trim()} (expected 1920,1080)`);
     } catch {
       console.warn('[Step 6/7] could not probe rendered2 dimensions');
     }
     console.log(`[Step 6/7] ✓ HyperFrames rendered`);
-    fireProgress(apiBase, id, 85, 'step6_hf');
+    fireProgress(apiBase, id, 85, 'step6_hf', licenseKey);
 
     // Step 7B: overlay original video into HyperFrames phone placeholder rect (1920×1080 canvas),
     // then for 9:16 target: crop the left 607px from the composited result to get portrait output
@@ -855,12 +894,12 @@ export async function processVideoPipelineJob(
       }
     }
     console.log(`[Step 7/7] ✓ job ${id} done → ${outputDir}`);
-    await reportComplete(apiBase, id, { output_dir: outputDir });
+    await reportComplete(apiBase, id, { output_dir: outputDir }, licenseKey);
 
   } catch (err) {
     const errMsg = String(err);
     console.error('[video-pipeline] ❌ FAILED:', errMsg);
-    await reportComplete(apiBase, id, { error_msg: errMsg });
+    await reportComplete(apiBase, id, { error_msg: errMsg }, licenseKey);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -874,14 +913,13 @@ export function startVideoPipelineLoop(apiBase: string, licenseKey?: string, int
   const tick = async () => {
     if (!_staleRecovered) {
       _staleRecovered = true;
-      await recoverStaleJobs(apiBase);
+      await recoverStaleJobs(apiBase, licenseKey);
     }
     if (_running) return;
     _running = true;
     try {
-      const headers: Record<string, string> = {};
-      if (licenseKey) headers['Authorization'] = `Bearer ${licenseKey}`;
-      const r = await fetchWithTimeout(`${apiBase}/api/ai-video/jobs?status=pending`, { headers }, 10_000);
+      const headers = pipelineHeaders(apiBase, licenseKey);
+      const r = await fetchWithTimeout(`${apiBase}/api/ai-video/jobs?status=pending`, { headers, redirect: 'error' }, 10_000);
       if (!r.ok) {
         console.warn(`[video-pipeline] poll HTTP ${r.status}`);
         return;
@@ -893,16 +931,17 @@ export function startVideoPipelineLoop(apiBase: string, licenseKey?: string, int
       } else {
         const job = data.data![0];
         console.log(`[video-pipeline] picking up job ${job.id} template=${job.template_id ?? 'none'} src=${job.src_video}`);
-        await fetchWithTimeout(
+        const claimed = await fetchWithTimeout(
           `${apiBase}/api/ai-video/jobs/${job.id}/progress`,
           {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', ...headers },
+            headers: { 'Content-Type': 'application/json', ...headers }, redirect: 'error',
             body: JSON.stringify({ status: 'processing', progress: 1 }),
           },
           5_000,
         ).catch((e) => console.warn('[video-pipeline] mark-processing failed:', e.message));
-        await processVideoPipelineJob(apiBase, job);
+        if (!claimed || !claimed.ok) return;
+        await processVideoPipelineJob(apiBase, job, licenseKey);
       }
     } catch (err) {
       console.warn('[video-pipeline] poll error:', err instanceof Error ? err.message : err);

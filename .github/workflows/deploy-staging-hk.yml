@@ -17,7 +17,13 @@ on:
     paths:
       - 'apps/api/**'
       - 'deploy/docker-compose.staging-api.yml'
-  workflow_dispatch: {}
+      - 'scripts/deploy/hk-api-staging.sh'
+      - 'scripts/deploy/staging-cos-delivery.py'
+      - 'scripts/deploy/hz-api-candidate.py'
+      - '.github/workflows/deploy-staging-hk.yml'
+      - '.github/workflows/scripts/payment-public-check.mjs'
+      - '.github/workflows/scripts/smoke/payment-smoke.sh'
+  workflow_dispatch:
 
 concurrency:
   group: deploy-staging-hk
@@ -26,70 +32,127 @@ concurrency:
 jobs:
   deploy-staging-hk:
     name: 部署候选到 HK 常驻 staging :5201（不碰生产 :5200）
+    if: github.ref == 'refs/heads/main'
+    environment: creative-canvas-staging
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    outputs:
+      payment_verification: ${{ steps.payment.outputs.payment_verification }}
     steps:
       - name: 接入 Tailscale（走内网）
         uses: tailscale/github-action@v3
         with:
-          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          authkey: ${{ secrets.CREATIVE_CANVAS_TAILSCALE_AUTHKEY }}
           version: latest
 
-      - name: Deploy via SSH（HK docker build + up + 冒烟）
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build and measure fixed candidate on CI
         env:
-          SSH_KEY: ${{ secrets.HK_VPS_SSH_KEY }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+          docker build --platform linux/amd64 --build-arg "BUILD_SHA=$DEPLOY_SHA" \
+            --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
+            -f apps/api/Dockerfile -t "zenithjoy-api-staging:$DEPLOY_SHA" .
+          docker save -o "$RUNNER_TEMP/staging-image.tar" "zenithjoy-api-staging:$DEPLOY_SHA"
+          sha256sum "$RUNNER_TEMP/staging-image.tar" | awk '{print $1}' > "$RUNNER_TEMP/staging-image.sha256"
+          python3 scripts/deploy/staging-image-identity.py "zenithjoy-api-staging:$DEPLOY_SHA" < "$RUNNER_TEMP/staging-image.tar" > "$RUNNER_TEMP/staging-image-identity.json"
+          python3 scripts/deploy/staging-measure-archive.py "$RUNNER_TEMP/staging-image.tar" > "$RUNNER_TEMP/staging-image-sizes.json"
+
+      - name: Test candidate migrations on isolated PostgreSQL
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+        run: bash scripts/deploy/staging-ci-migration-proof.sh "$DEPLOY_SHA"
+
+      - name: Install pinned official COS transfer SDK
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cos-transfer-venv"
+          "$RUNNER_TEMP/cos-transfer-venv/bin/pip" install cos-python-sdk-v5==1.9.44
+
+      - name: Transfer private candidate through COS to HK staging and run migrations
+        env:
+          SSH_KEY: ${{ secrets.CREATIVE_CANVAS_HK_SSH_KEY }}
           SSH_HOST: ${{ vars.HK_VPS_TAILSCALE_IP || '100.86.118.99' }}
           DEPLOY_SHA: ${{ github.sha }}
-        timeout-minutes: 25
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+          COS_BUCKET: zenithjoy-static-hk-1333590468
+          COS_REGION: ap-hongkong
+        timeout-minutes: 30
         run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          REMOTE_SCRIPT=
           KEY_FILE=$(mktemp)
           printf '%s\n' "$SSH_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
+          SSH_OPTS=(-o StrictHostKeyChecking=no -o ConnectTimeout=30 -o ServerAliveInterval=60 -i "$KEY_FILE")
+          cleanup() { if [[ -n "$REMOTE_SCRIPT" ]]; then ssh "${SSH_OPTS[@]}" "root@${SSH_HOST}" rm -f "$REMOTE_SCRIPT" || true; fi; rm -f "$KEY_FILE"; }
+          trap cleanup EXIT
+          REMOTE_SCRIPT=$(ssh "${SSH_OPTS[@]}" "root@${SSH_HOST}" 'umask 077; mktemp /tmp/zj-staging.XXXXXXXX')
+          [[ "$REMOTE_SCRIPT" =~ ^/tmp/zj-staging[.][a-zA-Z0-9]+$ ]]
+          scp "${SSH_OPTS[@]}" scripts/deploy/hk-api-staging.sh "root@${SSH_HOST}:$REMOTE_SCRIPT"
+          DIGEST=$(cat "$RUNNER_TEMP/staging-image.sha256")
+          CONFIG_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["config"])' "$RUNNER_TEMP/staging-image-identity.json")
+          LAYERS_HASH=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["layers_hash"])' "$RUNNER_TEMP/staging-image-identity.json")
+          ARCHIVE_BYTES=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive"])' "$RUNNER_TEMP/staging-image-sizes.json")
+          UNPACKED_BYTES=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unpacked"])' "$RUNNER_TEMP/staging-image-sizes.json")
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ && "$DIGEST" =~ ^[0-9a-f]{64}$ && "$CONFIG_ID" =~ ^sha256:[0-9a-f]{64}$ && "$LAYERS_HASH" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$ARCHIVE_BYTES" =~ ^[0-9]+$ && "$UNPACKED_BYTES" =~ ^[0-9]+$ ]]
+          printf -v REMOTE_CMD '%q ' bash "$REMOTE_SCRIPT" "$DEPLOY_SHA" "$DIGEST" "$CONFIG_ID" "$ARCHIVE_BYTES" "$UNPACKED_BYTES" "$LAYERS_HASH"
+          # Values are format-validated and shell-quoted locally by printf %q.
+          # shellcheck disable=SC2029
+          gzip -c "$RUNNER_TEMP/staging-image.tar" > "$RUNNER_TEMP/staging-image.tar.gz"
+          "$RUNNER_TEMP/cos-transfer-venv/bin/python" scripts/deploy/staging-cos-delivery.py \
+            "$RUNNER_TEMP/staging-image.tar.gz" "$REMOTE_CMD" -- ssh "${SSH_OPTS[@]}" "root@${SSH_HOST}"
 
-          ssh -o StrictHostKeyChecking=no \
-              -o ConnectTimeout=30 \
-              -o ServerAliveInterval=60 \
-              -i "$KEY_FILE" \
-              "root@${SSH_HOST}" \
-              bash -s -- "$DEPLOY_SHA" << 'REMOTE_EOF'
-          set -euo pipefail
-          DEPLOY_SHA="$1"
-          REPO=/opt/zenithjoy/repo
+      # Public identity must match this deployment before the unsigned callback check.
+      # Providers are optional: unregistered is explicitly not_verified, independently
+      # of staging health. No result here verifies a real payment or settlement.
+      - name: 支付回调公网检查（独立记录未验证状态）
+        id: payment
+        env:
+          PAYMENT_SMOKE_BASE_URL: https://staging-autopilot.zenjoymedia.media
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          set +e
+          bash .github/workflows/scripts/smoke/payment-smoke.sh --probe
+          status=$?
+          if [ "$status" -eq 2 ]; then
+            echo '::warning::Payment callback check is not_verified; payment business acceptance remains open.'
+            exit 0
+          fi
+          exit "$status"
 
-          echo "=== [1/4] git sync → ${DEPLOY_SHA} ==="
-          git -C "$REPO" fetch --force --prune origin main
-          git -C "$REPO" reset --hard "$DEPLOY_SHA"
+      - name: Package staged API image for Hangzhou
+        id: hangzhou_bundle
+        continue-on-error: true
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          python3 scripts/deploy/hz-api-candidate.py artifact "$RUNNER_TEMP" \
+            "$RUNNER_TEMP/hz-api-candidate" "$DEPLOY_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
 
-          echo "=== [2/4] DB migration（生产镜像不含 db/migrations 且无 devDeps，借一次性 node 容器跑，
-          #      挂同一 zenithjoy-net + 同一 .env，走跟 API 容器一样的 DATABASE_URL）==="
-          # 拆库刀3-T3 迁移到 hk-vps docker 时漏了这一步——旧 deploy-us-vps.yml 在宿主直跑
-          # `npm run migrate`，新 docker 化流程从没补上，导致 migration 文件合并进 main 后
-          # 从未真正应用到 staging 库，直到 Path2 真机验证时才在 acquisition_leads.douyin_id
-          # 上撞出来（2026-07-16 真机复现：查询该列报 column does not exist）。
-          # apps/api/tsconfig.json 继承 monorepo 根 tsconfig.base.json——只挂 apps/api 目录
-          # ts-node 解析不到父级 tsconfig 会报 TS5083 Cannot read file '/tsconfig.base.json'，
-          # 必须把整个仓库挂进去，workdir 落在 apps/api 子目录。
-          docker run --rm \
-            --network zenithjoy-net \
-            --env-file /opt/zenithjoy/staging-api/.env \
-            -v "$REPO":/repo -w /repo/apps/api \
-            node:20-alpine sh -c "npm install --silent && npx ts-node db/migrations/run-migration.ts"
+      - name: Retain verified API candidate
+        id: hangzhou_upload
+        if: steps.hangzhou_bundle.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: hk-api-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hz-api-candidate
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
 
-          echo "=== [3/4] docker build + up（仅 staging，绝不碰生产容器）==="
-          cd "$REPO"
-          BUILD_SHA="$DEPLOY_SHA" docker compose -f deploy/docker-compose.staging-api.yml build zenithjoy-api-staging
-          docker compose -f deploy/docker-compose.staging-api.yml up -d zenithjoy-api-staging
-
-          echo "=== [4/4] 冒烟：容器 /health（等 healthcheck 过）==="
-          STATUS=none
-          for i in $(seq 1 20); do
-            STATUS=$(docker inspect zenithjoy-api-staging --format '{{.State.Health.Status}}' 2>/dev/null || echo none)
-            [ "$STATUS" = "healthy" ] && break
-            sleep 5
-          done
-          [ "$STATUS" = "healthy" ] || { echo "❌ 容器未 healthy: $STATUS"; docker logs --tail 50 zenithjoy-api-staging; exit 1; }
-          curl -fsS http://127.0.0.1:5201/health >/dev/null && echo "✅ staging :5201 /health OK"
-          REMOTE_EOF
+      - name: Report Hangzhou candidate availability
+        if: steps.hangzhou_bundle.outcome == 'failure' || steps.hangzhou_upload.outcome == 'failure'
+        run: echo '::warning::Hangzhou candidate artifact unavailable. HK staging completed; Hangzhou requires a successful artifact upload on this staging attempt.'
 
       - name: Notify Brain on failure
         if: failure()

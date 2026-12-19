@@ -125,7 +125,7 @@ export default function OrgSwitcher() {
       {pendingRemoteSwitch && (
         <div className="org-draft-guard-modal" data-testid="org-switch-draft-guard">
           <div className="org-draft-guard-box">
-            <p>其它标签页切换了企业，但本页还有未提交的草稿。请先保存或放弃，再切换。</p>
+            <p>当前企业已变化。请先复制草稿，或在其他标签页切回本页企业后保存。</p>
             <div className="org-draft-guard-actions">
               <button
                 type="button"
@@ -139,7 +139,7 @@ export default function OrgSwitcher() {
                 data-testid="org-switch-draft-keep"
                 onClick={dismissRemoteSwitch}
               >
-                留在当前，先去保存
+                留在本页，保留草稿
               </button>
             </div>
           </div>

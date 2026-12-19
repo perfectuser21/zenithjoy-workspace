@@ -56,11 +56,14 @@ export async function hasActiveOrgColumn(
   pool: Pool,
   opts: DimensionCheckOptions = {}
 ): Promise<boolean> {
-  const schema = opts.sessionSchema ?? 'public';
+  const schema = opts.sessionSchema ?? null;
   const table = opts.sessionTable ?? 'session';
   const { rows } = await pool.query(
     `SELECT 1 FROM information_schema.columns
-      WHERE table_schema = $1 AND table_name = $2 AND column_name = 'activeOrg'`,
+      WHERE table_schema = COALESCE($1, (SELECT n.nspname FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.oid = COALESCE(to_regclass(format('zenithjoy.%I', $2::text)), to_regclass(format('public.%I', $2::text)))))
+        AND table_name = $2 AND column_name = 'activeOrg'`,
     [schema, table]
   );
   return rows.length > 0;

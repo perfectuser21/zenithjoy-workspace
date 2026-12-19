@@ -95,7 +95,7 @@ describe('GET /api/account/me', () => {
 
     // SQL 用 customer_id 反查
     const params = mockQuery.mock.calls[0]?.[1] as unknown[];
-    expect(params).toEqual([USER.id]);
+    expect(params).toEqual([USER.id, null]);
   });
 
   it('有效 session + 用户无 license（注册流程未跑完）→ 200, license: null', async () => {

@@ -183,6 +183,7 @@ let startupResetReport: StartupResetReport = { ok: true, reason: 'startup-reset 
 // Sprint 06081700 — Core 模块管理器单例。
 // 收到心跳 modules 响应后按需下载/解压/preflight/fork Line 模块；
 // preflight 失败本地弹窗，模块子进程消息回流由 onModuleMessage 接住。
+let onBurnerExpired: (() => Promise<void>) | undefined;
 const moduleManager = new ModuleManager({
   // 自愈件1：line04（微信AI客服，宿主 listen_chat 长驻监听）必须保活——
   // 子进程退出/崩溃自动重启（指数退避 + 上限），不靠人手动 schtasks/重启。
@@ -199,6 +200,10 @@ const moduleManager = new ModuleManager({
     showModuleError(MODULE_LABELS[lineId] ?? lineId, reason);
   },
   onModuleMessage: (lineId, msg) => {
+    if (lineId === 'line02-lead-gen' && (msg as {type?: string})?.type === 'burner-session-expired') {
+      void onBurnerExpired?.().catch(() => console.warn('[line02] 会话失效上报失败'));
+      return;
+    }
     console.log(`[module:${lineId}] →core`, msg);
   },
 });
@@ -603,6 +608,20 @@ async function main(): Promise<void> {
   //   旧代码把空值经 IPC 下发给模块 → listen_chat 拿不到 --machine-id → 回落 env。
   //   这里用与注册同款 `cfg.machineId || computeMachineId()`，保证 IPC 一定带上真实身份，
   //   真客户机无需手设 env ZENITHJOY_MACHINE_ID 即可激活每客服配置。
+  onBurnerExpired = async () => {
+    const base = deriveHttpApiBase(cfg);
+    if (!base || !cfg.agentUuid || !cfg.licenseKey) throw new Error('机器身份不可用');
+    const endpoint = new URL('/api/agent/burner/sessions/invalidate', base);
+    if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) {
+      throw new Error('需要安全服务地址');
+    }
+    const response = await fetch(endpoint, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { 'content-type': 'application/json', 'x-agent-id': cfg.agentUuid, 'x-license-key': cfg.licenseKey },
+      body: JSON.stringify({ reason: 'DOUYIN_SESSION_EXPIRED' }),
+    });
+    if (!response.ok) throw new Error('会话失效上报失败');
+  };
   moduleManager.setIdentity(
     cfg.agentUuid ?? cfg.agentId,
     deriveHttpApiBase(cfg) ?? undefined,

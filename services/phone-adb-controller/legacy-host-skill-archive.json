@@ -1,0 +1,32 @@
+{
+  "revision": "a2764bfeec0c5baa54b3d926da9ff2ad1cc5ff00",
+  "paths": [
+    "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json",
+    "services/phone-adb-controller/skills/douyin-leadgen-101/references/runtime-calls.json",
+    "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
+    "services/phone-adb-controller/skills/douyin-leadgen-102/references/runtime-calls.json",
+    "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json",
+    "services/phone-adb-controller/skills/douyin-leadgen-103/references/runtime-calls.json",
+    "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json",
+    "services/phone-adb-controller/skills/douyin-leadgen-104/references/runtime-calls.json",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/references/sdk31-capture.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/references/maintenance-scopes.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/references/maintenance-scopes.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md",
+    "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md"
+  ]
+}

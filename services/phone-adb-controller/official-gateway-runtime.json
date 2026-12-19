@@ -1,0 +1,82 @@
+{
+  "schema_version": 3,
+  "gateway_version": "2026.9.8",
+  "package_root": "/opt/homebrew/lib/node_modules/openclaw",
+  "files": [
+    {
+      "path": "dist/src-D2gvuSyP.mjs",
+      "sha256": "8f5ed8aa897a9d6a23dcfb597a071d875650a96d6346c63da291308999eaea53"
+    },
+    {
+      "path": "dist/agent-request-preflight-D_oWg-ft.mjs",
+      "sha256": "956cc85af25494015e8bfe6d14524d5685d1f396108578f18400afa75b7f24c8"
+    },
+    {
+      "path": "dist/attempt-execution.runtime-fpzJbrUc.mjs",
+      "sha256": "f25c52a638036504982b77d0ee3a2aa244fed2f61dc39347d7b43e491cb6d5ec"
+    },
+    {
+      "path": "dist/embedded-agent-DsCaQmKI.mjs",
+      "sha256": "f20437d75630c7e388ac6817fdcc72e3478e8c4f9be759b9287d99427ea08182"
+    },
+    {
+      "path": "dist/attempt-tool-construction-plan-BizPvV2W.mjs",
+      "sha256": "ab9ba0d1f8115b2a3fd6d2e4e38406a35fb36e1c37626fcddea5bd3b3706f1da"
+    },
+    {
+      "path": "dist/agent-turn-service-DTertIom.mjs",
+      "sha256": "88972f371e7790af0cb86164b6c2313bdf30a862575c0c74eed29723f865ca33"
+    },
+    {
+      "path": "dist/tool-surface-bridge-CgDvORRC.mjs",
+      "sha256": "7061972bbe3bdde0387a314f827e1945d941ff8bb4e2119d59fd4b48aa4277c1"
+    },
+    {
+      "path": "dist/agent-job-COe8i8Fi.mjs",
+      "sha256": "f668acbf48e736db7e80f6757269a68b6a9b7a42cef1d55cb3956229df3c3db2"
+    },
+    {
+      "path": "dist/agent-command-DUhFGJSr.mjs",
+      "sha256": "44bc71ce41cafb7963cd9ea2273e8df00a3ad433bee0263e39db747aa96db6f9"
+    },
+    {
+      "path": "dist/run-entry-D1FBcMwF.mjs",
+      "sha256": "d76af93ff1762d8212ed7e60ea721c51056ca798e76e4aa1b39feb7af66e7f4c"
+    },
+    {
+      "path": "dist/agent-run-terminal-reply-DV0cZr9u.mjs",
+      "sha256": "938a8ff1cde20a62c086eca29ec8e573d31a77196bdf719c2ea0f6269efae0d1"
+    },
+    {
+      "path": "dist/agent-run-terminal-outcome-BGbjspLO.mjs",
+      "sha256": "c8aef052369a1499b51fc10539da85465cd45b62ce92a683246cb263fb261859"
+    },
+    {
+      "path": "dist/agent-run-terminal-outcome-merge-DXNYLPhQ.mjs",
+      "sha256": "e22a1b71bf72d9935fc822cee4ae4a6b8fc8f5ab3da4a4cb2aa35b5e5039d076"
+    },
+    {
+      "path": "dist/agent-dedupe-HXQNHjQs.mjs",
+      "sha256": "4e88b16fc028aa3e78866c4506fbbf24517192fb7fc13ba23f11e9aa0525a42d"
+    },
+    {
+      "path": "dist/internal-session-effects-BuEs9zWI.mjs",
+      "sha256": "53e45e8e24a01b7425f340a78929bc0d715d81e34bcd89ab3fde41e176701c86"
+    },
+    {
+      "path": "dist/internal-session-key-BOMXCQVf.mjs",
+      "sha256": "45cba7d283a29c05b062c3c225255681a0c9873b8af0628c62f5a63d3846d3fd"
+    },
+    {
+      "path": "dist/agent-id-D1-Q6vR4.mjs",
+      "sha256": "0bfc668f6d2faddb17e5301d824375789f164041fbb0c6e2492dc5088545612d"
+    },
+    {
+      "path": "dist/result-BQGgYouL.mjs",
+      "sha256": "a1ca6ae792ef0cc288f1a6321dd57f7d45cc97ecff0da30a106121d3f4b75bbe"
+    }
+  ],
+  "agent_config_path": "/Users/administrator/.openclaw/openclaw.json",
+  "terminal_policy": "direct-final-plus-run-wait/v1",
+  "session_identity": "internal-session-effects-run/v1"
+}

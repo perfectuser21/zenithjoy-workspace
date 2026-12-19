@@ -43,6 +43,10 @@ function postJson(url: string, headers: Record<string, string>, body: unknown): 
         let data = '';
         res.on('data', (c) => { data += c; });
         res.on('end', () => {
+          if (res.statusCode && (res.statusCode < 200 || res.statusCode >= 300)) {
+            reject(Object.assign(new Error(`provider HTTP ${res.statusCode}`), { status: 502 }));
+            return;
+          }
           try { resolve(JSON.parse(data)); } catch { reject(new Error(`JSON parse failed: ${data.slice(0, 200)}`)); }
         });
       },
@@ -75,7 +79,7 @@ function getJson(url: string, headers: Record<string, string>): Promise<unknown>
 
 export async function transcribeAudio(req: Request, res: Response, next: NextFunction) {
   try {
-    const job = await svc.getJob(req.params.id);
+    const job = await svc.getJob(req.params.id, req.pipelineLicenseId);
     if (!job) return res.status(404).json({ error: 'job not found' });
 
     const audioFile = req.file;
@@ -130,7 +134,7 @@ export async function transcribeAudio(req: Request, res: Response, next: NextFun
 
 export async function designScenes(req: Request, res: Response, next: NextFunction) {
   try {
-    const job = await svc.getJob(req.params.id);
+    const job = await svc.getJob(req.params.id, req.pipelineLicenseId);
     if (!job) return res.status(404).json({ error: 'job not found' });
 
     const { transcript, segments, duration, topic } = req.body as {
@@ -229,7 +233,7 @@ Layout 类型规则：
 
 export async function composeHtml(req: Request, res: Response, next: NextFunction) {
   try {
-    const job = await svc.getJob(req.params.id);
+    const job = await svc.getJob(req.params.id, req.pipelineLicenseId);
     if (!job) return res.status(404).json({ error: 'job not found' });
 
     const { scenes, duration, logo_filename } = req.body as {
@@ -347,7 +351,7 @@ window.__hf = { duration: ${duration}, seek: function(t){ tl.seek(t, false); } }
 
 export async function analyzeTranscript(req: Request, res: Response, next: NextFunction) {
   try {
-    const job = await svc.getJob(req.params.id);
+    const job = await svc.getJob(req.params.id, req.pipelineLicenseId);
     if (!job) return res.status(404).json({ error: 'job not found' });
 
     const { segments, duration, topic } = req.body as {
@@ -433,7 +437,7 @@ ${segmentList}
 
 export async function detectFrameOrientation(req: Request, res: Response, next: NextFunction) {
   try {
-    const job = await svc.getJob(req.params.id);
+    const job = await svc.getJob(req.params.id, req.pipelineLicenseId);
     if (!job) return res.status(404).json({ error: 'job not found' });
 
     const frameFile = req.file;
@@ -477,7 +481,7 @@ If you cannot determine orientation (black frame, abstract content), return "non
     const raw = result?.choices?.[0]?.message?.content ?? '{}';
     const jsonMatch = raw.match(/\{[\s\S]*?\}/);
     if (!jsonMatch) {
-      await svc.updateStatus(req.params.id, { step15Orientation: 'none', step15Confidence: 0, step15Reasoning: 'model returned no JSON' });
+      await svc.updateStatus(req.params.id, { licenseId: req.pipelineLicenseId, step15Orientation: 'none', step15Confidence: 0, step15Reasoning: 'model returned no JSON' });
       return res.json({ orientation: 'none', confidence: 0, reasoning: 'model returned no JSON' });
     }
     const parsed = JSON.parse(jsonMatch[0]) as { orientation?: string; confidence?: number; reasoning?: string };
@@ -487,6 +491,7 @@ If you cannot determine orientation (black frame, abstract content), return "non
     const reasoning = parsed.reasoning ?? '';
 
     await svc.updateStatus(req.params.id, {
+      licenseId: req.pipelineLicenseId,
       step15Orientation: orientation,
       step15Confidence: confidence,
       step15Reasoning: reasoning,
@@ -500,7 +505,7 @@ If you cannot determine orientation (black frame, abstract content), return "non
 
 export async function generateBgm(req: Request, res: Response, next: NextFunction) {
   try {
-    const job = await svc.getJob(req.params.id);
+    const job = await svc.getJob(req.params.id, req.pipelineLicenseId);
     if (!job) return res.status(404).json({ error: 'job not found' });
 
     const { style = 'professional tech corporate, upbeat, modern piano electronic, no vocals, instrumental, 110 BPM' } = req.body as { style?: string };
@@ -600,7 +605,7 @@ export function _buildRHtml(
 
 export async function composeTemplate(req: Request, res: Response, next: NextFunction) {
   try {
-    const job = await svc.getJob(req.params.id);
+    const job = await svc.getJob(req.params.id, req.pipelineLicenseId);
     if (!job) return res.status(404).json({ error: 'job not found' });
 
     const { transcript = '', segments = [], duration = 10 } = req.body as {

@@ -18,6 +18,7 @@ export interface PanelLine02BridgeOptions {
   bus: PanelEventBus;
   apiBase: string;
   tenantId: string;
+  licenseKey?: string;
   agentId: string;
   /** 轮询周期(ms)，默认10秒 */
   pollIntervalMs?: number;
@@ -59,7 +60,7 @@ export class PanelLine02Bridge {
 
   private readonly apiBase: string;
 
-  private readonly tenantId: string;
+  private readonly licenseKey?: string;
 
   private readonly agentId: string;
 
@@ -70,7 +71,7 @@ export class PanelLine02Bridge {
   constructor(opts: PanelLine02BridgeOptions) {
     this.bus = opts.bus;
     this.apiBase = opts.apiBase;
-    this.tenantId = opts.tenantId;
+    this.licenseKey = opts.licenseKey;
     this.agentId = opts.agentId;
     this.pollIntervalMs = opts.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   }
@@ -93,9 +94,13 @@ export class PanelLine02Bridge {
   async pollOnce(): Promise<void> {
     try {
       const url = `${this.apiBase}/api/agent/burner/panel-active-tasks?line=line02`;
+      const endpoint = new URL(url);
+      if (!this.licenseKey || (endpoint.protocol !== 'https:' &&
+          !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname))) return;
       const resp = await fetch(url, {
+        redirect: 'error',
         headers: {
-          'X-Tenant-Id': this.tenantId,
+          'X-License-Key': this.licenseKey,
           'x-agent-id': this.agentId,
         },
       });

@@ -13,9 +13,9 @@
  *  R2 (provisionBitable 失败)      → 502 PROVISION_FAILED + needs_retry=true
  *  R4 (binding 已存在)             → 400 ALREADY_BOUND
  */
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response } from 'express';
 import pool from '../db/connection';
-import { tenantContext, tenantContextOptional as tenantContextOptionalMW } from '../middleware/tenant-context';
+import { tenantContextOptional } from '../middleware/tenant-context';
 import { getAuthorizeUrl, handleCallback } from '../services/feishu-token';
 import {
   provisionBitable,
@@ -24,25 +24,9 @@ import {
 
 const router = Router();
 
-/**
- * tenantContextOptional — 兼容包装：如果调用方已显式传 X-Tenant-Id 或 body.tenant_id
- * （非浏览器 caller / WS3 contract test），跳过 tenantContext 解析；否则跑 tenantContext
- * 让 dashboard 用户走 better-auth session 自动取 tenantId。
- *
- * Bug 1 fix: dashboard 不传 X-Tenant-Id，需 session 解析；保留旧 caller 行为。
- */
-function tenantContextOptional(req: Request, res: Response, next: NextFunction): void {
-  const explicitTenant = (req.header('X-Tenant-Id') || req.body?.tenant_id || '').trim();
-  if (explicitTenant) {
-    next();
-    return;
-  }
-  void tenantContext(req, res, next);
-}
-
 // GET /api/feishu/oauth/status
 // 前端 FeishuBindTenant mount 时调用，看当前 tenant 是否已绑定飞书
-router.get('/status', tenantContextOptionalMW, async (req: Request, res: Response) => {
+router.get('/status', tenantContextOptional, async (req: Request, res: Response) => {
   const tenantId = req.tenantId;
   if (!tenantId) {
     return res.status(401).json({
@@ -106,7 +90,7 @@ const DASHBOARD_REDIRECT =
 // header: 走 tenantContext（better-auth session）拿 tenantId
 // -------------------------------------------------------------------
 router.post('/bind', tenantContextOptional, async (req: Request, res: Response) => {
-  const tenantId = (req.tenantId || req.header('X-Tenant-Id') || req.body?.tenant_id || '').trim();
+  const tenantId = (req.tenantId || '').trim();
   const appId = (req.body?.app_id || '').trim();
   const appSecret = (req.body?.app_secret || '').trim();
 
@@ -206,7 +190,7 @@ router.post('/bind', tenantContextOptional, async (req: Request, res: Response) 
 // header: tenantContext 拿 tenantId
 // -------------------------------------------------------------------
 router.post('/rebuild', tenantContextOptional, async (req: Request, res: Response) => {
-  const tenantId = (req.tenantId || req.header('X-Tenant-Id') || req.body?.tenant_id || '').trim();
+  const tenantId = (req.tenantId || '').trim();
   if (!tenantId) {
     return res.status(400).json({
       success: false,
@@ -265,7 +249,7 @@ router.post('/rebuild', tenantContextOptional, async (req: Request, res: Respons
 // body: { app_id, app_secret }
 // header: X-Tenant-Id
 router.post('/start', tenantContextOptional, async (req: Request, res: Response) => {
-  const tenantId = (req.tenantId || req.header('X-Tenant-Id') || req.body?.tenant_id || '').trim();
+  const tenantId = (req.tenantId || '').trim();
   const appId = (req.body?.app_id || '').trim();
   const appSecret = (req.body?.app_secret || '').trim();
 

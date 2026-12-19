@@ -51,7 +51,6 @@ const contentHtml = simpleMarkdownToHtml(post.content);
 ---
 
 {isShortPost ? (
-  <!-- 短内容：社交帖子风格 -->
   <Post
     title={post.title}
     content={post.content}
@@ -60,7 +59,6 @@ const contentHtml = simpleMarkdownToHtml(post.content);
     slug={slug}
   />
 ) : (
-  <!-- 长文章：博客风格 -->
   <Article
     slug={slug}
     title={post.title}

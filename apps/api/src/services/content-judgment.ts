@@ -23,13 +23,87 @@ export interface JudgeVideoResult {
 
 export interface JudgeVideoOptions {
   // 'uncertain'：仅非生产测试钩子——跳过主判、直接真调 commander，供 smoke 在真环境验证
-  // commander 模型（deepseek-v4-flash）可用、能返回终态（环境接缝守卫，单测 mock 测不到）。
+  // commander 模型（默认 gpt-5.4-mini，见 COMMANDER_MODEL）可用、能返回终态（环境接缝守卫，单测 mock 测不到）。
   forceResult?: 'matched' | 'rejected' | 'pending' | 'uncertain';
   forceTimeout?: boolean;
 }
 
 // ── 常量 ─────────────────────────────────────────────────────────────────────
-const JUDGMENT_TIMEOUT_MS = 20_000;  // 带图/音判定较慢，留余量（服务端即便 agent 8s 超时也要写库）
+const JUDGMENT_TIMEOUT_MS = 20_000;
+// 主判原本一次都不重试，520 一来整条链就断（issue f3b6ba7c）。给到 3 次，只对网关类错误生效。
+const JUDGMENT_ATTEMPTS = 3;  // 带图/音判定较慢，留余量（服务端即便 agent 8s 超时也要写库）
+// commander 超时策略（2026-09-04 两轮实测修订）：TOAPIS gpt-5.4-mini 两个域名都呈
+// "首跑 42-46s、后续 2-3s"的冷启动特征（p50 快 p95 慢）——单次 45s 长等仍卡 p95 边缘
+// 间歇超时（gp2 Step 8d 三连挂实证），改为 20s×2 次：两次独立采样把"双慢"概率平方，
+// 总预算 40s 反而更短更稳。commander 是"存疑复核"非实时路径。
+const COMMANDER_TIMEOUT_MS = 20_000;
+const COMMANDER_ATTEMPTS = 2;
+
+/**
+ * 网关类瞬时错误 —— 只有这些才值得重试（2026-09-21，issue f3b6ba7c）。
+ *
+ * 真实事故：ToAPIs 对 GHA runner 返回 HTTP 520（Cloudflare「源站返回未知错误」，
+ * 41s 后才回，响应体是裸文本 `error code: 520` 而非 JSON），同一把 key、同一个模型
+ * 从本机调却是 200。主判当时完全没有重试，一发 520 整条判定链就断，
+ * golden-path-2 的 Step 8c/8d 连挂三次挡住所有 PR 合并。
+ *
+ * 分寸在于**只重试"网关自己崩了"**：4xx 一概不重试——key 失效(401)、模型名错(404)、
+ * 参数错(400) 都是确定性故障，重试既没用，又会把这套 smoke 好不容易建立的判别力磨掉
+ * （它存在的意义就是把这类环境接缝问题吼出来，而不是悄悄吞掉重试三次）。
+ */
+const RETRYABLE_GATEWAY_STATUS = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
+
+/** 退避基数，测试里调小；生产 1s → 第二次等 1s、第三次等 2s，不打爆正在挣扎的源站。 */
+function retryBaseMs(): number {
+  const v = Number(process.env.TOAPIS_RETRY_BASE_MS);
+  return Number.isFinite(v) && v > 0 ? v : 1000;
+}
+
+/**
+ * 判定用 err.isAxiosError 属性而不是 axios.isAxiosError()：
+ * 单测里 vi.mock('axios') 会把整个模块（含这个判定函数）替换成 mock，
+ * 用它判会恒 false，重试逻辑就永远测不到——那正是"测了个寂寞"的假绿。
+ * 属性是 axios 自己给 AxiosError 打的标记（isAxiosError() 内部也是查它）。
+ */
+function isRetryableToapisError(err: unknown): boolean {
+  const e = err as { isAxiosError?: boolean; code?: string; response?: { status?: number } };
+  if (!e?.isAxiosError) return false;
+  if (e.code === 'ECONNABORTED') return true;             // 超时
+  const status = e.response?.status;
+  if (status === undefined) return true;                  // 连接层失败（无响应）
+  return RETRYABLE_GATEWAY_STATUS.has(status);
+}
+
+/**
+ * 对 ToAPIs 的一次 POST，带网关类错误退避重试。
+ * attempts 是总尝试次数（含首次）；不可重试的错误立刻抛出，不浪费时间也不掩盖真故障。
+ */
+async function postToapisWithRetry<T = unknown>(
+  url: string,
+  body: unknown,
+  config: Parameters<typeof axios.post>[2],
+  attempts: number,
+  label: string,
+): Promise<{ data: T }> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await axios.post(url, body, config)) as { data: T };
+    } catch (err) {
+      if (attempt >= attempts || !isRetryableToapisError(err)) throw err;
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      const waitMs = retryBaseMs() * 2 ** (attempt - 1);
+      console.warn(
+        '[content-judgment] %s 第 %d 次失败（status=%s code=%s），%dms 后重试',
+        label,
+        attempt,
+        status ?? '-',
+        (err as { code?: string })?.code ?? '-',
+        waitMs,
+      );
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
 /**
  * 主判 max_tokens——**这是含 reasoning_tokens 的 completion 总预算，不是"正文上限"**。
  *
@@ -51,8 +125,20 @@ export const JUDGMENT_RAW_MAX_LEN = 4000;
 const TOAPIS_BASE = process.env.TOAPIS_BASE_URL || 'https://toapis.com/v1';  // ToAPIs 代理，国内可用（OpenAI 兼容）；api. 子域 2026-07-14 实测全球挂起（gp2 smoke Step8c 真调抓到），默认切主域，可用 TOAPIS_BASE_URL 覆盖
 const JUDGMENT_MODEL = 'gemini-2.5-flash-official';
 // commander（复核官）：主判判"存疑"(UNCERTAIN)时的第二个 AI，走同一个 ToAPIs 代理（OpenAI 兼容，
-// 换 model 字段即可，不新接 key），用不同模型(DeepSeek)做跨模型交叉验证，只判"准/不准"。
-const COMMANDER_MODEL = process.env.COMMANDER_MODEL || 'deepseek-v4-flash';
+// 换 model 字段即可，不新接 key），用不同模型厂商做跨模型交叉验证，只判"准/不准"。
+// 原默认 deepseek-v4-flash；2026-08-23 该模型所在 TOAPIS 渠道 #58 上游欠费（402，无备用渠道），
+// 临时切 gpt-5.6-terra（用户 0823 现场拍板）——真机受控失败验证时发现该渠道本身不稳定
+// （同一 prompt 连续调用 prompt_tokens 从几百跳到 8000+、偶发整段格式错乱/超时，疑似
+// 后端多副本缓存串号），改切 gpt-5.4-mini（同日真调对照：8/8 正确、token 数全程稳定）——
+// 依然是与主判 Gemini 不同厂商的模型，交叉验证的设计意图不受影响；reasoning_effort:'none'
+// 对它同样生效（reasoning_tokens=0）。
+// 2026-09-04 再切 gemini-2.5-flash-official：gpt-5.4-mini 渠道当日对 CI runner 持续慢
+// （20s×2 重试双超=40s 全烧，gp2 Step8d 四连挂；本机实测同 prompt 42-46s vs gemini 2-6s，
+// 同一 TOAPIS 下主判 gemini 每轮 7s 稳过是活证据）。代价：与主判同厂商，跨厂商交叉验证
+// 意图暂时让位于可用性——gpt-5.4-mini 渠道恢复后可经 COMMANDER_MODEL env 切回。
+// gemini 不认 reasoning_effort（忽略无害），max_tokens 必须给够（TOAPIS 的 max_tokens
+// 含 reasoning_tokens，PR#1684 前科；主判观测 gemini reasoning 189~736），故 commander max_tokens=1000。
+const COMMANDER_MODEL = process.env.COMMANDER_MODEL || 'gemini-2.5-flash-official';
 
 // ── judgeVideo：核心判决函数 ─────────────────────────────────────────────────
 /**
@@ -177,7 +263,7 @@ async function callGemini(
       : { type: 'image_url', image_url: { url: `data:${mimeType};base64,${dataB64}` } };
 
   try {
-    const resp = await axios.post(
+    const resp = await postToapisWithRetry<{ choices?: Array<{ message?: { content?: string }; finish_reason?: string }> }>(
       `${TOAPIS_BASE}/chat/completions`,
       {
         model: JUDGMENT_MODEL,
@@ -196,7 +282,9 @@ async function callGemini(
           'Content-Type': 'application/json',
         },
         timeout: JUDGMENT_TIMEOUT_MS,
-      }
+      },
+      JUDGMENT_ATTEMPTS,
+      'primary',
     );
 
     const choice = resp.data?.choices?.[0];
@@ -361,18 +449,25 @@ async function commanderReview(
 
   const prompt = buildCommanderPrompt(targetProfileDesc, transcript, primaryReason, title);
   try {
-    const resp = await axios.post(
-      `${TOAPIS_BASE}/chat/completions`,
-      {
-        model: COMMANDER_MODEL,
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 100,
-        temperature: 0.1,
-      },
-      {
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        timeout: JUDGMENT_TIMEOUT_MS,
-      }
+    // 原先只认 ECONNABORTED 重试，520 直接穿透成 error_保守拒（issue f3b6ba7c）。
+    // 换成共用的网关类错误重试：超时与 502/503/504/520-524 都退避重试，4xx 仍立刻抛。
+    const resp = await postToapisWithRetry<{ choices?: Array<{ message?: { content?: string } }> }>(
+          `${TOAPIS_BASE}/chat/completions`,
+          {
+            model: COMMANDER_MODEL,
+            messages: [{ role: 'user', content: prompt }],
+            max_tokens: 1000,
+            temperature: 0.1,
+            // gpt-5.4-mini 认这个参数（0823 真调 reasoning_tokens=0），关思考让短判决更稳更快；
+            // 若换回 deepseek 系列同样适用，只有 gemini 不认（那边只能靠给够 max_tokens）。
+            enable_thinking: false, // 0915 TOAPIS 拒收 reasoning_effort=none(400),实测此开关 terra/deepseek 都零思考
+          },
+          {
+            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+            timeout: COMMANDER_TIMEOUT_MS,
+          },
+      COMMANDER_ATTEMPTS,
+      'commander',
     );
     const text: string = resp.data?.choices?.[0]?.message?.content ?? '';
     const verdict = parseCommanderVerdict(text);
