@@ -1,16 +1,11 @@
 import {lstatSync,readdirSync,openSync,readFileSync,fstatSync,closeSync,constants} from 'node:fs';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
-import {execFileSync} from 'node:child_process';
 import {digest} from './runtime-definition.mjs';
 import {workflowCommanderSession} from './commander-owner-state.mjs';
 const need=value=>{if(!value)throw Error('MAINTENANCE_COMMANDER_ACTIVITY_UNKNOWN');};
-async function gatewayRead(method,params) {
- need(['sessions.describe','chat.history','sessions.list'].includes(method));
- try{return JSON.parse(execFileSync('openclaw',['gateway','call',method,'--json','--timeout','10000','--params',JSON.stringify(params)],
-  {encoding:'utf8',timeout:12000,maxBuffer:2*1024*1024}));}catch{throw Error('MAINTENANCE_COMMANDER_ACTIVITY_UNKNOWN');}
-}
-export async function readCommanderClosure(scope,{home=homedir(),get=gatewayRead,rawTaskId=null}={}) {
+export async function readCommanderClosure(scope,{home=homedir(),get,rawTaskId=null}={}) {
+ if(typeof get!=='function')throw Error('MAINTENANCE_COMMANDER_ACTIVITY_UNKNOWN_LEGACY_SESSION_FROZEN');
  const identity={run_id:'douyin_video_processing-'+scope.run_tag+'__a1',source_commit:scope.consumer_source,binding_id:scope.binding_id,task_id:rawTaskId};
  need(rawTaskId===null||rawTaskId===scope.original_task_id);
  const session=workflowCommanderSession(identity),directory=join(home,'.openclaw','leadgen-owner-turns');

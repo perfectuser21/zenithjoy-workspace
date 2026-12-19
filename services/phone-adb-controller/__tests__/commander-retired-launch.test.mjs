@@ -29,7 +29,9 @@ function fixture(contractsValue = {contracts:{}}) {
   return {home, runtime, env};
 }
 
-for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) {
+const retired = ['keyword_acquisition', 'benchmark_link_acquisition',
+  'douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach'];
+for (const capability of retired) {
   test(`同名 ${capability} 固定为 codex_agent 时保留原生演练分支`, () => {
     const f = fixture({contracts:{[capability]:{execution_profile:'codex_agent'}}});
     const runner = join(f.runtime, 'fake-native-runner');
@@ -58,7 +60,7 @@ for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) 
   });
 }
 
-for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) {
+for (const capability of retired) {
   for (const host of ['xian-m1', 'xian-m4']) {
     for (const [label, extra] of [
       ['普通启动', []],
@@ -81,7 +83,7 @@ for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) 
   }
 }
 
-for (const capability of ['keyword_acquisition', 'benchmark_link_acquisition']) {
+for (const capability of retired) {
   for (const scenario of [
     {name:'合同文件缺失', prepare(f) { f.env.WF_CONTRACTS_JSON = join(f.home, 'missing-contracts.json'); }},
     {name:'合同 JSON 损坏', prepare(f) { writeFileSync(f.env.WF_CONTRACTS_JSON, '{"contracts":'); }},

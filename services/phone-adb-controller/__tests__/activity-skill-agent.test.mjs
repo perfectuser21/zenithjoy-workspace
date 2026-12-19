@@ -13,12 +13,12 @@ test('isolated transport fixture: actual parent CLI args, official child receipt
  try {
   const r=await runSkillAgent({protocol:'leadgen-activity-v1',run_id:'fixture__a1',task_id:null,binding_id:'fixture-binding',activity_key:'scoring',nonce:'a'.repeat(48),deadline_ms:Date.now()+20000,source_commit:'b'.repeat(40),broker_host:'mmv',broker_request_path:'/private/tmp/fixture/broker-request.json',broker_tool_path:'/private/tmp/fixture/activity-skill-tool.mjs',mode:'repair',method:{name:'fixture',version:'0.2.0',text:'fixture method only'}},{home,verifyWorkspace:()=>true,execute:async(command,args)=>{
    seen.push({command,args});
-   if(command==='openclaw'){
+   if(command===Symbol.for('zenithjoy.archived-owner-v1')){
     return {code:0,stdout:'parent says success',stderr:''};
    }
    return {code:1,stdout:'',stderr:'fixture no official child receipt'};
   }});
-  const {args}=seen.find(x=>x.command==='openclaw');
+  const {args}=seen.find(x=>x.command===Symbol.for('zenithjoy.archived-owner-v1'));
     assert.ok(args.includes('--session-key'));assert.ok(args.includes('--message-file'));assert.equal(args.includes('--deliver'),false);
   const message=readFileSync(args[args.indexOf('--message-file')+1],'utf8');
   assert.match(message,/gateway_exec/,'actual Codex projection uses gateway_exec, unlike native core exec catalog');
@@ -32,7 +32,7 @@ test('isolated transport fixture: actual parent CLI args, official child receipt
   assert.equal(policy.on_missing_or_mismatch,'blocked');
   assert.deepEqual(policy.forbidden_identity_sources,['session_status','list.active','model_self_report','connector_alias']);
 
-  assert.equal(r.execution_stopped,false);assert.equal(r.status,'unknown');assert.equal(seen.filter(x=>x.command==='openclaw').length,1);
+  assert.equal(r.execution_stopped,false);assert.equal(r.status,'unknown');assert.equal(seen.filter(x=>x.command===Symbol.for('zenithjoy.archived-owner-v1')).length,1);
  }finally{rmSync(home,{recursive:true,force:true});}
 });
 
@@ -73,7 +73,7 @@ test('official spawn raw full model reference is accepted without rewriting; exa
   try{
    const q={protocol:'leadgen-activity-v1',run_id:'fixture__a1',task_id:null,binding_id:'fixture-binding',activity_key:'scoring',nonce:'f'.repeat(48),deadline_ms:Date.now()+20000,source_commit:'a'.repeat(40),broker_host:'mmv',broker_request_path:'/private/tmp/fixture/request.json',broker_tool_path:'/private/tmp/fixture/tool.mjs',mode:'repair',method:{name:'fixture',version:'0.1.1',text:'isolated method'}};
    const r=await runSkillAgent(q,{home,verifyWorkspace:()=>true,execute:async(command,args)=>{
-    if(command==='openclaw'){
+    if(command===Symbol.for('zenithjoy.archived-owner-v1')){
      dir=dirname(args[args.indexOf('--message-file')+1]);const request=JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'));
      const child='12345678-0000-4000-8000-000000000001',session='agent:skill-factory:subagent:fixture';
      writeFileSync(join(dir,'spawn-claimed.json'),JSON.stringify({...request,source_commit:q.source_commit}));
@@ -153,7 +153,7 @@ for(const parentState of ['completed','nonzero','thrown'])test(`官方停止chil
  let dir,raw,launches=0,awaits=0,stops=0;
  const child='12345678-0000-4000-8000-000000000001',session='agent:skill-factory:subagent:stop-fixture';
  const result=await runSkillAgent(q,{home,verifyWorkspace:()=>true,execute:async(command,args)=>{
-  if(command==='openclaw'){
+  if(command===Symbol.for('zenithjoy.archived-owner-v1')){
    launches++;dir=args[args.indexOf('--message-file')+1].replace(/\/parent-message\.txt$/,'');
    const request=JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'));
    writeFileSync(join(dir,'spawn-claimed.json'),JSON.stringify({...request,source_commit:q.source_commit}));
@@ -186,7 +186,7 @@ for(const terminalCase of ['valid','missing','wrongRun'])test(`父传输截止�
  const child='12345678-0000-4000-8000-000000000002',session='agent:skill-factory:subagent:terminal-race';
  let dir,launches=0,awaits=0,stops=0;
  const result=await runSkillAgent(q,{home,verifyWorkspace:()=>true,execute:async(command,args)=>{
-  if(command==='openclaw'){
+  if(command===Symbol.for('zenithjoy.archived-owner-v1')){
    launches++;dir=args[args.indexOf('--message-file')+1].replace(/\/parent-message\.txt$/,'');
    const request=JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'));
    writeFileSync(join(dir,'spawn-claimed.json'),JSON.stringify({...request,source_commit:q.source_commit}));
@@ -230,10 +230,20 @@ for(const budget of [1000,3000])test(`真实Python stop消费execute冻结截止
  let result;
  const actual=await stopSkillAgent(q,{home,verifyWorkspace:()=>true,execute:async(command,args,options)=>{
   assert.equal(command,'python3');assert.equal(args[0],fileURLToPath(new URL('../commander/wf-agent-handoff.py',import.meta.url)));assert.ok(options.timeoutMs<=budget);
-  try{result=await execInput('/usr/bin/python3',args,{...options,env:{...process.env,OPENCLAW:cli,STOP_TRACE:join(dir,'trace')}});return result;}catch(error){result={code:-1,stderr:error.message};throw error;}
+  try{result=await execInput('/usr/bin/python3',[fileURLToPath(new URL('./fixtures/handoff-replay.py',import.meta.url)),...args],{...options,env:{...process.env,HANDOFF_REPLAY:cli,STOP_TRACE:join(dir,'trace')}});return result;}catch(error){result={code:-1,stderr:error.message};throw error;}
  }});assert.equal(actual.execution_stopped,false);assert.equal(actual.child_execution_stopped,false);
  assert.notEqual(result.code,0);assert.ok(Date.now()<deadline+600,'真实stop进程必须在冻结截止附近退出，不能等满44秒');
  if(budget===1000)assert.equal(existsSync(join(dir,'trace')),false,'不足RPC+退出余量不得启动网络子进程');
- else assert.match(result.stderr,/TimeoutExpired|timed out/);
+ else {
+  assert.match(result.stderr,/TimeoutExpired|timed out/);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir,'trace'),'utf8')).slice(0,3),['gateway','call','agent.wait']);
+ }
  assert.equal(existsSync(join(dir,'child-stop-readback.json')),false);
+});
+
+test('旧会话无读证时不启动进程、不占用新位置、不宣告关闭',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'archived-skill-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const q={protocol:'leadgen-activity-v1',run_id:'fixture__a1',task_id:null,binding_id:'fixture-binding',activity_key:'scoring',nonce:'a'.repeat(48),deadline_ms:Date.now()+20000,source_commit:'b'.repeat(40),broker_host:'mmv',broker_request_path:'/private/tmp/fixture/broker-request.json',broker_tool_path:'/private/tmp/fixture/activity-skill-tool.mjs',mode:'repair',method:{name:'fixture',version:'0.2.0',text:'fixture method only'}};
+ await assert.rejects(runSkillAgent(q,{home,verifyWorkspace:()=>true}),e=>e.executionStopped===false&&/LEGACY_SESSION_FROZEN/.test(e.message));
+ assert.equal(existsSync(join(home,'.openclaw')),false);
 });

@@ -28,6 +28,7 @@ import {
   buildAssignments,
   dispatchDue,
   cookieHealth,
+  InvalidAcquisitionConfigError,
 } from '../services/acquisition-dispatch';
 
 export const acquisitionDispatchRouter = Router();
@@ -68,11 +69,18 @@ acquisitionDispatchRouter.put('/config', tenantContextOptional, async (req: Requ
   const tenantId = tenantOf(req, res);
   if (!tenantId) return;
   const patch = (req.body ?? {}) as Record<string, unknown>;
-  const current = await getConfig(pool, tenantId);
-  const err = validateConfigPatch({ ...mergeConfigPatch(current, patch, tenantId) });
-  if (err) return res.status(400).json(ERR('INVALID_CONFIG', err));
-  const cfg = await upsertConfig(pool, tenantId, patch, current);
-  return res.json(OK(cfg));
+  try {
+    const current = await getConfig(pool, tenantId);
+    const err = validateConfigPatch({ ...mergeConfigPatch(current, patch, tenantId) });
+    if (err) return res.status(400).json(ERR('INVALID_CONFIG', err));
+    const cfg = await upsertConfig(pool, tenantId, patch);
+    return res.json(OK(cfg));
+  } catch (error) {
+    if (error instanceof InvalidAcquisitionConfigError) {
+      return res.status(400).json(ERR(error.code, error.message));
+    }
+    return res.status(500).json(ERR('CONFIG_ERROR', '写入获客配置失败'));
+  }
 });
 
 // ── POST /dispatch/build — scoreLeads + buildAssignments ──
