@@ -20,9 +20,7 @@ export interface QueryablePool {
   query: (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
 }
 
-interface QueryableClient extends QueryablePool {
-  release: () => void;
-}
+type QueryableClient = import('pg').PoolClient;
 
 export class InvalidAcquisitionConfigError extends Error {
   readonly code = 'INVALID_CONFIG';
@@ -152,6 +150,10 @@ export async function upsertConfig(
   }
 
   const client = await transactionPool.connect();
+  // pg-pool 只监听空闲连接。借出期间断线还会单独派发 error 事件。
+  let discard = false;
+  const onDisconnect = () => { discard = true; };
+  client.on('error', onDisconnect);
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tenantId]);
@@ -159,10 +161,18 @@ export async function upsertConfig(
     await client.query('COMMIT');
     return next;
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (!discard) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // 断线或回滚失败的连接不可复用，向调用方保留原始写入错误。
+        discard = true;
+      }
+    }
     throw error;
   } finally {
-    client.release();
+    client.removeListener('error', onDisconnect);
+    client.release(discard);
   }
 }
 
