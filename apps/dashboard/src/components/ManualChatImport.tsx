@@ -78,7 +78,7 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
     }
     return data as T;
   } catch (e) {
-    if (timedOut) throw new Error('请求超时，请保留当前输入后重试');
+    if (timedOut) throw new Error('请求超时，请保留当前输入后重试', { cause: e });
     throw e;
   } finally { clearTimeout(timer); }
 }
