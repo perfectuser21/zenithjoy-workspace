@@ -147,11 +147,9 @@ export async function closeOfficialSkillOwner({result,request,child,directory,ex
  };
  let reads=0,sessionId,verified=false,connection,connectionProof;
  const read=async(method,params)=>{
-  current();const start=Date.now(),remaining=end-start;
-  let body,evidence;
-  if(connection){const value=await connection.read(method,params);body=value.body;evidence={transport:'official-sdk-single-connection/v1',request_id:value.request_id,body};}
-  else{const raw=await execute('openclaw',['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(Math.min(5000,remaining))],{timeoutMs:Math.min(5000,remaining),maxBuffer:1024*1024});
-   if(raw.code!==0||raw.signal)fail();body=JSON.parse(raw.stdout);evidence={raw};}
+  current();const start=Date.now();
+  const {body,request_id}=await connection.read(method,params);
+  const evidence={transport:'official-sdk-single-connection/v1',request_id,body};
   durable(join(directory,`owner-closure-read-${String(++reads).padStart(3,'0')}.json`),{method,params,start_ms:start,end_ms:Date.now(),...evidence});current();return {body,start};
  };
  const describe=async()=>{
@@ -185,7 +183,11 @@ export async function closeOfficialSkillOwner({result,request,child,directory,ex
   return 'ready';
  };
  try{
-  current();if(ownerReadConnectionFactory!==undefined){if(typeof ownerReadConnectionFactory!=='function')fail();connection=await ownerReadConnectionFactory({request,parent,child,directory,assertCurrent:current});if(typeof connection?.read!=='function'||typeof connection?.close!=='function')fail();current();}
+  current();
+  if(typeof ownerReadConnectionFactory!=='function')fail();
+  connection=await ownerReadConnectionFactory({request,parent,child,directory,assertCurrent:current});
+  if(typeof connection?.read!=='function'||typeof connection?.close!=='function')fail();
+  current();
   let rounds=0;
   while(Date.now()<end){
    if(await census()==='ready'){

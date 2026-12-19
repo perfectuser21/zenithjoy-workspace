@@ -48,7 +48,23 @@ elif method in ['sessions.describe','chat.history','tools.invoke']:
   print(json.dumps({'ok':True,'toolName':'subagents','source':'core','output':{'details':{'status':'ok','action':'list','callerIsSubagent':False,'callerSessionKey':intent['parent_session_key'],'requesterSessionKey':intent['parent_session_key'],'active':[],'recent':[{'runId':child['child_run_id'],'sessionKey':child['child_session_key'],'execution':{'state':'finished'},'pendingDescendants':0,'deliveryStatus':'pending' if pending else 'delivered'}]}}}))
 else:raise RuntimeError('unexpected RPC')
 `,{mode:0o700});
- return {directory,request,parent,child,message:'parent instruction literal $(false)',authorize:async()=>true,execute:(_command,args,options)=>execInput(cli,args,options)};
+ const f={directory,request,parent,child,message:'parent instruction literal $(false)',authorize:async()=>true,execute:(_command,args,options)=>execInput(cli,args,options)};
+ // 在单连接接口上回放原有会话、队列、子任务及异常响应，沿用每个变体的独立注入。
+ f.ownerReadConnectionFactory=async()=>{
+  let reads=0;
+  return {
+   async read(method,params){
+    const raw=await f.execute('gateway-fixture',['gateway','call',method,'--params',JSON.stringify(params)],{timeoutMs:1000});
+    if(raw.code!==0||raw.signal)throw Error('FIXTURE_READ_FAILED');
+    return {body:JSON.parse(raw.stdout),request_id:String(++reads)};
+   },
+   async close(){
+    return {protocol:'official-owner-read-connection/v1',connection_count:1,reconnect_count:0,pending_request_count:0,
+     request_closed:true,websocket_closed:true,socket_closed:true,shutdown_seen:false,restart_seen:false};
+   }
+  };
+ };
+ return f;
 }
 for(const variant of ['ok','acklost'])test('real fixed CLI persists owner key before one agent RPC; '+variant+' follows exact-key wait',async t=>{
  assert.equal(typeof api.runOfficialSkillOwner,'function');const f=fixture(t,variant);
