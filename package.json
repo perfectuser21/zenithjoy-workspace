@@ -62,6 +62,12 @@
     },
     "miniflare": {
       "ws": "$ws"
+    },
+    "astro": {
+      "vite": "^8.0.13",
+      "vitefu": {
+        "vite": "^7.3.2"
+      }
     }
   },
   "optionalDependencies": {

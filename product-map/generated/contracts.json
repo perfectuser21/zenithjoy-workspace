@@ -49,7 +49,7 @@
       }
     },
     "douyin_video_processing": {
-      "sha256": "e62490916248bd33fb9f02f6ccbb514fa23e68987c7c16faf6e22dee63b3683a",
+      "sha256": "1b1a30c82426cbb085781a1eac8812e2faf7c19c4e4c1ebcbf27db568f987af7",
       "activities": {
         "preflight": "f276b6b83d60e7226688b91dade99937b0791e70b25d877c7d54bce1da843939",
         "dedup": "182a2d164689c4649f5c41ff5cf425bdc8e6856a9323139d83a93bc0db0374f6",
