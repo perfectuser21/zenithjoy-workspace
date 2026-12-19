@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,writeFileSync,cpSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,cpSync,appendFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve,relative,sep} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -15,6 +15,12 @@ export function copyCommanderFixture(source,dir){
 }
 export function fixture({candidate=false}={}){
  const home=mkdtempSync(join(tmpdir(),'commander-v2-')); const dir=candidate?join(home,'.local/share/zenithjoy/phone-candidates','a'.repeat(40),'runtime/commander'):join(home,'commander');copyCommanderFixture(source,dir);
+ // 仅隔离样本导入回放边界，真实运行入口不认测试环境变量。
+ appendFileSync(join(dir,'wf-agent-handoff.py'),`
+if os.environ.get('HANDOFF_REPLAY'):
+    import runpy
+    rpc = runpy.run_path(${JSON.stringify(resolve('services/phone-adb-controller/__tests__/fixtures/handoff-replay.py'))})['replay_rpc']
+`);
  const definition={release_id:'release-test',snapshot_sha256:'a'.repeat(64)};
  const env={...process.env,HOME:home,WF_BRAIN_URL:'http://127.0.0.1:1',WF_V2_NO_WORKER:'1'};
  const envelope={protocol:'commander-v2',task_id:'1234abcd-0000-4000-8000-000000000001',run_id:'wfd-test',workflow_key:'report.generic',attempt:1,owner_epoch:1,deadline_at:new Date(Date.now()+600000).toISOString(),cleanup_deadline_at:new Date(Date.now()+660000).toISOString(),input:{text:'中文\n$(touch /tmp/commander-must-not-execute) `id`',empty:[]},definition,contract:{execution_profile:'codex_agent',resources:{},activities:[{key:'report',by:'agent'}]},recovery:{max_attempts:1}};envelope.input_sha256=hash(envelope.input);

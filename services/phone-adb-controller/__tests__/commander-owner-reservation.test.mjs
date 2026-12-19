@@ -98,10 +98,12 @@ function nativeFailureProcess(home,mode){
  import {openClawCommander,runWorkflow,assertWorkflowOwnerAvailable} from ${JSON.stringify(modulePath)};
  import {runSkillAgent} from ${JSON.stringify(transportPath)};
  const home=process.argv[1],mode=process.argv[2],scope=${JSON.stringify(scope)};let cleaned=0,quarantined=0,result,error;
+ import {execFileReceipt,execInput} from ${JSON.stringify(fileURLToPath(new URL('../leadgen-client.mjs',import.meta.url)))};
+ const replaySource=join(home,'missing-fixture');
  if(mode==='consult-not-started'){
-  result=await runWorkflow({context:scope,activities:[{key:'scoring'},{key:'cleanup'}],handlers:{scoring:async()=>{throw Error('must not execute');},cleanup:async()=>{cleaned++;return {};}},commander:openClawCommander({home}),record:async()=>{},quarantine:async()=>{quarantined++;return {verified:true};}});
+  result=await runWorkflow({context:scope,activities:[{key:'scoring'},{key:'cleanup'}],handlers:{scoring:async()=>{throw Error('must not execute');},cleanup:async()=>{cleaned++;return {};}},commander:openClawCommander({home,replaySource,execute:execFileReceipt}),record:async()=>{},quarantine:async()=>{quarantined++;return {verified:true};}});
  }else if(mode==='handoff-not-started'||mode==='forged-start-failure'){
-  result=await runSkillAgent({...scope,protocol:'leadgen-activity-v1',activity_key:'scoring',nonce:'c'.repeat(48),deadline_ms:Date.now()+20000,broker_host:'mmv',broker_request_path:'/private/tmp/fixture/request.json',broker_tool_path:'/private/tmp/fixture/tool.mjs',mode:'repair',method:{name:'fixture',version:'0.1.0',text:'fixture'}},{home,verifyWorkspace:()=>true,...(mode==='forged-start-failure'?{execute:async(_cmd,args)=>{throw Error('EXECUTION_START_FAILED');}}:{})});
+  result=await runSkillAgent({...scope,protocol:'leadgen-activity-v1',activity_key:'scoring',nonce:'c'.repeat(48),deadline_ms:Date.now()+20000,broker_host:'mmv',broker_request_path:'/private/tmp/fixture/request.json',broker_tool_path:'/private/tmp/fixture/tool.mjs',mode:'repair',method:{name:'fixture',version:'0.1.0',text:'fixture'}},{home,verifyWorkspace:()=>true,replaySource,execute:execInput,...(mode==='forged-start-failure'?{execute:async(_cmd,args)=>{throw Error('EXECUTION_START_FAILED');}}:{})});
  }else{
   const execute=async()=>{await promisify(execFile)(process.execPath,['-e','require("fs").writeFileSync('+JSON.stringify(join(home,'actually-started'))+',"started")']);readFileSync(join(home,'missing-after-process'));};
   try{await openClawCommander({home,execute})(scope);}catch(e){error={execution_stopped:e.executionStopped};}

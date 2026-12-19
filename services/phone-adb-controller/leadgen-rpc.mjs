@@ -55,6 +55,7 @@ export async function handleRpc(input, deps = {}) {
     if(['activity_skill','activity_skill_authority','activity_skill_stop'].includes(input.kind)){
       if(input.request?.source_commit!==input.source.commit)throw Error('RPC_SKILL_SOURCE_MISMATCH');
       const {runSkillAgent,stopSkillAgent,skillAuthority,verifySkillRequest}=await import('./leadgen-skill-agent.mjs');
+      if(input.kind==='activity_skill')(await import('./leadgen-client.mjs')).requireArchivedReader();
       await verifySkillRequest(input.request);
       if(input.kind==='activity_skill_stop')return {ok:true,result:await stopSkillAgent(input.request)};
       return input.kind==='activity_skill_authority'?{ok:true,authorized:skillAuthority(input.request)}:{ok:true,result:await runSkillAgent(input.request)};
@@ -66,6 +67,7 @@ export async function handleRpc(input, deps = {}) {
     }
     if (input.kind === 'commander') {
       if(input.receipt?.source_commit!==input.source.commit)throw Error('COMMANDER_SOURCE_MISMATCH');
+      (await import('./leadgen-client.mjs')).requireArchivedReader(deps.commanderExecute);
       const {verifyCommanderWorkspace}=await import('./leadgen-skill-agent.mjs');
       verifyCommanderWorkspace({home:deps.commanderHome});
       const { openClawCommander } = await import('./activity-commander.mjs');

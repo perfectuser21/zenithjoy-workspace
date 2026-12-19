@@ -6,8 +6,8 @@ import {createServer as createTcpServer} from 'node:net';
 import {createServer as createHttpServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import WS,{WebSocketServer} from 'ws';
-import {GatewayProtocolClient} from '@openclaw/gateway-client/browser';
-import {rawDataToString} from '@openclaw/gateway-client/websocket-data';
+import {GatewayProtocolClient,rawDataToString,createClient,openWire} from './archived-wire/replay.mjs';
+
 
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const shellFrame=(id,bytes)=>{const header=Buffer.alloc(5);header[0]=id;header.writeUInt32LE(bytes.length,1);return Buffer.concat([header,bytes]);};
@@ -79,7 +79,7 @@ export async function startNativePhoneGatewayFixture(t,intents){
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(async()=>{for(const ws of clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await new Promise(resolve=>server.close(resolve));});
- return {fixtureWorkerTurns:()=>workerTurns,GatewayProtocolClient,rawDataToString,WebSocket:class extends WS{constructor(_url,protocols,options){super('ws://127.0.0.1:'+server.address().port,protocols,options);}}};
+ return {fixtureWorkerTurns:()=>workerTurns,createClient,openWire,GatewayProtocolClient,rawDataToString,WebSocket:class extends WS{constructor(_url,protocols,options){super('ws://127.0.0.1:'+server.address().port,protocols,options);}}};
 }
 
 // Loopback-only public ingress. The actual Handler, private Caller brands and

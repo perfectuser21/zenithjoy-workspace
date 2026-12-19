@@ -2927,7 +2927,7 @@ read_commenter_identity() {
   [[ "$nickname_b64" == [A-Za-z0-9+/=]## ]] || die "commenter nickname must be standard base64"
   (( ${#nickname_b64} <= 800 )) || die "commenter nickname base64 is too long"
   require_evidence_id "$evidence_id"
-  expected_nickname="$(print -n -- "$nickname_b64" | /usr/bin/base64 -D 2>/dev/null)" || die "commenter nickname base64 could not be decoded"
+  expected_nickname="$(print -n -- "$nickname_b64" | /usr/bin/base64 -d 2>/dev/null)" || die "commenter nickname base64 could not be decoded"
   [[ -n "$expected_nickname" && "$expected_nickname" != *$'\n'* && "$expected_nickname" != *$'\r'* ]] || die "commenter nickname must be one non-empty line"
   [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || die "Douyin is not foreground"
   identity_started="$(date +%s)"
@@ -6298,23 +6298,102 @@ print("COLLECTION_COMMENT_PANEL_READBACK_FAILED xml_path_b64="+base64.b64encode(
       [[ -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'HOME_SCOPE'
       rsd_attempts=1
     fi
+    # 所有宿主共用同一失败记录。只落有限阶段和退出码，不能改变原命令的退出状态。
+    zmodload zsh/datetime
+    rsd_try=0
+    rsd_phase() { rsd_stage="$1"; rsd_started="$EPOCHREALTIME"; }
+    rsd_record() {
+      (( $1 != 0 )) || return 0
+      "$PYTHON_BIN" -I -S - "$PHONE_TMP_ROOT" "$rsd_stage" "$rsd_started" "$rsd_try" "$1" >&2 2>/dev/null <<'PY' || print -u2 -- SAFE_DESKTOP_RECORD_FAILED
+import json,os,secrets,sys,time
+root,stage,started,attempt,code=sys.argv[1:]
+reason={"target":"TARGET_FAILED","resolve":"RESOLVE_FAILED","home_input":"HOME_INPUT_FAILED",
+        "foreground_query":"FOREGROUND_QUERY_FAILED","verification":"NOT_REACHED"}[stage]
+record=dict(protocol="desktop-error/v1",phase=stage,reason="SAFE_DESKTOP_"+reason,
+            attempt=int(attempt),controller_exit_code=int(code),
+            phase_started_at_ms=int(float(started)*1000),observed_at_ms=time.time_ns()//1000000)
+if not os.path.isabs(root): raise ValueError()
+os.makedirs(root,mode=0o700,exist_ok=True)
+flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
+parent=os.open(root,flags)
+st=os.fstat(parent)
+if st.st_uid!=os.getuid() or st.st_mode&0o022: raise ValueError()
+try: os.mkdir("desktop-errors",mode=0o700,dir_fd=parent)
+except FileExistsError: pass
+folder=os.open("desktop-errors",flags,dir_fd=parent)
+st=os.fstat(folder)
+if st.st_uid!=os.getuid() or st.st_mode&0o077: raise ValueError()
+name=secrets.token_hex(16)+".json"
+fd=os.open(name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=folder)
+with os.fdopen(fd,"w") as out:
+    json.dump(record,out)
+    out.flush()
+    os.fsync(out.fileno())
+print("desktop_error_id="+name[:-5])
+PY
+    }
+    rsd_phase target
+    trap 'rsd_record "$?"' EXIT
     check_target_fast
-    launcher_pkg="$("$ADB" -s "$SERIAL" shell cmd package resolve-activity -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null \
-      | /usr/bin/grep -m1 'packageName=' | /usr/bin/sed -E 's/^[[:space:]]*packageName=([^[:space:]]+).*/\1/' | tr -d '\r')"
-    [[ -n "$launcher_pkg" ]] || die "could not resolve default launcher package via HOME intent"
+    rsd_phase resolve
+    launcher_info="$("$ADB" -s "$SERIAL" shell cmd package resolve-activity -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tr -d '\r')" || die SAFE_DESKTOP_RESOLVE_FAILED
+    launcher_pkg="$(print -r -- "$launcher_info" | /usr/bin/awk '
+      $1 ~ /^packageName=/ { if (pkg && pkg!=$1) ambiguous=1; pkg=$1 }
+      /^[[:space:]]*ActivityInfo:$/ { activities++ }
+      END { if (!ambiguous && activities<=1 && pkg ~ /^packageName=[A-Za-z0-9_.]+$/) print substr(pkg,13) }
+    ')"
+    [[ -n "$launcher_pkg" ]] || die SAFE_DESKTOP_RESOLVE_FAILED
+    launcher_activity=""
+    if [[ "$command" == return-safe-desktop ]]; then
+      launcher_activity="$(print -r -- "$launcher_info" | /usr/bin/awk '
+        /^[[:space:]]*ActivityInfo:$/ { activity++; next }
+        activity && $1 ~ /^name=[A-Za-z0-9_.$]+$/ { name=substr($1,6); names++ }
+        activity && $1 ~ /^packageName=/ { activity=0 }
+        END { if (names == 1) print name }
+      ')"
+      if [[ "$launcher_activity" == .* ]]; then launcher_activity="$launcher_pkg$launcher_activity"; fi
+    fi
     rsd_ok=0
-    for (( rsd_try=0; rsd_try<rsd_attempts; rsd_try++ )); do
-      "$ADB" -s "$SERIAL" shell input keyevent 3
-      wait_ms 1000
-      focus="$(foreground_package)"
-      focus_pkg="$(print -r -- "$focus" | /usr/bin/sed -nE 's@.*[[:space:]]([A-Za-z0-9_.]+)/[^[:space:]]*.*@\1@p')"
+    for (( rsd_try=0; rsd_try<=rsd_attempts; rsd_try++ )); do
+      if (( rsd_try == 0 )); then
+        [[ "$launcher_activity" == "$launcher_pkg".* ]] || continue
+      else
+        rsd_phase home_input
+        "$ADB" -s "$SERIAL" shell input keyevent 3 >/dev/null 2>&1 || die "SAFE_DESKTOP_HOME_INPUT_FAILED"
+        wait_ms 1000
+      fi
+      rsd_phase foreground_query
+      if [[ "$command" == home-once ]]; then
+        focus="$(foreground_package)" || die SAFE_DESKTOP_FOREGROUND_QUERY_FAILED
+        focus_pkg="$(print -r -- "$focus" | /usr/bin/sed -nE 's@.*[[:space:]]([A-Za-z0-9_.]+)/[^[:space:]]*.*@\1@p')"
+      else
+        # 多显示器或同一行多个组件都不能证明已回到桌面。
+        focus="$("$ADB" -s "$SERIAL" shell dumpsys window displays 2>/dev/null | tr -d '\r' | /usr/bin/awk '
+          /^[[:space:]]*mCurrentFocus=/ { count++; current=$0 }
+          END { if (count == 1) print current }
+        ')" || die "SAFE_DESKTOP_FOREGROUND_QUERY_FAILED"
+        focus_component="$(print -r -- "$focus" | /usr/bin/awk '
+          $1 ~ /^mCurrentFocus=Window[{]/ {
+            for(i=1;i<=NF;i++) if(index($i,"/")) { count++; component=$i }
+            sub(/[}]$/,"",component)
+            if(count == 1 && component ~ /^[A-Za-z0-9_.]+\/[A-Za-z0-9_.$]+$/) print component
+          }
+        ')"
+        focus_pkg="${focus_component%%/*}"
+        focus_activity="${focus_component#*/}"
+        if [[ "$focus_activity" == .* ]]; then focus_activity="$focus_pkg$focus_activity"; fi
+        [[ -z "$launcher_activity" || "$focus_activity" == "$launcher_activity" ]] || continue
+      fi
       if [[ "$focus_pkg" == "$launcher_pkg" ]]; then rsd_ok=1; break; fi
     done
     if [[ "$command" == home-once ]]; then
       if (( rsd_ok )); then print -- 'home_reached=true'; else print -- 'home_reached=false'; fi
     else
-      (( rsd_ok )) || die "still not on safe desktop(launcher=$launcher_pkg) after 3 HOME presses; foreground=${focus:-unknown}"
+      rsd_try=$rsd_attempts
+      rsd_phase verification
+      (( rsd_ok )) || die "SAFE_DESKTOP_NOT_REACHED: still not on safe desktop after 3 HOME presses"
     fi
+    trap - EXIT
     print -- "launcher=$launcher_pkg"
     print -- "foreground_package=$focus_pkg"
     print -- "foreground=${focus:-unknown}"

@@ -62,7 +62,10 @@ function createAuthority(io={},config={}){
   if(!response.ok)fail('AUTHORITY_UNAVAILABLE');return response.json();
  });
  const run=async(command,args,timeout=20000,input)=>{try{const r=await execute(command,args,{encoding:'utf8',timeout,maxBuffer:4*1024*1024,input});return r.stdout;}catch{fail('EXECUTION_UNKNOWN');}};
- const official=async(method,params)=>{try{return JSON.parse(await run('openclaw',['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout','10000'],12000));}catch{fail('SESSION_UNKNOWN');}};
+ const official=async(method,params)=>{
+  if(typeof io.readOfficial!=='function')fail('LEGACY_SESSION_FROZEN');
+  try{return await io.readOfficial(method,params);}catch{fail('SESSION_UNKNOWN');}
+ };
  async function readAuthority(input){validate(input);let d,t,m;
   try{const list=await brain('/strategic-decisions?made_by=user&limit=100');const rows=list?.success===true?list.data:null;const matches=Array.isArray(rows)?rows.filter(r=>r.id===decision):[];
    if(matches.length!==1||list.has_more||list.hasMore)fail('DECISION_NOT_FOUND');d=matches[0];

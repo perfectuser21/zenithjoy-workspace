@@ -3,7 +3,7 @@ import {realpathSync,readFileSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {canonical,readFrozen,frozenExecutionMode} from './runtime-definition.mjs';
-import {execInput,rpcSource} from './leadgen-client.mjs';
+import {rpcSource} from './leadgen-client.mjs';
 import {captureOwnerGatewayRoute,createOwnerReadConnectionFactory} from './official-owner-read-connection.mjs';
 import {publicDomainAuthority} from './public-domain-authority.mjs';
 import {verifySkillRequest,runSkillAgent,skillAuthority,stopSkillAgent} from './leadgen-skill-agent.mjs';
@@ -41,8 +41,8 @@ export function createPublicOfficialChildRpc({runDir,frozen,baseRpc,get,agentOpt
   }
  }
  local();
- const gatewayRoute=captureOwnerGatewayRoute(),execute=agentOptions.execute??execInput;
- const fixedOptions={...agentOptions,execute:(command,args,options)=>execute(command,args,{...options,env:gatewayRoute.environment})};
+ const execute=agentOptions.execute,gatewayRoute=execute?captureOwnerGatewayRoute():null;
+ const fixedOptions=!execute?agentOptions:{...agentOptions,execute:(command,args,options)=>execute(command,args,{...options,env:gatewayRoute.environment})};
  const authorize=async q=>{local(q);await verifySkillRequest(q,{...(get?{get}:{}),publicRunDirectory:dir});local(q);return true;};
  return async(body,options)=>{
   if(!kinds.has(body?.kind))return baseRpc(body,options);
