@@ -143,3 +143,41 @@ bf08663c9c9712bb698808867d05d0158efc3ead:sprints/zj-ai-video-ws1-ws3-ws4/contrac
 # PR #937 — walking-skeleton.test.ts 的测试假 license（ZJ-B-AGTUUID01，非真凭据），
 # 后续 commit 已改为低熵 fake-test-license，无实际泄露
 b1221a58be60b2a2173215535ef6a47e8f38e132:apps/api/src/routes/walking-skeleton.test.ts:generic-api-key:73
+
+# PR #1563 — license-register-test-license-prod-guard.test.ts 里的测试 fixture license_key
+# （ZJ-F-K3MYP4VR / ZJ-M-REALCUST），Brain issue 88d15763 P0 修复的回归测试用例，非真凭据。
+# ZJ-F-K3MYP4VR 本身就是本次事故排查出的、已在生产/staging 库播种的测试专用 license，
+# 拿它当"该被拒绝"的输入正是本测试要验证的行为。
+0fdbbd29c13decb0bce8fefb1c11010973228634:apps/api/src/services/__tests__/license-register-test-license-prod-guard.test.ts:generic-api-key:27
+0fdbbd29c13decb0bce8fefb1c11010973228634:apps/api/src/services/__tests__/license-register-test-license-prod-guard.test.ts:generic-api-key:66
+0fdbbd29c13decb0bce8fefb1c11010973228634:apps/api/src/services/__tests__/license-register-test-license-prod-guard.test.ts:generic-api-key:91
+
+# 积分充值链路（PR #1954）实现计划文档里的示例代码。628bf451 那版写的是一个
+# 32 位十六进制串当作 apiV3Key 占位（AES-256 要求 key 长度 32 字节），被
+# generic-api-key 规则判为泄露。该值从不是真凭据，也从未用于任何环境；
+# 后续 commit 已把它换成 'TEST_ONLY_NOT_A_REAL_KEY_32BYTES'，但 gitleaks 扫的是
+# commit 范围而非当前文件内容，历史里那一版仍会被命中，故按仓库既有做法登记
+# fingerprint 忽略。真实的微信 APIv3 密钥走 ~/.credentials/wechat-pay.env，
+# 私钥走 secrets 卷挂载的 PEM 文件，均不入库（见 provider-registry.ts 文件头）。
+628bf451d94ca9274aaff970b6a59647284fb7b8:docs/superpowers/plans/2026-09-22-credits-recharge-payment.md:generic-api-key:1891
+
+# phone-patrol deploy测试：公开已注册Workflow UUID（非API凭据），仅豁免历史单行误报
+0c261e463550d31c98106484ff0b14a3f970dedd:scripts/phone-account-patrol/test_deploy.py:generic-api-key:7
+
+# OpenSSH公开格式识别grammar（startsWith header及base64正则），不含任何私钥payload。
+# 独审仅批准这一条历史fingerprint，不能扩成文件/路径/规则豁免。
+9730d5c32d16b5d4fff88a36a6ede2fa812aca9b:services/phone-adb-controller/preflight-metadata.mjs:private-key:60
+
+# 104 宿主装配匹配旧授权 JSON 的 SHA256 摘要，已对原文件复算，不是 API key。
+# 只豁免该历史 commit 的精确单行，不排除整个宿主或 generic-api-key 规则。
+3548cc729a9cad053e747fed6e1ae755dfabfa83:services/phone-adb-controller/activity-host-104.mjs:generic-api-key:20
+
+# 两份构建清单记录同一 order-record-access.mjs 的 SHA-256，已用该提交的原文件逐字节复算。
+3ef8b813fa1cbb43a06eceac45b58fd01af0ec34:services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json:generic-api-key:1501
+3ef8b813fa1cbb43a06eceac45b58fd01af0ec34:services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json:generic-api-key:2819
+
+# 四处均为同提交构建清单的源文件 SHA-256，逐项对 Git 原文件复算。
+587d694d53df5be194a79ac89f527fd0bfa245f2:services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json:generic-api-key:1507
+587d694d53df5be194a79ac89f527fd0bfa245f2:services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json:generic-api-key:2831
+587d694d53df5be194a79ac89f527fd0bfa245f2:services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json:generic-api-key:2826
+587d694d53df5be194a79ac89f527fd0bfa245f2:services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json:generic-api-key:4138

@@ -57,6 +57,14 @@ public partial class MainWindow : Window
             NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, NativeMethods.VK_Z);
         SetupTrayIcon();
 
+        // 真机WindowFromPoint实测：Topmost属性切换+直接SetWindowPos(HWND_TOPMOST)双重
+        // 修复都没能让收起态灯带真正可点——根因很可能根本不是z-order，是WPF窗口
+        // AllowsTransparency=true的per-pixel透明度点击穿透机制：WebView2控件从未显式
+        // 设置过DefaultBackgroundColor，默认值在这种承载场景下可能停留在全透明alpha，
+        // 哪怕网页CSS画了纯色背景，合成层alpha通道依然是透明的，点击直接穿透到桌面下层
+        // 窗口(微信)。显式设成不透明色(=CSS --zj-bg)让整个控件在合成层真正不透明。
+        Web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0xFF, 0x0F, 0x17, 0x2A);
+
         await Web.EnsureCoreWebView2Async();
         Web.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
         NavigateToPanelContent();
@@ -216,11 +224,18 @@ public partial class MainWindow : Window
         {
             case PanelWindowMode.Collapsed:
                 NativeMethods.ClearRpaGuardStyles(_hwnd);
-                Left = screen.Right - 8;
+                // PrepPRD原始设计："屏幕边缘细灯带（约4-6px，hover 热区略宽）"——"hover热区
+                // 略宽"这句从来没真正落地：窗口宽度本身就是可点击区域，8个WPF单位在150%
+                // DPI下只有12个真实像素宽，远低于人类鼠标(哪怕是精确操作)能可靠点中的最小
+                // 目标尺寸(常见可用性基线~24px起)。真机反复实测各种z-order/透明度修复都
+                // 无法让点击生效，最后发现这才是真根因——窗口本身宽度就小到实际上点不中。
+                // 加宽到28个WPF单位(150% DPI下42真实像素)，灯光条本身仍紧贴右边缘视觉观感
+                // 不变(CollapsedStrip.tsx里灯的宽度还是6px)，只是可点击的容器区域变宽。
+                Left = screen.Right - 28;
                 Top = screen.Top + 12;
-                Width = 8;
+                Width = 28;
                 Height = screen.Height - 60;
-                Topmost = true;
+                ReassertTopmost();
                 break;
             case PanelWindowMode.Expanded:
                 NativeMethods.ClearRpaGuardStyles(_hwnd);
@@ -228,7 +243,7 @@ public partial class MainWindow : Window
                 Top = screen.Top;
                 Width = screen.Width;
                 Height = screen.Height;
-                Topmost = true;
+                ReassertTopmost();
                 break;
             case PanelWindowMode.RpaMini:
                 // 判定点：展开态期间 RPA 突然开始 → 立即抢占式收起为贴边态，不等用户手动收起
@@ -240,6 +255,25 @@ public partial class MainWindow : Window
                 break;
         }
         UpdateFullscreenSuppression();
+    }
+
+    // 真机实测发现：WPF 的 Topmost=true 在已经是 true 时是no-op(依赖属性系统检测值未变
+    // 直接跳过底层 SetWindowPos(HWND_TOPMOST) 调用)——窗口z-order从此再也不会被刷新到
+    // 最上层。WeChat(非topmost普通窗口)被用户点击激活后，实测WindowFromPoint在本窗口
+    // 屏幕坐标范围内返回的是微信句柄，说明本窗口早就跌到微信下面去了，只是Topmost标志位
+    // 还是true，Windows并没有真的按这个标志位重新排过序。False→True显式切换强制WPF
+    // 真正重新调用SetWindowPos，把窗口插回z-order最顶层。
+    private void ReassertTopmost()
+    {
+        Topmost = false;
+        Topmost = true;
+        // 真机WindowFromPoint实测：光靠WPF的Topmost属性切换，实测仍然打不过微信这类
+        // 普通非topmost窗口的z-order争夺。直接P/Invoke SetWindowPos(HWND_TOPMOST)
+        // 是无歧义的最终手段，双保险。
+        if (_hwnd != IntPtr.Zero)
+        {
+            NativeMethods.ForceTopmost(_hwnd);
+        }
     }
 
     // PrepPRD Golden Path Step9："客户前台全屏(视频/PPT/游戏)：浮条自动隐藏；stuck例外——
@@ -264,6 +298,13 @@ public partial class MainWindow : Window
         };
         var suppress = NativeMethods.IsForegroundFullscreen(_hwnd, screenRect);
         Visibility = suppress ? Visibility.Hidden : Visibility.Visible;
+        // 收起态浮条常驻期间，客户持续在用微信等其它应用，每次那些应用被激活都可能把
+        // 本窗口挤到z-order底下(见ReassertTopmost注释)。这个2秒轮询本来就在跑，顺路
+        // 每次都重新抢一次顶层位置，而不是只在ApplyWindowMode状态切换那一刻抢一次。
+        if (!suppress)
+        {
+            ReassertTopmost();
+        }
     }
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)

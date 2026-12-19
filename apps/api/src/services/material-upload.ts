@@ -1,0 +1,110 @@
+// apps/api/src/services/material-upload.ts
+//
+// 素材上传的纯逻辑层：类型推断、去重键、存储 key。
+// 不碰 COS、不碰 DB —— 那两层各自在 cos-storage.ts 和 routes/materials.ts 里，
+// 这样这些判断可以在 CI 里被真测到，而不是只能靠真机跑一遍看结果。
+//
+// ── 设计背景 ────────────────────────────────────────────────────────────
+// 素材从三个入口进来（iPhone 快捷指令 / 小程序 / 电脑 agent），但只有一个
+// 上传端点。所有入口的文件名、大小、拍摄时间都是**客户端给的**，一律当敌意
+// 输入处理。
+
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+/** 单文件上限 2GB：iPhone 4K 长片够用，又挡得住异常输入。 */
+export const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
+
+export type ContentType = 'video' | 'image';
+
+export interface UploadedFileMeta {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/**
+ * 从素材推断作品类型。**不接受客户端指定** —— 客户端说了不算，素材是什么就是什么。
+ *
+ * 抖音的视频作品和图文作品是两种不同形态，一次投稿不能混。混着传必须在入口就
+ * 拒绝，否则这个错误会一路带到发布那一刻才炸，那时候排查成本高得多。
+ */
+export function inferContentType(files: UploadedFileMeta[]): ContentType {
+  if (files.length === 0) {
+    throw new Error('没有素材：一次上传至少要有一个文件');
+  }
+  const hasVideo = files.some((f) => isVideo(f));
+  const hasImage = files.some((f) => !isVideo(f));
+  if (hasVideo && hasImage) {
+    throw new Error('视频和图片不能混传：抖音的视频作品与图文作品是两种形态，请分开上传');
+  }
+  return hasVideo ? 'video' : 'image';
+}
+
+function isVideo(f: UploadedFileMeta): boolean {
+  if (f.mimeType?.startsWith('video/')) return true;
+  // mime 不可靠时（快捷指令传上来的有时是 application/octet-stream）退回看扩展名
+  return /\.(mp4|mov|m4v|avi|mkv|webm|3gp)$/i.test(f.fileName);
+}
+
+export interface DedupeKeyInput {
+  tenantId: string;
+  fileName: string;
+  sizeBytes: number;
+  takenAt?: string;
+}
+
+/**
+ * 去重键 = 租户 + 文件名 + 大小 + 拍摄时间。
+ *
+ * ── 为什么不用内容哈希（三条路都堵死了，见 decision 10a0b732 / 03660929）──
+ *  1. 客户端算 → iOS 快捷指令没有哈希动作，一旦让小程序算、快捷指令不算，
+ *     三个入口就分裂成两套，「一套方案」当场破产
+ *  2. 服务端靠 COS ETag → 实测否决：分片上传的 ETag 既不是内容哈希，
+ *     同一份内容传两次还得到不同值（35bfaef0…-2 vs 366f7f65…-2），
+ *     而视频走的正是分片
+ *  3. 服务端下载回来算 → 几百兆下行要付流量费，且慢
+ *
+ * 代价（明确接受）：用户手动改文件名后重传会存两份。不是数据错误，只是多占
+ * 空间；存储 0.118 元/GB/月，不值得为它牺牲入口统一性。
+ *
+ * 租户永远进键：绝不能出现 A 租户传的文件命中 B 租户已有素材——那会让 A
+ * 拿到 B 的素材 id。
+ */
+export function buildDedupeKey(input: DedupeKeyInput): string {
+  const parts = ['m', input.tenantId, input.fileName, String(input.sizeBytes), input.takenAt ?? ''];
+  return crypto.createHash('sha256').update(parts.join('\x00')).digest('hex');
+}
+
+/**
+ * 文件名消毒：只取 basename，去掉任何路径成分。
+ * `../../etc/passwd` → `passwd`，`..\\..\\windows\\system32` → `system32`。
+ */
+export function sanitizeFileName(raw: string): string {
+  // Windows 分隔符先归一化，否则 posix 的 basename 认不出 `..\..\x`
+  const normalized = String(raw ?? '').replace(/\\/g, '/');
+  const base = path.posix.basename(normalized).trim();
+  // 全是分隔符/点/空的情况兜个底，绝不返回空串（空 key 会写到目录本身上）
+  if (!base || base === '.' || base === '..') return 'material';
+  return base;
+}
+
+export interface StorageKeyInput {
+  tenantId: string;
+  materialId: string;
+  fileName: string;
+}
+
+/**
+ * 存储对象 key：`<tenantId>/<materialId>/<安全文件名>`。
+ *
+ * 两条不变量：
+ *  1. **必须以 tenantId 开头** —— 存储层天然按租户分段，就算上层漏了过滤，
+ *     一个租户的对象也不会长在另一个租户的前缀下
+ *  2. **文件名不能操纵路径** —— 消毒过，穿越不出租户目录
+ *
+ * 带 materialId 是为了同名文件不互相覆盖（客户相册里一堆 IMG_0001.MOV 很正常）。
+ */
+export function buildStorageKey(input: StorageKeyInput): string {
+  return `${input.tenantId}/${input.materialId}/${sanitizeFileName(input.fileName)}`;
+}

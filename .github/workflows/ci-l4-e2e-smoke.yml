@@ -31,11 +31,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: services/content-pipeline/requirements-ci.txt
 
       - name: Install CI deps
         run: pip install -r services/content-pipeline/requirements-ci.txt
@@ -52,7 +55,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15
+        # Docker Hub匿名限流会在测试前阻断容器；使用Google公共官方镜像缓存。
+        image: mirror.gcr.io/library/postgres:15
         env:
           POSTGRES_USER: cecelia
           POSTGRES_PASSWORD: cecelia
@@ -72,6 +76,8 @@ jobs:
       DATABASE_NAME: cecelia
       PORT: 5200
       NODE_ENV: test
+      # Permit fixture writes only against this job-owned loopback API/Postgres.
+      SMOKE_SCRATCH_API: '1'
       # Sprint B 多租户 smoke 用：API 识别 super-admin
       ADMIN_FEISHU_OPENIDS: ou_admin_smoke_999
       # Line04 CRM 邮箱超管旁路（修 403）：API 识别 X-User-Email ∈ ADMIN_EMAILS（须与 smoke SMOKE_ADMIN_EMAIL 同值）
@@ -86,17 +92,37 @@ jobs:
       FEISHU_STATE_SECRET: ci-only-state-secret-2026
       DASHBOARD_BASE_URL: http://localhost:5173
       SMOKE_TOKEN: smoke-secret-2026
-      # Path 2 8步本地版 smoke — judge-video 真调判定（handoff 0714 刀1；无 key = Step 8 真红，不许 mock 兜底）
+      # Other API contracts may use these configured providers. The retired Kotlin
+      # model probes are not evidence that the new Skill path or device has run.
       TOAPIS_API_KEY: ${{ secrets.TOAPIS_API_KEY }}
+      # 评论意向判定链 0922 迁到 OpenRouter（ToAPIs 侧无一模型能同时过三关，
+      # 见 comment-grading.ts 注释）。TOAPIS_API_KEY 保留为回退凭据。
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # 0929: OpenRouter 账户余额耗尽(402)阻塞全仓库CI，实测 TOAPIS 账户有余额且
+      # deepseek-v4-flash 真调 25/25 批量全出档/finish=stop/2.7s(决策 703c1532)。
+      # comment-grading.ts 的 apiKey/base 解析都优先取 GRADING_* 三个变量，设了它们
+      # 就绕开 OPENROUTER_API_KEY 优先级，不用等账户充值也不用改代码。哪天 OpenRouter
+      # 恢复/TOAPIS 这条渠道又坏了（本文件两个月内已经来回切了五次），删这三行即可退回。
+      GRADING_API_KEY: ${{ secrets.GRADING_API_KEY }}
+      GRADING_BASE_URL: ${{ secrets.GRADING_BASE_URL }}
+      GRADING_MODEL: ${{ secrets.GRADING_MODEL }}
 
     steps:
       - uses: actions/checkout@v4
 
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
           cache-dependency-path: package-lock.json
+
+      - name: Install shell used by controller safety contracts
+        run: sudo apt-get update && sudo apt-get install -y zsh
 
       - name: Install apps/api deps
         run: npm ci --workspace=apps/api
@@ -142,6 +168,9 @@ jobs:
           done
           curl -fs http://localhost:3099/healthz || (cat /tmp/fake-feishu.log && exit 1)
 
+      - name: Start isolated Brain task protocol fixture
+        run: bash .github/workflows/scripts/start-content-brain-fixture.sh start
+
       - name: Start apps/api
         working-directory: apps/api
         run: |
@@ -176,7 +205,7 @@ jobs:
             echo "FAIL: 未拿到 topic id"
             exit 1
           fi
-          echo "topic_id=$TOPIC_ID" >> $GITHUB_OUTPUT
+          echo "topic_id=$TOPIC_ID" >> "$GITHUB_OUTPUT"
 
       - name: Smoke — GET /api/pacing-config
         run: |
@@ -260,6 +289,17 @@ jobs:
         run: |
           chmod +x .github/workflows/scripts/smoke/customer-admin-backend-smoke.sh
           bash .github/workflows/scripts/smoke/customer-admin-backend-smoke.sh
+
+      - name: Smoke — 设备就绪度上报（客服看得见客户手机卡在哪一项）
+        env:
+          API_BASE: http://localhost:5200
+          PGHOST: localhost
+          PGUSER: cecelia
+          PGPASSWORD: cecelia
+          PGDATABASE: cecelia
+        run: |
+          chmod +x .github/workflows/scripts/smoke/device-readiness-smoke.sh
+          bash .github/workflows/scripts/smoke/device-readiness-smoke.sh
 
       - name: Smoke — Admin Users 超管会员管理 (PR-A)
         env:
@@ -378,8 +418,8 @@ jobs:
           grep -q 'topic_id.*uuid' /tmp/schema.txt || (echo "FAIL: topic_id not UUID"; exit 1)
           grep -q 'fk_pipeline_runs_topic_id' /tmp/schema.txt || (echo "FAIL: FK constraint missing"; exit 1)
 
-      # ─── Path 2 Golden Path 11步本地版 smoke（去飞书——decision 431acd2c；真调判定，禁 force_*）───
-      - name: Smoke — Path 2 Golden Path 11步本地版 (Step 1-11)
+      # Retained service and shared safety contracts; not Skill/device acceptance.
+      - name: Smoke — retained acquisition API and shared safety contracts
         env:
           API_BASE: http://localhost:5200
           DB_URL: postgresql://cecelia:cecelia@localhost:5432/cecelia
@@ -387,8 +427,8 @@ jobs:
           chmod +x .github/workflows/scripts/smoke/golden-path-2-smoke.sh
           bash .github/workflows/scripts/smoke/golden-path-2-smoke.sh
 
-      # ─── Path 2 Sprint B-1 抖音小号绑定 + 评论抓取 smoke ─────────────────────
-      - name: Smoke — Path 2 Sprint B-1 Golden Path (10 Step E2E)
+      # Historical task receipts on disposable DB; old task creation rejects.
+      - name: Smoke — historical burner bind and crawl receipts
         env:
           API_BASE: http://localhost:5200
           DB: postgresql://cecelia:cecelia@localhost:5432/cecelia
@@ -401,8 +441,8 @@ jobs:
           chmod +x .github/workflows/scripts/smoke/golden-path-2-b1-smoke.sh
           bash .github/workflows/scripts/smoke/golden-path-2-b1-smoke.sh
 
-      # ─── Path 2 抖音私信主动触达 smoke（fake-agent 派单→回报→飞书回写）─────────
-      - name: Smoke — Path 2 抖音私信主动触达 Golden Path (dm_outreach)
+      # Historical in-flight DM receipts only; no live message is sent.
+      - name: Smoke — historical DM receipts and retirement refusal
         env:
           API_BASE: http://localhost:5200
           DB: postgresql://cecelia:cecelia@localhost:5432/cecelia
@@ -453,11 +493,11 @@ jobs:
           chmod +x .github/workflows/scripts/smoke/cs-daily-report-smoke.sh
           bash .github/workflows/scripts/smoke/cs-daily-report-smoke.sh
 
-      # ─── 微信客服以号为中心工作台（IA 重设计刀2）smoke：前端 IA 重组静态验证（入口分诊+总览/工作台路由+5 Tab 复用+按号 scope）──
-      - name: Smoke — 微信客服以号为中心工作台 (Path 4 IA 刀2)
-        run: |
-          chmod +x .github/workflows/scripts/smoke/cs-account-workbench-smoke.sh
-          bash .github/workflows/scripts/smoke/cs-account-workbench-smoke.sh
+      # Current CS workbench and CRM API contracts (shared strict canonical).
+      - name: Contract - Current CS workbench and CRM API behavior
+        # Their SQL/UI contracts also remain blocking in Integration/Runtime.
+        # One strict shared API selector replaces three retired thin callers.
+        run: bash .github/workflows/scripts/smoke/business-contracts-smoke.sh api
 
       - name: Smoke — Step 6 Dispatch Chain WS2 (dispatchPublishTask + ackPublishTask)
         env:
@@ -529,21 +569,6 @@ jobs:
           chmod +x .github/workflows/scripts/smoke/line04-internal-person-binding-smoke.sh
           bash .github/workflows/scripts/smoke/line04-internal-person-binding-smoke.sh
 
-      # ─── Line04 CRM 重做：blacklist 写 / friend-scan ingest+trigger+pending / onboarding 状态机 / 403 修法（含邮箱超管） ───
-      # SMOKE_ADMIN_EMAIL 须 ∈ job-level ADMIN_EMAILS，邮箱超管旁路（修 403）smoke 才能 200。
-      - name: Smoke — Line04 CRM 重做 blacklist+ingest+onboarding+trigger
-        env:
-          API_BASE: http://localhost:5200
-          ZENITHJOY_INTERNAL_TOKEN: ci-only-internal-token-abc-not-prod
-          SMOKE_ADMIN_EMAIL: boss@zenjoymedia.media
-          PSQL_HOST: localhost
-          PSQL_USER: cecelia
-          PSQL_DB: cecelia
-          PSQL_PASS: cecelia
-        run: |
-          chmod +x .github/workflows/scripts/smoke/line04-crm-blacklist-ingest-onboarding-smoke.sh
-          bash .github/workflows/scripts/smoke/line04-crm-blacklist-ingest-onboarding-smoke.sh
-
       # ─── Line04 CRM 三层下钻 层2/3 数据端点（客户画像 + 时间线 + 每日小结 + 聊天记录）───
       - name: Smoke — Line04 CRM 客户画像 profile（层2/3）
         env:
@@ -556,20 +581,6 @@ jobs:
         run: |
           chmod +x .github/workflows/scripts/smoke/line04-crm-customer-profile-smoke.sh
           bash .github/workflows/scripts/smoke/line04-crm-customer-profile-smoke.sh
-
-      # ─── Line04 CRM 外层表重做：6列 + 身份三态（add_friend_time + identity 落库 / ingest 向前兼容 / internal 排除）───
-      - name: Smoke — Line04 CRM 外层表重做（identity + add_friend_time）
-        env:
-          API_BASE: http://localhost:5200
-          ZENITHJOY_INTERNAL_TOKEN: ci-only-internal-token-abc-not-prod
-          SMOKE_ADMIN_EMAIL: boss@zenjoymedia.media
-          PSQL_HOST: localhost
-          PSQL_USER: cecelia
-          PSQL_DB: cecelia
-          PSQL_PASS: cecelia
-        run: |
-          chmod +x .github/workflows/scripts/smoke/line04-crm-table-identity-smoke.sh
-          bash .github/workflows/scripts/smoke/line04-crm-table-identity-smoke.sh
 
       # ─── Line04 CRM 身份标记端点：PUT /customers/identity（运营标 internal/blacklist/customer + config.blacklist 双向同步 + 跨租户 403）───
       - name: Smoke — Line04 CRM 身份标记端点（PUT /customers/identity）
@@ -585,16 +596,6 @@ jobs:
           chmod +x .github/workflows/scripts/smoke/line04-crm-identity-mark-smoke.sh
           bash .github/workflows/scripts/smoke/line04-crm-identity-mark-smoke.sh
 
-      # ─── Line04 CRM AG Grid 运营台 — 验证前端依赖的后端端点可用（AG Grid 行内编辑写回）───
-      - name: Smoke — Line04 CRM AG Grid 运营台（前端依赖端点健康检查）
-        env:
-          API_BASE: http://localhost:5200
-          ZENITHJOY_INTERNAL_TOKEN: ci-only-internal-token-abc-not-prod
-          SMOKE_ADMIN_EMAIL: boss@zenjoymedia.media
-        run: |
-          chmod +x .github/workflows/scripts/smoke/line04-crm-aggrid-smoke.sh
-          bash .github/workflows/scripts/smoke/line04-crm-aggrid-smoke.sh
-
       - name: Line04 CRM view-prefs smoke（列偏好服务端持久化 GET/PUT）
         env:
           API_BASE: http://localhost:5200
@@ -604,12 +605,40 @@ jobs:
           chmod +x .github/workflows/scripts/smoke/line04-crm-view-prefs-smoke.sh
           bash .github/workflows/scripts/smoke/line04-crm-view-prefs-smoke.sh
 
+      # ─── 工作机控制塔可视化·第一刀（决策 e14297d4）：worker 活动协议全链 smoke ───
+      - name: Smoke — Worker 活动协议（工作机控制塔）
+        env:
+          API_BASE: http://localhost:5200
+          PGPASSWORD: cecelia
+        run: |
+          chmod +x .github/workflows/scripts/smoke/worker-activity-smoke.sh
+          # tenants/agents 建各自专用行（不复用其它 smoke 步骤留下的行，避免顺序耦合）；
+          # -tA 单条 INSERT ... RETURNING 仍会带上 "INSERT 0 1" 命令标签，grep 只取 UUID 那一行
+          # （与 acquisition-dispatch-smoke.sh 等既有 smoke 脚本同一防坑写法）。
+          TENANT_ID=$(psql -h localhost -U cecelia -d cecelia -tA -c \
+            "INSERT INTO zenithjoy.tenants (name, license_key, plan) VALUES ('worker-activity-smoke-${RANDOM}', 'wa-smoke-key-${RANDOM}', 'free') RETURNING id" \
+            | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
+          AGENT_ID=$(psql -h localhost -U cecelia -d cecelia -tA -c \
+            "INSERT INTO zenithjoy.agents (tenant_id, agent_id, hostname, os_type, status) VALUES ('${TENANT_ID}', 'smoke-worker-${RANDOM}', 'SMOKE-ANDROID', 'android', 'online') RETURNING id" \
+            | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
+          # 读面挂严格 tenantContext（不认 X-Tenant-Id）：种一条 tenant_members 行，smoke 用 X-Feishu-User-Id 反查租户
+          FEISHU_USER_ID="ou_worker_activity_smoke_${RANDOM}"
+          psql -h localhost -U cecelia -d cecelia -v ON_ERROR_STOP=1 -c \
+            "INSERT INTO zenithjoy.tenant_members (tenant_id, feishu_user_id, role) VALUES ('${TENANT_ID}', '${FEISHU_USER_ID}', 'owner')"
+          echo "tenant=$TENANT_ID agent=$AGENT_ID member=$FEISHU_USER_ID"
+          AGENT_ID="$AGENT_ID" FEISHU_USER_ID="$FEISHU_USER_ID" bash .github/workflows/scripts/smoke/worker-activity-smoke.sh
+          psql -h localhost -U cecelia -d cecelia -c "DELETE FROM zenithjoy.tenants WHERE id='${TENANT_ID}'" >/dev/null 2>&1 || true
+
       - name: Stop fake-feishu-server
         if: always()
         run: |
           if [ -f /tmp/fake-feishu.pid ]; then
             kill "$(cat /tmp/fake-feishu.pid)" 2>/dev/null || true
           fi
+
+      - name: Stop isolated Brain fixture
+        if: always()
+        run: bash .github/workflows/scripts/start-content-brain-fixture.sh stop
 
       - name: Stop apps/api
         if: always()
@@ -635,7 +664,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15
+        # Docker Hub匿名限流会在测试前阻断容器；使用Google公共官方镜像缓存。
+        image: mirror.gcr.io/library/postgres:15
         env:
           POSTGRES_USER: cecelia
           POSTGRES_PASSWORD: cecelia
@@ -655,10 +685,10 @@ jobs:
       DATABASE_NAME: cecelia
       PORT: 5200
       NODE_ENV: test
+      # Permit fixture writes only against this job-owned loopback API/Postgres.
+      SMOKE_SCRATCH_API: '1'
       APPS_API_BASE: http://localhost:5200
       CREATOR_PIPELINE_API: http://localhost:5200
-      BRAIN_URL: ${{ secrets.BRAIN_URL || '' }}
-      CECELIA_BRAIN_URL: ${{ secrets.BRAIN_URL || '' }}
       CONTENT_OUTPUT_DIR: /tmp/ci-content-output
       DEFAULT_NOTEBOOK_ID: ''
       E2E_FAKE_EXECUTORS: 'true'
@@ -666,6 +696,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Initialize isolated worker state
+        run: |
+          XDG_STATE_HOME="$RUNNER_TEMP/content-worker-state"
+          mkdir -p "$XDG_STATE_HOME"
+          printf 'XDG_STATE_HOME=%s\n' "$XDG_STATE_HOME" >> "$GITHUB_ENV"
+
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -691,8 +732,11 @@ jobs:
           psql -h localhost -U cecelia -d cecelia -c "CREATE EXTENSION IF NOT EXISTS \"pgcrypto\";"
           for f in apps/api/db/migrations/*.sql; do
             echo "→ $f"
-            psql -h localhost -U cecelia -d cecelia -f "$f"
+            psql -h localhost -U cecelia -d cecelia -v ON_ERROR_STOP=1 -f "$f"
           done
+
+      - name: Start isolated Brain task protocol fixture
+        run: bash .github/workflows/scripts/start-content-brain-fixture.sh start
 
       - name: Build + start apps/api
         run: |
@@ -700,7 +744,7 @@ jobs:
           npm run build
           node dist/index.js > /tmp/apps-api.log 2>&1 &
           echo $! > /tmp/apps-api.pid
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fs http://localhost:5200/health >/dev/null 2>&1; then break; fi
             sleep 1
           done
@@ -714,30 +758,35 @@ jobs:
             -d '{"title":"E2E 冒烟主题","priority":1,"status":"已通过"}')
           echo "$RESP"
           TOPIC_ID=$(echo "$RESP" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['id'])")
-          echo "topic_id=$TOPIC_ID" >> $GITHUB_OUTPUT
+          echo "topic_id=$TOPIC_ID" >> "$GITHUB_OUTPUT"
 
-      - name: Run topic-worker --apply
+      - name: Run topic-worker --apply with Brain registration
         env:
           TOPIC_DAILY_LIMIT: '5'
         run: |
-          # topic-worker 会调 /api/pipeline/trigger，它内部调 cecelia Brain。
-          # Brain 指向一个不存在的端口，trigger 会 502；但本测试目的是验证 topic-worker
-          # 的 HTTP 路径是否通：即使 trigger 失败，topic-worker 也应正常退出（记录错误）。
-          python3 services/content-pipeline/scripts/topic-worker.py --apply || true
-          echo "─── 验证 topic-worker 确实调用了 /api/pipeline/trigger ───"
-          grep -c 'POST /api/pipeline/trigger' /tmp/apps-api.log || true
+          set -euo pipefail
+          python3 services/content-pipeline/scripts/topic-worker.py --apply
 
-      - name: Manually INSERT a running pipeline_run for worker to pick up
+      - name: Assert registered work remains pending before Worker claim
         env:
           PGPASSWORD: cecelia
           TOPIC_ID: ${{ steps.create_topic.outputs.topic_id }}
         run: |
-          # 绕过 Brain 依赖，直接 INSERT 一条 running 记录让 pipeline-worker 处理
-          psql -h localhost -U cecelia -d cecelia -c "
-            INSERT INTO zenithjoy.pipeline_runs (content_type, topic, topic_id, status, output_dir, triggered_by)
-            VALUES ('post', 'E2E 冒烟主题', '${TOPIC_ID}'::uuid, 'running', '/tmp/ci-content-output', 'e2e-smoke')
-            RETURNING id;
-          "
+          set -euo pipefail
+          STATUS=$(psql -h localhost -U cecelia -d cecelia -tA -c \
+            "SELECT status FROM zenithjoy.pipeline_runs WHERE topic_id = '${TOPIC_ID}'::uuid ORDER BY created_at DESC LIMIT 1")
+          test "$STATUS" = pending
+          TOPIC_STATUS=$(psql -h localhost -U cecelia -d cecelia -tA -c \
+            "SELECT status FROM zenithjoy.topics WHERE id = '${TOPIC_ID}'::uuid")
+          test "$TOPIC_STATUS" = 已通过
+          python3 - <<'PYBRAIN'
+          import json, os
+          state = json.load(open(os.environ['BRAIN_STATE_FILE']))
+          assert len(state['tasks']) == 1, state
+          task = next(iter(state['tasks'].values()))
+          assert task['status'] == 'queued' and task['claimed_by'] is None, task
+          assert [event['action'] for event in state['events']] == ['register'], state
+          PYBRAIN
 
       - name: Run pipeline-worker --apply (fake executors)
         run: |
@@ -752,8 +801,8 @@ jobs:
           PIPELINE_STATUS=$(psql -h localhost -U cecelia -d cecelia -tA -c \
             "SELECT status FROM zenithjoy.pipeline_runs WHERE topic_id = '${TOPIC_ID}'::uuid ORDER BY created_at DESC LIMIT 1")
           echo "pipeline status=$PIPELINE_STATUS"
-          if [ "$PIPELINE_STATUS" != "completed" ] && [ "$PIPELINE_STATUS" != "failed" ]; then
-            echo "FAIL: 期望 pipeline 进入终态（completed/failed），实际=$PIPELINE_STATUS"
+          if [ "$PIPELINE_STATUS" != "completed" ]; then
+            echo "FAIL: 期望完整固定六阶段完成，实际=$PIPELINE_STATUS"
             exit 1
           fi
           TOPIC_STATUS=$(psql -h localhost -U cecelia -d cecelia -tA -c \
@@ -764,6 +813,20 @@ jobs:
             echo "FAIL: pipeline=completed 时 topic 应该 '待发布'，实际 $TOPIC_STATUS"
             exit 1
           fi
+          python3 - <<'PYBRAIN'
+          import json, os
+          state = json.load(open(os.environ['BRAIN_STATE_FILE']))
+          assert len(state['tasks']) == 1, state
+          task = next(iter(state['tasks'].values()))
+          assert task['status'] == 'completed' and task['released'] is True, task
+          receipt = task['result']['lease_receipt']
+          assert receipt['status'] == 'completed' and receipt['claim_epoch'] == task['claim_epoch'], receipt
+          assert receipt['claimer'] and len(receipt['result_sha256']) == 64, receipt
+          actions = [event['action'] for event in state['events']]
+          assert actions[0:2] == ['register', 'claim'], actions
+          assert actions.count('claim') == 1 and actions.count('finish') == 1, actions
+          assert 'heartbeat' in actions and actions[-1] == 'finish-replay', actions
+          PYBRAIN
 
       # ─── Android onboarding（Line02 自助装机绑定）smoke：无 session → 401；
       # 有 seeded TEST_SESSION_COOKIE 时额外校验 200 + apk_url/deeplink schema ──
@@ -773,6 +836,10 @@ jobs:
         run: |
           chmod +x .github/workflows/scripts/smoke/android-onboarding-smoke.sh
           bash .github/workflows/scripts/smoke/android-onboarding-smoke.sh
+
+      - name: Stop isolated Brain fixture
+        if: always()
+        run: bash .github/workflows/scripts/start-content-brain-fixture.sh stop
 
       - name: Stop apps/api
         if: always()
@@ -798,6 +865,11 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - name: Run installer-env-reset smoke
         shell: bash
         env:

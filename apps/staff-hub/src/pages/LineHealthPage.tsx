@@ -4,6 +4,24 @@ import { useNavigate } from 'react-router-dom';
 import { adminFetch } from '../lib/adminFetch';
 import { useAuth } from '../contexts/AuthContext';
 
+export type LiveVersion = {
+  sha: string | null;
+  version: string | null;
+  build_time: string | null;
+};
+
+export type LineHealthDeploymentSummary = {
+  staging: LiveVersion;
+  production: LiveVersion;
+};
+
+export type LinePendingChange = {
+  sha: string;
+  message: string;
+  url: string;
+  date: string | null;
+};
+
 export type LineHealthItem = {
   line_key: string;
   label: string;
@@ -18,15 +36,7 @@ export type LineHealthItem = {
     working: number;
     planned: number;
   };
-  smoke: null | {
-    id: number;
-    name: string;
-    status: string;
-    conclusion: string | null;
-    html_url: string;
-    started_at: string | null;
-    updated_at: string | null;
-  };
+  pending_changes: LinePendingChange[];
 };
 
 function renderAvailabilityPill(item: LineHealthItem) {
@@ -52,10 +62,43 @@ function renderAvailabilityPill(item: LineHealthItem) {
   );
 }
 
+function shortSha(sha: string | null): string {
+  return sha ? sha.slice(0, 7) : '不可达';
+}
+
+function renderDeploymentSummary(deployment: LineHealthDeploymentSummary | null) {
+  if (!deployment) return null;
+  return (
+    <p className="muted" data-testid="line-deployment-summary">
+      apps/api 当前部署版本：staging {shortSha(deployment.staging.sha)} · production{' '}
+      {shortSha(deployment.production.sha)}
+    </p>
+  );
+}
+
+function renderPendingChanges(item: LineHealthItem) {
+  if (item.pending_changes.length === 0) return null;
+  return (
+    <div className="muted" style={{ marginTop: 6 }} data-testid={`line-pending-changes-${item.line_key}`}>
+      staging 比 production 多 {item.pending_changes.length} 个提交：
+      <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+        {item.pending_changes.slice(0, 5).map((change) => (
+          <li key={change.sha}>
+            <a href={change.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
+              {change.message}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function LineHealthPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [items, setItems] = useState<LineHealthItem[]>([]);
+  const [deployment, setDeployment] = useState<LineHealthDeploymentSummary | null>(null);
   const [source, setSource] = useState<string>('product_map');
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,6 +116,7 @@ export default function LineHealthPage() {
       }
       const json = await res.json();
       setItems(json.data ?? []);
+      setDeployment(json.deployment ?? null);
       setSource(json.source ?? 'product_map');
       setFallbackReason(json.fallback_reason ?? null);
     } catch {
@@ -93,13 +137,15 @@ export default function LineHealthPage() {
           <div>
             <h2>业务线健康</h2>
             <p className="muted">
-              对外三条业务线（line01 / line02 / line04）的接入状态、能力完成度与最近 smoke 结果。
+              对外三条业务线（line01 / line02 / line04）的接入状态、能力完成度与待发布变更。
             </p>
           </div>
           <button className="button secondary" onClick={() => void load()}>
             <RefreshCw size={16} /> 刷新
           </button>
         </div>
+
+        {renderDeploymentSummary(deployment)}
 
         {source === 'fallback' ? (
           <div className="error" data-testid="fallback-banner">
@@ -135,6 +181,7 @@ export default function LineHealthPage() {
                 maturity: <strong>{item.maturity}</strong> · done {item.feature_counts.done}/
                 {item.feature_counts.total}
               </p>
+              {renderPendingChanges(item)}
               {item.availability === 'degraded' && item.message ? (
                 <div className="error" style={{ marginTop: 10 }}>
                   数据暂不可达：{item.message}

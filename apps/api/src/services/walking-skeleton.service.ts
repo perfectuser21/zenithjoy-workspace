@@ -15,6 +15,8 @@
 
 import crypto from 'node:crypto';
 import pool from '../db/connection';
+import type { ReadinessMap } from './device-readiness';
+import { resolveAgentIdentityKey } from './agent-identity';
 import { readInstallPackManifest } from './install-pack-manifest';
 
 /** 标准 UUID（含 nil UUID）格式校验——心跳 agentUuid 精确路径入库前必须先过这一关。 */
@@ -47,6 +49,7 @@ export interface PublishTaskRow {
   platform: string;
   status: 'pending' | 'running' | 'success' | 'failed';
   type: 'video' | 'image' | 'article';
+  task_type: string | null;
   folder_path: string | null;
   result: unknown | null;
   receipt_at: string | null;
@@ -145,6 +148,8 @@ export function getRequiredAgentVersion(
 
 /** module-health 端点返回的单行（一台机器一行） */
 export interface ModuleHealthRow {
+  readiness: Record<string, { ok: boolean; detail?: string }> | null;
+  readiness_at: string | null;
   agent_id: string;
   hostname: string | null;
   module_status: ModuleStatusMap;
@@ -327,22 +332,36 @@ export async function upsertAgentByHeartbeat(args: {
   // 查不到已存在的行，误判"新机器"走 INSERT，直接撞唯一约束抛出未捕获异常，冒泡成
   // 路由层裸 500（真机验证 2026-07-16 复现：测试租户挂 2 个 license，同一 xian-rog
   // 真机换 license 后心跳报 duplicate key value violates unique constraint）。
-  const existing = await pool.query<AgentRow>(
-    `SELECT id, tenant_id, agent_id, hostname, version, license_id,
-            bound_folder_path, last_heartbeat_at, status, last_seen
-       FROM zenithjoy.agents
-      WHERE tenant_id = $1
-        AND ((hostname IS NULL AND $2::text IS NULL) OR hostname = $2)
-      ORDER BY created_at ASC
-      LIMIT 1`,
-    [tenantId, hostname]
-  );
+  // 2026-08-19：去重维度从 hostname 改为 machine_id（机器指纹）。
+  // 安卓端上报的 hostname 是 android.os.Build.MODEL——【机型名】不是机器名，同机型的两台
+  // 物理手机（实证：小黄与四号机同为荣耀 MAA-AN00）会被认成同一台，共用一行、共用 agent_id，
+  // 派任务时哪台真正执行不确定。machine_id 早随心跳上报（上面刷 license_machines 用的就是它），
+  // 只是一直没拿来做 agents 的身份键。
+  // machine_id 缺失时回退 hostname，保住桌面 agent 与旧版安卓 agent（不破坏 2026-06-27 防裂行修复）；
+  // 两者皆空 → 不复用任何既有行，直接走下面的 INSERT，避免所有匿名设备坍缩成同一行。
+  const identity = resolveAgentIdentityKey({ machineId, hostname });
+  const existing =
+    identity.by === 'none'
+      ? { rows: [] as AgentRow[] }
+      : await pool.query<AgentRow>(
+          `SELECT id, tenant_id, agent_id, hostname, version, license_id,
+                  bound_folder_path, last_heartbeat_at, status, last_seen
+             FROM zenithjoy.agents
+            WHERE tenant_id = $1
+              AND ${identity.by === 'machine_id' ? 'machine_id = $2' : "((machine_id IS NULL OR machine_id = '') AND hostname = $2)"}
+            ORDER BY created_at ASC
+            LIMIT 1`,
+          [tenantId, identity.value]
+        );
 
   if (existing.rows[0]) {
     const row = existing.rows[0];
+    // 老行是 hostname 时代建的、没有指纹：本次带了 machine_id 就补写上，
+    // 下一次心跳即可走精确身份，不必等设备重装。
     const updated = await pool.query<AgentRow>(
       `UPDATE zenithjoy.agents
-          SET version = COALESCE($1, version),
+          SET machine_id = COALESCE(NULLIF($5::text, ''), machine_id),
+              version = COALESCE($1, version),
               os_type = COALESCE($3, os_type),
               capabilities = COALESCE($4, capabilities),
               last_heartbeat_at = now(),
@@ -352,7 +371,8 @@ export async function upsertAgentByHeartbeat(args: {
         WHERE id = $2
         RETURNING id, tenant_id, agent_id, hostname, version, license_id,
                   bound_folder_path, last_heartbeat_at, status, last_seen`,
-      [version, row.id, osType ?? null, capabilitiesOverride]
+      [version, row.id, osType ?? null, capabilitiesOverride,
+       identity.by === 'machine_id' ? identity.value : null]
     );
     // 如果 license 还没有 pinned_agent，把这台设为 pinned
     await pool.query(
@@ -367,12 +387,13 @@ export async function upsertAgentByHeartbeat(args: {
   const agentText = `ws1-${crypto.randomBytes(8).toString('hex')}`;
   const inserted = await pool.query<AgentRow>(
     `INSERT INTO zenithjoy.agents
-       (tenant_id, license_id, agent_id, hostname, version, os_type, capabilities, status,
+       (tenant_id, license_id, agent_id, hostname, machine_id, version, os_type, capabilities, status,
         last_heartbeat_at, last_seen)
-     VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, ARRAY['douyin']::text[]), 'online', now(), now())
+     VALUES ($1, $2, $3, $4, $8, $5, $6, COALESCE($7, ARRAY['douyin']::text[]), 'online', now(), now())
      RETURNING id, tenant_id, agent_id, hostname, version, license_id,
                bound_folder_path, last_heartbeat_at, status, last_seen`,
-    [tenantId, licenseId, agentText, hostname, version, osType ?? null, capabilitiesOverride]
+    [tenantId, licenseId, agentText, hostname, version, osType ?? null, capabilitiesOverride,
+     identity.by === 'machine_id' ? identity.value : null]
   );
   // 新机器首次连接，如果 license 还没有 pinned_agent，自动 pin 这台
   await pool.query(
@@ -390,16 +411,40 @@ export async function upsertAgentByHeartbeat(args: {
  * (canonical per H-1 status enum migration)。本方法旧版仅 status='pending' →
  * 漏 'queued' task → Agent 永远拉不到 → chrome 没弹。今日 ssh rog 真验暴露。
  * 修：扩到 H-1 canonical pre-execution 三态 (pending / queued / dispatched)。
+ *
+ * 刀1(line01)：content_publish 是新执行器（GET /api/publish-tasks）的作业单，
+ * 旧 agent 不认识其 payload——中台侧排除（IS DISTINCT FROM 保住 NULL 与既有 task_type）。
  */
 export async function getQueuedTasks(agentId: string): Promise<PublishTaskRow[]> {
   const { rows } = await pool.query<PublishTaskRow>(
-    `SELECT id, agent_id, platform, status, type, folder_path, result, receipt_at, created_at, payload
+    `SELECT id, agent_id, platform, status, type, task_type, folder_path, result, receipt_at, created_at, payload
        FROM zenithjoy.publish_tasks
       WHERE agent_id = $1 AND status IN ('pending', 'queued', 'dispatched')
+        AND task_type IS DISTINCT FROM 'content_publish'
       ORDER BY created_at ASC`,
     [agentId]
   );
   return rows;
+}
+
+/** 心跳真实取走取消指令时，原子记录已发送和稳定物理设备身份。 */
+export async function markAcquisitionCancelsSent(
+  agentId: string,
+  machineId: string,
+  tasks: PublishTaskRow[],
+): Promise<void> {
+  const ids = tasks.filter((task) => task.task_type === 'acquisition_cancel').map((task) => task.id);
+  if (ids.length === 0) return;
+  await pool.query(
+    `UPDATE zenithjoy.acquisition_collect_tasks c
+        SET cancel_sent_at = COALESCE(c.cancel_sent_at, NOW()),
+            device_machine_id = COALESCE(c.device_machine_id, $2),
+            updated_at = NOW()
+       FROM zenithjoy.publish_tasks p
+      WHERE p.id = ANY($1::uuid[]) AND c.cancel_command_id = p.id
+        AND c.status = 'cancelling'`,
+    [ids, machineId],
+  );
 }
 
 /** 找 agent；返回 null 表示不存在（给 folder_bind / publish/task 用） */
@@ -550,11 +595,50 @@ export async function saveModuleStatus(
  */
 export async function getAllModuleHealth(): Promise<ModuleHealthRow[]> {
   const { rows } = await pool.query<ModuleHealthRow>(
-    `SELECT id AS agent_id, hostname, module_status, updated_at, last_boot_error
+    `SELECT id AS agent_id, hostname, module_status, readiness, readiness_at, updated_at, last_boot_error
        FROM zenithjoy.agents
       ORDER BY updated_at DESC NULLS LAST`
   );
   return rows;
+}
+
+/**
+ * 落库设备就绪度。与 module_status 同款形态（最新一份覆盖写），但独立字段——
+ * module_status 是 per-Line 模块 preflight，本字段是设备级权限就绪，语义不同不能混。
+ */
+export async function saveReadiness(
+  agentId: string,
+  readiness: ReadinessMap
+): Promise<void> {
+  await pool.query(
+    `UPDATE zenithjoy.agents
+        SET readiness = $2::jsonb, readiness_at = now(), updated_at = now()
+      WHERE id = $1`,
+    [agentId, JSON.stringify(readiness)]
+  );
+}
+
+/**
+ * 这台机器在这个 license 下绑上了没有。
+ *
+ * 小白此刻正在发生：心跳每 26 秒被拒一次「license 配额已满(1/1)」，
+ * license_machines 没有它的行 → 靠 machine_id 反查租户的通路是断的。
+ * **设备端不知道自己被拒了，只有服务端知道**，所以这一项必须由服务端合进就绪度。
+ *
+ * @returns true=已绑 / false=确认没绑 / null=查不到（没带 machine_id，老 agent）——
+ *          null 不算坏消息，绝不因此判死（fail-open，决策 3a826c45）
+ */
+export async function isMachineBoundToLicense(
+  licenseId: string,
+  machineId: string | undefined
+): Promise<boolean | null> {
+  if (!machineId || !machineId.trim()) return null;
+  const { rows } = await pool.query(
+    `SELECT 1 FROM zenithjoy.license_machines
+      WHERE license_id = $1 AND machine_id = $2 LIMIT 1`,
+    [licenseId, machineId.trim()]
+  );
+  return (rows?.length ?? 0) > 0;
 }
 
 export class NoAgentError extends Error {

@@ -1,4 +1,5 @@
 name: E2E Orphan Specs Consolidation (Windows)
+run-name: ${{ inputs.attempt_marker || github.workflow }}
 
 # ci-patrol 2026-07-12 巡检发现 12 个 spec 零 workflow 引用，收编到此 workflow。
 # triage 后:3 个已过时删除(crm-config/customer-management/wechat-bind-button),
@@ -10,8 +11,6 @@ name: E2E Orphan Specs Consolidation (Windows)
 #   video-remake / wechat-cs-config
 # （path-2-sprint-a 已删除，决策19e6480c 2026-07-14：测的 /dashboard/feishu-bind
 #   页面已随 FeishuBindTenant 一起下线，Path2 改本地不再需要飞书绑定这条流程）
-# （ability-acceptance 已迁移至 apps/staff-hub/e2e/，由独立 workflow
-#   e2e-staff-ability-acceptance-windows.yml 管理，非 dashboard 范畴）
 #
 # 门禁哲学(用户 2026-07-12 拍板「不留红」):8 个 spec 全绿才过,无棘轮债名单、
 # 无 continue-on-error 兜底掩红。任一 spec 红 → job 红 → 阻塞合并。
@@ -27,9 +26,15 @@ name: E2E Orphan Specs Consolidation (Windows)
 on:
   push:
     branches: [main]
+  merge_group:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      attempt_marker:
+        description: '调用方生成的唯一证据标记'
+        required: false
+        default: ''
 
 concurrency:
   group: e2e-orphan-consolidation-${{ github.ref }}
@@ -51,35 +56,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Detect changed files
         id: filter
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            BEFORE="${{ github.event.before }}"
-            AFTER="${{ github.event.after }}"
-            if [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-              echo "orphan=true" >> $GITHUB_OUTPUT
-              exit 0
-            fi
-            CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" 2>/dev/null || git diff --name-only HEAD~1 HEAD)
-          else
-            BASE_REF="${{ github.base_ref }}"
-            CHANGED=$(git diff --name-only "origin/${BASE_REF}...HEAD" 2>/dev/null || echo "")
-          fi
-          echo "── changed files ──"
-          echo "$CHANGED"
-          echo "───────────────────"
-          # 触发重活的条件：8 个 orphan spec 之一 / dashboard src / 本 workflow / 守卫脚本
-          if echo "$CHANGED" | grep -qE '^apps/dashboard/e2e/(acquisition-android-entry|content-judgment-gate|customer-admin-backend|line04-preflight-card|module-health|module-health-access|video-remake|wechat-cs-config)\.spec\.ts$' \
-             || echo "$CHANGED" | grep -qE '^apps/dashboard/src/' \
-             || echo "$CHANGED" | grep -qxF '.github/workflows/e2e-orphan-consolidation-windows.yml' \
-             || echo "$CHANGED" | grep -qxF '.github/workflows/scripts/lint-orphan-gate-alwayson.sh'; then
-            echo "orphan=true" >> $GITHUB_OUTPUT
-            echo "→ orphan=true(运行 8 spec)"
-          else
-            echo "orphan=false" >> $GITHUB_OUTPUT
-            echo "→ orphan=false(gate 直接 N/A 通过,不烧 windows runner)"
-          fi
+        run: node scripts/ci/detect-changes.mjs orphan
 
   # ── 重活:8 spec 全绿(仅在 orphan=true 时跑)────────────────────────────────
   playwright-orphan-consolidation:
@@ -99,6 +81,17 @@ jobs:
       E2E_BASE_URL: 'http://localhost:5174'
       BASE_URL: 'http://localhost:5174'
       PLAYWRIGHT_BASE_URL: 'http://localhost:5174'
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/zenithjoy_test'
+      # API runtime uses split DB settings; migrations and fixtures use DATABASE_URL.
+      DATABASE_HOST: 'localhost'
+      DATABASE_PORT: '5432'
+      DATABASE_NAME: 'zenithjoy_test'
+      DATABASE_USER: 'postgres'
+      DATABASE_PASSWORD: 'postgres'
+      BETTER_AUTH_URL: 'http://localhost:3000'
+      BETTER_AUTH_SECRET: 'ci-only-secret-32-chars-min-not-prod-123'
+      E2E_CANCEL_DISPOSABLE_DB: '1'
+      E2E_ORPHAN_DISPOSABLE_DB: '1'
 
     steps:
       - uses: actions/checkout@v4
@@ -118,9 +111,34 @@ jobs:
         working-directory: apps/dashboard
         run: npx playwright install chromium --with-deps
 
+      - name: Start runner PostgreSQL service
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $services = @(Get-Service postgresql* -ErrorAction SilentlyContinue)
+          if ($services.Count -ne 1) { throw "Expected one runner PostgreSQL service, found $($services.Count)" }
+          $svc = $services[0]
+          Set-Service -Name $svc.Name -StartupType Manual
+          Start-Service $svc.Name
+          $env:PGPASSWORD = 'root'
+          & "$env:PGBIN\psql.exe" -X -v ON_ERROR_STOP=1 -U postgres -h localhost -d postgres -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+          if ($LASTEXITCODE -ne 0) { throw "PostgreSQL password setup failed: $LASTEXITCODE" }
+          $env:PGPASSWORD = 'postgres'
+          & "$env:PGBIN\createdb.exe" -U postgres -h localhost zenithjoy_test
+          if ($LASTEXITCODE -ne 0) { throw "PostgreSQL database creation failed: $LASTEXITCODE" }
+
+      - name: Start apps/api with real Postgres
+        run: |
+          npm run migrate --workspace apps/api
+          npm run build --workspace apps/api
+          npm run dev --workspace apps/api &
+          for i in $(seq 1 60); do curl -fs http://localhost:3000/health >/dev/null 2>&1 && break; sleep 1; done
+          curl -fs http://localhost:3000/health
+
       - name: Start Vite dev server (VITE_SKIP_AUTH=true)
         working-directory: apps/dashboard
         env:
+          VITE_API_URL: 'http://localhost:3000'
           VITE_SKIP_AUTH: 'true'
           VITE_MOCK_USER_ID: 'dev-user-001'
           VITE_MOCK_USER_NAME: '测试用户'
@@ -145,6 +163,33 @@ jobs:
         continue-on-error: true
         working-directory: apps/dashboard
         run: npx playwright test e2e/acquisition-android-entry.spec.ts --reporter=list
+
+      - name: Repeat cancel E2E
+        working-directory: apps/dashboard
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          rm -rf test-results/acquisition-cancel-repeat-1 test-results/acquisition-cancel-repeat-2
+          npx playwright test e2e/acquisition-cancel.spec.ts --reporter=list --trace=on --output=test-results/acquisition-cancel-repeat-1
+          npx playwright test e2e/acquisition-cancel.spec.ts --reporter=list --trace=on --output=test-results/acquisition-cancel-repeat-2
+          mkdir -p ../../sprints/07310943-kernel-0e82adad/evidence/windows
+          node -e "require('fs').writeFileSync('../../sprints/07310943-kernel-0e82adad/evidence/windows/run.json', JSON.stringify({github_run_id:Number(process.env.GITHUB_RUN_ID),github_run_attempt:Number(process.env.GITHUB_RUN_ATTEMPT),head_sha:process.env.PR_HEAD_SHA,repeat_count:2}, null, 2))"
+
+      - name: Upload Windows cancel evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-cancel-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            sprints/07310943-kernel-0e82adad/screenshots/cancel-requested.png
+            sprints/07310943-kernel-0e82adad/screenshots/cancel-sent.png
+            sprints/07310943-kernel-0e82adad/screenshots/cancel-confirmed.png
+            sprints/07310943-kernel-0e82adad/screenshots/cancel-cooldown.png
+            sprints/07310943-kernel-0e82adad/evidence/windows/run.json
+            apps/dashboard/test-results/acquisition-cancel-repeat-1/
+            apps/dashboard/test-results/acquisition-cancel-repeat-2/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Run — content-judgment-gate
         id: content_judgment
@@ -248,23 +293,10 @@ jobs:
       - name: 回归守卫 — orphan workflow 必须无条件触发
         run: bash .github/workflows/scripts/lint-orphan-gate-alwayson.sh
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Gate 判定
-        run: |
-          ORPHAN="${{ needs.changes.outputs.orphan }}"
-          RESULT="${{ needs.playwright-orphan-consolidation.result }}"
-          echo "orphan=$ORPHAN  playwright.result=$RESULT"
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-          if [ "$ORPHAN" != "true" ]; then
-            echo "  本 PR 未触及 orphan spec / dashboard src / 本 workflow"
-            echo "  → 无需运行 orphan specs → Gate PASS (N/A)"
-            echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-            exit 0
-          fi
-          if [ "$RESULT" = "success" ]; then
-            echo "  8 个 orphan spec 全绿 → Gate PASS"
-            echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-            exit 0
-          fi
-          echo "::error::orphan specs job 结果=$RESULT（非 success）→ Gate FAIL，阻塞合并（不留红）"
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-          exit 1
+        env:
+          GATE_NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/required-gate.mjs orphan

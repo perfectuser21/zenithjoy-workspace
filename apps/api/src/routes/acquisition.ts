@@ -1,4 +1,6 @@
+import { acquisitionHistoryAuth } from '../middleware/acquisition-history-auth';
 import { Router, Request, Response, NextFunction } from 'express';
+import { lookupAgentIdentity } from '../services/agent-identity-lookup';
 import { randomUUID } from 'crypto';
 import axios from 'axios';
 import pool from '../db/connection';
@@ -8,13 +10,14 @@ import {
   settleCollectTask,
   TERMINAL_COLLECT_STATUSES,
 } from '../services/acquisition-collect';
-import { tenantContextOptional } from '../middleware/tenant-context';
+import { tenantContext, tenantContextOptional } from '../middleware/tenant-context';
 import { licenseAuth } from '../middleware/license-auth';
 import { simpleRateLimit, ipKeyFn } from '../middleware/simple-rate-limit';
 import { sseService } from '../services/sse.service';
-import { scoreLeads, buildAssignments, dispatchDue, rescoreLead, upsertConfig } from '../services/acquisition-dispatch';
+import { buildAssignments, rescoreLead, upsertConfig } from '../services/acquisition-dispatch';
 import { resolveShareToMedia, type MediaKind } from '../services/douyin-share-resolver';
 import { judgeVideo } from '../services/content-judgment';
+import { legacyAcquisitionRetired } from './legacy-acquisition-retired';
 import { gradeComments } from '../services/comment-grading';
 
 export const acquisitionRouter = Router();
@@ -24,7 +27,7 @@ export const acquisitionRouter = Router();
 // 2026-07-28 rescue #1456：PLATFORM_LIMIT/ACCOUNT_OFFLINE 改回 PLATFORM_LIMITED/ACCOUNT_ABNORMAL——
 // 与下方 VALID_COLLECT_ERROR_CODES、以及 Android 端 CollectFailureClassifier.kt 实际吐出的值对齐
 // （原命名和真机不一致会把真实 PLATFORM_LIMITED/ACCOUNT_ABNORMAL 静默降级成 UNKNOWN，白名单形同虚设）。
-const VALID_REPORT_ERROR_CODES = new Set([
+export const VALID_REPORT_ERROR_CODES = new Set([
   'KEYWORD_NO_RESULT',
   'KEYWORD_BANNED',
   'PLATFORM_LIMITED',
@@ -35,10 +38,14 @@ const VALID_REPORT_ERROR_CODES = new Set([
   'STAGE2_DISPATCH_EXHAUSTED',
   'COLLECT_TIMEOUT',
   'stage1_empty',
+  // 2026-08-19 小白真机确诊：设备端队列被永不结束的 currentJob 堵死（「接了但没跑完」
+  // 落在 ack 看门狗的真空区），后续任务只入队不派发。设备端超时自回收后主动上报这个码，
+  // 中台因此能立刻知道"设备哑了"，而不是干等 10 分钟让 sweep-timeouts 收尸。
+  'AGENT_QUEUE_STALLED',
 ]);
 
 /** 非枚举值强制 normalize 为 UNKNOWN，并写日志。历史值保留原值。空/undefined → null。 */
-function normalizeReportErrorCode(code: string | null | undefined): string | null {
+export function normalizeReportErrorCode(code: string | null | undefined): string | null {
   if (!code) return null;
   if (VALID_REPORT_ERROR_CODES.has(code)) return code;
   console.log(`[acquisition] error_code normalized: UNKNOWN (original: ${code})`);
@@ -79,11 +86,38 @@ const collectReportRateLimit = simpleRateLimit({
   keyFn: (req) => (req.body && req.body.task_id) || 'anonymous',
 });
 
+const collectReportVideosRateLimit = simpleRateLimit({
+  windowMs: 60_000,
+  max: 180,
+  keyFn: (req) => (req.body && req.body.task_id) || 'anonymous',
+});
+
 // Path2 账号扫描手动触发限流：同租户 60 秒内只允许触发一次，防止连点把
 // DeviceAccountScanService（无障碍面板读取）打崩（sprint 07192358）。
 const accountScanTriggerRateLimit = simpleRateLimit({
   windowMs: 60_000,
   max: 1,
+});
+
+// Per-route IP budgets apply before session/tenant resolution and do not share
+// counters with device callbacks or the Skill bridge.
+const historyTasksRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const historyVideosRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const historyVideoLeadsRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const historyLeadsRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const retiredBuildRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const retiredAccountScanIpRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+
+const collectStartRateLimit = simpleRateLimit({
+  windowMs: 60_000,
+  max: 30,
+  keyFn: (req) => ipKeyFn(req),
+});
+
+const collectCancelRateLimit = simpleRateLimit({
+  windowMs: 60_000,
+  max: 30,
+  keyFn: (req) => ipKeyFn(req),
 });
 
 // CodeQL js/missing-rate-limiting：/leads/:id/signal-status 碰鉴权(tenantContextOptional
@@ -152,11 +186,7 @@ acquisitionRouter.get('/overview', (_req: Request, res: Response) => {
 });
 
 // 前端列表端点 — 返回租户的采集任务列表（最新 20 条）
-acquisitionRouter.get('/collect-tasks', tenantContextOptional, async (req: Request, res: Response) => {
-  if (process.env.VITEST) {
-    return res.status(200).json({ success: true, data: { tasks: [], total: 0 }, timestamp: new Date().toISOString() });
-  }
-
+acquisitionRouter.get('/collect-tasks', historyTasksRateLimit, acquisitionHistoryAuth, async (req: Request, res: Response) => {
   const tenantId = req.tenantId;
   if (!tenantId) {
     return res.status(401).json({ success: false, error: { code: 'NO_TENANT', message: '缺租户上下文（未登录或无 X-Tenant-Id）' }, timestamp: new Date().toISOString() });
@@ -170,8 +200,12 @@ acquisitionRouter.get('/collect-tasks', tenantContextOptional, async (req: Reque
       created_at: Date;
       video_count: number;
       lead_count_raw: number;
+      cancel_requested_at: Date | null;
+      cancel_sent_at: Date | null;
+      cancelled_at: Date | null;
     }>(
-      `SELECT id, keywords, status, created_at, video_count, lead_count_raw
+      `SELECT id, keywords, status, created_at, video_count, lead_count_raw,
+              cancel_requested_at, cancel_sent_at, cancelled_at
          FROM zenithjoy.acquisition_collect_tasks
         WHERE tenant_id = $1
         ORDER BY created_at DESC
@@ -186,19 +220,25 @@ acquisitionRouter.get('/collect-tasks', tenantContextOptional, async (req: Reque
       created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
       video_count: r.video_count ?? 0,
       lead_count_raw: r.lead_count_raw ?? 0,
+      cancel_phase: r.status === 'cancelled' ? 'confirmed'
+        : r.cancel_sent_at ? 'sent'
+        : r.cancel_requested_at ? 'requested' : null,
+      cooldown_remaining_seconds: r.cancelled_at
+        ? Math.max(0, Math.min(300, Math.ceil((r.cancelled_at.getTime() + 300_000 - Date.now()) / 1000)))
+        : 0,
     }));
 
     return res.status(200).json({ success: true, data: { tasks, total: tasks.length }, timestamp: new Date().toISOString() });
   } catch (err) {
     console.error('[acquisition] collect-tasks error:', (err as Error).message);
-    return res.status(500).json({ success: false, error: { code: 'DB_ERROR', message: (err as Error).message }, timestamp: new Date().toISOString() });
+    return fail(res, 503, 'HISTORY_UNAVAILABLE', '历史记录暂时不可用，请稍后重试');
   }
 });
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // GET /api/acquisition/collect-tasks/:id/videos — 该任务下的视频卡片列表（TasksPage 二级视图）
-acquisitionRouter.get('/collect-tasks/:id/videos', tenantContextOptional, async (req: Request, res: Response) => {
+acquisitionRouter.get('/collect-tasks/:id/videos', historyVideosRateLimit, acquisitionHistoryAuth, async (req: Request, res: Response) => {
   const tenantId = tenantOf(req, res);
   if (!tenantId) return;
   const taskId = req.params.id;
@@ -254,13 +294,13 @@ acquisitionRouter.get('/collect-tasks/:id/videos', tenantContextOptional, async 
         video_count: taskRow.video_count ?? 0,
       },
     });
-  } catch (err) {
-    return fail(res, 500, 'DB_ERROR', (err as Error).message);
+  } catch {
+    return fail(res, 503, 'HISTORY_UNAVAILABLE', '历史记录暂时不可用，请稍后重试');
   }
 });
 
 // GET /api/acquisition/videos/:videoId/leads — 某视频下命中的评论/leads（TasksPage 二级视图展开）
-acquisitionRouter.get('/videos/:videoId/leads', tenantContextOptional, async (req: Request, res: Response) => {
+acquisitionRouter.get('/videos/:videoId/leads', historyVideoLeadsRateLimit, acquisitionHistoryAuth, async (req: Request, res: Response) => {
   const tenantId = tenantOf(req, res);
   if (!tenantId) return;
   const videoId = req.params.videoId;
@@ -294,8 +334,8 @@ acquisitionRouter.get('/videos/:videoId/leads', tenantContextOptional, async (re
     }));
 
     return ok(res, { leads, total: leads.length });
-  } catch (err) {
-    return fail(res, 500, 'DB_ERROR', (err as Error).message);
+  } catch {
+    return fail(res, 503, 'HISTORY_UNAVAILABLE', '历史记录暂时不可用，请稍后重试');
   }
 });
 
@@ -362,20 +402,19 @@ acquisitionRouter.get('/pending-collect-tasks', pendingCollectTasksRateLimit, as
       return res.status(200).json({ tasks: [], total: 0 });
     }
 
-    const agentRes = await pool.query<{ tenant_id: string; agent_id: string | null; id: string }>(
-      `SELECT tenant_id, agent_id, id::text AS id FROM zenithjoy.agents WHERE agent_id = $1 OR id::text = $1 LIMIT 1`,
-      [xAgentId]
-    );
-    const tenantId = agentRes.rows[0]?.tenant_id;
-    if (!tenantId) {
+    // 反查消歧（agent-identity）：绝不再用无序 LIMIT 1——交叉污染行会让这里
+    // 解析到别的租户，把另一个租户的任务发给这台设备。跨租户歧义一律 deny。
+    const identity = await lookupAgentIdentity(pool, xAgentId);
+    if (identity.kind !== 'resolved') {
       return res.status(200).json({ tasks: [], total: 0 });
     }
+    const tenantId = identity.tenantId;
     // 真机复现(2026-07-17)：/collect/start 用 account_label 绑定小号时把 agents.agent_id
     // (文本slug) 写进 acquisition_collect_tasks.agent_id 列，但设备轮询这里发的是
     // agents.id(UUID)。任务表过滤必须同时认这两种形式，否则文本形式的 agent_id 列永远
     // 匹配不上 UUID header，接口静默返回空、真机采集任务永远卡在 pending。
-    const canonicalTextAgentId = agentRes.rows[0]?.agent_id ?? xAgentId;
-    const canonicalUuidId = agentRes.rows[0]?.id ?? xAgentId;
+    const canonicalTextAgentId = identity.agentId ?? xAgentId;
+    const canonicalUuidId = identity.id ?? xAgentId;
 
     const { rows } = await pool.query<{
       id: string;
@@ -504,7 +543,7 @@ acquisitionRouter.get('/pending-collect-tasks', pendingCollectTasksRateLimit, as
   }
 });
 
-acquisitionRouter.get('/leads', tenantContextOptional, async (req: Request, res: Response) => {
+acquisitionRouter.get('/leads', historyLeadsRateLimit, acquisitionHistoryAuth, async (req: Request, res: Response) => {
   const { grade } = req.query;
 
   if (grade !== undefined && grade !== '') {
@@ -513,9 +552,6 @@ acquisitionRouter.get('/leads', tenantContextOptional, async (req: Request, res:
     }
   }
 
-  if (process.env.VITEST) {
-    return res.status(200).json({ leads: [], total: 0 });
-  }
 
   const tenantId = req.tenantId;
   if (!tenantId) {
@@ -550,7 +586,7 @@ acquisitionRouter.get('/leads', tenantContextOptional, async (req: Request, res:
               l.outreach_eligible,
               t.keywords AS task_keywords
          FROM zenithjoy.acquisition_leads l
-         LEFT JOIN zenithjoy.acquisition_collect_tasks t ON t.id = l.collect_task_id
+         LEFT JOIN zenithjoy.acquisition_collect_tasks t ON t.id = l.collect_task_id AND t.tenant_id = l.tenant_id
         WHERE l.tenant_id = $1
         ${gradeClause}
         ORDER BY l.created_at DESC
@@ -580,7 +616,7 @@ acquisitionRouter.get('/leads', tenantContextOptional, async (req: Request, res:
     return res.status(200).json({ leads, total: leads.length });
   } catch (err) {
     console.error('[acquisition] leads error:', (err as Error).message);
-    return res.status(200).json({ leads: [], total: 0 });
+    return fail(res, 503, 'HISTORY_UNAVAILABLE', '历史记录暂时不可用，请稍后重试');
   }
 });
 
@@ -622,12 +658,26 @@ function smokeOrAgentGate(req: Request, res: Response, next: NextFunction) {
 }
 
 // DeepSeek 扩词（走 OPENROUTER_BASE_URL = FAKE_LLM_BASE；失败抛错 → 调用方种子兜底）。
+// 0929：生产默认改走 TOAPIS（OpenRouter 账户余额耗尽 402，决策 703c1532）。
+// OPENROUTER_BASE_URL 仍是测试专用完整覆盖开关（ci-smoke-glob-runner.yml 指到本地
+// FAKE_LLM_BASE），连带 key/model 都跟着它走，测试行为不受影响；只改两者都没显式
+// 覆盖时（生产真实环境）的默认落点。
 async function llmExpandKeywords(docText: string): Promise<string[]> {
   const base = process.env.OPENROUTER_BASE_URL;
+  const usingToapis = !base; // 未设 OPENROUTER_BASE_URL(测试专用开关) = 生产真实环境,走 TOAPIS
   const url = base
     ? `${base.replace(/\/$/, '')}/chat/completions`
-    : 'https://openrouter.ai/api/v1/chat/completions';
-  const key = process.env.OPENROUTER_API_KEY || 'fake-key';
+    : `${(process.env.TOAPIS_BASE_URL || 'https://toapis.com/v1').replace(/\/$/, '')}/chat/completions`;
+  // 0929 DeepSeek Code Review 真找出的问题(PR#1995)：原来生产环境 key 兜底写的是
+  // TOAPIS_API_KEY || OPENROUTER_API_KEY || 'fake-key' ——TOAPIS_API_KEY 哪天没配上会
+  // 悄悄滑回已经报废的 OpenRouter，且没有任何日志，跟"生产默认走TOAPIS"的意图不一致。
+  // 改成不悄悄兜底：缺 TOAPIS_API_KEY 就显式报警，不再暗中退回 OpenRouter。
+  if (usingToapis && !process.env.TOAPIS_API_KEY) {
+    console.warn('[acquisition] llmExpandKeywords: 生产模式下 TOAPIS_API_KEY 未配置，本次调用大概率失败');
+  }
+  const key = usingToapis
+    ? (process.env.TOAPIS_API_KEY || 'fake-key')
+    : (process.env.OPENROUTER_API_KEY || 'fake-key');
   const prompt =
     `根据下面企业信息，生成 3 个用于在抖音搜索潜在客户的关键词，每行一个，只输出关键词，不加序号或标点：\n${docText}`;
   const MAX_ATTEMPT = 2;
@@ -637,9 +687,12 @@ async function llmExpandKeywords(docText: string): Promise<string[]> {
       const resp = await axios.post(
         url,
         {
-          model: process.env.OPENROUTER_MODEL || 'deepseek/deepseek-chat',
+          model: process.env.OPENROUTER_MODEL || (usingToapis ? 'deepseek-v4-flash' : 'deepseek/deepseek-chat'),
           messages: [{ role: 'user', content: prompt }],
           max_tokens: 100,
+          // deepseek-v4-flash 是 thinking 模型，max_tokens 含 reasoning_tokens——不关会把
+          // 100 tokens 的预算吃在思考上，正文变空（同 comment-grading.ts 里踩过的坑）。
+          ...(usingToapis ? { enable_thinking: false } : {}),
         },
         { headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, timeout: 8000 }
       );
@@ -684,7 +737,7 @@ acquisitionRouter.post('/collect/expand', tenantContextOptional, async (req: Req
 });
 
 // POST /api/acquisition/collect/start
-acquisitionRouter.post('/collect/start', tenantContextOptional, async (req: Request, res: Response) => {
+acquisitionRouter.post('/collect/start', collectStartRateLimit, tenantContextOptional, legacyAcquisitionRetired, async (req: Request, res: Response) => {
   const tenantId = tenantOf(req, res);
   if (!tenantId) return;
   const keywords: unknown = req.body?.keywords;
@@ -699,13 +752,43 @@ acquisitionRouter.post('/collect/start', tenantContextOptional, async (req: Requ
     if (!Array.isArray(keywords) || keywords.length === 0)
       return fail(res, 400, 'MISSING_KEYWORDS', 'keywords 不能为空');
 
+    if (agentId && (!process.env.VITEST || process.env.DATABASE_URL)) {
+      const machine = await pool.query<{ machine_id: string }>(
+        `SELECT lm.machine_id
+           FROM zenithjoy.agents a
+           JOIN zenithjoy.license_machines lm
+             ON lm.license_id = a.license_id AND lm.agent_id = a.agent_id
+          WHERE a.id = $1 AND a.tenant_id = $2 AND lm.status = 'active'
+          LIMIT 1`,
+        [agentId, tenantId],
+      );
+      const machineId = machine.rows[0]?.machine_id;
+      if (machineId) {
+        const cooldown = await pool.query<{ remaining_seconds: number }>(
+          `SELECT CEIL(EXTRACT(EPOCH FROM (cancelled_at + interval '5 minutes' - NOW())))::int AS remaining_seconds
+             FROM zenithjoy.acquisition_collect_tasks
+            WHERE tenant_id = $1 AND device_machine_id = $2 AND status = 'cancelled'
+              AND cancelled_at > NOW() - interval '5 minutes'
+            ORDER BY cancelled_at DESC LIMIT 1`,
+          [tenantId, machineId],
+        );
+        if (cooldown.rows[0]) {
+          return res.status(409).json({
+            success: false,
+            error: { code: 'DEVICE_CANCEL_COOLDOWN', message: '设备冷却中', remaining_seconds: Math.max(1, Math.min(300, cooldown.rows[0].remaining_seconds)) },
+            timestamp: new Date().toISOString(),
+          });
+        }
+      }
+    }
+
     // 方案 D：选了抖音小号 → 任务必须派到持有该 session 的机器（物理约束，覆盖手选的 agent_id）
     if (accountLabel) {
-      // TODO(follow-up，见 sprints/07212205-fix-dispatch-dedup-crosstenant)：LIMIT 1 无
-      // ORDER BY，若同租户下同一 account_label 绑了两条 active session，取哪条不确定。
-      // 跟 acquisition-dispatch.ts dispatchDue 那次 P0 修复是同一类问题（那边加了
-      // ORDER BY s.bound_at DESC NULLS LAST 保证确定性），这里租户隔离本身没问题（INNER
-      // JOIN + WHERE 天然排除跨租户），但确定性这半个问题还没堵，留着下次一起处理。
+      // 确定性（2026-08-20 补齐，原 TODO 见 sprints/07212205-fix-dispatch-dedup-crosstenant）：
+      // 同租户下同一 account_label 若绑了两条 active session，无 ORDER BY 取哪条不确定。
+      // 照 acquisition-dispatch.ts dispatchDue 那次 P0 修复的同款做法加
+      // ORDER BY s.bound_at DESC NULLS LAST——取最近绑定那条。租户隔离本身没问题
+      // （INNER JOIN + WHERE 天然排除跨租户），这里只补确定性这半个。
       const sessionRes = await pool.query<{ agent_id: string }>(
         `SELECT a.agent_id AS agent_id
            FROM zenithjoy.agent_platform_sessions s
@@ -714,9 +797,11 @@ acquisitionRouter.post('/collect/start', tenantContextOptional, async (req: Requ
             AND s.account_label = $2
             AND s.role = 'burner'
             AND s.status = 'active'
+          ORDER BY s.bound_at DESC NULLS LAST
           LIMIT 1`,
         [tenantId, accountLabel]
       );
+      // 查不到 session（accountLabel 有值但无匹配行）在下面显式 400，不会往下走空值
       const boundAgentId = sessionRes.rows[0]?.agent_id;
       if (!boundAgentId) {
         return fail(res, 400, 'BURNER_SESSION_NOT_FOUND', '该小号未绑定或 session 已过期，请重新扫码绑定');
@@ -760,8 +845,10 @@ acquisitionRouter.post('/collect/start', tenantContextOptional, async (req: Requ
 // 拉取"机制，延迟从最长一小时降到最坏约30秒。
 acquisitionRouter.post(
   '/account-scan/trigger',
+  retiredAccountScanIpRateLimit,
   tenantContextOptional,
   accountScanTriggerRateLimit,
+  legacyAcquisitionRetired,
   async (req: Request, res: Response) => {
     const tenantId = tenantOf(req, res);
     if (!tenantId) return;
@@ -797,44 +884,63 @@ acquisitionRouter.post(
 );
 
 // POST /api/acquisition/collect/cancel
-acquisitionRouter.post('/collect/cancel', async (req: Request, res: Response) => {
-  const tenantId = req.body?.tenant_id;
+acquisitionRouter.post('/collect/cancel', collectCancelRateLimit, acquisitionHistoryAuth, async (req: Request, res: Response) => {
+  const tenantId = req.tenantId;
   const taskId = req.body?.task_id;
-  if (!tenantId || !taskId) return fail(res, 400, 'MISSING_FIELDS', '缺 tenant_id / task_id');
-
-  const r = await pool.query(
-    `UPDATE zenithjoy.acquisition_collect_tasks
-        SET status = 'cancelling', updated_at = NOW()
-      WHERE id = $1 AND tenant_id = $2
-        AND status IN ('pending', 'running')
-      RETURNING id`,
-    [taskId, tenantId]
-  );
-  if (r.rows.length === 0) {
-    // 任务不存在或已终态
-    const exists = await pool.query(
-      `SELECT id FROM zenithjoy.acquisition_collect_tasks WHERE id = $1 AND tenant_id = $2`,
-      [taskId, tenantId]
-    );
-    if (exists.rows.length === 0) return fail(res, 404, 'NO_COLLECT_TASK', '采集任务不存在');
+  if (!tenantId) return;
+  if (typeof taskId !== 'string' || !UUID_RE.test(taskId)) {
+    return fail(res, 403, 'FORBIDDEN', '无权操作该采集任务');
   }
-  return ok(res, { task_id: taskId, status: 'cancelling' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<{ id: string; status: string; agent_id: string | null; cancel_sent_at: Date | null }>(
+      `SELECT id, status, agent_id, cancel_sent_at FROM zenithjoy.acquisition_collect_tasks
+        WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [taskId, tenantId],
+    );
+    if (!found.rows[0]) {
+      await client.query('ROLLBACK');
+      return fail(res, 403, 'FORBIDDEN', '无权操作该采集任务');
+    }
+    const task = found.rows[0];
+    if (!['running', 'cancelling'].includes(task.status)) {
+      await client.query('ROLLBACK');
+      return fail(res, 409, 'TASK_NOT_CANCELLABLE', '任务已结束，无法取消');
+    }
+    if (task.status !== 'cancelling') {
+      const commandId = randomUUID();
+      await client.query(
+        `UPDATE zenithjoy.acquisition_collect_tasks SET status='cancelling', cancel_requested_at=NOW(),
+          cancel_command_id=$2, updated_at=NOW() WHERE id=$1`, [taskId, commandId],
+      );
+      await client.query(
+        `INSERT INTO zenithjoy.publish_tasks
+          (id, agent_id, platform, status, task_type, payload, tenant_id, created_at, updated_at)
+         VALUES ($1,$2,'android','queued','acquisition_cancel',$3::jsonb,$4,NOW(),NOW())`,
+        [commandId, task.agent_id, JSON.stringify({ collect_task_id: taskId }), tenantId],
+      );
+    }
+    await client.query('COMMIT');
+    return ok(res, { task_id: taskId, status: 'cancelling', cancel_phase: task.cancel_sent_at ? 'sent' : 'requested' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 // POST /api/acquisition/collect/report-videos — Stage1 视频清单回报（幂等可重入）
 // 鉴权：x-agent-id 反查 tenant → 任务按 (id, tenant_id) 查 → agent 绑定校验。
 // 幂等：ON CONFLICT (task_id, video_id) + video_count 按 distinct 重算，重复回报同结果不重计数。
-acquisitionRouter.post('/collect/report-videos', async (req: Request, res: Response) => {
+acquisitionRouter.post('/collect/report-videos', collectReportVideosRateLimit, async (req: Request, res: Response) => {
   const { task_id: taskId, videos, reason } = req.body || {};
   if (!taskId) return fail(res, 400, 'MISSING_TASK_ID', '缺 task_id');
 
   const xAgentId = req.header('x-agent-id') ?? '';
   if (!xAgentId) return fail(res, 401, 'MISSING_AGENT_ID', '缺 x-agent-id');
-  const agentRes = await pool.query<{ tenant_id: string }>(
-    `SELECT tenant_id FROM zenithjoy.agents WHERE agent_id = $1 OR id::text = $1 LIMIT 1`,
-    [xAgentId]
-  );
-  const tenantId = agentRes.rows[0]?.tenant_id;
+  const identity = await lookupAgentIdentity(pool, xAgentId);
+  const tenantId = identity.kind === 'resolved' ? identity.tenantId : null;
   if (!tenantId) return fail(res, 403, 'UNKNOWN_AGENT', 'agent 未注册');
 
   // 原始上报：保留带 video_id（旧 agent 直传）或 share_url（新 agent 经 share-intent 拿短链）的项
@@ -868,7 +974,7 @@ acquisitionRouter.post('/collect/report-videos', async (req: Request, res: Respo
   try {
     await client.query('BEGIN');
     const taskRes = await client.query(
-      `SELECT id, tenant_id, status, agent_id, lead_count_raw
+      `SELECT id, tenant_id, status, agent_id, lead_count_raw, cancel_command_id
          FROM zenithjoy.acquisition_collect_tasks
         WHERE id = $1 AND tenant_id = $2
         FOR UPDATE`,
@@ -878,7 +984,13 @@ acquisitionRouter.post('/collect/report-videos', async (req: Request, res: Respo
       await client.query('ROLLBACK');
       return fail(res, 404, 'NO_COLLECT_TASK', '采集任务不存在');
     }
-    const task = taskRes.rows[0] as { id: string; status: string; agent_id: string | null; lead_count_raw: number };
+    const task = taskRes.rows[0] as {
+      id: string;
+      status: string;
+      agent_id: string | null;
+      lead_count_raw: number;
+      cancel_command_id: string | null;
+    };
     if (task.agent_id && task.agent_id !== xAgentId) {
       await client.query('ROLLBACK');
       return fail(res, 403, 'AGENT_MISMATCH', '任务已绑定其他 agent');
@@ -888,7 +1000,20 @@ acquisitionRouter.post('/collect/report-videos', async (req: Request, res: Respo
       return fail(res, 409, 'TASK_TERMINAL', `任务已终态 ${task.status}`);
     }
     if (task.status === 'cancelling') {
-      // 唯一落章路径：cancelling → cancelled（settleCollectTask 语义）
+      // 新取消合同由物理 Agent 的 user_cancelled 回执独占落章。取消请求之后仍可能有
+      // 已在途的 Stage1 普通回报；它只能被忽略并保持 cancelling，否则真正的设备回执
+      // 到达时会被终态守卫吞掉，publish_tasks 也永远无法完成。
+      if (task.cancel_command_id) {
+        await client.query('ROLLBACK');
+        return ok(res, {
+          task_id: taskId,
+          ignored: true,
+          status: 'cancelling',
+          video_count: 0,
+          accepted: 0,
+        });
+      }
+      // 无 cancel_command_id 的旧数据保持原兼容语义。
       const s = settleCollectTask({ currentStatus: 'cancelling', videoTotal: 0, videoDone: 0, leadCount: task.lead_count_raw });
       await client.query(
         `UPDATE zenithjoy.acquisition_collect_tasks
@@ -1016,6 +1141,11 @@ acquisitionRouter.post('/collect/report', collectReportRateLimit, async (req: Re
   } = req.body || {};
 
   if (!taskId) return fail(res, 400, 'MISSING_TASK_ID', '缺 task_id');
+  // 取消终态是生产 Agent 的受保护回执：先鉴权，再校验业务 payload。
+  // 否则未认证调用方可通过缺少 video_id 把 401 降成 400，并探测路由校验顺序。
+  if (partialReason === 'user_cancelled' && !req.header('x-agent-id')) {
+    return fail(res, 401, 'MISSING_AGENT_ID', '缺 x-agent-id');
+  }
   // FR-2/FR-3: video_id 在纯信号上报（reason.error_code / latest_reply / terminal）时可选；
   // 若同时传 commenters/comments 但无 video_id → 仍报错（commenters 需绑定到具体视频）
   const hasSignalOnly = !commenters && !req.body?.comments && (reason?.error_code || latestReply || terminal);
@@ -1076,7 +1206,8 @@ acquisitionRouter.post('/collect/report', collectReportRateLimit, async (req: Re
   try {
     await client.query('BEGIN');
     const taskRes = await client.query(
-      `SELECT id, tenant_id, status, error_code, video_count, lead_count_raw, keywords
+      `SELECT id, tenant_id, status, error_code, video_count, lead_count_raw, keywords,
+              agent_id, cancel_sent_at, cancelled_at, cancel_command_id
          FROM zenithjoy.acquisition_collect_tasks WHERE id = $1
          FOR UPDATE`,
       [taskId]
@@ -1088,6 +1219,8 @@ acquisitionRouter.post('/collect/report', collectReportRateLimit, async (req: Re
     const task = taskRes.rows[0] as {
       id: string; tenant_id: string; status: string; error_code: string | null;
       video_count: number; lead_count_raw: number; keywords: string[] | null;
+      agent_id: string | null; cancel_sent_at: Date | null; cancelled_at: Date | null;
+      cancel_command_id: string | null;
     };
     const tenantId = task.tenant_id;
 
@@ -1098,16 +1231,70 @@ acquisitionRouter.post('/collect/report', collectReportRateLimit, async (req: Re
     }
     // ── cancelling → 落章 cancelled（唯一落章路径），不再写数据 ──
     if (task.status === 'cancelling') {
-      const s = settleCollectTask({ currentStatus: 'cancelling', videoTotal: 0, videoDone: 0, leadCount: task.lead_count_raw });
+      // 既有采集服务的普通 cancelling 回报保持兼容；只有新的明确取消回执走绑定/sent 闸。
+      if (partialReason !== 'user_cancelled') {
+        if (task.cancel_command_id) {
+          await client.query('ROLLBACK');
+          return ok(res, { task_id: taskId, ignored: true, status: 'cancelling' });
+        }
+        await client.query(
+          `UPDATE zenithjoy.acquisition_collect_tasks
+              SET status = 'cancelled', ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
+            WHERE id = $1`,
+          [taskId],
+        );
+        await client.query('COMMIT');
+        sseService.close(taskId, { task_id: taskId, status: 'cancelled' });
+        return ok(res, { task_id: taskId, ignored: true, status: 'cancelled' });
+      }
+      const xAgentId = req.header('x-agent-id') ?? '';
+      if (!xAgentId) {
+        await client.query('ROLLBACK');
+        return fail(res, 401, 'MISSING_AGENT_ID', '缺 x-agent-id');
+      }
+      const bound = await client.query<{ id: string }>(
+        `SELECT id
+           FROM zenithjoy.agents
+          WHERE tenant_id = $3
+            AND (id::text = $1 OR agent_id = $1)
+            AND (id::text = $2 OR agent_id = $2)`,
+        [task.agent_id, xAgentId, tenantId],
+      );
+      if (!bound.rows[0]) {
+        await client.query('ROLLBACK');
+        return fail(res, 403, 'FORBIDDEN', 'Agent 无权回执该任务');
+      }
+      if (!task.cancel_sent_at) {
+        await client.query('ROLLBACK');
+        return fail(res, 409, 'CANCEL_NOT_SENT', '取消指令尚未发送');
+      }
+      if (terminal !== true || partialReason !== 'user_cancelled') {
+        await client.query('ROLLBACK');
+        return fail(res, 409, 'INVALID_CANCEL_REPORT', '取消回执语义无效');
+      }
       await client.query(
         `UPDATE zenithjoy.acquisition_collect_tasks
-            SET status = $2, ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
+            SET status = 'cancelled', cancelled_at = COALESCE(cancelled_at, NOW()),
+                ended_at = COALESCE(ended_at, NOW()), updated_at = NOW()
           WHERE id = $1`,
-        [taskId, s.status]
+        [taskId]
       );
+      if (task.cancel_command_id) {
+        await client.query(
+          `UPDATE zenithjoy.publish_tasks
+              SET status = 'completed',
+                  result = jsonb_build_object('status', 'cancelled', 'collect_task_id', $2::text),
+                  receipt_at = COALESCE(receipt_at, NOW()),
+                  updated_at = NOW()
+            WHERE id = $1
+              AND agent_id = $3
+              AND task_type = 'acquisition_cancel'`,
+          [task.cancel_command_id, taskId, bound.rows[0].id],
+        );
+      }
       await client.query('COMMIT');
-      sseService.close(taskId, { task_id: taskId, status: s.status });
-      return ok(res, { task_id: taskId, ignored: true, status: s.status });
+      sseService.close(taskId, { task_id: taskId, status: 'cancelled' });
+      return ok(res, { task_id: taskId, status: 'cancelled' });
     }
 
     // FR-3: latest_reply 留证前先拍一份"本请求开始前"的快照——commenters 循环里
@@ -1308,17 +1495,12 @@ acquisitionRouter.post('/collect/report', collectReportRateLimit, async (req: Re
     );
     await client.query('COMMIT');
 
-    // ── COMMIT 之后：SSE + dispatch（只在本次真进终态且任务有 leads 时点火一次）──
+    // COMMIT 后保留旧任务的 SSE 回执，不再创建或派发新任务。
     afterCommit = () => {
       const ssePayload = { task_id: taskId, status: newStatus, video_count: videoTotal, lead_count_raw: leadCountAfter };
       if (isTerminal) sseService.close(taskId, ssePayload);
       else sseService.emit(taskId, ssePayload);
-      if (s.changed && isTerminal && leadCountAfter > 0) {
-        void scoreLeads(pool, tenantId)
-          .then(() => buildAssignments(pool, tenantId))
-          .then(() => dispatchDue(pool, tenantId))
-          .catch((e: Error) => console.error('[acquisition] collect/report dm-dispatch error:', e.message));
-      }
+
     };
 
     return ok(res, {
@@ -1355,7 +1537,6 @@ export async function sweepCollectTimeouts(): Promise<{ swept: number }> {
     [cutoffMs]
   );
   let swept = 0;
-  const dispatchTenants = new Set<string>();
   for (const t of rows) {
     const s = settleCollectTask({
       currentStatus: t.status,
@@ -1376,16 +1557,7 @@ export async function sweepCollectTimeouts(): Promise<{ swept: number }> {
       [t.id, s.status, s.error_code, t.status]
     );
     swept += r.rows.length;
-    if (r.rows.length > 0 && s.status === 'partial' && t.lead_count > 0 && t.tenant_id) {
-      dispatchTenants.add(t.tenant_id);
-    }
-  }
-  // sweep 收尸为 partial 且有 leads 的任务，补一次 dm-dispatch 链（同租户去重只触发一次）
-  for (const tenantId of dispatchTenants) {
-    void scoreLeads(pool, tenantId)
-      .then(() => buildAssignments(pool, tenantId))
-      .then(() => dispatchDue(pool, tenantId))
-      .catch((e: Error) => console.error('[acquisition] sweep-timeouts dm-dispatch error:', e.message));
+
   }
   return { swept };
 }
@@ -1425,30 +1597,27 @@ acquisitionRouter.get('/collect/:task_id', async (req: Request, res: Response) =
 });
 
 // GET /api/acquisition/collect/:task_id/sse — SSE 实时状态推送
-acquisitionRouter.get('/collect/:task_id/sse', async (req: Request, res: Response) => {
+const collectSseLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+acquisitionRouter.get('/collect/:task_id/sse', collectSseLimit, tenantContext, async (req: Request, res: Response) => {
   const taskId = req.params.task_id;
-  const taskRes = await pool.query(
-    `SELECT id, status, video_count, lead_count_raw, created_at, ended_at
-       FROM zenithjoy.acquisition_collect_tasks WHERE id = $1`,
-    [taskId]
-  );
-  if (taskRes.rows.length === 0) return fail(res, 404, 'TASK_NOT_FOUND', '采集任务不存在');
-  const t = taskRes.rows[0] as {
-    id: string;
-    status: string;
-    video_count: number;
-    lead_count_raw: number;
-    created_at: Date;
-    ended_at: Date | null;
-  };
-  sseService.subscribe(taskId, req, res, {
-    task_id: t.id,
-    status: t.status,
-    video_count: t.video_count,
-    lead_count_raw: t.lead_count_raw,
-    created_at: t.created_at ? new Date(t.created_at).toISOString() : null,
-    ended_at: t.ended_at ? new Date(t.ended_at).toISOString() : null,
-  });
+  if (!UUID_RE.test(taskId)) return fail(res, 400, 'INVALID_TASK_ID', 'task_id 必须是 UUID');
+  try {
+    const taskRes = await pool.query(
+      `SELECT id, status, video_count, lead_count_raw, created_at, ended_at
+         FROM zenithjoy.acquisition_collect_tasks WHERE id = $1 AND tenant_id = $2`,
+      [taskId, req.tenantId]
+    );
+    if (taskRes.rows.length === 0) return fail(res, 404, 'TASK_NOT_FOUND', '采集任务不存在');
+    const t = taskRes.rows[0];
+    sseService.subscribe(taskId, req, res, {
+      task_id: t.id, status: t.status, video_count: t.video_count, lead_count_raw: t.lead_count_raw,
+      created_at: t.created_at ? new Date(t.created_at).toISOString() : null,
+      ended_at: t.ended_at ? new Date(t.ended_at).toISOString() : null,
+    });
+  } catch (error) {
+    console.error('[acquisition/sse] task lookup failed:', error);
+    return fail(res, 500, 'DB_ERROR', '采集任务查询失败');
+  }
 });
 
 // GET /api/acquisition/agent/task-stream — agent 长连 SSE，中台推新采集任务（秒级，替代 30s 轮询）
@@ -1477,11 +1646,8 @@ acquisitionRouter.post('/judge-video', async (req: Request, res: Response) => {
   // 与 pending-collect-tasks / report-videos 一致：用 x-agent-id 反查真 tenant_id。
   const xAgentId = req.header('x-agent-id') ?? '';
   if (!xAgentId) return fail(res, 401, 'MISSING_AGENT_ID', '缺 x-agent-id');
-  const agentRes = await pool.query<{ tenant_id: string }>(
-    `SELECT tenant_id FROM zenithjoy.agents WHERE agent_id = $1 OR id::text = $1 LIMIT 1`,
-    [xAgentId]
-  );
-  const tenantId = agentRes.rows[0]?.tenant_id;
+  const identity = await lookupAgentIdentity(pool, xAgentId);
+  const tenantId = identity.kind === 'resolved' ? identity.tenantId : null;
   if (!tenantId) return fail(res, 403, 'AGENT_NOT_FOUND', 'agent 未注册/未知');
 
   const {
@@ -1541,7 +1707,7 @@ acquisitionRouter.post('/rescore-lead', tenantContextOptional, async (req: Reque
 });
 
 // POST /api/acquisition/build-assignments — 手动触发 DM 指派（commit-4/5）
-acquisitionRouter.post('/build-assignments', tenantContextOptional, async (req: Request, res: Response) => {
+acquisitionRouter.post('/build-assignments', retiredBuildRateLimit, tenantContextOptional, legacyAcquisitionRetired, async (req: Request, res: Response) => {
   const tenantId = tenantOf(req, res);
   if (!tenantId) return;
 
