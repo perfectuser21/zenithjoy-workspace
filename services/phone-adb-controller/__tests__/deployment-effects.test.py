@@ -15,53 +15,50 @@ class EffectsTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('phone_effects', SOURCE)
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
-        self.state = {'skills': ['workflow-commander'], 'allowAgents': ['old-agent']}
-        self.calls = []
+        self.state = ['workflow-commander']
         self.journal = self.home / 'effects.json'
+        self.requested = ['workflow-commander', 'wf-report']
 
-    def get(self, name):
-        return json.loads(json.dumps(self.state[name]))
-
-    def set(self, name, expected, value):
-        self.calls.append((name, expected, value))
-        if self.state[name] != expected:
-            raise ValueError('config CAS conflict')
-        self.state[name] = value.copy()
+    def get(self):
+        return self.state.copy()
 
     def prepare(self):
-        return self.module.prepare_config(self.journal, ['workflow-commander', 'wf-report'], self.get)
+        return self.module.prepare_config(self.journal, self.requested, self.get)
 
     def test_apply_and_restore_preserve_original_config_not_invent_defaults(self):
         self.prepare()
-        self.module.apply_config(self.journal, self.get, self.set)
-        self.assertEqual(self.state['skills'], ['workflow-commander', 'wf-report'])
-        self.assertEqual(self.state['allowAgents'], ['old-agent', 'skill-factory'])
-        self.module.restore_config(self.journal, self.get, self.set)
-        self.assertEqual(self.state, {'skills': ['workflow-commander'], 'allowAgents': ['old-agent']})
+        with self.assertRaisesRegex(ValueError, 'conflict'):
+            self.module.verify_config(self.journal, self.get, 'after')
+        self.state = self.requested.copy()
+        self.module.verify_config(self.journal, self.get, 'after')
+        with self.assertRaisesRegex(ValueError, 'conflict'):
+            self.module.verify_config(self.journal, self.get, 'before')
+        self.state = ['workflow-commander']
+        self.module.verify_config(self.journal, self.get, 'before')
 
     def test_changed_config_prevents_any_restore(self):
         self.prepare()
-        self.module.apply_config(self.journal, self.get, self.set)
-        self.state['allowAgents'].append('human-added')
-        before = len(self.calls)
-        with self.assertRaisesRegex(ValueError, 'conflict'):
-            self.module.restore_config(self.journal, self.get, self.set)
-        self.assertEqual(len(self.calls), before)
+        self.state.append('human-added')
+        for direction in ['before', 'after']:
+            with self.assertRaisesRegex(ValueError, 'conflict'):
+                self.module.verify_config(self.journal, self.get, direction)
+        self.assertEqual(self.state, ['workflow-commander', 'human-added'])
 
-    def test_lost_config_write_reply_is_reconciled_without_repeated_mutation(self):
+    def test_lost_config_reply_reconciles_without_repeated_mutation(self):
         self.prepare()
-        def lost(name, expected, value):
-            self.set(name, expected, value)
-            raise OSError('reply lost')
+        self.state = self.requested.copy()
         with self.assertRaises(OSError):
-            self.module.apply_config(self.journal, self.get, lost)
-        self.module.apply_config(self.journal, self.get, self.set)
-        self.assertEqual(sum(c[0] == 'skills' for c in self.calls), 1)
-        self.module.restore_config(self.journal, self.get, self.set)
+            self.module.verify_config(self.journal, self.lost, 'after')
+        self.assertEqual(self.module.verify_config(self.journal, self.get, 'after')['after'], sorted(self.requested))
+        self.assertEqual(self.state, self.requested)
+
+    def lost(self):
+        raise OSError('reply lost')
 
     def test_same_attempt_never_recaptures_new_config_as_previous(self):
         record = self.prepare()
-        self.module.apply_config(self.journal, self.get, self.set)
+        self.state = self.requested.copy()
+        self.module.verify_config(self.journal, self.get, 'after')
         again = self.prepare()
         self.assertEqual(again['before'], record['before'])
         with self.assertRaisesRegex(ValueError, 'identity'):
@@ -70,19 +67,31 @@ class EffectsTest(unittest.TestCase):
     def test_config_snapshot_corruption_is_not_authority(self):
         self.prepare()
         record = json.loads(self.journal.read_text())
-        record['before']['allowAgents'] = ['attacker']
+        record['before'] = ['attacker']
         self.journal.write_text(json.dumps(record))
         with self.assertRaisesRegex(ValueError, 'digest'):
-            self.module.restore_config(self.journal, self.get, self.set)
+            self.module.verify_config(self.journal, self.get, 'before')
 
     def test_registry_config_values_must_be_bounded_authored_names(self):
-        self.state['skills'] = 'all'
+        self.state = ['all', 'all']
         with self.assertRaises(ValueError):
             self.prepare()
-        self.state['skills'] = ['workflow-commander']
+        self.state = ['workflow-commander']
         with self.assertRaises(ValueError):
             self.module.prepare_config(self.journal, ['../escape'], self.get)
 
+
+    def test_codex_uses_real_workspace_scope_and_never_overrides_disabled(self):
+        workspace = self.home / '.local/share/zenithjoy/commander'
+        skill = workspace / '.agents/skills/workflow-commander/SKILL.md'
+        skill.parent.mkdir(parents=True)
+        skill.write_text('body')
+        item = dict(scope='repo', name='workflow-commander', path=str(skill), enabled=True)
+        self.assertEqual(self.module.active_skills(self.home, lambda *_: [item]), ['workflow-commander'])
+        for rows in ([dict(item, enabled=False)], [dict(item, path=str(skill.parent / 'other'))],
+                     [item, dict(item, scope='user')], [item, item]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                self.module.active_skills(self.home, lambda *_: rows)
 
 if __name__ == '__main__':
     unittest.main()

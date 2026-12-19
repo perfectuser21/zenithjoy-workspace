@@ -8,8 +8,6 @@ import { acquisitionHistoryAuth } from '../middleware/acquisition-history-auth';
  *
  *   GET  /api/acquisition/config           读配置（无则返默认）
  *   PUT  /api/acquisition/config           upsert（数值范围校验，非法 400）
- *   POST /api/acquisition/dispatch/build   scoreLeads + buildAssignments → {scored, assigned, ...}
- *   POST /api/acquisition/dispatch/run     dispatchDue → {dispatched, ...}
  *   GET  /api/acquisition/dispatch/plan    读 dm_assignments（join leads）倒序 scheduled_for
  *   GET  /api/acquisition/cookie-health    各号 healthy/stale/expired + 需重扫项
  */
@@ -18,16 +16,13 @@ import pool from '../db/connection';
 import { legacyAcquisitionRetired } from './legacy-acquisition-retired';
 import { simpleRateLimit, ipKeyFn } from '../middleware/simple-rate-limit';
 import { tenantContextOptional } from '../middleware/tenant-context';
-import { enqueueWarmupTasks } from '../services/warmup-dispatch';
 import {
   getConfig,
   mergeConfigPatch,
   upsertConfig,
   validateConfigPatch,
-  scoreLeads,
-  buildAssignments,
-  dispatchDue,
   cookieHealth,
+  InvalidAcquisitionConfigError,
 } from '../services/acquisition-dispatch';
 
 export const acquisitionDispatchRouter = Router();
@@ -68,39 +63,23 @@ acquisitionDispatchRouter.put('/config', tenantContextOptional, async (req: Requ
   const tenantId = tenantOf(req, res);
   if (!tenantId) return;
   const patch = (req.body ?? {}) as Record<string, unknown>;
-  const current = await getConfig(pool, tenantId);
-  const err = validateConfigPatch({ ...mergeConfigPatch(current, patch, tenantId) });
-  if (err) return res.status(400).json(ERR('INVALID_CONFIG', err));
-  const cfg = await upsertConfig(pool, tenantId, patch, current);
-  return res.json(OK(cfg));
+  try {
+    const current = await getConfig(pool, tenantId);
+    const err = validateConfigPatch({ ...mergeConfigPatch(current, patch, tenantId) });
+    if (err) return res.status(400).json(ERR('INVALID_CONFIG', err));
+    const cfg = await upsertConfig(pool, tenantId, patch);
+    return res.json(OK(cfg));
+  } catch (error) {
+    if (error instanceof InvalidAcquisitionConfigError) {
+      return res.status(400).json(ERR(error.code, error.message));
+    }
+    return res.status(500).json(ERR('CONFIG_ERROR', '写入获客配置失败'));
+  }
 });
 
-// ── POST /dispatch/build — scoreLeads + buildAssignments ──
-acquisitionDispatchRouter.post('/dispatch/build', retiredDispatchBuildRateLimit, tenantContextOptional, legacyAcquisitionRetired, async (req: Request, res: Response) => {
-  const tenantId = tenantOf(req, res);
-  if (!tenantId) return;
-  const { scored } = await scoreLeads(pool, tenantId);
-  const build = await buildAssignments(pool, tenantId, new Date());
-  return res.json(OK({ scored, ...build }));
-});
-
-// ── POST /dispatch/run — dispatchDue ──
-acquisitionDispatchRouter.post('/dispatch/run', retiredDispatchRunRateLimit, tenantContextOptional, legacyAcquisitionRetired, async (req: Request, res: Response) => {
-  const tenantId = tenantOf(req, res);
-  if (!tenantId) return;
-  const result = await dispatchDue(pool, tenantId, new Date());
-  return res.json(OK(result));
-});
-
-// ── POST /warmup/run — 手动触发 enqueueWarmupTasks（staging 真机 + smoke 用；每日自动走 scheduler cron）──
-acquisitionDispatchRouter.post('/warmup/run', retiredWarmupRateLimit, tenantContextOptional, legacyAcquisitionRetired, async (req: Request, res: Response) => {
-  const tenantId = tenantOf(req, res);
-  if (!tenantId) return;
-  // 手动触发可显式指定收尾要切回的操作号昵称（staging 真机验证切号用）；不传则空串=不切。
-  const operatorNickname = typeof req.body?.operator_nickname === 'string' ? req.body.operator_nickname : '';
-  const result = await enqueueWarmupTasks(tenantId, operatorNickname);
-  return res.json(OK(result));
-});
+acquisitionDispatchRouter.post('/dispatch/build', retiredDispatchBuildRateLimit, tenantContextOptional, legacyAcquisitionRetired);
+acquisitionDispatchRouter.post('/dispatch/run', retiredDispatchRunRateLimit, tenantContextOptional, legacyAcquisitionRetired);
+acquisitionDispatchRouter.post('/warmup/run', retiredWarmupRateLimit, tenantContextOptional, legacyAcquisitionRetired);
 
 // ── GET /dispatch/plan — 读 dm_assignments（join leads）倒序 scheduled_for ──
 acquisitionDispatchRouter.get('/dispatch/plan', tenantContextOptional, async (req: Request, res: Response) => {

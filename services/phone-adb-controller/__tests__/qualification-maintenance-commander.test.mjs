@@ -29,3 +29,8 @@ for(const kind of ['pending','archive_mismatch','archive_changes_during_official
  const get=async(method,params)=>{const r=await f.get(method,params);if(method==='chat.history'&&kind==='active')r.sessionInfo.hasActiveRun=true;if(method==='chat.history'&&kind==='queued')r.pendingInputs={items:[{id:'queued'}],total:1};if(method==='sessions.list'&&kind==='child'){r.sessions=[{key:'child'}];r.count=1;}if(method==='sessions.list'&&kind==='truncated')r.hasMore=true;if(method==='sessions.list'&&kind==='archive_changes_during_official_read'){const name=readdirSync(f.dir).find(n=>n.endsWith('.returned.json'));writeFileSync(join(f.dir,name),'{}');}return r;};
  await assert.rejects(api.readCommanderClosure(f.scope,{home:f.home,get}),/MAINTENANCE_/);
 });
+test('旧会话只有五份 returned 本地原件，缺失终止证明仍冻结',async t=>{
+ const f=fixture(t),before=readdirSync(f.dir).sort();
+ await assert.rejects(api.readCommanderClosure(f.scope,{home:f.home}),/LEGACY_SESSION_FROZEN/);
+ assert.deepEqual(readdirSync(f.dir).sort(),before);
+});
