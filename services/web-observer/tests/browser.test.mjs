@@ -99,6 +99,7 @@ test('CLI owns the profile exclusively, checks each page and never clicks an ad 
   const result=await first
   assert.equal(result.code,0,result.err)
   assert.equal(JSON.parse(result.out).length,101)
+  assert.equal(new Set(JSON.parse(result.out).map(row=>row[1])).size,101)
   assert.deepEqual(await page.evaluate(()=>window.log),['2','1','2','1'])
   const {receipt,png}=evidence().find(x=>x.receipt.ok)
   assert.deepEqual(receipt.pages.map(p=>[p.rows,p.axCells,p.controls['一键修复'],p.review]),[[100,32,0,true],[1,32,0,true]])
