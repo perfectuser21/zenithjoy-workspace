@@ -81,7 +81,8 @@ async function browser(t){
     const dir=join(cwd,'web-evidence',name)
     const receipt=JSON.parse(readFileSync(join(dir,'receipt.json')))
     assert.doesNotMatch(JSON.stringify(receipt),/1000000000000001|一键修复\.mp4/)
-    return {receipt,png:readdirSync(dir).filter(f=>f.endsWith('.png'))}
+    const png=readdirSync(dir).filter(f=>f.endsWith('.png')).map(f=>readFileSync(join(dir,f)))
+    return {receipt,png}
   })
   return {page,run,evidence,requests}
 }
@@ -104,6 +105,10 @@ test('CLI owns the profile exclusively, checks each page and never clicks an ad 
   const {receipt,png}=evidence().find(x=>x.receipt.ok)
   assert.deepEqual(receipt.pages.map(p=>[p.rows,p.axCells,p.controls['一键修复'],p.review]),[[100,32,0,true],[1,32,0,true]])
   assert.equal(png.length,1)
+  const width=png[0].readUInt32BE(16)
+  const height=png[0].readUInt32BE(20)
+  assert.ok(width>0 && width<=480 && height>0 && height<=240)
+  assert.equal(receipt.pages.filter(p=>p.image).length,1)
   assert.deepEqual(requests,[['GET',url]])
 })
 
