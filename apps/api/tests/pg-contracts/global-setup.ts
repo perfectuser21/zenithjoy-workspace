@@ -12,11 +12,14 @@ const migrations = [
   '20260428_104400_create_license_tables.sql',
   '20260428_120500_add_works_owner_id.sql',
   '20260428_132000_unify_tenant_isolation.sql',
+  '20260428_205500_better_auth_schema.sql',
   '20260507_115000_walking_skeleton_1.sql',
   '20260508_014306_publish_tasks_add_type.sql',
   '20260508_170000_tenant_feishu_bindings.sql',
   '20260510_0c10fc_agent_platform_sessions_add_role.sql',
   '20260510_0c10fd_publish_tasks_burner_columns.sql',
+  '20260529_100000_add_os_type_to_agents.sql',
+  '20260529_110000_add_pinned_agent_to_licenses.sql',
   '20260511_102431_publish_tasks_status_enum_full.sql',
   '20260618_190000_acquisition_collect.sql',
   '20260626_150000_agents_add_nickname_machine_role.sql',
@@ -24,6 +27,7 @@ const migrations = [
   '20260706_120000_agent_platform_sessions_add_device_type.sql',
   '20260722_android_signal_reporting.sql',
   '20260728_134234_agent_scan_failures.sql',
+  '20260823_000000_org_context_active_org.sql',
 ];
 
 export default async function setup() {
