@@ -84,7 +84,11 @@ for(const mode of ['capture','complete','missing','missing_copy','wrong_reopen',
         result.stdout = cards.join('\n')+'\nvideo_tab=1\nevidence='+nativeFile('cards.xml')+'\n';
       }
       if (command === 'search-kw-matches') result.stdout = 'kw_matches=1\n';
-      if (command === 'current-video-link') {
+      if (command === 'current-video-link' && evidenceId.endsWith('-reopen-link')) {
+        assert.equal(args[2],context.keyword);
+        const observed=mode==='wrong_reopen'?'7000000000000000000':videoId;
+        result.stdout='content_type=video\nvideo_id='+observed+'\nresolved_url=https://www.douyin.com/video/'+observed+'\nreturn_mode=results\n';
+      } else if (command === 'current-video-link') {
         const stem = evidenceId.slice(runTag.length + 1)+'-t1';
         nativeFile(stem+'-scratch-result.xml');
         const screenshot = mode==='missing_copy'?'':nativeFile(stem+'-link-copied.png');
@@ -93,7 +97,7 @@ for(const mode of ['capture','complete','missing','missing_copy','wrong_reopen',
       }
       if (command === 'open-video') {
         assert.equal(args[1], videoId);
-        result.stdout = `video_opened=1\nvideo_id=${mode==='wrong_reopen'?'7000000000000000000':videoId}\n`;
+        result.stdout = `video_opened=1\nrequested_video_id=${videoId}\nvideo_identity_status=unverified\n`;
       }
     } else if (kind === 'business') {
       const {op,video,include_discovery_protection,video_ids} = JSON.parse(args[0]);
@@ -132,7 +136,8 @@ for(const mode of ['capture','complete','missing','missing_copy','wrong_reopen',
   if (mode === 'multiple_cards') {
     assert.equal(result.counts.cards, 2);
     assert.equal(result.counts.attempted, 1);
-    assert.equal(events.filter(event => event === 'current-video-link').length, 1);
+    assert.deepEqual(events.filter(event => ['current-video-link','open-video'].includes(event)),
+      ['current-video-link','open-video','current-video-link']);
   }
   if(mode==='missing'){
     assert.equal(result.evidence_error,'LIGHT101_EVIDENCE_SCOPE');

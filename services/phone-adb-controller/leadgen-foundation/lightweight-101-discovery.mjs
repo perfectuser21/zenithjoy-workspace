@@ -99,10 +99,14 @@ export async function runLightweightDiscovery101({context,workDir,invoke,hostRoo
         const copyScreen=await fetchNative(copied);
         const pasteXml=await fetchNative(join(context.native_root,linkId+'-scratch-result.xml'));
         const reopened=await useHost('phone',['open-video',video.videoId,linkId+'-reopen']);
-        if(field(reopened.result.stdout,'video_opened')!=='1'||field(reopened.result.stdout,'video_id')!==video.videoId)
+        if(field(reopened.result.stdout,'video_opened')!=='1'||field(reopened.result.stdout,'requested_video_id')!==video.videoId)
+          throw Error('LIGHT101_REOPEN_UNVERIFIED');
+        const observed=await useHost('phone',['current-video-link',linkId+'-reopen-link',keyword]);
+        if(field(observed.result.stdout,'content_type')!=='video'||field(observed.result.stdout,'video_id')!==video.videoId
+          ||field(observed.result.stdout,'resolved_url')!==video.videoUrl||field(observed.result.stdout,'return_mode')!=='results')
           throw Error('LIGHT101_REOPEN_UNVERIFIED');
         nativeEvidence={share_xml:shareXml,copy_screen:copyScreen,paste_xml:pasteXml,
-          link_receipt:receiptPath(linkReceipt.name),reopen_receipt:receiptPath(reopened.name)};
+          link_receipt:receiptPath(linkReceipt.name),reopen_receipt:receiptPath(observed.name)};
       }
       const prior=hostRoot&&await business('inspect_videos',exact);
       const written=await business('discover',{video});

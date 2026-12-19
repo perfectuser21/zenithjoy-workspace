@@ -394,7 +394,20 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  }
  const activeLock=join(userInfo().homedir,'.local/share/zenithjoy/phone-locks',spec.serial+'.lock');
  stage='evidence_root';const evidenceRoot=join(env.WFR_RUN_DIR,'epoch-fence-admission');try{mkdirSync(evidenceRoot,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}const rs=lstatSync(evidenceRoot);need(rs.isDirectory()&&!rs.isSymbolicLink()&&realpathSync(evidenceRoot)===evidenceRoot&&(rs.mode&0o777)===0o700&&rs.uid===process.getuid(),'EPOCH_EVIDENCE_ROOT');const directory=join(evidenceRoot,randomUUID());mkdirSync(directory,{mode:0o700});
- async function inventory(route,label,rawResult=false){const out=join(directory,label);mkdirSync(out,{mode:0o700});const scope={endpoint:route.endpoint,serial:spec.serial};const result=await hostOperation({operation:'inventory',scope,directory:out,readAuthority:async()=>{await readDaemon(route);return {scope,authorized_action:'inventory',lease_until:initial.central.expires_at};}});need(result.wire_complete,'EPOCH_HOST_INVENTORY');return rawResult?result:parseDeviceInventory(result.response);}
+ async function inventory(route,label,{observedDaemon,rawResult=false}={}){
+  const out=join(directory,label);
+  mkdirSync(out,{mode:0o700});
+  const scope={endpoint:route.endpoint,serial:spec.serial};
+  const authority={scope,authorized_action:'inventory',lease_until:initial.central.expires_at};
+  if(observedDaemon!==undefined)need(same(observedDaemon,route),'EPOCH_DAEMON_IDENTITY');
+  const result=await hostOperation({
+   operation:'inventory',scope,directory:out,
+   inventoryConnectAuthority:observedDaemon===undefined?undefined:authority,
+   readAuthority:async()=>{await readDaemon(route);return authority;},
+  });
+  need(result.wire_complete,'EPOCH_HOST_INVENTORY');
+  return rawResult?result:parseDeviceInventory(result.response);
+ }
  let oldInventory,newInventory,readOldInventory,beforeRecovery;
  if(clean){
   stage='route_inventory_pair';
@@ -404,8 +417,8 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
    return [];
   };
   [oldInventory,newInventory]=await readPairedEpochFacts(readOldInventory,async()=>{
-   if(registeredPreflightFd===undefined)return inventory(record.new_route,'new');
-   beforeRecovery=await inventory(record.new_route,'before-recovery',true);
+   if(registeredPreflightFd===undefined)return inventory(record.new_route,'new',{observedDaemon:foundationHost?newDaemon:undefined});
+   beforeRecovery=await inventory(record.new_route,'before-recovery',{rawResult:true});
    return parseDeviceInventory(beforeRecovery.response);
   });
  }else{
