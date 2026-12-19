@@ -6433,6 +6433,15 @@ tests:
     product: 私域运营
     note: "A4④：给 /api/fields 挂鉴权后 dashboard /works/fields 列表/新建/编辑/删除必须照旧可用。PR#1675→#1676 那次往返的唯一防线，dashboard 业务代码零改动。"
 
+  - id: workbench-rename-audit-real-pg
+    path: apps/api/tests/integration/workbench-rename-audit.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 员工知识中枢
+    note: "审计故障时改名整体回滚，恢复后验证原字段配置与审计"
+    execution: ci-l4-integration.yml / api-integration-test / vitest.pg-contracts.config.ts
+
   - id: workbench-service-pairing
     path: apps/api/src/services/workbench.service.test.ts
     type: unit

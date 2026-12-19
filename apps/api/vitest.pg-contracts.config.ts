@@ -10,6 +10,7 @@ export default defineConfig({
       'src/routes/company-profile-scratch.test.ts',
       'tests/integration/p2-sprint-b1-ws3/agent-burner-routes.test.ts',
       'tests/ws1/publish-task-type.test.ts',
+      'tests/integration/workbench-rename-audit.test.ts',
     ],
     globalSetup: 'tests/pg-contracts/global-setup.ts',
     setupFiles: ['tests/pg-contracts/setup-env.ts'],
