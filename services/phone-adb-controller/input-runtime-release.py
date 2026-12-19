@@ -94,19 +94,37 @@ def registry_serials(registry, raw=None):
 
 @contextmanager
 def device_barrier(registry, lock_root, maintenance=None):
+    path = Path(registry)
+    managed = (path.is_absolute() and path.name == 'douyin-phone-profiles.tsv'
+               and path.parent.name == 'openclaw' and path.parent.parent.name == '.config')
+    module = None
+    if maintenance is not None or managed:
+        spec = importlib.util.spec_from_file_location('phone_maintenance', Path(__file__).with_name('deployment-maintenance.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    if module is None:
+        with _device_barrier_guarded(registry, lock_root, maintenance, None, None) as verify:
+            yield verify
+    else:
+        # 台账 guard 必须先于所有设备 guard；verify 复用同一个 FD，不能重入 flock。
+        with module.registry_guard(registry) as registry_token:
+            with _device_barrier_guarded(registry, lock_root, maintenance, module, registry_token) as verify:
+                yield verify
+
+
+@contextmanager
+def _device_barrier_guarded(registry, lock_root, maintenance, module, registry_token):
     # Same serial.guard kernel flock as phone-lock-helper.py; never reap/adopt/release owners.
+    if registry_token is not None:
+        registry_token.check(registry)
     registry_raw = Path(registry).read_bytes()
     serials = registry_serials(registry, registry_raw)
     registry_hash = digest(registry_raw)
     root = Path(lock_root)
     if not root.is_dir():
         raise ValueError("kernel device lock root missing; installation safety is unknown")
-    module = None
     review = None
     if maintenance is not None:
-        spec = importlib.util.spec_from_file_location('phone_maintenance', Path(__file__).with_name('deployment-maintenance.py'))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
         review = module.context(maintenance[0], maintenance[1], registry, lock_root)
         module.read_intent(maintenance[0], maintenance[1], review)
     paths = [root / (serial + '.guard') for serial in serials]
@@ -128,19 +146,24 @@ def device_barrier(registry, lock_root, maintenance=None):
             except BlockingIOError:
                 raise ValueError("kernel device guard is busy; installation refused")
         def verify_free():
+            if registry_token is not None:
+                registry_token.check(registry)
             if digest(Path(registry).read_bytes()) != registry_hash:
                 raise ValueError("device registry changed while acquiring installation barrier")
             # Any owner directory, including malformed/stale/unknown serial, blocks deployment.
             if maintenance is not None:
                 # 同一事务已用原standalone隔离所有设备；不允许任意force/旧owner借道。
                 module.verify(maintenance[0], maintenance[1], registry, lock_root,
-                              guards_held=review['mode'] == 'review-preserve')
+                              guards_held=review['mode'] == 'review-preserve',
+                              registry_guard_token=registry_token)
             elif list(root.glob("*.lock")):
                 raise ValueError("kernel device owner exists; installation refused without reap")
             for fd, path in descriptors:
                 actual, expected = os.fstat(fd), path.lstat()
                 if not stat.S_ISREG(expected.st_mode) or (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino):
                     raise ValueError("device guard identity changed")
+            if registry_token is not None:
+                registry_token.check(registry)
         verify_free()
         yield verify_free
     finally:

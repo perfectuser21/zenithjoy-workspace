@@ -36,6 +36,44 @@ class TransactionTest(unittest.TestCase):
     def prepare(self, entries=None):
         return self.module.prepare(self.home, self.tx, entries or [self.file()], self.identity)
 
+    def test_regular_file_limit_accepts_exact_boundary_and_rejects_excess(self):
+        limit = 32 * 1024 * 1024
+        with self.target.open('wb') as stream:
+            stream.truncate(limit)
+        data, mode = self.module.regular(self.target)
+        self.assertEqual(len(data), limit)
+        self.assertEqual(mode, 0o755)
+        with self.target.open('ab') as stream:
+            stream.write(b'x')
+        with self.assertRaisesRegex(ValueError, 'bounded regular file required'):
+            self.module.regular(self.target)
+
+    def test_growing_file_is_rejected_before_reading_over_limit(self):
+        chunk = b'x' * 65536
+        self.target.write_bytes(chunk)
+        original_read = os.read
+        identity = self.target.stat()
+        writer = os.open(self.target, os.O_WRONLY | os.O_APPEND)
+        self.addCleanup(os.close, writer)
+        read_bytes = 0
+        appends = 0
+
+        def expanding(fd, size):
+            nonlocal read_bytes, appends
+            data = original_read(fd, size)
+            info = os.fstat(fd)
+            if (info.st_dev, info.st_ino) == (identity.st_dev, identity.st_ino) and data:
+                read_bytes += len(data)
+                if appends < 513:
+                    os.write(writer, chunk)
+                    appends += 1
+            return data
+
+        with patch.object(self.module.os, 'read', expanding):
+            with self.assertRaisesRegex(ValueError, 'bounded regular file required'):
+                self.module.regular(self.target)
+        self.assertLessEqual(read_bytes, 32 * 1024 * 1024 + 1)
+
     def test_new_release_cannot_reintroduce_retired_escort(self):
         with self.assertRaisesRegex(ValueError, 'retired escort'):
             self.prepare([self.file('.openclaw/cmdr-escort.txt')])

@@ -32,6 +32,72 @@ def canonical_path(path):
     return path
 
 
+def managed_registry(registry):
+    path = Path(registry)
+    return (path.is_absolute() and path.name == 'douyin-phone-profiles.tsv'
+            and path.parent.name == 'openclaw' and path.parent.parent.name == '.config')
+
+
+class RegistryGuard:
+    """Brain 镜子与部署维护共用的非阻塞 guard；调用方须先于设备 guard 获取。"""
+    def __init__(self, registry, fd, guard, directory):
+        self.registry, self.fd, self.guard, self.directory = Path(registry), fd, guard, directory
+        self.file_id = self._identity(os.fstat(fd))
+        self.dir_id = self._identity(directory.lstat())
+        self.snapshot = None
+
+    @staticmethod
+    def _identity(info):
+        return (info.st_dev, info.st_ino, info.st_uid, info.st_mode, info.st_nlink)
+
+    def check(self, registry):
+        require(Path(registry) == self.registry, 'registry guard scope mismatch')
+        directory = self.directory.lstat()
+        named = self.guard.lstat()
+        opened = os.fstat(self.fd)
+        require(stat.S_ISDIR(directory.st_mode) and directory.st_uid == os.getuid()
+                and not stat.S_IMODE(directory.st_mode) & 0o022
+                and self._identity(directory) == self.dir_id, 'registry guard directory changed')
+        require(stat.S_ISREG(named.st_mode) and named.st_uid == os.getuid()
+                and named.st_nlink == 1 and not stat.S_IMODE(named.st_mode) & 0o022
+                and self._identity(named) == self.file_id and self._identity(opened) == self.file_id,
+                'registry guard changed')
+        if self.snapshot is not None:
+            require(transaction.registry_snapshot(registry) == self.snapshot, 'registry changed while guarded')
+
+
+@contextmanager
+def registry_guard(registry):
+    if not managed_registry(registry):
+        # 其他已有静态文件入口不属于 Brain 镜子互斥合同。
+        yield None
+        return
+    directory = canonical_path(Path(registry).parent)
+    guard = directory / '.phone-registry-agent.guard'
+    try:
+        named = guard.lstat()
+        require(stat.S_ISREG(named.st_mode) and named.st_uid == os.getuid()
+                and named.st_nlink == 1 and not stat.S_IMODE(named.st_mode) & 0o022,
+                'registry guard invalid')
+        fd = os.open(guard, os.O_RDWR | os.O_NOFOLLOW)
+    except (OSError, ValueError) as error:
+        raise ValueError('registry guard unavailable') from error
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('registry guard busy') from None
+        token = RegistryGuard(registry, fd, guard, directory)
+        require((named.st_dev, named.st_ino) == (os.fstat(fd).st_dev, os.fstat(fd).st_ino),
+                'registry guard changed before lock')
+        token.check(registry)
+        token.snapshot = transaction.registry_snapshot(registry)
+        token.check(registry)
+        yield token
+    finally:
+        os.close(fd)
+
+
 
 # One historical macOS alias only. This is not a general symlink exception.
 LEGACY_ALIAS = Path('/private/tmp/openclaw-phone')
@@ -262,35 +328,51 @@ def retired_directories(record):
     return result
 
 
-def clean_retired(record):
+def clean_retired(record, check=lambda: None):
+    check()
     paths = retired_directories(record)
     for path in paths:
         for name in ('acquired_at', 'standalone_review_required', 'owner'):
             file = path / name
             if file.exists():
+                check()
                 file.unlink()
                 transaction.sync_directory(path)
+        check()
         path.rmdir()
         transaction.sync_directory(path.parent)
 
 
 def acquire(home, tx, registry, root):
+    with registry_guard(registry) as token:
+        return _acquire_guarded(home, tx, registry, root, token)
+
+
+def _acquire_guarded(home, tx, registry, root, token):
+    if token is not None:
+        token.check(registry)
     current = context(home, tx, registry, root)
     directory = transaction.transaction_directory(home, tx)
     intent = directory / 'maintenance.json'
-    with guards(current) as check:
+    with guards(current) as check_devices:
+        def check():
+            if token is not None:
+                token.check(registry)
+            check_devices()
+        check()
         if intent.exists():
             read_intent(home, tx, current)
             if current['mode'] == 'review-preserve':
                 verify_review(current, root)
             else:
                 check_owners(current, allow_missing=True)
-                clean_retired(current)
+                clean_retired(current, check)
         else:
             if current['mode'] == 'review-preserve':
                 verify_review(current, root)
             else:
                 require(not list(Path(root).glob('*.lock')), 'device owner exists; deployment cannot reap')
+            check()
             transaction.atomic_bytes(intent, transaction.canonical(current))
         if current['mode'] == 'review-preserve':
             check()
@@ -318,7 +400,18 @@ def acquire(home, tx, registry, root):
     return current
 
 
-def verify(home, tx, registry, root, guards_held=False):
+def verify(home, tx, registry, root, guards_held=False, registry_guard_token=None):
+    if registry_guard_token is not None:
+        require(isinstance(registry_guard_token, RegistryGuard), 'registry guard token invalid')
+        registry_guard_token.check(registry)
+        return _verify_guarded(home, tx, registry, root, guards_held, registry_guard_token)
+    with registry_guard(registry) as token:
+        return _verify_guarded(home, tx, registry, root, guards_held, token)
+
+
+def _verify_guarded(home, tx, registry, root, guards_held, token):
+    if token is not None:
+        token.check(registry)
     current = context(home, tx, registry, root)
     read_intent(home, tx, current)
     if current['mode'] == 'review-preserve':
@@ -330,20 +423,34 @@ def verify(home, tx, registry, root, guards_held=False):
                 check()
     else:
         check_owners(current)
+    if token is not None:
+        token.check(registry)
     return current
 
 
 def release(home, tx, registry, root):
+    with registry_guard(registry) as token:
+        return _release_guarded(home, tx, registry, root, token)
+
+
+def _release_guarded(home, tx, registry, root, token):
+    if token is not None:
+        token.check(registry)
     current = context(home, tx, registry, root)
     read_intent(home, tx, current)
-    with guards(current) as check:
+    with guards(current) as check_devices:
+        def check():
+            if token is not None:
+                token.check(registry)
+            check_devices()
+        check()
         if current['mode'] == 'review-preserve':
             verify_review(current, root)
             check()
             return {'released': False, 'review_preserved': True, 'transaction': tx}
         # Validate all owners first; an unrelated owner never causes partial unlocking.
         check_owners(current, allow_missing=True)
-        clean_retired(current)
+        clean_retired(current, check)
         for serial in current['serials']:
             path = Path(root) / (serial + '.lock')
             if not path.exists():
@@ -355,7 +462,7 @@ def release(home, tx, registry, root):
             require(not retired.exists(), 'previous maintenance release cleanup pending')
             os.rename(path, retired)
             transaction.sync_directory(Path(root))
-            clean_retired(current)
+            clean_retired(current, check)
     return {'released': True, 'transaction': tx}
 
 
