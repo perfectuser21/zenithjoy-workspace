@@ -6,12 +6,14 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {createHandlers,runWorkflow} from '../leadgen-workflow.mjs';
+import {createBoundStandaloneOutreach} from '../standalone-outreach-tools.mjs';
+import {assertStandaloneOutreachRequest} from '../public-domain-pg.mjs';
 import {runProbes} from '../verify-step.mjs';
 
 const {loadChecks}=createRequire(import.meta.url)('../checks/probes-lib.js');
 
 // 全部账号、订单、模板和发送XML为明示fake，测试不访问手机/网络/生产库。
-function fixture(){
+function fixture({beforeTap}={}){
  const dir=mkdtempSync(join(tmpdir(),'fake-outreach-'));
  const registry=join(dir,'accounts.tsv');writeFileSync(registry,'jinoshengyuan-work\tlangzi63485\n');
  const stateDir=join(dir,'bin-harvest/state');mkdirSync(stateDir,{recursive:true});
@@ -40,6 +42,11 @@ function fixture(){
    const input=text=>`<node text="${text}" class="android.widget.EditText" resource-id="com.ss.android.ugc.aweme:id/msg_et"/>`;
    const sent='<hierarchy>'+input('')+'<node text="测试批准正文" class="android.widget.TextView"/></hierarchy>';
    writeFileSync(raw,sent);const typed=join(base,'fake104-a2-dm-1-typed.xml');writeFileSync(typed,'<hierarchy>'+input(order.message)+'</hierarchy>');
+   if(beforeTap!==undefined){
+    const button='<node content-desc="发送" package="com.ss.android.ugc.aweme" clickable="true" enabled="true" bounds="[100,100][120,120]"/>';
+    const original=input(order.message).replace('/>',' focused="true" package="com.ss.android.ugc.aweme"/>');
+    writeFileSync(join(base,'fake104-a2-dm-1-before-tap.xml'),'<hierarchy>'+original+button+(beforeTap==='duplicate'?button:'')+'</hierarchy>');
+   }
    const risk=join(base,'fake104-a2-dm-1-risk.xml');writeFileSync(risk,sent);const fg=join(base,'fake104-a2-dm-1-send-foreground.txt'),rfg=join(base,'fake104-a2-dm-1-risk-foreground.txt');writeFileSync(fg,'mCurrentFocus com.ss.android.ugc.aweme/FakeChatActivity');writeFileSync(rfg,'mCurrentFocus com.ss.android.ugc.aweme/FakeChatActivity');
    stdout='send_status=sent\nmessage_delta_verified=true\nsender_douyin_id=langzi63485\ntarget_douyin_id=1873867835\nmessage_sha256='+createHash('sha256').update(order.message).digest('hex')+'\nsent_ui_evidence='+raw+'\ntyped_ui_evidence='+typed+'\nrisk_ui_evidence='+risk+'\nsend_foreground_evidence='+fg+'\nrisk_foreground_evidence='+rfg+'\n';
   }
@@ -134,5 +141,41 @@ test('冻结rate合同不得绕过手机已有更低live cap，原调参文件�
  const h=createHandlers({root:f.dir,...f});await assert.rejects(h.preflight(),/日发送上限/);
  assert.equal(readFileSync(join(cfgDir,'dm-rate-ramp.json'),'utf8'),raw);
  assert.ok(!f.events.some(e=>e.request?.op==='claim_outreach'||e.args?.includes('private-message-send')));
+ }finally{f.clean();}
+});
+
+for(const beforeTap of [undefined,'valid','duplicate'])test('受管104仅凭点击前归档原件写回 '+beforeTap,async()=>{
+ const f=fixture({beforeTap});
+ try{
+  const {result:company}=await f.rpc({request:{op:'company_config'}});
+  const scope={workflow_key:'douyin_lead_outreach',run_tag:f.env.WFR_TAG,profile:f.env.P,serial:f.env.SERIAL,
+   line:'jinuo',limit:1,company,expected_account:f.order.sender_douyin_id,source_commit:f.sourceCommit,task_id:'test104',
+   outreach_scope:f.outreachScope,outreach_approval:{protocol:'standalone-outreach-approval/v1',task_id:'test104',
+    record_id:f.order.id,sender_douyin_id:f.order.sender_douyin_id,target_douyin_id:f.order.douyin_id,
+    message_sha256:createHash('sha256').update(f.order.message).digest('hex'),expires_at:new Date(Date.now()+30_000).toISOString()}};
+  const binding=createBoundStandaloneOutreach({scope,environment:f.env,assertAuthority:async()=>{},
+   rpc:async body=>({ok:true,...await f.rpc(body)}),
+   phone:async({command,args})=>f.execute('fixture-phone',[command,...args],{})});
+  await binding.call('business',{operation:'preflight'});
+  if(beforeTap!=='valid'){
+   await assert.rejects(binding.call('business',{operation:'send_dm'}),/私信|before-tap/);
+   await assert.rejects(binding.call('business',{operation:'write_back'}),/OUTREACH_STEP_ORDER/);
+   assert.ok(!f.events.some(x=>x.request?.op==='write_outreach'));
+   return;
+  }
+  await binding.call('business',{operation:'send_dm'});
+  await binding.call('business',{operation:'write_back'});
+  const mutation=f.events.find(x=>x.request?.op==='write_outreach').request;
+  const receipt=mutation.receipt;
+  const artifact=receipt.raw_evidence.before_tap;
+  assert.equal(receipt.version,2);
+  assert.equal(artifact.file,'fake104-a2-dm-1-before-tap.xml');
+  assert.equal(artifact.sha256,createHash('sha256').update(readFileSync(join(f.dir,'outreach-evidence',artifact.file))).digest('hex'));
+  const {receiptValid}=createRequire(import.meta.url)('../leadgen-outreach-orders.js');
+  assert.doesNotThrow(()=>receiptValid(mutation,scope.line,scope.source_commit));
+  assert.doesNotThrow(()=>assertStandaloneOutreachRequest(scope,{kind:'outreach',request:mutation}));
+  assert.throws(()=>assertStandaloneOutreachRequest(scope,{kind:'outreach',request:{...mutation,receipt:{...receipt,version:1}}}),/PUBLIC_DOMAIN_PG_SCOPE/);
+  delete receipt.raw_evidence.before_tap;
+  assert.throws(()=>receiptValid(mutation,scope.line,scope.source_commit),/原始证明不完整/);
  }finally{f.clean();}
 });

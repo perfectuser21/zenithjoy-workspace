@@ -291,7 +291,7 @@ app.use('/api/acquisition', acquisitionRouter);
 // Harness Sprint State — Walking Skeleton 本地持久化（Brain DB source of truth）
 // Line 07 — AI 爆款视频翻拍 9节点流水线
 app.use('/api/video-remake', videoRemakeRouter);
-app.use('/api/video-tools', createVideoToolsRouter());
+app.use('/api/video-tools', createVideoToolsRouter({ resultWorkerIntervalMs: process.env.NODE_ENV === 'test' ? undefined : 15000 }));
 app.use('/api/aidge', createAidgeRouter());
 app.use('/api/staff/skill-drafts', skillDraftsRouter);
 // 内部回调端点（子进程完成后通知终态，不挂员工身份头闸，无公网暴露）

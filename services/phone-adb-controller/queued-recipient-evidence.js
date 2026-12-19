@@ -103,6 +103,7 @@ print(json.dumps({'rows':rows,'footer_reached':footer,'strict_layout':strict_lay
  return JSON.parse(r.stdout);
 }
 function validateEvidence(e,scope,{companyBinding,parseNative:parser=parseNative}={}){
+ if(e?.version===2)return require('./visual-recipient-proof.js').validateVisualRecipient(e,scope,companyBinding);
  if(e?.version!==1||e.status!=='verified'||!e.scope||!e.raw||!e.sha256)throw Error('RECIPIENT_EVIDENCE_MISSING');
  for(const key of ['line_key','run','douyin_id','nickname','comment_body_sha256','video_url'])if(e.scope[key]!==scope[key])throw Error('RECIPIENT_SCOPE_INVALID');
  if(!['xml_raw','canonical'].includes(e.scope.comment_encoding))throw Error('RECIPIENT_BODY_ENCODING_MISSING');

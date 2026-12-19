@@ -8,7 +8,7 @@
         "key": "preflight",
         "order": 1,
         "budget": {
-          "max_duration_s": 600,
+          "max_duration_s": 1200,
           "heartbeat_s": 60
         },
         "acceptance": {
@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "4ab50bb428bd42c8488089360fdd1e11f7b81b7181f91af350894c8dbe043244"
+            "contract_digest": "ecb56256a811c6e9a02f6cbe28a0d83608c2291ef9bc379a47c17a4b287ce730"
           },
           "document": {
             "key": "preflight",
@@ -33,7 +33,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.6.3",
+            "version": "2.6.6",
             "required_host_tools": [
               "phone",
               "brain",
@@ -205,7 +205,7 @@
             "inputs": [
               {
                 "type": "Device",
-                "source": "设备台账及原生 ADB 在线核验",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
                 "cardinality": "one",
                 "fields": [
                   "serial",
@@ -285,7 +285,7 @@
               "via": "Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。"
             },
             "budget": {
-              "max_duration_s": 600,
+              "max_duration_s": 1200,
               "heartbeat_s": 60
             },
             "resources": {
@@ -487,7 +487,7 @@
               "phase": "start",
               "requirement": {
                 "type": "Device",
-                "source": "设备台账及原生 ADB 在线核验",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
                 "cardinality": "one",
                 "fields": [
                   "serial",
@@ -2563,8 +2563,8 @@
         "services/phone-adb-controller/leadgen-foundation/worker.mjs"
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
-      "method_revision": "57323d276da24a65303d448c46fab9d3a2029387",
-      "contract_sha256": "4a273f7438274b4638fd7440b284b3bb63048d26851d6ba89e80e1f28765ad5d"
+      "method_revision": "ef3023206de9f3d73236d63ceb4ef6e54875aa09",
+      "contract_sha256": "ac24054beaf92284aed77951e8e8cf103ba9f28e2dcf0378cfdba888b4518828"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -2625,7 +2625,7 @@
                 "command": "@node",
                 "entry": "checker-facts-entry.mjs",
                 "timeout_ms": 120000,
-                "description": "只读取原始事实，不返回业务判定。可在任意读操作的 args.fields 传最多32个点路径字段，例如 rows.video_id、connection.snapshot_at。数组适用同字段列表，按原顺序和原值返回；缺失字段不会填造。选择字段只减少响应，仍按原授权执行。结束验收先读 proposal.evidence 中本次工具真实返回的相对路径，不猜文件名。使用足以证明条款的最小证据；优先读已指明的具体回执，有证据缺口再读取原始来源，同一事实和相同查询不反复读取。只核对本轮实际适用的失败和幂等条件；未触发时可引用本轮账本和原回执说明，禁止为证明机制重放动作或故意制造失败。开工与收尾来源请用read_file读取checker-input/identity.json（本轮冻结的预期配置与绝对截止，不是原生登录结果）。operation=run.identity,args={}读取正式派单已持久化的原Task/Run/发布身份，不返回任务私有正文。operation=host.receipts,args={}列出本轮宿主工具真实回执路径、状态和动作名；用read_file取所需原件。operation=run.progress,args={}读取本轮执行与检查账本的阶段状态，不证明手机或外部动作。operation=pg.rows,args={relation:\"videos\"|\"comments\"|\"outbox\"|\"leads\"|\"policy\"|\"company\"}；brain.get,args={resource:\"task\",task_id?:本次或受信producer任务ID}或{resource:\"device_lock\"}；qualification.origin,args={video_id:已绑定视频ID}返回原judgment run的journal/转写原文（不等于视觉验收）；media.inspect,args={name:本run前缀的native目录媒体basename}返回真实ffprobe元数据（不等于完整覆盖）；native.read,args={}；feishu.get,args={record_id:本次原单或已绑定outbox的真实记录ID}。所有范围由宿主冻结context限制；不得传SQL、URL、命令或执行动作。"
+                "description": "只读取原始事实，不返回业务判定。可在任意读操作的 args.fields 传最多32个点路径字段，例如 rows.video_id、connection.snapshot_at。数组适用同字段列表，按原顺序和原值返回；缺失字段不会填造。选择字段只减少响应，仍按原授权执行。结束验收先读 proposal.evidence 中本次工具真实返回的相对路径，不猜文件名。使用足以证明条款的最小证据；优先读已指明的具体回执，有证据缺口再读取原始来源，同一事实和相同查询不反复读取。只核对本轮实际适用的失败和幂等条件；未触发时可引用本轮账本和原回执说明，禁止为证明机制重放动作或故意制造失败。开工与收尾来源请用read_file读取checker-input/identity.json（本轮冻结的预期配置与绝对截止，不是原生登录结果）。operation=run.identity,args={}读取正式派单已持久化的原Task/Run/发布身份，不返回任务私有正文。operation=host.receipts,args={}列出本轮宿主工具真实回执路径、状态和动作名；用read_file取所需原件。operation=run.progress,args={}读取本轮执行与检查账本的阶段状态，不证明手机或外部动作。operation=pg.rows,args={relation:\"videos\"|\"comments\"|\"outbox\"|\"leads\"|\"policy\"|\"company\"}；brain.get,args={resource:\"task\",task_id?:本次或受信producer任务ID}或{resource:\"device_lock\"}；qualification.origin,args={video_id:已绑定视频ID}返回原judgment run的journal/转写原文（不等于视觉验收）；media.inspect,args={name:本run前缀的native目录媒体basename}返回真实ffprobe元数据（不等于完整覆盖）；native.read,args={}；feishu.get,args={record_id:本次原单或已绑定outbox的真实记录ID}。所有范围由宿主冻结context限制；不得传SQL、URL、命令或执行动作。公司和账号预检先读pg.rows的company，args.fields用rows.company_id、rows.tenant_id、rows.config_status、rows.runtime_config.routing.line_key、rows.runtime_config.platform_accounts.platform、rows.runtime_config.platform_accounts.profile、rows.runtime_config.platform_accounts.device_serial、rows.runtime_config.platform_accounts.douyin_id、rows.runtime_config.platform_accounts.enabled、rows.runtime_config.platform_accounts.verification_status。从同一条账号记录比较冻结的设备、Profile和抖音账号，核对启用和已核验状态。公司登记和手机当下的登录状态分别验收。"
               }
             }
           },
@@ -2693,7 +2693,7 @@
       "services/phone-adb-controller/activity-104-transport.py": "23a2ff6a6267e566be5ab59fbf319669fff7148c4d8f0314eaf745e38b74f109",
       "services/phone-adb-controller/activity-host-104.mjs": "5917bfc640d6a968bc8c24a0e90241c27eda5792913328c5f0fb3f276134f78e",
       "services/phone-adb-controller/activity-host-pg.mjs": "bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79",
-      "services/phone-adb-controller/activity-host-tools.py": "0848f00677e52ea6355de2f808608bec40d8cb25e63b9ed80a88ee34b6daded9",
+      "services/phone-adb-controller/activity-host-tools.py": "03813c472e1cf598143bec4119923791fff2242261078a0eb0f6b2c96b161934",
       "services/phone-adb-controller/activity-native-facts.mjs": "cb7333325d9dc59d7dd540dd2400e8ab255028717e422f13b7de4dfa16c34062",
       "services/phone-adb-controller/activity-native-identity.py": "8e9e40ffd0845d1b0ff0b50f9c8b2798511f1b05e7ff9161cee47fcda71f376b",
       "services/phone-adb-controller/activity-tool-result.py": "4cc6c52836034af0b998142e1f6c435732102f60481c60a15fd747b25e711cc3",
@@ -2702,11 +2702,11 @@
       "services/phone-adb-controller/judge-comment.js": "bb2e0c716756cd3d475320eb5baf2dae731a04ff50d58ee4c1f5c5e6ff97039b",
       "services/phone-adb-controller/leadgen-authorization-intent.mjs": "063fe402c3068fefe6b43297cb24bd51b81769af66f613dc316883b9f901e5fa",
       "services/phone-adb-controller/leadgen-committed-partial.js": "e5b443ecf4b0c0f6ee4cd9580883539f267cf41609016bcba02b26e4ce51230b",
-      "services/phone-adb-controller/leadgen-foundation/adapter.mjs": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d",
-      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f",
+      "services/phone-adb-controller/leadgen-foundation/adapter.mjs": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00",
+      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383",
       "services/phone-adb-controller/leadgen-foundation/business-module-sources.mjs": "ef91ebc273866ffa7ae9f66fa0cafc7ff9b03a7db1163199ddd4a9c8f4eaf42f",
-      "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f",
-      "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c",
+      "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98",
+      "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e",
       "services/phone-adb-controller/leadgen-foundation/checker-file-facts.mjs": "521537fe414e86694775e528cac63e64678c76eaa6b7053fb364a0afdf8851be",
       "services/phone-adb-controller/leadgen-foundation/context.mjs": "4e0eaa3b46827b06d77ad946beccb5a3f5309baeb414c731ed49f52b125ea5b3",
       "services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs": "ecbc609c83240c0ce09a0e427e9ea65e53cd139b7b6c064649898b3c4c62c402",
@@ -2720,15 +2720,14 @@
       "services/phone-adb-controller/leadgen-foundation/sources/102.json": "383ce8239e1468726b3ec5f0631c7263f204da3bc4bb47d92ab4773aab97dea7",
       "services/phone-adb-controller/leadgen-foundation/sources/103.json": "816f61135311f08982d2a54405ed5cca93ad2497c7d7a1f7c75d2f167cb8aef9",
       "services/phone-adb-controller/leadgen-foundation/sources/104.json": "69796de268c8abdda38c3864cda7e7f7c2f2a8b4b31ccb2e32e8883ccc743dcb",
-      "services/phone-adb-controller/leadgen-foundation/sources/asr.json": "a9fe3d6babb09860994c5d0916ab6de5adb01569b9528646b5bc8e841f6c6c98",
       "services/phone-adb-controller/leadgen-foundation/worker.mjs": "105c7b15001ac44e80118c7688bd0e6d56e4faea5148b941988a1d50ceea6989",
-      "services/phone-adb-controller/leadgen-outreach-scope.js": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7",
+      "services/phone-adb-controller/leadgen-outreach-scope.js": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56",
       "services/phone-adb-controller/leadgen-queue.js": "ec35c733151d08c97348406801d07ce6c7c4cd845e89296db16bfd25a2589895",
       "services/phone-adb-controller/leadgen-score-context.js": "f9554c1b39fa3dbfe3e2718b558368fd8e7acd3c82d825556b9972d772328a91",
       "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "668731795369b7e16a04b0d5492665a9e9669addb8619210cfe841f6b6f28627",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "f7a147873900216136fdaa7d5582c56d53ac54bc9c00b06ea08401f3af52443d",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "70aa4944a4ffdc90c650bfc999f18c54ab0fadc598e875508931cd4ce442856f"
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "c3cd3946fd328b20ffc71ced26927e734e829943541a1202bf4ee3e4556dde96"
     }
   }
 }

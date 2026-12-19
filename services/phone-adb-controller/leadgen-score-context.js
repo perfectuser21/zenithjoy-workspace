@@ -13,9 +13,11 @@ async function readScoreTranscript(client,lineKey,row,completedVideos){
 }
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const action=/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/;
-function isAgentScoreIdentity(identity){
- return Boolean(identity&&Object.keys(identity).sort().join(',')==='action_id,activity_key,attempt,run_id,task_id,tool_action'
-   &&uuid.test(identity.task_id)&&uuid.test(identity.run_id)&&identity.activity_key==='scoring'
+function isAgentScoreIdentity(identity,registeredCapability){
+ const registered=registeredCapability==='score_input'||registeredCapability==='score_submit';
+ const keys=registered?'action_id,activity_key,attempt,capability,run_id,task_id,tool_action':'action_id,activity_key,attempt,run_id,task_id,tool_action';
+ return Boolean(identity&&Object.keys(identity).sort().join(',')===keys
+   &&uuid.test(identity.task_id)&&uuid.test(identity.run_id)&&(registered?identity.capability===registeredCapability&&typeof identity.activity_key==='string'&&action.test(identity.activity_key):identity.activity_key==='scoring')
    &&typeof identity.action_id==='string'&&action.test(identity.action_id)
    &&typeof identity.tool_action==='string'&&action.test(identity.tool_action)
    &&Number.isSafeInteger(identity.attempt)&&identity.attempt>=1);

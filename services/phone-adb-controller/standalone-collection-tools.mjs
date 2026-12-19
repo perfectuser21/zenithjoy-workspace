@@ -1,7 +1,11 @@
-import {constants,closeSync,fstatSync,openSync,readFileSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {fetchStandaloneNativeEvidence} from './standalone-native-evidence.mjs';
+import {reviewStandalonePreparedDecision,standaloneQualificationDecisionId} from './standalone-qualification-preparation.mjs';
+import {standaloneCollectionHandoff,readCommittedCollection,createCollectionEvidenceReceipt,createCollectionDeviceReader,collectionHostToolInputs, authorizeAccountNavigation, accountNavigationOutcome} from './standalone-collection-handoff.mjs';
+import {checkSource,observedOrigin} from './standalone-collection-origin.mjs';
+export {readStandaloneCollectionSource} from './standalone-collection-origin.mjs';
 
 const require=createRequire(import.meta.url);
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -12,20 +16,6 @@ const fail = reason => {
   const code='STANDALONE_COLLECTION_'+reason;
   throw Object.assign(Error(code),{code});
 };
-
-function checkSource(request,scope,operation='collect_claim') {
-  if (scope?.workflow_key !== 'douyin_video_processing' || scope.limit !== 1
-    || request.op !== operation || request.source_run !== null || request.limit !== 1
-    || request.line !== scope.line || request.run !== scope.run_tag
-    || ![scope.line,scope.run_tag,scope.source_run].every(value=>typeof value==='string'&&tag.test(value))
-    || scope.source_run === scope.run_tag || request.committed_origin_run !== scope.source_run) fail('ORIGIN');
-}
-
-const observedOrigin = `discovery_metrics->'company_binding'->>'run_id'=$2
-    AND discovery_metrics->'company_binding'->>'company_id'=$3
-    AND discovery_metrics->'company_binding'->>'tenant_id'=$4
-    AND discovery_metrics->'company_binding'->>'version'=$5
-    AND discovery_metrics->'company_binding'->>'line_key'=$1`;
 
 async function currentCollectionConfig(client,{line,run_tag:run,company}){
   const configs=(await client.query(`SELECT company_id,tenant_id,version,run_id,source_run,snapshot
@@ -40,6 +30,14 @@ async function currentCollectionConfig(client,{line,run_tag:run,company}){
 // 仅领取已核原来源的视频。保留此批次在普通采集账上的身份，供 103 按精确来源读取。
 export async function claimStandaloneCollectionVideo(pool,request,scope) {
   checkSource(request,scope);
+  const requestedVideo = request.video_id;
+  if (requestedVideo !== undefined && (typeof requestedVideo !== 'string' || !videoId.test(requestedVideo))) {
+    fail('VIDEO_SCOPE');
+  }
+  const expectedDigest=request.evidence_digest;
+  if(expectedDigest!==undefined&&(requestedVideo===undefined||!/^[a-f0-9]{64}$/.test(expectedDigest)))fail('SOURCE_EVIDENCE');
+  const exactVideo = requestedVideo === undefined ? '' : ' AND video_id=$8';
+  const exactDigest = expectedDigest === undefined ? '' : " AND discovery_metrics->>'digest'=$9";
   const {line,run_tag:run,source_run:origin,company}=scope;
   const client=await pool.connect();
   try {
@@ -48,25 +46,31 @@ export async function claimStandaloneCollectionVideo(pool,request,scope) {
     await currentCollectionConfig(client,scope);
     const claimed='处理中:'+run;
     const parameters=[line,origin,company.company_id,company.tenant_id,String(company.version),run,claimed];
-    let rows=(await client.query(`SELECT video_id,video_url,title,judgment_status,process_status,harvest_batch
+    let rows=(await client.query(`SELECT video_id,video_url,title,judgment_status,process_status,harvest_batch,comment_count,
+      discovery_metrics->>'digest' AS evidence_digest
       FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND ${observedOrigin}
       AND harvest_batch=$6 AND process_status=$7 LIMIT 2 FOR UPDATE`,parameters)).rows;
     if(!rows.length) {
+      if (requestedVideo !== undefined) parameters.push(requestedVideo);
+      if (expectedDigest !== undefined) parameters.push(expectedDigest);
       rows=(await client.query(`WITH pending AS (
         SELECT id FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND harvest_batch=$2 AND ${observedOrigin}
-          AND judgment_status IN ('pending','matched') AND process_status IN ('待判定','待采评论')
+          AND judgment_status IN ('pending','matched') AND process_status IN ('待判定','待采评论')${exactVideo}${exactDigest}
         ORDER BY discovered_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
       UPDATE zenithjoy.leadgen_videos AS video SET process_status=$7,harvest_batch=$6,updated_at=now()
       FROM pending WHERE pending.id=video.id
-      RETURNING video_id,video_url,title,judgment_status,process_status,harvest_batch`,parameters)).rows;
+      RETURNING video_id,video_url,title,judgment_status,process_status,harvest_batch,comment_count,
+        discovery_metrics->>'digest' AS evidence_digest`,parameters)).rows;
     }
     const row=rows[0];
-    if(rows.length>1||row&&(!videoId.test(row.video_id)||row.video_url!=='https://www.douyin.com/video/'+row.video_id
+    if(rows.length>1||row&&(requestedVideo!==undefined&&row.video_id!==requestedVideo||expectedDigest!==undefined&&row.evidence_digest!==expectedDigest||!videoId.test(row.video_id)||row.video_url!=='https://www.douyin.com/video/'+row.video_id
       ||typeof row.title!=='string'||row.harvest_batch!==run||row.process_status!==claimed
-      ||!['pending','matched'].includes(row.judgment_status))) fail('CLAIM_READBACK');
+      ||!['pending','matched'].includes(row.judgment_status)
+      ||row.comment_count!==null&&(!Number.isSafeInteger(row.comment_count)||row.comment_count<0))) fail('CLAIM_READBACK');
     await client.query('COMMIT');
     return {source_run:origin,video:row?{
       video_id:row.video_id,video_url:row.video_url,title:row.title,judgment_status:row.judgment_status,
+      line_key:line,process_status:row.process_status,harvest_batch:row.harvest_batch,comment_count:row.comment_count,
     }:null};
   } catch(error) {
     await client.query('ROLLBACK');
@@ -104,23 +108,35 @@ export async function readStandaloneCollectionPolicy(pool,request,scope){
 
 export async function recordStandaloneCollectionQualification(pool,request,scope){
   checkSource(request,scope,'qualification_submit');
-  const transcript=request.transcript;
+  const authority=scope.qualification_authority;
+  let formal;
+  if(authority){
+    if(!/^[a-zA-Z0-9_-]{1,100}$/.test(request.submission_action_name??'')
+      ||request.submission_action_name===request.proposal?.preparation_action_name)fail('SUBMIT_SCOPE');
+    formal=reviewStandalonePreparedDecision({...authority,videoId:request.video_id,audio:request.audio_path,
+      preparationSha:request.preparation_sha256,proposal:request.proposal});
+    if(standaloneQualificationDecisionId(formal,request.submission_action_name)!==request.decision_sha256)fail('SUBMIT_EVIDENCE');
+  }
+  const {transcript,audio_sha256:audioSha,duration_seconds:duration,policy_sha256:policySha}=formal??request;
   if(typeof transcript!=='string'||!transcript.trim()||Buffer.byteLength(transcript)>256*1024
-    ||!/^[a-f0-9]{64}$/.test(request.audio_sha256??'')||!Number.isFinite(request.duration_seconds)
-    ||request.duration_seconds<1||request.duration_seconds>185)fail('RECORDING_PROOF');
+    ||!/^[a-f0-9]{64}$/.test(audioSha??'')||!Number.isFinite(duration)
+    ||duration<1||duration>185)fail('RECORDING_PROOF');
   const client=await pool.connect();
   try {
     await client.query('BEGIN');
     const {row,policy,snapshot}=await ownedQualification(client,request,scope,{lock:true});
-    if(request.policy_sha256!==sha(policy))fail('QUALIFICATION_POLICY_CHANGED');
-    const vote=reviewStandaloneCollectionQuote(request.proposal,{policy,transcript});
+    if(policySha!==sha(policy))fail('QUALIFICATION_POLICY_CHANGED');
+    const vote=formal??reviewStandaloneCollectionQuote(request.proposal,{policy,transcript});
     const evidence={...require('./judge-video.js').configEvidence(snapshot,scope.run_tag),source_101_run:scope.source_run,
-      actor:'codex',audio_sha256:request.audio_sha256,transcript_sha256:sha(transcript),policy_sha256:request.policy_sha256,
-      duration_seconds:request.duration_seconds,quote:vote.quote,policy_quote:vote.policy_quote,
-      verdict_sha256:sha(JSON.stringify(vote))};
+      actor:'codex',audio_sha256:audioSha,transcript_sha256:sha(transcript),policy_sha256:policySha,
+      duration_seconds:duration,quote:vote.quote,
+      ...(formal?{qualification_agent:{...formal.provenance,submission_action_name:request.submission_action_name,
+        decision_sha256:request.decision_sha256}}:{policy_quote:vote.policy_quote}),
+      verdict_sha256:formal?request.decision_sha256:sha(JSON.stringify(vote))};
     if(row.judgment_config?.run_id===scope.run_tag){
       if(row.judgment_config.verdict_sha256!==evidence.verdict_sha256||row.judgment_config.audio_sha256!==evidence.audio_sha256
-        ||row.judgment_status!==vote.verdict||row.transcript!==transcript)fail('QUALIFICATION_CONFLICT');
+        ||row.judgment_status!==vote.verdict||row.transcript!==transcript
+        ||formal&&row.judgment_config.qualification_agent?.decision_sha256!==request.decision_sha256)fail('QUALIFICATION_CONFLICT');
     }else{
       const saved=await client.query(`UPDATE zenithjoy.leadgen_videos SET judgment_status=$2,judgment_reason=$3,
         transcript=$4,judgment_config=$5::jsonb,updated_at=now()
@@ -129,7 +145,8 @@ export async function recordStandaloneCollectionQualification(pool,request,scope
         [row.id,vote.verdict,vote.reason,transcript,JSON.stringify(evidence),scope.run_tag,'处理中:'+scope.run_tag]);
       const actual=saved.rows[0];
       if(saved.rowCount!==1||actual.video_id!==row.video_id||actual.judgment_status!==vote.verdict
-        ||actual.transcript!==transcript||actual.judgment_config?.audio_sha256!==evidence.audio_sha256)fail('QUALIFICATION_WRITE');
+        ||actual.transcript!==transcript||actual.judgment_config?.audio_sha256!==evidence.audio_sha256
+        ||formal&&actual.judgment_config.qualification_agent?.decision_sha256!==request.decision_sha256)fail('QUALIFICATION_WRITE');
     }
     await client.query('COMMIT');
     return {verified:true,video_id:row.video_id,verdict:vote.verdict,policy_sha256:evidence.policy_sha256};
@@ -157,62 +174,30 @@ export async function readStandaloneCollectionComment(pool,request,scope){
   return {verified:true,comment_id:result.id,video_id:row.video_id};
 }
 
-function nativeFields(output,marker){
-  const lines=String(output).split('\n').filter(line=>line.startsWith(marker+' '));
-  if(lines.length!==1)return {};
-  return Object.fromEntries([...lines[0].matchAll(/(?:^| )([a-z0-9_]+)=([^ ]+)/g)]
-    .map(([,key,value])=>[key,value]));
-}
-function verifiedWav(path){
-  let fd;
-  try {
-    fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-    const stat=fstatSync(fd);
-    if(!stat.isFile()||stat.size<1000||stat.size>16*1024*1024||stat.mode&0o022
-      ||stat.uid!==process.getuid()||realpathSync(path)!==path)fail('AUDIO_FILE');
-    const bytes=readFileSync(fd),after=fstatSync(fd);
-    if(bytes.length!==stat.size||after.mtimeMs!==stat.mtimeMs||after.ctimeMs!==stat.ctimeMs
-      ||bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WAVE')fail('AUDIO_FILE');
-    return createHash('sha256').update(bytes).digest('hex');
-  } catch {
-    fail('AUDIO_FILE');
-  } finally {
-    if(fd!==undefined)closeSync(fd);
-  }
-}
-
-export async function prepareStandaloneCollectionAudio({evidenceRoot,recordingId,stoppedOutput,audioOutput,transcribe}){
-  const stopped=nativeFields(stoppedOutput,'record_stopped');
-  if(!(Number(stopped.audio_streams)>0)||stopped.playback_restored!=='true'||stopped.playback_proof_kind!=='native_audio'
-    ||!Number.isFinite(Number(stopped.mean_volume_db))||Number(stopped.mean_volume_db)<=-80)fail('RECORDING_PROOF');
-  const audio=nativeFields(audioOutput,'audio_extracted'),duration=Number(audio.duration_seconds);
-  if(!tag.test(recordingId??'')||!evidenceRoot||realpathSync(evidenceRoot)!==evidenceRoot
-    ||audio.path!==join(evidenceRoot,recordingId+'.16k.wav')||audio.sample_rate!=='16000'||audio.channels!=='1'
-    ||!Number.isFinite(duration)||duration<1||duration>185)fail('AUDIO_FILE');
-  const hash=verifiedWav(audio.path);
-  if(typeof transcribe!=='function')fail('ASR_UNAVAILABLE');
-  const transcript=await transcribe(audio.path);
-  if(typeof transcript!=='string'||!transcript.trim()||Buffer.byteLength(transcript)>256*1024)fail('ASR_EMPTY');
-  if(verifiedWav(audio.path)!==hash)fail('AUDIO_CHANGED');
-  return {transcript,audio_sha256:hash,duration_seconds:duration};
-}
-
 const accountCommand = 'account-current';
 const links = 'current-video-link';
-const waitForRecord = new Set(['record-status','record-stop','record-extract-audio']);
 const captureCommands = new Set(['ui-evidence','snapshot-evidence']);
-const commandList = ['open-app',accountCommand,'open-video',links,'record-start',...waitForRecord,...captureCommands];
-const operations = ['company_config','collect_claim','qualification_input','qualification_submit','qualification_readback','scan_comments','scroll_comments','prepare_comment','collect_submit'];
+const commandList = ['open-app',accountCommand,'open-video',links,...captureCommands,'account-visual-tap','back-evidence'];
+const operations = ['company_config','collect_claim','qualification_readback','scan_comments','scroll_comments','prepare_comment','collect_submit'];
 const projectFields = stdout => Object.fromEntries(String(stdout).split('\n')
   .filter(line=>line.includes('=')).map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]));
 
-export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority,evidenceRoot,transcribe,commentObserver}) {
+export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority,evidenceRoot,runDirectory,runIdentity,commentObserver,activityPlaybook,readSourceHandoff,readAuthor,readDeviceContext,readCentralLease}) {
   const {line,run_tag:run,source_run:origin,profile,serial,expected_account:account,company}=scope;
   checkSource({op:'collect_claim',line,run,source_run:null,committed_origin_run:origin,limit:1},scope);
-  let verifiedAccount=false, binding=null, owned=null, verifiedVideo=false, recording=null, busy=false, claimInDoubt=false;
-  const evidenceIds=new Set();
-  let asrAttempted=false, submitted=false, qualificationInput, qualified=false;
+  let verifiedAccount=false, binding=null, owned=null, verifiedVideo=false, busy=false, claimInDoubt=false;
+  const evidenceIds=new Set(),returnedEvidenceIds=new Set(),observationFiles=new Set();
+  let linkFollowup=null;
+  let accountNavigation=null, openedApp=false, reviewedVideo=null, openedReviewVideo=null, verifiedReviewVideo=false, authorProof=null, reviewedDigest=null;
+  let deviceReady=!readDeviceContext;
+  let qualified=false;
   const preparedComments=new Map(),committedLookups=new Map(),pendingLookups=new Set();
+  const readDevice=readDeviceContext?createCollectionDeviceReader(readDeviceContext,value=>{deviceReady=value;}):undefined;
+  const handoff=activityPlaybook&&runDirectory&&runIdentity?standaloneCollectionHandoff({runDirectory,runIdentity,scope,
+    readCentralLease,readDevice,
+    prepareComment:commentObserver?index=>performComments('prepare_comment',{index}):undefined,
+    readComments:()=>readOwnedComments(),
+  }):null;
 
   function evidence(id,{existing=false}={}) {
     if(typeof id!=='string'||!tag.test(id)||!id.startsWith(run+'-')||evidenceIds.has(id)!==existing)fail('EVIDENCE_ID');
@@ -248,7 +233,7 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
         return {duplicate:true};
       }
       preparedComments.set(id,comment);
-      return {reference:id};
+      return handoff?createCollectionEvidenceReceipt({runDirectory,runIdentity,videoId:owned.video_id,id,comment,originals:result.originals}):{reference:id};
     }
     const reference=input.reference,comment=preparedComments.get(reference);
     if(!comment||committedLookups.size>=scope.comment_limit)fail('COMMENT_SCOPE');
@@ -277,40 +262,47 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
       return result;
     }
     if(!binding)fail('COMPANY_REQUIRED');
+    if(!deviceReady)fail('DEVICE_CONTEXT');
+    if(operation==='collect_source_read') {
+      if(owned||claimInDoubt)fail('VIDEO_SCOPE');
+      const result=await queue(operation,{committed_origin_run:origin,video_id:proposal?.video_id??null,...(readAuthor?{include_author_scope:true}:{})});
+      if(result.source_run!==origin||result.video&&(!videoId.test(result.video.video_id)
+        ||proposal?.video_id!=null&&result.video.video_id!==proposal.video_id))fail('SOURCE_READBACK');
+      if(reviewedVideo!==result.video?.video_id||reviewedDigest!==result.video?.evidence_digest) {
+        openedReviewVideo=null;
+        verifiedReviewVideo=false;
+        authorProof=null;
+      }
+      reviewedVideo=null;
+      const handoff=result.video&&readSourceHandoff?await readSourceHandoff(result.video):null;
+      reviewedVideo=result.video?.video_id??null;
+      reviewedDigest=result.video?.evidence_digest??null;
+      binding.own_douyin_ids=result.own_douyin_ids;
+      return handoff?{source_run:result.source_run,video:result.video,handoff}:{source_run:result.source_run,video:result.video};
+    }
+    if(operation==='collect_author_read') {
+      if(owned||claimInDoubt||!verifiedReviewVideo||!Array.isArray(binding.own_douyin_ids)
+        ||!binding.own_douyin_ids.includes(account))fail('AUTHOR_UNVERIFIED');
+      const proof=await readAuthor(reviewedVideo);
+      if(proof.video_id!==reviewedVideo||!proof.douyin_id)fail('AUTHOR_UNVERIFIED');
+      authorProof={...proof,own_account:binding.own_douyin_ids.includes(proof.douyin_id)};
+      return structuredClone(authorProof);
+    }
     if(operation==='collect_claim') {
+      const requested=proposal?.video_id;
+      if(activityPlaybook&&(!reviewedVideo||requested!==reviewedVideo))fail('SOURCE_READ_REQUIRED');
       if(owned)return {source_run:origin,video:structuredClone(owned)};
+      if(readAuthor&&(!verifiedReviewVideo||!reviewedDigest||authorProof?.video_id!==requested||authorProof.own_account))
+        fail('AUTHOR_UNVERIFIED');
       claimInDoubt=true;
-      const result=await queue(operation,{committed_origin_run:origin});
+      const result=await queue(operation,{committed_origin_run:origin,...(requested?{video_id:requested}:{}),...(readAuthor?{evidence_digest:reviewedDigest}:{})});
       if(result.source_run!==origin||result.video&&(!videoId.test(result.video.video_id||'')
-        ||result.video.video_url!=='https://www.douyin.com/video/'+result.video.video_id))fail('CLAIM_RECEIPT');
+        ||requested&&result.video.video_id!==requested||result.video.video_url!=='https://www.douyin.com/video/'+result.video.video_id))fail('CLAIM_RECEIPT');
       owned=result.video;claimInDoubt=false;
       return result;
     }
     if(!owned||!verifiedVideo)fail('VIDEO_UNVERIFIED');
     if(['scan_comments','scroll_comments','prepare_comment','collect_submit'].includes(operation))return performComments(operation,proposal);
-    if(operation==='qualification_input'){
-      if(qualificationInput)return structuredClone(qualificationInput);
-      if(!recording?.stopped||!recording.audioOutput)fail('RECORDING_PROOF');
-      if(asrAttempted)fail('ASR_ATTEMPTED');
-      asrAttempted=true;
-      const policy=await queue('qualification_policy',{video_id:owned.video_id,committed_origin_run:origin});
-      if(policy.video_id!==owned.video_id||typeof policy.policy!=='string'||policy.policy_sha256!==sha(policy.policy))fail('QUALIFICATION_POLICY_CHANGED');
-      const prepared=await prepareStandaloneCollectionAudio({evidenceRoot,recordingId:recording.id,
-        stoppedOutput:recording.stoppedOutput,audioOutput:recording.audioOutput,transcribe});
-      qualificationInput={video_id:owned.video_id,video_title:owned.title,source_run:origin,...prepared,policy:policy.policy,policy_sha256:policy.policy_sha256};
-      return structuredClone(qualificationInput);
-    }
-    if(operation==='qualification_submit'){
-      if(!qualificationInput)fail('RECORDING_PROOF');
-      if(submitted)fail('QUALIFICATION_CONFLICT');
-      const vote=reviewStandaloneCollectionQuote(proposal,qualificationInput);
-      const {video_id,transcript,policy_sha256,audio_sha256,duration_seconds}=qualificationInput;
-      submitted=true;
-      const result=await queue('qualification_submit',{video_id,transcript,policy_sha256,audio_sha256,duration_seconds,
-        committed_origin_run:origin,proposal:vote});
-      if(result.verified!==true||result.video_id!==video_id||result.verdict!==vote.verdict)fail('QUALIFICATION_WRITE');
-      return result;
-    }
     const rows=await queue('inspect_videos',{video_ids:[owned.video_id]});
     const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
     if(!row||row.video_id!==owned.video_id||row.harvest_batch!==run||row.process_status!=='处理中:'+run)fail('LEASE_READBACK');
@@ -322,63 +314,135 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
 
   async function performPhone(command,args) {
     if(!Array.isArray(args)||!commandList.includes(command))fail('PHONE_INPUT');
+    let argv=args;
+    const resolveLink=command==='open-video'&&args.length===3&&args[2]==='--resolve-link';
     if(command==='open-app') {
-      if(args.length||owned)fail('PHONE_INPUT');
+      if(args.length||owned||accountNavigation)fail('PHONE_INPUT');
     } else if(command===accountCommand) {
-      if(args.length!==1||owned)fail('PHONE_INPUT');
+      if(args.length!==1||owned||!openedApp||accountNavigation&&accountNavigation.state!=='tapped')fail('PHONE_INPUT');
       evidence(args[0]);verifiedAccount=false;
-    } else {
-      if(!owned)fail('VIDEO_SCOPE');
+    } else if(command==='snapshot-evidence'&&!owned&&accountNavigation?.state==='needs_snapshot'){
+      if(args.length!==1)fail('PHONE_INPUT');
+      evidence(args[0]);
+    } else if(command==='account-visual-tap'||command==='back-evidence'){
+      const action=authorizeAccountNavigation(command,args,accountNavigation);
+      if(!action)fail('PHONE_INPUT');
+      evidence(action.evidenceId);
+      argv=action.argv;
+      accountNavigation.state='navigation_attempted';
+    } else if(!owned) {
+      if(!activityPlaybook||!verifiedAccount||!binding||!reviewedVideo||claimInDoubt)fail('VIDEO_SCOPE');
       if(command==='open-video') {
-        if(args.length!==2||args[0]!==owned.video_id||recording&&!recording.stopped)fail('VIDEO_SCOPE');
+        if((args.length!==2&&!resolveLink)||args[0]!==reviewedVideo)fail('VIDEO_SCOPE');
+        evidence(args[1]);
+        openedReviewVideo=null;
+        verifiedReviewVideo=false;
+        authorProof=null;
+      } else if(command===links||captureCommands.has(command)) {
+        if(args.length!==1||openedReviewVideo!==reviewedVideo||command!==links&&!verifiedReviewVideo)fail('VIDEO_SCOPE');
+        evidence(args[0]);
+        if(command===links){
+          verifiedReviewVideo=false;
+          authorProof=null;
+        }
+      } else fail('VIDEO_SCOPE');
+    } else {
+      if(command==='open-video') {
+        if(args.length!==2||args[0]!==owned.video_id)fail('VIDEO_SCOPE');
         evidence(args[1]);verifiedVideo=false;commentObserver?.reset();
       } else if(command===links||captureCommands.has(command)) {
-        if(args.length!==1||recording&&!recording.stopped&&command===links)fail('PHONE_INPUT');
+        if(args.length!==1)fail('PHONE_INPUT');
         evidence(args[0]);if(command===links)verifiedVideo=false;
-      } else if(command==='record-start') {
-        if(!verifiedVideo)fail('VIDEO_UNVERIFIED');
-        if(args.length!==3||recording||args[2]!==owned.video_id||!Number.isInteger(args[1])||args[1]<10||args[1]>180)fail('RECORDING_SCOPE');
-        evidence(args[0]);recording={id:args[0],stopped:false};
-      } else if(waitForRecord.has(command)) {
-        if(args.length!==1||recording?.id!==args[0]||command==='record-stop'&&recording.stopped
-          ||command==='record-extract-audio'&&(!recording.stopped||recording.audioOutput))fail('RECORDING_SCOPE');
-        evidence(args[0],{existing:true});
       }
     }
+    if(command==='open-video')linkFollowup=null;
+    if(command===links&&linkFollowup){
+      if(linkFollowup==='used')fail('VIDEO_LINK_OBSERVATION_EXHAUSTED');
+      linkFollowup='used';
+    }
     const playback=!qualified&&['open-video',links].includes(command)?'continuous_identity':undefined;
-    const result=await phone({command,args,profile,owner:run,playback});
+    const verifyAccountOnly=command===accountCommand&&accountNavigation?.state==='tapped';
+    const result=await phone({command,args:argv,profile,owner:run,playback,verifyAccountOnly});
+    if(command==='open-video'){
+      const lines=String(result.stdout).split('\n');
+      const status=lines.filter(line=>line.startsWith('video_open_status='));
+      if(status.length>0){
+        const observationFile=args[1]+'-video-observation.png';
+        const evidence=lines.filter(line=>line.startsWith('evidence='));
+        if(status.length!==1||status[0]!=='video_open_status=visual_required'
+          ||evidence.length!==1||evidence[0]!=='evidence='+join(evidenceRoot,observationFile)
+          ||lines.some(line=>/^(video_opened|video_id)=/.test(line)))fail('VIDEO_OBSERVATION');
+        observationFiles.add(observationFile);
+        if(!owned)openedReviewVideo=reviewedVideo;
+        return {...result,video_open_status:'visual_required',observation_file:observationFile,
+          next_action:'用 fetch-native 读取本次截图。看到视频详情时，再用新的证据 ID 调用 current-video-link 核对授权视频身份。画面无法判断时说明具体原因并结束本次尝试。'};
+      }
+      if(resolveLink){
+        const fields=projectFields(result.stdout);
+        if(fields.content_type!=='video'||fields.video_id!==reviewedVideo)fail('VIDEO_IDENTITY');
+        verifiedReviewVideo=true;
+      }
+      if(!owned)openedReviewVideo=reviewedVideo;
+    }
+    for(const arg of args)if(command!=='back-evidence'&&evidenceIds.has(arg))returnedEvidenceIds.add(arg);
+    if(command==='open-app')openedApp=true;
+    if(command==='snapshot-evidence'&&!owned&&accountNavigation?.state==='needs_snapshot'){
+      accountNavigation={...accountNavigation,state:'needs_tap',snapshot:args[0]};
+      return accountNavigationOutcome(command,result,accountNavigation).reply;
+    }
+    if(command==='account-visual-tap'||command==='back-evidence'){
+      const outcome=accountNavigationOutcome(command,result,{...accountNavigation,snapshot:args[1]});
+      accountNavigation=outcome.navigation;
+      if(command==='back-evidence'&&accountNavigation.state==='needs_tap')returnedEvidenceIds.add(args[1]);
+      return outcome.reply;
+    }
     if(command===accountCommand) {
+      if(result.stdout.trim()==='account_status=visual_required'&&!accountNavigation){
+        accountNavigation={state:'needs_snapshot'};
+        return {account_status:'visual_required',reason:'uiautomator_idle_without_xml',
+          next_action:'调用 snapshot-evidence [本轮新证据ID]，再按截图定位抖音底部「我」。'};
+      }
       verifiedAccount=projectFields(result.stdout).douyin_id===account;
       if(!verifiedAccount)fail('ACCOUNT');
     }
     if(command===links) {
+      const lines=result.stdout.trim().split('\n');
+      const statusLines=lines.filter(line=>line.startsWith('video_link_status='));
+      if(statusLines.length>0){
+        const observationFile=args[0]+'-video-observation.png';
+        if(playback!=='continuous_identity'||lines.length!==2||lines[0]!=='video_link_status=visual_required'
+          ||lines[1]!=='evidence='+join(evidenceRoot,observationFile))fail('VIDEO_OBSERVATION');
+        observationFiles.add(observationFile);
+        if(!linkFollowup)linkFollowup='allowed';
+        return {...result,video_link_status:'visual_required',observation_file:observationFile,
+          next_action:linkFollowup==='allowed'
+            ?'用 fetch-native 读取截图。若确认仍在视频详情页，可用新证据 ID 重试取链一次；画面不符时报告具体原因。截图不能证明视频身份。'
+            :'本次打开的取链重试已用尽。用 fetch-native 读取截图并报告具体原因。截图不能证明视频身份。'};
+      }
       const fields=projectFields(result.stdout);
-      verifiedVideo=fields.video_id===owned.video_id&&fields.content_type==='video';
-      if(!verifiedVideo)fail('VIDEO_IDENTITY');
+      const matched=fields.video_id===(owned?.video_id??reviewedVideo)&&fields.content_type==='video';
+      if(owned)verifiedVideo=matched;
+      else verifiedReviewVideo=matched;
+      if(!matched)fail('VIDEO_IDENTITY');
+      linkFollowup=null;
     }
-    if(command==='record-stop'){
-      recording.stopped=true;
-      recording.stoppedOutput=result.stdout;
-    }
-    if(command==='record-extract-audio')recording.audioOutput=result.stdout;
     return result;
   }
 
+  const readOwnedComments=()=>readCommittedCollection({owned,qualified,pendingLookups,committedLookups,readComment,scope});
   return {
     async readEvidence(){
       if(!owned||!qualified||!committedLookups.size||pendingLookups.size
         ||committedLookups.size!==scope.comment_limit)return null;
       await assertAuthority();
-      for(const [id,comment] of committedLookups){
-        const read=await readComment(comment);
-        if(read.verified!==true||read.comment_id!==id)return null;
+      try{
+        const result=await readOwnedComments();
+        await assertAuthority();
+        return result;
+      }catch(error){
+        if(error.code==='STANDALONE_COLLECTION_COMMENT_READBACK')return null;
+        throw error;
       }
-      await assertAuthority();
-      return {source_run:origin,video_id:owned.video_id,video_url:owned.video_url,comment_ids:[...committedLookups.keys()],
-        qualification:'matched',sample_target:scope.comment_limit,coverage:'sampled'};
-    },
-    async stopRecording(){
-      if(recording&&!recording.stopped)await performPhone('record-stop',[recording.id]);
     },
     async releaseOwned() {
       if(claimInDoubt)fail('CLAIM_RECEIPT');
@@ -392,15 +456,31 @@ export function createStandaloneCollectionTools({scope,rpc,phone,assertAuthority
       try {
         await assertAuthority();
         let result;
-        if(kind==='inspect'&&Object.keys(input??{}).length===0) {
-          result={stage:'102',source_run:origin,phone_commands:[...commandList],business_operations:[...operations]};
+        if(kind==='inspect'&&readDeviceContext&&input?.view==='device_context'&&Object.keys(input).length===1) {
+          result=await readDevice({refresh:true});
+        } else if(kind==='inspect'&&Object.keys(input??{}).length===0) {
+          const tools=['fetch-native',...(handoff?.tools??[])];
+          const activityTools={activity_tools:tools,activity_tool_inputs:Object.fromEntries(tools.map(key=>[key,collectionHostToolInputs[key]]))};
+          result={stage:'102',source_run:origin,...(activityPlaybook&&runDirectory?activityTools:{}),...(readDeviceContext?{inspect_views:['device_context']}:{}),phone_commands:[...commandList],business_operations:activityPlaybook?['collect_source_read',...(readAuthor?['collect_author_read']:[]),...operations]:[...operations],
+            account_entry:'先 open-app 再 account-current；仅 visual_required 时按工具返回的 next_action 看截图、点「我」、再核验绑定账号。',
+            ...(activityPlaybook?{activity_playbook:structuredClone(activityPlaybook),
+              capabilities:{open_video_resolve_link:true},
+              dedup_entry:'先读来源。可用 open-video [候选 VID, 证据 ID, --resolve-link] 同次开页和核取链，再核作者，再调用 collect_claim。comment_count 是实采数，和页面总数分开。matched 字段只显示持久历史状态。旧证据不足时按本轮资格 Skill 重新取证。',
+              instructions:'执行本单前，先读取冻结的 Playbook 和方法清单，按清单顺序读取及执行对应的 Activity Skill。'}:{})};
+        } else if(handoff?.tools.includes(kind)) {
+          result=await handoff.call(kind,input);
+        } else if(kind==='fetch-native'&&activityPlaybook&&runDirectory) {
+          result=fetchStandaloneNativeEvidence({input,evidenceRoot,runDirectory,startSeconds:scope.run_start_ts,returnedEvidenceIds,observationFiles});
         } else if(kind==='phone'&&Object.keys(input??{}).sort().join(',')==='args,command'){
           result=await performPhone(input.command,input.args);
-        } else if(kind==='business'&&operations.includes(input?.operation)){
+        } else if(kind==='business'&&(operations.includes(input?.operation)||activityPlaybook&&input?.operation==='collect_source_read'||readAuthor&&input?.operation==='collect_author_read')){
           const keys=Object.keys(input).sort().join(',');
-          const inputFields={prepare_comment:'index',collect_submit:'reference'}[input.operation];
-          const requiresInput=input.operation==='qualification_submit'||inputFields;
-          if(keys!==(requiresInput?'input,operation':'operation')
+          const sourceRead=input.operation==='collect_source_read';
+          const exactClaim=activityPlaybook&&input.operation==='collect_claim';
+          const inputFields=exactClaim?'video_id':{prepare_comment:'index',collect_submit:'reference'}[input.operation];
+          const optionalSourceId=sourceRead&&keys==='input,operation'&&Object.keys(input.input??{}).join(',')==='video_id';
+          const requiresInput=inputFields;
+          if(!optionalSourceId&&keys!==(requiresInput?'input,operation':'operation')
             ||inputFields&&Object.keys(input.input??{}).join(',')!==inputFields)fail('OPERATION');
           result=await performBusiness(input.operation,input.input);
         } else fail('OPERATION');

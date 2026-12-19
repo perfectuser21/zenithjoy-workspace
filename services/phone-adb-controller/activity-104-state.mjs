@@ -132,3 +132,27 @@ export async function recoverDirectSentLead({pool,context:c,scope:s,record,origi
  const fields={status:'已触达',send_status:'已发送',reached_at:new Date(order.timestamp).toISOString(),script_version:'task-authorized',feishu_record_id:s.record_id};
  return persistLeadResult({pool,context:c,scope:s,record,fields,directRecord:record,dryRun});
 }
+
+/** 调用方从 Brain 独立读取父任务和批准决定，从飞书读取终态原单。 */
+export async function recoverParentSentLead({pool,context,scope,record,parent,approval,archive,native,proof,evidencePath,dryRun=false}){
+ const task=scopeOf(context,scope),receipt=parent?.result?.outreach_104_send_now;
+ need(parent?.id===task.task_id&&receipt?.run===task.run_id&&receipt.status==='verified_sent_once'&&receipt.actor==='codex-local-direct-adb'&&
+  receipt.send_count===1&&receipt.original_order_verified===true&&receipt.same_chat_new_bubble_verified_twice===true&&receipt.delivery_verified===false,'PARENT_RECEIPT');
+ need(typeof evidencePath==='string'&&path.isAbsolute(evidencePath)&&receipt.evidence===evidencePath&&path.basename(evidencePath)==='104-write-back.json','PARENT_EVIDENCE');
+ need(approval?.id&&approval.id===receipt.approval_decision_id&&approval.status==='active'&&approval.made_by==='user'&&
+  archive?.decision_id===approval.id&&archive.run===receipt.run&&canonical(archive.scope)===canonical(scope),'PARENT_APPROVAL');
+ need(proof?.run===receipt.run&&proof.decision_id===approval.id&&proof.sent===true&&proof.actual_new_messages===1&&
+  proof.original_order_verified===true&&proof.delivery_verified===false&&proof.record_sha256===hash(scope.record_id),'PARENT_ORDER');
+ need(typeof archive.body==='string'&&archive.body.trim()&&native?.run===receipt.run&&native.content_sha256===hash(archive.body)&&
+  native.exact_new_bubble===true&&native.same_conversation===true&&native.sent_at===receipt.sent_at,'PARENT_NATIVE');
+ const at=Date.parse(receipt.sent_at);
+ need(Number.isSafeInteger(at)&&at>0,'PARENT_TIMESTAMP');
+ const localTime=new Date(at+8*3600*1000).toISOString().slice(0,16).replace('T',' ')+'(UTC+8)';
+ const f=record?.fields;
+ need(record?.record_id===scope.record_id&&f&&[String(at),localTime].includes(text(f['触达时间'])),'PARENT_TIMESTAMP');
+ need(archive.script_id&&archive.script_version&&equal(record,{'状态':'已触达','发送状态':'已发送','抖音号':scope.target_douyin_id,
+  '主页链接':scope.profile_url,'实际分发号':context.profile+'('+context.sender_id+')','话术ID':archive.script_id,'话术版本':archive.script_version,
+  '话术内容':archive.body,'回复结果':'[104 sent:'+receipt.run+':'+context.source_commit+'] '+native.content_sha256+' 送达未证'}),'PARENT_TERMINAL_ORDER');
+ const fields={status:'已触达',send_status:'已发送',reached_at:new Date(at).toISOString(),script_version:archive.script_version,feishu_record_id:scope.record_id};
+ return persistLeadResult({pool,context,scope,record,fields,directRecord:record,dryRun});
+}

@@ -192,8 +192,15 @@ test('旧 score → 新 mark 的唯一订单可由独立 104 run 领单并准备
  const reviewPolicy=(...args)=>require('../leadgen-queue.js').reviewBoundComment(...args,{judgePolicy:policyDeps.judgePolicy});
  const eligible=(route,all,input)=>bridge.eligibleOrders(route,all,input,{pool,freezeCompanyConfig:async()=>policySnapshot,reviewPolicy});
  const sourceCommit='a'.repeat(40),run='contact104',profile='legacy',sender_douyin_id='sender987';
- const claimed=await orders.outreachRequest({op:'claim_outreach',line:'jinuo',run,limit:1,profile,sender_douyin_id,outreach_scope:scopeFor(row)},
-  {sourceCommit,client,lock:async(_line,fn)=>fn(),eligibleOrders:eligible,policy:async()=>({template:{id:'approved',version:'B',message:'你好，请查看资料'}})});
+ const claim={op:'claim_outreach',line:'jinuo',run,limit:1,profile,sender_douyin_id,outreach_scope:scopeFor(row)};
+ const approved='你好，请查看资料';
+ const approvedSha=require('node:crypto').createHash('sha256').update(approved).digest('hex');
+ const dependencies={sourceCommit,client,lock:async(_line,fn)=>fn(),eligibleOrders:eligible,
+  policy:async()=>({template:{id:'approved',version:'B',message:approved}})};
+ const initial=structuredClone(record.fields);
+ await assert.rejects(orders.outreachRequest({...claim,message_sha256:'0'.repeat(64)},dependencies),/OUTREACH_APPROVED_MESSAGE_MISMATCH/);
+ assert.deepEqual(record.fields,initial);
+ const claimed=await orders.outreachRequest({...claim,message_sha256:approvedSha},dependencies);
  assert.equal(claimed.length,1);assert.equal(claimed[0].id,row.feishu_record_id);
  const prepared=await orders.outreachRequest({op:'prepare_outreach',line:'jinuo',run,id:claimed[0].id,profile,sender_douyin_id,outreach_scope:scopeFor(row),
   script_id:claimed[0].script_id,script_version:claimed[0].script_version,message_sha256:require('crypto').createHash('sha256').update(claimed[0].message).digest('hex'),
@@ -460,4 +467,37 @@ test('bridge revalidate keeps attempted, shifted and uncertain original records 
     await assert.rejects(()=>revalidateBridge(f.pool,f.input,f.deps),/BRIDGE_REVALIDATION/);
     assert.equal(f.updates.length,0);
   }
+});
+
+test('104 resolves one committed delivery into exact input without claiming or mutating the order',async()=>{
+ const bridge=require('../leadgen-outreach-bridge.js');
+ const row=pendingBridge();
+ row.state='confirmed';row.feishu_record_id='recABC123456';
+ Object.assign(row.payload.qualification,{...policySnapshot,company_version:policySnapshot.version});
+ row.payload_sha256=bridge.digest(row.payload);
+ const route=require('../line-routes.js').routeOf('jinuo');
+ row.fields=bridge.buildOrderFields(row,route,[{field_name:'采集时间',type:1}]);
+ row.fields_sha256=bridge.digest(row.fields);
+ const pool={query:async(sql,args)=>{
+  assert.match(sql,/^SELECT /);
+  assert.deepEqual(args,['jinuo',row.feishu_record_id]);
+  return {rows:[row]};
+ }};
+ const params={line:'jinuo',order_id:row.feishu_record_id,run:'contact104',profile:'legacy',serial:'PHONE1',company:policySnapshot};
+ const resolved=await bridge.resolveConfirmedOutreachScope(pool,params);
+ assert.deepEqual(resolved,{schema_version:1,record_id:row.feishu_record_id,comment_id:row.comment_id,
+  company_id:policySnapshot.company_id,source_run:row.source_run,mark_run:row.run_tag,
+  target_douyin_id:row.payload.target_douyin_id,line_key:'jinuo',run_tag:'contact104',profile:'legacy',serial:'PHONE1'});
+ await assert.rejects(bridge.resolveConfirmedOutreachScope({query:async()=>({rows:[row,row]})},params),/OUTREACH_ORDER_BINDING/);
+ await assert.rejects(bridge.resolveConfirmedOutreachScope(pool,{...params,company:{...policySnapshot,tenant_id:'another'}}),/OUTREACH_ORDER_BINDING/);
+ const drift={...row,source_run:'other'};
+ await assert.rejects(bridge.resolveConfirmedOutreachScope({query:async()=>({rows:[drift]})},params),/OUTREACH_ORDER_BINDING/);
+ const {prepareStandaloneOutreachSnapshot}=await import('../public-domain-snapshot.mjs');
+ const resources={machine:'mmv',profile:'legacy',serial:'PHONE1',line:'jinuo'};
+ await assert.rejects(prepareStandaloneOutreachSnapshot({
+  profile:{domain_adapter:{config:{workflow_key:'douyin_lead_outreach',primary_host:'codex-exec-v1',resources,company:policySnapshot}}},
+  identity:{machine_id:'mmv',input:{order_id:row.feishu_record_id,run_tag:'contact104',profile:'legacy',serial:'PHONE1',line:'jinuo',
+    outreach_scope:{...resolved,target_douyin_id:'another'}}},
+ },{pool,resolveConfirmedOutreachScope:bridge.resolveConfirmedOutreachScope}),/PUBLIC_DOMAIN_OUTREACH_ORDER/);
+
 });

@@ -165,7 +165,8 @@
       "status": "active",
       "smoke_files": [
         ".github/workflows/scripts/smoke/golden-path-2-smoke.sh",
-        "scripts/smoke/leadgen-split-smoke.sh",
+        "scripts/smoke/leadgen-registered-phone-smoke.sh",
+        "scripts/smoke/leadgen-registered-workflow-smoke.sh",
         ".github/workflows/scripts/smoke/keyword-return-route-smoke.sh",
         ".github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh"
       ],
@@ -481,7 +482,9 @@
         ".github/workflows/scripts/smoke/mashup-slot-assignment-smoke.sh",
         ".github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh",
         ".github/workflows/scripts/smoke/media-contracts-smoke.sh",
-        ".github/workflows/scripts/smoke/mashup-history-smoke.sh"
+        ".github/workflows/scripts/smoke/mashup-history-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-worker-smoke.sh",
+        ".github/workflows/scripts/smoke/product-mix-smoke.sh"
       ]
     },
     {
@@ -529,6 +532,26 @@
       "line_id": "line00",
       "name": "Ability 验收流程",
       "status": "active"
+    },
+    {
+      "id": "ding_workbench",
+      "app_id": "staff_app",
+      "line_id": "line00",
+      "name": "钉钉任务工作台内部试用",
+      "status": "proposed",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "个人创建任务、提交成果并验收"
+        },
+        {
+          "id": "step2",
+          "name": "钉钉工作台免登并同步待办"
+        }
+      ],
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/ding-workbench-smoke.sh"
+      ]
     },
     {
       "id": "f1_dev_loop",
@@ -654,5 +677,5 @@
       ]
     }
   ],
-  "digest": "17d1a312a929e91d32a979eb827be25d0e0d7688bff2f6518f91ae9cb5af19b0"
+  "digest": "baa7f2a7ca950841bee4f6b755ae2b87be77be05de9b2136367fd213c0efe813"
 }

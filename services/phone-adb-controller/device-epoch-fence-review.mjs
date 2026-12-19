@@ -4,7 +4,7 @@ import {join,dirname,resolve,basename} from 'node:path';
 import {userInfo} from 'node:os';
 import {isIPv4} from 'node:net';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {bytes,canonical,digest as sha,writeAll,FENCE_ACTIONS,approvalScopeFor} from './device-epoch-fence-reference.mjs';
+import {bytes,recordBytes,canonical,digest as sha,writeAll,FENCE_ACTIONS,approvalScopeFor} from './device-epoch-fence-reference.mjs';
 export {bytes};
 import {execFileSync} from 'node:child_process';
 import {brainReadFailure,projectEpochDiagnostic} from './epoch-admission-diagnostic.mjs';
@@ -15,14 +15,27 @@ import {readReleaseProof} from './device-epoch-fence-central.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});};
 
-export function readOldDaemon({home=userInfo().homedir,endpoint,policy}){
+export function readOldDaemon({home=userInfo().homedir,endpoint,policy},{
+ run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',env:{PATH:'/usr/bin:/bin:/usr/sbin',LANG:'C',LC_ALL:'C',TZ:'UTC'},timeout:5000,stdio:['ignore','pipe','pipe']}),
+}={}){
  const port=endpoint.match(/^tcp:127\.0\.0\.1:([1-9]\d{0,4})$/)?.[1];need(port,'OLD_DAEMON_ENDPOINT');
- const run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',env:{PATH:'/usr/bin:/bin:/usr/sbin',LANG:'C',LC_ALL:'C',TZ:'UTC'},timeout:5000,stdio:['ignore','pipe','pipe']});
  const raw=run('/usr/sbin/lsof',['-nP','-a','-iTCP:'+port,'-sTCP:LISTEN','-Fpun']),pids=[...raw.matchAll(/^p([1-9]\d*)$/gm)].map(m=>Number(m[1])),uids=[...raw.matchAll(/^u([0-9]+)$/gm)].map(m=>Number(m[1]));need(pids.length===1&&uids.length===1&&uids[0]===process.getuid()&&raw.includes('n127.0.0.1:'+port+'\n'),'OLD_DAEMON_LISTENER');
  const pid=pids[0],start=run('/bin/ps',['-p',String(pid),'-o','lstart=']).trim(),command=run('/bin/ps',['-p',String(pid),'-o','command=']).trim(),images=run('/usr/sbin/lsof',['-a','-p',String(pid),'-d','txt','-Fn']);
- need(start&&/^adb -L tcp:(?:localhost|127\.0\.0\.1):[1-9]\d* fork-server server --reply-fd [0-9]+$/.test(command)&&command.includes(':'+port+' fork-server')&&realpathSync(policy.adb_bin)===policy.adb_realpath&&images.split('\n').includes('n'+policy.adb_realpath),'OLD_DAEMON_IDENTITY');
+ const forkServer=/^adb -L tcp:(?:localhost|127\.0\.0\.1):[1-9]\d* fork-server server --reply-fd [0-9]+$/.test(command)
+  &&command.includes(':'+port+' fork-server');
+ const localUsb=policy.schema_version===1&&policy.host_id==='xian-m4'&&policy.transport==='usb'&&policy.endpoint===endpoint;
+ const foregroundServer=localUsb&&[policy.adb_bin,policy.adb_realpath].some(binary=>command===binary+' -L tcp:'+port+' server nodaemon');
+ need(start&&(forkServer||foregroundServer)&&realpathSync(policy.adb_bin)===policy.adb_realpath
+  &&images.split('\n').includes('n'+policy.adb_realpath),'OLD_DAEMON_IDENTITY');
  const executableSha=sha(bytes(policy.adb_realpath));need(executableSha===policy.adb_sha256,'OLD_DAEMON_BINARY');
- return {pid,uid:uids[0],start_identity:start,command,endpoint,executable:policy.adb_realpath,executable_sha256:executableSha,policy_path:join(home,'.config/zenithjoy/adb-service.json'),policy_sha256:sha(bytes(join(home,'.config/zenithjoy/adb-service.json')))};
+ const policyPath=join(home,'.config/zenithjoy/adb-service.json'),installed=bytes(policyPath);
+ if(localUsb){
+  const actual=JSON.parse(installed);
+  for(const field of ['schema_version','host_id','transport','endpoint','adb_bin','forbidden_ports'])
+   need(canonical(actual[field])===canonical(policy[field]),'OLD_DAEMON_POLICY');
+ }
+ return {pid,uid:uids[0],start_identity:start,command,endpoint,executable:policy.adb_realpath,
+  executable_sha256:executableSha,policy_path:policyPath,policy_sha256:sha(installed)};
 }
 export function validateReviewFacts(f,releaseReceipt){
  const {maintenance:m,original:o,state:s,central:c,execution:e,quarantine:q,local:l,config:cfg}=f,p=m?.payload,id=s?.identity;
@@ -37,11 +50,20 @@ export function validateReviewFacts(f,releaseReceipt){
  const endpoint=cfg.env.ADB_SERVER_SOCKET,match=endpoint?.match(/^tcp:127\.0\.0\.1:([1-9]\d{0,4})$/);need(match&&Number(match[1])<=65535&&cfg.env.DOUYIN_ADB_PORT===match[1]&&match[1]==='5041','ORIGINAL_ROUTE');
  return {protocol:'device-epoch-fence-review/v1',scope:{maintenance_task_id:m.id,claim:{claimed_by:m.claimed_by,claimed_at:m.claimed_at},original_task_id:o.id,original_run_id:id.run_id,profile_sha256:id.profile_sha256,serial:p.serial,endpoint},central_readback:c,original_execution_stopped:false,remote_quiescence:'unknown',resource_authority:'not_attested'};
 }
-export async function readBrain(path,{deadlineMs,maxAttempts=1}={}){
+export function registeredEpochBrainReader(file,home=userInfo().homedir){
+ need(typeof file==='string'&&resolve(file)===file&&dirname(file)===join(home,'.credentials')&&lstatSync(file).size<=16384,'EPOCH_REGISTERED_CREDENTIAL');
+ const matches=[...recordBytes(file).toString('utf8').matchAll(/^(?:BRAIN_INTERNAL_TOKEN|CECELIA_INTERNAL_TOKEN)=([^\r\n]*)\r?$/gm)];
+ const tokens=new Set(matches.map(row=>row[1].replace(/^(['"])(.*)\1$/,'$2')));
+ const [token]=tokens;
+ need(tokens.size===1&&token&&!/[\s\x00]/.test(token),'EPOCH_REGISTERED_CREDENTIAL');
+ return (path,budget)=>readBrain(path,budget,token);
+}
+
+export async function readBrain(path,{deadlineMs,maxAttempts=1}={},token=process.env.BRAIN_INTERNAL_TOKEN){
  const cloudAdmission=/^\/api\/brain\/cloud-101-admission\/[a-f0-9-]{36}\?[a-zA-Z0-9_.%=&+:-]{1,768}$/.test(path);
  need(cloudAdmission||/^\/api\/brain\/(?:(?:tasks|pending-actions)\/[a-f0-9-]{36}|runs\/[a-f0-9-]{36}\/(?:definition|reconciliation)|releases\/[a-f0-9-]{36}(?:\/gate|\/observations\/[a-f0-9-]{36})?|device-locks)$/.test(path),'BRAIN_READ_PATH');
  need([1,2].includes(maxAttempts)&&(deadlineMs===undefined?maxAttempts===1:Number.isSafeInteger(deadlineMs)&&deadlineMs>Date.now()),'BRAIN_READ_BUDGET');
- const token=process.env.BRAIN_INTERNAL_TOKEN;need(typeof token==='string'&&token&&!/[\r\n]/.test(token),'EXPLICIT_CREDENTIAL_REQUIRED');
+ need(typeof token==='string'&&token&&!/[\r\n]/.test(token),'EXPLICIT_CREDENTIAL_REQUIRED');
  const endpoint=cloudAdmission?'cloud_101_admission':path.endsWith('/device-locks')?'device_locks':path.includes('/tasks/')?'task':path.includes('/pending-actions/')?'pending_action':path.endsWith('/definition')?'definition':path.includes('/releases/')?'release':'reconciliation';
  const url='http://127.0.0.1:5221'+path,headers={'X-Internal-Token':token};
  for(let attempt=0;attempt<maxAttempts;attempt++){
@@ -70,7 +92,7 @@ export function reviewSource({runtimeRoot=here,repositoryRoot=resolve(here,'../.
  if(present){manifest=JSON.parse(bytes(manifestPath));need(manifest.source_repo==='perfectuser21/zenithjoy-workspace'&&/^[a-f0-9]{40}$/.test(manifest.source_commit||'')&&manifest.target==='mmv'&&Array.isArray(manifest.files),'REVIEW_DEPLOYMENT_SOURCE');commit=manifest.source_commit;}
  else{git=(...args)=>execFileSync('git',['-C',repositoryRoot,...args],{encoding:'utf8',timeout:10000,stdio:['ignore','pipe','pipe']});commit=git('rev-parse','HEAD').trim();}
  const files={},queue=['device-epoch-fence-review.mjs'];
- if(includeCloudIssuer)queue.push('device-epoch-fence-cloud-execution.mjs');
+ if(includeCloudIssuer)queue.push('device-epoch-fence-cloud-execution.mjs','public-code-preflight.mjs');
  while(queue.length){const n=queue.shift();if(Object.hasOwn(files,'services/phone-adb-controller/'+n))continue;need(!n.startsWith('../')&&queue.length<512,'REVIEW_IMPORT_SCOPE');const path='services/phone-adb-controller/'+n,b=bytes(join(runtimeRoot,n));
   if(manifest){
    // A candidate may also archive this repository path under a frozen revision.

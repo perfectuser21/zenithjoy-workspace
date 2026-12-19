@@ -153,9 +153,10 @@ jobs:
 
       # Canonical media contracts require real ffmpeg frame extraction/rendering.
       # Install the native tools/fonts explicitly; missing capabilities must fail.
+      # Cold Ubuntu runners can finish the signed downloads near the five-minute mark.
       - name: Install ffmpeg and capability protocol regression dependencies
-        timeout-minutes: 6
-        run: timeout 300s bash .github/workflows/scripts/prepare-smoke-os-packages.sh
+        timeout-minutes: 8
+        run: timeout 420s bash .github/workflows/scripts/prepare-smoke-os-packages.sh
 
       - name: Create zenithjoy schema + pgcrypto
         run: |

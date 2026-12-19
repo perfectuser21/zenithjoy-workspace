@@ -257,9 +257,9 @@ test("wf-launch：codex_agent 合同缺 --run-id/--task-id 退 2；带了就本�
   assert.match(dry.stdout, /DRY_RUN host=mmv profile=codex_agent/);
 });
 
-test("wf-launch：获客 wf-run 形态接受 Brain 派发单带的 --run-id/--task-id（不再退 2）", () => {
+test("wf-launch：非退役 wf-run 形态接受 Brain 派发单带的 --run-id/--task-id（不再退 2）", () => {
   const { env } = setup();
-  const r = spawnSync("bash", [LAUNCH, "keyword_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "biz", "--run-id", RUN, "--task-id", TASK, "--dry-run"], { encoding: "utf8", env });
+  const r = spawnSync("bash", [LAUNCH, "fixture_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "biz", "--run-id", RUN, "--task-id", TASK, "--dry-run"], { encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /DRY_RUN host=xian-m4/);
 });

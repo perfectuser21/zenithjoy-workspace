@@ -178,14 +178,12 @@ def emit_pre_dispatch_rejection(error, *, action, binding, started_at, persist):
 
 def admit_tool_request(c, activity, kind, args):
     """Only syntax/scope checks: no files, credentials, resource calls or dispatch."""
-    known = {'phone', 'business', 'brain', 'proof', 'fetch-native', 'metrics', 'qualify',
+    known = {'phone', 'business', 'brain', 'proof', 'fetch-native', 'metrics',
              'native-readback', 'collection-readback', 'collection-evidence',
              'outreach', 'outreach-phone', 'outreach-proof'}
     def reject(code):
         error = scope_rejection(code)
-        if code == 'QUALIFICATION_RECOVERY_READ_ONLY':
-            error.details['tool_hint'] = 'qualify是转写/模型执行，不是只读验收命令；恢复资格仅用proof发布冻结qualification_evidence，随后交提案，由宿主checker验收并传动态qualification_receipt。'
-        elif code == 'TOOL_KIND':
+        if code == 'TOOL_KIND':
             error.details['allowed_kinds'] = sorted(known)
         raise error
     if kind not in known:
@@ -228,11 +226,6 @@ def admit_tool_request(c, activity, kind, args):
         if set(value) != {expected}:
             reject('PROOF_FIELDS')
         prepared['proof'] = value
-    elif kind == 'qualify':
-        if c.get('recovery', {}).get('mode') == 'qualification-readonly-v1':
-            reject('QUALIFICATION_RECOVERY_READ_ONLY')
-        if activity != 'qualification' or len(args) != 2 or args[0] not in c['verification'].get('102', {}).get('video_ids', []):
-            reject('QUALIFICATION_SCOPE')
     elif kind == 'metrics':
         if activity != 'collect_videos' or len(args) != 1:
             reject('METRICS_ACTIVITY_SCOPE')

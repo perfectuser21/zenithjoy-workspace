@@ -8,7 +8,7 @@
         "key": "preflight",
         "order": 1,
         "budget": {
-          "max_duration_s": 600,
+          "max_duration_s": 1200,
           "heartbeat_s": 60
         },
         "acceptance": {
@@ -16,7 +16,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.preflight",
-            "contract_digest": "4ab50bb428bd42c8488089360fdd1e11f7b81b7181f91af350894c8dbe043244"
+            "contract_digest": "ecb56256a811c6e9a02f6cbe28a0d83608c2291ef9bc379a47c17a4b287ce730"
           },
           "document": {
             "key": "preflight",
@@ -33,7 +33,7 @@
               "current_skill_verified": false
             },
             "order": 1,
-            "version": "2.6.3",
+            "version": "2.6.6",
             "required_host_tools": [
               "phone",
               "brain",
@@ -205,7 +205,7 @@
             "inputs": [
               {
                 "type": "Device",
-                "source": "设备台账及原生 ADB 在线核验",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
                 "cardinality": "one",
                 "fields": [
                   "serial",
@@ -285,7 +285,7 @@
               "via": "Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md 执行；底座worker仅协议bootstrap，验收由独立通用Checker依据同一冻结Contract取证。"
             },
             "budget": {
-              "max_duration_s": 600,
+              "max_duration_s": 1200,
               "heartbeat_s": 60
             },
             "resources": {
@@ -487,7 +487,7 @@
               "phase": "start",
               "requirement": {
                 "type": "Device",
-                "source": "设备台账及原生 ADB 在线核验",
+                "source": "本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。",
                 "cardinality": "one",
                 "fields": [
                   "serial",
@@ -1297,7 +1297,7 @@
             "repo": "perfectuser21/zenithjoy-workspace",
             "path": "product-map/contracts/douyin_video_processing.yaml",
             "activity_ref": "douyin_video_processing.qualification",
-            "contract_digest": "10c3309ab8e8e8ec99153fbfefea702c32ac5fcddf8afb22a1d829818f27b3a5"
+            "contract_digest": "d51ced0d6a9d8ff6f38d4c136c5e489e4bb6c8639324104a13fee50fdfcbb3c3"
           },
           "document": {
             "key": "qualification",
@@ -1317,10 +1317,7 @@
             "required_host_tools": [
               "phone",
               "business",
-              "fetch-native",
-              "proof",
-              "qualify-prepare",
-              "qualify-submit"
+              "fetch-native"
             ],
             "delivery": {
               "schema": {
@@ -1719,7 +1716,7 @@
               },
               {
                 "probe": "qual_reason_present",
-                "asserts": "新判断绑定本次原生VID、实际授权捕获路径、真实内容覆盖、有效音频、ASR响应、公司政策与唯一主判原件；不以期望VID回显、墙钟时长或标题代替实际证据。缓存绑定同公司和租户的原judgment run及原媒体/ASR/政策证据，并有本轮原生VID身份；未核实不得复用，保持原判断run且不重复评分。新判断以同一资格 Activity Agent 的原准备和提交为唯一主判原件。核对宿主记录的 task/run/action/attempt、原冻结政策、原转写逐字引文、原画面帧标签、dossier 摘要、准备和提交摘要与持久结论、理由、转写均同源。使用实际提交回执和独立 PG 读回；历史缓存仍按原方法对应的真实 Judge 或 Agent 原件验收。Checker 在验收观察里依据实际画面、真实转写和本轮政策说明证据如何支持结论。读取 pg.rows relation=policy 时，args.fields 仅用 rows.company_id、rows.tenant_id、rows.version、rows.run_id、rows.snapshot.policy_id、rows.snapshot.runtime_config.video_judgment；已取字段在本次验收复用。批量读取限额时单独读取所需小回执；用 media.inspect 核媒体和 sha256，不把大型媒体、逐字时间轴或完整策略快照塞进批量响应。核对每条引用标签的可见文字；字幕遮挡时仅确认的内容可采信，并按交付中的同轮精确帧和 PTS 核对。证据不足或与结论明显冲突报未决，不补写来源理由，不重新调用主判。 首先用 read_file 读 receipts/coverage-five-frames.jpg（工具返回图像）和 receipts/coverage-five-frames.json。观察并在证据中写出 A 的播放器显示，循环时 B 和 E 的可见画面文字是否相同，C 和 D 的画面如何不同；结合 JSON 每个原帧 PTS 验证 A 归零、B 开头、C 中间、D 末尾、E 同一视频回到开头之间是连续完整周期；未循环时检查 E 的真实播放完成证据。由 media.inspect（只传 JSON recording.name 给 args.name）核原录像 sha256 和音视频流，图像回执 sha256 核 JSON sheet_sha256。核本轮授权捕获路径须读 receipts/qual-record-start.json、receipts/qual-record-stop.json 和 receipts/qual-extract-audio.json 的原始回执。从录制启动回执 stdout 取 capture_runtime_evidence_file 的 basename 和 sha256，读 native/加该 basename 的原运行 JSON 并核对 SHA。结合 capture_audio_sdk、原生录制客户端/服务端、UID及媒体引用，核本轮实际授权捕获路径；原生VID、主判、ASR继续沿当轮原件核对。缓存专属历史读取仅用于缓存。以证据本身作判，不能只用片长、预测值或匹配判定替代完整周期。 唯一 proof 在本轮唯一 qualify 调用前成功终态提交；比对两者时间及本轮原件绑定，模型响应和落库读回从各自真实操作取得，不要求这些后生成的回执提前出现在 proof。 proof 中 qualification_evidence.visual_observations 的 1～3 个 label/text 必须能逐项指回五帧 JSON 中同标号、实际 PTS 和同摘要原帧，回看每项文字或事实描述是否真实；再核唯一主判 journal 的 scope.visual_evidence_sha256 与 visual_evidence.sha256 及其原件引用一致，原始转写列仍为ASR原文字段。主判输入同时使用这个画面证据和原转写，背景歌词或标题不能代表实际画面内容。文件名从本轮已提交的 proof 操作回执取真实路径。调用 host.receipts 定位本轮 qualification 的 kind=proof 成功回执，用 read_file 读取该回执，从 binding.args 中的 qualification_evidence.video_identity、record_start、record_stop、capture_runtime、sdk、audio_start、audio_end、coverage_json、coverage_image、recording、audio 逐项获取原件。另从同一 host.receipts 列表定位本 VID 资格准备和提交的正式原回执，按 activity=qualification、kind=qualify-prepare 或 qualify-submit、operation=当前VID、state=terminal、exit_code=0 筛选，读取返回的真实 path。提交必须引用经宿主绑定的准备回执及实际提交和同一执行轮次。历史 Judge 证据只适用于有原始记录的缓存。ASR 原响应先用 qualification.origin，args 为 video_id=当前VID、document=asr-response.json，fields 取 origin.run_id、origin.video_id、document.sha256、document.data.http_status、document.data.provider_received、document.data.body.output.text。核实响应状态、转写与原件摘要，复用此结果，成功时不用整份含逐字时间轴的响应。核每个原件 Task/run、真实成功状态和摘要；若引用是本 run 根下的绝对路径，向 read_file 传本运行证据根下的相对路径。用 media.inspect 只传 recording/audio 的文件名，通过本轮原件核音视频时长与轨数；用五帧图和 JSON 的实际 PTS 对照合同其余要求。 幂等证据与本条复用。以 brain.get resource=task 的 result.foundation_runner.run.input.business.scope.video_ids、本轮成功主判 journal 及 host.receipts 中本轮同 VID 的操作数量核对。只有真实重复输入出现时核对跳过；单个唯一键从当前执行记录确认只有一次 ASR 和一次主判，无须实际制造重复输入。 如果合成图可读性不足，按刚读过的五帧 JSON 中 panels[].frame 的相对路径，用 read_file 查看所需原始单帧。优先核 A 的播放器时钟和 B/E 的相同内容；只在图像实际可读后判断视觉覆盖，仍用对应原帧 PTS 核对。"
+                "asserts": "新判断绑定本次原生VID、实际授权捕获路径、真实内容覆盖、有效音频、ASR响应、公司政策与唯一主判原件；不以期望VID回显、墙钟时长或标题代替实际证据。缓存绑定同公司和租户的原judgment run及原媒体/ASR/政策证据，并有本轮原生VID身份；未核实不得复用，保持原判断run且不重复评分。新判断以同一资格 Activity Agent 的原准备和提交为唯一主判原件。核对宿主记录的 task/run/action/attempt、原冻结政策、原转写逐字引文、原画面帧标签、dossier 摘要、准备和提交摘要与持久结论、理由、转写均同源。使用实际提交回执和独立 PG 读回；历史缓存仍按原方法对应的真实 Judge 或 Agent 原件验收。Checker 在验收观察里依据实际画面、真实转写和本轮政策说明证据如何支持结论。读取 pg.rows relation=policy 时，args.fields 仅用 rows.company_id、rows.tenant_id、rows.version、rows.run_id、rows.snapshot.policy_id、rows.snapshot.runtime_config.video_judgment；已取字段在本次验收复用。批量读取限额时单独读取所需小回执；用 media.inspect 核媒体和 sha256，不把大型媒体、逐字时间轴或完整策略快照塞进批量响应。核对每条引用标签的可见文字；字幕遮挡时仅确认的内容可采信，并按交付中的同轮精确帧和 PTS 核对。证据不足或与结论明显冲突报未决，不补写来源理由，不重新调用主判。 首先用 read_file 读 receipts/coverage-five-frames.jpg（工具返回图像）和 receipts/coverage-five-frames.json。观察并在证据中写出 A 的播放器显示，循环时 B 和 E 的可见画面文字是否相同，C 和 D 的画面如何不同；结合 JSON 每个原帧 PTS 验证 A 归零、B 开头、C 中间、D 末尾、E 同一视频回到开头之间是连续完整周期；未循环时检查 E 的真实播放完成证据。由 media.inspect（只传 JSON recording.name 给 args.name）核原录像 sha256 和音视频流，图像回执 sha256 核 JSON sheet_sha256。核本轮授权捕获路径须读 receipts/qual-record-start.json、receipts/qual-record-stop.json 和 receipts/qual-extract-audio.json 的原始回执。从录制启动回执 stdout 取 capture_runtime_evidence_file 的 basename 和 sha256，读 native/加该 basename 的原运行 JSON 并核对 SHA。结合 capture_audio_sdk、原生录制客户端/服务端、UID及媒体引用，核本轮实际授权捕获路径；原生VID、主判、ASR继续沿当轮原件核对。缓存专属历史读取仅用于缓存。以证据本身作判，不能只用片长、预测值或匹配判定替代完整周期。 按资格 Skill 提交的本轮原件核对 VID、任务、执行轮次、时间和摘要。画面观察逐项指向实际帧、PTS 和画面文字。主判须同时依据画面和原转写，不能仅据歌词或标题判断。历史 Judge 证据只适用于有原始记录的缓存。ASR 原响应先用 qualification.origin，args 为 video_id=当前VID、document=asr-response.json，fields 取 origin.run_id、origin.video_id、document.sha256、document.data.http_status、document.data.provider_received、document.data.body.output.text。核实响应状态、转写与原件摘要，复用此结果，成功时不用整份含逐字时间轴的响应。核每个原件 Task/run、真实成功状态和摘要；若引用是本 run 根下的绝对路径，向 read_file 传本运行证据根下的相对路径。用 media.inspect 只传 recording/audio 的文件名，通过本轮原件核音视频时长与轨数；用五帧图和 JSON 的实际 PTS 对照合同其余要求。 幂等证据与本条复用。以 brain.get resource=task 的 result.foundation_runner.run.input.business.scope.video_ids、本轮成功主判 journal 及 host.receipts 中本轮同 VID 的操作数量核对。只有真实重复输入出现时核对跳过；单个唯一键从当前执行记录确认只有一次 ASR 和一次主判，无须实际制造重复输入。 如果合成图可读性不足，按刚读过的五帧 JSON 中 panels[].frame 的相对路径，用 read_file 查看所需原始单帧。优先核 A 的播放器时钟和 B/E 的相同内容；只在图像实际可读后判断视觉覆盖，仍用对应原帧 PTS 核对。"
               }
             ],
             "execution": {
@@ -1804,7 +1801,7 @@
                 "check": "当前原生VID等于认领VID且确为视频，零评论按真实评论页结果处理。",
                 "implementation": {
                   "status": "implemented",
-                  "ref": "queued-video-lib.sh qv_verify_video：原始控制器输出与期望/实际ID写入独立工件，失败覆盖旧成功"
+                  "ref": "由资格 Activity Skill 按本轮真实材料执行便宜闸，按合同核对原始证据。"
                 },
                 "uses_llm": false,
                 "dod": {
@@ -1827,7 +1824,7 @@
                 "check": "本次实际媒体音量与音轨状态可读回，未知或静音如实记录，不能伪装有效音频。",
                 "implementation": {
                   "status": "implemented",
-                  "ref": "process-queued-video.sh + queued-video-lib.sh qualification.unmute_before_record（原约束保留，真PG/证据读回）"
+                  "ref": "由资格 Activity Skill 按本轮真实材料执行录前取消静音，按合同核对原始证据。"
                 },
                 "uses_llm": false,
                 "dod": {
@@ -1849,7 +1846,7 @@
                 "check": "本次媒体原件证明目标内容真实覆盖与起止位置，遵守冻结单次capture上限及原deadline，不以墙钟或预算比例替代。",
                 "implementation": {
                   "status": "implemented",
-                  "ref": "process-queued-video.sh + queued-video-lib.sh qualification.record_triple_speed（原约束保留，真PG/证据读回）"
+                  "ref": "由资格 Activity Skill 按本轮真实材料执行采集口播音频，按合同核对原始证据。"
                 },
                 "uses_llm": false,
                 "dod": {
@@ -1871,7 +1868,7 @@
                 "check": "从原媒体提取可验证音频；技术失败unknown，真实no_speech保留原证据，不使用标题或旧转写伪称本次ASR。",
                 "implementation": {
                   "status": "implemented",
-                  "ref": "process-queued-video.sh + queued-video-lib.sh qualification.extract_audio（原约束保留，真PG/证据读回）"
+                  "ref": "由资格 Activity Skill 按本轮真实材料执行提取16k音频，按合同核对原始证据。"
                 },
                 "uses_llm": false,
                 "dod": {
@@ -1895,7 +1892,7 @@
                 "check": "ASR只消费本次可验证音频；技术失败unknown，no_speech按冻结政策明确处理，未声明时不自动rejected。",
                 "implementation": {
                   "status": "implemented",
-                  "ref": "process-queued-video.sh + queued-video-lib.sh qualification.transcribe（原约束保留，真PG/证据读回）"
+                  "ref": "由资格 Activity Skill 按本轮真实材料执行通义ASR转写，按合同核对原始证据。"
                 },
                 "uses_llm": true,
                 "dod": {
@@ -1921,7 +1918,7 @@
                 "check": "唯一业务主判保存真实matched/rejected与理由；合法缓存保留原判断来源，不增加评分调用。",
                 "implementation": {
                   "status": "implemented",
-                  "ref": "资格 Activity Skill 的同一 Agent 按冻结政策判断，qualify-submit 提交，经宿主核证后由原事务持久化并读回。"
+                  "ref": "由资格 Activity Skill 按本轮真实材料执行意向判定，按合同核对原始证据。"
                 },
                 "uses_llm": true,
                 "dod": {
@@ -2018,7 +2015,7 @@
               "phase": "end",
               "requirement": {
                 "probe": "qual_reason_present",
-                "asserts": "新判断绑定本次原生VID、实际授权捕获路径、真实内容覆盖、有效音频、ASR响应、公司政策与唯一主判原件；不以期望VID回显、墙钟时长或标题代替实际证据。缓存绑定同公司和租户的原judgment run及原媒体/ASR/政策证据，并有本轮原生VID身份；未核实不得复用，保持原判断run且不重复评分。新判断以同一资格 Activity Agent 的原准备和提交为唯一主判原件。核对宿主记录的 task/run/action/attempt、原冻结政策、原转写逐字引文、原画面帧标签、dossier 摘要、准备和提交摘要与持久结论、理由、转写均同源。使用实际提交回执和独立 PG 读回；历史缓存仍按原方法对应的真实 Judge 或 Agent 原件验收。Checker 在验收观察里依据实际画面、真实转写和本轮政策说明证据如何支持结论。读取 pg.rows relation=policy 时，args.fields 仅用 rows.company_id、rows.tenant_id、rows.version、rows.run_id、rows.snapshot.policy_id、rows.snapshot.runtime_config.video_judgment；已取字段在本次验收复用。批量读取限额时单独读取所需小回执；用 media.inspect 核媒体和 sha256，不把大型媒体、逐字时间轴或完整策略快照塞进批量响应。核对每条引用标签的可见文字；字幕遮挡时仅确认的内容可采信，并按交付中的同轮精确帧和 PTS 核对。证据不足或与结论明显冲突报未决，不补写来源理由，不重新调用主判。 首先用 read_file 读 receipts/coverage-five-frames.jpg（工具返回图像）和 receipts/coverage-five-frames.json。观察并在证据中写出 A 的播放器显示，循环时 B 和 E 的可见画面文字是否相同，C 和 D 的画面如何不同；结合 JSON 每个原帧 PTS 验证 A 归零、B 开头、C 中间、D 末尾、E 同一视频回到开头之间是连续完整周期；未循环时检查 E 的真实播放完成证据。由 media.inspect（只传 JSON recording.name 给 args.name）核原录像 sha256 和音视频流，图像回执 sha256 核 JSON sheet_sha256。核本轮授权捕获路径须读 receipts/qual-record-start.json、receipts/qual-record-stop.json 和 receipts/qual-extract-audio.json 的原始回执。从录制启动回执 stdout 取 capture_runtime_evidence_file 的 basename 和 sha256，读 native/加该 basename 的原运行 JSON 并核对 SHA。结合 capture_audio_sdk、原生录制客户端/服务端、UID及媒体引用，核本轮实际授权捕获路径；原生VID、主判、ASR继续沿当轮原件核对。缓存专属历史读取仅用于缓存。以证据本身作判，不能只用片长、预测值或匹配判定替代完整周期。 唯一 proof 在本轮唯一 qualify 调用前成功终态提交；比对两者时间及本轮原件绑定，模型响应和落库读回从各自真实操作取得，不要求这些后生成的回执提前出现在 proof。 proof 中 qualification_evidence.visual_observations 的 1～3 个 label/text 必须能逐项指回五帧 JSON 中同标号、实际 PTS 和同摘要原帧，回看每项文字或事实描述是否真实；再核唯一主判 journal 的 scope.visual_evidence_sha256 与 visual_evidence.sha256 及其原件引用一致，原始转写列仍为ASR原文字段。主判输入同时使用这个画面证据和原转写，背景歌词或标题不能代表实际画面内容。文件名从本轮已提交的 proof 操作回执取真实路径。调用 host.receipts 定位本轮 qualification 的 kind=proof 成功回执，用 read_file 读取该回执，从 binding.args 中的 qualification_evidence.video_identity、record_start、record_stop、capture_runtime、sdk、audio_start、audio_end、coverage_json、coverage_image、recording、audio 逐项获取原件。另从同一 host.receipts 列表定位本 VID 资格准备和提交的正式原回执，按 activity=qualification、kind=qualify-prepare 或 qualify-submit、operation=当前VID、state=terminal、exit_code=0 筛选，读取返回的真实 path。提交必须引用经宿主绑定的准备回执及实际提交和同一执行轮次。历史 Judge 证据只适用于有原始记录的缓存。ASR 原响应先用 qualification.origin，args 为 video_id=当前VID、document=asr-response.json，fields 取 origin.run_id、origin.video_id、document.sha256、document.data.http_status、document.data.provider_received、document.data.body.output.text。核实响应状态、转写与原件摘要，复用此结果，成功时不用整份含逐字时间轴的响应。核每个原件 Task/run、真实成功状态和摘要；若引用是本 run 根下的绝对路径，向 read_file 传本运行证据根下的相对路径。用 media.inspect 只传 recording/audio 的文件名，通过本轮原件核音视频时长与轨数；用五帧图和 JSON 的实际 PTS 对照合同其余要求。 幂等证据与本条复用。以 brain.get resource=task 的 result.foundation_runner.run.input.business.scope.video_ids、本轮成功主判 journal 及 host.receipts 中本轮同 VID 的操作数量核对。只有真实重复输入出现时核对跳过；单个唯一键从当前执行记录确认只有一次 ASR 和一次主判，无须实际制造重复输入。 如果合成图可读性不足，按刚读过的五帧 JSON 中 panels[].frame 的相对路径，用 read_file 查看所需原始单帧。优先核 A 的播放器时钟和 B/E 的相同内容；只在图像实际可读后判断视觉覆盖，仍用对应原帧 PTS 核对。"
+                "asserts": "新判断绑定本次原生VID、实际授权捕获路径、真实内容覆盖、有效音频、ASR响应、公司政策与唯一主判原件；不以期望VID回显、墙钟时长或标题代替实际证据。缓存绑定同公司和租户的原judgment run及原媒体/ASR/政策证据，并有本轮原生VID身份；未核实不得复用，保持原判断run且不重复评分。新判断以同一资格 Activity Agent 的原准备和提交为唯一主判原件。核对宿主记录的 task/run/action/attempt、原冻结政策、原转写逐字引文、原画面帧标签、dossier 摘要、准备和提交摘要与持久结论、理由、转写均同源。使用实际提交回执和独立 PG 读回；历史缓存仍按原方法对应的真实 Judge 或 Agent 原件验收。Checker 在验收观察里依据实际画面、真实转写和本轮政策说明证据如何支持结论。读取 pg.rows relation=policy 时，args.fields 仅用 rows.company_id、rows.tenant_id、rows.version、rows.run_id、rows.snapshot.policy_id、rows.snapshot.runtime_config.video_judgment；已取字段在本次验收复用。批量读取限额时单独读取所需小回执；用 media.inspect 核媒体和 sha256，不把大型媒体、逐字时间轴或完整策略快照塞进批量响应。核对每条引用标签的可见文字；字幕遮挡时仅确认的内容可采信，并按交付中的同轮精确帧和 PTS 核对。证据不足或与结论明显冲突报未决，不补写来源理由，不重新调用主判。 首先用 read_file 读 receipts/coverage-five-frames.jpg（工具返回图像）和 receipts/coverage-five-frames.json。观察并在证据中写出 A 的播放器显示，循环时 B 和 E 的可见画面文字是否相同，C 和 D 的画面如何不同；结合 JSON 每个原帧 PTS 验证 A 归零、B 开头、C 中间、D 末尾、E 同一视频回到开头之间是连续完整周期；未循环时检查 E 的真实播放完成证据。由 media.inspect（只传 JSON recording.name 给 args.name）核原录像 sha256 和音视频流，图像回执 sha256 核 JSON sheet_sha256。核本轮授权捕获路径须读 receipts/qual-record-start.json、receipts/qual-record-stop.json 和 receipts/qual-extract-audio.json 的原始回执。从录制启动回执 stdout 取 capture_runtime_evidence_file 的 basename 和 sha256，读 native/加该 basename 的原运行 JSON 并核对 SHA。结合 capture_audio_sdk、原生录制客户端/服务端、UID及媒体引用，核本轮实际授权捕获路径；原生VID、主判、ASR继续沿当轮原件核对。缓存专属历史读取仅用于缓存。以证据本身作判，不能只用片长、预测值或匹配判定替代完整周期。 按资格 Skill 提交的本轮原件核对 VID、任务、执行轮次、时间和摘要。画面观察逐项指向实际帧、PTS 和画面文字。主判须同时依据画面和原转写，不能仅据歌词或标题判断。历史 Judge 证据只适用于有原始记录的缓存。ASR 原响应先用 qualification.origin，args 为 video_id=当前VID、document=asr-response.json，fields 取 origin.run_id、origin.video_id、document.sha256、document.data.http_status、document.data.provider_received、document.data.body.output.text。核实响应状态、转写与原件摘要，复用此结果，成功时不用整份含逐字时间轴的响应。核每个原件 Task/run、真实成功状态和摘要；若引用是本 run 根下的绝对路径，向 read_file 传本运行证据根下的相对路径。用 media.inspect 只传 recording/audio 的文件名，通过本轮原件核音视频时长与轨数；用五帧图和 JSON 的实际 PTS 对照合同其余要求。 幂等证据与本条复用。以 brain.get resource=task 的 result.foundation_runner.run.input.business.scope.video_ids、本轮成功主判 journal 及 host.receipts 中本轮同 VID 的操作数量核对。只有真实重复输入出现时核对跳过；单个唯一键从当前执行记录确认只有一次 ASR 和一次主判，无须实际制造重复输入。 如果合成图可读性不足，按刚读过的五帧 JSON 中 panels[].frame 的相对路径，用 read_file 查看所需原始单帧。优先核 A 的播放器时钟和 B/E 的相同内容；只在图像实际可读后判断视觉覆盖，仍用对应原帧 PTS 核对。"
               },
               "source_pointer": "/postconditions/1"
             },
@@ -3709,8 +3706,8 @@
         "services/phone-adb-controller/leadgen-foundation/worker.mjs"
       ],
       "method_repository": "perfectuser21/zenithjoy-skills",
-      "method_revision": "57323d276da24a65303d448c46fab9d3a2029387",
-      "contract_sha256": "1a2b74bb32aef1b7ac2b412b5e45079854f8249de5da002f0b6293ac6ab4cfb0"
+      "method_revision": "ef3023206de9f3d73236d63ceb4ef6e54875aa09",
+      "contract_sha256": "acbc832058991135085dc961ac47be8bbdb7d21bb83bbe31dba409d51480b768"
     },
     "skill_runtime": {
       "control_dir": "control",
@@ -3735,10 +3732,7 @@
           "collection-readback",
           "fetch-native",
           "native-readback",
-          "phone",
-          "proof",
-          "qualify-prepare",
-          "qualify-submit"
+          "phone"
         ],
         "timeout_ms": 420000,
         "response_paths": [
@@ -3774,7 +3768,7 @@
                 "command": "@node",
                 "entry": "checker-facts-entry.mjs",
                 "timeout_ms": 120000,
-                "description": "只读取原始事实，不返回业务判定。可在任意读操作的 args.fields 传最多32个点路径字段，例如 rows.video_id、connection.snapshot_at。数组适用同字段列表，按原顺序和原值返回；缺失字段不会填造。选择字段只减少响应，仍按原授权执行。结束验收先读 proposal.evidence 中本次工具真实返回的相对路径，不猜文件名。使用足以证明条款的最小证据；优先读已指明的具体回执，有证据缺口再读取原始来源，同一事实和相同查询不反复读取。只核对本轮实际适用的失败和幂等条件；未触发时可引用本轮账本和原回执说明，禁止为证明机制重放动作或故意制造失败。开工与收尾来源请用read_file读取checker-input/identity.json（本轮冻结的预期配置与绝对截止，不是原生登录结果）。operation=run.identity,args={}读取正式派单已持久化的原Task/Run/发布身份，不返回任务私有正文。operation=host.receipts,args={}列出本轮宿主工具真实回执路径、状态和动作名；用read_file取所需原件。operation=run.progress,args={}读取本轮执行与检查账本的阶段状态，不证明手机或外部动作。operation=pg.rows,args={relation:\"videos\"|\"comments\"|\"outbox\"|\"leads\"|\"policy\"|\"company\"}；brain.get,args={resource:\"task\",task_id?:本次或受信producer任务ID}或{resource:\"device_lock\"}；qualification.origin,args={video_id:已绑定视频ID}返回原judgment run的journal/转写原文（不等于视觉验收）；media.inspect,args={name:本run前缀的native目录媒体basename}返回真实ffprobe元数据（不等于完整覆盖）；native.read,args={}；feishu.get,args={record_id:本次原单或已绑定outbox的真实记录ID}。所有范围由宿主冻结context限制；不得传SQL、URL、命令或执行动作。"
+                "description": "只读取原始事实，不返回业务判定。可在任意读操作的 args.fields 传最多32个点路径字段，例如 rows.video_id、connection.snapshot_at。数组适用同字段列表，按原顺序和原值返回；缺失字段不会填造。选择字段只减少响应，仍按原授权执行。结束验收先读 proposal.evidence 中本次工具真实返回的相对路径，不猜文件名。使用足以证明条款的最小证据；优先读已指明的具体回执，有证据缺口再读取原始来源，同一事实和相同查询不反复读取。只核对本轮实际适用的失败和幂等条件；未触发时可引用本轮账本和原回执说明，禁止为证明机制重放动作或故意制造失败。开工与收尾来源请用read_file读取checker-input/identity.json（本轮冻结的预期配置与绝对截止，不是原生登录结果）。operation=run.identity,args={}读取正式派单已持久化的原Task/Run/发布身份，不返回任务私有正文。operation=host.receipts,args={}列出本轮宿主工具真实回执路径、状态和动作名；用read_file取所需原件。operation=run.progress,args={}读取本轮执行与检查账本的阶段状态，不证明手机或外部动作。operation=pg.rows,args={relation:\"videos\"|\"comments\"|\"outbox\"|\"leads\"|\"policy\"|\"company\"}；brain.get,args={resource:\"task\",task_id?:本次或受信producer任务ID}或{resource:\"device_lock\"}；qualification.origin,args={video_id:已绑定视频ID}返回原judgment run的journal/转写原文（不等于视觉验收）；media.inspect,args={name:本run前缀的native目录媒体basename}返回真实ffprobe元数据（不等于完整覆盖）；native.read,args={}；feishu.get,args={record_id:本次原单或已绑定outbox的真实记录ID}。所有范围由宿主冻结context限制；不得传SQL、URL、命令或执行动作。公司和账号预检先读pg.rows的company，args.fields用rows.company_id、rows.tenant_id、rows.config_status、rows.runtime_config.routing.line_key、rows.runtime_config.platform_accounts.platform、rows.runtime_config.platform_accounts.profile、rows.runtime_config.platform_accounts.device_serial、rows.runtime_config.platform_accounts.douyin_id、rows.runtime_config.platform_accounts.enabled、rows.runtime_config.platform_accounts.verification_status。从同一条账号记录比较冻结的设备、Profile和抖音账号，核对启用和已核验状态。公司登记和手机当下的登录状态分别验收。"
               }
             }
           },
@@ -3899,7 +3893,7 @@
       "services/phone-adb-controller/activity-104-transport.py": "23a2ff6a6267e566be5ab59fbf319669fff7148c4d8f0314eaf745e38b74f109",
       "services/phone-adb-controller/activity-host-104.mjs": "5917bfc640d6a968bc8c24a0e90241c27eda5792913328c5f0fb3f276134f78e",
       "services/phone-adb-controller/activity-host-pg.mjs": "bb2f7bef2dfe3551ce4ad283540413c3e70789feeff67962887bca12649d9a79",
-      "services/phone-adb-controller/activity-host-tools.py": "0848f00677e52ea6355de2f808608bec40d8cb25e63b9ed80a88ee34b6daded9",
+      "services/phone-adb-controller/activity-host-tools.py": "03813c472e1cf598143bec4119923791fff2242261078a0eb0f6b2c96b161934",
       "services/phone-adb-controller/activity-native-facts.mjs": "cb7333325d9dc59d7dd540dd2400e8ab255028717e422f13b7de4dfa16c34062",
       "services/phone-adb-controller/activity-native-identity.py": "8e9e40ffd0845d1b0ff0b50f9c8b2798511f1b05e7ff9161cee47fcda71f376b",
       "services/phone-adb-controller/activity-tool-result.py": "4cc6c52836034af0b998142e1f6c435732102f60481c60a15fd747b25e711cc3",
@@ -3908,11 +3902,11 @@
       "services/phone-adb-controller/judge-comment.js": "bb2e0c716756cd3d475320eb5baf2dae731a04ff50d58ee4c1f5c5e6ff97039b",
       "services/phone-adb-controller/leadgen-authorization-intent.mjs": "063fe402c3068fefe6b43297cb24bd51b81769af66f613dc316883b9f901e5fa",
       "services/phone-adb-controller/leadgen-committed-partial.js": "e5b443ecf4b0c0f6ee4cd9580883539f267cf41609016bcba02b26e4ce51230b",
-      "services/phone-adb-controller/leadgen-foundation/adapter.mjs": "de4c5501f0a43a61b7477f0f23cc91f311551b40270ed405e20a94ef5355911d",
-      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "49953ccabff00eda146da62d346b28bd24096bdb37e18c3fb2d5f58e6af6bc6f",
+      "services/phone-adb-controller/leadgen-foundation/adapter.mjs": "03c8c57d0700f1881a79b3c5c2869a5d402f1c4d3acfec753ca95a5daba0bc00",
+      "services/phone-adb-controller/leadgen-foundation/assembly.mjs": "52543179457c511abf312ed7decaf621c749e100523d276ec890315c7fad3383",
       "services/phone-adb-controller/leadgen-foundation/business-module-sources.mjs": "ef91ebc273866ffa7ae9f66fa0cafc7ff9b03a7db1163199ddd4a9c8f4eaf42f",
-      "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs": "651a11963c66b2eaa4d4e4b4debc557fef52ff4c8f4733413ddb8c3b022e227f",
-      "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs": "78040c351ebfbeb15f298a31b2b70d9057d7ab79a7d4f615ad022d983a167c2c",
+      "services/phone-adb-controller/leadgen-foundation/checker-facts-runtime.mjs": "1774dfeb5e28978ea9d7b397728f97f8340cca0df06bd1a2bd450a704d15fa98",
+      "services/phone-adb-controller/leadgen-foundation/checker-facts.mjs": "8f26b6c4c672bdc114c9acdca9020747bc8c5e5946984d2367ae4a800927fc5e",
       "services/phone-adb-controller/leadgen-foundation/checker-file-facts.mjs": "521537fe414e86694775e528cac63e64678c76eaa6b7053fb364a0afdf8851be",
       "services/phone-adb-controller/leadgen-foundation/context.mjs": "4e0eaa3b46827b06d77ad946beccb5a3f5309baeb414c731ed49f52b125ea5b3",
       "services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs": "ecbc609c83240c0ce09a0e427e9ea65e53cd139b7b6c064649898b3c4c62c402",
@@ -3926,21 +3920,18 @@
       "services/phone-adb-controller/leadgen-foundation/sources/102.json": "383ce8239e1468726b3ec5f0631c7263f204da3bc4bb47d92ab4773aab97dea7",
       "services/phone-adb-controller/leadgen-foundation/sources/103.json": "816f61135311f08982d2a54405ed5cca93ad2497c7d7a1f7c75d2f167cb8aef9",
       "services/phone-adb-controller/leadgen-foundation/sources/104.json": "69796de268c8abdda38c3864cda7e7f7c2f2a8b4b31ccb2e32e8883ccc743dcb",
-      "services/phone-adb-controller/leadgen-foundation/sources/asr.json": "a9fe3d6babb09860994c5d0916ab6de5adb01569b9528646b5bc8e841f6c6c98",
       "services/phone-adb-controller/leadgen-foundation/worker.mjs": "105c7b15001ac44e80118c7688bd0e6d56e4faea5148b941988a1d50ceea6989",
-      "services/phone-adb-controller/leadgen-outreach-scope.js": "c1cb0c6bc21bb02cca0c083fcc52adcb7ab32bed4b436b1d940605f5e2b1e6b7",
+      "services/phone-adb-controller/leadgen-outreach-scope.js": "960b486f945b361a2cb5e78ccd74215661b2cc5f68938adb816264a8ea79ff56",
       "services/phone-adb-controller/leadgen-queue.js": "ec35c733151d08c97348406801d07ce6c7c4cd845e89296db16bfd25a2589895",
       "services/phone-adb-controller/leadgen-score-context.js": "f9554c1b39fa3dbfe3e2718b558368fd8e7acd3c82d825556b9972d772328a91",
       "services/phone-adb-controller/package.json": "f781baf17c650d3ebe37fd59245181861671b93d517260366609f02c25161cc8",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "f7a147873900216136fdaa7d5582c56d53ac54bc9c00b06ea08401f3af52443d",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "e8c5635c2dd9f28663295a5d394740fed7d65074785de9680a1e5d289a22d024",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "e9a3b4d803350cb98d7635411909479a76113d51f59fab9c173158244640f364",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "70aa4944a4ffdc90c650bfc999f18c54ab0fadc598e875508931cd4ce442856f",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "89f4ad5bf2e6af2b0819192dec760ec77973a079f04322958ce818787fd7d2ab",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "c3cd3946fd328b20ffc71ced26927e734e829943541a1202bf4ee3e4556dde96",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "5a48455deb271b13e7a6231d4579ae48e1946137284dcdf9dd9524e844f01225",
       "services/phone-adb-controller/leadgen-foundation/collection-stop.mjs": "c243c9072af22e7946f9c36d1c72337979c4076fe36d72517d8d00ab5e231952",
-      "services/phone-adb-controller/qualification-agent-candidate.mjs": "52e93e17de062e019e0bf2415579e04f0da6791b10b4cd0bd4a44c9fbadda573",
-      "services/phone-adb-controller/qualification-agent-decision.mjs": "58540d1f821c489bc7f619b7beffe190a3088a32c7433ac51d4ec1e8a288764a",
-      "services/phone-adb-controller/qualification-agent-overlay.mjs": "14aebd4617fc98bf3fb0a148bb00fb8fcc3b47e00890423cb715b34d31a4b47a"
+      "services/phone-adb-controller/qualification-agent-decision.mjs": "58540d1f821c489bc7f619b7beffe190a3088a32c7433ac51d4ec1e8a288764a"
     }
   }
 }

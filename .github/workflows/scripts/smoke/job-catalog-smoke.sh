@@ -22,7 +22,13 @@ done
 echo "== 目录里的每件活，领单器都要能分派 =="
 # 取 catalog 里的 id（剥注释，避免命中注释里写的字样）
 IDS=$(grep -v "^\s*[/*]" "${CATALOG}" | grep -oE "id: '[a-z_]+'" | sed "s/id: '//; s/'//")
-[ -n "${IDS}" ] || bad "catalog 里一个 job id 都没解析到"
+if [ -z "${IDS}" ]; then
+  if grep -qE '^[[:space:]]*export const JOB_CATALOG: JobDef\[\] = \[\];[[:space:]]*$' "${CATALOG}"; then
+    ok "旧脚本目录已退役，当前无任务"
+  else
+    bad "无法解析任务目录，不能当作空目录通过"
+  fi
+fi
 for id in ${IDS}; do
   if grep -v "^\s*#" "${CLAIMER}" | grep -qE "^\s*${id}\)"; then
     ok "${id} 有对应的分派分支"

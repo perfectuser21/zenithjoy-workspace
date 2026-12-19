@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的任务 · AI 工作台</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap">
+<svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#087568"/><path d="M6 19 14 7h5l-8 12zm7 6 9-14 4 6-5 8z" fill="#bcffe5"/></svg>
+<strong>AI 工作台</strong><span id="mode">连接中</span>
+<b id="user"></b>
+</div></header>
+<main class="wrap">
+<a href="/?desk=1" style="display:block;padding:18px;background:#10483f;color:white;border-radius:14px;margin-top:20px;text-decoration:none"><strong>进入美致惠经营工作台　→</strong><br><small>经营总览　·　门店督办　·　审批预审　·　模拟组织</small></a>
+<a href="/?fde=1" style="display:block;color:#087568;font-weight:bold;padding-top:18px">进入智能督办与审批预审 · 内测 →</a>
+<section class="intro">
+<div><div id="date"></div><h1>我的任务</h1></div>
+<button class="primary" id="create" disabled><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>新建任务</button>
+</section>
+<aside id="delivery" hidden>
+<svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="m8 10 2 2 5-5M8 16h8"/></svg>
+<div><b></b><p></p></div>
+</aside>
+<section id="pilot" hidden>
+<button class="secondary" aria-describedby="pilot-note">一键验证钉钉待办</button>
+<p id="pilot-note">只给本人创建并自动完成 1 条真实钉钉测试待办。再次验证沿用同一条任务。</p>
+<p role="status" id="pilot-status"></p>
+</section>
+<div id="notice" role="alert" hidden></div>
+<nav aria-label="按状态筛选" id="filters"></nav>
+<section id="list" aria-live="polite"></section>
+<footer id="foot"></footer>
+</main>
+<dialog aria-labelledby="caption">
+<form>
+<div class="bar"><h2 id="caption"></h2><button id="close" type="button" aria-label="关闭">×</button></div>
+<div id="summary"></div>
+<div id="fields">
+<label>任务名称<input required maxlength="200" placeholder="要完成什么？" id="title"></label>
+<label>任务说明（选填）<textarea maxlength="5000" id="description" placeholder="写下具体要求和验收标准"></textarea></label>
+</div>
+<label id="proof">执行结果<textarea required maxlength="10000" id="result" placeholder="填写完成情况和可核对的成果"></textarea></label>
+<p role="alert" id="error"></p>
+<button class="primary" id="confirm"></button>
+</form>
+</dialog>
+<template id="empty">
+<div class="empty">
+<svg viewBox="0 0 136 100" width="136" aria-hidden="true">
+<ellipse cx="68" cy="89" rx="55" ry="6" fill="#e5efeb"/>
+<g stroke="#147769" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<path d="M29 79 20 26 73 17l8 60z" fill="#bde9d8"/>
+<rect x="39" y="11" width="62" height="76" rx="7" fill="white"/>
+<path d="M51 30h37M51 41h25m-25 11h29m-29 11h15" stroke="#82bbaf"/>
+<path d="M109 19h13m-6-6v12M9 48h9m-5-4v8" stroke="#64b49d"/>
+<circle cx="95" cy="71" r="19" fill="#087568"/>
+<path d="m87 71 6 6 11-12" stroke-width="3" stroke="#fff"/>
+</g></svg>
+<h2></h2><p></p><button class="secondary">用示例填写</button>
+</div>
+</template>
+</body></html>

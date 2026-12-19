@@ -25,14 +25,16 @@ test("前置：zsh 可用", () => {
 
 // 假 adb：resolve-activity 返回可配置的 launcher 包名；dumpsys window 的前台按
 // "跳过前N次是抖音,之后是launcher"的策略回，模拟"按了几次HOME才真正回到桌面"。
-function makeFakeAdb({ launcherPkg = "com.hihonor.android.launcher", settleAfter = 1, foregroundPkg = launcherPkg, priorActivity = ".MainActivity", priorFocus = "mCurrentFocus", additionalDisplay = false }) {
+function makeFakeAdb({ launcherPkg = "com.hihonor.android.launcher", settleAfter = 1, foregroundPkg = launcherPkg, priorActivity = ".MainActivity", priorFocus = "mCurrentFocus", additionalDisplay = false, afterActivity = ".MainActivity", packageOnly = false }) {
   return `#!/bin/sh
 HOME_PRESS_COUNT_FILE="\${TMPDIR:-/tmp}/rsd-home-presses-$$-marker"
 [ -n "$RSD_COUNT_FILE" ] && HOME_PRESS_COUNT_FILE="$RSD_COUNT_FILE"
 args="$*"
 case "$args" in
   *"get-state"*) echo device; exit 0;;
-  *"resolve-activity"*) printf 'ActivityInfo:\\n  name=${launcherPkg}.MainActivity\\n  packageName=${launcherPkg}\\n'; exit 0;;
+  *"resolve-activity"*)
+    if [ "${packageOnly}" = true ]; then echo "packageName=${launcherPkg}"; exit 0; fi
+    printf 'ActivityInfo:\\n  name=${launcherPkg}.MainActivity\\n  packageName=${launcherPkg}\\n'; exit 0;;
   *"input keyevent 3"*)
     n=$(cat "$HOME_PRESS_COUNT_FILE" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$HOME_PRESS_COUNT_FILE"
     exit 0;;
@@ -45,7 +47,7 @@ case "$args" in
           printf 'mCurrentFocus=Window{other u0 com.ss.android.ugc.aweme/.MainActivity}\\n'
         fi
       else
-        printf 'mCurrentFocus=Window{abc u0 ${foregroundPkg}/.MainActivity}\\n'
+        printf 'mCurrentFocus=Window{abc u0 ${foregroundPkg}/${afterActivity}}\\n'
       fi
     else
       printf 'mCurrentFocus=Window{abc u0 com.ss.android.ugc.aweme/.MainActivity}\\n'
@@ -132,6 +134,25 @@ test("默认桌面同包的设置 Activity 仍须实际按 HOME", async () => {
 
 test("多显示器分别有焦点时不能把第一条 HOME 当作当前桌面", async () => {
   const r = await run({ launcherPkg: "com.android.launcher3", settleAfter: 0, additionalDisplay: true });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.homePresses, 1);
+});
+
+test("同一焦点行出现多个组件不能省略 HOME", async () => {
+  const r = await run({ launcherPkg:"com.android.launcher3", settleAfter:0, priorActivity:".Settings com.android.launcher3/.MainActivity" });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.homePresses, 1);
+});
+
+test("按键后仍在同包设置页不能报已归位", async () => {
+  const r = await run({ launcherPkg:"com.android.launcher3", afterActivity:".Settings" });
+  assert.notEqual(r.code, 0);
+  assert.equal(r.homePresses, 3);
+  assert.match(r.err, /still not on safe desktop/);
+});
+
+test("仅有桌面包名时必须先按 HOME，再以兼容方式读回", async () => {
+  const r = await run({ launcherPkg:"com.android.launcher3", settleAfter:0, packageOnly:true });
   assert.equal(r.code, 0, r.err);
   assert.equal(r.homePresses, 1);
 });

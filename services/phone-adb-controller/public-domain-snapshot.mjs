@@ -1,7 +1,8 @@
+import outreachScope from './leadgen-outreach-scope.js';
 import {freezePhonePeerSsh} from './official-phone-peer-transport.mjs';
 import {validatePhoneExecution} from './official-phone-execution.mjs';
-import {readFileSync,writeFileSync,chmodSync,mkdirSync,realpathSync,lstatSync,constants,openSync,closeSync,fsyncSync,readdirSync} from 'node:fs';
-import {join,resolve,dirname,isAbsolute} from 'node:path';
+import {readFileSync,writeFileSync,chmodSync,mkdirSync,realpathSync,lstatSync,constants,openSync,closeSync,fsyncSync,readdirSync,existsSync} from 'node:fs';
+import {join,resolve,dirname,isAbsolute,posix} from 'node:path';
 import {createHash} from 'node:crypto';
 import {freezePreflightProfile} from './preflight-control-scope.mjs';
 import {freezePublicPreflightRoute} from './public-preflight-route.mjs';
@@ -15,19 +16,88 @@ const logicalHost=machine=>({'us-mac-m4':'mmv','xian-mac-m4':'xian-m4'})[machine
 const inputEnv={profile:'P',serial:'SERIAL',line:'LEADGEN_LINE',run_tag:'WFR_TAG',limit:'LEADGEN_LIMIT',source_run:'LEADGEN_SOURCE_RUN',comment_limit:'LEADGEN_COMMENT_LIMIT',sort:'LEADGEN_SORT',time_layer:'LEADGEN_TIME_LAYER',location:'LEADGEN_LOCATION',max_screens:'LEADGEN_MAX_SCREENS',max_attempts:'LEADGEN_DISCOVERY_MAX_ATTEMPTS',collection_budget_s:'QUEUED_VIDEO_COLLECTION_SECONDS'};
 const allowedEnv=new Set([...Object.values(inputEnv),'LEADGEN_MMV_DEVICE_RUNTIME','DOUYIN_ADB_PORT','ADB_SERVER_SOCKET','DOUYIN_PHONE_REGISTRY','LEADGEN_DISCOVERY_MAX_SECONDS','LEADGEN_SOURCE_KIND','QUEUED_VIDEO_RECORD_SECONDS']);
 function privateWrite(file,bytes){const fd=openSync(file,constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_NOFOLLOW,0o600);try{writeFileSync(fd,bytes);fsyncSync(fd);}finally{closeSync(fd);}}
+// 从同一发布包读取 Workflow 定义和它声明的方法，版本与身份必须一致。
+function activitySkillPlan({root,workflowKey,expectedRefs}){
+ if(realpathSync(root)!==root)fail('ACTIVITY_SKILL_PATH');
+ const segment=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]*$/.test(v);
+ const matches=[];
+ for(const entry of readdirSync(root,{withFileTypes:true})){
+  if(!entry.isDirectory()||!segment(entry.name))continue;
+  const path=join(root,entry.name,'references','activity-methods.json');
+  if(!existsSync(path))continue;
+  if(realpathSync(path)!==path)fail('ACTIVITY_SKILL_PATH');
+  const index=JSON.parse(readFileSync(path,'utf8'));
+  if(index.workflow_key===workflowKey)matches.push({name:entry.name,index});
+ }
+ if(matches.length!==1)fail('ACTIVITY_SKILL_INDEX');
+ const [{name,index}]=matches, refs=new Set(),names=new Set([name]);
+ if(!Array.isArray(index.activities)||!index.activities.length||index.activities.length>32)fail('ACTIVITY_SKILL_INDEX');
+ if(expectedRefs&&(index.activities.length!==expectedRefs.length
+  ||index.activities.some((row,offset)=>row.activity_ref!==expectedRefs[offset])))fail('ACTIVITY_SKILL_SEQUENCE');
+ const activities=index.activities.map(row=>{
+  const {activity_ref,skill_name,skill_path,skill_version}=row;
+  if(!segment(skill_name)||names.has(skill_name)||typeof activity_ref!=='string'||refs.has(activity_ref)
+   ||typeof skill_version!=='string'||!/^\d+\.\d+\.\d+$/.test(skill_version)
+   ||skill_path!=='services/phone-adb-controller/skills/'+skill_name+'/SKILL.md')fail('ACTIVITY_SKILL_INDEX');
+  const path=join(root,skill_name,'SKILL.md');
+  if(realpathSync(path)!==path)fail('ACTIVITY_SKILL_PATH');
+  const header=readFileSync(path,'utf8').match(/^---\n([\s\S]*?)\n---\n/)?.[1];
+  if(!header||header.match(/^name: (\S+)$/m)?.[1]!==skill_name
+   ||header.match(/^  version: (\S+)$/m)?.[1]!==skill_version
+   ||header.match(/^  activity_ref: (\S+)$/m)?.[1]!==activity_ref
+   ||!/^  method_role: single-activity$/m.test(header))fail('ACTIVITY_SKILL_VERSION');
+  refs.add(activity_ref);names.add(skill_name);
+  return {activity_ref,version:skill_version,path:'skill/workflow/'+skill_name+'/SKILL.md'};
+ });
+ return {directories:[...names],playbook:'skill/workflow/'+name+'/SKILL.md',
+  manifest:'skill/workflow/'+name+'/references/activity-methods.json',activities};
+}
+
 // 全部Skill参考资料固定到本轮目录；执行期间不再读取可变源目录。
-export function freezeStandaloneSkillFiles({source,runDirectory,files}){
+export function freezeStandaloneSkillFiles({source,runDirectory,files,activitySkills}){
  const base=dirname(realpathSync(source)),entries=[];let size=0;
  const walk=(directory,prefix='')=>{for(const entry of readdirSync(directory,{withFileTypes:true})){
   const relative=prefix?prefix+'/'+entry.name:entry.name,path=join(directory,entry.name),stat=lstatSync(path);
   if(!/^[A-Za-z0-9_.-]+$/.test(entry.name)||entry.name==='.'||entry.name==='..'||stat.isSymbolicLink()||realpathSync(path)!==path)fail('STANDALONE_SKILL_PATH');
   if(stat.isDirectory())walk(path,relative);else {if(!stat.isFile()||(stat.mode&0o022))fail('STANDALONE_SKILL_FILE');const bytes=readFileSync(path);size+=bytes.length;entries.push({relative,bytes});if(entries.length>64||size>2*1024*1024)fail('STANDALONE_SKILL_LIMIT');}
  }};walk(base);
+ const plan=activitySkills?activitySkillPlan(activitySkills):null;
+ if(plan){
+  for(const name of plan.directories)walk(join(activitySkills.root,name),'workflow/'+name);
+  const reference=activitySkills.entryReference;
+  if(reference){
+   const entry=entries.find(item=>item.relative===reference);
+   if(!entry||reference==='SKILL.md')fail('ACTIVITY_SKILL_ENTRY');
+   const from=posix.dirname('skill/'+reference);
+   entry.bytes=Buffer.from([
+    '# 本轮 Workflow 执行入口',
+    '依次读取 [已发布的 Playbook]('+posix.relative(from,plan.playbook)+') 和 [Activity 方法清单]('+posix.relative(from,plan.manifest)+')。',
+    '以 Playbook 的顺序和交接条件为准。到每一步时，读取该 Activity 已冻结的 Skill，通过本轮宿主工具执行。',
+    '宿主缺少所需能力时，按原 Activity 的失败或收尾方法处理，并记录具体缺口。'
+   ].join('\n')+'\n');
+  }
+ }
  for(const {relative,bytes}of entries){const name='skill/'+relative,dest=join(runDirectory,name);mkdirSync(dirname(dest),{recursive:true,mode:0o700});privateWrite(dest,bytes);files[name]=hash(bytes);}
+ if(plan)return {playbook:plan.playbook,manifest:plan.manifest,activities:plan.activities};
 }
+export async function prepareStandaloneOutreachSnapshot(options,{pool,resolveConfirmedOutreachScope}){
+ const cfg=options.profile.domain_adapter.config;
+ const identity=options.identity,input=identity?.input,resources=cfg.resources;
+ if(cfg.workflow_key!=='douyin_lead_outreach'||cfg.primary_host!=='codex-exec-v1'||!input
+  ||typeof input.order_id!=='string'||resources.machine!==identity.machine_id
+  ||input.profile!==resources.profile||input.serial!==resources.serial||input.line!==resources.line)fail('OUTREACH_ORDER');
+ const scope=await resolveConfirmedOutreachScope(pool,{
+  line:resources.line,order_id:input.order_id,run:input.run_tag,profile:resources.profile,
+  serial:resources.serial,company:cfg.company,
+ });
+ if(input.outreach_scope!==undefined&&hash(input.outreach_scope)!==hash(scope))fail('OUTREACH_ORDER');
+ return preparePublicDomainSnapshot({...options,identity:{...identity,input:{...input,outreach_scope:scope}}});
+}
+
 export function preparePublicDomainSnapshot({identity,profile,runDirectory,deadline_ms,cleanup_deadline_ms,standaloneSkillPath}){
  const cfg=profile.domain_adapter.config,template=structuredClone(cfg.snapshot);
- const standalone=cfg.primary_host==='codex-exec-v1';
+ const standalone=cfg.primary_host==='codex-exec-v1',outreach=cfg.workflow_key==='douyin_lead_outreach';
+ if(outreach&&!standalone)fail('OUTREACH_HOST');
  if(standalone&&(identity.protocol!=='codex-exec-v1'||!standaloneSkillPath||!isAbsolute(standaloneSkillPath)||identity.skill?.path!=='skill/SKILL.md'||hash(readFileSync(standaloneSkillPath))!==identity.skill.sha256))fail('STANDALONE_SKILL');
  if(!template?.deployment?.source_commit||!template.release?.id||!template.workflow_version?.id||!Array.isArray(template.activities)||!cfg.step_spec)fail('SNAPSHOT_REQUIRED');
  if(cfg.primary_host==='raw-model-v1'&&[template.discovery_phone_scope,template.collection_phone_scope].some(s=>s?.policy?.schema_version===2))fail('RAW_EPOCH_UNSUPPORTED');
@@ -61,7 +131,7 @@ export function preparePublicDomainSnapshot({identity,profile,runDirectory,deadl
  const publicIdentity={protocol:'workflow-domain/v1',run_id:identity.run_id,task_id:identity.task_id,machine_id:identity.machine_id};
  if(cfg.workflow_key!=='douyin_comment_scoring'){
   if(!template.preflight_profile||!remote&&hash(freezePreflightProfile({env}))!==hash(template.preflight_profile))fail('PREFLIGHT_PROFILE');
-  const scope=template[cfg.workflow_key==='douyin_video_discovery'?'discovery_phone_scope':'collection_phone_scope'];
+  const scope=template[outreach?'outreach_phone_scope':cfg.workflow_key==='douyin_video_discovery'?'discovery_phone_scope':'collection_phone_scope'];
   if(!scope||scope.profile!==fixed.profile||scope.serial!==fixed.serial||scope.expected_account!==fixed.account||scope.target!==phoneHost||scope.policy?.host_id!==phoneHost)fail('RESOURCE_SCOPE');
   if(scope.policy.schema_version===2){
    // 使用真实本轮身份构造原record验证视图，不改候选scope或原epoch事实。
@@ -74,7 +144,7 @@ export function preparePublicDomainSnapshot({identity,profile,runDirectory,deadl
   }else if(scope.policy?.endpoint!==(phoneHost==='xian-m4'?'tcp:127.0.0.1:5037':'tcp:127.0.0.1:5041')||phoneHost==='xian-m4'&&scope.policy.transport!=='usb'||template.public_preflight_route)fail('RESOURCE_SCOPE');
  }
  if(cfg.workflow_key==='douyin_comment_scoring'){if(env.P!=='mmv-scoring'||env.SERIAL!=='none')fail('RESOURCE_ROUTE');}
- else {const endpoint=(template.discovery_phone_scope||template.collection_phone_scope).policy.endpoint;if((phoneHost==='mmv'?env.LEADGEN_MMV_DEVICE_RUNTIME!=='1':env.LEADGEN_MMV_DEVICE_RUNTIME!==undefined)||env.DOUYIN_ADB_PORT!==endpoint.split(':').at(-1)||env.ADB_SERVER_SOCKET!==endpoint)fail('RESOURCE_ROUTE');}
+ else {const endpoint=(template.discovery_phone_scope||template.collection_phone_scope||template.outreach_phone_scope).policy.endpoint;if((phoneHost==='mmv'?env.LEADGEN_MMV_DEVICE_RUNTIME!=='1':env.LEADGEN_MMV_DEVICE_RUNTIME!==undefined)||env.DOUYIN_ADB_PORT!==endpoint.split(':').at(-1)||env.ADB_SERVER_SOCKET!==endpoint)fail('RESOURCE_ROUTE');}
  const executionMode=cfg.execution_mode??'code';if(!['code','agent'].includes(executionMode)||executionMode!==(template.execution_mode??'code'))fail('EXECUTION_MODE');
  const planned=profile.contract?.activities||[];
  if(planned.length!==template.activities.length||planned.some(a=>!identity.run_binding.activities[a.key]||profile.metadata?.[a.key]?.executor_kind!==(executionMode==='agent'?'agent':'code')))fail('EXECUTION_ACTIVITIES_REQUIRED');
@@ -97,13 +167,25 @@ export function preparePublicDomainSnapshot({identity,profile,runDirectory,deadl
  Object.assign(template,{execution_mode:executionMode,files,public_domain:{...publicIdentity,profile_sha256:identity.profile_sha256,runtime_snapshot_sha256:profile.metadata[planned[0].key].runtime_snapshot_sha256,run_binding:binding,deadline_ms,cleanup_deadline_ms,company:structuredClone(cfg.company),...(remote?{phone_resources:structuredClone(fixed)}:{}),...(input.upstream?{upstream:structuredClone(input.upstream)}:{})},run_identity:{capability:cfg.workflow_key,tag:env.WFR_TAG,profile:env.P,serial:env.SERIAL,run_id:identity.run_id}});
  if(standalone){
   delete template.public_domain;
-  template.agent_input=agentInput(env);
-  const scope={...template.agent_input,source_commit:template.deployment.source_commit,expected_account:fixed.account,company:structuredClone(cfg.company),machine_id:identity.machine_id,approved_keywords:identity.approved_keywords};
+  template.agent_input=agentInput(env,{standalone:true});
+  if(outreach){
+   if(typeof input.order_id!=='string'||input.order_id!==input.outreach_scope?.record_id)fail('OUTREACH_ORDER');
+   template.outreach_scope=structuredClone(outreachScope.validateOutreachScope(input.outreach_scope,
+    {record_id:input.order_id,run_tag:env.WFR_TAG,profile:env.P,serial:env.SERIAL,line_key:env.LEADGEN_LINE,company_id:cfg.company.company_id}));
+   delete template.outreach_approval;
+   if(Object.hasOwn(input,'outreach_approval'))template.outreach_approval=structuredClone(input.outreach_approval);
+  }
+  const scope={...template.agent_input,...(outreach?{order_id:input.order_id,outreach_scope:template.outreach_scope,...(template.outreach_approval===undefined?{}:{outreach_approval:template.outreach_approval})}:{}),source_commit:template.deployment.source_commit,expected_account:fixed.account,company:structuredClone(cfg.company),machine_id:identity.machine_id,approved_keywords:identity.approved_keywords};
   template.standalone_skill={...structuredClone(identity),scope,scope_sha256:hash(scope),runtime_snapshot_sha256:profile.metadata[planned[0].key].runtime_snapshot_sha256,deadline_ms,cleanup_deadline_ms,company:structuredClone(cfg.company)};
-  freezeStandaloneSkillFiles({source:standaloneSkillPath,runDirectory:dir,files});
+  const methodsRoot=join(runtime,'skills');
+  const activitySkills=cfg.workflow_key==='douyin_video_processing'
+   ?{root:methodsRoot,workflowKey:cfg.workflow_key,entryReference:'references/102.md',
+     expectedRefs:planned.map(({key})=>cfg.workflow_key+'.'+key)}:undefined;
+  const playbook=freezeStandaloneSkillFiles({source:standaloneSkillPath,runDirectory:dir,files,activitySkills});
+  if(playbook)template.activity_playbook=playbook;
   validateStandaloneIdentity(template.standalone_skill);standaloneScope(template);
  }
- for(const key of ['discovery_phone_scope','collection_phone_scope'])if(template[key])Object.assign(template[key],{task_id:identity.task_id,run_id:identity.run_id,attempt:'a1',source_commit:template.deployment.source_commit});
+ for(const key of ['discovery_phone_scope','collection_phone_scope','outreach_phone_scope'])if(template[key])Object.assign(template[key],{task_id:identity.task_id,run_id:identity.run_id,attempt:'a1',source_commit:template.deployment.source_commit});
  privateWrite(join(dir,'activity.log'),'');privateWrite(join(dir,'comments.tsv'),'');mkdirSync(join(dir,'native-operations'),{mode:0o700});
  return {env,runtime,dir,snapshot:template,privateWrite};
 }

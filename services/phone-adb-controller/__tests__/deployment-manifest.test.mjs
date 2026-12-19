@@ -1,3 +1,4 @@
+import {copyLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync,mkdirSync,writeFileSync,symlinkSync,copyFileSync,readFileSync,rmSync } from 'node:fs';
@@ -67,7 +68,7 @@ test('MMV完整正式部署清单用固定Git字节覆盖CORE/SH/PLAN/CTL及原�
  for(const path of ['leadgen-run.sh','leadgen-workflow.mjs','runtime-receipts.mjs','qualification-identity-snapshot.mjs','douyin-phone-adb','adb-existing-route.py','phone-lock-helper.py','leadgen-rpc.mjs','leadgen-queue.js','sort-comments.js','plans/douyin_comment_scoring.plan','checks/douyin-comment-scoring.yaml'])assert.ok(files.includes(path),`MMV正式包缺 ${path}`);
  const root=mkdtempSync(join(tmpdir(),'mmv-full-fixed-')),prefix=join(root,'services/phone-adb-controller'),runner=mkdtempSync(join(tmpdir(),'mmv-full-runner-')),rpc=mkdtempSync(join(tmpdir(),'mmv-full-rpc-'));
  t.after(()=>{for(const dir of [root,runner,rpc])rmSync(dir,{recursive:true,force:true});});
- for(const path of files){const dest=join(prefix,path);mkdirSync(dirname(dest),{recursive:true});copyFileSync(new URL('../'+path,import.meta.url),dest);}
+ for(const path of files){const dest=join(prefix,path);mkdirSync(dirname(dest),{recursive:true});copyLegacyHostFixture(path,dest);}
  const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:'pipe'});git('init','-b','cp-mmv-full-fixture');git('add','.');const tree=git('write-tree').toString().trim();
  const commit=git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit-tree',tree,'-m','fixture').toString().trim();const manifest=deploymentManifest(root,files,{commit});
  let tarballs;for(const target of [runner,rpc]){for(const f of manifest.files){const dest=join(target,f.deployed_path);mkdirSync(dirname(dest),{recursive:true});copyFileSync(join(root,f.path),dest);}

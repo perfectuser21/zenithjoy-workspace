@@ -15,6 +15,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const controller = resolve(ROOT, 'services/phone-adb-controller');
 const ctx = loadContractsFromDisk(), outputs = new Map();
 for (const cap of Object.keys(ctx.contracts).sort()) {
+  if (ctx.contracts[cap].runtime?.kind === 'commander-foundation-v1') continue;
   const text = `${JSON.stringify(stepDodSpec(ctx, cap), null, 2)}\n`;
   outputs.set(resolve(controller, 'plans', `${cap}.steps.json`), text);
   if (cap === 'keyword_acquisition') outputs.set(resolve(controller, 'step-dod.json'), text);
@@ -28,6 +29,8 @@ for (const [path, text] of outputs) {
 }
 if (check) {
   for (const file of readdirSync(resolve(controller, 'plans')).filter(name => name.endsWith('.steps.json'))) {
+    const workflow = file.slice(0, -'.steps.json'.length);
+    if (ctx.contracts[workflow]?.runtime?.kind === 'commander-foundation-v1') continue;
     if (!outputs.has(resolve(controller, 'plans', file))) { console.error(`无对应契约的步骤清单: ${file}`); drift = true; }
   }
   if (drift) process.exit(1);

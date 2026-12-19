@@ -35,8 +35,8 @@ test('西安普通候选按远端收包延长预算，慢传仍完成原安装�
  assert.ok(result.result.observation_ids['xian-m4']);
 });
 test('西安完整候选与生产同等大小，持续接收超过旧720秒仍可完整校验和ACK',t=>{
- // The larger collector closure takes three extra tar records. Keep the original fixture archive size.
- const f=transportFixture(t,{payloadBytes:10_795_840}),result=f.run('install-progress-live-sized');
+ // Keep the fixture archive close to the observed production size after adding the ADB protocol dependency.
+ const f=transportFixture(t,{payloadBytes:10_775_360}),result=f.run('install-progress-live-sized');
  assert.equal(result.ok,true,JSON.stringify(result));
  const calls=f.calls().filter(c=>c.host==='xian-m4');
  const transfers=calls.filter(c=>c.archive);

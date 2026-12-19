@@ -26,16 +26,20 @@ export function partitionFoundationBindings({document,repoRoot,read,resolveActiv
   &&Object.keys(b).sort().join(',')==='kind,path,purpose,repo,revision'&&read(b.path).length>0),'DEPLOYMENT_LOCK');
  if(!host.length&&document.runtime?.kind!=='commander-foundation-v1')return parts;
  const ref=document.runtime?.profile_ref;need(document.runtime?.kind==='commander-foundation-v1'&&ref?.repo===repo&&/^sha256:[a-f0-9]{64}$/.test(ref.digest??''),'PROFILE');
- const bytes=fixed(repoRoot,ref.revision,ref.path);need('sha256:'+hash(bytes)===ref.digest,'PROFILE_DIGEST');
+ // #2778 压缩合并前的档案与来源锁在主线合并提交中逐字节相同。仅历史对账读取该归档。
+ const archive=historical&&ref.revision==='3f372c0207ac30c42d1e70645f6133d871c2660c'
+  ?'8a111480f4e6f2f0caf171c89d67a569037e76e0':ref.revision;
+ const bytes=fixed(repoRoot,archive,ref.path);need('sha256:'+hash(bytes)===ref.digest,'PROFILE_DIGEST');
  const profile=JSON.parse(bytes),p=profile.profile;need(p?.files&&p.skill_runtime?.activities,'PROFILE');
  const expected=[{kind:'code',repo,path:ref.path,revision:ref.revision,digest:ref.digest},...Object.entries(p.files).map(([path,digest])=>{
   need(safe(path)&&/^[a-f0-9]{64}$/.test(digest),'PROFILE');return {kind:path.startsWith(skillPrefix)?'skill':'code',repo,path,revision:ref.revision,digest:'sha256:'+digest};
  })],wanted=new Set(expected.map(key));
  need(wanted.size===expected.length&&host.length===wanted.size&&new Set(host.map(key)).size===host.length,'COMPONENT_SET');
  for(const b of host)need(Object.keys(b).sort().join(',')==='digest,kind,path,purpose,repo,revision'&&wanted.has(key(b)),'COMPONENT');
- const originalLock=JSON.parse(fixed(repoRoot,ref.revision,'.skills-source.json')),currentLock=JSON.parse(read('.skills-source.json'));
+ const originalLock=JSON.parse(fixed(repoRoot,archive,'.skills-source.json')),currentLock=JSON.parse(read('.skills-source.json'));
+ const method=p.skill_source??{repository:p.leadgen?.method_repository,revision:p.leadgen?.method_revision};
  need(['version','repository','revision','profile','loader_sha256'].every(k=>originalLock[k]===currentLock[k])
-  &&p.leadgen?.method_repository===originalLock.repository&&p.leadgen?.method_revision===originalLock.revision,'SKILL_ORIGIN');
+  &&method?.repository===originalLock.repository&&method?.revision===originalLock.revision,'SKILL_ORIGIN');
  const slots=document.activities.map(a=>a.key??a.ref.split('.')[1]);
  need(JSON.stringify(profile.contract?.activities?.map(a=>a.key))===JSON.stringify(slots)&&Object.keys(p.skill_runtime.activities).length===slots.length,'ACTIVITY_SET');
  for(const item of document.activities){

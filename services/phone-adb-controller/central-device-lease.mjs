@@ -32,14 +32,14 @@ export async function verifyCentralTaskAssociation({lease,workflowKey,companyLin
     runtime_snapshot_sha256:snapshotSha256,central_owner:taskId};
 }
 
-export function createCentralDeviceLease({publicDomainDirectory,brainUrl,token,deviceName,taskId,runId,expectedProjectId,fetcher=globalThis.fetch,now=Date.now,runSeconds=1800}){
+export function createCentralDeviceLease({publicDomainDirectory,brainUrl,token,deviceName,taskId,runId,expectedProjectId,fetcher=globalThis.fetch,now=Date.now,runSeconds=1800,pinVersion=false}){
   if(!TASK_ID.test(taskId||'')||!runId)throw Error('CENTRAL_LOCK_TASK_REQUIRED');
   if(expectedProjectId&&!TASK_ID.test(expectedProjectId))throw Error('CENTRAL_LOCK_PROJECT_INVALID');
   if(!/^https?:\/\/[^/]+$/.test((brainUrl||'').replace(/\/$/,''))||!token||!deviceName)throw Error('CENTRAL_LOCK_CONFIG_REQUIRED');
   if(!Number.isSafeInteger(Number(runSeconds))||Number(runSeconds)<1||Number(runSeconds)>86400)throw Error('CENTRAL_LOCK_BUDGET_INVALID');
   const base=brainUrl.replace(/\/$/,'')+'/api/brain';
   const ttlMinutes=Math.max(50,Math.ceil(Number(runSeconds)/60)+10);
-  let held=false,attempted=false,lastVerified=0,expiresAt=0;
+  let held=false,attempted=false,lastVerified=0,expiresAt=0,leaseVersion;
   async function request(path,body){
     const stage=path.startsWith('/tasks/')?'CENTRAL_TASK_GET':path==='/device-locks'?'CENTRAL_LOCKS_GET':path==='/device-locks/acquire'?'CENTRAL_ACQUIRE_POST':'CENTRAL_RELEASE_POST';
     const failure=(phase,cause)=>Object.assign(Error('CENTRAL_LOCK_UNKNOWN'),{code:stage+'_'+phase,...(cause?{cause}:{})});
@@ -56,6 +56,7 @@ export function createCentralDeviceLease({publicDomainDirectory,brainUrl,token,d
     if(lock?.device_name!==deviceName)throw Error('CENTRAL_LOCK_UNKNOWN');
     if(lock.locked_by!==expected)throw Error('CENTRAL_LOCK_OWNER_MISMATCH');
     if(expected){
+      if(pinVersion&&lock.lease_version!==leaseVersion)throw Error('CENTRAL_LOCK_VERSION_MISMATCH');
       const expires=Date.parse(lock.expires_at||'');
       if(!Number.isFinite(expires)||expires<=now()+5000)throw Error('CENTRAL_LOCK_EXPIRED');
       expiresAt=expires;
@@ -69,10 +70,17 @@ export function createCentralDeviceLease({publicDomainDirectory,brainUrl,token,d
     return verifyLockReadback(rows[0],expected);
   }
   async function acquire(){
+    if(pinVersion&&attempted)throw Error('CENTRAL_LOCK_VERSION_PINNED');
     attempted=true;
     const result=await request('/device-locks/acquire',{device_name:deviceName,locked_by:taskId,ttl_minutes:ttlMinutes});
     if(result.acquired===false){attempted=false;throw Error('CENTRAL_LOCK_BUSY');}
     if(result.acquired!==true||result.lock?.device_name!==deviceName||result.lock?.locked_by!==taskId)throw Error('CENTRAL_LOCK_UNKNOWN');
+    if(pinVersion){
+      const acquiredVersion=result.lock.lease_version;
+      if(typeof acquiredVersion!=='string'||!/^[1-9]\d{0,9}$/.test(acquiredVersion)||Number(acquiredVersion)>4294967295)
+        throw Error('CENTRAL_LOCK_VERSION_UNKNOWN');
+      leaseVersion=acquiredVersion;
+    }
     held=true;await readback(taskId);return result.lock;
   }
   async function renew(){
@@ -90,9 +98,11 @@ export function createCentralDeviceLease({publicDomainDirectory,brainUrl,token,d
   async function release(){
     if(!held&&!attempted)return false;
     if(!held){const current=await readback(taskId);if(!current)throw Error('CENTRAL_LOCK_UNKNOWN');held=true;}
-    const result=await request('/device-locks/release',{device_name:deviceName,locked_by:taskId});
+    if(pinVersion&&leaseVersion===undefined)throw Error('CENTRAL_LOCK_VERSION_UNKNOWN');
+    const result=await request('/device-locks/release',{device_name:deviceName,locked_by:taskId,
+      ...(pinVersion?{expected_lease_version:leaseVersion}:{})});
     if(result.success!==true||result.released?.device_name!==deviceName||result.released?.locked_by!==null)throw Error('CENTRAL_LOCK_RELEASE_UNKNOWN');
-    await readback(null);held=false;attempted=false;return true;
+    await readback(null);held=false;attempted=false;leaseVersion=undefined;return true;
   }
   function verifyTaskReadback(task,{workflowKey,companyLine,sourceCommit,runTag}){
     const p=task.payload;

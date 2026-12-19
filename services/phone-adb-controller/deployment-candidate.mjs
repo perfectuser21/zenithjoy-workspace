@@ -7,8 +7,9 @@ import {tmpdir,homedir} from 'node:os';
 import {createInterface} from 'node:readline';
 import {digest} from './runtime-definition.mjs';
 import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
+import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
 import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
-import {commanderMap} from './deployment-targets.mjs';
+import {commanderMap,verifyPreflightPgBindings} from './deployment-targets.mjs';
 import {buildPublishRelease} from './deployment-publish-release.mjs';
 import {installPreflightPg,preflightPgDeployment,verifyPreflightPgLock} from './preflight-pg-dependencies.mjs';
 const remoteCode=readFileSync(new URL('./deployment-candidate-remote.py',import.meta.url),'utf8');
@@ -106,11 +107,13 @@ export function materializeCandidate({root,sha,destination,release}){
    need(!existing||existing.digest===c.digest,'归档组件字节冲突');archived.set(archivedPath,c);
   }
  }
+ const legacy=legacyHostSource(root,sha);
+ const historicalOnly=new Set([...legacy.selected].filter(path=>!paths.has(path)));
  const files=[];
- for(const path of [...paths].sort()){
+ for(const path of [...paths,...historicalOnly].sort()){
   need(!path.startsWith('/')&&!path.split('/').some(p=>['','..','.'].includes(p)),'非法固定源路径');
   const deployed_path=path.startsWith(prefix)?path.slice(prefix.length):`_components/${path}`;
-  const bytes=readDeploymentSource(root,sha,path);
+  const bytes=historicalOnly.has(path)?legacy.read(path):readDeploymentSource(root,sha,path);
   const target=join(destination,deployed_path);mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o755,flag:'wx'});
   files.push({path,deployed_path,content_sha256:digest(bytes)});
  }
@@ -131,12 +134,12 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,
  try{
   const manifests={};let commanderSnapshot;
   for(const host of ['mmv','xian-m4']){
-   const directory=join(temp,host,'runtime');mkdirSync(directory,{recursive:true});
+   const directory=join(temp,host,'runtime');mkdirSync(directory,{recursive:true,mode:0o700});
    const release=plan.releases[host],manifest=materializeCandidate({root,sha,destination:directory,release});
-   if(manifest.files.some(f=>f.deployed_path==='preflight-pg-lock.json')){
+   const hostDescriptor=manifest.files.find(f=>f.deployed_path==='preflight-pg-lock.json'&&f.source_revision===undefined);
+   if(hostDescriptor){
     const fixed=verifyPreflightPgLock(readDeploymentSource(root,sha,'package-lock.json'));
-    need(release.payload.components.some(c=>c.kind==='code'&&c.path===prefix+'preflight-pg-lock.json'&&c.revision===sha&&c.digest==='sha256:'+fixed.lock_sha256),'依赖缺中央Git descriptor固定组件');
-    need(release.payload.activities?.some(a=>a.payload.implementation_bindings?.some(b=>b.kind==='code'&&b.status==='verified'&&b.repo===manifest.source_repo&&b.path===prefix+'preflight-pg-lock.json'&&b.revision===sha&&b.digest==='sha256:'+fixed.lock_sha256)),'依赖descriptor缺冻结Activity绑定');
+    verifyPreflightPgBindings(release.payload.activities,release.payload.components,sha,fixed,{archiveFoundation:true,hostDescriptorSha256:hostDescriptor.content_sha256});
     await installPreflightPg({runtimeRoot:directory,sourceCommit:sha});
     manifest.dependencies={preflight_pg:preflightPgDeployment({runtimeRoot:directory,sourceCommit:sha})};
    }

@@ -43,6 +43,20 @@ test('directory and client connection permissions or links cannot grant access',
  await assert.rejects(callStandaloneSkillTool(host.connectionPath,'inspect',{}),/IPC_CONNECTION_INVALID/);chmodSync(host.connectionPath,0o600);
 });
 
+test('较长 IPC 期限仅适用于明确请求的合并开页取链',async t=>{
+ const {serveStandaloneSkillTools,callStandaloneSkillTool}=await load(),directory=dir(t);
+ const calls=[];
+ const host=await serveStandaloneSkillTools({directory,call:async(operation,input)=>{calls.push({operation,input});return true;}});
+ t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true});});
+ const args=['1234567890123456789','direct102-open','--resolve-link'];
+ const input={command:'open-video',args};
+ const longer={timeoutMs:600_000};
+ await assert.rejects(callStandaloneSkillTool(host.connectionPath,'inspect',input,longer),/IPC_REQUEST_INVALID/);
+ await assert.rejects(callStandaloneSkillTool(host.connectionPath,'phone',{command:'open-video',args:args.slice(0,2)},longer),/IPC_REQUEST_INVALID/);
+ await assert.rejects(callStandaloneSkillTool(host.connectionPath,'phone',null),/IPC_REQUEST_INVALID/);
+ assert.deepEqual(await callStandaloneSkillTool(host.connectionPath,'phone',input,longer),{ok:true,result:true});
+ assert.deepEqual(calls,[{operation:'phone',input}]);
+});
 test('client timeout never retries or asserts provider stop and close waits for the pending call',async t=>{
  const {serveStandaloneSkillTools,callStandaloneSkillTool}=await load(),directory=dir(t);let release,started,count=0;
  const ready=new Promise(r=>started=r),host=await serveStandaloneSkillTools({directory,call:async()=>{count++;started();await new Promise(r=>release=r);return 'returned';}});t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true});});
@@ -54,7 +68,7 @@ test('client timeout never retries or asserts provider stop and close waits for 
 
 test('IPC preserves only reviewed finite provider codes while unknown prefixes and messages remain private',async t=>{
  const {serveStandaloneSkillTools,callStandaloneSkillTool}=await load(),directory=dir(t);
- const codes=['EPOCH_STANDALONE_IDENTITY','EPOCH_SOURCE_COMPATIBILITY','EPOCH_BUSINESS_TASK','EPOCH_BUSINESS_BINDING','EPOCH_BUSINESS_TASK_RUN','EPOCH_BUSINESS_CENTRAL','EPOCH_LOCAL_HANDOFF','EPOCH_SOURCE_POLICY','EPOCH_LIVE_ROUTES','STANDALONE_NATIVE_ACCOUNT','STANDALONE_NATIVE_CARD','STANDALONE_NATIVE_CARD_IDENTITY','STANDALONE_NATIVE_COMMAND','STANDALONE_TOOL_QUOTA','STANDALONE_TOOL_COMMIT_UNKNOWN','STANDALONE_TOOL_KEYWORD','STANDALONE_TOOL_FILTER_SCOPE','STANDALONE_TOOL_BUSY','STANDALONE_TOOL_EVIDENCE_REUSED'];
+ const codes=['EPOCH_STANDALONE_IDENTITY','EPOCH_SOURCE_COMPATIBILITY','EPOCH_BUSINESS_TASK','EPOCH_BUSINESS_BINDING','EPOCH_BUSINESS_TASK_RUN','EPOCH_BUSINESS_CENTRAL','EPOCH_LOCAL_HANDOFF','EPOCH_SOURCE_POLICY','EPOCH_LIVE_ROUTES','STANDALONE_NATIVE_ACCOUNT','STANDALONE_NATIVE_CARD','STANDALONE_NATIVE_CARD_IDENTITY','STANDALONE_NATIVE_COMMAND','STANDALONE_TOOL_QUOTA','STANDALONE_TOOL_COMMIT_UNKNOWN','STANDALONE_TOOL_KEYWORD','STANDALONE_TOOL_FILTER_SCOPE','STANDALONE_TOOL_BUSY','STANDALONE_TOOL_EVIDENCE_REUSED','STANDALONE_TOOL_OPEN_APP_REQUIRED'];
  const host=await serveStandaloneSkillTools({directory,call:async(op,input)=>{throw Object.assign(Error('private secret-token-should-not-leak'),{code:input.code});}});t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true});});
  for(const code of codes)await assert.rejects(callStandaloneSkillTool(host.connectionPath,'phone',{code}),error=>error.code===code&&error.message===code&&error.stack.includes('secret-token')===false);
  const c=JSON.parse(readFileSync(host.connectionPath));
@@ -81,4 +95,23 @@ test('requests above 4MiB are rejected by the client and real server without inv
  const input={evidence:{xml:'x'.repeat(4*1024*1024)}},body=JSON.stringify({operation:'business',input});assert.ok(Buffer.byteLength(body)>4*1024*1024);
  await assert.rejects(callStandaloneSkillTool(host.connectionPath,'business',input),error=>error.code==='IPC_REQUEST_INVALID');assert.equal(effects,0);
  const c=JSON.parse(readFileSync(host.connectionPath)),response=await raw(c,body);assert.equal(response.status,413);assert.deepEqual(response.body,{ok:false,error:'IPC_REQUEST_INVALID'});assert.equal(effects,0);
+});
+
+test('已确认的启动前台拒绝跨 IPC 返回稳定原因',async t=>{
+ const {serveStandaloneSkillTools,callStandaloneSkillTool}=await load(),directory=dir(t);
+ const code='STANDALONE_NATIVE_APP_FOREGROUND_TIMEOUT';
+ const host=await serveStandaloneSkillTools({directory,call:async()=>{throw Object.assign(Error('private log text'),{code});}});
+ t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true});});
+ await assert.rejects(callStandaloneSkillTool(host.connectionPath,'phone',{command:'open-app',args:[]}),{code});
+});
+
+test('102 交接来源问题通过真实 IPC 回报具体原因',async t=>{
+ const {serveStandaloneSkillTools,callStandaloneSkillTool}=await load(),directory=dir(t);
+ const host=await serveStandaloneSkillTools({directory,call:async(_op,input)=>{
+  throw Object.assign(Error('private evidence'),{code:input.code});
+ }});
+ t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true});});
+ for(const code of ['STANDALONE_COLLECTION_SOURCE_NOT_COMPLETED','STANDALONE_COLLECTION_SOURCE_EVIDENCE','STANDALONE_COLLECTION_SOURCE_READ_REQUIRED']){
+  await assert.rejects(callStandaloneSkillTool(host.connectionPath,'business',{code}),{code});
+ }
 });

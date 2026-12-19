@@ -1,8 +1,31 @@
 // 唯一受控host请求原语；不会启动/重启ADB，不提供任意命令或自动重试。
+import {execFile} from 'node:child_process';
 import {Socket} from 'node:net';import {join,resolve} from 'node:path';
 import {lstatSync,realpathSync,readdirSync,openSync,fsyncSync,closeSync,constants} from 'node:fs';
+import {daemonBindingFailure} from './epoch-admission-diagnostic.mjs';
 import {digest as sha,canonical,writeAll} from './device-epoch-fence-reference.mjs';import {adbRequest,adbPayloadLength} from './adb-shell-v2-protocol.mjs';
 const need=(v,c)=>{if(!v)throw Object.assign(new Error(c),{code:c});};
+export function readDaemonBindingFromHelper({helper,sourceCommit,routeName,expected,endpoint,kind}){
+ return new Promise((resolve,reject)=>{
+  const child=execFile('/usr/bin/python3',['-I','-B','-S',helper],{
+   env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'},timeout:15000,maxBuffer:65536,
+  },(error,stdout)=>{
+   if(error){
+    // The installed helper folds inner process errors into a nonzero result. Only Node's own timeout is identifiable here.
+    const timedOut=error.killed===true&&error.signal==='SIGTERM'&&error.code===null;
+    reject(daemonBindingFailure(timedOut?'timeout':'native_or_fs'));return;
+   }
+   let value;
+   try{value=JSON.parse(stdout);}catch{reject(daemonBindingFailure('invalid_json','json'));return;}
+   if(value?.endpoint!==endpoint||value?.kind!==kind||!Number.isSafeInteger(value?.child?.pid)){
+    reject(daemonBindingFailure('coded_guard'));return;
+   }
+   resolve(value);
+  });
+  child.stdin.on('error',()=>{});
+  child.stdin.end(canonical({source_commit:sourceCommit,route:routeName,expected}));
+ });
+}
 export function parseDeviceInventory(raw){
  need(typeof raw==='string'&&!/[^\x20-\x7e\t\n]/.test(raw),'HOST_INVENTORY');if(!raw)return [];need(raw.endsWith('\n'),'HOST_INVENTORY');const ids=new Set();return raw.trimEnd().split('\n').map(line=>{const m=line.match(/^([A-Za-z0-9_.:-]+)[ \t]+(device|offline|unauthorized|bootloader|recovery|sideload)(?:[ \t]+(.*))?$/);need(m&&!ids.has(m[1]),'HOST_INVENTORY');ids.add(m[1]);return {serial:m[1],state:m[2],properties:m[3]??''};});
 }

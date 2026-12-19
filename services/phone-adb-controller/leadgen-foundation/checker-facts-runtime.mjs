@@ -69,7 +69,10 @@ export const factDependencies={
   return new Pool({connectionString:config.DATABASE_URL,connectionTimeoutMillis:5000,max:1});
  },
  async brainGet(endpoint,c){
-  need(/^\/tasks\/[A-Za-z0-9-]+$/.test(endpoint)||endpoint==='/device-locks');
+  const deviceRunDefinition=c.adb_epoch!==undefined
+   &&/^\/runs\/[a-f0-9-]{36}\/definition$/.test(endpoint)
+   &&endpoint==='/runs/'+c.tasks[c.assigned_workflow].run_id+'/definition';
+  need(/^\/tasks\/[A-Za-z0-9-]+$/.test(endpoint)||endpoint==='/device-locks'||deviceRunDefinition);
   const line=privateBytes(c.credentials.brain).split('\n').find(l=>/^(BRAIN_INTERNAL_TOKEN|CECELIA_INTERNAL_TOKEN)=/.test(l));need(line);
   const raw=line.slice(line.indexOf('=')+1);let token;try{token=JSON.parse(raw);}catch{token=raw.replace(/^['"]|['"]$/g,'');}
   return boundedJson('http://127.0.0.1:5221/api/brain'+endpoint,{headers:{'X-Internal-Token':token}});

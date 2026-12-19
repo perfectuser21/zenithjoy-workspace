@@ -1,9 +1,10 @@
 import Ajv from 'ajv';
-import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import{fileURLToPath}from'node:url';import{parse}from'yaml';
+import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import{fileURLToPath}from'node:url';
 import{createHash}from'node:crypto';
 import{projectAgentProfile,verifyAgentProfile}from'../leadgen-foundation/profile-contract.mjs';
+import{legacyContractDocuments}from'./helpers/legacy-contract-documents.mjs';
 const root=fileURLToPath(new URL('../../../',import.meta.url)),names=['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'];
-const documents=Object.fromEntries(names.map(n=>[n,parse(fs.readFileSync(root+'product-map/contracts/'+n+'.yaml','utf8'))]));
+const documents=legacyContractDocuments(names);
 const digest=x=>createHash('sha256').update(JSON.stringify(x,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)).digest('hex');
 const original=i=>JSON.parse(fs.readFileSync(root+'services/phone-adb-controller/leadgen-foundation/profiles/'+i+'.json'));
 test('only an explicitly selected 101 profile exposes the lightweight host tool without changing Checker routing',()=>{

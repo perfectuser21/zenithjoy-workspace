@@ -45,8 +45,9 @@
     "ajv-formats": "^3.0.1",
     "pg": "8.18.0",
     "vitest": "^4.0.18",
-    "ws": "8.21.3",
-    "yaml": "^2.9.0"
+    "ws": "8.23.1",
+    "yaml": "^2.9.0",
+    "cross-spawn": "7.1.2"
   },
   "overrides": {
     "vite": "^7.3.2",
@@ -54,6 +55,13 @@
     "esbuild": "^0.28.1",
     "@xenova/transformers": {
       "sharp": "^0.34.5"
+    },
+    "cross-spawn": "$cross-spawn",
+    "@openclaw/gateway-client": {
+      "ws": "$ws"
+    },
+    "miniflare": {
+      "ws": "$ws"
     }
   },
   "optionalDependencies": {

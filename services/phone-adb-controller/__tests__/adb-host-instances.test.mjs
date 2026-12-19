@@ -70,6 +70,29 @@ test('显式Brain token仅送固定Node verifier；schema2 version与daemon不�
 
 test('schema2每个真实phone dispatch前消费唯一epoch准入；失败不得parent_leaf或exec',()=>py(`from types import SimpleNamespace\nwith tempfile.TemporaryDirectory() as d:\n r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));m=load(r,'adb-managed-client');events=[]\n def admission(policy,serial,run_dir):\n  events.append('fence');assert serial=='fixture-serial' and run_dir==str(r)\n guard=SimpleNamespace(verify_binary=lambda *a:None,adb_environment=lambda env:{},authorize_epoch=admission)\n m.route_module=lambda:SimpleNamespace(read_host_policy=lambda *a:p,instance_module=lambda:guard,inspect_managed_host=lambda *a:{'devices':[{'serial':'fixture-serial','state':'device'}]})\n os.environ['WFR_COLLECTION_LEAF_SOCKET']='/fixture/socket';os.environ['WFR_COLLECTION_POLICY_FILE']=str(path);os.environ['WFR_RUN_DIR']=str(r)\n for k in ['ADB_SERVER_SOCKET','ANDROID_ADB_SERVER_PORT','ANDROID_ADB_SERVER_ADDRESS','DOUYIN_ADB_PORT']:os.environ.pop(k,None)\n m.client_version=lambda *a,**k:None;m.parent_leaf=lambda *a:events.append('dispatch') or (0,b'',b'')\n assert m.main(['-s','fixture-serial','shell','true'])==0;assert events==['fence','dispatch']\n def revoked(*a):raise ValueError('ADB_INSTANCE_EPOCH_AUTHORITY')\n guard.authorize_epoch=revoked;rejected(lambda:m.main(['-s','fixture-serial','shell','true']),'EPOCH_AUTHORITY');assert events==['fence','dispatch']\n`));
 
+test('轻盈底座私有代理只向父进程发送固定ADB请求，父拒绝时无本地回退',()=>py(`from types import SimpleNamespace
+with tempfile.TemporaryDirectory() as d:
+ r,_,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));m=load(r,'adb-managed-client');requests=[]
+ def forbidden(*args,**kwargs):raise AssertionError('CHILD_MUST_NOT_READ_EPOCH_OR_EXEC_ADB')
+ i=SimpleNamespace(verify_binary=s.route.instance_module().verify_binary,adb_environment=s.route.instance_module().adb_environment,authorize_epoch=forbidden)
+ m.route_module=lambda:SimpleNamespace(read_host_policy=lambda *args:p,instance_module=lambda:i,inspect_managed_host=forbidden)
+ os.environ.update(WFR_COLLECTION_LEAF_SOCKET='/fixture/socket',WFR_COLLECTION_POLICY_FILE=str(path),WFR_COLLECTION_PARENT_EPOCH='1')
+ for key in ['ADB_SERVER_SOCKET','ANDROID_ADB_SERVER_PORT','ANDROID_ADB_SERVER_ADDRESS','DOUYIN_ADB_PORT']:os.environ.pop(key,None)
+ m.os.execve=forbidden
+ expected=['-H','127.0.0.1','-P',str(p['port']),'-s','fixture-serial','get-state']
+ def parent(args):
+  requests.append(args)
+  return 0,b'Android Debug Bridge version 1.0.41\\n' if args==['version'] else b'device\\n',b''
+ m.parent_leaf=parent
+ assert m.main(['-s','fixture-serial','get-state'])==0
+ assert requests==[['version'],expected]
+ def revoked(args):
+  if args==['version']:return parent(args)
+  raise ValueError('ADB_MANAGED_COLLECTION_PARENT_REJECTED')
+ m.parent_leaf=revoked
+ rejected(lambda:m.main(['-s','fixture-serial','get-state']),'COLLECTION_PARENT_REJECTED')
+`));
+
 test('固定Node epoch答复12字段严核同serial/source/instance，保留原stoppedfalse不伪Android证明',()=>py(`import subprocess\nwith tempfile.TemporaryDirectory() as d:\n r,p,path=fixture(d);s=load(r,'adb-host-service');p=s.load_policy(str(path));i=s.route.instance_module();os.environ['BRAIN_INTERNAL_TOKEN']='FIXTURE_PRIVATE_TOKEN'\n expected={'protocol':'device-epoch-fence-admission/v1','authorized':True,'epoch_id':'fixture-epoch-2','task_id':'11111111-1111-4111-8111-111111111111','run_id':'fixture-run','source_commit':'a'*40,'instance_id':p['instance_id'],'endpoint':p['endpoint'],'serial':'fixture-serial','old_route_absent':True,'original_execution_stopped':False,'android_internal':'not_attested'}\n def runner(value):\n  def run(args,**kw):\n   assert args[2:]==['verify-epoch','--run-dir',str(r)] and kw['env']['BRAIN_INTERNAL_TOKEN']=='FIXTURE_PRIVATE_TOKEN';return subprocess.CompletedProcess(args,0,json.dumps(value),'')\n  return run\n assert i.authorize_epoch(p,'fixture-serial',str(r),runner(expected))==expected
  mapped={**expected,'adb_serial':'127.0.0.1:15555'}
  assert i.authorize_epoch(p,'fixture-serial',str(r),runner(mapped))==mapped
@@ -95,7 +118,8 @@ with tempfile.TemporaryDirectory() as d:
  os.environ['ZJ_ADB_HOST_CONFIG']=str(path)
  os.environ.pop('WFR_COLLECTION_LEAF_SOCKET',None)
  for k in ['ADB_SERVER_SOCKET','ANDROID_ADB_SERVER_PORT','ANDROID_ADB_SERVER_ADDRESS','DOUYIN_ADB_PORT']:os.environ.pop(k,None)
- m.route_module=lambda:SimpleNamespace(read_host_policy=lambda *_:p,instance_module=lambda:guard,select_route=select)
+ m.route_module=lambda:SimpleNamespace(read_host_policy=lambda *_:p,instance_module=lambda:guard,select_route=select,
+  inspect_managed_host=lambda _: {'devices':[{'serial':locator,'state':'device'}]})
  m.client_version=lambda *a,**kw:None
  m.os.execve=lambda binary,argv,env:calls.append(argv)
  m.main(['-s',hardware,'get-state'])
@@ -196,6 +220,43 @@ with tempfile.TemporaryDirectory() as d:
   path=target/'run-definition.json';path.write_text(json.dumps({**body,'snapshot_sha256':digest(body)}));path.chmod(0o600)
   i.preserve_verifier_diagnostic({'manifest':{'source_commit':'a'*40}},['verify-epoch','--run-dir',str(target)],'timeout',None)
   assert not diagnostic_rows(target)
+`));
+
+test('通用 Worker 的设备核验复用原运行的有界预算和私有诊断',()=>py(diagnosticSetup+String.raw`
+import subprocess
+with tempfile.TemporaryDirectory() as d:
+ r,p,path=fixture(d);i=load(r,'adb-host-instance-policy')
+ value,digest=frozen_run(r)
+ del value['snapshot_sha256'],value['public_domain']
+ identity={'protocol':'commander-foundation-v1','task_id':TASK,'run_id':RUN,'definition_sha256':'c'*64,
+           'runtime_revision':'d'*64,'verifier_release':{'source_commit':'b'*40}}
+ value['foundation_worker']=identity
+ run_dir=r/RUN;run_dir.mkdir(mode=0o700)
+ frozen=run_dir/'run-definition.json'
+ frozen.write_text(json.dumps({**value,'snapshot_sha256':digest(value)}));frozen.chmod(0o600)
+ manifest=run_dir/'manifest.json'
+ body={'run':{'task_id':TASK,'run_id':RUN,'input':{'run_tag':RUN},'runtime_revision':'d'*64,
+              'definition_sha256':'c'*64,'deadline_ms':1060000},'profile':{'cwd':str(run_dir/'bundle')}}
+ manifest.write_text(json.dumps(body));manifest.chmod(0o600)
+ context={'node':{'path':'/fixed/node'},'module':'/fixed/verifier.mjs','manifest':{'source_commit':'b'*40},'env':{}}
+ command=['verify-epoch','--run-dir',str(run_dir)]
+ i.time.time=lambda:1000
+ def finish(args,**kw):
+  assert args[2:]==command and kw['timeout']==45, kw['timeout']
+  i.time.time=lambda:1016
+  return subprocess.CompletedProcess(args,0,b'{"authorized":true}',b'')
+ assert i.verifier_answer(context,command,finish)['authorized'] is True
+ i.time.time=lambda:1056
+ def timeout(args,**kw):
+  assert kw['timeout']==4, kw['timeout']
+  raise subprocess.TimeoutExpired(args,4,b'RAW_PRIVATE_FAILURE')
+ rejected(lambda:i.verifier_answer(context,command,timeout),'ADB_INSTANCE_VERIFIER_TIMEOUT')
+ assert safe_diagnostic(diagnostic_rows(run_dir)[0])['fold_branch']=='timeout'
+ i.time.time=lambda:1060
+ def forbidden(*_a,**_kw): raise AssertionError('NO_LATE_PROCESS')
+ rejected(lambda:i.verifier_answer(context,command,forbidden),'ADB_INSTANCE_VERIFIER_TIMEOUT')
+ body['run']['task_id']=RUN;manifest.write_text(json.dumps(body))
+ rejected(lambda:i.verifier_answer(context,command,forbidden),'ADB_INSTANCE_EPOCH_AUTHORITY')
 `));
 
 for(const branch of ['timeout','nonzero_allowlisted','nonzero_unrecognized','nonzero_private','stdout_limit','json_invalid','not_object','not_authorized'])test('Python原epoch verifier保留有限fold原件且原拒绝不变 '+branch,()=>py(diagnosticSetup+String.raw`
@@ -306,4 +367,55 @@ with tempfile.TemporaryDirectory() as d:
  key.chmod(0o644);rejected(lambda:i.clean_authenticated_environment(expected,{}),'ADB_INSTANCE_FILE')
  key.chmod(0o600)
  key.write_text('changed');rejected(lambda:i.clean_authenticated_environment(expected,{}),'CLEAN_STARTUP_KEY')
+`));
+
+test('注册手机从硬件号进入固定 epoch verifier 时，控制器及校验子进程均无需继承 Brain 凭据',()=>py(diagnosticSetup+String.raw`
+import subprocess,time
+with tempfile.TemporaryDirectory() as d:
+ r,p,policy=fixture(d);i=load(r,'adb-host-instance-policy')
+ os.environ.pop('BRAIN_INTERNAL_TOKEN',None)
+ run=r/RUN;run.mkdir(mode=0o700);_,digest=frozen_run(run)
+ identity={'protocol':'commander-foundation-v1','task_id':TASK,'run_id':RUN,'verifier_release':{'source_commit':'a'*40},'definition_sha256':'c'*64,'runtime_revision':'d'*64}
+ frozen={'foundation_worker':identity,'deployment':{'source_commit':'a'*40},'collection_phone_scope':{'source_commit':'a'*40},'files':{'registered-activity-binding.json':'e'*64}}
+ def save():
+  (run/'run-definition.json').write_text(json.dumps({**frozen,'snapshot_sha256':digest(frozen)}))
+ save()
+ manifest={'run':{**identity,'input':{'run_tag':RUN},'deadline_ms':int(time.time()*1000)+60000},'profile':{'cwd':str(run/'bundle')}}
+ m=run/'manifest.json';m.write_text(json.dumps(manifest));m.chmod(0o600)
+ answer={'protocol':'device-epoch-fence-admission/v1','authorized':True,'epoch_id':'current','task_id':TASK,'run_id':RUN,'source_commit':'a'*40,'instance_id':p['instance_id'],'endpoint':p['endpoint'],'serial':'hardware','adb_serial':'127.0.0.1:15555','old_route_absent':True,'original_execution_stopped':False,'android_internal':'not_attested'}
+ def verifier(args,**kwargs):
+  assert args[-3:]==['verify-epoch','--run-dir',str(run)] and 'BRAIN_INTERNAL_TOKEN' not in kwargs['env']
+  return subprocess.CompletedProcess(args,0,json.dumps(answer),'')
+ assert i.authorize_epoch(p,'hardware',str(run),verifier)==answer
+ rejected(lambda:i.authorize_epoch(p,'wrong',str(run),verifier),'EPOCH_AUTHORITY')
+ wrong=lambda a,**k:subprocess.CompletedProcess(a,0,json.dumps({**answer,'task_id':RUN}),'')
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),wrong),'EPOCH_AUTHORITY')
+
+ # The recovery proof must cross the same fixed Python/Node boundary with the
+ # real flock descriptor, and unauthorized handles must not spawn the verifier.
+ from types import SimpleNamespace
+ i.pwd.getpwuid=lambda *_:SimpleNamespace(pw_dir=str(r))
+ lock_root=r/'.local/share/zenithjoy/phone-locks';lock_root.mkdir(parents=True,mode=0o700)
+ guard=lock_root/'hardware.guard'
+ fd=os.open(guard,os.O_RDWR|os.O_CREAT,0o600)
+ os.environ['DOUYIN_LOCK_GUARD_FD']=str(fd)
+ i.fcntl.flock(fd,i.fcntl.LOCK_EX|i.fcntl.LOCK_NB)
+ def recovery_verifier(args,**kwargs):
+  assert kwargs['pass_fds']==(fd,) and kwargs['env']['ZJ_REGISTERED_PREFLIGHT_FD']==str(fd)
+  assert 0<int(kwargs['env']['ZJ_REGISTERED_PREFLIGHT_DEADLINE_MS'])-int(time.time()*1000)<=45000
+  return verifier(args,**kwargs)
+ assert i.authorize_epoch(p,'hardware',str(run),recovery_verifier,registered_preflight=True)==answer
+ def recovery_timeout(args,**kwargs):
+  raise subprocess.TimeoutExpired(args,kwargs['timeout'])
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),recovery_timeout,registered_preflight=True),
+          'ADB_INSTANCE_VERIFIER_TIMEOUT')
+ foreign_fd=os.open(guard,os.O_RDWR)
+ os.environ['DOUYIN_LOCK_GUARD_FD']=str(foreign_fd)
+ def no_verifier(*args,**kwargs): raise AssertionError('no verifier for wrong guard')
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),no_verifier,registered_preflight=True),
+          'ADB_INSTANCE_VERIFIER_EPOCH_LOCAL_HANDOFF')
+ os.close(foreign_fd);os.close(fd);os.environ.pop('DOUYIN_LOCK_GUARD_FD')
+
+ frozen['files']={};save()
+ rejected(lambda:i.authorize_epoch(p,'hardware',str(run),verifier),'CREDENTIAL_REQUIRED')
 `));
