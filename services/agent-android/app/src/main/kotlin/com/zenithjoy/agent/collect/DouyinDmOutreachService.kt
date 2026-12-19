@@ -3,6 +3,7 @@ package com.zenithjoy.agent.collect
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -18,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.zenithjoy.agent.account.DouyinLaunchTrampoline
+import com.zenithjoy.agent.command.AutomationLease
 import com.zenithjoy.agent.uia.RecoveryAction
 import com.zenithjoy.agent.AgentConfig
 import com.zenithjoy.agent.AgentService
@@ -27,6 +29,7 @@ import com.zenithjoy.agent.uia.UiTreeSnapshot
 import com.zenithjoy.agent.uia.buildFailureScene
 import com.zenithjoy.agent.uia.isAppInteractive
 import com.zenithjoy.agent.uia.decideRecovery
+import com.zenithjoy.agent.uia.FailureClassifier
 import com.zenithjoy.agent.uia.NodeAwait
 import com.zenithjoy.agent.uia.WaitFailure
 import com.zenithjoy.agent.uia.awaitNode
@@ -174,6 +177,12 @@ class DouyinDmOutreachService : AccessibilityService() {
         dmAssignmentId: String,
         accountLabel: String,
     ) {
+        // OpenClaw 信号桥·件1：远程指令会话持租约期间拒单。直接 return 不 ack——
+        // 中台 ack 看门狗会重发 dispatch，租约释放（≤120s 无指令自动过期）后任务自然恢复。
+        if (AutomationLease.isHeldByOther(AutomationLease.OWNER_NATIVE)) {
+            android.util.Log.w(TAG, "task rejected: remote command session holds automation lease")
+            return
+        }
         // 本 sprint 起该字段承载 lead 的精确抖音号（供 Step 2 搜索定位使用），不再是跳转 URL——
         // dm_assignments 派单 payload 字面定义就是"lead 的抖音号"（见 Golden Path Step 1）。
         val targetDouyinId = profileUrl
@@ -239,7 +248,7 @@ class DouyinDmOutreachService : AccessibilityService() {
                         "waitedMs=${entryOutcome.waitedMs(AWAIT_POLL_MS)} fgPkg=${entryOutcome.lastForegroundPkg}"
                 )
                 // AI 保底（铺满刀C）：私信入口判死前问一次
-                if (failure != WaitFailure.NO_ROOT) {
+                if (FailureClassifier.shouldAssist(failure)) {
                     dmEntryRaw = tryLocatorAssist("dm_entry", "私信按钮/私信入口（进入与该用户的私信对话）", "NO_DM_ENTRY")
                 }
                 if (dmEntryRaw == null) {
@@ -279,7 +288,7 @@ class DouyinDmOutreachService : AccessibilityService() {
                         "waitedMs=${inputOutcome.waitedMs(AWAIT_POLL_MS)} fgPkg=${inputOutcome.lastForegroundPkg}"
                 )
                 // AI 保底（铺满刀C）：消息输入框判死前问一次
-                val assisted = if (failure != WaitFailure.NO_ROOT) {
+                val assisted = if (FailureClassifier.shouldAssist(failure)) {
                     tryLocatorAssist("dm_message_input", "私信消息输入框（输入要发送的文字）", "NO_MESSAGE_INPUT")
                 } else null
                 assisted ?: run {
@@ -304,13 +313,17 @@ class DouyinDmOutreachService : AccessibilityService() {
             }
             var sendBtn = sendOutcome.value
             if (sendBtn == null) {
+                val failure = NodeAwait.classifyFailure(sendOutcome, DOUYIN_PKG)
                 android.util.Log.w(
                     TAG,
-                    "dm send 按钮等待超时 failure=${NodeAwait.classifyFailure(sendOutcome, DOUYIN_PKG)} " +
+                    "dm send 按钮等待超时 failure=$failure " +
                         "attempts=${sendOutcome.attempts} waitedMs=${sendOutcome.waitedMs(AWAIT_POLL_MS)}"
                 )
-                // AI 保底（铺满刀C）：发送按钮判死前问一次
-                sendBtn = tryLocatorAssist("dm_send_button", "发送按钮（把已输入的私信发出去）", "NO_SEND_BUTTON")
+                // AI 保底（铺满刀C，门禁补齐于 FailureClassifier 抽取）：发送按钮判死前问一次，
+                // 但 NO_ROOT（连树都没有）不问——问了也是空快照，白打一次 AI。
+                if (FailureClassifier.shouldAssist(failure)) {
+                    sendBtn = tryLocatorAssist("dm_send_button", "发送按钮（把已输入的私信发出去）", "NO_SEND_BUTTON")
+                }
                 if (sendBtn == null) {
                     finishWithOutcome(dmEntryFound = true, sendConfirmed = false, errorCode = "NO_SEND_BUTTON")
                     return@launch
@@ -454,19 +467,38 @@ class DouyinDmOutreachService : AccessibilityService() {
         } ?: return null
         pendingAssistId = answer.assistId
         val cand = answer.candidates.firstOrNull()
-        diag("assist: step=$step cacheHit=${answer.cacheHit} line=${cand?.line} viewId=${cand?.viewId}")
-        val viewId = cand?.viewId ?: run {
-            // 有出诊但候选没有可用 id（bounds-only）——也要回执 false，周报才看得到这一类
+        diag("assist: step=$step cacheHit=${answer.cacheHit} line=${cand?.line} viewId=${cand?.viewId} bounds=${cand?.bounds}")
+        val viewId = cand?.viewId
+        // 真机撞出的真bug（0823）：很多自定义渲染的按钮没有 view_id，AI 答对了纯坐标候选
+        // 却被当"没找到"直接扔掉——加 bounds 兜底匹配，view_id 找不到时按坐标在树里找回节点。
+        val boundsRect = LocatorAssistClient.parseBounds(cand?.bounds)
+        if (viewId == null && boundsRect == null) {
             reportAssistVerified(false)
             return null
         }
-        val node = rootInActiveWindow?.let { findNodeByIds(it, viewId) }
+        val node = rootInActiveWindow?.let { r ->
+            viewId?.let { findNodeByIds(r, it) } ?: boundsRect?.let { findNodeByBounds(r, it) }
+        }
         if (node == null) {
-            // AI 指的 id 在当前树里找不到 = 没过闸
+            // AI 指的 id/坐标在当前树里找不到 = 没过闸
             reportAssistVerified(false)
             return null
         }
         return node
+    }
+
+    /** 按候选矩形在当前树里找回节点——view_id 为空时的兜底匹配（0823 真机bug修复）。 */
+    private fun findNodeByBounds(root: AccessibilityNodeInfo, target: LocatorAssistClient.BoundsRect): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        val r = Rect()
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            node.getBoundsInScreen(r)
+            if (r.left == target.left && r.top == target.top && r.right == target.right && r.bottom == target.bottom) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+        return null
     }
 
     /** 验证闸回执（fire-and-forget IO）：回执丢了不影响主流程，fail-open。 */
@@ -515,7 +547,7 @@ class DouyinDmOutreachService : AccessibilityService() {
             )
             // AI 保底（刀2b，横切件刀2）：判死前先问一次定位求助。NO_ROOT 连树都没有不问。
             // 入口候选的预期状态 = 点击后搜索输入框真的出现（下方 searchInput 落定处回执）。
-            if (failure != WaitFailure.NO_ROOT) {
+            if (FailureClassifier.shouldAssist(failure)) {
                 searchBtn = tryLocatorAssist("dm_search_entry", "搜索入口按钮（放大镜图标，点击进入搜索页）", "NO_SEARCH_INPUT")
             }
             if (searchBtn == null) {
@@ -581,9 +613,13 @@ class DouyinDmOutreachService : AccessibilityService() {
                 if (checkLeadTimeout()) return false
                 return locateProfileBySearch(targetDouyinId)
             }
-            // AI 保底（刀2b）：输入框判死前先问一次。候选直接当 searchInput 用，
-            // 本步预期状态 = SET_TEXT 真成功（下方回执）。
-            searchInput = tryLocatorAssist("dm_search_input", "搜索关键词输入框", "NO_SEARCH_INPUT")
+            // AI 保底（刀2b，门禁补齐于 FailureClassifier 抽取）：输入框判死前先问一次。
+            // 候选直接当 searchInput 用，本步预期状态 = SET_TEXT 真成功（下方回执）。
+            // 重试已耗尽时 decideRecovery 对任何 failure 都返回 FAIL（含 NO_ROOT），
+            // 这里补上门禁避免对着空快照白问一次。
+            if (FailureClassifier.shouldAssist(failure)) {
+                searchInput = tryLocatorAssist("dm_search_input", "搜索关键词输入框", "NO_SEARCH_INPUT")
+            }
             if (searchInput == null) {
                 finishWithOutcome(dmEntryFound = false, sendConfirmed = false, errorCode = "NO_SEARCH_INPUT")
                 return false

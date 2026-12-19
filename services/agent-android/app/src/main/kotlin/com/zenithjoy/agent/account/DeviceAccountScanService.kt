@@ -11,15 +11,22 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.zenithjoy.agent.AgentConfig
 import com.zenithjoy.agent.AgentService
+import com.zenithjoy.agent.BuildConfig
+import com.zenithjoy.agent.command.AutomationLease
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.zenithjoy.agent.uia.FailureClassifier
+import com.zenithjoy.agent.uia.LocatorAssistClient
 import com.zenithjoy.agent.uia.NodeAwait
+import com.zenithjoy.agent.uia.UiTreeSnapshot
 import com.zenithjoy.agent.uia.awaitNode
 import com.zenithjoy.agent.uia.awaitAppForeground
 
@@ -123,6 +130,12 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
     // ── 任务入口 ──────────────────────────────────────────────────────────────
 
     private fun startScan(requestId: String, tenantId: String, thisDeviceId: String) {
+        // OpenClaw 信号桥·件1：远程指令会话持租约期间拒单。直接 return 不 ack——
+        // 中台 ack 看门狗会重发 dispatch，租约释放（≤120s 无指令自动过期）后任务自然恢复。
+        if (AutomationLease.isHeldByOther(AutomationLease.OWNER_NATIVE)) {
+            android.util.Log.w(TAG, "task rejected: remote command session holds automation lease")
+            return
+        }
         state = State.OPENING_SWITCH_ACCOUNT_PANEL
         ScanMutex.busy = true
 
@@ -334,13 +347,21 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
                 val candidate = findNodeByContentDescContains(it, "我，按钮") ?: findNodeByText(it, "我")
                 candidate?.takeIf { node -> isInBottomNavArea(node, sh) }
             }
-            val meTabNode = meTabOutcome.value
+            var meTabNode = meTabOutcome.value
+            var meTabAssist: LocatorAssistOutcome? = null
             if (meTabNode == null) {
+                val failure = NodeAwait.classifyFailure(meTabOutcome, DOUYIN_PKG_FOR_WAIT)
                 android.util.Log.w(
                     TAG,
-                    "我tab 等待超时 failure=${NodeAwait.classifyFailure(meTabOutcome, DOUYIN_PKG_FOR_WAIT)} " +
+                    "我tab 等待超时 failure=$failure " +
                         "attempts=${meTabOutcome.attempts} waitedMs=${meTabOutcome.waitedMs(AWAIT_POLL_MS)}"
                 )
+                // AI 保底（铺满第二批）：坐标兜底本来就在，这里加一步先问 AI 指认真实节点，
+                // 命中就点节点（比盲坐标准），问不到再退回坐标兜底——不改变最坏情况的行为。
+                if (FailureClassifier.shouldAssist(failure)) {
+                    meTabAssist = tryLocatorAssist("scan_me_tab", "底部导航栏「我」tab（个人主页入口）", "NO_ME_TAB")
+                    meTabNode = meTabAssist?.node
+                }
             }
             if (meTabNode != null) {
                 android.util.Log.i(TAG, "我tab命中无障碍树节点，点节点中心")
@@ -364,6 +385,13 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
                     findNodeByContentDescContains(it, "切换账号") ?: findNodeByText(it, "切换账号")
                 }
                 if (switchEntry != null) break
+            }
+            // 真机复现(0824)修复：不在 tryLocatorAssist 里靠 node!=null 上报 verified——这里才
+            // 是真正知道"点我tab有没有达成目的"的地方（switchEntry 出现=真的到了个人页）。
+            meTabAssist?.assistId?.let { aid ->
+                val hb = meTabAssist.httpBase
+                val ok = switchEntry != null
+                scope.launch(Dispatchers.IO) { LocatorAssistClient.reportVerifiedBlocking(hb, aid, ok) }
             }
             if (switchEntry != null) {
                 // "切换账号"是 clickable ImageView，坐标点其中心最稳(ACTION_CLICK 对抖音部分节点无效)。
@@ -520,6 +548,15 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
     /** 坐标点节点 bounds 中心（抖音部分 clickable=false/ACTION_CLICK 无效节点用手势点）。 */
     private fun tapNodeCenter(node: AccessibilityNodeInfo) {
         val r = Rect(); node.getBoundsInScreen(r)
+        // 真机复现(0824)修复：AI on-call 指认的 view_id 可能被 RecyclerView/Lynx 同时挂着
+        // 多个实例（一个可见、一个刚划出屏幕外/被回收但仍留在树里，bounds 退化或为负值），
+        // findNodeByIds 无条件取第一个匹配，可能就是这类退化实例。直接用退化 bounds 算中心
+        // 坐标构造 Path 发手势会被 Android 抛未捕获异常("Path bounds must not be negative")，
+        // 崩掉整个扫描任务而不是走已有的坐标兜底降级路径——先校验有效性，无效就跳过不发手势。
+        if (r.isEmpty || r.left < 0 || r.top < 0) {
+            android.util.Log.w(TAG, "tapNodeCenter: 节点bounds退化/屏外($r)，跳过点击避免崩溃")
+            return
+        }
         tapAtCoordinate(r.exactCenterX(), r.exactCenterY())
     }
 
@@ -566,12 +603,23 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
             val listOutcome = awaitNode(AWAIT_LIST_ATTEMPTS, AWAIT_POLL_MS) { r ->
                 r.takeIf { findNodesByIds(it, "com.ss.android.ugc.aweme:id/tv_nickname").isNotEmpty() }
             }
-            val root = listOutcome.value ?: run {
+            val root = listOutcome.value
+            if (root == null) {
+                val failure = NodeAwait.classifyFailure(listOutcome, DOUYIN_PKG_FOR_WAIT)
                 android.util.Log.w(
                     TAG,
-                    "账号列表等待超时 failure=" +
-                        "${NodeAwait.classifyFailure(listOutcome, DOUYIN_PKG_FOR_WAIT)} attempts=${listOutcome.attempts}"
+                    "账号列表等待超时 failure=$failure attempts=${listOutcome.attempts}"
                 )
+                // AI 保底（铺满收官）：tv_nickname 这个 id 找不到时，先问 AI 从树里读出全部
+                // 账号昵称，读不到/AI不可用再判死。这是唯一一个"读一整份列表"的场景，
+                // 单值 locate/extract 协议表达不了，走 extract_list。
+                if (FailureClassifier.shouldAssist(failure)) {
+                    val assisted = tryExtractAccountListAssist()
+                    if (assisted != null) {
+                        android.util.Log.i(TAG, "readAccountListFromPanel: AI保底读到 ${assisted.size} 个账号(昵称)=$assisted")
+                        return assisted
+                    }
+                }
                 return null
             }
             val nicknames = filterAccountNicknames(
@@ -583,6 +631,41 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
             android.util.Log.e(TAG, "readAccountListFromPanel failed: ${e.message}")
             null
         }
+    }
+
+    /** extract_list 保底：AI 从当前树里读出全部账号昵称。空列表是合法答案（AI 确认没有），
+     *  fail-open：任何失败（网络/未配置/解析失败）返回 null，调用方走原判死路径。 */
+    private suspend fun tryExtractAccountListAssist(): List<String>? {
+        val tree = runCatching {
+            rootInActiveWindow?.let { UiTreeSnapshot.serialize(UiTreeSnapshot.fromAccessibilityNode(it)) }
+        }.getOrNull() ?: return null
+        val httpBase = AgentConfig(applicationContext).deriveHttpBase()
+        if (httpBase.isBlank()) return null
+        val douyinVer = runCatching {
+            applicationContext.packageManager.getPackageInfo(DOUYIN_PKG_FOR_WAIT, 0).versionName
+        }.getOrNull()
+        val body = LocatorAssistClient.buildAssistBody(
+            step = "scan_account_list",
+            targetDesc = "切换账号面板里所有已登录（可切换）账号的昵称",
+            uiTree = tree,
+            errorCode = "NO_ACCOUNT_LIST",
+            deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+            osVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+            douyinVersion = douyinVer,
+            appVersion = BuildConfig.VERSION_NAME,
+            mode = "extract_list",
+        )
+        val (values, assistId) = withContext(Dispatchers.IO) {
+            LocatorAssistClient.requestExtractListBlocking(httpBase, body)
+        } ?: return null
+        val nicknames = filterAccountNicknames(values)
+        // 验证闸：这里没有"点了核实"的后续动作可回执，能验的只有"AI 到底读没读出东西"——
+        // 有值就算验证通过，空列表也算(AI 诚实说没有)，真失败已经在上面 requestExtractListBlocking
+        // 返回 null 那一步被拦住，走不到这里。
+        if (assistId != null) {
+            scope.launch(Dispatchers.IO) { LocatorAssistClient.reportVerifiedBlocking(httpBase, assistId, true) }
+        }
+        return nicknames
     }
 
     private fun closeSwitchAccountPanel() {
@@ -640,6 +723,92 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
         return results
     }
 
+    /** tryLocatorAssist 的返回壳：node 存在只代表"AI 指认的东西在树里"，不代表点了真的达成
+     * 效果——真实结果由调用方在知道之后上报，见 assistId/httpBase 的用法。 */
+    private data class LocatorAssistOutcome(
+        val node: AccessibilityNodeInfo?,
+        val assistId: String?,
+        val httpBase: String,
+    )
+
+    /**
+     * AI on-call 定位求助（铺满第二批，扫号链）：树→AI 指认候选 node，与
+     * [com.zenithjoy.agent.collect.DouyinCollectService]/[com.zenithjoy.agent.collect.DouyinDmOutreachService]
+     * 里的同名私有实现同款——三个 Service 各自持一份，未抽共享是延续既有代码结构，不引入新抽象。
+     */
+    private suspend fun tryLocatorAssist(step: String, targetDesc: String, errorCode: String): LocatorAssistOutcome? {
+        // 真机复现(0824)修复：单次抓树可能撞上渲染未稳定的过渡帧——两次独立失败案例里，
+        // 同一容器(id=w5w)的bounds分别是[0,0][1080,2149]和[0,0][1080,0]，同一view在
+        // 不同抓取瞬间天差地别，证明是布局/Lynx渲染还没稳定就被单次快照逮到半成品。
+        // 主查找路径(awaitNode)对这类情况已有轮询防护，这里补上同款思路：抓多次，
+        // 挑序列化字节数最大(更完整渲染帧的低成本代理指标)的那次发给AI，不专门识别
+        // "底部导航"这类目标相关逻辑，保持通用。
+        val tree = runCatching {
+            var best: String? = null
+            repeat(TREE_SETTLE_ATTEMPTS) { attempt ->
+                if (attempt > 0) delay(TREE_SETTLE_POLL_MS)
+                val snap = rootInActiveWindow?.let { UiTreeSnapshot.serialize(UiTreeSnapshot.fromAccessibilityNode(it)) }
+                if (snap != null && (best == null || snap.length > best!!.length)) best = snap
+            }
+            best
+        }.getOrNull() ?: return null
+        val httpBase = AgentConfig(applicationContext).deriveHttpBase()
+        if (httpBase.isBlank()) return null
+        val douyinVer = runCatching {
+            applicationContext.packageManager.getPackageInfo(DOUYIN_PKG_FOR_WAIT, 0).versionName
+        }.getOrNull()
+        val body = LocatorAssistClient.buildAssistBody(
+            step = step,
+            targetDesc = targetDesc,
+            uiTree = tree,
+            errorCode = errorCode,
+            deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+            osVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+            douyinVersion = douyinVer,
+            appVersion = BuildConfig.VERSION_NAME,
+        )
+        val answer = withContext(Dispatchers.IO) {
+            LocatorAssistClient.requestAssistBlocking(httpBase, body)
+        } ?: return null
+        val cand = answer.candidates.firstOrNull()
+        android.util.Log.i(TAG, "assist locate step=$step cacheHit=${answer.cacheHit} viewId=${cand?.viewId} bounds=${cand?.bounds}")
+        val viewId = cand?.viewId
+        // 真机撞出的真bug（0823）：很多自定义渲染的按钮没有 view_id，AI 答对了纯坐标候选
+        // 却被当"没找到"直接扔掉——加 bounds 兜底匹配，view_id 找不到时按坐标在树里找回节点。
+        val boundsRect = LocatorAssistClient.parseBounds(cand?.bounds)
+        val aid = answer.assistId
+        if (viewId == null && boundsRect == null) {
+            if (aid != null) scope.launch(Dispatchers.IO) { LocatorAssistClient.reportVerifiedBlocking(httpBase, aid, false) }
+            return null
+        }
+        val node = rootInActiveWindow?.let { r ->
+            viewId?.let { findNodeByIds(r, it) } ?: boundsRect?.let { findNodeByBounds(r, it) }
+        }
+        // 真机复现(0824，HONOR ANY-AN00，request_id r-verify2-final)：AI 答错时指认的候选
+        // 也可能是树里确实存在的某个无关节点（如底部导航未读角标、feed 里的评论文案），
+        // node!=null 只证明"树里有这个东西"，不证明"点它真的达成了这一步该做的事"。此前在
+        // 这里立即以 node!=null 上报 verified=true，把答错也当"验证通过"钉进缓存——此后同一
+        // (step,device,os,douyin版本) 格子永久重放这个错误答案，缓存反而成了错误的放大器。
+        // 改为：这里不再对"node 找到"上报 verified=true，只把结果连同 assistId/httpBase 一起
+        // 交回调用方——调用方等真正知道这一步是否达成了目的（如切换账号面板真的弹出来了）
+        // 才上报。node 确实为 null 时仍是可信的强负信号（AI 指认的东西压根不在树里），照旧立即上报。
+        return LocatorAssistOutcome(node, aid, httpBase)
+    }
+
+    /** 按候选矩形在当前树里找回节点——view_id 为空时的兜底匹配（0823 真机bug修复）。 */
+    private fun findNodeByBounds(root: AccessibilityNodeInfo, target: LocatorAssistClient.BoundsRect): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        val r = Rect()
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            node.getBoundsInScreen(r)
+            if (r.left == target.left && r.top == target.top && r.right == target.right && r.bottom == target.bottom) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
     private fun findNodeByText(root: AccessibilityNodeInfo, text: String): AccessibilityNodeInfo? {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
@@ -669,6 +838,12 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
     // awaitDouyinForeground/realScreenSize/tapAtCoordinate/findNode* 等），新增刷视频/切号/读我页。
 
     private fun startWarmup(requestId: String, thisDeviceId: String, operatorNickname: String) {
+        // OpenClaw 信号桥·件1：远程指令会话持租约期间拒单。直接 return 不 ack——
+        // 中台 ack 看门狗会重发 dispatch，租约释放（≤120s 无指令自动过期）后任务自然恢复。
+        if (AutomationLease.isHeldByOther(AutomationLease.OWNER_NATIVE)) {
+            android.util.Log.w(TAG, "task rejected: remote command session holds automation lease")
+            return
+        }
         state = State.OPENING_SWITCH_ACCOUNT_PANEL
         ScanMutex.busy = true
         scope.launch {
@@ -709,14 +884,28 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
             findNodesByIds(r, "com.ss.android.ugc.aweme:id/tv_nickname")
                 .firstOrNull { it.text?.toString()?.trim() == nickname }
         }
-        val row = rowOutcome.value ?: run {
+        var row = rowOutcome.value
+        if (row == null) {
+            val failure = NodeAwait.classifyFailure(rowOutcome, DOUYIN_PKG_FOR_WAIT)
             android.util.Log.w(
                 TAG,
-                "切换账号面板里找不到昵称=$nickname failure=" +
-                    "${NodeAwait.classifyFailure(rowOutcome, DOUYIN_PKG_FOR_WAIT)} attempts=${rowOutcome.attempts}"
+                "切换账号面板里找不到昵称=$nickname failure=$failure attempts=${rowOutcome.attempts}"
             )
-            return false
+            // AI 保底（铺满第二批）：切号是账号管理链路的关键动作，选错人风险高，判死前先问一次。
+            if (FailureClassifier.shouldAssist(failure)) {
+                val assist = tryLocatorAssist("scan_switch_account_row", "切换账号面板里昵称为「$nickname」的那一行", "NO_ACCOUNT_ROW")
+                row = assist?.node
+                // 这一步没有像 scan_me_tab 那样现成的"真实结果"信号（点完即返回 true，
+                // 不再校验是否真切成了号），暂沿用旧行为——node 找到即报 verified=true。
+                // 已知与 scan_me_tab 同样的过早验证风险，留作后续技术债（见本次修复的
+                // PrepRD「不包含」段），未在本次一并处理。
+                assist?.assistId?.let { aid ->
+                    val hb = assist.httpBase
+                    scope.launch(Dispatchers.IO) { LocatorAssistClient.reportVerifiedBlocking(hb, aid, row != null) }
+                }
+            }
         }
+        if (row == null) return false
         val clickable = findClickableSelfOrAncestor(row)
         if (clickable != null) clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) else tapNodeCenter(row)
         delay(2500L) // 切号后回主页 feed 沉降
@@ -921,6 +1110,9 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
         private const val AWAIT_POLL_MS = 500L
         private const val AWAIT_TAB_ATTEMPTS = 12       // 6s
         private const val AWAIT_LIST_ATTEMPTS = 8       // 4s
+        // AI on-call 抓树稳定性重试(2026-08-24)：单次抓拍可能撞上渲染未稳定的过渡帧
+        private const val TREE_SETTLE_ATTEMPTS = 3
+        private const val TREE_SETTLE_POLL_MS = 250L
         private const val DOUYIN_PKG_FOR_WAIT = "com.ss.android.ugc.aweme"
 
         private const val TAG = "DeviceAccountScanSvc"
@@ -980,7 +1172,14 @@ class DeviceAccountScanService : AccessibilityService(), DouyinUiaOps {
         // ── Step 1：全局互斥锁判定 ────────────────────────────────────────────
 
         /** 采集/触达任务运行中本轮扫描应跳过；空闲时应正常扫描。 */
-        internal fun shouldRunScan(): Boolean = !DeviceAccountModel.shouldSkipScanDueToMutex(ScanMutex.busy)
+        internal fun shouldRunScan(): Boolean {
+            // OpenClaw 信号桥·件1：远程指令会话持租约期间拒单（内部检查点 return false 变体）。
+            if (AutomationLease.isHeldByOther(AutomationLease.OWNER_NATIVE)) {
+                android.util.Log.w(TAG, "task rejected: remote command session holds automation lease")
+                return false
+            }
+            return !DeviceAccountModel.shouldSkipScanDueToMutex(ScanMutex.busy)
+        }
 
         // ── 面板昵称行过滤（真机读到的原始 tv_nickname 文本 → 干净账号列表）───────
         // 抖音39.4.0"切换账号"面板每行只暴露 tv_nickname（昵称），末行"添加或注册新账号"

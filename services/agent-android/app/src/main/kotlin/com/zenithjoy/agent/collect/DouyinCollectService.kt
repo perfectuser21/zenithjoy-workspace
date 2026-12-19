@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.zenithjoy.agent.command.AutomationLease
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ import com.zenithjoy.agent.AgentConfig
 import com.zenithjoy.agent.BuildConfig
 import com.zenithjoy.agent.uia.LocatorAssistClient
 import com.zenithjoy.agent.uia.UiTreeSnapshot
+import com.zenithjoy.agent.uia.FailureClassifier
 import com.zenithjoy.agent.uia.NodeAwait
 import com.zenithjoy.agent.uia.WaitFailure
 import com.zenithjoy.agent.uia.awaitNode
@@ -201,6 +203,12 @@ class DouyinCollectService : AccessibilityService() {
     // ── 任务入口 ──────────────────────────────────────────────────────────────
 
     private fun startCollect(keyword: String, taskId: String) {
+        // OpenClaw 信号桥·件1：远程指令会话持租约期间拒单。直接 return 不 ack——
+        // 中台 ack 看门狗会重发 dispatch，租约释放（≤120s 无指令自动过期）后任务自然恢复。
+        if (AutomationLease.isHeldByOther(AutomationLease.OWNER_NATIVE)) {
+            android.util.Log.w(TAG, "task rejected: remote command session holds automation lease")
+            return
+        }
         currentKeyword = keyword
         currentTaskId = taskId
         currentMode = Mode.STAGE1_SEARCH
@@ -249,6 +257,12 @@ class DouyinCollectService : AccessibilityService() {
 
     // Stage2 入口：通过深链打开指定视频，进评论区抓评论
     private fun startStage2Collect(videoUrl: String, videoId: String, taskId: String) {
+        // OpenClaw 信号桥·件1：远程指令会话持租约期间拒单。直接 return 不 ack——
+        // 中台 ack 看门狗会重发 dispatch，租约释放（≤120s 无指令自动过期）后任务自然恢复。
+        if (AutomationLease.isHeldByOther(AutomationLease.OWNER_NATIVE)) {
+            android.util.Log.w(TAG, "task rejected: remote command session holds automation lease")
+            return
+        }
         currentKeyword = videoUrl
         currentTaskId = taskId
         currentMode = Mode.STAGE2_VIDEO_URL
@@ -298,7 +312,7 @@ class DouyinCollectService : AccessibilityService() {
                 val failure = NodeAwait.classifyFailure(outcome, DOUYIN_PKG)
                 android.util.Log.w(TAG, "startStage2Collect: 等待评论按钮超时 failure=$failure")
                 // AI 保底（铺满刀C2）：评论按钮找不到=这条视频零线索，判死前问一次
-                if (failure != WaitFailure.NO_ROOT) {
+                if (FailureClassifier.shouldAssist(failure)) {
                     commentBtnFinal = tryLocatorAssist("collect_comment_button", "评论按钮（打开这条视频的评论列表）", "NO_COMMENT_BUTTON")
                 }
                 if (commentBtnFinal == null) {
@@ -503,7 +517,7 @@ class DouyinCollectService : AccessibilityService() {
                 val failure = NodeAwait.classifyFailure(searchOutcome, DOUYIN_PKG)
                 android.util.Log.w(TAG, "openSearchBar: 等待搜索入口超时 failure=$failure")
                 // AI 保底（铺满刀C3）：搜索入口是采集链门户，找不到=整轮零线索，判死前问一次
-                if (failure != WaitFailure.NO_ROOT) {
+                if (FailureClassifier.shouldAssist(failure)) {
                     searchBtn = tryLocatorAssist("collect_search_entry", "搜索入口按钮（放大镜图标，点击进入搜索页）", "NO_SEARCH_INPUT")
                 }
                 if (searchBtn == null) {
@@ -859,6 +873,7 @@ class DouyinCollectService : AccessibilityService() {
                     ?: findVisibleNodeByContentDescPrefix(r, "分享")
                     ?: findVisibleNodeByContentDescPrefix(r, "转发")
             }
+            var shareBtnFromAssist: AccessibilityNodeInfo? = null
             val detailRoot = rootInActiveWindow
             if (detailRoot == null || !detailOutcome.hit) {
                 val failure = NodeAwait.classifyFailure(detailOutcome, DOUYIN_PKG)
@@ -868,17 +883,29 @@ class DouyinCollectService : AccessibilityService() {
                         "attempts=${detailOutcome.attempts} waitedMs=${detailOutcome.waitedMs(AWAIT_POLL_MS)} " +
                         "fgPkg=${detailOutcome.lastForegroundPkg}"
                 )
-                return@withTimeoutOrNull null
+                // AI 保底（铺满第二批）：详情页分享入口迟迟没渲染出来，判死前问一次；
+                // 命中的候选直接当分享按钮用，跳过下面 STEP2 自己的查找。
+                if (FailureClassifier.shouldAssist(failure)) {
+                    shareBtnFromAssist = tryLocatorAssist(
+                        "collect_detail_share_button",
+                        "分享按钮（打开分享面板，用于取得这条视频的分享链接）",
+                        "STEP1_DETAIL_NOT_READY",
+                    )
+                }
+                if (shareBtnFromAssist == null) {
+                    return@withTimeoutOrNull null
+                }
             }
-            // 详情页树全景：定位分享按钮实际 desc / 是否折叠
-            dumpNodeDescs(detailRoot, "detail")
+            // 详情页树全景：定位分享按钮实际 desc / 是否折叠（AI 候选命中时 detailRoot 可能仍为
+            // null，跳过树全景转储——不影响后续点击，dumpNodeDescs 只是诊断用途）
+            detailRoot?.let { dumpNodeDescs(it, "detail") }
 
             // 2. 点分享（只取在屏可见的分享按钮，避开翻页器里相邻视频屏幕外的同名按钮）
-            val shareBtn = findVisibleNodeByContentDescPrefix(detailRoot, "分享")
-                ?: findVisibleNodeByContentDescPrefix(detailRoot, "转发")
+            val shareBtn = shareBtnFromAssist
+                ?: detailRoot?.let { findVisibleNodeByContentDescPrefix(it, "分享") ?: findVisibleNodeByContentDescPrefix(it, "转发") }
                 ?: run {
                     android.util.Log.w(TAG,
-                        "capture abort card#$index: STEP2_no_visible_share_btn (detailChild=${detailRoot.childCount})")
+                        "capture abort card#$index: STEP2_no_visible_share_btn (detailChild=${detailRoot?.childCount})")
                     return@withTimeoutOrNull null
                 }
             tapNodeCenter(shareBtn)
@@ -1374,14 +1401,19 @@ class DouyinCollectService : AccessibilityService() {
             LocatorAssistClient.requestAssistBlocking(httpBase, body)
         } ?: return null
         val cand = answer.candidates.firstOrNull()
-        android.util.Log.i(TAG, "assist locate step=$step cacheHit=${answer.cacheHit} viewId=${cand?.viewId}")
+        android.util.Log.i(TAG, "assist locate step=$step cacheHit=${answer.cacheHit} viewId=${cand?.viewId} bounds=${cand?.bounds}")
         val viewId = cand?.viewId
+        // 真机撞出的真bug（0823）：很多自定义渲染的按钮没有 view_id，AI 答对了纯坐标候选
+        // 却被当"没找到"直接扔掉——加 bounds 兜底匹配，view_id 找不到时按坐标在树里找回节点。
+        val boundsRect = LocatorAssistClient.parseBounds(cand?.bounds)
         val aid = answer.assistId
-        if (viewId == null) {
+        if (viewId == null && boundsRect == null) {
             if (aid != null) scope.launch(Dispatchers.IO) { LocatorAssistClient.reportVerifiedBlocking(httpBase, aid, false) }
             return null
         }
-        val node = rootInActiveWindow?.let { findNodeByIds(it, viewId) }
+        val node = rootInActiveWindow?.let { r ->
+            viewId?.let { findNodeByIds(r, it) } ?: boundsRect?.let { findNodeByBounds(r, it) }
+        }
         if (aid != null) scope.launch(Dispatchers.IO) { LocatorAssistClient.reportVerifiedBlocking(httpBase, aid, node != null) }
         return node
     }
@@ -1511,6 +1543,20 @@ class DouyinCollectService : AccessibilityService() {
         for (id in ids) {
             val list = root.findAccessibilityNodeInfosByViewId(id)
             if (list.isNotEmpty()) return list[0]
+        }
+        return null
+    }
+
+    /** 按候选矩形在当前树里找回节点——view_id 为空时的兜底匹配（0823 真机bug修复）。 */
+    private fun findNodeByBounds(root: AccessibilityNodeInfo, target: LocatorAssistClient.BoundsRect): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        val r = Rect()
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            node.getBoundsInScreen(r)
+            if (r.left == target.left && r.top == target.top && r.right == target.right && r.bottom == target.bottom) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
         }
         return null
     }
@@ -1920,6 +1966,9 @@ class DouyinCollectService : AccessibilityService() {
         // 当前采集中的服务实例（同进程，照 onCollectResult 的回调模式，不走系统广播）。
         @Volatile
         private var activeInstance: DouyinCollectService? = null
+
+        /** command 包唯一取用无障碍宿主的入口（GestureRunner/TypeRunner/tree_dump 用）。 */
+        internal fun commandHost(): DouyinCollectService? = activeInstance
 
         /**
          * ShareIngestActivity 读回剪贴板文案后投递；token 校验通过才 complete，防跨卡串号。

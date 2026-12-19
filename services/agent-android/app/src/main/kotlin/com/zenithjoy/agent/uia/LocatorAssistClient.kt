@@ -125,6 +125,34 @@ object LocatorAssistClient {
         null
     }
 
+    /** extract_list 响应 → (值列表, assist_id)；unavailable/畸形/字段缺失 → null。
+     *  空列表 [] 是合法答案（AI 确认没有匹配项，如扫号链读到"当前没有已登录账号"），
+     *  跟"extracted_values 字段缺失/为 null"（真失败）必须区分——后者才走 null。 */
+    fun parseExtractListResponse(raw: String?): Pair<List<String>, String?>? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val data = JSONObject(raw).optJSONObject("data") ?: return null
+            if (data.optString("status") != "ok") return null
+            if (!data.has("extracted_values") || data.isNull("extracted_values")) return null
+            val arr = data.optJSONArray("extracted_values") ?: return null
+            val values = (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+            Pair(values, data.optString("assist_id").takeIf { it.isNotBlank() && it != "null" })
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 同步 extract_list 求助。任何失败返回 null。 */
+    fun requestExtractListBlocking(httpBase: String, body: String): Pair<List<String>, String?>? = try {
+        val req = Request.Builder()
+            .url("$httpBase/api/agent/burner/locator-assist")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { resp -> parseExtractListResponse(resp.body?.string()) }
+    } catch (_: Exception) {
+        null
+    }
+
     /** ok 且有候选 → AssistAnswer；unavailable/畸形/异常 → null（fail-open）。 */
     fun parseAssistResponse(raw: String?): AssistAnswer? {
         if (raw.isNullOrBlank()) return null
@@ -160,6 +188,25 @@ object LocatorAssistClient {
         val (l, t, r, b) = m.destructured
         return try {
             Pair((l.toInt() + r.toInt()) / 2, (t.toInt() + b.toInt()) / 2)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** locate 候选没有 view_id 时的矩形（不依赖 android.graphics.Rect，保持 JVM 纯测）。 */
+    data class BoundsRect(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+    /**
+     * 解析 candidate.bounds 为矩形——调用方在树里按坐标找回节点，绕过"必须有 view_id"
+     * 这条门禁。真机撞出的真bug（0823）：很多自定义渲染的按钮没有 view_id，AI 答对了
+     * 纯坐标候选却被当"没找到"直接扔掉。畸形/空值 → null。
+     */
+    fun parseBounds(bounds: String?): BoundsRect? {
+        if (bounds.isNullOrBlank()) return null
+        val m = Regex("""\[(-?\d+),(-?\d+)]\[(-?\d+),(-?\d+)]""").find(bounds) ?: return null
+        val (l, t, r, b) = m.destructured
+        return try {
+            BoundsRect(l.toInt(), t.toInt(), r.toInt(), b.toInt())
         } catch (_: Exception) {
             null
         }

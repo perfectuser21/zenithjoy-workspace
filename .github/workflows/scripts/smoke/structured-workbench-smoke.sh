@@ -27,7 +27,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 cd "$REPO_ROOT"
 
-fail() { echo "❌ FAIL: $*"; exit 1; }
+fail() { echo "❌ FAIL: $*" >&2; exit 1; }
 ok()   { echo "  ✅ $*"; }
 
 SPRINT_DIR="sprints/08201151-员工知识中枢-路-结构化工作台-c86e37ff"
@@ -50,6 +50,7 @@ API_LOG="/tmp/wb-smoke-api.log"
 
 API_PORT="${WORKBENCH_SMOKE_PORT:-52320}"
 MUT_PORT=$((API_PORT + 1))
+source "$REPO_ROOT/.github/workflows/scripts/smoke/lib/workbench-api-process.sh"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 段1 静态守卫（无需 DB / 服务）
@@ -212,6 +213,11 @@ run_static_inv() {
 }
 
 run_static() {
+  # 启动失败必须保留真实日志，包含 stdout 被 fixture 重定向的路径。
+  # 先执行错误路径回归，避免后续数据库启动失败时丢失诊断证据。
+  node --test \
+    "$REPO_ROOT/.github/workflows/scripts/__tests__/structured-workbench-startup-diagnostics.test.mjs" \
+    || fail "启动失败诊断回归未过"
   run_a2
   run_a35
   run_a33
@@ -692,21 +698,6 @@ seed_two_tenants() {
   export NODE_ENV=development
 }
 
-start_api() {
-  local port="$1" log="$2"
-  if curl -sf -m 2 "http://localhost:$port/api/health" >/dev/null 2>&1; then
-    fail "端口 $port 已被占用（改 WORKBENCH_SMOKE_PORT 或先停掉那个进程）—— 继续跑会验到别人的进程上去"
-  fi
-  PORT="$port" node apps/api/dist/index.js > "$log" 2>&1 &
-  API_PID=$!
-  local up=0
-  for _ in $(seq 1 40); do
-    curl -sf "http://localhost:$port/api/health" >/dev/null 2>&1 && { up=1; break; }
-    kill -0 "$API_PID" 2>/dev/null || break
-    sleep 1
-  done
-  [ "$up" = "1" ] || { tail -30 "$log"; fail "apps/api 未在 40s 内就绪（端口 ${port}）"; }
-}
 
 login_cookie() {
   local openid="$1" hdr; hdr=$(mktemp)
@@ -772,7 +763,12 @@ fixture_down() {
     . "$FIXTURE_ENV"
   fi
   if [ -f "$FIXTURE_PID" ]; then
-    kill "$(cat "$FIXTURE_PID")" 2>/dev/null
+    if [ -n "${API_OWNER_PID:-}" ]; then
+      [ "$(cat "$FIXTURE_PID")" = "$API_PID" ] || fail "fixture PID 与本人启动身份不符"
+      workbench_stop_started_child || fail "本人 fixture child 停止未确认"
+    else
+      kill "$(cat "$FIXTURE_PID")" 2>/dev/null
+    fi
     rm -f "$FIXTURE_PID"
   fi
   if [ -n "${ORGA_TENANT_ID:-}" ]; then
@@ -1736,10 +1732,18 @@ run_view_delete() {
 }
 
 run_a24_pure() {
-  echo "== A24 拖卡纯函数：resolveDropPatch 映射被拖那一行（staff-hub 单测，不碰 DB/服务）=="
-  ( cd apps/staff-hub && npx vitest run src/lib/workbenchKanban.test.ts --reporter=dot ) \
-    >/tmp/wb-c-a24.log 2>&1 || { tail -20 /tmp/wb-c-a24.log; fail "拖卡纯函数单测未过（A24-drag-wrong-row 应让它红）"; }
-  echo "✅ A24 拖卡纯函数通过"
+  echo "== A24 拖卡纯函数 + 视图偏好组件回归（deferred mock patchView，不碰 DB/服务）=="
+  (
+    cd apps/staff-hub &&
+    npx vitest run \
+      src/lib/workbenchKanban.test.ts \
+      src/pages/WorkbenchTablePage.test.tsx \
+      --reporter=dot
+  ) >/tmp/wb-c-a24.log 2>&1 || {
+    tail -20 /tmp/wb-c-a24.log
+    fail "拖卡纯函数或视图偏好保存回归未过"
+  }
+  echo "✅ A24 拖卡纯函数和视图偏好保存回归通过"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════

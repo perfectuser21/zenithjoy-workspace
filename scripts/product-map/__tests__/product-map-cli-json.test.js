@@ -1,30 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createProductMapFixture } from './helpers/cli-fixture.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const passText = readFileSync(resolve(repoRoot, 'product-map/generated/product-map.json'), 'utf8');
 const digest = JSON.parse(passText).digest;
 const expectedText = `PASS: no drift — generated files match current product-map.yaml (digest: ${digest.slice(0, 8)}...)\n`;
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'product-map-cli-json-'));
-  cpSync(resolve(repoRoot, 'scripts/product-map'), resolve(root, 'scripts/product-map'), { recursive: true });
-  cpSync(resolve(repoRoot, 'product-map'), resolve(root, 'product-map'), { recursive: true });
-  symlinkSync(resolve(repoRoot, 'node_modules'), resolve(root, 'node_modules'), 'dir');
-  const generated = JSON.parse(readFileSync(resolve(root, 'product-map/generated/product-map.json'), 'utf8'));
-  for (const gp of generated.golden_paths ?? []) {
-    for (const path of gp.smoke_files ?? []) {
-      mkdirSync(dirname(resolve(root, path)), { recursive: true });
-      cpSync(resolve(repoRoot, path), resolve(root, path));
-    }
-  }
-  return root;
-}
 
 function run(root, args = ['check', '--json']) {
   return spawnSync(process.execPath, ['scripts/product-map/cli.mjs', ...args], { cwd: root, encoding: 'utf8' });
@@ -41,7 +27,7 @@ function jsonResult(result, expectedStatus) {
 }
 
 async function withFixture(fn) {
-  const root = fixture();
+  const root = createProductMapFixture();
   try { await fn(root); } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -88,4 +74,19 @@ test('多个检查问题分别进入 errors 且失败对象严格 keys', () => w
 
 test('既有 check 位置参数与新增 --json 选项并存', () => withFixture(root => {
   assert.deepEqual(jsonResult(run(root, ['check', '--json']), 0), { ok: true, errors: [] });
+}));
+
+// 0930 回归：主干活动契约（product-map/contracts/*.yaml）改了但 generated/contracts.json 没重生成时，
+// 文本模式 check 报 drift 退 1，而 --json 模式漏了这项校验静默放行——两种模式必须校验同一组东西。
+test('contracts.json 与当前契约哈希不符时 --json 也必须报 drift', () => withFixture(root => {
+  const contractsPath = resolve(root, 'product-map/generated/contracts.json');
+  const stale = JSON.parse(readFileSync(contractsPath, 'utf8'));
+  stale.digest = '0'.repeat(64);
+  writeFileSync(contractsPath, `${JSON.stringify(stale, null, 2)}\n`);
+  const value = jsonResult(run(root), 1);
+  assert.equal(value.ok, false);
+  assert.ok(value.errors.some(error => /contracts\.json/.test(error)), JSON.stringify(value.errors));
+  const text = run(root, ['check']);
+  assert.equal(text.status, 1);
+  assert.match(text.stderr, /contracts\.json/);
 }));

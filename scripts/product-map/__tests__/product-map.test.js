@@ -24,7 +24,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ─── Test 1: 结构解析 ─────────────────────────────────────────────────────────
 
-test('T1: loadAndValidateProductMap 解析两个 app，customer_app 有 line01/02/04/05/07，staff_app 有 line00/10/11', async () => {
+test('T1: loadAndValidateProductMap 解析两个 app，customer_app 有 line01/02/04/05/07/08，staff_app 有 line00/10/11', async () => {
   const { map, errors } = await loadAndValidateProductMap();
   assert.deepEqual(errors, [], `schema 错误: ${JSON.stringify(errors)}`);
   assert.ok(map !== null, 'map 须非 null');
@@ -34,7 +34,7 @@ test('T1: loadAndValidateProductMap 解析两个 app，customer_app 有 line01/0
 
   const customerApp = map.apps.find(a => a.id === 'customer_app');
   const staffApp = map.apps.find(a => a.id === 'staff_app');
-  assert.deepEqual(customerApp.lines.map(l => l.id).sort(), ['line01', 'line02', 'line04', 'line05', 'line07']);
+  assert.deepEqual(customerApp.lines.map(l => l.id).sort(), ['line01', 'line02', 'line04', 'line05', 'line07', 'line08']);
   assert.deepEqual(staffApp.lines.map(l => l.id).sort(), ['line00', 'line10', 'line11']);
 });
 
@@ -47,12 +47,15 @@ test('T2: validateSchema — 缺失 apps 字段时返回非空 errors', () => {
 
 // ─── Test 3: 种子分类精确性 ───────────────────────────────────────────────────
 
-test('T3: staff_app/line00 精确 5 个 GP（含gp_anchor_enforcement、f1_dev_loop），skill_acceptance已deprecated，ability_acceptance status=active（2026-07-31 决策fc7b5dc0覆盖07-29：验收收回自家前端直连Brain；2026-08-12 本sprint收敛skill_acceptance→deprecated，判定点见contract-draft.md）', async () => {
+test('T3: staff_app/line00 精确 6 个 GP（含 ding_workbench 内测），skill_acceptance已deprecated，ability_acceptance status=active（2026-07-31 决策fc7b5dc0覆盖07-29：验收收回自家前端直连Brain；2026-08-12 本sprint收敛skill_acceptance→deprecated，判定点见contract-draft.md）', async () => {
   const { map } = await loadAndValidateProductMap();
   const line00Gps = map.golden_paths.filter(g => g.app_id === 'staff_app' && g.line_id === 'line00');
   // 2026-08-19 决策 109dd8eb（cecelia）：工厂 F1 开发闭环注册为 line00/f1_dev_loop，
   // cecelia 流水线修复必须锚到它的某一步（此前 F1 不在 map → hook 写不出合法锚 → 人人 none(infra)）。
-  assert.deepEqual(line00Gps.map(g => g.id).sort(), ['ability_acceptance', 'f1_dev_loop', 'gp_anchor_enforcement', 'line_health', 'skill_acceptance']);
+  assert.deepEqual(line00Gps.map(g => g.id).sort(), ['ability_acceptance', 'ding_workbench', 'f1_dev_loop', 'gp_anchor_enforcement', 'line_health', 'skill_acceptance']);
+  const pilot = line00Gps.find(g => g.id === 'ding_workbench');
+  assert.equal(pilot.status, 'proposed');
+  assert.deepEqual(pilot.smoke_files, ['.github/workflows/scripts/smoke/ding-workbench-smoke.sh']);
   const f1 = line00Gps.find(g => g.id === 'f1_dev_loop');
   assert.equal(f1.status, 'active');
   assert.equal(f1.steps.length, 5, 'F1 五步：接单进车间即分档/合同即法律/造完真验/交付有回执/kernel-contract-a20');
@@ -65,7 +68,7 @@ test('T3: staff_app/line00 精确 5 个 GP（含gp_anchor_enforcement、f1_dev_l
 
   const anchorGp = line00Gps.find(g => g.id === 'gp_anchor_enforcement');
   assert.equal(anchorGp.status, 'active', 'gp_anchor_enforcement 刀1-5全部合并，§8验收标准满足，须为active');
-  assert.ok(anchorGp.smoke_files.includes('.github/workflows/scripts/smoke/golden-path-f1-anchor-smoke.sh'));
+  assert.ok(anchorGp.smoke_files.includes('.github/workflows/scripts/smoke/gp-anchor-contracts-smoke.sh'));
 
   const healthGp = line00Gps.find(g => g.id === 'line_health');
   assert.equal(healthGp.status, 'active', 'line_health 本轮不受影响，须保持 active');
@@ -75,10 +78,11 @@ test('T3: staff_app/line00 精确 5 个 GP（含gp_anchor_enforcement、f1_dev_l
   // line01 首次成功 1 条；line02 拆 4 条获客（老 id 保留 deprecated 防锚点断裂）；
   // line04 细化为共享前置 + 智能客服六条（老 id 同样保留 deprecated）；
   // line05 视频剪辑 1 条；line07 AI爆款视频翻拍 1 条
-  const customerGps = map.golden_paths.filter(g => ['line01', 'line02', 'line04', 'line05', 'line07'].includes(g.line_id));
+  const customerGps = map.golden_paths.filter(g => ['line01', 'line02', 'line04', 'line05', 'line07', 'line08'].includes(g.line_id));
   assert.deepEqual(
     customerGps.map(g => `${g.line_id}/${g.id}`).sort(),
     [
+      'line01/android_worker_publish',
       'line01/customer_first_success',
       'line02/benchmark_link_acquisition',
       'line02/customer_smart_acquisition',
@@ -94,8 +98,10 @@ test('T3: staff_app/line00 精确 5 个 GP（含gp_anchor_enforcement、f1_dev_l
       'line04/moments_interaction',
       'line04/moments_publish',
       'line04/passive_reception',
+      'line05/batch_mashup',
       'line05/video_editing',
       'line07/viral_video_remake',
+      'line08/pdd_product_listing',
     ]
   );
   // 老 GP 必须是 deprecated（拆分后不许悄悄复活）
@@ -109,9 +115,26 @@ test('T3: staff_app/line00 精确 5 个 GP（含gp_anchor_enforcement、f1_dev_l
   const videoEditing = customerGps.find(g => g.id === 'video_editing');
   assert.equal(videoEditing.status, 'active');
   assert.deepEqual(videoEditing.smoke_files, ['.github/workflows/scripts/smoke/ai-video-pipeline-local-smoke.sh']);
+  // 2026-09-18 批量混剪提案（GP f6f96e17，三镜头GAN收敛，合同v2已签）：line05 新增独立 GP，
+  // 非替换 video_editing。S1 素材打标签、S2 槽位模板分配、S3 语义检索候选生成、S4 高清成片
+  // 渲染+内容安全Gate 四刀已落地并各自锚定 smoke。
+  const batchMashup = customerGps.find(g => g.id === 'batch_mashup');
+  assert.equal(batchMashup.status, 'active');
+  // 2026-09-21 混剪历史记录：横切件，服务四个 step 而不属于其中任何一个——客户跑完
+  // 一轮候选生成离开页面，run 全丢（前端组件内存态），回来只能从头再跑。新增第 5 条
+  // smoke 锁 GET /mashup/runs 的租户隔离与 stage 事实判定。
+  assert.deepEqual(batchMashup.smoke_files, [
+    '.github/workflows/scripts/smoke/material-tagging-smoke.sh',
+    '.github/workflows/scripts/smoke/mashup-slot-assignment-smoke.sh',
+    '.github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh',
+    '.github/workflows/scripts/smoke/media-contracts-smoke.sh',
+    '.github/workflows/scripts/smoke/mashup-history-smoke.sh',
+    '.github/workflows/scripts/smoke/mashup-worker-smoke.sh',
+  ]);
+  assert.deepEqual(batchMashup.steps.map(s => s.id), ['step1', 'step2', 'step3', 'step4']);
   const viralRemake = customerGps.find(g => g.id === 'viral_video_remake');
   assert.equal(viralRemake.status, 'active');
-  assert.deepEqual(viralRemake.smoke_files, ['.github/workflows/scripts/smoke/golden-path-7-video-remake-smoke.sh']);
+  assert.deepEqual(viralRemake.smoke_files, ['.github/workflows/scripts/smoke/media-contracts-smoke.sh']);
   // 非 deprecated 的客户 GP 都必须有非空 steps（占位 proposed 的也要求写出步骤草案）；
   // deprecated 老 GP 的 steps 已迁入拆分后的子 GP，不再要求；
   // line05/line07 新增 GP 不要求 steps（PRD [ASSUMPTION] 只授权定稿 id/name，未授权编造业务步骤内容，
@@ -158,15 +181,18 @@ test('T9: schema 能被当前 ajv 版本成功 compile（供应链版本漂移�
 // ─── Test 10: YAML 语法错误诊断（非裸堆栈崩溃）───────────────────────────────
 
 test('T10: loadAndValidateProductMap 对YAML语法错误返回结构化FAIL，不抛未捕获异常', async () => {
-  const badYamlPath = resolve(__dirname, '../../../product-map/product-map.yaml');
-  const original = readFileSync(badYamlPath, 'utf8');
+  // 坏 YAML 写临时副本，不改仓库真文件——改真文件会让并行跑的测试（contracts.test.js 读 product-map.yaml）偶发读到坏档
+  const original = readFileSync(resolve(__dirname, '../../../product-map/product-map.yaml'), 'utf8');
   const fs = await import('node:fs');
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(resolve(os.tmpdir(), 'product-map-t10-'));
+  const badYamlPath = resolve(dir, 'product-map.yaml');
   try {
     fs.writeFileSync(badYamlPath, original.replace('apps:', 'apps:\n   bad_indent:'));
     let caught = null;
     let result = null;
     try {
-      result = await loadAndValidateProductMap();
+      result = await loadAndValidateProductMap(badYamlPath);
     } catch (e) {
       caught = e;
     }
@@ -176,7 +202,7 @@ test('T10: loadAndValidateProductMap 对YAML语法错误返回结构化FAIL，�
       assert.ok(result.errors.some(e => /YAML syntax error/i.test(e)), `result.errors须含YAML syntax error，实际: ${JSON.stringify(result.errors)}`);
     }
   } finally {
-    fs.writeFileSync(badYamlPath, original);
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -234,4 +260,21 @@ test('T7: assertBootstrapParity — 正常 doc 通过；注入 customer_app 抛 
     (err) => err.message.toLowerCase().includes('duplicates product map fact'),
     '须抛出 "duplicates Product Map fact"'
   );
+});
+
+test('Workspace 两个启动文件从同一固定 P-Stack 入口开发并保留业务验收', () => {
+  const read = path => readFileSync(resolve(__dirname, '../../..', path), 'utf8');
+  const agents = read('AGENTS.md');
+  const claude = read('.claude/CLAUDE.md');
+  for (const entry of [claude, agents]) {
+    assert.doesNotMatch(entry, /harness-planner|\/dev\s*路径\s*[ABC]|git (?:checkout -b|switch -c|push origin) (?:feature|hotfix)\//i);
+    assert.match(entry, /P-Stack/);
+    assert.match(entry, /\/dev\b/);
+    assert.match(entry, /npm run product-map:check/);
+  }
+  assert.match(claude, /\(\.\.\/AGENTS\.md(?:#[^)]*)?\)/);
+  assert.match(claude, /真机 bug 修复 PR 必须回流 smoke/);
+  for (const rule of ['ensure-coding-skills-source.sh', '.claude/skills/dev/SKILL.md', 'Poteto Mode', 'PLAY', 'poteto/independent-e2e-v1']) {
+    assert.ok(agents.includes(rule), rule);
+  }
 });

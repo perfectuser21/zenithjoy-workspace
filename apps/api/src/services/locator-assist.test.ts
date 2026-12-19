@@ -27,6 +27,8 @@ import {
   requestLocatorAssist,
   buildExtractPrompt,
   parseExtractAnswer,
+  buildExtractListPrompt,
+  parseExtractListAnswer,
   buildVisionSelectPrompt,
   parseVisionSelectAnswer,
   type LocatorAssistRequest,
@@ -60,6 +62,37 @@ describe('buildLocatorPrompt', () => {
     expect(p).toContain('dm_search_input');
     expect(p).toContain('et_search_kw');
     expect(p, 'prompt 必须要求模型只回行号 JSON').toMatch(/"line"/);
+  });
+
+  // 真机撞出的真bug（0823 扫号链"我"tab验证）：AI 在两百来行的树里选错了行，选中
+  // 底部导航栏共用 view_id 的一个不相关节点（未读数字徽标），而不是真正的"我"tab。
+  // 修法：按 capability 的具体 step 记经验（STEP_KNOWLEDGE），只在验证过的那个 step
+  // 生效——不是笼统塞给所有 prompt（会稀释信号、也可能对不上其它 step 的真实情况）。
+  // 这是"先走通 Path 记每一步该认什么，再转代码"这条既有方法论的延伸：经验按 step
+  // 归档，写新 capability 时可以照抄相似 step 已经踩过的经验（人工判断复用）。
+  it('prompt 按 step 注入对应 capability 已踩过的坑——scan_me_tab 命中，不相关 step 不命中', () => {
+    const hit = buildLocatorPrompt({ ...baseReq(), step: 'scan_me_tab', targetDesc: '底部导航栏「我」tab' });
+    expect(hit, '命中 step 必须带上 content_desc 精确匹配的提示').toContain('content_desc');
+    expect(hit, '必须包含底部导航栏共用view_id这条真机经验').toContain('view_id');
+
+    const miss = buildLocatorPrompt(baseReq()); // baseReq 用的是 dm_search_input，跟扫号链无关
+    expect(miss, '不相关的 step 不该被扫号链的经验污染').not.toContain('底部导航栏');
+  });
+
+  // 真机撞出的真bug第二例(0824，PR#1725/1728/1731/1734修完树捕获问题后复测)：树里
+  // 明明有正确答案(id=0qm desc="我，按钮")，AI 依然选中不相关的推荐文案/评论数
+  // 标签(如"共141人推荐"/"评论736，按钮"这类文本节点)——第一条经验只讲了"共用
+  // view_id"这个坑，没讲"别被主题相关但根本不是按钮的文案节点带偏"这个更常见的坑。
+  it('scan_me_tab 的经验必须同时提醒别被非按钮的推荐/评论文案节点带偏', () => {
+    const hit = buildLocatorPrompt({ ...baseReq(), step: 'scan_me_tab', targetDesc: '底部导航栏「我」tab' });
+    expect(
+      hit,
+      '必须提醒目标的content_desc要以"，按钮"结尾，排除推荐/评论等非按钮文案节点',
+    ).toContain('，按钮');
+    expect(
+      hit,
+      '必须点出真机撞过的具体反例(推荐文案/评论数)，不能只有抽象规则',
+    ).toMatch(/推荐|评论/);
   });
 });
 
@@ -126,7 +159,8 @@ describe('requestLocatorAssist（后端调度 + fail-open + 截断守卫）', ()
     expect(r.status).toBe('ok');
     expect(r.candidates![0].view_id).toBe('com.ss.android.ugc.aweme:id/search_btn');
     const body = (axios.post as any).mock.calls[0][1];
-    expect(body.reasoning_effort, 'deepseek 必须 reasoning_effort=none（PR#1684 教训）').toBe('none');
+    expect(body.enable_thinking, 'deepseek 必须 enable_thinking=false（PR#1684 教训;0915 TOAPIS 拒收 reasoning_effort=none 后换开关）').toBe(false);
+    expect(body.reasoning_effort, '0915起请求体禁带 reasoning_effort(任何值都 400)').toBeUndefined();
     expect(body.max_tokens).toBeGreaterThan(0);
   });
 
@@ -199,6 +233,79 @@ describe('requestLocatorAssist mode=extract（读取类保底）', () => {
     expect(p, 'extract 应要 extracted 字段').toMatch(/extracted/i);
   });
 
+  it('树文本提取默认走真调已核验的无思考 flash-lite 渠道，给安卓 25 秒留出余量', async () => {
+    (axios.post as any).mockResolvedValue({
+      data: { choices: [{ message: { content: '{"extracted":"dy_88"}' }, finish_reason: 'stop' }] },
+    });
+    const r = await requestLocatorAssist({ ...baseReq(), mode: 'extract', targetDesc: '抖音号' });
+    expect(r.extractedValue).toBe('dy_88');
+    const [, body, options] = (axios.post as any).mock.calls[0];
+    expect(body.model).toBe('gemini-2.5-flash-lite-official');
+    expect(body.enable_thinking).toBe(false);
+    expect(options.timeout).toBe(10_000);
+  });
+
+  it('主渠道超时后在同一 20 秒预算内改走独立渠道，并把实际模型写入病历', async () => {
+    (axios.post as any)
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { isAxiosError: true, code: 'ECONNABORTED' }))
+      .mockResolvedValueOnce({ data: { choices: [{ message: { content: '{"extracted":"dy_88"}' }, finish_reason: 'stop' }] } });
+    const r = await requestLocatorAssist({ ...baseReq(), mode: 'extract', targetDesc: '抖音号' });
+    expect(r.status).toBe('ok');
+    expect(r.extractedValue).toBe('dy_88');
+    const calls = (axios.post as any).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][1].model).toBe('deepseek-v4-flash');
+    expect(calls[0][2].timeout + calls[1][2].timeout).toBeLessThanOrEqual(20_000);
+    const insert = (pool.query as any).mock.calls.find(([sql]: [string]) => /INSERT INTO zenithjoy\.rpa_locator_assist/i.test(sql));
+    expect(insert[1][10]).toBe('deepseek-v4-flash');
+  });
+
+  it('双渠道超时仍 fail-open，且不会超过安卓客户端的 25 秒读超时预算', async () => {
+    (axios.post as any).mockRejectedValue(Object.assign(new Error('timeout'), { isAxiosError: true, code: 'ECONNABORTED' }));
+    const r = await requestLocatorAssist({ ...baseReq(), mode: 'extract', targetDesc: '抖音号' });
+    expect(r.status).toBe('unavailable');
+    expect(r.reason).toBe('llm_timeout');
+    const calls = (axios.post as any).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][2].timeout + calls[1][2].timeout).toBeLessThan(25_000);
+  });
+
+  it('主调用实等 10 秒、备用实等 4 秒时，14 秒内带真实备用结果返回', async () => {
+    vi.useFakeTimers();
+    try {
+      const began = Date.now();
+      (axios.post as any)
+        .mockImplementationOnce((_url: string, _body: unknown, opts: { timeout: number }) =>
+          new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timeout'),
+            { isAxiosError: true, code: 'ECONNABORTED' })), opts.timeout)))
+        .mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve({
+          data: { choices: [{ message: { content: '{"extracted":"dy_88"}' }, finish_reason: 'stop' }] },
+        }), 4_000)));
+      const answer = requestLocatorAssist({ ...baseReq(), mode: 'extract', targetDesc: '抖音号' });
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect((await answer).extractedValue).toBe('dy_88');
+      expect(Date.now() - began).toBe(14_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('两个调用都实等截止时，19 秒内返回 unavailable', async () => {
+    vi.useFakeTimers();
+    try {
+      const began = Date.now();
+      (axios.post as any).mockImplementation((_url: string, _body: unknown, opts: { timeout: number }) =>
+        new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timeout'),
+          { isAxiosError: true, code: 'ECONNABORTED' })), opts.timeout)));
+      const answer = requestLocatorAssist({ ...baseReq(), mode: 'extract', targetDesc: '抖音号' });
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect((await answer).reason).toBe('llm_timeout');
+      expect(Date.now() - began).toBe(19_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('extract 解析 AI 返回的文本值', () => {
     expect(parseExtractAnswer('{"extracted":"zhang_san_88"}')).toBe('zhang_san_88');
     expect(parseExtractAnswer('答案：{"extracted": "abc.123"}啰嗦')).toBe('abc.123');
@@ -224,6 +331,68 @@ describe('requestLocatorAssist mode=extract（读取类保底）', () => {
       data: { choices: [{ message: { content: '{"extr' }, finish_reason: 'length' }] },
     });
     const r = await requestLocatorAssist({ ...baseReq(), mode: 'extract' });
+    expect(r.status).toBe('unavailable');
+    expect(r.reason).toBe('truncated_output');
+  });
+});
+
+// ── 铺满第三批：extract_list 模式（树→AI 抽取多值列表，如账号昵称列表）─────────
+// 与 extract 的区别：extract 只答一个值（如抖音号），这里目标本身就是"读出一整个
+// 列表"（如切换账号面板里所有已登录昵称），单值协议表达不了。
+// 空列表是"确认没有"的合法答案，跟"AI 读不出来"（unparseable/null）语义不同——
+// 前者 status='ok' + extractedValues=[]，后者 status='unavailable'。
+describe('requestLocatorAssist mode=extract_list（多值提取保底）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.TOAPIS_API_KEY = 'test-key';
+    (pool.query as any).mockResolvedValue({ rows: [{ id: 'aid-list' }], rowCount: 1 });
+  });
+
+  it('extract_list prompt 要求列出全部匹配项而非单个值', () => {
+    const p = buildExtractListPrompt({ ...baseReq(), targetDesc: '所有已登录账号的昵称' });
+    expect(p).toContain('所有已登录账号的昵称');
+    expect(p, 'extract_list 应要 values 数组字段').toMatch(/values/i);
+  });
+
+  it('extract_list 解析 AI 返回的字符串数组', () => {
+    expect(parseExtractListAnswer('{"values":["张三","李四"]}')).toEqual(['张三', '李四']);
+    expect(parseExtractListAnswer('答案：{"values": ["only_one"]}啰嗦')).toEqual(['only_one']);
+  });
+
+  it('extract_list 空数组是合法答案（确认没有），不等于解析失败', () => {
+    expect(parseExtractListAnswer('{"values":[]}')).toEqual([]);
+  });
+
+  it('extract_list 非 JSON 胡言乱语返回 null（区别于合法空数组）', () => {
+    expect(parseExtractListAnswer('胡说')).toBeNull();
+  });
+
+  it('extract_list 模式返回 extractedValues 且不查缓存（读取值每条不同）', async () => {
+    (axios.post as any).mockResolvedValue({
+      data: { choices: [{ message: { content: '{"values":["小号A","小号B"]}' }, finish_reason: 'stop' }] },
+    });
+    const r = await requestLocatorAssist({ ...baseReq(), mode: 'extract_list', targetDesc: '所有已登录账号昵称' });
+    expect(r.status).toBe('ok');
+    expect(r.extractedValues).toEqual(['小号A', '小号B']);
+    const calls = (pool.query as any).mock.calls as Array<[string]>;
+    const cacheSelect = calls.find(([sql]) => /^\s*SELECT/i.test(sql) && /answer_selector/i.test(sql));
+    expect(cacheSelect, 'extract_list 模式不该查缓存').toBeUndefined();
+  });
+
+  it('extract_list 真实答出空列表 → status ok，extractedValues=[]（不是 unavailable）', async () => {
+    (axios.post as any).mockResolvedValue({
+      data: { choices: [{ message: { content: '{"values":[]}' }, finish_reason: 'stop' }] },
+    });
+    const r = await requestLocatorAssist({ ...baseReq(), mode: 'extract_list' });
+    expect(r.status).toBe('ok');
+    expect(r.extractedValues).toEqual([]);
+  });
+
+  it('extract_list 截断守卫同样生效', async () => {
+    (axios.post as any).mockResolvedValue({
+      data: { choices: [{ message: { content: '{"valu' }, finish_reason: 'length' }] },
+    });
+    const r = await requestLocatorAssist({ ...baseReq(), mode: 'extract_list' });
     expect(r.status).toBe('unavailable');
     expect(r.reason).toBe('truncated_output');
   });
@@ -264,6 +433,8 @@ describe('requestLocatorAssist mode=vision_select（视觉后端）', () => {
     expect(r.status).toBe('ok');
     expect(r.matchIndex).toBe(1);
     const body = (axios.post as any).mock.calls[0][1];
+    expect(body.model).toBe('gemini-2.5-flash-official');
+    expect((axios.post as any).mock.calls[0][2].timeout).toBe(20_000);
     const content = body.messages[0].content;
     expect(Array.isArray(content), 'vision 必须走多模态 content 数组').toBe(true);
     expect(content.some((c: any) => c.type === 'image_url'), '必须带 image_url').toBe(true);

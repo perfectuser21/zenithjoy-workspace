@@ -6,13 +6,20 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { Pool } from 'pg';
-import app from '../../../src/app';
+import express from 'express';
+import agentBurnerRouter from '../../../src/routes/agent-burner';
+import runtimePool from '../../../src/db/connection';
+import { requireDisposableDatabases } from '../../pg-contracts/disposable-db';
+const app = express();
+app.use(express.json());
+app.use('/api/agent/burner', agentBurnerRouter);
 
 let pool: Pool;
 let tenantId: string;
 let agentId: string;
 
 beforeAll(async () => {
+  requireDisposableDatabases();
   pool = new Pool({
     host: process.env.DATABASE_HOST || 'localhost',
     port: parseInt(process.env.DATABASE_PORT || '5432'),
@@ -34,51 +41,42 @@ beforeAll(async () => {
   );
 
   const a = await pool.query(
-    `INSERT INTO zenithjoy.agents (tenant_id, machine_id, hostname, status) VALUES ($1, $2, 'rog-test', 'online') RETURNING id`,
+    `INSERT INTO zenithjoy.agents (tenant_id, agent_id, hostname, status) VALUES ($1, $2, 'rog-test', 'online') RETURNING id`,
     [tenantId, `mac-b1-${Date.now()}`]
   );
   agentId = a.rows[0].id;
+  await pool.query(`INSERT INTO zenithjoy.tenant_members (tenant_id, feishu_user_id, role) VALUES ($1, $2, 'owner')`, [tenantId, `pg-burner-${tenantId}`]);
 });
 
 afterAll(async () => {
-  await pool.query(`DELETE FROM zenithjoy.agent_platform_sessions WHERE agent_id=$1`, [agentId]);
-  await pool.query(`DELETE FROM zenithjoy.publish_tasks WHERE payload->>'agent_id'=$1`, [agentId]);
-  await pool.query(`DELETE FROM zenithjoy.agents WHERE id=$1`, [agentId]);
-  await pool.query(`DELETE FROM zenithjoy.tenant_feishu_bindings WHERE tenant_id=$1`, [tenantId]);
-  await pool.query(`DELETE FROM zenithjoy.tenants WHERE id=$1`, [tenantId]);
-  await pool.end();
+  await pool?.end();
+  await runtimePool.end();
 });
 
 describe('Workstream 3a — agent-burner routes [BEHAVIOR]', () => {
-  it('POST /api/agent/burner/qr-bind 正常 200 + task_id', async () => {
-    const r = await request(app)
-      .post('/api/agent/burner/qr-bind')
-      .send({ tenant_id: tenantId, agent_id: agentId, account_label: '装修小号1' });
-    expect(r.status).toBe(200);
-    expect(r.body.data.task_id).toMatch(/^[0-9a-f-]{36}$/);
-  });
-
-  it('POST /api/agent/burner/qr-bind 缺 account_label → 400 MISSING_ACCOUNT_LABEL', async () => {
-    const r = await request(app)
-      .post('/api/agent/burner/qr-bind')
-      .send({ tenant_id: tenantId, agent_id: agentId });
-    expect(r.status).toBe(400);
-    expect(r.body.error.code).toBe('MISSING_ACCOUNT_LABEL');
-  });
-
-  it('POST /api/agent/burner/qr-bind account_label=default → 400 RESERVED_ACCOUNT_LABEL', async () => {
-    const r = await request(app)
-      .post('/api/agent/burner/qr-bind')
-      .send({ tenant_id: tenantId, agent_id: agentId, account_label: 'default' });
-    expect(r.status).toBe(400);
-    expect(r.body.error.code).toBe('RESERVED_ACCOUNT_LABEL');
+  it('retired qr-bind never creates a new task, even for previously valid or invalid inputs', async () => {
+    const before = await pool.query(`SELECT count(*)::int AS n FROM zenithjoy.publish_tasks WHERE tenant_id=$1`, [tenantId]);
+    for (const body of [
+      { tenant_id: tenantId, agent_id: agentId, account_label: '装修小号1' },
+      { tenant_id: tenantId, agent_id: agentId },
+      { tenant_id: tenantId, agent_id: agentId, account_label: 'default' },
+    ]) {
+      const r = await request(app).post('/api/agent/burner/qr-bind').send(body);
+      expect(r.status).toBe(410);
+      expect(r.body.error.code).toBe('LEGACY_ACQUISITION_RETIRED');
+    }
+    const after = await pool.query(`SELECT count(*)::int AS n FROM zenithjoy.publish_tasks WHERE tenant_id=$1`, [tenantId]);
+    expect(after.rows[0].n).toBe(before.rows[0].n);
   });
 
   it('POST /api/agent/burner/qr-bind-result 写 agent_platform_sessions role=burner', async () => {
-    const t = await request(app)
-      .post('/api/agent/burner/qr-bind')
-      .send({ tenant_id: tenantId, agent_id: agentId, account_label: '装修小号A' });
-    const taskId = t.body.data.task_id;
+    // Seed an already-created legacy task: retirement must not discard in-flight receipts.
+    const { rows: [task] } = await pool.query(
+      `INSERT INTO zenithjoy.publish_tasks (agent_id, platform, status, task_type, payload, tenant_id, created_at, updated_at)
+       VALUES ($1, 'qr_bind/douyin_burner', 'queued', 'qr_bind/douyin_burner', $2, $3, NOW(), NOW()) RETURNING id`,
+      [agentId, JSON.stringify({ agent_id: agentId, account_label: '装修小号A', tenant_id: tenantId }), tenantId],
+    );
+    const taskId = task.id;
 
     const r = await request(app)
       .post('/api/agent/burner/qr-bind-result')
@@ -93,52 +91,47 @@ describe('Workstream 3a — agent-burner routes [BEHAVIOR]', () => {
     expect(r.status).toBe(200);
 
     const { rows } = await pool.query(
-      `SELECT role, status FROM zenithjoy.agent_platform_sessions WHERE agent_id=$1 AND account_label='装修小号A'`,
-      [agentId]
+      `SELECT role, status FROM zenithjoy.agent_platform_sessions WHERE agent_id=$1 AND account_label=$2`,
+      [agentId, `pending:${taskId}`]
     );
     expect(rows.length).toBe(1);
     expect(rows[0].role).toBe('burner');
     expect(rows[0].status).toBe('active');
+    const scan = await request(app).post('/api/agent/burner/account-scan-result').send({ agent_id: agentId, request_id: `scan-${Date.now()}`, ok: true, account_ids: ['小号A'] });
+    expect(scan.status, JSON.stringify(scan.body)).toBe(200);
+    expect((await pool.query(`SELECT account_label FROM zenithjoy.agent_platform_sessions WHERE agent_id=$1`, [agentId])).rows).toEqual([{account_label:'小号A'}]);
   });
 
   it('GET /api/agent/burner/sessions 返 burner 列表', async () => {
-    const r = await request(app).get('/api/agent/burner/sessions').set('X-Tenant-Id', tenantId);
+    const r = await request(app).get('/api/agent/burner/sessions').set('X-Feishu-User-Id', `pg-burner-${tenantId}`);
     expect(r.status).toBe(200);
-    expect(Array.isArray(r.body.data.sessions)).toBe(true);
+    expect(r.body.data.sessions).toHaveLength(1);
+    expect(r.body.data.sessions[0].account_label).toBe('小号A');
     expect(r.body.data.sessions.every((s: any) => s.role === 'burner')).toBe(true);
   });
 
-  it('POST /api/agent/burner/crawl-comments 缺 video_url → 400 MISSING_VIDEO_URL', async () => {
-    const r = await request(app)
-      .post('/api/agent/burner/crawl-comments')
-      .send({ tenant_id: tenantId, agent_id: agentId, account_label: '装修小号A' });
-    expect(r.status).toBe(400);
-    expect(r.body.error.code).toBe('MISSING_VIDEO_URL');
-  });
-
-  it('POST /api/agent/burner/crawl-comments 无 burner session → 400 NO_BURNER_SESSION', async () => {
-    const r = await request(app)
-      .post('/api/agent/burner/crawl-comments')
-      .send({
-        tenant_id: tenantId,
-        agent_id: agentId,
-        account_label: '不存在小号_xyz',
-        video_url: 'https://www.douyin.com/video/123',
-      });
-    expect(r.status).toBe(400);
-    expect(r.body.error.code).toBe('NO_BURNER_SESSION');
+  it('retired crawl-comments never creates a new task, even for previously valid or invalid inputs', async () => {
+    const before = await pool.query(`SELECT count(*)::int AS n FROM zenithjoy.publish_tasks WHERE tenant_id=$1`, [tenantId]);
+    for (const body of [
+      { tenant_id: tenantId, agent_id: agentId, account_label: '小号A', video_url: 'https://www.douyin.com/video/123' },
+      { tenant_id: tenantId, agent_id: agentId, account_label: '小号A' },
+      { tenant_id: tenantId, agent_id: agentId, account_label: '不存在小号_xyz', video_url: 'https://www.douyin.com/video/123' },
+    ]) {
+      const r = await request(app).post('/api/agent/burner/crawl-comments').send(body);
+      expect(r.status).toBe(410);
+      expect(r.body.error.code).toBe('LEGACY_ACQUISITION_RETIRED');
+    }
+    const after = await pool.query(`SELECT count(*)::int AS n FROM zenithjoy.publish_tasks WHERE tenant_id=$1`, [tenantId]);
+    expect(after.rows[0].n).toBe(before.rows[0].n);
   });
 
   it('POST /api/agent/burner/crawl-comments-result 触发 lead-writer + 更新 task', async () => {
-    const c = await request(app)
-      .post('/api/agent/burner/crawl-comments')
-      .send({
-        tenant_id: tenantId,
-        agent_id: agentId,
-        account_label: '装修小号A',
-        video_url: 'https://www.douyin.com/video/7000000000000000001',
-      });
-    const crawlTaskId = c.body.data.task_id;
+    const { rows: [task] } = await pool.query(
+      `INSERT INTO zenithjoy.publish_tasks (agent_id, platform, status, task_type, payload, tenant_id, created_at, updated_at)
+       VALUES ($1, 'crawl_comments/douyin', 'queued', 'crawl_comments/douyin', $2, $3, NOW(), NOW()) RETURNING id`,
+      [agentId, JSON.stringify({ agent_id: agentId, account_label: '小号A', video_url: 'https://www.douyin.com/video/7000000000000000001', tenant_id: tenantId }), tenantId],
+    );
+    const crawlTaskId = task.id;
 
     const r = await request(app)
       .post('/api/agent/burner/crawl-comments-result')
@@ -161,6 +154,8 @@ describe('Workstream 3a — agent-burner routes [BEHAVIOR]', () => {
     );
     expect(rows[0].status).toBe('done');
     expect(rows[0].response.comment_count).toBe(5);
+    const leads = await pool.query(`SELECT nickname, comment_text, feishu_write_status FROM zenithjoy.acquisition_leads WHERE tenant_id=$1 ORDER BY nickname`, [tenantId]);
+    expect(leads.rows).toEqual(Array.from({length:5}, (_, i) => ({nickname:`@u_${i}`, comment_text:`求联系 ${i}`, feishu_write_status:'local_only'})));
   });
 
   // ── sprint 08031620-android-scan-preconditions：failure detail 全链路透传（真 Postgres，禁 mock 边）──
