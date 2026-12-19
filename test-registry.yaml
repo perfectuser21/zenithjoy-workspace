@@ -13312,3 +13312,35 @@ tests:
     status: active
     product: line00
     execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: product-mix-test-media
+    path: services/product-mix/test_media.py
+    type: integration
+    ci: L4
+    status: active
+    product: line05
+    execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
+
+  - id: product-mix-test-planner
+    path: services/product-mix/test_planner.py
+    type: integration
+    ci: L4
+    status: active
+    product: line05
+    execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
+
+  - id: product-mix-test-studio
+    path: services/product-mix/test_studio.py
+    type: integration
+    ci: L4
+    status: active
+    product: line05
+    execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
+
+  - id: product-mix-smoke
+    path: .github/workflows/scripts/smoke/product-mix-smoke.sh
+    type: smoke
+    ci: L4
+    status: active
+    product: line05
+    execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
