@@ -1,4 +1,4 @@
-// brain-lock.sh / harvest-fallback.sh 回归测试（派发总闸D「止血」，Brain 任务 dd7767b8）。
+// brain-lock.sh / 旧采收退役 回归测试（派发总闸D「止血」，Brain 任务 dd7767b8）。
 // 背景：xian-m4 crontab 的触达 tick 与采收保底只认本机 mkdir 锁 / pgrep，Brain 派下来的手机活看不见它们，
 //       它们也看不见 Brain 的设备锁——同一台手机可能被两路同时操作。
 // 本测试钉死：①领锁/放锁协议（owner 必带、只放自己的锁）②被占 → 不起命令 ③Brain 不可用 → 降级放行（不停业务）
@@ -26,7 +26,7 @@ function setup() {
   for (const d of [bin, brain, app]) mkdirSync(d, { recursive: true });
   copyFileSync(join(HERE, "fixtures", "fake-brain-curl.sh"), join(bin, "curl"));
   chmodSync(join(bin, "curl"), 0o755);
-  for (const f of ["brain-lock.sh", "harvest-fallback.sh", "harvest-cron.sh"]) {
+  for (const f of ["brain-lock.sh", "harvest-cron.sh"]) {
     if (existsSync(join(SRC, f))) { copyFileSync(join(SRC, f), join(app, f)); chmodSync(join(app, f), 0o755); }
   }
   const env = {
@@ -151,16 +151,18 @@ test("run 包装：长跑期间心跳续租（同 owner 重复 acquire 刷新 TT
   assert.ok(!existsSync(join(c.brain, "held-SER1")));
 });
 
-test("harvest-fallback.sh：以 Brain 锁为准——锁被占不起采收；领到锁才起采收并在结束放锁", { skip: SKIP }, () => {
+test("历史采收参数经共享 brain-lock.sh：以 Brain 锁为准——锁被占不起采收；领到锁才起采收并在结束放锁", { skip: SKIP }, () => {
   const c = setup();
   writeFileSync(join(c.app, "harvest-cron.sh"), `#!/bin/zsh\necho "$@" >> ${c.home}/harvest-args\n`);
   chmodSync(join(c.app, "harvest-cron.sh"), 0o755);
   writeFileSync(join(c.brain, "busy-ANGYVB4227006983"), "qiumi-task-uuid");
-  const run = () => spawnSync(ZSH, [join(c.app, "harvest-fallback.sh"), "jinoshengyuan-work", "ANGYVB4227006983", "AI人工智能训练师", "6", "1"], { encoding: "utf8", env: c.env, timeout: 30000 });
+  const run = () => c.lock("run", "ANGYVB4227006983", "harvest-fallback:fixture", "--ttl", "15", "--interval", "240",
+    "--log", join(c.home, "harvest-cron.log"), "--", ZSH, join(c.app, "harvest-cron.sh"),
+    "jinoshengyuan-work", "ANGYVB4227006983", "AI人工智能训练师", "6", "1");
   let r = run();
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!existsSync(join(c.home, "harvest-args")), "锁被占不得起采收");
-  assert.match(readFileSync(join(c.home, "harvest-cron.log"), "utf8"), /保底.*跳过/);
+  assert.match(readFileSync(join(c.home, "harvest-cron.log"), "utf8"), /Brain设备锁被占.*本轮跳过/);
   rmSync(join(c.brain, "busy-ANGYVB4227006983"));
   r = run();
   assert.equal(r.status, 0, r.stderr);
@@ -171,7 +173,7 @@ test("harvest-fallback.sh：以 Brain 锁为准——锁被占不起采收；领
 });
 
 // 正式旧入口现已退役：crontab不需依赖OS改写，也必须在fallback拿锁前停住。
-// 独立harvest-fallback锁协议继续由上一测试完整验证，不以退役测试替代。
+// 上一测试验证共享锁的原参数与释放协议。
 test("harvest-cron.sh 正式入口无论锁被占或空闲，都在fallback拿锁前退役", { skip: SKIP }, () => {
   const c = setup();
   writeFileSync(join(c.app, "wf-run.sh"), `#!/bin/zsh\necho "$@" >> ${c.home}/wfrun-args\n`);
@@ -192,6 +194,7 @@ test("harvest-cron.sh 正式入口已持锁或缺fallback也不能恢复旧采�
   const c = setup();
   writeFileSync(join(c.app, "wf-run.sh"), `#!/bin/zsh\necho "$@" >> ${c.home}/wfrun-args\n`);
   chmodSync(join(c.app, "wf-run.sh"), 0o755);
+  writeFileSync(join(c.app, "harvest-fallback.sh"), 'echo old >> "$HOME/wfrun-args"\n');
   for (const held of [true, false]) {
     if (!held) rmSync(join(c.app, "harvest-fallback.sh"));
     const r = spawnSync(ZSH, [join(c.app, "harvest-cron.sh"), "legacy", "SERX", "b", "6", "1"], { encoding: "utf8", env: { ...c.env, ...(held ? { HARVEST_BRAIN_LOCK_HELD: "1" } : {}) }, timeout: 30000 });
@@ -211,4 +214,22 @@ test("run 包装：正常结束后的 EXIT 收尾不报 unbound variable，放�
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /unbound variable/);
   assert.match(readFileSync(logf, "utf8"), /放锁: BRAIN_LOCK=released/);
+});
+
+test("旧采收保底不再随设备发布，复制或改名的 cron 也不能申请锁", { skip: SKIP }, () => {
+  const c = setup();
+  const script = join(c.home, "retired-cron.sh");
+  copyFileSync(join(c.app, "harvest-cron.sh"), script);
+  for (const name of ["harvest-fallback.sh", "wf-run.sh"]) {
+    writeFileSync(join(c.home, name), 'echo side-effect > "$HOME/old-action"\nexit 76\n');
+  }
+  const r = spawnSync(ZSH, [script, "profile", "SERX", "biz", "6", "1"], { encoding:"utf8", env:c.env, timeout:3000 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /HARVEST_CRON_RETIRED/);
+  assert.equal(existsSync(join(c.home, "old-action")), false);
+  assert.deepEqual(c.calls(), []);
+  assert.equal(existsSync(join(SRC, "harvest-fallback.sh")), false);
+  const deploy = readFileSync(join(SRC, "deploy.sh"), "utf8");
+  assert.doesNotMatch(deploy, /harvest-fallback\.sh/);
+  assert.match(deploy, /\bbrain-lock\.sh\b/);
 });

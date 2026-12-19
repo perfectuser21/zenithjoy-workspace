@@ -46,7 +46,7 @@ export async function runOfficialSkillOwner({request,parent,directory,message,ex
  durable(join(directory,'owner-rpc-intent.json'),intent);intentHash=hash(intent); // successful fsync precedes the only send
  const call=async(method,params,timeoutMs)=>{
   const args=['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(Math.max(1,Math.floor(timeoutMs)))];
-  const value=await execute('openclaw',args,{timeoutMs:Math.max(1,Math.floor(timeoutMs)),maxBuffer:1024*1024});
+  const value=await execute(Symbol.for('zenithjoy.archived-owner-v1'),args,{timeoutMs:Math.max(1,Math.floor(timeoutMs)),maxBuffer:1024*1024});
   if(value?.code!==0||value.signal||physicalUnknown(value))throw Object.assign(Error('RPC_SKILL_OWNER_TRANSPORT_UNKNOWN'),{ownerRaw:value});
   try{return {raw:value,body:JSON.parse(value.stdout)};}
   catch{throw Object.assign(Error('RPC_SKILL_OWNER_PROTOCOL_UNKNOWN'),{ownerRaw:value});}
@@ -96,7 +96,7 @@ export async function runOfficialSkillOwner({request,parent,directory,message,ex
    const params={runId:intent.owner_run_id,timeoutMs:Math.max(0,Math.min(10000,timeoutMs-2000))};
    const args=['gateway','call','agent.wait','--params',JSON.stringify(params),'--json','--timeout',String(timeoutMs)];
    attempts++;let raw,error;
-   try{raw=await execute('openclaw',args,{timeoutMs,maxBuffer:1024*1024});}catch(e){error=e;}
+   try{raw=await execute(Symbol.for('zenithjoy.archived-owner-v1'),args,{timeoutMs,maxBuffer:1024*1024});}catch(e){error=e;}
    const failed=error!==undefined||raw?.code!==0||Boolean(raw?.signal);
    if(failed)failureRecord(raw,error,start);
    try{current();}catch(e){if(!failed)failureRecord(raw,e,start);throw e;}
@@ -147,11 +147,9 @@ export async function closeOfficialSkillOwner({result,request,child,directory,ex
  };
  let reads=0,sessionId,verified=false,connection,connectionProof;
  const read=async(method,params)=>{
-  current();const start=Date.now(),remaining=end-start;
-  let body,evidence;
-  if(connection){const value=await connection.read(method,params);body=value.body;evidence={transport:'official-sdk-single-connection/v1',request_id:value.request_id,body};}
-  else{const raw=await execute('openclaw',['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(Math.min(5000,remaining))],{timeoutMs:Math.min(5000,remaining),maxBuffer:1024*1024});
-   if(raw.code!==0||raw.signal)fail();body=JSON.parse(raw.stdout);evidence={raw};}
+  current();const start=Date.now();
+  const {body,request_id}=await connection.read(method,params);
+  const evidence={transport:'official-sdk-single-connection/v1',request_id,body};
   durable(join(directory,`owner-closure-read-${String(++reads).padStart(3,'0')}.json`),{method,params,start_ms:start,end_ms:Date.now(),...evidence});current();return {body,start};
  };
  const describe=async()=>{
@@ -185,7 +183,11 @@ export async function closeOfficialSkillOwner({result,request,child,directory,ex
   return 'ready';
  };
  try{
-  current();if(ownerReadConnectionFactory!==undefined){if(typeof ownerReadConnectionFactory!=='function')fail();connection=await ownerReadConnectionFactory({request,parent,child,directory,assertCurrent:current});if(typeof connection?.read!=='function'||typeof connection?.close!=='function')fail();current();}
+  current();
+  if(typeof ownerReadConnectionFactory!=='function')fail();
+  connection=await ownerReadConnectionFactory({request,parent,child,directory,assertCurrent:current});
+  if(typeof connection?.read!=='function'||typeof connection?.close!=='function')fail();
+  current();
   let rounds=0;
   while(Date.now()<end){
    if(await census()==='ready'){

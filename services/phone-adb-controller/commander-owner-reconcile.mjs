@@ -6,7 +6,6 @@ import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {execInput} from './leadgen-client.mjs';
 import {ownerPending,workflowCommanderSession} from './commander-owner-state.mjs';
 import {acquireOwnerLock} from './commander-owner-lock.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -45,17 +44,14 @@ export function readOwnerHost(scope,nonce){
   ||/(?:openclaw|leadgen-rpc|leadgen-skill-agent)/.test(r.command)&&terms.some(x=>r.command.includes(x))));
  const g=gateways[0];return {observed_at:Date.now(),gateway:{pid:g.pid,started_at_ms:g.started_at_ms,command_sha256:hash(g.command)},scope_processes:active.map(r=>({pid:r.pid,started_at_ms:r.started_at_ms,command_sha256:hash(r.command)})),census_sha256:hash(raw)};
 }
-async function officialReader(method,params,timeout){
- const r=await execInput('openclaw',['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(timeout)],{timeoutMs:timeout,maxBuffer:1024*1024});
- if(r.code!==0||r.signal)fail('OFFICIAL_UNKNOWN');return JSON.parse(r.stdout);
-}
 function hostInactive(host,start,original){
  if(!host||!Number.isFinite(host.observed_at)||host.observed_at<start||host.observed_at>Date.now()+1000||!Array.isArray(host.scope_processes)||host.scope_processes.length
   ||!Number.isSafeInteger(host.gateway?.pid)||host.gateway.pid<2||!Number.isFinite(host.gateway.started_at_ms)||host.gateway.started_at_ms<=Date.parse(original.started_at)
   ||host.gateway.started_at_ms>Date.now()||!/^[a-f0-9]{64}$/.test(host.gateway.command_sha256||''))fail('HOST_NOT_INACTIVE');
 }
-export async function reconcileWorkflowCommanderTurn(request,{home=homedir(),readOfficial=officialReader,readHost=readOwnerHost}={}){
+export async function reconcileWorkflowCommanderTurn(request,{home=homedir(),readOfficial,readHost=readOwnerHost}={}){
  if(!request?.scope)fail('REQUEST_INVALID');
+ if(typeof readOfficial!=='function')fail('LEGACY_SESSION_FROZEN');
  const {file,session}=ownerPending(request.scope,home),release=await acquireOwnerLock(file);
  try{
   const start=Date.now(),end=start+30000,original=snapshot(file);verify(request,original,session);

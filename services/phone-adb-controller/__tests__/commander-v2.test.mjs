@@ -88,7 +88,7 @@ test('非手机官方child终态输出无损，丢反馈跨worker重入幂等补
  const outputs={text:'长文\n中文\n"$(id)"',empty:[],nested:{value:false}};
  const agent={status:'success',outputs,evidence:['report.json'],effects:[{key:f.envelope.task_id+':report',status:'none',receipt:{read_only:true}}],failure:null};
  const terminal={runId:receipt.child_run_id,status:'ok',endedAt:Date.now(),terminalReceipt:{runId:receipt.child_run_id,effective:{provider:'openai',model:'gpt-6.1-sol'}},terminalReply:{text:'WF_DELIVERY '+JSON.stringify(agent)}};
- const cli=join(f.home,'openclaw');writeFileSync(cli,'#!/usr/bin/env python3\nimport sys\nassert sys.argv[1:4]==["gateway","call","agent.wait"]\nprint('+JSON.stringify(JSON.stringify(terminal))+')\n',{mode:0o755});f.env.OPENCLAW=cli;
+ const cli=join(f.home,'openclaw');writeFileSync(cli,'#!/usr/bin/env python3\nimport sys\nassert sys.argv[1:4]==["gateway","call","agent.wait"]\nprint('+JSON.stringify(JSON.stringify(terminal))+')\n',{mode:0o755});f.env.HANDOFF_REPLAY=cli;
  assert.equal(helper(f,'worker',dir).status,0);
  const status=JSON.parse(f.call('wf-status.sh',[f.envelope.run_id]).stdout);
  assert.equal(status.execution_stopped,true);assert.equal(status.state,'awaiting_verify');
@@ -98,7 +98,7 @@ test('非手机官方child终态输出无损，丢反馈跨worker重入幂等补
 });
 test('未知child活性保留blocked且不释放执行，不重复发起',()=>{
  const f=fixture(),dir=start(f);helper(f,'claim-spawn',dir);bind(f,dir);
- const cli=join(f.home,'openclaw');writeFileSync(cli,'#!/bin/sh\nexit 1\n',{mode:0o755});f.env.OPENCLAW=cli;
+ const cli=join(f.home,'openclaw');writeFileSync(cli,'#!/bin/sh\nexit 1\n',{mode:0o755});f.env.HANDOFF_REPLAY=cli;
  assert.equal(helper(f,'worker',dir).status,0);const status=JSON.parse(f.call('wf-status.sh',[f.envelope.run_id]).stdout);
  assert.equal(status.execution_stopped,false);assert.equal(status.state,'blocked');assert.equal(status.action,'await');assert.equal(status.delivery,undefined);
  assert.notEqual(helper(f,'claim-spawn',dir).status,0);
@@ -154,7 +154,7 @@ else:print('ok')
 `,{mode:0o755});f.env.PATH=f.home+':'+process.env.PATH;
  const childId='1234abcd-0000-4000-8000-000000000002';
  const terminal={runId:childId,status:'ok',endedAt:Date.now(),terminalReceipt:{runId:childId,effective:{provider:'openai',model:'gpt-6.1-sol'}},terminalReply:{text:'WF_DELIVERY '+JSON.stringify({status:'completed',outputs:{report:'手机读回'},evidence:['screen'],effects:[{key:f.envelope.task_id+':read',status:'none',receipt:{}}]})}};
- const cli=join(f.home,'openclaw');writeFileSync(cli,'#!/usr/bin/env python3\nprint('+JSON.stringify(JSON.stringify(terminal))+')\n',{mode:0o755});f.env.OPENCLAW=cli;
+ const cli=join(f.home,'openclaw');writeFileSync(cli,'#!/usr/bin/env python3\nprint('+JSON.stringify(JSON.stringify(terminal))+')\n',{mode:0o755});f.env.HANDOFF_REPLAY=cli;
  const worker=spawn('python3',[join(f.dir,'wf-v2.py'),'worker',dir],{env:f.env,stdio:['ignore','pipe','pipe']});const done=new Promise(resolve=>worker.once('exit',resolve));
  try{
   await waitForAgentRequest(worker,dir);
@@ -175,7 +175,7 @@ test('deadline跨重启不变：只补预算内官方终态，晚终态拒绝冒
   const f=fixture(),dir=start(f);helper(f,'claim-spawn',dir);const receipt=bind(f,dir);
   const request=JSON.parse(readFileSync(join(dir,'agent-request.json')));request.expires_at=Date.now()/1000-2;writeFileSync(join(dir,'agent-request.json'),JSON.stringify(request));
   const terminal={runId:receipt.child_run_id,status:'ok',endedAt:(request.expires_at+(late?1:-1))*1000,terminalReceipt:{runId:receipt.child_run_id,effective:{provider:'openai',model:'gpt-6.1-sol'}},terminalReply:{text:'WF_DELIVERY '+JSON.stringify({status:'completed',outputs:{recovered:true},evidence:['original'],effects:[]})}};
-  const cli=join(f.home,'openclaw');writeFileSync(cli,'#!/usr/bin/env python3\nprint('+JSON.stringify(JSON.stringify(terminal))+')\n',{mode:0o755});f.env.OPENCLAW=cli;
+  const cli=join(f.home,'openclaw');writeFileSync(cli,'#!/usr/bin/env python3\nprint('+JSON.stringify(JSON.stringify(terminal))+')\n',{mode:0o755});f.env.HANDOFF_REPLAY=cli;
   helper(f,'worker',dir);const status=JSON.parse(f.call('wf-status.sh',[f.envelope.run_id]).stdout);
   if(late){assert.equal(status.execution_stopped,true);assert.equal(status.delivery.status,'failed');}else{assert.equal(status.delivery.status,'completed');assert.equal(status.execution_stopped,true);assert.notEqual(helper(f,'event',dir,{type:'activity_completed',data:{}}).status,0);}
   assert.equal(JSON.parse(readFileSync(join(dir,'agent-request.json'))).expires_at,request.expires_at);
@@ -318,7 +318,7 @@ method=sys.argv[3]
 with open(pathlib.Path(os.environ['HOME'])/'rpc-calls','a') as f:f.write(method+'\\n')
 if method=='sessions.abort':time.sleep(60)
 else:print(json.dumps({'runId':${JSON.stringify(receipt.child_run_id)},'endedAt':1,'status':'error'}))
-`,{mode:0o755});f.env.OPENCLAW=cli;
+`,{mode:0o755});f.env.HANDOFF_REPLAY=cli;
  const result=python(f,`d=pathlib.Path(${JSON.stringify(dir)})
 e=r.io.read(d/'envelope.json');from datetime import datetime,timezone
 e['cleanup_deadline_at']=datetime.fromtimestamp(time.time()+5.5,timezone.utc).isoformat();r.io.write(d/'envelope.json',e)

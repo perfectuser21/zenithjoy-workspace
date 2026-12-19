@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import * as skillAgent from '../leadgen-skill-agent.mjs';
+const REPLAY=fileURLToPath(new URL('./fixtures/handoff-replay.py',import.meta.url));
 const HELPER=join(dirname(fileURLToPath(import.meta.url)),'../commander/wf-agent-handoff.py');
 const parent='agent:work-commander:test-parent';
 function call(dir,cmd,data,...args){return spawnSync('python3',[HELPER,cmd,dir,...args],{input:data==null?undefined:JSON.stringify(data),encoding:'utf8'});}
@@ -133,7 +134,7 @@ test('官方await不yield早退：等绑定child终态，原始terminalReply直�
  const {dir,receipt}=setup();assert.equal(call(dir,'bind',receipt).status,0);
  const cli=join(dir,'openclaw');
  writeFileSync(cli,'#!/usr/bin/env python3\nimport sys,json,time\nassert sys.argv[1:4]==["gateway","call","agent.wait"]\np=json.loads(sys.argv[sys.argv.index("--params")+1])\ntime.sleep(.15)\nprint(json.dumps({"runId":p["runId"],"status":"ok","endedAt":1,"terminalReceipt":{"runId":p["runId"],"effective":{"provider":"openai","model":"gpt-6.1-sol"}},"terminalReply":{"text":"WF_DELIVERY {\\"claimed_result\\":\\"blocked\\",\\"fail_reason\\":\\"probe\\"}"}}))\n');chmodSync(cli,0o755);
- const r=spawnSync('python3',[HELPER,'await',dir],{env:{...process.env,OPENCLAW:cli},encoding:'utf8'});
+ const r=spawnSync('python3',[REPLAY,HELPER,'await',dir],{env:{...process.env,HANDOFF_REPLAY:cli},encoding:'utf8'});
  assert.equal(r.status,0,r.stderr);
  assert.equal(JSON.parse(readFileSync(join(dir,'agent-delivery.json'))).fail_reason,'probe');
  const terminal=JSON.parse(readFileSync(join(dir,'agent-terminal.json')));
@@ -153,7 +154,7 @@ test('官方await拒绝串run、错误模型和缺失终态；错误终态不能
   if(variant==='missing-terminal')delete terminal.endedAt;
   if(variant==='error')terminal.status='error';
   writeFileSync(cli,'#!/usr/bin/env python3\nprint('+JSON.stringify(JSON.stringify(terminal))+')\n');chmodSync(cli,0o755);
-  const r=spawnSync('python3',[HELPER,'await',dir],{env:{...process.env,OPENCLAW:cli},encoding:'utf8'});
+  const r=spawnSync('python3',[REPLAY,HELPER,'await',dir],{env:{...process.env,HANDOFF_REPLAY:cli},encoding:'utf8'});
   if(variant==='error'){
    assert.equal(r.status,0,r.stderr);
    assert.equal(JSON.parse(readFileSync(join(dir,'agent-delivery.json'))).claimed_result,'failed');
@@ -194,12 +195,9 @@ elif method=='tools.invoke':
  print(${JSON.stringify(JSON.stringify(response))})
 else:raise AssertionError('unexpected lifecycle method')
 `,{mode:0o755});
- f.env={...process.env,OPENCLAW:cli};f.response=response;return f;
+ f.env={...process.env,HANDOFF_REPLAY:cli};f.response=response;return f;
 }
-function awaitOnce(f){return spawnSync('python3',['-c',`import importlib.util,pathlib
-s=importlib.util.spec_from_file_location('handoff',${JSON.stringify(HELPER)});h=importlib.util.module_from_spec(s);s.loader.exec_module(h)
-h.await_result(pathlib.Path(${JSON.stringify(f.dir)}),once=True)
-`],{env:f.env,encoding:'utf8'});}
+function awaitOnce(f){return spawnSync('python3',[REPLAY,HELPER,'once',f.dir],{env:f.env,encoding:'utf8'});}
 test('网关wait缓存丢失后官方持久失败精确收口，原wait及tools回执永久保留',()=>{
  for(const variant of ['error','timeout','aborted']){
   const f=durableFixture(variant),r=awaitOnce(f);assert.equal(r.status,0,r.stderr);
@@ -212,7 +210,7 @@ test('网关wait缓存丢失后官方持久失败精确收口，原wait及tools�
 });
 test('闭nonce的stop在无活跃run且wait缓存丢失时只核实原失败，不重新开放交付',()=>{
  const f=durableFixture();const before=readFileSync(join(f.dir,'agent-request.json'),'utf8');
- const r=spawnSync('python3',[HELPER,'stop',f.dir],{env:f.env,encoding:'utf8'});assert.equal(r.status,0,r.stderr);
+ const r=spawnSync('python3',[REPLAY,HELPER,'stop',f.dir],{env:f.env,encoding:'utf8'});assert.equal(r.status,0,r.stderr);
  assert.equal(existsSync(join(f.dir,'handoff-closed.json')),true);assert.equal(existsSync(join(f.dir,'agent-completion.json')),false);
  assert.equal(JSON.parse(readFileSync(join(f.dir,'child-stop-readback.json'))).status,'error');assert.equal(readFileSync(join(f.dir,'agent-request.json'),'utf8'),before);
  assert.notEqual(call(f.dir,'complete',{...f.receipt,status:'ok',result:'WF_DELIVERY {"claimed_result":"success"}'}).status,0);
@@ -249,4 +247,17 @@ def rpc(method,params,timeout=20):
 h.rpc=rpc
 h.await_result(d,once=True)
 `],{encoding:'utf8'});assert.notEqual(r.status,0);assert.match(r.stderr,/outside frozen cleanup budget/);assert.equal(existsSync(join(f.dir,'agent-terminal.json')),false);assert.equal(existsSync(join(f.dir,'agent-completion.json')),false);
+});
+
+test('已退役子会话不接受环境指定的运行器作为关闭证明',()=>{
+ const f=durableFixture(),before=readFileSync(join(f.dir,'agent-binding.json'));
+ const probe=join(f.dir,'unexpected-call'),program=join(f.dir,'untrusted');
+ writeFileSync(program,'#!/bin/sh\ntouch "' + probe + '"\nexit 1\n',{mode:0o700});
+ for(const op of ['await','stop']){
+  const r=spawnSync('python3',[HELPER,op,f.dir],{env:{...process.env,OPENCLAW:program},encoding:'utf8'});
+  assert.notEqual(r.status,0);assert.match(r.stderr,/LEGACY_SESSION_FROZEN/);
+ }
+ assert.equal(existsSync(probe),false);
+ assert.deepEqual(readFileSync(join(f.dir,'agent-binding.json')),before);
+ for(const leaf of ['agent-terminal.json','child-stop-readback.json','agent-completion.json'])assert.equal(existsSync(join(f.dir,leaf)),false);
 });

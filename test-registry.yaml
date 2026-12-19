@@ -49,6 +49,15 @@ agent_suite:
   note: "Agent 服务单元测试（handlers/publishers/load-config），services/agent npm test"
 
 tests:
+  - id: disk-guard-retirement
+    path: services/phone-adb-controller/__tests__/disk-gateway-guard.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "保留磁盘水位告警及冷却，禁止网关探测和重新拉起"
+
   - id: retired-104-host
     path: services/phone-adb-controller/__tests__/retired-104-host.test.mjs
     type: unit
