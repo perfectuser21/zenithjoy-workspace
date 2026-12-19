@@ -64,6 +64,8 @@ GOT=$(psql_q "SELECT internal_operator FROM zenithjoy.service_agents WHERE machi
 [ "$GOT" = "$OPERATOR" ] || { echo "FAIL: internal_operator 未落库 实际=$GOT 期望=$OPERATOR"; exit 1; }
 
 echo "[3] /cs/machines 真回显 internal_operator（中台可查）"
+FORGED=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Feishu-User-Id: $OWNER" "${API_BASE}/api/wechat/cs/machines")
+[ "$FORGED" = 401 ] || { echo "FAIL: 未登录的 owner 头读取机器列表应为 401，实际 $FORGED"; exit 1; }
 cof "${API_BASE}/api/wechat/cs/machines" \
   | jq -e --arg op "$OPERATOR" 'any(.machines[]; .internal_operator==$op)' >/dev/null \
   || { echo "FAIL: /cs/machines 未回显 internal_operator"; exit 1; }

@@ -85,6 +85,8 @@ echo "[4b] read-side auth: no identity → 401; client-claimed X-Tenant-Id alone
 C=$(curl -s -o /dev/null -w '%{http_code}' "$API_BASE/api/workers/$AGENT_ID/activity"); [ "$C" = "401" ] || fail "activity without identity expected 401 got $C"
 C=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Tenant-Id: 00000000-0000-4000-8000-000000000000" "$API_BASE/api/workers/$AGENT_ID/activity"); [ "$C" = "401" ] || fail "activity with only X-Tenant-Id expected 401 got $C"
 echo "[5] activity shows current task with 2 done + frame_age_ms"
+C=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Feishu-User-Id: $FEISHU_USER_ID" "$API_BASE/api/workers/$AGENT_ID/activity")
+[ "$C" = 401 ] || fail "activity with only forged member header expected 401 got $C"
 A=$(curl -sf -H @<(printf '%s\n' "$STAFF_FEISHU_USER_ID") "$API_BASE/api/workers/$AGENT_ID/activity") || fail "activity"
 echo "$A" | python3 -c 'import sys,json;d=json.load(sys.stdin)["data"];assert d["current"]["title"]=="smoke 发布";assert sum(1 for s in d["steps"] if s["status"]=="done")==2;assert d["frame_age_ms"] is not None' || fail "activity content"
 echo "[6] complete"
