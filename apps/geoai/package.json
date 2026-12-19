@@ -9,7 +9,7 @@
     "astro": "astro"
   },
   "dependencies": {
-    "astro": "7.2.8",
+    "astro": "7.4.7",
     "cookie": "2.0.2"
   },
   "devDependencies": {
