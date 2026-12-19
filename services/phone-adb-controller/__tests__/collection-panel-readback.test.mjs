@@ -1,7 +1,7 @@
 // 原完整controller+真实进程；仅ADB/手机UI树为隔离边界，不改controller/函数。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,writeFileSync,readFileSync,rmSync,realpathSync} from 'node:fs';
+import {existsSync,mkdtempSync,writeFileSync,readFileSync,rmSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
@@ -57,7 +57,10 @@ test('commenter-identity 解码 UTF-8 昵称后仍需核对评论面板，非法
   const xml='<hierarchy><node text="首页" package="com.ss.android.ugc.aweme" /></hierarchy>';
   writeFileSync(join(d,'tree.xml'),xml);
   const encode=text=>Buffer.from(text).toString('base64');
-  const identify=nickname=>run(['commenter-identity','100','120',nickname,eid]);
+  // Darwin 同时接受 -D 和 -d，单跑 Darwin 不能发现 GNU 的参数回归。
+  const decoder=readFileSync(controller,'utf8').split('\n').find(line=>line.includes('expected_nickname='));
+  assert.doesNotMatch(decoder,/\bbase64\s+-D\b/);
+  const identify=(nickname,evidence=eid)=>run(['commenter-identity','100','120',nickname,evidence]);
   const result=await identify(encode('昵称 &🍀'));
   assert.notEqual(result.status,0);
   assert.match(result.stderr,/verified comment context was not found/);
@@ -68,7 +71,8 @@ test('commenter-identity 解码 UTF-8 昵称后仍需核对评论面板，非法
     [encode('前\n后'),/nickname must be one non-empty line/],
     [encode('前\r后'),/nickname must be one non-empty line/],
   ]){
-    const result=await identify(input);
+    const result=await identify(input,'rejected-nickname');
+    assert.equal(existsSync(join(d,'phone/evidence/p/rejected-nickname-comments.xml')),false);
     assert.notEqual(result.status,0);
     assert.match(result.stderr,reason);
   }
