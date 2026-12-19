@@ -185,6 +185,7 @@ for (const [failure,phase,reason] of [
     assert.equal(statSync(r.errors).mode&0o777,0o700);
     const files=readdirSync(r.errors);
     assert.equal(files.length,1);
+    assert.equal(files[0],r.err.match(/desktop_error_id=([a-f0-9]{32})/m)?.[1]+".json");
     const file=join(r.errors,files[0]);
     assert.equal(statSync(file).mode&0o777,0o600);
     const raw=readFileSync(file,"utf8");
