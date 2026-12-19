@@ -14,8 +14,29 @@ function fixture(t){const dir=mkdtempSync(join(tmpdir(),'picomatch-proof-'));t.a
 function unpack(t,file){const dir=mkdtempSync(join(tmpdir(),'picomatch-package-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));execFileSync('tar',['-xzf',file,'-C',dir]);return join(dir,'package');}
 test('only complete locked distributions receive a live same-process remediation brand',()=>{
  assert.equal(typeof api.verifyRemediation,'function');
- for(const [project,count]of [['.',4],['apps/dashboard',5]]){const scope={repositoryRoot:root,projectRoot:resolve(root,project)},proof=api.verifyRemediation(scope);assert.equal(proof.policy_id,'repeated_extglob_rejected');assert.equal(proof.inventory.length,count);assert.equal(proof.advisory_id,'GHSA-fc5q-39xc-vjpf');assert.equal(api.isVerifiedRemediation(proof,scope),true);assert.equal(api.isVerifiedRemediation(JSON.parse(JSON.stringify(proof)),scope),false);assert.equal(Object.isFrozen(proof.inventory),true);}
+ for(const [project,count]of [['.',3],['apps/dashboard',4]]){const scope={repositoryRoot:root,projectRoot:resolve(root,project)},proof=api.verifyRemediation(scope);assert.equal(proof.policy_id,'repeated_extglob_rejected');assert.equal(proof.inventory.length,count);assert.equal(proof.advisory_id,'GHSA-fc5q-39xc-vjpf');assert.equal(api.isVerifiedRemediation(proof,scope),true);assert.equal(api.isVerifiedRemediation(JSON.parse(JSON.stringify(proof)),scope),false);assert.equal(Object.isFrozen(proof.inventory),true);}
 });
+// Tailwind 4 移除两处旧依赖。两份锁仍逐项核实，不能遗漏现有补丁或静默恢复旧路径。
+for (const [project, retired] of [['.', 'node_modules/micromatch/node_modules/picomatch'],
+                                    ['apps/dashboard', 'node_modules/picomatch']]) {
+  test('拒绝补丁站点缺失或旧依赖回流：' + project, t => {
+    const dir = fixture(t), projectRoot = resolve(dir, project), scope = {repositoryRoot: dir, projectRoot};
+    const file = join(projectRoot, 'package-lock.json'), raw = readFileSync(file, 'utf8');
+    const proof = api.verifyRemediation(scope);
+    for (const {package_path} of proof.inventory) {
+      const lock = JSON.parse(raw);
+      assert.ok(Object.hasOwn(lock.packages, package_path));
+      delete lock.packages[package_path];
+      writeFileSync(file, JSON.stringify(lock));
+      assert.throws(() => api.verifyRemediation(scope), {code: 'PICOMATCH_REMEDIATION_SITE_SET'});
+    }
+    const lock = JSON.parse(raw);
+    assert.equal(Object.hasOwn(lock.packages, retired), false);
+    lock.packages[retired] = {...lock.packages[proof.inventory[0].package_path], version: '2.3.2'};
+    writeFileSync(file, JSON.stringify(lock));
+    assert.throws(() => api.verifyRemediation(scope), {code: 'PICOMATCH_REMEDIATION_SITE_SET'});
+  });
+}
 for(const mutation of ['missing-site','extra-site','wrong-version','registry-replacement','wrong-integrity','archive-drift'])test('proof fails closed for '+mutation,t=>{
  assert.equal(typeof api.verifyRemediation,'function');const dir=fixture(t),p=join(dir,'package-lock.json'),lock=JSON.parse(readFileSync(p)),key='node_modules/picomatch';
  if(mutation==='missing-site')delete lock.packages[key];
