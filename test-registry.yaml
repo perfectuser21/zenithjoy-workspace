@@ -10828,6 +10828,15 @@ tests:
     product: 获客
     note: "Notion 待同步选择、编辑者登记边界及原页回执协议"
 
+  - id: acquisition-config-disconnect-real-pg
+    path: apps/api/tests/integration/acquisition-config-disconnect.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 获客
+    note: "一次性 PostgreSQL 实测配置写入断库、整行回滚与同池重试"
+    execution: ci-l4-integration.yml / api-integration-test / vitest.pg-contracts.config.ts
+
   - id: company-source-sync-real-pg
     path: apps/api/tests/pg-contracts/company-source-sync-pg.test.ts
     type: integration
@@ -13332,3 +13341,19 @@ tests:
     status: active
     product: line05
     execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
+
+  - id: kernel-acquisition-effective-config-integration
+    path: sprints/08030017-kernel-acquisition-config-recovery-181/tests/acquisition-config-effective-validation.integration.test.ts
+    type: contract
+    ci: L4
+    status: active
+    product: 客户智能获客
+    note: "真 Postgres + 生产路由与 tenant middleware 验证 acquisition config 有效态拒绝、原子并发和双租户隔离。"
+
+  - id: acquisition-effective-config-put-integration
+    path: sprints/08021518-ab-kernel-acquisition-config-recovery-7/tests/acquisition-config-effective-validation.integration.test.ts
+    type: contract
+    ci: L4
+    status: active
+    product: 客户智能获客
+    note: "PostgreSQL 集成测试覆盖 PUT 上下界校验、零写入、响应结构和租户隔离。"
