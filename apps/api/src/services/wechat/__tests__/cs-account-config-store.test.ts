@@ -142,6 +142,17 @@ describe('cs-account-config-store — 按 wechat_id 隔离', () => {
     expect(await getCSConfig('cs-a')).toMatchObject({ takeover_mode: 'blacklist', blacklist: [] });
   });
 
+  it('未定义或非法配置不能清空原黑名单，也不能把旧号切换为全接管', async () => {
+    rows.set('cs-guard', { takeover_mode: 'whitelist', blacklist: ['甲'] });
+    const invalid = JSON.parse('{"takeover_mode":"all","blacklist":["乙",null]}');
+    for (const patch of [{ takeover_mode: undefined, blacklist: undefined }, invalid]) {
+      await saveCSConfig('cs-guard', { ...patch, daily_limit: 15 });
+      expect(await getCSConfig('cs-guard')).toMatchObject({
+        takeover_mode: 'whitelist', blacklist: ['甲'], daily_limit: 15,
+      });
+    }
+  });
+
   it('话术保存读取后 CRM 改名单，不得把读到的旧名单写回', async () => {
     rows.set('cs-race', { takeover_mode: 'whitelist', blacklist: ['甲'] });
     const saving = saveCSConfig('cs-race', { persona: personaOf('新话术') });
