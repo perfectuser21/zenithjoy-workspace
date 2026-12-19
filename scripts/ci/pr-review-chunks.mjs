@@ -87,10 +87,10 @@ export async function sendReview({chunk,system,total,signal},{fetchFn=fetch,toke
   try{
    const response=await fetchFn('https://openrouter.ai/api/v1/chat/completions',{method:'POST',redirect:'error',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json','X-Title':'ZenithJoy PR Review'},body:JSON.stringify(requestBody(system,chunk,total)),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000)});
    if(response.ok){
-    const body=await response.json();const choice=body?.choices?.[0];const content=choice?.message?.content;
+    const body=await response.json();const choice=Array.isArray(body?.choices)?body.choices[0]:undefined;const content=choice?.message?.content;
     if(body?.error!=null||choice?.error!=null||choice?.message?.error!=null)reason='provider_error';
     else if(choice?.message?.refusal)reason='refusal';
-    else if(choice?.finish_reason!=null&&choice.finish_reason!=='stop')reason='incomplete';
+    else if(choice?.finish_reason!=='stop')reason='incomplete';
     else if(typeof content==='string'&&content.trim())return content;
     else reason='empty_or_invalid';
    }else reason=Number.isInteger(response.status)&&response.status>=100&&response.status<=599?`http_${response.status}`:'http_error';

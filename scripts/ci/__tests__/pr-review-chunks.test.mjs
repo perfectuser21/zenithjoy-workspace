@@ -47,7 +47,11 @@ test('ill-formed Unicode in provider findings fails rather than being silently r
  await assert.rejects(reviewDiff({source:Buffer.from('x'),system:'s',send:async()=>String.fromCharCode(0xd800)}),/invalid review/);
 });
 test('overall deadline aborts review instead of reporting partial success',async()=>{
- await assert.rejects(reviewDiff({source:Buffer.from('x'),system:'s',deadlineMs:15,send:({signal})=>new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}))}),/deadline/);
+ await assert.rejects(reviewDiff({source:Buffer.from('x'),system:'s',deadlineMs:15,send:({signal})=>new Promise((resolve,reject)=>{
+  // Simulate an active request: AbortSignal.timeout alone does not keep Node alive.
+  const pending=setTimeout(()=>resolve('late result'),1000);
+  signal.addEventListener('abort',()=>{clearTimeout(pending);reject(Error('aborted'));},{once:true});
+ })}),/deadline/);
 });
 test('split prefers file/hunk boundaries and includes adjacent overlap without changing source coverage',()=>{
  const source=Buffer.from('diff --git a/a b/a\n@@ -1 +1 @@\n+'+'x'.repeat(330)+'\ndiff --git a/b b/b\n@@ -1 +1 @@\n+'+'y'.repeat(330)+'\n');const chunks=chunkDiff(source,512);assert.ok(chunks.length>1);assert.ok(chunks[1].bytes.toString().startsWith('diff --git a/b'));assert.ok(chunks[1].contextBefore.endsWith('x'.repeat(330)+'\n'));assert.ok(chunks[0].contextAfter.includes('diff --git a/b'));assert.equal(verifyChunks(source,chunks),true);

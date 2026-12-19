@@ -45,6 +45,9 @@ test('审查只向固定地址发送一次 POST，拒绝跟随重定向',async()
 
 const finalChoice={message:{content:'不可接受的正文'},finish_reason:'stop'};
 for(const [name,body] of [
+ ['正文尚未结束',{choices:[{...finalChoice,finish_reason:null}]}],
+ ['正文缺少结束标记',{choices:[{message:finalChoice.message}]}],
+ ['伪数组响应',{choices:{0:finalChoice}}],
  ['额度错误',{error:{code:402}}],
  ['错误同时带有正文',{error:{code:402},choices:[finalChoice]}],
  ['分块错误同时带有正文',{choices:[{...finalChoice,error:{code:500}}]}],
