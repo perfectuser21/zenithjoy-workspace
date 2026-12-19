@@ -1,5 +1,6 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page, type Route } from '@playwright/test';
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,14 +12,8 @@ import { fileURLToPath } from 'node:url';
  * /api/mashup/candidates/:id 全部打到真后端真查库，断言的是库里事实经过完整链路
  * 呈现到界面上的结果。
  *
- * 两处刻意的替身，都不是"把断言换成 mock"，写在这里免得后人误会：
- *
- *  ① `/api/account/me` —— Dashboard 用 better-auth 登录态换 license_key，而素材/混剪
- *     端点认的是 X-Upload-Token。CI 里没有真实登录会话，所以只短路这一步，返回种子
- *     数据里**真实存在**的那把 license_key。后续每个请求仍然带着它打真 API，租户由
- *     服务端从凭据反查——鉴权链本身没有被绕过。
- *
- *  ② 签名 URL 指向真实 mp4 —— CI 里没有 COS 凭据，后端回落 InMemoryMaterialStorage，
+ * 登录和组织走实际 Better Auth 和种子企业。唯一外部替身为对象存储。
+ * 签名 URL 指向真实 mp4 —— CI 里没有 COS 凭据，后端回落 InMemoryMaterialStorage，
  *     签出的是 `memory://...`，浏览器根本不认这个 scheme。所以拦下响应、把 previewUrl /
  *     downloadUrl 换成 e2e/fixtures/e2e-sample-2s.mp4 的 data URI（真 h264+aac，2 秒）。
  *     响应的其它字段一律原样透传。换掉的是"对象存储地址"这个外部环境依赖，验的仍然是
@@ -41,19 +36,40 @@ const VIDEO_DATA_URI = `data:video/mp4;base64,${fs
   .readFileSync(path.join(HERE, 'fixtures', 'e2e-sample-2s.mp4'))
   .toString('base64')}`;
 
-/** 短路登录态换凭据那一步（见文件头 ①）。 */
-async function stubAccountMe(page: Page): Promise<void> {
-  await page.route('**/api/account/me', (route: Route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ license: { license_key: TENANT_LICENSE_KEY } }),
-    }),
-  );
-}
+const API = process.env.E2E_API_BASE_URL || '';
+let cookies: Awaited<ReturnType<APIRequestContext['storageState']>>['cookies'];
+
+test.beforeAll(async ({ request, baseURL }) => {
+  const db = new URL(process.env.E2E_DATABASE_URL || '');
+  if (db.hostname !== 'localhost' || db.pathname !== '/zenithjoy_e2e' ||
+      process.env.DATABASE_NAME !== 'zenithjoy_e2e' || process.env.DATABASE_HOST !== 'localhost' ||
+      new URL(API).hostname !== 'localhost' || new URL(baseURL || '').hostname !== 'localhost') {
+    throw new Error('仅允许在本地一次性混剪测试库和本地服务运行');
+  }
+  expect((await request.get(API + '/knowledge/org', { maxRedirects: 0 })).status()).toBe(401);
+  const signup = await request.post(API + '/auth/sign-up/email', {
+    maxRedirects: 0,
+    data: {
+      email: `mashup-${randomUUID()}@example.test`, password: randomUUID(),
+      name: 'Mashup E2E', license_key: TENANT_LICENSE_KEY,
+    },
+  });
+  expect(signup.status()).toBe(200);
+  cookies = (await request.storageState()).cookies;
+});
+
+test.beforeEach(async ({ context }) => {
+  await context.addCookies(cookies);
+  const org = await context.request.get(API + '/knowledge/org', { maxRedirects: 0 });
+  expect(org.status()).toBe(200);
+  expect((await org.json()).data.active_org_id).toBe('e2e11111-1111-4111-8111-111111111111');
+  const me = await context.request.get(API + '/account/me', { maxRedirects: 0 });
+  expect(me.status()).toBe(200);
+  expect((await me.json()).license?.license_key).toBe(TENANT_LICENSE_KEY);
+});
 
 /**
- * 把后端真实响应里的 memory:// 签名地址换成可播的真实视频（见文件头 ②）。
+ * 把后端真实响应里的 memory:// 签名地址换成可播的真实视频（见文件头）。
  * 走 route.fetch 拿真响应再改字段，不是凭空造一个——后端没返回 previewUrl 的话
  * 这里也换不出来，假绿不了。
  */
@@ -97,7 +113,6 @@ async function expectVideoActuallyPlayable(page: Page): Promise<void> {
 
 test.describe('素材视频在线预览 [BEHAVIOR]', () => {
   test('点开视频素材 → 弹窗内联播放（真实解码，非占位）', async ({ page }) => {
-    await stubAccountMe(page);
     await serveRealVideoForSignedUrls(page);
 
     const previewRequests: string[] = [];
@@ -123,13 +138,12 @@ test.describe('素材视频在线预览 [BEHAVIOR]', () => {
   });
 
   test('mime 是 octet-stream 的 .MOV 照样能播（不被 previewAvailable 判死）', async ({ page }) => {
-    await stubAccountMe(page);
 
     // 这条不替换 URL，直接读后端真实响应，证明 previewAvailable 确实是 false——
     // 种子素材的 mime 是 application/octet-stream（iPhone 快捷指令的真实形态），
     // 后端只认 mime video/* 所以判 false。前端若拿它当播放开关，客户就永远看不到。
     const preview = await page.request.get(
-      `${process.env.E2E_API_BASE_URL || 'http://localhost:5200/api'}/materials/e2e33333-3333-4333-8333-333333333333/preview`,
+      `${API}/materials/e2e33333-3333-4333-8333-333333333333/preview`,
       { headers: { 'X-Upload-Token': TENANT_LICENSE_KEY } },
     );
     expect(preview.status()).toBe(200);
@@ -147,7 +161,6 @@ test.describe('素材视频在线预览 [BEHAVIOR]', () => {
 
 test.describe('批量混剪历史记录 [BEHAVIOR]', () => {
   test('历史列表三态与库里事实一致（被 Gate 拦下的不报已完成）', async ({ page }) => {
-    await stubAccountMe(page);
 
     // 这条全程不碰 /api/mashup/runs，列表完全来自真后端真查库
     const listResponse = page.waitForResponse(
@@ -173,7 +186,6 @@ test.describe('批量混剪历史记录 [BEHAVIOR]', () => {
   });
 
   test('点候选待选定 → 恢复候选页，且不重跑候选生成', async ({ page }) => {
-    await stubAccountMe(page);
 
     // 重跑生成 = 重算向量 + 重拼缩略图，客户等的就是不用重来。这里把 POST 全记下来，
     // 结束时必须一条都没有。
@@ -203,7 +215,6 @@ test.describe('批量混剪历史记录 [BEHAVIOR]', () => {
   });
 
   test('点已完成 → 直接看到成片播放 + 下载', async ({ page }) => {
-    await stubAccountMe(page);
     await serveRealVideoForSignedUrls(page);
 
     await page.goto('/mashup');

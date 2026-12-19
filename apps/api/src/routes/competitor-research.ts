@@ -12,6 +12,7 @@ const router = Router();
 
 // ─── Job Store（内存） ────────────────────────────────────────────
 interface Job {
+  tenantId: string;
   id: string;
   status: 'pending' | 'running' | 'completed' | 'failed';
   logs: string[];
@@ -41,9 +42,11 @@ router.post(
     roundLimit?: number;
   };
 
+  if (!req.tenantId) { res.status(403).json({ error: '缺少企业' }); return; }
   const jobId = randomUUID();
   const job: Job = {
     id: jobId,
+    tenantId: req.tenantId,
     status: 'pending',
     logs: [],
     progress: 0,
@@ -155,9 +158,9 @@ router.post(
 });
 
 // ─── GET /api/competitor-research/status/:jobId ──────────────────
-router.get('/status/:jobId', (req: Request, res: Response) => {
+router.get('/status/:jobId', simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn }), tenantContext, (req: Request, res: Response) => {
   const job = jobStore.get(req.params.jobId);
-  if (!job) {
+  if (!job || job.tenantId !== req.tenantId) {
     res.status(404).json({ error: '任务不存在' });
     return;
   }
@@ -171,9 +174,9 @@ router.get('/status/:jobId', (req: Request, res: Response) => {
 });
 
 // ─── GET /api/competitor-research/results/:jobId ─────────────────
-router.get('/results/:jobId', (req: Request, res: Response) => {
+router.get('/results/:jobId', simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn }), tenantContext, (req: Request, res: Response) => {
   const job = jobStore.get(req.params.jobId);
-  if (!job) {
+  if (!job || job.tenantId !== req.tenantId) {
     res.status(404).json({ error: '任务不存在' });
     return;
   }

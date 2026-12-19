@@ -43,3 +43,19 @@ export async function addTenantMember(tenantId: string, feishuUserId: string, ro
     [tenantId, feishuUserId, role]
   );
 }
+
+/** 只在集成作业的一次性本地库签发真实员工会话，不向业务进程注入身份。 */
+export async function staffCookie(openId: string) {
+  if (process.env.NODE_ENV !== 'test' || process.env.DATABASE_NAME !== 'zenithjoy_test' ||
+      !['localhost', '127.0.0.1', '::1'].includes(process.env.DATABASE_HOST ?? '') || process.env.DATABASE_URL) {
+    throw new Error('需要本地集成测试数据库');
+  }
+  const { issueStaffSession } = await import('../../src/staff-session');
+  let cookie = '';
+  const sink = { append(name: string, value: string) {
+    if (name === 'Set-Cookie') cookie = value.split(';', 1)[0];
+  } };
+  await issueStaffSession(sink as unknown as import('express').Response, { openId, name: openId, email: '' });
+  if (!cookie) throw new Error('未取得测试会话');
+  return cookie;
+}

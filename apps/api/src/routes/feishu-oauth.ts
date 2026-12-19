@@ -15,6 +15,7 @@
  */
 import { Router, Request, Response } from 'express';
 import pool from '../db/connection';
+import { simpleRateLimit, ipKeyFn } from '../middleware/simple-rate-limit';
 import { tenantContextOptional } from '../middleware/tenant-context';
 import { getAuthorizeUrl, handleCallback } from '../services/feishu-token';
 import {
@@ -23,10 +24,11 @@ import {
 } from '../services/feishu-bitable-multitenant';
 
 const router = Router();
+const statusRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 
 // GET /api/feishu/oauth/status
 // 前端 FeishuBindTenant mount 时调用，看当前 tenant 是否已绑定飞书
-router.get('/status', tenantContextOptional, async (req: Request, res: Response) => {
+router.get('/status', statusRateLimit, tenantContextOptional, async (req: Request, res: Response) => {
   const tenantId = req.tenantId;
   if (!tenantId) {
     return res.status(401).json({

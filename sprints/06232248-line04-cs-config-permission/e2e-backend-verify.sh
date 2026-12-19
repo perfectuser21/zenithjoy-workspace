@@ -23,22 +23,24 @@ psql "$DB" -f sprints/06232248-line04-cs-config-permission/seed-e2e.sql
 PERSONA='{"self_name":"小齐","address_style":"x","tone":"x","sentence_style":"x","use_emoji":"x","banned_phrases":[],"few_shot":[]}'
 BODY=$(jq -n --argjson p "$PERSONA" '{persona:$p, business_hours_start:"09:00", business_hours_end:"21:00", daily_limit:50, whitelist:["客户甲"]}')
 
+STAFF_USER_ADMIN_A=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "user-admin-A")
+STAFF_USER_MEMBER_A=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "user-member-A")
 echo "── 1. 管理员正常路径：tenant-A admin 改 tenant-A 客服 → 200 + DB 写入（时间窗防伪）──"
 curl -sf -X PUT "$API/api/wechat/cs/config/wxid_csa" -H 'Content-Type: application/json' \
-  -H 'X-Feishu-User-Id: user-admin-A' -d "$BODY" | jq -e '.success == true'
+  -H @<(printf '%s\n' "$STAFF_USER_ADMIN_A") -d "$BODY" | jq -e '.success == true'
 C=$(psql "$DB" -t -c "SELECT count(*) FROM zenithjoy.wechat_cs_account_config WHERE wechat_id='wxid_csa' AND business_hours_start='09:00' AND daily_limit=50 AND updated_at > NOW() - interval '5 minutes'" | tr -d ' ')
 [ "$C" = "1" ] || { echo "FAIL: 管理员写入未生效/无时间窗内记录 cnt=$C"; exit 1; }
 
 echo "── 2. 越权核心：member 改 → 403 NOT_ADMIN 且 DB 未变（钉死 96db53be）──"
 BEFORE=$(psql "$DB" -t -c "SELECT updated_at FROM zenithjoy.wechat_cs_account_config WHERE wechat_id='wxid_csa'" | tr -d ' ')
-CODE=$(curl -s -o /tmp/m.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/config/wxid_csa" -H 'Content-Type: application/json' -H 'X-Feishu-User-Id: user-member-A' -d "$BODY")
+CODE=$(curl -s -o /tmp/m.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/config/wxid_csa" -H 'Content-Type: application/json' -H @<(printf '%s\n' "$STAFF_USER_MEMBER_A") -d "$BODY")
 [ "$CODE" = "403" ] || { echo "FAIL: member 未被拒 code=$CODE"; exit 1; }
 jq -e '.error.code == "NOT_ADMIN"' /tmp/m.json
 AFTER=$(psql "$DB" -t -c "SELECT updated_at FROM zenithjoy.wechat_cs_account_config WHERE wechat_id='wxid_csa'" | tr -d ' ')
 [ "$BEFORE" = "$AFTER" ] || { echo "FAIL: member 越权后 DB 被改 before=$BEFORE after=$AFTER"; exit 1; }
 
 echo "── 3. 租户隔离：tenant-A admin 改 tenant-B 客服 wxid_csb → 403/404 且 DB 未变 ──"
-CODE=$(curl -s -o /tmp/x.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/config/wxid_csb" -H 'Content-Type: application/json' -H 'X-Feishu-User-Id: user-admin-A' -d "$BODY")
+CODE=$(curl -s -o /tmp/x.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/config/wxid_csb" -H 'Content-Type: application/json' -H @<(printf '%s\n' "$STAFF_USER_ADMIN_A") -d "$BODY")
 case "$CODE" in 403|404) : ;; *) echo "FAIL: 跨租户未被拒 code=$CODE"; exit 1;; esac
 XC=$(psql "$DB" -t -c "SELECT count(*) FROM zenithjoy.wechat_cs_account_config WHERE wechat_id='wxid_csb' AND updated_at > NOW() - interval '5 minutes'" | tr -d ' ')
 [ "$XC" = "0" ] || { echo "FAIL: 跨租户越权写入了 B 的行 cnt=$XC"; exit 1; }
@@ -48,7 +50,7 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$API/api/wechat/cs/config/
 [ "$CODE" = "401" ] || { echo "FAIL: 无 session 未 401 code=$CODE"; exit 1; }
 
 echo "── 5. deny by default：目标客服解析不到租户 → 404 TARGET_NOT_FOUND 且不写库 ──"
-CODE=$(curl -s -o /tmp/d.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/config/wxid_never_zzz" -H 'Content-Type: application/json' -H 'X-Feishu-User-Id: user-admin-A' -d "$BODY")
+CODE=$(curl -s -o /tmp/d.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/config/wxid_never_zzz" -H 'Content-Type: application/json' -H @<(printf '%s\n' "$STAFF_USER_ADMIN_A") -d "$BODY")
 [ "$CODE" = "404" ] || { echo "FAIL: 解析不出目标未 404 code=$CODE"; exit 1; }
 jq -e '.error.code == "TARGET_NOT_FOUND"' /tmp/d.json
 # gate-allow: domain/db-no-time-window wxid_never_zzz 是从不存在的目标，deny-by-default 断言要求全时段 count==0（任何时间都不许有该行）；加 5 分钟时间窗反而会漏过历史泄漏行，全时段计数才是更强且正确的 oracle
@@ -59,14 +61,14 @@ echo "── 6. Step 8 三写接口全挂闸：member 改 /cs/setup + /cs/auto-a
 # 6a. PUT /cs/setup/:machineId（machine-csa → wxid_csa），member → 403 NOT_ADMIN 且 wxid_csa 那行不被改
 SU_BEFORE=$(psql "$DB" -t -c "SELECT updated_at FROM zenithjoy.wechat_cs_account_config WHERE wechat_id='wxid_csa'" | tr -d ' ')
 SETUP_BODY=$(jq -n --argjson p "$PERSONA" '{persona:$p, business_hours_start:"08:00", daily_limit:30}')
-CODE=$(curl -s -o /tmp/su.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/setup/machine-csa" -H 'Content-Type: application/json' -H 'X-Feishu-User-Id: user-member-A' -d "$SETUP_BODY")
+CODE=$(curl -s -o /tmp/su.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/setup/machine-csa" -H 'Content-Type: application/json' -H @<(printf '%s\n' "$STAFF_USER_MEMBER_A") -d "$SETUP_BODY")
 [ "$CODE" = "403" ] || { echo "FAIL: member /cs/setup 未被拒 code=$CODE"; cat /tmp/su.json; exit 1; }
 jq -e '.error.code == "NOT_ADMIN"' /tmp/su.json
 SU_AFTER=$(psql "$DB" -t -c "SELECT updated_at FROM zenithjoy.wechat_cs_account_config WHERE wechat_id='wxid_csa'" | tr -d ' ')
 [ "$SU_BEFORE" = "$SU_AFTER" ] || { echo "FAIL: member /cs/setup 越权改了 DB before=$SU_BEFORE after=$SU_AFTER"; exit 1; }
 
 # 6b. PUT /cs/auto-agent（全局自动代理配置），member → 403 NOT_ADMIN（闸在写库前拦下）
-CODE=$(curl -s -o /tmp/aa.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/auto-agent" -H 'Content-Type: application/json' -H 'X-Feishu-User-Id: user-member-A' -d '{"auto_agent_enabled":true}')
+CODE=$(curl -s -o /tmp/aa.json -w '%{http_code}' -X PUT "$API/api/wechat/cs/auto-agent" -H 'Content-Type: application/json' -H @<(printf '%s\n' "$STAFF_USER_MEMBER_A") -d '{"auto_agent_enabled":true}')
 [ "$CODE" = "403" ] || { echo "FAIL: member /cs/auto-agent 未被拒 code=$CODE"; cat /tmp/aa.json; exit 1; }
 jq -e '.error.code == "NOT_ADMIN"' /tmp/aa.json
 echo "✅ Step 8 三写接口全挂闸：/cs/config + /cs/setup + /cs/auto-agent 的 member 写请求均 403 不写库"

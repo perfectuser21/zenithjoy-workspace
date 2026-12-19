@@ -33,6 +33,8 @@ import { simpleRateLimit, ipKeyFn } from '../middleware/simple-rate-limit';
 const retiredQrBindRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 const retiredCrawlRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 const retiredDmRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const crawlTaskReadRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const dmTaskReadRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 const historyWarmupRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 
 const accountScanResultRateLimit = simpleRateLimit({
@@ -589,7 +591,7 @@ router.get('/crawl-tasks/latest', tenantContextOptional, async (req: Request, re
 });
 
 // ── 6b. GET /crawl-tasks/:task_id — 查 crawl task 状态 ──
-router.get('/crawl-tasks/:task_id', tenantContextOptional, async (req: Request, res: Response) => {
+router.get('/crawl-tasks/:task_id', crawlTaskReadRateLimit, tenantContextOptional, async (req: Request, res: Response) => {
   const taskId = req.params.task_id;
   const r = await pool.query(
     `SELECT id, status, response, created_at, updated_at
@@ -916,7 +918,7 @@ router.post('/dm-outreach-result', dmOutreachResultRateLimit, async (req: Reques
 });
 
 // ── 9. GET /dm-tasks/:task_id — 查触达单状态（运营在飞书看到的终态代理）──
-router.get('/dm-tasks/:task_id', tenantContextOptional, async (req: Request, res: Response) => {
+router.get('/dm-tasks/:task_id', dmTaskReadRateLimit, tenantContextOptional, async (req: Request, res: Response) => {
   const taskId = req.params.task_id;
   const r = await pool.query(
     `SELECT id, status, response, created_at, updated_at

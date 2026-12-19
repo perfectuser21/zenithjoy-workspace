@@ -62,10 +62,13 @@ async function readPageOrg(): Promise<string> {
 }
 
 apiClient.interceptors.request.use(async (config) => {
-  if (/^\/(works|publish-logs|contents|materials|mashup|publish-dispatch)(?:[/?]|$)/.test(config.url || '')) {
+  const scoped = /^\/(works|fields|publish-logs|contents|materials|mashup|publish-dispatch)(?:[/?]|$)/.test(config.url || '');
+  if (scoped || config.url === '/account/me') {
     config.withCredentials = true;
     config.headers.delete('X-Feishu-User-Id');
     config.headers.delete('Authorization');
+    // 先通过本人会话读取许可证，未登录时仍由账户路由返回 401。
+    if (!scoped) return config;
     pageOrg ??= readPageOrg().catch(error => { pageOrg = undefined; throw error; });
     config.headers.set('If-Org-Match', await pageOrg);
     return config;

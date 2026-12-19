@@ -8,7 +8,7 @@
 #     给「另一台」机器 setup 必须被拒（TENANT_ALREADY_BOUND，HTTP 400 / success!=true）,绝不静默
 #     建第二行；同一台机器 re-setup 必须放行（幂等改配置）。
 #
-# 鉴权走 dashboard 租户管理员通道（X-Feishu-User-Id 头映射 tenant_members owner），与 per-operator smoke 同闸链。
+# 鉴权走 dashboard 租户管理员通道（真实员工会话映射 tenant_members owner），与 per-operator smoke 同闸链。
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,8 +27,9 @@ CS_WX1="wx_cs_intperson_1_$$"
 OPERATOR="内部人员_苏彦卿_$$"     # 这个号背后真正的人
 
 psql_q() { PGPASSWORD="$PSQL_PASS" psql -h "$PSQL_HOST" -U "$PSQL_USER" -d "$PSQL_DB" -qtAc "$1"; }
-co()  { curl -s -H "X-Feishu-User-Id: $OWNER" "$@"; }
-cof() { curl -sf -H "X-Feishu-User-Id: $OWNER" "$@"; }
+STAFF_OWNER=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$OWNER")
+co()  { curl -s -H @<(printf '%s\n' "$STAFF_OWNER") "$@"; }
+cof() { curl -sf -H @<(printf '%s\n' "$STAFF_OWNER") "$@"; }
 
 echo "[bootstrap] schema + migrations（幂等）"
 psql_q "CREATE SCHEMA IF NOT EXISTS zenithjoy;" >/dev/null || true

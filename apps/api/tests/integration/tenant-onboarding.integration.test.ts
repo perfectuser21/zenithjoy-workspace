@@ -5,6 +5,7 @@
  * 使用真实 DB（zenithjoy_test），不 mock pool.query。
  */
 import request from 'supertest';
+import { staffCookie } from './helpers';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../../src/app';
 import { testPool, truncateTables } from './helpers';
@@ -64,7 +65,7 @@ describe('Tenant Onboarding — integration', () => {
     // After joining tenant, user should pass tenantContext and get 200 (empty list)
     const res = await request(app)
       .get('/api/works')
-      .set('X-Feishu-User-Id', NEW_USER);
+      .set('Cookie', await staffCookie(NEW_USER));
 
     expect(res.status).toBe(200);
   });
@@ -72,7 +73,7 @@ describe('Tenant Onboarding — integration', () => {
   it('user not in any tenant gets 403 NO_TENANT', async () => {
     const res = await request(app)
       .get('/api/works')
-      .set('X-Feishu-User-Id', 'ou_unknown_user_9999');
+      .set('Cookie', await staffCookie('ou_unknown_user_9999'));
 
     expect(res.status).toBe(403);
     expect(res.body.error?.code).toBe('NO_TENANT');

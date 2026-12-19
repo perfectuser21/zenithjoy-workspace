@@ -39,6 +39,13 @@ async function openEditor(page: Page, docId: string): Promise<void> {
 async function typeInto(page: Page, text: string): Promise<void> {
   const editor = page.locator('[data-testid="collab-editor"] .ProseMirror');
   await editor.click();
+  // 明确追加，避免编辑器中已有的选区被下一段输入覆盖。
+  await editor.evaluate(el => {
+    const selection = window.getSelection();
+    selection?.selectAllChildren(el);
+    selection?.collapseToEnd();
+  });
+  expect(await editor.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
   await page.keyboard.type(text, { delay: 20 });
 }
 

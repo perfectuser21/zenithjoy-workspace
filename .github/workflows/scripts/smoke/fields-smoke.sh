@@ -39,8 +39,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# works 家族的身份通道（dashboard 生产环境用的就是这条），不是路③ 那条只认会话的闸
-AUTH=(-H "X-Feishu-User-Id: $MEMBER_ID")
+# 真实业务会话，不通过请求头指定身份
+STAFF_MEMBER_ID=$(node apps/api/test-utils/smoke-session.cjs "$API" "$MEMBER_ID")
 
 echo "── fields-auth（挂闸后无身份必须 401）──"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$API/api/fields")
@@ -49,14 +49,14 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "$API/api/fields")
   || fail "GET /fields 无身份返 ${code}（应 401 —— 端点还在裸奔）"
 
 echo "── fields-list ──"
-r=$(curl -s "${AUTH[@]}" "$API/api/fields")
+r=$(curl -s -H @<(printf '%s\n' "$STAFF_MEMBER_ID") "$API/api/fields")
 echo "$r" | jq -e 'type == "array"' >/dev/null 2>&1 \
   && ok "GET /fields 返回数组" \
   || fail "GET /fields 响应异常 ($r)"
 
 echo "── fields-create ──"
 r=$(curl -s -X POST "$API/api/fields" \
-    "${AUTH[@]}" \
+    -H @<(printf '%s\n' "$STAFF_MEMBER_ID") \
     -H "Content-Type: application/json" \
     -d '{"field_name":"smoke-test-field-'"$SFX"'","field_type":"text"}')
 echo "$r" | jq -e '.id != null' >/dev/null 2>&1 \
@@ -74,7 +74,7 @@ if [[ -n "$FIELD_ID" ]]; then
 
   echo "── fields-update ──"
   r2=$(curl -s -X PUT "$API/api/fields/$FIELD_ID" \
-      "${AUTH[@]}" \
+      -H @<(printf '%s\n' "$STAFF_MEMBER_ID") \
       -H "Content-Type: application/json" \
       -d '{"field_name":"smoke-updated-'"$SFX"'"}')
   echo "$r2" | jq -e '.id != null' >/dev/null 2>&1 \
@@ -82,7 +82,7 @@ if [[ -n "$FIELD_ID" ]]; then
     || fail "PUT /fields/:id 失败 ($r2)"
 
   echo "── fields-delete ──"
-  http_code=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "$API/api/fields/$FIELD_ID" "${AUTH[@]}")
+  http_code=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "$API/api/fields/$FIELD_ID" -H @<(printf '%s\n' "$STAFF_MEMBER_ID"))
   [[ "$http_code" == "200" || "$http_code" == "204" ]] \
     && ok "DELETE /fields/:id 删除成功 (HTTP $http_code)" \
     || fail "DELETE /fields/:id 失败 (HTTP $http_code)"

@@ -153,6 +153,12 @@ mutation_revert() {
 }
 
 case "${1:-}" in
+  "")
+    run_a10 || exit 1
+    pg="$(pg_url)"
+    [ -n "$pg" ] || fail "缺 E2E_DATABASE_URL / DATABASE_URL"
+    ( cd "$API_DIR" && E2E_DATABASE_URL="$pg" DATABASE_URL="$pg" npm run test:org-context )
+    exit $?;;
   --a10-only) run_a10; exit 0;;
   --a1-only)  run_vitest "org-context-isolation.test.ts" "A1"; exit $?;;
   --a4-only)  run_vitest "org-context-resolve.test.ts" "A4"; exit $?;;

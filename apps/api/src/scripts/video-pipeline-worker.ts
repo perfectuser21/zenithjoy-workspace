@@ -8,7 +8,7 @@
  * 或编译后：node dist/scripts/video-pipeline-worker.js
  */
 
-import { execSync, execFile } from 'child_process';
+import { execFileSync, execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
 import https from 'https';
@@ -84,9 +84,10 @@ async function processJob(job: {
   // ── Step 1: probe video duration ─────────────────────────────────────────
   let duration = 3;
   try {
-    const probe = execSync(
-      `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${src_video}"`,
-    ).toString().trim();
+    const probe = execFileSync('ffprobe', [
+      '-v', 'error', '-show_entries', 'format=duration', '-of',
+      'default=noprint_wrappers=1:nokey=1', '-i', src_video,
+    ], { encoding: 'utf8' }).trim();
     duration = parseFloat(probe) || 3;
   } catch { /* use default */ }
   await progress(id, 15);
