@@ -13,7 +13,7 @@ def replay_rpc(method, payload, timeout=20):
         raise ValueError('invalid fixture')
     result = subprocess.run([str(fixture), 'gateway', 'call', method, '--params', json.dumps(payload),
                              '--json', '--timeout', str(int(timeout * 1000))],
-                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout + 2)
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         raise ValueError('child lifecycle RPC failed')
     return json.loads(result.stdout)

@@ -1,3 +1,4 @@
+import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,readlinkSync,existsSync,realpathSync} from 'node:fs';
@@ -35,7 +36,7 @@ test('published package owns both Git histories, full dependency closure and sur
  writeFileSync(join(result.package,f.runtime),'changed dependency');assert.throws(()=>m.verifyPublishRelease(result.package,f.revision),/漂移|checksum|不符/);
 });
 test('atomic activation keeps prior package and rolls links back on verification failure',async t=>{
- const f=fixture(t),m=await import('../deployment-publish-release.mjs');const first=m.buildPublishRelease(f.source,f.revision,{home:f.home});
+ const f=fixture(t),m=await import(releaseModule(f));const first=m.buildPublishRelease(f.source,f.revision,{home:f.home});
  m.activatePublishRelease(first.package,{home:f.home});const link=join(f.home,'.codex-team1/skills/multi-platform-publish'),before=readlinkSync(link);
  f.put(f.source,'extra-runtime-contract.json','{"fixed":"new"}\n');const next=f.commit(f.source),second=m.buildPublishRelease(f.source,next,{home:f.home});
  assert.throws(()=>m.activatePublishRelease(second.package,{home:f.home,verifyActivated(){throw Error('official verification failed');}}),/official verification failed/);
@@ -66,7 +67,7 @@ test('unrelated central symlink is not materialized into the independent Skill c
 });
 
 test('CLI durable receipt restores managed entries after official observation failure',t=>{
- const f=fixture(t),script=new URL('../deployment-publish-release.mjs',import.meta.url);
+ const f=fixture(t),script=releaseModule(f);
  const run=(args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8'}));
  const first=run(['deploy-stdin'],JSON.stringify({source:f.source,revision:f.revision}));
  const link=join(f.home,'.codex-team1/skills/multi-platform-publish'),before=readlinkSync(link);
@@ -74,4 +75,41 @@ test('CLI durable receipt restores managed entries after official observation fa
  run(['deploy-stdin'],JSON.stringify({source:f.source,revision:next}));assert.notEqual(readlinkSync(link),before);
  const result=run(['rollback',next]);assert.equal(result.status,'rolled_back');assert.equal(readlinkSync(link),before);
  assert.equal(run(['rollback',next]).status,'rolled_back');assert.ok(existsSync(first.package));
+});
+// Linux CI 没有 Mac 的 Codex。只在隔离副本替换可执行文件，保留 stdio 握手和真实链接解析。
+function releaseModule(f,simulated=process.platform!=='darwin'){
+ if(!simulated)return new URL('../deployment-publish-release.mjs',import.meta.url);
+ const client=join(f.top,'app-server-fixture');
+ writeFileSync(client,`#!/usr/bin/env python3
+import json,os,sys
+from pathlib import Path
+assert sys.argv[1:]==['app-server','--listen','stdio://']
+home=Path(os.environ['CODEX_HOME'])
+def receive(method):
+ data=json.loads(input())
+ assert data['method']==method
+ return data
+def reply(request,result):
+ print(json.dumps(dict(id=request['id'],result=result)),flush=True)
+reply(receive('initialize'),dict(codexHome=str(home)))
+receive('initialized')
+request=receive('skills/list')
+assert request['params']==dict(cwds=[os.getcwd()],forceReload=True)
+path=(home/'skills/multi-platform-publish/SKILL.md').resolve(strict=True)
+assert 'name: multi-platform-publish' in path.read_text()
+skill=dict(name='multi-platform-publish',enabled=True,scope='user',path=str(path))
+reply(request,dict(data=[dict(cwd=os.getcwd(),skills=[skill],errors=[])]))
+`,{mode:0o700});
+ for(const name of ['deployment-fixed-source.mjs','deployment-publish-release.mjs','deployment-installed.py']){
+  const source=readFileSync(new URL('../'+name,import.meta.url),'utf8');
+  if(name.endsWith('.py'))assert.ok(source.includes("'/opt/homebrew/bin/codex'"));
+  writeFileSync(join(f.top,name),source.replace("'/opt/homebrew/bin/codex'",JSON.stringify(client)));
+ }
+ return pathToFileURL(join(f.top,'deployment-publish-release.mjs'));
+}
+test('隔离 app-server 通过真实链接观察发布包',async t=>{
+ const f=fixture(t),m=await import(releaseModule(f,true));
+ const pkg=m.buildPublishRelease(f.source,f.revision,{home:f.home});
+ const receipt=m.activatePublishRelease(pkg.package,{home:f.home});
+ assert.equal(receipt.skill.path,join(pkg.package,f.skill));
 });

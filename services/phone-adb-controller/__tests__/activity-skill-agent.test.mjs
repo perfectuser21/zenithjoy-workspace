@@ -234,7 +234,10 @@ for(const budget of [1000,3000])test(`真实Python stop消费execute冻结截止
  }});assert.equal(actual.execution_stopped,false);assert.equal(actual.child_execution_stopped,false);
  assert.notEqual(result.code,0);assert.ok(Date.now()<deadline+600,'真实stop进程必须在冻结截止附近退出，不能等满44秒');
  if(budget===1000)assert.equal(existsSync(join(dir,'trace')),false,'不足RPC+退出余量不得启动网络子进程');
- else assert.match(result.stderr,/TimeoutExpired|timed out/);
+ else {
+  assert.match(result.stderr,/TimeoutExpired|timed out/);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir,'trace'),'utf8')).slice(0,3),['gateway','call','agent.wait']);
+ }
  assert.equal(existsSync(join(dir,'child-stop-readback.json')),false);
 });
 

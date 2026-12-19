@@ -195,7 +195,8 @@ export async function verifySkillRequest(q,{get=centralGet,verifyMethod:verifyLo
  if(publicPrimary)await verifyPublicSkillCurrent(q,publicRunDirectory,binding,get);
  return true;
 }
-const workspaceHashes=Object.freeze({agents:'6076979066dc81b04b83a79b7a899b69ba69f980107cb13e0cf1cbd7a1ac0b08',expected:'327a3d46ba8b931e0df98568b5958da9f9e97db025a4e010e8f2e680f752035b',actual:'360f1e520b308dcd2db6b6e41f634e27107c90ae9b2832bbbeee2ea0fcb5489a',runtime:'dfc1cd1c76fef9e4cfee706f36400290a5cb52623b23be1cef4d26e43693772d'});
+// 现行文件与归档 2.1 的部署说明不同，分别固定两份原始字节。
+const workspaceHashes=Object.freeze({sourceAgents:'2819077fca0e3376ea56690177b1a394fd96c62993ef1edc42985eb45d0c0c07',agents:'6076979066dc81b04b83a79b7a899b69ba69f980107cb13e0cf1cbd7a1ac0b08',expected:'327a3d46ba8b931e0df98568b5958da9f9e97db025a4e010e8f2e680f752035b',actual:'360f1e520b308dcd2db6b6e41f634e27107c90ae9b2832bbbeee2ea0fcb5489a',runtime:'dfc1cd1c76fef9e4cfee706f36400290a5cb52623b23be1cef4d26e43693772d'});
 const workspaceSha=b=>createHash('sha256').update(b).digest('hex');
 function publicWorkspaceScope(q){
  const p=q?.public_domain,i=p?.identity,b=p?.run_binding,uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -213,7 +214,7 @@ function compatibleWorkspace(q,deployed,workspace){
  if(!publicWorkspaceScope(q))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
  for(const dir of [deployed,workspace])if(realpathSync(dir)!==dir||lstatSync(dir).isSymbolicLink()||existsSync(join(dir,'.deploying')))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
  const skill='skills/workflow-commander/SKILL.md';
- if(workspaceSha(readFileSync(join(root,'commander','AGENTS.md')))!==workspaceHashes.agents||workspaceSha(readFileSync(join(root,'commander',skill)))!==workspaceHashes.expected)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ if(workspaceSha(readFileSync(join(root,'commander','AGENTS.md')))!==workspaceHashes.sourceAgents||workspaceSha(readFileSync(join(root,'commander',skill)))!==workspaceHashes.expected)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
  for(const dir of [deployed,workspace])if(workspaceSha(workspaceBytes(join(dir,'AGENTS.md')))!==workspaceHashes.agents||workspaceSha(workspaceBytes(join(dir,skill)))!==workspaceHashes.actual)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
  const manifestPath=join(deployed,'runtime-manifest.json'),raw=workspaceBytes(manifestPath),manifest=JSON.parse(raw);
  const names=['wf-launch.sh','wf-status.sh','wf-agent-run.sh','wf-agent-lib.py','wf-agent-handoff.py','wf-v2.py','wf-v2-io.py','wf-v2-phone.py','wf-v2-shell.py','wf-report.py','workflow-contracts.json','AGENTS.md'];
