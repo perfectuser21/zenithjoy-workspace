@@ -88,7 +88,7 @@ leadgen-runner-adapter.mjs common-runner/activity-runtime.js common-runner/activ
   queued-comment-history.js resolve-copied-share-link.mjs leadgen-rpc.mjs leadgen-queue.js leadgen-score-context.js leadgen-committed-partial.js leadgen-frozen-policy-evidence.js leadgen-response-recovery.js leadgen-score-exclusion.js leadgen-comment-admission.js leadgen-sampled-admission.js leadgen-comment-admission-authority.js leadgen-legacy-score-recovery.js producer-pending-claim.js qualification-quarantine-recovery-102n.js qualification-quarantine-recovery-102n-authority.js single-video-recovery.js single-video-recovery-authority.js single-video-recovery-0353.js single-video-recovery-0353-authority.js leadgen-policy-review.js leadgen-scoring-handler.mjs commander-model-receipt.mjs activity-commander.mjs official-owner-read-connection.mjs official-skill-owner.mjs commander-owner-state.mjs commander-owner-lock.mjs commander-owner-reconcile.mjs activity-skill-parent-loop.mjs activity-skill-broker-client.mjs activity-skill-executor.mjs activity-skill-primary-broker.mjs leadgen-agent-tools.mjs leadgen-agent-artifacts.mjs activity-skill-recovery.mjs activity-skill-broker.mjs activity-skill-tool.mjs leadgen-skill-agent.mjs leadgen-client.mjs native-operation-receipt.mjs leadgen-discovery-action.mjs leadgen-discovery.mjs central-device-lease.mjs brain-authority-get.mjs leadgen-phone-action.mjs discovery-phone-scope.mjs collection-phone-scope.mjs collection-leaf-producer.mjs collection-acceptance-probe.mjs commander/wf-agent-handoff.py commander/wf-agent-lib.py
   leadgen-outreach-orders.js order-record-client.js lead-record-outbox.js
   pg-notion-mirror-lib.js leadgen-notion-mirror.js
-  preflight-pg-dependencies.mjs preflight-pg-lock.json deployment-manifest.mjs deployment-fixed-source.mjs deployment-legacy-host-skills.mjs deployment-publish-release.mjs runtime-definition.mjs producer-descriptor.mjs no-comments-evidence.mjs comment-count-evidence.py runtime-host.mjs runtime-release.mjs runtime-binding.mjs runtime-outbox.mjs
+  preflight-pg-dependencies.mjs preflight-pg-lock.json deployment-manifest.mjs deployment-fixed-source.mjs deployment-legacy-host-skills.mjs deployment-publish-release.mjs deployment-installed.py runtime-definition.mjs producer-descriptor.mjs no-comments-evidence.mjs comment-count-evidence.py runtime-host.mjs runtime-release.mjs runtime-binding.mjs runtime-outbox.mjs
 )
 MMV_TOPLEVEL_FILES=(cmdr-stream.txt)
 # 0930(任务 975aa6ec): mmv 本机 launchd 拉起的两支脚本。escort-claude-escalation.sh 此前列在 DEVICE_SH_FILES 发去执行机
@@ -257,7 +257,7 @@ cleanup_deployment() {
 trap cleanup_deployment EXIT
 activate_publish_package() {
   ssh mmv 'mkdir -p ~/.openclaw/leadgen-scripts'
-  for file in deployment-publish-release.mjs deployment-fixed-source.mjs; do
+  for file in deployment-publish-release.mjs deployment-fixed-source.mjs deployment-installed.py; do
     push_atomic "$D/$file" mmv '~/.openclaw/leadgen-scripts' "$file"
   done
   PUBLISH_PENDING_SHA="$(git rev-parse HEAD)"

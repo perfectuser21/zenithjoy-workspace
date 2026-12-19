@@ -266,7 +266,7 @@ class TransactionTest(unittest.TestCase):
                 self.module.prepare(self.home, other, [{'path':path,'after':{'kind':'symlink','target':'/tmp/outside'}}], self.identity)
 
     def test_previous_crash_link_staging_name_cannot_block_a_later_rollback(self):
-        relative = '.openclaw/skills/multi-platform-publish'
+        relative = '.codex-team1/skills/multi-platform-publish'
         path = self.home/relative
         path.parent.mkdir(parents=True)
         target = lambda sha: str(self.home/'.local/share/zenithjoy/publish-releases'/sha/'.agents/skills/multi-platform-publish')

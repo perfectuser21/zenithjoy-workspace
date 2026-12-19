@@ -13,7 +13,7 @@ function fixture(t){
  for(const root of [source,central]){git(root,'init','-q','-b','cp-fixture');git(root,'config','core.hooksPath','/dev/null');}
  const put=(root,path,bytes)=>{mkdirSync(dirname(join(root,path)),{recursive:true});writeFileSync(join(root,path),bytes);};
  const skill='.agents/skills/multi-platform-publish/SKILL.md',runtime='.skills-runtime/android-publish/SKILL.md';
- const payloads={[skill]:'# publishing skill\n',[runtime]:'# fixed phone base\n','.agents/skills/multi-platform-publish/references/catalog.json':'{"routes":[]}\n'};
+ const payloads={[skill]:'---\nname: multi-platform-publish\ndescription: fixture publish\n---\n# publishing skill\n',[runtime]:'# fixed phone base\n','.agents/skills/multi-platform-publish/references/catalog.json':'{"routes":[]}\n'};
  const files=Object.entries(payloads).map(([path,payload],i)=>{put(central,'manual-'+i,payload);return {path,source:'manual-'+i,sha256:hash(payload),mode:'100644'};});
  put(central,'distribution/catalog.json',JSON.stringify({version:1,profiles:{zenithjoy:{files}}}));
  const loader='import argparse,json,pathlib,hashlib\np=argparse.ArgumentParser();p.add_argument("command");p.add_argument("--workspace");p.add_argument("--source");a=p.parse_args();w=pathlib.Path(a.workspace);s=pathlib.Path(a.source);c=json.loads((s/"distribution/catalog.json").read_text());files=c["profiles"]["zenithjoy"]["files"];\nfor e in files:\n b=(s/e["source"]).read_bytes();assert hashlib.sha256(b).hexdigest()==e["sha256"];t=w/e["path"];t.parent.mkdir(parents=True,exist_ok=True);t.write_bytes(b) if a.command=="install" else None;assert t.read_bytes()==b\n';
@@ -36,17 +36,17 @@ test('published package owns both Git histories, full dependency closure and sur
 });
 test('atomic activation keeps prior package and rolls links back on verification failure',async t=>{
  const f=fixture(t),m=await import('../deployment-publish-release.mjs');const first=m.buildPublishRelease(f.source,f.revision,{home:f.home});
- m.activatePublishRelease(first.package,{home:f.home});const link=join(f.home,'.openclaw/skills/multi-platform-publish'),before=readlinkSync(link);
+ m.activatePublishRelease(first.package,{home:f.home});const link=join(f.home,'.codex-team1/skills/multi-platform-publish'),before=readlinkSync(link);
  f.put(f.source,'extra-runtime-contract.json','{"fixed":"new"}\n');const next=f.commit(f.source),second=m.buildPublishRelease(f.source,next,{home:f.home});
  assert.throws(()=>m.activatePublishRelease(second.package,{home:f.home,verifyActivated(){throw Error('official verification failed');}}),/official verification failed/);
  assert.equal(readlinkSync(link),before);assert.ok(existsSync(first.package));
  const receipt=m.activatePublishRelease(second.package,{home:f.home});assert.notEqual(readlinkSync(link),before);
  m.rollbackPublishRelease(receipt,{home:f.home});assert.equal(readlinkSync(link),before);assert.ok(existsSync(second.package));
- const codex=join(f.home,'.codex-team1/skills/multi-platform-publish');assert.equal(readlinkSync(codex),before);
+ assert.equal(existsSync(join(f.home,'.openclaw/skills/multi-platform-publish')),false);
 });
 test('activation rejects foreign directories and package symlink escape without replacing existing entries',async t=>{
  const f=fixture(t),m=await import('../deployment-publish-release.mjs'),result=m.buildPublishRelease(f.source,f.revision,{home:f.home});
- const entry=join(f.home,'.openclaw/skills/multi-platform-publish');mkdirSync(entry,{recursive:true});writeFileSync(join(entry,'keep'),'existing directory');
+ const entry=join(f.home,'.codex-team1/skills/multi-platform-publish');mkdirSync(entry,{recursive:true});writeFileSync(join(entry,'keep'),'existing directory');
  assert.throws(()=>m.activatePublishRelease(result.package,{home:f.home}),/链接|目录/);assert.equal(readFileSync(join(entry,'keep'),'utf8'),'existing directory');
  rmSync(entry,{recursive:true});rmSync(join(result.package,f.runtime));symlinkSync(join(f.top,'outside'),join(result.package,f.runtime));assert.throws(()=>m.activatePublishRelease(result.package,{home:f.home}),/链接/);
 });
@@ -69,7 +69,7 @@ test('CLI durable receipt restores managed entries after official observation fa
  const f=fixture(t),script=new URL('../deployment-publish-release.mjs',import.meta.url);
  const run=(args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8'}));
  const first=run(['deploy-stdin'],JSON.stringify({source:f.source,revision:f.revision}));
- const link=join(f.home,'.openclaw/skills/multi-platform-publish'),before=readlinkSync(link);
+ const link=join(f.home,'.codex-team1/skills/multi-platform-publish'),before=readlinkSync(link);
  f.put(f.source,'extra-runtime-contract.json','{"fixed":"cli-new"}\n');const next=f.commit(f.source);
  run(['deploy-stdin'],JSON.stringify({source:f.source,revision:next}));assert.notEqual(readlinkSync(link),before);
  const result=run(['rollback',next]);assert.equal(result.status,'rolled_back');assert.equal(readlinkSync(link),before);

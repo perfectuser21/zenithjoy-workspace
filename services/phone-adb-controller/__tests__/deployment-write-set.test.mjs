@@ -28,10 +28,11 @@ test('frozen deployment write set includes every physical alias and all metadata
  for(const path of ['bin-harvest/douyin-phone-adb','.local/bin/douyin-phone-adb','bin-harvest/text-input-focus.py','.local/bin/text-input-focus.py'])
   assert.equal(result['xian-m4'].find(e=>e.path===path)?.after.mode,0o755,path);
  for(const path of ['.openclaw/commander/runtime-manifest.json','.openclaw/commander/wf-v2.py',
- 'openclaw-root/workspaces-root/clawd-work-commander/skills/workflow-commander/SKILL.md',
- 'openclaw-root/workspaces-root/clawd-work-commander/AGENTS.md','.openclaw/cmdr-stream.txt',
- 'bin/escort-claude-escalation.sh','.codex-team1/skills/multi-platform-publish','.openclaw/skills/multi-platform-publish'])
+ '.local/share/zenithjoy/commander/.agents/skills/workflow-commander/SKILL.md',
+ '.local/share/zenithjoy/commander/AGENTS.md','.openclaw/cmdr-stream.txt',
+ 'bin/escort-claude-escalation.sh','.codex-team1/skills/multi-platform-publish'])
   assert.ok(result.mmv.some(e=>e.path===path),path);
+ assert.ok(!result.mmv.some(e=>e.path.startsWith('.openclaw/skills/')||e.path.startsWith('openclaw-root/')));
  assert.ok(!result.mmv.some(e=>e.path.endsWith('/cmdr-escort.txt')));
  assert.equal(result.mmv.find(e=>e.path==='.codex-team1/skills/multi-platform-publish').after.kind,'symlink');
  assert.ok(result.mmv.some(e=>e.path.startsWith('.openclaw/leadgen-scripts/release-evidence/')));
