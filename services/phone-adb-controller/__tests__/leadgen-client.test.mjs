@@ -198,3 +198,20 @@ test('未spawn证明只认同次原生调用，不认错误属性或序列化消
  const args=[];let error;try{await execInput('/nonexistent/unified-commander-native-start-fixture',args,{timeoutMs:1000});}catch(e){error=e;}
  assert.ok(error);assert.equal(client.executionDidNotStart(error,'/nonexistent/unified-commander-native-start-fixture',args),true);assert.equal(client.executionDidNotStart(error,'openclaw',args),false);assert.equal(client.executionDidNotStart(error,'/nonexistent/unified-commander-native-start-fixture',[]),false);assert.equal(client.executionDidNotStart(JSON.parse(JSON.stringify(error)),'/nonexistent/unified-commander-native-start-fixture',args),false);
 });
+
+test('M4 订单 RPC 只向 MMV 发送本轮租约引用，拒绝其他操作',async()=>{
+ const ref={task_id:'a',run_id:'b',lease_version:'42'};
+ const calls=[];
+ const rpc=createRpc({frozen,managedOutreach:true,execute:async(cmd,args,options)=>{
+  calls.push({cmd,args,packet:JSON.parse(options.input)});
+  return {code:0,stdout:'{"ok":true,"result":{}}'};
+ }});
+ await assert.rejects(rpc({kind:'queue',managed_outreach:ref}),/RPC_OUTREACH_RELAY_SCOPE/);
+ await assert.rejects(rpc({kind:'outreach'}),/RPC_OUTREACH_RELAY_SCOPE/);
+ await rpc({kind:'outreach',managed_outreach:ref});
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].cmd,'ssh');
+ assert.equal(calls[0].args.at(-2),'mmv');
+ assert.match(calls[0].args.at(-1),/\.credentials\/brain\.env/);
+ assert.deepEqual(calls[0].packet.managed_outreach,ref);
+});

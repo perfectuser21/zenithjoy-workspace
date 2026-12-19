@@ -4,12 +4,21 @@ import {existsSync,lstatSync,readFileSync,mkdirSync,writeFileSync,renameSync,rmS
 import {resolve,dirname} from 'node:path';
 import {userInfo,tmpdir} from 'node:os';
 import {TextDecoder} from 'node:util';
+const bilibiliDefinitionPath='services/phone-adb-controller/commander/contracts/bilibili-verify-existing.json';
 export function fixedSourceEnvironment({network=false}={}){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_')&&!['SKILLS_SOURCE_DIR','SKILLS_SOURCE_SSH_KEY','PYTHONPATH','PYTHONHOME'].includes(key)));
  return {...env,GIT_NO_REPLACE_OBJECTS:'1',GIT_ALLOW_PROTOCOL:network?'https':'',GIT_TERMINAL_PROMPT:'0',PYTHONDONTWRITEBYTECODE:'1'};
 }
 const options=()=>({env:fixedSourceEnvironment(),stdio:['ignore','pipe','pipe'],maxBuffer:32*1024*1024,timeout:15000});
 const git=(root,...args)=>execFileSync('git',['-C',root,...args],options());
+export function hasBilibiliPilotSource(root,revision){
+ if(!/^[a-f0-9]{40}$/.test(revision||''))throw Error('BILIBILI_PILOT_SOURCE_SHA');
+ const entry=git(root,'ls-tree','-z',revision,'--',bilibiliDefinitionPath).toString('utf8');
+ if(!entry)return false;
+ const [identity,path]=entry.slice(0,-1).split('\t');
+ if(!entry.endsWith('\0')||path!==bilibiliDefinitionPath||!/^100644 blob [a-f0-9]{40}$/.test(identity))throw Error('BILIBILI_PILOT_SOURCE');
+ return true;
+}
 function bootstrapCode(root,revision){return `__file__ = ${JSON.stringify(resolve(root,'scripts/skills-source.py'))}\n${git(root,'show',`${revision}:scripts/skills-source.py`).toString('utf8')}`;}
 function pinnedCache(root,revision){
  const lock=JSON.parse(git(root,'show',`${revision}:.skills-source.json`));
@@ -18,6 +27,26 @@ function pinnedCache(root,revision){
  if(!existsSync(resolve(cache,'.git')))throw Error('Skill Git缓存不存在；请先安装固定版本');
  try{git(cache,'cat-file','-e',lock.revision+'^{commit}');}catch{throw Error('Skill Git缓存缺少固定版本；请先安装');}
  return {lock,cache};
+}
+// Compare the frozen binding with the distribution catalog selected by its own workspace revision.
+export function pinnedSkillSupportVerifier(root){
+ const locks=new Map(),profiles=new Map();
+ return binding=>{
+  if(!locks.has(binding.revision))locks.set(binding.revision,pinnedCache(root,binding.revision));
+  const {lock,cache}=locks.get(binding.revision),source=binding.resolved_source;
+  if(source.repo!==lock.repository||source.revision!==lock.revision)throw Error('中央Skill支持文件与固定锁不符');
+  const key=lock.revision+':'+lock.profile;
+  if(!profiles.has(key)){
+   const catalog=JSON.parse(git(cache,'show',lock.revision+':distribution/catalog.json'));
+   const profile=catalog.profiles?.[lock.profile];
+   if(catalog.version!==1||profile?.origin!==binding.repo||!Array.isArray(profile.files))throw Error('中央Skill发行清单无效');
+   const files=new Map(profile.files.map(file=>[file.path,file]));
+   if(files.size!==profile.files.length)throw Error('中央Skill发行清单路径重复');
+   profiles.set(key,files);
+  }
+  const file=profiles.get(key).get(binding.path);
+  if(!file||file.source!==source.path||file.sha256!==binding.content_sha256)throw Error('中央Skill支持文件未按清单登记');
+ };
 }
 // Only the fixed cold bootstrap owns this credential. No environment/path fallback.
 function bootstrapKey(){
@@ -79,4 +108,26 @@ export function readDeploymentSource(root,revision,path,{materialize=false}={}){
  }
  const actual=readFileSync(target);if(!actual.equals(expected))throw Error(`部署工作区字节漂移，不属于固定commit: ${path}`);
  return actual;
+}
+
+// 历史固定对象只作为候选附件读出，当前工作树文件不参与也不被覆盖。
+export function readArchivedDeploymentSource(root,revision,path){
+ if(!/^[0-9a-f]{40}$/.test(revision)||typeof path!=='string'||!path||path.includes('\\')
+  ||path.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('非法候选归档来源');
+ const [tree]=git(root,'ls-tree',revision,'--',path).toString('utf8').split('\n');
+ if(tree){
+  const match=/^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$/.exec(tree);
+  if(!match||match[2]!==path)throw Error('候选归档不是固定 Git 文件');
+  return git(root,'cat-file','blob',match[1]);
+ }
+ const cache=resolve(root,'.skills-source'),args=['cat','--workspace',root,'--source',cache,'--ref',revision,'--path',path];
+ let cached=true;
+ try{pinnedCache(root,revision);}catch{cached=false;}
+ if(cached)return execFileSync('python3',['-I','-c',bootstrapCode(root,revision),...args],options());
+ else {
+  const temporary=mkdtempSync(resolve(realpathSync(tmpdir()),'skill-source-archive-'));
+  try{return execFileSync('python3',['-I','-c',coldBootstrapCode(root,revision),...args],
+    {...options(),env:{...fixedSourceEnvironment({network:true}),GIT_ALLOW_PROTOCOL:'ssh',SKILLS_SOURCE_SSH_KEY:bootstrapKey(),TMPDIR:temporary},timeout:120000});}
+  finally{rmSync(temporary,{recursive:true,force:true});}
+ }
 }

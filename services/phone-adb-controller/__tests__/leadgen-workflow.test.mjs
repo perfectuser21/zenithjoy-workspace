@@ -1,3 +1,6 @@
+import {readFileSync as readPolicyFile} from 'node:fs';
+const sdk33Policy=JSON.parse(readPolicyFile(new URL('../runtime/runtime-policy-sdk33.json',import.meta.url),'utf8'));
+import {historicalSteps} from './fixtures/historical-leadgen-contract.mjs';
 import {handlerZero} from './helpers/no-comments-fixture.mjs';
 import {writeAcceptedDiscoveryResult} from './helpers/discovery-handoff-fixture.mjs';
 import {metricPhoneReceipt} from './helpers/discovery-metrics-fixture.mjs';
@@ -10,7 +13,7 @@ import {join} from 'node:path';
 import {parse as parseYaml} from 'yaml';
 
 // 明示模拟本轮native v2工件；不宣称原始audio为实机采集。
-function fakeNativeProof(eid){const runtime={client_sha256:'952ee0841791f9d37692721327a9d36530b348a93709612aebda5475aeda7c0d',server_sha256:'8588238c9a5a00aa542906b6ec7e6d5541d9ffb9b5d0f6e1bc0e365e2303079e',evidence_file:eid+'.capture-runtime.json',evidence_sha256:'e'.repeat(64)};return {capture_runtime:runtime,capture_runtime_end:{...runtime},capture_audio_mode:'playback_dup',capture_audio_sdk:36,capture_audio_required:true,capture_audio_sdk_evidence_file:eid+'.capture-sdk.txt',capture_audio_sdk_evidence_sha256:'c'.repeat(64),capture_audio_verified:true,capture_audio_end:{mode:'playback_dup',sdk:36,required:true,sdk_evidence_file:eid+'.capture-sdk.txt',sdk_evidence_sha256:'c'.repeat(64)},audio_streams:1,playback_proof_kind:'native_audio',native_audio:Object.fromEntries(['start','end'].map(phase=>[phase,{state:'started',uid:10203,pid:528,piid:73615,package_uid_verified:true,foreign_started:0,...Object.fromEntries([['evidence','audio.txt'],['package_uid','package-uid.txt'],['uid_owners','uid-owners.txt']].flatMap(([k,s])=>[[k+'_file',eid+'-playback-'+phase+'.'+s],[k+'_sha256','a'.repeat(64)]]))}]))};}
+function fakeNativeProof(eid){const runtime={client_sha256:sdk33Policy.client_sha256,server_sha256:sdk33Policy.server_sha256,evidence_file:eid+'.capture-runtime.json',evidence_sha256:'e'.repeat(64)};return {capture_runtime:runtime,capture_runtime_end:{...runtime},capture_audio_mode:'playback_dup',capture_audio_sdk:36,capture_audio_required:true,capture_audio_sdk_evidence_file:eid+'.capture-sdk.txt',capture_audio_sdk_evidence_sha256:'c'.repeat(64),capture_audio_verified:true,capture_audio_end:{mode:'playback_dup',sdk:36,required:true,sdk_evidence_file:eid+'.capture-sdk.txt',sdk_evidence_sha256:'c'.repeat(64)},audio_streams:1,playback_proof_kind:'native_audio',native_audio:Object.fromEntries(['start','end'].map(phase=>[phase,{state:'started',uid:10203,pid:528,piid:73615,package_uid_verified:true,foreign_started:0,...Object.fromEntries([['evidence','audio.txt'],['package_uid','package-uid.txt'],['uid_owners','uid-owners.txt']].flatMap(([k,s])=>[[k+'_file',eid+'-playback-'+phase+'.'+s],[k+'_sha256','a'.repeat(64)]]))}]))};}
 
 // 暂停流程没有本批设备锁，不能拿别批锁清场或伪报close-app通过。
 
@@ -357,7 +360,7 @@ for(const mode of ['avatar','identity','missing_avatar','malformed_avatar'])test
   await h.dedup();await h.qualification();const out=await h.collection();
   if(mode.includes('avatar')&&mode!=='avatar'){assert.equal(out.status,'partial');assert.equal(out.videos_sampled,0);assert.match(out.failures[0].reason,/头像恢复/);return;}
   assert.equal(out.comments_inserted,5);assert.equal(out.avatar_recovery_count,2);assert.equal(out.identity_rescan_count,identity);assert.equal(out.rescan_count,identity);assert.equal(out.rescan_rate,identity);
-  const spec=JSON.parse(readFileSync('services/phone-adb-controller/plans/douyin_video_processing.steps.json','utf8'));const step=spec.steps.find(s=>s.key.endsWith('.return_to_results'));const result=judgeSteps({spec:{steps:[step]},stage:'collection',ctx:{metrics:out}});assert.equal(result.steps[0].pass,mode==='avatar');
+  const spec=historicalSteps('douyin_video_processing');const step=spec.steps.find(s=>s.key.endsWith('.return_to_results'));const result=judgeSteps({spec:{steps:[step]},stage:'collection',ctx:{metrics:out}});assert.equal(result.steps[0].pass,mode==='avatar');
   const checks=parseYaml(readFileSync('services/phone-adb-controller/checks/douyin-video-processing.yaml','utf8')),probe=checks.probes.find(p=>p.key==='coll_rescan_rate');assert.equal(probe.expect.value,0.3);assert.equal(probe.probe.ref,'metrics.rescan_rate');assert.equal(out.rescan_rate<=probe.expect.value,mode==='avatar');
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

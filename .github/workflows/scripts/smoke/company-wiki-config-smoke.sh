@@ -20,3 +20,28 @@ npm test \
 # required L3 openclaw-scripts-test: services/phone-adb-controller/__tests__/*.test.mjs
 # The complete paired-deploy-smoke.test.mjs suite runs there once, rather than
 # duplicating its 22 cases in this separate 90-second company configuration smoke.
+
+# 离线验证来源受租户约束及 Notion、飞书记录字段转换。
+npm test \
+  --workspace @zenithjoy/api \
+  -- \
+  src/routes/company-source-sync.test.ts src/services/company-source-import.test.ts \
+  src/services/company-source-sync.test.ts src/services/notion-company-source-worker.test.ts
+
+# 自动同步由开户服务登记现有 Notion 三表，拒绝匿名变更租户的开关。
+npm test \
+  --workspace @zenithjoy/api \
+  -- \
+  src/routes/customer-workspaces.test.ts
+
+# 轻量获客的业务库可独立同步，只核对工作台归属。
+npm test \
+  --workspace @zenithjoy/api \
+  -- \
+  src/services/company-source-sync.test.ts -t '独立同步只核对工作台归属'
+
+# 104 的独立运营设置以 HTTP 管理权限、冲突保护和实时执行读取为验收边界。
+# 隔离夹具不会操作真实手机、订单或租户。
+npm test --workspace @zenithjoy/api -- src/routes/company-outreach-settings.test.ts
+node --test \
+  "$ROOT/services/phone-adb-controller/__tests__/outreach-settings.test.mjs"

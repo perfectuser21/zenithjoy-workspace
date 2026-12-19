@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """ADB声明式实例规矩；只读源码registry、固定policy与维护启动授权，不创建服务。"""
 import hashlib
+import fcntl
+from ipaddress import IPv4Address
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import stat
 import subprocess
+import time
 import types
 import uuid
 from datetime import datetime, timezone
@@ -16,6 +20,7 @@ REGISTRY = 'config/adb-host-instances.json'
 SOURCE_FILES = ('adb-host-instance-policy.py', 'adb-host-service.py', 'adb-existing-route.py', 'adb-managed-client.py', REGISTRY)
 POLICY_KEYS = {'schema_version', 'instance_id', 'host_id', 'transport', 'endpoint',
                'forbidden_ports', 'adb_bin', 'adb_realpath', 'adb_sha256'}
+MANAGED_EPOCH_MAX_MS = 45_000
 
 
 def need(value, code):
@@ -121,7 +126,7 @@ def adb_environment(environment):
             if k in ('HOME', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TZ')}
 
 
-def verifier_context(policy, config):
+def verifier_context(policy, config, *, registered_epoch=False):
     row = read_instance_policy(config, policy)
     doc, registry_sha = registry()
     verifier = doc['startup_verifier']
@@ -132,10 +137,11 @@ def verifier_context(policy, config):
          and stat.S_ISREG(node_info.st_mode) and not node_info.st_mode & 0o022 and os.access(node['path'], os.X_OK)
          and sha(Path(node['path']).read_bytes()) == node['sha256'], 'VERIFIER_BINARY')
     token = os.environ.get('BRAIN_INTERNAL_TOKEN')
-    need(isinstance(token, str) and token and token.strip() == token
-         and not any(c in token for c in ('\r', '\n', '\x00')), 'CREDENTIAL_REQUIRED')
     env = {k: v for k, v in os.environ.items() if k in ('HOME', 'PATH', 'LANG', 'TMPDIR')}
-    env['BRAIN_INTERNAL_TOKEN'] = token
+    if token is not None or not registered_epoch:
+        need(isinstance(token, str) and token and token.strip() == token
+             and not any(c in token for c in ('\r', '\n', '\x00')), 'CREDENTIAL_REQUIRED')
+        env['BRAIN_INTERNAL_TOKEN'] = token
     return {'row': row, 'registry_sha256': registry_sha, 'manifest': manifest,
             'node': node, 'module': str(HERE / verifier['module']), 'env': env,
             'policy_sha256': sha(read_file(Path(config), private=True))}
@@ -160,11 +166,13 @@ VERIFIER_ERROR_CODES = frozenset({
     'EPOCH_DAEMON_SCOPE',
     'EPOCH_DAEMON_SOURCE',
     'EPOCH_ENV_BINDING',
+    'EPOCH_DEVICE_IDENTITY',
     'EPOCH_EVIDENCE_ROOT',
     'EPOCH_FROZEN_DRIFT',
     'EPOCH_FROZEN_REFERENCE',
     'EPOCH_HOST_INVENTORY',
     'EPOCH_LIVE_ROUTES',
+    'EPOCH_PREFLIGHT_RECOVERY_FAILED',
     'EPOCH_LOCAL_HANDOFF',
     'EPOCH_POLICY_PATH',
     'EPOCH_RECORD_DIGEST',
@@ -174,6 +182,36 @@ VERIFIER_ERROR_CODES = frozenset({
     'EPOCH_STANDALONE_IDENTITY',
     'EPOCH_SOURCE_COMPATIBILITY',
 })
+
+
+def frozen_verifier_identity(context, run, frozen):
+    snapshot = frozen['snapshot_sha256']
+    body = {key: value for key, value in frozen.items() if key != 'snapshot_sha256'}
+    canonical = json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
+    protocols = {'standalone_skill': 'codex-exec-v1', 'public_domain': 'workflow-domain/v1',
+                 'foundation_worker': 'commander-foundation-v1'}
+    modes = protocols.keys() & body.keys()
+    need(len(modes) == 1, 'DIAGNOSTIC_BINDING')
+    mode = next(iter(modes))
+    identity = body[mode]
+    source = body['deployment']['source_commit']
+    verifier_source = identity['verifier_release']['source_commit'] if mode == 'foundation_worker' else source
+    scope = body.get('discovery_phone_scope') or body.get('collection_phone_scope') or body.get('outreach_phone_scope')
+    uuid_pattern = r'[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}'
+    need(isinstance(snapshot, str) and re.fullmatch('[a-f0-9]{64}', snapshot) and sha(canonical) == snapshot
+         and identity['protocol'] == protocols[mode]
+         and re.fullmatch(uuid_pattern, identity['run_id']) and re.fullmatch(uuid_pattern, identity['task_id'])
+         and verifier_source == context['manifest']['source_commit'] and re.fullmatch('[a-f0-9]{40}', verifier_source)
+         and re.fullmatch('[a-f0-9]{40}', source) and scope['source_commit'] == source, 'DIAGNOSTIC_BINDING')
+    if mode == 'standalone_skill':
+        need('public_domain' not in body and body['execution_mode'] == 'agent' and body['primary_host'] == 'codex-exec-v1'
+             and run.name == body['run_identity']['run_id'] == identity['run_id']
+             and re.fullmatch('[A-Za-z0-9_-]{1,120}', body['run_identity']['tag'])
+             and body['run_identity']['tag'] == body['agent_input']['run_tag']
+             and body['agent_input']['task_id'] == identity['task_id'], 'DIAGNOSTIC_BINDING')
+    if mode == 'foundation_worker':
+        need(run.name == identity['run_id'], 'DIAGNOSTIC_BINDING')
+    return identity, source, snapshot
 
 
 def preserve_verifier_diagnostic(context, arguments, branch, returncode, stdout=b'', stderr=b''):
@@ -195,17 +233,7 @@ def preserve_verifier_diagnostic(context, arguments, branch, returncode, stdout=
 
         directory = private_directory(run)
         frozen = json.loads(read_file(run / 'run-definition.json', private=True))
-        snapshot = frozen.pop('snapshot_sha256')
-        canonical = json.dumps(frozen, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
-        public = frozen['public_domain']
-        source = frozen['deployment']['source_commit']
-        scope = frozen.get('discovery_phone_scope') or frozen.get('collection_phone_scope')
-        identity = r'[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}'
-        need(isinstance(snapshot, str) and re.fullmatch('[a-f0-9]{64}', snapshot) and sha(canonical) == snapshot
-             and public['protocol'] == 'workflow-domain/v1'
-             and re.fullmatch(identity, public['run_id']) and re.fullmatch(identity, public['task_id'])
-             and source == context['manifest']['source_commit'] and re.fullmatch('[a-f0-9]{40}', source)
-             and scope['source_commit'] == source, 'DIAGNOSTIC_BINDING')
+        identity, source, snapshot = frozen_verifier_identity(context, run, frozen)
         stdout = stdout.encode() if isinstance(stdout, str) else stdout or b''
         stderr = stderr.encode() if isinstance(stderr, str) else stderr or b''
         code = stderr.decode('ascii', errors='replace')
@@ -213,7 +241,7 @@ def preserve_verifier_diagnostic(context, arguments, branch, returncode, stdout=
         diagnostic_code = code if code in VERIFIER_ERROR_CODES or code == 'DEVICE_EPOCH_FENCE_UNKNOWN' else None
         proof = {'protocol': 'epoch-verifier-diagnostic/v1', 'producer': 'python',
                  'attempt_id': str(uuid.uuid4()), 'observed_at': datetime.now(timezone.utc).isoformat(),
-                 'pid': os.getpid(), 'run_id': public['run_id'], 'task_id': public['task_id'],
+                 'pid': os.getpid(), 'run_id': identity['run_id'], 'task_id': identity['task_id'],
                  'source_commit': source, 'snapshot_sha256': snapshot, 'fold_branch': branch,
                  'returncode': returncode, 'stdout_bytes': len(stdout), 'stderr_bytes': len(stderr),
                  'stdout_sha256': sha(stdout), 'stderr_sha256': sha(stderr), 'node_error_code': diagnostic_code}
@@ -255,10 +283,88 @@ def preserve_verifier_diagnostic(context, arguments, branch, returncode, stdout=
                 pass
 
 
-def verifier_answer(context, arguments, runner):
+def verifier_run(arguments):
+    if len(arguments) != 3 or arguments[:2] != ['verify-epoch', '--run-dir']:
+        return None, None
+    run = Path(arguments[2])
     try:
-        result = runner([context['node']['path'], context['module'], *arguments], env=context['env'],
-                        capture_output=True, text=False, timeout=15)
+        frozen = json.loads(read_file(run / 'run-definition.json', private=True))
+    except (OSError, ValueError):
+        # Legacy calls keep the original timeout and the fixed child remains the authority.
+        return run, None
+    return run, frozen
+
+
+def standalone_verifier_deadline(context, run, frozen):
+    if not isinstance(frozen, dict) or 'standalone_skill' not in frozen:
+        return None
+    try:
+        identity, _, snapshot = frozen_verifier_identity(context, run, frozen)
+        work, cleanup = identity['deadline_ms'], identity['cleanup_deadline_ms']
+    except (KeyError, TypeError, ValueError):
+        raise ValueError('ADB_INSTANCE_EPOCH_AUTHORITY') from None
+    need(type(work) is int and type(cleanup) is int and 0 < work < cleanup <= 9007199254740991, 'EPOCH_AUTHORITY')
+    registry = Path(pwd.getpwuid(os.geteuid()).pw_dir) / '.local/state/zenithjoy/standalone-skill-hosts'
+    marker_path = registry / (identity['run_id'] + '.cleanup')
+    try:
+        directory = registry.lstat()
+        need(stat.S_ISDIR(directory.st_mode) and directory.st_uid == os.geteuid()
+             and stat.S_IMODE(directory.st_mode) == 0o700, 'EPOCH_AUTHORITY')
+        marker = read_file(marker_path, private=True)
+    except FileNotFoundError:
+        phase = work
+    else:
+        raw = read_file(registry / (identity['run_id'] + '.json'), private=True)
+        need(len(raw) <= 65536 and marker == (sha(raw) + '\n').encode(), 'EPOCH_AUTHORITY')
+        proof = json.loads(raw)
+        pid = proof.get('process_identity', {}).get('pid')
+        need(proof.get('protocol') == 'standalone-skill-host-proof/v1'
+             and proof.get('run_directory') == str(run) and proof.get('snapshot_sha256') == snapshot
+             and proof.get('source_commit') == context['manifest']['source_commit']
+             and proof.get('run_id') == identity['run_id'] and proof.get('task_id') == identity['task_id']
+             and type(pid) is int and pid > 0, 'EPOCH_AUTHORITY')
+        phase = cleanup
+    return min(phase, int(time.time() * 1000) + MANAGED_EPOCH_MAX_MS)
+
+
+def foundation_verifier_deadline(context, run, frozen):
+    if not isinstance(frozen, dict) or 'foundation_worker' not in frozen:
+        return None
+    try:
+        identity, _, _ = frozen_verifier_identity(context, run, frozen)
+        manifest = json.loads(read_file(run / 'manifest.json', private=True))
+        current = manifest['run']
+        deadline = current['deadline_ms']
+        need(all(current[key] == identity[key] for key in ('task_id', 'run_id', 'definition_sha256', 'runtime_revision'))
+             and all(re.fullmatch('[a-f0-9]{64}', identity[key]) for key in ('definition_sha256', 'runtime_revision'))
+             and current['input']['run_tag'] == identity['run_id']
+             and manifest['profile']['cwd'] == str(run / 'bundle')
+             and type(deadline) is int and 0 < deadline <= 9007199254740991, 'EPOCH_AUTHORITY')
+    except (KeyError, OSError, TypeError, ValueError):
+        raise ValueError('ADB_INSTANCE_EPOCH_AUTHORITY') from None
+    return min(deadline, int(time.time() * 1000) + MANAGED_EPOCH_MAX_MS)
+
+
+def verifier_answer(context, arguments, runner, *, preflight_fd=None):
+    run, frozen = verifier_run(arguments)
+    standalone_deadline = standalone_verifier_deadline(context, run, frozen)
+    deadline = standalone_deadline if standalone_deadline is not None else foundation_verifier_deadline(context, run, frozen)
+    child_arguments = arguments if standalone_deadline is None else [*arguments, '--read-deadline-ms', str(standalone_deadline)]
+    options = {}
+    child_env = context['env']
+    if preflight_fd is not None:
+        need(deadline is not None and standalone_deadline is None, 'EPOCH_AUTHORITY')
+        options['pass_fds'] = (preflight_fd,)
+        child_env = dict(child_env, ZJ_REGISTERED_PREFLIGHT_FD=str(preflight_fd),
+                         ZJ_REGISTERED_PREFLIGHT_DEADLINE_MS=str(deadline))
+    try:
+        timeout = 15 if deadline is None else (deadline - time.time() * 1000) / 1000
+        if timeout <= 0:
+            raise subprocess.TimeoutExpired(child_arguments, timeout)
+        result = runner([context['node']['path'], context['module'], *child_arguments], env=child_env,
+                        capture_output=True, text=False, timeout=timeout, **options)
+        if deadline is not None and time.time() * 1000 >= deadline:
+            raise subprocess.TimeoutExpired(child_arguments, timeout, output=result.stdout, stderr=result.stderr)
     except subprocess.TimeoutExpired as error:
         preserve_verifier_diagnostic(context, arguments, 'timeout', None, error.stdout, error.stderr)
         raise ValueError('ADB_INSTANCE_VERIFIER_TIMEOUT') from None
@@ -299,8 +405,16 @@ def authorize_start(policy, config, receipt, runner=subprocess.run):
                 'policy_sha256': c['policy_sha256']}
     original = json.loads(read_file(Path(receipt), private=True))
     if answer.get('protocol') == 'device-epoch-fence-startup-verification/v1':
-        need(answer == expected and original.get('protocol') != 'device-epoch-fence-resume-startup/v1', 'STARTUP_AUTHORITY')
-        return expected
+        auth = answer.get('existing_adb_auth')
+        if auth is None:
+            need(answer == expected and original.get('protocol') != 'device-epoch-fence-resume-startup/v1'
+                 and 'existing_adb_auth' not in original.get('scope', {}), 'STARTUP_AUTHORITY')
+        else:
+            need(answer == {**expected, 'existing_adb_auth': auth}
+                 and original.get('protocol') == 'device-epoch-clean-startup/v1'
+                 and original.get('scope', {}).get('existing_adb_auth') == auth, 'STARTUP_AUTHORITY')
+            clean_authenticated_environment(answer, {})
+        return answer
     extra = {'resume_plan_sha256', 'prior_pending_sha256', 'auth_ref_sha256', 'auth'}
     need(set(answer) == set(expected) | extra
          and answer['protocol'] == 'device-epoch-fence-startup-verification/v2'
@@ -312,6 +426,19 @@ def authorize_start(policy, config, receipt, runner=subprocess.run):
          and answer['auth'].get('ref_sha256') == answer['auth_ref_sha256'], 'STARTUP_AUTHORITY')
     authenticated_environment(policy, config, answer, {})
     return answer
+
+
+def clean_authenticated_environment(answer, environment):
+    auth = answer.get('existing_adb_auth')
+    need(isinstance(auth, dict) and set(auth) == {'key_path', 'key_sha256'}
+         and isinstance(auth['key_path'], str) and isinstance(auth['key_sha256'], str)
+         and re.fullmatch('[a-f0-9]{64}', auth['key_sha256']), 'CLEAN_STARTUP_KEY')
+    key = Path(auth['key_path'])
+    root = Path(pwd.getpwuid(os.geteuid()).pw_dir) / '.credentials'
+    need(key.parent.parent == root and key.name == 'adbkey'
+         and re.fullmatch(r'aliyun-adb-reverse-[0-9]{8}', key.parent.name)
+         and sha(read_file(key, private=True)) == auth['key_sha256'], 'CLEAN_STARTUP_KEY')
+    return {**adb_environment(environment), 'ADB_VENDOR_KEYS': str(key)}
 
 
 def authenticated_environment(policy, config, answer, environment):
@@ -338,17 +465,56 @@ def authenticated_environment(policy, config, answer, environment):
     return result
 
 
-def authorize_epoch(policy, serial, run_dir, runner=subprocess.run):
+def registered_preflight_guard(serial):
+    failure = 'VERIFIER_EPOCH_LOCAL_HANDOFF'
+    try:
+        fd = int(os.environ.get('DOUYIN_LOCK_GUARD_FD', ''))
+        need(fd >= 3 and re.fullmatch('[A-Za-z0-9_.:-]{1,160}', serial), failure)
+        path = Path(pwd.getpwuid(os.geteuid()).pw_dir) / '.local/share/zenithjoy/phone-locks' / (serial + '.guard')
+        guard = path.lstat()
+        descriptor = os.fstat(fd)
+        need(stat.S_ISREG(guard.st_mode) and guard.st_uid == os.geteuid() and guard.st_nlink == 1
+             and not guard.st_mode & 0o022
+             and (descriptor.st_dev, descriptor.st_ino) == (guard.st_dev, guard.st_ino), failure)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (OSError, ValueError):
+        need(False, failure)
+    return fd
+
+
+def authorize_epoch(policy, serial, run_dir, runner=subprocess.run, *, registered_preflight=False):
     # Task、immutable record及epoch只由受保护run-definition派生；Python不另接任意引用或复制动态判断。
     need(isinstance(run_dir, str) and Path(run_dir).is_absolute()
          and str(Path(run_dir).resolve()) == run_dir, 'EPOCH_RUN_DIR')
     doc, _ = registry()
     rows = [r for r in doc['instances'] if r['kind'] == 'managed' and r['instance_id'] == policy.get('instance_id')]
     need(len(rows) == 1, 'EPOCH_INSTANCE')
-    c = verifier_context(policy, rows[0]['policy_path'])
-    answer = verifier_answer(c, ['verify-epoch', '--run-dir', run_dir], runner)
+    arguments = ['verify-epoch', '--run-dir', run_dir]
+    registered = False
+    if 'BRAIN_INTERNAL_TOKEN' not in os.environ:
+        _, frozen = verifier_run(arguments)
+        registered = (isinstance(frozen, dict) and isinstance(frozen.get('foundation_worker'), dict)
+                      and isinstance(frozen.get('files'), dict) and 'registered-activity-binding.json' in frozen['files'])
+    c = verifier_context(policy, rows[0]['policy_path'], registered_epoch=registered)
+    if registered_preflight:
+        need(registered and policy.get('transport') == 'tcp', 'EPOCH_AUTHORITY')
+        answer = verifier_answer(c, arguments, runner, preflight_fd=registered_preflight_guard(serial))
+    else:
+        answer = verifier_answer(c, arguments, runner)
+    if registered:
+        identity = frozen['foundation_worker']
+        need(all(answer.get(k) == identity.get(k) for k in ('task_id', 'run_id')), 'EPOCH_AUTHORITY')
     keys = {'protocol', 'authorized', 'epoch_id', 'task_id', 'run_id', 'source_commit', 'instance_id',
             'endpoint', 'serial', 'old_route_absent', 'original_execution_stopped', 'android_internal'}
+    if 'adb_serial' in answer:
+        locator = answer['adb_serial']
+        try:
+            host, port = locator.split(':')
+            valid_address = str(IPv4Address(host)) == host
+        except (ValueError, AttributeError):
+            valid_address = False
+        need(valid_address and re.fullmatch('[1-9][0-9]{0,4}', port) and int(port) <= 65535, 'EPOCH_AUTHORITY')
+        keys.add('adb_serial')
     need(set(answer) == keys and answer['protocol'] == 'device-epoch-fence-admission/v1'
          and answer['instance_id'] == policy['instance_id'] and answer['endpoint'] == policy['endpoint']
          and answer['serial'] == serial and answer['source_commit'] == c['manifest']['source_commit']

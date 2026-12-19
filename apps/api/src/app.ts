@@ -1,4 +1,3 @@
-import { creativeCanvasGateway } from './services/creative-canvas-configured';
 import express from 'express';
 import cors from 'cors';
 import { toNodeHandler } from 'better-auth/node';
@@ -17,6 +16,7 @@ import douyinAuthRouter from './routes/douyin-auth';
 import pipelineRouter from './routes/pipeline';
 import contentImagesRouter from './routes/content-images';
 import topicsRouter from './routes/topics';
+import contentFactoryTopicsRouter from './routes/content-factory-topics';
 import pacingConfigRouter from './routes/pacing-config';
 import pipelinesWorkerRouter from './routes/pipelines-worker';
 import competitorResearchRouter from './routes/competitor-research';
@@ -129,11 +129,6 @@ app.use(
 // payload 约 870-880KB（20秒16kHz单声道16bit PCM base64后），默认100KB早期就被拒
 // (PayloadTooLargeError)。1mb 是 hk-vps nginx 反代 /api/ 通用路径未覆盖 client_max_body_size
 // 时的默认上限——设更大在 nginx 那层就先被截断，1mb 是不碰生产nginx配置前提下的安全上限。
-app.use((req, res, next) => {
-  if (req.url.startsWith('/api/creative-canvas/')) return void creativeCanvasGateway.handleHttp(req, res);
-  next();
-});
-
 app.use(express.json({ limit: '1mb' }));
 
 // 截图静态服务（Sprint E2E 截图托管）
@@ -219,6 +214,7 @@ app.use('/api/pipeline', pipelineRouter);
 // content-images：公开访问（图片由 <img> 直接加载，不能加鉴权中间件）
 app.use('/api/content-images', contentImagesRouter);
 app.use('/api/topics', topicsRouter);
+app.use('/api/content-factory/topics', contentFactoryTopicsRouter);
 app.use('/api/pacing-config', pacingConfigRouter);
 app.use('/api/pipelines', pipelinesWorkerRouter);
 app.use('/api/competitor-research', competitorResearchRouter);
@@ -295,7 +291,7 @@ app.use('/api/acquisition', acquisitionRouter);
 // Harness Sprint State — Walking Skeleton 本地持久化（Brain DB source of truth）
 // Line 07 — AI 爆款视频翻拍 9节点流水线
 app.use('/api/video-remake', videoRemakeRouter);
-app.use('/api/video-tools', createVideoToolsRouter());
+app.use('/api/video-tools', createVideoToolsRouter({ resultWorkerIntervalMs: process.env.NODE_ENV === 'test' ? undefined : 15000 }));
 app.use('/api/aidge', createAidgeRouter());
 app.use('/api/staff/skill-drafts', skillDraftsRouter);
 // 内部回调端点（子进程完成后通知终态，不挂员工身份头闸，无公网暴露）

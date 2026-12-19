@@ -49,33 +49,45 @@ agent_suite:
   note: "Agent 服务单元测试（handlers/publishers/load-config），services/agent npm test"
 
 tests:
+  - id: retired-104-host
+    path: services/phone-adb-controller/__tests__/retired-104-host.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "旧 104 专属提供器不可重新进入目录"
 
   - id: comfy-project-instance
     path: apps/api/src/routes/__tests__/video-tools-project-instance.test.ts
     type: integration
     ci: L4
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: 视频创作
 
   - id: comfy-native-video-nodes
     path: infrastructure/comfyui/tests/test_native_video_workflow.py
     type: unit
     ci: L4
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: 视频创作
 
   - id: comfy-native-video-extension
     path: infrastructure/comfyui/tests/video-project-extension.test.mjs
     type: unit
     ci: L4
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: 视频创作
 
   - id: canvas-capabilities-probe
     path: scripts/deploy/__tests__/canvas-capabilities.test.mjs
     type: integration
     ci: L4
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: 视频创作
 
   - id: simple-video-workflow-lifecycle
@@ -102,7 +114,7 @@ tests:
     ci: L4
     status: active
     product: 视频创作
-    note: 默认业务步骤入口与高级画布分离。
+    note: 验证旧画布入口已移除并保留视频翻拍流水线。
 
   - id: simple-video-workflow-ui
     path: apps/dashboard/src/pages/__tests__/VideoWorkflowPage.test.tsx
@@ -121,6 +133,14 @@ tests:
     status: active
     product: 视频创作
     note: 员工项目隔离、修改任务关联、审核状态。
+
+  - id: video-tools-result-storage
+    path: apps/api/src/services/__tests__/video-result-storage.test.ts
+    type: unit
+    ci: L4
+    status: active
+    product: 视频创作
+    note: 校验私有成片转存、大小边界和重启后的对象核对。
 
   - id: simple-video-workflow-media
     path: apps/api/src/services/__tests__/video-project-media.test.ts
@@ -483,6 +503,22 @@ tests:
     status: active
     product: 新媒体运营
     note: "Topics CRUD 路由单元测试（mock DB + internal-auth 鉴权）— 彻底重构 PR-a"
+
+  - id: api-content-factory-topics-session
+    path: apps/api/src/routes/content-factory-topics.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 新媒体运营
+    note: "内容工厂选题共享池的员工会话、同源写入、草稿读回和旧 worker 鉴权回归。"
+
+  - id: dashboard-content-factory-topics-session
+    path: apps/dashboard/src/api/__tests__/topics.api.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 新媒体运营
+    note: 选题和节奏配置使用同站员工会话。
 
   - id: api-pacing-config-route
     path: apps/api/tests/pacing-config.test.ts
@@ -2038,9 +2074,18 @@ tests:
     path: sprints/sprint-c-ws2-douyin-real-publish/tests/ws5/lead-acceptance-validator.test.ts
     type: unit
     ci: L3
+    status: deprecated
+    product: 中台认证
+    retirement: "Manual validator behavior moved to lead-acceptance-manual.test.mjs; obsolete missing-smoke string check is covered by current video routing and dispatch behavior tests. See docs/ci/test-retirements.json."
+
+  - id: lead-acceptance-manual-validator
+    path: .github/workflows/scripts/__tests__/lead-acceptance-manual.test.mjs
+    type: unit
+    ci: L3
     status: active
     product: 中台认证
-    note: "Sprint 2.1a WS5 — check-lead-acceptance.sh validator 防作弊检查 unit test"
+    note: "按需历史证据格式校验器行为回归；不代表真机或平台读回。"
+    execution: "ci-l3-code.yml / openclaw-scripts-test / node --test .github/workflows/scripts/__tests__/*.test.mjs"
 
   - id: agent-douyin-publisher-video-selectors
     path: services/agent/publishers/douyin-publisher/__tests__/publish-douyin-video.test.cjs
@@ -4224,7 +4269,7 @@ tests:
   - id: wechat-cs-install-pack-ascii
     path: services/agent/install-pack/__tests__/install-pack-ascii.test.sh
     type: unit
-    ci: L3
+    ci: L1
     status: active
     product: 客户私域AI接管
     note: "防打包坑：install-pack 无非ASCII文件名(中文名致Windows tar解压中断) + start.bat 纯ASCII无BOM(BOM破坏@echo off)"
@@ -4523,9 +4568,9 @@ tests:
     path: apps/api/tests/deploy/promote-all-prod-workflow.test.ts
     type: unit
     ci: L3
-    status: active
+    status: deprecated
     product: 平台基础
-    note: "回归测试(2026-07-30)：promote-all-prod.yml 的 promote-backend job 07-15拆库刀3后端迁hk-vps docker时未同步更新，仍SSH到已废弃US_MAC_HOST走老蓝绿部署。断言不再引用US_MAC_*secrets且走Tailscale+HK_VPS_SSH_KEY+docker健康冒烟；顺带断言已废弃的promote-prod.yml已被删除。"
+    retirement: 2026-11-26 旧香港 API 和联合晋级入口退役。现役回归见 hz-api-release-regression 和 production-release-entrypoints。
 
   - id: line04-per-cs-config-store-sprint
     path: sprints/06222337-line04-per-cs-config/tests/cs-account-config-store.test.ts
@@ -4931,6 +4976,22 @@ tests:
     status: active
     product: 智能获客
     note: "负责人真实session登记disabled账号，精确租户/版本CAS/幂等/全局冲突/审计且不启用政策"
+
+  - id: api-route-company-account-device-replacement
+    path: apps/api/src/routes/company-account-device-replacement.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 智能获客
+    note: "同租户原账号换机保留身份及政策，独立核验、历史请求防复用、设备冲突、CAS回滚和普通PUT保护"
+
+  - id: api-route-company-account-request-history
+    path: apps/api/src/routes/company-account-request-history.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 智能获客
+    note: "账号登记历史请求匹配与无匹配，查询失败上抛且不得误判为未使用"
 
   - id: api-route-company-account-verification
     path: apps/api/src/routes/company-account-verification.test.ts
@@ -7175,6 +7236,14 @@ tests:
     product: 工作机排程
     note: "生产 401 事故的回归守卫：执行器面（internalAuth）挂在读写面之前，而鉴权是 router.use()，对所有方法所有路径生效——主理人带登录态 GET /api/schedule 先撞上内部 token 校验直接 401，页面整块显示「读取失败（HTTP 401）」；跑出来发现不止 GET，派单/改时间/取消全被吃掉，整条读写面等于没挂。断言两个 router 按 app.ts 同序串联时：GET 落读写面返 200、无登录态时是读写面的 NO_TENANT 而非执行器面的 UNAUTHORIZED、POST /jobs（派单，认租户）与 POST /jobs/:id/finish（回执，认内部 token）互不吃掉、PATCH /time 与 POST /cancel 也不被误吃。"
 
+  - id: dispatch-job-dialog-retired-empty
+    path: apps/dashboard/src/components/DispatchJobDialog.empty.test.tsx
+    type: unit
+    ci: L3
+    status: active
+    product: 工作机排程
+    note: "真实旧任务目录为空时展示空状态并阻止派发；表单交互使用合成任务覆盖。"
+
   - id: dispatch-job-dialog
     path: apps/dashboard/src/components/DispatchJobDialog.test.tsx
     type: unit
@@ -7531,6 +7600,14 @@ tests:
     product: AI员工
     note: "正式退役计划拒绝启动，设备与外部动作零调用"
 
+  - id: leadgen-retired-launcher
+    path: services/phone-adb-controller/__tests__/commander-retired-launch.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: AI员工
+    note: "退役旧入口禁止登记陪跑，隔离验证原生 Codex 入口保持可用"
+
   - id: keyword-return-route-smoke
     path: .github/workflows/scripts/smoke/keyword-return-route-smoke.sh
     type: smoke
@@ -7618,6 +7695,22 @@ tests:
     status: active
     product: 多平台发布
     note: "部署只消费同run同SHA的zenithjoy及commander-generic双scope artifact；缺任一/错scope/旧名回退、重复/过期/fork均拒绝；既有ci-l3-code OpenClaw Scripts Test执行，GP-Anchor: line01/android_worker_publish keep-green"
+
+  - id: workspace-poteto-qa-trigger
+    path: .github/workflows/scripts/__tests__/workspace-poteto-qa-trigger.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: unclassified
+    note: "验证 Workspace 试点只对获选 PR 的精确提交触发签名验收，拒绝外部仓库、CI 来源变化和分支漂移。由 L3 OpenClaw Scripts Test 执行。"
+
+  - id: workspace-poteto-ci-recovery
+    path: .github/workflows/scripts/__tests__/workspace-poteto-ci-recovery.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: unclassified
+    note: "验证授权 PR 的真实 L3 失败才进入续跑阶段，并阻止 Brain 请求转向同分支重开的其他 PR。由 L3 OpenClaw Scripts Test 执行。"
 
   - id: commander-unified-deployment
     path: services/phone-adb-controller/__tests__/deployment-unified.test.mjs
@@ -7922,6 +8015,14 @@ tests:
     product: 私域运营
     note: "GP-Anchor: line04/passive_reception#step2；真实已送达历史显式重算，默认待办兼容，严格boolean及许可/租户/客服归属；不伪造消息"
 
+  - id: native-business-readback-verifier
+    path: services/phone-adb-controller/__tests__/native-business-readback-verifier.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: AI员工
+    note: "GP-Anchor: line02/keyword_acquisition；同运行撤权后的只读业务证据，错误主体或证据均拒绝"
+
   - id: leadgen-recipient-pg-binding
     path: services/phone-adb-controller/__tests__/recipient-pg-binding.test.mjs
     type: unit
@@ -8049,24 +8150,6 @@ tests:
     status: active
     product: AI员工
     note: "由adb-mmv-policy-install.test.mjs调用，核私有安装、冲突和失败保持"
-
-  - id: cloud6-source-review-recovery
-    path: services/phone-adb-controller/__tests__/cloud6-source-review-recovery.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
-    note: "隔离Python fixture验证固定cloud6 source-only归档合同；不操作真实手机或原隔离锁"
-
-  - id: cloud6-source-review-recovery-python
-    path: services/phone-adb-controller/__tests__/cloud6-source-review-recovery.test.py
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: cloud6-source-review-recovery.test.mjs invokes Python unittest
-    note: "21项原件/guard/claim/中央读回/中断与幂等行为测试；真实业务另行cloud7验收"
 
   - id: managed-adb-deployment
     path: services/phone-adb-controller/__tests__/managed-adb-deployment.test.mjs
@@ -8202,7 +8285,7 @@ tests:
     ci: L3
     status: active
     product: AI员工
-    note: 原presence总30秒内的真实fakeSSH进程有限重连及失败闭包；不执行真实设备或安装。
+    note: 真实子进程和 Python 候选闭包夹具覆盖 M4 60 秒、MMV 30 秒、同预算重连及超时不重放。
 
   - id: collection-claimed-workset
     path: services/phone-adb-controller/__tests__/collection-claimed-workset.test.mjs
@@ -8624,7 +8707,8 @@ tests:
     path: apps/api/src/services/creative-canvas-gateway.test.ts
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 画布网关 HTTP 和 WebSocket 身份隔离。
 
@@ -8632,7 +8716,8 @@ tests:
     path: apps/api/src/services/creative-canvas-configured.test.ts
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 真实配置网关的员工身份与未配置实例。
 
@@ -8640,7 +8725,8 @@ tests:
     path: apps/dashboard/src/pages/__tests__/CreativeCanvasPage.test.tsx
     type: unit
     ci: L3
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 创作画布入口、服务状态与重试。
 
@@ -8704,7 +8790,8 @@ tests:
     path: apps/api/src/routes/__tests__/video-tools-canvas-image-upload.test.ts
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 员工素材上传与隔离、尺寸像素限制、签名续期、Wan 幂等。
 
@@ -8712,9 +8799,96 @@ tests:
     path: infrastructure/comfyui/tests/test_zenithjoy_nodes.py
     type: unit
     ci: L4
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 在 Comfy CPU 镜像运行，验证上传选图、解码前像素限制及节点幂等。
+
+  - id: dashboard-production-regression
+    path: scripts/deploy/__tests__/dashboard-production.test.mjs
+    type: integration
+    ci: L1
+    status: active
+    product: CI治理
+    note: Dashboard 同版本生产包、双入口发布、失败恢复与回滚。
+  - id: dashboard-stage-evidence-regression
+    path: scripts/release-gate/__tests__/dashboard-staging-evidence.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+    note: 独立验证当前香港前端与 API 版本绑定对应的 GitHub 预发运行和尝试编号。
+  - id: dashboard-business-smoke-regression
+    path: scripts/release-gate/__tests__/dashboard-business-smoke.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+    note: 测试草稿保护、保存读回和恢复策略的离线用例。真实浏览器验收由香港受保护环境执行。
+  - id: dashboard-api-compat-regression
+    path: scripts/deploy/__tests__/dashboard-api-compat.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+    note: 固定候选源码中的公司设置依赖，核对两个生产域名实际的 API 响应口径。
+  - id: dashboard-production-coordinator-python
+    path: scripts/deploy/__tests__/dashboard-production.test.py
+    type: unit
+    ci: L1
+    status: active
+    product: CI治理
+    note: 由 Node 发布回归调用，验证两个站点的共同发布记录与中断恢复。
+  - id: dashboard-production-host-python
+    path: scripts/deploy/__tests__/dashboard-production-host.test.py
+    type: integration
+    ci: L1
+    status: active
+    product: CI治理
+    note: 由 Node 发布回归调用，验证生产静态产物与宿主切换边界。
+
+  - id: hz-api-release-regression
+    path: scripts/deploy/__tests__/hz-api-release.test.mjs
+    type: integration
+    ci: L1
+    status: active
+    product: CI治理
+    note: 杭州生产 API 宿主身份、迁移账本、切换回读及可重放的回退。
+  - id: hz-api-staging-evidence-regression
+    path: scripts/release-gate/__tests__/hz-api-staging-evidence.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+    note: 仅接受香港实际运行 SHA 对应的 GitHub 预发镜像产物及精确尝试编号。
+  - id: hz-api-business-smoke-regression
+    path: scripts/release-gate/__tests__/hz-api-business-smoke.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+    note: 测试香港隔离草稿的认证、变更读回、版本冲突与安全恢复。正式工作流实测预发。
+  - id: hz-api-business-review-regression
+    path: scripts/release-gate/__tests__/hz-api-business-review.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+    note: 生产晋级只接受可信审批者绑定同 SHA 和镜像尝试的业务证据。
+  - id: hz-api-candidate-regression
+    path: scripts/deploy/__tests__/hz-api-candidate.test.mjs
+    type: integration
+    ci: L1
+    status: active
+    product: CI治理
+    note: 同一次 staging 的固定产物和杭州 workflow 准入。
+  - id: hz-api-candidate-python
+    path: scripts/deploy/__tests__/hz-api-candidate.test.py
+    type: unit
+    ci: L1
+    status: active
+    product: CI治理
+    note: 由同名 Node 测试调用，覆盖私有镜像的绑定和两个 SSH 跳点。
 
   - id: hk-api-release-regression
     path: scripts/deploy/__tests__/hk-api-release.test.mjs
@@ -8760,7 +8934,8 @@ tests:
     path: .github/workflows/scripts/smoke/creative-canvas-fullscreen-smoke.sh
     type: smoke
     ci: L4
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 全屏切换保持原画布与未保存内容。
 
@@ -8768,7 +8943,8 @@ tests:
     path: scripts/deploy/__tests__/creative-canvas-cache.test.mjs
     type: integration
     ci: L1
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 真实 Nginx 验证画布静态缓存与鉴权、错误响应及用户数据隔离。
 
@@ -8776,7 +8952,8 @@ tests:
     path: scripts/deploy/__tests__/creative-canvas-startup.test.mjs
     type: integration
     ci: L1
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 验证画布启动诊断注入的权限边界和日志脱敏。
 
@@ -8784,7 +8961,8 @@ tests:
     path: scripts/deploy/__tests__/comfy-official-assets.test.mjs
     type: integration
     ci: L1
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 真实 Nginx 验证官方静态资源与鉴权隔离、版本及缺文件回退；执行 wheel 校验测试。
 
@@ -8792,7 +8970,8 @@ tests:
     path: apps/api/src/services/creative-canvas-stream.test.ts
     type: integration
     ci: L3
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 真正的 HTTP 流验证上游中断、静态资源停滞、客户端断开及其他请求不受影响。
 
@@ -8808,7 +8987,8 @@ tests:
     path: scripts/deploy/__tests__/video-tools-release.test.mjs
     type: integration
     ci: L1
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧画布部署计划已退役，既有 API 发布及回退兼容由 hk-api-release-regression 覆盖。
     product: AI视频
     note: 私人画布、模型配置、固定来源、员工隔离、后续API配置保留与回退的行为回归。
 
@@ -8816,7 +8996,8 @@ tests:
     path: apps/dashboard/e2e/video-tools-live.spec.ts
     type: e2e
     ci: L4
-    status: pending-ci
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 明确授权后opt-in的真实staging员工登录、画布和两秒Wan/超分；产生费用。尚未执行；默认跳过不能当业务通过。
 
@@ -8824,7 +9005,8 @@ tests:
     path: scripts/deploy/__tests__/canvas-employee-verification.test.mjs
     type: integration
     ci: L1
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 执行真实shell内Node核验器，覆盖认证schema解析、精确员工身份、生产staff及只读事务。
 
@@ -8846,7 +9028,10 @@ tests:
   - {"id":"inventory-8879e9c18a9ada9d","path":".github/workflows/scripts/__tests__/adb-target.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-97a8a2112494a258","path":".github/workflows/scripts/__tests__/agent-cmd-executor-smoke.diagnostics.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-dc97890859721001","path":".github/workflows/scripts/__tests__/android-cancel-realmachine-smoke.launch-entrypoint.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-5c2de12996ab93f6","path":".github/workflows/scripts/__tests__/audit-gate.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-5c2de12996ab93f6","path":".github/workflows/scripts/__tests__/audit-gate.test.mjs","type":"integration","ci":"L3","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-l3-code.yml","job":"security","command":"node --test .github/workflows/scripts/__tests__/audit-gate.test.mjs scripts/security/__tests__/*.test.mjs"}}
+  - {"id":"inventory-5ba0d399285161f6","path":"scripts/security/__tests__/picomatch-remediation.test.mjs","type":"integration","ci":"L3","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-l3-code.yml","job":"security","command":"node --test .github/workflows/scripts/__tests__/audit-gate.test.mjs scripts/security/__tests__/*.test.mjs"}}
+  - {"id":"inventory-dbeb84f257c86df1","path":"scripts/security/__tests__/picomatch-audit-proxy.test.mjs","type":"integration","ci":"L3","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-l3-code.yml","job":"security","command":"node --test .github/workflows/scripts/__tests__/audit-gate.test.mjs scripts/security/__tests__/*.test.mjs"}}
+  - {"id":"inventory-05c125ecd6aa318d","path":"scripts/security/__tests__/picomatch-audit.test.mjs","type":"integration","ci":"L3","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-l3-code.yml","job":"security","command":"node --test .github/workflows/scripts/__tests__/audit-gate.test.mjs scripts/security/__tests__/*.test.mjs"}}
   - {"id":"inventory-b4b9041e00e7aadf","path":".github/workflows/scripts/__tests__/auto-version-publication.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:.github/workflows/scripts/__tests__/auto-version-publication.test.mjs. Removed root-only auto-version workflow has no runtime version consumer; API uses own package/Git SHA, Agent and Android own versions. Active authoring and release version guards remain."}
   - {"id":"inventory-a73c892e1d181810","path":".github/workflows/scripts/__tests__/browser-dod-scope.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ab4fb4a4fb41b1d8","path":".github/workflows/scripts/__tests__/ci-required-gates.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -8883,6 +9068,7 @@ tests:
   - {"id":"inventory-d8653add6b62d88b","path":".github/workflows/scripts/__tests__/smoke-glob-sharding.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-47b1af1d2aab014b","path":".github/workflows/scripts/__tests__/smoke-logcat-narrowing.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-88d13406734aeac5","path":".github/workflows/scripts/__tests__/test-registry.test.mjs","type":"integration","ci":"L2","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-l2-consistency.yml","job":"orphan-test-check","command":"node --test .github/workflows/scripts/__tests__/test-registry.test.mjs scripts/ci/__tests__/orphan-cache-filter.test.mjs scripts/ci/__tests__/orphan-test-workflow.test.mjs"}}
+  - {"id":"l2-shared-runner-failure-paths","path":".github/workflows/scripts/__tests__/l2-shared-runner.test.mjs","type":"integration","ci":"L2","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-l2-consistency.yml","job":"orphan-test-check","command":"node --test .github/workflows/scripts/__tests__/l2-shared-runner.test.mjs"}}
   - {"id":"inventory-3bcc3108b4f8b446","path":".github/workflows/scripts/__tests__/wechat-checkout-reuse.test.mjs","type":"integration","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"2026-11-05: obsolete Windows customer-service preflight job retired; restore source from 9784012af142f8095dc11cf162bf3f60576f1706 if needed. Android customer-service gate remains independent."}
   - {"id":"inventory-0578a32eddbac0e5","path":".github/workflows/scripts/__tests__/windows-cancel-workflow.evidence-correlation.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ab23e8525b384dfc","path":".github/workflows/scripts/__tests__/workbench-port-isolation.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -8902,7 +9088,7 @@ tests:
   - {"id":"inventory-26d0f25a8dea879a","path":"scripts/ci/__tests__/run-core-regression.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-c428a3258767ebe7","path":"scripts/ci/__tests__/wechat-agent-scope.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"Windows CS-only classifier retired; restore b9746d8adea210cca015721949b11624ba2f4d03:scripts/ci/__tests__/wechat-agent-scope.test.mjs; Android routes and generic source ownership tests replace unique current obligations; docs/ci/wechat-cs-android-gate-migration.json."}
   - {"id":"inventory-3e168cfe02791d3e","path":"scripts/common-runner/sync.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-edd0003f092365a2","path":"scripts/deploy/__tests__/comfy-official-assets.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-edd0003f092365a2","path":"scripts/deploy/__tests__/comfy-official-assets.test.py","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。","product":"unclassified"}
   - {"id":"inventory-fa4dddedaf24ac59","path":"scripts/deploy/__tests__/hk-source-fetch.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-3e0f2345bf24d60a","path":"scripts/phone-account-patrol/implementation-regression.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-36d322ed60454d1c","path":"scripts/phone-account-patrol/test_deploy.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -8911,15 +9097,15 @@ tests:
   - {"id":"inventory-5d5cb8581f2f5b95","path":"scripts/phone-account-patrol/test_openclaw_native.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-5b9e8981fe9e2a76","path":"scripts/phone-account-patrol/test_runner.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-602aea640f73f174","path":"scripts/phone-account-patrol/test_runtime_safety.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-4a0ec799b6bcf470","path":"scripts/release-gate/__tests__/all-release-recovery.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-ed3036eb193cfc62","path":"scripts/release-gate/__tests__/app-workflow-wiring.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-4a0ec799b6bcf470","path":"scripts/release-gate/__tests__/all-release-recovery.test.mjs","type":"contract","ci":"L1","status":"deprecated","product":"CI治理","retirement":"2026-11-26 旧联合晋级和跨组件自动回退已退役。现役组件分别由 hz-api-release-regression 和 dashboard-production-regression 验证回退。"}
+  - {"id":"inventory-ed3036eb193cfc62","path":"scripts/release-gate/__tests__/app-workflow-wiring.test.mjs","type":"contract","ci":"L1","status":"deprecated","product":"CI治理","retirement":"2026-11-26 旧生产准入与回滚入口退役。现役入口及私有画布退役守卫移至 production-release-entrypoints。"}
   - {"id":"inventory-d9b8a9ccdb75ce61","path":"scripts/release-gate/__tests__/create-release-acceptance.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-03227d06ee8564f1","path":"scripts/release-gate/__tests__/frontend-release.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-00ec8aba7058be5f","path":"scripts/release-gate/__tests__/frontend-staging.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-c13a3377edd30b31","path":"scripts/release-gate/__tests__/process-and-business-gates.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-50112f6769a93c25","path":"scripts/release-gate/__tests__/production-backup.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-b1da779048d91a09","path":"scripts/release-gate/__tests__/release-admission.test.mjs","type":"contract","ci":"L1","status":"active","product":"unclassified","execution":"ci-l1-process.yml / release-admission-regression / node --test scripts/release-gate/__tests__/*.test.mjs","note":"Actual mandatory Brain workflow shell and stdin validation module run with SSH/fetch transports isolated; frozen same-SHA S2/S3 required. No real Brain/network/credentials/device/message operations."}
-  - {"id":"inventory-6f6c437d7497b596","path":"scripts/release-gate/__tests__/retired-entrypoints.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"production-release-entrypoints","path":"scripts/release-gate/__tests__/retired-entrypoints.test.mjs","type":"contract","ci":"L1","status":"active","product":"CI治理","execution":"ci-l1-process.yml / release-admission-regression / node --test scripts/release-gate/__tests__/*.test.mjs","note":"拦截已退役入口回流，执行杭州 API 和双域 Dashboard 的真实请求校验脚本。"}
   - {"id":"inventory-72ea866ce3cd0d07","path":"scripts/release-gate/__tests__/staff-staging-project.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-52c5a89611ead670","path":"scripts/test_skill_source_ownership.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-7a16de0d19215de1","path":"services/agent/build-modules/line04/wechat-rpa/tests/test_always_double_read.py","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:services/agent/build-modules/line04/wechat-rpa/tests/test_always_double_read.py. Runtime/package mirror duplicated authoring tests; single source services/agent/wechat-rpa retains current assertions. Package byte comparator and build exclusions reject regenerated duplicate tests. Overlay subset and obsolete recovery field compared separately; current source 51 cases verified."}
@@ -9388,7 +9574,7 @@ tests:
   - {"id":"inventory-a4af82ac860d9132","path":"services/phone-adb-controller/__tests__/commander-workflow-progress.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e9780c04b81628ec","path":"services/phone-adb-controller/__tests__/comment-tier-lib.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-0896e08e213b1709","path":"services/phone-adb-controller/__tests__/common-runner-adapter.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-4f5ccb60c799cce1","path":"services/phone-adb-controller/__tests__/continuous-recording-boundary.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-4f5ccb60c799cce1","path":"services/phone-adb-controller/__tests__/continuous-recording-boundary.test.mjs","type":"integration","ci":"L3","status":"active","product":"line02"}
   - {"id":"inventory-cd01e134d29cdd11","path":"services/phone-adb-controller/__tests__/copied-share-link.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-53f42a2e465c52e7","path":"services/phone-adb-controller/__tests__/current-video-link-leave-scratch.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-d21620529b80426b","path":"services/phone-adb-controller/__tests__/decoded-recording.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9467,7 +9653,6 @@ tests:
   - {"id":"inventory-9c94ab6ef2a5530c","path":"services/phone-adb-controller/__tests__/leadgen-103-false-exclusion-recovery.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ac78775bb7f3a814","path":"services/phone-adb-controller/__tests__/leadgen-103-false-exclusion.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-5e3e03f9a6a79cbd","path":"services/phone-adb-controller/__tests__/leadgen-103-policy.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-62391d5f485cf755","path":"services/phone-adb-controller/__tests__/leadgen-103-quality-probe.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-471409e40b783eb4","path":"services/phone-adb-controller/__tests__/leadgen-103-recovery-rpc-receipt.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-24b548de3d37b232","path":"services/phone-adb-controller/__tests__/leadgen-adb-route.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e517fd7b51d4dcd9","path":"services/phone-adb-controller/__tests__/leadgen-client.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9516,6 +9701,7 @@ tests:
   - {"id":"inventory-9250f47d3ea7bee7","path":"services/phone-adb-controller/__tests__/producer-descriptor-intake.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-74b2a822daf5dd1a","path":"services/phone-adb-controller/__tests__/publish-runner-adapter.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-aff9b8c74b8a185a","path":"services/phone-adb-controller/__tests__/push-leads-provenance.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"leadgen-feishu-credentials-regression","path":"services/phone-adb-controller/__tests__/leadgen-feishu-credentials.test.mjs","type":"integration","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-6bd46130a3900f63","path":"services/phone-adb-controller/__tests__/push-stats-lib.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-8927a75a7c65079e","path":"services/phone-adb-controller/__tests__/qualification-quarantine-recovery-102n.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-00db2557382f3646","path":"services/phone-adb-controller/__tests__/qualify-video.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9542,7 +9728,7 @@ tests:
   - {"id":"inventory-298f14fcc89e30fc","path":"services/phone-adb-controller/__tests__/runtime-start-e2e.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"2026-11-04 CI seven-dimension retirement; original source 3aae3099636aeb63ecb461cd72b461b7665ac623:services/phone-adb-controller/__tests__/runtime-start-e2e.test.mjs. Retired wf-run/batch2 positive-engine fixture; keep active wf-run-retired/legacy-harvest-retirement, runtime-receipts, phone-lock-lifecycle and recovery checks. No production ledger/index/receipt/runtime package removed."}
   - {"id":"inventory-ed21d50de57a636c","path":"services/phone-adb-controller/__tests__/screenshot-jpeg-sidecar.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-82db85f0d8cedfe8","path":"services/phone-adb-controller/__tests__/sdk31-native-audio.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-ebede8b52b447497","path":"services/phone-adb-controller/__tests__/sdk31-runtime.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-ebede8b52b447497","path":"services/phone-adb-controller/__tests__/sdk31-runtime.test.mjs","type":"integration","ci":"L3","status":"active","product":"line02"}
   - {"id":"inventory-ce4802242a4cbfeb","path":"services/phone-adb-controller/__tests__/search-entry-deadline.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-87963ee041105347","path":"services/phone-adb-controller/__tests__/search-time-layer-tree-locate.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-54c63bfb6c6c5da6","path":"services/phone-adb-controller/__tests__/share-panel-target.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9580,8 +9766,8 @@ tests:
   - {"id":"inventory-90dbf3cb38c38eb2","path":"services/phone-adb-controller/runtime/tests/test_recorder_lifecycle.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-48d3c01358b5a03b","path":"services/phone-adb-controller/runtime/tests/test_recorder_media.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-0a02bcb9c5c046cb","path":"services/phone-adb-controller/runtime/tests/test_recorder_runtime_selection.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-5822e38b0db44e6a","path":"services/phone-adb-controller/runtime/tests/test_runtime.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-13d7593614f14649","path":"services/phone-adb-controller/runtime/tests/test_runtime_kind.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-5822e38b0db44e6a","path":"services/phone-adb-controller/runtime/tests/test_runtime.py","type":"integration","ci":"L3","status":"active","product":"line02"}
+  - {"id":"inventory-13d7593614f14649","path":"services/phone-adb-controller/runtime/tests/test_runtime_kind.py","type":"integration","ci":"L3","status":"active","product":"line02"}
   - {"id":"inventory-948bdcba0313e375","path":"services/wechat-contact-inventory/tests/test_inventory.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-671048bc2fe9231e","path":"services/wechat-cs-android/tests/test_artifact_transport.py","type":"contract","ci":"L4","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/wechat-cs-e2e.yml","job":"android-cs","command":"bash .github/workflows/scripts/smoke/wechat-cs-android-smoke.sh"},"note":"Real Android CS service functions; local SQLite/phone/gateway fixtures, no device/model/messages. Also unconditional ci-l3-code.yml api-scripts-test."}
   - {"id":"inventory-0e1c2207f8cd5114","path":"services/wechat-cs-android/tests/test_bridge.py","type":"contract","ci":"L4","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/wechat-cs-e2e.yml","job":"android-cs","command":"bash .github/workflows/scripts/smoke/wechat-cs-android-smoke.sh"},"note":"Real Android CS service functions; local SQLite/phone/gateway fixtures, no device/model/messages. Also unconditional ci-l3-code.yml api-scripts-test."}
@@ -9592,7 +9778,7 @@ tests:
   - {"id":"inventory-3950ff76fd6b4473","path":"services/wechat-phone-controller/tests/test_legacy.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-074613422af653ac","path":"services/wechat-phone-controller/tests/test_pad_login.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-448f680354fc3ad9","path":"services/wechat-phone-controller/tests/test_popup.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-1b292e1d9d488e97","path":"sprints/06090814-video-remake/tests/test_api.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-1b292e1d9d488e97","path":"sprints/06090814-video-remake/tests/test_api.py","type":"unclassified","ci":"unverified","status":"deprecated","retirement":"2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。","product":"unclassified"}
   - {"id":"inventory-652453d2de37e48a","path":"sprints/06091001-agent-module-preflight-blocking/tests/test_preflight_lock.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e4c4c5c53695814d","path":"sprints/07121132-line04-ai-thinking-overlay/tests/test_events_pipeline.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-76a4e89b80cd9b45","path":"sprints/07121132-line04-ai-thinking-overlay/tests/test_overlay_lifecycle.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9649,6 +9835,24 @@ tests:
     product: unclassified
     execution: "ci-l1-process.yml / release-admission-regression / explicit Python 3.12 + PyYAML 6.0.3, isolated package/bootstrap/build-only contracts"
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
+
+  - id: ci-collection-darwin-dedup
+    path: .github/workflows/scripts/__tests__/collection-darwin-dedup.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: CI infrastructure
+    execution: ci-l3-code.yml / openclaw-scripts-test / .github/workflows/scripts/__tests__/*.test.mjs
+    note: Executes real matrix shell with isolated command shims and verifies required coverage plus failure propagation; does not simulate Darwin behavior.
+
+  - id: ci-line02-crawl-comments-smoke-path
+    path: .github/workflows/scripts/__tests__/line02-crawl-comments-smoke-path.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: CI infrastructure
+    execution: ci-l3-code.yml / openclaw-scripts-test / .github/workflows/scripts/__tests__/*.test.mjs
+    note: Isolated fake processes verify default repository path, explicit override, missing profile and fail-closed subprocess exit; no real account or network.
 
   - id: ci-review--github-workflows-scripts-tests-manual-e2e-inputs-test-mjs
     path: .github/workflows/scripts/__tests__/manual-e2e-inputs.test.mjs
@@ -9758,10 +9962,9 @@ tests:
     path: .github/workflows/scripts/__tests__/lead-evidence-format.test.mjs
     type: unit
     ci: L3
-    status: active
+    status: deprecated
     product: unclassified
-    execution: ci-l3-code.yml / openclaw-scripts-test (three shards) / node --test .github/workflows/scripts/__tests__/*.test.mjs
-    note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
+    retirement: Historical Sprint evidence-format workflow and its exclusive wrapper were retired; the manual validator and current video-route and dispatch regressions remain.
 
   - id: ci-review-apps-api-src-tests-platform-data-admission-test-ts
     path: apps/api/src/__tests__/platform-data-admission.test.ts
@@ -9857,7 +10060,7 @@ tests:
     ci: L1
     status: active
     product: unclassified
-    execution: pr-review.yml / review / node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs; real Git fixtures, no model calls
+    execution: pr-review-terra.yml / terra-review / node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs; real Git fixtures, no model calls
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
   - id: company-freeze-node-child-admission
@@ -9907,7 +10110,8 @@ tests:
     path: infrastructure/comfyui/tests/remake-extension.test.mjs
     type: unit
     ci: L3
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 真实widget回调的Cookie上传、类型检查、移除节点、失败恢复和模板打包。
 
@@ -9915,7 +10119,8 @@ tests:
     path: infrastructure/comfyui/tests/test_wan_remake.py
     type: unit
     ci: L3
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     note: 新节点真实类方法的输入与组合模式合同，API错误消息；无Torch运行AST抽取，仅验证节点方法不冒充真实模型。
 
@@ -10575,6 +10780,54 @@ tests:
     product: 获客
     note: Real session gate, tenant middleware and HTTP repair/readback; external auth/DB seams only.
 
+  - id: company-outreach-settings-http
+    path: apps/api/src/routes/company-outreach-settings.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 获客
+    note: "触达参数管理权限、版本冲突与租户隔离"
+
+  - id: company-source-sync-http
+    path: apps/api/src/routes/company-source-sync.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 获客
+    note: "资料同步管理权限、租户范围和凭据不外泄"
+
+  - id: company-source-import
+    path: apps/api/src/services/company-source-import.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 获客
+    note: "统一 Notion 和飞书客户资料，缺列或串工作台拒绝导入"
+
+  - id: company-source-sync-service
+    path: apps/api/src/services/company-source-sync.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 获客
+    note: "资料源须有完整绑定，跨租户工作台拒绝读取"
+
+  - id: notion-company-source-worker
+    path: apps/api/src/services/notion-company-source-worker.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 获客
+    note: "Notion 待同步选择、编辑者登记边界及原页回执协议"
+
+  - id: company-source-sync-real-pg
+    path: apps/api/tests/pg-contracts/company-source-sync-pg.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 获客
+    note: "真实 PostgreSQL 验证预览、原子启用、租户隔离、重复确认和过期保护"
+
   - id: company-routing-normalization-real-pg
     path: apps/api/tests/pg-contracts/routing-normalization-pg.test.ts
     type: integration
@@ -10878,7 +11131,8 @@ tests:
     path: infrastructure/comfyui/tests/starter-workflows.test.mjs
     type: contract
     ci: L4
-    status: active
+    status: deprecated
+    retirement: 2026-11-25 旧 ComfyUI 画布和 React Flow 翻拍原型退役。测试原件见基线 c57b2668a。
     product: AI视频
     execution: ci-smoke-glob-runner.yml / smoke-glob-shards / video-tools-smoke.sh
     note: Both shipped starter graphs retain owned asset links, required nodes and fresh request identities; no provider submission.
@@ -10962,6 +11216,14 @@ tests:
     status: active
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；101来源/协议/独立PG与同生产Judge隔离验收，不代表真实手机业务通过"
+
+  - id: phone-native-phone-runtime
+    path: services/phone-adb-controller/__tests__/native-phone-runtime.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；真实runtime入口单次新鲜源码读取及内容/权限/软链漂移拒绝，无真机或业务执行"
 
   - id: phone-native-phone-queue
     path: services/phone-adb-controller/__tests__/native-phone-queue.test.mjs
@@ -11067,42 +11329,6 @@ tests:
     product: AI员工
     note: "GP-Anchor: line02/keyword_acquisition keep-green；loopback SDK EXIT/EOF/socket关闭与未知终态持久化，不接触真机"
 
-  - id: cloud7-quarantine-supersession
-    path: services/phone-adb-controller/__tests__/cloud7-quarantine-supersession.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
-    note: "GP-Anchor: line02/keyword_acquisition keep-green；固定预检只读SDK非重放隔离迁移，保留原unknown与全部字节，不碰真实手机"
-
-  - id: cloud7-quarantine-supersession-python
-    path: services/phone-adb-controller/__tests__/cloud7-quarantine-supersession.test.py
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: cloud7-quarantine-supersession.test.mjs invokes Python unittest
-    note: "私有目录测试真实guard/原子rename/断电重入，拒绝新命令、Worker、副作用与外来owner"
-
-  - id: cloud8-quarantine-supersession
-    path: services/phone-adb-controller/__tests__/cloud8-quarantine-supersession.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
-    note: "GP-Anchor: line02/keyword_acquisition keep-green；固定observer-only非重放隔离迁移，保留原unknown与全部字节，不碰真实手机"
-
-  - id: cloud8-quarantine-supersession-python
-    path: services/phone-adb-controller/__tests__/cloud8-quarantine-supersession.test.py
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: cloud8-quarantine-supersession.test.mjs invokes Python unittest
-    note: "私有目录测试真实guard/原子rename/断电重入，保留旧owner pending并拒绝额外leaf、未封闭域、错review pin及外来owner"
-
   - id: phone-preflight-raw-turn-budget-package
     path: services/phone-adb-controller/__tests__/raw-turn-budget.test.mjs
     type: integration
@@ -11111,24 +11337,6 @@ tests:
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition#step1；预检模型窗口分配、正式deploy文件打包后Node真实加载、固定Activity源码摘要及receiver缺依赖拒绝；不运行真实手机"
-
-  - id: cloud9-quarantine-supersession
-    path: services/phone-adb-controller/__tests__/cloud9-quarantine-supersession.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
-    note: "GP-Anchor: line02/keyword_acquisition keep-green；固定只读RECV未知非重放迁移、中央精确owner CAS与失ACK阻断，不接触手机"
-
-  - id: cloud9-quarantine-supersession-python
-    path: services/phone-adb-controller/__tests__/cloud9-quarantine-supersession.test.py
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: cloud9-quarantine-supersession.test.mjs invokes Python unittest
-    note: "私有目录永久回归；四wire、producer关闭、原件与owner保护、release未知不重试、rename竞态"
 
   - id: phone-native-preflight-quarantine-review
     path: services/phone-adb-controller/__tests__/native-preflight-quarantine-review.test.mjs
@@ -11346,6 +11554,15 @@ tests:
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；固定epoch准入与真实producer闭合永久回归，不冒充现场手机验收"
 
+  - id: foundation-epoch-local-lock
+    path: services/phone-adb-controller/__tests__/foundation-epoch-local-lock.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；通用 Worker 新鲜设备锁的同运行证明与隔离拒绝。"
+
   - id: phone-device-epoch-fence-lock
     path: services/phone-adb-controller/__tests__/device-epoch-fence-lock.test.mjs
     type: integration
@@ -11363,6 +11580,102 @@ tests:
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；计划与明确批准后固定顺序隔离恢复，helper死亡、PID复用与未知失败封闭；不冒充现场停止证明"
+
+  - id: phone-device-epoch-fence-cloud-admission
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-cloud-admission.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+
+  - id: phone-device-epoch-fence-cloud-guard
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-cloud-guard.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+
+  - id: phone-device-epoch-fence-cloud-migration
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-cloud-migration.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+
+  - id: phone-device-epoch-fence-yuesheng-readback
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-yuesheng-readback.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；核验悦升云手机 5044 到 5045 的前后观察与同一维护租约"
+
+  - id: phone-device-epoch-fence-yuesheng-migration
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-yuesheng-migration.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；模拟悦升 5044 到 5045 迁移的审批、租约、持久写入和中断保护"
+
+  - id: phone-device-epoch-fence-yuesheng-plan
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-yuesheng-plan.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；按现行 Brain 维护任务、候选发布和强租约生成待批计划摘要"
+
+  - id: phone-device-epoch-fence-yuesheng-host-reads
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-yuesheng-host-reads.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；通过隔离 ADB socket 复核悦升云机物理身份、两端监听与同一维护租约"
+
+  - id: phone-device-epoch-fence-yuesheng-execution
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-yuesheng-execution.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；验证切换通过已绑定的两条 Mac Studio ADB 路由及实时授权"
+
+  - id: phone-device-epoch-fence-yuesheng-issuer
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-yuesheng-issuer.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；验证原始迁移回执与 CAS 释放后才能签发工作流准入"
+
+  - id: phone-device-epoch-fence-yuesheng-local-lock
+    path: services/phone-adb-controller/__tests__/device-epoch-fence-yuesheng-local-lock.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；验证同一云手机的 TCP 地址和物理设备号共用迁移保护"
+
+  - id: phone-yuesheng-adb-daemon-binding
+    path: services/phone-adb-controller/__tests__/yuesheng-adb-daemon-binding.test.py
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / public-code-phone-darwin-test / python3 -B services/phone-adb-controller/__tests__/yuesheng-adb-daemon-binding.test.py
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；通过隔离 Mac 进程和端口验证监听器、父进程和锁身份"
 
   - id: leadgen-activity-skill-public-source
     path: services/phone-adb-controller/__tests__/activity-skill-public-source.test.mjs
@@ -11430,11 +11743,11 @@ tests:
 
   - id: leadgen-official-recording-producer
     path: services/phone-adb-controller/__tests__/official-recording-producer.test.mjs
-    type: unit
+    type: integration
     ci: L3
     status: active
     product: AI员工
-    note: "真实capture进程登记与独立媒体停止证据；只覆盖本登记域"
+    note: "验证退役录制器不可调用、转写程序不再分发给 Agent，发布清单与 RPC 一致"
 
   - id: leadgen-official-child-capture-chain
     path: services/phone-adb-controller/__tests__/official-child-capture.integration.test.mjs
@@ -11760,6 +12073,123 @@ tests:
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition；独立Codex Skill准入、真实工具边界和失败保守收尾回归，不代表实机通过"
 
+  - id: phone-standalone-collection-open-app
+    path: services/phone-adb-controller/__tests__/standalone-collection-open-app.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "受管 102 持锁启动只读精确前台，前台未确认时有限返回"
+
+  - id: phone-standalone-collection-tools
+    path: services/phone-adb-controller/__tests__/standalone-collection-tools.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "独立采集只领取真实来源并按同一事务恢复"
+
+  - id: phone-standalone-102-formal-tools
+    path: services/phone-adb-controller/__tests__/standalone-102-formal-tools.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "同一轻盈 IPC 的五个 102 正式活动工具与证据交接"
+
+  - id: phone-standalone-comment-observer
+    path: services/phone-adb-controller/__tests__/standalone-comment-observer.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "按采集 Skill 的原生评论面板与详情页顺序取得链接"
+
+  - id: phone-standalone-qualified-pg
+    path: services/phone-adb-controller/__tests__/standalone-qualified-pg.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "隔离 scratch PostgreSQL 验证资格提交、读回和重放幂等"
+
+  - id: phone-standalone-video-author
+    path: services/phone-adb-controller/__tests__/standalone-video-author.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "同一视频作者证据绑定和原生控件树安全定位"
+
+  - id: phone-standalone-scoring-tools
+    path: services/phone-adb-controller/__tests__/standalone-scoring-tools.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "独立评分工具的固定来源、写入读回与恢复边界"
+
+  - id: phone-standalone-outreach-tools
+    path: services/phone-adb-controller/__tests__/standalone-outreach-tools.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "独立 104 的原订单、账号、获批正文和不重发边界"
+
+  - id: phone-bilibili-verify-release
+    path: services/phone-adb-controller/__tests__/bilibili-verify-release.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line01/android_worker_publish；小白固定 B站原生只读发布准入与禁止外发"
+
+  - id: phone-bilibili-verify-existing-pilot
+    path: scripts/smoke/bilibili-verify-existing.sh
+    type: smoke
+    ci: L3
+    status: active
+    product: AI员工
+    execution: bash scripts/smoke/bilibili-verify-existing.sh
+    note: "GP-Anchor: line01/android_worker_publish；同一次私密视频读取的 Activity 与 Step、原件验证和禁止发布"
+
+  - id: phone-bilibili-verify-native
+    path: services/phone-adb-controller/__tests__/bilibili-verify-native.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line01/android_worker_publish；小白固定 B站原生只读发布准入与禁止外发"
+
+  - id: phone-bilibili-verify-worker
+    path: services/phone-adb-controller/__tests__/bilibili-verify-worker.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line01/android_worker_publish；只读核验原件运行身份与摘要防篡改"
+
+  - id: phone-standalone-bilibili-verify
+    path: services/phone-adb-controller/__tests__/standalone-bilibili-verify.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line01/android_worker_publish；B站已有私密作品只读证据，同 run 原件与禁止发布回归"
+
   - id: phone-standalone-skill-ipc
     path: services/phone-adb-controller/__tests__/standalone-skill-ipc.test.mjs
     type: integration
@@ -11849,3 +12279,1035 @@ tests:
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition；私有既有模型响应原件与Brain父子双claim精确授权守卫；匿名夹具，非真实模型或生产写入"
+
+  - id: content-worker-e2e-contract
+    path: .github/workflows/scripts/__tests__/content-worker-e2e-contract.test.mjs
+    type: contract
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "Brain挂号/有限租约/终态实际E2E shell的失败传播；通过content-brain-handoff-smoke显式消费"
+
+  - id: pipeline-brain-handoff
+    path: apps/api/src/controllers/__tests__/pipeline-brain-handoff.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "内容启动/重跑使用公共Brain工作单，失败不伪造运行成功"
+
+  - id: pipelines-worker-fence
+    path: apps/api/src/controllers/__tests__/pipelines-worker-fence.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "Worker回执受同Brain工作单、认领owner和epoch保护"
+
+  - id: pipeline-brain-tasks
+    path: apps/api/src/services/pipeline-brain-tasks.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 内容生产
+    note: "公共Brain协议调用和结果摘要校验"
+
+  - id: dashboard-pipeline-api
+    path: apps/dashboard/src/api/__tests__/pipeline.api.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 内容生产
+    note: "ZJ内容API错误及能力contract"
+
+  - id: dashboard-content-factory-page
+    path: apps/dashboard/src/pages/ContentFactoryPage.test.tsx
+    type: unit
+    ci: L3
+    status: active
+    product: 内容生产
+    note: "本地固定六阶段能力、历史类型和真实挂号状态展示"
+
+  - id: dashboard-content-type-config-page
+    path: apps/dashboard/src/pages/ContentTypeConfigPage.test.tsx
+    type: unit
+    ci: L3
+    status: active
+    product: 内容生产
+    note: "已退役配置工具不再调用Brain业务接口"
+
+  - id: content-brain-protocol-fixture
+    path: services/content-pipeline/tests/test_brain_protocol_server.py
+    type: integration
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "隔离loopback消费协议fixture自身必须拒绝旧owner/epoch/过期及冲突回执"
+
+  - id: content-brain-task-client
+    path: services/content-pipeline/tests/test_brain_task_client.py
+    type: unit
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "公共认领、续约及终态HTTP协议"
+
+  - id: content-run-artifact-isolation
+    path: services/content-pipeline/tests/test_run_artifact_isolation.py
+    type: integration
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "单run产物身份隔离"
+
+  - id: content-worker-brain-handoff
+    path: services/content-pipeline/tests/test_worker_brain_handoff.py
+    type: integration
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "先认领再业务；丢约停后续；终态未知只重放回执"
+
+  - id: content-brain-handoff-smoke
+    path: .github/workflows/scripts/smoke/content-brain-handoff-smoke.sh
+    type: smoke
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "现有Smoke Glob基线必绿：运行Brain挂号/Worker fence/API协议和正式E2E shell合同；不调用生产Brain"
+
+  - id: api-pipeline-topic-intent
+    path: apps/api/src/controllers/__tests__/pipeline-topic-intent.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 内容生产
+    note: "真实HTTP未知回执重发同run及同topic并发幂等"
+
+  - id: ci-supported-environment
+    path: .github/workflows/scripts/__tests__/ci-supported-environment.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: CI治理
+    note: "OpenClaw required L3 通配收集；约束真实APT/Chromium runner并隔离验证pg_dump主版本选择及现役演练入口"
+
+  - id: staging-cos-delivery
+    path: scripts/deploy/__tests__/staging-cos-delivery.test.mjs
+    type: integration
+    ci: L1
+    status: active
+    product: CI治理
+    note: "固定候选私有COS传输、失败关闭与对象清理"
+  - id: staging-cos-delivery-python
+    path: scripts/deploy/__tests__/staging-cos-delivery.test.py
+    type: integration
+    ci: L1
+    status: active
+    product: CI治理
+    note: "由同名Node测试调用；真实shell下载入口与COS接口边界"
+
+  - id: sdk33-private-runtime-dependencies
+    path: services/phone-adb-controller/runtime/tests/test_private_runtime.py
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test / sdk31-runtime.test.mjs invokes stdlib unittest discover"
+    note: "私有固定ABI依赖闭包、失败关闭、末端DYLD与启动自检；不访问手机"
+
+
+  - id: sdk33-recorder-live-header-native
+    path: services/phone-adb-controller/runtime/tests/recorder_header_regression.py
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / public-code-phone-darwin-test explicitly runs with real FFmpeg development libraries; SDK33 candidate builder repeats against selected ABI"
+    note: "实际补丁函数、live容器头、AVIO EIO拒绝与真PCM ffprobe；不访问手机"
+
+  - id: qualification-native-artifact-binding-recovery
+    path: services/phone-adb-controller/__tests__/qualification-artifacts.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test discovers the permanent Node test and executes the real stdlib Python verifier"
+    note: "物理/ADB冻结绑定、原四参VID/严格原生取链与受控只读恢复；无真实手机或模型调用"
+
+  - id: qualification-visual-evidence-single-primary
+    path: services/phone-adb-controller/__tests__/qualification-visual-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test discovers the pinned 102 qualification helper regression"
+    note: "同片视听输入一次提交，防止恢复重复主判，拒绝缺失或串片证据；不访问真机或模型"
+
+  - id: qualification-activity-agent-freeze
+    path: services/phone-adb-controller/__tests__/qualification-agent-integration.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test discovers the frozen qualification adapter test"
+    note: "102资格Activity原件交接、范围拒绝、原宿主散列恢复与长转写；不接触真机、业务数据库或外部模型"
+
+  - id: compose-comment-native-handoff
+    path: services/phone-adb-controller/__tests__/compose-comments.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test discovers shared Compose enumeration and complete native recipient validation; collection-panel-readback.test.mjs exercises the real CLI"
+    note: "真实XML完整同行头像/旧TSV/实体与作者裁切排除，UID/VID/SHA/source原件重放不放宽"
+
+  - id: public-code-preflight-source-inventory
+    path: services/phone-adb-controller/__tests__/public-code-preflight-inventory.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test discovers the actual fixture copy and synthetic ROM review inventory"
+    note: "真实运行包大于512项时仍校验整包，原生协议只接收当前设备的明确来源文件"
+
+  - id: fast-adb-daemon-observation
+    path: services/phone-adb-controller/__tests__/fast-adb-daemon-observation.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test validates a real local Darwin listener"
+    note: "验证监听端口、可执行文件、用户、进程启动及源字节；不接触业务设备"
+
+  - id: private-file-closure
+    path: services/phone-adb-controller/__tests__/private-file-closure.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test discovers exact frozen source identity tests"
+    note: "验证字节复核、inode和目录变化、权限变化、符号链接和同尺寸内容变更"
+
+  - id: activity-host-tool-local-rejection-result
+    path: services/phone-adb-controller/__tests__/activity-tool-result.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test discovers exact real adapter main and Brain admission fixtures with the formal result module"
+    note: "显式纯本地拒绝终态stdout；同文案普通错误、派发后异常、网络与落盘失败保持unknown；同动作回读不重派"
+
+  - id: frozen-recovery-collection-evidence-slot
+    path: services/phone-adb-controller/__tests__/recovery-collection-slot.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test discovers real wrapper input validation with the source-pinned recovery component"
+    note: "单一冻结新证据槽与评论配额分离，原producer/VID/严格pair验证，普通非恢复配额边界保持"
+
+  - id: comment-metadata-completion
+    path: services/phone-adb-controller/__tests__/comment-metadata-completion.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "原verified评论精确NULL补齐与普通写前完整性，身份CAS及独立读回"
+
+  - id: metadata-host-wiring
+    path: services/phone-adb-controller/__tests__/metadata-host-wiring.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "实际宿主invoke权限与冻结before/env注入"
+
+  - id: metadata-recovery-guard
+    path: services/phone-adb-controller/__tests__/metadata-recovery-guard.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "仅冻结原ID和新原件命名域，禁止新采集和捕获"
+
+  - id: profile-card-link-native-selectors
+    path: services/phone-adb-controller/__tests__/profile-card-link.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "真实SDK34分享UI和受控搜索字段解析"
+
+  - id: profile-card-link-host-flow
+    path: services/phone-adb-controller/__tests__/profile-card-link-host.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "真实CLI及sh/Python流水与默认宿主原件验证器"
+
+  - id: business-pre-dispatch-terminal
+    path: services/phone-adb-controller/__tests__/business-pre-dispatch.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "真实main纯入参拒绝终态后新进程正确GET，派发与未知不洗白"
+
+  - id: resource-and-scope-pre-dispatch-terminal
+    path: services/phone-adb-controller/__tests__/resource-pre-dispatch.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "完整资源观察拒绝和纯参数拒绝终态，不抢他人锁；顺序取得双锁后快照可续，坏观察与派发错误仍unknown"
+
+  - id: all-tool-pure-admission-terminal
+    path: services/phone-adb-controller/__tests__/tool-admission.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "实际main所有工具纯输入/恢复作用域拒绝终态；正确proof与只读inspection可续；来源和IO/网络/派发后故障仍unknown"
+
+  - id: profile-card-specific-command-budget
+    path: services/phone-adb-controller/__tests__/profile-card-command-budget.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "真实guard构造argv后仅完整card默认/上限360，其他280；外层420，实际父子超时终止/unknown及owner保持"
+
+  - id: single-score-audience-rule-binding
+    path: services/phone-adb-controller/__tests__/single-score-audience-binding.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "真实单次请求schema绑定画像与本画像原依据；原r2错pair拒绝、长原文与emoji完整覆盖、原validator继续拒错且HTTP一次"
+
+  - id: leadgen-103-tool-host
+    path: services/phone-adb-controller/__tests__/103-tool-host.test.mjs
+    type: integration
+    ci: L3
+    status: deprecated
+    product: line02
+    execution: "旧103离线组装器及checker修复器已移除；保留通用预派拒绝测试"
+    note: "103 真实宿主阶段拒绝及未知边界"
+
+    retirement: "旧专用实现退役；无法据此证明新版证据身份、无写入及未知结果保护等价，也未清理远端冻结包。"
+  - id: leadgen-103-checker-repair
+    path: services/phone-adb-controller/__tests__/103-checker-repair.test.mjs
+    type: integration
+    ci: L3
+    status: deprecated
+    product: line02
+    execution: "旧103离线组装器及checker修复器已移除；保留通用预派拒绝测试"
+    note: "103 完整无写入证据驱动一次返工与未知不洗白"
+
+    retirement: "旧专用实现退役；无法据此证明新版证据身份、无写入及未知结果保护等价，也未清理远端冻结包。"
+  - id: leadgen-103-host-assembly
+    path: services/phone-adb-controller/__tests__/103-host-assembly.test.mjs
+    type: integration
+    ci: L3
+    status: deprecated
+    product: line02
+    execution: "旧103离线组装器及checker修复器已移除；保留通用预派拒绝测试"
+    note: "103 候选冻结和实际 checker 接线装配"
+
+    retirement: "旧专用实现退役；无法据此证明新版证据身份、无写入及未知结果保护等价，也未清理远端冻结包。"
+  - id: leadgen-101-manifest-budget
+    path: services/phone-adb-controller/__tests__/101-manifest-budget.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test real phone_tests glob discovers this exact path"
+    note: "直接验证仍在用的通用预算默认值、显式覆盖和非法输入拒绝；旧101离线manifest生成器已退役"
+
+  - id: activity-host-pg
+    path: services/phone-adb-controller/__tests__/activity-host-pg.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "冻结Agent宿主四入口与102两wrapper初始化语句清env加载受验PG闭包；坏来源在DB使用前拒绝"
+
+  - id: activity-host-authority
+    path: services/phone-adb-controller/__tests__/activity-host-authority.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际Foundation装配及本机HTTP：鉴权断连硬截止/去重/拒绝、后派发unknown、102原EID规则与新动作纠正；原invoke末端为计数替身"
+
+  - id: leadgen-asr-closure
+    path: services/phone-adb-controller/__tests__/leadgen-asr-closure.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际宿主装配完整72项ASR依赖与原SDK离线签名；缺件/额外项/坏SRI/非规范二进制拒绝"
+
+  - id: leadgen-recording-transport
+    path: services/phone-adb-controller/__tests__/leadgen-recording-transport.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际outer main与原Python checker的硬件/ADB身份边界；DB替身、真实WAV，cloud/USB及错误身份拒绝，缺ASR仍失败"
+
+  - id: leadgen-collection-checker-binding
+    path: services/phone-adb-controller/__tests__/leadgen-collection-checker-binding.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际emitted verifier与原Python checker：精确路径及hash、真实fixture身份true/错VIDfalse、已交付文档引用"
+
+  - id: activity-host-tools
+    path: services/phone-adb-controller/__tests__/activity-host-tools.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "真实tools.main权限/101缺metrics执行前拒绝、原action重放、纠正与unknown保护；102/103按冻结输入装配，外部派发为计数替身"
+
+
+  - id: leadgen-outreach-settings
+    path: services/phone-adb-controller/__tests__/outreach-settings.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: line02
+    note: "104 读取最新的公司设置、跨午夜时段与暂停"
+
+  - id: activity-host-104
+    path: services/phone-adb-controller/__tests__/activity-host-104.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "104冻结原宿主本地装配、明确授权范围、真实PG加载、原订单恢复及未知单发；外部订单/手机为计数替身"
+
+  - id: leadgen-foundation
+    path: services/phone-adb-controller/__tests__/leadgen-foundation.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "正式每run装配、冻结身份与来源、恢复拒覆盖；离线假外部副作用，不声明生产验收"
+
+  - id: leadgen-collection-stop
+    path: services/phone-adb-controller/__tests__/leadgen-collection-stop.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "102源动作超时后的只读停稳取证，覆盖原身份、锁、设备和未知进程拒绝"
+
+  - id: leadgen-foundation-assembly
+    path: services/phone-adb-controller/__tests__/leadgen-foundation-assembly.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "正式每run装配、冻结身份与来源、恢复拒覆盖；四 profile 的通用 Checker 合同与事实入口；隔离读回替身，不声明生产验收"
+
+  - id: leadgen-native-readback
+    path: services/phone-adb-controller/__tests__/leadgen-native-readback.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "通用独立 Checker 在同一受管连接只读设备事实，覆盖错设备、缺字段、预算耗尽和旧 USB 路径。"
+
+  - id: managed-snapshot-evidence
+    path: services/phone-adb-controller/__tests__/managed-snapshot-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "隔离实际 CLI 及本地 owner guard，替代 ADB 传输，验证单次受管取图、PNG 原子归档与旧 USB 路径。"
+
+  - id: managed-ui-evidence
+    path: services/phone-adb-controller/__tests__/managed-ui-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际 CLI 和 owner guard 配隔离 ADB 替身，验证一次取树与原始字节、动态退出码、错前台、同轮证据及旧 USB。"
+
+  - id: lightweight-101-discovery
+    path: services/phone-adb-controller/__tests__/lightweight-101-discovery.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "轻量101调用、同一动作重放及交件证据校验，使用隔离宿主替身"
+
+  - id: leadgen-foundation-build
+    path: services/phone-adb-controller/__tests__/leadgen-foundation-build.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "正式每run装配、冻结身份与来源、恢复拒覆盖；离线假外部副作用，不声明生产验收"
+
+  - id: activity-upstream-source
+    path: services/phone-adb-controller/__tests__/activity-upstream-source.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "正式每run装配、冻结身份与来源、恢复拒覆盖；离线假外部副作用，不声明生产验收"
+
+  - id: foundation-host-method-bindings
+    path: scripts/product-map/__tests__/foundation-host-bindings.test.js
+    type: integration
+    ci: L2
+    status: active
+    product: line02
+    execution: "ci-l2-consistency.yml / npm run test:product-map"
+    note: "固定Git宿主依赖清册与原业务唯一Skill分层；内容/中央源不一致、吞业务绑定及来源漂移拒绝"
+
+  - id: recording-media-progress
+    path: services/phone-adb-controller/__tests__/recording-progress.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际record-status有界只读视频/音频PTS、录制身份与超时未知；不把音频或墙钟当完整覆盖"
+
+  - id: open-user-profile-optional-works
+    path: services/phone-adb-controller/__tests__/open-user-profile-optional-works.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "真实主页函数及身份校验的缺可选作品数/错UID负例；ADB为离线替身，不代表发送"
+
+  - id: douyin-dm-cloud-layout
+    path: services/phone-adb-controller/__tests__/douyin-dm-cloud-layout.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "真实脱敏聊天XML完整布局签名及混搭/焦点/身份负例；不执行输入或发送"
+
+  - id: leadgen-authorization-intent
+    path: services/phone-adb-controller/__tests__/leadgen-authorization-intent.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "已批准单次intent按真实Task/run原子绑定；跨run、并发、半绑定与篡改拒绝；离线无手机/模型/发送"
+
+  - id: phone-lock-uuid
+    path: services/phone-adb-controller/__tests__/phone-lock-uuid.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    note: 实际zsh及隔离本地锁CLI验证完整UUID身份、legacy尾兼容和不同UUID不归并；原phone_tests glob执行，无手机操作。
+
+  - id: activity-phone-access
+    path: services/phone-adb-controller/__tests__/activity-phone-access.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际四Workflow装配宿主及tools.main验证通用手机接入、原参数身份/绝对截止和unknown保护；任务与锁读取及最终原生child为隔离替身，无手机或业务PG。"
+
+  - id: activity-104-state
+    path: services/phone-adb-controller/__tests__/activity-104-state.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "104精确原订单与PG触达事实幂等、错身份/未知不写、只读取证；可选本人scratch真实事务与COMMIT回复丢失回归"
+
+  - id: foundation-agent-plan
+    path: scripts/product-map/__tests__/foundation-agent-plan.test.js
+    type: contract
+    ci: L2
+    status: active
+    product: line02
+    execution: "ci-l2-consistency.yml / npm run test:product-map"
+    note: "Foundation Agent声明与旧wf-run明确拒绝；旧sh保持；隔离回归不冒生产验收"
+
+  - id: activity-native-facts
+    path: services/phone-adb-controller/__tests__/activity-native-facts.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "原生receipt身份与原工具报告事实；不作送达裁判；隔离回归不冒生产验收"
+
+  - id: leadgen-agent-profile
+    path: services/phone-adb-controller/__tests__/leadgen-agent-profile.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "实际B完整合同生成及来源/预算漂移拒绝；隔离回归不冒生产验收"
+
+  - id: leadgen-agent-source-archive
+    path: services/phone-adb-controller/__tests__/leadgen-agent-source-archive.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "新发布归档不含specific业务裁判；隔离回归不冒生产验收"
+
+  - id: leadgen-checker-facts
+    path: services/phone-adb-controller/__tests__/leadgen-checker-facts.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "冻结授权原行只读取证；不以业务状态过滤；隔离回归不冒生产验收"
+
+  - id: leadgen-checker-file-facts
+    path: services/phone-adb-controller/__tests__/leadgen-checker-file-facts.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "受控旧run原件与固定媒体技术读取；无视觉或覆盖结论；隔离回归不冒生产验收"
+
+  - id: leadgen-contract-acceptance
+    path: services/phone-adb-controller/__tests__/leadgen-contract-acceptance.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "原规范字段机械完整投影；隔离回归不冒生产验收"
+
+  - id: leadgen-contract-alignment
+    path: services/phone-adb-controller/__tests__/leadgen-contract-alignment.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "已裁定四Workflow语义及步骤义务迁移；隔离回归不冒生产验收"
+
+  - id: collection-link-handoff
+    path: services/phone-adb-controller/__tests__/collection-link-handoff.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "采集入口复用条件与Skill一致；实际原件技术读取拒绝错VID/run/hash，不替代通用Agent实测"
+  - {"id":"materials-notion-projection-contract","path":"apps/api/scripts/tests/test_materials_projection.py","type":"contract","ci":"L3","status":"active","product":"组织素材库只读投影","note":"ci-l3-code.yml api-scripts-test 无条件Python unittest discovery；只验证既有投影范围、业务源只读、组织边界与Brain回执，不代表真实部署。"}
+
+  - id: phone-registered-task-facts
+    path: services/phone-adb-controller/__tests__/registered-task-facts.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "核对同一正式派单的归属、版本、资源绑定、期限和按活动授权的读回字段"
+
+  - id: phone-pure-skill-workflow
+    path: services/phone-adb-controller/__tests__/pure-skill-workflow.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证四条工作流的独立活动技能和通用工具边界"
+
+  - id: phone-outbox-delivery
+    path: services/phone-adb-controller/__tests__/outbox-delivery.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证受限配送、重复保护和外部原单读回"
+
+  - id: phone-registered-link-resolution
+    path: services/phone-adb-controller/__tests__/registered-link-resolution.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证作品短链接的范围和跳转证据"
+
+  - id: phone-scoped-record-store
+    path: services/phone-adb-controller/__tests__/scoped-record-store.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证记录操作的来源、租约和实际字段范围"
+
+  - id: phone-registered-activity-runtime
+    path: services/phone-adb-controller/__tests__/registered-activity-runtime.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "任意 Activity 的权限、上下文与同会话约束"
+
+  - id: phone-registered-asr-tools
+    path: services/phone-adb-controller/__tests__/registered-asr-tools.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "音频来源、时限、转写失败与原件核对"
+
+  - id: phone-registered-business-postgres
+    path: services/phone-adb-controller/__tests__/registered-business-postgres.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "独立 PostgreSQL 两个并发会话争抢同一个视频，仅持有人能释放"
+
+  - id: phone-registered-business-tools
+    path: services/phone-adb-controller/__tests__/registered-business-tools.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "租户、评分来源和有限的数据操作"
+
+  - id: phone-registered-epoch-observation
+    path: services/phone-adb-controller/__tests__/registered-phone-epoch-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "预检实际路由和硬件与本次设备观测绑定，拒绝跨任务、过期和被修改的来源"
+
+  - id: phone-registered-one-epoch-preflight
+    path: services/phone-adb-controller/__tests__/registered-one-epoch-preflight.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "预检只调用一次受管传输，错持锁人、身份不明和过期均拒绝"
+
+  - id: phone-registered-managed-text-input
+    path: services/phone-adb-controller/__tests__/registered-managed-text-input.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "受管输入保留同焦点和精确读回，核验输入法往返、未知不重放及原截止"
+
+  - id: phone-registered-single-proof
+    path: services/phone-adb-controller/__tests__/registered-single-phone-proof.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "注册云机观察与普通导航只在派发端完整核验，拒绝换机、失锁和路由策略漂移"
+
+  - id: phone-registered-phone-tools
+    path: services/phone-adb-controller/__tests__/registered-phone-tools.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "控件树、设备绑定、截图及录制工具"
+
+  - id: phone-native-adb-provider
+    path: services/phone-adb-controller/__tests__/native-adb-provider.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证原生 ADB 的设备租约、回执和远端端点拒绝"
+
+  - id: phone-registered-profile-definition
+    path: services/phone-adb-controller/__tests__/registered-profile-definition.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "编译注册配置，拒绝无授权能力或未冻结的方法"
+
+  - id: phone-registered-video-evidence
+    path: services/phone-adb-controller/__tests__/registered-video-evidence.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "采集视频的原件与数据库回读"
+
+  - id: phone-registered-visual-observation
+    path: services/phone-adb-controller/__tests__/registered-visual-observation.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "真实图片的独立视觉观察验收协议"
+
+  - id: phone-registered-workflow-profiles
+    path: services/phone-adb-controller/__tests__/registered-workflow-profiles.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "四条正式 Workflow 的契约、权限及方法映射"
+
+  - id: phone-registered-workflow-agent-method
+    path: services/phone-adb-controller/__tests__/registered-workflow-agent-method.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "验证主 Agent 仅加载 Workflow Skill 及每项 Activity 的方法文件"
+
+  - id: phone-native-workflow-verifier
+    path: services/phone-adb-controller/__tests__/native-workflow-verifier.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "逐项核对交付回执，并验证重新操作后旧回执失效"
+
+  - id: phone-pure-workflow-readback
+    path: services/phone-adb-controller/__tests__/pure-workflow-readback.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "读取与既有 DBOS 交件的冻结身份和合同一致的纯 Skill 回执"
+
+  - id: phone-registered-producer-handoff
+    path: services/phone-adb-controller/__tests__/registered-producer-handoff.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "按上游任务及其入库回执核对公司、来源运行和授权视频"
+
+  - id: phone-visual-recipient-evidence
+    path: services/phone-adb-controller/__tests__/visual-recipient-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "独立 PostgreSQL 读回原图签名、评论和收件账号，拒绝替换来源"
+
+  - id: legacy-host-skill-archive
+    path: services/phone-adb-controller/__tests__/legacy-host-skill-archive.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-record-evidence
+    path: services/phone-adb-controller/__tests__/native-record-evidence.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-company-snapshot-boundary
+    path: services/phone-adb-controller/__tests__/native-company-snapshot-boundary.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-company-snapshot-pg
+    path: services/phone-adb-controller/__tests__/native-company-snapshot-pg.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-business-dispatch
+    path: services/phone-adb-controller/__tests__/native-business-dispatch.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-action-reservation-dispatch
+    path: services/phone-adb-controller/__tests__/native-action-reservation-dispatch.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "纯 Skill 通用权限、结构化发现与撤权后返回拒绝"
+
+  - id: native-action-reservations-postgres
+    path: services/phone-adb-controller/__tests__/action-reservations.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "真实 PostgreSQL 证明同一原单或授权只首次占位一次，公司、账号额度与撤权回滚"
+
+  - id: native-external-record
+    path: services/phone-adb-controller/__tests__/native-external-record.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-business-router
+    path: services/phone-adb-controller/__tests__/native-business-router.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-business-no-legacy
+    path: services/phone-adb-controller/__tests__/native-business-no-legacy.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: no-102-execution-layer
+    path: services/phone-adb-controller/__tests__/no-102-execution-layer.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+
+  - id: native-business-host-control
+    path: services/workflow-business-host/ownership_test.py
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"
+
+  - id: native-business-host-mac-peer
+    path: services/workflow-business-host/peer_identity_test.py
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"
+
+  - id: native-business-scope-pg-smoke
+    path: .github/workflows/scripts/smoke/managed-records-pg-smoke.sh
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"
+
+  - id: ding-workbench-personal-task
+    path: apps/ding-workbench/server.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / ding-workbench-smoke.sh"
+
+  - id: ding-workbench-fde-pilot
+    path: apps/ding-workbench/fde.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-workflow
+    path: apps/ding-workbench/workflow.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-policy
+    path: apps/ding-workbench/policy.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: ding-workbench-desk
+    path: apps/ding-workbench/desk.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line00
+    execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"

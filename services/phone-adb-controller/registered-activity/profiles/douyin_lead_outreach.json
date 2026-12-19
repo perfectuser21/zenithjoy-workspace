@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "contract": {
+    "workflow": "douyin_lead_outreach",
+    "goal": "核验原订单范围并执行单次批准触达",
+    "activities": [
+      {
+        "key": "preflight",
+        "order": 1,
+        "budget": {
+          "max_duration_s": 2400,
+          "heartbeat_s": 60
+        },
+        "failure": {
+          "empty_ok": [],
+          "retryable": [
+            "lock_busy 设备锁被占"
+          ],
+          "needs_human": {
+            "cases": [
+              "device_offline 设备离线",
+              "account_mismatch 手机登录号不符",
+              "call_busy 设备通话中（未挂断的电话）"
+            ],
+            "alert": {
+              "channel": "bark",
+              "object": "主 Agent 将设备离线事件升级至 Bark"
+            }
+          },
+          "fatal": [
+            "冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果"
+          ]
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      },
+      {
+        "key": "send_dm",
+        "order": 2,
+        "budget": {
+          "max_duration_s": 2400,
+          "heartbeat_s": 60
+        },
+        "failure": {
+          "empty_ok": [
+            "NO_PENDING 无待触达单",
+            "restricted 对方仅互关（不计成功）"
+          ],
+          "retryable": [
+            "lock_busy等仅在已证未prepared且未发送的本人原单，按本run冻结runtime授权有界重试；不得另行扩次数。",
+            "rate_limited按现行政策停发；prepared、已发或未知只读原动作，不回队列重发。"
+          ],
+          "needs_human": {
+            "cases": [
+              "account_mismatch账号身份不符停止",
+              "原动作结果未知，保留原订单与证据，不重发",
+              "TARGET_ABSENT",
+              "NO_SCRIPT批准正文缺失"
+            ],
+            "alert": {
+              "channel": "bark",
+              "object": "熔断即通过现有渠道上报 Bark，去重 24h"
+            }
+          },
+          "fatal": []
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      },
+      {
+        "key": "write_back",
+        "order": 3,
+        "budget": {
+          "max_duration_s": 2400,
+          "heartbeat_s": 60
+        },
+        "failure": {
+          "empty_ok": [],
+          "retryable": [
+            "只允许原订单和PG的幂等读回/写回；prepared或结果未知保留原动作，绝不回到发送队列。"
+          ],
+          "needs_human": {
+            "cases": [
+              "原发送事实或订单关联未知，保留prepared并报告"
+            ],
+            "alert": {
+              "channel": "bark",
+              "object": "原动作写回未确认留痕"
+            }
+          },
+          "fatal": []
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      },
+      {
+        "key": "cleanup",
+        "order": 4,
+        "budget": {
+          "max_duration_s": 480,
+          "heartbeat_s": 30
+        },
+        "failure": {
+          "empty_ok": [
+            "独立回执可证未开工或未发生副作用，且确认无本轮动作、设备锁或业务租约需处理；不操作设备、不释放其他 owner 的资源。"
+          ],
+          "retryable": [
+            "工件 scp 到 mmv 失败（本地保留）"
+          ],
+          "needs_human": {
+            "cases": [
+              "finalize 自检 artifact_count_mismatch"
+            ],
+            "alert": {
+              "channel": "brain_alert",
+              "object": "Brain 终态 failed 回执"
+            }
+          },
+          "fatal": []
+        },
+        "runtime": {
+          "phase": "finalize",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      }
+    ]
+  },
+  "profile": {
+    "commander": {
+      "provider": "codex",
+      "model": "gpt-6.1-terra"
+    },
+    "workflow_agent": {
+      "workflow_skill": "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md",
+      "support_files": [
+        "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json"
+      ]
+    },
+    "skill_source": {
+      "repository": "perfectuser21/zenithjoy-skills",
+      "revision": "6137b25b5d90b15b080d4f2da670011a19d7c04f"
+    },
+    "skill_runtime": {
+      "activities": {
+        "preflight": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md"
+        },
+        "send_dm": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md"
+        },
+        "write_back": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md"
+        },
+        "cleanup": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md"
+        }
+      }
+    },
+    "files": {
+      "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md": "393a7e48286c50a9353c16b192977724b056ec38da0fd05673281363504e5ec1",
+      "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json": "36e555b7618981c91557904b94036d99e36c56ea533cc7d1f263c30d665219a9",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md": "6656681cd16506e9c3aab9ef0e239ae91622615a3ecd151e1f7a047ea26583c4",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md": "0e6bf30ba730b90ae63b1d5e4ee37238054d76a190f6c4255a9436c983b61ade",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md": "39b7274fed5631692cc40f8e16fdfb18899a1f2f944cf6b3e8a0d2a1291d345f",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md": "306d5d322b1dd426c48b249f53915f4905267ca95f449124345024da90a7bf0f"
+    }
+  }
+}

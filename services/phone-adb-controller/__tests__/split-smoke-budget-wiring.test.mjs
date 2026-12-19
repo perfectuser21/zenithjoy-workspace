@@ -85,19 +85,20 @@ const originalFiles=[
   "services/phone-adb-controller/__tests__/workflow-result-span.test.mjs",
   "services/phone-adb-controller/__tests__/workflow-result.test.mjs"
 ];
-function run(fail='',bootstrapExit=0) {
+function run(fail='',bootstrapExit=0, group, registeredEntrypoint) {
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'split-smoke-wiring-'))); const bin=join(dir,'bin'), log=join(dir,'calls.jsonl'); mkdirSync(bin);
  const shim=`#!${process.execPath}\nimport fs from 'node:fs';\nimport {spawnSync} from 'node:child_process';\nconst args=process.argv.slice(2);if(args[0]==='scripts/ci/implementation-skill-source.mjs'&&args[1]==='--install-regression-skills'){const r=spawnSync('/bin/bash',['scripts/ensure-skills-source.sh',args[2]],{stdio:'inherit'});process.exit(r.status??1);}if(!fs.existsSync(process.env.SMOKE_BOOTSTRAP_LOG))process.exit(19);fs.appendFileSync(process.env.SMOKE_WIRING_LOG,JSON.stringify({args,home:process.env.HOME??null})+'\\n');if(process.env.SMOKE_WIRING_FAIL&&(args.includes(process.env.SMOKE_WIRING_FAIL)||(process.env.SMOKE_WIRING_FAIL==='home-free'&&process.env.HOME===undefined)))process.exit(13);\n`;
  writeFileSync(join(bin,'node'),shim,{mode:0o755});
  const bootstrap=join(dir,'bootstrap.log');
  mkdirSync(join(dir,'scripts/smoke'),{recursive:true});
  writeFileSync(join(dir,'scripts/smoke/leadgen-split-smoke.sh'),readFileSync(join(root,'scripts/smoke/leadgen-split-smoke.sh')));
+ if(registeredEntrypoint)writeFileSync(join(dir,registeredEntrypoint),readFileSync(join(root,registeredEntrypoint)));
  writeFileSync(join(dir,'scripts/ensure-skills-source.sh'),'printf \"%s\\n\" \"$1\" >> \"$SMOKE_BOOTSTRAP_LOG\"\nexit \"$SMOKE_BOOTSTRAP_EXIT\"\n');
  writeFileSync(log,'');
- const result=spawnSync('/bin/bash',['scripts/smoke/leadgen-split-smoke.sh'],{cwd:dir,encoding:'utf8',env:{...process.env,PATH:bin+':'+process.env.PATH,HOME:join(dir,'caller-home'),SMOKE_WIRING_LOG:log,SMOKE_WIRING_FAIL:fail,SMOKE_BOOTSTRAP_LOG:bootstrap,SMOKE_BOOTSTRAP_EXIT:String(bootstrapExit)},timeout:10000});
+ const result=spawnSync('/bin/bash',[registeredEntrypoint||'scripts/smoke/leadgen-split-smoke.sh',...(group?[group]:[])],{cwd:dir,encoding:'utf8',env:{...process.env,PATH:bin+':'+process.env.PATH,HOME:join(dir,'caller-home'),SMOKE_WIRING_LOG:log,SMOKE_WIRING_FAIL:fail,SMOKE_BOOTSTRAP_LOG:bootstrap,SMOKE_BOOTSTRAP_EXIT:String(bootstrapExit)},timeout:10000});
  const entries=readFileSync(log,'utf8').trim();
  const calls=entries?entries.split('\n').map(x=>JSON.parse(x)):[];
- const bootstraps=readFileSync(bootstrap,'utf8').trim().split('\n');
+ const bootstraps=existsSync(bootstrap)?readFileSync(bootstrap,'utf8').trim().split('\n'):[];
  rmSync(dir,{recursive:true,force:true});return {result,calls,bootstraps,dir};
 }
 test('split smoke executes every original complete test file once in one ordinary node:test invocation',()=>{
@@ -116,6 +117,29 @@ test('split smoke executes every original complete test file once in one ordinar
  assert.ok(files.includes('services/phone-adb-controller/__tests__/leadgen-sampled-admission.test.mjs'));
  assert.equal(calls.filter(c=>c.args[0]==='scripts/product-map/leadgen-methods.mjs').length,1);
 });
+test('two registered smoke groups partition every complete file without repeating prelude tests',()=>{
+ const full=run();
+ const phone=run('',0,undefined,'scripts/smoke/leadgen-registered-phone-smoke.sh');
+ const workflow=run('',0,undefined,'scripts/smoke/leadgen-registered-workflow-smoke.sh');
+ const complete=(calls)=>calls.filter(c=>c.args.includes('--test')&&!c.args.some(x=>x.startsWith('--test-name-pattern')));
+ const files=(calls)=>complete(calls).flatMap(c=>c.args.filter(x=>/\.test\.[cm]?js$/.test(x)));
+ for(const group of [full,phone,workflow])assert.equal(group.result.status,0,group.result.stderr);
+ const deviceFiles=files(phone.calls),workflowFiles=files(workflow.calls),both=[...deviceFiles,...workflowFiles];
+ assert.deepEqual(new Set(deviceFiles.filter(file=>workflowFiles.includes(file))),new Set());
+ assert.deepEqual([...both].sort(),files(full.calls).sort());
+ assert.equal(complete(phone.calls).length,1);
+ assert.equal(complete(workflow.calls).length,1);
+ assert.ok(deviceFiles.some(p=>p.endsWith('/current-video-link-leave-scratch.test.mjs')));
+ assert.ok(workflowFiles.some(p=>p.endsWith('/continuous-identity.test.mjs')));
+ const prelude=[...phone.calls,...workflow.calls].filter(c=>c.args[0]==='scripts/product-map/leadgen-methods.mjs');
+ const homeFree=[...phone.calls,...workflow.calls].filter(c=>c.home===null&&c.args.some(x=>x.startsWith('--test-name-pattern')));
+ assert.equal(prelude.length,1);
+ assert.equal(homeFree.length,1);
+ assert.equal(run('services/phone-adb-controller/__tests__/current-video-link-leave-scratch.test.mjs',0,'--phone').result.status,13);
+ assert.equal(run('services/phone-adb-controller/__tests__/continuous-identity.test.mjs',0,'--workflow').result.status,13);
+ assert.notEqual(run('',0,'--incorrect').result.status,0);
+});
+
 test('split smoke retains the actual HOME-free preflight and span assertions',()=>{
  const {result,calls}=run();assert.equal(result.status,0,result.stderr);
  const isolated=calls.filter(c=>c.home===null&&c.args.some(x=>x.startsWith('--test-name-pattern')));

@@ -14,13 +14,12 @@ commander-codex-agent-smoke.sh
 commander-report-smoke.sh
 common-runner-source-smoke.sh
 company-wiki-config-smoke.sh
-creative-canvas-fullscreen-smoke.sh
 cross-line-seam-smoke.sh
 customer-workspace-http-smoke.sh
-dao1e-langgraph-brain-api-smoke.sh
 deploy-version-selfcheck-smoke.sh
 device-readiness-smoke.sh
 device-type-ui-gate-smoke.sh
+ding-workbench-smoke.sh
 fields-smoke.sh
 find-adb-lib-smoke.sh
 geoai-legal-pages-smoke.sh
@@ -33,6 +32,7 @@ job-catalog-smoke.sh
 keyword-return-route-smoke.sh
 knowledge-hub-path1-smoke.sh
 leadgen-field-cleanup-smoke.sh
+leadgen-queue-input-smoke.sh
 line04-crm-analysis-smoke.sh
 line04-cs-autosend-no-feishu-smoke.sh
 line04-cs-memory-smoke.sh
@@ -64,7 +64,6 @@ staff-workbench-smoke.sh
 staging-smoke.sh
 structured-workbench-smoke.sh
 trim-json-lib-smoke.sh
-video-tools-smoke.sh
 wechat-cs-android-smoke.sh
 wechat-cs-hardening-smoke.sh
 wechat-moments-controller-smoke.sh
@@ -72,3 +71,6 @@ wechat-rpa-real-agent-smoke.sh
 worker-activity-smoke.sh
 phone-account-patrol-smoke.sh
 simple-video-workflow-smoke.sh
+content-brain-handoff-smoke.sh
+managed-records-pg-smoke.sh
+fde-pilot-smoke.sh

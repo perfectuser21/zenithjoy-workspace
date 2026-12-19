@@ -14,6 +14,7 @@ import time
 import subprocess
 import sys
 import stat
+import re
 from pathlib import Path
 
 
@@ -89,11 +90,117 @@ def bounded_command(argv, fd, owner_path=None, expected_owner=None):
         raise
 
 
-def _bounded_command(argv, fd, owner_path=None, expected_owner=None):
-    budget = int(os.environ.get('DOUYIN_GUARDED_COMMAND_TIMEOUT_SECONDS', '280'))
-    if not 1 <= budget <= 280:
-        print('guarded command budget must be 1..280 seconds', file=sys.stderr)
+def account_evidence_run(owner):
+    if re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', owner):
+        return owner
+    # Foundation separates the exact lock owner from the Run UUID used by native evidence.
+    foundation = re.fullmatch(r'wf[0-9]{3}-(?i:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}))', owner)
+    return foundation[1] if foundation else None
+
+
+def guarded_budget_file(path, limit):
+    if not path.is_absolute() or path.resolve(strict=True) != path:
+        raise ValueError('invalid guarded budget source path')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise ValueError('unprotected guarded budget source')
+        contents = handle.read(limit + 1)
+        if not contents or len(contents) > limit:
+            raise ValueError('invalid guarded budget source size')
+        return contents
+
+
+def foundation_tcp_interaction(argv):
+    if (os.environ.get('DOUYIN_MANAGED_NATIVE_UI') != '1'
+            or os.environ.get('DOUYIN_MANAGED_PNG_CAPTURE') != '1'
+            or os.environ.get('WFR_COLLECTION_LEAF_SOCKET')
+            or os.environ.get('DOUYIN_MANAGED_OUTREACH') == '1'):
+        return False
+    command = argv[6]
+    if (command in ('private-message-send', 'account-switch', 'native-audio-evidence')
+            or command.startswith('record-')
+            or any(arg.split('=', 1)[0] in ('--outward', '--allow-repeat') for arg in argv[7:])):
+        return False
+    owner = argv[5]
+    run = account_evidence_run(owner) if owner.startswith('wf') else None
+    if not run or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', argv[3]):
+        return False
+    directory = Path(os.environ.get('WFR_RUN_DIR', ''))
+    try:
+        if not directory.is_absolute() or directory.name != run or directory.resolve(strict=True) != directory:
+            return False
+        info = directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            return False
+        frozen = json.loads(guarded_budget_file(directory / 'run-definition.json', 2 * 1024 * 1024))
+        identity = frozen['run_identity']
+        if (identity['run_id'] != run or identity['profile'] != argv[3]
+                or frozen['foundation_worker']['run_id'] != run):
+            return False
+        scope = frozen['discovery_phone_scope']
+        binding = scope['policy_binding']
+        config = Path(os.environ.get('ZJ_ADB_HOST_CONFIG', ''))
+        if str(config) != binding['policy_path']:
+            return False
+        raw = guarded_budget_file(config, 64 * 1024)
+        policy = json.loads(raw)
+        return (policy['schema_version'] == 2 and policy['transport'] == 'tcp'
+                and policy == scope['policy'] and hashlib.sha256(raw).hexdigest() == binding['policy_sha256'])
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return False
+
+
+def guarded_command_budget(argv):
+    # This selects a bound, not authority; the original guard/owner checks remain.
+    controller = (len(argv) >= 7 and all(isinstance(v, str) and v for v in argv)
+                  and argv[0] == '/bin/zsh' and os.path.isabs(argv[1])
+                  and os.path.basename(argv[1]) == 'douyin-phone-adb'
+                  and argv[2] == '--profile' and argv[4] == '--lock-owner')
+    card = (controller and len(argv) == 12 and argv[6] == 'commenter-profile-card-link'
+            and re.fullmatch(r'[0-9]{16,24}', argv[7])
+            and re.fullmatch(r'[A-Za-z0-9+/]+={0,2}', argv[9])
+            and re.fullmatch(r'[a-f0-9]{64}', argv[10])
+            and re.fullmatch(r'[A-Za-z0-9_.-]+', argv[11]))
+    account = (controller and len(argv) == 9 and argv[6] == 'account-current'
+               and argv[8] in ('--single-dump', '--verify-own-profile')
+               and re.fullmatch(r'[A-Za-z0-9_-]{1,80}', argv[3])
+               and (run := account_evidence_run(argv[5]))
+               and argv[7].startswith(run + '-')
+               and (run == argv[5] or len(argv[7]) > len(run) + 1)
+               and re.fullmatch(r'[A-Za-z0-9_.-]{1,160}', argv[7]))
+    open_and_link = (controller and len(argv) == 10 and argv[6] == 'open-video'
+                     and argv[9] == '--resolve-link'
+                     and os.environ.get('DOUYIN_MANAGED_VIDEO_OPEN') == '1'
+                     and os.environ.get('DOUYIN_MANAGED_CURRENT_VIDEO_LINK') == '1'
+                     and os.environ.get('DOUYIN_DETAIL_PLAYBACK') == 'continuous_identity'
+                     and re.fullmatch(r'[A-Za-z0-9_-]{1,80}', argv[3])
+                     and re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', argv[5])
+                     and re.fullmatch(r'[0-9]{16,24}', argv[7])
+                     and argv[8].startswith(argv[5] + '-')
+                     and re.fullmatch(r'[A-Za-z0-9_.-]{1,160}', argv[8]))
+    cap = 280
+    if open_and_link:
+        # Reserve 30 seconds for termination and reporting before the outer limit.
+        cap = 690
+    elif card:
+        cap = 360
+    elif account:
+        # Leave time to report or clean up before the 360-second outer command limit.
+        cap = 340
+    elif controller and foundation_tcp_interaction(argv):
+        # Reserve 30 seconds before the Foundation host's 420-second limit.
+        cap = 390
+    budget = int(os.environ.get('DOUYIN_GUARDED_COMMAND_TIMEOUT_SECONDS', str(cap)))
+    if not 1 <= budget <= cap:
+        print(f'guarded command budget must be 1..{cap} seconds', file=sys.stderr)
         sys.exit(2)
+    return budget
+
+
+def _bounded_command(argv, fd, owner_path=None, expected_owner=None):
+    budget = guarded_command_budget(argv)
     canceled = [0]
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda signum, frame: canceled.__setitem__(0, 128 + signum))

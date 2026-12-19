@@ -136,10 +136,10 @@ test('实际白名单CLI只继承对象cache，拒绝relative/missing且finally�
  }finally{f.cleanup();}
 });
 
-test('三个正式scope smoke全部经同一离线适配入口，不能直装对象cache',()=>{
- for(const path of ['.github/workflows/scripts/smoke/commander-codex-agent-smoke.sh','.github/workflows/scripts/smoke/codex-publish-contract-smoke.sh','scripts/smoke/leadgen-split-smoke.sh']){
+test('正式 scope smoke 全部经同一离线适配入口，不能直装对象 cache',()=>{
+ for(const path of ['.github/workflows/scripts/smoke/commander-codex-agent-smoke.sh','.github/workflows/scripts/smoke/codex-publish-contract-smoke.sh','scripts/smoke/leadgen-split-smoke.sh','scripts/smoke/leadgen-registered-phone-smoke.sh','scripts/smoke/leadgen-registered-workflow-smoke.sh']){
   const source=readFileSync(new URL('../../../'+path,import.meta.url),'utf8');
-  assert.match(source,/^node scripts\/ci\/implementation-skill-source\.mjs --install-regression-skills "\$(?:REPO_ROOT|PWD)"$/m,path);
+  assert.match(source,/^ *node scripts\/ci\/implementation-skill-source\.mjs --install-regression-skills "\$(?:REPO_ROOT|PWD)"$/m,path);
   assert.doesNotMatch(source,/^bash scripts\/ensure-skills-source\.sh/m,path);
  }
 });

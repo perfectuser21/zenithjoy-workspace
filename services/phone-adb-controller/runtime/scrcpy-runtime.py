@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """固定客户端/JAR校验及有界、无覆盖的Android JAR传输；不领取或释放锁。"""
-import argparse
 import hashlib
 import json
 import os
@@ -22,8 +21,13 @@ def capture_popen(argv, **kwargs):
     owner = runpy.run_path(str(Path(__file__).resolve().parent.parent / 'official-recording-observer.py'))
     return owner['owned_popen'](argv, **kwargs)
 
-
 POLICY = json.loads(Path(__file__).with_name('runtime-policy.json').read_text())
+CLI_PATH = Path(__file__).with_name('scrcpy-runtime-cli.py')
+
+
+def private_runtime():
+    import runpy
+    return runpy.run_path(str(Path(__file__).with_name('scrcpy-private-runtime.py')))
 
 
 class RuntimeFailure(Exception):
@@ -79,6 +83,10 @@ def verify_runtime(runtime_root, client_sha256=None, runtime_kind='sdk31'):
             raise RuntimeFailure('runtime client is not executable')
         result[kind + '_path'] = str(path)
         result[kind + '_sha256'] = digest
+    if (root / 'private-dependencies.json').exists() or (root / 'private-dependencies.json').is_symlink():
+        if runtime_kind != 'sdk33': raise RuntimeFailure('private dependencies are not approved for this runtime kind')
+        try: result.update(private_runtime()['verify_dependencies'](root))
+        except ValueError as error: raise RuntimeFailure('private runtime dependencies refused: ' + str(error)) from error
     return result
 
 
@@ -150,6 +158,14 @@ def require_adb_client(adb_bin, timeout=2):
         raise RuntimeFailure('local ADB protocol does not match approved server protocol')
 
 
+def stage_output_evidence(raw):
+    # 固定ACK或确定无凭据的错误正文；未知/二进制/超限只存长度和摘要。
+    text = raw.decode('utf-8', errors='replace') if len(raw) <= 1024 else None
+    safe = text is not None and all(b in (10, 13) or 32 <= b <= 126 for b in raw) and all(re.fullmatch(r'(?:STAGED|REFUSED|CANONICAL_OPENED) [0-9a-f]{32}', line)
+        or line in ('adb: error: closed', 'adb: error: failed to write data: Broken pipe',
+                    'head: write error: Broken pipe', 'head: read error: Interrupted system call') for line in text.splitlines())
+    return {'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest(), 'text': text if safe else None}
+
 def stage_server(*, runtime_root, adb_bin, adb_port, serial, owner, lock_dir,
                  evidence_root, evidence_id, timeout=45, client_sha256=None, runtime_kind='sdk31'):
     receipt = {'verified': False, 'execution_stop_unknown': False, 'phase': 'planned',
@@ -199,6 +215,10 @@ def stage_server(*, runtime_root, adb_bin, adb_port, serial, owner, lock_dir,
         except (subprocess.TimeoutExpired, RuntimeFailure) as error:
             terminate_owned(child)
             raise RuntimeFailure('bounded adb command did not complete', unknown=True) from error
+        if data is not None:
+            receipt['upload_result'] = {'expected_bytes': len(data), 'exit_code': child.returncode,
+                'stdout': stage_output_evidence(stdout), 'stderr': stage_output_evidence(stderr)}
+            save()
         try:
             require_owner(lock_dir, owner)
         except RuntimeFailure as error:
@@ -455,6 +475,7 @@ def adb_shim(argv):
                     local, remote = (rest[1], rest[2]) if rest[0] == 'forward' else (rest[2], rest[1])
                     allowed = bool(re.fullmatch(r'tcp:[0-9]{1,5}', local) and
                                    re.fullmatch(r'localabstract:scrcpy_[0-9a-f]{8}', remote))
+                    if allowed and rest[0] == 'forward': argv = ['-s', serial, 'forward', '--no-rebind', local, remote]
         if not allowed:
             raise RuntimeFailure('ADB shim refuses unrelated command or target')
         require_adb_client(config['adb_bin'])
@@ -466,36 +487,9 @@ def adb_shim(argv):
         print('pinned ADB shim refused: ' + str(error), file=sys.stderr)
         return 75 if getattr(error, 'unknown', False) else 64
 
-
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['verify', 'stage-server'])
-    parser.add_argument('--runtime-root', required=True)
-    parser.add_argument('--runtime-kind', choices=['sdk31', 'sdk33'], default='sdk31')
-    parser.add_argument('--client-sha256')
-    parser.add_argument('--adb-bin')
-    parser.add_argument('--adb-port', type=int)
-    parser.add_argument('--serial')
-    parser.add_argument('--owner')
-    parser.add_argument('--lock-dir')
-    parser.add_argument('--evidence-root')
-    parser.add_argument('--evidence-id')
-    parser.add_argument('--timeout', type=float, default=45)
-    args = parser.parse_args(argv)
-    try:
-        if args.command == 'verify':
-            result = verify_runtime(args.runtime_root, args.client_sha256, args.runtime_kind)
-        else:
-            for field in ('adb_bin', 'adb_port', 'serial', 'owner', 'lock_dir', 'evidence_root', 'evidence_id'):
-                if getattr(args, field) is None:
-                    parser.error('--' + field.replace('_', '-') + ' is required for staging')
-            values = vars(args).copy()
-            del values['command']
-            result = stage_server(**values)
-    except RuntimeFailure as error:
-        result = {'verified': False, 'error': str(error), 'execution_stop_unknown': error.unknown}
-    print(json.dumps(result, ensure_ascii=False))
-    return 0 if result['verified'] else (75 if result.get('execution_stop_unknown') else 64)
+    import runpy
+    return runpy.run_path(str(CLI_PATH))['main'](globals(), argv)
 
 
 if __name__ == '__main__':

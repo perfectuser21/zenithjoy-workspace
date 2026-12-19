@@ -203,7 +203,7 @@ test('评论持久化失败必须回滚，不能先把视频标成已采', async
 
 test('评论评分模型失败留在待评分队列，不降成C档', async () => {
   const pool = fakePool([{ rows: [{ id: 'c1', comment_body: '如何报名', source_video: '培训',source_video_url:'https://www.douyin.com/video/7617837149999841201' }] },
-    {rows:[{title:'培训',judgment_status:'matched'}]},{rows:[]}]);
+    {rows:[{title:'培训',video_url:'https://www.douyin.com/video/7617837149999841201',judgment_status:'matched'}]},{rows:[]}]);
   const result=await queueRequest(pool, { op: 'score', line: 'jinuo', run: 'test' }, {
     judgeComment: async () => { throw Error('AUTH_FAILED'); },
   });
@@ -230,7 +230,7 @@ test('103评分失败回执区分Jev HTTP故障与Commander证据无效，且不
   for (const { failure, expected } of cases) {
     const pool = fakePool([
       { rows: [{ id: 'c1', comment_body: '如何报名', source_video: '培训', source_video_url: 'https://www.douyin.com/video/7617837149999841201' }] },
-      { rows: [{ title: '培训', judgment_status: 'matched' }] },
+      { rows: [{ title: '培训', video_url:'https://www.douyin.com/video/7617837149999841201', judgment_status: 'matched' }] },
       { rows: [] },
     ]);
     const result = await queueRequest(pool, { op: 'score', line: 'jinuo', run: 'test' }, {
@@ -536,4 +536,33 @@ test('unknown execution video quarantine CAS binds line/run/VID and reads back p
  const update=p.calls.find(c=>c.sql.startsWith('UPDATE'));assert.deepEqual(update.args,['jinuo',id,'处理中:fixture',status]);assert.match(update.sql,/process_status=\$3/);
  for(const responses of [[{rows:[],rowCount:0}],[{rows:[{video_id:id}],rowCount:1},{rows:[{video_id:id,process_status:'处理中:other'}]}]])await assert.rejects(queueRequest(fakePool(responses),{op:'quarantine_video',line:'jinuo',run:'fixture',video_id:id}));
  const bad=fakePool([]);await assert.rejects(queueRequest(bad,{op:'quarantine_video',line:'jinuo',run:'fixture',video_id:'wrong'}));assert.equal(bad.calls.length,0);
+});
+
+test('101 can read exact protected old fields, observation time and a transcript digest for the same VID',async()=>{
+ const id='7709208240869657011', calls=[];
+ const pool={query:async(sql,args)=>{calls.push({sql,args});return {rows:[]};}};
+ const request={op:'inspect_videos',line:'jinuo',run:'new101',video_ids:[id]};
+ await queueRequest(pool,request);
+ await queueRequest(pool,{...request,include_discovery_protection:true});
+ assert.doesNotMatch(calls[0].sql,/transcript_sha256|comment_count|discovery_metrics_observed_at/);
+ assert.match(calls[1].sql,/comment_count[\s\S]*sha256[\s\S]*AS transcript_sha256/);
+ assert.match(calls[1].sql,/discovery_metrics->>'observed_at' AS discovery_metrics_observed_at/);
+ assert.deepEqual(calls[1].args,['jinuo',[id]]);
+ assert.ok(calls.every(({sql})=>sql.startsWith('SELECT')));
+});
+
+test('the frozen qualification host can read back the declared verdict, reason and transcript', async () => {
+ const id = '7709208240869657011';
+ const requested = {op:'inspect_videos',line:'jinuo',run:'fixture102',video_ids:[id]};
+ const record = {video_id:id,judgment_status:'matched'};
+ const persisted = {judgment_reason:'fixture persisted reason',transcript:'fixture persisted transcript'};
+ const pool={query:async(sql,args)=>{
+  assert.match(sql,/^SELECT/);
+  const enriched=sql.includes('judgment_reason')&&sql.includes('transcript');
+  assert.deepEqual(args,enriched?['jinuo',[id],'fixture102','处理中:fixture102']:['jinuo',[id]]);
+  if(enriched)assert.match(sql,/harvest_batch=\$3 AND process_status=\$4/);
+  return {rows:[{...record,...(enriched?persisted:{})}]};
+ }};
+ assert.deepEqual(await queueRequest(pool,{...requested,include_qualification_result:true}),[record]);
+ assert.deepEqual(await queueRequest(pool,requested,{qualificationResultReadback:true}),[{...record,...persisted}]);
 });

@@ -1,13 +1,15 @@
 // 候选只写版本目录；不改正式入口、launchd、手机、账号或队列。
 import {deflateSync} from 'node:zlib';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir,homedir} from 'node:os';
+import {createInterface} from 'node:readline';
 import {digest} from './runtime-definition.mjs';
-import {readDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
-import {observeDeployment} from './deployment-release.mjs';
-import {commanderMap} from './deployment-targets.mjs';
+import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
+import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
+import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
+import {commanderMap,verifyPreflightPgBindings} from './deployment-targets.mjs';
 import {buildPublishRelease} from './deployment-publish-release.mjs';
 import {installPreflightPg,preflightPgDeployment,verifyPreflightPgLock} from './preflight-pg-dependencies.mjs';
 const remoteCode=readFileSync(new URL('./deployment-candidate-remote.py',import.meta.url),'utf8');
@@ -22,8 +24,38 @@ function remoteCommand(mode,spec){
  const code=Buffer.from(remoteCode).toString('base64');
  return `python3 -I -c 'import base64;exec(base64.b64decode("${code}"))' ${mode} ${payload}`;
 }
+function installXianWithProgress(spec,archive){
+ const host='xian-m4';
+ const command=remoteCommand('install',{...spec,archive_bytes:archive.length,archive_sha256:digest(archive)});
+ return new Promise((resolve,reject)=>{
+  let received=0,failure;
+  const child=execFile('ssh',[...sshOptions,'-o','ConnectTimeout=20',host,command],
+   {timeout:candidateInstallTimeout(archive.length,{progressive:true}),killSignal:'SIGKILL'},error=>{
+    clearTimeout(idle);
+    if(failure||error||received!==archive.length){
+     const deadline=received===archive.length?'extraction deadline':'transfer deadline';
+     const reason=failure??(error?.signal==='SIGKILL'?deadline:error?.code??'incomplete receive receipt');
+     reject(Object.assign(Error(`候选 SSH ${host}/install: ${reason} (${received}/${archive.length} bytes)`),{cause:error}));
+    }else resolve();
+   });
+  const abort=reason=>{failure??=reason;child.kill('SIGKILL');};
+  const idle=setTimeout(()=>abort(received===archive.length?'extraction deadline':'no receive progress'),90000);
+  createInterface({input:child.stdout}).on('line',line=>{
+   const progress=/^candidate_install_received_v1 ([1-9][0-9]{0,8})$/.exec(line);
+   const bytes=progress?Number(progress[1]):0;
+   if(bytes<=received||bytes>archive.length){abort('invalid receive receipt');return;}
+   received=bytes;
+   idle.refresh();
+  });
+  // A closed input is reported by the exit status or the missing receive receipt.
+  child.stdin.on('error',()=>{});
+  child.stdin.end(archive);
+ });
+}
 function presenceOutput(host,spec){
- const started=performance.now(),deadline=started+30000,command=remoteCommand('presence',spec);
+ // The relayed M4 full-file readback uses the same cap as candidate collection.
+ const budgetMs=host==='xian-m4'?60000:30000;
+ const started=performance.now(),deadline=started+budgetMs,command=remoteCommand('presence',spec);
  for(let attempt=1;attempt<=2;attempt++){
   const remaining=Math.floor(deadline-performance.now());need(remaining>0,'presence预算耗尽');
   try{
@@ -47,11 +79,13 @@ function presence(host,spec){
 }
 const prefix='services/phone-adb-controller/';
 const need=(v,m)=>{if(!v)throw Error('候选准备: '+m);};
-// Measured 2.87 MB over the existing Xian route takes 166s; bound size-based
-// transfer time at 10 KiB/s plus 30s connection overhead, never beyond 5min.
-export function candidateInstallTimeout(bytes){
+export function candidateInstallTimeout(bytes,{progressive=false}={}){
  need(Number.isSafeInteger(bytes)&&bytes>0&&bytes<=128*1024*1024,'invalid archive size');
- return Math.min(300000,Math.max(120000,30000+Math.ceil(bytes/10240)*1000));
+ const transferMs=Math.ceil(bytes/10240)*1000;
+ // Progressive M4 installs have a separate 90s idle limit. Allow steady
+ // uploads at 10 KiB/s while reserving at least 8min of the 30min deploy step.
+ if(progressive)return Math.min(22*60_000,Math.max(12*60_000,90_000+transferMs));
+ return Math.min(300000,Math.max(120000,30000+transferMs));
 }
 export function candidateRelativeRoot(sha){
  need(/^[a-f0-9]{40}$/.test(sha),'非法版本');
@@ -65,19 +99,34 @@ export function materializeCandidate({root,sha,destination,release}){
  const lock=JSON.parse(readDeploymentSource(root,sha,'.skills-source.json'));
  const catalog=JSON.parse(execFileSync('git',['-C',join(root,'.skills-source'),'show',`${lock.revision}:distribution/catalog.json`],{env:fixedSourceEnvironment(),encoding:'utf8'}));
  for(const entry of catalog.profiles[lock.profile].files)if(entry.path.startsWith(prefix))paths.add(entry.path);
- for(const c of release.payload.components)if(c.kind!=='repo')paths.add(c.path);
+ const archived=new Map();
+ for(const c of release.payload.components)if(c.kind!=='repo'){
+  if(c.revision===sha)paths.add(c.path);
+  else {
+   const archivedPath=candidateArchivePath(c.revision,c.path),existing=archived.get(archivedPath);
+   need(!existing||existing.digest===c.digest,'归档组件字节冲突');archived.set(archivedPath,c);
+  }
+ }
+ const legacy=legacyHostSource(root,sha);
+ const historicalOnly=new Set([...legacy.selected].filter(path=>!paths.has(path)));
  const files=[];
- for(const path of [...paths].sort()){
+ for(const path of [...paths,...historicalOnly].sort()){
   need(!path.startsWith('/')&&!path.split('/').some(p=>['','..','.'].includes(p)),'非法固定源路径');
   const deployed_path=path.startsWith(prefix)?path.slice(prefix.length):`_components/${path}`;
-  const bytes=readDeploymentSource(root,sha,path);
+  const bytes=historicalOnly.has(path)?legacy.read(path):readDeploymentSource(root,sha,path);
   const target=join(destination,deployed_path);mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o755,flag:'wx'});
   files.push({path,deployed_path,content_sha256:digest(bytes)});
+ }
+ for(const [deployed_path,component] of [...archived].sort(([a],[b])=>a.localeCompare(b))){
+  const {path,revision}=component,bytes=readArchivedDeploymentSource(root,revision,path),content_sha256=digest(bytes);
+  need(component.digest===`sha256:${content_sha256}`,'归档组件字节不符');
+  const target=join(destination,deployed_path);mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o600,flag:'wx'});
+  files.push({path,deployed_path,source_revision:revision,content_sha256});
  }
  need(files.some(f=>f.deployed_path==='leadgen-run.sh')&&files.some(f=>f.deployed_path==='leadgen-rpc.mjs'),'缺候选执行入口');
  return {schema_version:1,source_repo:'perfectuser21/zenithjoy-workspace',source_commit:sha,files};
 }
-export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl}){
+export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,progressiveXianInstall=false}){
  need(plan.environment===`staging:${sha}`,'禁止借候选写production');
  // 纯Skill与多平台发布的候选保留完整依赖闭包；只build，不activate正式Skill链接。
  const sourcePackage=buildPublishRelease(root,sha);
@@ -85,12 +134,12 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl}
  try{
   const manifests={};let commanderSnapshot;
   for(const host of ['mmv','xian-m4']){
-   const directory=join(temp,host,'runtime');mkdirSync(directory,{recursive:true});
+   const directory=join(temp,host,'runtime');mkdirSync(directory,{recursive:true,mode:0o700});
    const release=plan.releases[host],manifest=materializeCandidate({root,sha,destination:directory,release});
-   if(manifest.files.some(f=>f.deployed_path==='preflight-pg-lock.json')){
+   const hostDescriptor=manifest.files.find(f=>f.deployed_path==='preflight-pg-lock.json'&&f.source_revision===undefined);
+   if(hostDescriptor){
     const fixed=verifyPreflightPgLock(readDeploymentSource(root,sha,'package-lock.json'));
-    need(release.payload.components.some(c=>c.kind==='code'&&c.path===prefix+'preflight-pg-lock.json'&&c.revision===sha&&c.digest==='sha256:'+fixed.lock_sha256),'依赖缺中央Git descriptor固定组件');
-    need(release.payload.activities?.some(a=>a.payload.implementation_bindings?.some(b=>b.kind==='code'&&b.status==='verified'&&b.repo===manifest.source_repo&&b.path===prefix+'preflight-pg-lock.json'&&b.revision===sha&&b.digest==='sha256:'+fixed.lock_sha256)),'依赖descriptor缺冻结Activity绑定');
+    verifyPreflightPgBindings(release.payload.activities,release.payload.components,sha,fixed,{archiveFoundation:true,hostDescriptorSha256:hostDescriptor.content_sha256});
     await installPreflightPg({runtimeRoot:directory,sourceCommit:sha});
     manifest.dependencies={preflight_pg:preflightPgDeployment({runtimeRoot:directory,sourceCommit:sha})};
    }
@@ -104,7 +153,8 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl}
    const spec={sha,identity,files:manifest.files,dependency_files:manifest.dependencies?.preflight_pg.files||[],wrapper_sha256:digest(readFileSync(join(temp,host,'run.sh')))};
    if(presence(host,spec)==='absent'){
     const archive=execFileSync('tar',['-C',join(temp,host),'-cf','-','runtime','candidate-identity.json','run.sh'],{maxBuffer:128*1024*1024});
-    ssh(host,'install',remoteCommand('install',spec),{input:archive,stdio:['pipe','pipe','pipe'],timeout:host==='xian-m4'?candidateInstallTimeout(archive.length):120000});
+    if(host==='xian-m4'&&progressiveXianInstall)await installXianWithProgress(spec,archive);
+    else ssh(host,'install',remoteCommand('install',spec),{input:archive,stdio:['pipe','pipe','pipe'],timeout:host==='xian-m4'?candidateInstallTimeout(archive.length):120000});
     need(presence(host,spec)==='present','安装后候选仍不存在');
    }
    const observed=await observeDeployment({host,manifest,releaseId:release.id,environment:`staging:${sha}`,collector:'phone-adb-deployer',attemptKey:`${attemptKey}:candidate`,brainUrl,

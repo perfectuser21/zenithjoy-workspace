@@ -1,5 +1,8 @@
 import {fixtureAdb} from './adb-existing-route.test.mjs';
 import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
+import {randomUUID} from 'node:crypto';
+import {acquirePhoneLease,requirePhoneLease,releasePhoneLease} from '../registered-phone-lease.mjs';
+import {runRoot} from '../registered-phone-evidence.mjs';
 // 297d7f32：真实控制器 + 隔离锁目录/fakeADB，人工会话退出必须收尾，不操作手机。
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
@@ -37,12 +40,56 @@ function setup(t) {
   writeFileSync(join(dir,'curl'),'#!/bin/sh\ncat "$TEST_DIR/tasks.json"\n',{mode:0o755});
   writeFileSync(join(dir,'tasks.json'),'[]');
   const env={...process.env,PATH:dir+':'+process.env.PATH,TEST_DIR:dir,...phoneLockFixtureEnv(reg,join(dir,'tmp')),DOUYIN_ADB_BIN:fixtureAdb(adb),DOUYIN_PYTHON_BIN:python,DOUYIN_LOCK_SSH_BIN:ssh,DOUYIN_LOCK_PGREP_BIN:pgrep};
+  const policy=join(dir,'adb-service.json');
+  writeFileSync(policy,JSON.stringify({schema_version:1,host_id:'xian-m4',transport:'usb',endpoint:env.ADB_SERVER_SOCKET,forbidden_ports:[],adb_bin:env.DOUYIN_ADB_BIN}),{mode:0o600});
+  env.ZJ_ADB_HOST_CONFIG=policy;
   const lock=join(dir,'tmp','locks','SER1.lock');
   const run=(...args)=>spawnSync('zsh',[script,'--profile','p1',...args],{env,encoding:'utf8',timeout:20000});
   const stale=(owner='probe-btr-budget')=>{mkdirSync(lock,{recursive:true});writeFileSync(join(lock,'owner'),owner+'\n');writeFileSync(join(lock,'acquired_at'),String(Math.floor(Date.now()/1000)-1900));};
   const actions=()=>existsSync(join(dir,'adb.log'))?readFileSync(join(dir,'adb.log'),'utf8'):'';
   return {dir,env,lock,run,stale,actions};
 }
+test('注册 Worker 识别真实 lock-acquire-new 三行回执及真实 lock-refresh，不做 ADB',async t=>{
+ const fixture=setup(t), task_id=randomUUID(), run_id=randomUUID(), owner='registered-'+run_id;
+ const token=join(realpathSync(fixture.dir),'brain.env');
+ writeFileSync(token,'BRAIN_INTERNAL_TOKEN=fixture',{mode:0o600});
+ const binding={task_id,run_id,cleanup_deadline_ms:Date.now()+120000,resource:{context:{serial:'SER1',profile:'p1',credentials:{brain:token}}}};
+ const root=runRoot(binding);t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const host={owner,context:binding.resource.context,evidenceRoot:join(fixture.env.DOUYIN_PHONE_TMP_ROOT,'evidence','p1'),
+   call:async args=>{
+     const command=fixture.run(...args);
+     assert.equal(command.status,0,command.stderr);
+     const stdout=command.stdout.trim();
+     if(args[0]==='lock-acquire-new'){
+       const lines=stdout.split('\n');
+       assert.equal(lines[0],'run_claim=recorded owner='+owner);
+       assert.equal(lines[1],'lock=acquired owner='+owner);
+       assert.equal(lines[2],'lock_evidence_id='+owner+'-lock-acquire lock_evidence='+join(host.evidenceRoot,owner+'-lock-acquire.json')+' readback_state=held');
+     }
+     if(args[0]==='lock-refresh')assert.match(stdout,new RegExp('^lock=refreshed owner='+owner+' ttl=[1-9][0-9]*s$'));
+     return stdout;
+   }
+ };
+ let lockedBy=null;
+ const row=()=>({device_name:'SER1',locked_by:lockedBy,lease_version:'1',expires_at:new Date(Date.now()+90000).toISOString()});
+ t.mock.method(globalThis,'fetch',async (url,{method})=>{
+  if(url.endsWith('/acquire')){assert.equal(method,'POST');lockedBy=task_id;return {ok:true,json:async()=>({acquired:true,lock:row()})};}
+  if(url.endsWith('/release')){assert.equal(method,'POST');lockedBy=null;return {ok:true,json:async()=>({success:true,released:row()})};}
+  assert.equal(method,'GET');
+  return {ok:true,json:async()=>({success:true,locks:[row()]})};
+ });
+ await acquirePhoneLease(binding,host);
+ const raw=JSON.parse(readFileSync(join(host.evidenceRoot,owner+'-lock-acquire.json')));
+ assert.equal(raw.latest.readback_owner,owner);
+ assert.equal(raw.latest.readback_state,'held');
+ const stamp=join(root,'local-refresh.json');
+ writeFileSync(stamp,JSON.stringify({owner,time:Date.now()-301000}));
+ await requirePhoneLease(binding,host);
+ assert.ok(JSON.parse(readFileSync(stamp)).time>Date.now()-1000);
+ await releasePhoneLease(binding,host);
+ assert.equal(lockedBy,null);
+ assert.equal(fixture.actions(),'');
+});
 test('临时根被重启清空时，未完成持久迁移的手机不能被判空闲或重新领锁',t=>{
  const c=setup(t);
  const durable=join(c.dir,'durable-phone-locks');

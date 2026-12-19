@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,existsSync,writeFileSync,mkdirSync,symlinkSync,rmSync,chmodSync} from 'node:fs';
+import {readFileSync,existsSync,writeFileSync,mkdirSync,symlinkSync,rmSync,chmodSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {transportFixture} from './candidate-transport-fixture.mjs';
 test('中央等价边界：descriptor组件无冻结Activity绑定时零SSH零部署ACK',t=>{
@@ -18,6 +18,30 @@ test('候选依赖真实安装与两端SSRI文件观测，既有包篡改后不�
  writeFileSync(path,'throw Error("UNTRUSTED_DEPENDENCY_MUST_NOT_EXECUTE")');const count=f.calls().length,posts=readFileSync(join(f.top,'brain.jsonl'),'utf8');
  assert.equal(f.run('recover').ok,false);assert.equal(f.calls().slice(count).some(c=>c.archive||c.collect||c.manifest),false);assert.equal(readFileSync(join(f.top,'brain.jsonl'),'utf8'),posts);
 });
+test('候选按冻结的 Git 版安装 PG，并在双机清单中读回真实归档来源',t=>{
+ const f=transportFixture(t,{preflightPg:true});
+ const historical=f.revision;
+ f.put(f.source,'fixture-release.txt','new release');
+ f.revision=f.commit(f.source);
+ f.plan.environment='staging:'+f.revision;
+ for(const release of Object.values(f.plan.releases)){
+  release.environment=f.plan.environment;
+  release.payload.components.push({kind:'repo',repo:'perfectuser21/zenithjoy-workspace',revision:f.revision});
+  release.payload.activities[0].payload.implementation_bindings[0].purpose='foundation_host';
+ }
+ const result=f.run('normal');assert.equal(result.ok,true,JSON.stringify(result));
+ for(const host of ['mmv','xian-m4']){
+  const root=join(f.top,'remote-'+host,'.local/share/zenithjoy/phone-candidates',f.revision,'runtime');
+  const manifest=JSON.parse(readFileSync(join(root,'deployment-manifest.json')));
+  const entries=manifest.files.filter(row=>row.path==='services/phone-adb-controller/preflight-pg-lock.json');
+  assert.equal(entries.length,2);
+  const frozen=entries.find(row=>row.source_revision===historical);
+  assert.equal(frozen.content_sha256,manifest.dependencies.preflight_pg.lock_sha256);
+  assert.deepEqual(readFileSync(join(root,frozen.deployed_path)),readFileSync(join(root,'preflight-pg-lock.json')));
+  assert.equal(manifest.dependencies.preflight_pg.source_commit,f.revision);
+ }
+});
+
 test('远端已提交而本地运输失败：同SHA重试不重传，仍真实逐字节采集和ACK',t=>{
  const f=transportFixture(t),first=f.run('lose-once');
  assert.equal(first.ok,false,JSON.stringify(first));assert.match(first.error,/ssh/i);
@@ -40,6 +64,9 @@ test('权威 absent 首次安装原字节，所有SSH原语使用私有连接且
  const f=transportFixture(t),result=f.run('normal');assert.equal(result.ok,true,JSON.stringify(result));
  assert.equal(f.calls().filter(c=>c.archive).length,2);assertPrivateSsh(f.calls());
  for(const host of ['mmv','xian-m4']){
+  const runtime=join(base(f,host),f.revision,'runtime');
+  assert.equal(statSync(runtime).mode&0o777,0o700,'受管设备运行授权要求候选运行目录只对本人开放');
+  assert.equal(statSync(join(runtime,'deployment-manifest.json')).mode&0o777,0o600);
   assert.equal(readFileSync(join(base(f,host),f.revision,'runtime/transport-payload.bin')).length,270000);
   assert.ok(readFileSync(join(base(f,host),f.revision,'runtime/leadgen-outreach-scope.js')).includes('validateOutreachScope'),'候选必须携带 runtime-definition 的新依赖');
   assert.deepEqual(readFileSync(join(base(f,host),f.revision,'runtime/native-task-lease.mjs')),readFileSync(new URL('../native-task-lease.mjs',import.meta.url)),'两端冷collector必须收到实际runtime-definition静态依赖的原字节');

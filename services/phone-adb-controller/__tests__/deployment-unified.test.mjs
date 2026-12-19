@@ -17,6 +17,10 @@ function evidence(scope,keys){
  const receipt={purpose:'release_verification',actor:'pilot_release_verification',verdict:'PASS',scope:'declared_pilot_regressions',business_runtime_status:'not_evaluated',snapshot_sha256:snapshot.snapshot_sha256,assertion_plan_sha256:report.assertion_plan_sha256,source:report.source,report_sha256:digest(Buffer.from(JSON.stringify(report))),assertions:[{assertion_ref:scope+'.sh',source_repo:repo,source_revision:sha,test_sha256:'b'.repeat(64),source_bindings:[],exit_code:0}]};return{snapshot,report,receipt};
 }
 export function fixture(){return{...evidence('zenithjoy',['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach','douyin_video_publish.android']),commander:evidence('commander-generic',['workflow_report.internal','workflow_commander.internal']),patrol:evidence('cecelia-device-patrol-definitions',['single-phone-account-patrol'])};}
+test('a candidate containing the Bilibili workflow cannot install without its own Pilot receipt',async()=>{
+ const {targetDefinitions}=await import('../deployment-targets.mjs');
+ assert.throws(()=>targetDefinitions(fixture(),sha,()=>bytes,{bilibiliRequired:true}),/B站.*Pilot/);
+});
 test('双scope唯一MMV七流程/xian四流程，完整receipt不能偷减且同key不同版本拒绝',async()=>{
  const {targetDefinitions}=await import('../deployment-targets.mjs');const bundle=fixture();
  const result=targetDefinitions(bundle,sha,()=>bytes);assert.equal(result.mmv.definitions.workflows.length,7);assert.equal(result['xian-m4'].definitions.workflows.length,4);
@@ -164,4 +168,16 @@ test('中央派生身份仅允许规范Skill三字段，错来源/穿越/坏SHA/
  for(const mode of ['missing-row','duplicate-row','missing-resolved']){
   const b=centralSkillCommander(),e=b.commander,index=e.report.implementation_source_set.findIndex(x=>x.kind==='skill');if(mode==='missing-row')e.report.implementation_source_set.splice(index,1);else if(mode==='duplicate-row')e.report.implementation_source_set.push(structuredClone(e.report.implementation_source_set[index]));else delete e.report.implementation_source_set[index].resolved_source;sealPlan(e);assert.throws(()=>targetDefinitions(b,sha,()=>bytes),undefined,mode);
  }
+});
+
+test('没有 PG Activity 声明时，候选以同版宿主 descriptor 验证共享 PG', async()=>{
+ const {targetDefinitions}=await import('../deployment-targets.mjs');
+ const {preflightPgLockIdentity}=await import('../preflight-pg-dependencies.mjs');
+ const path='services/phone-adb-controller/preflight-pg-lock.json';
+ const data=readFileSync(new URL('../preflight-pg-lock.json',import.meta.url));
+ const bundle=fixture(),lock=preflightPgLockIdentity();
+ const out=targetDefinitions(bundle,sha,name=>name===path?data:bytes,{preflightPgLock:lock});
+ assert.deepEqual(Object.keys(out),['xian-m4','mmv']);
+ assert.ok(Object.values(out).every(target=>!target.components.some(component=>component.path===path)));
+ assert.throws(()=>targetDefinitions(bundle,sha,()=>bytes,{preflightPgLock:lock}),/宿主.*摘要/);
 });

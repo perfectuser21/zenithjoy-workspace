@@ -8,20 +8,42 @@ const acceptance=['验收与记录','验收','Commander 接手与验收'];
 const excluded=['Activity 方法配套'];
 const conditional=['复用已有Skill','纯 Skill 执行选择','调用范围与当前接口','单Activity受控接手','冻结来源绑定','同run有界Agent恢复合同'];
 export const requiresSkillAcceptance=key=>Object.hasOwn(skills,key);
+function hasStandaloneRecovery(raw){
+ const marker='<!-- agent-recovery-policy -->';
+ const [body,footer,...duplicates]=raw.split(marker);
+ if(!body||!footer||duplicates.length)return false;
+ const block=footer.match(/^\n```json\n([\s\S]+?)\n```\s*$/);
+ if(!block)return false;
+ try{
+  const policy=JSON.parse(block[1]);
+  return Object.keys(policy).length===1&&Object.keys(policy.agent_recovery).length===1
+   &&policy.agent_recovery.max_additional_turns===1;
+ }catch{return false;}
+}
 // Workflow目录的验收真身是该固定索引和它逐项点名的Activity方法，不能只验目录。
 function indexedAcceptance(key,path,bytes,text,readFile){
- const parseSections=(raw,allowed)=>{
+ const parseSections=(raw,allowed,nestedSections=[])=>{
   const body=raw.replace(/^---\n[\s\S]*?\n---\n/,'');
   const sections=[...body.matchAll(/^## ([^\n]+)\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm)];
   const names=sections.map(s=>s[1]);
   need(names.length===allowed.length&&new Set(names).size===names.length&&names.every(n=>allowed.includes(n)),'未知或重复规范段落');
-  need(sections.every(s=>s[2].trim()&&!/^#{1,6} /m.test(s[2])),'规范段落为空或结构未知');return sections;
+  need(sections.every(([,name,content])=>{
+   if(!content.trim())return false;
+   const headings=[...content.matchAll(/^(#{1,6})(?:[ \t]+(.*))?$/gm)];
+   if(!nestedSections.includes(name))return headings.length===0;
+   const titles=headings.map(heading=>heading[2]?.trim());
+   return new Set(titles).size===headings.length&&headings.every((heading,index)=>
+    heading[1]==='###'&&titles[index]&&
+    content.slice(heading.index+heading[0].length,headings[index+1]?.index).trim());
+  }),'规范段落为空或结构未知');return sections;
  };
  const checks=[];const add=(section,content)=>{
   const blocks=content.trim().split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean);
   for(const block of blocks)checks.push({id:digest(section+'\n'+block),section,text:block});
  };
- for(const [,name,body]of parseSections(text,['活动组织','输入与交接',...(/^## 工作流之间的异步交接$/m.test(text)?['工作流之间的异步交接']:[]),'实现与状态','历史宿主兼容声明']))add('Workflow/'+name,body);
+ const contractSections=raw=>/^## 合同、执行提案与独立验收$/m.test(raw)?['合同、执行提案与独立验收']:[];
+ const foundationSections=(raw,title)=>raw.split('\n').includes('## '+title)?[title]:[];
+ for(const [,name,body]of parseSections(text,[...foundationSections(text,'通用底座 1.0'),...contractSections(text),'活动组织','输入与交接',...(/^## 工作流之间的异步交接$/m.test(text)?['工作流之间的异步交接']:[]),'实现与状态',contractSections(text).length?'宿主恢复能力声明':'历史宿主兼容声明']))add('Workflow/'+name,body);
  const base=path.slice(0,path.lastIndexOf('/')),manifestPath=base+'/references/activity-methods.json',manifestBytes=readFile(manifestPath);
  let manifest;try{manifest=JSON.parse(Buffer.from(manifestBytes).toString('utf8'));}catch{need(false,'Activity清单无效');}
  need(manifest.workflow_key===key&&Array.isArray(manifest.activities)&&manifest.activities.length>0,'Activity清单身份无效');
@@ -41,7 +63,26 @@ function indexedAcceptance(key,path,bytes,text,readFile){
    &&header.match(/^  version: (\S+)$/m)?.[1]===row.skill_version
    &&header.match(/^  activity_ref: (\S+)$/m)?.[1]===row.activity_ref
    &&/^  method_role: single-activity$/m.test(header),'Activity方法身份或版本不符');
-  for(const [,name,content]of parseSections(body,['执行上下文与工具边界','输入与交付','操作',...(row.skill_name==='douyin-leadgen-activity-101-collect-videos'?['有界首屏输入']:row.skill_name==='douyin-leadgen-activity-102-dedup'?['明示producer交接']:[]),'成功条件','副作用','结果与验收','宿主恢复声明']))add(row.activity_ref+'/'+name,content);
+  const activitySections=[];
+  if(/^## 现场执行$/m.test(body)){
+   activitySections.push('现场执行');
+  }else if(row.skill_name==='douyin-leadgen-activity-101-collect-videos'){
+   activitySections.push('有界首屏输入');
+   if(/^## 逐VID交付与证据索引$/m.test(body))activitySections.push('逐VID交付与证据索引');
+  }else if(row.skill_name==='douyin-leadgen-activity-102-dedup'){
+   activitySections.push(/^## 来源证明与认领分支$/m.test(body)?'来源证明与认领分支':'明示producer交接');
+  }
+  const contract=contractSections(body);
+  const hasLegacyHost=/^## 宿主恢复声明$/m.test(body);
+  const standaloneRecovery=hasStandaloneRecovery(body);
+  const nativeMethod=!contract.length&&!hasLegacyHost&&standaloneRecovery;
+  const nativeBranches=['原生收尾','已注册旧版'];
+  const branches=nativeBranches.some(heading=>foundationSections(body,heading).length)?nativeBranches:[];
+  const recovery=nativeMethod?[]:[contract.length?'宿主恢复能力声明':'宿主恢复声明'];
+  const sections=['执行上下文与工具边界','输入与交付','操作',...activitySections,'成功条件','副作用','结果与验收'];
+  const directDevice='通用底座 1.0 直连设备';
+  const nestedSections=[...(nativeMethod?['操作']:[]),...(standaloneRecovery?[directDevice]:[])];
+  for(const [,name,content]of parseSections(body,[...foundationSections(body,directDevice),...contract,...branches,...sections,...recovery],nestedSections))add(row.activity_ref+'/'+name,content);
   const supporting=[];
   for(const match of body.matchAll(/\]\((references\/[^)]+)\)/g)){
    const rel=match[1];need(/^references\/[a-z0-9-]+\.md$/.test(rel),'Activity支持文件路径无效');

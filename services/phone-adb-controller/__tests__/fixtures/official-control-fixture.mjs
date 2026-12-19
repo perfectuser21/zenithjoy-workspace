@@ -1,3 +1,5 @@
+import {stageLegacyHostFixture} from './legacy-host-source.mjs';
+import {historicalSteps,historicalActivitySkill} from './historical-leadgen-contract.mjs';
 import assert from 'node:assert/strict';
 import {createServer,request as requestHttp} from 'node:http';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,realpathSync,cpSync,readdirSync,chmodSync} from 'node:fs';
@@ -20,15 +22,27 @@ const root=fileURLToPath(new URL('../../',import.meta.url));
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const jsonHash=x=>sha(canonical(x));
 
-export async function using(fn,{delay=false,suppressClose=false,shortDeadline=false,gatewayDependencies,gatewayCredential,rawTransport=false,scoring=false,phone=false,controlAcceptance=false,terminalPolicy,splitDeadlines=false}={}){
+export async function using(fn,{delay=false,suppressClose=false,shortDeadline=false,gatewayDependencies,gatewayCredential,rawTransport=false,scoring=false,phone=false,controlAcceptance=false,terminalPolicy,splitDeadlines=false,historicalPhoneContract=false,historicalScoringContract=false}={}){
  assert.equal(typeof control.createOfficialAgentControl,'function','正式authority需要不fork外层Node/SSH的Code-owned入口');
  const copied=mkdtempSync(join(resolve(root,'../..'),'.official-control-fixture-')),runtimeRoot=join(copied,'runtime');
  cpSync(root,runtimeRoot,{recursive:true,filter:path=>!path.split('/').some(part=>['__tests__','node_modules','__pycache__'].includes(part))});
+ stageLegacyHostFixture(runtimeRoot);
+ // All control fixtures exercise the pre-registered official/raw contract.
+ const historicalSkills = scoring ? ['103-scoring','103-mark-leads'] : ['101-collect-videos'];
+ if(historicalPhoneContract)historicalSkills.push('102-preflight','102-dedup','102-qualification','102-collection','102-cleanup');
+ for(const name of historicalSkills){
+  writeFileSync(join(runtimeRoot,'skills','douyin-leadgen-activity-'+name,'SKILL.md'),historicalActivitySkill(name));
+ }
+ // Legacy public-handler regression freezes its original c3de step contract before any source hash.
+ if(historicalPhoneContract)for(const flow of ['douyin_video_discovery','douyin_video_processing'])writeFileSync(join(runtimeRoot,'plans',flow+'.steps.json'),JSON.stringify(historicalSteps(flow)));
+ if(historicalScoringContract){
+  writeFileSync(join(runtimeRoot,'plans/douyin_comment_scoring.steps.json'),JSON.stringify(historicalSteps('douyin_comment_scoring')));
+ }
  if(scoring||phone){const binding=bindNative103TestPython(runtimeRoot);if(binding)writeFileSync(binding.path,JSON.stringify(binding.policy));}
  const localControl=await import(new URL('./runtime/official-agent-control.mjs',new URL('file://'+copied+'/')).href);
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'official-control-'))),home=join(directory,'home'),journalDirectory=join(directory,'journal');
  mkdirSync(journalDirectory,{mode:0o700});
- const methodName=scoring?'douyin-leadgen-activity-103-scoring':'douyin-leadgen-activity-101-collect-videos',text=readFileSync(join(root,'skills',methodName,'SKILL.md'),'utf8');
+ const methodName=scoring?'douyin-leadgen-activity-103-scoring':'douyin-leadgen-activity-101-collect-videos',text=readFileSync(join(runtimeRoot,'skills',methodName,'SKILL.md'),'utf8');
  const version=parse(text.match(/^---\n([\s\S]*?)\n---/)[1]).metadata.version;
  const support=readFileSync(join(root,'skills/leadgen-activity-execution.md'),'utf8');
  const contract={budget:{max_duration_s:30}},contractSha=jsonHash(contract),commit='a'.repeat(40);
@@ -38,7 +52,7 @@ export async function using(fn,{delay=false,suppressClose=false,shortDeadline=fa
  if(splitDeadlines){q.worker_deadline_ms=q.deadline_ms-4000;q.receipt_deadline_ms=q.deadline_ms-2000;}
  if(rawTransport){
   q.execution_transport='raw-model-v1';q.max_turns=4;
-  assert.match(q.method.text,/execution_transports:\n\s+- raw-model-v1/,'raw fixture must use actual distributed new Skill bytes');
+  assert.match(q.method.text,/execution_transports:\n\s+- raw-model-v1/,'raw fixture must use the distributed historical Skill bytes');
   const policy=JSON.parse(readFileSync(join(runtimeRoot,'official-gateway-runtime.json'))),pkg=join(directory,'gateway-fixture');mkdirSync(join(pkg,'dist'),{recursive:true});writeFileSync(join(pkg,'package.json'),JSON.stringify({version:policy.gateway_version}));
   if(terminalPolicy!==undefined){policy.schema_version=3;policy.terminal_policy=terminalPolicy;}policy.package_root=pkg;policy.agent_config_path=join(directory,'agent-config.json');writeFileSync(policy.agent_config_path,JSON.stringify({agents:{entries:Object.fromEntries(['skill-factory','work-commander'].map(a=>[a,{model:{primary:'openai/gpt-6.1-sol',fallbacks:[]}}]))}}),{mode:0o600});for(const f of policy.files){const bytes='synthetic future runtime policy fixture '+f.path;writeFileSync(join(pkg,f.path),bytes);f.sha256=sha(bytes);}writeFileSync(join(runtimeRoot,'official-gateway-runtime.json'),JSON.stringify(policy));
 

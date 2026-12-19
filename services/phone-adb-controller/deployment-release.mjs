@@ -8,7 +8,10 @@ import {fileURLToPath} from 'node:url';
 import {digest} from './runtime-definition.mjs';
 import {atomic} from './runtime-outbox.mjs';
 import {deploymentTarget} from './runtime-host.mjs';
+import {candidateArchivePath} from './runtime-release.mjs';
+import {preflightPgLockIdentity} from './preflight-pg-dependencies.mjs';
 export {deploymentTarget} from './runtime-host.mjs';
+export {candidateArchivePath} from './runtime-release.mjs';
 function actualComponents(release,observed,manifest){
  if(observed.source_repo!==manifest.source_repo||observed.source_commit!==manifest.source_commit)throw Error('实际来源与部署commit不符');
  if(digest(observed.files)!==digest(manifest.files))throw Error('实际文件组件与部署manifest不符');
@@ -18,14 +21,30 @@ function actualComponents(release,observed,manifest){
  if(manifest.dependencies!==undefined||observed.dependencies!==undefined){
   if(!manifest.dependencies||!observed.dependencies||digest(observed.dependencies)!==digest(manifest.dependencies))throw Error('实际依赖组件与部署manifest不符');
   const pg=manifest.dependencies.preflight_pg;
-  if(!dependencyComponent||dependencyComponent.digest!=='sha256:'+pg?.lock_sha256||pg.source_commit!==manifest.source_commit)throw Error('依赖来源未绑定中央Git descriptor');
+  if(!pg||pg.source_commit!==manifest.source_commit)throw Error('依赖来源未绑定本次宿主 Git SHA');
+  if(dependencyComponent){
+   if(dependencyComponent.digest!=='sha256:'+pg.lock_sha256)throw Error('依赖来源未绑定中央Git descriptor');
+  }else{
+   const expected=preflightPgLockIdentity();
+   const fixed=observed.files.filter(f=>f.path===pgPath&&f.deployed_path==='preflight-pg-lock.json'&&f.source_revision===undefined);
+   const repo=(release.payload.components||[]).some(c=>c.kind==='repo'&&c.repo===observed.source_repo&&c.revision===observed.source_commit);
+   if(!repo||fixed.length!==1||fixed[0].content_sha256!==expected.lock_sha256||
+    pg.lock_sha256!==expected.lock_sha256||pg.package_lock_sha256!==expected.package_lock_sha256)throw Error('依赖来源未绑定宿主 Git descriptor');
+  }
  }
  return (release.payload.components||[]).map(component=>{
-  if(component.repo!==observed.source_repo||component.revision!==observed.source_commit)throw Error('组件来源无实机证据');
-  if(component.kind==='repo')return {kind:'repo',repo:observed.source_repo,revision:observed.source_commit};
-  const entry=observed.files.find(f=>f.path===component.path);
-  if(!['code','skill'].includes(component.kind)||!entry)throw Error('组件缺少实际文件采集');
-  const actual={kind:component.kind,repo:observed.source_repo,path:entry.path,revision:observed.source_commit,digest:`sha256:${entry.content_sha256}`};
+  const historical=component.revision!==observed.source_commit;
+  if(component.repo!==observed.source_repo||historical&&release.environment!==`staging:${observed.source_commit}`)throw Error('组件来源无实机证据');
+  if(component.kind==='repo'){
+   if(historical&&!observed.files.some(f=>f.source_revision===component.revision&&f.deployed_path===candidateArchivePath(component.revision,f.path)))throw Error('归档版本无实际文件');
+   return {kind:'repo',repo:observed.source_repo,revision:component.revision};
+  }
+  const entries=observed.files.filter(f=>f.path===component.path&&(historical
+   ?f.source_revision===component.revision&&f.deployed_path===candidateArchivePath(component.revision,component.path)
+   :f.source_revision===undefined));
+  if(!['code','skill'].includes(component.kind)||entries.length!==1)throw Error('组件缺少实际文件采集');
+  const [entry]=entries;
+  const actual={kind:component.kind,repo:observed.source_repo,path:entry.path,revision:component.revision,digest:`sha256:${entry.content_sha256}`};
   if(digest(actual)!==digest(component))throw Error('组件实际digest与release不符');return actual;
  });
 }

@@ -29,6 +29,8 @@ jobs:
       geoai: ${{ steps.filter.outputs.geoai }}
       ci: ${{ steps.filter.outputs.ci }}
       agent_modules: ${{ steps.filter.outputs.agent_modules }}
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+      darwin_unrelated: ${{ steps.filter.outputs.darwin_unrelated }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,59 +49,12 @@ jobs:
         run: node scripts/ci/detect-changes.mjs code
 
   # ─── Dashboard ───────────────────────────────────────────────────────
-  dashboard-lint:
-    name: Dashboard Lint
-    needs: changes
-    if: needs.changes.outputs.dashboard == 'true' || needs.changes.outputs.ci == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: apps/dashboard/package-lock.json
-      - run: npm ci
-        working-directory: apps/dashboard
-      # 棘轮制：78 = 2026-07-05 实测警告数，只许降不许涨；目标 ≤20（消警告另立 sprint）
-      - run: npx eslint . --max-warnings 78
-        working-directory: apps/dashboard
-
-  dashboard-typecheck:
-    name: Dashboard Typecheck
-    needs: changes
-    if: needs.changes.outputs.dashboard == 'true' || needs.changes.outputs.ci == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: apps/dashboard/package-lock.json
-      - run: npm ci
-        working-directory: apps/dashboard
-      - run: npx tsc --noEmit
-        working-directory: apps/dashboard
-
   dashboard-build:
-    name: Dashboard Build
+    name: Dashboard Lint, Typecheck and Build
     needs: changes
     if: needs.changes.outputs.dashboard == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned skill sources
@@ -112,18 +67,35 @@ jobs:
           node-version: '20'
           cache: 'npm'
           cache-dependency-path: apps/dashboard/package-lock.json
-      - run: npm ci
+      - name: Install dependencies
+        id: install
+        run: npm ci
+        working-directory: apps/dashboard
+      # 保留 ESLint 警告棘轮。
+      - name: Lint Dashboard
+        run: npx eslint . --max-warnings 78
+        working-directory: apps/dashboard
+      - name: Typecheck Dashboard
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsc --noEmit
         working-directory: apps/dashboard
       - name: Fix rollup optional deps (npm ci bug workaround)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: apps/dashboard
         run: node -e "try{require('@rollup/rollup-linux-x64-gnu')}catch(e){require('child_process').execSync('npm install --no-save @rollup/rollup-linux-x64-gnu',{stdio:'inherit'})}" || true
-      - run: mkdir -p apps/dashboard/public/gallery/chatgpt-cards apps/dashboard/public/gallery/deep-post-cards
-      - run: npm run build
+      - name: Prepare gallery paths
+        id: gallery
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: mkdir -p apps/dashboard/public/gallery/chatgpt-cards apps/dashboard/public/gallery/deep-post-cards
+      - name: Build Dashboard
+        id: build
+        if: ${{ !cancelled() && steps.gallery.outcome == 'success' }}
+        run: npm run build
         working-directory: apps/dashboard
         env:
           CORE_FEATURES_PATH: ./src/stubs/core-features
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' }}
         with:
           name: dashboard-dist
           path: apps/dashboard/dist
@@ -131,11 +103,11 @@ jobs:
 
   # ─── API ─────────────────────────────────────────────────────────────
   api-lint:
-    name: API Lint
+    name: API Lint and Typecheck
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned skill sources
@@ -148,31 +120,15 @@ jobs:
           node-version: '20'
           cache: 'npm'
           cache-dependency-path: package-lock.json
-      - run: npm ci --workspace=apps/api
+      - name: Install dependencies
+        id: install
+        run: npm ci --workspace=apps/api
       # 棘轮制：40 = 2026-07-05 实测警告数（贴线），只许降不许涨；目标 ≤20（消警告另立 sprint）
       - run: npx eslint src/ --max-warnings 40
         working-directory: apps/api
-
-  api-typecheck:
-    name: API Typecheck
-    needs: changes
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: package-lock.json
-      - run: npm ci --workspace=apps/api
-      - run: npx tsc --noEmit
+      - name: Typecheck API
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsc --noEmit
         working-directory: apps/api
 
   # ─── GeoAI ──────────────────────────────────────────────────────────
@@ -223,21 +179,37 @@ jobs:
           cache: 'npm'
           cache-dependency-path: apps/dashboard/package-lock.json
       # audit-gate 含 devDependencies（旧 --omit=dev 藏住过 6 个 high，2026-07-05 repo-audit 抓出）
-      # npm audit 只读 lockfile，无需 npm ci
+      # 校验固定补丁包及原始/修复后双报告，无需安装全仓依赖。
+      - name: 安全门禁与补丁防失效回归
+        run: node --test .github/workflows/scripts/__tests__/audit-gate.test.mjs scripts/security/__tests__/*.test.mjs
       - name: 根目录依赖漏洞门禁（含 dev）
         run: bash .github/workflows/scripts/audit-gate.sh .
       - name: dashboard 依赖漏洞门禁（含 dev）
         run: bash .github/workflows/scripts/audit-gate.sh apps/dashboard
+      - name: 保存原始漏洞报告和已修补证明
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-remediation-evidence
+          path: |
+            /tmp/picomatch-remediation-audit-*/original.json
+            /tmp/picomatch-remediation-audit-*/remediated.json
+            /tmp/picomatch-remediation-audit-*/distribution-proof.json
+            /tmp/picomatch-remediation-audit-*/receipt.json
+            /tmp/picomatch-remediation-audit-*/snapshot.json
+            /tmp/picomatch-remediation-audit-*/*.stderr
 
   # ─── OpenClaw scripts ────────────────────────────────────────────────
   # phonectl（件3 信号桥薄壳）等 scripts/openclaw/ 下脚本的 Node 单测。这些是根级
   # 独立脚本，不属于任何 workspace，不会被 apps/api 的 vitest 捡到——不接进某个
   # 具体闸就是孤儿测试（devgate/detect-review-issues.js 已吃过这个亏，见 PR#1769：
-  # 两份回归测试写了半年从未跑过，同一类误判复发 4 次）。无条件跑（纯 node --test，
-  # 读取真实契约需安装已锁定根依赖），不按变更路径过滤。
+  # 两份回归测试写了半年从未跑过，同一类误判复发 4 次）。运行真实契约需安装已锁定根依赖。
+  # 仅经 Git 差异核验的独立文档 PR 可跳过。
   openclaw-scripts-test:
     name: OpenClaw Scripts Test (${{ matrix.shard }}/3)
-    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
     # 两片主集合实测494秒，加准备79秒及Durable core36秒已超10分钟。
     # 三片覆盖完整同一文件集合，不筛用例、不延长job或生产deadline。
     timeout-minutes: 10
@@ -265,6 +237,8 @@ jobs:
       PGPASSWORD: scratch-only
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Restore pinned skill sources
         if: hashFiles('.skills-source.json') != ''
         uses: ./.github/actions/skills-source
@@ -280,13 +254,6 @@ jobs:
       # 不装就只能让测试 skip，而"在 CI 里从不执行的守卫"等于没有守卫
       # （0916 自查：279 个 smoke 里 55 个是 pipefail 假绿，同一个病）。
       # libxml2-utils 提供 /usr/bin/xmllint：account-current-nickname 守卫要跑真实的抖音号/昵称提取。
-      - name: 刷新 OpenClaw OS 软件包索引（有界诊断）
-        id: openclaw-apt-index
-        timeout-minutes: 2
-        run: |
-          echo "PREFLIGHT_START apt-index"
-          timeout 90s sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-          echo "PREFLIGHT_DONE apt-index"
       - name: 安装 zsh、xmllint 和 ffmpeg（有界诊断）
         id: openclaw-os-packages
         timeout-minutes: 6
@@ -303,7 +270,8 @@ jobs:
             fi
           done
           if ((${#missing[@]})); then
-            timeout 300s bash .github/workflows/scripts/prepare-openclaw-os-packages.sh "${RUNNER_TEMP:-/tmp}" /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt "${missing[@]}"
+            # APT's _apt sandbox needs to traverse the path to its mirror cache.
+            timeout 300s bash .github/workflows/scripts/prepare-openclaw-os-packages.sh --runner-sources /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt "${missing[@]}"
           fi
           for tool in zsh xmllint ffmpeg; do
             echo "PREFLIGHT_TOOL $tool path=$(command -v "$tool")"
@@ -348,6 +316,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [remaining, public101]
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
@@ -391,8 +361,11 @@ jobs:
   # These two files require real Darwin nofork behavior, not Linux platform skips.
   public-code-phone-darwin-test:
     name: Public Code Phone Darwin Test
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
-    timeout-minutes: 10
+    # Serial native suites passed but exhausted 10m including setup/teardown; worker deadlines stay unchanged.
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -424,6 +397,20 @@ jobs:
       - name: Run both private loopback native regression files on Darwin
         run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/public-code-preflight.test.mjs services/phone-adb-controller/__tests__/phone-epoch-producer.test.mjs
 
+      - name: Verify Yuesheng ADB listener identity against the Darwin kernel
+        run: python3 -B services/phone-adb-controller/__tests__/yuesheng-adb-daemon-binding.test.py
+
+      - name: Verify actual recorder header visibility and AVIO failure handling
+        run: |
+          command -v cc >/dev/null
+          command -v pkg-config >/dev/null || brew install pkgconf
+          if ! pkg-config --exists libavformat libavcodec libavutil || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          pkg-config --exists libavformat libavcodec libavutil
+          command -v ffprobe >/dev/null
+          python3 services/phone-adb-controller/runtime/tests/recorder_header_regression.py
+
       - name: Run official child native lifecycle without platform skips
         run: |
           command -v ffmpeg >/dev/null || brew install ffmpeg
@@ -431,6 +418,8 @@ jobs:
 
   epoch-resume-darwin-test:
     name: Epoch Resume Darwin Test
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:
@@ -466,6 +455,8 @@ jobs:
 
   epoch-continuation-darwin-test:
     name: Epoch Stop Continuation Darwin Test
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:
@@ -501,6 +492,8 @@ jobs:
 
   epoch-private-recovery-darwin-test:
     name: Epoch Private Session Recovery Darwin Test
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:
@@ -561,6 +554,8 @@ jobs:
               services/phone-adb-controller/__tests__/discovery-phase-budget.test.mjs
               services/phone-adb-controller/__tests__/discovery-cleanup-scope.test.mjs
               services/phone-adb-controller/__tests__/uiautomator-dump-crash.test.mjs
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -610,13 +605,25 @@ jobs:
           }
           NODE
       - name: Run preflight native lifecycle tests on Darwin
-        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/preflight-*.test.mjs
+        if: matrix.shard == 0
+        run: |
+          shopt -s nullglob
+          preflight_tests=(services/phone-adb-controller/__tests__/preflight-*.test.mjs)
+          if ((${#preflight_tests[@]} == 0)); then
+            echo "::error::No preflight lifecycle tests found"
+            exit 1
+          fi
+          node --test --test-concurrency=1 "${preflight_tests[@]}"
       - name: Require real Darwin kernel tests
         run: |
           node -e "if(process.platform!=='darwin')process.exit(1)"
-          python3 services/phone-adb-controller/__tests__/collection-review-maintenance.test.py
-          python3 services/phone-adb-controller/__tests__/collection-review-gap.test.py
-          python3 services/phone-adb-controller/__tests__/collection-review-maintenance-claim.test.py
+          # These shared isolated contracts run once in shard 0. Both matrix
+          # legs still retain Darwin/Python/PG setup and their own native suites.
+          if [ '${{ matrix.shard }}' = '0' ]; then
+            python3 services/phone-adb-controller/__tests__/collection-review-maintenance.test.py
+            python3 services/phone-adb-controller/__tests__/collection-review-gap.test.py
+            python3 services/phone-adb-controller/__tests__/collection-review-maintenance-claim.test.py
+          fi
           # 文件级隔离冷启动/observer重夹具，避免并行文件消耗彼此真实300ms/.4s预算。
           # 不改生产deadline、单项断言或case内部fork/IPC/race并发；原有项与新增清场项仍全部实跑。
           node --test --test-concurrency=1 ${{ matrix.suites }}
@@ -693,11 +700,8 @@ jobs:
     name: L3 Code Gate Passed
     needs:
       - changes
-      - dashboard-lint
-      - dashboard-typecheck
       - dashboard-build
       - api-lint
-      - api-typecheck
       - geoai-build
       - security
       - openclaw-scripts-test

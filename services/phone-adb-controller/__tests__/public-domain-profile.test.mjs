@@ -16,6 +16,7 @@ import {mkdtempSync,writeFileSync,mkdirSync,rmSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {digest} from '../runtime-definition.mjs';
+import {candidateArchivePath} from '../runtime-release.mjs';
 import {parse as parseYaml} from 'yaml';
 import {installPreflightPg,preflightPgDeployment} from '../preflight-pg-dependencies.mjs';
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -75,10 +76,10 @@ function reseal(x){
  const raw=JSON.stringify(f.deployment);writeFileSync(join(x.sourceRoot,'deployment-manifest.json'),raw,{mode:0o600});f.files['runtime/deployment-manifest.json']=digest(raw);
  delete f.snapshot_sha256;f.snapshot_sha256=digest(f);
 }
-function originalShape(x,flow){
+function originalShape(x,flow,shape=original125Shapes[flow]){
  const f=x.frozen,w=f.workflow_version,prototype=structuredClone(f.activities[0].version);
  w.payload.key=flow;delete w.payload.contract.recovery;
- f.activities=original125Shapes[flow].map(([key,phase,max_duration_s,heartbeat_s],i)=>{
+ f.activities=shape.map(([key,phase,max_duration_s,heartbeat_s],i)=>{
   const av=structuredClone(prototype);av.id=uuid(100+i);av.activity_id=uuid(200+i);av.payload.activity_id=av.activity_id;
   const c=av.payload.contract;c.key=key;c.order=i+1;c.budget={max_duration_s,heartbeat_s};
   c.runtime={phase,entry:'leadgen-activity.sh',args:'WORKFLOW_KEY ACTIVITY_KEY PROFILE SERIAL LINE RUN_TAG'};sign(av);
@@ -94,19 +95,19 @@ function originalShape(x,flow){
  }
  reseal(x);return x;
 }
-for(const [flow,total,work]of [['douyin_video_discovery',2820,2700],['douyin_video_processing',10020,9900]])test('new frozen '+flow+' budgets change only the Activity slices inside the original workflow total',async()=>{
+for(const [flow,total,work,cleanupGrace]of [['douyin_video_discovery',2880,2400,480],['douyin_video_processing',2880,2400,480]])test('frozen '+flow+' keeps the work budget and applies its own cleanup window',async()=>{
  const load=key=>parseYaml(readFileSync(new URL('../../../product-map/contracts/'+key+'.yaml',import.meta.url),'utf8'));
  const owner=load('douyin_video_processing'),declaration=load(flow),preflight=owner.activities.find(a=>a.key==='preflight'),cleanup=owner.activities.find(a=>a.key==='cleanup');
- assert.equal(preflight.version,'2.3.0');assert.equal(preflight.budget.max_duration_s,600);assert.equal(cleanup.version,'2.3.0');assert.equal(cleanup.budget.max_duration_s,300);
- assert.deepEqual(declaration.recovery,{total_timeout_sec:total,cleanup_timeout_sec:120});assert.equal(declaration.commander_skill.version,flow==='douyin_video_processing'?'0.11.1':'0.11.0');
+ assert.equal(preflight.budget.max_duration_s * 1000,declaration.runtime.timeout_ms);assert.equal(cleanup.budget.max_duration_s,480);
+ assert.deepEqual(declaration.recovery,{total_timeout_sec:total,cleanup_timeout_sec:cleanupGrace});
  const x=originalShape(await fixture(),flow);
  try{
   for(const a of x.frozen.activities){const actual=declaration.activities.find(c=>c.key===a.reference.slot_key)||owner.activities.find(c=>c.key===a.reference.slot_key);a.version.payload.contract.budget=structuredClone(actual.budget);a.version.payload.contract.version=actual.version;sign(a.version);}
   x.frozen.workflow_version.payload.contract.recovery=structuredClone(declaration.recovery);sign(x.frozen.workflow_version);x.frozen.release.payload.workflows=[x.frozen.workflow_version];x.frozen.release.payload.activities=x.frozen.activities.map(a=>a.version);reseal(x);
   const before=digest(x.frozen),p=(await import(source.href)).buildPublicDomainProfile(x).profile;
-  assert.equal(digest(x.frozen),before);assert.deepEqual(p.domain_adapter.budget,{max_duration_s:work,cleanup_grace_s:120});assert.equal(p.domain_adapter.budget.max_duration_s+p.domain_adapter.budget.cleanup_grace_s,total);
-  assert.equal(p.contract.activities.find(a=>a.key==='preflight').budget.max_duration_s,600);assert.equal(p.contract.activities.find(a=>a.key==='cleanup').budget.max_duration_s,300);
-  assert.equal(p.contract.activities.find(a=>a.key===(flow==='douyin_video_discovery'?'collect_videos':'collection')).budget.max_duration_s,flow==='douyin_video_discovery'?2400:7200);
+  assert.equal(digest(x.frozen),before);assert.deepEqual(p.domain_adapter.budget,{max_duration_s:work,cleanup_grace_s:cleanupGrace});assert.equal(p.domain_adapter.budget.max_duration_s+p.domain_adapter.budget.cleanup_grace_s,total);
+  assert.equal(p.contract.activities.find(a=>a.key==='preflight').budget.max_duration_s * 1000,declaration.runtime.timeout_ms);assert.equal(p.contract.activities.find(a=>a.key==='cleanup').budget.max_duration_s,480);
+  assert.equal(p.contract.activities.find(a=>a.key===(flow==='douyin_video_discovery'?'collect_videos':'collection')).budget.max_duration_s * 1000,declaration.runtime.timeout_ms);
  }finally{rmSync(x.sourceRoot,{recursive:true,force:true});}
 });
 for(const flow of Object.keys(original125Shapes))test('real '+flow+' AV shapes compile through the public contract parser without inventing foreach bindings',async()=>{
@@ -225,6 +226,45 @@ for(const [phone,serial,account] of [['xiaolongxia','ANGYVB4311010223','90915521
  }finally{rmSync(x.sourceRoot,{recursive:true,force:true});}
 });
 
+test('104 standalone profile requires an explicitly registered USB sender identity',async()=>{
+ const {buildStandaloneSkillProfile}=await import(source.href),flow='douyin_lead_outreach';
+ const x=originalShape(await fixture(),flow,[
+  ['preflight','setup',300,60],['send_dm','source',1500,60],['write_back','batch_end',1500,60],['cleanup','finalize',120,30],
+ ]);
+ try{
+  const f=x.frozen,relative='config/collection-phone-hosts.json';
+  const {hosts}=JSON.parse(readFileSync(new URL('../'+relative,import.meta.url)));
+  const row=structuredClone(hosts.find(h=>h.target==='xian-m4'&&h.profile==='yueshengyun-work'));
+  x.resources={machine:'xian-mac-m4',profile:row.profile,serial:row.serial,line:'yuesheng',account:row.expected_account};
+  f.deployment.target=f.release.target=x.observation.payload.target='xian-m4';
+  const entry='standalone-skill-runtime.mjs',content='export const startStandaloneSkillRuntime=()=>{};';
+  writeFileSync(join(x.sourceRoot,entry),content,{mode:0o600});
+  f.deployment.files.push({deployed_path:entry,content_sha256:digest(content)});
+  writeFileSync(x.env.DOUYIN_PHONE_REGISTRY,'profile\tserial\tmodel\twidth\theight\tenabled\n'+row.profile+'\t'+row.serial+'\tFixture\t720\t1280\ttrue\n');
+  mkdirSync(join(x.sourceRoot,'config'),{recursive:true});
+  const register=workflows=>{
+   const raw=JSON.stringify({version:1,hosts:[{...row,workflow_keys:workflows}]});
+   writeFileSync(join(x.sourceRoot,relative),raw,{mode:0o600});
+   f.deployment.files=f.deployment.files.filter(file=>file.deployed_path!==relative);
+   f.deployment.files.push({deployed_path:relative,content_sha256:digest(raw)});
+   f.outreach_phone_scope={...structuredClone(row),workflow_keys:[...workflows]};
+   reseal(x);
+  };
+  x.standaloneSkill={name:'douyin-leadgen-direct',path:'skill/douyin-leadgen-direct/SKILL.md',sha256:'b'.repeat(64),source_commit:'c'.repeat(40),version:'0.1.0'};
+  delete x.commander;
+  register(row.workflow_keys);
+  const {profile}=buildStandaloneSkillProfile(x),cfg=profile.domain_adapter.config;
+  assert.equal(cfg.resources.machine,'xian-mac-m4');
+  assert.equal(cfg.snapshot.outreach_phone_scope.policy.transport,'usb');
+  assert.equal(cfg.env.ADB_SERVER_SOCKET,'tcp:127.0.0.1:5037');
+  assert.throws(()=>buildStandaloneSkillProfile({...x,resources:{...x.resources,account:'borrowed'}}),/PHONE_RESOURCE/);
+  f.outreach_phone_scope.evidence_root='/tmp/unregistered-outreach';reseal(x);
+  assert.throws(()=>buildStandaloneSkillProfile(x),/PHONE_RESOURCE/);
+  register(['douyin_video_processing']);
+  assert.throws(()=>buildStandaloneSkillProfile(x),/PHONE_RESOURCE/);
+ }finally{rmSync(x.sourceRoot,{recursive:true,force:true});}
+});
+
 test('103 public preparation consumes committed queue without a parent run',async()=>{
  const {buildPublicDomainProfile}=await import(source.href),{preparePublicDomainSnapshot}=await import('../public-domain-snapshot.mjs'),x=await fixture();
  try{
@@ -251,6 +291,19 @@ test('agent-first public metadata binds a verified business Skill and rejects an
   assert.equal(p.metadata.scoring.implementation.kind,'agent');assert.equal(p.domain_adapter.config.execution_mode,'agent');
   const bad=structuredClone(x);bad.frozen.activities[0].implementations[0].execution_verification='unknown';delete bad.frozen.snapshot_sha256;bad.frozen.snapshot_sha256=digest(bad.frozen);
   assert.throws(()=>buildPublicDomainProfile(bad),/SKILL/);
+  const revision='c'.repeat(40),archiveText='# Archived host evidence\n',archiveDigest=digest(archiveText),archivePath=candidateArchivePath(revision,b.path);
+  const archive={...b,revision,purpose:'foundation_host',content_sha256:archiveDigest};
+  mkdirSync(join(x.sourceRoot,archivePath,'..'),{recursive:true});writeFileSync(join(x.sourceRoot,archivePath),archiveText,{mode:0o600});
+  f.deployment.files.push({path:b.path,deployed_path:archivePath,source_revision:revision,content_sha256:archiveDigest});
+  f.release.payload.components.push({kind:'skill',repo:b.repo,path:b.path,revision,digest:`sha256:${archiveDigest}`});
+  a.version.payload.implementation_bindings.push(archive);sign(a.version);
+  const implementation={...archive,execution_verification:'verified_local',actual_content_sha256:archiveDigest,execution_path:`runtime/${archivePath}`};
+  a.implementations.push(implementation);reseal(x);
+  const withArchive=buildPublicDomainProfile(x).profile;
+  assert.deepEqual(withArchive.metadata.scoring.skill,p.metadata.scoring.skill);
+  assert.equal(withArchive.files[archivePath],archiveDigest);
+  delete archive.purpose;delete implementation.purpose;sign(a.version);reseal(x);
+  assert.throws(()=>buildPublicDomainProfile(x),/SKILL_BINDING/);
  }finally{rmSync(x.sourceRoot,{recursive:true,force:true});}
 });
 
@@ -330,4 +383,35 @@ test('standalone compatibility construction refuses missing or tampered proofs a
    assert.throws(()=>preparePublicDomainSnapshot({identity,profile:bad,runDirectory:join(x.sourceRoot,'never-written'),standaloneSkillPath:f.skillPath,deadline_ms:Date.now()+2700000,cleanup_deadline_ms:Date.now()+2820000}),/EPOCH_RECORD_SCOPE|EPOCH_SOURCE_COMPATIBILITY/);
   }
  }finally{await f.cleanup();}
+});
+
+test('独立 101 接受发布内登记的 Mac Studio 设备并拒绝借用其他实例',async()=>{
+ const {matchesStandalonePhone}=await import(source.href);
+ const row={target:'mmv',profile:'new_cloud',serial:'fixture-native-device',expected_account:'fixture-user',evidence_root:'/fixture/evidence',
+  workflow_keys:['douyin_video_discovery'],policy:{host_id:'mmv',transport:'tcp',adb_bin:'/fixture/adb',adb_realpath:'/fixture/adb',adb_sha256:'a'.repeat(64)}};
+ const resources={profile:row.profile,serial:row.serial,account:row.expected_account};
+ const scope={...row,policy:{...row.policy,schema_version:2,instance_id:'fixture-5044',endpoint:'tcp:127.0.0.1:5044'}};
+ assert.equal(matchesStandalonePhone([row],resources,scope),true);
+ assert.equal(matchesStandalonePhone([row],resources,scope,'douyin_video_processing'),false);
+ const approvedForCollection={...row,workflow_keys:[...row.workflow_keys,'douyin_video_processing']};
+ assert.equal(matchesStandalonePhone([approvedForCollection],resources,scope,'douyin_video_processing'),true);
+ assert.equal(matchesStandalonePhone([approvedForCollection],resources,scope,'douyin_lead_outreach'),false);
+
+ assert.equal(matchesStandalonePhone([row],resources,{...scope,serial:'other-device'}),false);
+ assert.equal(matchesStandalonePhone([row],resources,{...scope,policy:{...scope.policy,schema_version:1}}),false);
+ assert.equal(matchesStandalonePhone([],resources,scope),false);
+ assert.equal(matchesStandalonePhone([row,row],resources,scope),false);
+});
+
+test('104 only accepts a managed phone registered for outreach with the exact account',async()=>{
+ const {matchesStandalonePhone}=await import('../public-domain-profile.mjs');
+ const resources={profile:'cloud',serial:'PHONE',account:'sender'};
+ const policy={schema_version:2,instance_id:'guarded',host_id:'mmv',transport:'tcp',adb_bin:'/fixed/adb',adb_realpath:'/fixed/adb',adb_sha256:'a'.repeat(64)};
+ const scope={target:'mmv',profile:resources.profile,serial:resources.serial,expected_account:resources.account,evidence_root:'/fixed/evidence',policy};
+ const registration={...scope,workflow_keys:['douyin_video_discovery']};
+ assert.equal(matchesStandalonePhone([registration],resources,scope,'douyin_lead_outreach'),false);
+ registration.workflow_keys.push('douyin_lead_outreach');
+ assert.equal(matchesStandalonePhone([registration],resources,scope,'douyin_lead_outreach'),true);
+ assert.equal(matchesStandalonePhone([registration],{...resources,account:'another'},scope,'douyin_lead_outreach'),false);
+ assert.equal(matchesStandalonePhone([registration],resources,{...scope,policy:{...policy,schema_version:1}},'douyin_lead_outreach'),false);
 });

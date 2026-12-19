@@ -5,10 +5,11 @@ import {validatePhoneExecution} from './official-phone-execution.mjs';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {digest,canonical} from './runtime-definition.mjs';
+import {releaseHasArchiveBinding} from './runtime-release.mjs';
 import {preflightPgDeployment,preflightPgLockIdentity} from './preflight-pg-dependencies.mjs';
 import {freezePreflightProfile} from './preflight-control-scope.mjs';
 import {freezePublicPreflightRoute} from './public-preflight-route.mjs';
-import {epochCompatibilityRecordScope} from './epoch-source-compatibility.mjs';
+import {epochCompatibilityRecordScope,isCloudEpochSourceCompatibility} from './epoch-source-compatibility.mjs';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const HASH=/^[a-f0-9]{64}$/;
 const need=(ok,reason)=>{if(!ok)throw Error('PUBLIC_DOMAIN_PROFILE_'+reason);};
@@ -52,6 +53,18 @@ export function buildStandaloneSkillProfile(options={}){
   &&/^[a-f0-9]{40}$/.test(skill.source_commit||'')&&safe(skill.path)&&skill.path.startsWith('skill/')&&skill.path.endsWith('/SKILL.md')&&HASH.test(skill.sha256||''),'STANDALONE_SKILL');
  return buildProfile({...options,primaryHost:'codex-exec-v1'},skill);
 }
+// 新 Mac Studio 手机必须同时满足发布内手机身份及受保护的托管实例。
+export function matchesStandalonePhone(hosts, resources, scope, workflow='douyin_video_discovery'){
+ if(!['douyin_video_discovery','douyin_video_processing','douyin_lead_outreach'].includes(workflow))return false;
+ const rows=Array.isArray(hosts)?hosts.filter(row=>row.target==='mmv'&&row.profile===resources.profile
+  &&row.serial===resources.serial&&row.expected_account===resources.account
+  &&row.workflow_keys?.includes(workflow)):[];
+ if(rows.length!==1||!scope||scope.policy?.schema_version!==2||!scope.policy.instance_id)return false;
+ const row=rows[0];
+ return ['target','profile','serial','expected_account','evidence_root'].every(key=>scope[key]===row[key])
+  &&['host_id','transport','adb_bin','adb_realpath','adb_sha256'].every(key=>typeof row.policy?.[key]==='string'&&scope.policy[key]===row.policy[key])
+  &&scope.policy.host_id==='mmv'&&scope.policy.transport==='tcp';
+}
 function buildProfile({sourceRoot,frozen,observation,gate,resources,company,commander,profileId,env={},primaryHost,phoneExecution}={},standaloneSkill){
  need(isAbsolute(sourceRoot||'')&&realpathSync(sourceRoot)===sourceRoot,'SOURCE_ROOT');
  need(/^[a-z][a-z0-9-]{0,63}$/.test(profileId||''),'PROFILE_ID');
@@ -65,22 +78,36 @@ function buildProfile({sourceRoot,frozen,observation,gate,resources,company,comm
  need(gate?.deployed===true&&gate.actual_matches===true&&gate.current_observation_id===observation.id
   &&Array.isArray(gate.gaps)&&gate.gaps.length===0,'OBSERVATION_GATE');
  checkedVersion(w,d.source_commit);need(r.payload.workflows.some(v=>same(v,w)),'WORKFLOW_RELEASE');
- need(['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(w.payload.key),'WORKFLOW');
+ const outreach=w.payload.key==='douyin_lead_outreach';
+ need(['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(w.payload.key)
+  ||outreach&&standaloneSkill&&!phoneExecution,'WORKFLOW');
  const refs=w.payload.activities;need(Array.isArray(refs)&&refs.length&&refs.length===f.activities?.length,'ACTIVITIES');
  const target=({'us-mac-m4':'mmv','xian-mac-m4':'xian-m4'})[resources?.machine];
  need(target&&r.target===target&&resources.line&&resources.profile&&resources.serial&&resources.account,'RESOURCE');
  if(w.payload.key==='douyin_comment_scoring')need(resources.profile==='mmv-scoring'&&resources.serial==='none','SCORING_RESOURCE');
- else if(target==='mmv'&&!phoneExecution)need(resources.profile==='cloud-phone-test'&&resources.serial==='47.100.213.173:10001'&&resources.account==='77980009922','PHONE_RESOURCE');
+ const phoneScope=outreach?f.outreach_phone_scope:w.payload.key==='douyin_video_discovery'?f.discovery_phone_scope:f.collection_phone_scope;
+ const registeredStandalonePhone=Boolean(target==='mmv'&&!phoneExecution&&standaloneSkill
+   &&['douyin_video_discovery','douyin_video_processing','douyin_lead_outreach'].includes(w.payload.key)
+   &&!(resources.profile==='cloud-phone-test'&&resources.serial==='47.100.213.173:10001'&&resources.account==='77980009922'));
+ if(w.payload.key!=='douyin_comment_scoring'&&target==='mmv'&&!phoneExecution&&!registeredStandalonePhone)
+  need(resources.profile==='cloud-phone-test'&&resources.serial==='47.100.213.173:10001'&&resources.account==='77980009922','PHONE_RESOURCE');
  need(UUID.test(company?.company_id||'')&&UUID.test(company?.tenant_id||'')&&Number.isSafeInteger(company.version)&&company.version>0&&company.policy_id,'COMPANY');
+ if(outreach)need((registeredStandalonePhone||target==='xian-m4')&&phoneScope&&!f.discovery_phone_scope&&!f.collection_phone_scope,'OUTREACH_PHONE_RESOURCE');
  const files={};
  for(const row of d.files||[]){need(!Object.hasOwn(files,row.deployed_path),'DUPLICATE_FILE');file(sourceRoot,row.deployed_path,row.content_sha256);files[row.deployed_path]=row.content_sha256;}
  for(const [path,hash] of Object.entries(f.files||{}))if(path.startsWith('runtime/')){const name=path.slice(8);file(sourceRoot,name,hash);need(!files[name]||files[name]===hash,'FROZEN_FILE');files[name]=hash;}
  need(Object.keys(files).length&&files['leadgen-public-domain.mjs']&&files['public-domain-authority.mjs']&&files['public-domain-pg.mjs'],'DOMAIN_SOURCE');
+ if(registeredStandalonePhone){
+  const registry='config/collection-phone-hosts.json';
+  need(files[registry],'PHONE_REGISTRY');
+  const hosts=JSON.parse(file(sourceRoot,registry,files[registry])).hosts;
+  need(matchesStandalonePhone(hosts,resources,phoneScope,w.payload.key),'PHONE_RESOURCE');
+ }
  if(target==='xian-m4'&&w.payload.key!=='douyin_comment_scoring'){
-  const scope=f[w.payload.key==='douyin_video_discovery'?'discovery_phone_scope':'collection_phone_scope'];
+  const scope=phoneScope;
   const path='config/collection-phone-hosts.json';need(files[path],'PHONE_REGISTRY');
   const rows=JSON.parse(file(sourceRoot,path,files[path])).hosts?.filter(h=>h.target===target&&h.profile===resources.profile&&h.serial===resources.serial&&h.expected_account===resources.account&&h.workflow_keys?.includes(w.payload.key));
-  need(rows?.length===1&&scope&&['target','profile','serial','expected_account'].every(k=>scope[k]===rows[0][k])&&same(scope.policy,rows[0].policy)&&scope.policy.schema_version===1&&scope.policy.transport==='usb'&&scope.policy.endpoint==='tcp:127.0.0.1:5037','PHONE_RESOURCE');
+  need(rows?.length===1&&scope&&['target','profile','serial','expected_account'].every(k=>scope[k]===rows[0][k])&&(!outreach||scope.evidence_root===rows[0].evidence_root)&&same(scope.policy,rows[0].policy)&&scope.policy.schema_version===1&&scope.policy.transport==='usb'&&scope.policy.endpoint==='tcp:127.0.0.1:5037','PHONE_RESOURCE');
  }
  const manifest=JSON.parse(file(sourceRoot,'deployment-manifest.json',files['deployment-manifest.json']));need(same(manifest,d),'DEPLOYMENT_FILE');
  const pg=preflightPgDeployment({runtimeRoot:sourceRoot,sourceCommit:d.source_commit});
@@ -107,8 +134,10 @@ function buildProfile({sourceRoot,frozen,observation,gate,resources,company,comm
   let skill;
   if(standaloneSkill){skill={...clone(standaloneSkill),entry:standaloneSkill.path};}
   else if(executionMode==='agent'){
-   const bindings=(av.payload.implementation_bindings||[]).filter(b=>b.kind==='skill');
-   const verified=(original.implementations||[]).filter(b=>b.kind==='skill'&&b.execution_verification==='verified_local');
+   const primarySkill=b=>b.kind==='skill'&&!(r.environment===`staging:${d.source_commit}`&&b.purpose==='foundation_host'
+    &&b.revision!==d.source_commit&&b.status==='verified'&&b.repo===av.source_repo&&releaseHasArchiveBinding(r,b));
+   const bindings=(av.payload.implementation_bindings||[]).filter(primarySkill);
+   const verified=(original.implementations||[]).filter(b=>primarySkill(b)&&b.execution_verification==='verified_local');
    need(bindings.length===1&&verified.length===1,'SKILL_BINDING');const b=bindings[0],v=verified[0],prefix='services/phone-adb-controller/';
    need(b.status==='verified'&&b.repo===av.source_repo&&b.revision===d.source_commit&&b.path?.startsWith(prefix+'skills/')&&b.path===v.path&&b.version===v.version&&b.name===v.name,'SKILL_BINDING');
    const name=b.path.slice(prefix.length),expected=b.content_sha256||b.digest?.replace(/^sha256:/,'');
@@ -148,13 +177,17 @@ function buildProfile({sourceRoot,frozen,observation,gate,resources,company,comm
  if(remote){template.phone_peer_ssh=freezePhonePeerSsh();template.phone_execution=remote;for(const key of ['discovery_phone_scope','collection_phone_scope','preflight_profile'])if(remote.snapshot[key])template[key]=clone(remote.snapshot[key]);}
  if(!remote&&w.payload.key!=='douyin_comment_scoring')template.preflight_profile=freezePreflightProfile({env:{...env,P:resources.profile,SERIAL:resources.serial}});
  if(w.payload.key!=='douyin_comment_scoring'){
-  const scope=template.discovery_phone_scope||template.collection_phone_scope;
+  const scope=template.discovery_phone_scope||template.collection_phone_scope||template.outreach_phone_scope;
   if(scope){
    domainEnv.DOUYIN_ADB_PORT=scope.policy.endpoint.split(':').at(-1);domainEnv.ADB_SERVER_SOCKET=scope.policy.endpoint;
    if(target==='mmv'&&!remote)domainEnv.LEADGEN_MMV_DEVICE_RUNTIME='1';else delete domainEnv.LEADGEN_MMV_DEVICE_RUNTIME;
    // 构建时只验证原record视图；运行时仍须fresh Brain审核及完整源码兼容准入。
    if(standaloneSkill&&template.epoch_source_compatibility!==undefined)need(UUID.test(scope.task_id||''),'COMPATIBILITY_TASK');
-   const recordScope=standaloneSkill?epochCompatibilityRecordScope({...template,standalone_skill:{protocol:'codex-exec-v1',task_id:scope.task_id}}):scope;
+   const cloudSuccessor=isCloudEpochSourceCompatibility(template.epoch_source_compatibility);
+   if(cloudSuccessor)need(!standaloneSkill&&!primaryHost&&!remote
+    &&template.epoch_source_compatibility.receipt.candidate_manifest_sha256===digest(files),'COMPATIBILITY_SOURCE');
+   const recordScope=standaloneSkill?epochCompatibilityRecordScope({...template,standalone_skill:{protocol:'codex-exec-v1',task_id:scope.task_id}})
+    :cloudSuccessor?epochCompatibilityRecordScope(template):scope;
    const route=remote?null:freezePublicPreflightRoute({root:sourceRoot,files,scope:recordScope});
    if(route){need(same(route,scope.policy_binding),'SCOPE_ROUTE_BINDING');template.public_preflight_route=route;}
   }

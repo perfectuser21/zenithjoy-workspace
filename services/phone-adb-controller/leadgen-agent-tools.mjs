@@ -40,7 +40,7 @@ const writeOps=new Set(['company_config','discover','claim_videos','renew_video'
 const readbackFor={discover:['discover_readback'],claim_videos:['inspect_videos'],renew_video:['inspect_videos'],qualify:['inspect_videos'],collect:['sample_readback','comment_history_readback'],collect_partial:['sample_readback','comment_history_readback'],score:['score_readback']};
 const readPhone=new Set(['status','foreground','window','ui-evidence','snapshot-evidence','outward-ledger']);
 const phoneBySlot={preflight:['wake','unlock','open-app','account-current'],source:[],collect_videos:['open-search','search-time-layer','search-video-tab','search-video-cards','search-grid-scroll','tap-evidence','swipe-evidence','back-evidence','current-video-link','back-to-results'],
-  dedup:[],qualification:['open-video','current-video-link','set-playback-speed','native-audio-evidence','record-start','record-status','record-stop','record-extract-audio','back-evidence'],
+  dedup:[],qualification:['open-video','current-video-link','set-playback-speed','native-audio-evidence','back-evidence'],
   collection:['open-video','current-video-link','open-comments','commenter-identity','tap-evidence','swipe-evidence','back-evidence','detail-restored'],scoring:[],mark_leads:[],cleanup:['close-app','return-safe-desktop']};
 function privateRead(file){
   const stat=lstatSync(file);

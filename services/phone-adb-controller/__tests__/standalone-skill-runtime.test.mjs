@@ -1,5 +1,59 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 const fixture=()=>({root:'/fixed/runtime',environment:{WFR_RUN_DIR:'/fixed/run'},frozen:{agent_input:{profile:'cloud-phone-test',run_tag:'direct101'},discovery_phone_scope:{expected_account:'77980009922'}}});
+test('工作截止拒绝启动控制器，收尾使用冻结的独立期限',async()=>{
+ const {createStandalonePhoneProvider}=await import('../standalone-skill-runtime.mjs'),base=fixture(),calls=[];
+ const now=Date.now(),work=now-1,cleanup=now+10000;
+ base.frozen.standalone_skill={deadline_ms:work,cleanup_deadline_ms:cleanup};
+ let closing=false;
+ const invoke=createStandalonePhoneProvider({...base,isCleanup:()=>closing,execute:async(_,args,options)=>{calls.push({args,options});return {code:0};}});
+ const input={profile:'cloud-phone-test',owner:'direct101',args:[],command:'return-safe-desktop'};
+ await assert.rejects(invoke(input),{code:'STANDALONE_NATIVE_WORK_DEADLINE'});
+ assert.equal(calls.length,0);
+ closing=true;
+ await invoke(input);
+ assert.equal(calls.length,1);
+ assert.deepEqual(calls[0].options.env,base.environment);
+ assert.ok(calls[0].options.timeoutMs>0&&calls[0].options.timeoutMs<=10000);
+});
+test('只为对应受管视频命令启用各自的有界观察',async()=>{
+ const {createStandalonePhoneProvider}=await import('../standalone-skill-runtime.mjs');
+ const base=fixture(),calls=[];
+ base.frozen.agent_input.workflow_key='douyin_video_processing';
+ base.environment.DOUYIN_MANAGED_CURRENT_VIDEO_LINK='1';
+ const invoke=createStandalonePhoneProvider({...base,execute:async(_,args,options)=>{
+  calls.push({args,env:options.env});
+  return {code:0,stdout:'video_open_status=visual_required'};
+ }});
+ const owner={profile:'cloud-phone-test',owner:'direct101',playback:'continuous_identity'};
+ await invoke({...owner,command:'open-video',args:['1234567890123456789','direct101-video']});
+ await invoke({...owner,command:'current-video-link',args:['direct101-link']});
+ assert.equal(calls[0].env.DOUYIN_MANAGED_VIDEO_OPEN,'1');
+ assert.equal(calls[1].env.DOUYIN_MANAGED_VIDEO_OPEN,undefined);
+ assert.equal(calls[0].env.DOUYIN_MANAGED_CURRENT_VIDEO_LINK,undefined);
+ assert.equal(calls[1].env.DOUYIN_MANAGED_CURRENT_VIDEO_LINK,'1');
+ await invoke({...owner,playback:undefined,command:'current-video-link',args:['direct101-unmanaged-link']});
+ assert.equal(calls[2].env.DOUYIN_MANAGED_CURRENT_VIDEO_LINK,undefined);
+ await assert.rejects(invoke({...owner,command:'record-start',args:['direct101-record',90,'1234567890123456789']}),{code:'STANDALONE_NATIVE_SCOPE'});
+ assert.equal(calls.length,3);
+
+ assert.ok(calls.slice(0,2).every(call=>call.env.DOUYIN_DETAIL_PLAYBACK==='continuous_identity'));
+});
+test('合并取链只在受管 102 的工作期限内启用双方观察',async()=>{
+ const {createStandalonePhoneProvider}=await import('../standalone-skill-runtime.mjs');
+ const base=fixture(),calls=[];
+ base.frozen.agent_input.workflow_key='douyin_video_processing';
+ base.frozen.standalone_skill={deadline_ms:Date.now()+600000};
+ const invoke=createStandalonePhoneProvider({...base,execute:async(_,args,options)=>{
+  calls.push({args,options});return {code:0,stdout:'content_type=video'};
+ }});
+ const input={profile:'cloud-phone-test',owner:'direct101',command:'open-video',args:['1234567890123456789','direct101-open','--resolve-link']};
+ await assert.rejects(invoke(input),{code:'STANDALONE_NATIVE_SCOPE'});
+ await invoke({...input,playback:'continuous_identity'});
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].options.env.DOUYIN_MANAGED_VIDEO_OPEN,'1');
+ assert.equal(calls[0].options.env.DOUYIN_MANAGED_CURRENT_VIDEO_LINK,'1');
+ assert.ok(calls[0].options.timeoutMs>360000&&calls[0].options.timeoutMs<=600000);
+});
 test('semantic card uses a fresh selected video grid and returned native card coordinates under the exact owner',async()=>{
  const {createStandalonePhoneProvider}=await import('../standalone-skill-runtime.mjs');const calls=[];
  const invoke=createStandalonePhoneProvider({...fixture(),execute:async(command,args)=>{calls.push({command,args});if(args.includes('search-video-cards'))return {code:0,stdout:'123\t456\t00:15\t一个真实搜索卡片的标题\t作者\nvideo_tab=1\nloading=0\n'};return {code:0,stdout:args.includes('current-video-link')?'video_id=1234567890123456789\ncontent_type=video\n':'ok'};}});
@@ -172,18 +226,184 @@ for(const failed of [false,true])test(`leaf-state read throws after dispatch ${f
  }finally{f.cleanup();}
 });
 test('work deadline refuses new phone and business work while cleanup leaves retain their reserved deadline',async()=>{
- const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs'),{digest}=await import('../runtime-definition.mjs'),f=await runtimeFixture();let admit,producerOptions,rpcCalls=0;
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs'),{digest}=await import('../runtime-definition.mjs'),f=await runtimeFixture();let producerOptions,workVersion,rpcCalls=0;
  const originalNow=Date.now;
  try{
   const start=originalNow();f.frozen.standalone_skill.deadline_ms=start+30000;f.frozen.standalone_skill.cleanup_deadline_ms=start+90000;delete f.frozen.snapshot_sha256;f.frozen.snapshot_sha256=digest(f.frozen);f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(f.frozen));
   f.dependencies.rpcFactory=()=>async()=>{rpcCalls++;return {ok:true,result:{}};};
-  f.dependencies.producerFactory=async options=>{producerOptions=options;admit=options.assertAdmission;return {env:{},isReturnUnknown:()=>false,seal:async()=>({requests_returned:true})};};
-  f.dependencies.execute=async(c,args)=>{if(args.includes('return-safe-desktop')){await admit();await admit();}return f.execute(c,args);};
-  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,dependencies:f.dependencies});Date.now=()=>start+31000;
+  f.dependencies.producerFactory=async options=>{producerOptions=options;return {env:{},isReturnUnknown:()=>false,seal:async()=>({requests_returned:true})};};
+  f.dependencies.execute=async(c,args)=>{
+   if(args.includes('return-safe-desktop')){
+    assert.throws(()=>workVersion.assertActive(),/VERSION_PHASE_CHANGED/);
+    const cleanupVersion=producerOptions.beginLocalVersion();
+    assert.equal(cleanupVersion.deadlineMs,start+90000);
+    cleanupVersion.assertActive();
+    await producerOptions.assertAdmission();
+    await producerOptions.assertAdmission();
+    cleanupVersion.assertActive();
+   }
+   return f.execute(c,args);
+  };
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,dependencies:f.dependencies});
+  workVersion=producerOptions.beginLocalVersion();
+  assert.equal(workVersion.deadlineMs,start+30000);
+  workVersion.assertActive();
+  Date.now=()=>start+31000;
+  assert.throws(()=>workVersion.assertActive(),/WORK_DEADLINE/);
   const before=f.effects.length;await assert.rejects(f.dispatch('phone',{command:'status',args:[]}),/WORK_DEADLINE/);await assert.rejects(f.dispatch('business',{operation:'keywords',input:{}}),/WORK_DEADLINE/);assert.equal(f.effects.length,before);assert.equal(rpcCalls,0);
   assert.equal(producerOptions.admissionDeadlineMs,f.frozen.standalone_skill.cleanup_deadline_ms);
-  const receipt=await host.close();assert.equal(receipt.native_return_unknown,false);assert.equal(f.effects.includes('return-safe-desktop'),true);assert.equal(f.effects.includes('central-release'),true);assert.equal(f.fs.existsSync(f.unknownPath),false);
+  assert.equal(f.fs.existsSync(f.path.join(f.registry,f.run+'.cleanup')),false);
+  const receipt=await host.close();assert.equal(f.fs.readFileSync(f.path.join(f.registry,f.run+'.cleanup'),'utf8'),digest(f.fs.readFileSync(f.path.join(f.registry,f.run+'.json')))+'\n');assert.equal(receipt.native_return_unknown,false);assert.equal(f.effects.includes('return-safe-desktop'),true);assert.equal(f.effects.includes('central-release'),true);assert.equal(f.fs.existsSync(f.unknownPath),false);
  }finally{Date.now=originalNow;f.cleanup();}
+});
+
+for (const matchesOwner of [true, false]) test(`长运行收尾先读回原本地租约的续期，所有权匹配=${matchesOwner}`, async () => {
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs'),{digest}=await import('../runtime-definition.mjs'),f=await runtimeFixture();
+ const originalNow=Date.now;
+ try {
+  const startedAt=originalNow();
+  f.frozen.standalone_skill.deadline_ms=startedAt+1_200_000;
+  f.frozen.standalone_skill.cleanup_deadline_ms=startedAt+1_320_000;
+  delete f.frozen.snapshot_sha256;
+  f.frozen.snapshot_sha256=digest(f.frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(f.frozen));
+  const leaseFactory=f.dependencies.leaseFactory;
+  f.dependencies.leaseFactory=()=>({...leaseFactory(),verifyHeld:async()=>f.effects.push('central-verify')});
+  let acquiredAt=startedAt;
+  f.dependencies.execute=async (path,args)=>{
+   const result=await f.execute(path,args);
+   if(args[2]==='lock-refresh'){
+    assert.equal(args[3],'window-test');
+    acquiredAt=Date.now();
+    return {code:0,stdout:'lock=refreshed owner=window-test ttl=1800s'};
+   }
+   if(args[2]==='lock-status'&&!f.effects.includes('lock-release-exact')){
+    return {code:0,stdout:`lock=held owner=${matchesOwner?'window-test':'another-run'} age=0s stale=false reclaimable=false ttl=1800s`};
+   }
+   if(args.includes('return-safe-desktop')&&Date.now()-acquiredAt>=800_000){
+    return {code:1,stdout:'',stderr:'lock lease budget is insufficient'};
+   }
+   return result;
+  };
+  Date.now=()=>startedAt;
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,dependencies:f.dependencies});
+  Date.now=()=>startedAt+1_026_000;
+  if(matchesOwner){
+   const result=await host.close();
+   assert.equal(result.local_released,true);
+   assert.equal(result.central_released,true);
+   assert.ok(f.effects.indexOf('central-verify')<f.effects.indexOf('lock-refresh'));
+   assert.ok(f.effects.indexOf('lock-status')<f.effects.indexOf('return-safe-desktop'));
+  }else{
+   await assert.rejects(host.close(),/LOCAL_RENEW_READBACK/);
+   assert.ok(f.effects.includes('lock-quarantine'));
+   assert.ok(!f.effects.includes('return-safe-desktop'));
+   assert.ok(!f.effects.includes('central-release'));
+  }
+ }finally{Date.now=originalNow;f.cleanup();}
+});
+test('本地续期尚未写入时到达工作截止，保留独立收尾预算', async () => {
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs'),{digest}=await import('../runtime-definition.mjs'),f=await runtimeFixture();
+ const originalNow=Date.now;
+ try {
+  const startedAt=originalNow();
+  const workDeadline=startedAt+401_000;
+  f.frozen.standalone_skill.deadline_ms=workDeadline;
+  f.frozen.standalone_skill.cleanup_deadline_ms=workDeadline+60_000;
+  delete f.frozen.snapshot_sha256;
+  f.frozen.snapshot_sha256=digest(f.frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(f.frozen));
+  const leaseFactory=f.dependencies.leaseFactory;
+  f.dependencies.leaseFactory=()=>({...leaseFactory(),verifyHeld:async()=>{Date.now=()=>workDeadline+1;}});
+  f.dependencies.execute=async (path,args,options)=>{
+   const result=await f.execute(path,args);
+   if(args[2]==='lock-refresh'){
+    assert.ok(options.timeoutMs>0&&options.timeoutMs<=10_000);
+    return {code:0,stdout:'lock=refreshed owner=window-test ttl=1800s'};
+   }
+   if(args[2]==='lock-status'&&!f.effects.includes('lock-release-exact')){
+    assert.ok(options.timeoutMs>0&&options.timeoutMs<=10_000);
+    return {code:0,stdout:'lock=held owner=window-test age=0s stale=false reclaimable=false ttl=1800s'};
+   }
+   return result;
+  };
+  Date.now=()=>startedAt;
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,dependencies:f.dependencies});
+  Date.now=()=>workDeadline-1;
+  await assert.rejects(f.dispatch('phone',{command:'status',args:[]}),/WORK_DEADLINE/);
+  assert.ok(!f.effects.includes('lock-refresh'));
+  assert.ok(!f.fs.existsSync(f.unknownPath));
+  const receipt=await host.close();
+  assert.equal(receipt.local_released,true);
+  assert.equal(receipt.central_released,true);
+ }finally{Date.now=originalNow;f.cleanup();}
+});
+test('收尾与尚在读中央租约的工作交错时只续期一次', async () => {
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs'),{digest}=await import('../runtime-definition.mjs'),f=await runtimeFixture();
+ const originalNow=Date.now;
+ try {
+  const startedAt=originalNow();
+  f.frozen.standalone_skill.deadline_ms=startedAt+1_200_000;
+  f.frozen.standalone_skill.cleanup_deadline_ms=startedAt+1_320_000;
+  delete f.frozen.snapshot_sha256;
+  f.frozen.snapshot_sha256=digest(f.frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(f.frozen));
+  let firstRead=true;
+  const centralReadEntered=Promise.withResolvers(), centralReadMayReturn=Promise.withResolvers();
+  const leaseFactory=f.dependencies.leaseFactory;
+  f.dependencies.leaseFactory=()=>({...leaseFactory(),verifyHeld:async()=>{
+   if (!firstRead) return;
+   firstRead=false;
+   centralReadEntered.resolve();
+   await centralReadMayReturn.promise;
+  }});
+  let request,dispatch;
+  f.dependencies.ipcFactory=async ({call})=>{
+   dispatch=(...args)=>request=call(...args);
+   return {connectionPath:f.path.join(f.dir,'fake-test-connection.json'),close:async()=>{await request?.catch(()=>{});}};
+  };
+  f.dependencies.execute=async (path,args)=>{
+   const result=await f.execute(path,args);
+   if(args[2]==='lock-refresh')return {code:0,stdout:'lock=refreshed owner=window-test ttl=1800s'};
+   if(args[2]==='lock-status'&&!f.effects.includes('lock-release-exact')){
+    return {code:0,stdout:'lock=held owner=window-test age=0s stale=false reclaimable=false ttl=1800s'};
+   }
+   return result;
+  };
+  Date.now=()=>startedAt;
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,dependencies:f.dependencies});
+  Date.now=()=>startedAt+401_000;
+  const rejected=assert.rejects(dispatch('phone',{command:'status',args:[]}),/CLOSING/);
+  await centralReadEntered.promise;
+  const closing=host.close();
+  centralReadMayReturn.resolve();
+  await rejected;
+  const receipt=await closing;
+  assert.equal(f.effects.filter(op=>op==='lock-refresh').length,1);
+  assert.ok(!f.effects.includes('status'));
+  assert.equal(receipt.central_released,true);
+ }finally{Date.now=originalNow;f.cleanup();}
+});
+test('a local version cannot acknowledge output after its frozen snapshot or host is revoked',async()=>{
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
+ for(const drift of ['snapshot','revocation']){
+  const f=await runtimeFixture();let beginLocalVersion;
+  try{
+   f.dependencies.producerFactory=async options=>{
+    beginLocalVersion=options.beginLocalVersion;
+    return {env:{},isReturnUnknown:()=>false,seal:async()=>({empty_requests_returned:true})};
+   };
+   const host=await startStandaloneSkillRuntime({runDirectory:f.dir,dependencies:f.dependencies});
+   const request=beginLocalVersion();
+   request.assertActive();
+   if(drift==='snapshot')f.fs.writeFileSync(f.path.join(f.dir,'skill/SKILL.md'),'changed');
+   else f.fs.writeFileSync(f.unknownPath,'revoked',{mode:0o600});
+   assert.throws(()=>request.assertActive(),drift==='snapshot'?/冻结文件digest不符/:/HOST_REVOKED/);
+   assert.equal((await host.close()).native_return_unknown,true);
+   assert.equal(f.effects.includes('return-safe-desktop'),false);
+   assert.equal(f.effects.includes('central-release'),false);
+  }finally{f.cleanup();}
+ }
 });
 
 test('cleanup deadline denies further desktop leaves and retains the revoked resources',async()=>{
@@ -193,4 +413,236 @@ test('cleanup deadline denies further desktop leaves and retains the revoked res
   const host=await startStandaloneSkillRuntime({runDirectory:f.dir,dependencies:f.dependencies});Date.now=()=>start+91000;
   await assert.rejects(host.close(),/CLEANUP_DEADLINE/);assert.equal(f.fs.existsSync(f.unknownPath),true);assert.equal(f.effects.includes('return-safe-desktop'),false);assert.equal(f.effects.includes('lock-release-exact'),false);assert.equal(f.effects.includes('central-release'),false);
  }finally{Date.now=originalNow;f.cleanup();}
+});
+
+test('受管 102 启动只验证应用前台，保留旧调用和真实设备错误', async () => {
+  const { createStandalonePhoneProvider } = await import('../standalone-skill-runtime.mjs');
+  const base = fixture();
+  base.frozen.agent_input.workflow_key = 'douyin_video_processing';
+  const calls = [];
+  let result = { code: 0, stdout: 'open_app=app_foreground\n' };
+  const execute = async (_command, args) => { calls.push(args.slice(4)); return result; };
+  const invoke = createStandalonePhoneProvider({ ...base, execute });
+  const input = { command: 'open-app', args: [], profile: 'cloud-phone-test', owner: 'direct101' };
+  await invoke(input);
+  assert.deepEqual(calls, [['open-app', '--foreground-only']]);
+  result = { code: 0, stdout: 'open_app=foreground_timeout\n' };
+  await assert.rejects(invoke(input), { code: 'STANDALONE_NATIVE_APP_FOREGROUND_TIMEOUT' });
+  result = { code: 0, stdout: 'unexpected\n' };
+  await assert.rejects(invoke(input), { code: 'STANDALONE_NATIVE_COMMAND' });
+  result = { code: 124, stdout: '', stderr: 'guard timeout' };
+  await assert.rejects(invoke(input), { code: 'STANDALONE_NATIVE_COMMAND', controller_exit_code: 124 });
+  result = { code: 0, stdout: 'legacy\n' };
+  await createStandalonePhoneProvider({ ...fixture(), execute })(input);
+  assert.deepEqual(calls.at(-1), ['open-app']);
+});
+
+test('102 将读树失败交还给 Agent，截图点击后使用只读账号复核',async()=>{
+ const {createStandalonePhoneProvider}=await import('../standalone-skill-runtime.mjs');
+ const base=fixture(),calls=[];
+ base.frozen.agent_input.workflow_key='douyin_video_processing';
+ const invoke=createStandalonePhoneProvider({...base,execute:async (_,args)=>{
+  calls.push(args.slice(4));
+  return {code:0,stdout:'account_status=visual_required\n'};
+ }});
+ const use=(command,args,verifyAccountOnly)=>invoke({command,args,profile:'cloud-phone-test',owner:'direct101',verifyAccountOnly});
+ assert.equal((await use('account-current',['direct101-entry'])).stdout.trim(),'account_status=visual_required');
+ await use('account-current',['direct101-readback'],true);
+ assert.deepEqual(calls,[['account-current','direct101-entry','--single-dump'],['account-current','direct101-readback','--verify-own-profile']]);
+});
+
+test('102 设备状态读回包含受管 ADB 的后置身份复核，并服从原运行截止',async()=>{
+  const {readStandaloneCallRegistry}=await import('../standalone-skill-runtime.mjs');
+  const args={root:'/sealed/runtime',environment:{DOUYIN_ADB_PORT:'5045'},serial:'physical',now:()=>1000,deadlineMs:61000};
+  let recorded;
+  const execute=async(file,argv,options)=>{
+    recorded={file,argv,budget:options.timeoutMs};
+    assert.ok(options.timeoutMs>32000,'一次原生动作加前后身份复核超过原 15 秒');
+    return {code:0,stdout:'mCallState=0\nmCallState=0\n'};
+  };
+  await readStandaloneCallRegistry({...args,execute});
+  assert.equal(recorded.budget,60000);
+  assert.deepEqual(recorded.argv,['-H','127.0.0.1','-P','5045','-s','physical','shell','dumpsys','telephony.registry']);
+  await assert.rejects(readStandaloneCallRegistry({...args,deadlineMs:1000,execute:()=>assert.fail('超出截止不启动')}),/WORK_DEADLINE/);
+  await assert.rejects(readStandaloneCallRegistry({...args,execute:async()=>({code:0,stdout:'mCallState=0\nmCallState=2\n'})}),/DEVICE_CONTEXT/);
+  await assert.rejects(readStandaloneCallRegistry({...args,execute:async()=>{throw Error('EXECUTION_DEADLINE');}}),/DEVICE_CONTEXT_TIMEOUT/);
+});
+
+for(const approved of [false,true])test(`104 checks the central lease before operations (approved=${approved})`,async()=>{
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
+ const {standaloneScope}=await import('../standalone-skill-authority.mjs');
+ const {digest}=await import('../runtime-definition.mjs');
+ const {default:{routeOf}}=await import('../line-routes.js');
+ const f=await runtimeFixture();
+ try{
+  const frozen=f.frozen,input=frozen.agent_input,company=frozen.standalone_skill.company,route=routeOf(input.line);
+  input.workflow_key='douyin_lead_outreach';input.discovery_filters=null;
+  frozen.workflow_version.payload.key=input.workflow_key;
+  frozen.outreach_phone_scope={...frozen.discovery_phone_scope,source_commit:frozen.deployment.source_commit};
+  delete frozen.discovery_phone_scope;
+  frozen.outreach_scope={schema_version:1,record_id:'recExample104',comment_id:'comment104',company_id:company.company_id,
+   source_run:'source102',mark_run:'mark103',target_douyin_id:'test-target',line_key:input.line,
+   run_tag:input.run_tag,profile:input.profile,serial:input.serial};
+  const sender='77980009922',message='example only';
+  const order=frozen.outreach_scope;
+  if(approved)frozen.outreach_approval={
+   protocol:'standalone-outreach-approval/v1',task_id:f.task,record_id:order.record_id,
+   sender_douyin_id:sender,target_douyin_id:order.target_douyin_id,
+   message_sha256:digest(Buffer.from(message)),expires_at:new Date(Date.now()+60_000).toISOString(),
+  };
+  frozen.standalone_skill.approved_keywords=[];
+  frozen.standalone_skill.scope=standaloneScope(frozen);
+  frozen.standalone_skill.scope_sha256=digest(frozen.standalone_skill.scope);
+  delete frozen.snapshot_sha256;
+  frozen.snapshot_sha256=digest(frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(frozen));
+  let accountReads=0;
+  f.dependencies.execute=async(c,args)=>{
+   if(args.includes('account-current')){
+    accountReads++;
+    return {code:0,stdout:'douyin_id='+sender+'\n'};
+   }
+   assert.ok(!args.includes('private-message-send'));
+   return f.execute(c,args);
+  };
+  const calls=[];
+  let centralValid=true;
+  const leaseFactory=f.dependencies.leaseFactory;
+  f.dependencies.leaseFactory=options=>({
+   ...leaseFactory(options),
+   verifyHeld:async()=>{
+    if(!centralValid)throw Error('CENTRAL_LOCK_EXPIRED');
+    return {locked_by:f.task};
+   },
+  });
+  f.dependencies.rpcFactory=()=>async request=>{
+   calls.push(request.request?.op??request.kind);
+   if(request.kind==='outreach_policy')return {ok:true,result:{line_key:input.line,profile:input.profile,sender_douyin_id:sender,daily_cap:1,
+    template:{id:'script',version:'B',message}}};
+   if(request.request?.op==='claim_outreach')return {ok:true,result:[{
+    id:order.record_id,line_key:input.line,douyin_id:order.target_douyin_id,sender_douyin_id:sender,
+    script_id:'script',script_version:'B',message,profile_url:'https://www.douyin.com/user/fixture',
+   }]};
+   if(request.request?.op==='prepare_outreach'){
+    centralValid=false;
+    return {ok:true,result:{prepared:true,order:{id:order.record_id}}};
+   }
+   return {ok:true,result:{...company,runtime_config:{
+    contact_rules:{ssot:'feishu',feishu_base:route.base,orders_table:route.lead,approved_scripts_table:route.script},
+    platform_accounts:[{profile:input.profile,device_serial:input.serial,douyin_id:'77980009922',verification_status:'verified',enabled:true}],
+   }}};
+  };
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,environment:{...process.env,HOME:f.dir},dependencies:f.dependencies});
+  const inspected=await f.dispatch('inspect',{});
+  assert.deepEqual(inspected,{stage:'104',business_operations:['preflight','send_dm','write_back'],send_approved:approved});
+  centralValid=false;
+  await assert.rejects(f.dispatch('business',{operation:'preflight'}),/CENTRAL_LOCK_EXPIRED/);
+  assert.deepEqual(calls,[]);
+  assert.equal(accountReads,0);
+  centralValid=true;
+  const preflight=await f.dispatch('business',{operation:'preflight'});
+  assert.equal(preflight.outreach_policy_verified,1);
+  assert.equal(preflight.send_authorized,Number(approved));
+  await assert.rejects(f.dispatch('business',{operation:'send_dm'}),approved?/CENTRAL_LOCK_EXPIRED/:/OUTREACH_SEND_NOT_APPROVED/);
+  const expected=['company_config','outreach_policy'];
+  if(approved)expected.push('claim_outreach','prepare_outreach');
+  assert.deepEqual(calls,expected);
+  assert.equal(accountReads,1);
+  centralValid=true;
+  const cleanup=await host.close();
+  assert.equal(cleanup.central_released,true);
+  assert.equal(cleanup.local_released,true);
+ }finally{f.cleanup();}
+});
+
+test('only the managed 104 phone provider can request the guarded private-message CLI', async()=>{
+ const {createStandalonePhoneProvider}=await import('../standalone-skill-runtime.mjs');
+ const base=fixture(),calls=[];
+ const execute=async(_path,args,{env})=>{
+  calls.push({args,marker:env.DOUYIN_MANAGED_OUTREACH});
+  return {code:0,stdout:''};
+ };
+ const invoke=createStandalonePhoneProvider({...base,environment:{DOUYIN_MANAGED_OUTREACH:'1'},execute});
+ const call={profile:base.frozen.agent_input.profile,owner:base.frozen.agent_input.run_tag,args:[]};
+ await assert.rejects(invoke({...call,command:'private-message-send'}),/STANDALONE_NATIVE_SCOPE/);
+ assert.deepEqual(calls,[]);
+ const outreach={...base,frozen:{...base.frozen,agent_input:{...base.frozen.agent_input,workflow_key:'douyin_lead_outreach'}}};
+ const send=createStandalonePhoneProvider({...outreach,execute});
+ await send({...call,command:'private-message-send'});
+ assert.equal(calls[0].marker,'1');
+ assert.deepEqual(calls[0].args.slice(2,5),['--lock-owner',call.owner,'private-message-send']);
+ await invoke({...call,command:'close-app'});
+ assert.equal(calls[1].marker,undefined);
+ const cleanup=createStandalonePhoneProvider({...outreach,execute,isCleanup:()=>true});
+ await assert.rejects(cleanup({...call,command:'private-message-send'}),/STANDALONE_NATIVE_SCOPE/);
+ assert.equal(calls.length,2);
+});
+
+for(const changed of ['none','transport','lease'])test(`registered M4 USB pins transport and lease generation (changed=${changed})`,async()=>{
+ const {startStandaloneSkillRuntime}=await import('../standalone-skill-runtime.mjs');
+ const {digest}=await import('../runtime-definition.mjs');
+ const f=await runtimeFixture();
+ try{
+  const spec=f.frozen.discovery_phone_scope;
+  spec.target='xian-m4';
+  f.frozen.standalone_skill.machine_id='xian-mac-m4';
+  spec.policy={schema_version:1,endpoint:'tcp:127.0.0.1:5037',host_id:'xian-m4',transport:'usb'};
+  delete spec.policy_binding;
+  const registry='runtime/config/collection-phone-hosts.json';
+  const raw=JSON.stringify({version:1,hosts:[{...spec,workflow_keys:[f.frozen.agent_input.workflow_key]}]});
+  f.fs.mkdirSync(f.path.join(f.dir,'runtime','config'));
+  f.fs.writeFileSync(f.path.join(f.dir,registry),raw);
+  f.frozen.files[registry]=digest(Buffer.from(raw));
+  delete f.frozen.snapshot_sha256;
+  f.frozen.snapshot_sha256=digest(f.frozen);
+  f.fs.writeFileSync(f.path.join(f.dir,'run-definition.json'),JSON.stringify(f.frozen));
+  let transport='42',leaseVersion='10',admit;
+  const leaseFactory=f.dependencies.leaseFactory;
+  f.dependencies.leaseFactory=opts=>{
+   assert.equal(opts.pinVersion,true);
+   return {...leaseFactory(opts),verifyHeld:async()=>({
+    locked_by:f.task,device_name:spec.serial,expires_at:new Date(Date.now()+60_000).toISOString(),lease_version:leaseVersion,
+   })};
+  };
+  f.dependencies.captureUsbDaemon=()=>({pid:123,identity:'sandbox'});
+  f.dependencies.verifyUsbDaemon=expected=>assert.equal(expected.pid,123);
+  f.dependencies.readUsbInventory=async({operation,scope,readAuthority})=>{
+   assert.equal(operation,'inventory');
+   assert.deepEqual((await readAuthority()).scope,scope);
+   return {wire_complete:true,socket_closed:true,peer_eof:true,pending:0,
+    response:spec.serial+'\tdevice usb:1-2.1 transport_id:'+transport+'\n'};
+  };
+  const producerFactory=f.dependencies.producerFactory;
+  f.dependencies.producerFactory=options=>{
+   assert.equal(options.parentUsbAdmission,true);
+   admit=options.assertAdmission;
+   return producerFactory(options);
+  };
+  const startup=[];
+  f.dependencies.execute=async(cmd,args,{env})=>{
+   startup.push({endpoint:env.ADB_SERVER_SOCKET,mmv:env.LEADGEN_MMV_DEVICE_RUNTIME,policy:env.ZJ_ADB_HOST_CONFIG,proxy:env.WFR_COLLECTION_POLICY_FILE});
+   return f.execute(cmd,args);
+  };
+  const host=await startStandaloneSkillRuntime({runDirectory:f.dir,environment:{
+   ...process.env,LEADGEN_MMV_DEVICE_RUNTIME:'1',ZJ_ADB_HOST_CONFIG:'/stale/cloud-policy.json',
+  },dependencies:f.dependencies});
+  assert.equal((await admit()).transport_id,'42');
+  if(changed==='transport'){
+   transport='43';
+   await assert.rejects(admit(),/STANDALONE_NATIVE_USB_TRANSPORT_CHANGED/);
+  }
+  if(changed==='lease'){
+   leaseVersion='11';
+   await assert.rejects(admit(),/STANDALONE_NATIVE_USB_LEASE_CHANGED/);
+  }
+  const cleanup=await host.close();
+  assert.equal(cleanup.local_released,changed==='none');
+  assert.equal(cleanup.central_released,changed==='none');
+  assert.equal(cleanup.native_return_unknown,changed!=='none');
+  assert.ok(startup.length>0);
+  const privatePolicy=f.path.join(f.dir,'usb-native-policy.json');
+  for(const seen of startup)assert.deepEqual(seen,{endpoint:'tcp:127.0.0.1:5037',mmv:undefined,policy:privatePolicy,proxy:privatePolicy});
+  assert.deepEqual(JSON.parse(f.fs.readFileSync(privatePolicy)),spec.policy);
+  assert.equal(f.fs.statSync(privatePolicy).mode&0o777,0o600);
+ }finally{f.cleanup();}
 });

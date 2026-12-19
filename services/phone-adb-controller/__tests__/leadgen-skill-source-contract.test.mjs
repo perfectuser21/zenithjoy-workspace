@@ -4,23 +4,33 @@ import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parse} from 'yaml';
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import {withDeploymentPrefixFixture} from './deployment-prefix-fixture.mjs';
+import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const flows=['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'];
 const numbers={douyin_video_discovery:'101',douyin_video_processing:'102',douyin_comment_scoring:'103',douyin_lead_outreach:'104'};
 const sharedOwner='douyin_video_processing';
 function document(key){return parse(readFileSync(root+'product-map/contracts/'+key+'.yaml','utf8'));}
+function businessBindings(contract){
+  return partitionFoundationBindings({document:contract,repoRoot:root,read:path=>readFileSync(root+path),resolveActivity:ref=>{
+    const [owner,key]=ref.split('.');return document(owner).activities.find(a=>a.key===key);
+  }});
+}
 
-test('四首版Skill存在、身份可解析，原Activity及代码绑定保留',()=>{
+test('四Workflow当前Skill身份精确绑定Agent与Foundation宿主，不回退旧CLI',()=>{
   for(const flow of flows){
-    const current=document(flow);
+    const current=document(flow),methods=businessBindings(current);
     const entry='services/phone-adb-controller/skills/douyin-leadgen-'+numbers[flow]+'/SKILL.md';
     assert.ok(readFileSync(root+entry,'utf8').includes('name: douyin-leadgen-'+numbers[flow]));
     for(const activity of current.activities.filter(a=>!a.ref)){
-      const code=activity.implementation_bindings.filter(b=>b.kind==='code');
-      assert.ok(code.some(b=>b.path==='services/phone-adb-controller/leadgen-workflow.mjs'),'配套Skill不能替掉正式代码执行入口');
-      const bindings=activity.implementation_bindings.filter(b=>b.kind==='skill');
+      const code=methods.get(activity.key).filter(b=>b.kind==='code');
+      assert.deepEqual(code,[],'Activity 方法仅绑定一个 Skill');
+      assert.equal(code.some(b=>b.path==='services/phone-adb-controller/leadgen-workflow.mjs'),false,'旧CLI不再是当前Activity执行入口');
+      assert.equal(activity.execution.primary_kind,'agent');
+      assert.equal(activity.runtime.entry,'host.mjs');
+      const bindings=methods.get(activity.key).filter(b=>b.kind==='skill');
       assert.equal(bindings.length,1);
       const binding=bindings[0];
       assert.equal(binding.repo,'perfectuser21/zenithjoy-workspace');
@@ -42,7 +52,7 @@ test('101共享102预检/收尾，接手文档明确Activity范围与原部署�
     const text=readFileSync(root+'services/phone-adb-controller/skills/douyin-leadgen-'+numbers[flow]+'/SKILL.md','utf8');
     const header=parse(text.match(/^---\n([\s\S]*?)\n---/)[1]);
     assert.equal(header.metadata.document_role,'workflow-index','Workflow目录组织Activity，不替代独立方法');
-    const map=JSON.parse(readFileSync(root+'services/phone-adb-controller/skills/douyin-leadgen-'+numbers[flow]+'/references/runtime-calls.json','utf8'));
+    const map=JSON.parse(readLegacyHostFixture('skills/douyin-leadgen-'+numbers[flow]+'/references/runtime-calls.json','utf8'));
     assert.equal(map.workflow_key,flow);
     assert.equal(map.full_flow_entry,'leadgen-run.sh');
     assert.equal(map.single_activity_public_entry_available,true);
@@ -64,10 +74,10 @@ test('Skill和引用文件进入设备及MMV的实际发布清单，103不要求
   for(const number of Object.values(numbers))for(const suffix of ['SKILL.md','references/runtime-calls.json','references/activity-methods.json']){
     const name='skills/douyin-leadgen-'+number+'/'+suffix;
     assert.equal(names.filter(x=>x===name).length,2,'设备与MMV必须各自发布 '+name);
-    assert.ok(readFileSync(root+'services/phone-adb-controller/'+name).length);
+    assert.ok(readLegacyHostFixture(name).length);
   }
   assert.equal(names.some(x=>x.endsWith('/references/reuse-map.json')),false,'已退役旧Skill依赖不得重新进入部署清单');
-  const scoring=JSON.parse(readFileSync(root+'services/phone-adb-controller/skills/douyin-leadgen-103/references/runtime-calls.json','utf8'));
+  const scoring=JSON.parse(readLegacyHostFixture('skills/douyin-leadgen-103/references/runtime-calls.json','utf8'));
   assert.ok(scoring.guards[0].includes('不取手机'),'103不得锁serial=none或占真实手机');
  });
 });
@@ -76,11 +86,11 @@ test('Skill和引用文件进入设备及MMV的实际发布清单，103不要求
 test('每个独立Activity有独立方法Skill，四Workflow消费完整且精确的Activity方法版本',()=>{
   const unique=new Set();let references=0;
   for(const flow of flows){
-    const contract=document(flow);
+    const contract=document(flow),methods=businessBindings(contract);
     for(const activity of contract.activities){
       references++;
       if(activity.ref)continue;
-      const binding=activity.implementation_bindings.find(b=>b.kind==='skill');
+      const binding=methods.get(activity.key).find(b=>b.kind==='skill');
       const expected='douyin-leadgen-activity-'+numbers[flow]+'-'+activity.key.replaceAll('_','-');
       assert.equal(binding?.name,expected,'原整流程Skill不能冒作独立Activity方法：'+flow+'.'+activity.key);
       unique.add(binding.name);

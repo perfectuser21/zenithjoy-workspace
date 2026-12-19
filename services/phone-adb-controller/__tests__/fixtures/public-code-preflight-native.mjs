@@ -3,17 +3,20 @@
 import assert from 'node:assert/strict';
 import {cpSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync,readdirSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,relative} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {startNativePhoneAdbFixture} from './native-phone-public-fixture.mjs';
 import {preflightTestPython} from '../helpers/preflight-test-python.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
-export async function publicCodeNativeFixture(t,{workflow='douyin_video_discovery',slowDump=false,deviceProfile='fixture',deviceSerial='192.0.2.31:10001',expectedAccount='expected',onDump=()=>{},sourceTransform=()=>{}}={}){
+export async function publicCodeNativeFixture(t,{workflow='douyin_video_discovery',activityBudgetMs=300000,domainBudgetMs=300000,slowDump=false,deviceProfile='fixture',deviceSerial='192.0.2.31:10001',expectedAccount='expected',onDump=()=>{},sourceTransform=()=>{}}={}){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'public-code-native-'))),root=join(directory,'runtime'),home=join(directory,'home'),evidence=join(directory,'evidence');
  t.after(()=>rmSync(directory,{recursive:true,force:true}));mkdirSync(home,{mode:0o700});mkdirSync(evidence,{mode:0o700});
- cpSync(new URL('../../',import.meta.url),root,{recursive:true,filter:p=>!p.split('/').some(x=>['__tests__','node_modules','__pycache__','_dependencies'].includes(x))});
+ // Account preflight uses the frozen native Code runtime. Host maintenance and
+ // Commander Agent files belong to separate entry points.
+ const sourceRoot=new URL('../../',import.meta.url),asrOnly=new Set(['commander/skills','leadgen-authorization-intent.mjs','activity-upstream-source.mjs','leadgen-foundation','asr-protocol.mjs','asr-private-cos.mjs','asr-cos-http.mjs','asr-cos-dependencies.mjs','asr-cos-sdk-lock.json','qualification-artifacts.mjs','qualification-artifacts.py','qualification-agent-candidate.mjs','qualification-agent-decision.mjs','qualification-agent-overlay.mjs','leadgen-agent-score.js','profile-card-link.py','profile-card-link.sh','profile-card-link-evidence.js','commander/.admission.lock','activity-103-tool-host.py','activity-103-checker-repair.mjs','standalone-scoring-tools.mjs','standalone-collection-tools.mjs','standalone-comment-observer.mjs','workflow-101-manifest-budget.mjs','activity-host-pg.mjs','activity-host-tools.py','activity-host-104.mjs','activity-104-context.mjs','activity-104-runtime.mjs','activity-104-transport.py','activity-104-state.mjs','activity-104-state-wiring.mjs','recording-progress.py','activity-native-facts.mjs','activity-native-identity.py','activity-tool-result.py','device-epoch-fence-yuesheng-execution.mjs','device-epoch-fence-yuesheng-host-reads.mjs','device-epoch-fence-yuesheng-issuer.mjs','device-epoch-fence-yuesheng-local-lock.mjs','device-epoch-fence-yuesheng-migration.mjs','device-epoch-fence-yuesheng-plan.mjs','device-epoch-fence-yuesheng-readback.mjs','yuesheng-adb-daemon-binding.py']);
+ cpSync(sourceRoot,root,{recursive:true,filter:p=>!asrOnly.has(relative(sourceRoot.pathname,p))&&!p.split('/').some(x=>['__tests__','node_modules','__pycache__','_dependencies'].includes(x))});
  // The fixed Python leaf retains its original production root validation;
  // the fixture substitutes ONLY the home-root selector before freezing bytes.
  const lockSource=join(root,'phone-lock-root.py');let text=readFileSync(lockSource,'utf8');text=text.replace('home = Path(pwd.getpwuid(os.geteuid()).pw_dir)',`home = Path(${JSON.stringify(home)})`);text=text.replace("record['legacy_root'] == '/private/tmp/openclaw-phone/locks'",`record['legacy_root'] == ${JSON.stringify(join(home,'legacy'))}`);writeFileSync(lockSource,text);
@@ -37,7 +40,7 @@ export async function publicCodeNativeFixture(t,{workflow='douyin_video_discover
  const env={...process.env,HOME:home,WFR_RUN_DIR:directory,WF_BRAIN_WORKFLOW:workflow,WFR_TAG:'fixture_public',WFR_ATTEMPT:'a1',P:profile,SERIAL:serial,LEADGEN_LINE:'yuesheng',ZJ_ADB_HOST_CONFIG:policyPath,DOUYIN_PHONE_REGISTRY:registry};
  sourceTransform({root,env,policy});
  const load=n=>import(pathToFileURL(join(root,n)).href),authority=await load('public-domain-authority.mjs'),definitions=await load('runtime-definition.mjs');
- const state={run_id:identity.run_id,task_id:identity.task_id,source_commit:'a'.repeat(40),budgetDeadline:Date.now()+300000,company_config:{expected_sender:account}},deadline=Date.now()+300000;
+ const state={run_id:identity.run_id,task_id:identity.task_id,source_commit:'a'.repeat(40),budgetDeadline:Date.now()+activityBudgetMs,company_config:{expected_sender:account}},deadline=Date.now()+domainBudgetMs;
  const unregister=authority.registerPublicDomainAuthority({runDirectory:directory,identity,deadline_ms:deadline,cleanup_deadline_ms:deadline+120000,business_scope:{run:env.WFR_TAG,run_id:identity.run_id,task_id:identity.task_id,source_commit:state.source_commit,profile,serial,attempt:'a1'}});t.after(unregister);
  const files={};function inventory(base,prefix=''){for(const row of readdirSync(base,{withFileTypes:true})){const relative=prefix+row.name,path=join(base,row.name);if(row.isDirectory())inventory(path,relative+'/');else files['runtime/'+relative]=hash(readFileSync(path));}}inventory(root);
  const frozen={execution_mode:'code',deployment:{source_commit:state.source_commit},preflight_profile:(await load('preflight-control-scope.mjs')).freezePreflightProfile({env}),files,[workflow==='douyin_video_discovery'?'discovery_phone_scope':'collection_phone_scope']:{policy,executables:{python:{path:realpathSync(preflightTestPython),sha256:hash(readFileSync(preflightTestPython))}},profile,serial,expected_account:account,evidence_root:evidence}};frozen.snapshot_sha256=definitions.digest(frozen);writeFileSync(join(directory,'run-definition.json'),JSON.stringify(frozen));

@@ -8,16 +8,33 @@ import {AUTHORING_FILES,gitSource,isAuthoringRepositoryOrigin} from './authoring
 import {renewDefinitions} from './authoring-main-source-core.mjs';
 import {scratchRegistration} from './authoring-source-scratch.mjs';
 import {loadAuthoringScope} from './authoring-source-scope.mjs';
+import {hasBilibiliPilotSource} from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
+import {BILIBILI_DEFINITION_PATH,BILIBILI_PILOT_SCOPE,BILIBILI_WORKFLOW} from '../../services/phone-adb-controller/bilibili-verify-release.mjs';
 export {loadAuthoringScope};
 const REPO='perfectuser21/zenithjoy-workspace',SHA=/^[a-f0-9]{40}$/;
 const SPECS=[['commander-generic',AUTHORING_FILES.slice(0,2)],['cecelia-device-patrol-definitions',AUTHORING_FILES.slice(2)]];
 const unwrap=x=>x?.task??x?.data??x;
+const freezeReasons=new Map([
+ ['冻结来源：GitHub对象不可读','github_object_unreadable'],
+ ['冻结来源：固定来源文件不可读','fixed_source_unreadable'],
+ ['冻结来源：文件缺失或不是常规文件','git_blob_missing'],
+ ['冻结来源：文件字节hash不匹配','git_blob_hash_mismatch'],
+ ['冻结来源文件不是JSON','definition_json_invalid'],
+ ['冻结来源内容与已验收完整定义不一致','definition_digest_mismatch'],
+]);
 export function createBrainApi(url,token,{fetchFn=globalThis.fetch}={}){
  const origin=new URL(url);if(!['http:','https:'].includes(origin.protocol)||origin.username||origin.password||origin.search||origin.hash||origin.pathname!=='/')throw Error('AUTHORING_BRAIN_URL_INVALID');
  return async(method,path,body)=>{
   const response=await fetchFn(new URL(`/api/brain/${path}`,origin),{method,redirect:'error',headers:{'X-Internal-Token':token,'X-Session-ID':'ci:authoring-main-source','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(90000)});
   const text=await response.text();if(text.length>8*1024*1024)throw Error('AUTHORING_API_RESPONSE_TOO_LARGE');
-  const value=JSON.parse(text);if(!response.ok)throw Object.assign(Error(`AUTHORING_API_${response.status}:${value.error?.code??value.error??'unknown'}`),{status:response.status});return value;
+  const value=JSON.parse(text);
+  if(!response.ok){
+   const reportedCode=value?.error?.code??value?.error;
+   const code=typeof reportedCode==='string'&&/^[a-z][a-z0-9_]{0,79}$/.test(reportedCode)?reportedCode:'unknown';
+   const reason=code==='definition_source_invalid'?freezeReasons.get(value?.message):undefined;
+   throw Object.assign(Error(`AUTHORING_API_${response.status}:${code}${reason?':'+reason:''}`),{status:response.status});
+  }
+  return value;
  };
 }
 export async function createSourceTask(api,revision,key,parent,authoring=false,dependsOn=[]){
@@ -63,7 +80,13 @@ export async function submitSourceRegistration(api,task,item,validation,hash,che
   const body={stage,revision:state.revision,submission_id:`main-source:${d.source.revision}:${stage}`,output:outputs[stage]};
   await checkMain();
   try{state=(await api('POST',`workflow-authoring/runs/${task.id}/submit`,body)).state;}
-  catch(error){const observed=await api('GET',`workflow-authoring/runs/${task.id}`);await checkMain();if(!observed.receipts?.some(r=>r.submission_id===body.submission_id))throw error;state=observed;}
+  catch(error){
+   const observed=await api('GET',`workflow-authoring/runs/${task.id}`);await checkMain();
+   if(!observed.receipts?.some(r=>r.submission_id===body.submission_id)){
+    throw new Error(`AUTHORING_STAGE_${stage} ${error.message}`,{cause:error});
+   }
+   state=observed;
+  }
  }
  const registered=state.outputs.register;
  if(!registered?.readback_verified||registered.workflow_id!==item.owner.id||registered.definition_sha256!==hash(d)||registered.version!==d.version)throw Error('AUTHORING_REGISTRATION_READBACK_FAILED');
@@ -88,15 +111,19 @@ export async function runMainSource({repoRoot=process.cwd(),brainRoot=process.en
   if(actual!==revision)throw Error('AUTHORING_SOURCE_MAIN_MOVED');
  };
  await checkMain();mkdirSync(output,{recursive:true});
- const root=await createSourceTask(api,revision,'root');
  const all=(await api('GET','workflows')).workflows;
  const skills=[];for(let offset=0;offset<5000;offset+=500){const rows=await api('GET',`skills?limit=500&offset=${offset}`);skills.push(...rows);if(rows.length<500)break;if(offset===4500)throw Error('AUTHORING_SKILL_LIST_TRUNCATED');}
  const scopes=[];
- for(const [scope,files] of SPECS){
+ const specs=[...SPECS];
+ if(hasBilibiliPilotSource(repoRoot,revision)&&all.some(owner=>owner.key===BILIBILI_WORKFLOW)){
+  specs.push([BILIBILI_PILOT_SCOPE,[BILIBILI_DEFINITION_PATH]]);
+ }
+ for(const [scope,files] of specs){
   scopes.push(await loadAuthoringScope({api,scope,files,revision,repo:REPO,owners:all,skills,
    readDefinition:path=>({...JSON.parse(readFixedLocalGitBlob(repoRoot,{revision,path})),source:{repo:REPO,ref:path,revision}}),
    validateSnapshot:validateImplementationSnapshot,digestMapManifest}));
  }
+ const root=await createSourceTask(api,revision,`root:${hash(scopes.map(scope=>scope.scope)).slice(0,16)}`);
  const validations=new Map();
  await renewDefinitions(scopes,{revision,hash,checkMain,
   task:async(key)=>{const task=await createSourceTask(api,revision,key,root.id);validations.set(key,task);return task;},
