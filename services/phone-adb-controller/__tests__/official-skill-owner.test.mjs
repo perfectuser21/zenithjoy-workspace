@@ -314,3 +314,15 @@ for(const invalid of ['request_closed','websocket_closed','socket_closed','pendi
  }});
  assert.equal(cliReads,0);assert.equal(closed,invalid==='factory-throws'?0:1);assert.equal(result.execution_stopped,false);assert.equal(api.officialOwnerTerminated(result,f.request),false);
 });
+
+test('缺少单连接读回器不得重新启动 CLI 或把单次执行终态误判为整个会话已关闭',async t=>{
+ const f=fixture(t),run=await api.runOfficialSkillOwner(f);
+ let fallback=0;
+ const result=await api.closeOfficialSkillOwner({...f,result:run,ownerReadConnectionFactory:undefined,
+  execute:async(...args)=>{fallback++;return f.execute(...args);}});
+ assert.equal(fallback,0);
+ assert.equal(result.execution_stopped,false);
+ assert.equal(result.session_quiescent,false);
+ assert.equal(result.closure_read_count,0);
+ assert.equal(api.officialOwnerTerminated(result,f.request),false);
+});
