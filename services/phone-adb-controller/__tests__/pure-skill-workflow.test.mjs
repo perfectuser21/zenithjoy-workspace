@@ -88,7 +88,7 @@ test('四条原生 Agent Workflow 的 Activity 不指定工具白名单', () => 
 });
 
 
-test('新数据策略保留旧合同全部授权、原子条件、审计字段与证据摘要，仅变更来源名称和已核实的原评分引用', () => {
+test('新数据策略保留旧合同全部授权、原子条件、审计字段与证据摘要，核对来源名称、独立视频链接身份和已核实的原评分引用', () => {
   const sources = {
     record_read:'本单参数化 PG 查询原件',
     company_snapshot:'本单冻结的公司政策快照原件',
@@ -110,6 +110,14 @@ test('新数据策略保留旧合同全部授权、原子条件、审计字段�
       if (value==='phone_screenshot') return '本次原生截图';
       return value;
     }));
+    if (key === 'douyin_video_processing') {
+      expected.dedup.upstream.direct_record.link_identity = {
+        canonical_prefix:'https://www.douyin.com/video/',
+        share_prefix:'https://www.iesdouyin.com/share/video/',
+        short_pattern:'^https://v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?(?![\\s\\S])',
+        content_type:'video',
+      };
+    }
     if (key === 'douyin_comment_scoring') {
       const mark = expected.mark_leads;
       mark.scoring_run_id = "同轮评分取本次 run_id。仅对已评分待分拣且未建立线索及配送意图的相关评论，在原运行已终止、 本单明确授权恢复且已独立核实原评分回执时，取原 judgment_config.run_id。 按 scope.prior_scoring_task_id 回查原任务，逐一匹配同租户、公司、业务线、评论 ID、102 原批次、政策版本、原文、身份与 score_sha256。 本次恢复的外部授权按 scope.delivery_decision_id 独立查 Brain 主理人决定，须有效且与同公司、同评论、原表和允许次数一致。只凭编号不得配送。 缺证或冲突停写。禁止使用调用者自报的评分编号，不改分、不重评。 新配送仍以本轮 run_id 和独立动作登记。已存在配送意图只查原动作，不重建、不重发。";
