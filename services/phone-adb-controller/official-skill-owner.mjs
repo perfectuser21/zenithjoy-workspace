@@ -46,7 +46,7 @@ export async function runOfficialSkillOwner({request,parent,directory,message,ex
  durable(join(directory,'owner-rpc-intent.json'),intent);intentHash=hash(intent); // successful fsync precedes the only send
  const call=async(method,params,timeoutMs)=>{
   const args=['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(Math.max(1,Math.floor(timeoutMs)))];
-  const value=await execute('openclaw',args,{timeoutMs:Math.max(1,Math.floor(timeoutMs)),maxBuffer:1024*1024});
+  const value=await execute(Symbol.for('zenithjoy.archived-owner-v1'),args,{timeoutMs:Math.max(1,Math.floor(timeoutMs)),maxBuffer:1024*1024});
   if(value?.code!==0||value.signal||physicalUnknown(value))throw Object.assign(Error('RPC_SKILL_OWNER_TRANSPORT_UNKNOWN'),{ownerRaw:value});
   try{return {raw:value,body:JSON.parse(value.stdout)};}
   catch{throw Object.assign(Error('RPC_SKILL_OWNER_PROTOCOL_UNKNOWN'),{ownerRaw:value});}
@@ -96,7 +96,7 @@ export async function runOfficialSkillOwner({request,parent,directory,message,ex
    const params={runId:intent.owner_run_id,timeoutMs:Math.max(0,Math.min(10000,timeoutMs-2000))};
    const args=['gateway','call','agent.wait','--params',JSON.stringify(params),'--json','--timeout',String(timeoutMs)];
    attempts++;let raw,error;
-   try{raw=await execute('openclaw',args,{timeoutMs,maxBuffer:1024*1024});}catch(e){error=e;}
+   try{raw=await execute(Symbol.for('zenithjoy.archived-owner-v1'),args,{timeoutMs,maxBuffer:1024*1024});}catch(e){error=e;}
    const failed=error!==undefined||raw?.code!==0||Boolean(raw?.signal);
    if(failed)failureRecord(raw,error,start);
    try{current();}catch(e){if(!failed)failureRecord(raw,e,start);throw e;}

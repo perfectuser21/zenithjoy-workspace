@@ -6,7 +6,7 @@ import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {publicSkillAuthority,verifyPublicSkillCurrent} from './skill-public-authority.mjs';
-import {execInput,executionDidNotStart} from './leadgen-client.mjs';
+import {execInput,archivedOwnerRecord,requireArchivedReader,executionDidNotStart} from './leadgen-client.mjs';
 import {digest as contractDigest,validateDiscoveryInput} from './runtime-definition.mjs';
 import {workflowCommanderSession,reserveWorkflowCommanderTurn} from './activity-commander.mjs';
 import {runOfficialSkillOwner,closeOfficialSkillOwner,officialOwnerRunTerminated,officialOwnerTerminated} from './official-skill-owner.mjs';
@@ -57,7 +57,7 @@ async function verifyPreviousOwner(previous,q,execute){
   const start=Date.now(),end=Math.min(q.deadline_ms,start+10000);
   const read=async(method,params)=>{
    const timeout=end-Date.now();if(timeout<=0)throw Error('expired');
-   const raw=await execute('openclaw',['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(timeout)],{timeoutMs:timeout,env:process.env});
+   const raw=await execute(archivedOwnerRecord,['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(timeout)],{timeoutMs:timeout,env:process.env});
    if(raw.code!==0)throw Error('owner read failed');return {raw,value:JSON.parse(raw.stdout)};
   };
   const wait=await read('agent.wait',{runId:body.runId,timeoutMs:0});
@@ -324,8 +324,9 @@ export async function stopSkillAgent(q,{home=homedir(),execute=execInput,verifyW
  try{const terminal=privateJson(join(dir,'child-stop-readback.json'));child=terminal.runId===binding.child_run_id&&Number.isFinite(terminal.endedAt)&&['ok','error','aborted','timeout'].includes(terminal.status);}catch{/* 未验证停止。 */}
  return {status:'unknown',execution_stopped:false,child_execution_stopped:child,child_run_id:binding.child_run_id,reason:'commander_stop_owner_readback_required'};
 }
-export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWorkspace=verifyCommanderWorkspace,beforeLaunch,ownerReadConnectionFactory}={}){
+export async function runSkillAgent(q,{home=homedir(),execute,replaySource=archivedOwnerRecord,verifyWorkspace=verifyCommanderWorkspace,beforeLaunch,ownerReadConnectionFactory}={}){
  validate(q);
+ requireArchivedReader(execute);
  if(publicWorkspaceScope(q)&&(!beforeLaunch||typeof beforeLaunch!=='function'||await beforeLaunch()!==true))throw Error('RPC_SKILL_LAUNCH_UNAUTHORIZED');
  let workspace=verifyWorkspace({home,request:q});if(Date.now()>=q.deadline_ms) return {status:'blocked',execution_stopped:true,reason:'deadline_exhausted'};
  const previous=q.transport_generation===1?previousGeneration(q,home):null;
@@ -420,9 +421,9 @@ export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWo
  if(officialParent(q)){
   try{parentResult=await runOfficialSkillOwner({request:q,parent,directory:dir,message:parentMessage,execute,authorize:async()=>{await ownerTurn.check();return typeof beforeLaunch==='function'&&await beforeLaunch()===true;}});}
   catch{writeFileSync(join(dir,'owner-rpc-error.json'),JSON.stringify({reason:'official_owner_unverified'}),{flag:'wx',mode:0o600});}
- }else try{parentResult=await execute('openclaw',parentArgs,{timeoutMs:Math.max(1,receiptDeadline-Date.now()),env:process.env});
+ }else try{parentResult=await execute(replaySource,parentArgs,{timeoutMs:Math.max(1,receiptDeadline-Date.now()),env:process.env});
   writeFileSync(join(dir,'parent-cli-result.json'),JSON.stringify(parentResult),{mode:0o600});
- }catch(error){writeFileSync(join(dir,'parent-cli-error.json'),JSON.stringify({reason:String(error.message).slice(0,200)}),{mode:0o600});if(executionDidNotStart(error,'openclaw',parentArgs)){await ownerTurn.notStarted(error,'openclaw',parentArgs);return {status:'blocked',execution_stopped:true,reason:'parent_cli_not_started'};}}
+ }catch(error){writeFileSync(join(dir,'parent-cli-error.json'),JSON.stringify({reason:String(error.message).slice(0,200)}),{mode:0o600});if(executionDidNotStart(error,replaySource,parentArgs)){await ownerTurn.notStarted(error,replaySource,parentArgs);return {status:'blocked',execution_stopped:true,reason:'parent_cli_not_started'};}}
  const archiveOwner=raw=>officialParent(q)?ownerTurn.observedTerminal(parentResult):ownerTurn.returned(raw);
  const closeOwner=async child=>{if(officialParent(q)&&officialOwnerRunTerminated(parentResult,q))parentResult=await closeOfficialSkillOwner({result:parentResult,request:q,child,directory:dir,execute,ownerReadConnectionFactory});};
  try{

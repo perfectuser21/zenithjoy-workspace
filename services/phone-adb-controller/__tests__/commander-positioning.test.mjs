@@ -49,9 +49,10 @@ test("AGENTS.md 真身：通用Commander身份/冻结归属/核验恢复，n8n V
   assert.ok(agents.split("\n").length < 70, `AGENTS.md 应当短（现 ${agents.split("\n").length} 行）`);
 });
 
-test("deploy.sh：AGENTS.md 同步到 MMV work-commander 工作区，改真身走 PR", () => {
+test("deploy.sh：AGENTS.md 同步到 MMV Codex 项目，改真身走 PR", () => {
   const deploy = read("deploy.sh");
   assert.match(deploy, /^source "\$D\/deployment-functions\.sh"$/m);
   const functions = read("deployment-functions.sh");
-  assert.match(functions, /push_atomic "\$D\/commander\/AGENTS\.md" mmv "~\/openclaw-root\/workspaces-root\/clawd-work-commander" AGENTS\.md/);
+  assert.doesNotMatch(functions, /openclaw-root|\.openclaw\/skills/);
+  assert.match(functions, /push_atomic "\$D\/commander\/AGENTS\.md" mmv "~\/\.local\/share\/zenithjoy\/commander" AGENTS\.md/);
 });

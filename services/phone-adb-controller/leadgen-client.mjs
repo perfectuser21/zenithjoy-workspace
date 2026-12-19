@@ -38,6 +38,11 @@ const outerReturns=new WeakMap();
 const invocationIdentity=(command,args,receipt)=>JSON.stringify({command,args,receipt:receipt??null});
 // This proves only the exact parent's process and stdio close, never escaped descendants.
 export function executionOuterReturned(result,command,args,receipt){return Boolean(result&&typeof result==='object'&&outerReturns.get(result)===invocationIdentity(command,args,receipt));}
+// A replay record is never an executable. Only an in-process reader may consume it.
+export const archivedOwnerRecord=Symbol.for('zenithjoy.archived-owner-v1');
+export function requireArchivedReader(reader){
+  if(typeof reader!=='function')throw Object.assign(Error('LEGACY_SESSION_FROZEN: REGISTERED_CODEX_REQUIRED'),{executionStopped:false});
+}
 const nativeNotStarted=new WeakMap();
 const trustedNotStartedProofs=new WeakSet();
 function markNotStarted(error,cause,command,args,child,spawned){

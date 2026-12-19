@@ -308,7 +308,7 @@ test('同一原截止内单连接关闭完整七读，不能重新启动七次CL
  const run=await api.runOfficialSkillOwner(f),methods=[];let opened=0,connectionClosed=false;
  const ownerReadConnectionFactory=async()=>{
   opened++;
-  return {async read(method,params){methods.push(method);const raw=await execute('openclaw',['gateway','call',method,'--params',JSON.stringify(params)],{timeoutMs:1000});return {body:JSON.parse(raw.stdout),request_id:String(methods.length)};},async close(){connectionClosed=true;return {protocol:'official-owner-read-connection/v1',connection_count:1,reconnect_count:0,pending_request_count:0,request_closed:true,websocket_closed:true,socket_closed:true,shutdown_seen:false,restart_seen:false};}};
+  return {async read(method,params){methods.push(method);const raw=await execute(Symbol.for('zenithjoy.archived-owner-v1'),['gateway','call',method,'--params',JSON.stringify(params)],{timeoutMs:1000});return {body:JSON.parse(raw.stdout),request_id:String(methods.length)};},async close(){connectionClosed=true;return {protocol:'official-owner-read-connection/v1',connection_count:1,reconnect_count:0,pending_request_count:0,request_closed:true,websocket_closed:true,socket_closed:true,shutdown_seen:false,restart_seen:false};}};
  };
  const slowCLI=async(...args)=>{await new Promise(r=>setTimeout(r,400));return execute(...args);};
  const result=await api.closeOfficialSkillOwner({...f,result:run,execute:slowCLI,ownerReadConnectionFactory});
@@ -322,7 +322,7 @@ for(const invalid of ['request_closed','websocket_closed','socket_closed','pendi
  const f=fixture(t),run=await api.runOfficialSkillOwner(f);let cliReads=0,closed=0;
  const result=await api.closeOfficialSkillOwner({...f,result:run,execute:async()=>{cliReads++;throw Error('CLI_FALLBACK_FORBIDDEN');},ownerReadConnectionFactory:async()=>{
   if(invalid==='factory-throws')throw Error('FIXTURE_CONNECT_FAILURE');
-  return {async read(method,params){const raw=await f.execute('openclaw',['gateway','call',method,'--params',JSON.stringify(params)],{timeoutMs:1000});return {body:JSON.parse(raw.stdout)};},async close(){
+  return {async read(method,params){const raw=await f.execute(Symbol.for('zenithjoy.archived-owner-v1'),['gateway','call',method,'--params',JSON.stringify(params)],{timeoutMs:1000});return {body:JSON.parse(raw.stdout)};},async close(){
    closed++;if(invalid==='throws')throw Error('FIXTURE_CLOSE_FAILURE');
    const proof={protocol:'official-owner-read-connection/v1',connection_count:1,reconnect_count:0,pending_request_count:0,request_closed:true,websocket_closed:true,socket_closed:true,shutdown_seen:false,restart_seen:false};
    proof[invalid]=['pending_request_count','reconnect_count'].includes(invalid)?1:invalid==='shutdown_seen';return proof;
