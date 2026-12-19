@@ -1,0 +1,80 @@
+*{box-sizing:border-box}
+:root{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#183146;background:#f4f7fa;--line:#dae2ea;--green:#007266;accent-color:var(--green)}
+body,h1,h2,p{margin:0}
+header{background:#112938;color:white}
+main,.bar{width:min(1240px,94%);margin:auto}
+main{padding:28px 0 72px}
+.row,.bar,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar{padding:16px 0;justify-content:space-between}
+.bar strong{font-size:18px}
+.icon{display:inline-block;background:#58e0bc;color:#112938;padding:4px 10px;border-radius:9px;margin-right:8px;font-size:14px}
+#progress{font-size:13px;color:#a6e6df;overflow-wrap:anywhere}
+h1{font-size:30px;letter-spacing:.02em}
+h2{font-size:18px;flex:1}
+main>.row{justify-content:space-between}
+small,p,label{color:#52687b}
+small{display:block;font-size:13px}
+p{margin:12px 0}
+h1,h2,code,li,td,p,.row b{overflow-wrap:anywhere}
+button,input,textarea,select{border:1px solid #cbd6e0;padding:8px 12px;border-radius:8px;font:inherit;color:inherit;background:white;max-width:100%;min-width:0;font-size:14px}
+button,select,summary{cursor:pointer}
+button{font-weight:600}
+button:hover{background:#eaf3f4}
+.primary{background:var(--green);color:white;border-color:transparent}
+.primary:hover{background:#005950}
+button:disabled{cursor:not-allowed;opacity:.48}
+:focus-visible{outline:3px solid #188ed9;outline-offset:2px}
+summary{font-weight:600}
+.locations{margin-top:16px;font-size:14px}
+.location{display:flex;gap:16px;margin-top:4px}
+.location b{flex-shrink:0}
+code{color:#456178}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:24px 0}
+#stats>div,section,article{border:1px solid var(--line);background:white;border-radius:14px;padding:18px 22px}
+#stats b{font-size:28px;font-variant-numeric:tabular-nums}
+#stats>div:nth-child(3){background:#ddf6ef;color:#075f54;border-color:#c2e9e1}
+nav{margin-bottom:14px;gap:4px}
+nav button{background:transparent;border:0;color:#546778;padding:10px 16px}
+nav button[aria-pressed=true]{background:#17394f;color:white}
+#report{margin-bottom:19px;background:#f0f6fb;border-radius:8px;padding:12px 16px}
+ul{padding-left:22px;margin:8px 0;color:#53646d;font-size:14px}
+.scroll{overflow:auto;max-height:62vh;margin:16px 0}
+table{border-collapse:collapse;text-align:left;width:100%;font-size:14px}
+th{background:#eef3f7;color:#426078;position:sticky;top:0;white-space:nowrap}
+td,th{padding:14px 12px;border-bottom:1px solid var(--line)}
+td:first-child{width:23%}
+td:nth-child(2){width:33%}
+td:nth-child(n+4){white-space:nowrap}
+td .excerpt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+td button,article button{padding:6px 10px;color:#006a61}
+.tag{display:inline-block;padding:3px 9px;border-radius:20px;font-size:13px;background:#e4ebf1}
+.ready,.done{background:#def7ed;color:#00725b}
+.pending,.running{background:#fff3cf;color:#845500}
+#issues,.warning,#error,#dialogError,.failed{color:#963111;overflow-wrap:anywhere}
+#error:not(:empty),#dialogError:not(:empty),.failed{padding:10px;background:#fff0e8;border-radius:8px;margin-bottom:12px}
+.empty{text-align:center;padding:36px 0}
+#limit{width:80px}
+article{margin-top:12px}
+article button{margin:2px}
+article p{color:#1e394f}
+.parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin-top:16px}
+.parts select,form input,form textarea{display:block;width:100%;margin-top:5px}
+footer{position:sticky;bottom:0;background:white;border-top:1px solid var(--line);padding:14px 0;margin-top:12px;justify-content:flex-end}
+dialog{padding:24px;border:0;border-radius:16px;width:min(860px,95vw);color:inherit}
+dialog::backdrop{background:#081e2db3}
+.split,.pair{display:grid;gap:18px;grid-template-columns:minmax(0,3fr) minmax(0,5fr);margin-top:18px}
+.pair{grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+form{display:grid;gap:12px;align-content:start}
+video{width:100%;max-height:65vh;background:#152f41;border-radius:10px}
+.split:has(#edit[hidden]):has(#watch[hidden]){grid-template-columns:1fr}
+[hidden]{display:none!important}
+@media(max-width:730px){
+  #stats{grid-template-columns:1fr 1fr;gap:8px}
+  section,article,#stats>div{padding:12px}
+  .split{grid-template-columns:1fr}
+  video{height:35vh}
+  nav button{padding:8px 4px;font-size:13px;flex:1}
+  .row{gap:8px}
+  table{min-width:750px}
+  footer{position:static}
+}
