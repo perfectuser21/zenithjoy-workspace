@@ -37,8 +37,7 @@ test('真实 Commander → RPC CLI → client → Workflow 保留停止未知并
    commander:async receipt=>(await rpc({kind:'commander',receipt},{timeoutMs:9000})).decision,
    record:async()=>{},quarantine:async()=>{quarantined++;return {verified:true};}});
   assert.ok(calls>=1,'观察传输不可达不阻断代码活动');
-  assert.equal(existsSync(called),true,`请求确实到达假 Commander CLI: ${JSON.stringify(replies)}`);
-  assert.equal(readFileSync(called,'utf8'),'x');
+  assert.equal(existsSync(called),false,'退役后不可从 PATH 拉起旧 CLI');
   const response=JSON.parse(replies[0].stdout);assert.equal(response.error,'RPC_EXECUTION_STOP_UNKNOWN');assert.equal(response.execution_stopped,false);
   assert.equal(cleaned,1);assert.equal(quarantined,0);assert.equal(result.status,'completed');
   assert.equal(result.results.at(-1).status,'completed');

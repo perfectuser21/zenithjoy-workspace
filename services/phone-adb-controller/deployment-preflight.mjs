@@ -1,6 +1,7 @@
 // 部署前证据核验；HTTP只创建不可变发布声明，不触及目标机器。
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {setTimeout as wait} from 'node:timers/promises';
 import {checkDeploymentCompanyReadiness} from './company-config-readiness.mjs';
 import {digest} from './runtime-definition.mjs';
 export const DEPLOY_REPO='perfectuser21/zenithjoy-workspace';
@@ -10,19 +11,26 @@ const SHA=/^[0-9a-f]{40}$/;
 export const WORKFLOWS=[101,102,103,104].map(n=>`b1000000-0000-4000-8000-${String(n).padStart(12,'0')}`);
 const requireThat=(ok,message)=>{if(!ok)throw Error(`部署预检: ${message}`);};
 const equal=(a,b)=>digest(a)===digest(b);
-const key=c=>`${c.kind}:${c.repo}:${c.path||''}`;
+const key=c=>`${c.kind}:${c.repo}:${c.path||''}:${c.revision}`;
 const fixedSourcePath=path=>typeof path==='string'&&path.length>0&&path.length<=1000&&/^[A-Za-z0-9_./-]+$/.test(path)&&path.split('/').every(part=>part&&part!=='.'&&part!=='..');
-function validateResolvedSource(binding){
+function validateResolvedSource(binding,verifySupport){
  if(!Object.hasOwn(binding,'resolved_source'))return;
  const source=binding.resolved_source;
  // 派生身份来自官方固定锁/catalog已核验的snapshot绑定；报告不能自行增加身份。
  // 本部署协议只消费业务自有Skill镜像路径；不是允许任意catalog.source的通用resolver。
- requireThat(binding.kind==='skill'&&fixedSourcePath(binding.path)&&(binding.path==='SKILL.md'||binding.path.endsWith('/SKILL.md')),'仅固定Skill可携派生来源');
+ requireThat(binding.kind==='skill'&&fixedSourcePath(binding.path),'仅固定Skill可携派生来源');
  requireThat(source&&typeof source==='object'&&!Array.isArray(source)&&Object.keys(source).sort().join(',')==='path,repo,revision'
   &&source.repo==='perfectuser21/zenithjoy-skills'&&typeof source.revision==='string'&&SHA.test(source.revision)&&fixedSourcePath(source.path)
   &&source.path===`business-skills/zenithjoy/${binding.path}`,'中央Skill派生来源无效');
- requireThat(typeof binding.content_sha256==='string'&&/^[0-9a-f]{64}$/.test(binding.content_sha256)&&binding.digest==='sha256:'+binding.content_sha256
-  &&typeof binding.name==='string'&&binding.name.trim()&&typeof binding.version==='string'&&binding.version.trim(),'中央Skill内容摘要或元数据无效');
+ requireThat(typeof binding.content_sha256==='string'&&/^[0-9a-f]{64}$/.test(binding.content_sha256)&&binding.digest==='sha256:'+binding.content_sha256,'中央Skill内容摘要或元数据无效');
+ if(binding.path==='SKILL.md'||binding.path.endsWith('/SKILL.md')){
+  requireThat(typeof binding.name==='string'&&binding.name.trim()&&typeof binding.version==='string'&&binding.version.trim(),'中央Skill内容摘要或元数据无效');
+  return;
+ }
+ const raw=binding.raw;
+ requireThat(raw&&['kind','path','repo','revision','digest'].every(k=>raw[k]===binding[k])
+  &&raw.resolved_source&&equal(raw.resolved_source,source),'中央Skill支持文件缺少固定声明');
+ if(verifySupport)verifySupport(binding);
 }
 function deploymentDefinitions(full,sha){
  requireThat(Array.isArray(full?.workflows)&&Array.isArray(full?.activities),'缺固定定义');
@@ -40,7 +48,7 @@ function deploymentDefinitions(full,sha){
  const activities=full.activities.filter(a=>referenced.has(a.id));
  return {workflows,activities};
 }
-function componentsFor(definitions,sha){
+function componentsFor(definitions,sha,{archiveFoundation=false}={}){
  requireThat(Array.isArray(definitions?.workflows)&&Array.isArray(definitions?.activities),'缺固定定义');
  requireThat(definitions.workflows.length===WORKFLOWS.length&&WORKFLOWS.every(id=>definitions.workflows.filter(w=>w.workflow_id===id&&w.payload?.workflow_id===id).length===1),'缺四流程唯一Workflow');
  const all=[...definitions.workflows,...definitions.activities],components=new Map();
@@ -58,8 +66,10 @@ function componentsFor(definitions,sha){
   for(const b of a.payload.implementation_bindings){
    // raw是规范化保留的来源描述，不是可执行组件，不能被伪标为已核验。
    if(b.kind==='raw'&&b.status==='unresolved')continue;
-   requireThat(['code','skill'].includes(b.kind)&&b.status==='verified'&&b.repo===DEPLOY_REPO&&b.revision===sha&&/^sha256:[0-9a-f]{64}$/.test(b.digest||''),'实现绑定未核验');
+   requireThat(['code','skill'].includes(b.kind)&&b.status==='verified'&&b.repo===DEPLOY_REPO
+     &&(b.revision===sha||archiveFoundation&&b.purpose==='foundation_host'&&SHA.test(b.revision||''))&&/^sha256:[0-9a-f]{64}$/.test(b.digest||''),'实现绑定未核验');
    requireThat(typeof b.path==='string'&&!b.path.startsWith('/')&&!b.path.includes('\\')&&!b.path.split('/').some(p=>['.','..',''].includes(p)),'组件路径无效');
+   if(b.revision!==sha)add({kind:'repo',repo:b.repo,revision:b.revision});
    add({kind:b.kind,repo:b.repo,path:b.path,revision:b.revision,digest:b.digest});
   }
   requireThat(a.payload.implementation_bindings.some(b=>b.scope==='activity'&&['code','skill'].includes(b.kind)&&b.status==='verified'),'缺Activity固定实现');
@@ -67,7 +77,7 @@ function componentsFor(definitions,sha){
  return [...components.values()].sort((a,b)=>key(a).localeCompare(key(b)));
 }
 // 与官方pilotPlanBody/release-proof同形；来源集合必须由本快照完整绑定重建，不能只信报告自证。
-export function deploymentAssertionPlan(report,snapshot){
+export function deploymentAssertionPlan(report,snapshot,{archiveFoundation=false,verifySupport}={}){
  const keys=['scope','source','definition_versions','expected_usages','required_assertions','assertion_source'];
  if(Object.hasOwn(report,'implementation_source_set')){
   const supplied=report.implementation_source_set,activities=snapshot?.definitions?.activities;
@@ -79,7 +89,7 @@ export function deploymentAssertionPlan(report,snapshot){
     requireThat(['code','skill'].includes(b.kind)&&b.status==='verified'&&b.repo===snapshot.repo&&SHA.test(b.revision)&&/^sha256:[0-9a-f]{64}$/.test(b.digest||'')&&typeof b.path==='string'&&b.path.length&&!b.path.startsWith('/')&&!b.path.includes('\\')&&!b.path.split('/').some(p=>['.','..',''].includes(p)),'实现来源绑定无效');
     requireThat(['activity','step'].includes(b.scope)&&['implementation','implementation_bindings'].includes(b.field)&&(b.index===undefined||(Number.isInteger(b.index)&&b.index>=0)),'实现来源定位无效');
     if(b.scope==='step')requireThat(typeof b.step_key==='string'&&a.payload.steps?.some(s=>s.locator?.step_key===b.step_key),'实现来源缺固定Step');
-    validateResolvedSource(b);
+    validateResolvedSource(b,verifySupport);
     expected.push({activity_id:a.activity_id,activity_definition_version_id:a.id,...Object.fromEntries(['kind','repo','path','revision','digest','scope','step_key','field','index','resolved_source'].filter(k=>b[k]!==undefined).map(k=>[k,b[k]]))});
    }
   }
@@ -87,31 +97,33 @@ export function deploymentAssertionPlan(report,snapshot){
   requireThat(new Set(expected.map(r=>digest(r))).size===expected.length&&equal(supplied,expected),'实现来源集合与完整固定绑定不符');
   keys.push('implementation_source_set');
  }else{
-  // 旧登记器报告没有来源集合；作者协议及跨版本实现不能删除集合降格。
+  // 旧报告仍按原样验真。候选可另行验证并携带声明过的 Foundation 原始归档。
   requireThat(snapshot?.definitions?.activities?.every(a=>
    a.payload?.registration_protocol!=='definition-freeze-v1'&&(a.payload?.implementation_bindings||[]).every(b=>{
-    validateResolvedSource(b);
-    return !['code','skill'].includes(b.kind)||(b.repo===snapshot.repo&&b.revision===snapshot.revision);
+    validateResolvedSource(b,verifySupport);
+    return !['code','skill'].includes(b.kind)||(b.repo===snapshot.repo&&(b.revision===snapshot.revision
+     ||archiveFoundation&&b.purpose==='foundation_host'&&b.status==='verified'&&SHA.test(b.revision||'')));
    })),'作者协议或跨版本实现缺完整来源集合');
  }
  return Object.fromEntries(keys.map(k=>[k,report[k]]));
 }
-export function validateDeploymentEvidence(bundle,sha,readFile){
+export const missingSkillCatalog=()=>{throw Error('部署预检: 缺少固定中央Skill支持文件清单');};
+export function validateDeploymentEvidence(bundle,sha,readFile,{archiveFoundation=false,verifySupport=missingSkillCatalog}={}){
  requireThat(SHA.test(sha),'DEPLOY_SHA必须固定');
  const {snapshot,report,receipt}=bundle||{};
  requireThat(snapshot?.schema_version===1&&snapshot.scope==='zenithjoy'&&snapshot.repo===DEPLOY_REPO&&snapshot.revision===sha&&snapshot.status==='verified'&&Array.isArray(snapshot.gaps)&&snapshot.gaps.length===0,'快照来源/状态不符');
  const {snapshot_sha256,...body}=snapshot;requireThat(snapshot_sha256===digest(body),'快照摘要不符');
  const definitions=deploymentDefinitions(snapshot.definitions,sha);
- const components=componentsFor(definitions,sha);
+ const components=componentsFor(definitions,sha,{archiveFoundation});
  requireThat(report?.protocol==='pilot_release_verification_v1'&&report.purpose==='release_verification'&&report.scope==='zenithjoy'&&report.source?.repo===DEPLOY_REPO&&report.source.head_revision===sha&&report.verification_status==='verified'&&Array.isArray(report.gaps)&&report.gaps.length===0,'CI来源或状态未核验');
  requireThat(equal(Object.keys(report.source).sort(),['head_revision','repo'])&&report.snapshot_sha256===snapshot_sha256&&report.assertion_source==='current_registration','CI不是本次完整试点发布证据');
- const plan=deploymentAssertionPlan(report,snapshot);
+ const plan=deploymentAssertionPlan(report,snapshot,{archiveFoundation,verifySupport});
  requireThat(Array.isArray(report.expected_usages)&&report.expected_usages.length>0&&report.assertion_plan_sha256===digest(plan),'完整回归计划摘要不符');
  requireThat(receipt?.purpose==='release_verification'&&receipt.actor==='pilot_release_verification'&&receipt.verdict==='PASS'&&receipt.scope==='declared_pilot_regressions'&&receipt.business_runtime_status==='not_evaluated'&&receipt.snapshot_sha256===snapshot_sha256&&receipt.assertion_plan_sha256===report.assertion_plan_sha256&&equal(receipt.source,report.source)&&receipt.report_sha256===digest(Buffer.from(JSON.stringify(report))),'CI回执未核验');
  requireThat(Array.isArray(report.required_assertions)&&report.required_assertions.length>0&&Array.isArray(receipt.assertions)&&receipt.assertions.length>0,'缺真实回归断言');
  requireThat(receipt.assertions.every(a=>a.source_repo===DEPLOY_REPO&&a.source_revision===sha&&a.exit_code===0&&!a.error&&!a.signal&&/^[0-9a-f]{64}$/.test(a.test_sha256||'')),'回归执行证据不符');
  for(const kind of ['workflows','activities'])requireThat(Array.isArray(report.definition_versions?.[kind])&&snapshot.definitions[kind].every(row=>report.definition_versions[kind].some(r=>r.id===row.id&&r.payload_sha256===row.payload_sha256&&r.source_repo===row.source_repo&&r.source_commit===row.source_commit)),'CI不覆盖完整固定定义');
- for(const c of components.filter(c=>c.kind!=='repo'))requireThat('sha256:'+digest(readFile(c.path))===c.digest,'本机部署组件字节不符');
+ for(const c of components.filter(c=>c.kind!=='repo'))requireThat('sha256:'+digest(readFile(c.path,c.revision))===c.digest,'本机部署组件字节不符');
  return {definitions,components};
 }
 function verifyRelease(release,{id,environment,target,manifest}){
@@ -164,15 +176,67 @@ export function readDeploymentToken(path){
  const token=/^(['"])(.*)\1$/.exec(raw)?.[2]??raw;
  requireThat(/^[A-Za-z0-9_.~+/=-]{8,}$/.test(token),'凭据镜像格式无效');return token;
 }
-export function brainRequest(base,token){
- const url=new URL(base);requireThat(['http:','https:'].includes(url.protocol)&&!url.username&&!url.password&&token,'Brain地址/凭据未配置');
- return async(path,body)=>{
-  const target=new URL(path,url),method=body?'POST':'GET';let response;
-  // 同步SSH采集会阻塞socket关闭事件；每次独立连接，未知POST不重发。
-  try{response=await fetch(target,{method,redirect:'error',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,Connection:'close'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});}
-  catch(error){const code=error?.cause?.code;throw Error(`Brain request failed ${method} ${target.pathname} code=${typeof code==='string'&&/^[A-Z][A-Z0-9_]{0,63}$/.test(code)?code:'TRANSPORT_ERROR'}`);}
-  requireThat(response.ok,`Brain HTTP ${response.status}`);
-  try{return await response.json();}catch{throw Error(`Brain response invalid ${method} ${target.pathname}`);}
+const RELEASE_READ_RETRY_DELAYS = [1000, 2000, 4000, 8000, 8000];
+function isFixedStagingRelease(context, serialized) {
+ const {sha, attemptKey} = context;
+ const pilotRunId = typeof attemptKey === 'string' && /^github:(\d+):[\w:.-]+$/.exec(attemptKey)?.[1];
+ if (typeof sha !== 'string' || !SHA.test(sha) || !pilotRunId || typeof serialized !== 'string') return false;
+ const input = JSON.parse(serialized);
+ const environment = `staging:${sha}`;
+ if (input?.environment !== environment || !DEPLOY_HOSTS.includes(input.target) || input.actor !== 'phone-adb-deployer') return false;
+ const evidence = input.ci_evidence;
+ const ref = `https://github.com/${DEPLOY_REPO}/actions/runs/${pilotRunId}`;
+ if (!Array.isArray(evidence) || evidence.length !== (input.target === 'mmv' ? 2 : 1) ||
+     !evidence.every(item => item?.report && typeof item.report === 'object' && item.evidence_ref === ref)) return false;
+ return input.release_key === unifiedReleaseKey({
+  environment, sha, target: input.target, pilotRunId, reports: evidence.map(item => item.report),
+ });
+}
+
+export function unifiedReleaseKey({environment, sha, target, pilotRunId, reports}) {
+ return `phone-adb-unified:${environment}:${sha}:${target}:${pilotRunId}:${digest(reports)}`;
+}
+
+export function brainRequest(base, token, {retryReleaseReads = false, candidateReleaseRecovery} = {}) {
+ const url = new URL(base);
+ requireThat(['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && token, 'Brain地址/凭据未配置');
+ return async (path, body) => {
+  const target = new URL(path, url);
+  const method = body ? 'POST' : 'GET';
+  const releasePath = '/api/brain/releases/';
+  const canRetry = retryReleaseReads && method === 'GET' && target.origin === url.origin &&
+    target.pathname.startsWith(releasePath) && UUID.test(target.pathname.slice(releasePath.length));
+  const signal = AbortSignal.timeout(30000);
+  const options = {
+   method, redirect: 'error',
+   headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`, Connection: 'close'},
+   body: body ? JSON.stringify(body) : undefined, signal,
+  };
+  for (let attempt = 0; ; attempt++) {
+   let response;
+   try {
+    response = await fetch(target, options);
+   } catch (error) {
+    const code = error?.cause?.code;
+    const safeCode = typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : 'TRANSPORT_ERROR';
+    const failure = Error(`Brain request failed ${method} ${target.pathname} code=${safeCode}`);
+    const delay = RELEASE_READ_RETRY_DELAYS[attempt];
+    if (!canRetry || code !== 'UND_ERR_SOCKET' || delay === undefined) throw failure;
+    await wait(delay, undefined, {signal}).catch(() => { throw failure; });
+    continue;
+   }
+   requireThat(response.ok, `Brain HTTP ${response.status}`);
+   try { return await response.json(); }
+   catch {
+    const failure = Error(`Brain response invalid ${method} ${target.pathname}`);
+    // The staging ledger may have committed before the response stream was cut.
+    if (attempt !== 0 || signal.aborted || !candidateReleaseRecovery || method !== 'POST' ||
+        target.href !== new URL('/api/brain/releases', url).href ||
+        (response.status !== 200 && response.status !== 201) ||
+        !isFixedStagingRelease(candidateReleaseRecovery, options.body)) throw failure;
+    await wait(1000, undefined, {signal}).catch(() => { throw failure; });
+   }
+  }
  };
 }
 if(process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url))){

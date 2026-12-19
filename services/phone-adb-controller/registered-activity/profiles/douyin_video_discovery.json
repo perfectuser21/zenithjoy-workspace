@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "contract": {
+    "workflow": "douyin_video_discovery",
+    "goal": "按批准的本公司搜索范围交出持久化视频",
+    "activities": [
+      {
+        "key": "preflight",
+        "order": 1,
+        "budget": {
+          "max_duration_s": 2400,
+          "heartbeat_s": 60
+        },
+        "failure": {
+          "empty_ok": [],
+          "retryable": [
+            "lock_busy 设备锁被占"
+          ],
+          "needs_human": {
+            "cases": [
+              "device_offline 设备离线",
+              "account_mismatch 手机登录号不符",
+              "call_busy 设备通话中（未挂断的电话）"
+            ],
+            "alert": {
+              "channel": "bark",
+              "object": "主 Agent 将设备离线事件升级至 Bark"
+            }
+          },
+          "fatal": [
+            "冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果"
+          ]
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      },
+      {
+        "key": "collect_videos",
+        "order": 2,
+        "budget": {
+          "max_duration_s": 2400,
+          "heartbeat_s": 60
+        },
+        "failure": {
+          "empty_ok": [
+            "no_cards 本词无视频卡片"
+          ],
+          "retryable": [
+            "lock_busy",
+            "WRONG_FOREGROUND",
+            "NO_ROOT",
+            "候选落库失败（库/ssh 不可达）：视频留 pending 本批不采，下批再遇到重判"
+          ],
+          "needs_human": {
+            "cases": [
+              "TARGET_ABSENT 连续出现，疑抖音改版"
+            ],
+            "alert": {
+              "channel": "bark",
+              "object": "主 Agent 按现有告警渠道升级至 Bark"
+            }
+          },
+          "fatal": [
+            "hash_mismatch 词单在 run 中被改"
+          ]
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      },
+      {
+        "key": "cleanup",
+        "order": 3,
+        "budget": {
+          "max_duration_s": 480,
+          "heartbeat_s": 30
+        },
+        "failure": {
+          "empty_ok": [
+            "独立回执可证未开工或未发生副作用，且确认无本轮动作、设备锁或业务租约需处理；不操作设备、不释放其他 owner 的资源。"
+          ],
+          "retryable": [
+            "若本轮工件传输动作实际失败，则保留原件并按适用路径处理；以原传输返回和本轮文件事实核实。"
+          ],
+          "needs_human": {
+            "cases": [
+              "本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；仅凭汇总自检不能证明交件完整。"
+            ],
+            "alert": {
+              "channel": "brain_alert",
+              "object": "本次收尾的原失败回执与待处置工件标识"
+            }
+          },
+          "fatal": []
+        },
+        "runtime": {
+          "phase": "finalize",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      }
+    ]
+  },
+  "profile": {
+    "commander": {
+      "provider": "codex",
+      "model": "gpt-6.1-terra"
+    },
+    "workflow_agent": {
+      "workflow_skill": "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md",
+      "support_files": [
+        "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json"
+      ]
+    },
+    "skill_source": {
+      "repository": "perfectuser21/zenithjoy-skills",
+      "revision": "6137b25b5d90b15b080d4f2da670011a19d7c04f"
+    },
+    "skill_runtime": {
+      "activities": {
+        "preflight": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md"
+        },
+        "collect_videos": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md"
+        },
+        "cleanup": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md"
+        }
+      }
+    },
+    "files": {
+      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "834a87c2ab09e9d213adf60893bd88726a248e02eb846a0ceeae1300ff8a8cd7",
+      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "372bce9b20fd0726b8d7538cd3968db423c71298342d6a8752770b5399a0e504",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "de6732fafe3921ee5802773ce800fc4ebfe8cad5340f436a2ef3fc349875fa32",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "a933fe02e78c871c9ef931bd11d79bbfe8a3d021a3a7a4e4fa8e6a74849d4875",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f37ec34b55aeaf483389781b553be6b981844989e41fa679b898ba2e6b73cb5e"
+    }
+  }
+}

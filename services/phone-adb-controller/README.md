@@ -2,6 +2,8 @@
 
 纯 ADB 外驱真机 RPA:skill 层判据焊死为确定性命令,融合 Kotlin RPA(NodeAwait/DouyinCollectService)教义——等待用条件、坐标从树取、失败必归因。
 
+[安卓获客执行模式与命名](../../docs/android-rpa-execution-modes.md)
+
 ## ADB 宿主管理（任务 c9eff684-0f1a-48df-b694-9459216ee81e）
 
 管理归属：基础设施部／系统看护／设备与手机台账。代码真身在本目录，设备与租约以 Brain 为准。M4 的实体 USB 使用一个受管服务；MMV 云手机保留自己的网络入口，不复制 M4 的策略、密钥或隔离状态。
@@ -11,6 +13,8 @@
 正式发布先沿原 Source／Pilot／部署关卡交付代码，保持原设备 all-free barrier。之后维护者另持四台设备的中央租约和正式本地维护锁，运行已安装目录的 `adb-host-maintenance.py plan`，核对计划摘要，再运行同一版本的 `apply`。入口会核实际 M4 用户、来源文件字节、任务归属、端点、旧进程身份和 sudo 权限；不操作未知进程。`install-adb-host-service.sh` 只暂存，不激活。
 
 维护完成后独立读回 `adb-host-service.py status --config "$HOME/.config/zenithjoy/adb-service.json"`、launchd 实际子进程与各 serial；再释放本人维护锁。退出码成功或服务只剩一个，不代表四台设备都在线，更不代表获客验收成功。中途失败保留 `~/.config/zenithjoy/adb-maintenance.journal.jsonl` 与业务锁，禁止删除 journal 重放；先核清现场再处理。
+
+MMV 云手机使用已安装候选目录的 `install-adb-host-service.sh --mmv-policy --manifest <该目录/deployment-manifest.json> --source <完整候选SHA>`。该分支只安装官方 `collection-phone-hosts.json` 中的 mmv/cloud-phone-test 策略；核实际 MMV 主机、administrator/HOME、manifest 字节、ADB realpath/hash 和既有 5041 在线设备，按本人 0600 普通文件独占创建 active policy。已有一致配置幂等，冲突拒绝，不启动、停止或重连 ADB，不安装 M4 launchd。独立验收用 `ADB_SERVER_SOCKET=tcp:127.0.0.1:5041 python3 adb-existing-route.py 47.100.213.173:10001 /opt/homebrew/bin/adb` 及 preflight route；`adb-host-service.py status` 仍限定 M4，不用于 MMV 准入。
 
 ## 102 公司绑定与失败清场
 
@@ -146,16 +150,15 @@
 - `locate` — 视觉模型定位元素坐标
 - `locate-tap` — 定位并点击
 
-## 部署三步
+## 部署
 
-1. `scp douyin-phone-adb` → xian-m4 / M1 的 `~/.local/bin/`(`chmod +x`)
-2. `scp harvest-keyword.sh refill-profile-links.sh` → `~/bin-harvest/`
-3. `docker cp push-leads.js update-profile-links.js` → us-vps `openclaw-gateway:/root/.openclaw/`
-4. `~/.credentials/brain.env`（`chmod 600`，两行 `BRAIN_URL=https://<brain>` / `BRAIN_INTERNAL_TOKEN=<CECELIA_INTERNAL_TOKEN>`，值取自 1Password CS）——账本 `wfr stage|finalize` 据此回执 Brain `execution-callback`；缺文件只是回执跳过（`harvest-cron.log` 无 Brain 单行、stderr `brain callback skipped`），不影响采收
+用固定版本的 `deploy.sh` 准备候选，通过业务验收后再按整包事务晋级。设备端工具和 MMV 脚本随发布清单交付，包含 `push-leads.js` 和 `update-profile-links.js`。旧网关容器已退役，禁止向其复制文件。
+
+`~/.credentials/brain.env`（`chmod 600`，两行 `BRAIN_URL=https://<brain>` / `BRAIN_INTERNAL_TOKEN=<CECELIA_INTERNAL_TOKEN>`，值取自 1Password CS）——账本 `wfr stage|finalize` 据此回执 Brain `execution-callback`；缺文件只是回执跳过（`harvest-cron.log` 无 Brain 单行、stderr `brain callback skipped`），不影响采收
 
 ## 基座 1/7：账本 + 阶段工件 + 续跑（钩子内建，棒3b-3 决策 2ca30c4d）
 
-钩子直接内建在现网 `harvest-cron.sh` / `batch2.sh` 本体里（一行守卫 `wfr_on()`：`WFR_DISABLED=1`、`workflow-result.sh` 缺失或不可执行 → 全部 no-op，采收行为与并入前逐字一致，`__tests__/pipeline-v4-integration.test.mjs` 用并入前快照 `fixtures/batch2-pre-wfr.sh` 对拍）。原 v4 影子副本已删：与现网分叉四处（LINE 第 6 参 / 分拣 / 音频判定链 / 按 BIZ 回写），影子跑拿不到设备（三批衔接无空窗），起跑"孤儿 escort 清理"09-27 误杀了在跑生产批的 escort——该清理段**不并入**（cron list 分不清上批遗留与同机在跑批，kill -9 遗留由 escort 自身 `--timeout` 与分身值守兜底）。
+钩子直接内建在现网 `harvest-cron.sh` / `batch2.sh` 本体里（一行守卫 `wfr_on()`：`WFR_DISABLED=1`、`workflow-result.sh` 缺失或不可执行 → 全部 no-op，采收行为与并入前逐字一致，`__tests__/pipeline-v4-integration.test.mjs` 用并入前快照 `fixtures/batch2-pre-wfr.sh` 对拍）。原 v4 影子副本已删：与现网分叉四处（LINE 第 6 参 / 分拣 / 音频判定链 / 按 BIZ 回写），影子跑拿不到设备（三批衔接无空窗）。旧陪跑已退役，运行异常仍由日志桥和 Brain 心跳告警记录。
 
 部署（xian-m4 / M1 各一遍，`deploy.sh` 已含；**crontab 不动**）：
 1. `scp harvest-cron.sh batch2.sh workflow-result.sh wall-report.sh ledger.mjs` → `~/bin-harvest/`（`chmod +x` 四个 .sh）；现场关钩子：crontab 那行前加 `WFR_DISABLED=1`
@@ -164,14 +167,14 @@
 4. 探针读回（棒3b，决策 95e29afd：执行机只读回、Brain 只判定；棒3b-2，决策 8f38f5fd：读回**经 ssh 在 MMV 跑**——leadgen PG（zenithjoy 库）只在 MMV `127.0.0.1:5432` 监听、飞书凭据 `~/.openclaw/clawdbot.json` 也只在 MMV，09-26 实证执行机本地跑三条全 error）。落点是 **MMV** `~/.openclaw/leadgen-scripts/`（6b133a81 起由 `deploy.sh` 的 `MMV_PROBE_FILES` 自动下发、`drift-check.sh` 对账，不再手工 scp）：`verify-step.mjs` + `checks/`（probes-lib.js / schema.json / social-keyword-leadgen.yaml）→ 该目录；`line-routes.js` / `leadgen-db-connect.js` 那里已有（与 push-videos.js 同源，须与 main 一致，`shasum -a 256` 对一下）；`pg` 已随 push-videos.js 装好；凭据 MMV 已有（`~/.credentials/zenithjoy-db.env` 由远端命令 `source`，飞书退回 `clawdbot.json` 的 `accounts[routeOf(line).account]`）。**xian-m4 / M1 不再需要** node 侧探针文件、`checks/`、`zenithjoy-db.env`、`feishu.env`：`workflow-result.sh` 的 `probe_stage` 经 `ssh -o ConnectTimeout=20 mmv "set -a; source ~/.credentials/zenithjoy-db.env 2>/dev/null; set +a; cd ~/.openclaw/leadgen-scripts && node verify-step.mjs …"`（与 batch2.sh:55 推 push-videos.js 同一条）执行，主机/目录可用 `WFR_PROBE_HOST` / `WFR_PROBE_DIR` 覆盖；本机无 YAML 时按 `WFR_PROBE_STAGES`（默认 `delivery scoring`，checks 单测钉住与 YAML 一致）决定哪些 stage 走 ssh。ssh 失败/超时/非 JSON → 该 stage `probes=[]` + stderr `WFR_WARN … verify-step via ssh`（Brain 侧按 probes 缺失判），远端 `verify-step:` 单条 error 行原样透传进 `harvest-cron.log`；采收本身不受影响。自检：`ssh mmv 'cd ~/.openclaw/leadgen-scripts; set -a; . ~/.credentials/zenithjoy-db.env; set +a; node verify-step.mjs --stage delivery --run-tag <昨晚TAG> --line-key jinoshengyuan-work'` 应打一行三条含 `observed` 的 JSON（`--line-key` 传 profile 名即可，verify-step 经 `routeOf().key` 归一成库里的路由键；`videos_readback` 与 `line_key_not_null` 同 WHERE，同 TAG 下前者计数 == 后者行数）
 
 账本验收判据（部署后首晚生产批即验，无影子窗口）：
-- `~/.config/zenithjoy/ledger/social-keyword-leadgen-crontab-auto*/ledger.json` 里 preflight/discovery/collection/delivery/cleanup 为 completed（delivery 在 PUSH=0 时为 blocked，正常）、qualification/scoring 为 blocked not_in_profile；工件每个含 `task_request_hash` 且 `jq -e '.schema_version==2'`；`harvest-cron.log` 有 `Brain单:`、`账本init:`、`escort复核命中` 与 `账本finalize: ok=1`；MMV `~/.openclaw/escort-findings.md` 当晚有新行；`night-auto*.tsv` LEAD ≥ 近 7 天均值
+- `~/.config/zenithjoy/ledger/social-keyword-leadgen-crontab-auto*/ledger.json` 里 preflight/discovery/collection/delivery/cleanup 为 completed（delivery 在 PUSH=0 时为 blocked，正常）、qualification/scoring 为 blocked not_in_profile；工件每个含 `task_request_hash` 且 `jq -e '.schema_version==2'`；`harvest-cron.log` 有 `Brain单:`、`账本init:` 与 `账本finalize: ok=1`；`night-auto*.tsv` LEAD ≥ 近 7 天均值
 - 正常退让（设备离线/白天时窗/KPI 达标/词单失败）路径 `harvest-cron.log` 只会出现 `账本finalize: skipped(not_initialized, 正常退让)`，不 escalate、不写工件——这是预期，不是故障
 - `WFR_DISABLED=1` 时以上账本行一条都不出现，其余日志与并入前完全一致
 - hash 不一致时的工件是 `…__aN.discovery.0.worker-result.json`（哨兵 n=0，词序号从 1 起，不会覆盖已完成词的账本记录）
 - 账本里每次阶段写入都记一条 item `{n, word}`（init/finalize 写的 preflight/qualification/scoring/cleanup 的 word 为空串），续跑只看 discovery∩collection 都 completed 的非空 word
 
 环境守卫的 proven-to-fire（生产批各做一次，记录到 PR）：
-- escort 真活：拉起后手动 `ssh mmv openclaw cron rm <id>` → 30s 后 `harvest-cron.log` 出现 `escort复核未命中` 且 escalation.log 新增一行
+- 失联告警由隔离测试验证。核对起跑登记和日志桥告警，禁止为测试操作运行中的定时任务。
 - 工件落地：起跑前 `chmod 000 ~/.config/zenithjoy/workflow-runs` → 收工 `账本finalize: ok=0` 且 escalation 新增；恢复 `chmod 755`
 
 harvest-keyword.sh 出口码契约（账本 stage 映射依赖，勿改）：`3` 锁被占 / `1` open-search 失败 / `0` 正常或无卡片。
@@ -210,12 +213,6 @@ harvest-keyword.sh 出口码契约（账本 stage 映射依赖，勿改）：`3`
 在原正式启动输入上设置 `LEADGEN_EXECUTION_MODE=agent`，可选择 101、102、103 的 Agent 主执行路径。执行模式、任务身份、输入范围与预算冻结到本 run，不能在续跑时切换为 Code，也不适用于 104。原 Code 路径保持独立。
 
 Agent 在分配工具或派发 Worker 前，还必须通过受信代码的执行域能力检查。103 的原生执行路径限定 MMV、`mmv-scoring`、`serial=none`，要求完整冻结的数据库依赖、主机身份、Task 归属及真实租约；缺少这些条件则返回 `needs_review`、`not_started=true`。101、102 的完整手机执行域仍需另外验收。环境变量、Agent 返回内容或 JSON 标记不能开启此能力。旧执行的停止状态若仍未证明，必须保留 `execution_stopped=false`，不能因为本次没有启动 Worker 就覆盖它。
-
-每次手机命令入口、真正 shell/RECV 派发和最终结果返回前，仍重新读取当前权限并核完整 Source。同一条已准入命令内，连接、features、transport、限定的 CLOSE_STDIN 与 sync QUIT 可使用代码签发的一次性私有协议凭证；逐次写入仍核 Source、本人 owner/epoch 和绝对期限，凭证不能派发 shell/RECV，也不能跨命令复用。已发送的同一请求只在本连接、原 scope/epoch、最近真实租约、seal/Abort 和绝对期限内消费帧。评论者核验后先重新打开同 VID，再新取实际链接并恢复严格评论面板，才可签发本轮身份凭证。
-
-102 的原生路径保留预检、判重、资格、评论采集、收尾五个 Activity。资格录制由固定 Source、Code 管理的 Host/ADB 及独立音轨恢复共同约束；转写后仍调用原独立资格判断，Agent 或 Commander 的文本不作为结果。评论只接受本轮原生身份凭证，按原采样规则提交并独立读回，历史评论不计为本轮新增；确认零评论不进入待处理队列。
-
-默认 `raw-model-v1` 启动时，Code 从系统用户固定私有目录读取 OpenRouter、DashScope 凭据，只冻结路径和摘要，执行时重新核验；凭据值不进 Source、Git 或日志。MMV 模板固定现有 ffmpeg、ffprobe 的真实路径和摘要，缺依赖即拒绝；旧 Code、旧 Agent 运输不强制这些新增模型凭据。续跑沿原快照，不能借凭据或模板变化重放未决操作。
 
 Agent 主执行时，每个 Activity 加载自己的冻结 Skill，通过当前活动允许的手机、录音、提交和读回原语完成工作；不会调用原业务 handler 或 `resume`。底层控制器、事务、资源管理和规则校验仍由代码提供。`inspect`、`phone`、`business` 只使用本次原请求给出的入口，Agent 不创建绑定或直接调用内部队列。
 
@@ -312,7 +309,7 @@ PNG、XML和HOME双焦点。写动作先持久化独占意图，超时、信号�
 
 ### Agent 预检的受控执行域（42e）
 
-101 的正常 `raw-model-v1` 入口接入同一公共 Runner 和生产 Judge，按 preflight → collect_videos → cleanup 原槽序运行。Code 创建手机与数据库执行域，沿原搜索筛选、nonce 取链、同视频指标和队列持久化方法执行；结束检查另建只读调用域，复核原筛选证据、三个硬 SQL probe 与原步骤检查。`checkpoint` 仍只记录，未知执行或硬检查失败仍阻断。102 已接入原五槽的录制、资格与评论执行域；只有冻结来源、设备、账号和执行域全部核验后才允许派发。源码支持和隔离测试不等于真实 101→102→103 已跑通。
+101 的正常 `raw-model-v1` 入口接入同一公共 Runner 和生产 Judge，按 preflight → collect_videos → cleanup 原槽序运行。Code 创建手机与数据库执行域，沿原搜索筛选、nonce 取链、同视频指标和队列持久化方法执行；结束检查另建只读调用域，复核原筛选证据、三个硬 SQL probe 与原步骤检查。`checkpoint` 仍只记录，未知执行或硬检查失败仍阻断。102 尚未完成完整录制、资格与评论执行域，继续在派发前拒绝；源码支持和隔离测试不等于真实 101→102→103 已跑通。
 
 101/102 Agent 预检使用父进程内的原关键词、公司冻结函数及独立 Judge、记录函数。物理操作只有固定、来源绑定的 nofork ADB/Python 叶，不再启动旧 controller shell。PG 控制面、本机物理叶和官方 Commander/Worker 双停分别留证：本机叶关闭不证明远端 PG 服务或 Android 应用进程全集停止；PG 提交未知仍保留未知，官方停证也不能由本机证明代替。
 
@@ -335,36 +332,3 @@ Agent 101/102 的 `preflight_profile` 在正式 prepare 阶段冻结规范 regis
 101 的独立协议验收使用合成设备页面与私有 PostgreSQL，沿同一生产裁判覆盖完整三槽及未启动模型的 always_run 清理。真实视频、评论、评分的业务验收仍须以同一候选、真实账号与独立读回结果为准；这些隔离测试不生成或授权104触达。
 
 外部入口的中央 ACK 按协议没有 Task 外键；原生执行器用固定运行 ACK 和代码签发的 Task 租约验证关联，不修改 ACK，每次执行前仍由 Caller 重新核验真实任务。启动阶段失败会保留受控错误码和运行身份，不能据此宣称活动完成或资源已归还。
-
-### Native authority：不可变历史 v1
-
-`createNativeReadOnlyAuthorityControlFactory` 是 `NativeActivityAuthority` 使用的
-Code 专用构造入口。Worker 请求与环境变量不能选择此模式；既有构造入口保留原四次读取行为。
-
-本模式仅适用于已审阅的 Cecelia `e3a01021ee7100b83d8ed5a0be219d0b543b5dff`
-历史 getter。前提是发布负责人核验的同一数据库（system identifier
-`7683515241657997053`、正常 `origin` 会话），Run binding、release version、WF/AV
-version 均有启用的无条件 UPDATE/DELETE 拒绝触发器，原 owner/FK 约束仍存在。
-历史 getter 必须继续只读这些不可变行并保留原 release/consumer 检查。这不是通用 HTTP
-响应缓存；这些部署前提不能由一次成功 JSON 响应推断。管理员禁用触发器、替换或重指向
-数据库、改变 getter/鉴权语义时，必须停止本模式、重建 Controller 并重新审阅前提。
-
-每个 Controller 首先执行原完整四次 GET，以及所有原谓词、Source 检查、日志耐久化和最终
-守卫。全部成功后，才保留绑定该 request/Source 的私有 Run/WF/AV 规范字节及摘要。
-不保留 Task、token、已发行 claim、lease 或校验 verdict；不写缓存文件，也不能在另一
-Controller 中恢复。原 validator 每次得到重新解析的历史事实副本，修改副本不会改变私有字节。
-
-后续每次授权先真实 HEAD 固定路径
-`/api/brain/projections/notion/directory/status`，要求 HTTP 200、JSON Content-Type，
-并等待 request、response、socket 全部关闭。HEAD 实际正文必须为零，但允许 Content-Length
-描述 GET 正文长度。它不读取配置正文，也不把业务 `enabled` 字段当成权限。
-然后 GET 完整的当前 Task，继续执行原 validator、Source/Method、精确 claim、
-deadline/epoch/seal 与日志耐久化检查。鉴权、响应头、传输或校验失败均不能回退旧授权。
-这保留当前鉴权和 Task 读取，不承诺跨两次请求的原子或即时撤权。
-日志如实记录两个 HTTP 交换及三项历史事实摘要，不伪造四次网络读取。
-
-生产可用性仍有未解决的限流前置：e3 `server.js:427` 在 `brainRoutes:433` 前挂载
-通用 `projectionsRoutes`；其 `router.use(rateLimit)` 配置为共享 300 次/分钟。
-因此 Directory 自身没有限流器，并不能证明该 HEAD 不受前置限流。完整挂载链和实际容量
-仍待独立核验；本实现对 429 拒绝授权且不发 Task 请求，不绕过或修改限流。
-局部控制测试通过不代表业务已可用、完整五槽成功或能在 600 秒内完成。

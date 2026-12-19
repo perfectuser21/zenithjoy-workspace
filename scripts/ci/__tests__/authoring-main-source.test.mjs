@@ -32,8 +32,10 @@ function scopeRecoveryFixture({sources=['a'.repeat(40),'b'.repeat(40)],revision=
   throw Error(`unexpected ${path}`);
  };
  const readDefinition=path=>{const i=files.indexOf(path);return{key:owners[i].key,version:'1.0.2',capability_id:owners[i].capability_id,runtime:{skill_id:'skill'},activities:[],source:{repo,ref:path,revision}};};
+ for(const [i, version] of versions.entries())if(version.source_commit===revision)version.payload.contract=readDefinition(files[i]);
  const validateSnapshot=s=>{const{snapshot_sha256,...body}=s;assert.equal(snapshot_sha256,fixtureDigest(body),'original native snapshot must remain unmodified');};
  const reseal=()=>{for(const s of snapshots.values()){delete s.snapshot_sha256;s.snapshot_sha256=fixtureDigest(s);}};
+ reseal();
  return{args:{api,scope,files,revision,repo,owners,skills:[],readDefinition,validateSnapshot,digestMapManifest:fixtureDigest},snapshots,versions,owners,manifest,active,calls,reseal};
 }
 
@@ -49,6 +51,7 @@ for(const[state,sources,revision]of[
   for(const[item,i]of loaded.documents.map((item,i)=>[item,i])){
    assert.equal(item.snapshot,f.snapshots.get(f.versions[i].source_commit));
    assert.equal(item.owner,f.owners[i]);
+   assert.equal(item.alreadyRegistered,f.versions[i].source_commit===f.args.revision);
   }
   assert.deepEqual([...f.snapshots.values()].map(s=>JSON.stringify(s)),before);
   assert.equal(f.calls.filter(([,path])=>path===`map?scope=${f.args.scope}`).length,2,'anchor must be read before and after planning');
@@ -75,6 +78,20 @@ test('来源恢复读取期间active地图并发变化必须拒绝',async()=>{
  const{loadAuthoringScope}=await import('../authoring-main-source.mjs');const f=scopeRecoveryFixture();const base=f.args.api;let reads=0;
  f.args.api=async(method,path)=>{const result=await base(method,path);return path===`map?scope=${f.args.scope}`&&++reads>1?{...result,manifest_digest:'0'.repeat(64)}:result;};
  await assert.rejects(loadAuthoringScope(f.args),/MAP_ACTIVE_CHANGED/);
+});
+test('同一个已登记源码只读校验完整定义，重试不重新登记同版本',async()=>{
+ const {loadAuthoringScope}=await import('../authoring-main-source.mjs');
+ const {renewDefinitions}=await import('../authoring-main-source-core.mjs');
+ const f=scopeRecoveryFixture({sources:['a'.repeat(40),'a'.repeat(40)]});
+ const scope=await loadAuthoringScope(f.args);
+ let activated=false;
+ const unexpected=()=>{throw Error('same revision must not start a second registration');};
+ await renewDefinitions([scope],{revision:f.args.revision,checkMain:async()=>{},task:unexpected,verify:unexpected,
+  complete:unexpected,register:unexpected,activate:async()=>{activated=true;}});
+ assert.equal(activated,true);
+ f.versions[0].payload.contract={...f.versions[0].payload.contract,runtime:{skill_id:'different'}};
+ f.reseal();
+ await assert.rejects(loadAuthoringScope(f.args),/SAME_SOURCE_DEFINITION/);
 });
 test('五个既有正式定义升patch且保留Patrol实际固定部署来源',()=>{
  for(const [path,version] of [
@@ -201,6 +218,33 @@ test('真实本地HTTP六阶段完整执行，写后断线GET恢复且同任务�
   await submitSourceRegistration(api,row,item,validation,()=>digest);
   assert.equal(registrations,1);assert.equal(state.receipts.length,6);
  }finally{await new Promise(r=>server.close(r));}
+});
+
+test('Brain 冻结错误报告固定阶段和已知诊断，隐藏不受信响应正文',async()=>{
+ const {createServer}=await import('node:http');
+ const {createBrainApi,submitSourceRegistration}=await import('../authoring-main-source.mjs');
+ const statuses=[
+  {error:'definition_source_invalid',message:'冻结来源：GitHub对象不可读',expected:'AUTHORING_STAGE_compose AUTHORING_API_422:definition_source_invalid:github_object_unreadable'},
+  {error:'definition_source_invalid',message:'private-fixture-token',expected:'AUTHORING_STAGE_compose AUTHORING_API_422:definition_source_invalid'},
+  {error:'private-fixture-token!',message:'private-fixture-token',expected:'AUTHORING_STAGE_compose AUTHORING_API_422:unknown'},
+ ];
+ const state={stage:'compose',revision:2,receipts:[],outputs:{}};
+ let failure;
+ const server=createServer((req,res)=>{
+  if(req.method==='POST')res.writeHead(422);
+  res.end(JSON.stringify(req.method==='POST'?failure:state));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{
+  const api=createBrainApi(`http://127.0.0.1:${server.address().port}`,'fixture-token');
+  const task={id:'task-id',result:{workflow_authoring:state}};
+  const item={definition:{key:'workflow',source:{revision:'a'.repeat(40)}},owner:{id:'workflow-id'}};
+  const validation={id:'validation',result:{workflow_validation:{evidence_refs:['fixture']}}};
+  for(const response of statuses){
+   failure=response;
+   await assert.rejects(submitSourceRegistration(api,task,item,validation,()=>''),{message:response.expected});
+  }
+ }finally{await new Promise(resolve=>server.close(resolve));}
 });
 
 test('正式main CLI真实Git origin预检接受checkout规范三形态，拒绝外源且不会调用生产API',async()=>{

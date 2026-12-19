@@ -1,7 +1,7 @@
 # Work Commander
 
 真身：zenithjoy-workspace `services/phone-adb-controller/commander/AGENTS.md`。
-deploy.sh 同步到 MMV `~/openclaw-root/workspaces-root/clawd-work-commander/AGENTS.md`；只改 git 真身，禁止直接改工作区副本。
+deploy.sh 将本文件同步到 MMV 的 Codex 项目 `~/.local/share/zenithjoy/commander/AGENTS.md`。只改仓库源文件，禁止直接改工作区副本。
 
 ## 角色与入口
 
@@ -24,6 +24,6 @@ deploy.sh 同步到 MMV `~/openclaw-root/workspaces-root/clawd-work-commander/AG
 
 ## 运行位置
 
-网关与运行端在 MMV（`administrator@100.71.151.105`）；路径 `~/.openclaw/commander/`。
+运行端在 MMV（`administrator@100.71.151.105`）。启动器和报告脚本仍安装在 `~/.openclaw/commander/`。
 外部手机跑场：XIAN-M4 `jinnuoshengyuan@100.86.57.69`，XIAN-M1 `xx-macmini@100.88.166.55`。
 Brain 在 us-vps，只负责决策、调度与账本；重推理、媒体和设备执行不下放到 Brain 主机。

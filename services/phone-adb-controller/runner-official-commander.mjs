@@ -73,11 +73,11 @@ export async function createRunnerOfficialCommander({runtimeRoot,runDir,source,r
    // scope/deadline checks; foreign commands still reach those checks intact.
    const execute=(command,args,options)=>{
     let params;try{params=JSON.parse(args?.[8]);}catch{return sdk.execute(command,args,options);}
-    if(command!=='openclaw'||!Array.isArray(args)||args.length!==9||canonical(args.slice(0,6))!==canonical(['gateway','call','agent','--expect-final','--json','--timeout'])||args[7]!=='--params'||!params||Object.keys(params).sort().join(',')!=='agentId,idempotencyKey,message,modelRun,sessionKey,thinking,timeout'||params.agentId!=='work-commander'||params.sessionKey!==workflowCommanderSession({...q,commander_role:'observer'})||params.thinking!=='low'||params.modelRun!==true||typeof params.message!=='string'||Buffer.byteLength(params.message)>1024*1024||!/^[-a-f0-9]{36}$/.test(params.idempotencyKey||'')||params.timeout!==timeoutMs/1000||args[6]!==String(timeoutMs+5000)||canonical(options)!==canonical({timeout:timeoutMs+5000,maxBuffer:1024*1024}))return sdk.execute(command,args,options);
+    if(command!==Symbol.for('zenithjoy.archived-owner-v1')||!Array.isArray(args)||args.length!==9||canonical(args.slice(0,6))!==canonical(['gateway','call','agent','--expect-final','--json','--timeout'])||args[7]!=='--params'||!params||Object.keys(params).sort().join(',')!=='agentId,idempotencyKey,message,modelRun,sessionKey,thinking,timeout'||params.agentId!=='work-commander'||params.sessionKey!==workflowCommanderSession({...q,commander_role:'observer'})||params.thinking!=='low'||params.modelRun!==true||typeof params.message!=='string'||Buffer.byteLength(params.message)>1024*1024||!/^[-a-f0-9]{36}$/.test(params.idempotencyKey||'')||params.timeout!==timeoutMs/1000||args[6]!==String(timeoutMs+5000)||canonical(options)!==canonical({timeout:timeoutMs+5000,maxBuffer:1024*1024}))return sdk.execute(command,args,options);
     const seconds=Math.min(params.timeout,Math.floor((q.worker_deadline_ms-Date.now())/1000));
     if(seconds<1)throw fail();
     const bounded=[...args];bounded[6]=String(seconds*1000+5000);bounded[8]=JSON.stringify({...params,timeout:seconds});
-    return sdk.execute(command,bounded,{timeout:seconds*1000+5000,maxBuffer:1024*1024});
+    return sdk.executeBounded(command,bounded,{timeout:seconds*1000+5000,maxBuffer:1024*1024});
    };
    return openClawCommander({timeoutMs,execute,reserveOwner:owner.reserveOwner})(fixedReceipt);
    });job.done=running.finally(()=>jobs.delete(job));queue=job.done.catch(()=>{});return job.done;
@@ -107,7 +107,10 @@ async function createRunnerActivityCommander({runtimeRoot,runDir,source,activiti
    const adjacent=policy.keys.indexOf(selected.key)===policy.keys.indexOf(current.activity)+1;
    const cleanupTransition=policy.phone&&selected.key==='cleanup'&&!adjacent;
    if(entries.some(e=>e.activity===selected.key)||!adjacent&&(!cleanupTransition||nativePhoneDomain.isNativePhoneRuntime(nativePhoneRuntime)!==true))throw deny();
-   const previous=current;if(await previous.observer.waitForIdle({deadlineMs:Math.min(previous.request.worker_deadline_ms,input.deadline_ms??Infinity),signal:input.signal})!==true)throw deny();
+   const previous=current;
+   // Cleanup revokes the old lane before waiting. Its close uses the original
+   // receipt/cleanup budget and cannot dispatch another old Worker/model turn.
+   if(selected.key!=='cleanup'&&await previous.observer.waitForIdle({deadlineMs:Math.min(previous.request.worker_deadline_ms,input.deadline_ms??Infinity),signal:input.signal})!==true)throw deny();
    const proof=await previous.observer.close();previous.closed=true;previous.proof=proof;if(!runnerCommanderClosureKnown(proof,first)){invalid=true;throw deny();}
    active();try{const request=prepare(selected,input);
     if(cleanupTransition&&(typeof nativePhoneDomain.authorizeNativePhoneCleanupTransition!=='function'||await nativePhoneDomain.authorizeNativePhoneCleanupTransition(nativePhoneRuntime,{request})!==true))throw deny();

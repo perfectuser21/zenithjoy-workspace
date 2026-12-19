@@ -1,22 +1,3 @@
-# 由 scripts/product-map/wf-plan.mjs --write 从 product-map/contracts/douyin_lead_outreach.yaml 生成，勿手改
-WF_CAP='douyin_lead_outreach'
-WF_WORKFLOW='douyin-lead-outreach'
-WF_BRAIN_WORKFLOW='douyin_lead_outreach'
-WF_SOURCE_REPO='perfectuser21/zenithjoy-workspace'
-WF_CONTRACT_SHA256='e58af38056cece8ea0fd259c0e30020eeba51ee29715f76c53714fb0889fd47b'
-WF_CONTRACT_RAW_SHA256='d494f881fbabdb4fdfd4d945470ebc719fcba14a137463c87f3bd5318767cc1f'
-WF_ACTIVITY_REFS='[{"slot_key":"preflight","sequence_no":1,"definition_key":"douyin_lead_outreach.preflight","source_capability":"douyin_lead_outreach","contract_sha256":"0b6f4bba8f7ae01c814116d129aefcf4814242ef807623b70f76787db5e0436d"},{"slot_key":"send_dm","sequence_no":2,"definition_key":"douyin_lead_outreach.send_dm","source_capability":"douyin_lead_outreach","contract_sha256":"55a661031bc93998648e5f4e829669c8758d41dbea4d6b09015fd0ab826f53cf"},{"slot_key":"write_back","sequence_no":3,"definition_key":"douyin_lead_outreach.write_back","source_capability":"douyin_lead_outreach","contract_sha256":"645f5166a5ed1f56986cbd19e4b61e89e910e5c7f60ebbaadcad7972bc4fd5da"},{"slot_key":"cleanup","sequence_no":4,"definition_key":"douyin_lead_outreach.cleanup","source_capability":"douyin_lead_outreach","contract_sha256":"ef137bb96483ad4375d5c59a32b1f30a150bde2fa7ec5f41619c0cdf95df49e0"}]'
-WF_STEP_SPEC='plans/douyin_lead_outreach.steps.json'
-WF_STAGES='预检,发私信,回填,收尾'
-WF_SOURCE_KIND='pending_leads'
-WF_DISCOVER_CMD=''
-WF_MISSING=''
-WF_RUNNER='leadgen-workflow.mjs'
-WF_BUDGET_preflight='300'
-WF_BUDGET_send_dm='1500'
-WF_BUDGET_write_back='1500'
-WF_BUDGET_cleanup='120'
-WF_TIMEOUT_CLASS_preflight='record'
-WF_TIMEOUT_CLASS_send_dm='record'
-WF_TIMEOUT_CLASS_write_back='record'
-WF_TIMEOUT_CLASS_cleanup='record'
+# Foundation douyin_lead_outreach：仅原API/profile入口，禁止旧wf-run
+printf '%s\n' 'FOUNDATION_API_ONLY' >&2
+return 64 2>/dev/null || exit 64

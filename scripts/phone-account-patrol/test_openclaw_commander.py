@@ -19,17 +19,29 @@ PROJECT = '44444444-4444-4444-8444-444444444444'
 
 
 class SharedValidationTests(unittest.TestCase):
+    def test_release_pin_adds_candidates_without_promoting_live_package(self):
+        collector_hashes = {
+            '864154c57e88e8085d2add741a79103a28891a44': '501dd4af5358676473201ecbf8c3712db682e9a17128d52e3565021a3cb521f3',
+            'e3f8fc705e2c05db43f787711c31843ae080a458': '7e0a29d0264f3ae8535ef1662886b69b76049eb7eb906a80bc9d98642ce07444',
+            '29e27d24517c1f7cfdd82f87d5903a1ebc4ddf2a': '3307758d49c14d9e9dece1f0abd8d58044c60e67d50e0cbcb4e26d03a2c01d70',
+        }
+        previous_control = 'f38c5a5635d2f57554efcfee4b09163d10cfe39b'
+        self.assertEqual(shared.PHONE_SOURCE_REVISION, '864154c57e88e8085d2add741a79103a28891a44')
+        self.assertEqual(shared.EXPECTED_SHA256['collector.py'], collector_hashes[shared.PHONE_SOURCE_REVISION])
+        for pin in (shared.WECHAT_FIX_REVISION, shared.CONSENT_FIX_REVISION):
+            self.assertEqual(shared.ACCEPTED_RELEASES[pin]['collector.py'], collector_hashes[pin])
+        self.assertEqual(shared.HISTORICAL_CONTROL_SHA256[previous_control], '51f8ac3ff9f339536f2c07739c683b90e0811d7c2b99b31ad18b84ec0bc78213')
+
     def test_historical_loader_authenticates_known_hashes_without_changing_current_pointer(self):
         old = '4f899cab6425341646e27c5fca20979b8ac42be7'
         self.assertEqual(shared.ACCEPTED_RELEASES[old]['runner.py'], '26c5e6dc065b42f8298e485aca2492f25eb83b8a9650409ca3dc33b51798b9ce')
         self.assertEqual(shared.LEGACY_CONTROL_SHA256, '988f3f65522dbc9a0f33cf3161ca58e08981b6713e185972eb5d499dce58b596')
         historical = self.state / 'releases' / old;historical.mkdir()
-        # 隔离密码学fixture使用已有八文件真实字节；生产旧版hash白名单不被改写。
-        for name in shared.EXPECTED_SHA256:(historical / name).write_bytes((self.release / name).read_bytes())
+        for name in self.fixture_hashes:(historical / name).write_bytes((self.release / name).read_bytes())
         manifest = dict(self.deployment, source_revision=old);manifest.pop('release')
         (historical / 'deployment.json').write_text(json.dumps(manifest))
         pointer = (self.state / 'deployment-current.json').read_bytes()
-        with patch.dict(shared.ACCEPTED_RELEASES, {old: shared.EXPECTED_SHA256}):
+        with patch.dict(shared.ACCEPTED_RELEASES, {old: self.fixture_hashes}):
             accepted = shared.load_historical_deployment(self.state, old, self.deployment)
             self.assertEqual(accepted['source_revision'], old)
             with self.assertRaises(ValueError):shared.load_historical_deployment(self.state, old, dict(self.deployment, schedule_id=PROJECT))
@@ -44,11 +56,17 @@ class SharedValidationTests(unittest.TestCase):
         self.state = pathlib.Path(self.temp.name)
         self.release = self.state / 'releases' / shared.PHONE_SOURCE_REVISION
         self.release.mkdir(parents=True)
+        self.fixture_hashes = {}
         for name in shared.EXPECTED_SHA256:
-            (self.release / name).write_bytes(pathlib.Path(__file__).with_name(name).read_bytes())
+            content = f'frozen fixture payload for {name}\n'.encode()
+            (self.release / name).write_bytes(content)
+            self.fixture_hashes[name] = hashlib.sha256(content).hexdigest()
+        fixture_release = patch.dict(shared.ACCEPTED_RELEASES, {shared.PHONE_SOURCE_REVISION: self.fixture_hashes})
+        fixture_release.start()
+        self.addCleanup(fixture_release.stop)
         self.deployment = {'release': str(self.release), 'source_revision': shared.PHONE_SOURCE_REVISION,
                            'single_workflow_id': WF, 'batch_workflow_id': TASK, 'project_id': PROJECT,
-                           'schedule_id': CHILD, 'sha256': dict(shared.EXPECTED_SHA256)}
+                           'schedule_id': CHILD, 'sha256': dict(self.fixture_hashes)}
         self.write_deployment(self.deployment)
         self.receipt = {'status': 'queued', 'task_id': TASK, 'source_revision': shared.PHONE_SOURCE_REVISION,
                         'children': [{'task_id': CHILD, 'serial': 'phone-a'}]}

@@ -109,6 +109,7 @@ test("Brain 有该机 workflow_run in_progress 且 live.log 停更 >30min → ST
   assert.match(url, /^https:\/\/api\.day\.app\/tok_TEST_SECRET\/?$/);
   assert.match(data, /xian-m4/);
   assert.match(data, /50 ?分钟/);
+  assert.doesNotMatch(data, /escort/i, "不能误报已退役的陪跑仍在工作");
   assert.doesNotMatch(r.stdout + r.stderr, /tok_TEST_SECRET/, "token 不得出现在输出");
   s.cleanup();
 });

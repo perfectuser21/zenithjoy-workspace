@@ -9,8 +9,17 @@ import stat
 import subprocess
 import sys
 import time
+import types
 
 PORTS = (5037, 5041, 5042)
+
+
+def instance_module():
+    path = Path(__file__).resolve().with_name('adb-host-instance-policy.py')
+    module = types.ModuleType('adb_host_instance_policy')
+    module.__file__ = str(path)
+    exec(compile(path.read_bytes(), str(path), 'exec'), module.__dict__)
+    return module
 
 
 def read_host_policy(path=None):
@@ -33,7 +42,7 @@ def read_host_policy(path=None):
             policy = json.load(source)
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError('ADB_HOST_CONFIG_UNREADABLE') from error
-    if not isinstance(policy, dict) or type(policy.get('schema_version')) is not int or policy['schema_version'] != 1:
+    if not isinstance(policy, dict) or type(policy.get('schema_version')) is not int or policy['schema_version'] not in (1, 2):
         raise ValueError('ADB_HOST_CONFIG_SCHEMA')
     if policy.get('host_id') not in ('xian-m4', 'mmv') or policy.get('transport') not in ('usb', 'tcp'):
         raise ValueError('ADB_HOST_CONFIG_IDENTITY')
@@ -51,6 +60,8 @@ def read_host_policy(path=None):
         raise ValueError('ADB_HOST_CONFIG_FORBIDDEN_PORTS')
     if 'adb_bin' in policy and (not isinstance(policy['adb_bin'], str) or not os.path.isabs(policy['adb_bin']) or '\x00' in policy['adb_bin']):
         raise ValueError('ADB_HOST_CONFIG_BINARY')
+    if policy['schema_version'] == 2:
+        instance_module().read_instance_policy(path, policy)
     return {**policy, 'port': primary}
 
 
@@ -206,18 +217,56 @@ def select_existing_unique_route(serial, configured='', *, ports=PORTS, budget=2
     return matches[0][0]
 
 
-def verified_client_version(binary):
-    """Bound local version startup jitter to three reads; never invoke server lifecycle."""
-    for attempt in range(3):
+def _proxy_version_timeout(binary, environment):
+    env = os.environ if environment is None else environment
+    if 'WFR_COLLECTION_LEAF_SOCKET' not in env or Path(binary).resolve() != Path(__file__).resolve().with_name('adb-managed-client.py'):
+        return None
+    # The managed proxy includes both fresh authority checks. It is not the
+    # local 2s binary probe, and retrying a disconnected proxy would replay IPC.
+    if not os.path.isabs(env.get('WFR_COLLECTION_LEAF_SOCKET', '')) or not re.fullmatch(r'[a-f0-9]{48}', env.get('WFR_COLLECTION_LEAF_NONCE', '')):
+        raise ValueError('ADB_ROUTE_CLIENT_PROXY_CONTEXT')
+    raw = env.get('WFR_COLLECTION_LEAF_DEADLINE_MS', '')
+    if not isinstance(raw, str) or not re.fullmatch(r'[1-9][0-9]{0,15}', raw):
+        raise ValueError('ADB_ROUTE_CLIENT_PROXY_DEADLINE')
+    remaining = int(raw) / 1000 - time.time()
+    if remaining <= 0:
+        raise ValueError('ADB_ROUTE_CLIENT_PROXY_DEADLINE')
+    # parent_leaf already has this finite transport cap; the producer's fixed
+    # absolute admission deadline can only shorten it, never extend authority.
+    return min(300, remaining)
+
+
+def verified_client_version(binary, *, environment=None):
+    """Local probes retain 2s/three reads; a bounded managed proxy is one call."""
+    proxy_timeout = _proxy_version_timeout(binary, environment)
+    for attempt in range(1 if proxy_timeout is not None else 3):
         try:
-            result = subprocess.run([binary, 'version'], capture_output=True, text=True, timeout=2)
+            result = subprocess.run([binary, 'version'], capture_output=True, text=True, timeout=proxy_timeout if proxy_timeout is not None else 2,
+                                    **({'env': environment} if environment is not None else {}))
         except subprocess.TimeoutExpired:
-            if attempt < 2:
+            if proxy_timeout is None and attempt < 2:
                 continue
             raise
         if result.returncode or not re.search(r'^Android Debug Bridge version 1\.0\.41\r?$', result.stdout, re.M):
             raise ValueError('ADB_ROUTE_CLIENT_PROTOCOL_MISMATCH')
         return result.stdout, attempt > 0
+
+
+def select_workflow_route(serial, configured):
+    try:
+        return select_route(serial, configured)
+    except ValueError as error:
+        if not str(error).startswith('ADB_ROUTE_TARGET_UNAVAILABLE'):
+            raise
+        policy = read_host_policy()
+        run_dir = os.environ.get('WFR_RUN_DIR')
+        if not policy or policy.get('schema_version') != 2 or not run_dir:
+            raise
+        proof = instance_module().authorize_epoch(policy, serial, run_dir)
+        locator = proof.get('adb_serial')
+        if not locator:
+            raise
+        return select_route(locator, configured)
 
 
 if __name__ == '__main__':
@@ -228,7 +277,7 @@ if __name__ == '__main__':
             raise ValueError('ADB_ROUTE_INPUT_INVALID')
         phase = 'route_select'
         phase_started = time.monotonic()
-        port = select_route(sys.argv[1], os.environ.get('ADB_SERVER_SOCKET', ''))
+        port = select_workflow_route(sys.argv[1], os.environ.get('ADB_SERVER_SOCKET', ''))
         # version只读客户端；协议不符会让adb自身重启server，因此必须先拒绝。
         phase = 'client_version'
         phase_started = time.monotonic()
@@ -236,7 +285,7 @@ if __name__ == '__main__':
         if retried:
             phase = 'route_recheck'
             phase_started = time.monotonic()
-            if select_route(sys.argv[1], os.environ.get('ADB_SERVER_SOCKET', '')) != port:
+            if select_workflow_route(sys.argv[1], os.environ.get('ADB_SERVER_SOCKET', '')) != port:
                 raise ValueError('ADB_ROUTE_CHANGED')
         print(port)
     except Exception as error:

@@ -76,7 +76,7 @@ test('QA 沙箱经真实 RPC 完成旧 score → 新 mark → bridge → 独立 
   profile_url:p.profile_url,comment_body:p.comment_body,source_video:p.source_video,source_video_url:p.source_video_url,
   harvest_batch:'source102',collected_at:p.collected_at,process_status:'待分拣',relevance:null,intent_grade:null,
   recipient_evidence:p.recipient_evidence,response:{primary_grade:'A',policy_grade:'A',recipient_choice:'passed',
-   policy_evidence:{audience_id:'test-audience',matched_rule:'报名',exclusion_rule:null,reason:'报名咨询'}}};
+   policy_evidence:{audience_id:'test-audience',matched_rule:'报名',comment_signal:p.comment_body,video_signal:p.source_video,exclusion_rule:null,reason:'报名咨询'}}};
  writeFileSync(fixture,JSON.stringify({snapshot,rows:[row],line:'jinuo',run:'score103',mark_run:'mark103-new',contact_run:'contact104',
   source_run:'source102',limit:1,profile:'legacy',sender_douyin_id:'sender987',video:{video_id:p.recipient_evidence.scope.video_id,
    video_url:p.source_video_url,title:p.source_video}}));
@@ -84,7 +84,7 @@ test('QA 沙箱经真实 RPC 完成旧 score → 新 mark → bridge → 独立 
  for(const mode of ['score','score_readback','policy_review','mark_leads','mark_readback','bridge_outreach','bridge_readback','claim_outreach','prepare_outreach']){
   const result=spawnSync(process.execPath,[cli,mode,'--fixture',fixture,'--output',output],{encoding:'utf8'});
   assert.equal(result.status,0,`${mode}: ${result.stdout}${result.stderr}`);
-  const body=JSON.parse(result.stdout);if(mode==='score')assert.equal(body.rows[0].judgment_config.run_id,'score103');
+  const body=JSON.parse(result.stdout);if(mode==='score'){assert.equal(body.rows[0].judgment_config.run_id,'score103');assert.equal(body.rows[0].judgment_config.scoring_mode,'single-evaluation-v1');}
   if(mode==='mark_leads')assert.equal(body.outbox[0]?.payload.scoring_run,'score103');
   if(['score_readback','policy_review','mark_readback','bridge_readback'].includes(mode))assert.equal(body.result.verified,true,`${mode}: ${result.stdout}`);
   if(mode==='prepare_outreach')assert.equal(body.result.prepared,true);
@@ -182,7 +182,9 @@ test('旧 score → 新 mark 的唯一订单可由独立 104 run 领单并准备
   source_video_url:row.payload.source_video_url,comment_body:row.payload.comment_body,relevance:'相关',intent_grade:'A',
   judgment_config:{run_id:'score103',company_id:policySnapshot.company_id,tenant_id:policySnapshot.tenant_id,version:policySnapshot.version,policy_id:policySnapshot.policy_id}};
  await attachDualPolicyProof(comment);
- const pool={async query(sql,args=[]){if(sql.includes('leadgen_bridge_outbox'))return {rows:[row]};
+ const pool={async query(sql,args=[]){
+  if(sql.includes('company_outreach_settings'))return {rows:[{daily_cap:null}]};
+  if(sql.includes('leadgen_bridge_outbox'))return {rows:[row]};
   if(sql.includes('company_config_runs'))return {rows:[{run_id:args[0],snapshot:policySnapshot,company_id:policySnapshot.company_id,tenant_id:policySnapshot.tenant_id,version:policySnapshot.version}]};
   if(sql.includes('leadgen_comments'))return {rows:[comment]};if(sql.includes('leadgen_videos'))return {rows:[{video_url:comment.source_video_url,title:comment.source_video,line_key:'jinuo',judgment_status:'matched'}]};throw Error('unexpected SQL');}};
  const record={record_id:row.feishu_record_id,fields:{...row.fields}},client={all:async()=>[record],get:async()=>record,
@@ -190,8 +192,15 @@ test('旧 score → 新 mark 的唯一订单可由独立 104 run 领单并准备
  const reviewPolicy=(...args)=>require('../leadgen-queue.js').reviewBoundComment(...args,{judgePolicy:policyDeps.judgePolicy});
  const eligible=(route,all,input)=>bridge.eligibleOrders(route,all,input,{pool,freezeCompanyConfig:async()=>policySnapshot,reviewPolicy});
  const sourceCommit='a'.repeat(40),run='contact104',profile='legacy',sender_douyin_id='sender987';
- const claimed=await orders.outreachRequest({op:'claim_outreach',line:'jinuo',run,limit:1,profile,sender_douyin_id,outreach_scope:scopeFor(row)},
-  {sourceCommit,client,lock:async(_line,fn)=>fn(),eligibleOrders:eligible,policy:async()=>({template:{id:'approved',version:'B',message:'你好，请查看资料'}})});
+ const claim={op:'claim_outreach',line:'jinuo',run,limit:1,profile,sender_douyin_id,outreach_scope:scopeFor(row)};
+ const approved='你好，请查看资料';
+ const approvedSha=require('node:crypto').createHash('sha256').update(approved).digest('hex');
+ const dependencies={sourceCommit,client,lock:async(_line,fn)=>fn(),eligibleOrders:eligible,
+  policy:async()=>({template:{id:'approved',version:'B',message:approved}})};
+ const initial=structuredClone(record.fields);
+ await assert.rejects(orders.outreachRequest({...claim,message_sha256:'0'.repeat(64)},dependencies),/OUTREACH_APPROVED_MESSAGE_MISMATCH/);
+ assert.deepEqual(record.fields,initial);
+ const claimed=await orders.outreachRequest({...claim,message_sha256:approvedSha},dependencies);
  assert.equal(claimed.length,1);assert.equal(claimed[0].id,row.feishu_record_id);
  const prepared=await orders.outreachRequest({op:'prepare_outreach',line:'jinuo',run,id:claimed[0].id,profile,sender_douyin_id,outreach_scope:scopeFor(row),
   script_id:claimed[0].script_id,script_version:claimed[0].script_version,message_sha256:require('crypto').createHash('sha256').update(claimed[0].message).digest('hex'),
@@ -396,4 +405,99 @@ test('103 bridge只读回包消费显式原native parser接缝，默认104不借
  const row={id,line_key:'yuesheng',run_tag:payload.run,source_run:payload.source_run,payload,payload_sha256:bridge.digest(payload),qualification_status:'passed',state:'confirmed',feishu_record_id:'recFixture123',fields:{},fields_sha256:bridge.digest({})};let calls=0;
  const pool={query:async()=>({rows:[row]})},input={op:'bridge_readback',line:'yuesheng',run:payload.run,source_run:payload.source_run,ids:[id]},deps={verifyRecipient:()=>{calls++;return true;}};
  assert.equal((await queueRequest(pool,input,deps)).verified,true);assert.equal(calls,1);assert.equal((await bridge.readbackBridge(pool,input)).verified,false,'不注入接缝时仍必须原native验证，不能把缺原件当真');
+});
+
+const {revalidateBridge}=require('../../../scripts/leadgen-bridge-revalidate.cjs');
+function revalidationFixture() {
+  const {digest}=require('../leadgen-outreach-bridge.js');
+  const row=pendingBridge();
+  const payload=row.payload;
+  payload.qualification={status:'unknown',reason:'native_profile_proof_missing_or_invalid',model_call_count:0};
+  Object.assign(row,{state:'unknown',qualification_status:'unknown',payload_sha256:digest(payload),
+    lead_id:lid,attempted_at:null,feishu_record_id:null,fields:null,fields_sha256:null,last_error:null});
+  const comment={id:cid,line_key:'jinuo',process_status:'已分拣',relevance:'相关',harvest_batch:payload.comment_run,
+    recovery_updated_at:'2026-10-14 01:00:00.123456+00',
+    douyin_id:payload.target_douyin_id,nickname:payload.nickname,comment_body:payload.comment_body,
+    profile_url:payload.profile_url,source_video:payload.source_video,source_video_url:payload.source_video_url,
+    collected_at:payload.collected_at,intent_grade:payload.intent_grade,judgment_reason:payload.judgment_reason,
+    judgment_config:{run_id:payload.scoring_run},recipient_evidence:payload.recipient_evidence};
+  const updates=[];
+  const pool={query:async(sql,args)=>{
+    if(sql.startsWith('UPDATE')) {
+      updates.push(args);
+      return {rows:[{...row,state:'pending',qualification_status:'passed',
+        payload:JSON.parse(args[4]),payload_sha256:args[5]}]};
+    }
+    if(sql.includes('leadgen_bridge_outbox')) return {rows:[row]};
+    if(sql.includes('leadgen_comments')) return {rows:[comment]};
+    if(sql.includes('leadgen_leads')) return {rows:[payload.lead_identity]};
+    throw Error('Unexpected query');
+  }};
+  const snapshot={company_id:'company1',version:3,tenant_id:'tenant1',policy_id:'policy3'};
+  const deps={lock:async(_line,fn)=>fn(),freezeCompanyConfig:async()=>snapshot,
+    qualifyRecipient:async()=>({status:'passed',company_id:'company1',company_version:3,
+      tenant_id:'tenant1',policy_id:'policy3',model_call_count:0})};
+  const input={op:'bridge_revalidate',line:'jinuo',run:'score103',source_run:'source102',comment_id:cid,outbox_id:cid};
+  return {pool,row,comment,updates,deps,input};
+}
+
+test('bridge revalidate reuses the exact unattempted outbox and recorded score without posting',async()=>{
+  const f=revalidationFixture();
+  const result=await revalidateBridge(f.pool,f.input,f.deps);
+  assert.equal(result.verified,true);
+  assert.equal(result.id,cid);
+  assert.equal(result.state,'pending');
+  assert.equal(f.updates.length,1);
+  const payload=JSON.parse(f.updates[0][4]);
+  assert.deepEqual(payload.recipient_evidence,f.row.payload.recipient_evidence);
+  assert.equal(payload.qualification.model_call_count,0);
+  assert.equal(payload.scoring_run,'score103');
+  assert.equal(f.updates[0][8],f.comment.recovery_updated_at);
+});
+
+test('bridge revalidate keeps attempted, shifted and uncertain original records unavailable',async()=>{
+  for(const change of [
+    f=>{f.row.attempted_at='2026-10-14T01:00:00Z';},
+    f=>{f.row.feishu_record_id='existing-order';},
+    f=>{f.comment.comment_body='different';},
+    f=>{f.row.payload_sha256='0'.repeat(64);},
+    f=>{f.deps.qualifyRecipient=async()=>({status:'unknown',model_call_count:0});}
+  ]) {
+    const f=revalidationFixture(); change(f);
+    await assert.rejects(()=>revalidateBridge(f.pool,f.input,f.deps),/BRIDGE_REVALIDATION/);
+    assert.equal(f.updates.length,0);
+  }
+});
+
+test('104 resolves one committed delivery into exact input without claiming or mutating the order',async()=>{
+ const bridge=require('../leadgen-outreach-bridge.js');
+ const row=pendingBridge();
+ row.state='confirmed';row.feishu_record_id='recABC123456';
+ Object.assign(row.payload.qualification,{...policySnapshot,company_version:policySnapshot.version});
+ row.payload_sha256=bridge.digest(row.payload);
+ const route=require('../line-routes.js').routeOf('jinuo');
+ row.fields=bridge.buildOrderFields(row,route,[{field_name:'采集时间',type:1}]);
+ row.fields_sha256=bridge.digest(row.fields);
+ const pool={query:async(sql,args)=>{
+  assert.match(sql,/^SELECT /);
+  assert.deepEqual(args,['jinuo',row.feishu_record_id]);
+  return {rows:[row]};
+ }};
+ const params={line:'jinuo',order_id:row.feishu_record_id,run:'contact104',profile:'legacy',serial:'PHONE1',company:policySnapshot};
+ const resolved=await bridge.resolveConfirmedOutreachScope(pool,params);
+ assert.deepEqual(resolved,{schema_version:1,record_id:row.feishu_record_id,comment_id:row.comment_id,
+  company_id:policySnapshot.company_id,source_run:row.source_run,mark_run:row.run_tag,
+  target_douyin_id:row.payload.target_douyin_id,line_key:'jinuo',run_tag:'contact104',profile:'legacy',serial:'PHONE1'});
+ await assert.rejects(bridge.resolveConfirmedOutreachScope({query:async()=>({rows:[row,row]})},params),/OUTREACH_ORDER_BINDING/);
+ await assert.rejects(bridge.resolveConfirmedOutreachScope(pool,{...params,company:{...policySnapshot,tenant_id:'another'}}),/OUTREACH_ORDER_BINDING/);
+ const drift={...row,source_run:'other'};
+ await assert.rejects(bridge.resolveConfirmedOutreachScope({query:async()=>({rows:[drift]})},params),/OUTREACH_ORDER_BINDING/);
+ const {prepareStandaloneOutreachSnapshot}=await import('../public-domain-snapshot.mjs');
+ const resources={machine:'mmv',profile:'legacy',serial:'PHONE1',line:'jinuo'};
+ await assert.rejects(prepareStandaloneOutreachSnapshot({
+  profile:{domain_adapter:{config:{workflow_key:'douyin_lead_outreach',primary_host:'codex-exec-v1',resources,company:policySnapshot}}},
+  identity:{machine_id:'mmv',input:{order_id:row.feishu_record_id,run_tag:'contact104',profile:'legacy',serial:'PHONE1',line:'jinuo',
+    outreach_scope:{...resolved,target_douyin_id:'another'}}},
+ },{pool,resolveConfirmedOutreachScope:bridge.resolveConfirmedOutreachScope}),/PUBLIC_DOMAIN_OUTREACH_ORDER/);
+
 });

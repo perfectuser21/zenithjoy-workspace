@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """只读绑定标准焦点EditText及既有小红书标题输入连接，拒绝猜测焦点。"""
-INPUT_RUNTIME_REVISION = 4
+INPUT_RUNTIME_REVISION = 7
 import json
 import hashlib
 import re
@@ -11,10 +11,8 @@ from pathlib import Path
 PACKAGE = "com.xingin.xhs"
 VIEW = "com.xingin.capa.post.ui.UnderLineRichEdit"
 
-
 class NoStandardInput(ValueError):
     """只有完全没有标准焦点输入时，才允许走既有native白名单。"""
-
 
 def zhihu_body_structure(tree, field):
     """只认原生写文章页中已实证的唯一Web编辑器正文，不按空id泛化。"""
@@ -51,7 +49,6 @@ def zhihu_body_structure(tree, field):
         raise ValueError("Zhihu body field is noneditable")
     return {"policy": "zhihu_native_article_body_v1", "editor_text": "Zhihu Editor", "root_id": "root"}
 
-
 def bounds_rect(value):
     if not re.fullmatch(r"\[\d+,\d+\]\[\d+,\d+\]", value or ""):
         raise ValueError("invalid field geometry")
@@ -59,7 +56,6 @@ def bounds_rect(value):
     if values[0] >= values[2] or values[1] >= values[3]:
         raise ValueError("empty field geometry")
     return values
-
 
 def zhihu_search_structure(tree, field):
     package = "com.zhihu.android"
@@ -88,7 +84,6 @@ def zhihu_search_structure(tree, field):
         result[key] = identity(matches[0])
     return result
 
-
 def check_zhihu_search_shrink(selection, current):
     original, actual = selection["search_structure"], current.get("search_structure")
     if not actual or any(actual[k] != original[k] for k in ("policy", "parent", "back_layout", "search_button")):
@@ -103,7 +98,6 @@ def check_zhihu_search_shrink(selection, current):
             or clear_left < left or clear_top > top or clear_bottom < bottom
             or clear_right - clear_left > 2 * (bottom - top) or clear_bottom - clear_top > 2 * (bottom - top)):
         raise ValueError("search geometry is not the observed clear-button right shrink")
-
 
 def weibo_body_structure(tree, field):
     package = "com.sina.weibo"
@@ -129,6 +123,141 @@ def weibo_body_structure(tree, field):
     return {"policy": "weibo_composer_body_growth_v1", "parent_anchor": [pl, pt, pr],
             "markers": [{k: n.get(k, "") for k in ("resource-id", "class", "package", "text", "bounds")} for n in markers]}
 
+def douyin_title_structure(tree, field):
+    package = "com.ss.android.ugc.aweme"
+    nodes = list(tree.iter("node"))
+    parents = {child: parent for parent in nodes for child in parent}
+    def matches(node, cls):
+        return (node is not None and node.get("package") == package and node.get("class") == cls
+                and node.get("enabled") == "true" and node.get("password") == "false")
+    def unique(rid, cls):
+        found = [node for node in nodes if node.get("resource-id") == package + ":id/" + rid]
+        if len(found) != 1 or not matches(found[0], cls):
+            raise ValueError("Douyin composer marker missing, ambiguous or unsafe")
+        return found[0]
+
+    scroll = unique("jt1", "android.widget.ScrollView")
+    parent = unique("qkj", "android.widget.LinearLayout")
+    title = unique("ij+", "android.widget.EditText")
+    counter = unique("44k", "android.widget.TextView")
+    body = unique("h94", "android.widget.EditText")
+    publish = unique("t5l", "android.widget.FrameLayout")
+    publish_label = unique("wov", "android.widget.TextView")
+    frame, footer = parents.get(scroll), parents.get(publish)
+    if (title is not field or field.get("focusable") != "true"
+            or any(node.get("focused") == "true" and node is not field for node in nodes)
+            or not matches(frame, "android.widget.FrameLayout") or parents.get(frame) is not None
+            or not matches(footer, "android.widget.FrameLayout") or parents.get(footer) is not frame
+            or parents.get(parent) is not scroll or any(parents.get(node) is not parent for node in (title, counter, body))
+            or not re.fullmatch(r"[0-9]{1,2}/20", counter.get("text", ""))
+            or parents.get(publish_label) is not publish or publish_label.get("text") != "发作品"):
+        raise ValueError("focused Douyin title is not in the verified video composer")
+
+    left, top, right, bottom = bounds_rect(parent.get("bounds"))
+    title_bounds = bounds_rect(field.get("bounds"))
+    counter_bounds = bounds_rect(counter.get("bounds"))
+    for l, t, r, b in (title_bounds, counter_bounds):
+        if not (left <= l < r <= right and top <= t < b <= bottom):
+            raise ValueError("Douyin title or counter leaves the composer")
+    # AdbIME moves the composer vertically. Keep the same window anchors,
+    # horizontal placement, and geometry relative to the verified container.
+    return {"policy": "douyin_video_title_ime_translation_v1",
+            "window_bounds": list(bounds_rect(frame.get("bounds"))),
+            "scroll_bounds": list(bounds_rect(scroll.get("bounds"))),
+            "publish_bounds": list(bounds_rect(publish.get("bounds"))),
+            "container_edges": [left, right],
+            "relative_bounds": [[l - left, t - top, r - left, b - top] for l, t, r, b in (title_bounds, counter_bounds)],
+            "text_sha256": hashlib.sha256(field.get("text", "").encode()).hexdigest()}
+
+
+def xhs_post_title_structure(tree, field):
+    """Identify the standard title box in the observed image or video note composer."""
+    nodes = list(tree.iter("node"))
+    parents = {child: parent for parent in nodes for child in parent if child.tag == "node"}
+    obfuscated = PACKAGE + ":id/0_resource_name_obfuscated"
+
+    def safe(node, cls, rid=obfuscated):
+        return (node is not None and node.get("package") == PACKAGE
+                and node.get("class") == cls and node.get("resource-id", "") == rid
+                and node.get("enabled") == "true" and node.get("password") == "false")
+
+    pane = parents.get(field)
+    frame = parents.get(pane)
+    if (not safe(pane, "android.widget.ScrollView") or not safe(frame, "android.widget.FrameLayout", "")
+            or parents.get(frame) is not None or field.get("clickable") != "true"
+            or any(node.get("focused") == "true" and node is not field for node in nodes)):
+        raise ValueError("XHS title is outside the focused note composer")
+
+    children = list(pane)
+    index = children.index(field)
+    media = children[index - 1] if index else None
+    body = [n for n in pane.iter("node") if n.get("class") == "android.widget.EditText" and n is not field]
+    publish = [n for n in frame if n.get("text") == "发布笔记"]
+    if (len(body) != 1 or not safe(body[0], "android.widget.EditText")
+            or not safe(parents.get(body[0]), "android.widget.ScrollView")
+            or parents.get(parents.get(body[0])) is not pane
+            or len(publish) != 1 or not safe(publish[0], "android.widget.Button")
+            or publish[0].get("clickable") != "true"):
+        raise ValueError("XHS note title, body or publish anchor changed")
+
+    field_bounds = bounds_rect(field.get("bounds"))
+    body_bounds = bounds_rect(body[0].get("bounds"))
+    if body_bounds[1] < field_bounds[3]:
+        raise ValueError("XHS title is not above the note body")
+    if safe(media, "androidx.recyclerview.widget.RecyclerView"):
+        media_bounds = list(bounds_rect(media.get("bounds")))
+        if media_bounds[3] != field_bounds[1]:
+            raise ValueError("XHS image-grid edge is not adjacent to the title")
+        policy = "xhs_image_note_title_clear_v1"
+    else:
+        preview = children[index - 2] if index >= 2 else None
+        cover_text = [n for n in nodes if n.get("text") == "选封面"]
+        if (not safe(preview, "android.view.View") or preview.get("clickable") != "true"
+                or not safe(media, "android.view.ViewGroup") or media.get("clickable") != "true"
+                or len(cover_text) != 1 or cover_text[0] not in list(media)
+                or not safe(cover_text[0], "android.widget.TextView")):
+            raise ValueError("XHS video preview or cover control is absent or ambiguous")
+        pl, pt, pr, pb = bounds_rect(preview.get("bounds"))
+        cl, ct, cr, cb = bounds_rect(media.get("bounds"))
+        tl, tt, tr, tb = bounds_rect(cover_text[0].get("bounds"))
+        if (not pl <= cl <= tl < tr <= cr <= pr or not pt < pb == ct <= tt < tb <= cb
+                or not 0 <= field_bounds[1] - cb <= field_bounds[3] - field_bounds[1]):
+            raise ValueError("XHS video preview and cover geometry changed")
+        media_bounds = [[pl, pt, pr, pb], [cl, ct, cr, cb], [tl, tt, tr, tb]]
+        policy = "xhs_video_note_title_clear_v1"
+    sibling = children[index + 1] if index + 1 < len(children) else None
+    clear = None
+    if (safe(sibling, "android.widget.ImageView") and sibling.get("clickable") == "true"
+            and sibling.get("focusable") == "true" and not sibling.get("text")):
+        clear = list(bounds_rect(sibling.get("bounds")))
+    if clear is None and field.get("text") != "添加标题":
+        raise ValueError("XHS title placeholder or observed clear control is absent")
+    return {
+        "policy": policy,
+        "frame": list(bounds_rect(frame.get("bounds"))),
+        "pane_edges": list(bounds_rect(pane.get("bounds"))[:3]),
+        "media": media_bounds,
+        "body_edges": list(body_bounds[:3]),
+        "publish": list(bounds_rect(publish[0].get("bounds"))),
+        "clear": clear,
+    }
+
+
+def check_xhs_post_title_shrink(selection, current):
+    original = selection["xhs_title_structure"]
+    actual = current.get("xhs_title_structure")
+    if (not actual or original["clear"] is not None or not actual["clear"]
+            or any(actual[key] != original[key] for key in original if key != "clear")):
+        raise ValueError("XHS note title structure changed after typing")
+    left, top, right, bottom = bounds_rect(selection["bounds"])
+    new_left, new_top, new_right, new_bottom = bounds_rect(current["bounds"])
+    clear_left, clear_top, clear_right, clear_bottom = actual["clear"]
+    if ((new_left, new_top, new_bottom) != (left, top, bottom)
+            or not left < new_right == clear_left < clear_right <= right
+            or not top < clear_top < clear_bottom < bottom
+            or right - new_right > bottom - top):
+        raise ValueError("XHS title geometry is not the observed right shrink beside its clear control")
+
 
 def standard_resolve(xml_path):
     tree = ET.parse(xml_path)
@@ -147,7 +276,9 @@ def standard_resolve(xml_path):
         raise ValueError("focused input identity is incomplete")
     policies = {("com.zhihu.android", ""): ("body_structure", zhihu_body_structure),
                 ("com.zhihu.android", "com.zhihu.android:id/input_text"): ("search_structure", zhihu_search_structure),
-                ("com.sina.weibo", "com.sina.weibo:id/edit_view"): ("weibo_structure", weibo_body_structure)}
+                ("com.sina.weibo", "com.sina.weibo:id/edit_view"): ("weibo_structure", weibo_body_structure),
+                ("com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme:id/ij+"): ("title_structure", douyin_title_structure)}
+    policies[(PACKAGE, PACKAGE + ":id/0_resource_name_obfuscated")] = ("xhs_title_structure", xhs_post_title_structure)
     if (policy := policies.get((identity["package"], identity["resource-id"]))) is not None:
         try:
             identity[policy[0]] = policy[1](tree, node)
@@ -155,9 +286,15 @@ def standard_resolve(xml_path):
             pass  # 未绑定原生页面时，只保留通用严格几何许可。
     return identity
 
-
 def standard_readback(xml_path, selection, allow_body_growth=False):
     current = standard_resolve(xml_path)
+    if original_title := selection.get("title_structure"):
+        actual_title = current.get("title_structure")
+        if actual_title and allow_body_growth:
+            actual_title["text_sha256"] = original_title["text_sha256"]
+        if original_title != actual_title:
+            raise ValueError("Douyin video composer title changed")
+        current["bounds"] = selection["bounds"]
     if allow_body_growth and selection.get("weibo_structure"):
         before, after = bounds_rect(selection["bounds"]), bounds_rect(current["bounds"])
         if current.get("weibo_structure") != selection["weibo_structure"] or before[:3] != after[:3] or after[3] < before[3]:
@@ -172,10 +309,16 @@ def standard_readback(xml_path, selection, allow_body_growth=False):
         current = dict(current)
         current["bounds"] = selection["bounds"]
         current["search_structure"] = selection["search_structure"]
+    if allow_body_growth and selection.get("xhs_title_structure") and current != selection:
+        check_xhs_post_title_shrink(selection, current)
+        current["bounds"] = selection["bounds"]
+        current["xhs_title_structure"] = selection["xhs_title_structure"]
     if current != selection:
         raise ValueError("focused input identity changed")
     # 兼容分支也必须重验同屏、唯一命名editor/root以及唯一安全焦点，绝不按空id全局读。
-    layout_bound = allow_body_growth and (selection.get("body_structure") or selection.get("search_structure") or selection.get("weibo_structure"))
+    layout_bound = selection.get("title_structure") or allow_body_growth and (
+        selection.get("body_structure") or selection.get("search_structure") or selection.get("weibo_structure")
+        or selection.get("xhs_title_structure"))
     keys = ("package", "resource-id", "class") if layout_bound else ("package", "resource-id", "class", "bounds")
     candidates = [n for n in ET.parse(xml_path).iter("node")
                   if (not layout_bound or n.get("focused") == "true")
@@ -196,7 +339,9 @@ def standard_compare(xml_path, selection, source):
     def identity(text):
         raw = text.encode("utf-8")
         return {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
-    return {"comparison_mode": mode, "identity_policy": selection.get("weibo_structure", {}).get("policy", selection.get("search_structure", {}).get("policy", selection.get("body_structure", {}).get("policy", "strict_standard"))), "source": identity(source), "actual": identity(actual),
+    identity_policy = next((selection[key]["policy"] for key in ("weibo_structure", "search_structure", "body_structure", "title_structure", "xhs_title_structure")
+                            if key in selection), "strict_standard")
+    return {"comparison_mode": mode, "identity_policy": identity_policy, "source": identity(source), "actual": identity(actual),
             "paragraphs": len(source.split("\n\n")) if selection.get("body_structure") else 0}
 
 
@@ -415,10 +560,18 @@ def douyin_dm_context(xml_path):
         if len(candidates) != 1 or candidates[0].get("package") != package or candidates[0].get("class") != cls:
             raise ValueError("private-message native structure missing or ambiguous: " + rid)
         return candidates[0]
-    root = one("l+=", "android.view.View")
-    container = one("d2_", "android.widget.LinearLayout")
-    messages = one("v54", "androidx.recyclerview.widget.RecyclerView")
-    privacy = one("sv_", "android.widget.TextView")
+    # 每份实证布局必须整套匹配；跨版本混搭或额外签名节点都拒绝。
+    signatures = (("l+=", "d2_", "v54", "sv_"), ("mdk", "d98", "v6m", "st+"))
+    known = {package + ":id/" + rid for signature in signatures for rid in signature}
+    present = {n.get("resource-id") for n in nodes} & known
+    matched = [s for s in signatures if present == {package + ":id/" + rid for rid in s}]
+    if len(matched) != 1:
+        raise ValueError("private-message native layout signature missing, mixed or ambiguous")
+    root_id, container_id, messages_id, privacy_id = matched[0]
+    root = one(root_id, "android.view.View")
+    container = one(container_id, "android.widget.LinearLayout")
+    messages = one(messages_id, "androidx.recyclerview.widget.RecyclerView")
+    privacy = one(privacy_id, "android.widget.TextView")
     field = one("msg_et", "android.widget.EditText")
     parents = {child: parent for parent in nodes for child in parent}
     frame = parents.get(root)

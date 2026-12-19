@@ -21,6 +21,26 @@ flock -n 9 || fail 'another HK API release owns the host lock'
 
 json_field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
 health_sha() { curl --max-time 10 -fsS "$HEALTH_URL" | python3 -c "import json,sys; print(json.load(sys.stdin).get('build',{}).get('sha',''))"; }
+check_space() {
+  local extra=${1:-0} docker_root available required
+  docker_root=$(docker info --format '{{.DockerRootDir}}')
+  [[ $(df -P "$RELEASES" | awk 'NR==2 {print $1}') == "$(df -P "$docker_root" | awk 'NR==2 {print $1}')" ]] || fail 'Docker and releases are on different filesystems'
+  available=$(df -Pk "$RELEASES" | awk 'NR==2 {print $4}')
+  required=$(((extra + 536870912 + 1023) / 1024))
+  [[ "$available" =~ ^[0-9]+$ && "$available" -ge "$required" ]] || fail 'insufficient production disk space for source and 512 MiB reserve'
+}
+staging_image() {
+  local image tagged status actual
+  status=$(docker inspect zenithjoy-api-staging --format '{{.State.Health.Status}}') || fail 'staging container unavailable'
+  actual=$(curl --max-time 10 -fsS http://127.0.0.1:5201/health | python3 -c "import json,sys; print(json.load(sys.stdin).get('build',{}).get('sha',''))") || fail 'staging health unavailable'
+  [[ "$status" == healthy && "$actual" == "$TARGET" ]] || fail 'staging health or SHA mismatch'
+  image=$(docker inspect zenithjoy-api-staging --format '{{.Image}}') || fail 'staging image unavailable'
+  tagged=$(docker image inspect "zenithjoy-api-staging:$TARGET" --format '{{.Id}}') || fail 'staging SHA image missing'
+  [[ "$image" =~ ^sha256:[0-9a-f]{64}$ && "$image" == "$tagged" ]] || fail 'staging running image differs from SHA image'
+  [[ $(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}') == linux/amd64 ]] || fail 'staging image platform mismatch'
+  [[ $(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$TARGET" ]] || fail 'staging image revision mismatch'
+  printf '%s\n' "$image"
+}
 source_for() {
   local sha=$1 dir="$RELEASES/$1/source"
   if [[ ! -f "$dir/deploy/docker-compose.prod-api.yml" ]]; then
@@ -35,43 +55,75 @@ source_for() {
     mkdir -p "$RELEASES/$sha"
     mv "$tmp" "$dir"
   fi
+  git -C "$REPO" show "$sha:deploy/docker-compose.prod-api.yml" | cmp - "$dir/deploy/docker-compose.prod-api.yml" || fail 'cached production compose differs from candidate'
 }
 override() {
-  # An ordinary API update preserves the already-enabled private capability.
-  # Freeze a per-target copy from the verified predecessor, never a live symlink.
-  if [[ "$ACTION" == promote && "$1" != "${CURRENT:-}" && ! -e "$RELEASES/$1/video-tools.json" && -f "$RELEASES/${CURRENT:-}/canvas-plan.json" ]]; then
-    node "$RELEASES/$1/source/scripts/deploy/video-tools-release.mjs" inherit "$RELEASES" "$CURRENT" "$1"
+  local source=$1
+  if [[ "$ACTION" == promote && "$1" != "$CURRENT" && ! -e "$RELEASES/$1/video-tools.json" && ! -L "$RELEASES/$1/video-tools.json" ]]; then
+    source=$CURRENT
   fi
-  python3 - "$RELEASES/$1/image.json" "$2" <<'PY'
-import json,sys,os,hashlib,stat
-p,image=sys.argv[1:]
-root=os.path.dirname(p); result={'services':{'zenithjoy-api-prod':{'image':image}}}
-overlay=root+'/video-tools.json'
-if os.path.lexists(overlay):
-    st=os.lstat(overlay)
-    assert stat.S_ISREG(st.st_mode) and not stat.S_ISLNK(st.st_mode) and stat.S_IMODE(st.st_mode)==0o600 and st.st_uid==os.geteuid(), 'unsafe private video overlay'
-    value=json.load(open(overlay)); prepared=json.load(open(root+'/video-tools-prepared.json'))
-    actual=hashlib.sha256(json.dumps(value,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
-    assert prepared.get('api_source_commit',prepared['source_commit'])==os.path.basename(root) and prepared['overlay_sha256']==actual, 'prepared overlay source or hash changed'
-    manifest=root+'/release.json'
-    if os.path.exists(manifest):
-        saved=json.load(open(manifest))
-        assert saved.get('video_tools_sha256')==actual, 'retained video configuration changed'
-    assert set(value)=={'services','networks'} and set(value['services'])=={'zenithjoy-api-prod'}, 'unexpected video overlay scope'
-    assert set(value['services']['zenithjoy-api-prod'])=={'environment','networks'}, 'unexpected API override'
-    result['services']['zenithjoy-api-prod'].update(value['services']['zenithjoy-api-prod'])
-    result['networks']=value['networks']
-with open(p+'.tmp','w') as f: json.dump(result,f)
-os.replace(p+'.tmp',p)
+  python3 - "$RELEASES/$1/image.json" "$2" "$RELEASES/$source" <<'PY'
+import hashlib, json, os, stat, sys, tempfile
+
+path, image, source = sys.argv[1:]
+service = 'zenithjoy-api-prod'
+
+def private_bytes(path):
+    st = os.lstat(path)
+    assert stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600 and st.st_uid == os.geteuid(), 'unsafe private video configuration'
+    with open(path, 'rb') as handle:
+        return handle.read()
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+manifest = os.path.join(source, 'release.json')
+saved = json.load(open(manifest)) if os.path.isfile(manifest) else None
+legacy = os.path.join(source, 'video-tools.json')
+retained = os.path.join(source, 'image.json')
+values = {}
+if os.path.lexists(legacy):
+    overlay = json.loads(private_bytes(legacy))
+    prepared = json.loads(private_bytes(os.path.join(source, 'video-tools-prepared.json')))
+    actual = digest(json.dumps(overlay, ensure_ascii=False, separators=(',', ':')).encode())
+    assert prepared.get('api_source_commit', prepared['source_commit']) == os.path.basename(source) and prepared['overlay_sha256'] == actual, 'prepared overlay source or hash changed'
+    if saved is not None:
+        assert saved.get('video_tools_sha256') == actual, 'retained video configuration changed'
+    assert set(overlay) == {'services', 'networks'} and set(overlay['services']) == {service}, 'unexpected video overlay scope'
+    assert set(overlay['services'][service]) == {'environment', 'networks'}, 'unexpected API override'
+    values = overlay['services'][service]['environment']
+elif os.path.lexists(retained) or (saved and 'api_override_sha256' in saved):
+    raw = private_bytes(retained)
+    if saved and 'api_override_sha256' in saved:
+        assert saved['api_override_sha256'] == digest(raw), 'retained API override changed'
+    values = json.loads(raw)['services'][service].get('environment', {})
+
+assert isinstance(values, dict), 'invalid private environment'
+provider_keys = (
+    'DASHSCOPE_API_KEY', 'DASHSCOPE_BASE_URL', 'DASHSCOPE_WORKSPACE_ID',
+    'ALIYUN_ACCESS_KEY_ID', 'ALIYUN_ACCESS_KEY_SECRET', 'ALI_VIDEO_HTTPS_PROXY',
+    'COS_SECRET_ID', 'COS_SECRET_KEY', 'COS_BUCKET', 'COS_REGION', 'STAFF_EMAILS',
+)
+environment = {key: values[key] for key in provider_keys if key in values}
+assert all(isinstance(value, str) for value in environment.values()), 'invalid provider environment'
+# Empty values override inherited env_file settings on retained releases.
+environment.update(CREATIVE_CANVAS_INSTANCES='{}', CREATIVE_CANVAS_SERVICE_TOKENS='{}', CREATIVE_CANVAS_ALLOWED_ORIGINS='')
+result = {'services': {service: {'image': image, 'environment': environment}}}
+with tempfile.NamedTemporaryFile(mode='w', dir=os.path.dirname(path), delete=False) as handle:
+    json.dump(result, handle)
+    temporary = handle.name
+os.replace(temporary, path)
 PY
 }
 record() {
   python3 - "$RELEASES/$1/release.json" "$1" "$2" "$PROJECT" "$3" <<'PY'
-import json,sys,os
+import hashlib,json,sys,os
 p,sha,image,project,verified=sys.argv[1:]
 data=dict(sha=sha,image=image,project=project,verified=verified=='true')
 prepared=os.path.dirname(p)+'/video-tools-prepared.json'
 if os.path.exists(prepared): data['video_tools_sha256']=json.load(open(prepared))['overlay_sha256']
+with open(os.path.join(os.path.dirname(p), 'image.json'), 'rb') as config:
+    data['api_override_sha256'] = hashlib.sha256(config.read()).hexdigest()
 with open(p+'.tmp','w') as f: json.dump(data,f)
 os.replace(p+'.tmp',p)
 PY
@@ -86,9 +138,6 @@ verify() {
   for ((i=0; i<${ZJ_HEALTH_ATTEMPTS:-30}; i++)); do
     status=$(docker inspect "$SERVICE" --format '{{.State.Health.Status}}' 2>/dev/null || true)
     if [[ "$status" == healthy ]] && [[ "$(health_sha 2>/dev/null || true)" == "$sha" ]]; then
-      if [[ -f "$RELEASES/$sha/canvas-plan.json" ]]; then
-        node "$RELEASES/$sha/source/scripts/deploy/video-tools-release.mjs" verify "$RELEASES/$sha/canvas-plan.json" || return 1
-      fi
       return 0
     fi
     sleep "${ZJ_HEALTH_INTERVAL:-5}"
@@ -168,6 +217,20 @@ fi
 CURRENT=$(health_sha 2>/dev/null || true)
 if [[ "$ACTION" == rollback && -f "$RELEASES/current" ]]; then CURRENT=$(cat "$RELEASES/current"); fi
 sha_ok "$CURRENT" || fail 'running production does not expose a full build SHA'
+# Hold the staging publisher's existing lock until activation finishes. A SHA
+# tag alone is not evidence: pin the healthy running staging container's ID.
+if [[ "$ACTION" == promote && "$TARGET" != "$CURRENT" ]]; then
+  STAGING_LOCK=${ZJ_STAGING_LOCK:-/opt/zenithjoy/staging-api/deploy.lock}
+  mkdir -p "$(dirname "$STAGING_LOCK")"
+  exec 8>"$STAGING_LOCK"
+  flock -n 8 || fail 'another staging deployment owns the staging lock'
+  IMAGE=$(staging_image)
+  git -C "$REPO" cat-file -e "$TARGET^{commit}" 2>/dev/null || \
+    flock "$REPO/.git/hk-source-fetch.lock" git -C "$REPO" fetch origin main
+  SOURCE_BYTES=$(git -C "$REPO" archive "$TARGET" | wc -c | tr -d '[:space:]')
+  [[ "$SOURCE_BYTES" =~ ^[0-9]+$ ]] || fail 'candidate source size unavailable'
+  check_space "$SOURCE_BYTES"
+fi
 if [[ ! -f "$RELEASES/$CURRENT/release.json" ]]; then
   verify "$CURRENT" || fail 'cannot bootstrap an unverified running release'
   source_for "$CURRENT"
@@ -202,19 +265,35 @@ else
     fail 'verified release already retained; use rollback to restore its exact image'
   fi
   source_for "$TARGET"
-  IMAGE="zenithjoy-api-prod:candidate-$TARGET"
-  override "$TARGET" "$IMAGE"
-  if [[ -f "$RELEASES/$TARGET/canvas-plan.json" ]]; then
-    node "$RELEASES/$TARGET/source/scripts/deploy/video-tools-release.mjs" verify-instances "$RELEASES/$TARGET/canvas-plan.json" || fail 'private employee canvases are not ready'
-  fi
-  BUILD_SHA="$TARGET" compose "$TARGET" build "$SERVICE"
-  IMAGE=$(docker image inspect "$IMAGE" --format '{{.Id}}')
   override "$TARGET" "$IMAGE"
   record "$TARGET" "$IMAGE" false
-  # Build before migrating, and do not touch the current container on migration failure.
+  check_space
+  # Reuse the accepted image's locked dependencies with a clean fixed archive.
+  # Never install a second dependency tree on the production filesystem.
+  MIGRATION_SOURCE=$(mktemp -d "$RELEASES/migration-source.XXXXXX")
+  trap 'rm -rf "$MIGRATION_SOURCE"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  git -C "$REPO" archive "$TARGET" apps/api/db/migrations apps/api/tsconfig.json tsconfig.base.json | tar -x -C "$MIGRATION_SOURCE"
+  if find "$MIGRATION_SOURCE" -name node_modules -print -quit | grep -q .; then fail 'unexpected node_modules in migration archive'; fi
   docker run --rm --network zenithjoy-net --env-file /opt/zenithjoy/prod-api/.env \
-    -e TS_NODE_TRANSPILE_ONLY=1 -v "$RELEASES/$TARGET/source:/repo" -w /repo \
-    node:20-bookworm-slim sh -c 'npm ci --include=dev --workspace=apps/api --silent && cd apps/api && npx ts-node db/migrations/run-migration.ts'
+    -e NODE_PATH=/repo/node_modules -w /repo/apps/api "$IMAGE" node -e '
+  const { Pool } = require("pg");
+  const raw=process.env.DATABASE_URL;
+  if(process.env.DATABASE_HOST!=="zenithjoy-db-postgres"||process.env.DATABASE_NAME!=="zenithjoy"||process.env.DATABASE_USER!=="zenithjoy"||(process.env.DATABASE_PORT&&process.env.DATABASE_PORT!=="5432"))throw Error("production runtime database configuration mismatch");
+  const runtime={host:process.env.DATABASE_HOST,database:process.env.DATABASE_NAME,user:process.env.DATABASE_USER,password:process.env.DATABASE_PASSWORD,port:5432,connectionTimeoutMillis:10000,query_timeout:10000};
+  const connections=[runtime];
+  if(raw){let u=new URL(raw);if(!["postgres:","postgresql:"].includes(u.protocol)||u.hostname!=="zenithjoy-db-postgres"||(u.port&&u.port!=="5432")||decodeURIComponent(u.pathname.slice(1))!=="zenithjoy"||decodeURIComponent(u.username)!=="zenithjoy")throw Error("production migration database configuration mismatch");const migration={connectionString:raw,connectionTimeoutMillis:10000,query_timeout:10000}; connections.push(migration);}
+  (async()=>{for(const config of connections){const p=new Pool(config);try {const r=await p.query("SELECT current_database() AS db, current_user AS usr, inet_server_port() AS port");const x=r.rows[0];if(x.db!=="zenithjoy"||x.usr!=="zenithjoy"||x.port!==5432)throw Error("production database identity mismatch");} finally {await p.end();}}})().catch(()=>{process.stderr.write("production database identity check failed\n");process.exitCode=1;});'
+  # Execute the actual candidate's locked ts-node and dependencies with that
+  # clean read-only archive: no second npm ci or host-side dependency tree.
+  docker run --rm --network zenithjoy-net --env-file /opt/zenithjoy/prod-api/.env \
+    -e NODE_PATH=/repo/node_modules -e TS_NODE_PROJECT=/source/apps/api/tsconfig.json \
+    -e TS_NODE_TRANSPILE_ONLY=1 -v "$MIGRATION_SOURCE:/source:ro" -w /source/apps/api "$IMAGE" \
+    node -r /repo/node_modules/ts-node/register/transpile-only /source/apps/api/db/migrations/run-migration.ts
+  rm -rf "$MIGRATION_SOURCE"
+  trap - EXIT INT TERM
+
 fi
 
 SWITCHED=false
@@ -223,7 +302,7 @@ recover() {
   trap - EXIT INT TERM
   if [[ "$SWITCHED" == true ]]; then
     echo "Activation failed; restoring retained image for $CURRENT" >&2
-    if compose "$CURRENT" up -d --no-build --pull never "$SERVICE" && verify "$CURRENT"; then
+    if override "$CURRENT" "$OLD_IMAGE" && compose "$CURRENT" up -d --no-build --pull never "$SERVICE" && verify "$CURRENT"; then
       restore_ledger
       echo "Previous production restored: $CURRENT" >&2
     else

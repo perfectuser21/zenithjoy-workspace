@@ -14,8 +14,8 @@
 // 约定（checks/social-keyword-leadgen.yaml 头注释）：
 //   sql  → leadgen-db-connect.js getPool()；占位符 '$RUN_TAG'/'$LINE_KEY'/'$WORD' 一律替换成 $1/$2 参数化，禁止拼接；
 //          单行单列 → 该值（数值化）；多行 → 逐行首列数组（not_null_all 用）。
-//   http → 飞书 Bitable：凭据 env FEISHU_APP_ID/FEISHU_APP_SECRET 优先，否则 CLAWDBOT_JSON（默认 ~/.openclaw/clawdbot.json）
-//          的 channels.feishu.accounts[routeOf(lineKey).account]（同 push-raw-comments.js:6-16）；page_size=500 分页拉全；
+//   http → 飞书 Bitable：凭据 env FEISHU_APP_ID/FEISHU_APP_SECRET 优先，否则使用获客飞书账号缓存
+//          的 routeOf(lineKey).account 账号（同 push-raw-comments.js:6-16）；page_size=500 分页拉全；
 //          filter 每列全等（文本字段经 txt() 归一，布尔直接比）；reduce count | field:<列>（求和）；minus 同形子查询取差。
 //          url 里的 $BASE/$POOL/$KEYWORD/$LEAD 先按 routeOf(lineKey) 展开成该业务线的 base/表 id（认不出业务线 → 该条 error）。
 //   metric → observed = --metrics-json 指向的 stage 工件 .metrics[键]（决策 f18f56b8：preflight/cleanup 无外部数据可查）；
@@ -26,7 +26,6 @@ import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { evaluateExpect } from "./step-judge.mjs";
 
 const require = createRequire(import.meta.url);
@@ -77,11 +76,7 @@ export function loadFeishuCreds(lineKey) {
   if (process.env.FEISHU_APP_ID && process.env.FEISHU_APP_SECRET) return { appId: process.env.FEISHU_APP_ID, appSecret: process.env.FEISHU_APP_SECRET };
   const { routeOf } = require("./line-routes.js");
   const route = routeOf(lineKey);
-  const cfgPath = process.env.CLAWDBOT_JSON || join(homedir(), ".openclaw", "clawdbot.json");
-  const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
-  const acc = cfg?.channels?.feishu?.accounts?.[route.account];
-  if (!acc?.appId || !acc?.appSecret) throw new Error(`飞书凭据缺失: ${cfgPath} 无 accounts.${route.account}`);
-  return { appId: acc.appId, appSecret: acc.appSecret };
+  return require("./leadgen-feishu-account.js").loadFeishuAccount(route.account);
 }
 
 function tokenGetter(params, deps) {

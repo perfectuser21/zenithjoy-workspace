@@ -1,4 +1,5 @@
 // Primary Skill execution owns an independent capability; Code recovery remains separate.
+import {publicDomainAuthority} from './public-domain-authority.mjs';
 import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -8,13 +9,14 @@ import {safeExecutionDiagnostic} from './leadgen-client.mjs';
 import {startPrimaryActivityBroker} from './activity-skill-primary-broker.mjs';
 import {runActivitySkillParentLoop,rawModelScopeStopped} from './activity-skill-parent-loop.mjs';
 
-const notLaunched=new WeakMap(),rawRecoveryStates=new WeakMap(),failedRawChecks=new WeakMap();
+const notLaunched=new WeakMap(),officialStoppedScopes=new WeakMap(),rawRecoveryStates=new WeakMap(),failedRawChecks=new WeakMap();
 export function certifyRawCheckFailure(evidence,verification){
  const state=rawRecoveryStates.get(evidence?.raw_continuation);
  if(!state||!state.ready||state.used||evidence.execution_stopped!==true||verification?.verified!==false||Date.now()>=state.request.worker_deadline_ms)return null;
  const proof=Object.freeze({kind:'code-judge-failure/v1'});failedRawChecks.set(proof,{state,verification:structuredClone(verification)});return proof;
 }
 export const skillLaunchDidNotStart=(proof,scope)=>Boolean(proof&&scope&&notLaunched.get(proof)===canonical(scope));
+export const skillOfficialExecutionStopped=(proof,scope)=>Boolean(proof&&scope&&officialStoppedScopes.get(proof)?.scope===canonical(scope));
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value);
 const noLaunch=message=>Object.assign(Error(message),{executionStopped:true});
@@ -60,7 +62,9 @@ export function createActivitySkillExecutor({runDir,frozen,binding,env,rpc,creat
    limit:fixed.limit,comment_limit:fixed.comment_limit,discovery_filters:structuredClone(fixed.discovery_filters),collection_budget_s:fixed.collection_budget_s,
    run_start_ts:fixed.run_start_ts,run_max_seconds:fixed.run_max_seconds,deadline_ms:deadline,worker_deadline_ms:workerDeadline,receipt_deadline_ms:receiptDeadline,
    ...(transport?{...transport,agent_nonce:rawNonce}:{}),...(frozen.control_scope?{control_scope:structuredClone(frozen.control_scope),control_claim:structuredClone(frozen.control_claim)}:{})};
-  const request={protocol:'leadgen-activity-v1',mode:'execute',run_id:binding.run_id,task_id:taskId,binding_id:binding.id,
+  const publicAuthority=frozen.public_domain?publicDomainAuthority(runDir):null;
+  if(frozen.public_domain&&(!publicAuthority||publicAuthority.identity.run_id!==binding.run_id||publicAuthority.binding.id!==binding.id))throw noLaunch('AGENT_PRIMARY_PUBLIC_AUTHORITY');
+  const request={protocol:'leadgen-activity-v1',mode:'execute',...(frozen.primary_host?{primary_host:frozen.primary_host}:{}),...(publicAuthority?{public_domain:{identity:structuredClone(publicAuthority.identity),run_binding:structuredClone(publicAuthority.identity.run_binding),runtime_snapshot_sha256:frozen.public_domain.runtime_snapshot_sha256,local_snapshot_sha256:frozen.snapshot_sha256}}:{}),run_id:binding.run_id,task_id:taskId,binding_id:binding.id,
    workflow_key:scope.workflow,run_tag:scope.run,profile:scope.profile,serial:scope.serial,line:scope.line,
    source_run:fixed.source_run,limit:fixed.limit,comment_limit:fixed.comment_limit,run_max_seconds:fixed.run_max_seconds,
    discovery_filters:structuredClone(fixed.discovery_filters),discovery_input:structuredClone(frozen.discovery_input||null),
@@ -121,6 +125,7 @@ export function createActivitySkillExecutor({runDir,frozen,binding,env,rpc,creat
     isReadOnlyBusinessOperation:(operation,input)=>tools.canReadback?.(operation,input)===true,
     getActivityResult:tools.getResult,onEvent:async event=>{if(event.type==='progress')lastProgress=Date.now();return onEvent(event);},onAbort:stop,
     authorize:async(_incoming,delivery)=>!heartbeatError&&(transport?await rawControl.authorizeBrokerDelivery(request,delivery)===true:(await rpc({kind:'activity_skill_authority',request},{timeoutMs:Math.max(1,Math.min(10000,deadline-Date.now()))})).authorized===true),
+    ...(frozen.primary_host==='official-child-v1'?{authorizeAfter:async()=>!heartbeatError&&(await rpc({kind:'activity_skill_authority',request},{timeoutMs:Math.max(1,Math.min(10000,deadline-Date.now()))})).authorized===true}:{}),
     ...(transport?{authorizeParentContext:async q=>!heartbeatError&&await rawControl.authorizeParentContext(q)===true}:{})});
    signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
    if(typeof tools.heartbeat==='function'){
@@ -184,10 +189,12 @@ export function createActivitySkillExecutor({runDir,frozen,binding,env,rpc,creat
    const resourceFailure=heartbeatError?{resource_unverified:true,resource_unknown_reasons:['heartbeat_unverified']}:{};
    if(!stopped)return {status:'failed',execution_stopped:false,reason:'Skill、原生操作或业务提交结果未知',...uncertainty(actual,receipt,request),...resourceFailure,commander_status:actual.commander_status,skill_receipt:receipt};
    if(heartbeatError)return {status:'failed',execution_stopped:true,reason:'Skill执行期间资源续期未验证',...uncertainty(actual,receipt,request),...resourceFailure,commander_status:actual.commander_status,skill_receipt:receipt};
-   await tools.settle({execution_stopped:true,receipt});
+   const ownerStop=Object.freeze({execution_stopped:true,receipt});
+   if(frozen.primary_host==='official-child-v1')officialStoppedScopes.set(ownerStop,{scope:canonical(scope),nonce:request.nonce,child_run_id:receipt.child_run_id});
+   await tools.settle(ownerStop);
    actual=broker.getResult();
    if(nativeUnknown(actual)){stopped=false;return {status:'failed',execution_stopped:false,reason:'Skill封闭原生操作终止未知',...uncertainty(actual,receipt,request),skill_receipt:receipt};}
-   if(activity.key==='cleanup')await tools.release({execution_stopped:true,receipt});
+   if(activity.key==='cleanup')await tools.release(ownerStop);
    actual=broker.getResult();
    if(nativeUnknown(actual)){stopped=false;return {status:'failed',execution_stopped:false,reason:'Skill收尾原生操作终止未知',...uncertainty(actual,receipt,request),skill_receipt:receipt};}
    if(actual.commander_aborted)return {status:'failed',execution_stopped:true,reason:'Commander请求中止，等待复核',commander_status:actual.commander_status,skill_receipt:receipt};
@@ -211,10 +218,21 @@ export function createActivitySkillExecutor({runDir,frozen,binding,env,rpc,creat
    if(broker)await broker.close();
    if(rawControl){try{rawControl.seal(request);await rawControl.close();rawControlKnown=rawControl.verifySealedExecution(rawControl.snapshot(),{request})===true;}catch{rawControlKnown=false;}}
    if(typeof tools.closeNativeScope==='function'){
-    let proof=transport?{execution_stopped:rawControlKnown&&rawModelScopeStopped(rawProof,scope),raw_model_proof:rawProof}:{execution_stopped:officialStopped(receipt)&&receipt?.source_commit===scope.source_commit,receipt};
-    if(!dispatched&&(!transport||!rawControl||rawControlKnown)){proof=Object.freeze({agent_not_launched:true});notLaunched.set(proof,canonical(scope));}
-    try{const closed=await tools.closeNativeScope(proof);if(closed?.execution_stopped!==true)throw Error('AGENT_PRIMARY_NATIVE_SCOPE_UNVERIFIED');if(caughtError&&!dispatched)caughtError.executionStopped=true;if(rawState&&rawControlKnown)rawState.ready=true;}
-    catch{if(caughtError)caughtError.executionStopped=false;else throw Object.assign(Error('AGENT_PRIMARY_NATIVE_SCOPE_UNVERIFIED'),{executionStopped:false});}
+    try{
+     let proof=transport?{execution_stopped:rawControlKnown&&rawModelScopeStopped(rawProof,scope),raw_model_proof:rawProof}:{execution_stopped:officialStopped(receipt)&&receipt?.source_commit===scope.source_commit,receipt};
+     if(!dispatched&&(!transport||!rawControl||rawControlKnown)){proof=Object.freeze({agent_not_launched:true});notLaunched.set(proof,canonical(scope));}
+     else if(!transport&&frozen.primary_host==='official-child-v1'&&broker&&officialStopped(receipt)&&receipt.source_commit===scope.source_commit
+      &&!nativeUnknown(broker.getResult())&&caughtError?.executionStopped!==false&&caughtError?.externalEffect!=='unknown'){
+      proof=Object.freeze({execution_stopped:true});officialStoppedScopes.set(proof,{scope:canonical(scope),nonce:request.nonce,child_run_id:receipt.child_run_id});
+     }
+     const closed=await tools.closeNativeScope(proof);if(closed?.execution_stopped!==true)throw Error('AGENT_PRIMARY_NATIVE_SCOPE_UNVERIFIED');if(caughtError&&!dispatched)caughtError.executionStopped=true;if(rawState&&rawControlKnown)rawState.ready=true;
+    }
+    catch{
+     if(caughtError)caughtError.executionStopped=false;
+     // Preserve an already-failed official-child unknown receipt, including its
+     // business readback evidence. This never certifies physical closure.
+     else if(transport||frozen.primary_host!=='official-child-v1'||!dispatched||stopped)throw Object.assign(Error('AGENT_PRIMARY_NATIVE_SCOPE_UNVERIFIED'),{executionStopped:false});
+    }
    }
   }
  };

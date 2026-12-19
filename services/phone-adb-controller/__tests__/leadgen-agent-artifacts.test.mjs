@@ -1,3 +1,5 @@
+import {readFileSync as readPolicyFile} from 'node:fs';
+const sdk33Policy=JSON.parse(readPolicyFile(new URL('../runtime/runtime-policy-sdk33.json',import.meta.url),'utf8'));
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,symlinkSync,rmSync} from 'node:fs';
@@ -10,7 +12,7 @@ import {samplingAdmissionEvidence} from '../runtime-receipts.mjs';
 const api=await import('../leadgen-agent-artifacts.mjs').catch(error=>{if(error.code==='ERR_MODULE_NOT_FOUND')return {};throw error;});
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const vid='7637880891511528896',run='source102',eid=`${run}-v${vid}-qualification-record`;
-const pins={33:['952ee0841791f9d37692721327a9d36530b348a93709612aebda5475aeda7c0d','8588238c9a5a00aa542906b6ec7e6d5541d9ffb9b5d0f6e1bc0e365e2303079e'],31:['2823f8e89c3cdb014457d47cb5d9a08d067bd5a1e9e6c9e784a6a6e0f5b8e258','764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536']};
+const pins={33:[sdk33Policy.client_sha256,sdk33Policy.server_sha256],31:['2823f8e89c3cdb014457d47cb5d9a08d067bd5a1e9e6c9e784a6a6e0f5b8e258','764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536']};
 function fixture(t,sdk=33){
  const base=mkdtempSync(join(tmpdir(),'agent-artifacts-')),runDir=join(base,'run'),evidenceRoot=join(base,'evidence');mkdirSync(runDir);mkdirSync(evidenceRoot);t.after(()=>rmSync(base,{recursive:true,force:true}));
  const scope={run,video_id:vid,serial:'NO-DEVICE',profile:'legacy',source_commit:'a'.repeat(40),company_id:'company',company_version:3};
@@ -121,18 +123,4 @@ test('真实作者footer可以零覆盖完成范围，不能冒充UI零评论',a
  assert.equal(typeof api.recordCollectionResult,'function');const {f,input}=collectionFixture(t),v=input.videos[0];v.comments=[];v.operation='collect';v.stored={inserted:0,comments:0,video_id:vid,history_verified:0,coverage:0};v.pgReadback={verified:true,video_id:vid,coverage:0,rows:[]};v.stop_reason='footer_reached';
  const file=join(input.evidenceRoot,`${run}-v${vid}-collection-screen1.xml`),raw=readFileSync(new URL('./fixtures/honor-e1b-recipient/author-footer.xml',import.meta.url));writeFileSync(file,raw,{mode:0o600});v.footer_evidence={file,sha256:sha(raw)};
  const out=api.recordCollectionResult(input);assert.equal(out.comments_inserted,0);assert.equal(out.videos_collected,1);assert.equal(out.sampling_receipts[0].stop_reason,'footer_reached');assert.equal(existsSync(join(f.runDir,run+'-no-comments-'+vid+'.json')),false);
-});
-
-test('original collection artifacts consume the Code-owned recipient parser seam',t=>{
- const {input}=collectionFixture(t),native=createRequire(import.meta.url)('../queued-recipient-evidence.js');let reads=0;
- input.recipientNative={parseNative(...args){reads++;return native.parseNative(...args);}};
- const out=api.recordCollectionResult(input);assert.equal(out.videos_sampled,1);assert.equal(reads,1,'must use Code parser rather than hidden default process');
-});
-test('Code recipient parser rejection is retained without falling back to the legacy parser',t=>{
- const {input}=collectionFixture(t);input.recipientNative={parseNative(){throw Error('CODE_PARSE_REJECTED');}};
- assert.throws(()=>api.recordCollectionResult(input),/CODE_PARSE_REJECTED/);assert.equal(existsSync(join(input.runDir,run+'-agent-collection-receipts.json')),false);
-});
-
-for(const accepted of [true,false])test('original footer predicate consumes Code reader with exact immutable bytes '+accepted,t=>{
- const {input}=collectionFixture(t),v=input.videos[0];v.comments=[];v.operation='collect';v.stored={inserted:0,comments:0,video_id:vid,history_verified:0,coverage:0};v.pgReadback={verified:true,video_id:vid,coverage:0,rows:[]};v.stop_reason='footer_reached';const file=join(input.evidenceRoot,`${run}-v${vid}-collection-seam.xml`),raw=readFileSync(new URL('./fixtures/honor-e1b-recipient/author-footer.xml',import.meta.url));writeFileSync(file,raw,{mode:0o600});v.footer_evidence={file,sha256:sha(raw)};let reads=0;input.verifyFooter=(bytes,context)=>{reads++;assert.deepEqual(bytes,raw);assert.equal(context.sha256,sha(raw));assert.equal(context.video_id,vid);return accepted;};if(accepted)assert.equal(api.recordCollectionResult(input).videos_collected,1);else assert.throws(()=>api.recordCollectionResult(input),/AGENT_COLLECTION_FOOTER_UNVERIFIED/);assert.equal(reads,1,'must consume the Code reader rather than start the default Python');
 });

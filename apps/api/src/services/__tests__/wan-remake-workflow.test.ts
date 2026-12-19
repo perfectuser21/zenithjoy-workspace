@@ -7,22 +7,32 @@ import { join } from 'node:path';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { createVideoToolsRouter } from '../../routes/video-tools';
 import { AliVideoProvider, type WanVideoInput } from '../ali-video-provider';
+import { InMemoryMaterialStorage } from '../material-storage';
 
 vi.mock('../../auth', () => ({ auth: { api: { getSession: async ({ headers }: { headers: Headers }) => {
   const id = headers.get('cookie')?.match(/user=([^;]+)/)?.[1];
   return id ? { user: { id, email: `${id}@example.com` } } : null;
 } } } }));
 
+const generatedResult = Uint8Array.from(Buffer.concat([
+  Buffer.from([0,0,0,20]), Buffer.from('ftypisom'), Buffer.alloc(4), Buffer.from('isomgenerated-result'),
+]));
 let directory: string;
 const submit = vi.fn<(input: WanVideoInput) => Promise<{taskId: string}>>(async () => ({ taskId: 'paid-task' }));
 const signed = vi.fn(async (key: string) => `https://test.cos.ap-guangzhou.myqcloud.com/${key}?renewed=yes`);
-function app() {
+let storage: InMemoryMaterialStorage;
+let worker: AbortController;
+function app(resultWorkerIntervalMs?: number) {
   const server = express(); server.use(express.json());
   server.use('/api/video-tools', createVideoToolsRouter({ directory,
-    storage: { getSignedUrl: signed } as never,
+    storage, resultWorkerIntervalMs, resultWorkerSignal: worker.signal,
+    resultFetch: async input => {
+      const object = storage.read(new URL(input.toString()).pathname.slice(1));
+      return object ? new Response(Uint8Array.from(object)) : new Response(null,{status:404});
+    },
     provider: { getConfiguration: () => ({ wan: { configured: true }, upscale: { configured: true } }),
       submitWan: submit, fetchTask: async () => ({ status: 'succeeded', videoUrl: 'https://result.example.com/video.mp4' }),
-      downloadResult: async () => new Response('generated-result') } as never }));
+      downloadResult: async () => new Response(generatedResult) } as never }));
   return server;
 }
 async function asset(kind: 'image' | 'video', owner = 'alice', age = 0) {
@@ -37,9 +47,12 @@ const post = (server: ReturnType<typeof app>, remake: object, clientRequestId = 
   .post('/api/video-tools/jobs').set('Cookie', 'user=alice').send({ kind: 'wan', clientRequestId, remake });
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'wan-remake-')); submit.mockClear(); signed.mockClear();
+  storage = new InMemoryMaterialStorage();
+  worker = new AbortController();
+  storage.getSignedUrl = signed;
   vi.stubEnv('STAFF_EMAILS', 'alice@example.com,bob@example.com');
 });
-afterEach(async () => { vi.unstubAllEnvs(); await rm(directory, { recursive: true, force: true }); });
+afterEach(async () => { worker.abort(); vi.unstubAllEnvs(); await rm(directory, { recursive: true, force: true }); });
 
 it('canvas workflow compiles selected edits, preserves image numbering and downloads only the generated result', async () => {
   const server = app();
@@ -54,10 +67,13 @@ it('canvas workflow compiles selected edits, preserves image numbering and downl
   expect(input.prompt).toContain('图片1'); expect(input.prompt).toContain('图片2'); expect(input.prompt).toContain('图片3');
   expect(input.media?.map(m => m.type)).toEqual(['reference_video', 'reference_image', 'reference_image', 'reference_image']);
   expect(result.body.remake).toMatchObject(remake);
-  const completed = await request(app()).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=alice');
+  const recovery = app(20);
+  await request(recovery).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=alice');
+  await vi.waitFor(()=>expect(storage.size()).toBe(1));
+  const completed = await request(recovery).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=alice');
   expect(completed.body.status).toBe('succeeded');
   const download = await request(app()).get(`/api/video-tools/jobs/${result.body.id}/download`).set('Cookie', 'user=alice');
-  expect(download.status).toBe(200); expect(Buffer.from(download.body).toString()).toBe('generated-result');
+  expect(download.status).toBe(200); expect(Buffer.from(download.body)).toEqual(Buffer.from(generatedResult));
   expect((await request(server).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=bob')).status).toBe(404);
 });
 

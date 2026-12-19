@@ -115,7 +115,7 @@ for(const [label,rows]of [
 
 test('Git锁闭包机械检查拒不同版本/父级依赖映射或漏optional',async()=>{
  const {verifyPreflightPgLock}=await import('../preflight-pg-dependencies.mjs');const bytes=readFileSync(new URL('../../../package-lock.json',import.meta.url));const original=JSON.parse(bytes);
- const identity=verifyPreflightPgLock(bytes);assert.equal(identity.lock_sha256,'a8ca6b5cb0ab3337928d39100c3f7322113e3649b570c84bbf919ac4e5a3941c');
+ const identity=verifyPreflightPgLock(bytes);assert.equal(identity.lock_sha256,'00fbeb35ac3be1e8e48278860a45a536314856f9bd228238fce942874f77a999');
  for(const mutate of [d=>d.packages['node_modules/pg-pool'].version='3.12.0',d=>delete d.packages['node_modules/pg'].optionalDependencies,d=>d.packages['node_modules/pg'].dependencies.pgpass='999']){
   const changed=structuredClone(original);mutate(changed);assert.throws(()=>verifyPreflightPgLock(Buffer.from(JSON.stringify(changed))),/PREFLIGHT_PG_GIT_LOCK_DIGEST/);
  }
@@ -123,13 +123,31 @@ test('Git锁闭包机械检查拒不同版本/父级依赖映射或漏optional',
 
 test('中央release固定真实Git descriptor而不将第三方文件伪装Git code',async()=>{
  const {bindingComponents}=await import('../deployment-targets.mjs');
- const identity={lock_sha256:'a8ca6b5cb0ab3337928d39100c3f7322113e3649b570c84bbf919ac4e5a3941c',package_lock_sha256:JSON.parse(readFileSync(new URL('../preflight-pg-lock.json',import.meta.url))).package_lock_sha256};
+ const identity={lock_sha256:'00fbeb35ac3be1e8e48278860a45a536314856f9bd228238fce942874f77a999',package_lock_sha256:JSON.parse(readFileSync(new URL('../preflight-pg-lock.json',import.meta.url))).package_lock_sha256};
  const binding={kind:'code',scope:'activity',status:'verified',repo:'perfectuser21/zenithjoy-workspace',path:'services/phone-adb-controller/preflight-pg-lock.json',revision:'a'.repeat(40),digest:'sha256:'+identity.lock_sha256};
  const components=bindingComponents({activities:[{payload:{implementation_bindings:[binding]}}]},'a'.repeat(40),{preflightPgLock:identity});
  assert.throws(()=>bindingComponents({activities:[]},'a'.repeat(40),{preflightPgLock:identity}),/统一部署/);
  assert.equal(components.length,2);assert.equal(components[0].path,'services/phone-adb-controller/preflight-pg-lock.json');
  assert.ok(components.every(c=>!c.path?.includes('_dependencies/')));
  assert.throws(()=>bindingComponents({activities:[]},'a'.repeat(40),{preflightPgLock:{lock_sha256:'f'.repeat(64)}}),/PREFLIGHT|统一部署/);
+});
+
+test('候选 PG 锁按冻结 Activity 的版本而非发行提交取证，拒绝伪归档及混合摘要',async()=>{
+ const {bindingComponents,verifyPreflightPgBindings}=await import('../deployment-targets.mjs');
+ const {preflightPgLockIdentity}=await import('../preflight-pg-dependencies.mjs');
+ const sha='a'.repeat(40),frozen='b'.repeat(40),lock=preflightPgLockIdentity();
+ const bindings=[{kind:'code',scope:'activity',status:'verified',purpose:'foundation_host',
+  repo:'perfectuser21/zenithjoy-workspace',path:'services/phone-adb-controller/preflight-pg-lock.json',
+  revision:frozen,digest:'sha256:'+lock.lock_sha256}];
+ const collect=(items,archiveFoundation=true)=>bindingComponents({activities:[{payload:{implementation_bindings:items}}]},sha,{preflightPgLock:lock,archiveFoundation});
+ const [archived]=bindings;
+ assert.deepEqual(collect(bindings).filter(c=>c.kind==='code').map(c=>c.revision),[frozen]);
+ const activities=[{payload:{implementation_bindings:[archived]}}],components=collect(bindings);
+ const substituted=components.map(c=>c.path?{...c,revision:sha}:c);
+ assert.throws(()=>verifyPreflightPgBindings(activities,substituted,sha,lock,{archiveFoundation:true}),/冻结Activity绑定不一致/);
+ assert.throws(()=>collect(bindings,false));
+ assert.throws(()=>collect([{...archived,purpose:'other'}]));
+ assert.throws(()=>collect([{...archived,revision:sha},{...archived,digest:'sha256:'+'0'.repeat(64)}]));
 });
 
 test('无闭包和可写或符号链接根不能借全局pg载入',async()=>{

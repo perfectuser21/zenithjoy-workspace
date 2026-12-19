@@ -7,14 +7,24 @@ import { loadContractsFromDisk, validateContracts, commanderContractsSpec, COMMA
 
 const keys = ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach'];
 
-test('四个 wf_run 合同通过原机制加载当前固定陪跑Skill，保留执行边界', () => {
+test('四个Foundation合同绑定当前Commander Skill与唯一profile，拒绝旧wf_run执行身份', () => {
   const ctx = loadContractsFromDisk();
-  const versions = ['0.7.0', '0.7.0', '0.14.0', '0.7.2'];
   for (const [index, key] of keys.entries()) {
     const doc = ctx.contracts[key];
-    assert.deepEqual(doc.commander_skill, { name: `wf-${key}`, version: versions[index] }, key);
-    assert.equal(doc.runner.entry, 'leadgen-workflow.mjs');
+    assert.equal(doc.commander_skill.name, `wf-${key}`, key);
+    assert.equal(doc.runner, undefined);
+    assert.equal(doc.runtime.kind, 'commander-foundation-v1');
+    assert.equal(doc.runtime.profile_ref.path, `services/phone-adb-controller/registered-activity/profiles/${key}.json`);
     assert.notEqual(doc.execution_profile, 'codex_agent');
+    const {profile,contract} = JSON.parse(readFileSync(join(ctx.repoRoot,doc.runtime.profile_ref.path),'utf8'));
+    assert.equal(profile.commander.provider,'codex');
+    assert.equal(profile.workflow_agent.workflow_skill,`services/phone-adb-controller/skills/douyin-leadgen-${101 + index}/SKILL.md`);
+    assert.ok(contract.activities.length);
+    for(const {key: activity,runtime} of contract.activities) {
+      assert.equal(runtime.entry,'host.mjs');
+      assert.equal(runtime.executor_kind,'agent');
+      assert.match(profile.skill_runtime.activities[activity].skill,/^services\/phone-adb-controller\/skills\/douyin-leadgen-activity-.*\/SKILL\.md$/);
+    }
     const text = readFileSync(join(ctx.repoRoot, COMMANDER_SKILLS_DIR, doc.commander_skill.name, 'SKILL.md'), 'utf8');
     const frontmatter = parse(text.match(/^---\n([\s\S]*?)\n---/)[1]);
     assert.equal(frontmatter.name, doc.commander_skill.name);
@@ -24,9 +34,10 @@ test('四个 wf_run 合同通过原机制加载当前固定陪跑Skill，保留�
     assert.ok(text.includes(`runtime/skills/${business}/SKILL.md`));
     assert.ok(text.includes('本run已验证的冻结部署清单'));
     assert.ok(text.includes('execution_path'), 'Activity独立方法必须读取本run真实冻结执行路径');
-    assert.ok(text.includes('Agent 显式加载'));
-    assert.ok(text.includes('自动调用未接好'));
-    assert.ok(text.includes('BLOCKED'));
+    assert.ok(text.includes('独立通用Checker'));
+    assert.ok(text.includes('完整当前Activity Contract'));
+    assert.ok(text.includes('runtime.checker_repair'));
+    assert.ok(text.includes('未知不重做'));
     assert.equal(commanderContractsSpec(ctx).contracts[key], undefined, '不能把wf_run冒充codex_agent自动调用');
   }
   assert.deepEqual(validateContracts(ctx), []);

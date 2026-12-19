@@ -55,7 +55,7 @@ async function fixture(t,{migrated=false,protocol=true,recovery=false}={}){
  const patrol=structuredClone(commander);patrol.snapshot.scope='cecelia-device-patrol-definitions';patrol.snapshot.definitions.workflows=[makeExtra(23,'single-phone-account-patrol')];patrol.report.scope='cecelia-device-patrol-definitions';refresh(patrol);
  const bundlePath=join(temp,'bundle.json');writeFileSync(bundlePath,JSON.stringify({run:{id:42,sha,repo,branch:'main',event:'push',path:'.github/workflows/pilot-release-verification.yml'},snapshot,report,receipt,commander,patrol}));
  const tokenPath=join(temp,'token.env');writeFileSync(tokenPath,'CECELIA_INTERNAL_TOKEN=fixture-private-token\n',{mode:0o600});
- const releases=new Map(),requests=[];let mode='valid';
+ const releases=new Map(),requests=[];let releaseAckDropped=false;let mode='valid';
  const proofs=new Map([...workflows,...commanderWorkflows].filter(w=>w.payload.key!=='workflow_commander.internal').map((w,i)=>{
   const target=['douyin_comment_scoring','workflow_report.internal','workflow_commander.internal','douyin_video_publish.android'].includes(w.payload.key)?'mmv':'xian-m4',id=target==='mmv'?uuid(8):uuid(9),run_id=`candidate-${i}`;
   const release={id,environment:`staging:${sha}`,target,payload:{workflows:[...workflows,...commanderWorkflows],components:[{kind:'repo',repo,revision:sha},...activities[0].payload.implementation_bindings.filter(b=>b.kind==='code').map(({scope,status,...c})=>c)]}};
@@ -64,6 +64,7 @@ async function fixture(t,{migrated=false,protocol=true,recovery=false}={}){
  }));
  const acceptanceTaskIds={},acceptanceTasks=new Map();
  for(const [runId,proof]of proofs){const i=Number(runId.split('-')[1]);if(i>3)continue;const taskId=`aaaaaaaa-aaaa-4aaa-8aaa-${String(i+1).padStart(12,'0')}`;acceptanceTaskIds[runId]=taskId;for(const task of fixtureSkillTasks({n:101+i,taskId,proof,sha}))acceptanceTasks.set(task.id,task);}
+ let releaseReadDropped = false;
  const server=createServer(async(req,res)=>{
   assert.equal(req.headers.authorization,'Bearer fixture-private-token');let body='';for await(const part of req)body+=part;requests.push({method:req.method,path:req.url,environment:body?JSON.parse(body).environment:undefined});
   if(req.method==='GET'&&req.url.startsWith('/api/brain/tasks/')){
@@ -79,12 +80,25 @@ async function fixture(t,{migrated=false,protocol=true,recovery=false}={}){
    const release=releases.get(req.url.split('/')[4]);
    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({release_id:release.id,deployed:true,actual_matches:true,current_observation_id:`observation-${release.target}`}));return;
   }
+  if (mode === 'release_read_cutover' && req.method === 'GET' &&
+      req.url === '/api/brain/releases/' + uuid(5) && !releaseReadDropped) {
+   releaseReadDropped = true;
+   req.socket.destroy();
+   return;
+  }
   let release;
   if(req.method==='POST'){
    const input=JSON.parse(body);assert.ok(input.components.every(c=>c.kind!=='raw'));assert.deepEqual(snapshot.definitions.activities[0].payload.implementation_bindings.slice(1),normalizedDescriptions);const id=input.target==='xian-m4'?uuid(5):input.target==='xian-m1'?uuid(6):uuid(7);
    release={id,environment:input.environment,target:input.target,payload:{workflows:[...workflows,...commanderWorkflows].filter(w=>input.workflows.some(r=>r.workflow_definition_version_id===w.id)),activities,components:input.components,verification:{status:mode==='unknown'?'unknown':'verified'}}};
    if(mode==='wrong_target')release.target='elsewhere';
    release.manifest_sha256=digest({environment:release.environment,target:release.target,payload:release.payload});releases.set(id,release);
+   if(mode==='release_ack_cutover' && !releaseAckDropped){
+    releaseAckDropped=true;
+    res.writeHead(201,{'Content-Type':'application/json','Content-Length':'512'});
+    res.write('{"release":');
+    setTimeout(()=>res.destroy(),25);
+    return;
+   }
   }else release=releases.get(req.url.split('/').at(-1));
   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({release}));
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close());
@@ -110,11 +124,61 @@ test('Pilot绿但业务失败时禁止创建production release及执行部署',a
  assert.equal(f.requests.some(r=>r.method==='POST'),false);assert.equal(existsSync(f.marker),false);
 });
 
+test('候选入口在 Brain 发布切换后读回同一 release 并继续准备', async t => {
+ const f = await fixture(t);
+ f.setMode('release_read_cutover');
+ const plan = await prepareAndDeploy({
+  ...f, mode: 'candidate', businessRunIds: [], acceptanceTaskIds: {},
+  stageCandidateFn: async ({plan,progressiveXianInstall}) => {
+   assert.equal(progressiveXianInstall,true);
+   return plan;
+  },
+ });
+ assert.equal(plan.environment, `staging:${f.sha}`);
+ const path = '/api/brain/releases/' + plan.release_ids['xian-m4'];
+ assert.equal(f.requests.filter(r => r.method === 'GET' && r.path === path).length, 2);
+ const posts = f.requests.filter(r => r.method === 'POST');
+ assert.equal(posts.length, 2);
+ assert.ok(posts.every(r => r.environment === plan.environment));
+ assert.equal(existsSync(f.marker), false);
+});
+
+
+test('正式入口只为自动候选恢复截断的 staging release 回执', async t => {
+ for (const [mode, automaticCandidate, succeeds] of [
+  ['candidate', true, true],
+  ['candidate', false, false],
+  ['maintenance-install', true, false],
+  ['promote', true, false],
+ ]) {
+  await t.test(mode + (automaticCandidate ? ' automatic' : ' manual'), async t => {
+   const f = await fixture(t);
+   f.setMode('release_ack_cutover');
+   const run = prepareAndDeploy({
+    ...f, mode, automaticCandidate,
+    stageCandidateFn: async ({plan}) => plan,
+   });
+   if (succeeds) {
+    const plan = await run;
+    assert.equal(plan.environment, `staging:${f.sha}`);
+    assert.deepEqual(Object.keys(plan.release_ids).sort(), ['mmv','xian-m4']);
+   } else {
+    await assert.rejects(run, /Brain response invalid POST/);
+   }
+   assert.equal(f.requests.filter(r => r.method === 'POST').length, succeeds ? 3 : 1);
+   assert.equal(existsSync(f.marker), false);
+  });
+ }
+});
+
 test('安全安装入口独立于业务promote：无业务run仍可进入只围栏模式，且不生成production release',async t=>{
  const f=await fixture(t);
  const safety=[];
  const result=await prepareAndDeploy({...f,mode:'maintenance-install',businessRunIds:[],acceptanceTaskIds:{},
-  stageCandidateFn:async input=>({source_commit:input.sha,environment:`staging:${input.sha}`,release_ids:input.plan.release_ids,observation_ids:{mmv:'obs-mmv','xian-m4':'obs-m4'},business_runtime_status:'not_evaluated'}),
+  stageCandidateFn:async input=>{
+   assert.equal(input.progressiveXianInstall,undefined);
+   return {source_commit:input.sha,environment:`staging:${input.sha}`,release_ids:input.plan.release_ids,observation_ids:{mmv:'obs-mmv','xian-m4':'obs-m4'},business_runtime_status:'not_evaluated'};
+  },
   runSafetyFn:async input=>{safety.push(input);return{mode:'maintenance-install',source_commit:input.sha,secured:true};}});
  assert.equal(result?.mode,'maintenance-install');
  assert.equal(f.requests.some(r=>r.method==='POST'&&r.environment==='production'),false);

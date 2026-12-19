@@ -19,7 +19,7 @@ host="$5"; cmd="$6"
 printf '%s\\t%s\\n' "$host" "$cmd" >> "$HOME/ssh-argv.log"
 case "$cmd" in
   *"test -r ~/bin-harvest/plans/"*) [ "$STUB_DEPLOYED" = "no" ] && exit 1; exit 0;;
-  *"pgrep -fl"*) [ "$STUB_BUSY" = "yes" ] && echo "123 /bin/zsh wf-run.sh keyword_acquisition legacy ANGYVB4402004137"; exit 0;;
+  *"pgrep -fl"*) [ "$STUB_BUSY" = "yes" ] && echo "123 /bin/zsh wf-run.sh fixture_acquisition legacy ANGYVB4402004137"; exit 0;;
   *"cat > ~/wf-sources/"*) cat > "$HOME/sources-received.txt"; exit 0;;
   *"nohup /bin/zsh ~/bin-harvest/wf-run.sh"*) echo "PID=4242"; exit 0;;
   *"grep -q WF_RUN_STARTED"*) [ "$STUB_STARTED" = "no" ] && exit 1; exit 0;;
@@ -55,11 +55,11 @@ function setup(stub = {}) {
 }
 const run = (args, env) => spawnSync("bash", [LAUNCH, ...args], { encoding: "utf8", env });
 const read = (home, f) => (existsSync(join(home, f)) ? readFileSync(join(home, f), "utf8") : "");
-const BASE = ["keyword_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "AI人工智能训练师"];
+const BASE = ["fixture_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "AI人工智能训练师"];
 
 test("参数校验：未知 host / 非法 capability 直接退 2，不碰 ssh", () => {
   const { home, env } = setup();
-  assert.equal(run(["keyword_acquisition", "us-vps", "legacy", "S1", "biz"], env).status, 2);
+  assert.equal(run(["fixture_acquisition", "us-vps", "legacy", "S1", "biz"], env).status, 2);
   assert.equal(run(["Bad-Cap;rm", "xian-m4", "legacy", "S1", "biz"], env).status, 2);
   assert.equal(read(home, "ssh-argv.log"), "", "参数错不应发起任何 ssh");
 });
@@ -79,23 +79,19 @@ test("同 serial 已有 run 在跑 → 退 3（一机一单），不登记 escor
   assert.equal(read(home, "oc-argv.log"), "");
 });
 
-test("正常起跑：escort 登记 → 起跑命令带 --tag 与 --commander <escort id> → 输出 WF_LAUNCHED", () => {
+test("正常起跑传递 TAG 和业务参数，不调用旧陪跑", () => {
   const { home, env } = setup();
   const r = run(BASE, env);
   assert.equal(r.status, 0, r.stderr);
-  const oc = read(home, "oc-argv.log");
-  assert.match(oc, /cron add .*--agent media/);
-  // 决策 c7ff6e02：陪跑运行记录进 runs/Notion，不再推飞书群
-  assert.match(oc, /cron add .*--no-deliver/);
-  assert.doesNotMatch(oc, /--announce|--channel feishu|oc_ef60d6e3f199d90dd695b6ecc213d662/);
-  assert.match(oc, /escort-xian-m4-cmd\d{8}/);
+  assert.equal(read(home, "oc-argv.log"), "");
   const launch = read(home, "ssh-argv.log").split("\n").find((l) => l.includes("nohup"));
   assert.ok(launch, "应有一次 nohup 起跑");
-  assert.match(launch, /wf-run\.sh keyword_acquisition legacy ANGYVB4402004137 'AI人工智能训练师' 6 1 --tag cmd\d{8} --commander d76fe21a/);
-  assert.match(r.stdout.trim().split("\n").pop(), new RegExp(`^WF_LAUNCHED tag=cmd\\d{8} host=xian-m4 cap=keyword_acquisition serial=ANGYVB4402004137 escort=${ESCORT_ID}`));
+  assert.match(launch, /wf-run\.sh fixture_acquisition legacy ANGYVB4402004137 'AI人工智能训练师' 6 1 --tag cmd\d{8}/);
+  assert.doesNotMatch(launch, /--commander|openclaw/);
+  assert.match(r.stdout.trim().split("\n").pop(), new RegExp(`^WF_LAUNCHED tag=cmd\\d{8} host=xian-m4 cap=fixture_acquisition serial=ANGYVB4402004137 escort=none`));
 });
 
-test("Brain 起跑登记（任务 17ea4536）：起跑确认后 POST commander-heartbeat kind=launch 带 escort id；escort 消息含心跳指令；Brain 不通不阻塞", () => {
+test("Brain 起跑登记（任务 17ea4536）：起跑确认后 POST commander-heartbeat kind=launch 保留机器、账号和能力，无陪跑字段；Brain 不通不阻塞", () => {
   const { home, env } = setup();
   const r = run(BASE, env);
   assert.equal(r.status, 0, r.stderr);
@@ -104,11 +100,11 @@ test("Brain 起跑登记（任务 17ea4536）：起跑确认后 POST commander-h
   assert.match(curl, /"kind":"launch"/);
   assert.match(curl, /"tag":"cmd\d{8}"/);
   assert.match(curl, /"host":"xian-m4"/);
-  assert.match(curl, new RegExp(`"escort_id":"${ESCORT_ID}"`));
-  assert.match(curl, /"escort_name":"escort-xian-m4-cmd\d{8}"/);
-  const oc = read(home, "oc-argv.log");
-  assert.match(oc, /commander-heartbeat/, "escort 消息里要带心跳 curl 指令");
-  assert.match(oc, /"escort_name":"escort-xian-m4-cmd\d{8}"/);
+  assert.doesNotMatch(curl, /escort|openclaw/i);
+  assert.match(curl, /"serial":"ANGYVB4402004137"/);
+  assert.match(curl, /"profile":"legacy"/);
+  assert.match(curl, /"cap":"fixture_acquisition"/);
+  assert.equal(read(home, "oc-argv.log"), "");
   // 起跑失败不登记；Brain 打不通照样 WF_LAUNCHED
   const failed = setup({ started: "no" });
   run(BASE, failed.env);
@@ -122,19 +118,20 @@ test("Brain 起跑登记（任务 17ea4536）：起跑确认后 POST commander-h
 
 test("--sources：中英文逗号都拆成逐行写到执行机，并以 --sources 传给 wf-run", () => {
   const { home, env } = setup();
-  const r = run(["benchmark_link_acquisition", ...BASE.slice(1), "--sources", "https://www.douyin.com/user/AAA， MS4wBBB,https://v.douyin.com/xyz/"], env);
+  const r = run(["fixture_benchmark", ...BASE.slice(1), "--sources", "https://www.douyin.com/user/AAA， MS4wBBB,https://v.douyin.com/xyz/"], env);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(read(home, "sources-received.txt"), "https://www.douyin.com/user/AAA\nMS4wBBB\nhttps://v.douyin.com/xyz/\n");
   const launch = read(home, "ssh-argv.log").split("\n").find((l) => l.includes("nohup"));
-  assert.match(launch, /wf-run\.sh benchmark_link_acquisition .* --sources ~\/wf-sources\/cmd\d{8}\.txt --tag/);
+  assert.match(launch, /wf-run\.sh fixture_benchmark .* --sources ~\/wf-sources\/cmd\d{8}\.txt --tag/);
 });
 
-test("起跑后未见 WF_RUN_STARTED → 撤销 escort 并退 5，报错带日志尾", () => {
+test("起跑后未见 WF_RUN_STARTED → 不碰定时任务并退 5，报错带日志尾", () => {
   const { home, env } = setup({ started: "no" });
   const r = run(BASE, env);
   assert.equal(r.status, 5);
   assert.match(r.stderr, /拒跑/);
-  assert.match(read(home, "oc-argv.log"), new RegExp(`cron rm ${ESCORT_ID}`));
+  assert.equal(read(home, "oc-argv.log"), "");
+  assert.equal(read(home, "curl-argv.log"), "");
 });
 
 test("--allow-missing 透传给 wf-run；能力校验认 plans/<cap>.plan", () => {
@@ -142,7 +139,7 @@ test("--allow-missing 透传给 wf-run；能力校验认 plans/<cap>.plan", () =
   const r = run([...BASE, "--allow-missing"], env);
   assert.equal(r.status, 0, r.stderr);
   const lines = read(home, "ssh-argv.log").split("\n");
-  assert.ok(lines.some((l) => l.includes("test -r ~/bin-harvest/plans/keyword_acquisition.plan")));
+  assert.ok(lines.some((l) => l.includes("test -r ~/bin-harvest/plans/fixture_acquisition.plan")));
   assert.match(lines.find((l) => l.includes("nohup")), / 6 1 --allow-missing --tag cmd\d{8}/);
 });
 
@@ -161,6 +158,7 @@ test("--dry-run 不写源、不登记 escort、不起跑", () => {
   assert.match(r.stdout, /DRY_RUN/);
   assert.equal(read(home, "oc-argv.log"), "");
   assert.ok(!read(home, "ssh-argv.log").includes("nohup"));
+  assert.equal(read(home, "curl-argv.log"), "");
 });
 
 test("wf-status.sh 拒绝非法 host/TAG（防注入）", () => {

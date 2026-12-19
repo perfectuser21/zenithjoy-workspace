@@ -1,7 +1,7 @@
 // 不连接手机：真实handler/发现循环/guard；设备与PG只在各自外部边界隔离。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,existsSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,existsSync,rmSync,renameSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -66,6 +66,34 @@ test('真实guard根143但live PG仍在：unknown标记保留且不能清场/重
 });
 
 import {discoveryFixture,discoveredId} from './helpers/discovery-cleanup-fixture.mjs';
+for(const mode of ['production','isolated','explicit'])test(`101采集scope使用控制器同一${mode}锁根`,{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{empty:true});let scope;
+ try{
+  const root=mode==='production'?join(f.env.HOME,'.local/share/zenithjoy/phone-locks'):mode==='explicit'?join(f.d,'selected-locks'):join(f.env.DOUYIN_PHONE_TMP_ROOT,'locks');
+  if(mode!=='isolated'){
+   delete f.env.DOUYIN_PHONE_LOCK_TEST_MODE;
+   mkdirSync(root,{recursive:true});renameSync(join(f.env.DOUYIN_PHONE_TMP_ROOT,'locks',f.env.SERIAL+'.lock'),join(root,f.env.SERIAL+'.lock'));
+  }
+  if(mode==='explicit')f.env.DOUYIN_PHONE_LOCK_ROOT=root;
+  const {startDiscoveryPhoneScope}=await f.load('discovery-phone-scope.mjs');
+  scope=await startDiscoveryPhoneScope({root:f.runtime,env:f.env,state:f.h.state,sourceCommit:f.context.source_commit,taskId:f.context.task_id,lockHeld:true});
+  scope.assert();
+  assert.equal(readFileSync(join(root,f.env.SERIAL+'.lock','owner'),'utf8'),'scope-owner\n');
+  assert.equal(f.phoneCalls().some(row=>row.cmd==='open-search'),false);
+ }finally{await scope?.close();rmSync(f.d,{recursive:true,force:true});}
+});
+for(const mutation of ['wrong-owner','owner-symlink'])test(`101采集scope锁根对齐仍拒绝${mutation}`,{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{empty:true});
+ try{
+  f.env.DOUYIN_PHONE_LOCK_ROOT=join(f.env.DOUYIN_PHONE_TMP_ROOT,'locks');
+  if(mutation==='wrong-owner')writeFileSync(f.ownerFile,'another-owner\n');
+  else{const target=join(f.d,'owner-target');writeFileSync(target,'scope-owner\n');rmSync(f.ownerFile);symlinkSync(target,f.ownerFile);}
+  const {startDiscoveryPhoneScope}=await f.load('discovery-phone-scope.mjs');
+  await assert.rejects(startDiscoveryPhoneScope({root:f.runtime,env:f.env,state:f.h.state,sourceCommit:f.context.source_commit,taskId:f.context.task_id,lockHeld:true}),/DISCOVERY_PHONE_LOCK_OWNER_MISMATCH/);
+  assert.equal(existsSync(join(f.d,'discovery-phone-scopes')),false);
+  assert.equal(f.phoneCalls().some(row=>row.cmd==='open-search'),false);
+ }finally{rmSync(f.d,{recursive:true,force:true});}
+});
 test('101 原生137即使外层回报视频，仍不得写PG或释放原锁',{skip:process.platform!=='darwin'},async t=>{
  const f=await discoveryFixture(t,{unknownAfterLink:true,stop:false});
  try{
@@ -247,19 +275,99 @@ test('原截止在派发前已过时空scope可仅清理，不能冒称真实叶
  }finally{await scope?.close();rmSync(f.d,{recursive:true,force:true});}
 });
 
+test('采集截止跨越生产者准入前，只允许原任务清理且不得启动叶子',{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{empty:true}),{startDiscoveryPhoneScope,discoveryCleanupEvidence}=await f.load('discovery-phone-scope.mjs');let scope;
+ try{
+  const now=Date.now.bind(Date);f.h.state.budgetDeadline=now()+15000;
+  t.mock.method(Date,'now',()=>new Error().stack.includes('startCollectionLeafProducer')?f.h.state.budgetDeadline+1:now());
+  scope=await startDiscoveryPhoneScope({root:f.runtime,env:f.env,state:f.h.state,sourceCommit:'a'.repeat(40),taskId:'scope-task',lockHeld:true});
+  const result=await scope.finish({status:'partial',stop_reason:'budget_exhausted',persisted:0});
+  assert.ok(discoveryCleanupEvidence(result,f.context));
+  assert.equal(discoveryCleanupEvidence(result,{...f.context,task_id:'other'}),null);
+  assert.deepEqual(f.scopeLedgers(),[],'截止前没有启动任何叶子');
+  assert.equal(existsSync(f.ownerFile),true,'保留原 owner 的设备锁');
+ }finally{t.mock.restoreAll();await scope?.close();rmSync(f.d,{recursive:true,force:true});}
+});
+
+test('采集准入前到期不触发手机操作且可进入原任务清理',{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{empty:true,attemptLimit:1});
+ try{
+  const {invokeNativeActivity}=await f.load('leadgen-workflow.mjs'),{discoveryCleanupEvidence}=await f.load('discovery-phone-scope.mjs');
+  const now=Date.now.bind(Date),priorRpc=f.rpcCalls.length;f.h.state.budgetDeadline=now()+15000;
+  t.mock.method(Date,'now',()=>new Error().stack.includes('startCollectionLeafProducer')?f.h.state.budgetDeadline+1:now());
+  const result=await invokeNativeActivity(()=>f.h.collect_videos(),f.h.state);
+  assert.ok(discoveryCleanupEvidence(result,f.context));
+  assert.equal(result.stop_reason,'budget_exhausted');
+  assert.equal(result.counts.sources,1,'已冻结来源数量须真实保留');
+  assert.equal(result.video_manifest_readback_failures,null,'没有读回应明确未知');
+  assert.equal(f.rpcCalls.length,priorRpc,'截止后不得再读取或冻结业务配置');
+  assert.deepEqual(f.scopeLedgers(),[]);
+  assert.equal(existsSync(f.ownerFile),true);
+ }finally{t.mock.restoreAll();rmSync(f.d,{recursive:true,force:true});}
+});
+
+test('空 scope 后出现未知操作不得签发清理能力',{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{empty:true}),{startDiscoveryPhoneScope,discoveryCleanupEvidence}=await f.load('discovery-phone-scope.mjs');let scope;
+ try{
+  const now=Date.now.bind(Date);f.h.state.budgetDeadline=now()+15000;
+  t.mock.method(Date,'now',()=>new Error().stack.includes('startCollectionLeafProducer')?f.h.state.budgetDeadline+1:now());
+  scope=await startDiscoveryPhoneScope({root:f.runtime,env:f.env,state:f.h.state,sourceCommit:'a'.repeat(40),taskId:'scope-task',lockHeld:true});
+  f.h.state.executionUnknown=true;
+  const result=await scope.finish({status:'partial',stop_reason:'budget_exhausted',persisted:0});
+  assert.equal(discoveryCleanupEvidence(result,f.context),null);
+  assert.equal(existsSync(f.ownerFile),true);
+ }finally{t.mock.restoreAll();await scope?.close();rmSync(f.d,{recursive:true,force:true});}
+});
+
+for(const fixed of [true,false])test(`截止后未派发通过 Runner 仅清理且保持部分完成（冻结输入 ${fixed}）`,{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{empty:true,...(fixed?{attemptLimit:1}:{})});
+ try{
+  const {invokeNativeActivity,runWorkflow}=await f.load('leadgen-workflow.mjs');
+  const now=Date.now.bind(Date),priorRpc=f.rpcCalls.length;f.h.state.budgetDeadline=now()+15000;
+  let afterCollectRpc;
+  const out=await runWorkflow({activities:[{key:'collect_videos',retry_safe:true},{key:'cleanup'}],context:f.context,handlers:{collect_videos:async()=>{
+   t.mock.method(Date,'now',()=>new Error().stack.includes('startCollectionLeafProducer')?f.h.state.budgetDeadline+1:now());
+   try{return await invokeNativeActivity(()=>f.h.collect_videos(),f.h.state);}finally{afterCollectRpc=f.rpcCalls.length;t.mock.restoreAll();}
+  },cleanup:async()=>{f.h.state.currentActivity='cleanup';f.h.state.budgetDeadline=(Number(f.env.WF_RUN_START_TS)+Number(f.env.WF_RUN_MAX_SECONDS))*1000;return invokeNativeActivity(()=>f.h.cleanup(),f.h.state);}},commander:async()=>({action:'retry'}),recover:async()=>{throw Error('不得重试采集');},record:async()=>{},terminationUnverified:()=>f.h.state.nativeStopUnproven});
+  assert.equal(afterCollectRpc,priorRpc);assert.equal(out.status,'partial');
+  const saved=JSON.parse(JSON.stringify(out));assert.equal(saved.results[0].result.video_manifest_readback_failures,null);
+  assert.equal(saved.results[0].result.counts.sources,fixed?1:null);assert.equal(saved.results.at(-1).result.lock_released,1);
+  assert.deepEqual(f.scopeLedgers(),[]);assert.equal(f.stored.length,0);
+ }finally{t.mock.restoreAll();rmSync(f.d,{recursive:true,force:true});}
+});
+
+test('同名伪造错误不代表叶子未启动',{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{empty:true});
+ try{
+  const {isPrelaunchExpired,startCollectionLeafProducer}=await f.load('collection-leaf-producer.mjs');
+  assert.equal(isPrelaunchExpired(new Error('COLLECTION_LEAF_DEADLINE_BEFORE_LAUNCH')),false);
+  assert.equal(isPrelaunchExpired({message:'COLLECTION_LEAF_DEADLINE_BEFORE_LAUNCH'}),false);
+  await assert.rejects(startCollectionLeafProducer({directory:f.d,policy:f.frozen.discovery_phone_scope.policy,serial:'invalid serial',deadlineMs:Date.now()+5000}),error=>error.message==='COLLECTION_LEAF_SCOPE_INVALID'&&!isPrelaunchExpired(error));
+ }finally{rmSync(f.d,{recursive:true,force:true});}
+});
+
+test('沙箱探针开始后的错误不能伪装未启动',{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{empty:true});
+ try{
+  const {isPrelaunchExpired,startCollectionLeafProducer}=await f.load('collection-leaf-producer.mjs');
+  await assert.rejects(startCollectionLeafProducer({directory:'/dev/null/child',policy:f.frozen.discovery_phone_scope.policy,serial:'NO-DEVICE',deadlineMs:Date.now()+60000}),error=>error.code==='ENOTDIR'&&!isPrelaunchExpired(error));
+ }finally{rmSync(f.d,{recursive:true,force:true});}
+});
+
 test('cleanup_only可过采集截止但不得过原global截止，过期保原锁',{skip:process.platform!=='darwin'},async t=>{
  const f=await discoveryFixture(t,{empty:true});try{
   const {invokeNativeActivity}=await f.load('leadgen-workflow.mjs');
   // 真实冷加载/调度准备可以超过业务300ms窗口；不能把准备耗时误当采集已运行。
   await new Promise(r=>setTimeout(r,350));
   const {discoveryCleanupEvidence}=await f.load('discovery-phone-scope.mjs');
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   f.env.WF_RUN_START_TS=String(Math.floor(Date.now()/1000));f.env.WF_RUN_MAX_SECONDS='2';f.h.state.budgetDeadline=Date.now()+300;
   const result=await invokeNativeActivity(()=>f.h.collect_videos(),f.h.state);assert.ok(discoveryCleanupEvidence(result,f.context));
   const global=(Number(f.env.WF_RUN_START_TS)+2)*1000;
-  await new Promise(r=>setTimeout(r,Math.max(1,f.h.state.budgetDeadline-Date.now()+30)));
+  t.mock.timers.setTime(f.h.state.budgetDeadline+30);
   assert.ok(Date.now()<global,'跨过采集截止的断言必须仍在原global内，不自动延长预算');
   assert.ok(discoveryCleanupEvidence(result,f.context),'采集截止已过但原global未过，原cleanup能力仍有效');
-  await new Promise(r=>setTimeout(r,Math.max(1,global-Date.now()+30)));
+  t.mock.timers.setTime(global+30);
   assert.equal(discoveryCleanupEvidence(result,f.context),null);f.h.state.currentActivity='cleanup';await assert.rejects(f.h.cleanup(),/IDENTITY_INVALID/);assert.equal(existsSync(f.ownerFile),true);
  }finally{rmSync(f.d,{recursive:true,force:true});}
 });
@@ -297,5 +405,15 @@ test('v2首屏4仅尝试2条重复VID，真实scope归还后正常cleanup且不�
   assert.equal(out.results.at(-1).result.lock_released,1);assert.equal(out.results.at(-1).result.cleanup_readback_verified,1);assert.equal(existsSync(f.ownerFile),false);
   assert.equal(f.phoneCalls().filter(c=>c.cmd==='tap-evidence').length,2);assert.equal(f.phoneCalls().some(c=>c.cmd==='search-grid-scroll'),false);
   assert.equal(f.h.state.executionUnknown,undefined);assert.equal(f.h.state.nativeStopUnproven,true,'OS观察unknown保持，不冒完整OS停证');
+ }finally{rmSync(f.d,{recursive:true,force:true});}
+});
+
+test('新增official USB准入不废除既有schema1 Code的原source/Task/锁/真实leaf与cleanup闭环',{skip:process.platform!=='darwin'},async t=>{
+ const f=await discoveryFixture(t,{stop:false});
+ try{
+  assert.equal(f.frozen.discovery_phone_scope.policy.schema_version,1);assert.notEqual(f.frozen.primary_host,'official-child-v1');
+  const result=await f.h.collect_videos();assert.equal(f.stored.length,1);assert.equal(f.stored[0].videoId,discoveredId);assert.ok(result.cleanup_phone_scope);assert.ok(f.scopeLedgers().every(log=>log.includes('darwin-sandbox-deny-process-fork-v1')));
+  f.h.state.currentActivity='cleanup';f.h.state.budgetDeadline=(Number(f.env.WF_RUN_START_TS)+Number(f.env.WF_RUN_MAX_SECONDS))*1000;
+  const cleanup=await f.h.cleanup();assert.equal(cleanup.lock_released,1);assert.equal(cleanup.cleanup_readback_verified,1);assert.equal(existsSync(f.ownerFile),false);
  }finally{rmSync(f.d,{recursive:true,force:true});}
 });

@@ -1,45 +1,229 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {parse} from 'yaml';
+import {historicalContract} from '../../../services/phone-adb-controller/__tests__/fixtures/historical-leadgen-contract.mjs';
 import {createRequire} from 'node:module';
 import {loadContractsFromDisk,validateContracts,assemble} from '../contracts-lib.mjs';
 import {planFor} from '../wf-plan.mjs';
 const require=createRequire(import.meta.url);
 const {loadChecks}=require('../../../services/phone-adb-controller/checks/probes-lib.js');
 const keys=['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'];
-test('四独立契约保留全部旧步骤语义，断言只可迁移不得删掉',()=>{
+const historical=key=>parse(historicalContract(key));
+const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
+const registeredAdapter='services/phone-adb-controller/registered-activity/adapter.mjs';
+const previousRelease='b2bcc5971100644a1524a5c909453097fbf280cc';
+const archivedFile=path=>execFileSync('git',['show',previousRelease+':'+path]);
+function frozenWorkflow(doc,read=readFileSync) {
+ const ref=doc.runtime.profile_ref;
+ const bytes=read(ref.path);
+ assert.equal(ref.digest,'sha256:'+sha256(bytes),ref.path);
+ return JSON.parse(bytes);
+}
+function declares(text,requirements) {
+ for(const requirement of requirements)assert.match(text,requirement);
+}
+test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目录交接给各 Activity Skill',()=>{
  const ctx=loadContractsFromDisk();assert.deepEqual(validateContracts(ctx),[]);
  const expected=new Set(ctx.contracts.keyword_acquisition.activities.flatMap(a=>a.steps.map(s=>s.key)));
  const actual=new Set(keys.flatMap(k=>assemble(ctx,k).activities.flatMap(a=>a.steps.map(s=>s.key))));
  for(const key of expected)assert.ok(actual.has(key),`旧步骤消失：${key}`);
  for(const key of keys){const doc=ctx.contracts[key],plan=planFor(ctx,key);
-  assert.equal(doc.capability,'keyword_acquisition');assert.equal(plan.ok,true,plan.errors.join('\n'));
-  assert.equal(plan.env.WF_MISSING,'');
-  for(const a of plan.activities){assert.equal(a.commander.entry,'activity-commander.mjs');assert.equal(a.runtime.entry,'leadgen-activity.sh');assert.ok(a.postconditions.length>0);}
+  assert.equal(doc.capability,'keyword_acquisition');assert.equal(plan.ok,false);
+  assert.match(plan.errors.join('\n'),/FOUNDATION_API_ONLY/);
+  const {profile,contract}=frozenWorkflow(doc);
+  assert.deepEqual(Object.keys(profile).sort(),['commander','files','skill_runtime','skill_source','workflow_agent']);
+  assert.deepEqual(profile.skill_source,{
+   repository:'perfectuser21/zenithjoy-skills',revision:JSON.parse(readFileSync('.skills-source.json')).revision,
+  });
+  const workflowSkill=readFileSync(profile.workflow_agent.workflow_skill,'utf8');
+  assert.equal(profile.workflow_agent.result_verifier,undefined);
+  assert.equal(profile.workflow_agent.resource_provider,undefined);
+  declares(workflowSkill,[/workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
+   /fork_turns=none/, /(?:Activity (?:的 )?|对应 )Skill 绝对路径/, /前序真实交件|上一步回执/,
+   /子 Agent 直接读回关键业务结果.*交给主 Agent/,
+   /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/]);
+  for(const [path,digest] of Object.entries(profile.files)){
+   assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
+   assert.equal(sha256(readFileSync(path)),digest,path);
+  }
+  assert.equal(profile.workflow_agent.support_files.length,1);
+  const methodsPath=profile.workflow_agent.support_files.find(path=>path.endsWith('/activity-methods.json'));
+  assert.ok(methodsPath && profile.files[methodsPath],methodsPath);
+  assert.doesNotMatch(workflowSkill,/foundation-managed-resources|witness_audio_original|capture_audio_original/);
+  const methods=JSON.parse(readFileSync(methodsPath));
+  assert.equal(methods.workflow_key,key);
+  const activities=assemble(ctx,key).activities;
+  assert.deepEqual(contract.activities.map(a=>a.key),activities.map(a=>a.key));
+  assert.deepEqual(Object.keys(profile.skill_runtime),['activities']);
+  assert.deepEqual(Object.keys(profile.skill_runtime.activities),activities.map(a=>a.key));
+  assert.deepEqual(methods.activities.map(a=>a.activity_ref),doc.activities.map(a=>a.ref??key+'.'+a.key));
+  for(const [index,activity] of activities.entries()){
+   const slot=contract.activities[index];
+   const method=methods.activities[index];
+   assert.equal(activity.execution.primary_kind,'agent');
+   assert.equal(activity.runtime.entry,'host.mjs');
+   assert.equal(slot.runtime.entry,activity.runtime.entry);
+   assert.equal(slot.runtime.executor_kind,'agent');
+   assert.equal(slot.runtime.protocol,'json-stdio-v1');
+   assert.deepEqual(slot.budget,activity.budget);
+   assert.deepEqual(slot.failure,activity.failure);
+   assert.deepEqual(profile.skill_runtime.activities[activity.key],{skill:method.skill_path});
+   assert.ok(profile.files[method.skill_path],method.skill_path);
+   assert.equal(parse(readFileSync(method.skill_path,'utf8').split('---\n')[1]).metadata.version,method.skill_version);
+   assert.ok(activity.postconditions.length>0);
+   for(const step of activity.steps.filter(step=>step.dod.readback.reason?.includes('旧脚本指标'))) {
+    const pointer=step.dod.readback.reason.match(/\/postconditions\/(\d+)/);
+    assert.ok(pointer && activity.postconditions[Number(pointer[1])],step.key);
+   }
+  }
  }
 });
-test('新检查文件由正式零依赖探针加载器接受，每阶段实际有error门禁',()=>{
+test('冻结兼容版本保留旧 adapter 与独立验收条款的逐项映射',()=>{
  const ctx=loadContractsFromDisk();
- for(const key of keys){const doc=ctx.contracts[key];
-  const loaded=loadChecks(doc.checks,'services/phone-adb-controller/checks/schema.json');assert.deepEqual(loaded.errors,[],key);
-  for(const a of assemble(ctx,key).activities)assert.ok(loaded.doc.probes.some(p=>p.stage===a.key&&p.severity==='error'),`${key}.${a.key}没有门禁`);
+ const archivedContracts=Object.fromEntries(keys.map(key=>[key,parse(archivedFile('product-map/contracts/'+key+'.yaml').toString('utf8'))]));
+ ctx.contracts={...ctx.contracts,...archivedContracts};
+ for(const key of keys){
+  const {profile,contract}=frozenWorkflow(ctx.contracts[key],archivedFile);
+  assert.equal(profile.adapter,registeredAdapter);
+  const ref=ctx.contracts[key].runtime.profile_ref;
+  const archivedAdapter=execFileSync('git',['show',ref.revision+':'+registeredAdapter]);
+  assert.equal(profile.files[registeredAdapter],sha256(archivedAdapter));
+  const activities=assemble(ctx,key).activities;
+  assert.deepEqual(contract.activities.map(a=>a.key),activities.map(a=>a.key));
+  for(const a of activities){
+   assert.equal(a.execution.primary_kind,'agent');
+   assert.equal(a.runtime.entry,registeredAdapter);
+   const frozen=contract.activities.find(slot=>slot.key===a.key);
+   assert.equal(frozen.runtime.entry,registeredAdapter);
+   assert.equal(frozen.runtime.executor_kind,'agent');
+   const spec=profile.skill_runtime.activities[a.key];
+   assert.equal(spec.checker.mode,'agent');
+   assert.ok(a.execution.via.includes(spec.skill));
+   assert.match(spec.skill,/^services\/phone-adb-controller\/skills\/[^/]+\/SKILL\.md$/);
+   assert.match(profile.files[spec.skill],/^[a-f0-9]{64}$/);
+   for(const field of ['steps','inputs','outputs','failure','preconditions','postconditions']){
+    assert.deepEqual(frozen.acceptance.document[field],a[field],key+'.'+a.key+'.'+field);
+   }
+   for(const [field,phase] of Object.entries({inputs:'start',preconditions:'start',outputs:'end',postconditions:'end'})){
+    const criteria=frozen.acceptance.criteria.filter(item=>item.source_pointer.startsWith('/'+field+'/'));
+    assert.deepEqual(criteria.map(item=>item.source_pointer),a[field].map((_,index)=>'/'+field+'/'+index));
+    assert.ok(criteria.every(item=>item.phase===phase),key+'.'+a.key+'.'+phase);
+    assert.deepEqual(criteria.map(item=>item.requirement),a[field]);
+   }
+   if(a.key==='preflight')for(const fact of ['run.identity','host.receipts','phone_lease','brain.device_lock']){
+    assert.ok(spec.evidence_kinds.includes(fact),key+' '+fact);
+   }
+  }
  }
 });
 test('评分与标记人按run真实认领ID读回，不借历史batch假扮本次评分成功',()=>{
- const ctx=loadContractsFromDisk(),doc=ctx.contracts.douyin_comment_scoring;
+ const doc=historical('douyin_comment_scoring');
  for(const a of doc.activities)for(const s of a.steps){assert.notEqual(s.dod.readback.type,'http');assert.notEqual(s.dod.readback.type,'none');if(s.dod.readback.query)assert.ok(!s.dod.readback.query.includes("harvest_batch = '$RUN_TAG'"));}
  const mark=doc.activities.find(a=>a.key==='mark_leads');
  assert.ok(mark.steps.every(s=>s.dod.readback.type==='evidence'));
- assert.match(readFileSync(doc.checks,'utf8'),/独立查询PG/);
+ const current=loadContractsFromDisk().contracts.douyin_comment_scoring;
+ const score=current.activities.find(a=>a.key==='scoring');
+ assert.ok(score.preconditions.some(p=>/精确评论ID.*真实已提交/.test(p)));
+ const readback=score.postconditions.find(p=>["逐精确 ID 用独立 P"].some(prefix => p.asserts.startsWith(prefix)));
+ assert.ok(readback);
+ declares(readback.asserts,[/逐精确\s*ID/,/独立\s*PG\s*读回/,/参数化条件更新原回执/,/relevance/,/intent_grade/,
+  /公司政策版本/,/冻结输入与评分摘要/,/同 Task\/run\/Activity\/动作/,/提交与验收均不调用评分模型/]);
+ const currentMark=current.activities.find(a=>a.key==='mark_leads');
+ assert.ok(currentMark.preconditions.some(p=>/精确ID.*不改变历史harvest_batch/.test(p)));
+ assert.ok(currentMark.postconditions.some(p=>["相关对象的Lead实际落"].some(prefix => p.asserts.startsWith(prefix))&&/同事务outbox逐ID可读/.test(p.asserts)));
 });
 
 test('103终态排除与异步bridge、104独立资格均有正式合同和读回',()=>{
  const ctx=loadContractsFromDisk(),processing=ctx.contracts.douyin_video_processing,scoring=ctx.contracts.douyin_comment_scoring,outreach=ctx.contracts.douyin_lead_outreach;
  assert.ok(ctx.objectTypes.NativeRecipientEvidence);assert.ok(ctx.objectTypes.RecipientQualification);assert.ok(ctx.objectTypes.OutreachBridgeIntent);
  assert.ok(processing.activities.find(a=>a.key==='collection').outputs.some(o=>o.type==='Comment'&&o.fields.includes('recipient_evidence')));
- assert.equal(scoring.activities.find(a=>a.key==='scoring').version,'2.7.2');
- const mark=scoring.activities.find(a=>a.key==='mark_leads');assert.ok(mark.outputs.some(o=>o.type==='OutreachBridgeIntent'));assert.ok(mark.postconditions.some(p=>p.probe==='bridge_readback'));
+ const score=scoring.activities.find(a=>a.key==='scoring');
+ assert.equal(historical('douyin_comment_scoring').activities.find(a=>a.key==='scoring').version,'2.8.0');
+ declares(score.postconditions.find(p=>["不相关保存原政策要求的排"].some(prefix => p.asserts.startsWith(prefix))).asserts,[/不相关保存.*排除事实/,/无Lead\/outbox/,/技术失败不写排除/]);
+ const mark=scoring.activities.find(a=>a.key==='mark_leads');assert.ok(mark.outputs.some(o=>o.type==='OutreachBridgeIntent'));declares(mark.postconditions.find(p=>["按 Skill 现场用授权原生客户端，凭本单配送动作"].some(prefix => p.asserts.startsWith(prefix))).asserts,
+  [/原始请求标识、终态回执、审计记录/,/独立只读事实核对实际\s*outbox IDs/,/comment 到 lead 的映射/,/真实 Feishu GET/,/未知 POST 只查原动作，不重发/]);
  assert.ok(outreach.activities.find(a=>a.key==='send_dm').inputs.some(o=>o.type==='RecipientQualification'));
- const checks=loadChecks(scoring.checks,'services/phone-adb-controller/checks/schema.json');assert.ok(checks.doc.probes.some(p=>p.key==='bridge_readback'&&p.probe.ref==='metrics.bridge_readback_failures'&&p.expect.value===0));
- assert.ok(checks.doc.probes.some(p=>p.key==='exclusion_readback'&&p.probe.ref==='metrics.exclusion_readback_failures'&&p.expect.value===0&&p.severity==='error'));
+});
+
+
+test('预检开始只要求可在开工前读取的身份，原生登录和本轮锁在结束验证',()=>{
+ const ctx=loadContractsFromDisk();
+ for(const key of [keys[0],keys[1],keys[3]]){
+  const preflight=assemble(ctx,key).activities.find(a=>a.key==='preflight');
+  const expectedAccount=preflight.inputs.find(i=>i.type==='Account');
+  const device=preflight.inputs.find(i=>i.type==='Device');
+  assert.doesNotMatch(expectedAccount.source,/原生登录态/,key);
+  assert.ok(!device.fields.includes('lock_holder'),key);
+  assert.ok(preflight.postconditions.some(p=>["手机原生登录账号与本次注","原生登录发送账号、公司/"].some(prefix => p.asserts.startsWith(prefix))&&/原生登录/.test(p.asserts)),key);
+  const acquired=preflight.postconditions.find(p=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和独立读取的 "].some(prefix => p.asserts.startsWith(prefix))).asserts;
+  declares(acquired,[/同一硬件/,/本地(?:锁| owner)/,/中央租约/,/预检原件|本地锁取得回执/,/本地.*锁/,/有效期/]);
+  assert.equal(preflight.delivery.report,undefined,key);
+  if(key===keys[3])declares(acquired,[/Brain 中央租约原件证明同一硬件/,/同轮精确双锁只读回/]);
+  else declares(acquired,[/独立 Brain 中央租约原件核硬件、Task owner、租约版本及有效期/,/任一来源缺失、身份不符或锁到期均不得通过/]);
+  assert.ok(preflight.preconditions.some(p=>p.includes('本轮任务身份')&&p.includes('资源分配')),key);
+ }
+});
+
+test('预检未开工时，无本轮资源可收尾；已有副作用仍要按归属核对',()=>{
+ const ctx=loadContractsFromDisk();
+ for(const key of [keys[0],keys[1],keys[3]]){
+  const cleanup=assemble(ctx,key).activities.find(a=>a.key==='cleanup');
+  const device=cleanup.inputs.find(i=>i.type==='Device');
+  assert.ok(!device.fields.includes('lock_holder'),key);
+  assert.ok(cleanup.failure.empty_ok.some(c=>/无本轮动作/.test(c)),key);
+  const release=cleanup.postconditions.find(p=>["只释放本轮实际持有且已安","只释放本run确实持有且"].some(prefix => p.asserts.startsWith(prefix))).asserts;
+  declares(release,[/只释放本(?:轮实际|run确实)持有/,/安全(?:停稳|终止)/,/prepared/,/已发/,/unknown/,/保护/]);
+  assert.ok(cleanup.postconditions.some(p=>["如果 App 由本轮打开"].some(prefix => p.asserts.startsWith(prefix))&&/本轮打开/.test(p.asserts)),key);
+ }
+});
+
+test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
+ const ctx=loadContractsFromDisk();
+ for(const key of ['douyin_video_processing','douyin_lead_outreach']){
+  const {activities}=ctx.contracts[key];
+  const preflight=activities.find(a=>a.key==='preflight'), cleanup=activities.find(a=>a.key==='cleanup');
+  const runHandoff=preflight.outputs.find(o=>o.type==='Run'), closeReceipt=cleanup.outputs.find(o=>o.type==='Run');
+  assert.equal(runHandoff.effect,'update');
+  assert.match(runHandoff.destination,/同一Run.*交接/);
+  assert.ok(preflight.preconditions.some(p=>p.includes('本轮任务身份')));
+  const acquisition=preflight.postconditions.find(p=>["本轮执行者实际持有同一硬","用本轮本地锁取得回执和独立读取的 "].some(prefix => p.asserts.startsWith(prefix))).asserts;
+  declares(acquisition,[/本轮/,/预检原件|本地锁取得回执/,/本地.*锁/]);
+  assert.equal(preflight.delivery.report,undefined,key);
+  assert.deepEqual(runHandoff.fields,['run_tag','profile','serial']);
+  const {profile}=frozenWorkflow(ctx.contracts[key]);
+  const skill=readFileSync(profile.skill_runtime.activities.preflight.skill,'utf8');
+  if(key==='douyin_video_processing'){
+   declares(skill,[/Worker 生成的 `workflow-run-input.json`/,/managed-device-assignment\/v1/,
+    /主 Agent 按原单读回本轮 Brain Task/,/handoff\.local_acquire/,/handoff\.central_acquire/,
+    /uiautomator dump/,/screencap -p/,/input tap/]);
+   assert.doesNotMatch(skill,/phone_preflight|host_receipt_dir/);
+   const cleanupMethod=readFileSync(profile.skill_runtime.activities.cleanup.skill,'utf8');
+   assert.doesNotMatch(cleanupMethod,/^## 已注册旧版$/m);
+   declares(cleanupMethod,[/取得的本地锁/,/lock-release-exact/,/expected_lease_version/,/在途或结果未知/,/确证本轮未曾占用/]);
+  }else {
+   declares(skill,[/宿主冻结身份及独立 Brain 只读核对/,/核对 Task\/run、公司、设备、账号和 owner/,/冻结的原单/,/lease_version/]);
+   assert.doesNotMatch(skill,/host_receipt_dir|phone_preflight/);
+  }
+  const finalize=cleanup.steps.find(step=>step.key==='finalize_run');
+  assert.match(finalize.check,/Workflow终态由宿主/);
+  assert.doesNotMatch(finalize.check,/记录真实终态/);
+ }
+});
+
+test('101交接要求逐VID的实际数据库字段和原始搜索收据',()=>{
+ const activity=loadContractsFromDisk().contracts.douyin_video_discovery.activities.find(a=>a.key==='collect_videos');
+ const run=activity.outputs.find(output=>output.type==='Run');
+ assert.deepEqual(run.fields,['status','stop_reason','all_results_scanned']);
+ assert.match(run.destination,/实际操作、提交和读回终态.*执行提案状态/);
+ assert.match(run.destination,/整条Workflow终态由宿主/);
+ const handoff=activity.postconditions.find(p=>["在正式 outputs."].some(prefix => p.asserts.startsWith(prefix))).asserts;
+ assert.match(handoff,/outputs\.Video.*comment_count.*discovery_metrics/);
+ assert.match(handoff,/原XML.*SHA256.*原提交回执、真实读回和持久行/);
+ assert.match(activity.postconditions.find(p=>["用本轮原始搜索和筛选回执"].some(prefix => p.asserts.startsWith(prefix))).asserts,/原始搜索.*筛选/);
+ const readback=activity.postconditions.find(p=>["按本轮原生 PG 客户端参数化写入的原始回执"].some(prefix => p.asserts.startsWith(prefix))).asserts;
+ declares(readback,[/本轮原生 PG 客户端参数化写入的原始回执逐 VID 核对新增或更新/,/独立读回确认同一对象及证据摘要/,
+  /仅已恢复的读回不证明发生了新提交/,/写前和写后原件/,/保留原处理状态、转写、实采\s*comment_count 和既有 harvest_batch/]);
 });

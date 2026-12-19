@@ -1,11 +1,13 @@
+import {phoneScopeAdmission} from './phone-scope-admission.mjs';
+import {canonicalRunId} from './public-domain-authority.mjs';
 // 101的手机请求归还能力仅用于原cleanup；不表示OS全后代停止，不授予采集恢复。
 import {readFileSync,writeFileSync,lstatSync,realpathSync,readdirSync,mkdirSync,symlinkSync} from 'node:fs';
 import {join,resolve,isAbsolute} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {readFrozen} from './runtime-definition.mjs';
+import {readFrozen,canonical} from './runtime-definition.mjs';
 import {readBinding} from './runtime-binding.mjs';
 import {defaultCollectionPhoneScope} from './collection-phone-scope.mjs';
-import {startCollectionLeafProducer} from './collection-leaf-producer.mjs';
+import {startCollectionLeafProducer,isPrelaunchExpired} from './collection-leaf-producer.mjs';
 const records=new WeakMap(),epochs=new WeakMap();
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const fail=reason=>{throw Error('DISCOVERY_PHONE_'+reason);};
@@ -17,10 +19,10 @@ export const discoveryTapBudgetMs=discoveryCommandBudgetMs('tap-evidence')+3000+
 export const discoveryCaptureBudgetMs=4*discoveryCommandBudgetMs('lock-refresh')+discoveryCommandBudgetMs('search-video-cards')+discoveryCommandBudgetMs('search-kw-matches')+discoveryTapBudgetMs-discoveryCommandBudgetMs('lock-refresh');
 const digest=result=>{const {cleanup_phone_scope,execution_stopped,...body}=result||{};return hash(JSON.stringify(body));};
 const required=['leadgen-discovery-action.mjs','leadgen-phone-action.mjs','leadgen-handlers.mjs','qualification-identity-snapshot.mjs','central-device-lease.mjs','leadgen-workflow.mjs','leadgen-discovery.mjs','activity-commander.mjs','discovery-phone-scope.mjs','collection-leaf-producer.mjs','adb-managed-client.py','adb-existing-route.py','douyin-phone-adb','phone-lock-lib.sh','phone-lock-helper.py','search-video-tab.py','discovery-cleanup-readback.mjs','discovery-metrics.js'];
-export function defaultDiscoveryPhoneScope({root,env}){
+export function defaultDiscoveryPhoneScope({root,env,instanceId,epochId,epochSourceCompatibility}){
  if(env.WF_BRAIN_WORKFLOW!=='douyin_video_discovery')return undefined;
- try{return readFrozen(env.WFR_RUN_DIR).discovery_phone_scope;}catch(error){if(error.code!=='ENOENT')throw error;}
- return defaultCollectionPhoneScope({root,env:{...env,WF_BRAIN_WORKFLOW:'douyin_video_processing'},workflowKey:'douyin_video_discovery'});
+ try{const frozen=readFrozen(env.WFR_RUN_DIR),scope=frozen.discovery_phone_scope;if((epochSourceCompatibility!==undefined&&canonical(epochSourceCompatibility)!==canonical(frozen.epoch_source_compatibility))||(instanceId!==undefined&&scope?.policy?.instance_id!==instanceId)||(epochId!==undefined&&scope?.policy_binding?.epoch_fence?.epoch_id!==epochId))throw Error('DISCOVERY_FROZEN_INSTANCE_MISMATCH');return scope;}catch(error){if(error.code!=='ENOENT')throw error;}
+ return defaultCollectionPhoneScope({root,env:{...env,WF_BRAIN_WORKFLOW:'douyin_video_processing'},workflowKey:'douyin_video_discovery',instanceId,epochId,epochSourceCompatibility});
 }
 function pinned(tool){
  if(!isAbsolute(tool?.path||'')||!/^[a-f0-9]{64}$/.test(tool?.sha256||''))fail('TOOL_PIN_REQUIRED');
@@ -97,12 +99,12 @@ export function discoveryFiniteStopEvidence(evidence,context){
   return proof;
  }catch{return null;}
 }
-export async function startDiscoveryPhoneScope({root,env,state,sourceCommit,taskId,lockHeld,purpose='collect',evidence,verifyPhoneAssociation}){
+export async function startDiscoveryPhoneScope({root,env,state,sourceCommit,taskId,lockHeld,purpose='collect',evidence,verifyPhoneAssociation,operationAdmission}){
  const frozen=readFrozen(env.WFR_RUN_DIR),spec=frozen.discovery_phone_scope;
  if(!spec)fail('SCOPE_REQUIRED');
  if(!['collect','cleanup'].includes(purpose))fail('PURPOSE_INVALID');
  const binding=readBinding(env.WFR_RUN_DIR,env.WFR_ATTEMPT,frozen),globalDeadline=(Number(env.WF_RUN_START_TS)+Number(env.WF_RUN_MAX_SECONDS))*1000;
- const identity={purpose:'cleanup_only',task_id:taskId??null,run_id:`${env.WFR_RUN_ID}__${env.WFR_ATTEMPT}`,attempt:env.WFR_ATTEMPT,source_commit:sourceCommit,profile:env.P,serial:env.SERIAL,activity:'collect_videos',owner:env.WFR_TAG,target:frozen.deployment.target,account:state.account,snapshot_sha256:frozen.snapshot_sha256,binding_id:binding.id,work_deadline_ms:state.discoveryWorkDeadline??state.budgetDeadline,global_deadline_ms:globalDeadline,route:spec.policy?.endpoint,client_sha256:spec.policy?.adb_sha256};
+ const identity={purpose:'cleanup_only',task_id:taskId??null,run_id:canonicalRunId(env),attempt:env.WFR_ATTEMPT,source_commit:sourceCommit,profile:env.P,serial:env.SERIAL,activity:'collect_videos',owner:env.WFR_TAG,target:frozen.deployment.target,account:state.account,snapshot_sha256:frozen.snapshot_sha256,binding_id:binding.id,work_deadline_ms:state.discoveryWorkDeadline??state.budgetDeadline,global_deadline_ms:globalDeadline,route:spec.policy?.endpoint,client_sha256:spec.policy?.adb_sha256};
  if(!lockHeld||state.executionUnknown||state.currentActivity!==(purpose==='collect'?'collect_videos':'cleanup')||!Number.isSafeInteger(globalDeadline)||Date.now()>=globalDeadline||!Number.isSafeInteger(identity.work_deadline_ms)||identity.work_deadline_ms>=globalDeadline)fail('IDENTITY_INVALID');
  for(const k of ['task_id','run_id','attempt','source_commit','profile','serial','target'])if(spec[k]!==identity[k])fail('IDENTITY_INVALID');
  if(binding.run_id!==identity.run_id||frozen.deployment.source_commit!==sourceCommit||!spec.expected_account||spec.expected_account!==state.account)fail('IDENTITY_INVALID');
@@ -113,7 +115,7 @@ export async function startDiscoveryPhoneScope({root,env,state,sourceCommit,task
  if(realpathSync(root)!==realpathSync(join(env.WFR_RUN_DIR,'runtime'))||env.DOUYIN_PHONE_ADB!==join(root,'douyin-phone-adb')||!sourceStable(root,frozen))fail('SOURCE_INVALID');
  if(Object.entries(env).some(([k,v])=>v&&(/^(DYLD_|LD_)/.test(k)||['PYTHONPATH','PYTHONHOME','PYTHONSTARTUP','PYTHONINSPECT','NODE_OPTIONS','NODE_PATH','DOUYIN_BYPASS_REPORT_BIN','OWN_ACCOUNTS_CONF'].includes(k))))fail('AMBIENT_OVERRIDE_REFUSED');
  for(const [k,v] of [['DOUYIN_CURL_BIN','/usr/bin/curl'],['DOUYIN_SIPS_BIN','/usr/bin/sips'],['DOUYIN_LOCATE_SCRIPT',join(root,'locate-element.py')]])if(env[k]&&env[k]!==v)fail('TOOL_OVERRIDE_REFUSED');
- const paths=layout(root,env,spec),lockRoot=env.DOUYIN_PHONE_LOCK_ROOT||join(paths.phoneRoot,'locks');
+ const paths=layout(root,env,spec),lockRoot=env.DOUYIN_PHONE_LOCK_ROOT||(env.DOUYIN_PHONE_LOCK_TEST_MODE==='1'?join(paths.phoneRoot,'locks'):join(env.HOME||'/','.local/share/zenithjoy/phone-locks'));
  const ownerFile=join(lockRoot,env.SERIAL+'.lock','owner'),owner=ownerIdentity(ownerFile,identity.owner);
  if(!quiet(paths.evidence)||readdirSync(join(env.WFR_RUN_DIR,'native-operations')).some(x=>x.endsWith('.unknown')))fail('EXISTING_UNKNOWN');
  if(purpose==='collect'){
@@ -128,14 +130,20 @@ export async function startDiscoveryPhoneScope({root,env,state,sourceCommit,task
  const scopeRoot=join(env.WFR_RUN_DIR,'discovery-phone-scopes');mkdirSync(scopeRoot,{recursive:true,mode:0o700});
  const directory=join(scopeRoot,purpose==='collect'?'collect':randomUUID());mkdirSync(directory,{mode:0o700});
  const policyFile=join(directory,'policy.json');writeFileSync(policyFile,JSON.stringify(spec.policy),{flag:'wx',mode:0o600});const bin=join(directory,'bin');mkdirSync(bin,{mode:0o700});for(const [n,p] of [['python3',python],['node',node],['zsh',zsh]])symlinkSync(p,join(bin,n));
- const deadline=purpose==='collect'?identity.work_deadline_ms:globalDeadline,producer=await startCollectionLeafProducer({directory,policy:spec.policy,serial:env.SERIAL,deadlineMs:deadline,env});
+ const deadline=purpose==='collect'?identity.work_deadline_ms:globalDeadline;
+ let producer,emptyBeforeLaunch=false;
+ try{producer=await startCollectionLeafProducer({directory,policy:spec.policy,serial:env.SERIAL,deadlineMs:deadline,env,assertAdmission:phoneScopeAdmission({root,env,frozen,state,deadlineMs:deadline,operationAdmission})});}
+ catch(error){
+  if(purpose!=='collect'||!isPrelaunchExpired(error))throw error;
+  emptyBeforeLaunch=true;producer={env:{},isReturnUnknown:()=>false,seal:async()=>({empty_requests_returned:true}),close:async()=>{}};
+ }
  let sealing;const seal=()=>sealing??=producer.seal();const timer=setTimeout(()=>{seal().catch(()=>{});},Math.max(1,deadline-Date.now()));
  const r={identity:{...identity,epoch:epochs.get(state)},epoch:epochs.get(state),state,env,originalEnv:{...env},root,spec,frozen,layout:paths,ownerFile,ownerIdentity:owner,consumed:false};
- const scopedEnv={...producer.env,WFR_COLLECTION_POLICY_FILE:policyFile,DOUYIN_ADB_BIN:join(root,'adb-managed-client.py'),DOUYIN_PYTHON_BIN:python,DOUYIN_PHONE_TMP_ROOT:paths.phoneRoot,DOUYIN_PHONE_LOCK_ROOT:env.DOUYIN_PHONE_LOCK_ROOT,DOUYIN_PHONE_LOCK_TEST_MODE:env.DOUYIN_PHONE_LOCK_TEST_MODE,PATH:bin+':/usr/bin:/bin:/usr/sbin:/sbin',PYTHONDONTWRITEBYTECODE:'1',PYTHONPATH:'',PYTHONHOME:'',NODE_OPTIONS:'',NODE_PATH:'',ZDOTDIR:directory,ENV:'',BASH_ENV:''};
+ const scopedEnv={...producer.env,WFR_COLLECTION_POLICY_FILE:spec.policy.schema_version===2?spec.policy_binding.policy_path:policyFile,DOUYIN_ADB_BIN:join(root,'adb-managed-client.py'),DOUYIN_PYTHON_BIN:python,DOUYIN_PHONE_TMP_ROOT:paths.phoneRoot,DOUYIN_PHONE_LOCK_ROOT:env.DOUYIN_PHONE_LOCK_ROOT,DOUYIN_PHONE_LOCK_TEST_MODE:env.DOUYIN_PHONE_LOCK_TEST_MODE,PATH:bin+':/usr/bin:/bin:/usr/sbin:/sbin',PYTHONDONTWRITEBYTECODE:'1',PYTHONPATH:'',PYTHONHOME:'',NODE_OPTIONS:'',NODE_PATH:'',ZDOTDIR:directory,ENV:'',BASH_ENV:''};
  // A nonzero ADB business probe may still have a verified nofork child close.
  // 101 cleanup needs every native request returned, never a success exit code.
  const returned=s=>s.requests_returned||s.empty_requests_returned;
- return {env:scopedEnv,zsh,assert:()=>{if(producer.isReturnUnknown())fail('LEAF_RETURN_UNKNOWN');if(!unchanged(r))fail('SCOPE_CHANGED');},seal:async()=>{const s=await seal();if(!returned(s)||!unchanged(r))fail('DRAIN_UNVERIFIED');return s;},close:async()=>{clearTimeout(timer);await producer.close();},finish:async result=>{
+ return {env:scopedEnv,zsh,emptyBeforeLaunch,assert:()=>{if(emptyBeforeLaunch)fail('COLLECT_CLOSED');if(producer.isReturnUnknown())fail('LEAF_RETURN_UNKNOWN');if(!unchanged(r))fail('SCOPE_CHANGED');},seal:async()=>{const s=await seal();if(!returned(s)||!unchanged(r))fail('DRAIN_UNVERIFIED');return s;},close:async()=>{clearTimeout(timer);await producer.close();},finish:async result=>{
   try{const s=await seal();if(!returned(s)||!unchanged(r))return result;
    const proof=Object.freeze({protocol:'discovery-cleanup-only-v1',purpose:'cleanup_only',scope_id:randomUUID()});r.resultDigest=digest(result);records.set(proof,r);return {...result,cleanup_phone_scope:proof};
   }finally{clearTimeout(timer);await producer.close();}

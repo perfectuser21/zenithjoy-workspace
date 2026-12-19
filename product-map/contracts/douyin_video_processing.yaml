@@ -1,19 +1,278 @@
 version: 1
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"8214ffff292bb98441e204a79971fbdcea4133f8","digest":"sha256:ad1d79a807837fffbf824f660a1922b22cd28bb800e48a790d6fcc665a2aefad"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope","comment_limit"],"properties":{"scope":{"type":"object","required":["video_ids","qualification_input"],"properties":{"video_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[0-9]{16,24}$"}},"upstream":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","minLength":1}},"description":"填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}},"qualification_input":{"type":"object"},"video_url":{"type":"string","pattern":"^https://(?:www\\.douyin\\.com/video/[0-9]{16,24}|www\\.iesdouyin\\.com/share/video/[0-9]{16,24}/?|v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?)(?![\\s\\S])"}}},"comment_limit":{"type":"integer","minimum":1,"maximum":100},"qualification_coverage_seconds":{"type":"integer","minimum":1,"maximum":300},"input_provenance":{"type":"object"},"producer_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$","description":"填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"},"source_mode":{"type":"string","enum":["tenant_record"]}},"oneOf":[{"type":"object","properties":{"producer_key":{},"source_mode":{},"scope":{"type":"object","properties":{"upstream":{},"video_url":{}},"required":["upstream"],"not":{"type":"object","properties":{"video_url":{}},"required":["video_url"]}}},"required":["producer_key"],"not":{"type":"object","properties":{"source_mode":{}},"required":["source_mode"]}},{"type":"object","properties":{"source_mode":{},"producer_key":{},"scope":{"type":"object","properties":{"video_url":{},"upstream":{}},"required":["video_url"],"not":{"type":"object","properties":{"upstream":{}},"required":["upstream"]}}},"required":["source_mode"],"not":{"type":"object","properties":{"producer_key":{}},"required":["producer_key"]}}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+input_schema:
+  $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
+implementation:
+  data_policy:
+    scope: 仅声明本单数据范围、原子条件及证据来源，不授予额外权限。按 Skill 核对本单授权后用原生客户端现场操作。
+    evidence: 保留实际动作、脱敏参数、原始结果与独立读回。摘要取对应原件，字段映射不要求特定工具或回包格式。 独立接单的规范链接指同一 VID 的可核验抖音地址。scope.video_url 必须沿用同企业持久行的 video_url 原文，不重写为标准长链。标准页和分享页核对路径中的完整 VID；短链按判重 Skill 逐跳核实同一 VID。链接、公司、证据或视频身份不一致，或无法核实，均不得认领。
+    activities:
+      dedup:
+        operations: [read, update]
+        upstream: {"task_input":["producer_key"],"ids_input":["scope","video_ids"],"runs_input":["scope","upstream"],"run_field":"run","workflow":"douyin_video_discovery","activity":"collect_videos","collection":"Video","key":"video_id","direct_record":{"mode_input":["source_mode"],"mode":"tenant_record","url_input":["scope","video_url"],"row_url":["video_url"],"link_identity":{"canonical_prefix":"https://www.douyin.com/video/","share_prefix":"https://www.iesdouyin.com/share/video/","short_pattern":"^https://v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?(?![\\s\\S])","content_type":"video"},"source_run":["discovery_metrics","run_id"],"binding_run":["discovery_metrics","company_binding","run_id"],"seals":[["discovery_metrics","digest"],["discovery_metrics","evidence","sha256"]]},"output_scope":{"line_key":"line","discovery_metrics.company_binding.company_id":"company_id","discovery_metrics.company_binding.tenant_id":"tenant_id","discovery_metrics.company_binding.version":"verification.policy_version"},"row_bindings":{"line_key":"line","discovery_metrics.company_binding.company_id":"company_id","discovery_metrics.company_binding.tenant_id":"tenant_id","discovery_metrics.company_binding.version":"verification.policy_version"},"matching_fields":["video_url","discovery_metrics.run_id","discovery_metrics.digest","discovery_metrics.evidence.sha256"],"host_aliases":{"path":["producers"],"run_tag":"run_tag","run_id":"run_id","row_bindings":{"discovery_metrics.run":"run_tag","discovery_metrics.run_id":"run_id"}}}
+        policy:
+          relation: zenithjoy.leadgen_videos
+          scope: {line_key: line}
+          key: [video_id]
+          fields: []
+          fixed_fields: &video_claim_fields
+            process_status: {value: 待判定}
+            harvest_batch: {context: run_id}
+          read_only_fields: [video_url, discovery_metrics, judgment_status, comment_count, keyword, updated_at]
+          update:
+            fields: []
+            expected: &claim_expectations [video_url, discovery_metrics, process_status, harvest_batch, judgment_status]
+            set: {process_status: {context: run_id, prefix: '处理中:'}, harvest_batch: {context: run_id}}
+            touch: [updated_at]
+            allowed:
+              - process_status: [{value: 待判定}, {value: 待采评论}]
+                judgment_status: [{value: pending}, {value: matched}]
+              - process_status: [{context: run_id, prefix: '处理中:'}]
+                harvest_batch: [{context: run_id}]
+      cleanup:
+        operations: [read, update]
+        upstream: &registered_video_source
+          task_input: [producer_key]
+          ids_input: [scope, video_ids]
+          runs_input: [scope, upstream]
+          run_field: run
+          workflow: douyin_video_discovery
+          activity: collect_videos
+          collection: Video
+          key: video_id
+          direct_record:
+            mode_input: [source_mode]
+            mode: tenant_record
+            url_input: [scope, video_url]
+            row_url: [video_url]
+            source_run: [discovery_metrics, run_id]
+            binding_run: [discovery_metrics, company_binding, run_id]
+            seals:
+              - [discovery_metrics, digest]
+              - [discovery_metrics, evidence, sha256]
+          output_scope: &registered_video_scope
+            line_key: line
+            discovery_metrics.company_binding.company_id: company_id
+            discovery_metrics.company_binding.tenant_id: tenant_id
+            discovery_metrics.company_binding.version: verification.policy_version
+          row_bindings: *registered_video_scope
+          matching_fields: [video_url, discovery_metrics.run_id, discovery_metrics.digest, discovery_metrics.evidence.sha256]
+          host_aliases:
+            path: [producers]
+            run_tag: run_tag
+            run_id: run_id
+            row_bindings: {discovery_metrics.run: run_tag, discovery_metrics.run_id: run_id}
+        policy:
+          relation: zenithjoy.leadgen_videos
+          scope: {line_key: line}
+          key: [video_id]
+          fields: []
+          fixed_fields: *video_claim_fields
+          read_only_fields: [video_url, discovery_metrics, judgment_status, comment_count, updated_at]
+          update:
+            fields: []
+            expected: *claim_expectations
+            set: {process_status: {value: 待判定}}
+            touch: [updated_at]
+            allowed:
+              - process_status: [{context: run_id, prefix: '处理中:'}]
+                harvest_batch: [{context: run_id}]
+      qualification:
+        operations: [read, update]
+        upstream: *registered_video_source
+        policy:
+          relation: zenithjoy.leadgen_videos
+          scope: {line_key: line}
+          key: [video_id]
+          fields: [judgment_status, judgment_reason, transcript, judgment_config]
+          read_only_fields: [video_url, title, discovery_metrics, process_status, harvest_batch, comment_count, updated_at]
+          update:
+            fields: [judgment_status, judgment_reason, transcript, judgment_config]
+            required_fields: [judgment_status, judgment_reason, transcript, judgment_config]
+            allowed_values: {judgment_status: [{value: matched}, {value: rejected}]}
+            expected: [video_url, discovery_metrics, process_status, harvest_batch, judgment_status, judgment_config, transcript]
+            touch: [updated_at]
+            allowed:
+              - process_status: [{context: run_id, prefix: '处理中:'}]
+                harvest_batch: [{context: run_id}]
+                judgment_status: [{value: pending}]
+                judgment_config: [{value: null}]
+                transcript: [{value: null}, {value: ''}]
+        receipts:
+          asr:
+            source: 本次音频对应的百炼转写原始响应
+            fields:
+              transcript: [text]
+              judgment_config.transcript_sha256: {sha256: [text]}
+              judgment_config.audio_sha256: [audio_sha256]
+              judgment_config.duration_seconds: [duration_seconds]
+              judgment_config.registered_proof.audio_action: [audio_action]
+              judgment_config.registered_proof.audio_sha256: [audio_sha256]
+              judgment_config.registered_proof.duration_seconds: [duration_seconds]
+              judgment_config.registered_proof.transcript_sha256: {sha256: [text]}
+              judgment_config.registered_proof.transcript_action: [action_name]
+              judgment_config.registered_proof.activity_key: [activity_key]
+              judgment_config.registered_proof.provider_receipt_sha256: [provider_receipt_sha256]
+              judgment_config.registered_proof.asr_receipt_sha256: receipt_sha256
+          company:
+            source: 本单冻结的公司政策快照原件
+            fields:
+              judgment_config.policy_sha256: receipt_sha256
+        metadata:
+          context:
+            judgment_config.company_id: [resource, context, company_id]
+            judgment_config.tenant_id: [resource, context, tenant_id]
+            judgment_config.version: [resource, context, verification, policy_version]
+            judgment_config.policy_id: [resource, context, verification, policy_id]
+            judgment_config.run_id: [run_id]
+            judgment_config.registered_proof.run_id: [run_id]
+            judgment_config.registered_proof.video_id: [business, scope, qualification_input, video_id]
+          hashes:
+            judgment_config.registered_proof.proof_sha256: [judgment_config, registered_proof]
+      collection:
+        operations: [read, insert]
+        upstream: *registered_video_source
+        policy:
+          relation: zenithjoy.leadgen_videos
+          scope: {line_key: line}
+          key: [video_id]
+          fields: []
+          read_only_fields: [video_url, title, discovery_metrics, process_status, harvest_batch, judgment_status, judgment_config, comment_count, updated_at]
+        per_operation:
+          insert:
+            operations: [insert]
+            policy:
+              relation: zenithjoy.leadgen_comments
+              scope: {line_key: line}
+              key: [dedup_key]
+              fields: [source_video, comment_body, nickname, douyin_id, profile_url, account_type, comment_time, profile_ip, region, recipient_evidence]
+              fixed_fields:
+                harvest_batch: {context: run_id}
+                source_video_url: {path: [scope, video_ids, '0'], prefix: 'https://www.douyin.com/video/'}
+              read_only_fields: [id, process_status]
+              string_fields:
+                nickname: {min: 1, max: 200}
+                douyin_id: {min: 1, max: 200, pattern: '^[A-Za-z0-9_.-]+$'}
+                comment_body: {min: 1, max: 8192}
+                profile_url: {min: 1, max: 2048, pattern: '^https://(?:www|v)\.douyin\.com/[A-Za-z0-9._/-]+$'}
+              quota: {field: harvest_batch, maximum_context: comment_limit, ceiling: 100}
+              prerequisite:
+                relation: zenithjoy.leadgen_videos
+                match:
+                  line_key: {context: line}
+                  video_id: {path: [scope, video_ids, '0']}
+                  title: {path: [proposed, source_video]}
+                  harvest_batch: {context: run_id}
+                  process_status: {context: run_id, prefix: '处理中:'}
+                  judgment_status: {value: matched}
+                  judgment_config.run_id: {context: run_id}
+            artifacts:
+              profile:
+                target: recipient_evidence.originals.profile
+                formats: &comment_artifact_modes {xml: 本次原生控件树, png: 本次原生截图}
+              panel:
+                target: recipient_evidence.originals.panel
+                formats: *comment_artifact_modes
+              returned:
+                target: recipient_evidence.originals.returned
+                formats: *comment_artifact_modes
+              reopened:
+                target: recipient_evidence.originals.reopened
+                formats: *comment_artifact_modes
+            metadata:
+              context:
+                recipient_evidence.scope.company_id: [resource, context, company_id]
+                recipient_evidence.scope.tenant_id: [resource, context, tenant_id]
+                recipient_evidence.scope.line_key: [resource, context, line]
+                recipient_evidence.scope.policy_version: [resource, context, verification, policy_version]
+                recipient_evidence.scope.run: [run_id]
+                recipient_evidence.scope.task_id: [task_id]
+                recipient_evidence.scope.video_id: [business, scope, qualification_input, video_id]
+              record:
+                recipient_evidence.scope.douyin_id: [douyin_id]
+                recipient_evidence.scope.nickname: [nickname]
+                recipient_evidence.scope.profile_url: [profile_url]
+              utf8_hashes:
+                recipient_evidence.scope.comment_body_sha256: [comment_body]
+              values:
+                recipient_evidence.version: 3
+                recipient_evidence.status: observed
+              join:
+                dedup_key:
+                  separator: '|'
+                  parts: [{path: [nickname]}, {path: [douyin_id]}, {path: [comment_body], max: 20}]
+              hashes:
+                recipient_evidence.original_sha256: [recipient_evidence, originals]
+  foundation_registration:
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json"]}
+    protocol: commander-foundation-v1
+    profile: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
+    input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
+    publication: resolve_exact_revision_and_digest_from_clean_candidate
+    model: gpt-6.1-terra
+    goal: 独立核验视频资格并交出持久评论
+    link_policies:
+      dedup:
+        entry_hosts: [v.douyin.com]
+        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
+      qualification:
+        entry_hosts: [v.douyin.com]
+        redirect_hosts: [v.douyin.com, www.douyin.com, www.iesdouyin.com]
+    on_status:
+      done: next
+      empty: stop
+      needs_review: pause
+      failed: stop
+      partial: stop
+      retry: pause
+    task_field_grants:
+      qualification:
+      - id
+      - result.foundation_runner.run.run_id
+      - result.foundation_runner.run.input.business.scope.video_ids
+      - result.foundation_runner.run.input.business.scope.qualification_input
+      collection:
+      - id
+      - created_at
+      - started_at
+      - result.foundation_runner.run.run_id
+      - result.foundation_runner.run.deadline_ms
+      - result.foundation_runner.run.input.run_tag
+      - result.foundation_runner.run.input.binding_key
+      - result.foundation_runner.run.input.business.comment_limit
+      - result.foundation_runner.run.input.business.scope.collection_scope
+      - result.foundation_runner.run.input.business.scope.source_run
+      - result.foundation_runner.run.input.business.scope.video_ids
+      - result.foundation_runner.run.input.business.scope.upstream
+    resource_identity_fields:
+      line:
+      - line
+      host:
+      - host
+      profile:
+      - profile
+      serial:
+      - serial
+      adb_serial:
+      - adb_serial
+      company_id:
+      - company_id
+      tenant_id:
+      - tenant_id
+      expected_sender_id:
+      - sender_id
+      - account
 capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.7.0
+  version: 0.14.1
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
 source_repo: perfectuser21/zenithjoy-workspace
-checks: services/phone-adb-controller/checks/douyin-video-processing.yaml
 dod_promotion:
   min_consecutive_pass: 20
-runner:
-  entry: leadgen-workflow.mjs
-  queue: pending_videos
 on_status:
   done: next
   retry: retry
@@ -22,6 +281,9 @@ on_status:
   partial: stop
   needs_review: pause
 always_run: [ cleanup ]
+recovery:
+  total_timeout_sec: 2880
+  cleanup_timeout_sec: 480
 trigger_inputs:
   - Video
   - Account
@@ -32,34 +294,11 @@ inputs:
   - type: CommentSampleRequest
     cardinality: one
     optional: true
-    fields:
-      [
-        run_tag,
-        source_run,
-        profile,
-        serial,
-        line,
-        comment_limit,
-        collection_budget_s
-      ]
+    fields: [ run_tag, source_run, profile, serial, line, comment_limit, collection_budget_s ]
   - type: HistoricalComment
     cardinality: many
     optional: true
-    fields:
-      [
-        id,
-        line_key,
-        run_tag,
-        source_run,
-        video_id,
-        video_url,
-        schema_version,
-        status,
-        douyin_id,
-        body,
-        history_sha256,
-        coverage
-      ]
+    fields: [ id, line_key, run_tag, source_run, video_id, video_url, schema_version, status, douyin_id, body, history_sha256, coverage ]
 activities:
   - key: preflight
     name: 预检
@@ -73,7 +312,9 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 2.2.1
+    version: 2.6.12
+    delivery:
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object", "additionalProperties": false, "properties": {"online": {"type": ["boolean", "null"]}, "call_state": {"type": ["string", "null"]}, "lock_holder": {"type": ["string", "null"]}, "serial": {"type": "string"}, "hardware_serial": {"type": "string"}, "adb_serial": {"type": "string"}, "host": {"type": "string"}, "profile": {"type": "string"}}}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -82,13 +323,13 @@ activities:
       agent: 获客采收员
     inputs:
       - type: Device
-        source: 设备台账及原生 ADB 在线核验
+        source: 本轮冻结设备台账及设备绑定。预检 Activity 领取本轮设备租约后核验原生 ADB 在线，证据在预检结束验收。
         cardinality: one
         fields:
           - serial
           - host
       - type: Account
-        source: 该公司已启用账号配置与手机原生登录态
+        source: 本轮冻结的公司已启用账号配置；预检执行时取手机原生账号，结束时比对
         cardinality: one
         fields:
           - platform
@@ -110,32 +351,28 @@ activities:
         fields:
           - logged_in
       - type: Run
-        destination: 本轮运行账本，交给后续采集 Activity
+        destination: 底座已分配并持久化的同一Run身份，供后续Activity交接
         cardinality: one
-        effect: create
+        effect: update
         fields:
           - run_tag
           - profile
           - serial
     preconditions:
-      - 仅旧定时采收入口 wf-run.sh 的发起闸在 8-22 点让路；手动或 Brain 派发的 101/102 Activity 预检不以此为条件
-      - 仅旧定时采收入口 wf-run.sh 用 kpi-gate.js 判断当日 KPI，达标则退让、不可达则按默认词数继续；手动或 Brain
-        派发不以此为条件
+      - 用本轮任务身份、Brain 本轮 Task 和资源分配中的脱敏证明交叉核对原 Task/run、公司、租户、业务线、设备及预期账号；账号还须匹配公司登记启用记录。不读含凭据的机器配置，不另建业务 Run。
+      - 设备交互前由 本轮资源分配信息 与 Brain 任务核对冻结对象；本次真实登录账号的原生证据由预检执行后提交，缺冻结身份时不借历史实例补证。
+      - 读取 Brain 原始派单及本轮冻结的绝对截止时间，当前时间须在截止内。开工仅核授权及期限，不要求已有设备动作或用旧定时器和 KPI 作准入。
     postconditions:
-      - probe: pf_device_verified
-        asserts: 本轮设备 serial 的原生在线与身份核验结果 metrics.device_verified 等于 1
-      - probe: pf_account_verified
-        asserts: 手机原生登录账号与本轮冻结 profile 相符，metrics.account_verified 等于 1
-      - probe: pf_call_idle
-        asserts: 手机不在通话中，metrics.call_state_idle 等于 1
-      - probe: pf_lock_acquired
-        asserts: 本轮执行者实际持有设备锁，metrics.lock_acquired 等于 1
+      - asserts: 设备原生在线，硬件身份与受控ADB路由和本次设备绑定一致。
+      - asserts: 手机原生登录账号与本次注册账号及公司/租户绑定一致，用原生客户端参数化只读核对本 run 冻结政策版本并保存本单原始结果，不借旧快照替代。
+      - asserts: 当前手机不在通话中，未知状态不得等同idle。
+      - asserts: 本轮执行者实际持有同一硬件的本地锁与中央租约。核本轮设备预检原件的 Task/run、硬件与 owner，用本地锁取得回执核 profile、锁归属及有效性，用独立 Brain 中央租约原件核硬件、Task owner、租约版本及有效期。交接的 Device.lock_holder 填本次中央原件的 locked_by，另核本地 owner 对应本轮。原件未知时保留 null；任一来源缺失、身份不符或锁到期均不得通过；交接与任一原件冲突时退回，不把矛盾的状态传给后继。
     execution:
-      primary_kind: code
+      primary_kind: agent
       location: phone
-      via: leadgen-workflow.mjs → preflight独立活动 → 持久化队列读回
+      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
     budget:
-      max_duration_s: 300
+      max_duration_s: 2400
       heartbeat_s: 60
     resources:
       locks:
@@ -143,7 +380,7 @@ activities:
       limits: []
     idempotency:
       dedupe_key: Run.run_tag
-      on_duplicate: reject
+      on_duplicate: skip
     failure:
       empty_ok: []
       retryable:
@@ -155,568 +392,24 @@ activities:
           - call_busy 设备通话中（未挂断的电话）
         alert:
           channel: bark
-          object: harvest-cron.sh:121-125 离线升级分身 → Bark
+          object: 主 Agent 将设备离线事件升级至 Bark
       fatal:
-        - run_tag 重复
+        - 冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果
     side_effects: []
     invokers:
       - code
     runtime:
       phase: setup
-      entry: leadgen-activity.sh
-      args: WORKFLOW_KEY ACTIVITY_KEY PROFILE SERIAL LINE
-        RUN_TAG（队列持久化交接，公共Runner独立核验，Commander观察与纠偏）
+      entry: host.mjs
+      executor_kind: agent
+      protocol: json-stdio-v1
     implementation_bindings:
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-protocol-ticket.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locate-element.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-clip-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-adb-read.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-command-source.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2-protocol.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-local-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-preflight-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-resolver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/clipboard-widget-cancel.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-command-sources.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-pillow-mmv.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31.md
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-producers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-activity-authority.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-task-lease.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-judge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-leaves.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-metadata.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-native-domain.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-stream.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-driver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-control-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/preflight-control-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-root.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-receipts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/ledger.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/verify-step.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/probes-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/discovery-cleanup-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/schema.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/douyin-video-discovery.yaml
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/douyin-video-processing.yaml
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/plans/douyin_video_discovery.steps.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/plans/douyin_video_processing.steps.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-lock.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-runner-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/common-runner/source.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/company-config-lib.js
-        revision: contract
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-preflight
-        version: 0.5.0
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-parent-loop.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/control-acceptance-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runner-official-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-agent-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locked-definition-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-commander-sdk.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-model-turn.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-bounded-owner.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-sdk.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.LICENSE.txt
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-executor.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-primary-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-artifacts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/own-accounts-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-recovery.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-tool.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-skill-agent.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-operation-receipt.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-acceptance-probe.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/collection-phone-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-video-action.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-leaf-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-outbox.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-binding.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-rpc.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-handoff.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-lib.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-definition.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-host.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-release.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/douyin-phone-adb
-        revision: contract
-        enabler_key: device_lock
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/search-video-tab.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-lib.sh
-        revision: contract
-        enabler_key: device_lock
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-helper.py
-        revision: contract
-        enabler_key: device_lock
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/douyin-phone-adb
-        revision: contract
-        enabler_key: account_selfcheck
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-handlers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-existing-route.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-scoring-handler.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-policy-review.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/capture-strategy.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-activity.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-lock.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-reconcile.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-processing.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-qualification.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-media.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/decode-recording.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-collection-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-comment-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-history-proof.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-credentials.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-managed-recording.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-host-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-bridge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-shim.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy-sdk33.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-scrcpy-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31-recording.md
-        revision: contract
+        version: 0.14.0
     steps:
       - key: acquire_device_lock
         name: 拿设备锁
@@ -725,20 +418,16 @@ activities:
           - Device.serial
         writes:
           - Device.lock_holder
-        check: lock-acquire rc=0 且锁文件 owner=本 run（TTL 1800s）
+        check: 实际锁owner与本run一致，使用本次冻结租约且不覆盖他人。
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            preflight.acquire_device_lock（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.lock_acquired
-            expect:
-              op: ==
-              value: 1
+            type: none
       - key: refresh_lock_heartbeat
         name: 锁心跳续期
         order: 2
@@ -749,18 +438,13 @@ activities:
         check: lock-refresh 后锁文件 mtime 更新
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            preflight.refresh_lock_heartbeat（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
-          at: cleanup
+          reason: 本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。
           readback:
-            type: log
-            regex: 锁心跳续期3次仍未确认成功
-            expect:
-              op: <=
-              value: 0
+            type: none
       - key: verify_device_identity
         name: 验设备身份
         order: 3
@@ -771,17 +455,13 @@ activities:
         check: adb get-state == device 且 serial 与声明一致
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            preflight.verify_device_identity（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.device_verified
-            expect:
-              op: ==
-              value: 1
+            type: none
       - key: verify_call_idle
         name: 验通话空闲
         order: 4
@@ -792,17 +472,13 @@ activities:
         check: telephony call_state == IDLE
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            preflight.verify_call_idle（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.call_state_idle
-            expect:
-              op: ==
-              value: 1
+            type: none
       - key: read_account_mark
         name: 读账号标记(我页)
         order: 5
@@ -813,18 +489,13 @@ activities:
         check: 我页抖音号 in profile 的注册账号列表(account-current + account_registered)
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            preflight.read_account_mark（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: evidence
-            glob: "{tag}-account-profile.xml"
-            match: 抖音号：
-            expect:
-              op: ">="
-              value: 1
+            type: none
       - key: open_run_ledger
         name: 开账本
         order: 6
@@ -835,26 +506,16 @@ activities:
           - Run.run_tag
           - Run.profile
           - Run.serial
-        check: ledger init 成功且 preflight 工件通过闭集键校验；四项指标取 harvest-cron
-          真实预检结果（DEVICE_VERIFIED/ACCOUNT_VERIFIED/CALL_STATE_IDLE/LOCK_ACQUIRED，读不到即
-          0）
+        check: 保存本轮真实设备、账号、通话与锁的原始证据；未知明确记录，不从旧harvest日志或固定指标宣称成功。
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            preflight.open_run_ledger（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。
           readback:
-            type: ledger
-            stage: preflight
-            field: status
-            equals: completed
-            expect:
-              op: ==
-              value: 1
-    commander:
-      entry: activity-commander.mjs
+            type: none
   - key: dedup
     name: 按视频ID判重和筛选
     promise: 核对视频来源与身份，交出本轮可处理且未被重复认领的视频集合
@@ -866,7 +527,9 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.2.1
+    version: 3.3.18
+    delivery:
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -875,7 +538,7 @@ activities:
       agent: 获客采收员
     inputs:
       - type: Video
-        source: 101 已持久化的视频发现结果及待处理视频队列
+        source: 本单指定的同租户持久视频及待处理队列，以本轮同 VID 的原生 PG 参数化查询的成功终态原件核实上游来源，作者由同 VID 的原生身份原件核实。
         cardinality: many
         fields:
           - video_id
@@ -884,30 +547,27 @@ activities:
           - keyword
     outputs:
       - type: Video
-        destination: zenithjoy.leadgen_videos 的本轮待判定集合
+        destination: zenithjoy.leadgen_videos 的本轮已认领视频集合
         cardinality: many
-        effect: create
+        effect: update
         fields:
           - video_id
           - author
           - comment_count
           - keyword
     preconditions:
-      - 自家号名单必须可读取
-      - 101冻结身份和本批VID清单校验成功，PG按VID独立读回无缺行
+      - 本 run 的公司政策及自家号名单可读取，精确 VID 的持久行业务线、公司、租户和政策版本与本次冻结资源一致。
+      - 只读取和认领本次 scope.video_ids 冻结的 VID，独立接单使用 source_mode=tenant_record 和冻结的规范视频链接；交付来源模式以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的原生 PG 参数化查询的成功终态原件归档为 upstream；独立接单模式核本单规范链接、同公司同租户持久行、来源记录摘要与原件摘要。交付来源模式核原交付或宿主已批准的来源别名。子 Agent 按 Skill 现场使用授权原生客户端。主 Agent 用本轮任务身份验冻结输入，以本轮审计记录核该原件的本 Task、Run、Activity、执行身份、动作、时间、脱敏绑定参数、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。本单真实终态回执与持久行一致时可作为来源证据；任一必需证据缺失或不一致保持未决。
     postconditions:
-      - probe: dedup_historical_filter_verified
-        asserts: PG按实际VID读回已采与拒绝状态、自家作者配置、本批VID交接证据
-      - probe: dedup_own_filter_verified
-        asserts: PG按实际VID读回已采与拒绝状态、自家作者配置、本批VID交接证据
-      - probe: dedup_run_dedup_verified
-        asserts: PG按实际VID读回已采与拒绝状态、自家作者配置、本批VID交接证据
+      - asserts: PG 按业务线和 VID 核实历史处理状态，不合并同标题的不同视频。outputs.Video 的 keyword 与 comment_count 逐条取同 VID 的持久行参数化查询原值；主 Agent 用独立 PG 快照交叉核对。持久行明确给出空关键词或零评论时保留原值；字段缺失保持未决。discovery_metrics、搜索词、标题和原生页面评论总数均不能填补持久值。
+      - asserts: 已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链按 Skill 在冻结授权域内用原生 HTTPS 客户端逐跳 HEAD，禁自动跟跳，核实际 Location 并保留完整跳转原件读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。
+      - asserts: 本批 VID 不重复。子 Agent 按 Skill 在授权原生 PG 客户端中现场执行参数化 SELECT，按冻结公司、租户、业务线和精确 VID 取得原行。核对来源、原生作者与排除名单，逐值比较原行 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，空值也须相等。在同一事务内以原值、行归属、可认领状态和有效租约为原子条件执行一次参数化 UPDATE。仅原状态为待判定或待采评论且资格为 pending 或 matched 的合法候选可新领，已有本轮同一有效 owner 先读回恢复，其他 owner 的有效租约不可覆盖。仅写 process_status 为“处理中:<run_id>”（冒号后为本轮真实 run_id）、harvest_batch 为同一 run_id，updated_at 由数据库刷新。保留本单脱敏参数、完整原行、执行身份、动作时间、终态更新原件及事务提交结果，按 Task/run/Activity、冻结范围及来源模式关联审计。恰好一行生效且提交成功后，按同一 VID 再次独立 SELECT，并由主 Agent 独立 PG 快照核同一业务线、公司、租户、VID、状态、批次、updated_at 和 15 分钟有效期，以数据库 snapshot_at 为准。零行只交竞争读回，不能当成新认领，多行须回滚。超时或提交结果未知先查原动作及同一行归属，不重发，未核清保持未决。保留原 101 发现证据和合法缓存的原判断 run。
     execution:
-      primary_kind: code
+      primary_kind: agent
       location: phone
-      via: leadgen-workflow.mjs → dedup独立活动 → 持久化队列读回
+      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
     budget:
-      max_duration_s: 600
+      max_duration_s: 2400
       heartbeat_s: 60
     resources:
       locks:
@@ -918,560 +578,86 @@ activities:
       on_duplicate: skip
     failure:
       empty_ok:
-        - no_cards 本词无视频卡片
+        - 本轮冻结的每个 VID 均已被可核实的历史状态或同 VID 原生作者与公司已核账号比对排除，且没有本轮有效认领，按实际逐项原件交付空集。证据无法读取、认领竞争未决或更新失败不能判为空。
       retryable:
         - lock_busy
         - WRONG_FOREGROUND
         - NO_ROOT
-        - 候选落库失败（库/ssh 不可达）：视频留 pending 本批不采，下批再遇到重判
+        - 业务库暂时不可读或状态竞争时，保留最近一份真实读回，不推断状态，也不推进该 VID。
       needs_human:
         cases:
           - TARGET_ABSENT 连续出现，疑抖音改版
         alert:
           channel: bark
-          object: escort 升级（harvest-cron.sh 陪跑员）→ Bark
+          object: 获客采收负责人
       fatal:
-        - hash_mismatch 词单在 run 中被改
-    side_effects: []
+        - 冻结上游本轮身份、VID、业务范围或持久发现证据明确不一致，禁止认领。
+    side_effects:
+      - kind: internal_write
+        target: zenithjoy.leadgen_videos
+        description: 通过既有事务精确认领已存在的逐VID记录，更新处理状态、本轮批次和更新时间。本run续期仅刷新本owner记录的更新时间。保留101发现来源和合法缓存的原判定run，按同VID、同业务线和本run owner读回。
     invokers:
-      - code
       - agent
     runtime:
       phase: batch_end
-      entry: leadgen-activity.sh
-      args: WORKFLOW_KEY ACTIVITY_KEY PROFILE SERIAL LINE
-        RUN_TAG（队列持久化交接，公共Runner独立核验，Commander观察与纠偏）
+      entry: host.mjs
+      executor_kind: agent
+      protocol: json-stdio-v1
     implementation_bindings:
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-protocol-ticket.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locate-element.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-clip-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-adb-read.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-command-source.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2-protocol.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-local-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-preflight-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-resolver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/clipboard-widget-cancel.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-command-sources.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-pillow-mmv.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31.md
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-producers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-activity-authority.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-task-lease.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-judge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-leaves.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-metadata.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-native-domain.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-stream.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-driver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-control-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/preflight-control-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-lock.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-root.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-receipts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/ledger.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/verify-step.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/probes-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/discovery-cleanup-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-runner-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/common-runner/source.json
-        revision: contract
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-dedup
-        version: 0.5.0
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/producer-descriptor.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-parent-loop.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/control-acceptance-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runner-official-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-agent-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locked-definition-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-commander-sdk.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-model-turn.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-bounded-owner.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-sdk.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.LICENSE.txt
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-executor.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-primary-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-artifacts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/own-accounts-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-recovery.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-tool.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-skill-agent.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-operation-receipt.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-acceptance-probe.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/collection-phone-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-video-action.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-leaf-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-outbox.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-binding.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-rpc.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-handoff.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-lib.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-definition.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-host.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-release.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/douyin-phone-adb
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/search-video-tab.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-lib.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-helper.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-handlers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-scoring-handler.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/capture-strategy.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-activity.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-lock.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-reconcile.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-queue.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/qualification-quarantine-recovery-102n.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/qualification-quarantine-recovery-102n-authority.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-policy-review.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-processing.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-qualification.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-media.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/decode-recording.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-collection-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-comment-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-history-proof.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-credentials.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-managed-recording.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-host-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-bridge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-shim.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy-sdk33.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-scrcpy-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31-recording.md
-        revision: contract
+        version: 0.10.1
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:ad1d79a807837fffbf824f660a1922b22cd28bb800e48a790d6fcc665a2aefad
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:e6f51abeb4bd12a1ac4ff5e3fa72b117d5753ed6a473b09cc1061929b04fa88f
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:a75dd4f121e4d8dba7ab57963b3936ec2cf1d70a9fdcc56d97a813173ed3f194
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:a933fe02e78c871c9ef931bd11d79bbfe8a3d021a3a7a4e4fa8e6a74849d4875
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:831e9767d2e907bed1b78d47579f71a940d0827cadd1cb5932b7a047d61cf98b
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:198425c1ab394869dca9b0344ebb62a87abd9adaaa32c8a5d800a39d2a836265
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:f37ec34b55aeaf483389781b553be6b981844989e41fa679b898ba2e6b73cb5e
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
+        revision: 8214ffff292bb98441e204a79971fbdcea4133f8
+        digest: sha256:bcb8eb0723f5983fa63c9c5c4a4ce2d4fd6e9cd30649f4f514e667975f7e3297
+        purpose: foundation_host
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
@@ -1483,59 +669,48 @@ activities:
         reads:
           - Video.video_id
         writes: []
-        check: 按实际VID查询PG；已采或已拒绝不再录音，同标题不同VID保留
+        check: 按冻结 VID 读持久行业务状态、关键词和评论数；已采或已拒绝不再录音，同标题不同 VID 保留
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs intake：inspect_videos按本批明确VID读回PG
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         uses_llm: false
         dod:
-          mode: hard
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.historical_filter_verified
-            expect:
-              op: ==
-              value: 1
+            type: none
       - key: filter_own_accounts
         name: 自家号过滤
         order: 2
         reads:
           - Video.author
         writes: []
-        check: 按101实际作者证据读取自家号配置，不以标题判断
+        check: 读取101逐VID原件或本Activity授权补读的原生作者身份，按同身份命名空间与本轮冻结的已启用且已核验公司抖音账号比较
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs intake：101实际作者与own-accounts配置比对
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         uses_llm: false
         dod:
-          mode: hard
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.own_filter_verified
-            expect:
-              op: ==
-              value: 1
+            type: none
       - key: filter_current_run
         name: 本轮重复过滤
         order: 3
         reads:
           - Video.video_id
         writes: []
-        check: 按实际VID清单核验本批重复观测，不以标题作者合并不同视频
+        check: 对冻结的 VID 先读后精确认领，核对更新及再次读回的本轮状态与批次；不以标题作者合并不同视频
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs intake：核验上游captures和videos实际VID一致性
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         uses_llm: false
         dod:
-          mode: hard
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.run_dedup_verified
-            expect:
-              op: ==
-              value: 1
-    commander:
-      entry: activity-commander.mjs
+            type: none
   - key: qualification
     name: 判定视频
     promise: 对已认领视频取得可复核的内容证据，按该公司原政策交出有理由的资格结论
@@ -1547,7 +722,9 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 3
-    version: 3.4.2
+    version: 3.6.14
+    delivery:
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -1581,637 +758,57 @@ activities:
           - judgment_reason
           - transcript
     preconditions:
-      - SDK≥33使用playback_dup；SDK31仅使用精确SHA固定的已验output_pcm_sdk31运行时，缺原件或SDK32保持pending
-      - 从PG认领pending视频，租约绑定本run
-      - 深链打开后current-video-link读到的实际video_id必须等于认领ID，不能认控制器回显的期望ID
-      - 缓存matched旧判断仅在本轮对同VID重新核原生身份且旧judgment_config与本轮冻结公司、租户、版本、政策一致时可复用；旧PG判断run保持原值
+      - 用 Brain Task 的冻结 qualification_input 核对本 VID、捕获覆盖和次数，用本轮预检本人页原件核出实际登录账号并和本轮资源分配信息核对。以本轮预检原件、本地设备锁原件和 Brain 设备锁读回核同硬件、同本轮的有效双锁；单独的预期账号或设备在线不能代替真实登录。
+      - 用原生 PG 客户端参数化 SELECT 按冻结 VID 独立核视频行、业务线、规范链接、处理状态、批次和 updated_at，以数据库快照时间和 15 分钟普通认领有效期核同本轮租约。交叉读判重的原生视频身份与本轮条件更新原回执；每份原件只取一次，缺项报 unknown。
+      - 用授权原生客户端参数化读取本单冻结政策的 company_id、tenant_id、version、run_id、snapshot.policy_id，保留原件和审计记录。核本 run 冻结的公司、租户和版本，复用已取视频状态；仅 matched 缓存候选才需要核原判据材料。
     postconditions:
-      - probe: qual_none_pending
-        asserts: 本批已认领视频中 judgment_status 仍为 pending 的 PG 独立读回条数为 0
-      - probe: qual_reason_present
-        asserts: 本批已有资格结论的视频在 PG 中的 judgment_reason
-          全部非空；显式采样时本轮qualification主span另绑定run/binding/SHA、逐VID原生身份核验、fresh/cached模式及旧judgment
-          run，缺私有原件或回执不能交collection
+      - asserts: 只有持久行与本轮资格原回执均证明合法 matched 的 VID 才能交采集。技术捕获或 ASR 失败报 unknown；真实 no_speech 单列，未有冻结政策明确授权时不作内容拒绝。历史缓存仅使用独立证实的原判断，不重新评分。
+      - asserts: 新判断由本次资格子 Agent 在同一 VID 上核对任务、租户、认领、政策与播放进度。默认原生 1.5 倍速，只录播放音频。保留实际倍速、起止与覆盖证据、原音频和 WAV 的摘要、百炼原始响应及请求标识、逐字引文和判定理由。不需要视频轨。不能仅按录音时长推定覆盖，断音、跳播或换片未排除时保留 unknown。凭原件和持久化读回核对同一 VID、run、政策、转写和结论，核实唯一一次转写与写入，未知写入先查原记录。缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份，保留原判断 run。缺证或相冲突保持 unknown，不重跑主判补证。
     execution:
-      primary_kind: code
+      primary_kind: agent
       location: phone
-      via: leadgen-workflow.mjs → qualification独立活动 → 持久化队列读回
+      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
     budget:
-      max_duration_s: 1800
+      max_duration_s: 2400
       heartbeat_s: 60
     resources:
       locks:
         - device:<serial>
       limits:
-        - name: record_budget_s_per_video
-          value: 10-105（(时长+2)/3+5）
+        - name: capture_budget
+          value: 以本run冻结单次capture上限及绝对deadline为界，按真实内容覆盖验收，不按旧倍速公式推定
     idempotency:
       dedupe_key: Video.line_key+Video.video_id
       on_duplicate: skip
     failure:
       empty_ok:
         - 本批无 pending 视频
+        - 本轮已认领目标逐一具备真实持久读回和原始证据，全部按冻结政策判为 rejected 时，保留逐项真实结果。主 Agent 在 qualification/end 全部条款通过后必须以 empty 交付并保留 Video 证据，进入 cleanup；有 matched 则正常推进，存在 unknown 或其它未决项不能判 empty。
       retryable:
-        - 转写调用失败留 pending 下轮重判（judge-video.js 转写 catch）
-        - 判定 API 故障（OpenRouter 402/429/网络）留 pending，judgment_reason
-          记「判定异常(待重判)」（judge-video.js markVideoJudgeError）
-        - 录音死寂（harvest-keyword.sh 电平打点）
+        - 录音或转写证据不完整时保留真实回执与 pending，仅沿原动作恢复可确认的步骤。
+        - 提交材料不符合契约时按主 Agent 给出的具体原因补交；提交结果不明时按原动作读回并保留 pending。
       needs_human:
         cases:
-          - 整批转写/判定失败（DashScope/OpenRouter 鉴权或欠费）
+          - 本次录音转写、契约材料或提交回执经允许的恢复仍无法确认。
         alert:
           channel: bark
-          object: judge-video.js 整批失败 → Bark
+          object: 沿资格 Activity 回执向 Commander 升级真实失败原因。
       fatal: []
     side_effects:
       - kind: internal_write
         target: pg zenithjoy.leadgen_videos
         description: 写 judgment_status/judgment_reason/transcript
     invokers:
-      - code
       - agent
     runtime:
       phase: per_item
-      entry: leadgen-activity.sh
-      args: WORKFLOW_KEY ACTIVITY_KEY PROFILE SERIAL LINE
-        RUN_TAG（队列持久化交接，公共Runner独立核验，Commander观察与纠偏）
-    implementation_bindings:
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-protocol-ticket.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locate-element.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-clip-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-adb-read.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-command-source.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2-protocol.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-local-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-preflight-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-resolver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/clipboard-widget-cancel.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-command-sources.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-pillow-mmv.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31.md
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-producers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-activity-authority.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-task-lease.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-judge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-leaves.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-metadata.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-native-domain.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-stream.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-driver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-control-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/preflight-control-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-lock.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-root.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-receipts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/ledger.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/verify-step.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/probes-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/discovery-cleanup-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-runner-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/common-runner/source.json
-        revision: contract
-      - kind: skill
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
-        revision: contract
-        name: douyin-leadgen-activity-102-qualification
-        version: 0.5.0
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/producer-descriptor.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/producer-pending-claim.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-queue.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/qualification-quarantine-recovery-102n.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/qualification-quarantine-recovery-102n-authority.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-parent-loop.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/control-acceptance-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runner-official-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-agent-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locked-definition-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-commander-sdk.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-model-turn.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-bounded-owner.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-sdk.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.LICENSE.txt
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-executor.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-primary-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-artifacts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/own-accounts-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-recovery.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-tool.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-skill-agent.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-operation-receipt.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-acceptance-probe.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/collection-phone-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-video-action.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-leaf-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-outbox.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-binding.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-rpc.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-handoff.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-lib.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-definition.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-host.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-release.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/douyin-phone-adb
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/search-video-tab.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-lib.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-helper.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-handlers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/qualification-identity-snapshot.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-existing-route.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-scoring-handler.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-policy-review.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-activity.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-lock.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-reconcile.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/process-queued-video.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/queued-video-lib.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/capture-strategy.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/decode-recording.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/scrcpy-runtime.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/scrcpy-adb-shim.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy-sdk33.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/build-scrcpy-runtime.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/scrcpy-v3.3.4-log-flush.patch
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-processing.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-qualification.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-media.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-collection-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-comment-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-history-proof.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-credentials.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-managed-recording.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-host-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-bridge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-shim.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-scrcpy-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31-recording.md
-        revision: contract
+      entry: host.mjs
+      executor_kind: agent
+      protocol: json-stdio-v1
     model:
       - provider: dashscope
         model: qwen-audio-3.0-asr-flash
-        purpose: 视频口播转写（transcribe-qwen-audio.js:19）
-      - provider: openrouter
-        model: typesafe/jev-1.13
-        purpose: 文案×目标人群主判（judge-jev.js:16）
-      - provider: openrouter
-        model: google/gemini-2.5-flash
-        purpose: 低置信（<0.6）复核（judge-jev.js:17-18）
+        purpose: 由本次 Activity Agent 直接将已核验的纯音频交百炼转写
     steps:
       - key: cheap_gate
         name: 便宜闸
@@ -2220,20 +817,16 @@ activities:
           - Video.comment_count
         writes:
           - Video.judgment_status
-        check: 实际current-video-link回读content_type=video且video_id与认领ID完全一致，图文或空身份在录音前排除；零评论以开评论区真实结果处理
+        check: 当前原生VID等于认领VID且确为视频，零评论按真实评论页结果处理。
         implementation:
           status: implemented
-          ref: queued-video-lib.sh qv_verify_video：原始控制器输出与期望/实际ID写入独立工件，失败覆盖旧成功
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         uses_llm: false
         dod:
-          mode: hard
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
           readback:
-            type: evidence
-            glob: "{tag}-identity-*.json"
-            match: '"verified"\s*:\s*true[\s\S]*"content_type"\s*:\s*"video"'
-            expect:
-              op: ">="
-              ref: metrics.videos_verified
+            type: none
       - key: unmute_before_record
         name: 录前取消静音
         order: 2
@@ -2241,60 +834,48 @@ activities:
           - Video.video_url
           - Device.lock_holder
         writes: []
-        check: 本run逐VID实际record-start媒体音量回读为正整数；未知或零不得通过，音轨静音不能替代媒体音量证据
+        check: 本次实际媒体音量与音轨状态可读回，未知或静音如实记录，不能伪装有效音频。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            qualification.unmute_before_record（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.media_volume_failures
-            expect:
-              op: <=
-              value: 0
+            type: none
       - key: record_triple_speed
         name: 采集口播音频
         order: 3
         reads:
           - Video.video_url
         writes: []
-        check: 真实媒体时长 ≥ 预算的 80%；SDK31须唯一pcm_s16le音轨、无视频轨及首末固定运行时原件，SDK≥33保留原录屏音轨约束
+        check: 本次媒体原件证明目标内容真实覆盖与起止位置，遵守冻结单次capture上限及原deadline，不以墙钟或预算比例替代。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            qualification.record_triple_speed（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: log
-            regex: audio_rejected reason=short_or_unknown_duration
-            expect:
-              op: <=
-              value: 0
+            type: none
       - key: extract_audio
         name: 提取16k音频
         order: 4
         reads:
           - Video.video_id
         writes: []
-        check: 送ASR的本轮音频必须有16kHz音轨且电平非死寂；实际静音仅允许本run租约PG拒绝与独立读回，不得标题或旧转写兜底matched
+        check: 从原媒体提取可验证音频；技术失败unknown，真实no_speech保留原证据，不使用标题或旧转写伪称本次ASR。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            qualification.extract_audio（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.recording_outcomes_failures
-            expect:
-              op: <=
-              value: 0
+            type: none
       - key: transcribe
         name: 通义ASR转写
         order: 5
@@ -2302,25 +883,16 @@ activities:
           - Video.video_id
         writes:
           - Video.transcript
-        check: 可用本轮音轨正常转写；空/静音 → rejected。静音在ASR前用本轮录音核验拒绝事实终结，保旧transcript但不冒充本轮ASR完成
+        check: ASR只消费本次可验证音频；技术失败unknown，no_speech按冻结政策明确处理，未声明时不自动rejected。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            qualification.transcribe（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         uses_llm: true
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: sql
-            query: SELECT count(*) FROM zenithjoy.leadgen_videos WHERE harvest_batch =
-              '$RUN_TAG' AND judgment_status <> 'pending' AND
-              coalesce(transcript, '') = '' AND coalesce(judgment_reason, '')
-              NOT LIKE '转写为空%' AND coalesce(judgment_reason, '') NOT LIKE
-              'V2便宜闸%' AND coalesce(judgment_reason, '') NOT LIKE
-              '本轮录音核验拒绝:静音音轨%'
-            expect:
-              op: <=
-              value: 0
+            type: none
       - key: judge_content
         name: 意向判定
         order: 6
@@ -2330,24 +902,23 @@ activities:
         writes:
           - Video.judgment_status
           - Video.judgment_reason
-        check: judgment_status ∈ {matched, rejected} 且 judgment_reason 非空
+        check: 唯一业务主判保存真实matched/rejected与理由；合法缓存保留原判断来源，不增加评分调用。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            qualification.judge_content（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         uses_llm: true
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: sql
-            query: SELECT count(*) FROM zenithjoy.leadgen_videos WHERE harvest_batch =
-              '$RUN_TAG' AND judgment_status <> 'pending' AND
-              coalesce(judgment_reason, '') = ''
-            expect:
-              op: <=
-              value: 0
-    commander:
-      entry: activity-commander.mjs
+            type: none
+    implementation_bindings:
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
+        revision: contract
+        name: douyin-leadgen-activity-102-qualification
+        version: 0.11.0
   - key: collection
     name: 采集评论
     promise: 从合格视频采集并持久化身份可验证的评论，更新视频处理状态
@@ -2359,7 +930,9 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 2.7.2
+    version: 2.8.16
+    delivery:
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -2371,18 +944,9 @@ activities:
         source: 本次任务冻结的采样请求
         cardinality: one
         optional: true
-        fields:
-          [
-            run_tag,
-            source_run,
-            profile,
-            serial,
-            line,
-            comment_limit,
-            collection_budget_s
-          ]
+        fields: [ run_tag, source_run, profile, serial, line, comment_limit, collection_budget_s ]
       - type: Video
-        source: 本轮资格判定通过的视频及原生身份读回
+        source: 本轮宿主独立验收后的资格交接提供 video_id 和 judgment_status。以同 VID 的授权 PostgreSQL 快照提供 line_key 和 video_url，并以本轮原生分享回执核对规范链接。四项共同组成逻辑采集输入，不要求资格交接对象重复带上 PostgreSQL 两项。
         cardinality: many
         fields:
           - line_key
@@ -2396,7 +960,7 @@ activities:
           - serial
           - lock_holder
       - type: Account
-        source: 本轮原生核验的抖音账号
+        source: 本轮预检交接的 Account.sender_id、真实本人主页原件和冻结的公司设备账号绑定。核对同一任务、运行和设备后，按本人页可见资料取得昵称；缺失或含糊时保留未知。
         cardinality: one
         fields:
           - sender_id
@@ -2429,6 +993,7 @@ activities:
         cardinality: many
         effect: create
         fields:
+          - id
           - line_key
           - dedup_key
           - nickname
@@ -2445,40 +1010,24 @@ activities:
         fields:
           - process_status
     preconditions:
-      - MMV102原生收件人来源须使用首个设备动作前冻结到company_config_runs.task_inputs的本run
-        profile/serial，实号核对后生成私有company-binding工件；capture/parse显式消费，PG提交只读原102快照重验唯一verified
-        enabled抖音账号及公司/租户/平台，不能由原件自报profile授权；旧M4无新绑定保持原静态路径
-      - 可选CommentSampleRequest由用户请求冻结到本run定义，仅102且source_run与101受信交接一致；整数1..50，可选collection_budget_s仅显式配置时冻结为1..6720整数，默认480和进程960保持，显式进程预算加480收尾并受Activity/真实全局剩余时间限制；配额按已核历史和新distinct评论覆盖，不按own/失败/未核历史表总数计；达配额为sampled，PG保未全采，实际footer另行记录
-      - 仅matched视频可采评论
-      - 恢复后的当前视频ID再次核验，评论坐标必须来自当前屏
-      - 可选HistoricalComment是只读PG系统输入，持本run matched租约且source_run受信VID清单后queue
-        comment_history读取，非用户CLI或qualification输出；当前唯一line+VID+exactURL绑定，旧短链仅标题窄候选后受信只读HEAD实际VID相同才纳入私有工件，unknown仍走原路径，schema或scope异常拒绝
-      - 历史命中仍需当前评论人的新鲜actualOID和严格返回评论面板，完整正文相等后才免重复名片动作
-      - NativeRecipientEvidence是现采集Step附带可选原件，不新增UI动作/不改12列LEAD；锁内person-profile/returned+after-card实际VID+重开评论成功后才产出，缺原件unknown不ready
+      - 只接收本轮已独立验收的 matched 视频。核 本轮进度 中资格活动的通过验收与交接先于采集，再对照 PG 的同业务线、VID、规范链接、原判断 run、批次及 updated_at。按数据库快照核 15 分钟认领期并读本轮资格原回执；缓存须能追溯原判断。
+      - 从本轮资源分配信息与 Brain 任务核同一运行及首个动作前冻结的公司、租户、业务线、设备和预期账号。核本轮预检的本人页原件与本单动作的实际执行身份，按原生实际账号、本地设备锁原件及中央租约交叉核对；评论原件不授予设备权限。
+      - 读取 Brain 本轮 Task、运行身份、冻结输入和截止。用同一回执及冻结 Activity 预算和剩余截止核验本轮采样目标、真实来源、数量上限与剩余窗口。普通 persisted_run 的 source_run 可以为 null，目标上游按 scope.upstream 对照。可选 HistoricalComment 只在本轮真实提供该对象或冻结输入显式启用历史消耗时要求输入条目；无历史输入不读取全库，采集后发现的历史命中仍须验收。不得增加配额或延长任何截止。
     postconditions:
-      - probe: coll_only_matched
-        asserts: 已标记为评论采集完成的视频中，资格不为 matched 的 PG 独立读回条数为 0
-      - probe: coll_video_binding_consistent
-        asserts: 本批已采评论绑定的真实 VID 与其来源视频一致，PG 独立核验不一致条数为 0
-      - probe: coll_rescan_rate
-        asserts: 真实身份错位后的重定位次数与合格视频数之比 metrics.rescan_rate 不超过 0.3
-      - probe: comments_readback
-        asserts: 本批已提交评论在 zenithjoy.leadgen_comments 的独立读回条数不少于
-          metrics.comments_collected
-      - probe: sampling_readback_verified
-        asserts: 仅显式采样时每个qualified视频须达冻结配额或真实footer/no_comments，逐完整身份独立PG读回；本run精确评论ID集、规范PG行摘要及新增/历史数进入同run/binding/SHA的collection主span；其逐VID资格身份须与qualification主span精确一致，旧matched仅核本轮资格并保留旧判断run；总POST小于3MB，供跨机103核验；默认无采样required=0不声称采样通过
-      - probe: history_scope_verified
-        asserts: 本次qualified实际required_count等于私有PG历史工件scope验证数量，0等于0为显式无样本，不当评分样本
-      - probe: history_consumption_readback
-        asserts: 每个已尝试合格视频的历史消费皆独立PG读回成功，schema或新鲜证据失败不算通过，unknown无skip
-      - probe: history_no_failures
-        asserts: 历史schema/租约/VIDURL/新鲜身份及独立读回无失败，不迁移旧评论批次和评分状态
+      - asserts: 交付评论仅来自合法matched视频；合法缓存的原判断run及政策/原证据保持，不能改历史run以通过。
+      - asserts: 每条评论以原生 UID、完整正文、真实主页 URL、recipientEvidence 和返回同一评论页的原件绑定实际 VID，并逐行独立读回 PG。可选 profileLinkEvidence 不等同已有 PG ID。仅在本轮同一设备与有效锁、无切换接管或未知导航，且原生页面与现场动作序列证明当前仍为对应视频详情或评论页时，才可用原路径及原 SHA-256 引用已验收的资格视频身份；复用时不得复制、改名或冒充新动作。连续性未证须重新取得原生身份。复用仅替代入口重复取链，逐条评论的 UID、全文、URL 和返回页面仍须取证。保留点击前的评论行、头像坐标及边界、设备和时间、进入该行主页的现场动作回执，以评论面板、原生主页、重新打开的同一主页、返回同一评论的四份原件引用及摘要绑定本 Task/run、批次和评论 ID。逐项证明同一 VID 下从该行到主页再返回的连续性，原件须可由主 Agent 独立读回后交 103。缺口保持未决，不补造历史动作。
+      - asserts: 真实身份错位后的重定位次数与实际合格视频数有原始记录，其比率不超过原0.3上限；无合格视频时说明不适用依据，不能编计数。
+      - asserts: PG逐精确ID读取实际新提交评论及其完整recipientEvidence，与本次原生证据/主页URL相符；执行提案、计数或命令退出码为零不能替代持久行。 按当前原生作者UID及冻结自有账号清单过滤作者本人和自有账号，不用昵称猜测；已提交集合不得含被排除对象。
+      - asserts: 本次最高限额、目标配额、实际distinct数、真实footer/no_comments及stop_reason分别有证据。未达目标的已提交成果为partial，不报全部完成；确切已提交且独立核验的评论可用committed_partial交103。视频只有真实穷尽才能评论已采，明确采样不伪称穷尽。
+      - asserts: 可选历史集合限定同line/VID/真实URL及本次受信来源，未启用时提供本次未启用事实，不强造历史证据。
+      - asserts: 历史消费逐精确ID只读原PG事实并核验完整身份与当前原生证据；只有完整正文与新鲜原生身份一致才能免重复取链，不把未核历史表总数计入本次目标。
+      - asserts: 历史读回失败或身份未知保持unknown，不降级为已消费；103只消费已独立确认的精确持久ID。
     execution:
-      primary_kind: code
+      primary_kind: agent
       location: phone
-      via: leadgen-workflow.mjs → collection独立活动 → 持久化队列读回
+      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
     budget:
-      max_duration_s: 7200
+      max_duration_s: 2400
       heartbeat_s: 300
     resources:
       locks:
@@ -2495,8 +1044,8 @@ activities:
       empty_ok:
         - 视频无新评论
       retryable:
-        - 评论区打不开重试 1 次（harvest-keyword.sh:115-125）
-        - commenter-identity 重试 3 次（harvest-keyword.sh:197-214）
+        - 评论区打不开重试 1 次
+        - commenter-identity 重试 3 次
       needs_human:
         cases:
           - 评论数>0 却整词 0 评论，疑改版
@@ -2511,557 +1060,19 @@ activities:
         target: pg zenithjoy.leadgen_comments + leadgen_videos
         description: 评论事务提交后才标视频评论已采，不发私信
     invokers:
-      - code
       - agent
     runtime:
       phase: per_item
-      entry: leadgen-activity.sh
-      args: WORKFLOW_KEY ACTIVITY_KEY PROFILE SERIAL LINE
-        RUN_TAG（队列持久化交接，公共Runner独立核验，Commander观察与纠偏）
+      entry: host.mjs
+      executor_kind: agent
+      protocol: json-stdio-v1
     implementation_bindings:
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-protocol-ticket.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locate-element.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-clip-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-adb-read.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-command-source.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2-protocol.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-local-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-preflight-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-resolver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/clipboard-widget-cancel.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-command-sources.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-pillow-mmv.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31.md
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-producers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-activity-authority.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-task-lease.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-judge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-leaves.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-metadata.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-native-domain.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-stream.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-driver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-control-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/preflight-control-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-lock.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-root.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/ledger.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/verify-step.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/probes-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/discovery-cleanup-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-runner-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/common-runner/source.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/company-config-lib.js
-        revision: contract
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-collection
-        version: 0.6.0
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-receipts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-parent-loop.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/control-acceptance-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runner-official-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-agent-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locked-definition-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-commander-sdk.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-model-turn.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-bounded-owner.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-sdk.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.LICENSE.txt
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-executor.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-primary-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-artifacts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/own-accounts-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-recovery.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-tool.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-skill-agent.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-operation-receipt.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-acceptance-probe.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/collection-phone-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-video-action.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-leaf-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-outbox.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-binding.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-rpc.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-handoff.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-lib.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-definition.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-host.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-release.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-lib.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-helper.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/queued-comment-history.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/douyin-phone-adb
-        revision: contract
-        enabler_key: return_to_results
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/search-video-tab.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-handlers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/qualification-identity-snapshot.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-existing-route.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-scoring-handler.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-policy-review.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/capture-strategy.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-activity.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-lock.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-reconcile.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/process-queued-video.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/queued-video-lib.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/queued-recipient-evidence.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-processing.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-qualification.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-media.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/decode-recording.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-collection-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-comment-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-history-proof.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-credentials.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-managed-recording.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-host-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-bridge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-shim.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy-sdk33.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-scrcpy-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31-recording.md
-        revision: contract
+        version: 0.12.0
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
@@ -3074,25 +1085,16 @@ activities:
           - Video.video_url
           - Video.judgment_status
         writes: []
-        check: 本run逐VID有评论时必须原生评论header和输入面板，旧n条评论与新exact评论n均可见；
-          仅已证零评论可用本run同VID的精确零占位before原XML及identity原件哈希证明替代该VID面板，未知/缺按钮不算零；实际VID仍须qv新鲜nonce与identity
-          sidecar核验，可选历史不替代核验
+        check: 本run逐VID有评论时必须原生评论header和输入面板，旧n条评论与新exact评论n均可见； 仅已证零评论可用本run同VID的精确零占位before原XML及identity原件哈希证明替代该VID面板，未知/缺按钮不算零；实际VID仍须qv新鲜nonce与identity sidecar核验，可选历史不替代核验
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            collection.open_comment_section（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         uses_llm: true
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: evidence
-            glob: "{tag}-v*-collection-comments-panel.xml"
-            zero_comment_alternative: verified_video_ui_v1
-            match: '(?=[\s\S]*<node(?=[^>]*\bresource-id="com\.ss\.android\.ugc\.aweme:id/(?:ety|e19|eyi)")(?=[^>]*\bclass="android\.widget\.EditText")(?=[^>]*\bpackage="com\.ss\.android\.ugc\.aweme")[^>]*>)(?:<node(?=[^>]*\btext="[0-9万.]+条评论")(?=[^>]*\bresource-id="com\.ss\.android\.ugc\.aweme:id/title")(?=[^>]*\bclass="android\.widget\.TextView")(?=[^>]*\bpackage="com\.ss\.android\.ugc\.aweme")[^>]*>|<node(?=[^>]*\btext="评论
-              [0-9万.]+")(?=[^>]*\bresource-id="com\.ss\.android\.ugc\.aweme:id/ez-")(?=[^>]*\bclass="android\.widget\.TextView")(?=[^>]*\bpackage="com\.ss\.android\.ugc\.aweme")[^>]*>)'
-            expect:
-              op: ">="
-              ref: metrics.videos_processed
+            type: none
       - key: collect_comments
         name: 采集评论
         order: 2
@@ -3110,22 +1112,16 @@ activities:
           - Comment.dedup_key
           - Comment.harvest_batch
           - Comment.line_key
-        check: 逐屏整行去重，连续 2
-          屏无新增即停；过滤作者本人与自有账号；可选冻结采样配额1..50对所有tiers计已核历史加新distinct，达配额单独sampled且非全采；未设置时历史加新distinct已核覆盖累计large上限50，medium仍全采，历史命中按本屏新distinct观察记进展，unknown不跳过；仅本run同VID的精确零占位before原XML和identity原件hash证明齐全时，可替代该VID逐屏原件；零结果不计采得评论或配额
+        check: 逐屏整行去重，连续 2 屏无新增即停；过滤作者本人与自有账号；可选冻结采样配额1..50对所有tiers计已核历史加新distinct，达配额单独sampled且非全采；未设置时历史加新distinct已核覆盖累计large上限50，medium仍全采，历史命中按本屏新distinct观察记进展，unknown不跳过；仅本run同VID的精确零占位before原XML和identity原件hash证明齐全时，可替代该VID逐屏原件；零结果不计采得评论或配额
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            collection.collect_comments（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。
           readback:
-            type: evidence
-            glob: "{tag}*-screen*-comments.xml"
-            zero_comment_alternative: verified_video_ui_v1
-            expect:
-              op: ">="
-              ref: metrics.videos_processed
+            type: none
       - key: verify_commenter_identity
         name: 评论人身份验证
         order: 3
@@ -3133,23 +1129,16 @@ activities:
           - Comment.nickname
         writes:
           - Comment.douyin_id
-        check: 主页强校验：抖音号合法 + 账号三态 + 非自有账号；验证失败抢救(back+重开评论区)后核对 current-video-link
-          仍是本视频，漂移即本视频剩余评论作废(0929修，见下
-          known_gaps)；历史匹配也必须新鲜actualOID逐字核验及严格评论面板返回，profile和returned原工件hash独立关联
+        check: 以原生主页核合法抖音号、账号状态及非自有账号。返回或重开评论区后独立验证实际页面仍属原 VID，漂移时本视频剩余评论不采信。历史匹配仍须核新鲜原生身份及明确返回同一评论页，主页与返回页分别关联原件 SHA-256。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            collection.verify_commenter_identity（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: evidence
-            glob: "{tag}*-person*-profile.xml"
-            match: 抖音号：
-            expect:
-              op: ">="
-              ref: metrics.comments_collected
+            type: none
       - key: resolve_profile_link
         name: 客户主页直链
         order: 4
@@ -3157,21 +1146,16 @@ activities:
           - Comment.douyin_id
         writes:
           - Comment.profile_url
-        check: 分享名片 →
-          sec_uid，剪贴板守卫回读；失败重试3次(同commenter-identity套路)，3次仍失败才降级为线索保留但链接为空；仅可信同VID+actualOID+完整body历史经新鲜验证后免重复card，独立PG消费证据必须成立
+        check: 取得当前评论人的真实主页URL并绑定完整recipientEvidence；新评论无需预先已有comment_id。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            collection.resolve_profile_link（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: tsv
-            regex: ^LEAD\t([^\t]*\t){7}{word}\t[^\t]*\t\t
-            expect:
-              op: <=
-              value: 0
+            type: none
       - key: mark_video_collected
         name: 标记视频已采
         order: 5
@@ -3181,43 +1165,32 @@ activities:
         writes:
           - Video.process_status
           - Video.comment_count
-        check: process_status=评论已采
-          只写给matched且原默认完整采集或新鲜footer视频；采样quota_reached走collect_partial不写全采状态，fulfilled_sample_video_ids仅本run已核目标，不全局排除；评论提交事务重验历史PGid/OID/fullbody/视频归属，comment_count只写本次distinct已核历史加新覆盖，历史4条加新0条写4，不把未核旧UI总数当历史覆盖
+        check: 仅真实footer/穷尽且评论事务已提交时标评论已采；采样或未达目标保partial和实际停止原因。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            collection.mark_video_collected（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/4及原始证据验收。
           readback:
-            type: sql
-            query: SELECT count(*) FROM zenithjoy.leadgen_videos WHERE harvest_batch =
-              '$RUN_TAG' AND process_status = '评论已采'
-            expect:
-              op: ">="
-              ref: metrics.videos_collected
+            type: none
       - key: return_to_results
         name: 归位回结果页
         order: 6
         reads:
           - Video.video_url
         writes: []
-        check: 新0102保留身份错位兜底率质量代理。rescan_rate/identity_rescan_rate仅为真实身份失败重定位调用数除以合格视频数，
-          正常空头像恢复另如实计avatar_recovery_count，不计为身份错位；原0.3阈值不变。此代理不构成搜索结果页实际归位证据。
+        check: 新0102保留身份错位兜底率质量代理。rescan_rate/identity_rescan_rate仅为真实身份失败重定位调用数除以合格视频数， 正常空头像恢复另如实计avatar_recovery_count，不计为身份错位；原0.3阈值不变。此代理不构成搜索结果页实际归位证据。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            collection.return_to_results（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.rescan_rate
-            expect:
-              op: <=
-              value: 0.3
+            type: none
       - key: push_raw_comments
         name: 评论落池
         order: 7
@@ -3230,30 +1203,19 @@ activities:
           - Comment.dedup_key
           - Comment.line_key
           - Comment.recipient_evidence
-        check: 评论池「运行批次」计数 ≥ leads_written（= push-raw-comments.js 本批实际落池数
-          PUSH_COMMENTS_STATS.created，不含被历史全池去重掉的）；0929修：同push_videos，全军覆没时 exit
-          1；保本次LEAD观察comments_collected及原PG门槛，新增comments_inserted/history_verified/coverage分列，历史不输出新LEAD或迁旧batch；可选recipient原件严格绑定line/run/source_run/profile/VID/UID/全文SHA、私有文件真实RUN_DIR和hash，异常拒绝
+        check: 用本轮原生 PG 客户端参数化插入原回执、事务提交结果及独立 PG 精确 ID 读回核实际新增评论、历史去重命中与观察数量。仅观察到评论不能证明已持久化；合法部分提交按原回执与真实停止原因验收。
         implementation:
           status: implemented
-          ref: process-queued-video.sh + queued-video-lib.sh
-            collection.push_raw_comments（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。
           readback:
-            type: sql
-            query: SELECT count(*) FROM zenithjoy.leadgen_comments WHERE harvest_batch =
-              '$RUN_TAG'
-            expect:
-              op: ">="
-              ref: metrics.comments_collected
+            type: none
     known_gaps:
-      - gap: coll_video_binding_consistent
-          只能核对孤儿归属（评论来源视频必须是本批落过库的视频），抓不住漂移到同批另一条真实视频的语义错配；行内防线是
-          harvest-keyword.sh video_drifted（0929）。要抓同批错配需账本记每条评论采集时的视频身份序列做交叉核验
+      - gap: coll_video_binding_consistent 只能核对孤儿归属（评论来源视频必须是本批落过库的视频），抓不住漂移到同批另一条真实视频的语义错配；主 Agent 须逐条核对账本中的原始视频身份序列，排除同批错配
         task: 878fe194
-    commander:
-      entry: activity-commander.mjs
   - key: cleanup
     name: 收尾
     promise: 归位采集现场，仅释放本轮拥有的设备锁，并记录可读回的收尾状态
@@ -3266,7 +1228,9 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 5
-    version: 2.2.1
+    version: 2.6.14
+    delivery:
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -3275,11 +1239,10 @@ activities:
       agent: 获客采收员
     inputs:
       - type: Device
-        source: 本轮预检取得的设备及锁
+        source: 本 run 的冻结设备标识；实际锁归属从台账和本地原件查，不以已取锁作为开始条件
         cardinality: one
         fields:
           - serial
-          - lock_holder
       - type: Run
         source: 本轮运行账本及前序 Activity 结果
         cardinality: one
@@ -3293,26 +1256,24 @@ activities:
         fields:
           - lock_holder
       - type: Run
-        destination: 本轮运行账本的终态
+        destination: 收尾 Activity 的执行结果。主 Agent 用本轮原生归位、资源释放与读回回执核实状态。动作成功且适用资源义务均已处理时可核实 success，收尾验收和整条 Workflow 的终态由宿主在本次检查之后生成，无须另有收尾成功回执。
         cardinality: one
         effect: update
         fields:
           - status
     preconditions:
-      - 本 run 各阶段已写工件或已判失败
+      - 用本轮任务身份和本轮进度 核对本轮身份与前序是否启动。核本轮按 Skill 现场执行的原始动作回执与审计记录、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。
+      - 用本轮任务身份和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。
     postconditions:
-      - probe: cl_app_closed
-        asserts: 收尾真实调用关闭抖音且 metrics.close_app_attempts 不少于 1
-      - probe: cl_lock_released
-        asserts: 本轮设备锁已实际释放，metrics.lock_released 等于 1
-      - probe: cl_safe_desktop_visible
-        asserts: 收尾后原生核验手机在安全桌面，metrics.safe_desktop_visible 等于 1
+      - asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。当前 Activity 经授权后，以本任务持有双锁时的原生 ADB 关闭动作终态回执及之后独立读取的前台原件印证关闭；空或不明确的前台保留未决。
+      - asserts: 只释放本轮实际持有且已安全停稳的设备和业务资源；精确归属以设备锁和视频租约各自的释放原回执及独立资源读回核验。保留 prepared、已发或 unknown 的副作用和必要保护。若无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。
+      - asserts: 本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。当前 Activity 经授权后，交本轮原生 ADB 归位终态动作回执和释放设备前另一次独立读取的前台原件，核独立读回的前台包与设备解析的默认 HOME 包一致。
     execution:
-      primary_kind: code
+      primary_kind: agent
       location: phone
-      via: leadgen-workflow.mjs → cleanup独立活动 → 持久化队列读回
+      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
     budget:
-      max_duration_s: 120
+      max_duration_s: 480
       heartbeat_s: 30
     resources:
       locks:
@@ -3322,566 +1283,32 @@ activities:
       dedupe_key: Run.run_tag
       on_duplicate: skip
     failure:
-      empty_ok: []
+      empty_ok:
+        - 独立回执可证未开工或未发生副作用，且确认无本轮动作、设备锁或业务租约需处理；不操作设备、不释放其他 owner 的资源。
       retryable:
-        - 工件 scp 到 mmv 失败（本地保留）
+        - 若本轮工件传输动作实际失败，则保留原件并按适用路径处理；以原传输返回和本轮文件事实核实。
       needs_human:
         cases:
-          - finalize 自检 artifact_count_mismatch
+          - 本轮快照和实际传输、独立可读的工件发生数量不一致，或关键归位工件缺失。使用实际需要的工件、传输回执及独立读回核对；仅凭汇总自检不能证明交件完整。
         alert:
           channel: brain_alert
-          object: Brain 终态 failed 回执（workflow-result.sh:200）
+          object: 本次收尾的原失败回执与待处置工件标识
       fatal: []
     side_effects: []
     invokers:
       - code
     runtime:
       phase: finalize
-      entry: leadgen-activity.sh
-      args: WORKFLOW_KEY ACTIVITY_KEY PROFILE SERIAL LINE
-        RUN_TAG（队列持久化交接，公共Runner独立核验，Commander观察与纠偏）
+      entry: host.mjs
+      executor_kind: agent
+      protocol: json-stdio-v1
     implementation_bindings:
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-protocol-ticket.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-vision-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locate-element.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-clip-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-adb-read.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-command-source.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-shell-v2-protocol.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-local-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-ui-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-search-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-preflight-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-link-resolver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/clipboard-widget-cancel.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-command-sources.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-pillow-mmv.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31.md
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-producers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-activity-authority.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-task-lease.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scoring-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-judge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-leaves.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-local-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-metadata.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-native-domain.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-stream.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-driver.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-control-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/preflight-control-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/preflight-pg-lock.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-root.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-receipts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/ledger.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/verify-step.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/probes-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/schema.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/douyin-video-discovery.yaml
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/checks/douyin-video-processing.yaml
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/plans/douyin_video_discovery.steps.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/plans/douyin_video_processing.steps.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-runner-adapter.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/common-runner/source.json
-        revision: contract
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-cleanup
-        version: 0.5.0
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-parent-loop.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/control-acceptance-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runner-official-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-agent-control.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/locked-definition-facts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-runtime.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-commander-sdk.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-model-turn.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-bounded-owner.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/official-gateway-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-sdk.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/vendor/official-gateway-client.LICENSE.txt
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-executor.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-primary-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-tools.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-agent-artifacts.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/own-accounts-lib.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-recovery.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-broker.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-skill-tool.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-skill-agent.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-client.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-operation-receipt.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-phone-scope.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-acceptance-probe.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/collection-phone-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-video-action.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/collection-leaf-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-outbox.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-binding.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-rpc.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-handoff.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander/wf-agent-lib.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-definition.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-host.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime-release.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/douyin-phone-adb
-        revision: contract
-        enabler_key: device_lock
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/search-video-tab.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-lib.sh
-        revision: contract
-        enabler_key: device_lock
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/phone-lock-helper.py
-        revision: contract
-        enabler_key: device_lock
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-workflow.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-handlers.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/adb-existing-route.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/discovery-cleanup-readback.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-scoring-handler.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-policy-review.js
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/capture-strategy.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/leadgen-activity.sh
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/activity-commander.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-state.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-lock.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/commander-owner-reconcile.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-processing.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-102-qualification.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-media.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/decode-recording.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-audio-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-collection-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-comment-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-dependencies.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-history-proof.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-credentials.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-collection-queue.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-macros.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-detail-step.py
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-phone-managed-recording.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-host-producer.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-bridge.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/native-scrcpy-adb-shim.mjs
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/runtime/runtime-policy-sdk33.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-scrcpy-hosts.json
-        revision: contract
-      - kind: code
-        repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/config/native-phone-reviews/cloud-phone-test-sdk31-recording.md
-        revision: contract
+        version: 0.13.0
     steps:
       - key: close_app
         name: 关App
@@ -3892,16 +1319,13 @@ activities:
         check: 前台不再是 com.ss.android.ugc.aweme
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js cleanup.close_app（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.close_app_attempts
-            expect:
-              op: ">="
-              value: 1
+            type: none
       - key: release_lock
         name: 放锁
         order: 2
@@ -3909,61 +1333,46 @@ activities:
           - Device.lock_holder
         writes:
           - Device.lock_holder
-        check: 锁文件不存在或 owner≠本 run；失败重试3次(同commenter-identity套路)，3次仍失败才留告警
+        check: 仅精确释放本人已确认可释放的资源；未知保留并报告，不宽杀、不按TTL抢占。
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            cleanup.release_lock（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.lock_released
-            expect:
-              op: ==
-              value: 1
+            type: none
       - key: return_safe_desktop
         name: 回安全桌面
         order: 3
         reads:
           - Device.serial
         writes: []
-        check: 前台 = launcher（用 HOME intent resolve-activity 查设备自身默认桌面包名,不 hardcode
-          厂商launcher）
+        check: 前台 = launcher（用 HOME intent resolve-activity 查设备自身默认桌面包名,不 hardcode 厂商launcher）
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            cleanup.return_safe_desktop（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
           readback:
-            type: metric
-            ref: metrics.safe_desktop_visible
-            expect:
-              op: ==
-              value: 1
+            type: none
       - key: finalize_run
-        name: 终态回执
+        name: 收尾回执
         order: 4
         reads:
           - Run.run_tag
         writes:
           - Run.status
-        check: n_items>0 且 n_files>=n_items（workflow-result.sh:194）
+        check: 记录本收尾Activity的真实状态、资源和实际成果数；未开工无本轮动作和资源可以交empty。Workflow终态由宿主验收后产生，本活动不将其作为前提。
         implementation:
           status: implemented
-          ref: leadgen-workflow.mjs + leadgen-queue.js
-            cleanup.finalize_run（原约束保留，真PG/证据读回）
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
           readback:
-            type: ledger
-            field: items_total
-            expect:
-              op: ">="
-              value: 1
-    commander:
-      entry: activity-commander.mjs
+            type: none

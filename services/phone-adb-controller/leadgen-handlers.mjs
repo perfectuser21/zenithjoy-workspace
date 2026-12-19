@@ -1,3 +1,5 @@
+import {officialChildOperationReturned,officialChildInvocationNotStarted} from './official-child-primitives.mjs';
+import {canonicalRunId,readPublicDomainBinding} from './public-domain-authority.mjs';
 import {isNativePhoneRuntime} from './native-phone-runtime.mjs';
 import {isNativeScoringWorkflow} from './native-scoring-workflow.mjs';
 import {verifyNoComments,createNoComments} from './no-comments-evidence.mjs';
@@ -9,7 +11,7 @@ import {join,resolve} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import recipientProof from './queued-recipient-evidence.js';
 import lineRoutes from './line-routes.js';
-import {readFrozen,commentSamplingInput,assertCommentSampling,collectionBudgetSeconds,assertDiscoveryInput,canonical} from './runtime-definition.mjs';
+import {readFrozen,commentSamplingInput,assertCommentSampling,collectionBudgetSeconds,assertDiscoveryInput,canonical,workflowRunMaxSeconds} from './runtime-definition.mjs';
 import {execInput,safeExecutionDiagnostic,applyNativeFailure} from './leadgen-client.mjs';
 import {createDiscoveryAction} from './leadgen-discovery-action.mjs';
 import {createPhoneAction} from './leadgen-phone-action.mjs';
@@ -60,9 +62,10 @@ export function parseCollection(result,videoId,{allowPartial=false,recipientScop
   return comments;
 }
 
-export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,taskId,outreachScope=null,centralLease,preflightMetadata,preflightRuntime,scoringRuntime,phoneRuntime}) {
+export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,taskId,outreachScope=null,centralLease,preflightMetadata,preflightRuntime,scoringRuntime,phoneRuntime,getPhoneOperationAdmission}) {
   const trustedScoring=isNativeScoringWorkflow(scoringRuntime),trustedPhone=isNativePhoneRuntime(phoneRuntime);
-  const trustedProcessing=trustedPhone&&env.WF_BRAIN_WORKFLOW==='douyin_video_processing';
+  const officialChildHost=Boolean(env.WFR_RUN_DIR&&existsSync(join(env.WFR_RUN_DIR,'run-definition.json'))&&readFrozen(env.WFR_RUN_DIR).primary_host==='official-child-v1');
+  const provedOfficialReturn=(result,command,args,opts)=>officialChildHost&&officialChildOperationReturned(result,{command,args,receipt:opts.receipt,root,frozen:readFrozen(env.WFR_RUN_DIR)});
   const trustedPreflight=isPreflightRuntime(preflightRuntime);if(trustedPreflight)preflightMetadata=preflightRuntime.metadata;
   const sampleInput=commentSamplingInput(env),collectionBudget=collectionBudgetSeconds(env),collectionBudgetExplicit=Object.hasOwn(env,'QUEUED_VIDEO_COLLECTION_SECONDS');
   if(sampleInput||(env.WFR_RUN_DIR&&existsSync(join(env.WFR_RUN_DIR,'run-definition.json'))))assertCommentSampling(readFrozen(env.WFR_RUN_DIR),env);
@@ -72,13 +75,13 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
   const hostPolicy=join(env.HOME,'.config/zenithjoy/adb-service.json');
   const managedAdb=Object.hasOwn(env,'ZJ_ADB_HOST_CONFIG')||existsSync(hostPolicy)||(()=>{try{return lstatSync(hostPolicy).isSymbolicLink();}catch{return false;}})();
   const adbClient=managedAdb?join(root,'adb-managed-client.py'):(env.DOUYIN_ADB_BIN||(mmvDeviceRuntime?'/opt/homebrew/bin/adb':'adb'));
-  let locked=false,leased=[],qualified=[],historyScoped=0,preflightScope;
-  const state={profile,line,run,source_commit:sourceCommit,task_id:taskId??null,run_id:`${env.WFR_RUN_ID}__${env.WFR_ATTEMPT}`,outreach_scope:outreachScope};
+  let locked=false,leased=[],qualified=[],historyScoped=0,preflightScope,publicCodePreflight;
+  const state={profile,line,run,source_commit:sourceCommit,task_id:taskId??null,run_id:canonicalRunId(env),outreach_scope:outreachScope};
   const needsCentralLock=['douyin_video_discovery','douyin_video_processing'].includes(env.WF_BRAIN_WORKFLOW);
   let central=centralLease||null;
-  const getCentral=()=>central??=createCentralDeviceLease({brainUrl:env.BRAIN_URL,token:env.BRAIN_INTERNAL_TOKEN,
+  const getCentral=()=>central??=createCentralDeviceLease({...(readPublicDomainBinding(env.WFR_RUN_DIR)?{publicDomainDirectory:env.WFR_RUN_DIR}:{}),brainUrl:env.BRAIN_URL,token:env.BRAIN_INTERNAL_TOKEN,
     deviceName:serial,taskId,runId:state.run_id,expectedProjectId:env.WF_BRAIN_PROJECT_ID,
-    runSeconds:Number(env.WF_RUN_MAX_SECONDS||1800)});
+    runSeconds:env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'?workflowRunMaxSeconds(env):Number(env.WF_RUN_MAX_SECONDS||1800)});
   const verifyPhoneAssociation=async({frozen,binding,scope})=>{
     if(!needsCentralLock)throw Error('CENTRAL_TASK_ASSOCIATION_UNAVAILABLE');
     const receipt=await verifyCentralTaskAssociation({lease:getCentral(),workflowKey:env.WF_BRAIN_WORKFLOW,companyLine:line,
@@ -93,6 +96,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
     appendFileSync(file,safeExecutionDiagnostic(value,env),{mode:0o600});
     chmodSync(file,0o600);
   };
+  const provedOfficialNotStarted=(error,command,args,opts)=>officialChildHost&&officialChildInvocationNotStarted(error,{command,args,receipt:opts.receipt,root,frozen:readFrozen(env.WFR_RUN_DIR)});
   const nativeFailure=(error,command,args,opts)=>applyNativeFailure(error,command,args,opts,state);
   const bounded=async(command,args,opts={})=>{
     invalidateCollectionPhoneProof(state);
@@ -106,17 +110,20 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       if(opts.discoveryMinimumRemainingMs&&state.budgetDeadline-Date.now()<opts.discoveryMinimumRemainingMs){dispatchBudgetRejected=true;throw Error('budget_exhausted');}
       const result=await execute(command,args,{...opts,
         timeoutMs:Math.max(1,Math.min(opts.timeoutMs||Number(opts.maxDurationS||120)*1000,
-          state.budgetDeadline?state.budgetDeadline-Date.now():Number(env.WF_RUN_MAX_SECONDS||1800)*1000)),
+          state.budgetDeadline?state.budgetDeadline-Date.now():(env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'?workflowRunMaxSeconds(env):Number(env.WF_RUN_MAX_SECONDS||1800))*1000)),
         env:{...env,DOUYIN_LOCK_PID:String(process.pid),...opts.env,...discoveryScope?.env,...collectionScope?.env,...(unknownFile?{WFR_NATIVE_UNKNOWN_FILE:unknownFile}:{})}});
       collectionScope?.assertEvidence();
       recordDiagnostic(result.stderr||'');
-      if(opts.receipt)state.nativeStopUnproven=true;
+      if(opts.receipt&&!provedOfficialReturn(result,command,args,opts))state.nativeStopUnproven=true;
       if(unknownFile&&existsSync(unknownFile)||/\bNATIVE_INNER_EXECUTION_TERMINATION_UNKNOWN\b/.test(result.stderr||'')){const error=Error('NATIVE_INNER_EXECUTION_TERMINATION_UNKNOWN');error.executionStopped=false;throw error;}
       if(/\bRECORD_CAPTURE_EXIT_UNVERIFIED\b/.test(result.stderr||'')){const error=Error('RECORD_CAPTURE_EXIT_UNVERIFIED');error.executionStopped=false;throw error;}
       if(!opts.discoveryLockRelease)discoveryScope?.assert();
       return result;
     } catch(error) {
       if(dispatchBudgetRejected)throw error; // 尚未调用execute；不伪造停止证明，也不污染原unknown。
+      if(!state.executionUnknown&&!state.nativeStopUnproven&&provedOfficialNotStarted(error,command,args,opts)){
+        recordDiagnostic(error.stderr||'');throw Object.assign(error,{executionStopped:true,externalEffect:'none'});
+      }
       nativeFailure(error,command,args,opts);
       recordDiagnostic(error.stderr||'');throw error;
     }
@@ -128,18 +135,20 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       // A known failed readback stays failed. Its live producer must still seal;
       // only that lifecycle proof, never this exit code, can permit cleanup.
       if(collectionScope?.purpose==='readback'&&r.code===1)throw error;
+      if(provedOfficialReturn(r,command,args,opts)){error.executionStopped=true;throw error;}
       throw nativeFailure(error,command,args,opts);
     }
     return r.stdout;
   };
-  const nativeReceipt=()=>({runDir:env.WFR_RUN_DIR,operationId:randomUUID(),runId:`${env.WFR_RUN_ID}__${env.WFR_ATTEMPT}`,taskId,profile,serial,sourceCommit,owner:run,activity:state.currentActivity});
+  const nativeReceipt=()=>({runDir:env.WFR_RUN_DIR,operationId:randomUUID(),runId:canonicalRunId(env),taskId,profile,serial,sourceCommit,owner:run,activity:state.currentActivity});
   const legacyPhone=createPhoneAction({env,state,profile,run,isLocked:()=>locked,isClosed:()=>discoveryClosed,getScope:()=>discoveryScope||collectionScope,checked,nativeReceipt,getAgentDeadline:()=>state.agentPhoneDeadline??null});
   const phone=(command,...args)=>trustedPhone&&state.currentActivity==='collect_videos'?phoneRuntime.phone(command,...args):legacyPhone(command,...args);
   const returnedContext=()=>{const frozen=readFrozen(env.WFR_RUN_DIR),binding=readBinding(env.WFR_RUN_DIR,env.WFR_ATTEMPT,frozen);return {task_id:taskId??null,run_id:state.run_id,attempt:env.WFR_ATTEMPT,source_commit:sourceCommit,profile,serial,activity:'collection',owner:run,target:frozen.deployment.target,snapshot_sha256:frozen.snapshot_sha256,binding_id:binding.id};};
   const queue=async(op,fields={})=>{if(trustedScoring)return scoringRuntime.queue(op,fields);if(trustedPhone&&['discover','discover_readback','inspect_videos'].includes(op))return phoneRuntime.queue(op,fields);if(op==='discover')discoveryScope?.assert();if(op==='sample_readback'&&state.budgetDeadline&&Date.now()>=state.budgetDeadline)throw Error('EXECUTION_DEADLINE: 采样PG读回预算已尽');const admissionOp=op==='admit_102g_comments'||op==='admit_102g_readback';const exactRecoveryOp=op==='recover_false_exclusion_102l'||op==='recover_false_exclusion_102l_readback';const rpcBudget=op==='discover'?225000:admissionOp?150000:60000;return (await rpc({kind:'queue',request:{op,line,run,source_run:env.LEADGEN_SOURCE_RUN||undefined,...(admissionOp||exactRecoveryOp?{}:{limit:Number(env.LEADGEN_LIMIT||2)}),...fields}},
     ['discover','comment_history','comment_history_readback','sample_readback','collect','collect_partial','renew_video',
       'admit_102g_comments','admit_102g_readback'].includes(op)?{timeoutMs:Math.max(1,Math.min(rpcBudget,state.budgetDeadline?state.budgetDeadline-Date.now():rpcBudget))}:{})).result;};
-  const preflight=async()=>{
+  const preflight=async(options={})=>{
+    if(publicCodePreflight)throw Error('PUBLIC_CODE_PREFLIGHT_ALREADY_STARTED');
     if(env.WF_BRAIN_WORKFLOW==='douyin_lead_outreach'&&env.LEADGEN_SEND!=='1'){
       const flag=join(env.HOME,`bin-harvest/state/dm-paused-${profile}.flag`);
       if(existsSync(flag))return {status:'paused',reason:'私信暂停标记生效',sent:0};
@@ -176,6 +185,17 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       await lease.acquire();
       appendFileSync(join(env.WFR_RUN_DIR,'central-lock-events.jsonl'),JSON.stringify({event:'acquired',task_id:taskId,run_id:state.run_id,
         device_name:serial,source_commit:sourceCommit,observed_at:new Date().toISOString()})+'\n',{mode:0o600});
+    }
+    if(readPublicDomainBinding(env.WFR_RUN_DIR)&&['douyin_video_discovery','douyin_video_processing'].includes(env.WF_BRAIN_WORKFLOW)){
+      const {createPublicCodePreflight}=await import('./public-code-preflight.mjs');
+      publicCodePreflight=createPublicCodePreflight({root,env,state,lease:getCentral(),onLocked:value=>{locked=value;}});
+      const result=await publicCodePreflight.preflight(options);
+      if(companyStep==='102'){
+        state.recipientCompanyBinding={...state.company_config.device_binding,line_key:lineRoutes.routeOf(line).key,source_run:env.LEADGEN_SOURCE_RUN||null};
+        const file=join(env.WFR_RUN_DIR,run+'-company-binding.json'),bytes=JSON.stringify(state.recipientCompanyBinding);
+        writeFileSync(file,bytes,{mode:0o600,flag:'wx'});state.recipientCompanyBindingFile=file;state.recipientCompanyBindingSha=createHash('sha256').update(bytes).digest('hex');
+      }
+      return result;
     }
     const route=(await checked(env.DOUYIN_PYTHON_BIN||'python3',[join(root,'adb-existing-route.py'),serial,adbClient])).trim();
     if(!/^[1-9]\d{0,4}$/.test(route)||Number(route)>65535)throw Error('ADB_ROUTE_OUTPUT_INVALID');
@@ -220,6 +240,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
   };
   const discoveryAction=createDiscoveryAction({root,env,state,sourceCommit,taskId,phone,bounded,queue,rpc,profile,run,isLocked:()=>locked,isClosed:()=>discoveryClosed,setClosed:v=>{discoveryClosed=v;},setScope:v=>{discoveryScope=v;},verifyPhoneAssociation});
   const getDiscovery=discoveryAction.getDiscovery;
+  const operationAdmission=scope=>getPhoneOperationAdmission?{admission:getPhoneOperationAdmission(scope),context:{root,env,frozen:readFrozen(env.WFR_RUN_DIR),state,scope,binding:readBinding(env.WFR_RUN_DIR,env.WFR_ATTEMPT),taskId}}:undefined;
   const intake=()=>verifyAgentUpstream({env,state,queue,sampleInput,profile,serial,line,run});
   const collectionTiming=()=>{
     const actionMax=collectionBudgetExplicit?collectionBudget+480:960;
@@ -267,7 +288,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
   const quarantineResources=async()=>{
     const proof={verified:false,device:{verified:serial==='none',applicable:serial!=='none'},videos:[],claim_receipt_unknown:state.qualificationClaimUnknown===true};
     if(serial!=='none')try{
-      if(trustedPreflight)proof.device={applicable:true,...await preflightRuntime.quarantine()};else{
+      if(publicCodePreflight)proof.device={applicable:true,...await publicCodePreflight.quarantine()};else if(trustedPreflight)proof.device={applicable:true,...await preflightRuntime.quarantine()};else{
       const ctl=env.DOUYIN_PHONE_ADB||join(env.HOME,'.local/bin/douyin-phone-adb');
       const r=await execute(ctl,['--profile',profile,'lock-quarantine',run],{timeoutMs:20000,env:{...env}});
       proof.device={applicable:true,verified:r.code===0&&r.stdout.trim()===`lock=quarantined owner=${run} review_required=true`,receipt:safeExecutionDiagnostic(r.stdout,env)};}
@@ -279,7 +300,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
     proof.verified=proof.device.verified&&proof.videos.every(v=>v.verified)&&!proof.claim_receipt_unknown;
     writeFileSync(join(env.WFR_RUN_DIR,'resource-quarantine.json'),JSON.stringify(proof),{mode:0o600});return proof;
   };
-  const agent={tools:new Map(),facts:{},sources:null,scoreScope:null,scored:new Set(),excluded:new Set(),videos:new Map(),captures:[],zeroComments:[],filters:[],native:new Map(),qualified:new Map(),collections:new Map(),identities:new Map(),recordings:new Map(),currentVideo:null,currentCandidate:null,attempts:0,comments:new Map(),collectionMeta:new Map(),histories:new Map(),batches:new Map(),screenIndex:0};
+  const agent={tools:new Map(),facts:{},sources:null,scoreScope:null,scored:new Set(),excluded:new Set(),videos:new Map(),captures:[],zeroComments:[],filters:[],native:new Map(),qualified:new Map(),collections:new Map(),identities:new Map(),currentVideo:null,currentCandidate:null,attempts:0,comments:new Map(),collectionMeta:new Map(),histories:new Map(),batches:new Map(),screenIndex:0};
   const agentSave=(name,value)=>{
     const file=join(env.WFR_RUN_DIR,name),temp=file+'.'+randomUUID()+'.tmp';writeFileSync(temp,JSON.stringify(value),{flag:'wx',mode:0o600});renameSync(temp,file);
   };
@@ -305,7 +326,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
   };
   const prepareAgentResources=async scope=>{
     if(trustedScoring)await scoringRuntime.prepareActivity(scope);
-    if(trustedPhone)await phoneRuntime.prepareActivity(scope,{state,assertResources:assertAgentScope});
+    if(trustedPhone)await phoneRuntime.prepareActivity(scope,{assertResources:assertAgentScope});
     if(scope.activity==='preflight'){
       if(agent.facts.prepared)return;
       const metadataActive=()=>{if(Date.now()>=Math.min(scope.worker_deadline_ms??scope.deadline_ms,scope.deadline_ms))throw Object.assign(Error('PREFLIGHT_METADATA_DEADLINE'),{code:'PREFLIGHT_METADATA_DEADLINE'});preflightMetadata?.assertActive?.();};
@@ -331,12 +352,13 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
         preflightScope=await preflightRuntime.prepare(scope,{state,assertResources:assertAgentScope,verifyPhoneAssociation,central:getCentral()});
         const facts=preflightScope.snapshot();locked=facts.owned===true;agent.facts={...facts.facts,prepared:true,central_lock_task_id:taskId,central_lock_run_id:state.run_id};
       }else{
+      if(officialChildHost){const held=await phone('lock-acquire',run);if(!/^lock=(acquired|held)/m.test(held))throw Error('设备锁未确认');locked=true;}
       const route=(await checked(env.DOUYIN_PYTHON_BIN||'python3',[join(root,'adb-existing-route.py'),serial,adbClient])).trim();
       if(!/^[1-9]\d{0,4}$/.test(route)||Number(route)>65535)throw Error('ADB_ROUTE_OUTPUT_INVALID');env.ADB_SERVER_SOCKET=`tcp:127.0.0.1:${route}`;env.DOUYIN_ADB_PORT=route;
       delete env.ANDROID_ADB_SERVER_PORT;delete env.ANDROID_ADB_SERVER_ADDRESS;
       if((await checked(adbClient,['-s',serial,'get-state'])).trim()!=='device')throw Error('设备未在线');
       if(!(await phone('preflight')).split('\n').includes(`serial=${serial}`))throw Error('profile注册设备与本次serial不一致');
-      const held=await phone('lock-acquire',run);if(!/^lock=(acquired|held)/m.test(held))throw Error('设备锁未确认');locked=true;
+      if(!officialChildHost){const held=await phone('lock-acquire',run);if(!/^lock=(acquired|held)/m.test(held))throw Error('设备锁未确认');locked=true;}
       if((await checked(adbClient,['-s',serial,'shell','dumpsys','telephony.registry'])).match(/mCallState=(\d+)/)?.[1]!=='0')throw Error('通话状态未知或设备通话中');
       agent.facts={prepared:true,device_verified:true,lock_acquired:true,call_state_idle:true,central_lock_task_id:taskId,central_lock_run_id:state.run_id};
       }
@@ -350,12 +372,12 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       if(!state.company_config?.company_id||!state.company_config.tenant_id||!Number.isSafeInteger(state.company_config.version))throw Error('COMPANY_CONFIG_UNVERIFIED');
       appendFileSync(join(env.WFR_RUN_DIR,'company-config-receipts.jsonl'),JSON.stringify(state.company_config)+'\n',{mode:0o600});
     }
-    if(scope.activity==='collect_videos'&&!trustedPhone)discoveryScope=await startDiscoveryPhoneScope({root,env,state,sourceCommit,taskId,lockHeld:locked,verifyPhoneAssociation});
-    if(scope.activity==='collection'&&!trustedProcessing&&qualified.length)collectionScope=await startCollectionPhoneScope({root,env,state,sourceCommit,taskId,qualifiedVideoIds:qualified.map(v=>v.video_id),verifyPhoneAssociation});
+    if(scope.activity==='collect_videos'&&!trustedPhone)discoveryScope=await startDiscoveryPhoneScope({root,env,state,sourceCommit,taskId,lockHeld:locked,verifyPhoneAssociation,operationAdmission:operationAdmission(scope)});
+    if(scope.activity==='collection'&&qualified.length)collectionScope=await startCollectionPhoneScope({root,env,state,sourceCommit,taskId,qualifiedVideoIds:qualified.map(v=>v.video_id),verifyPhoneAssociation,operationAdmission:operationAdmission(scope)});
     if(scope.activity==='cleanup'){
       if(trustedPreflight){preflightScope=await preflightRuntime.prepare(scope,{state,assertResources:assertAgentScope,verifyPhoneAssociation,central:getCentral()});return preflightScope.snapshot().resource_only_cleanup?{native_cleanup_not_required:true}:undefined;}
-      if(state.collectionReturnedEvidence)collectionScope=await startCollectionReturnedScope({evidence:state.collectionReturnedEvidence,context:returnedContext(),purpose:'cleanup'});
-      if(state.discoveryCleanupEvidence?.cleanup_phone_scope)discoveryScope=await startDiscoveryPhoneScope({root,env,state,sourceCommit,taskId,lockHeld:locked,purpose:'cleanup',evidence:state.discoveryCleanupEvidence,verifyPhoneAssociation});
+      if(state.collectionReturnedEvidence)collectionScope=await startCollectionReturnedScope({evidence:state.collectionReturnedEvidence,context:returnedContext(),purpose:'cleanup',operationAdmission:operationAdmission(scope)});
+      if(state.discoveryCleanupEvidence?.cleanup_phone_scope)discoveryScope=await startDiscoveryPhoneScope({root,env,state,sourceCommit,taskId,lockHeld:locked,purpose:'cleanup',evidence:state.discoveryCleanupEvidence,verifyPhoneAssociation,operationAdmission:operationAdmission(scope)});
     }
   };
   const createAgentTools=async(activity,scope)=>{
@@ -377,13 +399,13 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       if(trustedPreflight&&['preflight','cleanup'].includes(activity.key)){if(!preflightScope||preflightScope.activity!==activity.key)throw Error('PREFLIGHT_SCOPE_UNAVAILABLE');return preflightScope.phone(command,...args);}
       if(['open-video','current-video-link','back-evidence','back-to-results','open-search','commenter-identity','close-app','return-safe-desktop','detail-restored'].includes(command)){agent.panelSession=null;agent.detailIdentity=null;}
       const detail=['qualification','collection'].includes(activity.key)&&['open-video','current-video-link'].includes(command);
-      if(!detail&&!['record-start','record-stop','record-extract-audio'].includes(command))return phone(command,...args);
+      if(!detail)return phone(command,...args);
       if(!locked||!(await phone('lock-refresh',run)).startsWith('lock=refreshed'))throw Error('AGENT_PRIMARY_LOCK_UNVERIFIED');
       const s=discoveryScope||collectionScope,ctl=env.DOUYIN_PHONE_ADB||join(env.HOME,'.local/bin/douyin-phone-adb');
       return checked(s?.zsh||ctl,[...(s?['-f',ctl]:[]),'--profile',profile,...(command==='open-video'?[]:['--lock-owner',run]),command,...args],{receipt:nativeReceipt(),timeoutMs:Math.max(1,scope.deadline_ms-Date.now()),...(detail?{env:{DOUYIN_DETAIL_PLAYBACK:'continuous_identity'}}:{})});
     };
     const validatePhone=async(command,args,s)=>{
-      const noArgs=['wake','unlock','open-app','account-current','search-video-tab','search-video-cards','current-video-link','open-comments','record-start','record-stop','record-status','record-extract-audio','native-audio-evidence','close-app','return-safe-desktop','detail-restored'];
+      const noArgs=['wake','unlock','open-app','account-current','search-video-tab','search-video-cards','current-video-link','open-comments','native-audio-evidence','close-app','return-safe-desktop','detail-restored'];
       if(noArgs.includes(command)&&args.length)throw Error('AGENT_PRIMARY_PHONE_INPUT_INVALID');
       if(['wake','unlock','open-app','close-app','return-safe-desktop','detail-restored'].includes(command))return [];
       if(command==='account-current')return [`${run}-account`];
@@ -441,15 +463,9 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       if(command==='set-playback-speed'){
         if(args.length!==1||args[0]!=='3.0'||!agent.currentVideo)throw Error('AGENT_PRIMARY_RECORD_SCOPE_INVALID');return ['3.0',`${run}-v${agent.currentVideo.video_id}-qualification-speed`];
       }
-      if(['record-start','record-status','record-stop','record-extract-audio','native-audio-evidence'].includes(command)){
+      if(command==='native-audio-evidence'){
         const v=agent.currentVideo;if(!v||!agent.identities.get(v.video_id)?.verified)throw Error('AGENT_PRIMARY_RECORD_SCOPE_INVALID');
-        const eid=`${run}-v${v.video_id}-qualification-record`;
-        if(command==='record-start'){
-          const seconds=Number(env.QUEUED_VIDEO_RECORD_SECONDS||25);if(!Number.isSafeInteger(seconds)||seconds<10||seconds>105||scope.deadline_ms-Date.now()<seconds*1000+15000||agent.recordings.has(v.video_id))throw Error('AGENT_PRIMARY_RECORD_SCOPE_INVALID');
-          agent.recordings.set(v.video_id,{expectedSeconds:seconds});return [eid,String(seconds),v.video_id];
-        }
-        if(command==='native-audio-evidence')return [s.evidence_id];
-        if(!agent.recordings.has(v.video_id))throw Error('AGENT_PRIMARY_RECORD_SCOPE_INVALID');return [eid];
+        return [s.evidence_id];
       }
       if(command==='commenter-identity'){
         if(args.length!==3||!agent.currentVideo)throw Error('AGENT_PRIMARY_COMMENT_SCOPE_INVALID');
@@ -489,9 +505,6 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
           const video={videoId:f.video_id,videoUrl:f.resolved_url,title:candidate.title,author:candidate.author,keyword:candidate.keyword,harvestBatch:run,metrics};
           agent.native.set(f.video_id,video);if(metrics.comment_total.value===0)agent.zeroComments.push({...video,reason:'confirmed_zero_comments'});
         }else nativeIdentity(raw,args[0],agent.currentVideo.video_id);
-      }
-      if(['record-start','record-stop','record-extract-audio'].includes(command)){
-        const r=agent.recordings.get(agent.currentVideo.video_id);r[{'record-start':'started','record-stop':'stopped','record-extract-audio':'extracted'}[command]]=raw;
       }
       if(command==='open-comments'){
         agent.panelSession=null;
@@ -663,17 +676,6 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       const v=leased.find(v=>v.video_id===input.video_id);if(!v||!agent.identities.get(v.video_id)?.verified)throw Error('AGENT_PRIMARY_VIDEO_IDENTITY_UNVERIFIED');
       let judgment,cached=v.judgment_status==='matched'&&v.judgment_config?.company_id===state.companyConfig?.company_id&&v.judgment_config?.version===state.companyConfig?.version;
       if(cached)judgment={verdict:'matched',kind:'cached',config:{...v.judgment_config,run_id:run}};
-      else{
-        const {buildRecordingProof}=await import('./leadgen-agent-artifacts.mjs'),r=agent.recordings.get(v.video_id);
-        if(!r?.started||!r.stopped||!r.extracted)throw Error('AGENT_PRIMARY_RECORDING_PROOF_MISSING');
-        const audio=buildRecordingProof({runDir:env.WFR_RUN_DIR,scope:{run,video_id:v.video_id,serial},...r,evidenceRoot});
-        const remote=`/tmp/qv-${run}-${v.video_id}.wav`;
-        if(env.WFR_HOSTKEY!=='mmv'){
-          const transport=env.LEADGEN_MMV_HOSTNAME&&env.LEADGEN_MMV_HOSTKEY_ALIAS?['-o','HostName='+env.LEADGEN_MMV_HOSTNAME,'-o','HostKeyAlias='+env.LEADGEN_MMV_HOSTKEY_ALIAS]:[];
-          await checked('scp',[...transport,'-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=15',audio.audioPath,'mmv:'+remote]);
-        }else{if(resolve(audio.audioPath)!==resolve(remote))copyFileSync(audio.audioPath,remote,constants.COPYFILE_EXCL);}
-        judgment=(await rpc({kind:'qualify',request:{cmd:'judge',line,run,sourceRun:env.LEADGEN_SOURCE_RUN||undefined,videoId:v.video_id,audio:remote}})).result;
-      }
       if(!['matched','rejected'].includes(judgment?.verdict))throw Error('AGENT_PRIMARY_QUALIFICATION_PENDING');
       agent.qualified.set(v.video_id,{video_id:v.video_id,cached,judgment});return judgment;
     };
@@ -707,7 +709,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       }
       if(activity.key==='collection'){
         const {recordCollectionResult}=await import('./leadgen-agent-artifacts.mjs');
-        let result=recordCollectionResult({runDir:env.WFR_RUN_DIR,evidenceRoot,scope:{run,run_id:state.run_id,source_commit:sourceCommit,line,line_key:lineRoutes.routeOf(line).key,source_run:env.LEADGEN_SOURCE_RUN,profile,serial,company_binding:state.recipientCompanyBinding},samplingInput:sampleInput,qualifiedVideoIds:qualified.map(v=>v.video_id),videos:[...agent.collections.values()]});
+        let result=recordCollectionResult({runDir:env.WFR_RUN_DIR,evidenceRoot,scope:{run,run_id:state.run_id,...(officialChildHost?{task_id:taskId,binding_id:scope.binding_id,snapshot_sha256:scope.snapshot_sha256}:{}),source_commit:sourceCommit,line,line_key:lineRoutes.routeOf(line).key,source_run:env.LEADGEN_SOURCE_RUN,profile,serial,company_binding:state.recipientCompanyBinding},samplingInput:sampleInput,qualifiedVideoIds:qualified.map(v=>v.video_id),videos:[...agent.collections.values()]});
         if(collectionScope){result=await collectionScope.finish(result);state.collectionReturnedEvidence=result;await collectionScope.close();collectionScope=null;}
         return result;
       }
@@ -732,7 +734,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
         const nativeOptions=trustedPreflight?preflightRuntime.desktopVerificationOptions():undefined;
         if(!agent.facts.close_stdout||!agent.facts.desktop_stdout||!agent.facts.cleanup_png||!agent.facts.cleanup_xml)throw Error('AGENT_PRIMARY_CLEANUP_NATIVE_MISSING');
         if(env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'){
-          const expected={run,run_id:state.run_id,source_commit:sourceCommit,profile,serial};
+          const expected={run,run_id:state.run_id,source_commit:sourceCommit,profile,serial,...(readPublicDomainBinding(env.WFR_RUN_DIR)?{task_id:taskId}:{})};
           const proof=captureCleanupReadback({runDir:env.WFR_RUN_DIR,evidenceRoot,scope:expected,close_stdout:agent.facts.close_stdout,desktop_stdout:agent.facts.desktop_stdout,pngFile:agent.facts.cleanup_png,xmlFile:agent.facts.cleanup_xml,evidenceId:`${run}-${env.WFR_ATTEMPT}-cleanup-desktop`,nativeOptions});
           if(!verifyCleanupReadback({runDir:env.WFR_RUN_DIR,scope:expected,digest:proof.digest,nativeOptions}))throw Error('CLEANUP_NATIVE_READBACK_INVALID');agent.facts.cleanup_proof=proof;
         }else{
@@ -750,7 +752,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
     const release=async()=>{
       if(activity.key!=='cleanup'||state.executionUnknown||!agent.facts.cleanup_proof&&env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'&&!(trustedPreflight&&preflightScope.snapshot().resource_only_cleanup))throw Error('AGENT_PRIMARY_CLEANUP_UNVERIFIED');
       for(const v of leased){const r=await queue('release_video',{video_id:v.video_id});if(r.released!==true)throw Error('AGENT_PRIMARY_VIDEO_RELEASE_UNVERIFIED');}
-      let localRelease={lock_released:1,no_lock:true};if(trustedPreflight)localRelease=await preflightRuntime.release();else{const raw=await phone('lock-release',run);if(!raw.startsWith('lock=released'))throw Error('AGENT_PRIMARY_LOCK_RELEASE_UNVERIFIED');}locked=false;
+      let localRelease={lock_released:1,no_lock:true};if(trustedPreflight)localRelease=await preflightRuntime.release();else{const raw=await phone(officialChildHost?'lock-release-exact':'lock-release',run);if(!raw.startsWith('lock=released'))throw Error('AGENT_PRIMARY_LOCK_RELEASE_UNVERIFIED');}locked=false;
       const centralNotAcquired=trustedPreflight&&preflightRuntime.zeroLocalStart(scope)&&!getCentral().held&&!getCentral().attempted;const centralReleased=centralNotAcquired?false:await getCentral().release();if(!centralReleased&&!centralNotAcquired)throw Error('AGENT_PRIMARY_CENTRAL_RELEASE_UNVERIFIED');
       appendFileSync(join(env.WFR_RUN_DIR,'central-lock-events.jsonl'),JSON.stringify({event:centralNotAcquired?'not_acquired_no_release':'released',task_id:taskId,run_id:state.run_id,device_name:serial,observed_at:new Date().toISOString()})+'\n',{mode:0o600});
       await discoveryScope?.close();discoveryScope=null;await collectionScope?.close();collectionScope=null;agent.facts.released=true;
@@ -761,7 +763,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       native_comment_receipts:[...agent.comments].map(([native_receipt,p])=>({native_receipt,video_id:p.video_id,douyin_id:p.row.douyinId,nickname:p.row.nickname,comment_body:p.row.commentBody,historical_verified:!!p.history})),
       panel_session_available:!!agent.panelSession&&agent.panelSession.video_id===agent.currentVideo?.video_id,verified_detail_video_id:agent.detailIdentity?.video_id||null,
       business_input_examples:{discover:{video:{videoId:'从native_video_candidates选择'}},collect_partial:{video_id:'本轮合格VID',video_url:'本轮原链接',comments:[{native_receipt:'本工具返回的UUID'}],history:[]},sample_readback:{video_id:'同VID',video_url:'同原链接',rows:[]}},
-      phone_arguments:{'open-search':['URL编码的冻结关键词'],'search-time-layer':[],'search-video-tab':[],'search-video-cards':[],'tap-evidence':['新鲜cards.x','新鲜cards.y'],'swipe-evidence':['up或down；server按真实评论列表派生手势'],'current-video-link':[],'open-video':['本轮已领VID'],'open-comments':[],'commenter-identity':['新鲜comment.x','新鲜comment.y','comment.nickname_b64'],'ui-evidence':[],'snapshot-evidence':[],'set-playback-speed':['3.0'],'record-start':[],'record-status':[],'record-stop':[],'record-extract-audio':[],'close-app':[],'return-safe-desktop':[]},
+      phone_arguments:{'open-search':['URL编码的冻结关键词'],'search-time-layer':[],'search-video-tab':[],'search-video-cards':[],'tap-evidence':['新鲜cards.x','新鲜cards.y'],'swipe-evidence':['up或down；server按真实评论列表派生手势'],'current-video-link':[],'open-video':['本轮已领VID'],'open-comments':[],'commenter-identity':['新鲜comment.x','新鲜comment.y','comment.nickname_b64'],'ui-evidence':[],'snapshot-evidence':[],'set-playback-speed':['3.0'],'close-app':[],'return-safe-desktop':[]},
     }),
       queue:primitiveQueue,validateInput,keywords:async()=>agent.sources,verifyUpstream:async()=>agent.intake=await verifyAgentUpstream({env,state,queue,sampleInput,profile,serial,line,run}),qualify,qualificationReadback,settle,
       evidenceId:command=>activity.key==='cleanup'?`${run}-${env.WFR_ATTEMPT}-cleanup-desktop`:activity.key==='collection'&&agent.currentVideo?`${run}-v${agent.currentVideo.video_id}-collection-screen${++agent.screenIndex}-comments`:null,
@@ -774,12 +776,12 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
           if(raw.length!==3||fields.lock!=='refreshed'||fields.owner!==run||!/^\d+s$/.test(fields.ttl||''))throw Error('AGENT_PRIMARY_LOCAL_LEASE_UNVERIFIED');}
         if(activity.key!=='cleanup')for(const v of leased){const result=await queue('renew_video',{video_id:v.video_id});if(result?.renewed!==true)throw Error('AGENT_PRIMARY_VIDEO_LEASE_UNVERIFIED');}
         return {renewed:true,video_ids:activity.key==='cleanup'?[]:leased.map(v=>v.video_id)};
-      },...(trustedProcessing?phoneRuntime.processingPrimitives(scope):{})}});
+      }}});
     if(trustedPhone)tools.bindOfficialAuthority=entry=>phoneRuntime.bindOfficialAuthority(entry);
     if(trustedScoring){tools.bindOfficialAuthority=entry=>scoringRuntime.bindOfficialAuthority(entry);const readResult=tools.getResult;tools.getResult=()=>({...readResult(),external_effect:scoringRuntime.nativeState().external_effect});}
     agent.tools.set(activity.key,tools);return tools;
   };
-  return {state,preflight,createAgentTools,agentSupportsNativeScope:activity=>trustedPhone?phoneRuntime.supports(activity):trustedScoring?scoringRuntime.supports(activity):trustedPreflight&&preflightRuntime.supports(activity)===true,agentNativeState:()=>({... (trustedPhone?phoneRuntime.nativeState():trustedScoring?scoringRuntime.nativeState():{}),native_stop_unproven:state.nativeStopUnproven===true||(trustedPhone&&phoneRuntime.nativeState().native_stop_unproven===true)||(trustedScoring&&scoringRuntime.nativeState().native_stop_unproven===true),execution_unknown:state.executionUnknown===true||(trustedPhone&&phoneRuntime.nativeState().execution_unknown===true)||(trustedScoring&&scoringRuntime.nativeState().execution_unknown===true)||(trustedPreflight&&preflightRuntime.nativeState().execution_unknown===true)}),quarantineResources,beginCollectionReadback:async evidence=>{
+  return {state,preflight,publicCodePreflightVerification:()=>publicCodePreflight?.desktopVerificationOptions(),createAgentTools,agentSupportsNativeScope:activity=>trustedPhone?phoneRuntime.supports(activity):trustedScoring?scoringRuntime.supports(activity):trustedPreflight&&preflightRuntime.supports(activity)===true,agentNativeState:()=>({... (trustedPhone?phoneRuntime.nativeState():trustedScoring?scoringRuntime.nativeState():{}),native_stop_unproven:state.nativeStopUnproven===true||(trustedPhone&&phoneRuntime.nativeState().native_stop_unproven===true)||(trustedScoring&&scoringRuntime.nativeState().native_stop_unproven===true),execution_unknown:state.executionUnknown===true||(trustedPhone&&phoneRuntime.nativeState().execution_unknown===true)||(trustedScoring&&scoringRuntime.nativeState().execution_unknown===true)||(trustedPreflight&&preflightRuntime.nativeState().execution_unknown===true)}),quarantineResources,beginCollectionReadback:async evidence=>{
       collectionScope=await startCollectionReturnedScope({evidence,context:returnedContext(),purpose:'readback'});
       return async()=>{try{await collectionScope.close();}finally{collectionScope=null;}};
     },handoffPhone:async(command,...args)=>{
@@ -943,7 +945,7 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
           const pg=await queue('sample_readback',{video_id:v.video_id,video_url:v.video_url,rows:wanted});
           if(pg.verified!==true||pg.video_id!==v.video_id||pg.coverage!==stored.coverage||!Array.isArray(pg.rows)||pg.rows.length!==stored.coverage)throw Error('采样完整身份独立PG读回缺失');
           sampleReceipts.push({video_url:v.video_url,pg_rows:pg.rows,video_id:v.video_id,source_run:sampleInput.source_run,comment_limit:sampleInput.comment_limit,stop_reason:stopReason,coverage:stored.coverage,comments:stored.comments,comments_inserted:stored.inserted,history_verified:stored.history_verified,all_comments_scanned:!quota});
-          writeFileSync(join(env.WFR_RUN_DIR,`${run}-sampling-readback.json`),JSON.stringify({run_id:`${env.WFR_RUN_ID}__${env.WFR_ATTEMPT}`,sampling_input:sampleInput,verified:true,videos:sampleReceipts}),{mode:0o600});
+          writeFileSync(join(env.WFR_RUN_DIR,`${run}-sampling-readback.json`),JSON.stringify({run_id:canonicalRunId(env),sampling_input:sampleInput,verified:true,videos:sampleReceipts}),{mode:0o600});
         }
         comments+=stored.comments;
         if(partial)failures.push({video_id:v.video_id,code:7,reason:'采集在预算或停止边界结束，已保存核验评论，视频仍未采完',comments_saved:stored.comments});
@@ -971,17 +973,18 @@ export function createHandlers({root,env,rpc,execute=execInput,sourceCommit,task
       writeFileSync(join(env.WFR_RUN_DIR,`${run}-bridge-readback.json`),JSON.stringify(bridgeReadback),{mode:0o600});
       return {...r,bridge,mark_leads_readback_failures:readback.failures,bridge_readback_failures:bridgeReadback.failures+(bridge.verified===false?1:0),...(bridge.verified===false||!bridgeReadback.verified?{status:'partial'}:{})};},
     send_dm:outreach.send_dm,write_back:outreach.write_back,
-    cleanup:async()=>{const failures=[];let closed=false,desktop=false,released=false,cleanupProof;
-      if(state.collectionReturnedEvidence)collectionScope=await startCollectionReturnedScope({evidence:state.collectionReturnedEvidence,context:returnedContext(),purpose:'cleanup'});
-      if(state.discoveryCleanupEvidence?.cleanup_phone_scope)discoveryScope=await startDiscoveryPhoneScope({root,env,state,sourceCommit,taskId,lockHeld:locked,purpose:'cleanup',evidence:state.discoveryCleanupEvidence,verifyPhoneAssociation});
+    cleanup:async(options={})=>{const failures=[];let closed=false,desktop=false,released=false,cleanupProof;
+      if(!publicCodePreflight&&state.collectionReturnedEvidence)collectionScope=await startCollectionReturnedScope({evidence:state.collectionReturnedEvidence,context:returnedContext(),purpose:'cleanup'});
+      if(!publicCodePreflight&&state.discoveryCleanupEvidence?.cleanup_phone_scope)discoveryScope=await startDiscoveryPhoneScope({root,env,state,sourceCommit,taskId,lockHeld:locked,purpose:'cleanup',evidence:state.discoveryCleanupEvidence,verifyPhoneAssociation});
       try{
       try{await outreach.cleanup();}catch(error){failures.push({reason:error.message});}
       for(const v of leased)try{await queue('release_video',{video_id:v.video_id});}catch(error){failures.push({video_id:v.video_id,reason:error.message});}
+      if(publicCodePreflight){const result=await publicCodePreflight.cleanup(options);return {...result,failures:[...(result.failures||[]),...failures],...(failures.length?{status:'partial'}:{})};}
       if(!locked&&failures.length===0&&!central?.attempted)return {status:'skipped',reason:'本批没有取得设备锁，无需清场',no_lock:true};
       if(locked){try{const refreshed=await phone('lock-refresh',run);if(!refreshed.startsWith('lock=refreshed'))throw Error('锁所有权不可确认');
         const close_stdout=await phone('close-app');closed=true;const desktop_stdout=await phone('return-safe-desktop');
         if(env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'){
-          const evidenceId=`${run}-${env.WFR_ATTEMPT}-cleanup-desktop`,scope={run,run_id:state.run_id,source_commit:sourceCommit,profile,serial};
+          const evidenceId=`${run}-${env.WFR_ATTEMPT}-cleanup-desktop`,scope={run,run_id:state.run_id,source_commit:sourceCommit,profile,serial,...(readPublicDomainBinding(env.WFR_RUN_DIR)?{task_id:taskId}:{})};
           const pngFile=(await phone('snapshot-evidence',evidenceId)).split('\n')[0],xmlFile=(await phone('ui-evidence',evidenceId)).trim();
           cleanupProof=captureCleanupReadback({runDir:env.WFR_RUN_DIR,evidenceRoot:env.LEADGEN_EVIDENCE_DIR||join('/private/tmp/openclaw-phone/evidence',profile),scope,close_stdout,desktop_stdout,pngFile,xmlFile,evidenceId});
           if(!verifyCleanupReadback({runDir:env.WFR_RUN_DIR,scope,digest:cleanupProof.digest}))throw Error('CLEANUP_NATIVE_READBACK_INVALID');

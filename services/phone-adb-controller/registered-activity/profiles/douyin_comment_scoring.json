@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "contract": {
+    "workflow": "douyin_comment_scoring",
+    "goal": "独立消费持久评论评分并配送合格线索",
+    "activities": [
+      {
+        "key": "scoring",
+        "order": 1,
+        "budget": {
+          "max_duration_s": 2400,
+          "heartbeat_s": 120
+        },
+        "failure": {
+          "empty_ok": [
+            "本批无待分拣评论"
+          ],
+          "retryable": [
+            "模型HTTP/网络、鉴权/额度、证据非法或评分输出无效保留待分拣，后续有界重试；不得转成人工评分或误排除"
+          ],
+          "needs_human": {
+            "cases": [],
+            "alert": {
+              "channel": "bark",
+              "object": "仅记录运行告警，不派人工评分"
+            }
+          },
+          "fatal": []
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      },
+      {
+        "key": "mark_leads",
+        "order": 2,
+        "budget": {
+          "max_duration_s": 2400,
+          "heartbeat_s": 120
+        },
+        "failure": {
+          "empty_ok": [
+            "本批无待分拣评论"
+          ],
+          "retryable": [
+            "判定异常或搬运失败留待分拣，下轮只恢复已证实未提交的动作，未知结果先查原记录"
+          ],
+          "needs_human": {
+            "cases": [
+              "已存评分身份或原生来源不完整"
+            ],
+            "alert": {
+              "channel": "bark",
+              "object": "sort-comments 整批失败 → Bark"
+            }
+          },
+          "fatal": []
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      }
+    ]
+  },
+  "profile": {
+    "commander": {
+      "provider": "codex",
+      "model": "gpt-6.1-terra"
+    },
+    "workflow_agent": {
+      "workflow_skill": "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md",
+      "support_files": [
+        "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json"
+      ]
+    },
+    "skill_source": {
+      "repository": "perfectuser21/zenithjoy-skills",
+      "revision": "6137b25b5d90b15b080d4f2da670011a19d7c04f"
+    },
+    "skill_runtime": {
+      "activities": {
+        "scoring": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md"
+        },
+        "mark_leads": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md"
+        }
+      }
+    },
+    "files": {
+      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "3706a4ea296c81fd11c804dce16d4af7700459ea0378b9ec6d77dfb4c4fded2b",
+      "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json": "f225d3d8cdb481ad709c4cb28c46e08fe72b7d75e527847fd7fc9bf63ffe2322",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "0259dd92c9ce79a4da56febb036333a077a2af18ed6d0324f7b3264161f0b7c5",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "ec89d2989e284246079035c9275609aff05d6151db84537bc0886238948b9336"
+    }
+  }
+}

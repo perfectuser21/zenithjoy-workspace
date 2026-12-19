@@ -133,10 +133,11 @@ test("--list: 从真实 deploy.sh 解析出全部部署目标(两个控制器目
     + arr("DEVICE_RPC_PROBE_FILES").length * 3
     + (deploy.includes("RELEASE_EVIDENCE_FILES=(") ? arr("RELEASE_EVIDENCE_FILES").length * 3 : 0);
   assert.equal(lines.length, expected);
+  assert.ok(!lines.some(line=>line.includes("cmdr-escort.txt")));
   assert.ok(lines.every(line=>!line.startsWith('xian-m1 ')));
   for (const want of [
     "mmv .openclaw/leadgen-scripts/notify-bark.js notify-bark.js",
-    "mmv .openclaw/cmdr-escort.txt cmdr-escort.txt",
+    "mmv .openclaw/cmdr-stream.txt cmdr-stream.txt",
     "mmv bin/log-bridge-liveness.sh log-bridge-liveness.sh",
     "mmv bin/escort-claude-escalation.sh escort-claude-escalation.sh",
     "xian-m4 bin-harvest/ledger.mjs ledger.mjs",
@@ -321,4 +322,25 @@ test("中心基准校验失败丢弃部分输出并在远端访问前exit 2", ()
     assert.equal(r.status, 2, r.stdout + r.stderr);
     assert.equal(existsSync(join(c.fake, "ssh-calls.log")), false);
   } finally { c.cleanup(); }
+});
+
+test('旧宿主漂移检查以旧方法字节为基准，其余组件继续核当前提交',t=>{
+  const c=setup(); t.after(c.cleanup);
+  const prefix='services/phone-adb-controller', d=join(c.repo,prefix);
+  const rel='skills/douyin-leadgen-activity-104-send-dm/SKILL.md';
+  const commit=message=>{git(c.repo,'add','-A');git(c.repo,'-c','user.email=t@t','-c','user.name=t','commit','--no-verify','-qm',message);};
+  mkdirSync(dirname(join(d,rel)),{recursive:true});
+  writeFileSync(join(d,'deploy.sh'),MINI_DEPLOY.replace('a.js b.js','a.js b.js '+rel));
+  writeFileSync(join(d,rel),'archived method');
+  commit('archived host');
+  const revision=git(c.repo,'rev-parse','HEAD').trim();
+  writeFileSync(join(d,rel),'new native method');
+  writeFileSync(join(d,'a.js'),'current component');
+  writeFileSync(join(d,'legacy-host-skill-archive.json'),JSON.stringify({revision,paths:[prefix+'/'+rel]}));
+  commit('new native source');
+  c.put('mmv','.openclaw/leadgen-scripts/'+rel,'archived method');
+  c.put('mmv','.openclaw/leadgen-scripts/a.js','current component');
+  const ok=c.run(); assert.equal(ok.status,0,ok.stderr);
+  c.put('mmv','.openclaw/leadgen-scripts/'+rel,'new native method');
+  assert.equal(c.run().status,1);
 });

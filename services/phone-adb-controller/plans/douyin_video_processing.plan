@@ -1,24 +1,3 @@
-# 由 scripts/product-map/wf-plan.mjs --write 从 product-map/contracts/douyin_video_processing.yaml 生成，勿手改
-WF_CAP='douyin_video_processing'
-WF_WORKFLOW='douyin-video-processing'
-WF_BRAIN_WORKFLOW='douyin_video_processing'
-WF_SOURCE_REPO='perfectuser21/zenithjoy-workspace'
-WF_CONTRACT_SHA256='db3164fec66d13c71b90cd10f7c7c6ba5eea2e0d45bb8294251c13be7fa8d36f'
-WF_CONTRACT_RAW_SHA256='591a63fe187cb1851b29ca619d8717825f95021649eb6a0a1e459388e536b769'
-WF_ACTIVITY_REFS='[{"slot_key":"preflight","sequence_no":1,"definition_key":"douyin_video_processing.preflight","source_capability":"douyin_video_processing","contract_sha256":"2626fc738860cc449af65c4be91f8432eb32d0771317b1c73dd911a053fe9a45"},{"slot_key":"dedup","sequence_no":2,"definition_key":"douyin_video_processing.dedup","source_capability":"douyin_video_processing","contract_sha256":"9cbc0e25a3113b93eaaefcfc18b90d8e2839a5835df14d9e65d3b7338532ded2"},{"slot_key":"qualification","sequence_no":3,"definition_key":"douyin_video_processing.qualification","source_capability":"douyin_video_processing","contract_sha256":"ac88276d180dd77abaaef2f27754905e1b6c02c823eb81e4412fde02a580322b"},{"slot_key":"collection","sequence_no":4,"definition_key":"douyin_video_processing.collection","source_capability":"douyin_video_processing","contract_sha256":"aa8295206e8c0bd23f0663c7492fba3b0c669a3f8b14056934d3c580b0bb4497"},{"slot_key":"cleanup","sequence_no":5,"definition_key":"douyin_video_processing.cleanup","source_capability":"douyin_video_processing","contract_sha256":"1106394d6bd94a364f4f2fc6b7a352de2788123b2ab8fb8c7618bba3eed753b6"}]'
-WF_STEP_SPEC='plans/douyin_video_processing.steps.json'
-WF_STAGES='预检,按视频ID判重和筛选,判定视频,采集评论,收尾'
-WF_SOURCE_KIND='pending_videos'
-WF_DISCOVER_CMD=''
-WF_MISSING=''
-WF_RUNNER='leadgen-workflow.mjs'
-WF_BUDGET_preflight='300'
-WF_BUDGET_dedup='600'
-WF_BUDGET_qualification='1800'
-WF_BUDGET_collection='7200'
-WF_BUDGET_cleanup='120'
-WF_TIMEOUT_CLASS_preflight='record'
-WF_TIMEOUT_CLASS_dedup='record'
-WF_TIMEOUT_CLASS_qualification='record'
-WF_TIMEOUT_CLASS_collection='record'
-WF_TIMEOUT_CLASS_cleanup='record'
+# Foundation douyin_video_processing：仅原API/profile入口，禁止旧wf-run
+printf '%s\n' 'FOUNDATION_API_ONLY' >&2
+return 64 2>/dev/null || exit 64

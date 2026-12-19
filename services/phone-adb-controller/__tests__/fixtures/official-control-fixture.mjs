@@ -1,3 +1,5 @@
+import {stageLegacyHostFixture} from './legacy-host-source.mjs';
+import {historicalSteps,historicalActivitySkill} from './historical-leadgen-contract.mjs';
 import assert from 'node:assert/strict';
 import {createServer,request as requestHttp} from 'node:http';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,realpathSync,cpSync,readdirSync,chmodSync} from 'node:fs';
@@ -20,24 +22,37 @@ const root=fileURLToPath(new URL('../../',import.meta.url));
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const jsonHash=x=>sha(canonical(x));
 
-export async function using(fn,{delay=false,suppressClose=false,shortDeadline=false,gatewayDependencies,gatewayCredential,rawTransport=false,scoring=false,phone=false,controlAcceptance=false,terminalPolicy}={}){
+export async function using(fn,{delay=false,suppressClose=false,shortDeadline=false,gatewayDependencies,gatewayCredential,rawTransport=false,scoring=false,phone=false,controlAcceptance=false,terminalPolicy,splitDeadlines=false,historicalPhoneContract=false,historicalScoringContract=false}={}){
  assert.equal(typeof control.createOfficialAgentControl,'function','正式authority需要不fork外层Node/SSH的Code-owned入口');
  const copied=mkdtempSync(join(resolve(root,'../..'),'.official-control-fixture-')),runtimeRoot=join(copied,'runtime');
  cpSync(root,runtimeRoot,{recursive:true,filter:path=>!path.split('/').some(part=>['__tests__','node_modules','__pycache__'].includes(part))});
+ stageLegacyHostFixture(runtimeRoot);
+ // All control fixtures exercise the pre-registered official/raw contract.
+ const historicalSkills = scoring ? ['103-scoring','103-mark-leads'] : ['101-collect-videos'];
+ if(historicalPhoneContract)historicalSkills.push('102-preflight','102-dedup','102-qualification','102-collection','102-cleanup');
+ for(const name of historicalSkills){
+  writeFileSync(join(runtimeRoot,'skills','douyin-leadgen-activity-'+name,'SKILL.md'),historicalActivitySkill(name));
+ }
+ // Legacy public-handler regression freezes its original c3de step contract before any source hash.
+ if(historicalPhoneContract)for(const flow of ['douyin_video_discovery','douyin_video_processing'])writeFileSync(join(runtimeRoot,'plans',flow+'.steps.json'),JSON.stringify(historicalSteps(flow)));
+ if(historicalScoringContract){
+  writeFileSync(join(runtimeRoot,'plans/douyin_comment_scoring.steps.json'),JSON.stringify(historicalSteps('douyin_comment_scoring')));
+ }
  if(scoring||phone){const binding=bindNative103TestPython(runtimeRoot);if(binding)writeFileSync(binding.path,JSON.stringify(binding.policy));}
  const localControl=await import(new URL('./runtime/official-agent-control.mjs',new URL('file://'+copied+'/')).href);
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'official-control-'))),home=join(directory,'home'),journalDirectory=join(directory,'journal');
  mkdirSync(journalDirectory,{mode:0o700});
- const methodName=scoring?'douyin-leadgen-activity-103-scoring':'douyin-leadgen-activity-101-collect-videos',text=readFileSync(join(root,'skills',methodName,'SKILL.md'),'utf8');
+ const methodName=scoring?'douyin-leadgen-activity-103-scoring':'douyin-leadgen-activity-101-collect-videos',text=readFileSync(join(runtimeRoot,'skills',methodName,'SKILL.md'),'utf8');
  const version=parse(text.match(/^---\n([\s\S]*?)\n---/)[1]).metadata.version;
  const support=readFileSync(join(root,'skills/leadgen-activity-execution.md'),'utf8');
  const contract={budget:{max_duration_s:30}},contractSha=jsonHash(contract),commit='a'.repeat(40);
  const q={protocol:'leadgen-activity-v1',run_id:'douyin_video_discovery-official_fixture__a1',task_id:'11111111-1111-4111-8111-111111111111',binding_id:'22222222-2222-4222-8222-222222222222',workflow_key:'douyin_video_discovery',run_tag:'official_fixture',profile:'cloud-phone-test',serial:'47.100.213.173:10001',line:'yuesheng',source_commit:commit,workflow_definition_version_id:'wv1',release_id:'r1',observation_id:'o1',runtime_snapshot_sha256:'b'.repeat(64),activity_key:'collect_videos',broker_host:'mmv',broker_request_path:'/private/tmp/fixture/request.json',broker_tool_path:'/private/tmp/fixture/tool.mjs',nonce:'c'.repeat(48),deadline_ms:Date.now()+20000,mode:'execute',source_run:null,limit:2,comment_limit:null,run_max_seconds:1800,discovery_filters:{sort:'comprehensive',time_layer:'one_week',location:'unlimited'},discovery_input:null,method:{reference_id:'ref1',activity_version_id:'av1',name:methodName,version,sha256:sha(text),text,support:{text:support,sha256:sha(support)},contract:{activity_version_id:'av1',definition_key:'douyin_video_discovery.collect_videos',payload:contract,sha256:contractSha}}};
  if(scoring){Object.assign(q,{workflow_key:'douyin_comment_scoring',profile:'none',serial:'none',activity_key:'scoring',discovery_filters:null});q.method.contract.definition_key='douyin_comment_scoring.scoring';}
  if(controlAcceptance){q.control_claim={claimed_by:'headed-fixture',claimed_at:'2026-11-05T05:00:00.000Z'};q.control_scope={protocol:'runner-control-acceptance/v1',activity_key:'scoring',allowed_intents:['inspect','finish']};}
+ if(splitDeadlines){q.worker_deadline_ms=q.deadline_ms-4000;q.receipt_deadline_ms=q.deadline_ms-2000;}
  if(rawTransport){
   q.execution_transport='raw-model-v1';q.max_turns=4;
-  assert.match(q.method.text,/execution_transports:\n\s+- raw-model-v1/,'raw fixture must use actual distributed new Skill bytes');
+  assert.match(q.method.text,/execution_transports:\n\s+- raw-model-v1/,'raw fixture must use the distributed historical Skill bytes');
   const policy=JSON.parse(readFileSync(join(runtimeRoot,'official-gateway-runtime.json'))),pkg=join(directory,'gateway-fixture');mkdirSync(join(pkg,'dist'),{recursive:true});writeFileSync(join(pkg,'package.json'),JSON.stringify({version:policy.gateway_version}));
   if(terminalPolicy!==undefined){policy.schema_version=3;policy.terminal_policy=terminalPolicy;}policy.package_root=pkg;policy.agent_config_path=join(directory,'agent-config.json');writeFileSync(policy.agent_config_path,JSON.stringify({agents:{entries:Object.fromEntries(['skill-factory','work-commander'].map(a=>[a,{model:{primary:'openai/gpt-6.1-sol',fallbacks:[]}}]))}}),{mode:0o600});for(const f of policy.files){const bytes='synthetic future runtime policy fixture '+f.path;writeFileSync(join(pkg,f.path),bytes);f.sha256=sha(bytes);}writeFileSync(join(runtimeRoot,'official-gateway-runtime.json'),JSON.stringify(policy));
 
@@ -64,26 +79,19 @@ export async function using(fn,{delay=false,suppressClose=false,shortDeadline=fa
  const server=createServer((req,res)=>{
   dispatches++;assert.equal(req.headers['x-internal-token'],'fixture-private-token');arrived();
   if(delay)return;
-  if(req.method==='HEAD'&&req.url==='/api/brain/projections/notion/directory/status'){res.writeHead(200,{'Content-Type':'application/json','Connection':'close'});res.end();return;}
   const value=routes.get(req.url);res.writeHead(value?200:404,{'Content-Type':'application/json','Connection':'close'});res.end(JSON.stringify(value??{}));
  });
  server.on('connection',socket=>{sockets.add(socket);socket.on('close',()=>sockets.delete(socket));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const options={source,runtimeRoot,request:q,home,journalDirectory,gatewayDependencies,gatewayCredential,deadlineMs:(suppressClose||shortDeadline)?Date.now()+500:q.deadline_ms,cleanupDeadlineMs:(suppressClose||shortDeadline)?Date.now()+800:q.deadline_ms,credential:()=> 'fixture-private-token',httpRequest:(opts,callback)=>{
-  assert.equal(opts.hostname,'127.0.0.1');assert.equal(String(opts.port),'5221');assert.ok(opts.method==='GET'||opts.method==='HEAD'&&opts.path==='/api/brain/projections/notion/directory/status');
+  assert.equal(opts.hostname,'127.0.0.1');assert.equal(String(opts.port),'5221');assert.equal(opts.method,'GET');
   const req=requestHttp({...opts,port:server.address().port},callback);
   if(suppressClose){const emit=req.emit;req.emit=function(event,...args){if(event==='close'){replay.push(()=>emit.call(req,event,...args));return false;}return emit.call(req,event,...args);};}
   return req;
  }};
- const lockHistory=()=>{
-  const freeze=x=>{if(x&&typeof x==='object'&&!Object.isFrozen(x)){for(const v of Object.values(x))freeze(v);Object.freeze(x);}};
-  const history=path=>/^\/api\/brain\/(?:runs\/.+\/definition|workflows\/.+\/versions\/.+|activities\/.+\/versions\/.+)$/.test(path);
-  for(const[path,row]of routes)if(history(path))freeze(row);
-  const set=routes.set.bind(routes),del=routes.delete.bind(routes);routes.set=(path,row)=>{if(history(path))throw Error('IMMUTABLE_HISTORY_V1');return set(path,row);};routes.delete=path=>{if(history(path))throw Error('IMMUTABLE_HISTORY_V1');return del(path);};routes.clear=()=>{throw Error('IMMUTABLE_HISTORY_V1');};
- };
  const replay=[];
  let instance;
- try{instance=localControl.createOfficialAgentControl(options);await fn({instance,q,source,options,createControl:localControl.createOfficialAgentControl,createNativeControl:localControl.createNativeReadOnlyAuthorityControl,createFactory:localControl.createOfficialAgentControlFactory,routes,lockHistory,firstRequest,count:()=>dispatches,journalDirectory,runDir,replay,runtimeRoot});}
+ try{instance=localControl.createOfficialAgentControl(options);await fn({instance,q,source,options,createControl:localControl.createOfficialAgentControl,createFactory:localControl.createOfficialAgentControlFactory,routes,firstRequest,count:()=>dispatches,journalDirectory,runDir,replay,runtimeRoot});}
  finally{for(const callback of replay)callback();if(instance)await instance.close();for(const socket of sockets)socket.destroy();await new Promise(r=>server.close(r));rmSync(directory,{recursive:true,force:true});rmSync(copied,{recursive:true,force:true});}
 }
 

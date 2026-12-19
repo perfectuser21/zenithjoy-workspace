@@ -2,6 +2,9 @@
 # 原部署函数机械归位；调用顺序由 deploy.sh 保持。
 push_atomic() {
   local src="$1" host="$2" rdir="$3" name="$4" mode="${5:-}" tmp
+  if [[ -n "${LEGACY_HOST_PAYLOAD:-}" && "$src" == "$D/"* && -f "$LEGACY_HOST_PAYLOAD/${src#"$D/"}" ]]; then
+    src="$LEGACY_HOST_PAYLOAD/${src#"$D/"}"
+  fi
   tmp="$rdir/.$name.deploy-new"
   scp -q -p "$src" "$host:$tmp"
   if [[ "$mode" == "x" ]]; then
@@ -41,9 +44,9 @@ commander_admission() {
 
 deploy_commander() {
   # 已由统一入口取得部署锁与admission；失败时.deploying保留。
-  # Commander 入口(决策 7f842d12): 启动器落 mmv(openclaw CLI 在本机), skill 落 work-commander 工作区
+  # Commander 入口(决策 7f842d12): 启动器落 mmv，skill 落 Codex 项目工作区
   echo "=== [5/5] mmv Commander 入口(wf-launch/wf-status/wf-agent-run + 合同清单 + skills + AGENTS.md) ==="
-  ssh mmv "mkdir -p ~/.openclaw/commander ~/openclaw-root/workspaces-root/clawd-work-commander/skills/workflow-commander"
+  ssh mmv "mkdir -p ~/.openclaw/commander ~/.local/share/zenithjoy/commander/.agents/skills/workflow-commander"
   # wf-agent-run.sh / wf-agent-lib.py / workflow-contracts.json：codex_agent 形态共享外壳 runner 与 Commander 运行时合同清单（任务 c0fe7e30）
   for f in wf-launch.sh wf-status.sh wf-agent-run.sh wf-agent-lib.py wf-agent-handoff.py workflow-contracts.json wf-v2.py wf-v2-io.py wf-v2-phone.py wf-v2-shell.py wf-report.py; do
     if [[ ! -s "$D/commander/$f" ]]; then echo "  ⚠️ 仓库里缺失: commander/$f"; FAILED=1; continue; fi
@@ -70,19 +73,19 @@ deploy_commander() {
   for sk in "$D"/commander/skills/*/SKILL.md; do
     [[ -s "$sk" ]] || continue
     _name="$(basename "$(dirname "$sk")")"
-    ssh mmv "mkdir -p ~/openclaw-root/workspaces-root/clawd-work-commander/skills/$_name"
-    push_atomic "$sk" mmv "~/openclaw-root/workspaces-root/clawd-work-commander/skills/$_name" SKILL.md
+    ssh mmv "mkdir -p ~/.local/share/zenithjoy/commander/.agents/skills/$_name"
+    push_atomic "$sk" mmv "~/.local/share/zenithjoy/commander/.agents/skills/$_name" SKILL.md
     ssh mmv "mkdir -p ~/.openclaw/commander/skills/$_name"
     push_atomic "$sk" mmv "~/.openclaw/commander/skills/$_name" SKILL.md
     CMDR_SKILLS+=("$_name")
     echo "  ✅ skills/$_name/SKILL.md"
   done
   if ! phone_transaction_tool mmv effects apply; then
-    echo '  ❌ Commander原授权列CAS写入或读回失败'; FAILED=1
+    echo '  ❌ Commander 技能授权读回失败'; FAILED=1
   fi
   # 0930 阶段 2(任务 81958796): work-commander 工作区 AGENTS.md 真身收进仓,改真身走 PR;工作区副本由这里覆盖(禁止手改)
   if [[ -s "$D/commander/AGENTS.md" ]]; then
-    push_atomic "$D/commander/AGENTS.md" mmv "~/openclaw-root/workspaces-root/clawd-work-commander" AGENTS.md
+    push_atomic "$D/commander/AGENTS.md" mmv "~/.local/share/zenithjoy/commander" AGENTS.md
     push_atomic "$D/commander/AGENTS.md" mmv "~/.openclaw/commander" AGENTS.md
     echo "  ✅ commander/AGENTS.md → work-commander 工作区"
   else

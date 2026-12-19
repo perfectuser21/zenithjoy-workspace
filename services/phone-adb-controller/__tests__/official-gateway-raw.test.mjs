@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'node:http';
-import WS,{WebSocketServer} from 'ws';import {GatewayProtocolClient} from '@openclaw/gateway-client/browser';import {rawDataToString} from '@openclaw/gateway-client/websocket-data';
-import {using} from './fixtures/official-control-fixture.mjs';import {rmSync,readFileSync,writeFileSync,readdirSync,mkdtempSync,mkdirSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import WS,{WebSocketServer} from 'ws';import {GatewayProtocolClient,rawDataToString,createClient,openWire} from './fixtures/archived-wire/replay.mjs';
+import {using} from './fixtures/official-control-fixture.mjs';import {chmodSync,lstatSync,rmSync,readFileSync,writeFileSync,readdirSync,mkdtempSync,mkdirSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 const hiddenSession=run=>'internal-session-effects-'+run+'-'+createHash('sha256').update(run).digest('hex').slice(0,16);
 
 test('模型客户端stop抛错仍归还真实WS及三close证明，Caller保留unknown',async t=>{
@@ -55,7 +55,7 @@ async function rawGateway(t,{loseLaunchAck=false,status='ok',waitUntilAbort=fals
   ws.send(JSON.stringify({type:'res',id:f.id,ok:true,payload}));
  });});await new Promise(r=>http.listen(0,'127.0.0.1',r));t.after(async()=>{for(const s of sockets)s.terminate();await new Promise(r=>wss.close(r));await new Promise(r=>http.close(r));});
  class Client extends WS{constructor(url,opts){assert.equal(url,'ws://127.0.0.1:18789');super('ws://127.0.0.1:'+http.address().port,opts);}}
- return {frames,waiting,connections:()=>connections,dependencies:{WebSocket:Client,GatewayProtocolClient,rawDataToString}};
+ return {frames,waiting,connections:()=>connections,dependencies:{createClient,openWire,WebSocket:Client,GatewayProtocolClient,rawDataToString}};
 }
 test('显式新方法raw回合走实际Caller；不造旧child，官方终态后才给单次工具permit',async t=>{const g=await rawGateway(t);await using(async({instance,q,runDir})=>{for(const p of ['agent-binding.json','spawn-receipt.json','spawn-claimed.json'])rmSync(join(runDir,p));assert.equal(await instance.authorizeParentContext(q),true);const receipt=await instance.request({kind:'official_agent_turn',request:q,turn:{index:0,input:{brief:'fixture only'}}});const verified=instance.verifyTurnReceipt(receipt,{request:q,index:0});assert.equal(verified.status,'ok');assert.equal(verified.text,'{"op":"inspect","body":{}}');assert.equal(verified.child_run_id,undefined);assert.equal(verified.turn_id,'actual-fixture-turn');assert.equal(verified.session_id,hiddenSession(g.frames.find(f=>f.method==='agent').params.idempotencyKey));assert.notEqual(verified.session_id,g.frames.find(f=>f.method==='agent').params.sessionId);assert.equal(verified.source_session_id,g.frames.find(f=>f.method==='agent').params.sessionId);assert.throws(()=>instance.verifyTurnReceipt({...receipt},{request:q,index:0}),/RECEIPT/);const args={request:q,index:0,op:'inspect',body:{}};const permit=instance.authorizeIntent(receipt,args);assert.equal(await instance.consumeIntentPermit(permit,{...args,body:{progress:'foreign'}}),false);assert.equal(await instance.consumeIntentPermit(permit,args),true);assert.equal(await instance.consumeIntentPermit(permit,args),false);assert.equal(g.frames.filter(f=>f.method==='agent').length,1);await instance.close();assert.throws(()=>instance.verifyTurnReceipt(receipt,{request:q,index:0}),/CLOSED|RECEIPT/);},{rawTransport:true,gatewayDependencies:g.dependencies,gatewayCredential:()=> 'fixture'});});
 test('旧方法或缺冻结max_turns首HTTP/WS前拒，不能q单字段升级',async t=>{const g=await rawGateway(t);await using(async({instance,q,count})=>{await assert.rejects(instance.request({kind:'official_agent_turn',request:q,turn:{index:0,input:{}}}),/TRANSPORT|UNSUPPORTED/);assert.equal(count(),0);assert.equal(g.frames.length,0);},{gatewayDependencies:g.dependencies,gatewayCredential:()=> 'fixture'});});
@@ -102,20 +102,31 @@ test('producer meta和receipt即使自洽也不能替换Worker原Code sessionId'
 
 test('新raw journal双身份不能混成旧ID或接受非UUID source；旧重建始终unknown',async t=>{const g=await rawGateway(t);await using(async({instance,q,options,createControl,journalDirectory})=>{const receipt=await instance.request({kind:'official_agent_turn',request:q,turn:{index:0,input:{}}});const verified=instance.verifyTurnReceipt(receipt,{request:q,index:0}),path=join(journalDirectory,readdirSync(journalDirectory).find(n=>/^raw-.*-turn-0.intent.json$/.test(n))),original=readFileSync(path,'utf8'),intent=JSON.parse(original);assert.equal(intent.schema_version,2);assert.equal(intent.session_identity,'internal-session-effects-run/v1');assert.equal(intent.source_session_id,g.frames.find(f=>f.method==='agent').params.sessionId);assert.equal(intent.session_id,hiddenSession(verified.official_run_id));assert.notEqual(intent.source_session_id,intent.session_id);assert.equal(intent.source_session_key,g.frames.find(f=>f.method==='agent').params.sessionKey);await instance.close();try{for(const change of [v=>v.session_id=v.source_session_id,v=>v.schema_version=1,v=>v.session_identity='other',v=>v.source_session_id='-'.repeat(36)]){const wrong=structuredClone(intent);change(wrong);writeFileSync(path,JSON.stringify(wrong));assert.throws(()=>createControl(options),/RAW_JOURNAL/);}writeFileSync(path,original);const rebuilt=createControl(options);try{assert.equal(rebuilt.snapshot().previous_caller_stop_unproven,true);await assert.rejects(rebuilt.request({kind:'official_agent_turn',request:q,turn:{index:1,input:{}}}),/UNKNOWN/);assert.equal(g.frames.filter(f=>f.method==='agent').length,1);}finally{await rebuilt.close();}}finally{writeFileSync(path,original);}},{rawTransport:true,gatewayDependencies:g.dependencies,gatewayCredential:()=> 'fixture'});});
 
-// This file's tests are serial. Only these cases replace HOME, and restore it
-// after Caller.close; no default reader can reach the operator's real cache.
+// Only a fixture-scoped reader can supply an archived credential. The live
+// controller must never discover credentials just because HOME is populated.
+function fixtureCredential(){
+ const file=join(process.env.HOME,'.credentials/mmv-official-gateway.env'),st=lstatSync(file);
+ if(!st.isFile()||st.isSymbolicLink()||st.uid!==process.getuid()||(st.mode&0o777)!==0o600)throw Error('INVALID_FIXTURE_CREDENTIAL');
+ const values=[...readFileSync(file,'utf8').matchAll(/^OPENCLAW_GATEWAY_TOKEN=([^\r\n]+)$/gm)];
+ if(values.length!==1)throw Error('INVALID_FIXTURE_CREDENTIAL');
+ return values[0][1];
+}
 async function isolatedDefaultCredential(mode,fn){
  const root=mkdtempSync(join(tmpdir(),'official-default-credential-')),previous=process.env.HOME;
  const dir=join(root,'.credentials'),file=join(dir,'mmv-official-gateway.env');mkdirSync(dir,{mode:0o700});
  const value='OPENCLAW_GATEWAY_TOKEN=fixture-default-only\n';
  if(mode!=='missing'){
   if(mode==='symlink'){const target=join(root,'fixture-token');writeFileSync(target,value,{mode:0o600});symlinkSync(target,file);}
-  else writeFileSync(file,mode==='duplicate'?value+value:value,{mode:mode==='permissions'?0o644:0o600});
+  else writeFileSync(file,mode==='duplicate'?value+value:value,{mode:0o600});
+  if(mode==='permissions'){
+   chmodSync(file,0o644);
+   assert.equal(lstatSync(file).mode&0o777,0o644);
+  }
  }
  process.env.HOME=root;
  try{return await fn();}finally{if(previous===undefined)delete process.env.HOME;else process.env.HOME=previous;rmSync(root,{recursive:true,force:true});}
 }
-test('default credential reader runs real Caller raw turn without injected gatewayCredential',async t=>{
+test('archived credential replay runs real Caller raw turn',async t=>{
  await isolatedDefaultCredential('valid',async()=>{const g=await rawGateway(t,{expectedToken:'fixture-default-only'});
   await using(async({instance,q})=>{
    const receipt=await instance.request({kind:'official_agent_turn',request:q,turn:{index:0,input:{brief:'isolated fake credential'}}});
@@ -123,10 +134,10 @@ test('default credential reader runs real Caller raw turn without injected gatew
    assert.equal(g.frames.filter(f=>f.method==='agent').length,1);
    assert.equal(g.frames.filter(f=>f.method==='agent.wait').length,1);
    const closed=await instance.close();assert.equal(instance.verifySealedExecution(closed,{request:q}),true);
-  },{rawTransport:true,gatewayDependencies:g.dependencies});
+  },{rawTransport:true,gatewayDependencies:g.dependencies,gatewayCredential:fixtureCredential});
  });
 });
-test('default credential reader also covers sealed exact-run stop without injected reader',async t=>{
+test('archived credential replay also covers sealed exact-run stop',async t=>{
  await isolatedDefaultCredential('valid',async()=>{const g=await rawGateway(t,{expectedToken:'fixture-default-only',waitUntilAbort:true});
   await using(async({instance,q})=>{
    const work=instance.request({kind:'official_agent_turn',request:q,turn:{index:0,input:{}}});const rejected=assert.rejects(work,/CLOSED/);rejected.catch(()=>{});
@@ -135,15 +146,44 @@ test('default credential reader also covers sealed exact-run stop without inject
    assert.equal(instance.verifyStopReceipt(receipt,{request:q,index:0}).official_execution_stopped,true);
    assert.equal(g.frames.filter(f=>f.method==='sessions.abort').length,1);
    const closed=await instance.close();assert.equal(instance.verifySealedExecution(closed,{request:q}),true);
-  },{rawTransport:true,gatewayDependencies:g.dependencies});
+  },{rawTransport:true,gatewayDependencies:g.dependencies,gatewayCredential:fixtureCredential});
  });
 });
-test('default credential missing, non600, symlink and duplicate declaration reject before first Gateway connection',async t=>{
+test('archived credential missing, non600, symlink and duplicate declaration reject before first Gateway connection',async t=>{
  for(const mode of ['missing','permissions','symlink','duplicate'])await isolatedDefaultCredential(mode,async()=>{
   const g=await rawGateway(t,{expectedToken:'fixture-default-only'});
   await using(async({instance,q})=>{
    await assert.rejects(instance.request({kind:'official_agent_turn',request:q,turn:{index:0,input:{}}}));
    assert.equal(g.connections(),0,mode);assert.equal(g.frames.length,0,mode);
+  },{rawTransport:true,gatewayDependencies:g.dependencies,gatewayCredential:fixtureCredential});
+ });
+});
+
+ test('真实Caller精确abort与全部close归还后父loop保留失败但允许known-stopped',async t=>{
+ const g=await rawGateway(t,{waitUntilAbort:true});
+ await using(async({instance,q,journalDirectory})=>{
+  const {startPrimaryActivityBroker}=await import('../activity-skill-primary-broker.mjs');
+  const {runActivitySkillParentLoop}=await import('../activity-skill-parent-loop.mjs');
+  const directory=join(journalDirectory,'parent-broker'),delivery={...q,broker_request_path:join(directory,'broker-request.json')};
+  const broker=await startPrimaryActivityBroker({directory,request:delivery,inspect:async()=>({}),phone:async()=>{throw Error('NO_PHONE');},business:async()=>{throw Error('NO_BUSINESS');},authorizeParentContext:()=>instance.authorizeParentContext(q)});
+  const signal=new AbortController();
+  try{
+   const running=runActivitySkillParentLoop({request:q,brokerRequest:delivery,broker,control:instance,signal:signal.signal});
+   await Promise.race([g.waiting,running.then(()=>{throw Error('EARLY_PARENT_RETURN');})]);signal.abort();const out=await running;
+   assert.equal(out.reason,'official_turn_unverified');assert.equal(out.official_execution_stopped,true);assert.equal(out.model_execution_unknown,false);
+   assert.equal(instance.verifySealedExecution(instance.snapshot(),{request:q}),true);
+   assert.equal(g.frames.filter(frame=>frame.method==='agent').length,1);
+   assert.equal(g.frames.filter(frame=>frame.method==='sessions.abort').length,1);
+  }finally{await broker.close();}
+ },{rawTransport:true,splitDeadlines:true,gatewayDependencies:g.dependencies,gatewayCredential:()=> 'fixture'});
+ });
+
+test('不能从旧凭据自动恢复会话，即使 HOME 有有效配置也不连接',async t=>{
+ await isolatedDefaultCredential('valid',async()=>{
+  const g=await rawGateway(t,{expectedToken:'fixture-default-only'});
+  await using(async({instance,q})=>{
+   await assert.rejects(instance.request({kind:'official_agent_turn',request:q,turn:{index:0,input:{}}}));
+   assert.equal(g.connections(),0);
   },{rawTransport:true,gatewayDependencies:g.dependencies});
  });
 });

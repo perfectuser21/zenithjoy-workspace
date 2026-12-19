@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, mkdirSync, existsSync } from "node:fs";
+import { cpSync, mkdtempSync, writeFileSync, readFileSync, chmodSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,6 +69,14 @@ printf '%s\\n' "$*" >> "$HOME/curl-argv.log"
 printf '%s\\n' '{"id":"${TASK}","title":"技能工厂 验证 抖音","description":"【执行参数】\\n使用 skill：android-douyin-private-video@1.0.8"}'
 exit 0`;
 
+function replayRunner(home){
+ const root=join(home,'replay');cpSync(CMD,root,{recursive:true});
+ writeFileSync(join(root,'wf-agent-handoff.py'),`import sys,runpy
+sys.argv.insert(1,${JSON.stringify(HANDOFF)})
+runpy.run_path(${JSON.stringify(join(HERE,'fixtures/handoff-replay.py'))},run_name='__main__')
+`);
+ return join(root,'wf-agent-run.sh');
+}
 function setup(stub = {}) {
   const home = mkdtempSync(join(tmpdir(), "wfagent-"));
   const bin = join(home, "bin"); mkdirSync(bin);
@@ -77,7 +85,7 @@ function setup(stub = {}) {
   }
   if (stub.lockedBy) writeFileSync(join(home, "lock"), `${stub.lockedBy}\n`);
   const env = {
-    ...process.env, HOME: home, OPENCLAW: join(bin, "openclaw"), PATH: `${bin}:${process.env.PATH}`,
+    ...process.env, HOME: home, HANDOFF_REPLAY: join(bin, "openclaw"), PATH: `${bin}:${process.env.PATH}`,
     WF_START_WAIT: "1", WF_ESCORT_RETRY_SLEEP: "0", WF_AGENT_POLL_S: "1", WF_LOCK_REFRESH_S: "1",
     WF_AGENT_TIMEOUT_S: stub.timeout ?? "60", WF_PARENT_SESSION_KEY: "agent:work-commander:test-parent", WF_BRAIN_URL: "http://brain.test:5221",
     STUB_PHONE: stub.phone ?? "online", STUB_NICK: stub.nick ?? "Ai办公室", STUB_AGENT: stub.agent ?? "ok",
@@ -116,7 +124,7 @@ function coordinator(env) {
 }
 function runner(env,args=ARGS) {
   const helper=coordinator(env);
-  try{return spawnSync("bash",[RUNNER,...args],{encoding:"utf8",env,timeout:60000});}
+  try{return spawnSync("bash",[env.STUB_AGENT==="hang"&&!env.STUB_CHILD_STOP?replayRunner(env.HOME):RUNNER,...args],{encoding:"utf8",env,timeout:60000});}
   finally{helper.kill('SIGTERM');}
 }
 
@@ -228,7 +236,7 @@ test("业务块超时：外壳杀会话、failed agent_timeout、照样收尾放
 test("被 TERM：trap 收尾仍关 App、放锁、写 delivery", async () => {
   const { home, env } = setup({ agent: "hang" });
   const helper = coordinator(env);
-  const child = spawn("bash", [RUNNER, ...ARGS], { env, stdio: "ignore" });
+  const child = spawn("bash", [replayRunner(home), ...ARGS], { env, stdio: "ignore" });
   for (let i = 0; i < 100 && !existsSync(join(runDir(home), "agent-binding.json")); i++) await new Promise((r) => setTimeout(r, 100));
   child.kill("SIGTERM");
   await new Promise((r) => child.on("exit", r));
@@ -257,9 +265,9 @@ test("wf-launch：codex_agent 合同缺 --run-id/--task-id 退 2；带了就本�
   assert.match(dry.stdout, /DRY_RUN host=mmv profile=codex_agent/);
 });
 
-test("wf-launch：获客 wf-run 形态接受 Brain 派发单带的 --run-id/--task-id（不再退 2）", () => {
+test("wf-launch：非退役 wf-run 形态接受 Brain 派发单带的 --run-id/--task-id（不再退 2）", () => {
   const { env } = setup();
-  const r = spawnSync("bash", [LAUNCH, "keyword_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "biz", "--run-id", RUN, "--task-id", TASK, "--dry-run"], { encoding: "utf8", env });
+  const r = spawnSync("bash", [LAUNCH, "fixture_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "biz", "--run-id", RUN, "--task-id", TASK, "--dry-run"], { encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /DRY_RUN host=xian-m4/);
 });

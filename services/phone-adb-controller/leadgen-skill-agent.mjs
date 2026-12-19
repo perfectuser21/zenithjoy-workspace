@@ -1,13 +1,15 @@
 // MMV transport: a real work-commander turn must spawn/bind an official child.
 // Parent prose/exit 0 are never accepted as the child's execution receipt.
-import {readFileSync,writeFileSync,mkdirSync,existsSync,lstatSync,realpathSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,existsSync,lstatSync,realpathSync,readdirSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {execInput,executionDidNotStart} from './leadgen-client.mjs';
+import {publicSkillAuthority,verifyPublicSkillCurrent} from './skill-public-authority.mjs';
+import {execInput,archivedOwnerRecord,requireArchivedReader,executionDidNotStart} from './leadgen-client.mjs';
 import {digest as contractDigest,validateDiscoveryInput} from './runtime-definition.mjs';
 import {workflowCommanderSession,reserveWorkflowCommanderTurn} from './activity-commander.mjs';
+import {runOfficialSkillOwner,closeOfficialSkillOwner,officialOwnerRunTerminated,officialOwnerTerminated} from './official-skill-owner.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 export const skillRunKey=q=>createHash('sha256').update(JSON.stringify([q.run_id,q.activity_key,q.nonce])).digest('hex');
 function validate(q){
@@ -21,17 +23,19 @@ function validate(q){
 }
 function directory(q,home){const base=join(home,'.openclaw','leadgen-activity-runs',skillRunKey(q));return q.transport_generation===undefined?base:join(base,'turn-'+q.transport_generation);}
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const officialParent=q=>q.mode==='execute'&&q.primary_host==='official-child-v1'&&q.public_domain&&q.execution_transport===undefined;
 function privateJson(path){
  const stat=lstatSync(path);if(!stat.isFile()||stat.isSymbolicLink()||stat.uid!==process.getuid()||(stat.mode&0o022)!==0||stat.size>1024*1024)throw Error('RPC_SKILL_GENERATION_EVIDENCE_INVALID');
  return JSON.parse(readFileSync(path,'utf8'));
 }
 function ownerReturned(q,result){
+ if(officialParent(q))return officialOwnerTerminated(result,q);
  if(result?.code!==0)return false;
  if(q.mode!=='execute'&&q.transport_generation===undefined)return true;
  try{const body=JSON.parse(result.stdout);return ['ok','completed'].includes(body.status)&&typeof body.runId==='string'&&/^[-A-Za-z0-9_.:]{1,200}$/.test(body.runId);}catch{return false;}
 }
 function generationEvidence(q,dir,terminal){
- return {request_sha256:digest(q),binding_sha256:digest(official(q,dir)),parent_sha256:digest(privateJson(join(dir,'parent-cli-result.json'))),terminal_sha256:digest(terminal)};
+ return {request_sha256:digest(q),binding_sha256:digest(official(q,dir)),parent_sha256:digest(privateJson(join(dir,officialParent(q)?'parent-owner-result.json':'parent-cli-result.json'))),...(officialParent(q)?{parent_scope_sha256:digest(privateJson(join(dir,'parent-owner-closure.json')))}:{}),terminal_sha256:digest(terminal)};
 }
 function previousGeneration(q,home){
  const previous=directory({...q,transport_generation:0},home);
@@ -53,7 +57,7 @@ async function verifyPreviousOwner(previous,q,execute){
   const start=Date.now(),end=Math.min(q.deadline_ms,start+10000);
   const read=async(method,params)=>{
    const timeout=end-Date.now();if(timeout<=0)throw Error('expired');
-   const raw=await execute('openclaw',['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(timeout)],{timeoutMs:timeout,env:process.env});
+   const raw=await execute(archivedOwnerRecord,['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(timeout)],{timeoutMs:timeout,env:process.env});
    if(raw.code!==0)throw Error('owner read failed');return {raw,value:JSON.parse(raw.stdout)};
   };
   const wait=await read('agent.wait',{runId:body.runId,timeoutMs:0});
@@ -76,7 +80,7 @@ async function verifyPreviousOwner(previous,q,execute){
  }catch{throw Error('RPC_SKILL_OWNER_TERMINATION_UNVERIFIED');}
 }
 export function claimSkillSpawn(dir,{home=homedir(),verifyWorkspace=verifyCommanderWorkspace}={}){
- const q=JSON.parse(readFileSync(join(dir,'activity-request.json'),'utf8'));validate(q);verifyWorkspace({home});
+ const q=JSON.parse(readFileSync(join(dir,'activity-request.json'),'utf8'));validate(q);verifyWorkspace({home,request:q});
  if(resolve(dir)!==directory(q,home)||existsSync(join(dir,'handoff-closed.json'))||Date.now()>=q.deadline_ms)throw Error('RPC_SKILL_SPAWN_SCOPE_INVALID');
  const request=JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'));
  if(request.nonce!==q.nonce||request.run_id!==q.run_id||request.expires_at!==q.deadline_ms/1000||(request.worker_expires_at!==undefined&&(request.worker_expires_at!==q.worker_deadline_ms/1000||Date.now()>=q.worker_deadline_ms)))throw Error('RPC_SKILL_SPAWN_REQUEST_MISMATCH');
@@ -114,20 +118,22 @@ function verifyMethod(q){
  if(method!==q.method.text||sha(method)!==q.method.sha256||support!==q.method.support?.text||sha(support)!==q.method.support?.sha256)throw Error('RPC_SKILL_METHOD_BYTES_MISMATCH');
  return true;
 }
-export async function verifySkillRequest(q,{get=centralGet,verifyMethod:verifyLocalMethod=verifyMethod}={}){
+export async function verifySkillRequest(q,{get=centralGet,verifyMethod:verifyLocalMethod=verifyMethod,publicRunDirectory}={}){
  const {binding}=await get('/api/brain/runs/'+encodeURIComponent(q.run_id)+'/definition');
  const value=k=>binding?.[k]??binding?.payload?.[k];
- if(q.mode==='execute')for(const key of ['id','run_id','actor','workflow_id','workflow_definition_version_id','release_id','observation_id','runtime_snapshot_sha256','external_origin','task_id']){
+ const publicPrimary=q.public_domain!==undefined;
+ if(publicPrimary)publicSkillAuthority(q,publicRunDirectory,binding);
+ if(q.mode==='execute')for(const key of ['id','run_id','actor','workflow_id','workflow_definition_version_id','release_id','observation_id','runtime_snapshot_sha256','external_origin','task_id','source_kind','task_run_id','attempt_key']){
   if(Object.hasOwn(binding||{},key)&&Object.hasOwn(binding?.payload||{},key)&&JSON.stringify(binding[key])!==JSON.stringify(binding.payload[key]))throw Error('RPC_SKILL_PRIMARY_BINDING_CONFLICT');
  }
- if(!binding||binding.id!==q.binding_id||binding.run_id!==q.run_id||value('external_origin')!=='zenithjoy:'+q.broker_host)throw Error('RPC_SKILL_RUN_BINDING_MISMATCH');
- if(q.mode==='execute'&&value('actor')!=='runtime:phone-adb-controller:agent-v1')throw Error('RPC_SKILL_PRIMARY_BINDING_REQUIRED');
+ if(!binding||binding.id!==q.binding_id||binding.run_id!==q.run_id||!publicPrimary&&value('external_origin')!=='zenithjoy:'+q.broker_host)throw Error('RPC_SKILL_RUN_BINDING_MISMATCH');
+ if(q.mode==='execute'&&!publicPrimary&&value('actor')!=='runtime:phone-adb-controller:agent-v1')throw Error('RPC_SKILL_PRIMARY_BINDING_REQUIRED');
  if(q.mode==='execute'&&q.transport_generation!==undefined)throw Error('RPC_SKILL_PRIMARY_GENERATION_UNSUPPORTED');
- for(const [key,field] of [['workflow_definition_version_id','workflow_definition_version_id'],['release_id','release_id'],['observation_id','observation_id'],['runtime_snapshot_sha256','runtime_snapshot_sha256']])if(value(key)!==q[field])throw Error('RPC_SKILL_SOURCE_BINDING_MISMATCH');
+ for(const [key,field] of [['workflow_definition_version_id','workflow_definition_version_id'],['release_id','release_id'],['observation_id','observation_id'],['runtime_snapshot_sha256','runtime_snapshot_sha256']])if(value(key)!==(publicPrimary&&key==='runtime_snapshot_sha256'?q.public_domain.runtime_snapshot_sha256:q[field]))throw Error('RPC_SKILL_SOURCE_BINDING_MISMATCH');
  const {version:wf}=await get('/api/brain/workflows/'+value('workflow_id')+'/versions/'+q.workflow_definition_version_id);
  if(wf.source_commit!==q.source_commit)throw Error('RPC_SKILL_SOURCE_REVISION_MISMATCH');
  if(q.mode==='execute'&&!['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(wf.payload.key))throw Error('RPC_SKILL_PRIMARY_WORKFLOW_UNSUPPORTED');
- if(q.mode==='execute'){
+ if(q.mode==='execute'&&!publicPrimary){
   const invalid=()=>{throw Error('RPC_SKILL_PRIMARY_TASK_SCOPE_INVALID');};
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(q.task_id||'')||q.workflow_key!==wf.payload.key
     ||!/^[-A-Za-z0-9_]{1,120}$/.test(q.run_tag||'')||typeof q.profile!=='string'||!q.profile||typeof q.line!=='string'||!q.line
@@ -186,19 +192,51 @@ export async function verifySkillRequest(q,{get=centralGet,verifyMethod:verifyLo
   const declarations=[...metadata.matchAll(/^  primary_execution: *(\S+) *$/gm)];
   if((front?.match(/^metadata:$/gm)||[]).length!==1||declarations.length!==1||declarations[0][1]!=='agent-v1')throw Error('RPC_SKILL_PRIMARY_METHOD_UNSUPPORTED');
  }
+ if(publicPrimary)await verifyPublicSkillCurrent(q,publicRunDirectory,binding,get);
  return true;
 }
-export function verifyCommanderWorkspace({home=homedir()}={}){
+// 现行文件与归档 2.1 的部署说明不同，分别固定两份原始字节。
+const workspaceHashes=Object.freeze({sourceAgents:'2819077fca0e3376ea56690177b1a394fd96c62993ef1edc42985eb45d0c0c07',agents:'6076979066dc81b04b83a79b7a899b69ba69f980107cb13e0cf1cbd7a1ac0b08',expected:'327a3d46ba8b931e0df98568b5958da9f9e97db025a4e010e8f2e680f752035b',actual:'360f1e520b308dcd2db6b6e41f634e27107c90ae9b2832bbbeee2ea0fcb5489a',runtime:'dfc1cd1c76fef9e4cfee706f36400290a5cb52623b23be1cef4d26e43693772d'});
+const workspaceSha=b=>createHash('sha256').update(b).digest('hex');
+function publicWorkspaceScope(q){
+ const p=q?.public_domain,i=p?.identity,b=p?.run_binding,uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+ return q?.protocol==='leadgen-activity-v1'&&q.mode==='execute'&&q.primary_host==='official-child-v1'&&q.broker_host==='mmv'&&['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(q.workflow_key)
+  &&!['execution_transport','max_turns','transport_generation','continuation_cause','agent_nonce'].some(k=>Object.hasOwn(q,k))
+  &&i?.mode==='formal'&&uuid.test(q.run_id||'')&&uuid.test(q.task_id||'')&&uuid.test(q.binding_id||'')&&i.run_id===q.run_id&&i.task_id===q.task_id
+  &&b?.run_binding_id===q.binding_id&&i.run_binding&&typeof i.run_binding==='object'&&contractDigest(i.run_binding)===contractDigest(b)&&p.local_snapshot_sha256===q.runtime_snapshot_sha256;
+}
+function workspaceBytes(path){
+ const a=lstatSync(path);if(!a.isFile()||a.isSymbolicLink()||![0,process.getuid()].includes(a.uid)||a.mode&0o022||a.size>1024*1024||realpathSync(dirname(path))!==dirname(path))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ const raw=readFileSync(path),z=lstatSync(path);
+ if(['dev','ino','size','mtimeMs','ctimeMs'].some(k=>a[k]!==z[k])||raw.length!==a.size)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');return raw;
+}
+function compatibleWorkspace(q,deployed,workspace){
+ if(!publicWorkspaceScope(q))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ for(const dir of [deployed,workspace])if(realpathSync(dir)!==dir||lstatSync(dir).isSymbolicLink()||existsSync(join(dir,'.deploying')))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ const skill='skills/workflow-commander/SKILL.md';
+ if(workspaceSha(readFileSync(join(root,'commander','AGENTS.md')))!==workspaceHashes.sourceAgents||workspaceSha(readFileSync(join(root,'commander',skill)))!==workspaceHashes.expected)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ for(const dir of [deployed,workspace])if(workspaceSha(workspaceBytes(join(dir,'AGENTS.md')))!==workspaceHashes.agents||workspaceSha(workspaceBytes(join(dir,skill)))!==workspaceHashes.actual)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ const manifestPath=join(deployed,'runtime-manifest.json'),raw=workspaceBytes(manifestPath),manifest=JSON.parse(raw);
+ const names=['wf-launch.sh','wf-status.sh','wf-agent-run.sh','wf-agent-lib.py','wf-agent-handoff.py','wf-v2.py','wf-v2-io.py','wf-v2-phone.py','wf-v2-shell.py','wf-report.py','workflow-contracts.json','AGENTS.md'];
+ for(const e of readdirSync(join(deployed,'skills'),{withFileTypes:true}))if(e.isDirectory()&&existsSync(join(deployed,'skills',e.name,'SKILL.md')))names.push('skills/'+e.name+'/SKILL.md');
+ for(const e of readdirSync(join(deployed,'contracts'),{withFileTypes:true}))if(e.isFile()&&e.name.endsWith('.json'))names.push('contracts/'+e.name);
+ const files=Object.fromEntries(names.map(name=>[name,workspaceSha(workspaceBytes(join(deployed,name)))]));
+ if(names.length!==20||manifest.protocol!=='commander-v2'||contractDigest(files)!==workspaceHashes.runtime||contractDigest(manifest.files)!==workspaceHashes.runtime||manifest.runtime_snapshot_sha256!==workspaceHashes.runtime||!workspaceBytes(manifestPath).equals(raw))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ // Documentary compatibility only: parent live/current authorization remains
+ // beforeLaunch/parent IPC; this is never a child liveMap or deployment proof.
+ return Object.freeze({protocol:'commander-workspace-byte-compatibility/v1',read_only:true,actual_version:'2.1',expected_version:'2.2',not_deployed_version:'2.2',actual_skill_sha256:workspaceHashes.actual,expected_skill_sha256:workspaceHashes.expected,agents_sha256:workspaceHashes.agents,runtime_snapshot_sha256:workspaceHashes.runtime,manifest_sha256:workspaceSha(raw)});
+}
+export function verifyCommanderWorkspace({home=homedir(),request}={}){
  const deployed=join(home,'.openclaw','commander'),workspace=join(home,'openclaw-root','workspaces-root','clawd-work-commander');
  if(existsSync(join(deployed,'.deploying')))throw Error('RPC_SKILL_COMMANDER_DEPLOYING');
- for(const file of ['AGENTS.md','skills/workflow-commander/SKILL.md']){
-  const expected=readFileSync(join(root,'commander',file));
-  for(const directory of [deployed,workspace])if(!readFileSync(join(directory,file)).equals(expected))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ let same=true;for(const file of ['AGENTS.md','skills/workflow-commander/SKILL.md']){
+  const expected=readFileSync(join(root,'commander',file));for(const directory of [deployed,workspace])if(!readFileSync(join(directory,file)).equals(expected))same=false;
  }
- return true;
+ if(same)return true;
+ try{return compatibleWorkspace(request,deployed,workspace);}catch{throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');}
 }
 export function skillAuthority(q,{home=homedir(),verifyWorkspace=verifyCommanderWorkspace}={}){
- validate(q);verifyWorkspace({home});const dir=directory(q,home);
+ validate(q);verifyWorkspace({home,request:q});const dir=directory(q,home);
  if(Date.now()>=q.deadline_ms||existsSync(join(dir,'handoff-closed.json'))||existsSync(join(dir,'generation-revoked.json')))return false;
  try{official(q,dir);return true;}catch{return false;}
 }
@@ -208,22 +246,31 @@ export function skillExecutionIdentity(q,{home=homedir()}={}){
  return structuredClone(official(q,directory(q,home)));
 }
 // Both official surfaces target the same MMV; never infer a route from a name suffix.
+function gatewayInvocation(surface,title,body,env,timeoutSeconds){
+ const script=['import json,os,subprocess,sys',
+  'host=subprocess.check_output(["/bin/hostname","-s"],text=True).strip()',
+  'if host not in ("aad17-2","r10-7"): raise SystemExit("RPC_SKILL_GATEWAY_HOST_MISMATCH")',
+  ...body,'sys.exit(result.returncode)'].join('\n');
+ const parameters={title,command:"/usr/bin/python3 -I -c '"+script.replaceAll("'","'\\''")+"'",env,timeoutSeconds,yieldMs:1000};
+ if(surface==='exec_gateway')parameters.host='gateway';
+ return {tool:surface==='gateway_exec'?'gateway_exec':'exec',parameters};
+}
+function bindingReadyInvocation(dir,surface,workerDeadline){
+ if(!/^\/[A-Za-z0-9_./-]+$/.test(dir)||dir.split('/').includes('..')||!['gateway_exec','exec_gateway'].includes(surface)||!Number.isFinite(workerDeadline)||workerDeadline<=Date.now())throw Error('RPC_SKILL_SURFACE_INPUT_INVALID');
+ const timeoutSeconds=Math.min(2400,Math.floor((workerDeadline-Date.now())/1000));
+ if(timeoutSeconds<=0)throw Error('RPC_SKILL_SURFACE_INPUT_INVALID');
+ return gatewayInvocation(surface,'原run父绑定只读等待',[
+  `result=subprocess.run(${JSON.stringify(['/usr/bin/python3',join(root,'commander','wf-agent-handoff.py'),'binding-ready',dir])})`,
+ ],{LEADGEN_GATEWAY_SURFACE:surface},timeoutSeconds);
+}
 export function activityToolInvocation(dir,op,surface,body={},timeoutSeconds=30){
  if(!/^\/[A-Za-z0-9_./-]+$/.test(dir)||dir.split('/').includes('..')||!['inspect','phone','resume','business'].includes(op)||!['gateway_exec','exec_gateway'].includes(surface)||!body||typeof body!=='object'||Array.isArray(body)||Buffer.byteLength(JSON.stringify(body))>16384||!Number.isSafeInteger(timeoutSeconds)||timeoutSeconds<1||timeoutSeconds>2400)throw Error('RPC_SKILL_SURFACE_INPUT_INVALID');
  const argv=[process.execPath,fileURLToPath(import.meta.url),'tool',dir,op];
- const script=[
-  'import json,os,subprocess,sys',
-  'host=subprocess.check_output(["/bin/hostname","-s"],text=True).strip()',
-  'if host not in ("aad17-2","r10-7"): raise SystemExit("RPC_SKILL_GATEWAY_HOST_MISMATCH")',
+ return gatewayInvocation(surface,'原run单Activity受控入口',[
   'raw=os.environ["LEADGEN_ACTIVITY_TOOL_JSON"]',
   'if len(raw.encode())>16384 or not isinstance(json.loads(raw),dict): raise SystemExit("RPC_SKILL_TOOL_INPUT_INVALID")',
   `result=subprocess.run(${JSON.stringify(argv)},input=raw.encode())`,
-  'sys.exit(result.returncode)',
- ].join('\n');
- const command="/usr/bin/python3 -I -c '"+script.replaceAll("'","'\\''")+"'";
- const parameters={title:'原run单Activity受控入口',command,env:{LEADGEN_ACTIVITY_TOOL_JSON:JSON.stringify(body),LEADGEN_GATEWAY_SURFACE:surface},timeoutSeconds,yieldMs:1000};
- if(surface==='exec_gateway')parameters.host='gateway';
- return {tool:surface==='gateway_exec'?'gateway_exec':'exec',parameters};
+ ],{LEADGEN_ACTIVITY_TOOL_JSON:JSON.stringify(body),LEADGEN_GATEWAY_SURFACE:surface},timeoutSeconds);
 }
 function pinGatewaySurface(q,dir,surface){
  if(!['gateway_exec','exec_gateway'].includes(surface))throw Error('RPC_SKILL_SURFACE_UNAVAILABLE');
@@ -233,13 +280,24 @@ function pinGatewaySurface(q,dir,surface){
  const stat=lstatSync(path);
  if(!stat.isFile()||stat.isSymbolicLink()||(stat.mode&0o777)!==0o600||stat.uid!==process.getuid()||JSON.stringify(JSON.parse(readFileSync(path,'utf8')))!==JSON.stringify(record))throw Error('RPC_SKILL_SURFACE_CHANGED');
 }
+export function spawnReceiptInvocation(dir,surface,raw){
+ if(!/^\/[A-Za-z0-9_./-]+$/.test(dir)||dir.split('/').includes('..')||!['gateway_exec','exec_gateway'].includes(surface)||Buffer.byteLength(JSON.stringify(raw)??'')>1000000)throw Error('RPC_SKILL_SURFACE_INPUT_INVALID');
+ return gatewayInvocation(surface,'原run官方spawn回执一次绑定',[
+  'raw=os.environ["LEADGEN_SPAWN_RECEIPT_JSON"]','if len(raw.encode())>1000100: raise SystemExit("RPC_SKILL_TOOL_INPUT_INVALID")',
+  `result=subprocess.run(${JSON.stringify(['/usr/bin/python3',join(root,'commander','wf-agent-handoff.py'),'bind',dir])},input=raw.encode())`,
+ ],{LEADGEN_SPAWN_RECEIPT_JSON:JSON.stringify({raw_spawn_receipt:raw})},15);
+}
 // The managed SSH alias owns network routing; no model-supplied host or jump.
 export async function relayActivityTool(dir,op,body={}, {home=homedir(),authorize,execute=execInput,surface,requireSurface=false}={}){
  const q=JSON.parse(readFileSync(join(dir,'activity-request.json'),'utf8'));validate(q);
  const operations=q.mode==='execute'?['inspect','phone','business']:q.mode==='readback_only'?['inspect','phone']:['inspect','phone','resume'];
  if(resolve(dir)!==directory(q,home)||!operations.includes(op)||Date.now()>=q.deadline_ms||existsSync(join(dir,'handoff-closed.json'))||existsSync(join(dir,'generation-revoked.json')))throw Error('RPC_SKILL_TOOL_SCOPE_INVALID');
  if(!body||typeof body!=='object'||Array.isArray(body)||Buffer.byteLength(JSON.stringify(body))>16384)throw Error('RPC_SKILL_TOOL_INPUT_INVALID');
- const allowed=authorize?await authorize(q):await verifySkillRequest(q)&&skillAuthority(q,{home});
+ // This exact host is only a thin transport to the original parent IPC broker;
+ // business authorization remains mandatory in that broker on every operation.
+ const publicChild=q.primary_host==='official-child-v1'&&q.mode==='execute'&&q.public_domain&&q.execution_transport===undefined&&q.max_turns===undefined;
+ if(publicChild&&(q.broker_tool_path!==join(root,'activity-skill-tool.mjs')||q.broker_request_path!==join(dirname(root),'skill-primary',q.activity_key,'broker-request.json')))throw Error('RPC_SKILL_TOOL_SCOPE_INVALID');
+ const allowed=authorize?await authorize(q):publicChild?skillAuthority(q,{home}):await verifySkillRequest(q)&&skillAuthority(q,{home});
  if(allowed!==true||Date.now()>=q.deadline_ms)throw Error('RPC_SKILL_TOOL_UNAUTHORIZED');
  if(requireSurface||surface!==undefined)pinGatewaySurface(q,dir,surface);
  const args=[q.broker_tool_path,q.broker_request_path,op,...(op==='inspect'&&Object.keys(body).length?['--event']:[])];
@@ -255,7 +313,7 @@ export async function relayActivityTool(dir,op,body={}, {home=homedir(),authoriz
 }
 // Commander只可请求停止这个已绑定child；owner/native终止仍由原执行链独立读回。
 export async function stopSkillAgent(q,{home=homedir(),execute=execInput,verifyWorkspace=verifyCommanderWorkspace}={}){
- validate(q);verifyWorkspace({home});
+ validate(q);verifyWorkspace({home,request:q});
  const dir=directory(q,home),stored=privateJson(join(dir,'activity-request.json'));
  if(digest(stored)!==digest(q))throw Error('RPC_SKILL_STOP_SCOPE_MISMATCH');
  const binding=official(q,dir),marker=join(dir,'commander-stop-requested.json');
@@ -267,19 +325,25 @@ export async function stopSkillAgent(q,{home=homedir(),execute=execInput,verifyW
  try{const terminal=privateJson(join(dir,'child-stop-readback.json'));child=terminal.runId===binding.child_run_id&&Number.isFinite(terminal.endedAt)&&['ok','error','aborted','timeout'].includes(terminal.status);}catch{/* 未验证停止。 */}
  return {status:'unknown',execution_stopped:false,child_execution_stopped:child,child_run_id:binding.child_run_id,reason:'commander_stop_owner_readback_required'};
 }
-export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWorkspace=verifyCommanderWorkspace}={}){
- validate(q);verifyWorkspace({home});if(Date.now()>=q.deadline_ms) return {status:'blocked',execution_stopped:true,reason:'deadline_exhausted'};
+export async function runSkillAgent(q,{home=homedir(),execute,replaySource=archivedOwnerRecord,verifyWorkspace=verifyCommanderWorkspace,beforeLaunch,ownerReadConnectionFactory}={}){
+ validate(q);
+ requireArchivedReader(execute);
+ if(publicWorkspaceScope(q)&&(!beforeLaunch||typeof beforeLaunch!=='function'||await beforeLaunch()!==true))throw Error('RPC_SKILL_LAUNCH_UNAUTHORIZED');
+ let workspace=verifyWorkspace({home,request:q});if(Date.now()>=q.deadline_ms) return {status:'blocked',execution_stopped:true,reason:'deadline_exhausted'};
  const previous=q.transport_generation===1?previousGeneration(q,home):null;
  if(previous)await verifyPreviousOwner(previous,q,execute);
  const ownerTurn=await reserveWorkflowCommanderTurn(q,{home});
  try{
  await ownerTurn.check();
+ if(beforeLaunch!==undefined){if(typeof beforeLaunch!=='function'||await beforeLaunch()!==true)throw Error('RPC_SKILL_LAUNCH_UNAUTHORIZED');}
+ if(beforeLaunch!==undefined){const current=verifyWorkspace({home,request:q});if(workspace?.protocol&&contractDigest(current)!==contractDigest(workspace))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');workspace=current;}
  if(previous)writeFileSync(join(previous,'generation-revoked.json'),JSON.stringify({next_generation:1,at:Date.now()}),{flag:'wx',mode:0o600});
  const dir=directory(q,home);mkdirSync(dir,{recursive:true,mode:0o700});
  const parent=workflowCommanderSession(q);
  const request={run_id:q.run_id,task_id:q.task_id??null,parent_session_key:parent,nonce:q.nonce,agent_id:'skill-factory',expires_at:q.deadline_ms/1000,...(q.worker_deadline_ms===undefined?{}:{worker_expires_at:q.worker_deadline_ms/1000})};
  // An ambiguous CLI launch is not replayed. The same run is only inspected/stopped.
  if(existsSync(join(dir,'launch-reserved.json')))return {status:'unknown',execution_stopped:false,reason:'existing_launch_requires_readback'};
+ if(workspace?.protocol)writeFileSync(join(dir,'commander-workspace-compatibility.json'),JSON.stringify({...workspace,run_id:q.run_id,task_id:q.task_id,source_commit:q.source_commit}),{flag:'wx',mode:0o600});
  writeFileSync(join(dir,'launch-reserved.json'),JSON.stringify({at:new Date().toISOString(),source_commit:q.source_commit}),{flag:'wx',mode:0o600});
  writeFileSync(join(dir,'agent-request.json'),JSON.stringify(request),{flag:'wx',mode:0o600});
  writeFileSync(join(dir,'activity-request.json'),JSON.stringify(q),{flag:'wx',mode:0o600});
@@ -311,6 +375,7 @@ export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWo
  ].join('\n');
  let parentMessage=message;
  if(q.mode==='execute'){
+  const routeRule='模板文件不是工具库存。只按自己本session真实schema选择完整一组：gateway_exec/gateway_process，或显式支持host=gateway的exec(host=gateway)/process；两组完整时优先前者，仅canonical组完整也可用，缺配套即blocked。固定同一surface，process只使用该surface返回的原sessionId；超时或未知不换路由、不重发，不用auto/sandbox/node或近似工具。';
   const parts=(label,text)=>{
    const paths=[];let chunk='';
    const flush=()=>{if(!chunk)return;const path=join(dir,`${label}-${String(paths.length+1).padStart(3,'0')}.txt`);writeFileSync(path,chunk,{flag:'wx',mode:0o600});paths.push(path);chunk='';};
@@ -322,26 +387,31 @@ export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWo
   const commandFiles={};for(const [surface,commands] of Object.entries(toolCommands)){
    const path=join(dir,`child-tools-${surface}.json`);writeFileSync(path,JSON.stringify(commands),{flag:'wx',mode:0o600});commandFiles[surface]=path;
   }
+  const bindingReadyFiles={};for(const surface of Object.keys(toolCommands)){
+   const path=join(dir,`child-binding-ready-${surface}.json`);
+   writeFileSync(path,JSON.stringify(bindingReadyInvocation(dir,surface,q.worker_deadline_ms??q.deadline_ms)),{flag:'wx',mode:0o600});bindingReadyFiles[surface]=path;
+  }
+  const bindCommandsPath=join(dir,'parent-bind-commands.json');writeFileSync(bindCommandsPath,JSON.stringify(Object.fromEntries(['gateway_exec','exec_gateway'].map(surface=>[surface,spawnReceiptInvocation(dir,surface,'<原sessions_spawn返回值>')]))),{flag:'wx',mode:0o600});
   const {method,...scope}=q;
   const identity={tool:{name:'subagents',parameters:{action:'list'}},caller:{callerIsSubagent:true,callerSessionKey:{file:join(dir,'agent-binding.json'),field:'child_session_key',comparison:'exact'}},binding_checks:['run_id','task_id','parent_session_key','nonce'],on_missing_or_mismatch:'blocked',forbidden_identity_sources:['session_status','list.active','model_self_report','connector_alias']};
   const child={protocol:'leadgen-primary-child/v1',scope:{...scope,parent_session_key:parent},identity_contract:identity,
    method:{name:method.name,version:method.version,binding_sha256:method.sha256,...parts('child-method',method.text)},
-   support:parts('child-support',method.support?.text||''),contract_path:join(dir,'activity-contract.json'),
-   contract:parts('child-contract',JSON.stringify(method.contract??null)),tool_command_files:commandFiles,
+   support:parts('child-support',method.support?.text||''),...(method.host_support?{host_support:{sha256:method.host_support.sha256,...parts('child-host-support',method.host_support.text)}}:{}),contract_path:join(dir,'activity-contract.json'),
+   contract:parts('child-contract',JSON.stringify(method.contract??null)),tool_command_files:commandFiles,binding_ready_command_files:bindingReadyFiles,
    inspect_contract:{pending_write_readbacks:'unconfirmed_write_operations',defaults:{commander_guidance:[],commander_abort:false}},
-   rules:['仅执行当前单Activity；不运行完整Code handler、resume、其他Workflow或104。','先用本session官方subagents(action=list)按identity_contract核对自己；不以模型自报身份。','按方法和合同读取新鲜证据，仅使用inspect实际暴露的phone/business能力；预检结果由server聚合，不找虚构ledger写入口。','锁及资源由代码持有，不领/放锁、不变公司、账号、来源、额度、截止、代码、策略或暂停。','每次只读一份列出的分页原件，完整顺序读取，不将多份大文件合并成一次易截断输出；完整原请求/合同仍可只读核对。','只选本session真实schema对应的tool_command_files；原command/双键env及host guard不改，inspect事件仅替换LEADGEN_ACTIVITY_TOOL_JSON，phone填command/args，business填operation/input。','先inspect；指导缺省[]、abort缺省false。收到commander_abort立即结束；Commander不批外部动作、不判状态。','未知副作用只精确读回同操作，不重发、不换operation ID、不重派；确认0评论不入队。','只交工具原件引用；独立verify裁判，文字自报不是成果；缺能力明确blocked，不用裸SQL/队列/自造脚本。'],
+   rules:['仅执行当前单Activity；不运行完整Code handler、resume、其他Workflow或104。',routeRule,'先读取所选surface的binding_ready_command_files原件，原command/env/host不改，只读等待父绑定；未绑定不得执行任何业务。随后用本session官方subagents(action=list)按identity_contract核对自己；不以模型自报身份。','按方法和合同读取新鲜证据，仅使用inspect实际暴露的phone/business能力；预检结果由server聚合，不找虚构ledger写入口。','锁及资源由代码持有，不领/放锁、不变公司、账号、来源、额度、截止、代码、策略或暂停。','每次只读一份列出的分页原件，完整顺序读取，不将多份大文件合并成一次易截断输出；完整原请求/合同仍可只读核对。','只选本session真实schema对应的tool_command_files；原command/双键env及host guard不改，inspect事件仅替换LEADGEN_ACTIVITY_TOOL_JSON，phone填command/args，business填operation/input。','先inspect；指导缺省[]、abort缺省false。收到commander_abort立即结束；Commander不批外部动作、不判状态。','未知副作用只精确读回同操作，不重发、不换operation ID、不重派；确认0评论不入队。','只交工具原件引用；独立verify裁判，文字自报不是成果；缺能力明确blocked，不用裸SQL/队列/自造脚本。'],
    guidance:q.commander_guidance||[]};
   const childPath=join(dir,'child-task.json');writeFileSync(childPath,JSON.stringify(child),{flag:'wx',mode:0o600});
   parentMessage=[
    '【leadgen-activity-v1：Agent-first派发；业务仅由child经inspect/phone/business执行】',
    `代码已核完整冻结来源、方法和合同。父会话只负责官方身份、一次派发、绑定与等待；不要重复读取activity-request的大方法/业务合同或代child执行业务。只读小agent-request ${join(dir,'agent-request.json')}。`,
    `先使用精确官方内置session_status核自己session key=${parent}，缺即blocked，不tool_search猜别名。`,
-   `用MMV gateway_exec执行node ${join(root,'leadgen-skill-agent.mjs')} claim ${dir}领取唯一spawn权；已有预留只读原receipt、不再spawn。`,
+   `${routeRule}用本session所选gateway路由执行node ${join(root,'leadgen-skill-agent.mjs')} claim ${dir}领取唯一spawn权；已有预留只读原receipt、不再spawn。`,
    `官方sessions_spawn一次：agentId=skill-factory, mode=run, context=isolated, cleanup=keep, completionTarget=parent；不设置model/fallback/taskName。runTimeoutSeconds不超过agent-request.worker_expires_at剩余（worker截止；expires_at仅供原handoff终态读回，不是Worker执行额度），不足即blocked，不续预算。`,
-   `child任务原样包含：只执行${q.activity_key}，先读取小${childPath}并按identity_contract调用自己本session精确官方subagents(action=list)，核callerIsSubagent=true及callerSessionKey与agent-binding完全一致；核binding的run/task/parent/nonce和scope相同。按列出分页逐份读完整method/support/contract，按rules执行当前Skill。禁止child用父session_status或list.active代自己身份。`,
+   `child任务原样包含：只执行${q.activity_key}，先读取小${childPath}。${routeRule}读取binding_ready_command_files对应的完整调用原件，原command/env/host不改，在原worker截止内只读等待父绑定提交，未绑定不得执行任何业务。随后按identity_contract调用自己本session精确官方subagents(action=list)，核callerIsSubagent=true及callerSessionKey与agent-binding完全一致；核binding的run/task/parent/nonce和scope相同。按列出分页逐份读完整method/support/host_support（若有）/contract，按rules执行当前Skill。禁止child用父session_status或list.active代自己身份。`,
    `源身份仍为${q.source_commit}，run=${q.run_id}，nonce=${q.nonce}；所有原件私有只读，不能改写。`,
-   `核spawn receipt resolvedProvider精确openai、resolvedModel只允许openai/gpt-6.1-sol或gpt-6.1-sol；错模型精确取消，不重派。全文原样保存${join(dir,'spawn-receipt.json')}。`,
-   `组合原agent-request+官方childSessionKey/runId经stdin调用python3 ${helper} bind ${dir}；然后python3 ${helper} await ${dir}读官方agent.wait，禁止history摘要/CLI child代替。`,
+   `将sessions_spawn返回值原样保存在rawSpawnReceipt变量，不读其属性、不猜string/object、不自行parse、组合身份或写spawn-receipt。读取${bindCommandsPath}，只选当前真实schema对应的gateway_exec或exec_gateway规格，原command/host不改，仅将parameters.env.LEADGEN_SPAWN_RECEIPT_JSON设为JSON.stringify({raw_spawn_receipt:rawSpawnReceipt})并调用一次；Gateway没有stdin字段，固定桥从结构化env经stdin交python3 ${helper} bind ${dir}，统一解析、核官方provider/model/claim/source/身份并保留原件，最后提交绑定。失败不重派、不以缺失runId取消；保留未知。`,
+   `仅bind成功后python3 ${helper} await ${dir}读官方agent.wait；禁止history摘要/CLI child代替。`,
    `owner返回截止=${q.receipt_deadline_ms??q.deadline_ms}；不要等到Activity总截止才返回。错误/子超时精确stop当前绑定child，缺任一停止证明确unknown；不PATCH原Task、不发外部渠道、不放锁。`,
   ].join('\n');
  }
@@ -349,9 +419,14 @@ export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWo
  let parentResult;
  const receiptDeadline=q.receipt_deadline_ms??q.deadline_ms;
  const parentArgs=['agent','--agent','work-commander','--session-key',parent,'--message-file',messagePath,'--json','--timeout',String(Math.max(1,Math.floor((receiptDeadline-Date.now())/1000)))];
- try{parentResult=await execute('openclaw',parentArgs,{timeoutMs:Math.max(1,receiptDeadline-Date.now()),env:process.env});
+ if(officialParent(q)){
+  try{parentResult=await runOfficialSkillOwner({request:q,parent,directory:dir,message:parentMessage,execute,authorize:async()=>{await ownerTurn.check();return typeof beforeLaunch==='function'&&await beforeLaunch()===true;}});}
+  catch{writeFileSync(join(dir,'owner-rpc-error.json'),JSON.stringify({reason:'official_owner_unverified'}),{flag:'wx',mode:0o600});}
+ }else try{parentResult=await execute(replaySource,parentArgs,{timeoutMs:Math.max(1,receiptDeadline-Date.now()),env:process.env});
   writeFileSync(join(dir,'parent-cli-result.json'),JSON.stringify(parentResult),{mode:0o600});
- }catch(error){writeFileSync(join(dir,'parent-cli-error.json'),JSON.stringify({reason:String(error.message).slice(0,200)}),{mode:0o600});if(executionDidNotStart(error,'openclaw',parentArgs)){await ownerTurn.notStarted(error,'openclaw',parentArgs);return {status:'blocked',execution_stopped:true,reason:'parent_cli_not_started'};}}
+ }catch(error){writeFileSync(join(dir,'parent-cli-error.json'),JSON.stringify({reason:String(error.message).slice(0,200)}),{mode:0o600});if(executionDidNotStart(error,replaySource,parentArgs)){await ownerTurn.notStarted(error,replaySource,parentArgs);return {status:'blocked',execution_stopped:true,reason:'parent_cli_not_started'};}}
+ const archiveOwner=raw=>officialParent(q)?ownerTurn.observedTerminal(parentResult):ownerTurn.returned(raw);
+ const closeOwner=async child=>{if(officialParent(q)&&officialOwnerRunTerminated(parentResult,q))parentResult=await closeOfficialSkillOwner({result:parentResult,request:q,child,directory:dir,execute,ownerReadConnectionFactory});};
  try{
   const binding=official(q,dir);
   const awaited=await execute('python3',[helper,'await',dir],{timeoutMs:Math.max(1,receiptDeadline-Date.now())});
@@ -359,8 +434,9 @@ export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWo
   const terminal=JSON.parse(readFileSync(join(dir,'agent-terminal.json'),'utf8'));
   if(terminal.runId!==binding.child_run_id||terminal.endedAt==null||!['ok','error','aborted','timeout'].includes(terminal.status))throw Error('RPC_SKILL_TERMINAL_INVALID');
   if(terminal.status==='ok'&&(terminal.terminalReceipt?.runId!==binding.child_run_id||terminal.terminalReceipt?.effective?.provider!=='openai'||terminal.terminalReceipt?.effective?.model!=='gpt-6.1-sol'))throw Error('RPC_SKILL_TERMINAL_MODEL_INVALID');
+  await closeOwner(binding);
   if(!ownerReturned(q,parentResult))return {status:'unknown',execution_stopped:false,owner_execution_stopped:false,child_execution_stopped:true,reason:'owner_transport_unresolved',child_run_id:binding.child_run_id,child_session_key:binding.child_session_key,terminal,source_commit:q.source_commit};
-  await ownerTurn.returned(JSON.stringify({parent_result:parentResult,terminal}));
+  await archiveOwner(JSON.stringify({parent_result:parentResult,terminal}));
   writeFileSync(join(dir,'agent-returned.json'),JSON.stringify(generationEvidence(q,dir,terminal)),{flag:'wx',mode:0o600});
   return {status:terminal.status,execution_stopped:true,owner_execution_stopped:true,child_execution_stopped:true,child_run_id:binding.child_run_id,child_session_key:binding.child_session_key,terminal,source_commit:q.source_commit};
  }catch{
@@ -369,8 +445,9 @@ export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWo
     const terminal=JSON.parse(readFileSync(join(dir,'child-stop-readback.json'),'utf8'));
     const binding=official(q,dir);
     if(stopped.code===0&&terminal.runId===binding.child_run_id&&terminal.endedAt!=null){
+     await closeOwner(binding);
      if(!ownerReturned(q,parentResult))return {status:'unknown',execution_stopped:false,owner_execution_stopped:false,child_execution_stopped:true,reason:'owner_transport_unresolved',child_run_id:binding.child_run_id,child_session_key:binding.child_session_key,terminal,source_commit:q.source_commit};
-     await ownerTurn.returned(JSON.stringify({parent_result:parentResult,stop_readback:terminal}));
+     await archiveOwner(JSON.stringify({parent_result:parentResult,stop_readback:terminal}));
      writeFileSync(join(dir,'agent-returned.json'),JSON.stringify(generationEvidence(q,dir,terminal)),{flag:'wx',mode:0o600});
      return {terminal,status:'failed',execution_stopped:true,owner_execution_stopped:true,child_execution_stopped:true,reason:'child_stopped_after_failed_handoff',child_run_id:binding.child_run_id,child_session_key:binding.child_session_key};
     }

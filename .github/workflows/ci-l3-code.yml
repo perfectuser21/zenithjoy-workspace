@@ -29,6 +29,8 @@ jobs:
       geoai: ${{ steps.filter.outputs.geoai }}
       ci: ${{ steps.filter.outputs.ci }}
       agent_modules: ${{ steps.filter.outputs.agent_modules }}
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+      darwin_unrelated: ${{ steps.filter.outputs.darwin_unrelated }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,59 +49,12 @@ jobs:
         run: node scripts/ci/detect-changes.mjs code
 
   # ─── Dashboard ───────────────────────────────────────────────────────
-  dashboard-lint:
-    name: Dashboard Lint
-    needs: changes
-    if: needs.changes.outputs.dashboard == 'true' || needs.changes.outputs.ci == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: apps/dashboard/package-lock.json
-      - run: npm ci
-        working-directory: apps/dashboard
-      # 棘轮制：78 = 2026-07-05 实测警告数，只许降不许涨；目标 ≤20（消警告另立 sprint）
-      - run: npx eslint . --max-warnings 78
-        working-directory: apps/dashboard
-
-  dashboard-typecheck:
-    name: Dashboard Typecheck
-    needs: changes
-    if: needs.changes.outputs.dashboard == 'true' || needs.changes.outputs.ci == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: apps/dashboard/package-lock.json
-      - run: npm ci
-        working-directory: apps/dashboard
-      - run: npx tsc --noEmit
-        working-directory: apps/dashboard
-
   dashboard-build:
-    name: Dashboard Build
+    name: Dashboard Lint, Typecheck and Build
     needs: changes
     if: needs.changes.outputs.dashboard == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned skill sources
@@ -112,18 +67,35 @@ jobs:
           node-version: '20'
           cache: 'npm'
           cache-dependency-path: apps/dashboard/package-lock.json
-      - run: npm ci
+      - name: Install dependencies
+        id: install
+        run: npm ci
+        working-directory: apps/dashboard
+      # 保留 ESLint 警告棘轮。
+      - name: Lint Dashboard
+        run: npx eslint . --max-warnings 78
+        working-directory: apps/dashboard
+      - name: Typecheck Dashboard
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsc --noEmit
         working-directory: apps/dashboard
       - name: Fix rollup optional deps (npm ci bug workaround)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: apps/dashboard
         run: node -e "try{require('@rollup/rollup-linux-x64-gnu')}catch(e){require('child_process').execSync('npm install --no-save @rollup/rollup-linux-x64-gnu',{stdio:'inherit'})}" || true
-      - run: mkdir -p apps/dashboard/public/gallery/chatgpt-cards apps/dashboard/public/gallery/deep-post-cards
-      - run: npm run build
+      - name: Prepare gallery paths
+        id: gallery
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: mkdir -p apps/dashboard/public/gallery/chatgpt-cards apps/dashboard/public/gallery/deep-post-cards
+      - name: Build Dashboard
+        id: build
+        if: ${{ !cancelled() && steps.gallery.outcome == 'success' }}
+        run: npm run build
         working-directory: apps/dashboard
         env:
           CORE_FEATURES_PATH: ./src/stubs/core-features
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' }}
         with:
           name: dashboard-dist
           path: apps/dashboard/dist
@@ -131,11 +103,11 @@ jobs:
 
   # ─── API ─────────────────────────────────────────────────────────────
   api-lint:
-    name: API Lint
+    name: API Lint and Typecheck
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned skill sources
@@ -148,31 +120,15 @@ jobs:
           node-version: '20'
           cache: 'npm'
           cache-dependency-path: package-lock.json
-      - run: npm ci --workspace=apps/api
+      - name: Install dependencies
+        id: install
+        run: npm ci --workspace=apps/api
       # 棘轮制：40 = 2026-07-05 实测警告数（贴线），只许降不许涨；目标 ≤20（消警告另立 sprint）
       - run: npx eslint src/ --max-warnings 40
         working-directory: apps/api
-
-  api-typecheck:
-    name: API Typecheck
-    needs: changes
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: package-lock.json
-      - run: npm ci --workspace=apps/api
-      - run: npx tsc --noEmit
+      - name: Typecheck API
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsc --noEmit
         working-directory: apps/api
 
   # ─── GeoAI ──────────────────────────────────────────────────────────
@@ -223,21 +179,37 @@ jobs:
           cache: 'npm'
           cache-dependency-path: apps/dashboard/package-lock.json
       # audit-gate 含 devDependencies（旧 --omit=dev 藏住过 6 个 high，2026-07-05 repo-audit 抓出）
-      # npm audit 只读 lockfile，无需 npm ci
+      # 校验固定补丁包及原始/修复后双报告，无需安装全仓依赖。
+      - name: 安全门禁与补丁防失效回归
+        run: node --test .github/workflows/scripts/__tests__/audit-gate.test.mjs scripts/security/__tests__/*.test.mjs
       - name: 根目录依赖漏洞门禁（含 dev）
         run: bash .github/workflows/scripts/audit-gate.sh .
       - name: dashboard 依赖漏洞门禁（含 dev）
         run: bash .github/workflows/scripts/audit-gate.sh apps/dashboard
+      - name: 保存原始漏洞报告和已修补证明
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-remediation-evidence
+          path: |
+            /tmp/picomatch-remediation-audit-*/original.json
+            /tmp/picomatch-remediation-audit-*/remediated.json
+            /tmp/picomatch-remediation-audit-*/distribution-proof.json
+            /tmp/picomatch-remediation-audit-*/receipt.json
+            /tmp/picomatch-remediation-audit-*/snapshot.json
+            /tmp/picomatch-remediation-audit-*/*.stderr
 
   # ─── OpenClaw scripts ────────────────────────────────────────────────
   # phonectl（件3 信号桥薄壳）等 scripts/openclaw/ 下脚本的 Node 单测。这些是根级
   # 独立脚本，不属于任何 workspace，不会被 apps/api 的 vitest 捡到——不接进某个
   # 具体闸就是孤儿测试（devgate/detect-review-issues.js 已吃过这个亏，见 PR#1769：
-  # 两份回归测试写了半年从未跑过，同一类误判复发 4 次）。无条件跑（纯 node --test，
-  # 读取真实契约需安装已锁定根依赖），不按变更路径过滤。
+  # 两份回归测试写了半年从未跑过，同一类误判复发 4 次）。运行真实契约需安装已锁定根依赖。
+  # 仅经 Git 差异核验的独立文档 PR 可跳过。
   openclaw-scripts-test:
     name: OpenClaw Scripts Test (${{ matrix.shard }}/3)
-    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
     # 两片主集合实测494秒，加准备79秒及Durable core36秒已超10分钟。
     # 三片覆盖完整同一文件集合，不筛用例、不延长job或生产deadline。
     timeout-minutes: 10
@@ -265,6 +237,8 @@ jobs:
       PGPASSWORD: scratch-only
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Restore pinned skill sources
         if: hashFiles('.skills-source.json') != ''
         uses: ./.github/actions/skills-source
@@ -280,13 +254,6 @@ jobs:
       # 不装就只能让测试 skip，而"在 CI 里从不执行的守卫"等于没有守卫
       # （0916 自查：279 个 smoke 里 55 个是 pipefail 假绿，同一个病）。
       # libxml2-utils 提供 /usr/bin/xmllint：account-current-nickname 守卫要跑真实的抖音号/昵称提取。
-      - name: 刷新 OpenClaw OS 软件包索引（有界诊断）
-        id: openclaw-apt-index
-        timeout-minutes: 2
-        run: |
-          echo "PREFLIGHT_START apt-index"
-          timeout 90s sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-          echo "PREFLIGHT_DONE apt-index"
       - name: 安装 zsh、xmllint 和 ffmpeg（有界诊断）
         id: openclaw-os-packages
         timeout-minutes: 6
@@ -303,7 +270,8 @@ jobs:
             fi
           done
           if ((${#missing[@]})); then
-            timeout 300s bash .github/workflows/scripts/prepare-openclaw-os-packages.sh "${RUNNER_TEMP:-/tmp}" /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt "${missing[@]}"
+            # APT's _apt sandbox needs to traverse the path to its mirror cache.
+            timeout 300s bash .github/workflows/scripts/prepare-openclaw-os-packages.sh --runner-sources /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt "${missing[@]}"
           fi
           for tool in zsh xmllint ffmpeg; do
             echo "PREFLIGHT_TOOL $tool path=$(command -v "$tool")"
@@ -328,10 +296,10 @@ jobs:
             # These real PG/kernel suites run in the required Darwin job below.
             [[ "$path" =~ /native-103-(transaction|public-executor|producers)\.test\.mjs$ ]] && continue
             [[ "$path" =~ /native-phone-(adb-read|clip-state|command-source|foreground|integration|link-macros|link-resolver|local-producer|preflight-adapter|public-executor|queue|queue-idle-error|screenshot-wire|search-macros|source-issuer|ui|vision)\.test\.mjs$|/runner-phone-commander\.test\.mjs$ ]] && continue
-            [[ "$path" =~ /native-102-(public-executor|public-nonce-driver|public-ui-driver|qualification-terminal|qualification|queue|review-projection|sampling-intake|source-closure)\.test\.mjs$|/native-collection-(dependencies|heartbeat|history-proof|parser-seam|queue|readonly|sampling)\.test\.mjs$|/native-phone-(audio-macros|collection-macros|collection-return-navigation|detail-macros|managed-recording\.integration|processing-footer|processing-history-freshness|processing-history|processing-managed|processing-material|processing-ready|processing-record-navigation|processing|runtime-admission-boundary|runtime-approval-semantics|wire-ticket-boundary|wire-ticket-private-brand)\.test\.mjs$|/native-scrcpy-(host-producer|host-identity-budget|host-identity-conflicts|natural-end|recording-loopback|source-preconditions|startup-authority)\.test\.mjs$|/native-queue-terminal-callbacks\.test\.mjs$|/locked-definition-immutability\.test\.mjs$ ]] && continue
+            [[ "$path" =~ /official-(child-capture\.integration|cli-closure|cli-quarantine|recording-producer)\.test\.mjs$|/adb-private-(auth|supervisor)\.test\.mjs$|/device-epoch-fence-(resume|continuation)-native\.integration\.test\.mjs$|/device-epoch-fence-stop-continuation-native\.test\.mjs$|/(private-session-native|resume-delayed-authority-native|diagnostic-recovery-native\.integration)\.test\.mjs$ ]] && continue
             phone_tests+=("$path")
           done
-          node --test --test-shard=${{ matrix.shard }}/3 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs scripts/ci/__tests__/native-102-ci-contract.test.mjs
+          node --test --test-shard=${{ matrix.shard }}/3 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs
       - name: Agent 主执行与 Commander 无设备 smoke
         if: matrix.shard == 1
         run: bash .github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh
@@ -342,7 +310,14 @@ jobs:
         run: node --test services/listing-workflow/__tests__/*.test.mjs
 
   native-103-darwin-test:
-    name: Native 103 Darwin PostgreSQL Test
+    name: Native 103 Darwin PostgreSQL Test (${{ matrix.shard }})
+    # public101保留原预算，在独立fresh PG owner实跑；不得以分片掩盖真实Worker deadline。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [remaining, public101]
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
@@ -370,6 +345,8 @@ jobs:
           echo "PREFLIGHT_TEST_PIL_ROOT=$RUNNER_TEMP/native-phone-pillow/PIL" >> "$GITHUB_ENV"
           echo "PREFLIGHT_TEST_PHONE_ARTIFACTS=$RUNNER_TEMP/native-phone-fixture-artifacts" >> "$GITHUB_ENV"
       - name: Run native 103 public executor and real transaction failure paths
+        env:
+          NATIVE_103_DARWIN_SHARD: ${{ matrix.shard }}
         run: |
           node --test scripts/ci/__tests__/native-103-ci-lifecycle.test.mjs
           node scripts/ci/native-103-darwin-tests.mjs
@@ -377,24 +354,24 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: native-phone-fixture-failures
+          name: native-phone-fixture-failures-${{ matrix.shard }}
           path: ${{ runner.temp }}/native-phone-fixture-artifacts
           if-no-files-found: ignore
 
-  native-102-darwin-test:
-    name: Native 102 Darwin PostgreSQL Test (${{ matrix.shard }})
+  # These two files require real Darwin nofork behavior, not Linux platform skips.
+  public-code-phone-darwin-test:
+    name: Public Code Phone Darwin Test
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    env:
-      NATIVE_102_CI_SHARD: ${{ matrix.shard }}
+    # Serial native suites passed but exhausted 10m including setup/teardown; worker deadlines stay unchanged.
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Restore pinned skill sources
         if: hashFiles('.skills-source.json') != ''
         uses: ./.github/actions/skills-source
@@ -405,42 +382,180 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts --workspaces=false
-      - name: Prepare native 102 private PG and physical media tools
-        timeout-minutes: 5
+      - name: Select the physical fixture Python before nofork launch
         run: |
-          mkdir -p "$RUNNER_TEMP/native102-fixture-artifacts"
-          brew install postgresql@17 python@3.14 ffmpeg
-          /usr/bin/clang --version
-          echo "PREFLIGHT_TEST_PG_BIN=$(brew --prefix postgresql@17)/bin" >> "$GITHUB_ENV"
-          test_python="$(brew --prefix python@3.14)/bin/python3.14"
-          physical_python="$("$test_python" -I -S -c 'import os,sys; print(os.path.realpath(sys.executable))')"
-          "$physical_python" -m pip install --disable-pip-version-check --no-input --timeout 30 --retries 1 --only-binary=:all: --no-deps --target "$RUNNER_TEMP/native102-pillow" Pillow==12.2.0
-          echo "PREFLIGHT_TEST_PYTHON_BIN=$physical_python" >> "$GITHUB_ENV"
-          echo "PREFLIGHT_TEST_PIL_ROOT=$RUNNER_TEMP/native102-pillow/PIL" >> "$GITHUB_ENV"
-          echo "PREFLIGHT_TEST_PHONE_ARTIFACTS=$RUNNER_TEMP/native102-fixture-artifacts" >> "$GITHUB_ENV"
-          for pair in ffmpeg:PREFLIGHT_TEST_FFMPEG_BIN ffprobe:PREFLIGHT_TEST_FFPROBE_BIN; do
-            tool="${pair%%:*}"
-            variable="${pair#*:}"
-            installed="$(brew --prefix ffmpeg)/bin/$tool"
-            physical="$("$physical_python" -I -S -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$installed")"
-            echo "$variable=$physical" >> "$GITHUB_ENV"
-          done
-      - name: Verify native 102 owner lifecycle and run its explicit suites
+          node --input-type=module <<'NODE'
+          import {spawnSync} from 'node:child_process';
+          import {realpathSync,statSync,appendFileSync} from 'node:fs';
+          import {isAbsolute} from 'node:path';
+          if(process.platform!=='darwin')throw Error('DARWIN_REQUIRED');
+          const env={PATH:'/usr/bin:/bin:/usr/sbin:/sbin',HOME:process.env.RUNNER_TEMP,TMPDIR:process.env.RUNNER_TEMP,LANG:'en_US.UTF-8',...(process.env.DEVELOPER_DIR?{DEVELOPER_DIR:process.env.DEVELOPER_DIR}:{})};
+          const r=spawnSync('/usr/bin/python3',['-I','-S','-c','import os,sys;print(os.path.realpath(sys.executable))'],{env,encoding:'utf8',timeout:10000,maxBuffer:65536}),path=r.stdout?.trim();
+          if(r.status!==0||r.signal||!isAbsolute(path||'')||/[\r\n]/.test(path)||realpathSync(path)!==path||!statSync(path).isFile())throw Error('PHYSICAL_FIXTURE_PYTHON_REQUIRED');
+          appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+path+'\n');
+          NODE
+      - name: Run both private loopback native regression files on Darwin
+        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/public-code-preflight.test.mjs services/phone-adb-controller/__tests__/phone-epoch-producer.test.mjs
+
+      - name: Verify Yuesheng ADB listener identity against the Darwin kernel
+        run: python3 -B services/phone-adb-controller/__tests__/yuesheng-adb-daemon-binding.test.py
+
+      - name: Verify actual recorder header visibility and AVIO failure handling
         run: |
-          set -o pipefail
-          node --test scripts/ci/__tests__/native-102-ci-lifecycle.test.mjs 2>&1 | tee "$PREFLIGHT_TEST_PHONE_ARTIFACTS/native102-lifecycle.log"
-          node scripts/ci/native-102-darwin-tests.mjs 2>&1 | tee "$PREFLIGHT_TEST_PHONE_ARTIFACTS/native102-runner.log"
-      - name: Preserve failed native 102 fixture artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
+          command -v cc >/dev/null
+          command -v pkg-config >/dev/null || brew install pkgconf
+          if ! pkg-config --exists libavformat libavcodec libavutil || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          pkg-config --exists libavformat libavcodec libavutil
+          command -v ffprobe >/dev/null
+          python3 services/phone-adb-controller/runtime/tests/recorder_header_regression.py
+
+      - name: Run official child native lifecycle without platform skips
+        run: |
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          node --test --test-concurrency=1 services/phone-adb-controller/__tests__/official-cli-closure.test.mjs services/phone-adb-controller/__tests__/official-cli-quarantine.test.mjs services/phone-adb-controller/__tests__/official-recording-producer.test.mjs services/phone-adb-controller/__tests__/official-child-capture.integration.test.mjs
+
+  epoch-resume-darwin-test:
+    name: Epoch Resume Darwin Test
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: native102-fixture-failures-${{ matrix.shard }}
-          path: ${{ runner.temp }}/native102-fixture-artifacts
-          if-no-files-found: warn
+          persist-credentials: false
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --workspaces=false
+      - name: Select the physical fixture Python before nofork launch
+        run: |
+          node --input-type=module <<'NODE'
+          import {spawnSync} from 'node:child_process';
+          import {realpathSync,statSync,appendFileSync} from 'node:fs';
+          import {isAbsolute} from 'node:path';
+          if(process.platform!=='darwin')throw Error('DARWIN_REQUIRED');
+          const env={PATH:'/usr/bin:/bin:/usr/sbin:/sbin',HOME:process.env.RUNNER_TEMP,TMPDIR:process.env.RUNNER_TEMP,LANG:'en_US.UTF-8',...(process.env.DEVELOPER_DIR?{DEVELOPER_DIR:process.env.DEVELOPER_DIR}:{})};
+          const r=spawnSync('/usr/bin/python3',['-I','-S','-c','import os,sys;print(os.path.realpath(sys.executable))'],{env,encoding:'utf8',timeout:10000,maxBuffer:65536}),path=r.stdout?.trim();
+          if(r.status!==0||r.signal||!isAbsolute(path||'')||/[\r\n]/.test(path)||realpathSync(path)!==path||!statSync(path).isFile())throw Error('PHYSICAL_FIXTURE_PYTHON_REQUIRED');
+          appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+path+'\n');
+          NODE
+      - name: Run epoch authentication and resume native lifecycle
+        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/adb-private-auth.test.mjs services/phone-adb-controller/__tests__/adb-private-supervisor.test.mjs services/phone-adb-controller/__tests__/device-epoch-fence-resume-native.integration.test.mjs
+
+  epoch-continuation-darwin-test:
+    name: Epoch Stop Continuation Darwin Test
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --workspaces=false
+      - name: Select the physical fixture Python before nofork launch
+        run: |
+          node --input-type=module <<'NODE'
+          import {spawnSync} from 'node:child_process';
+          import {realpathSync,statSync,appendFileSync} from 'node:fs';
+          import {isAbsolute} from 'node:path';
+          if(process.platform!=='darwin')throw Error('DARWIN_REQUIRED');
+          const env={PATH:'/usr/bin:/bin:/usr/sbin:/sbin',HOME:process.env.RUNNER_TEMP,TMPDIR:process.env.RUNNER_TEMP,LANG:'en_US.UTF-8',...(process.env.DEVELOPER_DIR?{DEVELOPER_DIR:process.env.DEVELOPER_DIR}:{})};
+          const r=spawnSync('/usr/bin/python3',['-I','-S','-c','import os,sys;print(os.path.realpath(sys.executable))'],{env,encoding:'utf8',timeout:10000,maxBuffer:65536}),path=r.stdout?.trim();
+          if(r.status!==0||r.signal||!isAbsolute(path||'')||/[\r\n]/.test(path)||realpathSync(path)!==path||!statSync(path).isFile())throw Error('PHYSICAL_FIXTURE_PYTHON_REQUIRED');
+          appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+path+'\n');
+          NODE
+      - name: Run stop-only continuation native lifecycle
+        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/device-epoch-fence-stop-continuation-native.test.mjs services/phone-adb-controller/__tests__/device-epoch-fence-continuation-native.integration.test.mjs
+
+  epoch-private-recovery-darwin-test:
+    name: Epoch Private Session Recovery Darwin Test
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --workspaces=false
+      - name: Select the physical fixture Python before nofork launch
+        run: |
+          node --input-type=module <<'NODE'
+          import {spawnSync} from 'node:child_process';
+          import {realpathSync,statSync,appendFileSync} from 'node:fs';
+          import {isAbsolute} from 'node:path';
+          if(process.platform!=='darwin')throw Error('DARWIN_REQUIRED');
+          const env={PATH:'/usr/bin:/bin:/usr/sbin:/sbin',HOME:process.env.RUNNER_TEMP,TMPDIR:process.env.RUNNER_TEMP,LANG:'en_US.UTF-8',...(process.env.DEVELOPER_DIR?{DEVELOPER_DIR:process.env.DEVELOPER_DIR}:{})};
+          const r=spawnSync('/usr/bin/python3',['-I','-S','-c','import os,sys;print(os.path.realpath(sys.executable))'],{env,encoding:'utf8',timeout:10000,maxBuffer:65536}),path=r.stdout?.trim();
+          if(r.status!==0||r.signal||!isAbsolute(path||'')||/[\r\n]/.test(path)||realpathSync(path)!==path||!statSync(path).isFile())throw Error('PHYSICAL_FIXTURE_PYTHON_REQUIRED');
+          appendFileSync(process.env.GITHUB_ENV,'PREFLIGHT_TEST_PYTHON_BIN='+path+'\n');
+          NODE
+      - name: Run private session recovery and real delayed authority
+        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/private-session-native.test.mjs services/phone-adb-controller/__tests__/resume-delayed-authority-native.test.mjs services/phone-adb-controller/__tests__/diagnostic-recovery-native.integration.test.mjs
 
   # 本机内核nofork守卫不能由Linux上的platform skip代替。
   collection-phone-darwin-test:
-    name: Collection Phone Darwin Test
+    name: Collection Phone Darwin Test (${{ matrix.shard }})
+    # 两次完整串行集合在10min总预算被取消且0 not-ok；按文件均分，单case/串行度/预算不变。
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 0
+            suites: >-
+              services/phone-adb-controller/__tests__/collection-phone-proof.test.mjs
+              services/phone-adb-controller/__tests__/collection-cleanup-only.test.mjs
+              services/phone-adb-controller/__tests__/collection-evidence-layout.test.mjs
+              services/phone-adb-controller/__tests__/collection-leaf-returned.test.mjs
+              services/phone-adb-controller/__tests__/collection-panel-readback.test.mjs
+              services/phone-adb-controller/__tests__/collection-leaf-scope.test.mjs
+              services/phone-adb-controller/__tests__/collection-returned-authority.test.mjs
+              services/phone-adb-controller/__tests__/proxy-version-deadline.test.mjs
+          - shard: 1
+            suites: >-
+              services/phone-adb-controller/__tests__/adb-host-terminal.test.mjs
+              services/phone-adb-controller/__tests__/native-operation-ipc.test.mjs
+              services/phone-adb-controller/__tests__/native-operation-identity.test.mjs
+              services/phone-adb-controller/__tests__/native-operation-races.test.mjs
+              services/phone-adb-controller/__tests__/discovery-phase-budget.test.mjs
+              services/phone-adb-controller/__tests__/discovery-cleanup-scope.test.mjs
+              services/phone-adb-controller/__tests__/uiautomator-dump-crash.test.mjs
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -490,24 +605,37 @@ jobs:
           }
           NODE
       - name: Run preflight native lifecycle tests on Darwin
-        run: node --test --test-concurrency=1 services/phone-adb-controller/__tests__/preflight-*.test.mjs
+        if: matrix.shard == 0
+        run: |
+          shopt -s nullglob
+          preflight_tests=(services/phone-adb-controller/__tests__/preflight-*.test.mjs)
+          if ((${#preflight_tests[@]} == 0)); then
+            echo "::error::No preflight lifecycle tests found"
+            exit 1
+          fi
+          node --test --test-concurrency=1 "${preflight_tests[@]}"
       - name: Require real Darwin kernel tests
         run: |
           node -e "if(process.platform!=='darwin')process.exit(1)"
-          python3 services/phone-adb-controller/__tests__/collection-review-maintenance.test.py
-          python3 services/phone-adb-controller/__tests__/collection-review-gap.test.py
-          python3 services/phone-adb-controller/__tests__/collection-review-maintenance-claim.test.py
+          # These shared isolated contracts run once in shard 0. Both matrix
+          # legs still retain Darwin/Python/PG setup and their own native suites.
+          if [ '${{ matrix.shard }}' = '0' ]; then
+            python3 services/phone-adb-controller/__tests__/collection-review-maintenance.test.py
+            python3 services/phone-adb-controller/__tests__/collection-review-gap.test.py
+            python3 services/phone-adb-controller/__tests__/collection-review-maintenance-claim.test.py
+          fi
           # 文件级隔离冷启动/observer重夹具，避免并行文件消耗彼此真实300ms/.4s预算。
           # 不改生产deadline、单项断言或case内部fork/IPC/race并发；原有项与新增清场项仍全部实跑。
-          node --test --test-concurrency=1 services/phone-adb-controller/__tests__/adb-host-terminal.test.mjs services/phone-adb-controller/__tests__/native-operation-ipc.test.mjs services/phone-adb-controller/__tests__/native-operation-identity.test.mjs services/phone-adb-controller/__tests__/native-operation-races.test.mjs services/phone-adb-controller/__tests__/discovery-phase-budget.test.mjs services/phone-adb-controller/__tests__/discovery-cleanup-scope.test.mjs services/phone-adb-controller/__tests__/collection-leaf-returned.test.mjs services/phone-adb-controller/__tests__/uiautomator-dump-crash.test.mjs services/phone-adb-controller/__tests__/collection-returned-authority.test.mjs services/phone-adb-controller/__tests__/collection-panel-readback.test.mjs services/phone-adb-controller/__tests__/collection-leaf-scope.test.mjs services/phone-adb-controller/__tests__/collection-phone-proof.test.mjs services/phone-adb-controller/__tests__/collection-evidence-layout.test.mjs services/phone-adb-controller/__tests__/collection-cleanup-only.test.mjs
+          node --test --test-concurrency=1 ${{ matrix.suites }}
       - name: Preserve failed collection fixture evidence
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: collection-phone-darwin-failures
+          name: collection-phone-darwin-failures-${{ matrix.shard }}
           path: ${{ runner.temp }}/collection-phone-failures
           if-no-files-found: warn
           retention-days: 7
+
 
   # ─── apps/api/scripts ────────────────────────────────────────────────
   # apps/api/scripts/ 下的独立 Python 脚本（如 wechat-mp-freepublish.py）不属于任何
@@ -572,17 +700,17 @@ jobs:
     name: L3 Code Gate Passed
     needs:
       - changes
-      - dashboard-lint
-      - dashboard-typecheck
       - dashboard-build
       - api-lint
-      - api-typecheck
       - geoai-build
       - security
       - openclaw-scripts-test
       - collection-phone-darwin-test
+      - public-code-phone-darwin-test
+      - epoch-resume-darwin-test
+      - epoch-continuation-darwin-test
+      - epoch-private-recovery-darwin-test
       - native-103-darwin-test
-      - native-102-darwin-test
       - api-scripts-test
       - line-module-build
     if: always()

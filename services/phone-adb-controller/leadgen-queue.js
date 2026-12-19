@@ -3,11 +3,13 @@
 const db = require('./leadgen-db-lib.js');
 const { resolveLine, configEvidence } = require('./judge-video.js');
 const { freezeCompanyConfig, configTargetProfile } = require('./company-config-lib.js');
-const { judgeComment, scoreFailureReceipt, safeCommanderEvidenceCheck } = require('./judge-comment.js');
+const { judgeCommentOnce: judgeComment, scoreFailureReceipt, safeCommanderEvidenceCheck } = require('./judge-comment.js');
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const {evaluatePolicy,dualPolicyReview,verifyStoredPolicy,safePolicyReviewReason,reviewBoundComment}=require('./leadgen-policy-review.js');
+const {evaluatePolicy,dualPolicyReview,verifyStoredPolicy,safePolicyReviewReason,reviewBoundComment,makeSingleScoreAudit,verifyStoredScore}=require('./leadgen-policy-review.js');
 const commentAdmission=require('./leadgen-comment-admission.js');
 const sampledAdmission=require('./leadgen-sampled-admission.js');
+const committedPartial=require('./leadgen-committed-partial.js');
+const {readScoreTranscript}=require('./leadgen-score-context.js');
 async function transaction(pool, fn) {
   const client = await pool.connect();
   try { await client.query('BEGIN'); const result = await fn(client); await client.query('COMMIT'); return result; }
@@ -64,10 +66,23 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
     const f=rows[0],p=f?.snapshot;const verified=rows.length===1&&f.tenant_id===d.tenant_id&&f.version===d.company_config_version&&p?.company_id===d.company_id&&p.tenant_id===d.tenant_id&&p.version===d.company_config_version&&p.policy_id===d.policy_id;
     return {verified,...(verified?{company_id:f.company_id,tenant_id:f.tenant_id,version:f.version,run_id:f.run_id,policy_id:p.policy_id}:{})};
   }
+  if(op==='score_response_recover')return require('./leadgen-response-recovery.js').recover(pool,input,{sourceCommit:deps.sourceCommit,execution:deps.execution});
   const sourceRun=input.source_run??null;
   if(sourceRun!==null&&!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(sourceRun))throw Error('上游运行号无效');
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(run || '')) throw Error('缺有效运行号');
   const limit = Math.max(1, Math.min(50, Number(input.limit) || 10));
+  const partialIds=committedPartial.explicitIds(input,sourceRun);
+  if(partialIds&&input.op!=='score_scope'&&input.ids===undefined)input={...input,ids:partialIds};
+  if(op==='score_input'||op==='score_submit'){
+    const scope={partialIds,identity:deps.agentScoreIdentity,execution:deps.execution};
+    const agent=require('./leadgen-agent-score.js');
+    return op==='score_input'?agent.scoreInput(pool,input,scope):transaction(pool,client=>agent.scoreSubmit(client,input,scope));
+  }
+  const partial=partialIds?await committedPartial.admittedRows(pool,{lineKey,run,ids:partialIds}):[];
+  if(op==='complete_collected_comment_metadata')return transaction(pool,client=>committedPartial.completeMetadata(client,input,{lineKey,verifyProfileCardLink:deps.verifyProfileCardLink||require('./profile-card-link-evidence.js').verifyProfileCardLink}));
+  if(op==='complete_collected_comment_metadata_readback')return transaction(pool,client=>committedPartial.metadataReadback(client,input,{lineKey}));
+  if(op==='certify_collected_comment')return transaction(pool,client=>committedPartial.certify(client,input,{lineKey}));
+  if(op==='certify_collected_comment_readback')return committedPartial.certificationReadback(pool,input,{lineKey});
   if(op==='policy_review'){
     const ids=input.ids;
     if(!Array.isArray(ids)||ids.length<1||ids.length>50||ids.some(id=>typeof id!=='string'||!uuid.test(id))||new Set(ids).size!==ids.length)
@@ -95,16 +110,16 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
     for(const id of ids){const matches=rows.filter(r=>r.id===id);const row=matches[0];
       const owned=row&&videos.filter(v=>v.video_url===row.source_video_url&&v.title===row.source_video&&v.line_key===lineKey&&v.judgment_status==='matched');
       reviewed.push(matches.length===1&&row.line_key===lineKey&&(sourceRun?row.harvest_batch===sourceRun||sampled.some(a=>a.id===id):row.harvest_batch===input.sources[id])
-        &&(sourceRun===commentAdmission.SOURCE_RUN?admitted.some(a=>a.id===id):owned.length===1||sampled.some(a=>a.id===id))
+        &&(sourceRun===commentAdmission.SOURCE_RUN?admitted.some(a=>a.id===id):owned.length===1||sampled.some(a=>a.id===id)||committedPartial.contains(partial,row))
         &&row.judgment_config?.run_id===run
-        ?row.judgment_config?.policy_reviews?await verifyStoredPolicy(row,snapshot)
-          :input.require_dual_review?{id,status:'unknown',reason:'policy_evidence_invalid'}:await evaluatePolicy(row,snapshot,deps)
+        ?row.judgment_config?.scoring_mode==='single-evaluation-v1'?verifyStoredScore(row,snapshot)
+          :row.judgment_config?.policy_reviews?await verifyStoredPolicy(row,snapshot):{id,status:'unknown',reason:'stored_score_unverified',model_call_count:0}
           :{id,status:'unknown',reason:'row_or_video_scope_unverified'});
     }
     return {verified:reviewed.every(r=>r.status==='pass'),rows:reviewed,ids,scope:{line:lineKey,run,claim:input.claim,source_run:sourceRun}};
   }
   if(op==='score_scope'){
-    const normal=sourceRun===commentAdmission.SOURCE_RUN?[]:(await pool.query(`SELECT id,harvest_batch FROM zenithjoy.leadgen_comments c WHERE line_key=$1 AND ($2::text IS NULL OR harvest_batch=$2)
+    const normal=partialIds||sourceRun===commentAdmission.SOURCE_RUN?[]:(await pool.query(`SELECT id,harvest_batch FROM zenithjoy.leadgen_comments c WHERE line_key=$1 AND ($2::text IS NULL OR harvest_batch=$2)
       AND process_status='待分拣' AND EXISTS (SELECT 1 FROM zenithjoy.leadgen_videos v WHERE v.line_key=c.line_key AND v.video_url=c.source_video_url AND v.title=c.source_video AND v.harvest_batch=c.harvest_batch AND v.process_status='评论已采' AND v.judgment_status='matched') ORDER BY collected_at,id LIMIT 1001`,[lineKey,sourceRun])).rows;
     const admitted=sourceRun===commentAdmission.SOURCE_RUN
       ?(await commentAdmission.admittedRows(pool,{lineKey,run,sourceRun})).filter(r=>r.process_status==='待分拣'&&r.relevance===null)
@@ -112,7 +127,7 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
     const sampled=sourceRun&&sourceRun!==commentAdmission.SOURCE_RUN
       ?(await sampledAdmission.admittedRows(pool,{lineKey,run,sourceRun,sourceCommit:deps.sourceCommit,...deps.sampledAdmission}))
         .filter(r=>r.process_status==='待分拣'&&r.relevance===null):[];
-    const rows=[...normal,...admitted.map(r=>({id:r.id,harvest_batch:r.harvest_batch})),...sampled.map(r=>({id:r.id,harvest_batch:r.harvest_batch}))];
+    const rows=[...normal,...partial.filter(r=>r.process_status==='待分拣'&&r.relevance===null).map(r=>({id:r.id,harvest_batch:r.harvest_batch})),...admitted.map(r=>({id:r.id,harvest_batch:r.harvest_batch})),...sampled.map(r=>({id:r.id,harvest_batch:r.harvest_batch}))];
     if(rows.length>1000||new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!uuid.test(r.id)||!validRun(r.harvest_batch)
       ||sourceRun&&r.harvest_batch!==sourceRun&&!sampled.some(a=>a.id===r.id)))throw Error('POLICY_SCORE_SCOPE_AMBIGUOUS');
     return {line:lineKey,run,source_run:sourceRun,ids:rows.map(r=>r.id),sources:Object.fromEntries(rows.map(r=>[r.id,r.harvest_batch]))};
@@ -152,7 +167,14 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
   }
   if(op==='inspect_videos'){
     if(videoIds===null)throw Error('缺明确视频ID清单');
-    return (await pool.query('SELECT video_id,line_key,judgment_status,judgment_config,process_status,harvest_batch FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND video_id=ANY($2::text[])',[lineKey,videoIds])).rows;
+    const qualificationReadback=deps.qualificationResultReadback===true;
+    if(qualificationReadback&&(!validRun(run)||videoIds.length!==1))throw Error('QUALIFICATION_READBACK_SCOPE');
+    const qualificationColumns=qualificationReadback?',judgment_reason,transcript':'';
+    const ownership=qualificationReadback?' AND harvest_batch=$3 AND process_status=$4':'';
+    const parameters=qualificationReadback?[lineKey,videoIds,run,'处理中:'+run]:[lineKey,videoIds];
+    const protection=input.include_discovery_protection===true?",comment_count,encode(sha256(convert_to(transcript,'UTF8')),'hex') AS transcript_sha256,discovery_metrics->>'observed_at' AS discovery_metrics_observed_at":"";
+    return (await pool.query(`SELECT video_id,line_key,judgment_status,judgment_config,process_status,harvest_batch${protection}${qualificationColumns}
+      FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND video_id=ANY($2::text[])${ownership}`,parameters)).rows;
   }
   if(op==='sample_readback'){
     if(!sourceRun||!/^\d{16,24}$/.test(input.video_id||'')||typeof input.video_url!=='string')throw Error('RPC_SAMPLE_SCOPE_INVALID');
@@ -297,7 +319,7 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
   }
   if (op === 'collect' || op === 'collect_partial') {
     return transaction(pool, async client => {
-      const owned = await client.query(`SELECT video_id,judgment_status,video_url,
+      const owned = await client.query(`SELECT video_id,judgment_status,video_url,title,
         (SELECT count(*) FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND video_url=$4) AS url_bindings FROM zenithjoy.leadgen_videos
         WHERE line_key=$1 AND video_id=$2 AND process_status=$3 FOR UPDATE`, [lineKey, input.video_id, `处理中:${run}`,input.video_url||null]);
       if (owned.rows[0]?.judgment_status !== 'matched') throw Error('只许采集持有租约的合格视频');
@@ -309,14 +331,22 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
         await validateHistoryRows(client,lineKey,input,old,deps);
       }
       const coverage=new Set([...old,...(input.comments||[])].map(r=>JSON.stringify([r.douyinId,r.commentBody]))).size;
+      const comments=[];
+      for(const comment of input.comments||[]){
+        if(sourceRun===null&&comment.recipientEvidence?.status==='verified'&&comment.recipientEvidence.company_binding){
+          committedPartial.validateNewCommentMetadata(comment,owned.rows[0]);
+          const binding=await require('./company-config-lib.js').readCollectionAccountBinding(client,{lineKey,run,sourceRun});
+          comments.push(await committedPartial.prepareNewCommentMetadata(comment,owned.rows[0],{lineKey,run,binding,verifyProfileCardLink:deps.verifyProfileCardLink||require('./profile-card-link-evidence.js').verifyProfileCardLink}));
+        }else comments.push(comment);
+      }
       let inserted = 0;
-      for (const comment of input.comments || []) {
+      for (const comment of comments) {
         if (!comment.nickname || !comment.commentBody) throw Error('评论身份或正文缺失');
         if(comment.recipientEvidence?.status==='verified'){
           const e=comment.recipientEvidence;
           if(e.scope?.video_id!==input.video_id)throw Error('recipient采集归属错误');
           const companyBinding=e.company_binding===undefined?undefined:await require('./company-config-lib.js').readCollectionAccountBinding(client,{lineKey,run,sourceRun});
-          require('./queued-recipient-evidence.js').validateEvidence(e,{line_key:lineKey,run,douyin_id:comment.douyinId,nickname:comment.nickname,comment_body:comment.commentBody,comment_body_sha256:require('./queued-recipient-evidence.js').hash(comment.commentBody),video_url:comment.sourceVideoUrl},{companyBinding,...(deps.recipientNative?.parseNative?{parseNative:deps.recipientNative.parseNative}:{})});
+          require('./queued-recipient-evidence.js').validateEvidence(e,{line_key:lineKey,run,douyin_id:comment.douyinId,nickname:comment.nickname,comment_body:comment.commentBody,comment_body_sha256:require('./queued-recipient-evidence.js').hash(comment.commentBody),video_url:comment.sourceVideoUrl},{companyBinding});
         }
         const result = await db.upsertComment(client, { ...comment, lineKey, harvestBatch: run });
         if (result.inserted) inserted++;
@@ -387,17 +417,21 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
         if(input.sources&&row.harvest_batch!==input.sources[row.id])throw Error('POLICY_SCORE_ROW_SOURCE_CHANGED');
         const nextCursor=row.collected_at&&uuid.test(row.id)?{line:lineKey,run,source_run:sourceRun||null,
           collected_at:new Date(row.collected_at).toISOString(),id:row.id}:null;
-        const videos=(await client.query(`SELECT video_id,video_url,title,judgment_status FROM zenithjoy.leadgen_videos
+        const videos=(await client.query(`SELECT video_id,video_url,title,judgment_status,transcript FROM zenithjoy.leadgen_videos
           WHERE line_key=$1 AND video_url=$2 AND process_status='评论已采' AND harvest_batch=$3`,[lineKey,row.source_video_url,row.harvest_batch])).rows;
         const admitted=sourceRun===commentAdmission.SOURCE_RUN
           ?await commentAdmission.admittedRows(client,{lineKey,run,sourceRun}):[];
+        const currentPartial=partialIds?await committedPartial.admittedRows(client,{lineKey,run,ids:[row.id]}):[];
         if(!(sourceRun===commentAdmission.SOURCE_RUN?admitted.some(a=>a.id===row.id)
-          :videos.length===1&&videos[0].title===row.source_video&&videos[0].judgment_status==='matched'||sampled.some(a=>a.id===row.id))){
+          :videos.length===1&&videos[0].title===row.source_video&&videos[0].judgment_status==='matched'||sampled.some(a=>a.id===row.id)||committedPartial.contains(currentPartial,row))){
           const error=Error('POLICY_VIDEO_SCOPE_INVALID');error.blocked_id=row.id;error.next_cursor=nextCursor;throw error;
         }
+        let videoTranscript;
+        try{videoTranscript=await readScoreTranscript(client,lineKey,row,videos);}
+        catch(error){error.blocked_id=row.id;error.next_cursor=nextCursor;throw error;}
         let verdict;
         try{verdict=await deps.judgeComment(row.comment_body, row.source_video, targetProfile,
-          { scoringRules: snapshot.runtime_config.comment_scoring });}
+          { scoringRules: snapshot.runtime_config.comment_scoring,videoTranscript });}
         catch(cause){
           const failure=scoreFailureReceipt(cause);
           const error=Error(failure.code);error.score_failure=failure;
@@ -411,20 +445,7 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
           error.blocked_id=row.id;error.next_cursor=nextCursor;throw error;}
         const boundEvidence={...evidence,...(row.judgment_config?.recovery_prior
           ?{recovery_prior:row.judgment_config.recovery_prior}:{})};
-        const judged={...row,relevance:verdict.relevance,intent_grade:verdict.relevance==='相关'?verdict.grade:null,
-          judgment_reason:verdict.reason,judgment_config:boundEvidence};
-        const semantic=await dualPolicyReview(judged,snapshot,deps);
-        if(semantic.status==='exclude')return require('./leadgen-score-exclusion.js').commitExclusion(client,
-          {row,verdict,semantic,evidence:boundEvidence,lineKey,nextCursor});
-        if(semantic.status!=='pass'){const error=Error('POLICY_SCORE_NOT_VERIFIED');error.blocked_id=row.id;error.next_cursor=nextCursor;const reason=safePolicyReviewReason(semantic.reason);
-          if(reason)error.score_failure={code:error.message,policy_review_reason:reason,
-            ...(['jev','commander'].includes(semantic.model_stage)?{policy_review_stage:semantic.model_stage}:{}),
-            ...(Number.isInteger(semantic.http_status)&&semantic.http_status>=400&&semantic.http_status<=599?{policy_review_http_status:semantic.http_status}:{}),
-            ...(safeCommanderEvidenceCheck(semantic.evidence_check)?{policy_review_evidence_check:semantic.evidence_check}:{}),
-            ...(Number.isSafeInteger(semantic.model_call_count)&&semantic.model_call_count>=0&&semantic.model_call_count<=2
-              ?{policy_review_model_calls:semantic.model_call_count}:{})};throw error;}
-        const audit={...boundEvidence,
-          model_audit:verdict.audit||null,policy_audit:semantic.reviews[0],policy_reviews:semantic.reviews};
+        const audit=makeSingleScoreAudit(row,snapshot,verdict,boundEvidence);
         // 保留待分拣，交下一活动标记人；模型异常回滚，下一轮仍可重判。
         await client.query(`UPDATE zenithjoy.leadgen_comments SET relevance=$2,intent_grade=$3,
           judgment_reason=$4,judgment_config=$5::jsonb,updated_at=now() WHERE id=$1`, [row.id, verdict.relevance,
@@ -492,10 +513,12 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
           ?await sampledAdmission.admittedRows(client,{lineKey,run,sourceRun,
             sourceCommit:deps.sourceCommit,...deps.sampledAdmission}):[];
         if(sourceRun&&row.harvest_batch!==sourceRun&&!sampled.some(a=>a.id===row.id))return {blocked:true,id:row.id};
+        if(partialIds){const currentPartial=await committedPartial.admittedRows(client,{lineKey,run,ids:[row.id]});
+          if(!committedPartial.contains(currentPartial,row))return {blocked:true,id:row.id};}
         if(row.relevance==='相关'){
           const policy=await reviewBoundComment(client,lineKey,row.id,{run,scoring_run:row.judgment_config?.run_id,
             source_run:sourceRun||row.harvest_batch,source_batch:row.harvest_batch,
-            source_video:row.source_video,source_video_url:row.source_video_url},deps,queueRequest);
+            source_video:row.source_video,source_video_url:row.source_video_url,...(partialIds?{committed_partial_ids:[row.id]}:{})},deps,queueRequest);
           if(policy.status!=='pass')return {blocked:true,id:row.id};
         }
         let lead = null;
@@ -504,7 +527,7 @@ async function queueRequest(pool, input, deps = { judgeComment }) {
           commentBody: row.comment_body, sourceVideo: row.source_video,
           aiJudgmentReason: `[${row.intent_grade}] ${row.judgment_reason || ''}` });
         let bridge=null;
-        if(lead)bridge=await require('./leadgen-outreach-bridge.js').enqueueBridge(client,{lineKey,run,sourceRun,comment:row,lead,config:bridgeConfig},deps);
+        if(lead)bridge=await require('./leadgen-outreach-bridge.js').enqueueBridge(client,{lineKey,run,sourceRun,comment:row,lead,config:bridgeConfig,...(partialIds?{committed_partial_ids:[row.id]}:{})},deps);
         await db.markCommentJudgment(client, { lineKey, dedupKey: row.dedup_key,
           relevance: row.relevance, intentGrade: row.intent_grade, reason: row.judgment_reason });
         return { lead, id:row.id, qualification:bridge?.qualification };

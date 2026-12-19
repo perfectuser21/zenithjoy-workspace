@@ -1,12 +1,13 @@
 import {issueNativeTaskLease,consumeNativeTaskLease,assertFrozenNativeTaskLease} from './native-task-lease.mjs';
 import {prepareFrozenPreflightPg,prepareFrozenScoringPg} from './preflight-pg-dependencies.mjs';
+import {epochSourceCompatibilityReference} from './epoch-source-compatibility.mjs';
 import {controlAcceptanceFromTask,validateFrozenControlAcceptance} from './control-acceptance-tools.mjs';
 import {validateProducerDescriptor,assertProducerSampling} from './producer-descriptor.mjs';
 import outreachScope from './leadgen-outreach-scope.js';
 import lineRoutes from './line-routes.js';
 import {userInfo} from 'node:os';
 import { assertRuntimeHost } from './runtime-host.mjs';
-import { loadRuntimeRelease } from './runtime-release.mjs';
+import { candidateArchivePath, loadRuntimeRelease, releaseHasArchiveBinding } from './runtime-release.mjs';
 // 运行前只读固定版本；运行目录是之后所有判定与身份解析的唯一来源。
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, rmSync, realpathSync, statSync, lstatSync } from 'node:fs';
@@ -28,24 +29,25 @@ function transportPair(value,mode,workflow,{environment=false}={}){
   ||!environment&&!Number.isInteger(turns)||Number(turns)<1||Number(turns)>64)throw Error('EXECUTION_TRANSPORT_INVALID');
  return {execution_transport:'raw-model-v1',max_turns:Number(turns)};
 }
-export function executionModeInput(env){
+export function executionModeInput(env,{standalone=false}={}){
  const mode=Object.hasOwn(env,'LEADGEN_EXECUTION_MODE')?env.LEADGEN_EXECUTION_MODE:'code';
- if(!['code','agent'].includes(mode)||mode==='agent'&&!agentWorkflows.has(env.WF_BRAIN_WORKFLOW))throw Error('EXECUTION_MODE_INVALID');
+ if(!['code','agent'].includes(mode)||mode==='agent'&&!agentWorkflows.has(env.WF_BRAIN_WORKFLOW)&&!(standalone&&env.WF_BRAIN_WORKFLOW==='douyin_lead_outreach'))throw Error('EXECUTION_MODE_INVALID');
  transportPair(env,mode,env.WF_BRAIN_WORKFLOW,{environment:true});
  return mode;
 }
-export function executionTransportInput(env){return transportPair(env,executionModeInput(env),env.WF_BRAIN_WORKFLOW,{environment:true});}
+export function executionTransportInput(env,options){return transportPair(env,executionModeInput(env,options),env.WF_BRAIN_WORKFLOW,{environment:true});}
 export function frozenExecutionMode(snapshot){
  const mode=Object.hasOwn(snapshot,'execution_mode')?snapshot.execution_mode:'code';
- if(!['code','agent'].includes(mode)||mode==='agent'&&!agentWorkflows.has(snapshot.workflow_version?.payload?.key))throw Error('EXECUTION_MODE_FROZEN_INVALID');
+ if(!['code','agent'].includes(mode)||mode==='agent'&&!agentWorkflows.has(snapshot.workflow_version?.payload?.key)&&!(snapshot.primary_host==='codex-exec-v1'&&snapshot.workflow_version?.payload?.key==='douyin_lead_outreach'))throw Error('EXECUTION_MODE_FROZEN_INVALID');
  transportPair(snapshot,mode,snapshot.workflow_version?.payload?.key);
  validateFrozenControlAcceptance(snapshot);
  return mode;
 }
 export function assertExecutionMode(snapshot,env){
- const mode=executionModeInput(env),frozen=frozenExecutionMode(snapshot);
+ const options={standalone:snapshot.primary_host==='codex-exec-v1'};
+ const mode=executionModeInput(env,options),frozen=frozenExecutionMode(snapshot);
  if(mode!==frozen)throw Error('EXECUTION_MODE_RESUME_MISMATCH');
- if(canonical(executionTransportInput(env))!==canonical(transportPair(snapshot,frozen,snapshot.workflow_version?.payload?.key)))throw Error('EXECUTION_TRANSPORT_RESUME_MISMATCH');
+ if(canonical(executionTransportInput(env,options))!==canonical(transportPair(snapshot,frozen,snapshot.workflow_version?.payload?.key)))throw Error('EXECUTION_TRANSPORT_RESUME_MISMATCH');
  return frozen;
 }
 export function assertExecutionTransport(snapshot,env){const mode=assertExecutionMode(snapshot,env);return transportPair(snapshot,mode,snapshot.workflow_version?.payload?.key);}
@@ -81,8 +83,12 @@ function agentInteger(raw,min=1,max=Number.MAX_SAFE_INTEGER){
  if(typeof raw!=='string'||!/^[1-9][0-9]*$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)<min||Number(raw)>max)throw Error('AGENT_INPUT_INTEGER_INVALID');
  return Number(raw);
 }
-export function agentInput(env){
- if(executionModeInput(env)!=='agent')return null;
+// Agent/manifest total includes preparation and cleanup; only new 101 defaults to 40 minutes.
+export function workflowRunMaxSeconds(env){
+ return agentInteger(Object.hasOwn(env,'WF_RUN_MAX_SECONDS')?env.WF_RUN_MAX_SECONDS:env.WF_BRAIN_WORKFLOW==='douyin_video_discovery'?'2400':'1800');
+}
+export function agentInput(env,options){
+ if(executionModeInput(env,options)!=='agent')return null;
  const tasks=[env.WF_BRAIN_TASK_ID,env.BRAIN_TASK_ID,env.WFR_BRAIN_TASK_ID].filter(Boolean);
  if(!tasks.length||new Set(tasks).size!==1||typeof tasks[0]!=='string'||!agentUuid.test(tasks[0])
    ||!['WFR_TAG','P','LEADGEN_LINE'].every(key=>agentToken(env[key]))||!(agentToken(env.SERIAL)||isCanonicalTcpDeviceSerial(env.SERIAL)))throw Error('AGENT_INPUT_IDENTITY_INVALID');
@@ -90,7 +96,7 @@ export function agentInput(env){
  if(source!==null&&!agentToken(source)||workflow==='douyin_video_discovery'&&source!==null||workflow==='douyin_video_processing'&&source===null
    ||workflow==='douyin_comment_scoring'&&env.SERIAL!=='none'||workflow!=='douyin_comment_scoring'&&env.SERIAL==='none')throw Error('AGENT_INPUT_SOURCE_DEVICE_INVALID');
  const limit=agentInteger(Object.hasOwn(env,'LEADGEN_LIMIT')?env.LEADGEN_LIMIT:'2',1,50);
- const runMax=agentInteger(Object.hasOwn(env,'WF_RUN_MAX_SECONDS')?env.WF_RUN_MAX_SECONDS:'1800'),runStart=agentInteger(env.WF_RUN_START_TS);
+ const runMax=workflowRunMaxSeconds(env),runStart=agentInteger(env.WF_RUN_START_TS);
  if(!Number.isSafeInteger((runStart+runMax)*1000)||runStart>Math.floor(Date.now()/1000)+5)throw Error('AGENT_INPUT_BUDGET_INVALID');
  let filters=null,sampling=null,collectionBudget=null;
  if(workflow==='douyin_video_discovery'){
@@ -101,11 +107,11 @@ export function agentInput(env){
   sampling=commentSamplingInput(env);
   if(workflow==='douyin_video_processing'){if(!sampling)throw Error('explicit sampling quota required');collectionBudget=collectionBudgetSeconds(env);}
  }catch{throw Error('AGENT_INPUT_COMMENT_QUOTA_INVALID');}
- const transport=executionTransportInput(env);
+ const transport=transportPair(env,'agent',workflow,{environment:true});
  return {schema_version:1,workflow_key:workflow,task_id:tasks[0],run_tag:env.WFR_TAG,profile:env.P,serial:env.SERIAL,line:env.LEADGEN_LINE,
   source_run:source,limit,comment_limit:sampling?.comment_limit??null,run_max_seconds:runMax,run_start_ts:runStart,discovery_filters:filters,collection_budget_s:collectionBudget,...(transport||{})};
 }
-export function validateAgentInput(input){
+export function validateAgentInput(input,options){
  const transport=input&&transportPair(input,'agent',input.workflow_key),keys=[...agentInputKeys,...(transport?['execution_transport','max_turns']:[])];
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||Object.keys(input).some(key=>!keys.includes(key))||input.schema_version!==1)throw Error('AGENT_INPUT_FROZEN_INVALID');
  const env={LEADGEN_EXECUTION_MODE:'agent',WF_BRAIN_WORKFLOW:input.workflow_key,WF_BRAIN_TASK_ID:input.task_id,WFR_TAG:input.run_tag,P:input.profile,SERIAL:input.serial,LEADGEN_LINE:input.line,
@@ -113,7 +119,7 @@ export function validateAgentInput(input){
   ...(input.comment_limit===null?{}:{LEADGEN_COMMENT_LIMIT:String(input.comment_limit)}),...(input.collection_budget_s===null?{}:{QUEUED_VIDEO_COLLECTION_SECONDS:String(input.collection_budget_s)}),
   ...(input.discovery_filters?{LEADGEN_SORT:input.discovery_filters.sort,LEADGEN_TIME_LAYER:input.discovery_filters.time_layer,LEADGEN_LOCATION:input.discovery_filters.location}:{}),
   ...(transport?{LEADGEN_EXECUTION_TRANSPORT:transport.execution_transport,LEADGEN_MAX_TURNS:String(transport.max_turns)}:{})};
- if(canonical(agentInput(env))!==canonical(input))throw Error('AGENT_INPUT_FROZEN_INVALID');
+ if(canonical(agentInput(env,options))!==canonical(input))throw Error('AGENT_INPUT_FROZEN_INVALID');
  return input;
 }
 export function assertAgentInput(snapshot,env){
@@ -134,7 +140,7 @@ export function initializeAgentBudget(env,{now=Date.now()}={}){
   assertAgentInput(snapshot,{...env,WF_RUN_START_TS:String(start),WF_RUN_MAX_SECONDS:String(max)});
  }else{
   start=Object.hasOwn(env,'WF_RUN_START_TS')?agentInteger(env.WF_RUN_START_TS):Math.floor(now/1000);
-  max=Object.hasOwn(env,'WF_RUN_MAX_SECONDS')?agentInteger(env.WF_RUN_MAX_SECONDS):1800;
+  max=workflowRunMaxSeconds(env);
   agentInput({...env,WF_RUN_START_TS:String(start),WF_RUN_MAX_SECONDS:String(max)});
  }
  return {run_start_ts:start,run_max_seconds:max};
@@ -254,9 +260,10 @@ export function nativeClaimFromTask({task,input,sourceCommit}){
  return {claimed_by:task.claimed_by,claimed_at:task.claimed_at};
 }
 export async function freezeDefinition(o) {
-  const executionMode=executionModeInput({WF_BRAIN_WORKFLOW:o.workflowKey,...(Object.hasOwn(o,'executionMode')?{LEADGEN_EXECUTION_MODE:o.executionMode}:{})});
+  const modeOptions={standalone:o.outreachPhoneScope!==undefined};
+  const executionMode=executionModeInput({WF_BRAIN_WORKFLOW:o.workflowKey,...(Object.hasOwn(o,'executionMode')?{LEADGEN_EXECUTION_MODE:o.executionMode}:{})},modeOptions);
   if(existsSync(resolve(o.runDir,'run-definition.json'))&&frozenExecutionMode(readFrozen(o.runDir))!==executionMode)throw Error('EXECUTION_MODE_RESUME_MISMATCH');
-  const fixedAgentInput=executionMode==='agent'?validateAgentInput(o.agentInput):null;
+  const fixedAgentInput=executionMode==='agent'?validateAgentInput(o.agentInput,modeOptions):null;
   const executionTransport=fixedAgentInput?transportPair(fixedAgentInput,executionMode,o.workflowKey):null;
   const loadControlAuthority=async sourceCommit=>{
     if(!executionTransport)return null;
@@ -288,7 +295,11 @@ export async function freezeDefinition(o) {
   if(existsSync(resolve(o.runDir,'run-definition.json'))&&canonical(readFrozen(o.runDir).discovery_input||null)!==canonical(o.discoveryInput||null))throw Error('DISCOVERY_INPUT_RESUME_MISMATCH');
   if(o.producerDescriptor){const d=validateProducerDescriptor(o.producerDescriptor);assertProducerSampling(d,o.samplingInput);if(o.workflowKey!=='douyin_video_processing'||o.runIdentity?.profile!==d.profile||o.runIdentity?.serial!==d.serial||o.samplingInput?.source_run!==d.run_tag)throw Error('PRODUCER_DESCRIPTOR_FREEZE_SCOPE_INVALID');}
   if(existsSync(resolve(o.runDir,'run-definition.json'))&&canonical(readFrozen(o.runDir).producer_descriptor||null)!==canonical(o.producerDescriptor||null))throw Error('PRODUCER_DESCRIPTOR_RESUME_MISMATCH');
-  if(existsSync(resolve(o.runDir,'run-definition.json'))&&canonical(readFrozen(o.runDir).discovery_phone_scope||null)!==canonical(o.discoveryPhoneScope||null))throw Error('discovery phone scope续跑输入与冻结请求不符');
+  if(existsSync(resolve(o.runDir,'run-definition.json'))){
+    const previous=readFrozen(o.runDir);
+    if(canonical(previous.discovery_phone_scope||null)!==canonical(o.discoveryPhoneScope||null))throw Error('discovery phone scope续跑输入与冻结请求不符');
+    if(canonical(previous.epoch_source_compatibility||null)!==canonical(o.epochSourceCompatibility||null))throw Error('EPOCH_SOURCE_COMPATIBILITY');
+  }
   if(o.samplingInput){
     const q=o.samplingInput;
     const checked=commentSamplingInput({LEADGEN_COMMENT_LIMIT:String(q.comment_limit),WF_BRAIN_WORKFLOW:q.workflow_key,WFR_TAG:q.run_tag,P:q.profile,SERIAL:q.serial,LEADGEN_LINE:q.line,LEADGEN_SOURCE_RUN:q.source_run,...(Object.hasOwn(q,'collection_budget_s')?{QUEUED_VIDEO_COLLECTION_SECONDS:String(q.collection_budget_s)}:{})});
@@ -320,41 +331,60 @@ export async function freezeDefinition(o) {
   if(o.samplingInput&&version.payload.key!==o.samplingInput.workflow_key)throw Error('冻结采样流程版本身份不符');
   if (!o.rawContractSha256 || version.contract_sha256!==o.rawContractSha256) throw Error('部署计划contract摘要与版本不同');
   if(manifest.source_commit!==version.source_commit || manifest.source_repo!==version.source_repo) throw Error('部署来源与固定版本不同');
-  const checked=new Map();
+  const fileKey=(path,revision)=>JSON.stringify([path,revision]);
+  const deploymentRoot=realpathSync(o.deploymentRoot);
+  const archiveRoot=resolve(deploymentRoot,'_foundation_sources')+sep;
+  const currentDeploymentFile=file=>file.source_revision===undefined&&!file.sourcePath.startsWith(archiveRoot)
+    &&!resolve(deploymentRoot,file.deployed_path).startsWith(archiveRoot);
+  const checked=new Map(),deployedPaths=new Set();
   for (const file of manifest.files||[]) {
+    const key=fileKey(file.path,file.source_revision===undefined?manifest.source_commit:file.source_revision);
+    if(checked.has(key)||deployedPaths.has(file.deployed_path))throw Error(`部署文件声明重复: ${file.path}`);
     const sourcePath=localPath(o.deploymentRoot,file.deployed_path);
     const bytes=readFileSync(sourcePath); const mode=statSync(sourcePath).mode & 0o555;
     const actual=digest(bytes);
     if(actual!==file.content_sha256) throw Error(`实际部署文件digest不符: ${file.path}`);
-    checked.set(file.path,{...file,actual_content_sha256:actual,status:'verified_local',bytes,mode,sourcePath});
+    checked.set(key,{...file,actual_content_sha256:actual,status:'verified_local',bytes,mode,sourcePath});
+    deployedPaths.add(file.deployed_path);
   }
   if(!checked.size) throw Error('部署实现清单为空');
   const checkedBytes=path=>{
-    const file=[...checked.values()].find(file=>file.sourcePath===realpathSync(path));
+    const sourcePath=realpathSync(path);
+    const file=[...checked.values()].find(file=>currentDeploymentFile(file)&&file.sourcePath===sourcePath);
     if(!file)throw Error('实际plan/step文件不在部署清单manifest');
     return file.bytes;
   };
   const plan=checkedBytes(o.planPath);const steps=checkedBytes(o.stepSpecPath);JSON.parse(steps);
+  const pinnedStaging=fixed?.release.environment===`staging:${manifest.source_commit}`;
   const activities=[];
   for(const ref of version.payload.activities||[]) {
     if(!ref.reference_id || !ref.activity_version_id) throw Error('缺少活动使用位置或版本');
     const av=fixed?fixed.activityVersion(ref):(await o.get(`/api/brain/activities/${ref.activity_id}/versions/${ref.activity_version_id}`))?.version;
     verifyVersion(av,'activity',ref.activity_id,ref.activity_version_id);
     const implementations=(av.payload.implementation_bindings||[]).map(binding=>{
-      const deployed=checked.get(binding.path);
-      if(binding.status==='verified' && deployed) {
-        const expected=binding.content_sha256 || binding.digest?.replace(/^sha256:/,'');
-        if(binding.repo!==manifest.source_repo || binding.revision!==manifest.source_commit || expected!==deployed.actual_content_sha256) throw Error(`实现binding digest或来源不符: ${binding.path}`);
-        return {...binding,execution_verification:'verified_local',actual_content_sha256:deployed.actual_content_sha256,execution_path:`runtime/${deployed.deployed_path}`};
-      }
-      return {...binding,execution_verification:'unknown',execution_reason:'not_verified_on_execution_host'};
+      const current=checked.get(fileKey(binding.path,manifest.source_commit));
+      const historical=binding.revision!==manifest.source_commit;
+      const deployed=historical?checked.get(fileKey(binding.path,binding.revision)):current;
+      const historicalHost=pinnedStaging&&historical&&binding.purpose==='foundation_host';
+      if(binding.status!=='verified'||!(current||deployed||historicalHost))return {...binding,execution_verification:'unknown',execution_reason:'not_verified_on_execution_host'};
+      const fail=()=>{throw Error(`实现binding digest或来源不符: ${binding.path}`);};
+      const expected=binding.content_sha256 || binding.digest?.replace(/^sha256:/,'');
+      if(!deployed||binding.repo!==manifest.source_repo||expected!==deployed.actual_content_sha256)fail();
+      if(historical){
+        if(!historicalHost||deployed.deployed_path!==candidateArchivePath(binding.revision,binding.path)
+          ||deployed.sourcePath!==resolve(deploymentRoot,deployed.deployed_path)||!releaseHasArchiveBinding(fixed.release,binding))fail();
+      } else if(!currentDeploymentFile(deployed))fail();
+      return {...binding,execution_verification:'verified_local',actual_content_sha256:deployed.actual_content_sha256,execution_path:`runtime/${deployed.deployed_path}`};
     });
     const entry=av.payload.contract.runtime?.entry;
-    if(entry && !implementations.some(b=>b.execution_verification==='verified_local' && b.path===`services/phone-adb-controller/${entry}`)) throw Error(`运行入口没有本机已核验binding: ${entry}`);
-    if(executionMode==='agent'&&implementations.filter(b=>b.kind==='skill'&&b.execution_verification==='verified_local').length!==1)throw Error('AGENT_PRIMARY_SKILL_BINDING_UNVERIFIED');
+    const controllerPrefix='services/phone-adb-controller/';
+    const entryPath=typeof entry==='string'&&entry.startsWith(controllerPrefix)?entry:`${controllerPrefix}${entry}`;
+    if(entry && !implementations.some(b=>b.execution_verification==='verified_local' && b.revision===manifest.source_commit && b.path===entryPath)) throw Error(`运行入口没有本机已核验binding: ${entry}`);
+    const methods=implementations.filter(b=>b.kind==='skill'&&b.execution_verification==='verified_local'&&b.revision===manifest.source_commit);
+    if(executionMode==='agent'&&methods.length!==1)throw Error('AGENT_PRIMARY_SKILL_BINDING_UNVERIFIED');
     if(executionTransport){
-      const method=implementations.find(b=>b.kind==='skill'&&b.execution_verification==='verified_local');
-      if(!methodAllowsExecutionTransport(checked.get(method.path).bytes.toString('utf8'),executionTransport.execution_transport))throw Error('EXECUTION_TRANSPORT_METHOD_UNSUPPORTED');
+      const [method]=methods;
+      if(!methodAllowsExecutionTransport(checked.get(fileKey(method.path,manifest.source_commit)).bytes.toString('utf8'),executionTransport.execution_transport))throw Error('EXECUTION_TRANSPORT_METHOD_UNSUPPORTED');
     }
     activities.push({reference:ref,version:av,implementations});
   }
@@ -371,9 +401,16 @@ export async function freezeDefinition(o) {
   files['runtime/deployment-manifest.json']=digest(manifestBytes);
   if(o.collectionPhoneScope&&(o.collectionPhoneScope.source_commit!==manifest.source_commit||o.collectionPhoneScope.target!==manifest.target))throw Error('collection phone scope部署来源不符');
   if(o.discoveryPhoneScope&&(o.discoveryPhoneScope.source_commit!==manifest.source_commit||o.discoveryPhoneScope.target!==manifest.target||o.workflowKey!=='douyin_video_discovery'))throw Error('discovery phone scope部署来源不符');
+  if(o.outreachPhoneScope&&(o.outreachPhoneScope.source_commit!==manifest.source_commit||o.outreachPhoneScope.target!==manifest.target||o.workflowKey!=='douyin_lead_outreach'||!o.outreachScope||o.discoveryPhoneScope||o.collectionPhoneScope))throw Error('OUTREACH_PHONE_SCOPE_MISMATCH');
   const body={schema_version:fixed?2:1,...(fixed?{release:fixed.release}:{}),workflow_version:version,activities,deployment:manifest,files,
     ...(executionMode==='agent'?{execution_mode:'agent',agent_input:structuredClone(fixedAgentInput),...(executionTransport||{}),...(controlAuthority||{})}:{}),...(hasScoring?{scoring_pg:structuredClone(o.scoringPg),scoring_control_scope:structuredClone(o.scoringControlScope)}:{}),...(hasPreflight?{preflight_pg:structuredClone(o.preflightPg),preflight_control_scope:structuredClone(o.preflightControlScope),preflight_profile:structuredClone(o.preflightProfile)}:{}),
-    ...(o.discoveryInput?{discovery_input:structuredClone(o.discoveryInput)}:{}),...(o.discoveryPhoneScope?{discovery_phone_scope:structuredClone(o.discoveryPhoneScope)}:{}),...(o.collectionPhoneScope?{collection_phone_scope:structuredClone(o.collectionPhoneScope)}:{}),...(o.runtimeTransport?{runtime_transport:o.runtimeTransport}:{}),...(o.samplingInput?{sampling_input:o.samplingInput}:{}),...(o.outreachScope?{outreach_scope:structuredClone(o.outreachScope)}:{}),...(o.producerDescriptor?{producer_descriptor:structuredClone(o.producerDescriptor)}:{}),...(o.runIdentity?{run_identity:o.runIdentity}:{})};
+    ...(o.discoveryInput?{discovery_input:structuredClone(o.discoveryInput)}:{}),...(o.discoveryPhoneScope?{discovery_phone_scope:structuredClone(o.discoveryPhoneScope)}:{}),...(o.collectionPhoneScope?{collection_phone_scope:structuredClone(o.collectionPhoneScope)}:{}),...(o.outreachPhoneScope?{outreach_phone_scope:structuredClone(o.outreachPhoneScope)}:{}),...(o.runtimeTransport?{runtime_transport:o.runtimeTransport}:{}),...(o.samplingInput?{sampling_input:o.samplingInput}:{}),...(o.outreachScope?{outreach_scope:structuredClone(o.outreachScope)}:{}),...(o.producerDescriptor?{producer_descriptor:structuredClone(o.producerDescriptor)}:{}),...(o.runIdentity?{run_identity:o.runIdentity}:{})};
+  if(o.epochSourceCompatibility!==undefined){
+    if(executionMode!=='code')throw Error('EPOCH_SOURCE_COMPATIBILITY');
+    body.execution_mode='code';
+    body.epoch_source_compatibility=structuredClone(o.epochSourceCompatibility);
+    epochSourceCompatibilityReference(body);
+  }
   if(o.runIdentity)assertRunIdentity(body,o.runIdentity);
   let snapshot={...body,snapshot_sha256:digest(body)};
   const staging=`${o.runDir}.freeze-${randomUUID()}`; mkdirSync(staging,{recursive:true,mode:0o700});

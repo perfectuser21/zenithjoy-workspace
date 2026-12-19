@@ -6,8 +6,8 @@ import {createServer as createTcpServer} from 'node:net';
 import {createServer as createHttpServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import WS,{WebSocketServer} from 'ws';
-import {GatewayProtocolClient} from '@openclaw/gateway-client/browser';
-import {rawDataToString} from '@openclaw/gateway-client/websocket-data';
+import {GatewayProtocolClient,rawDataToString,createClient,openWire} from './archived-wire/replay.mjs';
+
 
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const shellFrame=(id,bytes)=>{const header=Buffer.alloc(5);header[0]=id;header.writeUInt32LE(bytes.length,1);return Buffer.concat([header,bytes]);};
@@ -54,6 +54,7 @@ export async function startNativePhoneAdbFixture(t,{serial,readFile,command}){
  return {endpoint:'tcp:127.0.0.1:'+server.address().port,requests};
 }
 
+// Preset model replies: this CI never calls a real model or a real phone.
 // Only text and official SDK terminal messages are synthetic. All protocol
 // clients, source checks, receipt issuers and parent-loop brands stay real.
 export async function startNativePhoneGatewayFixture(t,intents){
@@ -78,7 +79,7 @@ export async function startNativePhoneGatewayFixture(t,intents){
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(async()=>{for(const ws of clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await new Promise(resolve=>server.close(resolve));});
- return {fixtureWorkerTurns:()=>workerTurns,GatewayProtocolClient,rawDataToString,WebSocket:class extends WS{constructor(_url,protocols,options){super('ws://127.0.0.1:'+server.address().port,protocols,options);}}};
+ return {fixtureWorkerTurns:()=>workerTurns,createClient,openWire,GatewayProtocolClient,rawDataToString,WebSocket:class extends WS{constructor(_url,protocols,options){super('ws://127.0.0.1:'+server.address().port,protocols,options);}}};
 }
 
 // Loopback-only public ingress. The actual Handler, private Caller brands and
@@ -91,7 +92,7 @@ export async function usingNativePhonePublic(t,fn){
    WFR_RUN_ID:f.q.run_id.replace(/__a1$/,''),WFR_ATTEMPT:'a1',P:f.q.profile,SERIAL:f.q.serial,
    WFR_HOSTKEY:'mmv',LEADGEN_LINE:f.q.line,LEADGEN_LIMIT:String(f.q.limit),
    WF_BRAIN_WORKFLOW:f.q.workflow_key,WF_BRAIN_TASK_ID:f.q.task_id,
-   WF_RUN_START_TS:String(Math.floor(Date.now()/1000)),WF_RUN_MAX_SECONDS:'600',
+   WF_RUN_START_TS:String(Math.floor(Date.now()/1000)),WF_RUN_MAX_SECONDS:'2400',
    LEADGEN_EXECUTION_MODE:'agent',LEADGEN_EXECUTION_TRANSPORT:'raw-model-v1',LEADGEN_MAX_TURNS:'64'};
   const frozen={execution_mode:'agent',execution_transport:'raw-model-v1',
    deployment:{source_commit:f.source.commit,target:'mmv'},agent_input:{workflow_key:f.q.workflow_key}};
@@ -99,5 +100,5 @@ export async function usingNativePhonePublic(t,fn){
    taskId:f.q.task_id,sourceCommit:f.source.commit,
    rpc:async()=>{throw Error('NO_OUTER_RPC');},execute:async()=>{throw Error('NO_OUTER_EXEC');}});
   return fn({...f,workflow,env,frozen,handlers});
- },{rawTransport:true,phone:true});
+ },{rawTransport:true,phone:true,historicalPhoneContract:true});
 }

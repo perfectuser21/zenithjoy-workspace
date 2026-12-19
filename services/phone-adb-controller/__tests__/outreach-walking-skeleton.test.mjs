@@ -11,7 +11,7 @@ import {runProbes} from '../verify-step.mjs';
 const {loadChecks}=createRequire(import.meta.url)('../checks/probes-lib.js');
 
 // 全部账号、订单、模板和发送XML为明示fake，测试不访问手机/网络/生产库。
-function fixture(){
+function fixture({beforeTap}={}){
  const dir=mkdtempSync(join(tmpdir(),'fake-outreach-'));
  const registry=join(dir,'accounts.tsv');writeFileSync(registry,'jinoshengyuan-work\tlangzi63485\n');
  const stateDir=join(dir,'bin-harvest/state');mkdirSync(stateDir,{recursive:true});
@@ -40,6 +40,11 @@ function fixture(){
    const input=text=>`<node text="${text}" class="android.widget.EditText" resource-id="com.ss.android.ugc.aweme:id/msg_et"/>`;
    const sent='<hierarchy>'+input('')+'<node text="测试批准正文" class="android.widget.TextView"/></hierarchy>';
    writeFileSync(raw,sent);const typed=join(base,'fake104-a2-dm-1-typed.xml');writeFileSync(typed,'<hierarchy>'+input(order.message)+'</hierarchy>');
+   if(beforeTap!==undefined){
+    const button='<node content-desc="发送" package="com.ss.android.ugc.aweme" clickable="true" enabled="true" bounds="[100,100][120,120]"/>';
+    const original=input(order.message).replace('/>',' focused="true" package="com.ss.android.ugc.aweme"/>');
+    writeFileSync(join(base,'fake104-a2-dm-1-before-tap.xml'),'<hierarchy>'+original+button+(beforeTap==='duplicate'?button:'')+'</hierarchy>');
+   }
    const risk=join(base,'fake104-a2-dm-1-risk.xml');writeFileSync(risk,sent);const fg=join(base,'fake104-a2-dm-1-send-foreground.txt'),rfg=join(base,'fake104-a2-dm-1-risk-foreground.txt');writeFileSync(fg,'mCurrentFocus com.ss.android.ugc.aweme/FakeChatActivity');writeFileSync(rfg,'mCurrentFocus com.ss.android.ugc.aweme/FakeChatActivity');
    stdout='send_status=sent\nmessage_delta_verified=true\nsender_douyin_id=langzi63485\ntarget_douyin_id=1873867835\nmessage_sha256='+createHash('sha256').update(order.message).digest('hex')+'\nsent_ui_evidence='+raw+'\ntyped_ui_evidence='+typed+'\nrisk_ui_evidence='+risk+'\nsend_foreground_evidence='+fg+'\nrisk_foreground_evidence='+rfg+'\n';
   }

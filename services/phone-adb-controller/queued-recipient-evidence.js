@@ -8,7 +8,7 @@ const {isDeepStrictEqual}=require('node:util');
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 // Both the identity verifier and the Agent's pre-click enumerator use this
 // exact panel recognizer. It performs no UI action and produces no identity proof.
-const nativePanelPython=String.raw`import json,sys,re,xml.etree.ElementTree as E
+const nativePanelPython=fs.readFileSync(path.join(__dirname,'comment-compose-rows.py'),'utf8')+'\n'+String.raw`import json,sys,re,xml.etree.ElementTree as E
 pkg='com.ss.android.ugc.aweme'
 def native_nodes(s):
  if re.search(r'<!DOCTYPE|<!ENTITY',s,re.I): raise ValueError('doctype')
@@ -19,7 +19,7 @@ def native_panel(s):
  b=native_nodes(s)
  headers=[n for n in b if n.get('class')=='android.widget.TextView' and ((n.get('resource-id')==pkg+':id/title' and re.fullmatch(r'[0-9万.]+条评论',n.get('text',''))) or (n.get('resource-id')==pkg+':id/ez-' and re.fullmatch(r'评论 [0-9万.]+',n.get('text',''))))]
  legacy_input=[n for n in b if n.get('resource-id')==pkg+':id/ety']
- layouts={'e19':('fpa','jqe','kkg'),'eyi':('flq','jn1','ki8'),'e1b':('fod','jqh','kj+')}
+ layouts={'e19':('fpa','jqe','kkg'),'eyi':('flq','jn1','ki8'),'e1b':('fod','jqh','kj+'),'ezx':('fmu','jn+','kh4')}
  strict_input=[n for n in b if n.get('resource-id') in [pkg+':id/'+i for i in layouts]]
  comment_nodes=b;row_id='fhn';strict_layout=False
  if strict_input:
@@ -27,14 +27,17 @@ def native_panel(s):
   if legacy_input or len(strict_input)!=1 or strict_input[0].get('class')!='android.widget.EditText': raise ValueError('layout')
   row_id,panel_id,expand_id=layouts[strict_input[0].get('resource-id').split(':id/')[1]]
   panels=[n for n in b if n.get('resource-id')==pkg+':id/'+panel_id]
-  if len(panels)!=1 or panels[0].get('class')!='android.widget.FrameLayout' or any(n.get('resource-id') in [pkg+':id/'+r for r in ('fhn','fpa','flq','fod') if r!=row_id] for n in b): raise ValueError('layout')
+  if len(panels)!=1 or panels[0].get('class')!='android.widget.FrameLayout' or any(n.get('resource-id') in [pkg+':id/'+r for r in ('fhn','fpa','flq','fod','fmu') if r!=row_id] for n in b): raise ValueError('layout')
   comment_nodes=list(panels[0].iter('node'))
   if strict_input[0] not in comment_nodes or len(headers)!=1 or headers[0] not in comment_nodes: raise ValueError('panel')
   for rid,desc in [('back_btn','关闭'),(expand_id,'放大评论区')]:
    anchors=[n for n in b if n.get('resource-id')==pkg+':id/'+rid]
    if len(anchors)!=1 or anchors[0] not in comment_nodes or anchors[0].get('class')!='android.widget.ImageView' or anchors[0].get('content-desc')!=desc: raise ValueError('panel')
  else:
-  if not headers or not any(n.get('class')=='android.widget.EditText' for n in legacy_input): raise ValueError('panel')
+  if not headers or not any(n.get('class')=='android.widget.EditText' for n in legacy_input):
+   composed=compose_panel(s)
+   if not composed: raise ValueError('panel')
+   return b,list(composed['panel'].iter('node')),'compose',True
  return b,comment_nodes,row_id,strict_layout
 `;
 const recipientNativePython=nativePanelPython+String.raw`
@@ -46,7 +49,10 @@ def exact_comment(n):
  if n.get('resource-id')!=pkg+':id/'+row_id or n.get('class')!='android.widget.FrameLayout' or n.get('text','')!='': return False
  m=re.fullmatch(re.escape(v['nickname'])+r',(.+),[^,]*, · [^,]*,回复 按钮(?:,.*)?',n.get('content-desc',''))
  return bool(m and m.group(1)==v['commentBody'])
-matches=sum(exact_comment(n) for n in comment_nodes)
+if row_id=='compose':
+ matches=sum(not row['author'] and row['nickname']==v['nickname'] and row['body']==v['commentBody'] for row in compose_panel(v['returned'])['rows'])
+else:
+ matches=sum(exact_comment(n) for n in comment_nodes)
 if matches==0 or (strict_layout and matches!=1): raise ValueError('returned_comment')
 texts=list(dict.fromkeys(s for n in p for s in [n.get('text',''),n.get('content-desc','')] if s))
 print(json.dumps({'native_profile_texts':texts,'native_profile_verified':True,'returned_comment_verified':True},ensure_ascii=False))
@@ -61,7 +67,7 @@ function parseNativeCommentXml(xml){
  if(typeof xml!=='string'||Buffer.byteLength(xml)>4*1024*1024)throw Error('RECIPIENT_COMMENT_PANEL_INVALID');
  const r=spawnSync('python3',['-c',nativePanelPython+String.raw`
 import base64
-v=json.load(sys.stdin);b,comment_nodes,row_id,strict_layout=native_panel(v['xml']);rows=[]
+v=json.load(sys.stdin);b,comment_nodes,row_id,strict_layout=native_panel(v['xml']);composed=compose_panel(v['xml']) if row_id=='compose' else None;rows=composed['rows'] if composed else []
 def bounds(n):
  m=re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]',n.get('bounds',''))
  if not m:return None
@@ -80,11 +86,11 @@ for n in comment_nodes:
 footer=any(n.get('text','').strip()=='暂时没有更多了' or n.get('content-desc','').strip()=='暂时没有更多了' for n in comment_nodes)
 # A scroll is available only from a single native list inside the same strict
 # panel. Unknown/overlapping controls make the capability absent, never a guess.
-viewport=None
+viewport=composed['scroll_viewport'] if composed else None
 lists=[n for n in comment_nodes if n.get('class','').endswith('.RecyclerView')]
 if strict_layout and len(lists)==1:
  panel_bounds=bounds(comment_nodes[0]);list_bounds=bounds(lists[0])
- controls=[n for n in comment_nodes if n.get('class')=='android.widget.EditText' or n.get('resource-id','').split(':id/')[-1] in ('back_btn','jqe','jn1','kj+') or n.get('text','').strip()=='发送' or n.get('content-desc','').strip()=='发送']
+ controls=[n for n in comment_nodes if n.get('class')=='android.widget.EditText' or n.get('resource-id','').split(':id/')[-1] in ('back_btn','jqe','jn1','kj+','kh4') or n.get('text','').strip()=='发送' or n.get('content-desc','').strip()=='发送']
  def inside(a,b):return bool(a and b and b[0]<=a[0]<a[2]<=b[2] and b[1]<=a[1]<a[3]<=b[3])
  def overlaps(a,b):return bool(a and b and a[0]<b[2] and b[0]<a[2] and a[1]<b[3] and b[1]<a[3])
  row_nodes=[n for n in comment_nodes if n.get('resource-id')==pkg+':id/'+row_id]
@@ -97,6 +103,7 @@ print(json.dumps({'rows':rows,'footer_reached':footer,'strict_layout':strict_lay
  return JSON.parse(r.stdout);
 }
 function validateEvidence(e,scope,{companyBinding,parseNative:parser=parseNative}={}){
+ if(e?.version===2)return require('./visual-recipient-proof.js').validateVisualRecipient(e,scope,companyBinding);
  if(e?.version!==1||e.status!=='verified'||!e.scope||!e.raw||!e.sha256)throw Error('RECIPIENT_EVIDENCE_MISSING');
  for(const key of ['line_key','run','douyin_id','nickname','comment_body_sha256','video_url'])if(e.scope[key]!==scope[key])throw Error('RECIPIENT_SCOPE_INVALID');
  if(!['xml_raw','canonical'].includes(e.scope.comment_encoding))throw Error('RECIPIENT_BODY_ENCODING_MISSING');

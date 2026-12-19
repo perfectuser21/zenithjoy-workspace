@@ -1,3 +1,5 @@
+import {readLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
+import {historicalActivitySkill} from './fixtures/historical-leadgen-contract.mjs';
 import {preflightTestPython} from './helpers/preflight-test-python.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {fileURLToPath,pathToFileURL} from 'node:url';import {spawnSync} from 'node:child_process';import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,realpathSync} from 'node:fs';import os from 'node:os';import {syncBuiltinESMExports} from 'node:module';import {join,dirname} from 'node:path';import {createHash} from 'node:crypto';
 const root=dirname(fileURLToPath(new URL('../preflight-phone-scope.mjs',import.meta.url))),sha=b=>createHash('sha256').update(b).digest('hex');
@@ -5,7 +7,7 @@ const root=dirname(fileURLToPath(new URL('../preflight-phone-scope.mjs',import.m
 // native nofork producer and exact-epoch local lock below are the real modules.
 async function rawModelProof(scope,directory){
  const {startPrimaryActivityBroker}=await import('../activity-skill-primary-broker.mjs'),{runActivitySkillParentLoop}=await import('../activity-skill-parent-loop.mjs');
- const dir=join(directory,'raw-model-'+scope.activity),request={protocol:'leadgen-activity-v1',mode:'execute',execution_transport:'raw-model-v1',max_turns:scope.max_turns,workflow_key:scope.workflow,activity_key:scope.activity,run_id:scope.run_id,run_tag:scope.run,task_id:scope.task_id,binding_id:scope.binding_id,source_commit:scope.source_commit,runtime_snapshot_sha256:scope.snapshot_sha256,nonce:scope.agent_nonce,profile:scope.profile,serial:scope.serial,line:scope.line,source_run:scope.source_run,limit:scope.limit,comment_limit:scope.comment_limit,deadline_ms:scope.deadline_ms,worker_deadline_ms:scope.worker_deadline_ms,receipt_deadline_ms:scope.receipt_deadline_ms,method:{text:readFileSync(join(root,'skills/douyin-leadgen-activity-102-'+scope.activity+'/SKILL.md'),'utf8')},broker_request_path:join(dir,'broker-request.json')};
+ const dir=join(directory,'raw-model-'+scope.activity),request={protocol:'leadgen-activity-v1',mode:'execute',execution_transport:'raw-model-v1',max_turns:scope.max_turns,workflow_key:scope.workflow,activity_key:scope.activity,run_id:scope.run_id,run_tag:scope.run,task_id:scope.task_id,binding_id:scope.binding_id,source_commit:scope.source_commit,runtime_snapshot_sha256:scope.snapshot_sha256,nonce:scope.agent_nonce,profile:scope.profile,serial:scope.serial,line:scope.line,source_run:scope.source_run,limit:scope.limit,comment_limit:scope.comment_limit,deadline_ms:scope.deadline_ms,worker_deadline_ms:scope.worker_deadline_ms,receipt_deadline_ms:scope.receipt_deadline_ms,method:{text:historicalActivitySkill('102-'+scope.activity)},broker_request_path:join(dir,'broker-request.json')};
  let receipt,sealed=false,closed=false;const snapshots=new WeakSet();
  const control={async request(q){assert.equal(q.kind,'official_agent_turn');assert.equal(q.turn.index,0);receipt=Object.freeze({});return receipt;},verifyTurnReceipt(value){assert.equal(value,receipt);return {status:'ok',text:'{"type":"finish"}',official_run_id:'33333333-3333-4333-8333-333333333333'};},verifyStopReceipt(){throw Error('NO_STOP');},authorizeIntent(){throw Error('NO_TOOL_INTENT');},consumeIntentPermit(){return false;},seal(){sealed=true;},async close(){closed=true;},snapshot(){const value=Object.freeze({sealed,closed});snapshots.add(value);return value;},verifySealedExecution(value){return snapshots.has(value)&&sealed&&closed;}};
  const broker=await startPrimaryActivityBroker({directory:dir,request,inspect:async()=>({}),phone:async()=>{throw Error('NO_MODEL_PHONE');},business:async()=>{throw Error('NO_MODEL_BUSINESS');},authorizeParentContext:async()=>true});
@@ -19,7 +21,7 @@ async function fixture(){
   const lockRoot=join(home,'.local/share/zenithjoy/phone-locks');mkdirSync(lockRoot,{recursive:true,mode:0o700});writeFileSync(join(lockRoot,'.migration-complete.json'),JSON.stringify({schema_version:1,state:'complete',source_sha256:'a'.repeat(64),legacy_root:join(home,'empty-legacy')}));
   const runtimeFiles=(await import('../leadgen-client.mjs')).RPC_FILES;
   const files={};for(const name of new Set(['preflight-local-step.py','phone-lock-root.py','phone-lock-helper.py','adb-existing-route.py','discovery-cleanup-readback.mjs',...(process.argv.includes('--runner')?runtimeFiles:[])])){
-   let bytes=readFileSync(join(root,name));
+   let bytes=readLegacyHostFixture(name);
    // Only the production HOME selector is replaced. The migrated root validator,
    // actual guard/receipt logic, sandbox, and all phone/parser leaves stay real.
    if(name==='preflight-local-step.py')bytes=Buffer.from(bytes.toString().replace("roots.verify_root(request['root'])","roots.verify(request['root'])"));
@@ -40,7 +42,6 @@ async function fixture(){
    const profile=join(directory,'profiles');writeFileSync(profile,'profile\tserial\tmodel\twidth\theight\tenabled\nfixture\t'+serial+'\t'+(process.argv.includes('--before-lock')?'WrongModel':'Fixture')+'\t720\t1280\t'+(process.argv.includes('--disabled')?'0':'true')+'\n',{mode:0o600});
    const task='11111111-1111-4111-8111-111111111111',binding={id:'22222222-2222-4222-8222-222222222222',run_id:'douyin_video_discovery-fixture__a1',task_id:task},source='a'.repeat(40);
    const frozen={snapshot_sha256:'b'.repeat(64),deployment:{source_commit:source},files,agent_input:{workflow_key:'douyin_video_discovery',run_tag:'fixture',line:'yuesheng',profile:'fixture',serial:serial,source_run:null,limit:2},discovery_phone_scope:{version:1,task_id:task,run_id:binding.run_id,source_commit:source,profile:'fixture',serial:serial,expected_account:'actual',evidence_root:evidence,policy,executables:{python:{path:preflightTestPython,sha256:sha(readFileSync(preflightTestPython))}}}};
-   if(process.argv.includes('--collection-handoff')){frozen.agent_input.workflow_key='douyin_video_processing';frozen.collection_phone_scope=frozen.discovery_phone_scope;delete frozen.discovery_phone_scope;}
    const noLaunch=new WeakMap(),realSkillAPI=await import('../activity-skill-executor.mjs');
    const mocks={'./activity-skill-executor.mjs':{skillLaunchDidNotStart:(proof,scope)=>realSkillAPI.skillLaunchDidNotStart(proof,scope)||Boolean(proof&&scope&&noLaunch.get(proof)===scope)}, './runtime-definition.mjs':{readFrozen:()=>frozen,canonical:(await import('../runtime-definition.mjs')).canonical},'./runtime-binding.mjs':{readBinding:()=>binding},'./leadgen-client.mjs':{rpcSource:()=>({})},'./preflight-metadata.mjs':{createPreflightMetadata:()=>{const metadata=async q=>({result:q.kind==='keywords'?frozen.discovery_input.sources:{company_id:'company',tenant_id:'tenant',run_id:'fixture',version:1,device_binding:{company_id:'company',tenant_id:'tenant',run_id:'fixture',version:1,profile:'fixture',device_serial:serial,enabled:true,verification_status:'verified',douyin_id:'actual'}}});metadata.snapshot=()=>({unknown:false});metadata.close=async()=>({sealed:true,execution_stopped:true,pending:0});return metadata;}},'./preflight-control-scope.mjs':{...await import('../preflight-control-scope.mjs'),createPreflightPoolFactory:()=>()=>{throw Error('UNEXPECTED_PG');}}};
    const module=new SourceTextModule(readFileSync(join(root,'preflight-phone-scope.mjs'),'utf8'),{identifier:pathToFileURL(join(root,'preflight-phone-scope.mjs')).href});
@@ -56,7 +57,6 @@ async function fixture(){
    if(process.argv.includes('--missing-profile')){delete frozen.preflight_profile;assert.throws(()=>createPreflightRuntime({root:runtime,env,frozen,binding,taskId:task}),/PREFLIGHT_PROFILE/);assert.equal((await import('node:fs')).existsSync(join(lockRoot,serial+'.lock')),false);return {missing_profile:true};}
    if(process.argv.includes('--raw')){frozen.execution_transport='raw-model-v1';frozen.max_turns=2;Object.assign(frozen.agent_input,{execution_transport:'raw-model-v1',max_turns:2});}
    const factory=createPreflightRuntime({root:runtime,env,frozen,binding,taskId:task}),now=Date.now(),scope={workflow:'douyin_video_discovery',run:'fixture',activity:'preflight',profile:'fixture',serial:serial,task_id:task,run_id:binding.run_id,binding_id:binding.id,source_commit:source,worker_deadline_ms:now+15000,receipt_deadline_ms:now+20000};
-   scope.workflow=frozen.agent_input.workflow_key;
    if(process.argv.includes('--raw'))Object.assign(scope,{execution_transport:'raw-model-v1',max_turns:2,agent_nonce:'d'.repeat(48),snapshot_sha256:frozen.snapshot_sha256,line:'yuesheng',source_run:null,limit:2,comment_limit:null,deadline_ms:now+22000});
    assert.deepEqual(await factory.quarantine(),{verified:false,not_owned:true,physical_actions:0});
    activeFactory=factory;if(process.argv.includes('--runner'))return await runFixtureWorkflow({root,runtime,directory,frozen,env,factory,binding,task,module,SourceTextModule,SyntheticModule});
@@ -80,20 +80,11 @@ async function fixture(){
     return {unknown:true};}
    assert.equal((await handle.close(proof)).execution_stopped,true);assert.equal(factory.nativeState().execution_unknown,false);assert.throws(()=>factory.desktopVerificationOptions(),/DESKTOP_AUTHORITY/);
    if(process.argv.includes('--ownership-handoff')){
-    const collectScope={...scope,activity:process.argv.includes('--collection-handoff')?'qualification':'collect_videos',agent_nonce:'f'.repeat(48)},api=module.namespace;
+    const collectScope={...scope,activity:'collect_videos',agent_nonce:'f'.repeat(48)},api=module.namespace;
     if(process.argv.includes('--forged-account')){assert.throws(()=>api.issuePreflightPhoneHandoff(factory,collectScope),/HANDOFF_ACCOUNT/);return {forged_account_rejected:true};}
     const cap=api.issuePreflightPhoneHandoff(factory,collectScope),facts=api.readPreflightPhoneHandoff(cap,{runtime:factory,scope:collectScope});assert.equal(facts.owner,'fixture');assert.equal(facts.account,'actual');assert.equal(facts.serial,serial);assert.match(facts.epoch,/^[a-f0-9-]{36}$/);
     assert.throws(()=>api.readPreflightPhoneHandoff({...cap},{runtime:factory,scope:collectScope}),/HANDOFF/);assert.throws(()=>api.readPreflightPhoneHandoff(cap,{runtime:factory,scope:{...collectScope,task_id:'33333333-3333-4333-8333-333333333333'}}),/HANDOFF/);
     assert.throws(()=>api.issuePreflightPhoneHandoff(factory,collectScope),/HANDOFF_REPLAY/);
-    if(process.argv.includes('--collection-handoff')){
-     assert.deepEqual(await factory.refreshOwned({...collectScope,activity:'dedup'}),{renewed:true});
-     const collectionScope={...collectScope,activity:'collection',agent_nonce:'9'.repeat(48)};
-     const collectionCap=api.issuePreflightPhoneHandoff(factory,collectionScope);assert.equal(api.readPreflightPhoneHandoff(collectionCap,{runtime:factory,scope:collectionScope}).epoch,facts.epoch);
-     assert.throws(()=>api.issuePreflightPhoneHandoff(factory,collectionScope),/HANDOFF_REPLAY/);
-     for(const activity of ['dedup','collect_videos','cleanup'])assert.throws(()=>api.issuePreflightPhoneHandoff(factory,{...collectionScope,activity}),/HANDOFF_SCOPE/);
-     assert.throws(()=>api.issuePreflightPhoneHandoff(factory,{...collectionScope,workflow:'douyin_video_discovery'}),/HANDOFF_SCOPE/);
-     assert.throws(()=>api.readPreflightPhoneHandoff(collectionCap,{runtime:factory,scope:collectScope}),/HANDOFF_BRAND/);
-    }
     writeFileSync(join(lockRoot,serial+'.lock/preflight_epoch'),'foreign-epoch');assert.throws(()=>api.readPreflightPhoneHandoff(cap,{runtime:factory,scope:collectScope}),/HANDOFF_OWNER/);return {handoff:true,clone_rejected:true,foreign_epoch_rejected:true};
    }
 
@@ -159,5 +150,3 @@ if(!process.argv.includes('--scope-fixture'))test('old frozen Agent missing prof
 
 if(!process.argv.includes('--scope-fixture'))test('same-owner public collect handoff requires actual account UI and closed branded preflight, never clone or foreign epoch',{skip:process.platform!=='darwin'},()=>{const p=spawnSync(process.execPath,['--experimental-vm-modules',fileURLToPath(import.meta.url),'--scope-fixture','--raw','--ownership-handoff'],{encoding:'utf8',timeout:30000});assert.equal(p.status,0,p.stderr);assert.deepEqual(JSON.parse(p.stdout),{handoff:true,clone_rejected:true,foreign_epoch_rejected:true});});
 if(!process.argv.includes('--scope-fixture'))test('Code state account string alone cannot substitute for actual native account verification',{skip:process.platform!=='darwin'},()=>{const p=spawnSync(process.execPath,['--experimental-vm-modules',fileURLToPath(import.meta.url),'--scope-fixture','--raw','--ownership-handoff','--forged-account'],{encoding:'utf8',timeout:30000});assert.equal(p.status,0,p.stderr);assert.deepEqual(JSON.parse(p.stdout),{forged_account_rejected:true});});
-
-if(!process.argv.includes('--scope-fixture'))test('102 qualification and collection receive distinct same-owner read-only handoffs; dedup and cross-workflow never do',{skip:process.platform!=='darwin'},()=>{const p=spawnSync(process.execPath,['--experimental-vm-modules',fileURLToPath(import.meta.url),'--scope-fixture','--raw','--ownership-handoff','--collection-handoff'],{encoding:'utf8',timeout:30000});assert.equal(p.status,0,p.stderr);assert.deepEqual(JSON.parse(p.stdout),{handoff:true,clone_rejected:true,foreign_epoch_rejected:true});});

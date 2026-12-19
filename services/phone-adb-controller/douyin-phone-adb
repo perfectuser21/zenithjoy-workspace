@@ -59,7 +59,9 @@ case "$DETAIL_PLAYBACK" in
   standard) ;;
   continuous_identity)
     case "$1" in
-      open-video) [[ "$#" == 3 ]] || die 'CONTINUOUS_IDENTITY_INVALID_COMMAND';;
+      open-video) [[ "$#" == 3 ]] || { [[ "$#" == 4 && "$4" == --resolve-link
+        && "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 && "${DOUYIN_MANAGED_CURRENT_VIDEO_LINK:-}" == 1
+        && -n "$LOCK_OWNER" ]] || die 'CONTINUOUS_IDENTITY_INVALID_COMMAND'; };;
       current-video-link) [[ "$#" == 2 ]] || die 'CONTINUOUS_IDENTITY_RESULTS_NOT_ALLOWED';;
       *) die 'CONTINUOUS_IDENTITY_INVALID_COMMAND';;
     esac;;
@@ -112,6 +114,7 @@ REMOTE_UI="/sdcard/douyin-leadgen-ui-${PROFILE}.xml"
 EVIDENCE_ROOT="$PHONE_TMP_ROOT/evidence/${PROFILE}"
 EVIDENCE_BUNDLE_ROOT="$PHONE_TMP_ROOT/evidence-bundles/${PROFILE}"
 DOUYIN_PACKAGE="com.ss.android.ugc.aweme"
+record_bound_package=""
 # 录制前把手机媒体音量幂等驱动到这一档（0924 Alex 拍板，decisions invariant）。
 # 1 = 17 档里的最低非零档：办公室已听不见，而采集电平与大音量完全等价
 # （依据见下方 ensure_media_volume 注释）。
@@ -136,7 +139,13 @@ else
 fi
 LOCK_DIR="$LOCK_ROOT/${SERIAL}.lock"
 
+valid_android_package() {
+  [[ "$1" =~ '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$' && "${#1}" -le 255 ]]
+}
+
 check_target_fast() {
+  # These registered single-leaf commands verify the live target at dispatch.
+  (( ! ${_registered_single_leaf:-0} )) || return 0
   local state
   state="$($ADB -s "$SERIAL" get-state 2>/dev/null || print -- offline)"
   [[ "$state" == "device" ]] || die "target phone is offline on verified existing ADB route"
@@ -196,10 +205,37 @@ print_jpg_line() {
   return 0
 }
 
+_capture_managed_snapshot_png() (
+  local target="$1" partial
+  /bin/mkdir -p "${target:h}" || return 1
+  # 先清同名旧件，失败或中断也不会被后续读图当成本次原件。
+  /bin/rm -f "$target" "${target:r}.jpg" || return 1
+  partial="$(/usr/bin/mktemp "${target:h}/.capture.XXXXXXXX")" || return 1
+  trap '/bin/rm -f "$partial"' EXIT
+  trap 'exit 1' HUP INT TERM
+  "$ADB" -s "$SERIAL" exec-out screencap -p > "$partial" || return 1
+  if ! _snapshot_matches_screen "$partial" require-image-data allow-rotation; then
+    print -u2 -- 'managed screenshot is incomplete or does not match the registered display size'
+    return 1
+  fi
+  /bin/mv -f "$partial" "$target"
+)
+
+_capture_snapshot_png() {
+  local target="$1"
+  if [[ "${DOUYIN_MANAGED_PNG_CAPTURE:-}" == 1 ]]; then
+    [[ "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" && -n "${ZJ_ADB_HOST_CONFIG:-}" \
+      && -n "${WFR_RUN_DIR:-}" ]] || die "managed screenshot requires the verified ADB run"
+    _capture_managed_snapshot_png "$target"
+    return
+  fi
+  "$ADB" -s "$SERIAL" shell screencap -p "$REMOTE_SHOT" || return 1
+  /bin/mkdir -p "${target:h}" || return 1
+  "$ADB" -s "$SERIAL" pull "$REMOTE_SHOT" "$target" >/dev/null
+}
+
 snapshot() {
-  "$ADB" -s "$SERIAL" shell screencap -p "$REMOTE_SHOT"
-  /bin/mkdir -p "${LOCAL_SHOT:h}"
-  "$ADB" -s "$SERIAL" pull "$REMOTE_SHOT" "$LOCAL_SHOT" >/dev/null
+  _capture_snapshot_png "$LOCAL_SHOT" || return 1
   jpeg_sidecar "$LOCAL_SHOT" >/dev/null || true
   print -- "$LOCAL_SHOT"
   print_jpg_line "$LOCAL_SHOT"
@@ -215,9 +251,7 @@ snapshot_evidence() {
   evidence_id="$1"
   require_evidence_id "$evidence_id"
   local_path="$EVIDENCE_ROOT/${evidence_id}.png"
-  "$ADB" -s "$SERIAL" shell screencap -p "$REMOTE_SHOT"
-  /bin/mkdir -p "$EVIDENCE_ROOT"
-  "$ADB" -s "$SERIAL" pull "$REMOTE_SHOT" "$local_path" >/dev/null
+  _capture_snapshot_png "$local_path" || return 1
   jpeg_sidecar "$local_path" >/dev/null || true
   # 只打印 PNG 路径：内部调用方用 $(snapshot_evidence ...) 取单行路径。
   # jpg= 行由命令层 snapshot_evidence_cmd / 复合命令的 *_jpg= 字段负责打印。
@@ -226,9 +260,81 @@ snapshot_evidence() {
 
 snapshot_evidence_cmd() {
   local shot
-  shot="$(snapshot_evidence "$1")"
+  shot="$(snapshot_evidence "$1")" || return 1
   print -- "$shot"
   print_jpg_line "$shot"
+}
+
+_snapshot_matches_screen() {
+  "$PYTHON_BIN" - "$1" "$SCREEN_W" "$SCREEN_H" "${2:-}" "${3:-}" <<'PYSNAPSHOT'
+import struct
+import sys
+import zlib
+
+with open(sys.argv[1], "rb") as image:
+    header = image.read(24)
+    if len(header) != 24 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+        sys.exit(1)
+    actual_size = struct.unpack(">II", header[16:24])
+    registered_size = tuple(map(int, sys.argv[2:4]))
+    if actual_size != registered_size and not (sys.argv[5] == "allow-rotation" and actual_size == registered_size[::-1]):
+        sys.exit(1)
+    if sys.argv[4] == "require-image-data":
+        # Android screencap produces a non-interlaced, 8-bit image.
+        image.seek(16)
+        width, height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", image.read(13))
+        channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
+        if not channels or depth != 8 or (compression, filtering, interlace) != (0, 0, 0):
+            sys.exit(1)
+        stride = width * channels + 1
+        expected = stride * height
+        if expected > 64 * 1024 * 1024:
+            sys.exit(1)
+        image.seek(8)
+        decoder = zlib.decompressobj()
+        decoded = bytearray()
+        while length_and_type := image.read(8):
+            if len(length_and_type) != 8:
+                sys.exit(1)
+            length, kind = struct.unpack(">I4s", length_and_type)
+            if length > 8 * 1024 * 1024:
+                sys.exit(1)
+            chunk = image.read(length + 4)
+            if len(chunk) != length + 4 or zlib.crc32(kind + chunk[:length]) != int.from_bytes(chunk[length:], 'big'):
+                sys.exit(1)
+            if kind == b'IEND':
+                if length or image.read(1):
+                    sys.exit(1)
+                break
+            if kind == b'IDAT':
+                try:
+                    decoded.extend(decoder.decompress(chunk[:length], expected + 1 - len(decoded)))
+                except zlib.error:
+                    sys.exit(1)
+                if len(decoded) > expected or decoder.unused_data:
+                    sys.exit(1)
+        if not decoder.eof or len(decoded) != expected or any(value > 4 for value in decoded[::stride]):
+            sys.exit(1)
+    image.seek(-12, 2)
+    sys.exit(image.read() != b"\x00\x00\x00\x00IEND\xaeB`\x82")
+PYSNAPSHOT
+}
+
+_capture_focused_douyin_png() {
+  local evidence_id="$1" screenshot partial
+  require_evidence_id "$evidence_id"
+  screenshot="$EVIDENCE_ROOT/$evidence_id.png"
+  partial="$screenshot.part"
+  /bin/rm -f "$screenshot" "$partial" || return 1
+  if ! _foreground_is_exact_douyin "$(focused_window)" \
+    || ! "$ADB" -s "$SERIAL" exec-out screencap -p > "$partial" \
+    || ! _snapshot_matches_screen "$partial" require-image-data \
+    || ! _foreground_is_exact_douyin "$(focused_window)"; then
+    /bin/rm -f "$partial"
+    return 1
+  fi
+  /bin/mv "$partial" "$screenshot" || return 1
+  print -- "$screenshot"
 }
 
 # 仅用于本次nonce归位后的share策略；不以Activity或旧截图证明详情。
@@ -254,10 +360,20 @@ PYSHARE
 
 # 局部暂停取树的可信动作前提，不是视频身份凭据。
 _foreground_is_exact_douyin() {
-  "$PYTHON_BIN" - "$1" "$DOUYIN_PACKAGE" <<'PYFOCUS'
+  "$PYTHON_BIN" - "$1" "${3:-$DOUYIN_PACKAGE}" "${2:-}" <<'PYFOCUS'
 import re,sys
-components=re.findall(r'(?<![\w.])([A-Za-z][\w.]*)/[\w.$]+',sys.argv[1])
-sys.exit(0 if components==[sys.argv[2]] else 1)
+# The existing native read-only UI step invokes this body with two arguments.
+if len(sys.argv) not in (3, 4):
+    sys.exit(1)
+focus, package = sys.argv[1:3]
+required_activity = sys.argv[3] if len(sys.argv) == 4 else ''
+components = re.findall(r'(?<![\w.])([A-Za-z][\w.]*)/([\w.$]+)', focus)
+if len(components) != 1 or components[0][0] != package:
+    sys.exit(1)
+activity = components[0][1]
+if activity.startswith('.'):
+    activity = package + activity
+sys.exit(0 if not required_activity or activity == package + required_activity else 1)
 PYFOCUS
 }
 
@@ -272,16 +388,91 @@ except (ET.ParseError,OSError):sys.exit(1)
 PYDOUYIN
 }
 
+_managed_ui_batch() (
+  local target="$1" scratch nonce remote program
+  [[ "$REMOTE_UI" == /sdcard/douyin-leadgen-ui-[A-Za-z0-9._-]##.xml ]] || return 3
+  scratch="$(/usr/bin/mktemp -d "${target:h}/.ui-wave.XXXXXXXX")" || return 3
+  trap '/bin/rm -rf "$scratch"' EXIT
+  trap 'exit 3' HUP INT TERM
+  nonce="${scratch:t}"
+  nonce="${nonce#.ui-wave.}"
+  [[ "$nonce" == [A-Za-z0-9]## ]] || return 3
+  remote="${REMOTE_UI:r}-$nonce.xml"
+  # The Android shell sees only a fixed readback program and this attempt's private file.
+  program="remote='$remote'; nonce='$nonce';"'
+    trap '\''rm -f "$remote"'\'' EXIT
+    rm -f "$remote" && [ ! -e "$remote" ] && [ ! -L "$remote" ] || exit 3
+    dump_rc=0; size=unknown; absent=0
+    dump_msg="$(uiautomator dump --compressed "$remote" 2>&1)" || dump_rc=$?
+    printf "%s\n" "$dump_msg" >&2
+    if [ "$dump_rc" -ne 137 ]; then
+      if measured="$(stat -c %s "$remote" 2>&1)"; then
+        case "$measured" in ""|*[!0-9]*) exit 3;; esac
+        [ -f "$remote" ] && [ ! -L "$remote" ] && [ "$measured" -le 5242880 ] || exit 3
+        size="$measured"
+      elif [ "$measured" = "stat: '\''$remote'\'': No such file or directory" ] \
+        && [ ! -e "$remote" ] && [ ! -L "$remote" ]; then
+        case "$dump_msg" in *"could not get idle state"*) absent=1;; esac
+      fi
+    fi
+    printf "ZJ_UI_V1 %s %s %s %s\n" "$nonce" "$dump_rc" "$size" "$absent"
+    if [ "$size" != unknown ] && [ "$size" -gt 0 ]; then cat "$remote" || exit 3; fi
+    printf "\nZJ_UI_END %s\n" "$nonce"
+  '
+  if ! "$ADB" -s "$SERIAL" shell -T "$program" >"$scratch/wire" 2>"$scratch/diagnostic"; then
+    /bin/cat "$scratch/diagnostic" >&2
+    return 3
+  fi
+  "$PYTHON_BIN" - "$scratch" "$target" "$nonce" <<'PYUIWAVE' || return 3
+import os
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+scratch, target = map(pathlib.Path, sys.argv[1:3])
+nonce = sys.argv[3].encode("ascii")
+wire = scratch / "wire"
+if wire.stat().st_size > 5 * 1024 * 1024 + 256:
+    sys.exit(1)
+header, _, raw = wire.read_bytes().partition(b"\n")
+marker = re.fullmatch(rb"ZJ_UI_V1 ([A-Za-z0-9]+) (0|[1-9][0-9]{0,2}) (unknown|0|[1-9][0-9]{0,7}) ([01])", header)
+end = b"\nZJ_UI_END " + nonce + b"\n"
+if not marker or marker[1] != nonce or not raw.endswith(end):
+    sys.exit(1)
+status, size, absent = marker.groups()[1:]
+body = raw[:-len(end)]
+if int(status) > 255 or len(body) != (0 if size == b"unknown" else int(size)):
+    sys.exit(1)
+if (status == b"137" or absent == b"1") and size != b"unknown":
+    sys.exit(1)
+if body:
+    try:
+        full_tree = ET.fromstring(body).tag == "hierarchy"
+    except ET.ParseError:
+        full_tree = False
+    if full_tree:
+        local = scratch / "tree"
+        with local.open("xb") as file:
+            file.write(body)
+        os.replace(local, target)
+print(b" ".join((status, size, absent)).decode("ascii"))
+PYUIWAVE
+  /bin/cat "$scratch/diagnostic"
+)
+
 _ui_evidence_wave() {
-  local evidence_id local_path dump_output remote_size dump_attempt dump_status policy="${2:-standard}" started elapsed fg stat_output stat_status remote_absent absent_ack max_attempts=3 dump_crash_seen=0 remote_started remote_mtime
+  [[ "${DOUYIN_OBSERVATION_MODE:-}" != vision_only ]] || die 'VISION_ONLY_TREE_FORBIDDEN'
+  local evidence_id local_path dump_output remote_size dump_attempt dump_status policy="${2:-standard}" started elapsed fg focus_reader=foreground_package stat_output stat_status remote_absent absent_ack max_attempts=3 dump_crash_seen=0 remote_started remote_mtime batched readback
   evidence_id="$1"
-  case "$policy" in standard|opportunistic-search-tab|verified-seed-share|verified-seed-share-retry|paused-douyin|paused-detail) ;; *) return 2 ;; esac
+  case "$policy" in standard|single-observation|opportunistic-search-tab|account-entry|verified-seed-share|verified-seed-share-retry|paused-douyin|paused-detail|paused-agent) ;; *) return 2 ;; esac
   require_evidence_id "$evidence_id"
   if [[ "$policy" == paused-* ]]; then
     # 每个call重新建立前提，不能继承gate上轮dismiss前或父进程的许可。
-    fg="$(foreground_package)"; _foreground_is_exact_douyin "$fg" || return 3
+    [[ "$policy" != paused-agent ]] || focus_reader=focused_window
+    fg="$("$focus_reader")"; _foreground_is_exact_douyin "$fg" || return 3
     "$ADB" -s "$SERIAL" shell input keyevent 127 >/dev/null || return 3
-    fg="$(foreground_package)"; _foreground_is_exact_douyin "$fg" || return 3
+    fg="$("$focus_reader")"; _foreground_is_exact_douyin "$fg" || return 3
     wait_ms 300
   fi
   local_path="$EVIDENCE_ROOT/${evidence_id}.xml"
@@ -295,10 +486,17 @@ _ui_evidence_wave() {
   # 20260903: 旧注释声称的"Worker 30秒 node_exec 天花板"已查明是 OpenClaw gateway
   # node.invoke 顶层漏传 timeoutMs 的 bug（默认30s），已打补丁拆除；worker 显式 timeout
   # 现在真实生效(120-180s)。此处仍保持快速失败，交给 stage 级重试策略。
-  [[ "$policy" != opportunistic-search-tab ]] || max_attempts=1
+  [[ "$policy" != (single-observation|opportunistic-search-tab|account-entry|paused-agent) ]] || max_attempts=1
   for (( dump_attempt=1; dump_attempt<=max_attempts; dump_attempt++ )); do
     /bin/rm -f "$local_path"
-    "$ADB" -s "$SERIAL" shell rm -f "$REMOTE_UI" >/dev/null || return 3
+    batched=0
+    if [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" \
+      && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" \
+      && "$policy" == (standard|single-observation|opportunistic-search-tab|paused-*) ]] && (( ! dump_crash_seen )); then
+      batched=1
+    else
+      "$ADB" -s "$SERIAL" shell rm -f "$REMOTE_UI" >/dev/null || return 3
+    fi
     if (( dump_crash_seen )); then
       absent_ack="$("$ADB" -s "$SERIAL" shell "if [ ! -e '$REMOTE_UI' ] && [ ! -L '$REMOTE_UI' ]; then printf '%s' 'REMOTE_UI_ABSENT_V1'; else exit 1; fi" 2>/dev/null)" || return 3
       [[ "$absent_ack" == REMOTE_UI_ABSENT_V1 ]] || return 3
@@ -309,7 +507,12 @@ _ui_evidence_wave() {
       started="$("$PYTHON_BIN" -c 'import time; print(time.monotonic_ns())')"
     fi
     dump_status=0
-    if dump_output="$("$ADB" -s "$SERIAL" shell uiautomator dump --compressed "$REMOTE_UI" 2>&1)"; then
+    if (( batched )); then
+      readback="$(_managed_ui_batch "$local_path")" || return 3
+      read -r dump_status remote_size remote_absent <<< "${readback%%$'\n'*}"
+      dump_output=""
+      [[ "$readback" != *$'\n'* ]] || dump_output="${readback#*$'\n'}"
+    elif dump_output="$("$ADB" -s "$SERIAL" shell uiautomator dump --compressed "$REMOTE_UI" 2>&1)"; then
       dump_status=0
     else
       dump_status=$?
@@ -328,29 +531,41 @@ _ui_evidence_wave() {
       fg="$(foreground_package)"
       _foreground_is_exact_douyin "$fg" || return 3
     fi
-    remote_absent=0
-    if [[ "$policy" == paused-* && "$dump_attempt" == 1 ]]; then
-      stat_status=0
-      stat_output="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>&1)" || stat_status=$?
-      remote_size="$(print -r -- "$stat_output" | tr -d '\r')"
-      # Android缺文件stat不是大小0。ENOENT只允许再查同路径，不是absence证据。
-      if (( stat_status != 0 )) && [[ "$remote_size" == "stat: '$REMOTE_UI': No such file or directory" \
-          && "$dump_output" == *"could not get idle state"* && ! -e "$local_path" ]]; then
-        if absent_ack="$("$ADB" -s "$SERIAL" shell "if [ ! -e '$REMOTE_UI' ] && [ ! -L '$REMOTE_UI' ]; then printf '%s' 'REMOTE_UI_ABSENT_V1'; else exit 1; fi" 2>/dev/null)" \
-            && [[ "$absent_ack" == REMOTE_UI_ABSENT_V1 ]]; then
-          remote_absent=1
+    if (( ! batched )); then
+      remote_absent=0
+      if [[ "$policy" == (paused-*|account-entry) && "$dump_attempt" == 1 ]]; then
+        stat_status=0
+        stat_output="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>&1)" || stat_status=$?
+        remote_size="$(print -r -- "$stat_output" | tr -d '\r')"
+        # Android缺文件stat不是大小0。ENOENT只允许再查同路径，不是absence证据。
+        if (( stat_status != 0 )) && [[ "$remote_size" == "stat: '$REMOTE_UI': No such file or directory" \
+            && "$dump_output" == *"could not get idle state"* && ! -e "$local_path" ]]; then
+          if absent_ack="$("$ADB" -s "$SERIAL" shell "if [ ! -e '$REMOTE_UI' ] && [ ! -L '$REMOTE_UI' ]; then printf '%s' 'REMOTE_UI_ABSENT_V1'; else exit 1; fi" 2>/dev/null)" \
+              && [[ "$absent_ack" == REMOTE_UI_ABSENT_V1 ]]; then
+            remote_absent=1
+          fi
         fi
+        (( stat_status == 0 )) || remote_size=unknown
+      else
+        remote_size="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>/dev/null | tr -d '\r' || print -- unknown)"
       fi
-      (( stat_status == 0 )) || remote_size=unknown
-    else
-      remote_size="$("$ADB" -s "$SERIAL" shell stat -c %s "$REMOTE_UI" 2>/dev/null | tr -d '\r' || print -- unknown)"
+    fi
+    if [[ "$policy" == account-entry ]] && (( dump_status == 0 && remote_absent == 1 )); then
+      return 4  # 已证实无新 XML，无点击发生，允许交回 Agent 看截图。
+    fi
+    if [[ "$policy" == paused-agent ]] \
+      && { (( dump_status == 0 )) || { (( dump_status == 1 )) && [[ "$dump_output" == *"could not get idle state"* ]]; }; } \
+      && { (( remote_absent == 1 )) || [[ "$remote_size" == 0 ]]; }; then
+      return 4
     fi
     if [[ "$remote_size" == <-> ]] && (( remote_size > 0 )); then
-      "$ADB" -s "$SERIAL" pull "$REMOTE_UI" "$local_path" >/dev/null || { [[ "$policy" != paused-* ]] || return 3; }
+      if (( ! batched )); then
+        "$ADB" -s "$SERIAL" pull "$REMOTE_UI" "$local_path" >/dev/null || { [[ "$policy" != paused-* ]] || return 3; }
+      fi
       if [[ -s "$local_path" ]] \
         && /usr/bin/grep -q '<hierarchy' "$local_path" \
         && /usr/bin/grep -q '</hierarchy>' "$local_path" \
-        && { [[ "$policy" == standard || "$policy" == opportunistic-search-tab ]] && { (( ! dump_crash_seen )) || _is_complete_douyin_xml "$local_path"; } || { [[ "$policy" == paused-douyin ]] && _is_complete_douyin_xml "$local_path"; } || _is_fresh_share_detail_xml "$local_path"; }; then
+        && { [[ "$policy" == standard || "$policy" == single-observation || "$policy" == opportunistic-search-tab || "$policy" == account-entry ]] && { (( ! dump_crash_seen )) || _is_complete_douyin_xml "$local_path"; } || { [[ "$policy" == (paused-douyin|paused-agent) ]] && _is_complete_douyin_xml "$local_path"; } || _is_fresh_share_detail_xml "$local_path"; }; then
         if (( dump_status != 0 )) || [[ "$dump_output" == *"ERROR:"* ]]; then
           print -u2 -- "warning: accepted fresh complete hierarchy despite dynamic-page idle warning (attempt $dump_attempt)"
         fi
@@ -378,7 +593,7 @@ _ui_evidence_wave() {
     (( dump_attempt < max_attempts )) && wait_ms 900
   done
   # 搜索综合页仅机会性读树一次，失败立即交视觉，避免耗掉整个动作预算。
-  [[ "$policy" != opportunistic-search-tab ]] || return 1
+  [[ "$policy" != (single-observation|opportunistic-search-tab|account-entry|paused-agent) ]] || return 1
   # 媒体键85是toggle：toggle→dump→toggle成对恢复原媒体状态。
   if [[ "$dump_output" == *"could not get idle state"* ]]; then
     # 改用媒体键：详情页可暂停视频，其它页面无副作用——绝不制造导航（a7 案卷：点击版把搜索页点飞）。
@@ -637,10 +852,20 @@ try:
     nodes=list(root.iter('node'))
     if not nodes or any(n.get('package') not in (None,'',pkg) for n in nodes): sys.exit(1)
     if any(n.get('content-desc','').startswith('分享') for n in nodes): sys.exit(1)
-    markers={'zs0':'链接已复制成功，去粘贴分享：','zsx':'可以通过分享的链接找到我'}
-    for key,text in markers.items():
-        hits=[n for n in nodes if n.get('resource-id') == pkg+':id/'+key]
-        if len(hits)!=1 or hits[0].get('package')!=pkg or hits[0].get('text')!=text: sys.exit(1)
+    # 两份真实原树的完整ID pair；文案相同但未知/混搭ID不能授权BACK。
+    texts=('链接已复制成功，去粘贴分享：','可以通过分享的链接找到我')
+    matched=False
+    for ids in (('zs0','zsx'),('zxa','zw-')):
+        valid=True
+        for key,text in zip(ids,texts):
+            hits=[n for n in nodes if n.get('resource-id') == pkg+':id/'+key]
+            if len(hits)!=1 or hits[0].get('package')!=pkg or hits[0].get('text')!=text:
+                valid=False
+                break
+        if valid:
+            matched=True
+            break
+    if not matched:sys.exit(1)
 except (ET.ParseError,OSError):
     sys.exit(1)
 PYGUIDE
@@ -689,15 +914,22 @@ _on_video_detail() {
 # 退过头把原详情页也退掉；核验用入口同一把尺子 _is_video_detail_xml（分享按钮在、搜索框里
 # 没有分享文案）。退到位返回 0；退飞/树读不到/超过上限返回 1，由调用方 deep link 重开兜底。
 _leave_scratch_route() {
-  local eid="$1" mode="${2:-detail}" witness_eid="${3:-}" i fg xml
+  local eid="$1" mode="${2:-detail}" witness_eid="${3:-}" strict="${4:-}" i fg xml
   # results-only仅交还导航；不能据此宣称关键词/视频tab归位成功。
   case "$mode" in detail|detail-paused|results-only) ;; *) print -u2 -- "leave-scratch: unknown mode ($mode)"; return 2 ;; esac
   require_evidence_id "$eid"
   [[ -z "$witness_eid" ]] || require_evidence_id "$witness_eid"
   for i in {1..5}; do
+    [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || return 1
     "$ADB" -s "$SERIAL" shell input keyevent 4 >/dev/null 2>&1 || true
     wait_ms 700
     fg="$(foreground_package)"
+    if [[ -n "$strict" ]]; then
+      fg="$(focused_window)"
+      _foreground_is_exact_douyin "$fg" || return 1
+      _foreground_is_exact_douyin "$fg" ".$SEARCH_RESULT_ACTIVITY" && continue
+      _foreground_is_exact_douyin "$fg" ".detail.ui.DetailActivity" || return 1
+    fi
     [[ "$fg" == *"$DOUYIN_PACKAGE"* ]] || { print -u2 -- "leave-scratch: left Douyin after $i backs (fg=$fg)"; return 1 }
     [[ "$fg" == *"$SEARCH_RESULT_ACTIVITY"* ]] && continue
     # keyword出口的真实ID已验收；下游只需回结果页，不读详情树或改变播放。
@@ -718,10 +950,12 @@ _leave_scratch_route() {
       if _ui_evidence_wave "${eid}-b${i}w${w}" >/dev/null 2>&1; then
         # 仅精确认出的复制引导允许一次额外BACK；返回后独立新树仍必须是真详情。
         if (( w == 1 )) && _is_copy_success_guide_xml "$xml"; then
+          [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".detail.ui.DetailActivity" || return 1
           "$ADB" -s "$SERIAL" shell input keyevent 4 >/dev/null 2>&1 || return 1
           wait_ms 300
           fg="$(foreground_package)"
           [[ "$fg" == *"$DOUYIN_PACKAGE"* ]] || return 1
+          [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".detail.ui.DetailActivity" || return 1
           "$ADB" -s "$SERIAL" shell input keyevent 127 >/dev/null 2>&1 || return 1
           wait_ms 600
           xml="$EVIDENCE_ROOT/${eid}-guide-dismiss-b${i}.xml"
@@ -754,18 +988,44 @@ _leave_scratch_route() {
 # 取链接偶发失败(面板没弹/剪贴板没同步/超时)不该一击致死：整体包重试，连试到成功。
 # 每次在干净的详情页重来(die在subshell里只退出子壳,外层捕获重试)。
 current_video_link() {
-  local eid="$1" return_keyword="${2:-}" tries=5 i rc _g
+  local eid="$1" return_keyword="${2:-}" tries=5 i rc _g guard_xml="${3:-}" expected_video_id="${4:-}" observation_file
   require_evidence_id "$eid"
-  [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || die "Douyin is not foreground" WRONG_FOREGROUND
-  # 先以非导航的MEDIA_PAUSE稳定播放状态，再读取真正的详情守卫。
-  "$ADB" -s "$SERIAL" shell input keyevent 127 >/dev/null || die "MEDIA_PAUSE_FAILED"
-  wait_ms 300
-  _g=0; _on_video_detail "${eid}-detail-guard" || _g=$?   # 必须用 || 捕获：set -e 下裸调用返回非零会静默终止脚本，错误信息一个字都不打
-  (( _g == 2 )) && die "UI_TREE_UNAVAILABLE: could not read the UI hierarchy to verify the video detail page; transient, safe to retry" NO_ROOT
-  (( _g == 1 )) && die "NOT_ON_VIDEO_DETAIL: current-video-link requires an opened video detail page (share button absent); open the video card first"
+  if [[ "${DOUYIN_MANAGED_CURRENT_VIDEO_LINK:-}" == 1 && "$DETAIL_PLAYBACK" == continuous_identity && -n "$LOCK_OWNER" && -z "$return_keyword" ]]; then
+    # 先有界观察。无可信详情时只交还新画面，分享、剪贴板与身份结果均留空。
+    _g=0
+    if [[ -z "$guard_xml" ]]; then
+      guard_xml="$(_ui_evidence_wave "${eid}-detail-guard-w1" paused-agent)" || _g=$?
+    fi
+    if (( _g == 4 )) || { (( _g == 0 )) && ! _is_video_detail_xml "$guard_xml"; }; then
+      observation_file="$(_capture_focused_douyin_png "${eid}-video-observation")" || die "VIDEO_LINK_OBSERVATION_FAILED"
+      print -- 'video_link_status=visual_required'
+      print -- "evidence=$observation_file"
+      return 0
+    fi
+    (( _g == 0 )) || die "VIDEO_LINK_DETAIL_UNVERIFIED"
+  else
+    [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || die "Douyin is not foreground" WRONG_FOREGROUND
+    # 先以非导航的MEDIA_PAUSE稳定播放状态，再读取真正的详情守卫。
+    "$ADB" -s "$SERIAL" shell input keyevent 127 >/dev/null || die "MEDIA_PAUSE_FAILED"
+    wait_ms 300
+    _g=0; _on_video_detail "${eid}-detail-guard" || _g=$?
+    (( _g == 2 )) && die "UI_TREE_UNAVAILABLE: could not read the UI hierarchy to verify the video detail page; transient, safe to retry" NO_ROOT
+    (( _g == 1 )) && die "NOT_ON_VIDEO_DETAIL: current-video-link requires an opened video detail page (share button absent); open the video card first"
+  fi
+  if [[ -n "$expected_video_id" ]]; then
+    rc=0
+    ( _current_video_link_once "${eid}-t1" "$return_keyword" "$guard_xml" "$expected_video_id" ) || rc=$?
+    case "$rc" in
+      0) return 0 ;;
+      64) die "SHARE_PANEL_TARGET_UNVERIFIED: managed detail or share target was not verified" ;;
+      65) die "VIDEO_LINK_IDENTITY_MISMATCH: copied content differs from the requested video" ;;
+      *) die "MANAGED_VIDEO_LINK_INCOMPLETE: native link flow ended before verification (rc=$rc)" ;;
+    esac
+  fi
   for i in {1..$tries}; do
     if ( _current_video_link_once "${eid}-t${i}" "$return_keyword" ); then return 0; else rc=$?; fi
     (( rc == 64 )) && die "SHARE_PANEL_TARGET_UNVERIFIED: refusing navigation retries for an untrusted link target"
+    (( rc == 65 )) && die "VIDEO_LINK_IDENTITY_MISMATCH: refusing navigation retries after a different content identity"
     print -u2 -- "warning: current-video-link attempt $i/$tries failed (rc=$rc); recovering to detail page"
     # keyword结果出口退到外部时，不让外层重试再按两次BACK破坏外部栈。
     if [[ -n "$return_keyword" && "$(foreground_package)" != *"$DOUYIN_PACKAGE"* ]]; then
@@ -808,7 +1068,7 @@ PY
 nonce_sdk31_input() {
   # 子shell隔离原IME与EXIT trap；任何异常也尝试还原，还原失败不能放行。
   (
-    local nonce="$1" eid="$2" b64 enable_out
+    local nonce="$1" eid="$2" strict="${3:-}" b64 enable_out
     require_held_lock clipboard_nonce
     require_target_for clipboard_nonce
     ui_evidence "${eid}-seed-ready" >/dev/null || die "CLIPBOARD_NONCE_READY_UNAVAILABLE"
@@ -824,8 +1084,10 @@ nonce_sdk31_input() {
     [[ "$(current_ime)" == "$ADBKEYBOARD_IME" ]] || die "CLIPBOARD_NONCE_IME_SET_UNVERIFIED"
     ui_evidence "${eid}-seed-ime-ready" >/dev/null || die "CLIPBOARD_NONCE_READY_UNAVAILABLE"
     nonce_sdk31_field "$EVIDENCE_ROOT/${eid}-seed-ime-ready.xml" >/dev/null || die "CLIPBOARD_NONCE_FOCUS_UNVERIFIED"
+    [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || die "CLIPBOARD_NONCE_WRONG_SCRATCH:ime-ready"
     b64="$(print -rn -- "$nonce" | /usr/bin/base64 | tr -d '\n')"
     "$ADB" -s "$SERIAL" shell am broadcast -a ADB_CLEAR_TEXT >/dev/null || die "CLIPBOARD_NONCE_INPUT_CLEAR_FAILED"
+    [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || die "CLIPBOARD_NONCE_WRONG_SCRATCH:ime-cleared"
     "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$b64" >/dev/null || die "CLIPBOARD_NONCE_INPUT_FAILED"
     wait_ms 300
     ti_restore_ime || die "CLIPBOARD_NONCE_IME_RESTORE_FAILED"
@@ -836,9 +1098,9 @@ nonce_sdk31_input() {
 }
 
 nonce_native_copy() {
-  local eid="$1" nonce="$2" center x y i phase
-  # 保持既有入口权限：SDK31或显式owner必须验锁；其余旧入口不新增owner前置。
-  if [[ "${DEVICE_SDK:-}" == 31 || -n "${LOCK_OWNER:-}" ]]; then
+  local eid="$1" nonce="$2" strict="${3:-}" center x y i phase
+  # 保持既有入口权限：SDK31/34或显式owner必须验锁；其余旧入口不新增owner前置。
+  if [[ ( "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 34 ) || -n "${LOCK_OWNER:-}" ]]; then
     require_held_lock clipboard_nonce
   fi
   require_target_for clipboard_nonce
@@ -848,6 +1110,7 @@ nonce_native_copy() {
   # 原生复制按实际字段证明使用，不按SDK猜能力。每个阶段读回上下文，
   # 系统小组件框或焦点丢失时不能继续COPY/MOVE_END/DEL。
   for phase in selected copied; do
+    [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || die "CLIPBOARD_NONCE_WRONG_SCRATCH:$phase"
     if [[ "$phase" == selected ]]; then
       "$ADB" -s "$SERIAL" shell input swipe "$x" "$y" "$x" "$y" 650 >/dev/null || die "CLIPBOARD_NONCE_LONG_PRESS_FAILED"
     else
@@ -859,16 +1122,25 @@ nonce_native_copy() {
     nonce_sdk31_field "$EVIDENCE_ROOT/${eid}-seed-copy-${phase}.xml" "$nonce" >/dev/null || die "CLIPBOARD_NONCE_COPY_FIELD_UNVERIFIED:$phase"
   done
   # Copy会取消选区；无需Ctrl+A，移到已验证nonce末尾并删除其确切字符数。
-  "$ADB" -s "$SERIAL" shell input keyevent 123 >/dev/null || die "CLIPBOARD_NONCE_MOVE_END_FAILED"
-  for (( i=0; i<${#nonce}; i++ )); do
-    "$ADB" -s "$SERIAL" shell input keyevent 67 >/dev/null || die "CLIPBOARD_NONCE_DELETE_FAILED"
-  done
+  [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || die "CLIPBOARD_NONCE_WRONG_SCRATCH:cleanup"
+  if [[ -n "$strict" ]]; then
+    # 在同一受管设备调用中移动光标并等长删除。后续仍读取空字段并粘贴读回完整 nonce。
+    local -a clear_keys
+    clear_keys=(123)
+    for (( i=0; i<${#nonce}; i++ )); do clear_keys+=(67); done
+    "$ADB" -s "$SERIAL" shell input keyevent "${clear_keys[@]}" >/dev/null || die "CLIPBOARD_NONCE_DELETE_FAILED"
+  else
+    "$ADB" -s "$SERIAL" shell input keyevent 123 >/dev/null || die "CLIPBOARD_NONCE_MOVE_END_FAILED"
+    for (( i=0; i<${#nonce}; i++ )); do
+      "$ADB" -s "$SERIAL" shell input keyevent 67 >/dev/null || die "CLIPBOARD_NONCE_DELETE_FAILED"
+    done
+  fi
 }
 
 seed_clipboard_nonce_once() {
-  local eid="$1" leave_mode="${2:-detail}" nonce xml line text hint center x y phase
+  local eid="$1" leave_mode="${2:-detail}" strict="${3:-}" nonce xml line text hint center x y phase
   case "$leave_mode" in detail|detail-paused) ;; *) die "CLIPBOARD_NONCE_RETURN_MODE_INVALID" ;; esac
-  if [[ "${DEVICE_SDK:-}" == 31 ]]; then
+  if [[ ( "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 34 ) ]]; then
     [[ -n "$LOCK_OWNER" ]] || die "CLIPBOARD_NONCE_LOCK_OWNER_REQUIRED"
     require_held_lock clipboard_nonce
   fi
@@ -882,9 +1154,10 @@ seed_clipboard_nonce_once() {
   [[ -n "$line" && "$line" == *'clickable="true"'* ]] || die "CLIPBOARD_NONCE_FIELD_ABSENT"
   center="$(node_center "$line")" || die "CLIPBOARD_NONCE_FIELD_BOUNDS"
   read x y <<< "$center"
+  [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || die "CLIPBOARD_NONCE_WRONG_SCRATCH"
   "$ADB" -s "$SERIAL" shell input tap "$x" "$y" >/dev/null || die "CLIPBOARD_NONCE_FOCUS_FAILED"
-  if [[ "${DEVICE_SDK:-}" == 31 ]]; then
-    nonce_sdk31_input "$nonce" "$eid" || die "CLIPBOARD_NONCE_INPUT_FAILED"
+  if [[ ( "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 34 ) ]]; then
+    nonce_sdk31_input "$nonce" "$eid" "$strict" || die "CLIPBOARD_NONCE_INPUT_FAILED"
   else
     # SDK33+原有路径保留；退出成功仍必须有下面的精确UI读回。
     "$ADB" -s "$SERIAL" shell input keycombination 113 29 >/dev/null || die "CLIPBOARD_NONCE_SELECT_FAILED"
@@ -901,16 +1174,17 @@ seed_clipboard_nonce_once() {
       return 2
     fi
     text="$(print -r -- "$line" | /usr/bin/sed -E 's/.* text="([^"]*)" resource-id=.*/\1/')"
-    if [[ "${DEVICE_SDK:-}" == 31 || ( ( -z "${DEVICE_SDK:-}" || "${DEVICE_SDK:-}" == 33 ) && "$phase" != typed ) ]]; then
+    if [[ ( "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 34 ) || ( ( -z "${DEVICE_SDK:-}" || "${DEVICE_SDK:-}" == 33 ) && "$phase" != typed ) ]]; then
       nonce_sdk31_field "$xml" >/dev/null || die "CLIPBOARD_NONCE_FIELD_UNVERIFIED:$phase"
     fi
+    [[ -z "$strict" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || die "CLIPBOARD_NONCE_WRONG_SCRATCH:$phase"
     if [[ "$phase" == empty ]]; then
       # Android空输入框会把hint同时写成text；仅接受同节点的非空hint，nonce残留仍拒绝。
       hint=""
       if [[ "$line" == *' hint="'* ]]; then
         hint="$(print -r -- "$line" | /usr/bin/sed -E 's/.* hint="([^"]*)".*/\1/')"
       fi
-      if [[ -z "${DEVICE_SDK:-}" || "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 33 ]]; then
+      if [[ -z "${DEVICE_SDK:-}" || ( "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 34 ) || "${DEVICE_SDK:-}" == 33 ]]; then
         # SDK元数据可缺省；仅按已核原生字段和追加后验保留候选，不猜系统版本。
         # 非空nonce前缀必须拒绝：否则残留前缀+部分复制的后缀可拼回nonce。
         [[ -z "$text" || "$nonce" != "$text"* ]] || die "CLIPBOARD_NONCE_CLEAR_UNVERIFIED"
@@ -923,16 +1197,16 @@ seed_clipboard_nonce_once() {
       "$ADB" -s "$SERIAL" shell input keyevent 279 >/dev/null || die "CLIPBOARD_NONCE_PASTE_FAILED"
     else
       [[ "$text" == "$nonce" ]] || die "CLIPBOARD_NONCE_READBACK_MISMATCH:$phase"
-      if [[ "$phase" == pasted && ( -z "${DEVICE_SDK:-}" || "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 33 ) ]]; then
+      if [[ "$phase" == pasted && ( -z "${DEVICE_SDK:-}" || ( "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 34 ) || "${DEVICE_SDK:-}" == 33 ) ]]; then
         print -- 'empty_proof=verified_by_exact_nonce_append' > "$EVIDENCE_ROOT/${eid}-seed-empty-proof.txt"
       fi
       if [[ "$phase" == typed ]]; then
-        nonce_native_copy "$eid" "$nonce" || die "CLIPBOARD_NONCE_COPY_FAILED"
+        nonce_native_copy "$eid" "$nonce" "$strict" || die "CLIPBOARD_NONCE_COPY_FAILED"
       fi
     fi
   done
   [[ "${DETAIL_PLAYBACK:-standard}" != continuous_identity ]] || leave_mode=detail-paused
-  _leave_scratch_route "${eid}-seed-leave" "$leave_mode" "${eid}-seed-detail-verified" || die "CLIPBOARD_NONCE_ORIGINAL_DETAIL_UNVERIFIED"
+  _leave_scratch_route "${eid}-seed-leave" "$leave_mode" "${eid}-seed-detail-verified" "$strict" || die "CLIPBOARD_NONCE_ORIGINAL_DETAIL_UNVERIFIED"
   print -- "$nonce"
 }
 
@@ -970,11 +1244,11 @@ cancel_nonce_widget() {
 }
 
 seed_clipboard_nonce() {
-  local eid="$1" mode="${2:-detail}" proof rc=0
-  proof="$(seed_clipboard_nonce_once "$eid" "$mode")" || rc=$?
+  local eid="$1" mode="${2:-detail}" strict="${3:-}" proof rc=0
+  proof="$(seed_clipboard_nonce_once "$eid" "$mode" "$strict")" || rc=$?
   if (( rc == 0 )); then print -r -- "$proof"; return 0; fi
   # 保留中断的原件；只取消已证的精确widget一次，第二轮绝不递归恢复。
-  (( rc == 73 )) || return "$rc"
+  (( rc == 73 )) && [[ -z "$strict" ]] || return "$rc"
   cancel_nonce_widget "$eid" || return "$rc"
   proof="$(seed_clipboard_nonce_once "${eid}-widget-retry" "$mode")" || return $?
   print -r -- "$proof"
@@ -1140,40 +1414,55 @@ _current_video_link_once() {
   local copied_path scratch_xml search_line search_center search_x search_y
   local result_xml result_line escaped_text parsed_link shared_url short_url resolved_url direct_url share_url_kind video_id note_id content_type content_id reopen_url nonce_proof=""
   evidence_id="$1"
-  local return_keyword="${2:-}" return_result return_xml share_policy=standard seed_witness
+  local return_keyword="${2:-}" share_witness="${3:-}" expected_video_id="${4:-}" return_result return_xml share_policy=standard seed_witness
   require_evidence_id "$evidence_id"
 
+  [[ -z "$expected_video_id" ]] || _foreground_is_exact_douyin "$(focused_window)" ".detail.ui.DetailActivity" || return 64
   [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || die "Douyin is not foreground"
   seed_witness="$EVIDENCE_ROOT/${evidence_id}-seed-detail-verified.xml"
   /bin/rm -f "$seed_witness" "$EVIDENCE_ROOT/${evidence_id}-widget-retry-seed-detail-verified.xml"
   if [[ -s "$(clip_state_file)" ]]; then
     # keyword出口不录音；nonce严格归位后保持暂停，后续分享仍独立取新鲜树。
     local nonce_seed_mode=detail
-    [[ -z "$return_keyword" ]] || nonce_seed_mode=detail-paused
-    nonce_proof="$(seed_clipboard_nonce "$evidence_id" "$nonce_seed_mode")" || die "CLIPBOARD_NONCE_PROOF_FAILED"
+    [[ -z "$return_keyword" && -z "$expected_video_id" ]] || nonce_seed_mode=detail-paused
+    nonce_proof="$(seed_clipboard_nonce "$evidence_id" "$nonce_seed_mode" "$expected_video_id")" || die "CLIPBOARD_NONCE_PROOF_FAILED"
     [[ ! -s "$EVIDENCE_ROOT/${evidence_id}-widget-retry-seed-detail-verified.xml" ]] || seed_witness="$EVIDENCE_ROOT/${evidence_id}-widget-retry-seed-detail-verified.xml"
     if _is_fresh_share_detail_xml "$seed_witness"; then share_policy=verified-seed-share; fi
+    # The nonce visits a different screen. Only its fresh return to detail can be reused.
+    if [[ -n "$share_witness" ]]; then
+      share_witness=""
+      [[ "$share_policy" != verified-seed-share ]] || share_witness="$seed_witness"
+    fi
   fi
-  # 详情页自动播放会让部分机型（HONOR 实测）uiautomator 永不 idle：
-  # 先MEDIA_PAUSE幂等暂停再取证，防中央可点击内容被误触。
-  "$ADB" -s "$SERIAL" shell input keyevent 127 || die "MEDIA_PAUSE_FAILED"
-  wait_ms 600
-  # 分享按钮是详情页上"已知存在"的东西，一次读不到不该放弃（0913 实证：前置守卫刚放行、
-  # 正式取证却报找不到，两者之间只隔了上面那次中央点击）。有界重抓，并区分两种死因：
-  #   a) 中央点击把页面点飞了 → 已不在详情页
-  #   b) 还在详情页但按钮没渲染出来 → 纯时序问题，重抓即可
-  share_xml="$EVIDENCE_ROOT/${evidence_id}-share.xml"
   share_line=""
-  local _st _sg
-  for _st in 1 2 3; do
-    if (( _st == 1 )); then ui_evidence "${evidence_id}-share" "$share_policy" >/dev/null
-    else ui_evidence "${evidence_id}-share" >/dev/null; fi
-    share_line="$(/usr/bin/grep -oE '<node[^>]+content-desc="分享[^"]*，按钮"[^>]*>' "$share_xml" | /usr/bin/head -1 || true)"
-    [[ -n "$share_line" && "$share_line" == *'clickable="true"'* ]] && break
+  if [[ -n "$expected_video_id" ]]; then
+    [[ -n "$share_witness" ]] && _is_fresh_share_detail_xml "$share_witness" || return 64
+    _foreground_is_exact_douyin "$(focused_window)" ".detail.ui.DetailActivity" || return 64
+    share_line="$(/usr/bin/grep -oE '<node[^>]+content-desc="分享[^"]*，按钮"[^>]*>' "$share_witness" || true)"
+    [[ "$share_line" != *$'\n'* && "$share_line" == *'clickable="true"'* && "$share_line" == *'enabled="true"'* ]] || return 64
+    share_xml="$share_witness"
+  else
+    # 详情页自动播放会让部分机型（HONOR 实测）uiautomator 永不 idle：
+    # 先MEDIA_PAUSE幂等暂停再取证，防中央可点击内容被误触。
+    "$ADB" -s "$SERIAL" shell input keyevent 127 || die "MEDIA_PAUSE_FAILED"
+    wait_ms 600
+    # 分享按钮是详情页上"已知存在"的东西，一次读不到不该放弃（0913 实证：前置守卫刚放行、
+    # 正式取证却报找不到，两者之间只隔了上面那次中央点击）。有界重抓，并区分两种死因：
+    #   a) 中央点击把页面点飞了 → 已不在详情页
+    #   b) 还在详情页但按钮没渲染出来 → 纯时序问题，重抓即可
+    share_xml="$EVIDENCE_ROOT/${evidence_id}-share.xml"
     share_line=""
-    print -u2 -- "warning: share button absent from hierarchy (try $_st/3); recapturing"
-    (( _st < 3 )) && wait_ms 1500
-  done
+    local _st _sg
+    for _st in 1 2 3; do
+      if (( _st == 1 )); then ui_evidence "${evidence_id}-share" "$share_policy" >/dev/null
+      else ui_evidence "${evidence_id}-share" >/dev/null; fi
+      share_line="$(/usr/bin/grep -oE '<node[^>]+content-desc="分享[^"]*，按钮"[^>]*>' "$share_xml" | /usr/bin/head -1 || true)"
+      [[ -n "$share_line" && "$share_line" == *'clickable="true"'* ]] && break
+      share_line=""
+      print -u2 -- "warning: share button absent from hierarchy (try $_st/3); recapturing"
+      (( _st < 3 )) && wait_ms 1500
+    done
+  fi
   if [[ -z "$share_line" ]]; then
     _sg=0; _on_video_detail "${evidence_id}-share-diag" || _sg=$?
     (( _sg == 1 )) && die "the centre tap navigated away from the video detail page (share button gone); this is not a missing-button problem"
@@ -1191,9 +1480,11 @@ _current_video_link_once() {
 
   link_center="$(share_panel_link_target "$panel_xml" "$SCREEN_W" "$SCREEN_H")" || return 64
   read link_x link_y <<< "$link_center"
+  [[ -z "$expected_video_id" ]] || _foreground_is_exact_douyin "$(focused_window)" ".detail.ui.DetailActivity" || return 64
   "$ADB" -s "$SERIAL" shell input tap "$link_x" "$link_y"
   wait_ms 800
   copied_path="$(snapshot_evidence "${evidence_id}-link-copied")"
+  [[ -z "$expected_video_id" ]] || _foreground_is_exact_douyin "$(focused_window)" ".detail.ui.DetailActivity" || return 64
 
   "$ADB" -s "$SERIAL" shell am start -a android.intent.action.VIEW -d "snssdk1128://search/tabs?keyword=%20" >/dev/null
   wait_ms 900
@@ -1203,8 +1494,10 @@ _current_video_link_once() {
   [[ -n "$search_line" && "$search_line" == *'clickable="true"'* ]] || die "safe scratch search field was not found"
   search_center="$(node_center "$search_line")" || die "scratch field bounds could not be parsed"
   read search_x search_y <<< "$search_center"
+  [[ -z "$expected_video_id" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || return 64
   "$ADB" -s "$SERIAL" shell input tap "$search_x" "$search_y"
   wait_ms 200
+  [[ -z "$expected_video_id" ]] || _foreground_is_exact_douyin "$(focused_window)" ".$SEARCH_RESULT_ACTIVITY" || return 64
   "$ADB" -s "$SERIAL" shell input keyevent 123
   "$ADB" -s "$SERIAL" shell input keyevent 67
   "$ADB" -s "$SERIAL" shell input keyevent 67
@@ -1237,6 +1530,7 @@ _current_video_link_once() {
   else
     die "resolved link did not contain a valid video or note id"
   fi
+  [[ -z "$expected_video_id" || ( "$content_type" == video && "$content_id" == "$expected_video_id" ) ]] || return 65
   reopen_url="snssdk1128://aweme/detail/$content_id"
 
   if [[ -n "$return_keyword" ]]; then
@@ -1270,9 +1564,10 @@ _current_video_link_once() {
     # 先按返回退出暂存路线、回到打开它之前的那张详情页（同一把尺子核验）；退不回去才重开。
     local final_leave_mode=detail
     [[ "${DETAIL_PLAYBACK:-standard}" != continuous_identity ]] || final_leave_mode=detail-paused
-    if _leave_scratch_route "${evidence_id}-leave" "$final_leave_mode"; then
+    if _leave_scratch_route "${evidence_id}-leave" "$final_leave_mode" "" "$expected_video_id"; then
       _vr_ok=1
     else
+      [[ -z "$expected_video_id" ]] || die "MANAGED_VIDEO_LINK_RESTORE_FAILED"
       print -u2 -- "warning: could not back out of the scratch route onto the original video detail page; falling back to deep link reopen"
     fi
     (( _vr_ok )) || for _vr_try in 1 2; do
@@ -1303,6 +1598,7 @@ _current_video_link_once() {
     fi
     # 只有实际链接已解析且严格详情归位通过后才恢复播放；录音仍看到原有播放状态。
     if [[ "${DETAIL_PLAYBACK:-standard}" == continuous_identity ]]; then
+      [[ -z "$expected_video_id" ]] || _foreground_is_exact_douyin "$(focused_window)" ".detail.ui.DetailActivity" || return 64
       "$ADB" -s "$SERIAL" shell input keyevent 126 >/dev/null || die "MEDIA_PLAY_FAILED"
     fi
   else
@@ -1686,7 +1982,13 @@ search_time_layer() {
 
   [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || die "Douyin is not foreground"
   before_xml="$EVIDENCE_ROOT/${evidence_id}-before.xml"
-  snapshot_evidence "${evidence_id}-pretab" >/dev/null
+  local managed_ui=0
+  if [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" \
+    && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" ]]; then
+    managed_ui=1
+  else
+    snapshot_evidence "${evidence_id}-pretab" >/dev/null
+  fi
   pretab_xml="$EVIDENCE_ROOT/${evidence_id}-pretab-ui.xml"
   # 0912 前置校验 v2：Worker 曾在「我」个人主页上直接调本命令，点空+白烧四次重试。
   # v1 的 bug（当日已翻车实锤）：grep 了 snapshot_evidence 根本不会生成的 -pretab-ui.xml，
@@ -1696,6 +1998,7 @@ search_time_layer() {
   # 后续步骤本来就走视觉切视频 tab）。个人主页的树总是可读的，所以该抓的场景抓得住。
   if pretab_xml="$(_ui_evidence_wave "${evidence_id}-pretab-guard" 2>/dev/null)"; then
     if ! /usr/bin/grep -q 'text="综合"' "$pretab_xml" || ! /usr/bin/grep -q 'text="视频"' "$pretab_xml"; then
+      (( ! managed_ui )) || snapshot_evidence "${evidence_id}-pretab" >/dev/null
       die "not on a Douyin search results page (tab bar missing in readable UI tree); call open-search first"
     fi
   fi
@@ -1709,6 +2012,7 @@ search_time_layer() {
     fbtn_tree="$(print -- "$_ctrl" | /usr/bin/sed -n 's/^fbtn=//p')"
     coord_source="tree"
   else
+    (( ! managed_ui )) || snapshot_evidence "${evidence_id}-pretab" >/dev/null
     video_center="$(locate_cached vtab "顶部搜索结果标签栏中的「视频」标签" "${evidence_id}-vtab")" || die "video tab locate failed"
   fi
   print -u2 -- "coord_source=$coord_source"
@@ -1858,10 +2162,14 @@ evidence_bundle() {
   print -- "manifest=$bundle_dir/manifest.sha256"
 }
 
+focused_window() {
+  "$ADB" -s "$SERIAL" shell dumpsys window displays | /usr/bin/awk '/mCurrentFocus=Window/ {print}'
+}
+
 foreground_package() {
   # 全量 window 会先输出 LAST ANR 保存的旧焦点；displays 只读取当前显示状态。
   "$ADB" -s "$SERIAL" shell dumpsys window displays 2>/dev/null \
-    | /usr/bin/awk '/mCurrentFocus|mFocusedApp/ && $0 !~ /=null([[:space:]]|$)/ { print; exit }' \
+    | /usr/bin/awk '!matched && /mCurrentFocus|mFocusedApp/ && $0 !~ /=null([[:space:]]|$)/ { print; matched=1 }' \
     | tr -d '\r'
 }
 
@@ -1964,13 +2272,16 @@ call_state() {
 # 这样 preflight / discovery / cleanup 各自传的标识都落到同一个 owner。
 normalize_run_id() {
   local _v="${1%%:*}" _qiumi='^(qiumi-[0-9a-f]{8}-[0-9]{13})([-_]a[0-9]+[-_].*)?$'
+  local _root='' _uuid='^(([A-Za-z0-9][A-Za-z0-9_-]*[-_])?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})(.*)$'
+  # 完整UUID内部的-a数字-属于身份；只对UUID根之后的部分应用旧后缀规则。
+  if [[ "$_v" =~ $_uuid ]]; then _root="${match[1]}"; _v="${match[3]}"; fi
   # qiumi的a开头UUID不是attempt；先取完整受管根，再处理其他格式。
-  if [[ "$_v" =~ $_qiumi ]]; then print -r -- "${match[1]}"; return; fi
+  if [[ -z "$_root" && "$_v" =~ $_qiumi ]]; then print -r -- "${match[1]}"; return; fi
   _v="${_v%%[-_]a<->[-_]*}"
   # 采收批次词序后缀: batch2/harvest-keyword 每个词以 <批次TAG>-w<N> 拿/续/放锁,与预检时 <批次TAG> 的锁同属一轮
   # (10-08 试跑 auto10081559 实证: 不认它则词 1 起就被自己的批次锁挡住,整批零采收)。只剥结尾 -w<数字>,不放宽任意前缀。
   [[ "$_v" == *-w<-> ]] && _v="${_v%-w<->}"
-  print -r -- "$_v"
+  print -r -- "$_root$_v"
 }
 # 仅明确attempt/冒号变体共享根；任意短前缀不能代表同一运行。
 same_run_lock() {
@@ -2183,7 +2494,7 @@ profile_owner_kind() {
 }
 
 read_current_account() {
-  local evidence_id first_xml me_line me_center me_x me_y profile_xml ident nickname douyin_id
+  local evidence_id first_xml me_line me_center me_x me_y profile_xml ident nickname douyin_id mode="${2:-}"
   evidence_id="$1"
   require_evidence_id "$evidence_id"
   if [[ -n "$LOCK_OWNER" ]]; then
@@ -2191,11 +2502,11 @@ read_current_account() {
     entry_package="$(foreground_package | /usr/bin/sed -nE 's@.*[[:space:]]([A-Za-z0-9_.]+)/[^[:space:]]*.*@\1@p')"
     [[ "$entry_package" == "$DOUYIN_PACKAGE" ]] || die 'standalone account entry is not in Douyin foreground; navigation refused'
   fi
-  [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || {
+  if [[ "$mode" != --single-dump && "$(foreground_package)" != *"$DOUYIN_PACKAGE"* ]]; then
     [[ -z "$LOCK_OWNER" ]] || die 'standalone account entry is not in Douyin foreground; navigation refused'
     "$ADB" -s "$SERIAL" shell monkey -p "$DOUYIN_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
     wait_ms 1200
-  }
+  fi
   # 0912 教训：dump 成功 ≠ 树完整。抖音底部导航是 Lynx 渲染，挂进无障碍树有延迟，
   # 抓早了会拿到一棵结构合法但缺底部导航的半成品（实测 9214 字节 vs 正常 40KB），
   # 旧实现单抓一次、grep 不到就 die，把"树还没长齐"误报成"页面不对"。
@@ -2204,17 +2515,32 @@ read_current_account() {
   local _try _sz
   first_xml="$EVIDENCE_ROOT/${evidence_id}-before.xml"
   me_line=""
-  local _kind
+  local _kind entry_rc
   for _try in 1 2 3 4; do
-    ui_evidence "${evidence_id}-before" >/dev/null
+    if [[ "$mode" == (--single-dump|--verify-own-profile) ]]; then
+      entry_rc=0
+      _ui_evidence_wave "${evidence_id}-before" account-entry >/dev/null || entry_rc=$?
+      if (( entry_rc == 4 )); then
+        print -- 'account_status=visual_required'
+        return 0
+      fi
+      (( entry_rc == 0 )) || die 'account entry: fresh hierarchy unavailable'
+    else
+      ui_evidence "${evidence_id}-before" >/dev/null
+    fi
     _kind="$(profile_owner_kind "$first_xml")"
     [[ "$_kind" == own ]] && { me_line="ALREADY_ON_PROFILE"; break; }
+    if [[ "$mode" == --verify-own-profile ]]; then
+      print -- 'account_status=own_profile_unverified'
+      return 0
+    fi
     # 他人主页没有底部导航，重抓也等不来「我」tab，直接进下面的 verified back。
     [[ -n "$LOCK_OWNER" && "$_kind" == foreign ]] && die 'standalone account entry is another user profile; navigation refused'
     [[ "$_kind" == foreign ]] && { print -u2 -- "warning: current page is someone else's profile (has 私信 button); stepping back instead of reading its 抖音号"; break; }
     me_line="$(/usr/bin/grep -oE '<node[^>]+content-desc="我，按钮"[^>]*>' "$first_xml" || true)"
     [[ -z "$me_line" || "$me_line" != *$'\n'* ]] || die 'Me tab is ambiguous: multiple matching controls'
     [[ -n "$me_line" ]] && break
+    [[ "$mode" != --single-dump ]] || break
     _sz="$(/usr/bin/wc -c < "$first_xml" 2>/dev/null || print -- 0)"
     print -u2 -- "warning: Me tab absent from hierarchy (try $_try/4, ${_sz} bytes) — bottom nav likely not attached yet; recapturing"
     (( _try == 1 )) && wait_ms 1500
@@ -2252,13 +2578,17 @@ read_current_account() {
     read me_x me_y <<< "$me_center"
     "$ADB" -s "$SERIAL" shell input tap "$me_x" "$me_y"
     wait_ms 1200
-    # 点完「我」也要复验落地的是自己主页（有界重抓等树长齐）；宁可读不到，也不能读错。
-    for _try in 1 2 3; do
-      ui_evidence "${evidence_id}-profile" >/dev/null
-      _kind="$(profile_owner_kind "$profile_xml")"
-      [[ "$_kind" == own || "$_kind" == foreign ]] && break
-      wait_ms 1500
-    done
+    # 点完「我」必须取得本人主页的新树。受管预检仅取一波，点击后缺树也不得再导航。
+    if [[ "$mode" == --single-dump ]]; then
+      _ui_evidence_wave "${evidence_id}-profile" account-entry >/dev/null || die "account profile: fresh hierarchy unavailable"
+    else
+      for _try in 1 2 3; do
+        ui_evidence "${evidence_id}-profile" >/dev/null
+        _kind="$(profile_owner_kind "$profile_xml")"
+        [[ "$_kind" == own || "$_kind" == foreign ]] && break
+        wait_ms 1500
+      done
+    fi
   fi
   _kind="$(profile_owner_kind "$profile_xml")"
   [[ "$_kind" == own ]] || die "page reached via the Me tab is not verified as our own profile (kind=${_kind}); refusing to read its 抖音号"
@@ -2272,7 +2602,7 @@ read_current_account() {
   # （account-switch 按 ${evidence_id}-current-profile.xml 这个名字取树，名字不能变）。
   local _retry _rxml _rident _rid _rnick
   for _retry in 2 3; do
-    [[ -z "$nickname" ]] || break
+    [[ -z "$nickname" && "$mode" != --single-dump ]] || break
     print -u2 -- "warning: profile nickname not readable (attempt $(( _retry - 1 ))/3); recapturing"
     wait_ms 1500
     _rxml="$(ui_evidence "${evidence_id}-profile-r${_retry}")" || continue
@@ -2386,7 +2716,7 @@ send_private_message() {
   local expected_account_id target_douyin_id message_b64 evidence_id profile_url message current current_id
   local search_xml user_tab_line user_tab_center user_tab_x user_tab_y users_xml follow_line follow_bounds fx1 fy1 fx2 fy2 target_x target_y
   local profile_xml target_id_line observed_target_id dm_line dm_center dm_x dm_y chat_xml input_line input_center input_x input_y
-  local typed_xml typed_value before_path send_line send_center send_x send_y sent_xml sent_path send_outcome risk_xml risk_outcome send_fg risk_fg
+  local typed_xml typed_value before_path before_tap_xml send_line send_center send_x send_y sent_xml sent_path send_outcome risk_xml risk_outcome send_fg risk_fg
   expected_account_id="$1"
   target_douyin_id="$2"
   message_b64="$3"
@@ -2536,8 +2866,15 @@ send_private_message() {
   [[ "$typed_value" == "$message" ]] || die "private-message text readback did not exactly match approved text"
   _verify_private_message_delta "$typed_xml" "$typed_xml" "$message" before >/dev/null || die "private-message old bubble or unknown typed proof prevents send"
   before_path="$(snapshot_evidence "${evidence_id}-before-send")"
-  send_line="$(/usr/bin/grep -oE '<node[^>]+content-desc="发送"[^>]*>' "$typed_xml" | /usr/bin/head -1 || true)"
-  [[ -n "$send_line" && "$send_line" == *'clickable="true"'* ]] || die "verified send action was not found after exact text readback"
+  before_tap_xml="$EVIDENCE_ROOT/${evidence_id}-before-tap.xml"
+  ui_evidence "${evidence_id}-before-tap" >/dev/null
+  "$PYTHON_BIN" "$TEXT_INPUT_FOCUS_HELPER" douyin-dm-focused "$typed_xml" "$before_tap_xml" >/dev/null || die "private-message chat context changed before send"
+  typed_value="$(/usr/bin/xmllint --xpath 'string(//node[@resource-id="com.ss.android.ugc.aweme:id/msg_et"]/@text)' "$before_tap_xml" 2>/dev/null || true)"
+  [[ "$typed_value" == "$message" ]] || die "private-message text changed before send"
+  _verify_private_message_delta "$before_tap_xml" "$before_tap_xml" "$message" before >/dev/null || die "private-message duplicate or unknown input before send"
+  [[ "$(/usr/bin/xmllint --xpath 'count(//node[@content-desc="发送"])' "$before_tap_xml" 2>/dev/null || true)" == 1 ]] || die "private-message send action missing or ambiguous"
+  send_line="$(/usr/bin/xmllint --xpath '//node[@content-desc="发送" and @package="com.ss.android.ugc.aweme" and @clickable="true" and @enabled="true"]' "$before_tap_xml" 2>/dev/null || true)"
+  [[ -n "$send_line" ]] || die "private-message send action is not an enabled native control"
   send_center="$(node_center "$send_line")" || die "send action bounds could not be parsed"
   read send_x send_y <<< "$send_center"
   send_fg="$(foreground_package)"
@@ -2550,7 +2887,7 @@ send_private_message() {
   trap - EXIT INT TERM
   sent_xml="$EVIDENCE_ROOT/${evidence_id}-sent.xml"
   ui_evidence "${evidence_id}-sent" >/dev/null
-  send_outcome="$(_verify_private_message_delta "$typed_xml" "$sent_xml" "$message" after)" || die "send outcome is unknown because a new sent bubble was not verified"
+  send_outcome="$(_verify_private_message_delta "$before_tap_xml" "$sent_xml" "$message" after)" || die "send outcome is unknown because a new sent bubble was not verified"
   # 限制提示可能晚于首帧气泡，二次fresh读取失败不得宣布成功。
   wait_ms 1200
   risk_fg="$(foreground_package)"; _foreground_is_exact_douyin "$risk_fg" || die "private-message foreground changed before fresh risk proof"
@@ -2559,7 +2896,7 @@ send_private_message() {
   risk_fg="$(foreground_package)"; _foreground_is_exact_douyin "$risk_fg" || die "private-message foreground changed during fresh risk proof"
   print -- "$risk_fg" > "$EVIDENCE_ROOT/${evidence_id}-risk-foreground.txt"
   chmod 600 "$EVIDENCE_ROOT/${evidence_id}-risk-foreground.txt"
-  risk_outcome="$(_verify_private_message_delta "$typed_xml" "$risk_xml" "$message" risk)" || die "fresh private-message risk proof is unknown"
+  risk_outcome="$(_verify_private_message_delta "$before_tap_xml" "$risk_xml" "$message" risk)" || die "fresh private-message risk proof is unknown"
   [[ "$risk_outcome" == rate_limited || "$send_outcome" == rate_limited ]] && send_outcome=rate_limited
   [[ "$send_outcome" != rate_limited && "$risk_outcome" == restricted ]] && send_outcome=restricted
   sent_path="$(snapshot_evidence "${evidence_id}-sent")"
@@ -2590,7 +2927,7 @@ read_commenter_identity() {
   [[ "$nickname_b64" == [A-Za-z0-9+/=]## ]] || die "commenter nickname must be standard base64"
   (( ${#nickname_b64} <= 800 )) || die "commenter nickname base64 is too long"
   require_evidence_id "$evidence_id"
-  expected_nickname="$(print -n -- "$nickname_b64" | /usr/bin/base64 -D 2>/dev/null)" || die "commenter nickname base64 could not be decoded"
+  expected_nickname="$(print -n -- "$nickname_b64" | /usr/bin/base64 -d 2>/dev/null)" || die "commenter nickname base64 could not be decoded"
   [[ -n "$expected_nickname" && "$expected_nickname" != *$'\n'* && "$expected_nickname" != *$'\r'* ]] || die "commenter nickname must be one non-empty line"
   [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] || die "Douyin is not foreground"
   identity_started="$(date +%s)"
@@ -2638,6 +2975,11 @@ read_commenter_identity() {
       account_type="id_not_visible"
     fi
   fi
+  if [[ "${5:-}" == metadata-card ]]; then
+    [[ "$observed_id" == "$6" ]] || die PROFILE_CARD_UID_MISMATCH
+    profile_card_finish "$evidence_id" "$6" "$nickname_b64" "$7" "$8"
+    return
+  fi
   "$ADB" -s "$SERIAL" shell input keyevent 4
   wait_ms 900
   back_xml="$EVIDENCE_ROOT/${evidence_id}-returned.xml"
@@ -2661,6 +3003,7 @@ read_commenter_identity() {
 }
 
 command="${1:-}"
+_original_phone_args=("$@")
 # ── 受控录制：scrcpy 封装 ─────────────────────────────────────────────
 # 约束：证据不可覆盖；时长 5..1800s 硬上限；大文件留在节点 evidence 目录不回传 Gateway；
 # 结束必须 ffprobe 双流验证——有视频没音频要明报失败，不得静默当成功（ASR 靠的就是音频）。
@@ -2754,7 +3097,7 @@ ensure_media_volume() {
 
 # 非破坏读回：只接受唯一 active 的抖音会话，其他应用或未知格式不能充当播放证明。
 record_playback_state() {
-  local raw fg evidence_id="$1"
+  local raw fg evidence_id="$1" pkg="${record_bound_package:-$DOUYIN_PACKAGE}"
   require_evidence_id "$evidence_id"
   /bin/mkdir -p "$EVIDENCE_ROOT"
   umask 077
@@ -2764,16 +3107,16 @@ record_playback_state() {
   raw="$("$ADB" -s "$SERIAL" shell dumpsys media_session 2>/dev/null)" || raw=""
   print -r -- "$raw" > "$EVIDENCE_ROOT/$evidence_id.media-session.txt"
   /bin/chmod 600 "$EVIDENCE_ROOT/$evidence_id.media-session.txt"
-  _foreground_is_exact_douyin "$fg" || { print unknown; return 0; }
+  _foreground_is_exact_douyin "$fg" "" "$pkg" || { print unknown; return 0; }
   print -r -- "$raw" | "$PYTHON_BIN" -c '
 import re,sys
 raw=sys.stdin.read()
 targets=re.findall(r"(?m)^[ \t]*Media button session is[ \t]+(\S+)(?:[ \t]+\(userId=[0-9]+\))?[ \t]*$",raw)
-if len(targets)!=1 or not targets[0].startswith("com.ss.android.ugc.aweme/"):
+if len(targets)!=1 or not targets[0].startswith(sys.argv[1]+"/"):
  print("unknown");sys.exit(0)
 matches=list(re.finditer(r"(?m)^\s*package=([^\s]+)",raw));states=[]
 for i,m in enumerate(matches):
- if m.group(1)!="com.ss.android.ugc.aweme":continue
+ if m.group(1)!=sys.argv[1]:continue
  block=raw[m.end():matches[i+1].start() if i+1<len(matches) else len(raw)]
  active=re.search(r"(?m)^\s*active=(true|false)\s*$",block)
  if not active or active.group(1)!="true":continue
@@ -2784,7 +3127,7 @@ for i,m in enumerate(matches):
   expected={"NONE":0,"STOPPED":1,"PAUSED":2,"PLAYING":3,"FAST_FORWARDING":4,"REWINDING":5,"BUFFERING":6,"ERROR":7,"CONNECTING":8,"SKIPPING_TO_PREVIOUS":9,"SKIPPING_TO_NEXT":10,"SKIPPING_TO_QUEUE_ITEM":11}
   value=named.group(2) if expected.get(named.group(1))==int(named.group(2)) else "unknown"
  states.append(value)
-print(states[0] if len(states)==1 else "unknown")'
+print(states[0] if len(states)==1 else "unknown")' "$pkg"
 }
 
 record_playback_hash() {
@@ -2797,6 +3140,7 @@ PYPLAYHASH
 # 当前native音轨与包UID独立读回；MediaSession仅保存诊断原值，不充当播放事实。
 record_native_audio() {
   local eid="$1" uid="" result media_state native_sdk=""
+  local pkg="${record_bound_package:-$DOUYIN_PACKAGE}"
   require_evidence_id "$eid"
   umask 077
   /bin/mkdir -p "$EVIDENCE_ROOT"
@@ -2804,8 +3148,8 @@ record_native_audio() {
   native_sdk="$("$ADB" -s "$SERIAL" shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')" || native_sdk=""
   print -r -- "$native_sdk" > "$EVIDENCE_ROOT/$eid.native-sdk.txt"
   /bin/chmod 600 "$EVIDENCE_ROOT/$eid.native-sdk.txt"
-  "$ADB" -s "$SERIAL" shell cmd package list packages -U "$DOUYIN_PACKAGE" > "$EVIDENCE_ROOT/$eid.package-uid.txt" 2>/dev/null || true
-  uid="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.package-uid.txt" "$DOUYIN_PACKAGE" <<'PYUID'
+  "$ADB" -s "$SERIAL" shell cmd package list packages -U "$pkg" > "$EVIDENCE_ROOT/$eid.package-uid.txt" 2>/dev/null || true
+  uid="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.package-uid.txt" "$pkg" <<'PYUID'
 import re,sys
 lines=open(sys.argv[1]).read().splitlines()
 # Android包过滤是前缀/子串匹配；只认唯一完整主包，不把aweme.mobile当主包。
@@ -2819,12 +3163,14 @@ PYUID
   fi
   "$ADB" -s "$SERIAL" shell dumpsys audio > "$EVIDENCE_ROOT/$eid.audio.txt" 2>/dev/null || true
   /bin/chmod 600 "$EVIDENCE_ROOT/$eid.package-uid.txt" "$EVIDENCE_ROOT/$eid.uid-owners.txt" "$EVIDENCE_ROOT/$eid.audio.txt"
-  result="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.audio.txt" "$EVIDENCE_ROOT/$eid.uid-owners.txt" "$uid" "$DOUYIN_PACKAGE" "$EVIDENCE_ROOT/$eid.native-audio.json" "$EVIDENCE_ROOT/$eid.foreground.txt" "$native_sdk" <<'PYNATIVE'
+  result="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.audio.txt" "$EVIDENCE_ROOT/$eid.uid-owners.txt" "$uid" "$pkg" "$EVIDENCE_ROOT/$eid.native-audio.json" "$EVIDENCE_ROOT/$eid.foreground.txt" "$native_sdk" "${record_bound_package:-}" <<'PYNATIVE'
 import re,sys,json,os
 raw=open(sys.argv[1]).read();owners=open(sys.argv[2]).read().splitlines();uid=sys.argv[3];pkg=sys.argv[4]
 p={'unparsed_media_tracks':[],'kind':'native_audio','state':'unknown','uid':int(uid) if uid.isdigit() else None,'package_uid_verified':False,'tracks':[],'foreign_started':[]}
 expected='package:'+pkg+' uid:'+uid
-fg=open(sys.argv[6]).read();p['foreground_verified']=re.findall(r'(?<![\w.])([A-Za-z][\w.]*)/([\w.$]+)',fg)==[(pkg,pkg+'.detail.ui.DetailActivity')]
+focus=re.findall(r'(?<![\w.])([A-Za-z][\w.]*)/([\w.$]+)',open(sys.argv[6]).read())
+if sys.argv[8]:p['foreground_verified']=len(focus)==1 and focus[0][0]==pkg
+else:p['foreground_verified']=focus==[(pkg,pkg+'.detail.ui.DetailActivity')]
 if p['foreground_verified'] and uid.isdigit() and int(uid)>0 and len(owners)==1 and owners[0].strip()==expected:
  p['package_uid_verified']=True
  monitor=re.search(r'(?m)^PlaybackActivityMonitor[^\n]*$',raw)
@@ -2866,7 +3212,9 @@ if p['foreground_verified'] and uid.isdigit() and int(uid)>0 and len(owners)==1 
     if not re.match(r'^[ \t]*(?:\(not logged\)[ \t]*)?AudioPlaybackConfiguration ',line):continue
     m=re.search(r'piid:([0-9]+).*?type:android\.media\.AudioTrack u/pid:([0-9]+)/([0-9]+) state:([a-z]+) attr:.*?usage=USAGE_MEDIA\b.*?mutedState:([a-zA-Z]+(?: [a-zA-Z]+)*?)[ \t]+FormatInfo',line)
     if not m:
-     if 'type:android.media.AudioTrack ' in line and 'usage=USAGE_MEDIA' in line:p['unparsed_media_tracks'].append(line)
+     if sys.argv[8] and not re.search(r'\bstate:(paused|idle|stopped|released)\s',line):
+      p['unparsed_media_tracks'].append(line)
+     elif 'type:android.media.AudioTrack ' in line and 'usage=USAGE_MEDIA' in line:p['unparsed_media_tracks'].append(line)
      continue
     track={'piid':int(m[1]),'uid':int(m[2]),'pid':int(m[3]),'state':m[4],'muted':m[5].strip()}
     if track['uid']==int(uid):p['tracks'].append(track)
@@ -2885,8 +3233,8 @@ os.chmod(sys.argv[5],0o600)
 print('native_audio_state='+p['state']+' native_audio_uid='+str(p['uid'] or 'unknown')+' native_audio_pid='+str(p.get('pid','unknown'))+' native_audio_piid='+str(p.get('piid','unknown'))+' native_audio_package_uid_verified='+str(p['package_uid_verified']).lower()+' native_audio_foreign_started='+str(len(p['foreign_started']))+' native_audio_transient_notification='+str(p.get('transient_notification',False)).lower())
 PYNATIVE
 )"
-  _foreground_is_exact_douyin "$(cat "$EVIDENCE_ROOT/$eid.foreground.txt")" || result="native_audio_state=unknown native_audio_uid=unknown native_audio_pid=unknown native_audio_piid=unknown native_audio_package_uid_verified=false native_audio_foreign_started=unknown"
-  [[ "$(cat "$EVIDENCE_ROOT/$eid.foreground.txt")" == *"com.ss.android.ugc.aweme.detail.ui.DetailActivity"* ]] || result="native_audio_state=unknown native_audio_uid=unknown native_audio_pid=unknown native_audio_piid=unknown native_audio_package_uid_verified=false native_audio_foreign_started=unknown"
+  _foreground_is_exact_douyin "$(cat "$EVIDENCE_ROOT/$eid.foreground.txt")" "" "$pkg" || result="native_audio_state=unknown native_audio_uid=unknown native_audio_pid=unknown native_audio_piid=unknown native_audio_package_uid_verified=false native_audio_foreign_started=unknown"
+  [[ -n "${record_bound_package:-}" || "$(cat "$EVIDENCE_ROOT/$eid.foreground.txt")" == *"com.ss.android.ugc.aweme.detail.ui.DetailActivity"* ]] || result="native_audio_state=unknown native_audio_uid=unknown native_audio_pid=unknown native_audio_piid=unknown native_audio_package_uid_verified=false native_audio_foreign_started=unknown"
   print -r -- "$result media_session_state=$media_state native_audio_evidence_file=$eid.audio.txt native_audio_evidence_sha256=$(record_playback_hash "$eid.audio.txt") native_audio_package_uid_file=$eid.package-uid.txt native_audio_package_uid_sha256=$(record_playback_hash "$eid.package-uid.txt") native_audio_uid_owners_file=$eid.uid-owners.txt native_audio_uid_owners_sha256=$(record_playback_hash "$eid.uid-owners.txt")"
 }
 
@@ -2931,6 +3279,7 @@ PYRECORDDETAIL
 # 只在native仍inactive时单击新鲜树唯一语义播放器控件；混淆resource-id不作稳定身份。
 # 真机qbt文案会与音轨状态相反；动作结果必须再由native证明，不能按文案宣告播放。
 record_play_control() {
+  [[ "${DOUYIN_OBSERVATION_MODE:-}" != vision_only ]] || die 'VISION_ONLY_PLAYBACK_REQUIRES_AGENT'
   local eid="$1" identity_verified="${2:-false}" xml="$EVIDENCE_ROOT/$1.xml" size="" pos x y before before_state before_session
   require_evidence_id "$eid"
   umask 077
@@ -3032,13 +3381,15 @@ record_sdk31_runtime() {
   local eid="$1" kind="${2:-sdk31}" root policy proof="$EVIDENCE_ROOT/$1.capture-runtime.json" verified staged port
   case "$kind" in
     sdk31) root="${DOUYIN_SDK31_RUNTIME_ROOT:-$HOME/.local/share/zenithjoy/scrcpy-sdk31-2823f8e8}"; policy="$PHONE_CONTROLLER_DIR/runtime/runtime-policy.json"; port="${DOUYIN_ADB_PORT:-5041}";;
-    sdk33) root="${DOUYIN_SDK33_RUNTIME_ROOT:-$HOME/.local/share/zenithjoy/scrcpy-sdk33-v3.3.4-recorder-init-952ee084}"; policy="$PHONE_CONTROLLER_DIR/runtime/runtime-policy-sdk33.json"; port="${DOUYIN_ADB_PORT:-5037}";;
+    sdk33) root="${DOUYIN_SDK33_RUNTIME_ROOT:-$HOME/.local/share/zenithjoy/scrcpy-sdk33-v3.3.4-header-flush-62cacd64}"; policy="$PHONE_CONTROLLER_DIR/runtime/runtime-policy-sdk33.json"; port="${DOUYIN_ADB_PORT:-5037}";;
     *) die RECORD_CAPTURE_STRATEGY_UNVERIFIED;;
   esac
   [[ -n "$LOCK_OWNER" ]] || die "RECORD_CAPTURE_STRATEGY_UNVERIFIED explicit_owner_required"
   [[ "$root" == /* && ! -e "$proof" && ! -L "$proof" ]] || die RECORD_CAPTURE_STRATEGY_UNVERIFIED
   local helper="$PHONE_CONTROLLER_DIR/runtime/scrcpy-runtime.py"
-  verified="$("$PYTHON_BIN" "$helper" verify --runtime-kind "$kind" --runtime-root "$root")" || die RECORD_CAPTURE_STRATEGY_UNVERIFIED
+  local -a startup_args=()
+  if [[ "$kind" == sdk33 ]]; then startup_args=(--startup); fi
+  verified="$("$PYTHON_BIN" "$helper" verify --runtime-kind "$kind" --runtime-root "$root" "${startup_args[@]}")" || die RECORD_CAPTURE_STRATEGY_UNVERIFIED
   local stage_rc=0
   staged="$("$PYTHON_BIN" "$helper" stage-server --runtime-kind "$kind" --runtime-root "$root" --adb-bin "$ADB" --adb-port "$port" --serial "$SERIAL" --owner "$LOCK_OWNER" --lock-dir "$LOCK_DIR" --evidence-root "$EVIDENCE_ROOT" --evidence-id "$eid" --timeout 30)" || stage_rc=$?
   if (( stage_rc != 0 )); then
@@ -3068,13 +3419,21 @@ PYRUNTIME
 
 # 仅终止本eid启动原件中同一UID、出生时间、完整argv的进程；PID文件本身不是执行权。
 record_owned_signal() {
-  "$PYTHON_BIN" - "$EVIDENCE_ROOT/$1.capture-startup.json" "$2" "$3" <<'PYOWNEDSIGNAL'
+  "$PYTHON_BIN" - "$EVIDENCE_ROOT/$1.capture-startup.json" "$2" "$3" "$PHONE_CONTROLLER_DIR/official-recording-observer.py" <<'PYOWNEDSIGNAL'
 import os,sys,json,stat,subprocess,shlex,signal
-path,pid,sig=sys.argv[1:];pid=int(pid)
+path,pid,sig,observer=sys.argv[1:];pid=int(pid)
 fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
 with os.fdopen(fd) as f:
  assert stat.S_ISREG(os.fstat(f.fileno()).st_mode);p=json.load(f)
 assert p['status']=='ready' and p['pid']==pid and p['expected_argv']
+if os.environ.get('ZJ_OFFICIAL_RECORDING_INTENT'):
+ import runpy,hashlib
+ rows=runpy.run_path(observer)['inspect'](os.environ['ZJ_OFFICIAL_RECORDING_INTENT'])['processes']
+ matches=[r for r in rows if r['pid']==pid]
+ expected_hash=hashlib.sha256(json.dumps(p['expected_argv'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+ assert len(matches)==1 and matches[0]['argv_sha256']==expected_hash
+ if matches[0]['state'] in ['absent','terminal']:sys.exit(0)
+ assert matches[0]['state']=='alive'
 original=p['observations'][-1]['ps'].split(None,8);assert len(original)==9
 assert original[0]==str(os.getuid())
 r=subprocess.run(['/bin/ps','-ww','-p',str(pid),'-o','uid=,ppid=,lstart=,stat=,command='],capture_output=True,text=True,timeout=1)
@@ -3094,8 +3453,23 @@ except ProcessLookupError:pass
 PYOWNEDSIGNAL
 }
 
+bound_record_ready() {
+  local volume="$1" native=" $2 "
+  [[ "$volume" == <-> && "$volume" -gt 0 && "$native" == *' native_audio_state=started '* \
+    && "$native" == *' native_audio_package_uid_verified=true '* && "$native" == *' native_audio_foreign_started=0 '* ]]
+}
+
+record_bound_audio_observation() {
+  local eid="$1" record_bound_package="$2" native volume ready=false
+  volume="$(media_volume || true)"
+  native="$(record_native_audio "$eid")"
+  bound_record_ready "$volume" "$native" && ready=true
+  print -r -- "capture_ready=$ready media_volume=${volume:-unknown} playback_package=$record_bound_package $native"
+}
+
 record_start() {
   local eid max expected_vid identity="" actual_vid="" kind="" identity_verified=false out pidf pid sdk="" capture_mode=playback_dup capture_container=matroska playback_state=unknown playback_try native="" native_state=unknown native_session=unknown
+  local record_bound_package="${4:-}"
   eid="$1"; max="${2:-110}"; expected_vid="${3:-}"
   require_evidence_id "$eid"
   require_uint "$max"
@@ -3146,80 +3520,103 @@ PYSDKCREATE
   if [[ "$capture_mode" == output_pcm_sdk31 ]]; then
     capture_args=(-s "$SERIAL" --no-window --no-playback --no-video --audio-source=output --audio-codec=raw --record-format=wav --require-audio --record="$out" --time-limit="$max")
   else
-    capture_args=(-s "$SERIAL" --no-window --no-playback --audio-source=playback --audio-dup --require-audio --record="$out" --time-limit="$max")
+    capture_args=(-s "$SERIAL" --no-window --no-playback)
+    if [[ "$SERIAL" =~ '^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):([0-9]{1,5})$' ]] && (( 10#$match[2] >= 1 && 10#$match[2] <= 65535 )); then
+      capture_args+=(--force-adb-forward)
+    fi
+    capture_args+=(--audio-source=playback --audio-dup --require-audio --record="$out" --time-limit="$max")
   fi
   # 媒体音量必须非 0，否则录到 -91dB 死寂、ASR 必挂；幂等驱动到最低非零档，
   # 稳态零按键、不再形成音量棘轮。依据见 ensure_media_volume 注释。
-  _foreground_is_exact_douyin "$(foreground_package)" || die "RECORD_PLAYBACK_WRONG_FOREGROUND"
-  ensure_media_volume "$RECORD_MEDIA_VOLUME"
+  _foreground_is_exact_douyin "$(foreground_package)" "" "${record_bound_package:-$DOUYIN_PACKAGE}" || die "RECORD_PLAYBACK_WRONG_FOREGROUND"
+  if [[ -n "$record_bound_package" ]]; then
+    MEDIA_VOLUME_NOW="$(media_volume || true)"
+  else
+    ensure_media_volume "$RECORD_MEDIA_VOLUME"
+  fi
   native="$(record_native_audio "$eid-playback-start")"
   native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-  # 加载/恢复的瞬态暂停先做两次被动复查；unknown不能等待后续结果洗白。
-  for playback_try in 1 2; do
-    [[ "$native_state" == inactive ]] || break
-    wait_ms 250
-    native="$(record_native_audio "$eid-playback-start")"
-    native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-  done
-  if [[ "$native_state" == inactive_client_muted ]]; then
-    native_session="$(print -r -- "$native" | sed -n 's/.*media_session_state=\([^ ]*\).*/\1/p')"
-    [[ "$native_session" == 1 ]] || die "RECORD_STOPPED_SESSION_UNVERIFIED"
-    record_no_active_capture || die "RECORD_PLAYBACK_RECOVERY_CAPTURE_ACTIVE"
-    [[ "$expected_vid" == <-> && ${#expected_vid} -ge 16 && ${#expected_vid} -le 24 ]] || die "RECORD_VIDEO_IDENTITY_REQUIRED"
-    identity="$(DETAIL_PLAYBACK=continuous_identity current_video_link "$eid-playback-identity")" || die "RECORD_VIDEO_IDENTITY_UNVERIFIED"
-    actual_vid="$(print -r -- "$identity" | sed -n 's/^video_id=//p' | head -1)"
-    kind="$(print -r -- "$identity" | sed -n 's/^content_type=//p' | head -1)"
-    [[ "$actual_vid" == "$expected_vid" && "$kind" == video ]] || die "RECORD_VIDEO_IDENTITY_MISMATCH"
-    identity_verified=true
-    local suffix
-    for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json native-sdk.txt; do
-      [[ -f "$EVIDENCE_ROOT/$eid-playback-start.$suffix" && ! -L "$EVIDENCE_ROOT/$eid-playback-start.$suffix" && ! -e "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix" ]] || die "RECORD_PLAYBACK_PRECHECK_UNVERIFIED"
-    done
-    for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json native-sdk.txt; do
-      /bin/mv "$EVIDENCE_ROOT/$eid-playback-start.$suffix" "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix" || die "RECORD_PLAYBACK_PRECHECK_UNVERIFIED"
-    done
-    native="$(record_native_audio "$eid-playback-start")"
-    native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-  fi
-  if [[ "$native_state" == inactive || ( "$identity_verified" == true && "$native_state" == inactive_client_muted ) ]]; then
-    record_play_control "$eid-playback-control" "$identity_verified" || die "RECORD_PLAY_CONTROL_UNVERIFIED"
-    for playback_try in 1 2 3 4; do
+  if [[ -n "$record_bound_package" ]]; then
+    bound_record_ready "$MEDIA_VOLUME_NOW" "$native" || die "RECORD_AUDIO_NOT_READY state=$native_state media_volume=${MEDIA_VOLUME_NOW:-unknown}"
+  else
+    # 加载/恢复的瞬态暂停先做两次被动复查；unknown不能等待后续结果洗白。
+    for playback_try in 1 2; do
+      [[ "$native_state" == inactive ]] || break
       wait_ms 250
       native="$(record_native_audio "$eid-playback-start")"
       native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-      [[ "$native_state" == started ]] && break
-      [[ "$native_state" == inactive || ( "$identity_verified" == true && "$native_state" == inactive_client_muted ) ]] || break
     done
-  fi
-  if [[ "$native_state" == recoverable_muted ]]; then
-    native="$(record_recover_native "$eid-playback-recovered")" || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=recoverable_muted recovery=failed"
-    # 保留原始precheck；最终start证据须来自同一新鲜恢复读回，字段前缀仍为原合同start。
-    native="$(record_native_audio "$eid-playback-start-verified")"
-    native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
-    [[ "$native_state" == started ]] || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=$native_state recovery=unstable"
-    # 合同要求start.*固定名：保留初错副本后再生成本次正式start证据。
-    local suffix
-    for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json; do
-      [[ ! -f "$EVIDENCE_ROOT/$eid-playback-start.$suffix" ]] || /bin/mv "$EVIDENCE_ROOT/$eid-playback-start.$suffix" "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix"
-    done
-    native="$(record_native_audio "$eid-playback-start")"
-    native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+    if [[ "$native_state" == inactive_client_muted ]]; then
+      [[ "${DOUYIN_OBSERVATION_MODE:-}" != vision_only ]] || die 'VISION_ONLY_PLAYBACK_REQUIRES_AGENT'
+      native_session="$(print -r -- "$native" | sed -n 's/.*media_session_state=\([^ ]*\).*/\1/p')"
+      [[ "$native_session" == 1 ]] || die "RECORD_STOPPED_SESSION_UNVERIFIED"
+      record_no_active_capture || die "RECORD_PLAYBACK_RECOVERY_CAPTURE_ACTIVE"
+      [[ "$expected_vid" == <-> && ${#expected_vid} -ge 16 && ${#expected_vid} -le 24 ]] || die "RECORD_VIDEO_IDENTITY_REQUIRED"
+      identity="$(DETAIL_PLAYBACK=continuous_identity current_video_link "$eid-playback-identity")" || die "RECORD_VIDEO_IDENTITY_UNVERIFIED"
+      actual_vid="$(print -r -- "$identity" | sed -n 's/^video_id=//p' | head -1)"
+      kind="$(print -r -- "$identity" | sed -n 's/^content_type=//p' | head -1)"
+      [[ "$actual_vid" == "$expected_vid" && "$kind" == video ]] || die "RECORD_VIDEO_IDENTITY_MISMATCH"
+      identity_verified=true
+      local suffix
+      for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json native-sdk.txt; do
+        [[ -f "$EVIDENCE_ROOT/$eid-playback-start.$suffix" && ! -L "$EVIDENCE_ROOT/$eid-playback-start.$suffix" && ! -e "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix" ]] || die "RECORD_PLAYBACK_PRECHECK_UNVERIFIED"
+      done
+      for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json native-sdk.txt; do
+        /bin/mv "$EVIDENCE_ROOT/$eid-playback-start.$suffix" "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix" || die "RECORD_PLAYBACK_PRECHECK_UNVERIFIED"
+      done
+      native="$(record_native_audio "$eid-playback-start")"
+      native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+    fi
+    if [[ "$native_state" == inactive || ( "$identity_verified" == true && "$native_state" == inactive_client_muted ) ]]; then
+      record_play_control "$eid-playback-control" "$identity_verified" || die "RECORD_PLAY_CONTROL_UNVERIFIED"
+      for playback_try in 1 2 3 4; do
+        wait_ms 250
+        native="$(record_native_audio "$eid-playback-start")"
+        native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+        [[ "$native_state" == started ]] && break
+        [[ "$native_state" == inactive || ( "$identity_verified" == true && "$native_state" == inactive_client_muted ) ]] || break
+      done
+    fi
+    if [[ "$native_state" == recoverable_muted ]]; then
+      native="$(record_recover_native "$eid-playback-recovered")" || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=recoverable_muted recovery=failed"
+      # 保留原始precheck；最终start证据须来自同一新鲜恢复读回，字段前缀仍为原合同start。
+      native="$(record_native_audio "$eid-playback-start-verified")"
+      native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+      [[ "$native_state" == started ]] || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=$native_state recovery=unstable"
+      # 合同要求start.*固定名：保留初错副本后再生成本次正式start证据。
+      local suffix
+      for suffix in audio.txt package-uid.txt uid-owners.txt foreground.txt media-session.txt native-audio.json; do
+        [[ ! -f "$EVIDENCE_ROOT/$eid-playback-start.$suffix" ]] || /bin/mv "$EVIDENCE_ROOT/$eid-playback-start.$suffix" "$EVIDENCE_ROOT/$eid-playback-precheck.$suffix"
+      done
+      native="$(record_native_audio "$eid-playback-start")"
+      native_state="$(print -r -- "$native" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
+    fi
   fi
   [[ "$native_state" == started ]] || die "RECORD_NATIVE_AUDIO_UNVERIFIED state=$native_state"
   playback_state="$(print -r -- "$native" | sed -n 's/.*media_session_state=\([^ ]*\).*/\1/p')"
   # --no-window：无头 Mac 上禁止起 Metal 渲染窗口。实测教训：带窗口连录数轮后整机离网
   # （m4 于 20260831 录制中失联 1 小时+），无头图形渲染是 Mac mini 经典死法。
   # Popen等待exec确认，再返PID；录制独立session且不继承guard FD，命令返回后可重新取guard。
-  pid="$(ADB="$CAPTURE_ADB" "$PYTHON_BIN" - "$pidf" "$EVIDENCE_ROOT/$eid.rec.log" "$SCRCPY" "${capture_args[@]}" <<'PYLAUNCHREC'
+  pid="$(ADB="$CAPTURE_ADB" "$PYTHON_BIN" - "$pidf" "$EVIDENCE_ROOT/$eid.rec.log" "$PHONE_CONTROLLER_DIR/official-recording-observer.py" "$SCRCPY" "${capture_args[@]}" <<'PYLAUNCHREC'
 import os,sys,subprocess,signal
-pidfile,log,*argv=sys.argv[1:];child=None
+pidfile,log,observer,*argv=sys.argv[1:];child=None
 pfd=os.open(pidfile,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
 try:
  lfd=os.open(log,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
  try:
   env=os.environ.copy()
   for key in ['DOUYIN_LOCK_GUARD_FD','DOUYIN_LOCK_GUARDED']:env.pop(key,None)
-  child=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=lfd,stderr=subprocess.STDOUT,env=env,start_new_session=True,close_fds=True)
+  if env.get('ZJ_SCRCPY_RUNTIME_KIND')=='sdk33':
+   import runpy
+   root=env['ZJ_SCRCPY_RUNTIME_ROOT']
+   if os.path.abspath(argv[0])!=os.path.join(root,'scrcpy'):raise ValueError('fixed scrcpy client path mismatch')
+   helper=runpy.run_path(os.path.join(os.path.dirname(observer),'runtime','scrcpy-private-runtime.py'))
+   env=helper['runtime_environment'](root,'sdk33',env)
+  if os.environ.get('ZJ_OFFICIAL_RECORDING_INTENT'):
+   import runpy
+   launcher=runpy.run_path(observer)['owned_popen']
+  else:launcher=subprocess.Popen
+  child=launcher(argv,stdin=subprocess.DEVNULL,stdout=lfd,stderr=subprocess.STDOUT,env=env,start_new_session=True,close_fds=True)
  finally:os.close(lfd)
  os.write(pfd,(str(child.pid)+'\n').encode());os.fsync(pfd)
  print(child.pid)
@@ -3339,22 +3736,19 @@ PYCAPTUREREADY
   fi
   local recovery_identity=""
   [[ "$identity_verified" != true ]] || recovery_identity=" recovery_video_identity_verified=true recovery_video_id=$expected_vid recovery_video_evidence_id=$eid-playback-identity"
-  print -- "record_started capture_audio_mode=$capture_mode $CAPTURE_RUNTIME_FIELDS capture_audio_sdk=$sdk capture_audio_required=true capture_audio_sdk_evidence_file=$eid.capture-sdk.txt capture_audio_sdk_evidence_sha256=$(record_playback_hash "$eid.capture-sdk.txt") pid=$pid path=$out max_seconds=$max media_volume=${MEDIA_VOLUME_NOW:-unknown} playback_verified=true playback_proof_kind=native_audio $native playback_package=$DOUYIN_PACKAGE playback_state=$playback_state playback_evidence_file=$eid-playback-start.media-session.txt playback_evidence_sha256=$(record_playback_hash "$eid-playback-start.media-session.txt") playback_foreground_file=$eid-playback-start.foreground.txt playback_foreground_sha256=$(record_playback_hash "$eid-playback-start.foreground.txt")$recovery_identity"
+  print -- "record_started capture_audio_mode=$capture_mode $CAPTURE_RUNTIME_FIELDS capture_audio_sdk=$sdk capture_audio_required=true capture_audio_sdk_evidence_file=$eid.capture-sdk.txt capture_audio_sdk_evidence_sha256=$(record_playback_hash "$eid.capture-sdk.txt") pid=$pid path=$out max_seconds=$max media_volume=${MEDIA_VOLUME_NOW:-unknown} playback_verified=true playback_proof_kind=native_audio $native playback_package=${record_bound_package:-$DOUYIN_PACKAGE} playback_state=$playback_state playback_evidence_file=$eid-playback-start.media-session.txt playback_evidence_sha256=$(record_playback_hash "$eid-playback-start.media-session.txt") playback_foreground_file=$eid-playback-start.foreground.txt playback_foreground_sha256=$(record_playback_hash "$eid-playback-start.foreground.txt")$recovery_identity"
 }
 
 record_status() {
-  local eid pidf out state size
+  local eid out
   eid="$1"; require_evidence_id "$eid"
-  pidf="$(record_pid_file "$eid")"; out="$(record_out_file "$eid")"
-  state=stopped
-  if [[ -f "$pidf" ]] && kill -0 "$(cat "$pidf")" 2>/dev/null; then state=recording; fi
-  size=0
-  [[ -f "$out" ]] && size="$(/usr/bin/stat -f %z "$out")"
-  print -- "state=$state bytes=$size path=$out"
+  out="$(record_out_file "$eid")"
+  "$PYTHON_BIN" "$PHONE_CONTROLLER_DIR/recording-progress.py" "$out" "$EVIDENCE_ROOT/$eid.capture-startup.json" "$FFPROBE"
 }
 
 record_stop() {
   local eid pidf out pid i dur vstreams astreams playback_state native sdk capture_mode=playback_dup runtime_fields="" native_read_rc=0
+  local record_bound_package="${2:-}"
   eid="$1"; require_evidence_id "$eid"
   native="$(record_native_audio_settled "$eid-playback-end")" || native_read_rc=$?
   playback_state="$(print -r -- "$native" | sed -n 's/.*media_session_state=\([^ ]*\).*/\1/p')"
@@ -3392,7 +3786,7 @@ record_stop() {
     restored="$(record_native_audio "$eid-playback-restored-wait$restore_try")"
     restored_state="$(print -r -- "$restored" | sed -n 's/.*native_audio_state=\([^ ]*\).*/\1/p')"
   done
-  if [[ "$restored_state" == recoverable_muted ]]; then
+  if [[ -z "$record_bound_package" && "$restored_state" == recoverable_muted ]]; then
     restored="$(record_recover_native "$eid-playback-restored-recovered")" || die "RECORD_AUDIO_RESTORE_UNVERIFIED recovery=failed"
     restored_state=started
   fi
@@ -3456,7 +3850,7 @@ PYSTOPRUNTIME
   local mean_db restored_fields
   restored_fields="$(print -r -- "$restored" | "$PYTHON_BIN" -c 'import sys; print(" ".join("native_audio_restored_"+x[len("native_audio_"):] for x in sys.stdin.read().split() if x.startswith("native_audio_")))')"
   local decoded_fields="" requested
-  if [[ "$capture_mode" == output_pcm_sdk31 ]]; then
+  if [[ "$capture_mode" == output_pcm_sdk31 || -n "${ZJ_OFFICIAL_RECORDING_INTENT:-}" ]]; then
     requested="$("$PYTHON_BIN" - "$EVIDENCE_ROOT/$eid.capture-startup.json" <<'PYREQUESTED'
 import json,sys
 p=json.load(open(sys.argv[1]));assert p['status']=='ready'
@@ -3470,7 +3864,7 @@ PYREQUESTED
   mean_db="$("$FFMPEG" -hide_banner -nostats -v info -i "$out" -vn -af volumedetect -f null - 2>&1 \
     | /usr/bin/grep -o 'mean_volume: [-0-9.]* dB' | /usr/bin/tail -1 | /usr/bin/awk '{print $2}' || true)"
   fi
-  print -- "record_stopped capture_audio_mode=$capture_mode $runtime_fields $restored_fields $decoded_fields capture_audio_sdk=$sdk capture_audio_required=true capture_audio_sdk_evidence_file=$eid.capture-sdk.txt capture_audio_sdk_evidence_sha256=$(record_playback_hash "$eid.capture-sdk.txt") playback_restored=true path=$out duration_seconds=${dur:-0} video_streams=$vstreams audio_streams=$astreams audio_codec=${codec:-unknown} mean_volume_db=${mean_db:-unknown} playback_proof_kind=native_audio $native playback_package=$DOUYIN_PACKAGE playback_state=$playback_state playback_evidence_file=$eid-playback-end.media-session.txt playback_evidence_sha256=$(record_playback_hash "$eid-playback-end.media-session.txt") playback_foreground_file=$eid-playback-end.foreground.txt playback_foreground_sha256=$(record_playback_hash "$eid-playback-end.foreground.txt")"
+  print -- "record_stopped capture_audio_mode=$capture_mode $runtime_fields $restored_fields $decoded_fields capture_audio_sdk=$sdk capture_audio_required=true capture_audio_sdk_evidence_file=$eid.capture-sdk.txt capture_audio_sdk_evidence_sha256=$(record_playback_hash "$eid.capture-sdk.txt") playback_restored=true path=$out duration_seconds=${dur:-0} video_streams=$vstreams audio_streams=$astreams audio_codec=${codec:-unknown} mean_volume_db=${mean_db:-unknown} playback_proof_kind=native_audio $native playback_package=${record_bound_package:-$DOUYIN_PACKAGE} playback_state=$playback_state playback_evidence_file=$eid-playback-end.media-session.txt playback_evidence_sha256=$(record_playback_hash "$eid-playback-end.media-session.txt") playback_foreground_file=$eid-playback-end.foreground.txt playback_foreground_sha256=$(record_playback_hash "$eid-playback-end.foreground.txt")"
   if [[ -n "$mean_db" ]] && (( $(print -- "$mean_db" | /usr/bin/awk '{print ($1 <= -80) ? 1 : 0}') )); then
     print -u2 -- "warning: recording is near-silent (mean_volume=${mean_db} dB); ASR will likely return no words — check the phone's speaker-stream volume is non-zero"
   fi
@@ -3579,11 +3973,13 @@ comment_count_label_from_xml() {
 # 只认语义化 content-desc，绝不用 resource-id（沿用 0909 昵称 tqn→ttw 漂移教训）。
 # 输出每行：昵称<TAB>正文<TAB>日期<TAB>地区（后两列取不到时为空）。
 comments_from_xml() {
+  setopt localoptions pipefail
   local xml="$1" width="$2" line desc nick rest body date region author
   [[ -r "$xml" ]] || return 1
   [[ "$width" == <-> ]] || return 1
   (( width > 0 )) || return 1
-  /usr/bin/grep -oE "<node[^>]*text=\"\"[^>]*content-desc=\"[^\"]*,[^\"]*\"[^>]*bounds=\"\\[0,[0-9]+\\]\\[${width},[0-9]+\\]\"" "$xml" \
+  local legacy_output="" legacy_rc=0
+  legacy_output="$(/usr/bin/grep -oE "<node[^>]*text=\"\"[^>]*content-desc=\"[^\"]*,[^\"]*\"[^>]*bounds=\"\\[0,[0-9]+\\]\\[${width},[0-9]+\\]\"" "$xml" \
   | while IFS= read -r line; do
       desc="$(print -- "$line" | /usr/bin/sed -E 's/.*content-desc="([^"]*)".*/\1/')"
       [[ -n "$desc" ]] || continue
@@ -3616,7 +4012,10 @@ comments_from_xml() {
       fi
       nick_b64="$(print -n -- "$nick" | /usr/bin/base64 | tr -d '\n')"
       print -- "$nick\t$body\t${date:-}\t${region:-}\t${author:-}\ttap=${tap_x:-} ${tap_y:-}\tb64=$nick_b64"
-    done
+    done)" || legacy_rc=$?
+  (( legacy_rc <= 1 )) || return "$legacy_rc"
+  if [[ -n "$legacy_output" ]]; then print -r -- "$legacy_output"; return 0; fi
+  "$PYTHON_BIN" "$PHONE_CONTROLLER_DIR/comment-compose-rows.py" "$xml" "$width"
 }
 
 # 评论区是否已翻到底（纯逻辑，可单测）。
@@ -3964,7 +4363,8 @@ open_user_profile() {
       || die "profile identity mismatch: page shows ${did}, expected ${expect}" TARGET_ABSENT
   fi
   nick="$(/usr/bin/grep -oE 'content-desc="[^"]+，复制名字和修改备注"' "$xml" | /usr/bin/head -1 | /usr/bin/sed -E 's/^content-desc="//; s/，复制名字和修改备注"$//')"
-  works="$(/usr/bin/grep -oE 'content-desc="作品 [0-9]+' "$xml" | /usr/bin/head -1 | /usr/bin/sed -E 's/.*作品 //')"
+  # 作品数仅作展示；新版主页可能没有旧描述，缺省仍返回下方的 unknown。
+  works="$(/usr/bin/grep -oE 'content-desc="作品 [0-9]+' "$xml" | /usr/bin/head -1 | /usr/bin/sed -E 's/.*作品 //' || true)"
   snapshot_evidence "${eid}-profile-ok" >/dev/null
   print -- "profile_opened=1"
   print -- "sec_uid=$su"
@@ -4211,6 +4611,54 @@ current_ime() {
   "$ADB" -s "$SERIAL" shell settings get secure default_input_method 2>/dev/null | tr -d '\r' || true
 }
 
+ti_switch_managed_ime() {
+  local ack
+  ack="$("$ADB" -s "$SERIAL" shell -T '
+    ime=com.android.adbkeyboard/.AdbIME
+    enabled="$(ime enable "$ime" 2>&1)" || exit 1
+    case "$enabled" in
+      *"now enabled"*|*"already enabled"*) ;;
+      *)
+        packages="$(pm list packages com.android.adbkeyboard)" || exit 1
+        if [ "$packages" = package:com.android.adbkeyboard ]; then
+          printf "%s\n" ZJ_TEXT_IME_ENABLE_REJECTED
+        else
+          printf "%s\n" ZJ_TEXT_IME_MISSING
+        fi
+        exit 0 ;;
+    esac
+    ime set "$ime" >/dev/null || exit 1
+    [ "$(settings get secure default_input_method)" = "$ime" ] || exit 1
+    printf "%s\n" ZJ_TEXT_IME_SWITCHED
+  ')" || ack=''
+  case "$ack" in
+    ZJ_TEXT_IME_SWITCHED) return 0 ;;
+    ZJ_TEXT_IME_MISSING) ctl_fail text_input needs_human adbkeyboard_not_installed 'AdbIME 未安装' ;;
+    ZJ_TEXT_IME_ENABLE_REJECTED) ctl_fail text_input needs_human adbkeyboard_enable_failed 'AdbIME 已安装但启用失败' ;;
+    *) ctl_fail text_input needs_human ime_switch_unconfirmed 'PHONE_TEXT_INPUT_IME_SWITCH_UNCONFIRMED' ;;
+  esac
+}
+
+ti_restore_text_input_ime() {
+  local ack
+  if (( !_TI_MANAGED_IME )); then
+    ti_restore_ime
+    return $?
+  fi
+  # TERM/INT may also trigger EXIT. A failed or interrupted restore is unconfirmed.
+  (( !_TI_RESTORE_ATTEMPTED )) || return 1
+  _TI_RESTORE_ATTEMPTED=1
+  ack="$("$ADB" -s "$SERIAL" shell -T "original='$_TI_ORIG_IME';"'
+    ime set "$original" >/dev/null || exit 1
+    [ "$(settings get secure default_input_method)" = "$original" ] || exit 1
+    printf "%s\n" ZJ_TEXT_IME_RESTORED
+  ')" || ack=''
+  if [[ "$ack" != ZJ_TEXT_IME_RESTORED ]] || ! print -r -- 'ime_restore=verified' >> "$_TI_RESTORE_RECEIPT"; then
+    print -u2 -- 'PHONE_TEXT_INPUT_IME_RESTORE_UNCONFIRMED'
+    return 1
+  fi
+}
+
 # 还原输入法并回读；回读不一致再试一次。成功返回 0。
 ti_restore_ime() {
   local try
@@ -4223,8 +4671,119 @@ ti_restore_ime() {
   return 1
 }
 
+focused_editor_identity() {
+  local observation="$1" allowed_package="$2" window
+  window="$(focused_window)" || return 1
+  "$ADB" -s "$SERIAL" shell dumpsys input_method > "$observation" || return 1
+  "$PYTHON_BIN" -I - "$observation" "$allowed_package" "$window" <<'PYVISUALEDITOR'
+import pathlib, re, sys
+windows = re.findall(r'(?<![\w.])([A-Za-z][\w.]*)/[\w.$]+', sys.argv[3])
+if windows != [sys.argv[2]]: sys.exit(2)
+text = pathlib.Path(sys.argv[1]).read_text()
+views = list(re.finditer(r'^  mServedView=([^\n]+)', text, re.M))
+if not views: sys.exit(2)
+view = views[-1]
+identity = re.match(r'([\w.$]+)\{([a-fA-F0-9]+)\b', view[1])
+data = text[view.start():]
+editor = re.search(r'^  mCurrentEditorInfo:\s*\n(.*?)^  mServedInputConnection=([^\n]+)', data, re.S | re.M)
+if not identity or not editor or not re.search(r'^  mServedConnecting=false\s*$', data, re.M): sys.exit(2)
+block, connection = editor.groups()
+package = re.search(r'\bpackageName=([^\s]+)', block)
+kind = re.search(r'\binputType=(0x[0-9a-fA-F]+|[0-9]+)\b', block)
+if not package or package[1]!=sys.argv[2] or not kind or 'mDeactivateRequested=false' not in connection: sys.exit(2)
+if 'mServedView='+identity[0] not in connection: sys.exit(2)
+flags = int(kind[1], 0)
+if flags & 15 != 1 or flags & 0xff0 in (0x80, 0x90, 0xe0): sys.exit(2)
+print(identity[0])
+PYVISUALEDITOR
+}
+split_editor_digest() {
+  local identity
+  identity="$(focused_editor_identity "$EVIDENCE_ROOT/$2-input-method.txt" "$1")" || return 1
+  print -rn -- "$1:$identity" | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'
+}
+
+split_registered_input() {
+  local operation="$1" observed current enabled encoded
+  shift
+  [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "${DOUYIN_LOCK_GUARDED:-}" == "$SERIAL:--lock-owner" \
+    && "$LOCK_OWNER" =~ '^registered-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' ]] || die 'PHONE_INPUT_LOCK_SCOPE'
+  if [[ -n "${WFR_RUN_DIR:-}" ]]; then
+    [[ "$WFR_RUN_DIR" == /* && "$LOCK_OWNER" == "registered-${WFR_RUN_DIR:t}" ]] || die 'PHONE_INPUT_LOCK_SCOPE'
+  fi
+  check_target_fast
+  case "$operation" in
+    input-editor-observe)
+      [[ "$#" == 2 ]] && valid_android_package "$1" || die 'PHONE_INPUT_FOCUS_SCOPE'
+      require_evidence_id "$2"
+      observed="$(split_editor_digest "$1" "$2")" || die 'PHONE_INPUT_FOCUS_UNCONFIRMED'
+      print -r -- "editor_sha256=$observed"
+      ;;
+    input-ime-observe)
+      (( $# == 0 )) || die 'PHONE_INPUT_IME_SCOPE'
+      current="$("$ADB" -s "$SERIAL" shell settings get secure default_input_method)" || return $?
+      current="${current%$'\r'}"
+      [[ "$current" =~ '^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$' ]] || die 'PHONE_INPUT_IME_UNCONFIRMED'
+      print -r -- "ime_current=$current"
+      ;;
+    input-ime-enable)
+      (( $# == 0 )) || die 'PHONE_INPUT_IME_SCOPE'
+      enabled="$("$ADB" -s "$SERIAL" shell ime enable "$ADBKEYBOARD_IME" 2>&1)" || die 'PHONE_INPUT_ENABLE_UNCONFIRMED'
+      [[ "$enabled" == *"now enabled"* || "$enabled" == *"already enabled"* ]] || die 'PHONE_INPUT_ENABLE_UNCONFIRMED'
+      print -r -- 'ime_enabled=yes'
+      ;;
+    input-ime-switch)
+      (( $# == 0 )) || die 'PHONE_INPUT_IME_SCOPE'
+      "$ADB" -s "$SERIAL" shell ime set "$ADBKEYBOARD_IME" >/dev/null || die 'PHONE_INPUT_SWITCH_UNKNOWN'
+      print -r -- 'ime_switch=dispatched'
+      ;;
+    input-editor-insert)
+      [[ "$#" == 4 && "$2" =~ '^[a-f0-9]{64}$' && -n "$3" && "$3" != *[[:cntrl:]]* ]] \
+        && valid_android_package "$1" || die 'PHONE_INPUT_INSERT_SCOPE'
+      require_evidence_id "$4"
+      [[ "$(print -rn -- "$3" | /usr/bin/wc -c)" -le 6000 ]] || die 'PHONE_INPUT_INSERT_SCOPE'
+      observed="$(split_editor_digest "$1" "$4")" || die 'PHONE_INPUT_FOCUS_UNCONFIRMED'
+      [[ "$observed" == "$2" && "$(current_ime)" == "$ADBKEYBOARD_IME" ]] || die 'PHONE_INPUT_EDITOR_CHANGED'
+      encoded="$(print -rn -- "$3" | /usr/bin/base64 | tr -d '\n')" || die 'PHONE_INPUT_ENCODING'
+      "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$encoded" -p "${ADBKEYBOARD_IME%%/*}" >/dev/null || die 'PHONE_INPUT_INSERT_UNKNOWN'
+      print -r -- 'input_insert=dispatched'
+      ;;
+    input-ime-restore)
+      [[ "$#" == 1 && "$1" =~ '^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$' ]] || die 'PHONE_INPUT_IME_SCOPE'
+      current="$(current_ime)" || die 'PHONE_INPUT_IME_UNCONFIRMED'
+      [[ "$current" == "$ADBKEYBOARD_IME" || "$current" == "$1" ]] || die 'PHONE_INPUT_RESTORE_CHANGED'
+      if [[ "$current" != "$1" ]]; then
+        "$ADB" -s "$SERIAL" shell -T "ime set '$1'" >/dev/null || die 'PHONE_INPUT_RESTORE_UNKNOWN'
+      fi
+      print -r -- 'ime_restore=dispatched'
+      ;;
+  esac
+}
+type_into_focused_editor() (
+  local text="$1" eid="$2" allowed_package="$3" before after output encoded restore_rc=0
+  [[ "$(print -rn -- "$text" | /usr/bin/wc -c)" -le 6000 ]] || die 'VISION_INPUT_SIZE'
+  check_target_fast
+  before="$(focused_editor_identity "$EVIDENCE_ROOT/$eid-ime-before.txt" "$allowed_package")" || die 'VISION_INPUT_FOCUS'
+  local _TI_ORIG_IME="$(current_ime)"
+  [[ "$_TI_ORIG_IME" =~ '^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$' ]] || die 'VISION_INPUT_IME'
+  # Keep the saved IME in this subshell when the guard exits before writing.
+  trap 'ti_restore_ime || { print -u2 -- VISION_INPUT_IME_RESTORE; exit 2; }' EXIT
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
+  output="$("$ADB" -s "$SERIAL" shell ime enable "$ADBKEYBOARD_IME" 2>&1)" || die 'VISION_INPUT_IME_ENABLE'
+  [[ "$output" == *"now enabled"* || "$output" == *"already enabled"* ]] || die 'VISION_INPUT_IME_ENABLE'
+  "$ADB" -s "$SERIAL" shell ime set "$ADBKEYBOARD_IME" >/dev/null || die 'VISION_INPUT_IME_SET'
+  [[ "$(current_ime)" == "$ADBKEYBOARD_IME" ]] || die 'VISION_INPUT_IME_SET'
+  after="$(focused_editor_identity "$EVIDENCE_ROOT/$eid-ime-ready.txt" "$allowed_package")" || die 'VISION_INPUT_FOCUS'
+  [[ "$after" == "$before" ]] || die 'VISION_INPUT_FOCUS_CHANGED'
+  encoded="$(print -rn -- "$text" | /usr/bin/base64 | tr -d '\n')"
+  "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$encoded" >/dev/null || die 'VISION_INPUT_COMMIT_UNKNOWN'
+  ti_restore_ime || restore_rc=1
+  trap - EXIT INT TERM
+  (( restore_rc == 0 )) || die 'VISION_INPUT_IME_RESTORE'
+)
 text_input() {
-  # INPUT_RUNTIME_REVISION=4
+  # INPUT_RUNTIME_REVISION=7
   local text bytes eid before_xml field typed_xml typed_value enable_out cur b64 restored=1 standard_selection="" standard_rc=0 readback_policy="exact" comparison_json actual_bytes actual_sha paragraphs=0 ready_xml native_selection="" native_kind="" native_compare_rc=0 ime_evidence focus_helper="$TEXT_INPUT_FOCUS_HELPER"
   [[ "$#" == 1 ]] || die "usage: douyin-phone-adb --profile PROFILE --lock-owner RUN text-input UTF8_TEXT"
   text="$1"
@@ -4260,23 +4819,40 @@ text_input() {
   # 原输入法存全局：EXIT trap 在函数返回/退出时才跑，local 那时已销毁（见 private-message-send 0916 注释）。
   _TI_ORIG_IME="$(current_ime)"
   [[ -n "$_TI_ORIG_IME" && "$_TI_ORIG_IME" != "null" ]] || ctl_fail text_input needs_human ime_unreadable "original input method could not be read"
-  trap 'ti_restore_ime || true' EXIT
-  trap 'ti_restore_ime || true; exit 130' INT
-  trap 'ti_restore_ime || true; exit 143' TERM
-  # 校验沿用 private-message-send 的 0916 判例：enable 结果当场判，区分没装 / 装了启不了。
-  enable_out="$("$ADB" -s "$SERIAL" shell ime enable "$ADBKEYBOARD_IME" 2>&1 | tr -d '\r')"
-  case "$enable_out" in
-    *"now enabled"*|*"already enabled"*) : ;;
-    *)
-      if ! "$ADB" -s "$SERIAL" shell pm list packages 2>/dev/null | /usr/bin/grep -q adbkeyboard; then
-        ctl_fail text_input needs_human adbkeyboard_not_installed "AdbIME 未安装(pm list 无 com.android.adbkeyboard)——该机需先装 ADBKeyboard.apk 才能输入"
-      fi
-      ctl_fail text_input needs_human adbkeyboard_enable_failed "AdbIME 已安装但启用失败(疑 ROM 限制): $enable_out"
-      ;;
-  esac
-  "$ADB" -s "$SERIAL" shell ime set "$ADBKEYBOARD_IME" >/dev/null 2>&1 || true
-  cur="$(current_ime)"
-  [[ "$cur" == *adbkeyboard* ]] || ctl_fail text_input retryable ime_switch_failed "AdbIME 切换未生效(当前仍为 $cur)"
+  _TI_MANAGED_IME=0
+  _TI_RESTORE_ATTEMPTED=0
+  if [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "${DOUYIN_MANAGED_NATIVE_UI:-}" == 1 \
+    && "${WFR_RUN_DIR:-}" == /* && "$LOCK_OWNER" == "registered-${WFR_RUN_DIR:t}" \
+    && "${ZJ_ADB_HOST_CONFIG:-}" == /* && -z "${WFR_COLLECTION_LEAF_SOCKET:-}" \
+    && "$ADB" == "$PHONE_CONTROLLER_DIR/adb-managed-client.py" ]]; then
+    [[ "$_TI_ORIG_IME" =~ '^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$' ]] \
+      || ctl_fail text_input needs_human ime_unreadable 'original input method component is invalid'
+    _TI_RESTORE_RECEIPT="$EVIDENCE_ROOT/${eid}-ime-restore.txt"
+    ( setopt noclobber; umask 077; print -r -- "ime_restore=unconfirmed original=$_TI_ORIG_IME" > "$_TI_RESTORE_RECEIPT" ) \
+      || ctl_fail text_input fatal ime_restore_receipt_unavailable 'PHONE_TEXT_INPUT_IME_RESTORE_RECEIPT_UNAVAILABLE'
+    _TI_MANAGED_IME=1
+  fi
+  trap 'ti_restore_text_input_ime || true' EXIT
+  trap 'ti_restore_text_input_ime || true; exit 130' INT
+  trap 'ti_restore_text_input_ime || true; exit 143' TERM
+  if (( _TI_MANAGED_IME )); then
+    ti_switch_managed_ime
+  else
+    # 校验沿用 private-message-send 的 0916 判例：enable 结果当场判，区分没装 / 装了启不了。
+    enable_out="$("$ADB" -s "$SERIAL" shell ime enable "$ADBKEYBOARD_IME" 2>&1 | tr -d '\r')"
+    case "$enable_out" in
+      *"now enabled"*|*"already enabled"*) : ;;
+      *)
+        if ! "$ADB" -s "$SERIAL" shell pm list packages 2>/dev/null | /usr/bin/grep -q adbkeyboard; then
+          ctl_fail text_input needs_human adbkeyboard_not_installed "AdbIME 未安装(pm list 无 com.android.adbkeyboard)——该机需先装 ADBKeyboard.apk 才能输入"
+        fi
+        ctl_fail text_input needs_human adbkeyboard_enable_failed "AdbIME 已安装但启用失败(疑 ROM 限制): $enable_out"
+        ;;
+    esac
+    "$ADB" -s "$SERIAL" shell ime set "$ADBKEYBOARD_IME" >/dev/null 2>&1 || true
+    cur="$(current_ime)"
+    [[ "$cur" == *adbkeyboard* ]] || ctl_fail text_input retryable ime_switch_failed "AdbIME 切换未生效(当前仍为 $cur)"
+  fi
   if [[ -n "$native_selection" ]]; then
     require_target_for text_input
     ime_evidence="$EVIDENCE_ROOT/${eid}-ime-ready.txt"
@@ -4284,7 +4860,7 @@ text_input() {
     # 原生路由都用fresh ready XML重验同字段及明确保护属性，再允许CLEAR/INPUT。
     ready_xml="$(ui_evidence "${eid}-ready")"
     if ! "$PYTHON_BIN" "$focus_helper" check "$native_selection" "$ime_evidence" "$ready_xml"; then
-      ti_restore_ime || restored=0
+      ti_restore_text_input_ime || restored=0
       trap - EXIT INT TERM
       (( restored )) || ctl_fail text_input needs_human ime_restore_failed "input connection changed and original input method could not be restored"
       ctl_fail text_input retryable no_focused_input "input connection changed before typing (evidence=$ime_evidence)"
@@ -4293,15 +4869,22 @@ text_input() {
   if [[ -n "$standard_selection" ]]; then
     ready_xml="$(ui_evidence "${eid}-ready")"
     if ! "$PYTHON_BIN" "$focus_helper" standard-check "$standard_selection" "$ready_xml"; then
-      ti_restore_ime || restored=0
+      ti_restore_text_input_ime || restored=0
       trap - EXIT INT TERM
       (( restored )) || ctl_fail text_input needs_human ime_restore_failed "standard focus changed and original input method could not be restored"
       ctl_fail text_input retryable no_focused_input "standard input changed before typing (evidence=$ready_xml)"
     fi
   fi
   b64="$(print -rn -- "$text" | /usr/bin/base64 | tr -d '\n')"
-  "$ADB" -s "$SERIAL" shell am broadcast -a ADB_CLEAR_TEXT >/dev/null 2>&1 || true
-  "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$b64" >/dev/null 2>&1 || true
+  if (( _TI_MANAGED_IME )); then
+    "$ADB" -s "$SERIAL" shell am broadcast -a ADB_CLEAR_TEXT >/dev/null \
+      || ctl_fail text_input needs_human clear_unconfirmed 'PHONE_TEXT_INPUT_CLEAR_UNCONFIRMED'
+    "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$b64" >/dev/null \
+      || ctl_fail text_input needs_human input_unconfirmed 'PHONE_TEXT_INPUT_COMMIT_UNCONFIRMED'
+  else
+    "$ADB" -s "$SERIAL" shell am broadcast -a ADB_CLEAR_TEXT >/dev/null 2>&1 || true
+    "$ADB" -s "$SERIAL" shell am broadcast -a ADB_INPUT_B64 --es msg "$b64" >/dev/null 2>&1 || true
+  fi
   wait_ms 700
   typed_xml="$(ui_evidence "${eid}-typed")"
   if [[ "$native_kind" == "toutiao_search" ]]; then
@@ -4316,9 +4899,12 @@ text_input() {
   fi
 
   # 无论成败先还原输入法并回读，再判结果；还原失败压过一切（手机会卡在 ADBKeyboard 上）。
-  ti_restore_ime || restored=0
+  ti_restore_text_input_ime || restored=0
   trap - EXIT INT TERM
-  (( restored )) || ctl_fail text_input needs_human ime_restore_failed "input method stuck at $(current_ime); expected $_TI_ORIG_IME"
+  if (( ! restored )); then
+    (( !_TI_MANAGED_IME )) || ctl_fail text_input needs_human ime_restore_failed 'PHONE_TEXT_INPUT_IME_RESTORE_UNCONFIRMED'
+    ctl_fail text_input needs_human ime_restore_failed "input method stuck at $(current_ime); expected $_TI_ORIG_IME"
+  fi
   if [[ -n "$standard_selection" || "$native_kind" == "toutiao_search" ]]; then
     if [[ -n "$standard_selection" ]]; then
       comparison_json="$("$PYTHON_BIN" "$focus_helper" standard-compare "$standard_selection" "$typed_xml" "$text" 2>/dev/null)" \
@@ -4450,17 +5036,33 @@ outward_prepare() {
 tap_with_evidence() {
   local key="$1" cmd="$2" x="$3" y="$4" eid="$5" wait="$6" control="$7" capture="$8"
   local before_id="" attempt_out="" attempt_seq="" action_seq="" tap_rc=0 cap_rc=0 ev=ok capf tapped=yes
+  local deadline="${DOUYIN_OUTWARD_DEADLINE_MS:-}"
+  if [[ -n "$deadline" ]]; then
+    [[ "$OUTWARD_ACTION" == dm && "$cmd" == tap-evidence && "$deadline" == <-> ]] || die 'invalid outward deadline'
+    zmodload zsh/datetime
+    (( EPOCHREALTIME * 1000 < deadline )) || die 'OUTWARD_DEADLINE_EXPIRED'
+  fi
   capf="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/tapev.XXXXXX")"
   if [[ -n "$OUTWARD_ACTION" ]]; then
     before_id="${eid}-before"
     run_bounded "$TAP_EVIDENCE_TIMEOUT_MS" "$capf" snapshot_evidence "$before_id" \
       || { /bin/rm -f "$capf" "$capf.err"; pre_tap_fail "$key" before_evidence_failed "screenshot before the outward tap failed or timed out; nothing was tapped"; }
+    if [[ -n "$deadline" ]]; then
+      [[ -n "${DOUYIN_OUTWARD_FOREGROUND:-}" && "$DOUYIN_OUTWARD_FOREGROUND" == "foreground=$(foreground_package)" ]] || die 'OUTWARD_FOREGROUND_CHANGED'
+      (( EPOCHREALTIME * 1000 < deadline )) || die 'OUTWARD_DEADLINE_EXPIRED'
+    fi
+    if [[ "${DOUYIN_OBSERVATION_MODE:-}" == vision_only && "$OUTWARD_ACTION" == dm ]]; then
+      local live_sha
+      live_sha="$(/usr/bin/shasum -a 256 "$EVIDENCE_ROOT/${before_id}.png")" || die 'OUTWARD_SCREEN_UNAVAILABLE'
+      [[ "${live_sha%% *}" == "${DOUYIN_OUTWARD_SCREEN_SHA256:-}" ]] || die 'OUTWARD_SCREEN_CHANGED'
+    fi
     outward_ledger_call attempt command="$cmd" x="$x" y="$y" control="$control" \
       before_evidence_id="$before_id" after_evidence_id="$eid" wait_ms="$wait"
     attempt_out="$OUTWARD_LEDGER_OUT"
     bypass_report phone_outward "$SERIAL" "$OUTWARD_RUN" "$OUTWARD_ACTION" "$cmd"
     [[ "$attempt_out" =~ 'attempt_seq=([0-9]+) action_seq=([0-9]+)' ]] && { attempt_seq="${match[1]}"; action_seq="${match[2]}"; }
   fi
+  [[ -z "$deadline" ]] || (( EPOCHREALTIME * 1000 < deadline )) || die 'OUTWARD_DEADLINE_EXPIRED'
   "$ADB" -s "$SERIAL" shell input tap "$x" "$y" || tap_rc=$?
   if (( tap_rc != 0 )); then
     tapped=unknown; ev=none
@@ -4558,18 +5160,33 @@ fi
 
 # 独立任务（只读及带精确 owner 的 swipe）：在同一flock内检查原owner并执行整个命令，锁操作不能插队。
 # media-push / text-input / tap 类命令也用 --lock-owner 声明调用方 run，但只做持锁核对(require_held_lock)，不走 guard 包装。
-if [[ -n "$LOCK_OWNER" && "$command" != (media-push|text-input|tap|tap-snapshot|tap-evidence|locate-tap) ]]; then
+if [[ "$command" == private-message-send && "${DOUYIN_MANAGED_OUTREACH:-}" == 1 ]]; then
+  [[ -n "$LOCK_OWNER" ]] || die 'managed outreach requires exact lock owner'
+fi
+if [[ -n "$LOCK_OWNER" && ( "$command" != (media-push|text-input|tap|tap-snapshot|tap-evidence|locate-tap) || ( "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "$command" == (tap|tap-evidence|text-input) ) ) ]]; then
   case "$command" in
-    open-app|account-current|snapshot-evidence|ui-evidence|close-app|return-safe-desktop|current-video-link|record-start|record-stop|record-extract-audio|native-audio-evidence|swipe) ;;
-    *) die 'required lock owner is supported only for standalone read commands';;
+    commenter-profile-card-link|commenter-identity|open-comments|open-app|open-self-tab|open-self-tab-visual|visual-input-available|text-input-visual|open-bound-profile|open-bound-video-url|account-current|account-visual-tap|snapshot-evidence|ui-evidence|ui-tree-once|paste|back|close-app|return-safe-desktop|current-video-link|record-start|record-status|record-stop|record-extract-audio|native-audio-evidence|swipe|preflight|foreground|status|evidence-bundle|open-search|search-video-tab|search-time-layer|search-video-cards|open-video|back-to-results|on-search-results|detail-restored|back-evidence) ;;
+    tap|tap-evidence|text-input|text-input-focused|input-editor-observe|input-ime-observe|input-ime-enable|input-ime-switch|input-editor-insert|input-ime-restore|home-once|close-bound-app|open-bound-app|record-bound-start|record-bound-observe|record-bound-stop) [[ "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'registered guard expected';;
+    private-message-send)
+      [[ "${DOUYIN_MANAGED_OUTREACH:-}" == 1 ]] || die 'required lock owner is unsupported for this command'
+      ;;
+    *) die 'required lock owner is unsupported for this command';;
   esac
   source "${0:A:h}/phone-lock-lib.sh"
   require_run_id "$LOCK_OWNER"
   if [[ "${DOUYIN_LOCK_GUARDED:-}" != "$SERIAL:--lock-owner" ]]; then
-    exec "$PYTHON_BIN" "$PHONE_LOCK_HELPER" guard "$LOCK_ROOT/${SERIAL}.guard" "$SERIAL" --lock-owner "$PHONE_CTL" "$PROFILE" "$LOCK_OWNER" "$@"
+    exec "$PYTHON_BIN" "$PHONE_LOCK_HELPER" guard "$LOCK_ROOT/${SERIAL}.guard" "$SERIAL" --lock-owner "$PHONE_CTL" "$PROFILE" "$LOCK_OWNER" "${_original_phone_args[@]}"
   fi
   "$PYTHON_BIN" "$PHONE_LOCK_HELPER" guard-check "$LOCK_ROOT/${SERIAL}.guard" || die 'guard ownership could not be verified'
   "$PYTHON_BIN" "$PHONE_LOCK_HELPER" owner-check "$LOCK_DIR/owner" "$LOCK_OWNER" || die 'required lock owner does not match current lock'
+  if [[ "$command" == private-message-send ]]; then
+    [[ ! -e "$LOCK_DIR/standalone_quarantined" && ! -L "$LOCK_DIR/standalone_quarantined" ]] \
+      || die 'managed outreach lock requires review'
+    _managed_review="$LOCK_DIR/standalone_review_required"
+    [[ -f "$_managed_review" && ! -L "$_managed_review" && -O "$_managed_review" ]] \
+      && "$PYTHON_BIN" "$PHONE_LOCK_HELPER" owner-check "$_managed_review" "$LOCK_OWNER" \
+      || die 'managed outreach lock protection marker invalid'
+  fi
   _owner_age="$(lock_age)"
   [[ "$_owner_age" == <-> ]] && (( _owner_age + 1000 < LOCK_TTL_SECONDS )) || die 'lock lease budget is insufficient'
 fi
@@ -4580,16 +5197,104 @@ if [[ "$command" == close-app && -z "$LOCK_OWNER" ]]; then
   if [[ -z "${DOUYIN_LOCK_GUARD_FD:-}" ]] || ! "$PYTHON_BIN" "$PHONE_LOCK_HELPER" guard-check "$LOCK_ROOT/${SERIAL}.guard" >/dev/null 2>&1; then
     exec "$PYTHON_BIN" "$PHONE_LOCK_HELPER" guard "$LOCK_ROOT/${SERIAL}.guard" "$SERIAL" close-app "$PHONE_CTL" "$PROFILE"
   fi
-  [[ ! -f "$LOCK_DIR/standalone_review_required" ]] || die 'standalone lock requires explicit owner cleanup'
+  ! lock_requires_review || die 'standalone lock requires explicit owner cleanup'
 fi
 
-# SDK31取链的原锁前置保持在任何ADB客户端调用之前。
-if [[ "$command" == current-video-link && "${DEVICE_SDK:-}" == 31 ]]; then
+if [[ "$command" == commenter-profile-card-link ]]; then require_held_lock profile_card_link; fi
+
+# SDK31/34取链的原锁前置保持在任何ADB客户端调用之前。
+if [[ "$command" == current-video-link && ( "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 34 ) ]]; then
   [[ -n "$LOCK_OWNER" ]] || die "CLIPBOARD_NONCE_LOCK_OWNER_REQUIRED"
   require_held_lock clipboard_nonce
 fi
 
-# 所有触设备分支先核既有server；纯本地分析/锁/账本命令不探设备。
+# 固定的只读原生观察。一个受管 shell 内读取同一设备的四个字段。
+native_device_readback() {
+  local mode="$1" _readback
+  _readback="$("$PHONE_CONTROLLER_DIR/adb-managed-client.py" -s "$SERIAL" shell '
+    printf "%s\n" ZJ_READBACK_SERIAL
+    getprop ro.serialno || exit 1
+    printf "%s\n" ZJ_READBACK_MODEL
+    getprop ro.product.model || exit 1
+    printf "%s\n" ZJ_READBACK_CALLS
+    if calls="$(dumpsys telephony.registry 2>/dev/null)"; then
+      printf "%s\n" "$calls" | grep -F mCallState=
+    fi
+    printf "%s\n" ZJ_READBACK_WINDOWS
+    if windows="$(dumpsys window displays 2>/dev/null)"; then
+      printf "%s\n" "$windows" | grep -E "mCurrentFocus=|mFocusedApp="
+    fi
+    printf "%s\n" ZJ_READBACK_END
+  ')" || die 'checker native readback could not observe verified transport'
+  "$PYTHON_BIN" -c '
+import re
+import sys
+
+profile, serial, model, mode = sys.argv[1:]
+lines = sys.stdin.read().splitlines()
+markers = [(i, line) for i, line in enumerate(lines) if line.startswith("ZJ_READBACK_")]
+expected = ["ZJ_READBACK_" + part for part in ("SERIAL", "MODEL", "CALLS", "WINDOWS", "END")]
+if [marker for _, marker in markers] != expected or markers[0][0] != 0 or markers[-1][0] != len(lines)-1:
+    sys.exit("checker native readback framing invalid")
+hardware, actual_model, calls, windows = [
+    lines[start+1:end] for (start, _), (end, _) in zip(markers, markers[1:])
+]
+if hardware != [serial] or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", serial) or actual_model != [model]:
+    sys.exit("checker native readback device or model mismatch")
+states = {line.strip().split("=", 1)[1] for line in calls if re.match(r"^\s*mCallState=", line)}
+call_state = "offhook" if "2" in states else "ringing" if "1" in states else "idle" if states == {"0"} else "unknown"
+for key, value in (("profile", profile), ("serial", serial), ("hardware_serial", hardware[0]),
+                   ("model", actual_model[0]), ("state", "device"), ("call_state", call_state)):
+    print(key+"="+value)
+for key in ("mCurrentFocus", "mFocusedApp"):
+    focus = {line.strip() for line in windows if line.strip().startswith(key+"=") and line.strip() != key+"=null"}
+    if focus:
+        if len(focus) == 1:
+            print("foreground="+next(iter(focus)))
+        elif mode == "registered":
+            print("foreground=")
+        break
+else:
+    if mode == "registered":
+        print("foreground=")
+' "$PROFILE" "$SERIAL" "$MODEL" "$mode" <<<"$_readback" || die 'checker native readback data invalid'
+}
+
+if [[ "$command" == checker-native-readback ]]; then
+  [[ "$#" == 1 && -z "$LOCK_OWNER" && "${DOUYIN_CHECKER_NATIVE_READBACK:-}" == 1 \
+    && -n "${ZJ_ADB_HOST_CONFIG:-}" && -n "${WFR_RUN_DIR:-}" ]] || die 'checker native readback requires managed authority'
+  DOUYIN_REGISTERED_PREFLIGHT_RECOVERY=0 native_device_readback checker
+  exit 0
+fi
+
+# 注册 epoch 执行方已经持有上述精确 owner 的内核 guard。
+# 单叶仍经 managed client 原完整准入，不复用别的动作或跨步的授权。
+if [[ "$command" == preflight && "${DOUYIN_REGISTERED_GUARD:-}" == 1 && -n "${WFR_RUN_DIR:-}" ]]; then
+  [[ "$#" == 1 && "$WFR_RUN_DIR" == /* && "$LOCK_OWNER" == "registered-${WFR_RUN_DIR:t}" \
+    && "${ZJ_ADB_HOST_CONFIG:-}" == /* ]] || die 'registered preflight requires scoped epoch and exact lock owner'
+  DOUYIN_REGISTERED_PREFLIGHT_RECOVERY=1 native_device_readback registered
+  exit 0
+fi
+
+# 只在原锁 guard 内，把冻结 locator 当作单叶客户端的路由候选。
+_registered_single_leaf=0
+if [[ -n "${WFR_REGISTERED_ADB_LOCATOR:-}" && "${WFR_RUN_DIR:-}" == /* \
+  && "$LOCK_OWNER" == "registered-${WFR_RUN_DIR:t}" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 \
+  && "${DOUYIN_LOCK_GUARDED:-}" == "$SERIAL:--lock-owner" && "${ZJ_ADB_HOST_CONFIG:-}" == /* \
+  && -z "${WFR_COLLECTION_LEAF_SOCKET+x}" ]]; then
+  case "$command" in
+    ui-tree-once) [[ "${DOUYIN_MANAGED_NATIVE_UI:-}" != 1 ]] || _registered_single_leaf=1 ;;
+    snapshot-evidence) [[ "${DOUYIN_MANAGED_PNG_CAPTURE:-}" != 1 ]] || _registered_single_leaf=1 ;;
+    tap|back|input-ime-observe) _registered_single_leaf=1 ;;
+  esac
+fi
+(( _registered_single_leaf )) || unset WFR_REGISTERED_ADB_LOCATOR
+if [[ "$command" == (input-editor-observe|input-ime-observe|input-ime-enable|input-ime-switch|input-editor-insert|input-ime-restore) ]]; then
+  [[ -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'PHONE_INPUT_LOCK_SCOPE'
+fi
+
+
+# 所有其他触设备分支先核既有server；纯本地分析/锁/账本命令不探设备。
 case "$command" in
   runtime-contract|lock-acquire|lock-acquire-new|lock-quarantine|lock-release|lock-release-exact|lock-status|lock-refresh|lock-reap|lock-cleanup|with-lock|outward-ledger|search-kw-matches|*-from-xml|on-search-results|detail-restored|on-user-profile|filter-panel-location|own-profile|profile-check|profile-grid-cards|resolve-sec-uid|record-status|record-extract-audio) ;;
   refresh) die 'refresh refuses shared ADB server restart; use existing target route' ;;
@@ -4597,9 +5302,11 @@ case "$command" in
     if [[ -n "${ZJ_ADB_HOST_CONFIG+x}" || -e "$HOME/.config/zenithjoy/adb-service.json" || -L "$HOME/.config/zenithjoy/adb-service.json" ]]; then
       ADB="$PHONE_CONTROLLER_DIR/adb-managed-client.py"
     fi
-    _adb_port="$("$PYTHON_BIN" "$PHONE_CONTROLLER_DIR/adb-existing-route.py" "$SERIAL" "$ADB")" || die 'existing target ADB route could not be verified'
-    export ADB_SERVER_SOCKET="tcp:127.0.0.1:$_adb_port" DOUYIN_ADB_PORT="$_adb_port"
-    unset ANDROID_ADB_SERVER_PORT ANDROID_ADB_SERVER_ADDRESS
+    if (( ! _registered_single_leaf )); then
+      _adb_port="$("$PYTHON_BIN" "$PHONE_CONTROLLER_DIR/adb-existing-route.py" "$SERIAL" "$ADB")" || die 'existing target ADB route could not be verified'
+      export ADB_SERVER_SOCKET="tcp:127.0.0.1:$_adb_port" DOUYIN_ADB_PORT="$_adb_port"
+      unset ANDROID_ADB_SERVER_PORT ANDROID_ADB_SERVER_ADDRESS
+    fi
     ;;
 esac
 
@@ -4661,7 +5368,28 @@ case "$command" in
     check_target
     exec "$ADB" -s "$SERIAL" shell dumpsys window
     ;;
-  open-app)
+  open-app|open-bound-app)
+    if [[ "$command" == open-bound-app || ( "$#" == 2 && "$2" == --foreground-only ) ]]; then
+      [[ -n "$LOCK_OWNER" ]] || die "foreground-only startup requires an exact lock owner"
+      launch_package="$DOUYIN_PACKAGE"
+      if [[ "$command" == open-bound-app ]]; then
+        [[ "$#" == 2 && "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'OPEN_SCOPE'
+        valid_android_package "$2" || die 'APP_PACKAGE'
+        launch_package="$2"
+      fi
+      check_target
+      "$ADB" -s "$SERIAL" shell monkey -p "$launch_package" -c android.intent.category.LAUNCHER 1 >/dev/null
+      for _p in 500 1500; do
+        wait_ms "$_p"
+        focus="$(focused_window)"
+        if _foreground_is_exact_douyin "$focus" "" "$launch_package"; then
+          print -- 'open_app=app_foreground'
+          exit 0
+        fi
+      done
+      print -- 'open_app=foreground_timeout'
+      exit 0
+    fi
     [[ "$#" == 1 ]] || die "usage: douyin-phone-adb --profile PROFILE open-app"
     check_target
     "$ADB" -s "$SERIAL" shell monkey -p "$DOUYIN_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
@@ -4694,6 +5422,78 @@ case "$command" in
     [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE snapshot-evidence EVIDENCE_ID"
     check_target_fast
     snapshot_evidence_cmd "$2"
+    ;;
+  ui-tree-once)
+    [[ "$#" == 2 && -n "$LOCK_OWNER" ]] || die 'single tree capture requires an exact lock owner and evidence id'
+    check_target_fast
+    _ui_evidence_wave "$2" single-observation
+    ;;
+  paste)
+    [[ "$#" == 1 && -n "$LOCK_OWNER" ]] || die 'paste requires an exact lock owner'
+    check_target_fast
+    exec "$ADB" -s "$SERIAL" shell input keyevent 279
+    ;;
+  visual-input-available)
+    [[ "$#" == 1 && -n "$LOCK_OWNER" && "${DOUYIN_OBSERVATION_MODE:-}" == vision_only ]] || die 'VISION_INPUT_SCOPE'
+    check_target_fast
+    _original_ime="$(current_ime)"
+    [[ "$_original_ime" =~ '^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$' ]] || die 'VISION_INPUT_IME'
+    _ime_list="$("$ADB" -s "$SERIAL" shell ime list -a -s | tr -d '\r')" || die 'VISION_INPUT_IME'
+    print -r -- "$_ime_list" | /usr/bin/grep -Fxq "$ADBKEYBOARD_IME" || die 'VISION_INPUT_IME_UNAVAILABLE'
+    print -- 'visual_input=available'
+    ;;
+  text-input-visual)
+    [[ "$#" == 3 && -n "$LOCK_OWNER" && "${DOUYIN_OBSERVATION_MODE:-}" == vision_only ]] || die 'VISION_INPUT_SCOPE'
+    require_evidence_id "$3"; [[ -n "$2" && "$2" != *[[:cntrl:]]* ]] || die 'VISION_INPUT_TEXT'
+    type_into_focused_editor "$2" "$3" "$DOUYIN_PACKAGE"
+    wait_ms 400
+    snapshot_evidence_cmd "$3"
+    ;;
+  input-editor-observe|input-ime-observe|input-ime-enable|input-ime-switch|input-editor-insert|input-ime-restore)
+    split_registered_input "$@"
+    ;;
+  text-input-focused)
+    [[ "$#" == 4 && -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'FOCUSED_INPUT_SCOPE'
+    valid_android_package "$2" || die 'FOCUSED_INPUT_PACKAGE'
+    [[ -n "$3" && "$3" != *[[:cntrl:]]* ]] || die 'FOCUSED_INPUT_TEXT'
+    require_evidence_id "$4"
+    type_into_focused_editor "$3" "$4" "$2"
+    print -- 'focused_input=dispatched'
+    ;;
+  open-self-tab-visual)
+    [[ "$#" == 5 && -n "$LOCK_OWNER" && "${DOUYIN_OBSERVATION_MODE:-}" == vision_only ]] || die 'SELF_TAB_SCOPE'
+    require_evidence_id "$2"; [[ "${#3}" == 64 && "$3" == [0-9a-f]## && "$4" == <-> && "$5" == <-> ]] || die 'SELF_TAB_INPUT'
+    check_target_fast
+    _foreground_is_exact_douyin "$(focused_window)" || die 'SELF_TAB_FOREGROUND'
+    snapshot_evidence "$2" >/dev/null || die 'SELF_TAB_CAPTURE'
+    _current_sha="$(/usr/bin/shasum -a 256 "$EVIDENCE_ROOT/$2.png")" || die 'SELF_TAB_CAPTURE'
+    [[ "${_current_sha%% *}" == "$3" ]] || die 'SELF_TAB_CHANGED'
+    _foreground_is_exact_douyin "$(focused_window)" || die 'SELF_TAB_FOREGROUND'
+    exec "$ADB" -s "$SERIAL" shell input tap "$4" "$5"
+    ;;
+  open-self-tab)
+    [[ "$#" == 4 && -n "$LOCK_OWNER" ]] || die 'self navigation requires exact owner, evidence IDs and selected bounds'
+    require_evidence_id "$2"; require_evidence_id "$3"
+    check_target_fast
+    _foreground_is_exact_douyin "$(focused_window)" || die 'SELF_TAB_FOREGROUND'
+    _ui_evidence_wave "$3" single-observation >/dev/null || die 'SELF_TAB_TREE'
+    _center="$("$PYTHON_BIN" -I "$PHONE_CONTROLLER_DIR/registered-self-tab.py" "$EVIDENCE_ROOT/$2.xml" "$EVIDENCE_ROOT/$3.xml" "$SCREEN_W" "$SCREEN_H" "$4")" || die 'SELF_TAB_UNVERIFIED'
+    read _x _y <<< "$_center"
+    _foreground_is_exact_douyin "$(focused_window)" || die 'SELF_TAB_FOREGROUND'
+    exec "$ADB" -s "$SERIAL" shell input tap "$_x" "$_y"
+    ;;
+  open-bound-video-url)
+    [[ "$#" == 2 && -n "$LOCK_OWNER" ]] || die 'bound URI navigation requires an exact lock owner'
+    [[ "$2" =~ '^https://www[.]douyin[.]com/video/([0-9]{12,24})$' ]] || die 'unsupported video link'
+    content_id="${match[1]}"
+    check_target_fast
+    exec "$ADB" -s "$SERIAL" shell am start -a android.intent.action.VIEW -d "snssdk1128://aweme/detail/$content_id" -p "$DOUYIN_PACKAGE"
+    ;;
+  open-bound-profile)
+    [[ "$#" == 2 && -n "$LOCK_OWNER" ]] || die 'bound profile navigation requires an exact lock owner'
+    [[ "$2" =~ '^https://(www[.]douyin[.]com/user/[A-Za-z0-9_-]{1,180}|v[.]douyin[.]com/[A-Za-z0-9_-]{1,80}/?)$' ]] || die 'unsupported profile link'
+    check_target_fast
+    exec "$ADB" -s "$SERIAL" shell am start -n "$DOUYIN_PACKAGE/.app.AppLinkHandler" -a android.intent.action.VIEW -d "$2"
     ;;
   ui-evidence)
     [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE ui-evidence EVIDENCE_ID"
@@ -4766,12 +5566,28 @@ case "$command" in
     snapshot
     ;;
   back-evidence)
-    [[ "$#" == 2 || "$#" == 3 ]] || die "usage: douyin-phone-adb --profile PROFILE back-evidence EVIDENCE_ID [WAIT_MS]"
+    [[ "$#" == 2 || "$#" == 3 ]] || die "usage: douyin-phone-adb --profile PROFILE back-evidence EVIDENCE_ID [WAIT_MS|--require-app-focus]"
     require_evidence_id "$2"
     check_target_fast
+    back_wait="${3:-600}"
+    if [[ "$back_wait" == --require-app-focus ]]; then
+      [[ -n "$LOCK_OWNER" ]] || die "guarded back requires an exact lock owner"
+      if ! _foreground_is_exact_douyin "$(focused_window)"; then
+        print -- 'back_status=foreground_changed'
+        exit 0
+      fi
+      back_wait=600
+    fi
     "$ADB" -s "$SERIAL" shell input keyevent 4
-    wait_ms "${3:-600}"
+    wait_ms "$back_wait"
+    if [[ "${3:-}" == --require-app-focus ]] && ! _foreground_is_exact_douyin "$(focused_window)"; then
+      print -- 'back_status=left_app'
+      exit 0
+    fi
     snapshot_evidence_cmd "$2"
+    if [[ "${3:-}" == --require-app-focus ]]; then
+      print -- 'back_status=returned_screenshot'
+    fi
     ;;
   wake)
     check_target
@@ -4888,9 +5704,28 @@ case "$command" in
     exit 1
     ;;
   account-current)
-    [[ "$#" == 2 ]] || die "usage: douyin-phone-adb --profile PROFILE account-current EVIDENCE_ID"
+    [[ "$#" == 2 || ( "$#" == 3 && "$3" == (--single-dump|--verify-own-profile) && -n "$LOCK_OWNER" ) ]] \
+      || die "usage: douyin-phone-adb --profile PROFILE account-current EVIDENCE_ID"
     check_target
-    read_current_account "$2"
+    read_current_account "$2" "${3:-}"
+    ;;
+  account-visual-tap)
+    [[ "$#" == 5 && -n "$LOCK_OWNER" ]] || die "usage: account-visual-tap X Y SNAPSHOT_ID EVIDENCE_ID"
+    require_uint "$2"; require_uint "$3"
+    require_evidence_id "$4"; require_evidence_id "$5"
+    [[ "$4" == "$LOCK_OWNER"-* && "$5" == "$LOCK_OWNER"-* && "$4" != "$5" \
+       && -s "$EVIDENCE_ROOT/$4.png" && ! -L "$EVIDENCE_ROOT/$4.png" ]] \
+      || die 'account navigation requires this run’s screenshot'
+    _snapshot_matches_screen "$EVIDENCE_ROOT/$4.png" || die 'account navigation screenshot is incomplete or has the wrong size'
+    # 范围仅用于拒绝超出「我」导航区域的提议，坐标由 Agent 看本轮截图提供。
+    (( $2 * 100 >= SCREEN_W * 84 && $2 * 100 <= SCREEN_W * 98 &&
+       $3 * 100 >= SCREEN_H * 88 && $3 * 100 <= SCREEN_H * 95 )) \
+      || die 'account navigation tap is outside the Me tab area'
+    check_target_fast
+    _foreground_is_exact_douyin "$(focused_window)" || die 'Douyin is no longer the active window'
+    "$ADB" -s "$SERIAL" shell input tap "$2" "$3"
+    wait_ms 1200
+    print -- "account_visual_tap=sent screenshot_id=$4 evidence_id=$5"
     ;;
   account-switch)
     [[ "$#" == 3 ]] || die "usage: douyin-phone-adb --profile PROFILE account-switch DOUYIN_ID EVIDENCE_ID"
@@ -4900,10 +5735,16 @@ case "$command" in
   private-message-send)
     [[ "$#" == 5 || "$#" == 6 ]] || die "usage: douyin-phone-adb --profile PROFILE private-message-send SENDER_DOUYIN_ID TARGET_DOUYIN_ID MESSAGE_B64 EVIDENCE_ID [PROFILE_URL]"
     check_target
-    # 私信不带 --lock-owner：持有者取本机锁 owner（读不到报 unknown），由 Brain 判是否关联 Brain 任务
-    pm_owner="unknown"; [[ -r "$LOCK_DIR/owner" ]] && pm_owner="$(<"$LOCK_DIR/owner")"
+    # 受管入口已用 guard 核对精确 owner。旧调用沿用本机锁归因。
+    pm_owner="${LOCK_OWNER:-unknown}"
+    if [[ -z "$LOCK_OWNER" && -r "$LOCK_DIR/owner" ]]; then pm_owner="$(<"$LOCK_DIR/owner")"; fi
     bypass_report phone_outward "$SERIAL" "${pm_owner:-unknown}" dm private-message-send
     send_private_message "$2" "$3" "$4" "$5" "${6:-}"
+    ;;
+  commenter-profile-card-link)
+    [[ "$#" == 6 ]] || die "usage: commenter-profile-card-link VID UID NICKNAME_B64 BODY_SHA EID"
+    source "$PHONE_CONTROLLER_DIR/profile-card-link.sh"
+    profile_card_link "$2" "$3" "$4" "$5" "$6"
     ;;
   commenter-card-link)
     # 0914 主理人亲授路径:他人主页 更多→(图标排横滑)→分享名片→复制链接→剪贴板回读→sec_uid 主页直链。
@@ -5005,6 +5846,23 @@ case "$command" in
     record_no_active_capture || die 'NATIVE_AUDIO_READBACK_CAPTURE_NOT_STOPPED'
     record_native_audio_settled "$2"
     ;;
+  record-bound-start|record-bound-observe|record-bound-stop)
+    [[ -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 && "$#" -ge 3 ]] || die 'RECORD_SCOPE'
+    valid_android_package "$2" || die 'APP_PACKAGE'
+    require_evidence_id "$3"
+    if [[ "$command" == record-bound-start ]]; then
+      [[ "$#" == 4 ]] || die 'RECORD_ARGS'
+      check_target_fast
+      record_start "$3" "$4" "" "$2"
+    elif [[ "$command" == record-bound-observe ]]; then
+      [[ "$#" == 3 ]] || die 'RECORD_ARGS'
+      check_target_fast
+      record_bound_audio_observation "$3" "$2"
+    else
+      [[ "$#" == 3 ]] || die 'RECORD_ARGS'
+      record_stop "$3" "$2"
+    fi
+    ;;
   record-start)
     [[ "$#" == 2 || "$#" == 3 || "$#" == 4 ]] || die "usage: douyin-phone-adb --profile PROFILE record-start EVIDENCE_ID [MAX_SECONDS] [EXPECTED_VIDEO_ID]"
     check_target_fast
@@ -5053,7 +5911,15 @@ case "$command" in
     # 0913：collection 阶段要回到 discovery 已验证的那条视频。以前没有这条命令，
     # worker 只能重走搜索（撞上综合 tab 永不 idle 的墙，三次尝试全废）。
     # 正解=用平台 deeplink 确定性直开详情页，再用分享按钮守卫复验落点。
-    [[ "$#" == 3 ]] || die "usage: douyin-phone-adb --profile PROFILE open-video VIDEO_ID EVIDENCE_ID"
+    ov_resolve_link=0
+    if [[ "$#" == 4 && "$4" == --resolve-link && "$DETAIL_PLAYBACK" == continuous_identity
+      && "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 && "${DOUYIN_MANAGED_CURRENT_VIDEO_LINK:-}" == 1 && -n "$LOCK_OWNER" ]]; then
+      ov_resolve_link=1
+      require_evidence_id "$3-link"
+      if [[ "${DEVICE_SDK:-}" == 31 || "${DEVICE_SDK:-}" == 34 ]]; then require_held_lock clipboard_nonce; fi
+    else
+      [[ "$#" == 3 ]] || die "usage: douyin-phone-adb --profile PROFILE open-video VIDEO_ID EVIDENCE_ID"
+    fi
     check_target
     ov_id="$2"
     [[ "$ov_id" == <-> && ${#ov_id} -ge 16 && ${#ov_id} -le 24 ]] || die "VIDEO_ID must be the 16-24 digit platform video id"
@@ -5063,15 +5929,32 @@ case "$command" in
     ov_fg=0
     for _p in 1 2 3 4 5 6 7 8; do
       wait_ms 500
-      [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] && { ov_fg=1; break }
+      if [[ "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 ]]; then
+        _foreground_is_exact_douyin "$(focused_window)" && { ov_fg=1; break }
+      else
+        [[ "$(foreground_package)" == *"$DOUYIN_PACKAGE"* ]] && { ov_fg=1; break }
+      fi
     done
     (( ov_fg )) || die "Douyin did not come to foreground after the detail deeplink" WRONG_FOREGROUND
-    # 深链打开后会自动播放；先幂等暂停，避免每次名片归位都等动态页idle重试。
-    "$ADB" -s "$SERIAL" shell input keyevent 127 || die "MEDIA_PAUSE_FAILED"
-    wait_ms 600
-    foreground_gate "$3-gate" paused-douyin || die "UNTRUSTED_FOREGROUND_EVIDENCE"
-    ov_g=0; _on_video_detail "$3-openvideo" paused-detail || ov_g=$?
     ov_guard_eid="$3-openvideo"
+    ov_g=0
+    if [[ "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 ]]; then
+      # 受管 Agent 自己决定如何导航。控制器只取一次新树，并安全交回一次画面。
+      ov_xml="$(_ui_evidence_wave "$ov_guard_eid-w1" paused-agent)" || ov_g=$?
+      if (( ov_g == 4 )) || { (( ov_g == 0 )) && ! _is_video_detail_xml "$ov_xml"; }; then
+        ov_shot="$(_capture_focused_douyin_png "$3-video-observation")" || die "VIDEO_OBSERVATION_FAILED"
+        print -- "video_open_status=visual_required"
+        print -- "evidence=$ov_shot"
+        exit 0
+      fi
+      (( ov_g == 0 )) || die "VIDEO_DETAIL_UNVERIFIED"
+    else
+      # 深链打开后会自动播放；暂停可减少动态页读树失败。
+      "$ADB" -s "$SERIAL" shell input keyevent 127 || die "MEDIA_PAUSE_FAILED"
+      wait_ms 600
+      foreground_gate "$3-gate" paused-douyin || die "UNTRUSTED_FOREGROUND_EVIDENCE"
+      _on_video_detail "$ov_guard_eid" paused-detail || ov_g=$?
+    fi
     if (( ov_g == 1 || ov_g == 3 )); then
       # rc3也可能是错误前台/树，因此只凭独立新树识别，不信失败树或错误码。
       ov_overlay_xml=""
@@ -5097,7 +5980,13 @@ PYCARDFOCUS
       ov_g=0; _on_video_detail "$ov_guard_eid-w2" paused-detail || ov_g=$?
     fi
     (( ov_g == 0 )) || die "detail deeplink for $ov_id did not land on a verified video detail page (guard rc=$ov_g)"
-    snapshot_evidence "$3-openvideo-ok" >/dev/null
+    if (( ! ov_resolve_link )); then
+      if [[ "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 ]]; then
+        _capture_focused_douyin_png "$3-openvideo-ok" >/dev/null || die "VIDEO_OBSERVATION_FAILED"
+      else
+        snapshot_evidence "$3-openvideo-ok" >/dev/null
+      fi
+    fi
     # 0913 主理人拍板：评论数是详情页树上零成本的字段，必须随开页输出——
     # 零评论的视频不许流向录屏/ASR（最贵工序不该排在最便宜的过滤器前面）。
     # 有数字形态：评论3，按钮 / 评论736，按钮 / 评论1.2万，按钮；
@@ -5106,7 +5995,16 @@ PYCARDFOCUS
     [[ -s "$EVIDENCE_ROOT/$ov_guard_eid-w2-w1.xml" ]] && ov_cc_xml="$EVIDENCE_ROOT/$ov_guard_eid-w2-w1.xml"
     ov_cc="$(/usr/bin/grep -oE 'content-desc="评论[0-9][^，"]*，按钮"' "$ov_cc_xml" 2>/dev/null | /usr/bin/head -1 | /usr/bin/sed -E 's/.*评论([0-9][^，"]*)，按钮.*/\1/' || true)"
     if [[ "$DETAIL_PLAYBACK" == standard ]]; then
+      if [[ "${DOUYIN_MANAGED_VIDEO_OPEN:-}" == 1 ]]; then
+        _foreground_is_exact_douyin "$(focused_window)" || die "UNTRUSTED_FOREGROUND_EVIDENCE"
+      fi
       "$ADB" -s "$SERIAL" shell input keyevent 126 || die "MEDIA_PLAY_FAILED"
+    fi
+    if (( ov_resolve_link )); then
+      # The returned link must match the authorized VID before this page observation can be used.
+      current_video_link "$3-link" "" "$ov_xml" "$ov_id"
+      print -- "comment_count=${ov_cc:-0}"
+      exit
     fi
     print -- "video_opened=1"
     print -- "video_id=$ov_id"
@@ -5364,6 +6262,14 @@ print("COLLECTION_COMMENT_PANEL_READBACK_FAILED xml_path_b64="+base64.b64encode(
     rsu="$(resolve_sec_uid "$2")" || die "could not resolve sec_uid" TARGET_ABSENT
     print -- "sec_uid=$rsu"
     ;;
+  close-bound-app)
+    [[ "$#" == 2 && -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'CLOSE_SCOPE'
+    valid_android_package "$2" || die 'APP_PACKAGE'
+    check_target_fast
+    "$ADB" -s "$SERIAL" shell am force-stop "$2" || die 'CLOSE_FAILED'
+    focus="$(foreground_package)"
+    print -- "foreground=${focus:-unknown}"
+    ;;
   close-app)
     [[ "$#" == 1 ]] || die "usage: douyin-phone-adb --profile PROFILE close-app"
     check_target_fast
@@ -5381,25 +6287,113 @@ print("COLLECTION_COMMENT_PANEL_READBACK_FAILED xml_path_b64="+base64.b64encode(
   text-input)
     text_input "${@:2}"
     ;;
-  return-safe-desktop)
+  return-safe-desktop|home-once)
     # 0929批次4新建(契约"回安全桌面"此前零实现,6b133a81): 契约要求"前台=launcher"。
     # 不 hardcode 任何厂商 launcher 包名——0929 真机(xian-m4 两台荣耀机)实测是
     # com.hihonor.android.launcher，但小米/OPPO/vivo各不相同，写死必然在别的机型上炸。
     # 改成查设备自己声明的默认桌面(HOME intent resolve-activity),这条查询法通用。
-    [[ "$#" == 1 ]] || die "usage: douyin-phone-adb --profile PROFILE return-safe-desktop"
+    [[ "$#" == 1 ]] || die "desktop navigation takes no arguments"
+    rsd_attempts=3
+    if [[ "$command" == home-once ]]; then
+      [[ -n "$LOCK_OWNER" && "${DOUYIN_REGISTERED_GUARD:-}" == 1 ]] || die 'HOME_SCOPE'
+      rsd_attempts=1
+    fi
+    # 所有宿主共用同一失败记录。只落有限阶段和退出码，不能改变原命令的退出状态。
+    zmodload zsh/datetime
+    rsd_try=0
+    rsd_phase() { rsd_stage="$1"; rsd_started="$EPOCHREALTIME"; }
+    rsd_record() {
+      (( $1 != 0 )) || return 0
+      "$PYTHON_BIN" -I -S - "$PHONE_TMP_ROOT" "$rsd_stage" "$rsd_started" "$rsd_try" "$1" >&2 2>/dev/null <<'PY' || print -u2 -- SAFE_DESKTOP_RECORD_FAILED
+import json,os,secrets,sys,time
+root,stage,started,attempt,code=sys.argv[1:]
+reason={"target":"TARGET_FAILED","resolve":"RESOLVE_FAILED","home_input":"HOME_INPUT_FAILED",
+        "foreground_query":"FOREGROUND_QUERY_FAILED","verification":"NOT_REACHED"}[stage]
+record=dict(protocol="desktop-error/v1",phase=stage,reason="SAFE_DESKTOP_"+reason,
+            attempt=int(attempt),controller_exit_code=int(code),
+            phase_started_at_ms=int(float(started)*1000),observed_at_ms=time.time_ns()//1000000)
+if not os.path.isabs(root): raise ValueError()
+os.makedirs(root,mode=0o700,exist_ok=True)
+flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
+parent=os.open(root,flags)
+st=os.fstat(parent)
+if st.st_uid!=os.getuid() or st.st_mode&0o022: raise ValueError()
+try: os.mkdir("desktop-errors",mode=0o700,dir_fd=parent)
+except FileExistsError: pass
+folder=os.open("desktop-errors",flags,dir_fd=parent)
+st=os.fstat(folder)
+if st.st_uid!=os.getuid() or st.st_mode&0o077: raise ValueError()
+name=secrets.token_hex(16)+".json"
+fd=os.open(name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=folder)
+with os.fdopen(fd,"w") as out:
+    json.dump(record,out)
+    out.flush()
+    os.fsync(out.fileno())
+print("desktop_error_id="+name[:-5])
+PY
+    }
+    rsd_phase target
+    trap 'rsd_record "$?"' EXIT
     check_target_fast
-    launcher_pkg="$("$ADB" -s "$SERIAL" shell cmd package resolve-activity -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null \
-      | /usr/bin/grep -m1 'packageName=' | /usr/bin/sed -E 's/^[[:space:]]*packageName=([^[:space:]]+).*/\1/' | tr -d '\r')"
-    [[ -n "$launcher_pkg" ]] || die "could not resolve default launcher package via HOME intent"
+    rsd_phase resolve
+    launcher_info="$("$ADB" -s "$SERIAL" shell cmd package resolve-activity -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tr -d '\r')" || die SAFE_DESKTOP_RESOLVE_FAILED
+    launcher_pkg="$(print -r -- "$launcher_info" | /usr/bin/awk '
+      $1 ~ /^packageName=/ { if (pkg && pkg!=$1) ambiguous=1; pkg=$1 }
+      /^[[:space:]]*ActivityInfo:$/ { activities++ }
+      END { if (!ambiguous && activities<=1 && pkg ~ /^packageName=[A-Za-z0-9_.]+$/) print substr(pkg,13) }
+    ')"
+    [[ -n "$launcher_pkg" ]] || die SAFE_DESKTOP_RESOLVE_FAILED
+    launcher_activity=""
+    if [[ "$command" == return-safe-desktop ]]; then
+      launcher_activity="$(print -r -- "$launcher_info" | /usr/bin/awk '
+        /^[[:space:]]*ActivityInfo:$/ { activity++; next }
+        activity && $1 ~ /^name=[A-Za-z0-9_.$]+$/ { name=substr($1,6); names++ }
+        activity && $1 ~ /^packageName=/ { activity=0 }
+        END { if (names == 1) print name }
+      ')"
+      if [[ "$launcher_activity" == .* ]]; then launcher_activity="$launcher_pkg$launcher_activity"; fi
+    fi
     rsd_ok=0
-    for rsd_try in 1 2 3; do
-      "$ADB" -s "$SERIAL" shell input keyevent 3
-      wait_ms 1000
-      focus="$(foreground_package)"
-      focus_pkg="$(print -r -- "$focus" | /usr/bin/sed -nE 's@.*[[:space:]]([A-Za-z0-9_.]+)/[^[:space:]]*.*@\1@p')"
+    for (( rsd_try=0; rsd_try<=rsd_attempts; rsd_try++ )); do
+      if (( rsd_try == 0 )); then
+        [[ "$launcher_activity" == "$launcher_pkg".* ]] || continue
+      else
+        rsd_phase home_input
+        "$ADB" -s "$SERIAL" shell input keyevent 3 >/dev/null 2>&1 || die "SAFE_DESKTOP_HOME_INPUT_FAILED"
+        wait_ms 1000
+      fi
+      rsd_phase foreground_query
+      if [[ "$command" == home-once ]]; then
+        focus="$(foreground_package)" || die SAFE_DESKTOP_FOREGROUND_QUERY_FAILED
+        focus_pkg="$(print -r -- "$focus" | /usr/bin/sed -nE 's@.*[[:space:]]([A-Za-z0-9_.]+)/[^[:space:]]*.*@\1@p')"
+      else
+        # 多显示器或同一行多个组件都不能证明已回到桌面。
+        focus="$("$ADB" -s "$SERIAL" shell dumpsys window displays 2>/dev/null | tr -d '\r' | /usr/bin/awk '
+          /^[[:space:]]*mCurrentFocus=/ { count++; current=$0 }
+          END { if (count == 1) print current }
+        ')" || die "SAFE_DESKTOP_FOREGROUND_QUERY_FAILED"
+        focus_component="$(print -r -- "$focus" | /usr/bin/awk '
+          $1 ~ /^mCurrentFocus=Window[{]/ {
+            for(i=1;i<=NF;i++) if(index($i,"/")) { count++; component=$i }
+            sub(/[}]$/,"",component)
+            if(count == 1 && component ~ /^[A-Za-z0-9_.]+\/[A-Za-z0-9_.$]+$/) print component
+          }
+        ')"
+        focus_pkg="${focus_component%%/*}"
+        focus_activity="${focus_component#*/}"
+        if [[ "$focus_activity" == .* ]]; then focus_activity="$focus_pkg$focus_activity"; fi
+        [[ -z "$launcher_activity" || "$focus_activity" == "$launcher_activity" ]] || continue
+      fi
       if [[ "$focus_pkg" == "$launcher_pkg" ]]; then rsd_ok=1; break; fi
     done
-    (( rsd_ok )) || die "still not on safe desktop(launcher=$launcher_pkg) after 3 HOME presses; foreground=${focus:-unknown}"
+    if [[ "$command" == home-once ]]; then
+      if (( rsd_ok )); then print -- 'home_reached=true'; else print -- 'home_reached=false'; fi
+    else
+      rsd_try=$rsd_attempts
+      rsd_phase verification
+      (( rsd_ok )) || die "SAFE_DESKTOP_NOT_REACHED: still not on safe desktop after 3 HOME presses"
+    fi
+    trap - EXIT
     print -- "launcher=$launcher_pkg"
     print -- "foreground_package=$focus_pkg"
     print -- "foreground=${focus:-unknown}"

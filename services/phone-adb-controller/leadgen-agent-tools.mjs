@@ -1,3 +1,6 @@
+import {epochDiagnosticFields,ownDiagnosticValue} from './epoch-admission-diagnostic.mjs';
+import {publicDomainActivityScopeMatches} from './public-domain-authority.mjs';
+import {readPublicDomainUpstream} from './public-domain-upstream.mjs';
 // Server-owned Activity primitives: the Agent supplies work, never authority.
 import {createHash,randomUUID} from 'node:crypto';
 import {appendFileSync,openSync,closeSync,writeFileSync,readFileSync,fsyncSync,mkdirSync,lstatSync,readdirSync} from 'node:fs';
@@ -37,7 +40,7 @@ const writeOps=new Set(['company_config','discover','claim_videos','renew_video'
 const readbackFor={discover:['discover_readback'],claim_videos:['inspect_videos'],renew_video:['inspect_videos'],qualify:['inspect_videos'],collect:['sample_readback','comment_history_readback'],collect_partial:['sample_readback','comment_history_readback'],score:['score_readback']};
 const readPhone=new Set(['status','foreground','window','ui-evidence','snapshot-evidence','outward-ledger']);
 const phoneBySlot={preflight:['wake','unlock','open-app','account-current'],source:[],collect_videos:['open-search','search-time-layer','search-video-tab','search-video-cards','search-grid-scroll','tap-evidence','swipe-evidence','back-evidence','current-video-link','back-to-results'],
-  dedup:[],qualification:['open-video','current-video-link','set-playback-speed','native-audio-evidence','record-start','record-status','record-stop','record-extract-audio','back-evidence'],
+  dedup:[],qualification:['open-video','current-video-link','set-playback-speed','native-audio-evidence','back-evidence'],
   collection:['open-video','current-video-link','open-comments','commenter-identity','tap-evidence','swipe-evidence','back-evidence','detail-restored'],scoring:[],mark_leads:[],cleanup:['close-app','return-safe-desktop']};
 function privateRead(file){
   const stat=lstatSync(file);
@@ -46,6 +49,13 @@ function privateRead(file){
 }
 function syncDirectory(directory){const fd=openSync(directory,'r');try{if(!lstatSync(directory).isDirectory()||lstatSync(directory).isSymbolicLink())throw Error('AGENT_TOOL_JOURNAL_INVALID');fsyncSync(fd);}finally{closeSync(fd);}}
 function durable(file,value){const fd=openSync(file,'wx',0o600);try{writeFileSync(fd,JSON.stringify(value));fsyncSync(fd);}finally{closeSync(fd);}syncDirectory(dirname(file));}
+function failureCodes(error){
+  const own=ownDiagnosticValue;
+  const code=value=>{const valueCode=own(value,'code');return typeof valueCode==='string'&&/^[A-Z][A-Z0-9_]{0,95}$/.test(valueCode)?valueCode:null;};
+  const cause_codes=[],seen=new Set([error]);let cause=own(error,'cause');
+  for(let depth=0;cause&&depth<4&&!seen.has(cause);depth++){seen.add(cause);const value=code(cause);if(value)cause_codes.push(value);cause=own(cause,'cause');}
+  return {error_code:code(error),cause_codes,...epochDiagnosticFields(error)};
+}
 function identity(op,input){
   if(['discover','discover_readback'].includes(op))return 'discover:'+String(input.video?.videoId??input.video?.video_id);
   if(['collect','collect_partial'].includes(op))return op+':'+input.video_id+':'+hash((input.comments||[]).map(row=>row.native_receipt||hash(row)).sort());
@@ -71,10 +81,11 @@ export function aggregateAgentCollectionCommit({previousInserted,receipt,videoId
 
 export function createLeadgenAgentTools({scope:provided,runDir,primitives}){
   const scope=structuredClone(provided);
+  let publicScope=false;try{publicScope=publicDomainActivityScopeMatches(runDir,scope,readFrozen(runDir),scope.activity);}catch{}
   if(!object(scope)||!['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring'].includes(scope.workflow)||!slots[scope.activity]
     ||!uuid.test(scope.task_id||'')||!uuid.test(scope.binding_id||'')||!/^[a-f0-9]{40}$/.test(scope.source_commit||'')
     ||!/^[a-f0-9]{64}$/.test(scope.snapshot_sha256||'')||!/^[-A-Za-z0-9_]{1,120}$/.test(scope.run||'')
-    ||!scope.run_id?.startsWith(scope.workflow+'-'+scope.run+'__')||!/^[-A-Za-z0-9_.]{1,80}$/.test(scope.profile||'')
+    ||!publicScope&&!scope.run_id?.startsWith(scope.workflow+'-'+scope.run+'__')||!/^[-A-Za-z0-9_.]{1,80}$/.test(scope.profile||'')
     ||!(/^[-A-Za-z0-9_.]{1,80}$/.test(scope.serial||'')||isCanonicalTcpDeviceSerial(scope.serial))||!/^[-A-Za-z0-9_]{1,80}$/.test(scope.line||'')
     ||!Number.isSafeInteger(scope.deadline_ms)||!Number.isSafeInteger(scope.limit)||scope.limit<1||scope.limit>50
     ||scope.source_run!==null&&!/^[-A-Za-z0-9_]{1,120}$/.test(scope.source_run||'')
@@ -84,7 +95,7 @@ export function createLeadgenAgentTools({scope:provided,runDir,primitives}){
   const directory=join(runDir,'agent-tools',scope.activity);mkdirSync(directory,{recursive:true,mode:0o700});
   const stat=lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink()||stat.uid!==process.getuid()||(stat.mode&0o077)!==0)throw Error('AGENT_TOOL_JOURNAL_INVALID');
   syncDirectory(dirname(directory));syncDirectory(runDir);
-  const scopeKey=hash(scope),receipts=[];let result=null,settled=false,busy=false;
+  const scopeKey=hash(scope),receipts=[],preflightSteps=['wake','unlock','open-app','account-current'],completedPreflightPhone=new Set();let result=null,settled=false,busy=false,heartbeatJob=null;
   const rawTermination=proof=>{
     if(scope.execution_transport!=='raw-model-v1')return;
     const state=primitives.executionState?.()||{};
@@ -113,14 +124,19 @@ export function createLeadgenAgentTools({scope:provided,runDir,primitives}){
     return null;
   };
   const canReadback=(op,input)=>{try{return pendingReadback(op,input)!==null;}catch{return false;}};
+  const executionDeadline=Math.min(scope.deadline_ms,scope.worker_deadline_ms??Infinity);
   async function guard(options={}){if(Date.now()>=scope.deadline_ms)throw Error('AGENT_TOOL_DEADLINE');if(await primitives.assertResources(scope,options)!==true)throw Error('AGENT_TOOL_RESOURCE_UNVERIFIED');if(Date.now()>=scope.deadline_ms)throw Error('AGENT_TOOL_DEADLINE');}
   const business=async(op,input={})=>{
     if(!slots[scope.activity].includes(op))throw Error('AGENT_TOOL_OPERATION_NOT_ALLOWED');
     if(!object(input)||Object.keys(input).some(key=>!schemas[op].includes(key)))throw Error('AGENT_TOOL_INPUT_SCOPE_INVALID');
+    while(heartbeatJob)await waitForHeartbeat();
     if(busy)throw Error('AGENT_TOOL_OPERATION_BUSY');
     const pending=unresolved();
     const readback=pending.length?pendingReadback(op,input):null;
+    const deadline=readback?scope.deadline_ms:executionDeadline;
     if(pending.length&&!readback)throw Error('AGENT_TOOL_COMMIT_UNKNOWN_READBACK_REQUIRED');
+    busy=true;
+    try{
     await guard({readOnly:!!readback});
     if(['discover','discover_readback'].includes(op)){
       const id=input.video?.videoId??input.video?.video_id;if(!videoId.test(id||''))throw Error('AGENT_TOOL_VIDEO_INPUT_INVALID');
@@ -133,6 +149,7 @@ export function createLeadgenAgentTools({scope:provided,runDir,primitives}){
     if(!readback&&typeof primitives.validateInput!=='function')throw Error('AGENT_TOOL_NATIVE_ADMISSION_UNAVAILABLE');
     const trusted=readback||await primitives.validateInput(op,structuredClone(input),scope);
     if(!object(trusted))throw Error('AGENT_TOOL_NATIVE_ADMISSION_INVALID');
+    if(Date.now()>=deadline)throw Error('AGENT_TOOL_DEADLINE');
     const request={...trusted,line:scope.line,run:scope.run,source_run:scope.source_run||undefined,limit:op==='score'?1:scope.limit};
     if(op==='score')request.budget_max=scope.limit;
     if(op==='company_config')Object.assign(request,{step:scope.workflow==='douyin_video_discovery'?'101':scope.workflow==='douyin_video_processing'?'102':'103',...(scope.serial!=='none'?{device_binding:{profile:scope.profile,device_serial:scope.serial}}:{})});
@@ -152,7 +169,7 @@ export function createLeadgenAgentTools({scope:provided,runDir,primitives}){
       if(op==='score'&&intents().filter(row=>row.value.operation==='score').length>=scope.limit)throw Error('AGENT_TOOL_SCORE_LIMIT');
       durable(intentFile,intent);
     }
-    busy=true;
+    if(Date.now()>=deadline)throw Error('AGENT_TOOL_DEADLINE');
     try{
       let value;
       if(op==='keywords')value=await primitives.keywords(scope);
@@ -165,34 +182,73 @@ export function createLeadgenAgentTools({scope:provided,runDir,primitives}){
       else if(readback)durable(join(directory,hash([pending[0].key,op,request,randomUUID()])+'.readback.json'),{original_intent_key:pending[0].key,operation:op,request,result:value,continues_execution:false,native_stop_proven:false,observed_at:new Date().toISOString()});
       return value;
     }catch(error){if(writeOps.has(op)){error.externalEffect='unknown';error.message='AGENT_TOOL_COMMIT_UNKNOWN_READBACK_REQUIRED';}throw error;}
-    finally{busy=false;}
+    }finally{busy=false;}
+  };
+  const waitForHeartbeat=async()=>{
+    const flight=heartbeatJob;if(!flight)return;
+    const deadline=executionDeadline,remaining=deadline-Date.now();
+    if(remaining<=0)throw Error('AGENT_TOOL_DEADLINE');
+    let timer;
+    try{await Promise.race([flight,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('AGENT_TOOL_DEADLINE')),remaining);})]);}
+    finally{clearTimeout(timer);}
+    if(Date.now()>=deadline)throw Error('AGENT_TOOL_DEADLINE');
   };
   const phone=async(command,...args)=>{
     if(scope.serial==='none'||!readPhone.has(command)&&!(phoneBySlot[scope.activity]||[]).includes(command))throw Error('AGENT_TOOL_PHONE_NOT_ALLOWED');
     if(args.some(arg=>typeof arg!=='string'||arg.length>1000||/[\0\r\n]/.test(arg)||arg.startsWith('--')))throw Error('AGENT_TOOL_PHONE_INPUT_INVALID');
-    if(busy||unresolved().length)throw Error('AGENT_TOOL_PHONE_COMMIT_UNKNOWN_READBACK_REQUIRED');await guard();
+    while(heartbeatJob)await waitForHeartbeat();
+    if(busy||unresolved().length)throw Error('AGENT_TOOL_PHONE_COMMIT_UNKNOWN_READBACK_REQUIRED');
+    // Own the slot before asynchronous admission; another phone or heartbeat
+    // must not pass its own guard while this request is being validated.
+    busy=true;
+    try{
+    if(Date.now()>=executionDeadline)throw Error('AGENT_TOOL_DEADLINE');
+    await guard();
     if(!readPhone.has(command)&&typeof primitives.validatePhone!=='function')throw Error('AGENT_TOOL_PHONE_ADMISSION_UNAVAILABLE');
     const eid=`${scope.run}-agent-${scope.activity}-${randomUUID()}`;
     if(readPhone.has(command)&&args.length)throw Error('AGENT_TOOL_PHONE_INPUT_INVALID');
     const readEid=primitives.evidenceId?.(command,{...scope,evidence_id:eid})||(scope.activity==='cleanup'?`${scope.run}-${scope.run_id.split('__').at(-1)}-cleanup-desktop`:eid);
     if(!/^[A-Za-z0-9_-]+$/.test(readEid)||!readEid.startsWith(scope.run+'-'))throw Error('AGENT_TOOL_EVIDENCE_ID_INVALID');
-    const trusted=readPhone.has(command)?(['ui-evidence','snapshot-evidence'].includes(command)?[readEid]:[]):await primitives.validatePhone(command,args,{...scope,evidence_id:eid});
+    const trusted=readPhone.has(command)?(['ui-evidence','snapshot-evidence'].includes(command)?[readEid]:command==='outward-ledger'?[scope.run]:[]):await primitives.validatePhone(command,args,{...scope,evidence_id:eid});
     if(!Array.isArray(trusted))throw Error('AGENT_TOOL_PHONE_ADMISSION_INVALID');
-    busy=true;try{return await primitives.phone(command,...trusted);}finally{busy=false;}
+    if(Date.now()>=executionDeadline)throw Error('AGENT_TOOL_DEADLINE');
+    const value=await primitives.phone(command,...trusted);if(scope.activity==='preflight'&&preflightSteps.includes(command))completedPreflightPhone.add(command);return value;
+    }finally{busy=false;}
   };
   const lifecycle=async(operation,fn)=>{
     await guard();if(busy)return {deferred:true};if(unresolved().length)throw Object.assign(Error('AGENT_TOOL_COMMIT_UNKNOWN_READBACK_REQUIRED'),{externalEffect:'unknown'});
     const key=hash([scopeKey,operation,randomUUID()]),intent={scope_key:scopeKey,scope,operation,request:{},input_sha256:hash({})};
     durable(join(directory,key+'.intent.json'),intent);busy=true;
     try{const value=await fn();durable(join(directory,key+'.result.json'),{...intent,result:value??null});return value;}
-    catch(error){error.externalEffect='unknown';error.message='AGENT_TOOL_COMMIT_UNKNOWN_READBACK_REQUIRED';throw error;}finally{busy=false;}
+    catch(error){
+      try{durable(join(directory,key+'.failure.json'),{...intent,...failureCodes(error),observed_at:new Date().toISOString()});}
+      catch(journalError){journalError.externalEffect='unknown';journalError.message='AGENT_TOOL_COMMIT_UNKNOWN_READBACK_REQUIRED';journalError.cause=error;throw journalError;}
+      error.externalEffect='unknown';error.message='AGENT_TOOL_COMMIT_UNKNOWN_READBACK_REQUIRED';throw error;
+    }finally{busy=false;}
   };
   let prepared=false;
   return {business,phone,canReadback,
     ...(typeof primitives.closeNativeScope==='function'?{closeNativeScope:proof=>primitives.closeNativeScope(proof,scope)}:{}),
-    heartbeat:async()=>{if(unresolved().length)return {deferred:true,commit_unknown:true};try{return await lifecycle('resource_heartbeat',()=>primitives.heartbeat?.(scope));}catch(error){primitives.resourceUnknown?.(error,scope);error.executionStopped=false;throw error;}},
-    inspect:async()=>({scope:structuredClone(scope),phone_capabilities:scope.serial==='none'?[]:[...readPhone,...phoneBySlot[scope.activity]],business_capabilities:[...slots[scope.activity]],
-      pending_write_readbacks:unresolved().map(row=>({operation:row.value.operation,readback_operations:readbackFor[row.value.operation]||[]})),...await primitives.inspect?.(scope)}),
+    heartbeat:()=>{
+      if(heartbeatJob)return heartbeatJob;
+      if(unresolved().length)return Promise.resolve({deferred:true,commit_unknown:true});
+      if(busy)return Promise.resolve({deferred:true});
+      const job=lifecycle('resource_heartbeat',()=>primitives.heartbeat?.(scope)).catch(error=>{primitives.resourceUnknown?.(error,scope);error.executionStopped=false;throw error;})
+        .finally(()=>{if(heartbeatJob===job)heartbeatJob=null;});
+      heartbeatJob=job;return job;
+    },
+    inspect:async()=>{
+      const facts=await primitives.inspect?.(scope),preflight=scope.activity==='preflight';
+      const companyAdmitted=preflight&&prepared&&object(facts?.company)&&Boolean(facts.company.company_id&&facts.company.tenant_id&&facts.company.device_binding);
+      const commands=scope.serial==='none'?[]:[...readPhone,...phoneBySlot[scope.activity]];
+      const nextPreflight=preflightSteps.find(command=>!completedPreflightPhone.has(command));
+      return {...facts,scope:structuredClone(scope),phone_capabilities:commands,business_capabilities:[...slots[scope.activity]],
+        tool_contract:{business:Object.fromEntries(slots[scope.activity].map(op=>[op,{input_keys:[...schemas[op]]}])),
+          ...(preflight?{phone:Object.fromEntries(commands.map(command=>[command,{args:[]}]))}:{})},
+        ...(preflight?{bootstrap:{resources_prepared:prepared,company_config_admitted:companyAdmitted,native_phone_steps_completed:preflightSteps.filter(command=>completedPreflightPhone.has(command)),
+          ...(companyAdmitted&&!facts.account&&nextPreflight?{next_required_intent:{type:'phone',command:nextPreflight,args:[]},instruction:'资源与公司已由Code准入，不等于应用已打开；执行next_required_intent并读回原生结果。仅成功返回的wake、unlock、open-app前置被记录，account-current仍须新鲜前台和原生账号证据。context或模型文字不能替代验收。'}:{})}}:{}),
+        pending_write_readbacks:unresolved().map(row=>({operation:row.value.operation,readback_operations:readbackFor[row.value.operation]||[]}))};
+    },
     prepare:async()=>{if(prepared)return;const result=await lifecycle('resource_prepare',()=>primitives.prepare?.(scope));if(!result?.deferred)prepared=true;return result;},
     settle:async proof=>{if(proof?.execution_stopped!==true||busy)throw Error('AGENT_TOOL_TERMINATION_UNVERIFIED');rawTermination(proof);if(unresolved().length)throw Object.assign(Error('AGENT_TOOL_COMMIT_UNKNOWN_READBACK_REQUIRED'),{externalEffect:'unknown'});await guard();if(typeof primitives.settle!=='function')throw Error('AGENT_TOOL_RESULT_ADAPTER_UNAVAILABLE');result=await primitives.settle({scope,receipts:structuredClone(receipts),proof});settled=true;return result;},
     release:async proof=>{if(proof?.execution_stopped!==true||!settled||busy)throw Error('AGENT_TOOL_TERMINATION_UNVERIFIED');rawTermination(proof);if(scope.activity!=='cleanup')throw Error('AGENT_TOOL_RELEASE_NOT_CLEANUP');const released=await lifecycle('resource_release',()=>primitives.release?.(proof,scope));if(!object(released))throw Error('AGENT_TOOL_RELEASE_UNVERIFIED');result={...result,...released};return released;},
@@ -206,18 +262,19 @@ export async function verifyAgentUpstream({env,state,queue,sampleInput,profile,s
     appendFileSync(join(env.WFR_RUN_DIR,'company-config-receipts.jsonl'),JSON.stringify(state.companyConfig)+'\n',{mode:0o600});
     const sourceRun=env.LEADGEN_SOURCE_RUN;
     if(!/^[a-zA-Z0-9_-]{1,120}$/.test(sourceRun||''))throw Error('102缺有效上游101运行号');
-    const upstreamDir=resolve(env.WFR_RUN_DIR,'..',`douyin_video_discovery-${sourceRun}`);
-    const upstream=readFrozen(upstreamDir),current=readFrozen(env.WFR_RUN_DIR);
+    const current=readFrozen(env.WFR_RUN_DIR);
+    const internal=current.public_domain?await readPublicDomainUpstream({env,current}):null;
+    const upstreamDir=internal?.upstreamDir||resolve(env.WFR_RUN_DIR,'..',`douyin_video_discovery-${sourceRun}`);
+    const upstream=internal?.upstream||readFrozen(upstreamDir);
     if(upstream.run_identity?.capability!=='douyin_video_discovery'||upstream.run_identity.tag!==sourceRun
       ||upstream.run_identity.profile!==profile||upstream.deployment.source_commit!==current.deployment.source_commit&&!current.producer_descriptor)throw Error('上游101冻结身份或发布来源不一致');
-    const final=JSON.parse(readFileSync(join(upstreamDir,'split-result.json'),'utf8'));
+    const final=internal?.final||JSON.parse(readFileSync(join(upstreamDir,'split-result.json'),'utf8'));
     const collect=Array.isArray(final?.results)?final.results.filter(item=>item?.activity==='collect_videos'):[];
     const runPrefix=`douyin_video_discovery-${sourceRun}__`;
     const attempt=typeof final?.run_id==='string'&&final.run_id.startsWith(runPrefix)?final.run_id.slice(runPrefix.length):'';
-    if(final?.status!=='completed'||final.workflow_key!=='douyin_video_discovery'
-      ||!/^a[1-9][0-9]*$/.test(attempt)
+    if((internal?final?.status!=='validated'||final.execution_stopped!==true:final?.status!=='completed'||!/^a[1-9][0-9]*$/.test(attempt))||final.workflow_key!=='douyin_video_discovery'
       ||final.source_commit!==upstream.deployment.source_commit||final.profile!==profile
-      ||final.evidence_status!=='sent'||collect.length!==1
+      ||!internal&&final.evidence_status!=='sent'||collect.length!==1
       ||collect[0].status!=='completed'||collect[0].verification?.verified!==true)throw Error('上游101终态或collect_videos验收未通过');
     const progressRaw=readFileSync(join(upstreamDir,'discovery-progress.json'));
     const input=JSON.parse(progressRaw);
@@ -232,7 +289,7 @@ export async function verifyAgentUpstream({env,state,queue,sampleInput,profile,s
     if(ids.length!==input.videos.length||input.captures.some(v=>!ids.includes(v.videoId))||ids.some(id=>!input.captures.some(v=>v.videoId===id)))throw Error('上游真实取链与保存ID清单不一致');
     const rows=await queue('inspect_videos',{video_ids:ids});
     if(!Array.isArray(rows)||rows.length!==ids.length||ids.some(id=>rows.filter(r=>r.video_id===id).length!==1))throw Error('PG读回缺上游真实视频ID');
-    const own=JSON.parse(readFileSync(env.OWN_ACCOUNTS_CONF||join(env.HOME,'bin-harvest/config/own-accounts.json'),'utf8'));
+    const own=JSON.parse(readFileSync((current.public_domain?join(env.WF_HOME,'config/own-accounts.json'):env.OWN_ACCOUNTS_CONF||join(env.HOME,'bin-harvest/config/own-accounts.json')),'utf8'));
     if(!Array.isArray(own.nicknames)||!Array.isArray(own.ids))throw Error('自家账号配置缺失');
     const normalize=v=>String(v??'').normalize('NFKC').replace(/\s+/g,' ').trim();
     const ownNames=new Set([...own.nicknames,...own.ids].map(normalize));
