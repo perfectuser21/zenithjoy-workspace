@@ -4,4 +4,4 @@
 
 GP-Anchor: line02/keyword_acquisition keep-green
 
-以download-only获取阶段的期限防止网络耗尽预算；失败一次临时官方Ubuntu HTTPS sources，指定内置archive keyring；下载全成功才--no-download正常安装。两工具必须真实运行；旧批和现producer部署不受改动。
+现行主线的签名安装器先比较两份签名索引，再下载并核对包摘要。官方源失败可重试一次已核实的镜像。保持无网络安装策略，补齐 ffprobe 的预装检测与运行检查。

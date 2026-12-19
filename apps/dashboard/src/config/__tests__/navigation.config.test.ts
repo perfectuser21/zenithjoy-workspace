@@ -10,12 +10,41 @@ import {
   autopilotNavGroups,
   autopilotPageComponents,
   additionalRoutes,
+  filterNavGroups,
+  filterAidgeOnlyNavGroups,
+  isAidgeOnlyPath,
+  extractRoutesFromNav,
 } from '../navigation.config';
 import { AREA_HUBS } from '../../pages/AreaHubPage';
 
 const navItems = () => autopilotNavGroups.flatMap((g) => g.items);
 const navPaths = () => navItems().map((i) => i.path);
 const routePaths = () => additionalRoutes.map((r) => r.path);
+
+describe('员工视频工具导航', () => {
+  it('员工能看到内部视频工具，不受客户套餐开关影响；客户看不到', () => {
+    const staffPaths = filterNavGroups(autopilotNavGroups, () => false, false, true).flatMap(group => group.items).map(item => item.path);
+    expect(staffPaths).toContain('/area/video-tools');
+    const customerPaths = filterNavGroups(autopilotNavGroups, () => true, false, false).flatMap(group => group.items).map(item => item.path);
+    expect(customerPaths).not.toContain('/area/video-tools');
+  });
+
+  it('从导航生成员工工具路由时保留员工权限要求', () => {
+    const route = extractRoutesFromNav(autopilotNavGroups).find(item => item.path === '/area/video-tools');
+    expect(route).toMatchObject({ requireAuth: true, requireStaff: true });
+  });
+});
+
+describe('Aidge 定向试用导航', () => {
+  it('只显示 Aidge、素材库和批量混剪，其他直接路径不属于试用范围', () => {
+    const paths = filterAidgeOnlyNavGroups(autopilotNavGroups).flatMap(group => group.items.map(item => item.path));
+    expect(paths).toEqual(['/aidge', '/materials', '/mashup']);
+    expect(isAidgeOnlyPath('/aidge')).toBe(true);
+    expect(isAidgeOnlyPath('/materials')).toBe(true);
+    expect(isAidgeOnlyPath('/mashup')).toBe(true);
+    expect(isAidgeOnlyPath('/area/admin')).toBe(false);
+  });
+});
 
 describe('config/navigation — 短侧栏 + 区下钻', () => {
   it('侧栏"区"入口指向区组件（多数 AreaHubPage；私域客服 = CsAreaEntryPage；智能获客 = AcquisitionHubPage），标签不暴露 Line', () => {
@@ -77,6 +106,15 @@ describe('config/navigation — 短侧栏 + 区下钻', () => {
     expect(paths).not.toContain('/wechat/cs-config');
     expect(paths).not.toContain('/ai-employees');
     expect(paths).not.toContain('/media');
+  });
+});
+
+describe('config/navigation — shared module health', () => {
+  it('模块健康路由允许已登录普通用户，管理 License 仍需超管', () => {
+    const health = additionalRoutes.find((route) => route.path === '/module-health');
+    expect(health).toMatchObject({ component: 'ModuleHealthPage', requireAuth: true });
+    expect(health?.requireSuperAdmin).not.toBe(true);
+    expect(additionalRoutes.find((route) => route.path === '/admin/license')?.requireSuperAdmin).toBe(true);
   });
 });
 

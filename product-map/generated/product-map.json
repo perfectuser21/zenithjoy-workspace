@@ -23,6 +23,10 @@
         {
           "id": "line07",
           "name": "Line 07 AI爆款视频翻拍"
+        },
+        {
+          "id": "line08",
+          "name": "Line 08 电商商品运营"
         }
       ]
     },
@@ -57,17 +61,46 @@
   ],
   "golden_paths": [
     {
+      "id": "android_worker_publish",
+      "app_id": "customer_app",
+      "line_id": "line01",
+      "name": "内容生产 · 多平台发布",
+      "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/codex-publish-contract-smoke.sh",
+        ".github/workflows/scripts/smoke/commander-codex-agent-smoke.sh"
+      ],
+      "steps": [
+        {
+          "id": "step1",
+          "name": "取得本人账号与同run发布上下文"
+        },
+        {
+          "id": "step2",
+          "name": "准确素材及文案形成待发布稿"
+        },
+        {
+          "id": "step3",
+          "name": "单次提交并保原outward账本"
+        },
+        {
+          "id": "step4",
+          "name": "读回准确目标及实际作品状态"
+        },
+        {
+          "id": "step5",
+          "name": "安全归位与精确双锁释放"
+        }
+      ]
+    },
+    {
       "id": "customer_first_success",
       "app_id": "customer_app",
       "line_id": "line01",
       "name": "客户首次成功",
       "status": "active",
       "smoke_files": [
-        ".github/workflows/scripts/smoke/golden-path-1-smoke.sh",
-        ".github/workflows/scripts/smoke/content-publish-dispatch-smoke.sh",
-        ".github/workflows/scripts/smoke/notion-orchestrator-selfcheck-smoke.sh",
-        ".github/workflows/scripts/smoke/feishu-orchestrator-selfcheck-smoke.sh",
-        ".github/workflows/scripts/smoke/my-works-api-smoke.sh"
+        ".github/workflows/scripts/smoke/business-contracts-smoke.sh"
       ],
       "steps": [
         {
@@ -131,7 +164,11 @@
       "name": "关键词获客",
       "status": "active",
       "smoke_files": [
-        ".github/workflows/scripts/smoke/golden-path-2-smoke.sh"
+        ".github/workflows/scripts/smoke/golden-path-2-smoke.sh",
+        "scripts/smoke/leadgen-registered-phone-smoke.sh",
+        "scripts/smoke/leadgen-registered-workflow-smoke.sh",
+        ".github/workflows/scripts/smoke/keyword-return-route-smoke.sh",
+        ".github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh"
       ],
       "steps": [
         {
@@ -180,7 +217,7 @@
       "name": "AI on-call 定位求助（RPA 碎片化失败保底，横切底座）",
       "status": "active",
       "smoke_files": [
-        ".github/workflows/scripts/smoke/rpa-locator-assist-smoke.sh",
+        ".github/workflows/scripts/smoke/media-extra-contracts-smoke.sh",
         ".github/workflows/scripts/smoke/rpa-failure-scene-snapshot-smoke.sh"
       ]
     },
@@ -264,6 +301,7 @@
       "name": "智能客服·绑定/安装（共享前置）",
       "status": "active",
       "smoke_files": [
+        ".github/workflows/scripts/smoke/wechat-cs-android-smoke.sh",
         ".github/workflows/scripts/smoke/golden-path-4-smoke.sh"
       ],
       "steps": [
@@ -390,10 +428,11 @@
       "name": "智能客服·GP-B 被动接待",
       "status": "active",
       "smoke_files": [
+        ".github/workflows/scripts/smoke/wechat-cs-android-smoke.sh",
         ".github/workflows/scripts/smoke/golden-path-4-smoke.sh",
-        ".github/workflows/scripts/smoke/line04-wxid-whitelist-smoke.sh",
         ".github/workflows/scripts/smoke/line04-cs-memory-smoke.sh",
-        ".github/workflows/scripts/smoke/line04-cs-tenant-isolation-smoke.sh"
+        ".github/workflows/scripts/smoke/line04-crm-analysis-smoke.sh",
+        ".github/workflows/scripts/smoke/business-contracts-smoke.sh"
       ],
       "steps": [
         {
@@ -442,8 +481,9 @@
         ".github/workflows/scripts/smoke/material-tagging-smoke.sh",
         ".github/workflows/scripts/smoke/mashup-slot-assignment-smoke.sh",
         ".github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh",
-        ".github/workflows/scripts/smoke/mashup-render-smoke.sh",
-        ".github/workflows/scripts/smoke/mashup-history-smoke.sh"
+        ".github/workflows/scripts/smoke/media-contracts-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-history-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-worker-smoke.sh"
       ]
     },
     {
@@ -463,7 +503,26 @@
       "name": "AI爆款视频翻拍",
       "status": "active",
       "smoke_files": [
-        ".github/workflows/scripts/smoke/golden-path-7-video-remake-smoke.sh"
+        ".github/workflows/scripts/smoke/media-contracts-smoke.sh"
+      ]
+    },
+    {
+      "id": "pdd_product_listing",
+      "app_id": "customer_app",
+      "line_id": "line08",
+      "name": "拼多多 · 图书商品上架（计划与驱动待真机验收）",
+      "status": "proposed",
+      "required_surfaces": [
+        "android"
+      ],
+      "steps": [
+        {
+          "id": "step1",
+          "name": "形成可核对的待提交商品内容和单次提交执行计划"
+        }
+      ],
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/product-delivery-contracts-smoke.sh"
       ]
     },
     {
@@ -472,6 +531,26 @@
       "line_id": "line00",
       "name": "Ability 验收流程",
       "status": "active"
+    },
+    {
+      "id": "ding_workbench",
+      "app_id": "staff_app",
+      "line_id": "line00",
+      "name": "钉钉任务工作台内部试用",
+      "status": "proposed",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "个人创建任务、提交成果并验收"
+        },
+        {
+          "id": "step2",
+          "name": "钉钉工作台免登并同步待办"
+        }
+      ],
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/ding-workbench-smoke.sh"
+      ]
     },
     {
       "id": "f1_dev_loop",
@@ -509,7 +588,7 @@
       "name": "GP锚定闭环",
       "status": "active",
       "smoke_files": [
-        ".github/workflows/scripts/smoke/golden-path-f1-anchor-smoke.sh"
+        ".github/workflows/scripts/smoke/gp-anchor-contracts-smoke.sh"
       ]
     },
     {
@@ -597,5 +676,5 @@
       ]
     }
   ],
-  "digest": "edf3e5deb4b69a4ec29d56f2928b53d27b6aa13b43544a5d0b7d430a037d9c5a"
+  "digest": "40a1aded9996ab1d244a8b2b18675a25e53524aaf95af27e3e362d423434f99f"
 }

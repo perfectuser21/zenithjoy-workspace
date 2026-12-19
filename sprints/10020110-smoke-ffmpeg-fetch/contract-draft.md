@@ -4,17 +4,17 @@
 
 ## 批准范围
 
-仅 .github/workflows/ci-smoke-glob-runner.yml 的ffmpeg步骤、新install-ci-ffmpeg.sh、永久shell故障注入测试与smoke/baseline、原生合同执行工件。保留检测、全量smoke与25分钟期限。下载期限仅覆盖APT update/download-only，禁止限时强杀dpkg；一次失败fallback到临时官方HTTPS Signed-By源，不写/etc/sources，不降签名/TLS，不改生产网络。
+沿用 #2726 的准备入口与签名安装流程。原草稿重复的独立安装器已移除。保留 420 秒准备上限和全量 Smoke 25 分钟上限。FFmpeg 软件包只在缺少 ffmpeg 或 ffprobe 时加入安装计划，两个命令都要实际执行成功。保留其他依赖安装、签名、校验与重试逻辑。
 
 ## E2E 验收（target_environment: local_api）
 
 ```bash
 set -euo pipefail
-bash -n .github/workflows/scripts/install-ci-ffmpeg.sh
+bash -n .github/workflows/scripts/prepare-smoke-os-packages.sh
 bash .github/workflows/scripts/smoke/ci-ffmpeg-fetch-smoke.sh
 ```
 
-通过标准：默认源下载失败/慢速真实timeout触发一次官方源，双源失败不安装；缺ffprobe和不可运行工具失败；已有两工具不下载；实际ffmpeg产16x16视频，ffprobe验证stream。正式native/完整CI全量/获客source批次分别留痕，不以此本地测试冒充全部验收。
+通过标准：官方源下载由真实 timeout 触发一次已验证镜像重试，双源失败不安装；缺ffprobe和不可运行工具失败；已有两工具不下载；实际ffmpeg产16x16视频，ffprobe验证stream。正式native/完整CI全量/获客source批次分别留痕，不以此本地测试冒充全部验收。
 
 ## Test Contract
 
