@@ -107,9 +107,11 @@ PY
   exit 0
 fi
 
-# 这两条旧获客计划已正式退役；必须在远端探测、来源写入和登记 escort 前拒绝。
+# 旧采集计划已退役，101–104 仅允许 Foundation 入口。在远端探测、来源写入和登记 escort 前拒绝旧计划。
 # 同名 codex_agent 合同已在上方走原生分支，不受旧入口门禁影响。
 case "$CAP" in
+  douyin_video_discovery|douyin_video_processing|douyin_comment_scoring|douyin_lead_outreach)
+    die 4 '旧获客入口已退役；请使用注册的 Workflow Skill。' ;;
   keyword_acquisition|benchmark_link_acquisition)
     die 4 '旧获客入口已退役；请使用 leadgen-run.sh 的独立流程' ;;
 esac

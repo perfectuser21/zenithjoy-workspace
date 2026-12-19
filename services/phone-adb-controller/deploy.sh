@@ -140,7 +140,7 @@ DEVICE_CTL_FILES=(registered-self-tab.py profile-card-link.py profile-card-link.
 )
 DEVICE_CTL_DIRS=(bin-harvest .local/bin)
 DEVICE_SH_FILES=(
-  leadgen-run.sh leadgen-activity.sh leadgen-qualify.sh queued-video-lib.sh process-queued-video.sh
+  leadgen-run.sh leadgen-qualify.sh queued-video-lib.sh process-queued-video.sh
   harvest-keyword.sh harvest-keyword-lib.sh batch2.sh harvest-cron.sh wf-run.sh wf-run-lib.sh discover-keyword.sh discovery-v2-lib.sh outreach-tick.sh
   refill-profile-links.sh wall-report.sh wall-lib.sh phone-wall-push.sh
   disk-gateway-guard.sh device-job-claimer.sh log-stream-push.sh

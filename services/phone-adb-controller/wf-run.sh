@@ -35,6 +35,12 @@ TAG="${WF_TAG:-auto$(date +%m%d%H%M)}"   # --tag 覆盖(启动器传 cmdMMDDHHMM
 C=${C:-$HOME/.local/bin/douyin-phone-adb}
 DOUYIN_ACCOUNT_REGISTRY="${DOUYIN_ACCOUNT_REGISTRY:-$HOME/.config/openclaw/douyin-account-routes.tsv}"
 LOG=~/harvest-cron.log
+# 四条新版计划只允许 Foundation 入口，旧运行快照和旧计划不能恢复业务。
+case "$WF_ARG_CAP" in
+  douyin_video_discovery|douyin_video_processing|douyin_comment_scoring|douyin_lead_outreach)
+    print -u2 -- '旧获客流程已退役；请使用注册的 Workflow Skill。'
+    exit 1 ;;
+esac
 # 退役是生产入口政策，必须在历史快照续跑前检查；不能由旧冻结副本重新启用。
 if [[ -r "$WF_PLAN_DIR/$WF_ARG_CAP.plan" ]] && ( source "$WF_PLAN_DIR/$WF_ARG_CAP.plan"; [[ "${WF_RETIRED:-0}" == 1 ]] ); then
   print -u2 -- '旧获客流程已退役；请使用 leadgen-run.sh 的四个独立流程。'
