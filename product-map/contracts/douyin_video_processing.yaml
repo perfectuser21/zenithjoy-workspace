@@ -23,6 +23,11 @@ implementation:
             mode: tenant_record
             url_input: [scope, video_url]
             row_url: [video_url]
+            link_identity:
+              canonical_prefix: https://www.douyin.com/video/
+              share_prefix: https://www.iesdouyin.com/share/video/
+              short_pattern: '^https://v\.douyin\.com/[A-Za-z0-9_-]{1,64}/?(?![\s\S])'
+              content_type: video
             source_run: [discovery_metrics, run_id]
             binding_run: [discovery_metrics, company_binding, run_id]
             seals:
