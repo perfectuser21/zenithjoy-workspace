@@ -7,7 +7,7 @@
   "version": "2.0.567",
   "runtime": {
     "skill_id": "12a55e87-5d74-4669-9677-e121863d1af6",
-    "entrypoint": "Brain workflow_dispatch → OpenClaw work-commander → wf-launch.sh --envelope"
+    "entrypoint": "Brain workflow_dispatch → Codex work-commander → wf-launch.sh --envelope"
   },
   "description": "所有业务流程共用的Commander运行协议。Brain固定业务合同与任务身份，Commander加载本流程的skill实现，运行事实保留在业务task/run及活动反馈中。这里登记共享执行实现，不额外新建一套业务任务或运行账。",
   "input_schema": {

@@ -12,7 +12,7 @@
 
 | 层 | 执行体 | 反应 | 职责 | 拉起方式 |
 |---|---|---|---|---|
-| **入口** | **work-commander（OpenClaw agent，GPT-5.6 Terra / Codex 运行时，跑场池穿透）** | 对话即时 | **照调度单发起 run 并当 owner**：调度单给定能力/机器/手机 → `commander/wf-launch.sh` → 确认起跑 → 陪跑到 finalize → 售后；**不选机器/手机、不编排、不起草契约**（决策 3c98fb36 / e8f872cb），**只服务 workflow** 不服务单次任务；skill `workflow-commander` + 该 workflow 的陪跑 skill `wf-<能力>`（若存在）；身份/启动约定见 `commander/AGENTS.md`（真身在仓，deploy.sh 同步） | 主理人在 OpenClaw 召唤，或定时 cron 发「定时发起 …」（决策 7f842d12）|
+| **入口** | **已登记的 Codex work-commander** | 收到调度单 | 按 Brain 冻结的能力、机器和手机执行 `commander/wf-launch.sh --envelope`，核对起跑回执并跟进至 finalize。只服务 workflow，不选机器或手机，不改变编排和契约。加载 `workflow-commander` 和合同指定的技能。 | 身份和恢复规则见 `commander/AGENTS.md` |
 | 反射 | stream 哨兵 | 秒级 | 已知病按 SOP 处置（消化绝大多数杂事）| 24×7 常驻，事件驱动唤醒 |
 | **真身** | **headless Claude 分身** | 分钟级 | **SOP 外的新病：全能力接管，救到终点** | 被 escalation 事件唤起 |
 | 兜底 | 值守 cron | 半小时 | 静默检测（stream 天生盲区：卡死=无日志=无事件）| 24×7 定时 |
@@ -84,6 +84,6 @@
 | `escort-claude-escalation.sh` | US-Mac `~/bin/`（**必须用户上下文起**：launchd 拿不到 Keychain 凭据会 401）|
 | `disk-gateway-guard.sh` | us-vps `/root/bin/`（crontab `*/5`）|
 | `commander/wf-launch.sh` / `commander/wf-status.sh` | MMV `/Users/administrator/.openclaw/commander/`（deploy.sh 同步）|
-| `commander/skills/workflow-commander/SKILL.md` | MMV `~/openclaw-root/workspaces-root/clawd-work-commander/skills/workflow-commander/`（deploy.sh 同步；agent 配置 `agents.entries.work-commander.skills` **只含** `["workflow-commander"]`（0930 阶段 2 收窄），模型 openai/*（codex 运行时，经跑场池穿透到 MMV/M4/M1 执行，0930 实测落 M1 可回调 MMV 启动器、直连 M4）；skill 第三节写明按 hostname 选择本地执行或回调 MMV）|
-| `commander/AGENTS.md` | MMV `~/openclaw-root/workspaces-root/clawd-work-commander/AGENTS.md`（deploy.sh 同步；0930 起真身在仓，工作区副本禁止手改）|
+| `commander/skills/workflow-commander/SKILL.md` | MMV `~/.local/share/zenithjoy/commander/.agents/skills/workflow-commander/SKILL.md`。发布时核对 Codex 实际加载的来源和启用状态。 |
+| `commander/AGENTS.md` | MMV `~/.local/share/zenithjoy/commander/AGENTS.md`。由 deploy.sh 同步，禁止手改工作区副本。 |
 | （已退役）n8n 时代 skill `agentic-workflow-runtime` / `social-leadgen-workflow` / `coding-workflow` | MMV `~/openclaw-root/workspaces-root/clawd-work-commander/skills/_retired-20260930/`（只移不删，不在 agent skills 配置里；n8n 09-17 最后一次执行后停用）|

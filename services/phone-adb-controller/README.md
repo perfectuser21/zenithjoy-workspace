@@ -150,12 +150,11 @@ MMV 云手机使用已安装候选目录的 `install-adb-host-service.sh --mmv-p
 - `locate` — 视觉模型定位元素坐标
 - `locate-tap` — 定位并点击
 
-## 部署三步
+## 部署
 
-1. `scp douyin-phone-adb` → xian-m4 / M1 的 `~/.local/bin/`(`chmod +x`)
-2. `scp harvest-keyword.sh refill-profile-links.sh` → `~/bin-harvest/`
-3. `docker cp push-leads.js update-profile-links.js` → us-vps `openclaw-gateway:/root/.openclaw/`
-4. `~/.credentials/brain.env`（`chmod 600`，两行 `BRAIN_URL=https://<brain>` / `BRAIN_INTERNAL_TOKEN=<CECELIA_INTERNAL_TOKEN>`，值取自 1Password CS）——账本 `wfr stage|finalize` 据此回执 Brain `execution-callback`；缺文件只是回执跳过（`harvest-cron.log` 无 Brain 单行、stderr `brain callback skipped`），不影响采收
+用固定版本的 `deploy.sh` 准备候选，通过业务验收后再按整包事务晋级。设备端工具和 MMV 脚本随发布清单交付，包含 `push-leads.js` 和 `update-profile-links.js`。旧网关容器已退役，禁止向其复制文件。
+
+`~/.credentials/brain.env`（`chmod 600`，两行 `BRAIN_URL=https://<brain>` / `BRAIN_INTERNAL_TOKEN=<CECELIA_INTERNAL_TOKEN>`，值取自 1Password CS）——账本 `wfr stage|finalize` 据此回执 Brain `execution-callback`；缺文件只是回执跳过（`harvest-cron.log` 无 Brain 单行、stderr `brain callback skipped`），不影响采收
 
 ## 基座 1/7：账本 + 阶段工件 + 续跑（钩子内建，棒3b-3 决策 2ca30c4d）
 
