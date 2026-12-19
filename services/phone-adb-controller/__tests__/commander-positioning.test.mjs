@@ -75,3 +75,9 @@ test("Commander 入口指向已登记的 Codex 项目，保留报告脚本实际
   }
   assert.match(read("deployment-functions.sh"), /wf-v2\.py[^\n]*wf-report\.py/);
 });
+
+test("业务外壳只接收 Commander 交接，不准备旧 CLI", () => {
+  const shell = read("commander/wf-agent-run.sh");
+  assert.match(shell, /wf-agent-handoff\.py/);
+  assert.doesNotMatch(shell, /^OPENCLAW=|openclaw CLI|OpenClaw skill-factory/m);
+});

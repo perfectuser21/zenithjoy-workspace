@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # wf-agent-run.sh —— codex_agent 形态 workflow 的一次 run（任务 c0fe7e30；决策 2186700a / 26df670a）
 #
-# 形状：共享外壳-准备(preflight：查手机 → 领手机控制器锁 → 查账号) → 业务块(OpenClaw skill-factory agent，Codex 运行时跑业务 skill)
+# 形状：共享外壳-准备(preflight：查手机 → 领手机控制器锁 → 查账号) → 业务块（Commander 派发已登记的 Codex 子会话）
 #       → 共享外壳-收尾(cleanup：关抖音 → 放本 run 的锁 → 回读 free)。收尾挂 trap EXIT：业务块成功/失败/超时/被 TERM 都执行。
-# 由 wf-launch.sh 在网关机 MMV 独立会话拉起（openclaw CLI 在本机）；手机经 ssh <host> 调登记控制器 douyin-phone-adb。
+# 由 wf-launch.sh 在 MMV 独立会话拉起，业务交接由 wf-agent-handoff.py 核对；手机经 ssh <host> 调登记控制器 douyin-phone-adb。
 # Brain 设备锁由 Brain 派发器代领（owner=Brain 任务），这里管的是手机控制器锁（owner=run_id），两层互不替代。
 # 成败不在这里判：本脚本只如实汇总外壳事实 + 业务块交付 + 系统读回到 ~/wf-agent-runs/<run_id>/delivery.json，由 Brain 收割与裁判。
 #
@@ -26,7 +26,6 @@ LIB="${WF_AGENT_LIB:-$HERE/wf-agent-lib.py}"
 HANDOFF="$HERE/wf-agent-handoff.py"
 PARENT_SESSION="${WF_PARENT_SESSION_KEY:-}"
 CONTRACTS="${WF_CONTRACTS_JSON:-$HERE/workflow-contracts.json}"
-OPENCLAW="${OPENCLAW:-openclaw}"
 PY="${WF_PYTHON:-python3}"
 BRAIN_URL="${WF_BRAIN_URL:-http://localhost:5221}"
 AGENT="${WF_AGENT:-skill-factory}"
