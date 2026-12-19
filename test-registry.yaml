@@ -2078,6 +2078,14 @@ tests:
     product: 中台认证
     retirement: "Manual validator behavior moved to lead-acceptance-manual.test.mjs; obsolete missing-smoke string check is covered by current video routing and dispatch behavior tests. See docs/ci/test-retirements.json."
 
+  - id: staff-hub-llm-import-guard
+    path: .github/workflows/scripts/__tests__/check-staff-hub-llm-imports.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: CI治理
+    note: "验证 staff-hub 导入守卫覆盖 mjs、cjs 及既有扩展名。"
+
   - id: lead-acceptance-manual-validator
     path: .github/workflows/scripts/__tests__/lead-acceptance-manual.test.mjs
     type: unit
