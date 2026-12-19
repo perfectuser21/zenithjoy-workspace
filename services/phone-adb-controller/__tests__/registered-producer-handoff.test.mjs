@@ -340,3 +340,35 @@ for(const native of [false,true])test('103 评分读取已验收的 102 原评�
  reconciliation.result_sha256=digest(f.task.result.foundation_result);
  await assert.rejects(intake(req),/HANDOFF_COLLECT/);
 });
+
+test('102 以当前判重合同接收分享原址，原行变更、跨企业、错片或缺原件均拒绝', async () => {
+  const {readFileSync} = await import('node:fs');
+  const {default: Ajv} = await import('ajv');
+  const file = new URL('../../../product-map/contracts/douyin_video_processing.yaml', import.meta.url);
+  const contract = parse(readFileSync(file, 'utf8'));
+  const accepts = new Ajv({strict: true}).compile(contract.runtime.input_schema);
+  const declaration = contract.implementation.data_policy.activities.dedup.upstream;
+  for (const link of ['https://v.douyin.com/Test_A1-b/', 'https://www.iesdouyin.com/share/video/' + video + '/']) {
+    const {binding, row} = fixture();
+    row.video_url = link;
+    binding.business = {source_mode:'tenant_record', comment_limit:1,
+      scope:{video_ids:[video], video_url:link, qualification_input:{}}};
+    const input = {binding_key:'fixture', business:binding.business};
+    const original = structuredClone(input);
+    assert.equal(accepts(input), true);
+    const verify = actual => verifyUpstreamRecord({binding, row:actual, recordKey:{video_id:video},
+      declaration, readTask:async () => assert.fail('独立库存不得回查整单')});
+    assert.deepEqual(await verify(row), {source_mode:'tenant_record',run_id:source});
+    assert.deepEqual(input, original);
+    await assert.rejects(verify({...row, video_url:'https://v.douyin.com/Other/'}), /upstream_direct_record/);
+    await assert.rejects(verify({...row, video_id:'7722222222222222222'}), /upstream_scope/);
+    for (const key of ['tenant_id','company_id']) {
+      const foreign = structuredClone(row);
+      foreign.discovery_metrics.company_binding[key] = source;
+      await assert.rejects(verify(foreign), /upstream_scope/);
+    }
+    const unsealed = structuredClone(row);
+    delete unsealed.discovery_metrics.evidence.sha256;
+    await assert.rejects(verify(unsealed), /upstream_direct_record/);
+  }
+});
