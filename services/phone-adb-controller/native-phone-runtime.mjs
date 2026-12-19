@@ -101,7 +101,7 @@ export function createNativePhoneRuntime(options={}){
   entry.directory=join(env.WFR_RUN_DIR,'native-phone',entry.scope.activity);mkdirSync(entry.directory,{mode:0o700});
   const base={task_id:taskId,binding_id:binding.id,run_id:binding.run_id,source_commit:source.commit,profile:input.profile,serial:input.serial,epoch:entry.epoch,endpoint:spec.policy.endpoint,claim:frozen.native_claim,worker_deadline_ms:entry.scope.worker_deadline_ms,cleanup_deadline_ms:entry.scope.receipt_deadline_ms};
   entry.readScope={...base,protocol:'native-phone-adb-read/v1'};entry.commandScope={...base,protocol:'adb-shell-v2-observation/v1'};
-  const authority=q=>async()=>{const p=await readClaim(entry);if(entry.guard)await entry.guard();return {scope:q,claimed_by:p.claimed_by,claimed_at:p.claimed_at,lease_until:new Date(Math.min(lease.effective_deadline_ms,entry.scope.receipt_deadline_ms)).toISOString()};};entry.wireAuthority=authority;
+  const authority=createNativeWireAuthority({entry,readClaim,lease,isActive:()=>active===entry&&!unsafe});entry.wireAuthority=authority;
   entry.context={profile:input.profile,serial:input.serial,package:'com.ss.android.ugc.aweme',width:profile.width,height:profile.height,keywords:frozen.discovery_input.sources.map(s=>typeof s==='string'?s:s.source||s.keyword),evidenceRoot:spec.evidence_root,run:input.run_tag,deviceSdk:policy.device_sdk,detailPlayback:'continuous_identity'};
   const reader=createNativePhoneAdbRead({runtimeRoot:root,source,directory:directory(entry,'source'),scope:entry.readScope,readAuthority:authority(entry.readScope)});entry.readers.push(reader);
   entry.sourceIssuer=createNativePhoneSourceIssuer({runtimeRoot:root,source,scope:entry.readScope,context:entry.context,reader});entry.commandSource=await entry.sourceIssuer.prepare();
@@ -239,4 +239,24 @@ export function createNativePhoneRuntime(options={}){
   return true;
  });
  runtimes.add(api);return Object.freeze(api);
+}
+
+// A resource check can await a remote lock. Never reuse the claim from before that wait.
+export function createNativeWireAuthority({entry,readClaim,lease,isActive}){
+ const check=()=>{
+  if(!isActive()||entry.closed||entry.unknown||Date.now()>=entry.scope.worker_deadline_ms)throw fail('CLOSED',entry.unknown);
+ };
+ return scope=>async()=>{
+  check();
+  let claim=await readClaim(entry);
+  check();
+  if(entry.guard){
+   await entry.guard();
+   check();
+   claim=await readClaim(entry);
+   check();
+  }
+  return {scope,claimed_by:claim.claimed_by,claimed_at:claim.claimed_at,
+   lease_until:new Date(Math.min(lease.effective_deadline_ms,entry.scope.receipt_deadline_ms)).toISOString()};
+ };
 }
