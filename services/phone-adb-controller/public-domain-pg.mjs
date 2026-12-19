@@ -1,8 +1,7 @@
-import outreachScope from './leadgen-outreach-scope.js';
 import {readFileSync,existsSync,realpathSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {readFrozen,canonical,digest,assertExecutionMode} from './runtime-definition.mjs';
-import {standaloneScope,standaloneTaskProjectionMatches,standaloneExecutionContextMatches} from './standalone-skill-authority.mjs';
+import {standaloneScope,standaloneTaskProjectionMatches} from './standalone-skill-authority.mjs';
 import {loadPreflightPg} from './preflight-pg-dependencies.mjs';
 import {validatePublicDomainIdentity,publicDomainTaskProjectionMatches} from './public-domain-authority.mjs';
 import {fetchBrainAuthorityGet} from './brain-authority-get.mjs';
@@ -18,7 +17,7 @@ function frozenDomain(frozen){
 export function publicDomainPgRequired(runtimeRoot){const file=join(dirname(runtimeRoot),'run-definition.json');if(!existsSync(file))return false;const f=JSON.parse(readFileSync(file,'utf8'));return Boolean(f.public_domain||f.standalone_skill);}
 export async function verifyPublicDomainTask({runtimeRoot,input,env=process.env}){
  const {p,scope}=frozenDomain(readFrozen(dirname(runtimeRoot)));
- if(input&&(scope?.workflow_key==='douyin_lead_outreach'||['outreach','outreach_policy'].includes(input.kind)))assertStandaloneOutreachRequest(scope,input);
+ if(input&&(scope?.workflow_key==='douyin_lead_outreach'||['outreach','outreach_policy'].includes(input.kind)))fail();
  return readPublicDomainClaim({identity:p,scope,env});
 }
 export async function readPublicDomainClaim({identity:p,scope,env=process.env}){
@@ -106,70 +105,4 @@ export function standaloneCollectionClaimScope({runtimeRoot,input}){
   return {...scope,qualification_authority:{runDirectory,runIdentity:{task_id:p.task_id,run_id:p.run_id,run_tag:scope.run_tag,workflow:'102'}}};
  }
  return scope;
-}
-
-
-// The central order authority reconstructs the request scope from Brain, never from the peer.
-export async function verifyManagedOutreachRelay({input,environment,read}){
- const ref=input?.managed_outreach;
- if(input?.kind!=='outreach'||!ref||typeof read!=='function'||Object.getPrototypeOf(ref)!==Object.prototype
-  ||Object.keys(ref).sort().join(',')!=='lease_version,run_id,task_id'
-  ||![ref.run_id,ref.task_id].every(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id))
-  ||typeof ref.lease_version!=='string'||!/^[1-9]\d{0,9}$/.test(ref.lease_version))fail();
- const [value,definition,reconciliation,deviceLocks]=await Promise.all([
-  read('/api/brain/tasks/'+ref.task_id),
-  read('/api/brain/runs/'+ref.run_id+'/definition'),
-  read('/api/brain/runs/'+ref.run_id+'/reconciliation'),
-  read('/api/brain/device-locks'),
- ]);
- const task=value?.task??value,p=task?.result?.codex_skill_direct;
- const requested=task?.payload?.scope;
- if(!requested||typeof requested!=='object'||Array.isArray(requested))fail();
- const scope={task_id:task.id,...requested};
- if(!standaloneTaskProjectionMatches(task,p,scope)||p.task_id!==ref.task_id||p.run_id!==ref.run_id
-  ||p.machine_id!=='xian-mac-m4'||scope.machine_id!==p.machine_id||scope.source_commit!==input.source?.commit
-  ||canonical(input.source.execution)!==canonical({run:scope.run_tag,run_id:ref.run_id,profile:scope.profile,line:scope.line}))fail();
- const b=definition?.binding,r=reconciliation?.task_run,links=reconciliation?.links;
- if(b?.source_kind!=='internal'||b.id!==p.run_binding.run_binding_id||b.run_id!==ref.run_id||b.task_run_id!==p.task_run_id
-  ||b.actor!==p.claimer||b.attempt_key!==p.run_binding.attempt_key
-  ||b.workflow_id!==p.run_binding.workflow_id||b.workflow_definition_version_id!==p.run_binding.workflow_definition_version_id
-  ||!b.release_id||!b.observation_id||definition.release?.id!==b.release_id||definition.release?.target!=='xian-m4'
-  ||definition.release.environment!==environment||definition.workflow?.source_commit!==scope.source_commit
-  ||definition.workflow?.payload?.key!==scope.workflow_key
-  ||r?.id!==p.task_run_id||r.task_id!==ref.task_id||r.run_id!==ref.run_id||r.status!=='running'||r.ended_at!==null
-  ||!standaloneExecutionContextMatches(r.context,p,scope)||links?.task_id!==ref.task_id||links.task_run_id!==p.task_run_id)fail();
- const locks=deviceLocks?.locks?.filter(lock=>lock.device_name===scope.serial);
- if(deviceLocks?.success!==true||locks?.length!==1||locks[0].locked_by!==ref.task_id||locks[0].lease_version!==ref.lease_version
-  ||locks[0].expired!==false||!(Date.parse(locks[0].expires_at)>Date.now()+1000))fail();
- assertStandaloneOutreachRequest(scope,input);
- return scope;
-}
-
-export function assertStandaloneOutreachRequest(scope,input){
- if(scope?.workflow_key!=='douyin_lead_outreach'||!scope.outreach_scope)fail();
- const order=scope.outreach_scope;
- if(input.kind==='queue'){
-  const q=input.request;
-  if(q?.op!=='company_config'||q.step!=='104'||q.run!==scope.run_tag||q.line!==scope.line||q.limit!==1)fail();
-  return;
- }
- if(input.kind==='outreach_policy'){
-  if(input.line!==scope.line||input.profile!==scope.profile||input.sender_douyin_id!==scope.expected_account)fail();
-  return;
- }
- const q=input.request,approval=scope.outreach_approval;
- if(input.kind!=='outreach'||!q||q.run!==scope.run_tag||q.line!==scope.line||q.limit!==1)fail();
- if(['claim_outreach','prepare_outreach'].includes(q.op)){
-  if(!outreachScope.matchesOutreachApproval(scope)||!(Date.parse(approval.expires_at)>Date.now())||q.profile!==scope.profile
-   ||q.sender_douyin_id!==scope.expected_account||q.outreach_mode!=='exact'||canonical(q.outreach_scope)!==canonical(order)
-   ||q.message_sha256!==approval.message_sha256)fail();
-  if(q.op==='claim_outreach')return;
-  if(q.target_douyin_id!==order.target_douyin_id)fail();
- }else if(['write_outreach','outreach_readback'].includes(q.op)){
-  const r=q.receipt;
-  if(!outreachScope.matchesOutreachApproval(scope)||r?.version!==2||r.outreach_mode!=='exact'||canonical(r.outreach_scope)!==canonical(order)
-   ||r.sender_douyin_id!==scope.expected_account||r.target_douyin_id!==order.target_douyin_id
-   ||r.message_sha256!==approval.message_sha256)fail();
- }else if(q.op!=='release_outreach')fail();
- if(q.id!==order.record_id)fail();
 }
