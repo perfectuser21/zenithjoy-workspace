@@ -55,7 +55,9 @@ test('ambiguous navigation aborts without another action', async () => {
       closest:()=>null, click:()=>assert.fail('must not click')})
     const document = {
       body:{innerText:'投放状态：投放中 保障历史 ID：'+scope.account+' ID：'+scope.plan},
-      querySelectorAll:s=>s==='*' ? [tab(),tab()] : []
+      querySelectorAll:s=>s==='*' ? [tab(),tab()] :
+        s.startsWith('.account') ? [{...tab(),innerText:'ID：'+scope.account}] :
+        s.startsWith('.oc-') ? [{...tab(),innerText:document.body.innerText.split(' ').at(-1)}] : []
     }
     const evaluate = () => vm.runInNewContext('('+fn+')(...args)',{document,args,getComputedStyle:()=>({visibility:'visible'})})
     const value = evaluate()
@@ -87,4 +89,21 @@ test('managed empty error page only accepts a confirmed refresh, never an empty 
 })
 test('impossible calendar dates fail before contacting the page',async()=>{
   await assert.rejects(capture({run:assert.fail},{...scope,dates:['2026-02-30','2026-03-01']},assert.fail),/无效/)
+})
+
+test('a product or material ID elsewhere cannot replace the account field',async()=>{
+  const page={run:async(fn,...args)=>{
+    const document={body:{innerText:'投放状态：投放中 保障历史 ID：'+scope.account+' ID：'+scope.plan},
+      querySelectorAll:s=>s==='*'?[{innerText:'素材',offsetWidth:1,offsetHeight:1,closest:()=>null,click:assert.fail}]:[]}
+    const result=vm.runInNewContext('('+fn+')(...args)',{document,args,getComputedStyle:()=>({visibility:'visible'})})
+    assert.equal(result,false)
+    throw Error('blocked')
+  }}
+  await assert.rejects(capture(page,scope,assert.fail),/blocked/)
+})
+test('rejects a changed managed page even when its first row and count match',async()=>{
+  const rows=Array.from({length:106},(_,i)=>row(i))
+  const tab=fixture(rows)
+  tab.managed=true
+  await assert.rejects(capture(tab,scope,s=>{if(s.page===2)rows[8]=row(900)}),/变化/)
 })

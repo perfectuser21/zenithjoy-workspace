@@ -13366,3 +13366,31 @@ tests:
     status: active
     product: 客户智能获客
     note: "PostgreSQL 集成测试覆盖 PUT 上下界校验、零写入、响应结构和租户隔离。"
+
+  - id: web-observer-capture
+    path: services/web-observer/capture.test.mjs
+    type: unit
+    ci: unverified
+    status: pending-ci
+    product: unclassified
+
+  - id: web-observer-index
+    path: services/web-observer/index.test.mjs
+    type: unit
+    ci: unverified
+    status: pending-ci
+    product: unclassified
+
+  - id: web-observer-observe
+    path: services/web-observer/observe.test.mjs
+    type: unit
+    ci: unverified
+    status: pending-ci
+    product: unclassified
+
+  - id: web-observer-session
+    path: services/web-observer/session.test.mjs
+    type: unit
+    ci: unverified
+    status: pending-ci
+    product: unclassified

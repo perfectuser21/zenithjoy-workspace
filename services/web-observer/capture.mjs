@@ -5,8 +5,13 @@ function interact(scope, action, arg) {
   const body = document.body?.innerText || ''
   const visible = el => el.offsetWidth > 0 && el.offsetHeight > 0 && getComputedStyle(el).visibility === 'visible'
   const all = selector => [...document.querySelectorAll(selector)].filter(visible)
-  const ids = new Set([...body.matchAll(/ID[:：]\s*(\d+)/g)].map(m=>m[1]))
-  if (!ids.has(scope.account) || !ids.has(scope.plan) || !body.includes('投放状态：投放中')) return false
+  const field = (selector,expected) => {
+    const values=all(selector).map(el=>el.innerText.trim().match(/^ID[:：]\s*(\d+)$/)?.[1]).filter(Boolean)
+    return values.length===1 && values[0]===expected
+  }
+  if (!field('.account-info-box .shop-name',scope.account) ||
+      !field('.oc-promotion-key-info-bar-text-con',scope.plan)) return false
+  if (!body.includes('投放状态：投放中')) return false
   if (all('[role=dialog],.ovui-drawer').length || body.includes('已选择 ')) return false
   const click = nodes => {
     if (nodes.length>1) return 'ambiguous'
@@ -82,12 +87,14 @@ export async function capture(page, scope, onPage) {
     } while (Date.now()<deadline)
     throw Error('身份、控件或页面回读超时 '+action)
   }
+  const membership = rows=>rows.map(r=>r[1]?.match(/素材ID[:：]\s*(\d+)/)?.[1]).sort().join(',')
+  let refreshed
   const old = page.managed && await page.run(interact,scope,'read')
   if (old) {
     if (old.page!==1 || old.total<=100 || old.total>500 || old.rows.length!==100 ||
         !old.rows.every(r=>r[5]?.match(/ID[:：]\s*(\d+)/)?.[1]===scope.product)) throw Error('专用页不可用')
     await run('jump',2)
-    await run('read',2,s=>s.page===2 && s.rows.length && !old.rows.some(r=>r[1]===s.rows[0][1]))
+    refreshed = await run('read',2,s=>s.page===2 && s.rows.length && !old.rows.some(r=>r[1]===s.rows[0][1]))
     await run('jump',1)
   } else {
     if (!page.managed) await run('materials')
@@ -117,6 +124,7 @@ export async function capture(page, scope, onPage) {
     const state = await run('read',i,s=>s.page===i && s.total>0 && s.total<=500 &&
       s.dates.join()===scope.dates.join() && s.rows.length===Math.min(100,s.total-rows.length) &&
       s.rows.length>0 && !rows.some(r=>r[1]===s.rows[0][1]))
+    if (i===2 && refreshed && membership(refreshed.rows)!==membership(state.rows)) throw Error('第二页素材变化')
     total ??= state.total
     if (total!==state.total) throw Error('素材总数变化')
     for (const r of state.rows) {
@@ -133,7 +141,8 @@ export async function capture(page, scope, onPage) {
     if (rows.length===total) {
       if (page.managed && i>1) {
         await run('jump',1)
-        await run('read',1,s=>s.page===1 && s.total===total && s.rows.length===100 && s.rows[0][1]===rows[0][1])
+        const first=await run('read',1,s=>s.page===1 && s.total===total && s.rows.length===100)
+        if (membership(first.rows)!==membership(rows.slice(0,100))) throw Error('第一页素材变化')
       }
       return rows
     }

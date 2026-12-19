@@ -3,12 +3,17 @@ function inspect(scope,state,labels,clipAt) {
   const all = selector => [...document.querySelectorAll(selector)].filter(e =>
     e.offsetWidth!==0 && e.offsetHeight!==0 && getComputedStyle(e).visibility==='visible')
   const body=document.body.innerText
-  const ids=new Set([...body.matchAll(/ID[:：]\s*(\d+)/g)].map(m=>m[1]))
+  const field = (selector,expected) => {
+    const values=all(selector).map(el=>el.innerText.trim().match(/^ID[:：]\s*(\d+)$/)?.[1]).filter(Boolean)
+    return values.length===1 && values[0]===expected
+  }
+  if (!field('.account-info-box .shop-name',scope.account) ||
+      !field('.oc-promotion-key-info-bar-text-con',scope.plan)) return null
   const dates=all('input[placeholder*=日期]').map(el=>el.value)
   const rows=all('tr').filter(t=>t.innerText.includes('素材ID'))
   const total=Number(body.match(/共\s*([\d,]+)\s*个视频/)?.[1]?.replaceAll(',',''))
   const index=Number(document.querySelector('.ovui-page-turner__item--active')?.innerText)
-  if (!ids.has(scope.account) || !ids.has(scope.plan) || total!==state.total ||
+  if (total!==state.total ||
       (index || (total===rows.length?1:0))!==state.page ||
       dates.join()!==scope.dates.join() || dates.join()!==state.dates.join() ||
       rows.length!==state.rows.length || !rows.length || body.includes('加载中...')) return null
