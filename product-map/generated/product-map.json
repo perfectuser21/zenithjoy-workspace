@@ -482,7 +482,8 @@
         ".github/workflows/scripts/smoke/mashup-slot-assignment-smoke.sh",
         ".github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh",
         ".github/workflows/scripts/smoke/media-contracts-smoke.sh",
-        ".github/workflows/scripts/smoke/mashup-history-smoke.sh"
+        ".github/workflows/scripts/smoke/mashup-history-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-worker-smoke.sh"
       ]
     },
     {
@@ -675,5 +676,5 @@
       ]
     }
   ],
-  "digest": "304925e51bba6af68a586603fe98bfa6d5fe1b526d6556d0c0b4fb325ddee96b"
+  "digest": "40a1aded9996ab1d244a8b2b18675a25e53524aaf95af27e3e362d423434f99f"
 }
