@@ -9617,6 +9617,10 @@ tests:
   - {"id":"inventory-e8eaed8bf4949daa","path":"services/phone-adb-controller/__tests__/deployment-host.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e95c661706840d32","path":"services/phone-adb-controller/__tests__/deployment-installed.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-287afb023f8a4cab","path":"services/phone-adb-controller/__tests__/deployment-maintenance.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"phone-maintenance-legacy-alias-locks","path":"services/phone-adb-controller/__tests__/deployment-maintenance-legacy-alias.test.py","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
+  - {"id":"phone-maintenance-registry-guard","path":"services/phone-adb-controller/__tests__/deployment-maintenance-registry-guard.test.py","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
+  - {"id":"phone-registry-closure-rollback","path":"services/phone-adb-controller/__tests__/deployment-registry-closure-rollback.test.py","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
+  - {"id":"phone-historical-staging-real-source","path":"services/phone-adb-controller/__tests__/deployment-historical-staging.test.mjs","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
   - {"id":"inventory-8620887e3a7a8172","path":"services/phone-adb-controller/__tests__/deployment-manifest.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-4a3d42254ced0555","path":"services/phone-adb-controller/__tests__/deployment-preflight.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-a314ac7ac71df46b","path":"services/phone-adb-controller/__tests__/deployment-prepare.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
