@@ -576,6 +576,9 @@ export async function saveCSConfig(
       }
     : { persona: EMPTY_PERSONA, business_kb: EMPTY_KB, ...CS_ACCOUNT_DEFAULTS };
 
+  // 接管配置由 CRM 独立维护。未传时，新行使用数据库默认值，旧行不参与更新，避免写回过期快照。
+  const hasMode = patch.takeover_mode === 'blacklist' || patch.takeover_mode === 'whitelist';
+  const hasBlacklist = Array.isArray(patch.blacklist) && patch.blacklist.every(name => typeof name === 'string');
   const full: Omit<CSAccountConfig, 'wechat_id' | 'updated_at'> = {
     // 完整 persona / business_kb：本次传了就整份替换（话术库页发整份），没传保留既有（客服机页只发运营参数）。
     persona: patch.persona !== undefined ? (patch.persona as Persona) : base.persona,
@@ -585,14 +588,16 @@ export async function saveCSConfig(
     business_hours_end: patch.business_hours_end ?? base.business_hours_end,
     key_contact_wechat: patch.key_contact_wechat ?? base.key_contact_wechat,
     whitelist: patch.whitelist ?? base.whitelist,
+    ...(hasMode && { takeover_mode: patch.takeover_mode }),
+    ...(hasBlacklist && { blacklist: patch.blacklist }),
     daily_limit: patch.daily_limit ?? base.daily_limit,
   };
   try {
     await pool.query(
       `INSERT INTO zenithjoy.wechat_cs_account_config
          (wechat_id, persona, business_kb, auto_agent_enabled, business_hours_start, business_hours_end,
-          key_contact_wechat, whitelist, daily_limit, updated_at)
-       SELECT $1,
+          key_contact_wechat, whitelist, takeover_mode, blacklist, daily_limit, updated_at)
+       VALUES ($1,
               ($2::jsonb)->'persona',
               COALESCE(($2::jsonb)->'business_kb', '{}'::jsonb),
               COALESCE((($2::jsonb)->>'auto_agent_enabled')::boolean, false),
@@ -600,8 +605,10 @@ export async function saveCSConfig(
               ($2::jsonb)->>'business_hours_end',
               ($2::jsonb)->>'key_contact_wechat',
               ($2::jsonb)->'whitelist',
+              ${hasMode ? "($2::jsonb)->>'takeover_mode'" : 'DEFAULT'},
+              ${hasBlacklist ? "($2::jsonb)->'blacklist'" : 'DEFAULT'},
               COALESCE((($2::jsonb)->>'daily_limit')::int, 0),
-              now()
+              now())
        ON CONFLICT (wechat_id) DO UPDATE
          SET persona = EXCLUDED.persona,
              business_kb = EXCLUDED.business_kb,
@@ -610,6 +617,8 @@ export async function saveCSConfig(
              business_hours_end = EXCLUDED.business_hours_end,
              key_contact_wechat = EXCLUDED.key_contact_wechat,
              whitelist = EXCLUDED.whitelist,
+             ${hasMode ? 'takeover_mode = EXCLUDED.takeover_mode,' : ''}
+             ${hasBlacklist ? 'blacklist = EXCLUDED.blacklist,' : ''}
              daily_limit = EXCLUDED.daily_limit,
              updated_at = now()`,
       [wechatId, JSON.stringify(full)],
