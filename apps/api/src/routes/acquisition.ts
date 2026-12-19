@@ -14,7 +14,7 @@ import { tenantContext, tenantContextOptional } from '../middleware/tenant-conte
 import { licenseAuth } from '../middleware/license-auth';
 import { simpleRateLimit, ipKeyFn } from '../middleware/simple-rate-limit';
 import { sseService } from '../services/sse.service';
-import { InvalidAcquisitionConfigError, buildAssignments, rescoreLead, upsertConfig } from '../services/acquisition-dispatch';
+import { InvalidAcquisitionConfigError, rescoreLead, upsertConfig } from '../services/acquisition-dispatch';
 import { resolveShareToMedia, type MediaKind } from '../services/douyin-share-resolver';
 import { judgeVideo } from '../services/content-judgment';
 import { legacyAcquisitionRetired } from './legacy-acquisition-retired';
@@ -741,11 +741,8 @@ acquisitionRouter.post('/collect/start', collectStartRateLimit, tenantContextOpt
   const tenantId = tenantOf(req, res);
   if (!tenantId) return;
   const keywords: unknown = req.body?.keywords;
-  let agentId = typeof req.body?.agent_id === 'string' && req.body.agent_id.trim()
+  const agentId = typeof req.body?.agent_id === 'string' && req.body.agent_id.trim()
     ? req.body.agent_id.trim()
-    : null;
-  const accountLabel = typeof req.body?.account_label === 'string' && req.body.account_label.trim()
-    ? req.body.account_label.trim()
     : null;
 
   try {
@@ -782,56 +779,8 @@ acquisitionRouter.post('/collect/start', collectStartRateLimit, tenantContextOpt
       }
     }
 
-    // 方案 D：选了抖音小号 → 任务必须派到持有该 session 的机器（物理约束，覆盖手选的 agent_id）
-    if (accountLabel) {
-      // 确定性（2026-08-20 补齐，原 TODO 见 sprints/07212205-fix-dispatch-dedup-crosstenant）：
-      // 同租户下同一 account_label 若绑了两条 active session，无 ORDER BY 取哪条不确定。
-      // 照 acquisition-dispatch.ts dispatchDue 那次 P0 修复的同款做法加
-      // ORDER BY s.bound_at DESC NULLS LAST——取最近绑定那条。租户隔离本身没问题
-      // （INNER JOIN + WHERE 天然排除跨租户），这里只补确定性这半个。
-      const sessionRes = await pool.query<{ agent_id: string }>(
-        `SELECT a.agent_id AS agent_id
-           FROM zenithjoy.agent_platform_sessions s
-           JOIN zenithjoy.agents a ON a.id = s.agent_id
-          WHERE a.tenant_id = $1
-            AND s.account_label = $2
-            AND s.role = 'burner'
-            AND s.status = 'active'
-          ORDER BY s.bound_at DESC NULLS LAST
-          LIMIT 1`,
-        [tenantId, accountLabel]
-      );
-      // 查不到 session（accountLabel 有值但无匹配行）在下面显式 400，不会往下走空值
-      const boundAgentId = sessionRes.rows[0]?.agent_id;
-      if (!boundAgentId) {
-        return fail(res, 400, 'BURNER_SESSION_NOT_FOUND', '该小号未绑定或 session 已过期，请重新扫码绑定');
-      }
-      agentId = boundAgentId;
-    }
-
-    // 异步检查主号 session（不阻塞采集任务创建）
-    pool.query(
-      `SELECT id FROM zenithjoy.line02_account_sessions WHERE tenant_id = $1 AND role = 'main' AND health = 'ok' LIMIT 1`,
-      [tenantId]
-    ).catch(() => {});
-
-    const r = await pool.query(
-      `INSERT INTO zenithjoy.acquisition_collect_tasks (tenant_id, keywords, source, status, agent_id)
-       VALUES ($1, $2::jsonb, 'ai', 'pending', $3)
-       RETURNING id`,
-      [tenantId, JSON.stringify(keywords), agentId]
-    );
-    const taskId = r.rows[0].id as string;
-
-    // SSE 推给已连接的 agent（同租户），秒级触发而非 30s 轮询
-    sseService.emit(`agent-tasks:${tenantId}`, {
-      type: 'collect_task',
-      task_id: taskId,
-      tenant_id: tenantId,
-      keywords: keywords as string[],
-    });
-
-    return ok(res, { task_id: taskId, status: 'pending' });
+    // Keep the cancellation check above, but never recreate or dispatch retired work.
+    return legacyAcquisitionRetired(req, res);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[acquisition/start]', msg);
@@ -839,48 +788,12 @@ acquisitionRouter.post('/collect/start', collectStartRateLimit, tenantContextOpt
   }
 });
 
-// POST /api/acquisition/account-scan/trigger — 手动触发账号扫描（sprint 07192358）
-// 治根：DeviceAccountScanService 唯一触发路径是客户端 30-60 分钟随机被动定时器，
-// 服务端此前完全没有主动催促通道。照抄 dispatchDue 的"写 publish_task + ws1 心跳
-// 拉取"机制，延迟从最长一小时降到最坏约30秒。
 acquisitionRouter.post(
   '/account-scan/trigger',
   retiredAccountScanIpRateLimit,
   tenantContextOptional,
   accountScanTriggerRateLimit,
   legacyAcquisitionRetired,
-  async (req: Request, res: Response) => {
-    const tenantId = tenantOf(req, res);
-    if (!tenantId) return;
-
-    const agentRes = await pool.query<{ id: string }>(
-      `SELECT id FROM zenithjoy.agents
-        WHERE tenant_id = $1
-          AND capabilities @> ARRAY['android']::text[]
-          AND last_heartbeat_at > now() - interval '2 minutes'
-        ORDER BY last_heartbeat_at DESC
-        LIMIT 1`,
-      [tenantId]
-    );
-    const agentId = agentRes.rows[0]?.id;
-    if (!agentId) {
-      return fail(res, 400, 'NO_ONLINE_ANDROID_AGENT', '未检测到在线的安卓设备，请先确认手机 App 在运行');
-    }
-
-    // payload JSON 必须自带 task_type：walking-skeleton.ts 心跳拉取端点下发给设备的
-    // task.payload 只来自本列，DB COLUMN task_type 从不透传给设备（对照 agent-burner.ts
-    // 的 dm_outreach 写法）。只设 COLUMN 不设 payload 会导致任务写进库但设备永远读不到、
-    // 静默不执行。
-    const taskRes = await pool.query<{ id: string }>(
-      `INSERT INTO zenithjoy.publish_tasks
-         (agent_id, platform, status, task_type, payload, tenant_id, created_at, updated_at)
-       VALUES ($1, 'douyin', 'queued', 'account_scan', $2, $3, NOW(), NOW())
-       RETURNING id`,
-      [agentId, JSON.stringify({ task_type: 'account_scan' }), tenantId]
-    );
-
-    return ok(res, { task_id: taskRes.rows[0].id });
-  }
 );
 
 // POST /api/acquisition/collect/cancel
@@ -1706,19 +1619,7 @@ acquisitionRouter.post('/rescore-lead', tenantContextOptional, async (req: Reque
   }
 });
 
-// POST /api/acquisition/build-assignments — 手动触发 DM 指派（commit-4/5）
-acquisitionRouter.post('/build-assignments', retiredBuildRateLimit, tenantContextOptional, legacyAcquisitionRetired, async (req: Request, res: Response) => {
-  const tenantId = tenantOf(req, res);
-  if (!tenantId) return;
-
-  try {
-    const result = await buildAssignments(pool, tenantId);
-    return ok(res, result);
-  } catch (err) {
-    console.error('[acquisition] build-assignments error:', (err as Error).message);
-    return fail(res, 500, 'BUILD_ASSIGNMENTS_ERROR', (err as Error).message);
-  }
-});
+acquisitionRouter.post('/build-assignments', retiredBuildRateLimit, tenantContextOptional, legacyAcquisitionRetired);
 
 // PATCH /api/acquisition/config — 更新配置（含 target_profile_desc）（commit-4）
 acquisitionRouter.patch('/config', tenantContextOptional, async (req: Request, res: Response) => {
