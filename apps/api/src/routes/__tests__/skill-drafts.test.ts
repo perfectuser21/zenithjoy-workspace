@@ -243,6 +243,40 @@ describe('[BEHAVIOR] 11 — 真实 claude CLI 会话生命周期', () => {
     spawnMock.mockReset();
   });
 
+  it.each([
+    [undefined, '/Users/administrator/.claude-account1'],
+    ['/home/administrator/.claude-account1', '/home/administrator/.claude-account1'],
+  ])('使用账号配置 %s 收取嵌套回复并从 result 恢复会话', async (configured, expected) => {
+    vi.stubEnv('MMV_CLAUDE_ACCOUNT_DIR', configured);
+    try {
+      const staff = { 'X-User-Email': 'staff@test.com' };
+      const draft = await request(app).post('/api/staff/skill-drafts').set(staff).send({}).expect(201);
+      const chat = async (message: string) => {
+        const stdout = new PassThrough();
+        spawnMock.mockReturnValueOnce({ stdout, stderr: new PassThrough(), on: vi.fn(), kill: vi.fn() });
+        stdout.end([
+          JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '收到需求' }] } }),
+          JSON.stringify({ type: 'result', session_id: 'result-session', is_error: false }),
+          '',
+        ].join('\n'));
+        const reply = await request(app).post(`/api/staff/skill-drafts/${draft.body.data.id}/chat`)
+          .set(staff).send({ message }).expect(200);
+        const events = reply.text.split(/\r?\n/).filter(line => line.startsWith('data:'))
+          .map(line => JSON.parse(line.slice(5)));
+        expect(events).toContainEqual({ type: 'text', text: '收到需求' });
+        expect(reply.text).toContain('event: done');
+        const [command, [host, invocation]] = spawnMock.mock.calls.at(-1)!;
+        expect([command, host]).toEqual(['ssh', 'mmv']);
+        expect(invocation).toContain(`CLAUDE_CONFIG_DIR=${expected} claude `);
+        return invocation;
+      };
+      expect(await chat('创建')).not.toContain('--resume');
+      expect(await chat('继续')).toContain('--resume result-session');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('首条消息（草稿无 session_id）不传 --resume，让 claude 自己开新会话', async () => {
     const { EventEmitter } = await import('events');
     const fakeStdout = new PassThrough();

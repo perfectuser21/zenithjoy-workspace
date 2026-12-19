@@ -91,7 +91,7 @@ test('Primary官方transport不能用父CLI普通成功文本冒双方停止证�
  const startedAt=Date.now(),originalDeadline=q.deadline_ms;
  let dir;
  const actual=await runSkillAgent(q,{home,verifyWorkspace:()=>true,execute:async(command,args)=>{
-  if(command==='openclaw'){
+  if(command===Symbol.for('zenithjoy.archived-owner-v1')){
    dir=args[args.indexOf('--message-file')+1].replace(/\/parent-message\.txt$/,'');const request=JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'));
    const child='12345678-0000-4000-8000-000000000001',session='agent:skill-factory:subagent:fixture';
    for(const [name,value] of Object.entries({'spawn-claimed.json':{...request,source_commit:q.source_commit},'agent-binding.json':{...request,child_run_id:child,child_session_key:session},'spawn-receipt.json':{runId:child,childSessionKey:session,resolvedProvider:'openai',resolvedModel:'openai/gpt-6.1-sol'},'agent-terminal.json':{runId:child,status:'ok',endedAt:1,terminalReceipt:{runId:child,effective:{provider:'openai',model:'gpt-6.1-sol'}}}}))writeFileSync(join(dir,name),JSON.stringify(value));
@@ -137,7 +137,7 @@ test('Agent relay生成可无截断还原的冻结方法原件，parent不重复
  q.method.text+='a'.repeat(3999-q.method.text.length)+'😀'+'业务方法原文'.repeat(3000);q.method.support.text='b'.repeat(3999)+'😀'+'完整安全边界'.repeat(2000);q.method.contract.payload.note='c'.repeat(3999)+'😀'.repeat(3000);
  let checked=false;
  await runSkillAgent(q,{home,verifyWorkspace:()=>true,execute:async(command,args)=>{
-  if(command==='openclaw'){
+  if(command===Symbol.for('zenithjoy.archived-owner-v1')){
    const path=args[args.indexOf('--message-file')+1],dir=path.replace(/\/parent-message\.txt$/,'');
    const request=JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'));
    assert.equal(request.expires_at,q.deadline_ms/1000,'handoff读回/停止授权不能随worker提前过期');
@@ -166,7 +166,7 @@ test('execute子任务交付binding-ready双模板和canonical exec/process固�
  const {q}=scope();Object.assign(q,{protocol:'leadgen-activity-v1',broker_tool_path:'/fixture/tool.mjs',broker_request_path:'/fixture/request.json',nonce:'e'.repeat(48),worker_deadline_ms:Date.now()+5000,receipt_deadline_ms:Date.now()+7500});
  let delivered;
  await runSkillAgent(q,{home,verifyWorkspace:()=>true,execute:async(command,args)=>{
-  if(command==='openclaw'){
+  if(command===Symbol.for('zenithjoy.archived-owner-v1')){
    const path=args[args.indexOf('--message-file')+1],dir=path.replace(/\/parent-message\.txt$/,'');
    delivered={dir,message:readFileSync(path,'utf8'),plan:JSON.parse(readFileSync(join(dir,'child-task.json'),'utf8')),request:JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'))};
    return {code:0,stdout:'{}',stderr:''};

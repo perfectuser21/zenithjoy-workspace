@@ -8,9 +8,11 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {captureOwnerGatewayRoute,createOwnerReadConnectionFactory} from '../official-owner-read-connection.mjs';
-import {loadOfficialGatewayDependencies} from '../official-gateway-dependencies.mjs';
+import {loadOfficialGatewayDependencies} from './fixtures/archived-wire/official-gateway-dependencies.mjs';
 const runtimeRoot=fileURLToPath(new URL('../',import.meta.url)).replace(/\/$/,'');
-const source={commit:'a'.repeat(40),files:['official-owner-read-connection.mjs','official-gateway-dependencies.mjs','vendor/official-gateway-sdk.json','vendor/official-gateway-client.mjs','vendor/official-gateway-client.LICENSE.txt'].map(path=>({path,sha256:createHash('sha256').update(readFileSync(join(runtimeRoot,path))).digest('hex')}))};
+const archive=join(runtimeRoot,'__tests__/fixtures/archived-wire');
+const replaySource={commit:'a'.repeat(40),files:['official-owner-read-connection.mjs','official-gateway-dependencies.mjs','vendor/official-gateway-sdk.json','vendor/official-gateway-client.mjs','vendor/official-gateway-client.LICENSE.txt'].map(path=>({path,sha256:createHash('sha256').update(readFileSync(join(path==='official-owner-read-connection.mjs'?runtimeRoot:archive,path))).digest('hex')}))};
+const source={commit:replaySource.commit,files:[replaySource.files[0]]};
 async function fixture(t,{noReply=false,shutdown=false,closeMissing=false,invalidFrame,stopThrows=false,authorityRevoked=false,configToken='fixture',envToken='fixture'}={}){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'owner-read-wire-'))),http=createServer(),wss=new WebSocketServer({server:http}),sockets=new Set(),frames=[];
  let connections=0;
@@ -24,9 +26,9 @@ async function fixture(t,{noReply=false,shutdown=false,closeMissing=false,invali
  t.after(async()=>{for(const s of sockets)s.terminate();await new Promise(r=>wss.close(r));await new Promise(r=>http.close(r));rmSync(dir,{recursive:true,force:true});});
  const port=http.address().port,config=join(dir,'config.json'),env={OPENCLAW_CONFIG_PATH:config,OPENCLAW_STATE_DIR:dir,OPENCLAW_GATEWAY_PORT:String(port),OPENCLAW_GATEWAY_TOKEN:envToken};
  writeFileSync(config,JSON.stringify({gateway:{port,bind:'loopback',mode:'local',auth:{mode:'token',token:configToken}}}),{mode:0o600});
- const deps={...await loadOfficialGatewayDependencies({runtimeRoot,source})};let wire;
+ const deps={...await loadOfficialGatewayDependencies({runtimeRoot:archive,source:replaySource})};let wire;
  class Socket extends deps.WebSocket{constructor(...args){super(...args);wire=this;if(closeMissing==='request')this._req.once=()=>this._req;else if(closeMissing==='socket'){const once=this._req.once.bind(this._req);this._req.once=(event,fn)=>once(event,event==='socket'?s=>fn({once:()=>{},destroy:()=>s.destroy()}):fn);}}on(event,fn){return closeMissing==='websocket'&&event==='close'?this:super.on(event,fn);}}
- deps.WebSocket=Socket;const Base=deps.GatewayProtocolClient;if(stopThrows)deps.GatewayProtocolClient=class extends Base{stop(){super.stop();throw Error('FIXTURE_STOP_FAILURE');}};
+ deps.createClient=options=>new deps.GatewayProtocolClient(options);deps.WebSocket=Socket;const Base=deps.GatewayProtocolClient;if(stopThrows)deps.GatewayProtocolClient=class extends Base{stop(){super.stop();throw Error('FIXTURE_STOP_FAILURE');}};
  const options={runtimeRoot,source:structuredClone(source),gatewayRoute:captureOwnerGatewayRoute(env),gatewayDependencies:deps,runtimePolicy:()=>({gateway_version:'2026.9.8'}),authorize:(()=>{let calls=0;return async()=>!authorityRevoked||++calls===1;})()};
  const request={source_commit:source.commit,receipt_deadline_ms:Date.now()+2000},scope={request,parent:'agent:work-commander:fixture',child:{run_id:'child'},assertCurrent:()=>{}};
  return {env,config,frames,scope,options,connections:()=>connections,wire:()=>wire,open:()=>createOwnerReadConnectionFactory(options)(scope)};

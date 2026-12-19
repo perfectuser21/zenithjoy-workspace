@@ -1,3 +1,4 @@
+import { createNativeWireAuthority } from '../native-phone-runtime.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -78,3 +79,59 @@ for(const drift of ['same-size-content','permissions','symlink'])test(`next runt
  }
  assert.equal(runtime.supports({key:'preflight'}),true,'restored bytes are reread rather than a cached verdict');
 }));
+
+
+function wireFixture() {
+ const events=[];
+ const state={active:true,revoked:false};
+ const now=Date.now();
+ const scope={worker_deadline_ms:now+60000,receipt_deadline_ms:now+61000};
+ const entry={scope,guard:async()=>{events.push('guard');await Promise.resolve();state.onGuard?.();}};
+ const authority=createNativeWireAuthority({
+  entry,isActive:()=>state.active,lease:{effective_deadline_ms:now+62000},
+  readClaim:async current=>{
+   assert.equal(current,entry);
+   events.push('claim');
+   state.onClaim?.();
+   if(state.revoked)throw Error('CLAIM_CHANGED');
+   return {claimed_by:'owner',claimed_at:'original'};
+  }
+ });
+ return {authority,events,state,entry};
+}
+
+for(const protocol of ['adb-shell-v2-observation/v1','native-phone-adb-read/v1']){
+ test(protocol+'：每次派发和结果读回都在资源等待后复核授权',async()=>{
+  const {authority,events,entry}=wireFixture(),scope={protocol};
+  const admit=authority(scope);
+  for(let n=0;n<2;n++){
+   const result=await admit();
+   assert.deepEqual(result,{scope,claimed_by:'owner',claimed_at:'original',lease_until:new Date(entry.scope.receipt_deadline_ms).toISOString()});
+   assert.deepEqual(events.splice(0),['claim','guard','claim']);
+  }
+ });
+ test(protocol+'：资源检查期间撤权不能放行下一步',async()=>{
+  const {authority,events,state}=wireFixture();
+  const admit=authority({protocol});
+  state.onGuard=()=>{state.revoked=true;};
+  await assert.rejects(admit(),/CLAIM_CHANGED/);
+  assert.deepEqual(events,['claim','guard','claim']);
+ });
+}
+for(const change of ['closed','unknown','inactive','expired']){
+ test('异步检查期间失效，拒绝返回授权：'+change,async()=>{
+  const {authority,state,entry}=wireFixture();
+  state.onGuard=()=>{
+   if(change==='inactive')state.active=false;
+   else if(change==='expired')entry.scope.worker_deadline_ms=Date.now()-1;
+   else entry[change]=true;
+  };
+  await assert.rejects(authority({})(),/NATIVE_PHONE_CLOSED/);
+ });
+}
+
+test('复核返回前执行域已关闭，不能发出过期回执',async()=>{
+ const {authority,state,entry}=wireFixture();
+ state.onGuard=()=>{state.onClaim=()=>{entry.closed=true;};};
+ await assert.rejects(authority({})(),/NATIVE_PHONE_CLOSED/);
+});

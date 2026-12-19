@@ -115,7 +115,7 @@ for(const [label,rows]of [
 
 test('Git锁闭包机械检查拒不同版本/父级依赖映射或漏optional',async()=>{
  const {verifyPreflightPgLock}=await import('../preflight-pg-dependencies.mjs');const bytes=readFileSync(new URL('../../../package-lock.json',import.meta.url));const original=JSON.parse(bytes);
- const identity=verifyPreflightPgLock(bytes);assert.equal(identity.lock_sha256,'888439178f3dce723d273bace8007806a6ddb90108dd252854a7f2875a00aa71');
+ const identity=verifyPreflightPgLock(bytes);assert.equal(identity.lock_sha256,'00fbeb35ac3be1e8e48278860a45a536314856f9bd228238fce942874f77a999');
  for(const mutate of [d=>d.packages['node_modules/pg-pool'].version='3.12.0',d=>delete d.packages['node_modules/pg'].optionalDependencies,d=>d.packages['node_modules/pg'].dependencies.pgpass='999']){
   const changed=structuredClone(original);mutate(changed);assert.throws(()=>verifyPreflightPgLock(Buffer.from(JSON.stringify(changed))),/PREFLIGHT_PG_GIT_LOCK_DIGEST/);
  }
@@ -123,7 +123,7 @@ test('Git锁闭包机械检查拒不同版本/父级依赖映射或漏optional',
 
 test('中央release固定真实Git descriptor而不将第三方文件伪装Git code',async()=>{
  const {bindingComponents}=await import('../deployment-targets.mjs');
- const identity={lock_sha256:'888439178f3dce723d273bace8007806a6ddb90108dd252854a7f2875a00aa71',package_lock_sha256:JSON.parse(readFileSync(new URL('../preflight-pg-lock.json',import.meta.url))).package_lock_sha256};
+ const identity={lock_sha256:'00fbeb35ac3be1e8e48278860a45a536314856f9bd228238fce942874f77a999',package_lock_sha256:JSON.parse(readFileSync(new URL('../preflight-pg-lock.json',import.meta.url))).package_lock_sha256};
  const binding={kind:'code',scope:'activity',status:'verified',repo:'perfectuser21/zenithjoy-workspace',path:'services/phone-adb-controller/preflight-pg-lock.json',revision:'a'.repeat(40),digest:'sha256:'+identity.lock_sha256};
  const components=bindingComponents({activities:[{payload:{implementation_bindings:[binding]}}]},'a'.repeat(40),{preflightPgLock:identity});
  assert.throws(()=>bindingComponents({activities:[]},'a'.repeat(40),{preflightPgLock:identity}),/统一部署/);

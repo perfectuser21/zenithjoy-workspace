@@ -49,6 +49,15 @@ agent_suite:
   note: "Agent 服务单元测试（handlers/publishers/load-config），services/agent npm test"
 
 tests:
+  - id: disk-guard-retirement
+    path: services/phone-adb-controller/__tests__/disk-gateway-guard.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "保留磁盘水位告警及冷却，禁止网关探测和重新拉起"
+
   - id: retired-104-host
     path: services/phone-adb-controller/__tests__/retired-104-host.test.mjs
     type: unit
@@ -2077,6 +2086,14 @@ tests:
     status: deprecated
     product: 中台认证
     retirement: "Manual validator behavior moved to lead-acceptance-manual.test.mjs; obsolete missing-smoke string check is covered by current video routing and dispatch behavior tests. See docs/ci/test-retirements.json."
+
+  - id: staff-hub-llm-import-guard
+    path: .github/workflows/scripts/__tests__/check-staff-hub-llm-imports.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: CI治理
+    note: "验证 staff-hub 导入守卫覆盖 mjs、cjs 及既有扩展名。"
 
   - id: lead-acceptance-manual-validator
     path: .github/workflows/scripts/__tests__/lead-acceptance-manual.test.mjs
@@ -10060,8 +10077,17 @@ tests:
     ci: L1
     status: active
     product: unclassified
-    execution: pr-review-terra.yml / terra-review / node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs; real Git fixtures, no model calls
+    execution: pr-review-terra.yml / candidate-tests / node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs; real Git fixtures, no model calls
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
+
+  - id: ci-review-diff-chunk-coverage
+    path: scripts/ci/__tests__/pr-review-chunks.test.mjs
+    type: unit
+    ci: L1
+    status: active
+    product: unclassified
+    execution: pr-review-terra.yml / candidate-tests / node --test scripts/ci/__tests__/pr-review-chunks.test.mjs
+    note: Complete diff coverage, UTF-8, per-chunk failure and result preservation without model calls.
 
   - id: company-freeze-node-child-admission
     path: apps/api/tests/pg-contracts/run-company-freeze.test.ts
@@ -10820,6 +10846,15 @@ tests:
     product: 获客
     note: "Notion 待同步选择、编辑者登记边界及原页回执协议"
 
+  - id: acquisition-config-disconnect-real-pg
+    path: apps/api/tests/integration/acquisition-config-disconnect.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 获客
+    note: "一次性 PostgreSQL 实测配置写入断库、整行回滚与同池重试"
+    execution: ci-l4-integration.yml / api-integration-test / vitest.pg-contracts.config.ts
+
   - id: company-source-sync-real-pg
     path: apps/api/tests/pg-contracts/company-source-sync-pg.test.ts
     type: integration
@@ -11392,15 +11427,6 @@ tests:
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；公共Worker同进程业务域或只读隔离恢复永久回归；不替代真实云手机验收"
 
-  - id: phone-public-domain-profile
-    path: services/phone-adb-controller/__tests__/public-domain-profile.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
-    note: "GP-Anchor: line02/keyword_acquisition keep-green；公共profile固定编译、canonical清理或环境隔离永久回归"
-
   - id: phone-public-domain-scope-review
     path: services/phone-adb-controller/__tests__/public-domain-scope-review.test.mjs
     type: integration
@@ -11553,6 +11579,15 @@ tests:
     product: AI员工
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；固定epoch准入与真实producer闭合永久回归，不冒充现场手机验收"
+
+  - id: foundation-epoch-brain-concurrency
+    path: services/phone-adb-controller/__tests__/foundation-epoch-brain-concurrency.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；共享设备授权分批读回，保留失败拒绝。"
 
   - id: foundation-epoch-local-lock
     path: services/phone-adb-controller/__tests__/foundation-epoch-local-lock.test.mjs
@@ -12014,6 +12049,14 @@ tests:
     product: AI员工
     note: "固定SSH源与私密环境隔离；真实本地假进程，不连接M4"
 
+  - id: official-phone-peer-wire
+    path: services/phone-adb-controller/__tests__/official-phone-peer-wire.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    note: "有界首帧编解码与正式transport/Host边界回归；隔离本地流，不代表真实手机业务通过"
+
   - id: official-phone-peer-transport
     path: services/phone-adb-controller/__tests__/official-phone-peer-transport.test.mjs
     type: integration
@@ -12040,15 +12083,6 @@ tests:
 
   - id: phone-standalone-navigation-owner
     path: services/phone-adb-controller/__tests__/standalone-navigation-owner.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
-    note: "GP-Anchor: line02/keyword_acquisition；独立Codex Skill准入、真实工具边界和失败保守收尾回归，不代表实机通过"
-
-  - id: phone-standalone-skill-snapshot
-    path: services/phone-adb-controller/__tests__/standalone-skill-snapshot.test.mjs
     type: integration
     ci: L3
     status: active
@@ -12128,15 +12162,6 @@ tests:
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "独立评分工具的固定来源、写入读回与恢复边界"
 
-  - id: phone-standalone-outreach-tools
-    path: services/phone-adb-controller/__tests__/standalone-outreach-tools.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
-    note: "独立 104 的原订单、账号、获批正文和不重发边界"
-
   - id: phone-bilibili-verify-release
     path: services/phone-adb-controller/__tests__/bilibili-verify-release.test.mjs
     type: integration
@@ -12184,15 +12209,6 @@ tests:
 
   - id: phone-standalone-skill-ipc
     path: services/phone-adb-controller/__tests__/standalone-skill-ipc.test.mjs
-    type: integration
-    ci: L3
-    status: active
-    product: AI员工
-    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
-    note: "GP-Anchor: line02/keyword_acquisition；独立Codex Skill准入、真实工具边界和失败保守收尾回归，不代表实机通过"
-
-  - id: phone-standalone-skill-runtime
-    path: services/phone-adb-controller/__tests__/standalone-skill-runtime.test.mjs
     type: integration
     ci: L3
     status: active
@@ -13141,6 +13157,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "读取与既有 DBOS 交件的冻结身份和合同一致的纯 Skill 回执"
 
+  - id: phone-tenant-share-url
+    path: services/phone-adb-controller/__tests__/tenant-share-url.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "102 原始短链、独立跳转、同企业原行及错片拒绝"
+
   - id: phone-registered-producer-handoff
     path: services/phone-adb-controller/__tests__/registered-producer-handoff.test.mjs
     type: integration
@@ -13273,6 +13298,14 @@ tests:
     product: line02
     execution: "ci-l3-code.yml / Native Skill 业务宿主与隔离数据库验收"
 
+  - id: phone-retired-standalone-outreach
+    path: services/phone-adb-controller/__tests__/retired-standalone-outreach.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: AI员工
+    note: "旧四流程 standalone 入口退役守卫"
+
   - id: ding-workbench-personal-task
     path: apps/ding-workbench/server.test.mjs
     type: integration
@@ -13312,3 +13345,83 @@ tests:
     status: active
     product: line00
     execution: "ci-smoke-glob-runner.yml / fde-pilot-smoke.sh"
+
+  - id: product-mix-test-media
+    path: services/product-mix/test_media.py
+    type: integration
+    ci: L4
+    status: active
+    product: line05
+    execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
+
+  - id: product-mix-test-planner
+    path: services/product-mix/test_planner.py
+    type: integration
+    ci: L4
+    status: active
+    product: line05
+    execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
+
+  - id: product-mix-test-studio
+    path: services/product-mix/test_studio.py
+    type: integration
+    ci: L4
+    status: active
+    product: line05
+    execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
+
+  - id: product-mix-smoke
+    path: .github/workflows/scripts/smoke/product-mix-smoke.sh
+    type: smoke
+    ci: L4
+    status: active
+    product: line05
+    execution: "ci-smoke-glob-runner.yml / product-mix-smoke.sh"
+
+  - id: kernel-acquisition-effective-config-integration
+    path: sprints/08030017-kernel-acquisition-config-recovery-181/tests/acquisition-config-effective-validation.integration.test.ts
+    type: contract
+    ci: L4
+    status: active
+    product: 客户智能获客
+    note: "真 Postgres + 生产路由与 tenant middleware 验证 acquisition config 有效态拒绝、原子并发和双租户隔离。"
+
+  - id: acquisition-effective-config-put-integration
+    path: sprints/08021518-ab-kernel-acquisition-config-recovery-7/tests/acquisition-config-effective-validation.integration.test.ts
+    type: contract
+    ci: L4
+    status: active
+    product: 客户智能获客
+    note: "PostgreSQL 集成测试覆盖 PUT 上下界校验、零写入、响应结构和租户隔离。"
+
+  - id: ci-ffmpeg-fetch-smoke
+    path: .github/workflows/scripts/tests/ci-ffmpeg-fetch.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line02
+    execution: "ci-smoke-glob-runner.yml / ci-ffmpeg-fetch-smoke.sh"
+
+  - id: ci-ffmpeg-fetch-sprint
+    path: sprints/10020110-smoke-ffmpeg-fetch/tests/ffmpeg-fetch.test.mjs
+    type: contract
+    ci: manual
+    status: active
+    product: line02
+    execution: "vitest run sprints/10020110-smoke-ffmpeg-fetch/tests/ffmpeg-fetch.test.mjs"
+
+  - id: devalue-security-smoke
+    path: .github/workflows/scripts/tests/devalue-security.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line02
+    execution: "ci-smoke-glob-runner.yml / devalue-security-smoke.sh"
+
+  - id: devalue-security-sprint
+    path: sprints/10020145-devalue-security/tests/devalue-security.test.mjs
+    type: contract
+    ci: manual
+    status: active
+    product: line02
+    execution: "vitest run sprints/10020145-devalue-security/tests/devalue-security.test.mjs"
