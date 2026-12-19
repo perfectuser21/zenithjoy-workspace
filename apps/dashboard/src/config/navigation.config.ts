@@ -18,8 +18,7 @@ import {
   Building2,
   Briefcase,
   MessageCircle,
-  Wrench,
-} from 'lucide-react';
+  Monitor, ImageIcon, FileText, Coins, ListChecks, Sparkles,} from 'lucide-react';
 
 // ============ 类型定义 ============
 
@@ -66,6 +65,8 @@ export const autopilotPageComponents: Record<string, () => Promise<{ default: Co
   'AiEmployeesPage': () => import('../pages/AiEmployeesPage'),
   'WorksListPage': () => import('../pages/WorksListPage'),
   'WorksGalleryPage': () => import('../pages/WorksGalleryPage'),
+  'MaterialsPage': () => import('../pages/MaterialsPage'),
+  'MashupPage': () => import('../pages/MashupPage'),
   'WorkDetailPage': () => import('../pages/WorkDetailPage'),
   'FieldManagementPage': () => import('../pages/FieldManagementPage'),
   'AiEmployeeDetailPage': () => import('../pages/AiEmployeeDetailPage'),
@@ -88,8 +89,6 @@ export const autopilotPageComponents: Record<string, () => Promise<{ default: Co
   'DouyinBindPage': () => import('../pages/DouyinBindPage'),
   // Line02 Path2 Step3 — 安卓客户端自助装机绑定（下载页 + 深链二维码）
   'AndroidDownloadPage': () => import('../pages/AndroidDownloadPage'),
-  // Path 2 Sprint A — 飞书集成
-  'FeishuBindTenant': () => import('../pages/FeishuBindTenant'),
   // zj2 Smart Acquisition — 获客 Leads
   'LeadsPage': () => import('../pages/LeadsPage'),
   // Path 2 Sprint B-1 — 评论抓取（绑号功能已并入 AcquisitionAccountsPage）
@@ -99,6 +98,8 @@ export const autopilotPageComponents: Record<string, () => Promise<{ default: Co
   // Content Clipper
   'ContentClipperPage': () => import('../pages/ContentClipperPage'),
   'ContentClipDetailPage': () => import('../pages/ContentClipDetailPage'),
+  // Task 10 — 积分自助充值页
+  'CreditsPage': () => import('../pages/CreditsPage'),
   // FeatureDashboard and CommandCenter moved to Core features/business
   // Operator Dashboard — Session 状态矩阵（is_operator 权限守卫）
   'OperatorPage': () => import('../pages/OperatorPage'),
@@ -117,6 +118,9 @@ export const autopilotPageComponents: Record<string, () => Promise<{ default: Co
   'CompanyProfilePage': () => import('../pages/CompanyProfilePage'),
   // Line 07 — AI 爆款视频翻拍
   'VideoRemakePipelinePage': () => import('../pages/VideoRemakePipelinePage'),
+  'AidgeWorkspacePage': () => import('../pages/AidgeWorkspacePage'),
+  'WanPlaygroundPage': () => import('../pages/WanPlaygroundPage'),
+  'VideoUpscalePage': () => import('../pages/VideoUpscalePage'),
   // 2026-06-23 — 业务区总览页（短侧栏下钻：区 → 总览卡片 → 子页）
   'AreaHubPage': () => import('../pages/AreaHubPage'),
   // 2026-06-29 — 智能获客 Step-by-Step 向导（替换 AreaHubPage 6 平级磁贴）
@@ -124,6 +128,8 @@ export const autopilotPageComponents: Record<string, () => Promise<{ default: Co
   // Line02 IA 重设计 Track A — Hub 改 4 模块入口，账号管理 / 采集任务两级独立页
   'AcquisitionAccountsPage': () => import('../pages/AcquisitionAccountsPage'),
   'AcquisitionTasksPage': () => import('../pages/AcquisitionTasksPage'),
+  // 0923 — 任务总台：读 Brain task database（只看计划，留痕不在这一页）
+  'BrainTasksPage': () => import('../pages/BrainTasksPage'),
   // Line02 IA 重做 — 触达记录历史页
   'AcquisitionOutreachPage': () => import('../pages/AcquisitionOutreachPage'),
   // 2026-06-23 — 微信客服一键配置（选机器→填人设/白名单/开关→设置完毕，machine_id 自动）
@@ -137,8 +143,13 @@ export const autopilotPageComponents: Record<string, () => Promise<{ default: Co
   'CsAreaEntryPage': () => import('../pages/CsAreaEntryPage'),
   'CsAccountOverviewPage': () => import('../pages/CsAccountOverviewPage'),
   'CsAccountWorkbenchPage': () => import('../pages/CsAccountWorkbenchPage'),
-  // Line 00 运营中枢 — 员工工具中心（staff only）
-  'SkillEvalPage': () => import('../pages/SkillEvalPage'),
+  // Path4 去飞书 — 朋友圈草稿本地审核台
+  'MomentDraftReviewPage': () => import('../pages/MomentDraftReviewPage'),
+  // 工作机控制塔第一刀（决策 e14297d4）— 总览卡片页 + 单机实时详情页
+  'WorkersPage': () => import('../pages/WorkersPage'),
+  'WorkerLivePage': () => import('../pages/WorkerLivePage'),
+  // line01 刀5a — 客户端「我的作品」（dashboard 侧第二发布入口，双入口并存期不回流 Notion）
+  'MyWorksPage': () => import('../pages/MyWorksPage'),
 };
 
 export const pageComponents = autopilotPageComponents;
@@ -169,23 +180,33 @@ export const autopilotNavGroups: NavGroup[] = [
       { path: '/area/video', icon: Scissors, label: '视频剪辑', featureKey: 'local-video-pipeline', component: 'AreaHubPage' },
       { path: '/area/remake', icon: Video, label: '爆款翻拍', featureKey: 'video-remake-pipeline', component: 'AreaHubPage' },
       { path: '/company-profile', icon: Briefcase, label: '公司信息', featureKey: 'acquisition-leads', component: 'CompanyProfilePage' },
+      { path: '/credits', icon: Coins, label: '积分充值', featureKey: 'credits', component: 'CreditsPage' },
       { path: '/area/settings', icon: KeyRound, label: '设置', featureKey: 'license', component: 'AreaHubPage' },
+      // 工作机控制塔第一刀（决策 e14297d4）— 每台工作机（安卓/Windows）在线态 + 正在执行任务 + 实时画面
+      { path: '/dashboard/workers', icon: Monitor, label: '工作机', featureKey: 'workers', component: 'WorkersPage' },
+      // 0923 — 任务总台：Brain task database 里排着的活（只看计划，执行留痕不在这一页）
+      // ⚠️ 路径不能用 /tasks —— 那个在下面「旧路由重定向」里已被占（→ /media/publish），
+      //    挂上去会互相打架：要么点进来被重定向走，要么把旧链接打破。
+      { path: '/task-board', icon: ListChecks, label: '任务总台', featureKey: 'workers', component: 'BrainTasksPage' },
+      // 素材库：iPhone 快捷指令 / 小程序 / 电脑 agent 三个入口传上来的素材，第一次变得看得见
+      { path: '/materials', icon: ImageIcon, label: '素材库', featureKey: 'materials', component: 'MaterialsPage' },
+      // line01 刀5a — 我的作品：dashboard 侧第二发布入口（编辑文案/平台、发布、重发失败平台、看回执）
+      { path: '/dashboard/my-works', icon: FileText, label: '我的作品', featureKey: 'my-works', component: 'MyWorksPage' },
     ]
   },
 
+  {
+    title: '员工工具',
+    items: [
+      { path: '/aidge', icon: Sparkles, label: 'Aidge', featureKey: 'staff-aidge', requireStaff: true, component: 'AidgeWorkspacePage' },
+      { path: '/area/video-tools', icon: Video, label: '视频工具', featureKey: 'staff-video-tools', requireStaff: true, component: 'AreaHubPage' },
+    ],
+  },
   // ─── 管理后台（Line 00 运营中枢 + Line 10 客户管理，仅 super-admin）─
   {
     title: '管理',
     items: [
       { path: '/area/admin', icon: Building2, label: '管理后台', featureKey: 'customers-admin', requireSuperAdmin: true, component: 'AreaHubPage' },
-    ]
-  },
-
-  // ─── 员工工具（Line 00 运营中枢内部工具，仅 staff 白名单账号可见）─
-  {
-    title: '员工工具',
-    items: [
-      { path: '/staff/skill-eval', icon: Wrench, label: 'Skill 评测上传', featureKey: 'staff-skill-eval', requireStaff: true, component: 'SkillEvalPage' },
     ]
   },
 ];
@@ -211,9 +232,11 @@ export const additionalRoutes: RouteConfig[] = [
   { path: '/area/acquisition/leads', component: 'LeadsPage', requireAuth: true },
   { path: '/area/acquisition/outreach', component: 'AcquisitionOutreachPage', requireAuth: true },
   { path: '/dashboard/machines', component: 'MachineManagementPage', requireAuth: true },
+  // 工作机控制塔第一刀（决策 e14297d4）— 单机实时详情（画面 + 步骤流 + 历史）
+  // /dashboard/workers 总览页路由已由上方 autopilotNavGroups 的「工作机」菜单项生成，这里只补动态子路由
+  { path: '/dashboard/workers/:agentId', component: 'WorkerLivePage', requireAuth: true },
   { path: '/dashboard/acquisition-config', component: 'AcquisitionConfigPage', requireAuth: true },
   { path: '/company-profile', component: 'CompanyProfilePage', requireAuth: true },
-  { path: '/dashboard/feishu-bind', component: 'FeishuBindTenant', requireAuth: true },
   // 以号为中心 IA 重设计刀2：客服号总览 + 单号工作台（5 Tab 容器）。
   //   /wechat/accounts 总览（超管/多号）；/wechat/account/:machineId 单号工作台。
   { path: '/wechat/accounts', component: 'CsAccountOverviewPage', requireAuth: true },
@@ -236,9 +259,14 @@ export const additionalRoutes: RouteConfig[] = [
   { path: '/local-video', component: 'LocalVideoPipelinePage', requireAuth: true },
   { path: '/clips', component: 'ContentClipperPage', requireAuth: true },
   { path: '/video-remake', component: 'VideoRemakePipelinePage', requireAuth: true },
+  { path: '/wan-playground', component: 'WanPlaygroundPage', requireAuth: true, requireStaff: true },
+  { path: '/video-upscale', component: 'VideoUpscalePage', requireAuth: true, requireStaff: true },
+  // 批量混剪（GP f6f96e17）：素材已打标签 → 选模板分配槽位 → 挑候选 → 渲染成片
+  { path: '/mashup', component: 'MashupPage', requireAuth: true },
   { path: '/dashboard/agent', component: 'AgentDownloadPage', requireAuth: true },
   { path: '/dashboard/android', component: 'AndroidDownloadPage', requireAuth: true },
   { path: '/license', component: 'LicensePage', requireAuth: true },
+  { path: '/credits', component: 'CreditsPage', requireAuth: true },
   { path: '/admin/customers', component: 'AdminCustomersPage', requireAuth: true, requireSuperAdmin: true },
   { path: '/operator', component: 'OperatorPage', requireAuth: true, requireSuperAdmin: true },
   { path: '/module-health', component: 'ModuleHealthPage', requireAuth: true },
@@ -263,6 +291,9 @@ export const additionalRoutes: RouteConfig[] = [
 
     // === AI 视频相关路由 ===
   { path: '/ai-video/history', component: 'AiVideoHistoryPage', requireAuth: true },
+
+  // Path4 去飞书 — 朋友圈草稿本地审核台
+  { path: '/wechat/moment-drafts', component: 'MomentDraftReviewPage', requireAuth: true },
 
   // === 旧路由重定向（兼容） ===
   { path: '/content', redirect: '/media/content' },
@@ -300,7 +331,6 @@ export const additionalRoutes: RouteConfig[] = [
   { path: '/admin/customers/publish-logs', component: 'AdminPublishLogsPage', requireAuth: true, requireSuperAdmin: true },
 
   // === 员工工具（staff only）===
-  { path: '/staff/skill-eval', component: 'SkillEvalPage', requireAuth: true, requireStaff: true },
 
 ];
 
@@ -311,6 +341,24 @@ export const additionalRoutes: RouteConfig[] = [
  */
 export function getAutopilotNavGroups(): NavGroup[] {
   return autopilotNavGroups;
+}
+
+export function isAidgeOnlyPath(pathname: string): boolean {
+  return ['/aidge', '/materials', '/mashup'].includes(pathname);
+}
+
+export function filterAidgeOnlyNavGroups(groups: NavGroup[]): NavGroup[] {
+  const items = groups.flatMap(group => group.items);
+  const aidge = items.find(item => item.path === '/aidge');
+  const materials = items.find(item => item.path === '/materials');
+  return [{
+    title: '',
+    items: [
+      ...(aidge ? [aidge] : []),
+      ...(materials ? [materials] : []),
+      { path: '/mashup', icon: Scissors, label: '批量混剪', featureKey: 'mashup', component: 'MashupPage' },
+    ],
+  }];
 }
 
 /**
@@ -326,8 +374,8 @@ export function filterNavGroups(
     .map(group => ({
       ...group,
       items: group.items.filter(item => {
-        // 检查 feature flag（staff-skill-eval 视为恒启用，无需 instanceConfig）
-        if (item.featureKey !== 'staff-skill-eval' && !isFeatureEnabled(item.featureKey)) return false;
+        // 员工内部工具不依赖客户套餐中的 feature flag，仍需通过下方员工权限检查。
+        if (!['staff-skill-eval', 'staff-video-tools', 'staff-aidge'].includes(item.featureKey) && !isFeatureEnabled(item.featureKey)) return false;
         // 检查超级管理员权限
         if (item.requireSuperAdmin && !isSuperAdmin) return false;
         // 检查员工权限
@@ -352,6 +400,7 @@ export function extractRoutesFromNav(groups: NavGroup[]): RouteConfig[] {
         redirect: item.redirect,
         requireAuth: true,
         requireSuperAdmin: item.requireSuperAdmin,
+        requireStaff: item.requireStaff,
       });
     }
   }

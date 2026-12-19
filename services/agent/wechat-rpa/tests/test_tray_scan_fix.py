@@ -89,25 +89,45 @@ def test_ensure_tray_visible_hidden_calls_showna():
     user32.ShowWindow.assert_called_with(99, 8)
 
 
-def test_ensure_tray_visible_visible_no_call():
-    """窗口可见且非最小化时 _ensure_tray_visible 不移动、不抢焦点。
-
-    B 方案默认（OFFSCREEN_REPLY=False，PrepPRD 06211342）：可见窗口返回 ''，完全不动
-    （不移屏外、不调 ShowWindow/SetWindowPos）。窗口留屏上用户能看。
-    （旧 OFFSCREEN_REPLY=True 离屏路径返回 'visible' 的行为由 test_visible_bg_fix.py 显式 patch 覆盖。）
-    """
+def test_ensure_tray_visible_visible_scan_state_moves_no_cloak():
+    """扫描态(for_reply=False,默认)：可见非最小化窗口必须挪坐标屏外，不再 cloak——
+    cloak 跨进程 E_ACCESSDENIED 从不生效（真机铁证 ee2890bb），挪坐标才是唯一真正
+    生效的隐藏手段（decision 7b8857f7，2026-07-17）。取代旧版
+    test_ensure_tray_visible_visible_scan_state_cloaks_but_no_move（旧版断言
+    cloak-only 不挪坐标，正是真机弹闪的 bug 本身）。"""
     mw = _make_mock_mw(hwnd=99)
     user32 = MagicMock()
     user32.IsWindowVisible.return_value = True
     user32.IsIconic.return_value = 0  # 非最小化
 
-    with _mock_windll(user32), patch("time.sleep"):
-        result = listen_chat._ensure_tray_visible(mw)
+    original_offscreen = listen_chat._OFFSCREEN_REPLY
+    try:
+        listen_chat._OFFSCREEN_REPLY = False
+        with _mock_windll(user32) as windll_mock, patch("time.sleep"):
+            result = listen_chat._ensure_tray_visible(mw)
+    finally:
+        listen_chat._OFFSCREEN_REPLY = original_offscreen
 
-    # B 方案默认可见模式：可见非最小化窗口 → 返回 ''，不移动
-    assert result == ''
+    assert result == 'visible', f"扫描态可见非最小化窗口必须返回 'visible'，实际 {result!r}"
+    user32.SetWindowPos.assert_called()
+    windll_mock.dwmapi.DwmSetWindowAttribute.assert_not_called()
+
+
+def test_ensure_tray_visible_visible_reply_state_untouched_when_offscreen_off():
+    """回复态(for_reply=True)：可见非最小化窗口 OFFSCREEN_REPLY=False 时保持今天的完全不动
+    行为（不 cloak、不挪坐标）——6 月 B 方案的送达确认+焦点安全场景，对照组。"""
+    mw = _make_mock_mw(hwnd=100)
+    user32 = MagicMock()
+    user32.IsWindowVisible.return_value = True
+    user32.IsIconic.return_value = 0
+
+    with _mock_windll(user32) as windll_mock, patch("time.sleep"):
+        result = listen_chat._ensure_tray_visible(mw, for_reply=True)
+
+    assert result == '', f"回复态 OFFSCREEN_REPLY=False 必须返回 ''，实际 {result!r}"
     user32.ShowWindow.assert_not_called()
     user32.SetWindowPos.assert_not_called()
+    windll_mock.dwmapi.DwmSetWindowAttribute.assert_not_called()
 
 
 def test_restore_tray_calls_sw_hide():
@@ -250,7 +270,10 @@ def test_ensure_tray_visible_moves_offscreen_when_offscreen_mode():
 
 
 def test_ensure_tray_visible_no_setwindowpos_when_offscreen_mode_off():
-    """_OFFSCREEN_REPLY=False 时 _ensure_tray_visible 只调 ShowWindow(8)，不移出屏幕（保留弹窗模式）。"""
+    """回复态(for_reply=True) OFFSCREEN_REPLY=False 时 _ensure_tray_visible 只调 ShowWindow(8)，
+    不移出屏幕（保留弹窗模式，B 方案可见+送达确认）。扫描态(for_reply=False，默认)已在
+    decision 7b8857f7 改为无论 OFFSCREEN_REPLY 都挪坐标，本测试显式传 for_reply=True
+    锚定回复态语义（2026-07-17）。"""
     mw = _make_mock_mw(hwnd=89)
     user32 = MagicMock()
     user32.IsWindowVisible.return_value = False
@@ -259,7 +282,7 @@ def test_ensure_tray_visible_no_setwindowpos_when_offscreen_mode_off():
     try:
         listen_chat._OFFSCREEN_REPLY = False
         with _mock_windll(user32), patch("time.sleep"):
-            listen_chat._ensure_tray_visible(mw)
+            listen_chat._ensure_tray_visible(mw, for_reply=True)
     finally:
         listen_chat._OFFSCREEN_REPLY = original_offscreen
 
@@ -495,3 +518,127 @@ def test_restore_window_state_minimized_restores_rcnormalposition():
 
     user32.SetWindowPlacement.assert_called()
     assert 224 not in listen_chat._saved_normal_pos, "_saved_normal_pos 应在还原后清除 hwnd=224"
+
+
+def test_ensure_tray_visible_minimized_scan_state_moves_no_cloak_when_offscreen_off():
+    """扫描态(for_reply=False,默认)：最小化窗口即使 OFFSCREEN_REPLY=False 也必须挪坐标屏外，
+    不再 cloak——cloak 跨进程 E_ACCESSDENIED 从不生效（真机铁证 ee2890bb），挪坐标才是
+    唯一真正生效的隐藏手段（decision 7b8857f7，2026-07-17）。取代旧版
+    test_ensure_tray_visible_minimized_scan_state_cloaks_when_offscreen_off。"""
+    mw = _make_mock_mw(hwnd=131)
+    user32 = MagicMock()
+    user32.IsWindowVisible.return_value = True
+    user32.IsIconic.return_value = 1
+    user32.GetWindowPlacement.return_value = 1
+
+    original_offscreen = listen_chat._OFFSCREEN_REPLY
+    try:
+        listen_chat._OFFSCREEN_REPLY = False
+        windll_mock = MagicMock(user32=user32, kernel32=MagicMock(), dwmapi=MagicMock())
+        had_windll = hasattr(ctypes, "windll")
+        original_windll = getattr(ctypes, "windll", None)
+        ctypes.windll = windll_mock
+        try:
+            with patch("time.sleep"):
+                listen_chat._ensure_tray_visible(mw)
+        finally:
+            if had_windll:
+                ctypes.windll = original_windll
+            else:
+                delattr(ctypes, "windll")
+    finally:
+        listen_chat._OFFSCREEN_REPLY = original_offscreen
+
+    user32.SetWindowPlacement.assert_called()
+    windll_mock.dwmapi.DwmSetWindowAttribute.assert_not_called()
+
+
+def test_ensure_tray_visible_minimized_reply_state_no_cloak_when_offscreen_off():
+    """回复态(for_reply=True)：最小化窗口 OFFSCREEN_REPLY=False 时不 cloak——保持 6 月 B 方案
+    可见+送达确认+焦点安全行为不变（对照组）。"""
+    mw = _make_mock_mw(hwnd=132)
+    user32 = MagicMock()
+    user32.IsWindowVisible.return_value = True
+    user32.IsIconic.return_value = 1
+
+    original_offscreen = listen_chat._OFFSCREEN_REPLY
+    try:
+        listen_chat._OFFSCREEN_REPLY = False
+        windll_mock = MagicMock(user32=user32, kernel32=MagicMock(), dwmapi=MagicMock())
+        had_windll = hasattr(ctypes, "windll")
+        original_windll = getattr(ctypes, "windll", None)
+        ctypes.windll = windll_mock
+        try:
+            with patch("time.sleep"):
+                listen_chat._ensure_tray_visible(mw, for_reply=True)
+        finally:
+            if had_windll:
+                ctypes.windll = original_windll
+            else:
+                delattr(ctypes, "windll")
+    finally:
+        listen_chat._OFFSCREEN_REPLY = original_offscreen
+
+    windll_mock.dwmapi.DwmSetWindowAttribute.assert_not_called()
+
+
+def test_restore_window_state_scan_state_no_uncloak_minimized_no_coord_restore():
+    """扫描态(for_reply=False,默认)最小化状态还原：cloak 已从 minimized 分支移除
+    （cloak 跨进程 E_ACCESSDENIED 从不生效，真机铁证 ee2890bb），_restore_window_state
+    不应再触发 uncloak；没存过坐标（_saved_normal_pos 无此 hwnd）也不触碰
+    SetWindowPlacement，只需 SW_MINIMIZE(6) 把窗口还原到任务栏（decision 7b8857f7，
+    2026-07-17）。取代旧版 test_restore_window_state_scan_state_uncloaks_minimized_no_coord_restore。"""
+    mw = _make_mock_mw(hwnd=141)
+    user32 = MagicMock()
+
+    windll_mock = MagicMock(user32=user32, kernel32=MagicMock(), dwmapi=MagicMock())
+    had_windll = hasattr(ctypes, "windll")
+    original_windll = getattr(ctypes, "windll", None)
+    ctypes.windll = windll_mock
+    try:
+        listen_chat._restore_window_state(mw, 'minimized')
+    finally:
+        if had_windll:
+            ctypes.windll = original_windll
+        else:
+            delattr(ctypes, "windll")
+
+    user32.ShowWindow.assert_called_with(141, 6)
+    windll_mock.dwmapi.DwmSetWindowAttribute.assert_not_called()
+    user32.SetWindowPlacement.assert_not_called()
+
+
+def test_restore_window_state_reply_state_no_uncloak_when_offscreen_off():
+    """回复态(for_reply=True)且 OFFSCREEN_REPLY=False 时，_restore_window_state('minimized')
+    不应触发 uncloak（因为 ensure 阶段本来就没 cloak 过，对照组）。"""
+    mw = _make_mock_mw(hwnd=142)
+    user32 = MagicMock()
+
+    windll_mock = MagicMock(user32=user32, kernel32=MagicMock(), dwmapi=MagicMock())
+    had_windll = hasattr(ctypes, "windll")
+    original_windll = getattr(ctypes, "windll", None)
+    ctypes.windll = windll_mock
+    original_offscreen = listen_chat._OFFSCREEN_REPLY
+    try:
+        listen_chat._OFFSCREEN_REPLY = False
+        listen_chat._restore_window_state(mw, 'minimized', for_reply=True)
+    finally:
+        listen_chat._OFFSCREEN_REPLY = original_offscreen
+        if had_windll:
+            ctypes.windll = original_windll
+        else:
+            delattr(ctypes, "windll")
+
+    windll_mock.dwmapi.DwmSetWindowAttribute.assert_not_called()
+
+
+def test_reply_in_chat_source_passes_for_reply_true():
+    """回归锚点：reply_in_chat 对 _ensure_tray_visible/_restore_window_state 的调用必须
+    显式传 for_reply=True，防止以后被误改回默认值（扫描态的 cloak-only 行为混进回复态
+    会导致回复时窗口被隐身，UIA 坐标失效/送达确认读不到）。"""
+    import inspect
+    src = inspect.getsource(listen_chat.reply_in_chat)
+    assert '_ensure_tray_visible(mw, for_reply=True)' in src, \
+        "reply_in_chat 必须显式 _ensure_tray_visible(mw, for_reply=True)"
+    assert '_restore_window_state(mw, orig_state, for_reply=True)' in src, \
+        "reply_in_chat 必须显式 _restore_window_state(mw, orig_state, for_reply=True)"

@@ -16,7 +16,7 @@ import pool from '../../db/connection';
 import { upsertAgentByHeartbeat } from '../walking-skeleton.service';
 
 const AGENT_ROW = {
-  id: 'uuid-agent-001',
+  id: '11111111-1111-1111-1111-111111111111',
   tenant_id: 'tenant-001',
   agent_id: 'ws1-aabbccddeeff0011',
   hostname: 'my-pc',
@@ -33,7 +33,7 @@ const BASE_ARGS = {
   tenantId: 'tenant-001',
   hostname: 'my-pc',
   version: '2.0.32',
-  agentUuid: 'uuid-agent-001',
+  agentUuid: '11111111-1111-1111-1111-111111111111',
 };
 
 describe('upsertAgentByHeartbeat — 精确 UPDATE + license_id fall-through', () => {
@@ -49,7 +49,7 @@ describe('upsertAgentByHeartbeat — 精确 UPDATE + license_id fall-through', (
 
     const result = await upsertAgentByHeartbeat(BASE_ARGS);
 
-    expect(result.id).toBe('uuid-agent-001');
+    expect(result.id).toBe('11111111-1111-1111-1111-111111111111');
     expect(result.status).toBe('online');
 
     const calls = vi.mocked(pool.query).mock.calls;
@@ -79,16 +79,16 @@ describe('upsertAgentByHeartbeat — 精确 UPDATE + license_id fall-through', (
 
     const result = await upsertAgentByHeartbeat(BASE_ARGS);
 
-    expect(result.id).toBe('uuid-agent-001');
+    expect(result.id).toBe('11111111-1111-1111-1111-111111111111');
 
     const calls = vi.mocked(pool.query).mock.calls;
     // fall-through 后至少 3 次（精确 UPDATE + SELECT + UPDATE/INSERT）
     expect(calls.length).toBeGreaterThanOrEqual(3);
 
-    // 第二次调用应为 SELECT（按 license_id 隔离的原有路径）
+    // 第二次调用应为 SELECT（按 tenant_id 隔离——与 DB 唯一约束 uq_agents_tenant_hostname 对齐）
     const secondSql = calls[1][0] as string;
     expect(secondSql).toMatch(/SELECT[\s\S]*FROM zenithjoy\.agents/i);
-    expect(secondSql).toMatch(/WHERE license_id = \$1/i);
+    expect(secondSql).toMatch(/WHERE tenant_id = \$1/i);
 
     // 整条调用链中应出现第二次 UPDATE（原有路径更新心跳）
     const hasSecondUpdate = calls.slice(2).some(
@@ -102,6 +102,110 @@ describe('upsertAgentByHeartbeat — 精确 UPDATE + license_id fall-through', (
 function isLicenseMachineInsert(c: unknown[]): boolean {
   return typeof c[0] === 'string' && /INSERT INTO zenithjoy\.license_machines/i.test(c[0] as string);
 }
+
+/**
+ * 回归（handoff 0715 Seg4 根因）：心跳只在首次 INSERT 硬编码
+ * capabilities = ARRAY['douyin']，此后所有 UPDATE 分支完全不碰这一列——
+ * 真实 Android 设备每次心跳上报 os_type=android，capabilities 却永远不含
+ * 'android'。resolveDevicePlatform 因此恒定判 'windows'，私信任务永远
+ * 派不到真机。心跳必须按 osType 把 capabilities 也带上，UPDATE 分支同样要写。
+ */
+describe('upsertAgentByHeartbeat — capabilities 必须随 os_type 心跳同步（Seg4 私信路由）', () => {
+  beforeEach(() => {
+    vi.mocked(pool.query).mockReset();
+  });
+
+  it('精确 UPDATE 命中路径：osType=android 心跳 → capabilities 参数须含 android', async () => {
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [AGENT_ROW] } as any); // 精确 UPDATE
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [] } as any); // pinned_agent UPDATE
+
+    await upsertAgentByHeartbeat({ ...BASE_ARGS, osType: 'android' });
+
+    const calls = vi.mocked(pool.query).mock.calls;
+    const firstSql = calls[0][0] as string;
+    expect(firstSql).toMatch(/UPDATE zenithjoy\.agents/i);
+    expect(firstSql).toMatch(/capabilities/i);
+    const firstParams = calls[0][1] as unknown[];
+    expect(firstParams).toContainEqual(expect.arrayContaining(['android']));
+  });
+});
+
+/**
+ * 回归（真机验证 2026-07-16，安卓 Path2 golden path 复跑撞到）：Android agent 自
+ * 生成的 agent_uuid 是可读 slug（如 "agent-maa-an00-mrmt6yaa"），不是真 UUID。
+ * 精确路径 `WHERE id = $3` 若直接把它塞进 uuid 列，Postgres 类型校验层面会拒绝
+ * （错误码 22P02 "invalid input syntax for type uuid"），此前这个异常没有被
+ * 捕获，直接冒泡到路由层变成裸 500（HEARTBEAT_FAILED），安卓真机永远注册不上。
+ * 期望行为：非法格式的 agentUuid 在发起 SQL 前就被识别、视同"未命中"，直接走
+ * (license_id, hostname) 原有路径——根本不该拿一个格式错误的自报 ID 去查 uuid 列。
+ */
+describe('upsertAgentByHeartbeat — agentUuid 非 UUID 格式 → fall-through 而非抛出 500', () => {
+  beforeEach(() => {
+    vi.mocked(pool.query).mockReset();
+  });
+
+  it('非 UUID 格式 agentUuid（安卓 slug）→ 跳过精确 UPDATE，直接走 (license_id, hostname) 路径', async () => {
+    // call 1: SELECT by (license_id, hostname) → 找到既有 agent（跳过精确路径直达 fall-through）
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [AGENT_ROW] } as any);
+    // call 2: UPDATE agents by id（原有路径更新心跳）
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [AGENT_ROW] } as any);
+
+    const result = await upsertAgentByHeartbeat({
+      ...BASE_ARGS,
+      agentUuid: 'agent-maa-an00-mrmt6yaa',
+    });
+
+    // 不抛出、返回正常心跳结果——真机心跳必须能成功，而不是收到 HEARTBEAT_FAILED 500
+    expect(result.id).toBe('11111111-1111-1111-1111-111111111111');
+
+    const calls = vi.mocked(pool.query).mock.calls;
+    // 第一次调用必须直接是 SELECT（证明非法格式的 agentUuid 从未被塞进 `WHERE id = $3` 的 UPDATE）
+    const firstSql = calls[0][0] as string;
+    expect(firstSql).toMatch(/SELECT[\s\S]*FROM zenithjoy\.agents/i);
+    expect(firstSql).toMatch(/WHERE tenant_id = \$1/i);
+    expect(calls.some((c) => typeof c[0] === 'string' && /WHERE id = \$3/.test(c[0] as string))).toBe(false);
+  });
+});
+
+/**
+ * 回归（真机验证 2026-07-16，紧接上一条 UUID 修复后同一真机撞到的第二个真根因）：
+ * DB 唯一约束 `uq_agents_tenant_hostname` 是 (tenant_id, hostname)，但 fall-through
+ * 去重 SELECT 之前按 (license_id, hostname) 查——同一 tenant 下有 2 个 license
+ * （常见于测试租户 / 客户先领 free 再买正式）、同一台设备曾经用另一个 license 心跳过，
+ * 现在换一个 license 心跳 → SELECT 用新 license_id 查不到旧行 → 误判"新机器" →
+ * 走 INSERT → 撞 (tenant_id, hostname) 唯一约束 → 未捕获异常冒泡成路由层裸 500
+ * （duplicate key value violates unique constraint "uq_agents_tenant_hostname"）。
+ * 期望行为：去重 SELECT 按 tenant_id（DB 约束的真实维度）查，而不是 license_id。
+ */
+describe('upsertAgentByHeartbeat — 去重 SELECT 必须按 tenant_id（对齐 DB 唯一约束），不能按 license_id', () => {
+  beforeEach(() => {
+    vi.mocked(pool.query).mockReset();
+  });
+
+  it('同一 tenant 换一个 license 心跳同 hostname → 必须命中旧行 UPDATE，不能误判新机器走 INSERT', async () => {
+    // call 1: SELECT by tenant_id → 命中旧行（虽然是用另一个 license 建的）
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [AGENT_ROW] } as any);
+    // call 2: UPDATE agents by id（原有路径更新心跳）
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [AGENT_ROW] } as any);
+    // call 3: pinned_agent UPDATE
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [] } as any);
+
+    const result = await upsertAgentByHeartbeat({
+      ...BASE_ARGS,
+      licenseId: 'lic-002-different-license-same-tenant',
+      agentUuid: undefined,
+    });
+
+    expect(result.id).toBe('11111111-1111-1111-1111-111111111111');
+
+    const calls = vi.mocked(pool.query).mock.calls;
+    // 第一次调用必须按 tenant_id 查（不是 license_id），才能跨 license 命中同一台机器
+    const firstSql = calls[0][0] as string;
+    expect(firstSql).toMatch(/WHERE tenant_id = \$1/i);
+    // 全链路不能出现 INSERT（命中旧行就不该走新建，否则撞 DB 唯一约束）
+    expect(calls.some((c) => typeof c[0] === 'string' && /INSERT INTO zenithjoy\.agents/i.test(c[0] as string))).toBe(false);
+  });
+});
 
 describe('upsertAgentByHeartbeat — license_machines 配额门（心跳旁路补齐）', () => {
   const QUOTA_ARGS = { ...BASE_ARGS, machineId: 'mid-xyz' };
@@ -122,7 +226,7 @@ describe('upsertAgentByHeartbeat — license_machines 配额门（心跳旁路�
     vi.mocked(pool.query).mockResolvedValueOnce({ rows: [] } as any);
 
     const result = await upsertAgentByHeartbeat(QUOTA_ARGS);
-    expect(result.id).toBe('uuid-agent-001');
+    expect(result.id).toBe('11111111-1111-1111-1111-111111111111');
 
     const calls = vi.mocked(pool.query).mock.calls;
     // 全链路不得出现 license_machines INSERT（配额门拦下新机器）

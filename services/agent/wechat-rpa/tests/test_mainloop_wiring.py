@@ -74,6 +74,82 @@ def test_roster_gate_computed_before_scan():
     )
 
 
+def test_fast_heal_wired_into_scan_loop_not_heartbeat():
+    """真塌快速自愈必须接在 scan 主循环（1-3s 周期，~15s 恢复），不能只留在 60s 心跳块。
+
+    背景（2026-07-18 用户反馈"检测到坍塌→重启很慢"）：#950 的树塌自愈原先只在心跳块
+    （每 60s 一轮）触发，最坏要等一整个心跳周期才开始召唤。挪进 scan 主循环后，塌缩后
+    ~15s（_HIDDEN_COLLAPSED_SUSTAIN_SECONDS）就召唤恢复。任何人把这段接线删回心跳块/删掉
+    → scan_collapse_since 失去用武之地 → 恢复退回 ~60s → 本测试红 → CI 拦截。
+    """
+    src = _source()
+    # 1) scan 块必须用 scan_collapse_since 作为 collapsed_since 实参调用快速自愈判定
+    m = re.search(
+        r"_should_fast_heal_hidden_collapsed\(\s*\n?\s*now,\s*scan_collapse_since,",
+        src,
+    )
+    assert m is not None, (
+        "找不到 scan 主循环的 _should_fast_heal_hidden_collapsed(now, scan_collapse_since, ...) 调用 —— "
+        "快速自愈没接进 scan 主循环，恢复会退回 ~60s 心跳周期"
+    )
+    # 2) 该调用必须出现在 scan 块 last_readable_scan_at = now 之后（证明在 scan 循环内，不是心跳块）
+    readable_idx = src.find("last_readable_scan_at = now")
+    heal_idx = m.start()
+    assert readable_idx != -1 and readable_idx < heal_idx, (
+        "scan 快速自愈调用必须紧跟 scan 块的 last_readable_scan_at = now —— "
+        "位置错了说明没接在 scan 循环里"
+    )
+    # 3) 命中真塌先走热键召唤（Ctrl+Alt+W，handoff 0719 发现1：托盘图标坐标跨机器不稳定），
+    #    失败才退回托盘双击召唤，再失败才退回重启兜底
+    window = src[heal_idx: heal_idx + 900]
+    hotkey_idx = window.find("_summon_wechat_via_hotkey()")
+    tray_idx = window.find("_summon_wechat_from_tray()")
+    assert hotkey_idx != -1, (
+        "scan 快速自愈没先试 _summon_wechat_via_hotkey() —— "
+        "handoff 0719 发现1(热键召唤)未接进主循环，召唤主路仍是跨机器不稳定的托盘坐标识别"
+    )
+    assert tray_idx != -1, (
+        "scan 快速自愈缺 _summon_wechat_from_tray() 兜底 —— 热键召唤失败后应降级托盘双击，不能直接跳重启"
+    )
+    assert hotkey_idx < tray_idx, (
+        "热键召唤必须先于托盘召唤尝试（召唤主路=热键，托盘降级为兜底）"
+    )
+
+
+def test_desktop_mutex_yield_wired_at_loop_top():
+    """桌面互斥让位必须接在主循环最顶部（早于心跳/扫描/发送/UIA 标志），CI 持租时整轮让位。
+
+    背景（2026-07-18 实证）：rog 持续真塌只在 CI 抢占 session-1 交互桌面把监听饿死时发生。
+    CI 抢桌面前 acquire 高优先级租约；监听主循环顶部查 `_should_yield_desktop(desktop_lease_status())`，
+    他人持更高优先级租约 → `continue` 整轮让位。任何人把这段删掉/挪到扫描之后 → 让位失效 → 与 CI
+    硬撞 → 本测试红。
+    """
+    src = _source()
+    pattern = re.compile(
+        r"_desktop_status\s*=\s*desktop_lease_status\(\).*?"
+        r"if _should_yield_desktop\(\s*_desktop_status,.*?"
+        r"desktop_lease_ack_yield\(_desktop_status\).*?"
+        r"time\.sleep\(args\.interval\).*?"
+        r"continue",
+        re.DOTALL,
+    )
+    m = pattern.search(src)
+    assert m is not None, (
+        "监听必须在 loop-top 读取一次 status，对同一 status 确认静默，"
+        "并无条件 sleep/continue"
+    )
+    # 必须在心跳块（tree_size = ... descendants）之前，证明"整轮让位"而非只跳发送
+    yield_idx = m.start()
+    heartbeat_idx = src.find("_really_collapsed")
+    scan_idx = src.find("unread = scan_unread(")
+    assert heartbeat_idx == -1 or yield_idx < heartbeat_idx, (
+        "让位检查必须在心跳塌缩判定之前（loop 顶），否则 CI 持租时监听仍跑心跳读树抢桌面"
+    )
+    assert scan_idx == -1 or yield_idx < scan_idx, (
+        "让位检查必须在 scan_unread 之前（loop 顶），否则 CI 持租时监听仍扫描抢前台"
+    )
+
+
 def test_classify_already_replied_bypasses_anchor():
     """classify_unread 调用里 already_replied 必须带 'and not m.get(\"_anchor\")' 旁路。
 

@@ -2,7 +2,7 @@
  * License 业务服务 — v1.2 Day 1-2
  *
  * 职责：
- *  - 生成 license key（ZJ-{tierPrefix}-{random}，crypto.randomBytes 防猜）
+ *  - 生成 license key（ZJ-{tierPrefix}-{random}，crypto.randomInt 防猜）
  *  - 创建 / 列出 / 吊销 license（admin 用）
  *  - Agent 注册：校验 key + 检查 expired + 检查 quota，签发 ws_token
  *
@@ -50,6 +50,7 @@ export interface LicenseRow {
   tier: Tier;
   max_machines: number;
   customer_id: string | null;
+  tenant_id?: string | null;
   customer_name: string | null;
   customer_email: string | null;
   status: LicenseStatus;
@@ -59,6 +60,11 @@ export interface LicenseRow {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * 测试用途标记（Brain issue 88d15763）。true = smoke/真机测试专用 license，
+   * 生产环境（NODE_ENV=production）禁止注册。见 registerAgent() 的环境校验。
+   */
+  is_test?: boolean;
 }
 
 export interface LicenseMachineRow {
@@ -78,16 +84,15 @@ export interface LicenseMachineRow {
  * 生成 license key：ZJ-{prefix}-{8 chars random base32-ish}
  * 例：ZJ-B-A1B2C3D4 (basic) / ZJ-M-E5F6G7H8 (matrix)
  *
- * 32^8 ≈ 1.1 万亿，crypto.randomBytes 不可预测 → 不可猜。
+ * 32^8 ≈ 1.1 万亿；crypto.randomInt 无偏选择字母表索引。
  */
 export function generateLicenseKey(tier: Tier): string {
   const prefix = TIER_PREFIX[tier];
-  const bytes = crypto.randomBytes(8);
   // base32 字母表：去掉 I O 0 1 等易混淆字符
   const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let suffix = '';
   for (let i = 0; i < 8; i++) {
-    suffix += ALPHA[bytes[i] % ALPHA.length];
+    suffix += ALPHA[crypto.randomInt(ALPHA.length)];
   }
   return `ZJ-${prefix}-${suffix}`;
 }
@@ -162,15 +167,21 @@ export async function createLicense(
   const durationDays = input.duration_days ?? defaultDays;
   const expiresAt = new Date(Date.now() + durationDays * 86400_000);
 
+  // 一条原子语句创建租户和 license；任一约束失败都不会留下半成品。
   // 防极小概率冲突：最多重试 5 次
   for (let attempt = 0; attempt < 5; attempt++) {
     const licenseKey = generateLicenseKey(tier);
     try {
       const { rows } = await pool.query<LicenseRow>(
-        `INSERT INTO zenithjoy.licenses
+        `WITH tenant AS (
+           INSERT INTO zenithjoy.tenants (name, license_key, plan)
+           VALUES (COALESCE(NULLIF($5::text, ''), NULLIF($6::text, ''), 'License-' || $1), $1, $2)
+           RETURNING id
+         )
+         INSERT INTO zenithjoy.licenses
            (license_key, tier, max_machines, customer_id, customer_name,
-            customer_email, expires_at, notes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            customer_email, expires_at, notes, tenant_id)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, tenant.id FROM tenant
          RETURNING *`,
         [
           licenseKey,
@@ -261,7 +272,9 @@ export type RegisterErrorCode =
   | 'INVALID_LICENSE'
   | 'EXPIRED'
   | 'SUSPENDED'
-  | 'QUOTA_EXCEEDED';
+  | 'QUOTA_EXCEEDED'
+  | 'TEST_LICENSE_IN_PRODUCTION'
+  | 'LICENSE_NO_TENANT';
 
 /**
  * RegisterSuccess — 双 schema (H-1):
@@ -298,7 +311,13 @@ export interface RegisterFailure {
   message: string;
   // 新字段 (H-1, 仅 QUOTA_EXCEEDED 返完整 current_count/limit)
   success: false;
-  error: 'INVALID_LICENSE' | 'EXPIRED' | 'SUSPENDED' | 'LICENSE_DEVICE_LIMIT_EXCEEDED';
+  error:
+    | 'INVALID_LICENSE'
+    | 'EXPIRED'
+    | 'SUSPENDED'
+    | 'LICENSE_DEVICE_LIMIT_EXCEEDED'
+    | 'TEST_LICENSE_IN_PRODUCTION'
+    | 'LICENSE_NO_TENANT';
   current_count?: number;    // 仅 LICENSE_DEVICE_LIMIT_EXCEEDED 时填
   limit?: number;
 }
@@ -402,6 +421,23 @@ export async function registerAgent(
     };
   }
 
+  // P0 环境隔离闸门（Brain issue 88d15763）：测试专用 license（is_test=true）
+  // 禁止在生产环境（NODE_ENV=production）注册。必须在任何配额/装机查询之前
+  // 就短路拒绝——否则误连生产的测试设备仍会在 license_machines/agents 里
+  // 留下真实装机记录，问题会悄无声息地发生而不留痕迹。
+  // 不检查 license_key 命名规律（如 SMOKE/TEST 前缀）：历史遗留测试 license
+  // （如 ZJ-F-K3MYP4VR）和真实客户 license 用完全相同的 ZJ-{tier}-{8位} 格式，
+  // 命名本身不可靠，只有显式打标的 is_test 列才可靠。
+  if (license.is_test === true && process.env.NODE_ENV === 'production') {
+    return {
+      ok: false,
+      code: 'TEST_LICENSE_IN_PRODUCTION',
+      message: '测试专用 license 禁止在生产环境注册',
+      success: false,
+      error: 'TEST_LICENSE_IN_PRODUCTION',
+    };
+  }
+
   if (license.status === 'revoked' || license.status === 'expired') {
     return {
       ok: false,
@@ -429,6 +465,13 @@ export async function registerAgent(
       success: false,
       error: 'EXPIRED',
     };
+  }
+
+  // Historical orphan licenses must fail before writing license_machines.
+  // Newly created licenses always carry their tenant in the same atomic statement.
+  if (license.tenant_id === null) {
+    return { ok: false, success: false, code: 'LICENSE_NO_TENANT', error: 'LICENSE_NO_TENANT',
+      message: 'License 未关联租户，请联系管理员修复绑定后重试' };
   }
 
   // 已绑定的 machine？直接续签

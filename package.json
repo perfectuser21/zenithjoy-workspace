@@ -1,6 +1,6 @@
 {
   "name": "zenithjoy-workspace",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "description": "ZenithJoy Monorepo - Social media automation platform (workspace + geoai + creator + jnsy-label)",
   "private": true,
   "type": "module",
@@ -15,7 +15,17 @@
     "dev:geoai": "npm run dev --workspace=apps/geoai",
     "lint": "npm run lint --workspaces --if-present",
     "clean": "find . -name 'node_modules' -type d -prune -exec rm -rf '{}' +",
-    "clean:dist": "find . -name 'dist' -type d -prune -exec rm -rf '{}' +"
+    "clean:dist": "find . -name 'dist' -type d -prune -exec rm -rf '{}' +",
+    "product-map:validate": "node scripts/product-map/cli.mjs validate",
+    "product-map:generate": "node scripts/product-map/cli.mjs generate",
+    "product-map:check": "node scripts/product-map/cli.mjs check",
+    "leadgen:methods:check": "node scripts/product-map/leadgen-methods.mjs",
+    "leadgen:methods:write": "node scripts/product-map/leadgen-methods.mjs --write",
+    "product-map:gp-smoke-ratchet": "node scripts/product-map/gp-smoke-ratchet.mjs",
+    "test:product-map": "node --test scripts/product-map/__tests__/contracts.test.js scripts/product-map/__tests__/product-map.test.js scripts/product-map/__tests__/gp-smoke-ratchet.test.js scripts/product-map/__tests__/realmachine-unverified-ratchet.test.js scripts/product-map/__tests__/wf-plan.test.js scripts/product-map/__tests__/leadgen-methods.test.js scripts/product-map/__tests__/leadgen-contract-completeness.test.js scripts/product-map/__tests__/product-map-cli-json.test.js scripts/product-map/__tests__/foundation-host-bindings.test.js scripts/product-map/__tests__/foundation-agent-plan.test.js",
+    "acceptance-spec:validate": "node scripts/acceptance-spec/cli.mjs validate",
+    "acceptance-spec:generate": "node scripts/acceptance-spec/cli.mjs generate",
+    "test:acceptance-spec": "node --test scripts/acceptance-spec/__tests__/line02-android.test.js scripts/acceptance-spec/__tests__/spec-fields.test.js scripts/acceptance-spec/ai-run/__tests__/line02-ai-run.test.js scripts/acceptance-spec/ai-run/__tests__/login-mode.test.js scripts/acceptance-spec/ai-run/__tests__/capture-invariants.test.js"
   },
   "keywords": [
     "monorepo",
@@ -30,12 +40,29 @@
     "npm": ">=9.0.0"
   },
   "devDependencies": {
-    "vitest": "^4.0.18"
+    "@openclaw/gateway-client": "2026.8.1",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "pg": "8.18.0",
+    "vitest": "^4.0.18",
+    "ws": "8.23.1",
+    "yaml": "^2.9.0",
+    "cross-spawn": "7.1.2"
   },
   "overrides": {
     "vite": "^7.3.2",
     "defu": "^6.1.6",
-    "esbuild": "^0.28.1"
+    "esbuild": "^0.28.1",
+    "@xenova/transformers": {
+      "sharp": "^0.34.5"
+    },
+    "cross-spawn": "$cross-spawn",
+    "@openclaw/gateway-client": {
+      "ws": "$ws"
+    },
+    "miniflare": {
+      "ws": "$ws"
+    }
   },
   "optionalDependencies": {
     "@rollup/rollup-linux-arm64-gnu": "^4.60.4"

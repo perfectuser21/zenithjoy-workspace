@@ -28,7 +28,7 @@ import {
 // 内存 fake pool — 只支持 service 用到的几类查询，按 SQL 关键字派发
 // ─────────────────────────────────────────────────────────────────────────
 interface Lead { id: string; tenant_id: string; sec_uid: string | null; profile_url: string | null; partial: boolean; relevance_score: number | null; nickname: string; created_at: string }
-interface Session { account_label: string; role: string; platform: string; status: string; bound_at: string | null; tenant_id: string; agent_id?: string }
+interface Session { account_label: string; role: string; platform: string; status: string; bound_at: string | null; tenant_id: string; agent_id?: string; last_heartbeat_at?: string }
 interface Assignment { id: string; tenant_id: string; lead_id: string; account_label: string; status: string; scheduled_for: string | null; created_at: string }
 interface OutreachLog { id: string; tenant_id: string; account_label: string; lead_id: string | null; profile_url: string | null; status: string; sent_at: string }
 
@@ -44,6 +44,9 @@ function makeFakePool(seed: {
   const assignments = seed.assignments ?? [];
   const logs = seed.logs ?? [];
   let idc = 1;
+  // dispatchDue 的 leadRes 查询没把 now 当 bind param，这里从「到期指派」查询里捞一份
+  // 供 leadRes 分支默认「派单时刻心跳新鲜」——session 没显式指定 last_heartbeat_at 时的兜底。
+  let lastDispatchNow: string | null = null;
 
   const pool = {
     _state: { leads, assignments, logs },
@@ -105,12 +108,34 @@ function makeFakePool(seed: {
           .map((a) => ({ id: a.id, lead_id: a.lead_id, account_label: a.account_label }));
         return { rows };
       }
-      // dedup check
-      if (sql.includes('FROM zenithjoy.dm_assignments') && sql.includes('UNION ALL') && sql.includes('dm_outreach_log')) {
+      // 去重统计（口径改为"成功过才不再派"后的新查询，见 dm-retry-policy.ts）。
+      // 断言不变——'已有 queued 指派 → 跳过'在新策略下走 hasActiveAssignment 分支，行为一致。
+      if (sql.includes('AS sent_by_this') && sql.includes('AS failed_cnt')) {
         const [tenant, leadId, label] = params as string[];
-        const inA = assignments.some((x) => x.tenant_id === tenant && x.lead_id === leadId && x.account_label === label);
-        const inL = logs.some((x) => x.tenant_id === tenant && x.lead_id === leadId && x.account_label === label);
-        return { rows: inA || inL ? [{ '?column?': 1 }] : [] };
+        const sentByThis = logs.filter(
+          (x) => x.tenant_id === tenant && x.lead_id === leadId && x.account_label === label && x.status === 'sent',
+        ).length;
+        // 真实 SQL 有两条：主路径统计 queued/dispatched/pending_dispatch；
+        // pending_dispatch 补派那条**故意排除自己**（否则补派永远被自己挡住）。
+        // 假 pool 照 SQL 文本区分，别用同一个过滤糊弄过去。
+        const activeStatuses = sql.includes("'pending_dispatch'")
+          ? ['queued', 'dispatched', 'pending_dispatch']
+          : ['queued', 'dispatched'];
+        const activeAssign = assignments.filter(
+          (x) => x.tenant_id === tenant && x.lead_id === leadId && activeStatuses.includes(x.status),
+        ).length;
+        const failedLogs = logs.filter(
+          (x) => x.tenant_id === tenant && x.lead_id === leadId && x.status === 'failed',
+        );
+        return {
+          rows: [{
+            sent_by_this: String(sentByThis),
+            active_assign: String(activeAssign),
+            failed_cnt: String(failedLogs.length),
+            // 假 pool 不模拟时间流逝：有失败就当作已过冷却，让"允许重投"的路径可测
+            mins_since_fail: failedLogs.length > 0 ? '999' : null,
+          }],
+        };
       }
       // insert assignment (pending_dispatch path: 2 params; queued path: 5 params with dispatch_reason)
       if (sql.startsWith('INSERT INTO zenithjoy.dm_assignments')) {
@@ -133,6 +158,7 @@ function makeFakePool(seed: {
       // dispatchDue due query
       if (sql.includes('FROM zenithjoy.dm_assignments') && sql.includes("status = 'queued'") && sql.includes('scheduled_for <=')) {
         const [tenant, nowIso] = params as string[];
+        lastDispatchNow = nowIso;
         const rows = assignments.filter((x) => x.tenant_id === tenant && x.status === 'queued' && x.scheduled_for !== null && x.scheduled_for <= nowIso)
           .sort((a, b) => (a.scheduled_for! < b.scheduled_for! ? -1 : 1))
           .map((x) => ({ id: x.id, lead_id: x.lead_id, account_label: x.account_label }));
@@ -152,7 +178,13 @@ function makeFakePool(seed: {
         const [leadId, label] = params as string[];
         const l = leads.find((x) => x.id === leadId);
         const s = sessions.find((x) => x.account_label === label && x.role === 'burner' && x.status === 'active');
-        return { rows: l ? [{ profile_url: l.profile_url, agent_id: s?.agent_id ?? null }] : [] };
+        return {
+          rows: l ? [{
+            profile_url: l.profile_url,
+            agent_id: s?.agent_id ?? null,
+            last_heartbeat_at: s?.last_heartbeat_at ?? lastDispatchNow,
+          }] : [],
+        };
       }
       // insert publish_tasks (真派单)
       if (sql.startsWith('INSERT INTO zenithjoy.publish_tasks')) {
@@ -190,6 +222,14 @@ function makeFakePool(seed: {
           .map((s) => ({ account_label: s.account_label, role: s.role, platform: s.platform, status: s.status, bound_at: s.bound_at }));
         return { rows };
       }
+      // getSessionOnlineStatus — uia_online/heartbeat_online 查询
+      if (sql.includes('uia_online') && sql.includes('heartbeat_online')) {
+        return { rows: [{
+          uia_online: true,
+          uia_error: null,
+          heartbeat_online: true
+        }] };
+      }
       throw new Error('fake pool: unhandled SQL: ' + sql.slice(0, 120));
     },
   };
@@ -210,10 +250,18 @@ describe('acquisition-dispatch service — 纯函数', () => {
   it('defaultConfig 全字段 + 默认值正确', () => {
     const c = defaultConfig('x');
     expect(c.dm_per_day).toBe(30);
-    expect(c.dm_per_hour).toBe(5);
+    expect(c.dm_per_hour).toBe(20);
     expect(c.burner_count).toBe(3);
     expect(c.dm_active_start).toBe('09:00');
     expect(c.cookie_check_interval_hours).toBe(6);
+  });
+
+  it('defaultConfig dm_per_hour=20、发送间隔120-180s随机（0821主理人拍板：原5/300-900s是自拍保守值卡住重投产能）', () => {
+    const c = defaultConfig('y');
+    expect(c.dm_per_hour).toBe(20);
+    expect(c.dm_interval_min_sec).toBe(120);
+    expect(c.dm_interval_max_sec).toBe(180);
+    expect(c.dm_interval_min_sec).toBeLessThanOrEqual(c.dm_interval_max_sec);
   });
 
   it('validateConfigPatch — 合法通过/越界拒绝/min>max 拒绝/时段格式', () => {
@@ -440,6 +488,25 @@ describe('acquisition-dispatch routes', () => {
     expect(res.body.error.code).toBe('INVALID_CONFIG');
     // 不应触发 INSERT
     const inserted = pool.query.mock.calls.some((c: unknown[]) => typeof c[0] === 'string' && (c[0] as string).includes('INSERT INTO zenithjoy.acquisition_config'));
+    expect(inserted).toBe(false);
+  });
+
+  it('partial patch cannot make merged keyword bounds invalid', async () => {
+    const pool = await mockPool();
+    pool.query.mockResolvedValueOnce({
+      rows: [{ ...defaultConfig('t1'), keywords_per_round_max: 5 }],
+    });
+
+    const res = await request(app)
+      .put('/api/acquisition/config')
+      .set('X-Tenant-Id', 't1')
+      .send({ keywords_per_round_min: 10 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_CONFIG');
+    const inserted = pool.query.mock.calls.some((c: unknown[]) =>
+      typeof c[0] === 'string' && (c[0] as string).includes('INSERT INTO zenithjoy.acquisition_config')
+    );
     expect(inserted).toBe(false);
   });
 

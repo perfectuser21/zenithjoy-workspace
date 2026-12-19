@@ -1,109 +1,42 @@
-# 常驻 staging (:5201) 访问指南
+# ZenithJoy 预发访问与生产版本核对
 
-> 蓝绿加固 Line D（2026-06-25）。
-> main 合并后候选会自动部署到 mmv（美国 Mac，公网 38.23.47.81）上的【常驻 staging 实例】
-> `com.zenithjoy.api.staging`（端口 5201，连 `zenithjoy_test` 库，无客户流量），并跑过
-> golden-path。**人工打开 staging 看过、确认 OK，再去 Actions 手点 `promote-prod.yml`
-> 放行到生产 :5200。** 本文给两条访问 staging 的道。
+2026 年 11 月 23 日，ZenithJoy 生产 API 和数据库切换至杭州。香港继续提供 API 预发、Dashboard 预发和旧生产域名入口。
 
----
+| 环境 | 公网入口 | 运行位置 |
+| --- | --- | --- |
+| 预发 | [staging-autopilot.zenjoymedia.media](https://staging-autopilot.zenjoymedia.media) | 香港。API 容器 `zenithjoy-api-staging` 监听宿主 `127.0.0.1:5201`，使用香港预发库 `zenithjoy_staging`。 |
+| 生产 | [zenithjoy.tech](https://zenithjoy.tech) | 杭州。杭州 Nginx 提供 Dashboard，通用 API 请求由杭州生产 API 容器处理。 |
+| 生产兼容入口 | [autopilot.zenjoymedia.media](https://autopilot.zenjoymedia.media) | 香港提供 Dashboard，并将通用 API 请求转发到 `zenithjoy.tech`。 |
 
-## 道一：SSH 本地端口转发（自己用，已就绪）
+生产与预发使用各自宿主上的数据库实例。真机验收应核对客户端的 API 地址和预发身份。Brain issue `88d15763` 记录了测试设备误连生产的情况，以及生产 API 对测试许可的拦截。
 
-把 mmv 的 `:5201` 转发到本机 `127.0.0.1:5201`，浏览器直接开 `http://perfect21:5201`。
+## 预发入口
 
-### 一次性配置 `~/.ssh/config`
-
-```sshconfig
-# mmv = 美国 Mac（公网 38.23.47.81）。钥匙 = 1Password「ROGSSH」
-# （mmv authorized_keys 已认 rog-1password-2026-06-13）。
-Host mmv
-    HostName 38.23.47.81
-    User administrator
-    IdentityFile ~/.ssh/rog-1password           # 1Password ROGSSH 私钥
-    LocalForward 5201 127.0.0.1:5201            # mmv:5201 → 本机 127.0.0.1:5201
-    ServerAliveInterval 30
-    ServerAliveCountInterval 3
-
-# 让 perfect21 这个主机名解析到本地转发端口
-Host perfect21
-    HostName 127.0.0.1
-```
-
-> 注：`perfect21` 在 mmv 本机 = `localhost`；在其他机器上，`Host perfect21 → 127.0.0.1`
-> 配合上面的 `LocalForward` 即可让 `http://perfect21:5201` 命中转发端口。
-
-### 用
+[API 预发工作流](../.github/workflows/deploy-staging-hk.yml) 和 [Dashboard 预发工作流](../.github/workflows/deploy-dashboard-staging.yml) 在香港部署各自的候选。核对预发结果时，分别读取 API 与 Dashboard 的版本。
 
 ```bash
-ssh mmv            # 建隧道（保持这个会话开着）
-# 另开浏览器/终端：
-open http://perfect21:5201/health      # 应返回 ok
-open http://perfect21:5201             # 打开 staging dashboard
+curl -fsS https://staging-autopilot.zenjoymedia.media/api/health
+curl -fsS https://staging-autopilot.zenjoymedia.media/api/version
+curl -fsS https://staging-autopilot.zenjoymedia.media/release-sha.json
 ```
 
-隧道断了重连 `ssh mmv` 即可。钥匙从 1Password「ROGSSH」取，别硬编码进任何文件。
+API 健康状态应为 `ok`。对照本次验收组件，确认 API `/api/version` 或 Dashboard `/release-sha.json` 的 `sha` 与对应候选一致。用预发账号走完本次改动影响的业务操作，并记录同一候选的结果。
 
----
+如果要区分预发公网代理和 API 容器故障，通过 Tailscale 登录已配置的香港 VPS，再读取本地健康结果。
 
-## 道二：Cloudflare Access 公网域名 + 邮箱登录闸（同事用，runbook）
+```bash
+ssh hk-vps 'curl -fsS http://127.0.0.1:5201/health'
+```
 
-给非本机的同事一个公网网址 `https://staging.zenjoymedia.media`，背后回源到 mmv 的
-`http://localhost:5201`，前面套 Cloudflare Access 邮箱登录闸（只放白名单邮箱进）。
+## 生产发布与回退
 
-> ⚠️ **白名单邮箱待用户提供 + 用户在 Cloudflare Zero Trust 后台点**。下面是占位 runbook，
-> 邮箱/域名拿到后照做。
+杭州 API 的日常晋级、回退和只读核对走 [杭州生产 API 发布](../scripts/deploy/HANGZHOU_API_RELEASE.md)。缺少生产迁移记录的候选会在切换前被拦截。两个生产域名的 Dashboard 由同一个[生产发布与回滚工作流](../scripts/deploy/DASHBOARD_PRODUCTION_RELEASE.md)更新，并分别核对线上版本。API 与 Dashboard 各自记录前驱并独立回退。
 
-### 前置
+可以从两个生产域名只读核对 API 与 Dashboard 版本。两个域名分别提供 Dashboard 静态站点，核对 Dashboard 发布时应读取两份前端回执。
 
-- `zenjoymedia.media` 已托管在 Cloudflare（生产 `autopilot.zenjoymedia.media` 已在用，确认同账户）。
-- mmv 上已有 `cloudflared`（生产 dashboard 走 Cloudflare Tunnel；若没有按 cloudflared skill 装）。
-
-### 步骤
-
-1. **加 Tunnel 路由（mmv 上 / Cloudflare 后台）**
-   在现有 tunnel 的 config（`~/.cloudflared/config.yml`）ingress 里加一条：
-   ```yaml
-   ingress:
-     - hostname: staging.zenjoymedia.media
-       service: http://localhost:5201
-     # ... 现有 autopilot 等规则 ...
-     - service: http_status:404
-   ```
-   并加 DNS：`cloudflared tunnel route dns <tunnel-name> staging.zenjoymedia.media`
-   （或在 Cloudflare DNS 后台加 CNAME → `<tunnel-id>.cfargotunnel.com`，Proxied 橙云）。
-   重启 cloudflared 使生效。
-
-2. **建 Access 应用（Cloudflare Zero Trust 后台，用户操作）**
-   Zero Trust → Access → Applications → Add application → Self-hosted：
-   - Application name: `ZenithJoy Staging`
-   - Application domain: `staging.zenjoymedia.media`
-   - Session duration: 24h（按需）
-
-3. **建 Access 策略 = 邮箱白名单闸（用户操作，邮箱待提供）**
-   Policy name: `staging-allow-whitelist`，Action: `Allow`，Include 任选：
-   - **Emails**：`<TODO: 待用户提供白名单邮箱，逗号分隔>`
-   - 或 **Emails ending in**：`@<TODO: 公司域名，如 zenjoymedia.media>`
-   - 或 **Login methods**：Google（配合上面的邮箱/域名收紧）
-   登录方式：开 One-time PIN（邮箱收验证码）或接 Google OAuth。
-
-4. **验证**
-   未登录浏览器开 `https://staging.zenjoymedia.media` → 应被 Cloudflare Access 拦到登录页；
-   用白名单邮箱过验证码/Google 登录 → 进到 staging dashboard；非白名单邮箱应被拒。
-
-> 待用户给：① 白名单邮箱清单 ② 确认用 OTP 还是 Google ③ 用户在 Zero Trust 后台点建应用+策略。
-
----
-
-## 人工验证 instruction（放行前必走）
-
-打开 staging（道一 `http://perfect21:5201` 或道二 `https://staging.zenjoymedia.media`），
-确认下列都 OK，再去 Actions 手点 `promote-prod.yml`（confirm 框输入 `PROMOTE`）：
-
-| 步骤 | 操作 | 应看到 |
-|---|---|---|
-| X | 开 `…/health` | `ok`（200） |
-| Y | 开 `…/version` | `sha` = 本次候选 commit（与你要放行的一致） |
-| Z | 开 staging dashboard 首页，走本次 PR 改动相关的页面/动作 | 改动生效、无报错、无白屏；本次 PR 描述里声明的「应看到的变化」真出现 |
-
-任一不对 → 不要 promote，回去修。staging 连的是 `zenithjoy_test` 库，随便点不影响客户。
+```bash
+for origin in https://zenithjoy.tech https://autopilot.zenjoymedia.media; do
+  curl -fsS "$origin/api/version"
+  curl -fsS "$origin/release-sha.json"
+done
+```

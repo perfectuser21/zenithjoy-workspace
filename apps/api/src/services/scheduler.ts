@@ -19,7 +19,7 @@
  * 内部 fetch self-call：用 PORT env 或默认 5200。
  */
 
-import { enqueueWarmupTasks } from './warmup-dispatch';
+import { sweepCollectTimeouts } from '../routes/acquisition';
 
 const CRON_EXPRESSION = '0 9 * * *'; // cron: '0 9 * * *' — 每日 09:00（server 时区）
 const POLL_INTERVAL_MS = 60_000; // 每分钟检查一次
@@ -31,16 +31,10 @@ const DAILY_REPORT_SETTLE_PATH = '/api/wechat/cs/daily-report/settle';
 const DAILY_REPORT_HOUR_BJ = 23;
 const DAILY_REPORT_MINUTE_BJ = 55;
 
-// Line02 warmup：每天北京 10:00 给所有在线 android burner agent 下发一次养号验活任务
-// （enqueueWarmupTasks 直接调服务函数，全租户；24h 去重在函数内做）。
-const WARMUP_HOUR_BJ = 10;
-const WARMUP_MINUTE_BJ = 0;
-
 export interface SchedulerHandle {
   timer: NodeJS.Timeout;
   lastFiredYmd: string | null;
   lastReportYmd: string | null;
-  lastWarmupYmd: string | null;
 }
 
 /** 取「北京当前时刻」的 {hour, minute, ymd}（不依赖 server 本地时区）。 */
@@ -120,16 +114,30 @@ export async function triggerDailyReportSettlement(): Promise<void> {
   }
 }
 
-/**
- * Line02 warmup 每日下发：直接调 enqueueWarmupTasks()（全租户，同进程服务函数，无需 HTTP 自调）。
- * 全程容错：出错只 warn 不抛（不拖垮 scheduler 主循环）。24h 去重在 enqueueWarmupTasks 内。
- */
-export async function triggerWarmupEnqueue(): Promise<void> {
+// The retired Kotlin acquisition dispatch sweep is not scheduled. Existing receipts
+// and timeout settlement remain available for already-started tasks.
+
+// 2026-07-28 issue：collect/sweep-timeouts 端点代码早就写好（10分钟超时把 running/
+// stage_1_done 的采集任务转终态+写 error_code），但此前没有任何调度器调用它，等于摆设——
+// 07-28真机复测有安卓设备的采集任务卡在 running 无限期不收尾。同 sweepInFlight 模式加
+// 再入守卫，防止上一轮没跑完时下一次 tick 重叠。
+let collectSweepInFlight = false;
+
+export async function triggerCollectTimeoutSweep(): Promise<void> {
+  if (collectSweepInFlight) {
+    console.warn('[scheduler] collect-timeout-sweep 上一轮尚未完成，本次 tick 跳过');
+    return;
+  }
+  collectSweepInFlight = true;
   try {
-    const r = await enqueueWarmupTasks();
-    console.log(`[scheduler] warmup enqueue fired: enqueued=${r.enqueued}`);
+    const r = await sweepCollectTimeouts();
+    if (r.swept > 0) {
+      console.log(`[scheduler] collect-timeout-sweep fired: swept=${r.swept}`);
+    }
   } catch (err) {
-    console.warn('[scheduler] warmup enqueue 失败:', err);
+    console.warn('[scheduler] collect-timeout-sweep 失败:', err);
+  } finally {
+    collectSweepInFlight = false;
   }
 }
 
@@ -167,19 +175,13 @@ export function startScheduler(): SchedulerHandle {
           });
         }
       }
-      // Line02 warmup：北京 10:00 → 给在线 android burner agent 下发养号验活（按北京自然日去重）
-      if (bj.hour === WARMUP_HOUR_BJ && bj.minute === WARMUP_MINUTE_BJ) {
-        if (handle.lastWarmupYmd !== bj.ymd) {
-          handle.lastWarmupYmd = bj.ymd;
-          triggerWarmupEnqueue().catch((err) => {
-            console.warn('[scheduler] interval-fired warmup 异常:', err);
-          });
-        }
-      }
+      // Path2 采集任务超时收尸：每次 tick 都扫（不按时刻门控，10分钟 cutoff 由函数内部判断）
+      triggerCollectTimeoutSweep().catch((err) => {
+        console.warn('[scheduler] interval-fired collect-timeout-sweep 异常:', err);
+      });
     }, POLL_INTERVAL_MS),
     lastFiredYmd: null,
     lastReportYmd: null,
-    lastWarmupYmd: null,
   };
   return handle;
 }

@@ -18,6 +18,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
+import { PassThrough } from 'node:stream';
 
 // ─── Mock 基础依赖 ─────────────────────────────────────────────────────────────
 
@@ -37,6 +38,12 @@ vi.mock('axios', () => ({
     get: axiosGetMock,
     isAxiosError: () => false,
   },
+}));
+
+// Mock fs/promises.readFile（/generate 端点读取真实生成的zip文件用）
+const readFileMock = vi.hoisted(() => vi.fn());
+vi.mock('node:fs/promises', () => ({
+  readFile: readFileMock,
 }));
 
 // Mock child_process.spawn（用于 SSH 转发）
@@ -125,9 +132,41 @@ describe('[BEHAVIOR] 2 — GET /api/staff/skill-drafts/:id 返回历史 messages
   it(
     '断点续聊：创建草稿 → 发消息等 SSE done → GET → messages_json.length === 2',
     async () => {
-      // 这个测试在 integration 层需要真实 DB 或 mock DB；Red 阶段直接失败
-      // TODO: 实现时需要 mock DB 查询返回 messages_json
-      expect(true).toBe(false); // Red：强制失败，等实现后删除这行
+      const { EventEmitter } = await import('events');
+      const fakeStdout = new PassThrough();
+      const fakeProcess = {
+        stdout: fakeStdout,
+        stderr: new EventEmitter(),
+        on: vi.fn(),
+        kill: vi.fn(),
+      };
+      spawnMock.mockReturnValue(fakeProcess);
+
+      const createRes = await request(app)
+        .post('/api/staff/skill-drafts')
+        .set('X-User-Email', 'staff@test.com')
+        .send({});
+      const draftId: string = createRes.body.data.id;
+
+      setTimeout(() => {
+        fakeStdout.write(Buffer.from('{"type":"assistant","session_id":"real-session-1","message":{"content":[{"type":"text","text":"好的，收到"}]}}\n')
+        );
+        fakeStdout.end();
+      }, 10);
+
+      await request(app)
+        .post(`/api/staff/skill-drafts/${draftId}/chat`)
+        .set('X-User-Email', 'staff@test.com')
+        .send({ message: '帮我做一个日报skill' });
+
+      const getRes = await request(app)
+        .get(`/api/staff/skill-drafts/${draftId}`)
+        .set('X-User-Email', 'staff@test.com');
+
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.data.messages_json.length).toBe(2);
+      expect(getRes.body.data.messages_json[0].role).toBe('user');
+      expect(getRes.body.data.messages_json[1].role).toBe('assistant');
     }
   );
 });
@@ -142,7 +181,7 @@ describe('[BEHAVIOR] 3 — POST /api/staff/skill-drafts/:id/chat SSE 流', () =>
   it('响应 Content-Type 包含 text/event-stream', async () => {
     // mock SSH spawn 返回固定 stream-json 输出
     const { EventEmitter } = await import('events');
-    const fakeStdout = new EventEmitter() as NodeJS.ReadableStream & { destroy?: () => void };
+    const fakeStdout = new PassThrough();
     const fakeProcess = {
       stdout: fakeStdout,
       stderr: new EventEmitter(),
@@ -151,27 +190,331 @@ describe('[BEHAVIOR] 3 — POST /api/staff/skill-drafts/:id/chat SSE 流', () =>
     };
     spawnMock.mockReturnValue(fakeProcess);
 
-    // 发出固定 SSE 输出后立即 emit close
-    setTimeout(() => {
-      (fakeStdout as NodeJS.EventEmitter).emit(
-        'data',
-        Buffer.from('{"type":"text","text":"hello"}\n')
-      );
-      (fakeStdout as NodeJS.EventEmitter).emit('end');
-    }, 10);
+    // PassThrough buffers output until the route attaches its readers, just like child stdout.
+    // 回归：子进程在 HTTP 请求开始前就产出并结束；输出必须留给路由消费。
+    fakeStdout.end(Buffer.from(
+      '{"type":"assistant","session_id":"real-session-hello","message":{"content":[{"type":"text","text":"hello"}]}}\n'
+    ));
 
     const res = await request(app)
       .post('/api/staff/skill-drafts/test-draft-id-001/chat')
       .set('X-User-Email', 'staff@test.com')
       .send({ message: '你好' });
 
-    // Red：端点未实现时此断言失败
+    expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/event-stream');
+    expect(res.text).toContain('hello');
+    expect(res.text).toContain('event: done');
+    expect(res.text).not.toContain('event: error');
   });
 
   it('至少收到 1 条 data: 行且最后收到 event: done', async () => {
-    // Red：待实现后补充完整 SSE 响应断言
-    expect(true).toBe(false); // Red
+    const { EventEmitter } = await import('events');
+    const fakeStdout = new PassThrough();
+    const fakeProcess = {
+      stdout: fakeStdout,
+      stderr: new EventEmitter(),
+      on: vi.fn(),
+      kill: vi.fn(),
+    };
+    spawnMock.mockReturnValue(fakeProcess);
+
+    setTimeout(() => {
+      fakeStdout.write(Buffer.from('{"type":"assistant","session_id":"real-session-hello","message":{"content":[{"type":"text","text":"hello"}]}}\n')
+      );
+      fakeStdout.end();
+    }, 10);
+
+    const res = await request(app)
+      .post('/api/staff/skill-drafts/test-draft-id-002/chat')
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '你好' });
+
+    expect(res.text).toContain('data:');
+    expect(res.text).toContain('event: done');
+  });
+});
+
+// ─── [BEHAVIOR] 11：真实会话生命周期（首条消息不传 --resume，避免"会话不存在"）───
+
+describe('[BEHAVIOR] 11 — 真实 claude CLI 会话生命周期', () => {
+  beforeEach(() => {
+    vi.stubEnv('STAFF_EMAILS', 'staff@test.com');
+    spawnMock.mockReset();
+  });
+
+  it.each([
+    [undefined, '/Users/administrator/.claude-account1'],
+    ['/home/administrator/.claude-account1', '/home/administrator/.claude-account1'],
+  ])('使用账号配置 %s 收取嵌套回复并从 result 恢复会话', async (configured, expected) => {
+    vi.stubEnv('MMV_CLAUDE_ACCOUNT_DIR', configured);
+    try {
+      const staff = { 'X-User-Email': 'staff@test.com' };
+      const draft = await request(app).post('/api/staff/skill-drafts').set(staff).send({}).expect(201);
+      const chat = async (message: string) => {
+        const stdout = new PassThrough();
+        spawnMock.mockReturnValueOnce({ stdout, stderr: new PassThrough(), on: vi.fn(), kill: vi.fn() });
+        stdout.end([
+          JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '收到需求' }] } }),
+          JSON.stringify({ type: 'result', session_id: 'result-session', is_error: false }),
+          '',
+        ].join('\n'));
+        const reply = await request(app).post(`/api/staff/skill-drafts/${draft.body.data.id}/chat`)
+          .set(staff).send({ message }).expect(200);
+        expect(reply.text).toContain('收到需求');
+        expect(reply.text).toContain('event: done');
+        const [command, [host, invocation]] = spawnMock.mock.calls.at(-1)!;
+        expect([command, host]).toEqual(['ssh', 'mmv']);
+        expect(invocation).toContain(`CLAUDE_CONFIG_DIR=${expected} claude `);
+        return invocation;
+      };
+      expect(await chat('创建')).not.toContain('--resume');
+      expect(await chat('继续')).toContain('--resume result-session');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('首条消息（草稿无 session_id）不传 --resume，让 claude 自己开新会话', async () => {
+    const { EventEmitter } = await import('events');
+    const fakeStdout = new PassThrough();
+    spawnMock.mockReturnValue({
+      stdout: fakeStdout,
+      stderr: new EventEmitter(),
+      on: vi.fn(),
+      kill: vi.fn(),
+    });
+
+    const createRes = await request(app)
+      .post('/api/staff/skill-drafts')
+      .set('X-User-Email', 'staff@test.com')
+      .send({});
+    const draftId: string = createRes.body.data.id;
+
+    setTimeout(() => {
+      fakeStdout.write(Buffer.from(
+          '{"type":"assistant","session_id":"new-real-session-xyz","message":{"content":[{"type":"text","text":"你好"}]}}\n'
+        )
+      );
+      fakeStdout.end();
+    }, 10);
+
+    await request(app)
+      .post(`/api/staff/skill-drafts/${draftId}/chat`)
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '第一条消息' });
+
+    // ssh 远程命令现在拼成一条字符串传（防 shell 元字符解析问题），
+    // 断言改成在这条字符串里找子串
+    const sshArgs = spawnMock.mock.calls[0][1] as string[];
+    const remoteCmd = sshArgs[1];
+    expect(remoteCmd).not.toContain('--resume');
+    expect(remoteCmd).toContain('--verbose');
+  });
+
+  it('第二条消息（草稿已有 session_id）传 --resume 续接同一会话', async () => {
+    const { EventEmitter } = await import('events');
+    const fakeStdout1 = new PassThrough();
+    spawnMock.mockReturnValueOnce({
+      stdout: fakeStdout1,
+      stderr: new EventEmitter(),
+      on: vi.fn(),
+      kill: vi.fn(),
+    });
+
+    const createRes = await request(app)
+      .post('/api/staff/skill-drafts')
+      .set('X-User-Email', 'staff@test.com')
+      .send({});
+    const draftId: string = createRes.body.data.id;
+
+    setTimeout(() => {
+      fakeStdout1.write(Buffer.from(
+          '{"type":"assistant","session_id":"established-session-1","message":{"content":[{"type":"text","text":"好的"}]}}\n'
+        )
+      );
+      fakeStdout1.end();
+    }, 10);
+
+    await request(app)
+      .post(`/api/staff/skill-drafts/${draftId}/chat`)
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '第一条消息' });
+
+    const fakeStdout2 = new PassThrough();
+    spawnMock.mockReturnValueOnce({
+      stdout: fakeStdout2,
+      stderr: new EventEmitter(),
+      on: vi.fn(),
+      kill: vi.fn(),
+    });
+
+    setTimeout(() => {
+      fakeStdout2.write(Buffer.from(
+          '{"type":"assistant","session_id":"established-session-1","message":{"content":[{"type":"text","text":"继续说"}]}}\n'
+        )
+      );
+      fakeStdout2.end();
+    }, 10);
+
+    await request(app)
+      .post(`/api/staff/skill-drafts/${draftId}/chat`)
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '第二条消息' });
+
+    const secondCallArgs = spawnMock.mock.calls[1][1] as string[];
+    const secondRemoteCmd = secondCallArgs[1];
+    expect(secondRemoteCmd).toContain('--resume');
+    expect(secondRemoteCmd).toContain('established-session-1');
+  });
+
+  it('死会话（--resume 时 is_error 且报"会话不存在"）自动清session_id重试一次，员工看不到报错', async () => {
+    const { EventEmitter } = await import('events');
+
+    // 第一次带 session_id 起会话
+    const fakeStdout0 = new PassThrough();
+    spawnMock.mockReturnValueOnce({
+      stdout: fakeStdout0,
+      stderr: new EventEmitter(),
+      on: vi.fn(),
+      kill: vi.fn(),
+    });
+    const createRes = await request(app)
+      .post('/api/staff/skill-drafts')
+      .set('X-User-Email', 'staff@test.com')
+      .send({});
+    const draftId: string = createRes.body.data.id;
+    setTimeout(() => {
+      fakeStdout0.write(Buffer.from(
+          '{"type":"assistant","session_id":"dead-session-abc","message":{"content":[{"type":"text","text":"好的"}]}}\n'
+        )
+      );
+      fakeStdout0.end();
+    }, 10);
+    await request(app)
+      .post(`/api/staff/skill-drafts/${draftId}/chat`)
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '第一条消息' });
+
+    // 第二条消息：--resume dead-session-abc 失败（会话已死），应自动清session_id重试
+    const fakeStdout1 = new PassThrough();
+    spawnMock.mockReturnValueOnce({
+      stdout: fakeStdout1,
+      stderr: new EventEmitter(),
+      on: vi.fn(),
+      kill: vi.fn(),
+    });
+    setTimeout(() => {
+      fakeStdout1.write(Buffer.from(
+          '{"type":"result","is_error":true,"errors":["No conversation found with session ID: dead-session-abc"]}\n'
+        )
+      );
+      fakeStdout1.end();
+    }, 10);
+
+    // 重试的第二次 spawn（不带 --resume）真的回复了
+    const fakeStdout2 = new PassThrough();
+    spawnMock.mockReturnValueOnce({
+      stdout: fakeStdout2,
+      stderr: new EventEmitter(),
+      on: vi.fn(),
+      kill: vi.fn(),
+    });
+    setTimeout(() => {
+      fakeStdout2.write(Buffer.from(
+          '{"type":"assistant","session_id":"fresh-session-xyz","message":{"content":[{"type":"text","text":"重新开始"}]}}\n'
+        )
+      );
+      fakeStdout2.end();
+    }, 30);
+
+    const res = await request(app)
+      .post(`/api/staff/skill-drafts/${draftId}/chat`)
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '第二条消息' });
+
+    // 员工看不到任何报错，只看到重试后的真实回复
+    expect(res.text).not.toContain('event: error');
+    expect(res.text).toContain('重新开始');
+    expect(res.text).toContain('event: done');
+
+    // 第三次 spawn（重试那次）确实没传 --resume
+    const retrySpawnArgs = spawnMock.mock.calls[2][1] as string[];
+    expect(retrySpawnArgs[1]).not.toContain('--resume');
+  });
+
+  it('回归：stdout end 和 process close 都真实触发时，assistant 回复只写入 messages_json 一次（不重复）', async () => {
+    const { EventEmitter } = await import('events');
+    const fakeStdout = new PassThrough();
+    let closeHandler: ((code: number | null) => void) | undefined;
+    let closeEvents = 0;
+    fakeStdout.once('end', () => queueMicrotask(() => { closeEvents++; closeHandler?.(0); }));
+    spawnMock.mockReturnValue({
+      stdout: fakeStdout,
+      stderr: new EventEmitter(),
+      on: vi.fn((event: string, cb: (...args: unknown[]) => void) => {
+        if (event === 'close') closeHandler = cb as (code: number | null) => void;
+      }),
+      kill: vi.fn(),
+    });
+
+    const createRes = await request(app)
+      .post('/api/staff/skill-drafts')
+      .set('X-User-Email', 'staff@test.com')
+      .send({});
+    const draftId: string = createRes.body.data.id;
+
+    setTimeout(() => {
+      fakeStdout.write(Buffer.from(
+          '{"type":"assistant","session_id":"dup-check-session","message":{"content":[{"type":"text","text":"只应该出现一次"}]}}\n'
+        )
+      );
+      // stdout ends first; its end listener emits child close after all readers consume it.
+      fakeStdout.end();
+    }, 10);
+
+    await request(app)
+      .post(`/api/staff/skill-drafts/${draftId}/chat`)
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '你好' });
+
+    const getRes = await request(app)
+      .get(`/api/staff/skill-drafts/${draftId}`)
+      .set('X-User-Email', 'staff@test.com');
+
+    const assistantMessages = (getRes.body.data.messages_json as Array<{ role: string }>).filter(
+      (m) => m.role === 'assistant'
+    );
+    expect(closeEvents).toBe(1);
+    expect(closeHandler).toBeTypeOf('function');
+    expect(assistantMessages.length).toBe(1);
+  });
+
+  it('真实 result 事件 is_error=true（如"会话不存在"/认证过期）→ event: error，不当成功空回复处理', async () => {
+    const { EventEmitter } = await import('events');
+    const fakeStdout = new PassThrough();
+    spawnMock.mockReturnValue({
+      stdout: fakeStdout,
+      stderr: new EventEmitter(),
+      on: vi.fn(),
+      kill: vi.fn(),
+    });
+
+    setTimeout(() => {
+      fakeStdout.write(Buffer.from(
+          '{"type":"result","is_error":true,"errors":["No conversation found with session ID: xxx"]}\n'
+        )
+      );
+      fakeStdout.end();
+    }, 10);
+
+    const res = await request(app)
+      .post('/api/staff/skill-drafts/test-draft-error/chat')
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '你好' });
+
+    expect(res.text).toContain('event: error');
+    expect(res.text).not.toContain('event: done');
   });
 });
 
@@ -196,8 +539,13 @@ describe('[BEHAVIOR] 4 — SSH 超时时 /chat 发送 event: error', () => {
     };
     spawnMock.mockReturnValue(fakeProcess);
 
-    // Red：端点未实现，此测试失败
-    expect(true).toBe(false); // Red
+    const res = await request(app)
+      .post('/api/staff/skill-drafts/test-draft-id-003/chat')
+      .set('X-User-Email', 'staff@test.com')
+      .send({ message: '你好' });
+
+    expect(res.text).toContain('event: error');
+    expect(res.text).toContain('AI 暂时连不上，稍后重试');
   });
 });
 
@@ -207,66 +555,67 @@ describe('[BEHAVIOR] 5 — POST /api/staff/skill-drafts/:id/generate 生成 + �
   beforeEach(() => {
     vi.stubEnv('STAFF_EMAILS', 'staff@test.com');
     axiosPostMock.mockReset();
+    readFileMock.mockReset();
+    spawnMock.mockReset();
   });
 
-  it('mock SSH skill-creator + mock upload → status=done + job_id 写入 DB', async () => {
-    // mock: SSH skill-creator 成功（exit 0，stdout 返回 zip 路径）
-    // mock: POST /api/staff/skill-eval/upload → { job_id: "gen-job-001" }
-    axiosPostMock.mockResolvedValue({
-      status: 200,
-      data: { success: true, data: { job_id: 'gen-job-001' } },
-    });
-
+  it('长跑改造后 /generate 立即返回 running（detached 后台子进程），不再同步等待结果', async () => {
+    // 长跑改造（sprints/07101942）：/generate 不再同步等待，立即返回 running
+    // 完整的 callback 验收在 skill-drafts-longrun.test.ts B-01~B-05 中
     const { EventEmitter } = await import('events');
-    const fakeProcess = {
-      stdout: new EventEmitter(),
-      stderr: new EventEmitter(),
-      on: vi.fn((event: string, cb: (...args: unknown[]) => void) => {
-        if (event === 'close') {
-          // mock: skill-creator 成功并在 /tmp/test-skill.zip 产出 zip
-          setTimeout(() => cb(0), 10);
-        }
-      }),
-      kill: vi.fn(),
+    const fakeChild = new EventEmitter() as NodeJS.EventEmitter & {
+      unref: ReturnType<typeof vi.fn>;
+      stdin: { end: ReturnType<typeof vi.fn> } | null;
+      stdout: NodeJS.EventEmitter;
+      stderr: NodeJS.EventEmitter;
     };
-    spawnMock.mockReturnValue(fakeProcess);
+    fakeChild.unref = vi.fn();
+    fakeChild.stdin = null;
+    fakeChild.stdout = new EventEmitter();
+    fakeChild.stderr = new EventEmitter();
+    spawnMock.mockReturnValue(fakeChild);
+
+    const createRes = await request(app)
+      .post('/api/staff/skill-drafts')
+      .set('X-User-Email', 'staff@test.com')
+      .send({});
+    const draftId: string = createRes.body.data.id;
 
     const res = await request(app)
-      .post('/api/staff/skill-drafts/test-draft-id-001/generate')
+      .post(`/api/staff/skill-drafts/${draftId}/generate`)
       .set('X-User-Email', 'staff@test.com');
 
-    // Red：端点未实现
+    // 长跑改造后：立即返回 running，不是 done
     expect(res.status).toBe(200);
-    expect(res.body.data.status).toBe('done');
-    expect(res.body.data.job_id).toBe('gen-job-001');
+    expect(res.body.data.status).toBe('running');
+    // 子进程 detached + unref()
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(fakeChild.unref).toHaveBeenCalledTimes(1);
   });
 });
 
 // ─── [BEHAVIOR] 6：skill_drafts 状态机 ────────────────────────────────────────
 
 describe('[BEHAVIOR] 6 — skill_drafts 状态机四条路径（unit）', () => {
-  // 注意：状态机逻辑应抽取为独立函数/类，便于 unit 测试（不依赖 HTTP）
-  // Green 阶段：import { transitionStatus } from '../../services/skillDraftStateMachine'
-  // 并用纯函数断言状态转移
-
-  it('idle → chatting：创建草稿时 status 设为 chatting', () => {
-    // Red：服务层模块尚未创建
-    expect(true).toBe(false); // Red
+  it('idle → chatting：创建草稿时 status 设为 chatting', async () => {
+    const { transition } = await import('../../services/skillDraftStateMachine');
+    expect(transition('idle', 'CREATE')).toBe('chatting');
   });
 
-  it('chatting → generating：触发生成时 status 变为 generating', () => {
-    // Red
-    expect(true).toBe(false); // Red
+  it('chatting → running：长跑改造后触发生成时 status 变为 running（不再是 generating）', async () => {
+    const { transition } = await import('../../services/skillDraftStateMachine');
+    // 长跑改造（sprints/07101942）：chatting → running（异步后台子进程）
+    expect(transition('chatting', 'GENERATE')).toBe('running');
   });
 
-  it('generating → done：生成完成 + 提交成功时 status 变为 done', () => {
-    // Red
-    expect(true).toBe(false); // Red
+  it('generating → done：生成完成 + 提交成功时 status 变为 done', async () => {
+    const { transition } = await import('../../services/skillDraftStateMachine');
+    expect(transition('generating', 'DONE')).toBe('done');
   });
 
-  it('generating → error：生成失败或 SSH 错误时 status 变为 error', () => {
-    // Red
-    expect(true).toBe(false); // Red
+  it('generating → error：生成失败或 SSH 错误时 status 变为 error', async () => {
+    const { transition } = await import('../../services/skillDraftStateMachine');
+    expect(transition('generating', 'ERROR')).toBe('error');
   });
 });
 
@@ -278,107 +627,38 @@ describe('[BEHAVIOR] 9（=E2E-3）— 断点续聊集成', () => {
   });
 
   it('POST 建草稿 → POST chat（1 条消息）→ GET → messages_json.length === 2', async () => {
-    // Red：完整链路需要真实 DB mock，实现时补全
-    expect(true).toBe(false); // Red
-  });
-});
-
-// ─── [REGRESSION] Bug-2：真实 stream-json 嵌套格式必须正确解析 ────────────────
-//
-// 根因：claude CLI --output-format stream-json 真实输出格式是嵌套的：
-//   { type:'assistant', message:{ content:[{ type:'text', text:'...' }] } }
-// 原代码只检查 parsed.type === 'text'，永远不匹配，SSE 无内容直接 event:done。
-
-describe('[REGRESSION] Bug-2 — 真实 stream-json 嵌套格式必须正确解析转发 SSE', () => {
-  beforeEach(() => {
-    vi.stubEnv('STAFF_EMAILS', 'staff@test.com');
-    spawnMock.mockReset();
-  });
-
-  it('收到嵌套 assistant 事件时，SSE body 应包含文本内容且以 event:done 结束', async () => {
     const { EventEmitter } = await import('events');
-    const fakeStdout = new EventEmitter();
+    const fakeStdout = new PassThrough();
     const fakeProcess = {
       stdout: fakeStdout,
       stderr: new EventEmitter(),
-      on: vi.fn((event: string, cb: (...args: unknown[]) => void) => {
-        if (event === 'close') setTimeout(() => cb(0), 60);
-      }),
+      on: vi.fn(),
       kill: vi.fn(),
     };
     spawnMock.mockReturnValue(fakeProcess);
 
+    const createRes = await request(app)
+      .post('/api/staff/skill-drafts')
+      .set('X-User-Email', 'staff@test.com')
+      .send({});
+    const draftId: string = createRes.body.data.id;
+
     setTimeout(() => {
-      // 真实 claude CLI stream-json 嵌套格式（两行合并在同一 chunk）
-      (fakeStdout as NodeJS.EventEmitter).emit(
-        'data',
-        Buffer.from(
-          JSON.stringify({
-            type: 'assistant',
-            message: { content: [{ type: 'text', text: '你好，我是AI助手' }] },
-          }) + '\n' +
-          JSON.stringify({
-            type: 'result',
-            subtype: 'success',
-            result: '你好，我是AI助手',
-            session_id: 'test-session-abc123',
-          }) + '\n'
-        )
+      fakeStdout.write(Buffer.from('{"type":"assistant","session_id":"real-session-2","message":{"content":[{"type":"text","text":"没问题，我来帮你"}]}}\n')
       );
-      (fakeStdout as NodeJS.EventEmitter).emit('end');
+      fakeStdout.end();
     }, 10);
 
-    const res = await request(app)
-      .post('/api/staff/skill-drafts/nonexistent-for-regression/chat')
-      .set('X-User-Email', 'staff@test.com')
-      .send({ message: '你好' });
-
-    expect(res.headers['content-type']).toContain('text/event-stream');
-    // Bug-2 修复前：SSE body 不含任何文本（直接 event:done）——此断言 FAIL
-    expect(res.text).toContain('你好，我是AI助手');
-    expect(res.text).toContain('event: done');
-  });
-});
-
-// ─── [REGRESSION] Bug-1：SSH 必须使用 account1 而非过期默认账号 ─────────────────
-//
-// 根因：spawn SSH 时未指定 CLAUDE_CONFIG_DIR，使用了 mmv 上已过期的默认 OAuth 账号。
-// 必须通过 env 命令传入 CLAUDE_CONFIG_DIR=/home/administrator/.claude-account1。
-
-describe('[REGRESSION] Bug-1 — SSH 必须通过 CLAUDE_CONFIG_DIR 使用 account1', () => {
-  beforeEach(() => {
-    vi.stubEnv('STAFF_EMAILS', 'staff@test.com');
-    spawnMock.mockReset();
-  });
-
-  it('spawn SSH 参数应包含 CLAUDE_CONFIG_DIR=/home/administrator/.claude-account1', async () => {
-    const { EventEmitter } = await import('events');
-    const fakeStdout = new EventEmitter();
-    const fakeProcess = {
-      stdout: fakeStdout,
-      stderr: new EventEmitter(),
-      on: vi.fn((event: string, cb: (...args: unknown[]) => void) => {
-        if (event === 'close') setTimeout(() => cb(0), 20);
-      }),
-      kill: vi.fn(),
-    };
-    spawnMock.mockReturnValue(fakeProcess);
-
-    setTimeout(() => {
-      (fakeStdout as NodeJS.EventEmitter).emit('end');
-    }, 5);
-
     await request(app)
-      .post('/api/staff/skill-drafts/nonexistent-for-regression/chat')
+      .post(`/api/staff/skill-drafts/${draftId}/chat`)
       .set('X-User-Email', 'staff@test.com')
-      .send({ message: '测试' });
+      .send({ message: '我想做一个日报skill' });
 
-    // Bug-1 修复前：spawn args 不含 CLAUDE_CONFIG_DIR——此断言 FAIL
-    expect(spawnMock).toHaveBeenCalledWith(
-      'ssh',
-      expect.arrayContaining([
-        expect.stringContaining('CLAUDE_CONFIG_DIR=/home/administrator/.claude-account1'),
-      ])
-    );
+    const getRes = await request(app)
+      .get(`/api/staff/skill-drafts/${draftId}`)
+      .set('X-User-Email', 'staff@test.com');
+
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.data.messages_json.length).toBe(2);
   });
 });
