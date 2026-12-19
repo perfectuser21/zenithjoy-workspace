@@ -130,6 +130,7 @@ test('T3: staff_app/line00 精确 6 个 GP（含 ding_workbench 内测），skil
     '.github/workflows/scripts/smoke/media-contracts-smoke.sh',
     '.github/workflows/scripts/smoke/mashup-history-smoke.sh',
     '.github/workflows/scripts/smoke/mashup-worker-smoke.sh',
+    '.github/workflows/scripts/smoke/product-mix-smoke.sh',
   ]);
   assert.deepEqual(batchMashup.steps.map(s => s.id), ['step1', 'step2', 'step3', 'step4']);
   const viralRemake = customerGps.find(g => g.id === 'viral_video_remake');

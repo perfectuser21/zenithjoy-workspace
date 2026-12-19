@@ -40,7 +40,6 @@
     "npm": ">=9.0.0"
   },
   "devDependencies": {
-    "@openclaw/gateway-client": "2026.8.1",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "pg": "8.18.0",
@@ -57,11 +56,14 @@
       "sharp": "^0.34.5"
     },
     "cross-spawn": "$cross-spawn",
-    "@openclaw/gateway-client": {
-      "ws": "$ws"
-    },
     "miniflare": {
       "ws": "$ws"
+    },
+    "astro": {
+      "vite": "^8.0.13",
+      "vitefu": {
+        "vite": "^7.3.2"
+      }
     }
   },
   "optionalDependencies": {

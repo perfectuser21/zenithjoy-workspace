@@ -133,10 +133,11 @@ test("--list: 从真实 deploy.sh 解析出全部部署目标(两个控制器目
     + arr("DEVICE_RPC_PROBE_FILES").length * 3
     + (deploy.includes("RELEASE_EVIDENCE_FILES=(") ? arr("RELEASE_EVIDENCE_FILES").length * 3 : 0);
   assert.equal(lines.length, expected);
+  assert.ok(!lines.some(line=>line.includes("cmdr-escort.txt")));
   assert.ok(lines.every(line=>!line.startsWith('xian-m1 ')));
   for (const want of [
     "mmv .openclaw/leadgen-scripts/notify-bark.js notify-bark.js",
-    "mmv .openclaw/cmdr-escort.txt cmdr-escort.txt",
+    "mmv .openclaw/cmdr-stream.txt cmdr-stream.txt",
     "mmv bin/log-bridge-liveness.sh log-bridge-liveness.sh",
     "mmv bin/escort-claude-escalation.sh escort-claude-escalation.sh",
     "xian-m4 bin-harvest/ledger.mjs ledger.mjs",

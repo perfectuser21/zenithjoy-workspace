@@ -1,7 +1,7 @@
 import {copyLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync,mkdirSync,writeFileSync,symlinkSync,copyFileSync,readFileSync,rmSync } from 'node:fs';
+import { existsSync,mkdtempSync,mkdirSync,writeFileSync,symlinkSync,copyFileSync,readFileSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join,dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -58,6 +58,15 @@ test('设备冻结及MMV读回保留checks/plans嵌套路径，同commit绑定�
  assert.equal(source.files.filter(f=>f.path.startsWith('checks/douyin-')).length,4);assert.equal(source.files.filter(f=>f.path.startsWith('plans/')).length,4);
  writeFileSync(join(mmv,'checks/douyin-video-discovery.yaml'),'tampered');assert.throws(()=>collectDeployment(mmv,manifest),/实际文件digest不符/);
  delete frozen.files['runtime/plans/douyin_video_processing.steps.json'];assert.throws(()=>rpcSource(frozen),/缺远端依赖/);
+});
+
+test('已退役的独立 Activity 外壳不再随设备或 MMV 发布',()=>{
+ const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
+ const arrays=source.slice(source.indexOf('MMV_JS_FILES=('),source.indexOf('# 在任何SSH前'));
+ const files=execFileSync('bash',['-c',arrays+'\nprintf "%s\n" "${DEVICE_SH_FILES[@]}" "${MMV_RUNTIME_FILES[@]}"'],{encoding:'utf8'}).trim().split('\n');
+ assert.ok(files.includes('leadgen-run.sh'));
+ assert.equal(files.includes('leadgen-activity.sh'),false);
+ assert.equal(existsSync(new URL('../leadgen-activity.sh',import.meta.url)),false);
 });
 
 test('MMV完整正式部署清单用固定Git字节覆盖CORE/SH/PLAN/CTL及原数据层，双实际路径collect一致',async t=>{

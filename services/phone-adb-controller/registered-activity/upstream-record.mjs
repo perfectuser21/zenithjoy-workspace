@@ -1,3 +1,4 @@
+import {resolveCopiedShareLink} from '../resolve-copied-share-link.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {isRecord, requireBinding} from './binding.mjs';
 import {readBrainAuthority} from './brain-read.mjs';
@@ -18,6 +19,7 @@ function matchesBindings(record, bindings, context) {
 
 export async function verifyUpstreamRecord({
   binding, row, recordKey, declaration,
+  resolveLink = resolveCopiedShareLink,
   readTask = (id, authority) => readBrainAuthority(authority, '/tasks/' + id),
 }) {
   const {task_input, task_map_input, ids_input, runs_input, run_field, workflow, activity, collection, key,
@@ -39,6 +41,17 @@ export async function verifyUpstreamRecord({
       typeof recordedRun === 'string' && uuid.test(recordedRun) && recordedRun !== binding.run_id &&
       at(row,direct_record.binding_run) === recordedRun &&
       hashes.every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)), 'upstream_direct_record');
+    const identity = direct_record.link_identity;
+    if (identity) {
+      const canonical = identity.canonical_prefix + id;
+      const share = identity.share_prefix + id;
+      if (url !== canonical && url !== share && url !== share + '/') {
+        requireBinding(new RegExp(identity.short_pattern).test(url), 'upstream_link');
+        const proof = await resolveLink(url);
+        requireBinding(proof?.content_type === identity.content_type &&
+          proof.content_id === id && proof.resolved_url === canonical, 'upstream_link');
+      }
+    }
     return {source_mode:direct_record.mode,run_id:recordedRun};
   }
   requireBinding(typeof taskId === 'string' && typeof runId === 'string' && runId !== binding.run_id, 'upstream_input');

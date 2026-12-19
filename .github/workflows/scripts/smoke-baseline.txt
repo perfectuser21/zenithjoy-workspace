@@ -54,6 +54,7 @@ path4-sprint-1-ws4-smoke.sh
 path4-sprint-1-ws5-smoke.sh
 payment-smoke.sh
 product-delivery-contracts-smoke.sh
+product-mix-smoke.sh
 qr-notification-evidence-smoke.sh
 realtime-voice-mvp-domestic-smoke.sh
 require-core-2023-smoke.sh
@@ -75,3 +76,5 @@ simple-video-workflow-smoke.sh
 content-brain-handoff-smoke.sh
 managed-records-pg-smoke.sh
 fde-pilot-smoke.sh
+ci-ffmpeg-fetch-smoke.sh
+devalue-security-smoke.sh

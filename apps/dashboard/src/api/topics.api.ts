@@ -92,16 +92,16 @@ async function api<T>(
     })
   } catch (e) {
     if ((e as { name?: string })?.name === 'AbortError') {
-      throw new Error(`请求超时（${DEFAULT_TIMEOUT_MS / 1000}s）`)
+      throw new Error(`请求超时（${DEFAULT_TIMEOUT_MS / 1000}s）`, { cause: e })
     }
     throw new Error(
-      `请求失败（网络）：${e instanceof Error ? e.message : String(e)}`
+      `请求失败（网络）：${e instanceof Error ? e.message : String(e)}`, { cause: e }
     )
   } finally {
     clearTimeout(timer)
   }
 
-  let body: ApiEnvelope<T> | { detail?: { error?: { message?: string } } } | null = null
+  let body: ApiEnvelope<T> | { detail?: { error?: { message?: string } } } | null
   try {
     body = await res.json()
   } catch {
