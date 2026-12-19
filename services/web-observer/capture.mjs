@@ -42,7 +42,7 @@ function interact(scope, action, arg) {
   if (action === 'resize') return click(all('.ovui-option__content').filter(el=>el.innerText.trim()==='100条/页'))
   const pages = all('.ovui-page-turner__item--active')
   const index = pages.length===1 ? Number(pages[0].innerText) : null
-  if (action === 'jump' && index===arg-1) {
+  if (action === 'jump' && (index===arg-1 || (arg===1 && index>1))) {
     return click(all('.ovui-page-turner li').filter(el=>el.innerText.trim()===String(arg)))
   }
   if (action !== 'read') return false
@@ -53,6 +53,8 @@ function interact(scope, action, arg) {
   if (totals.length!==1) return false
   const total = Number(totals[0][1].replaceAll(',',''))
   const rows = all('tr').filter(t=>t.innerText.includes('素材ID')).map(t=>Array.from(t.cells,c=>c.innerText))
+  // Video IDs can appear well before product and moderation cells settle.
+  if (rows.some(r=>!r[5]?.match(/ID[:：]\s*\d+/) || !/^(审核|未审核|未送审)/.test(r[4]?.trim()))) return false
   return {total,page:!pages.length && total===rows.length ? 1 : index,dates,rows}
 }
 
@@ -63,7 +65,7 @@ export async function capture(page, scope, onPage) {
   }
   const expires = Date.now() + 360000
   const run = async (action,arg,accept=Boolean) => {
-    const timeout = {materials:210000, calendar:90000, read:60000}[action] ?? 22000
+    const timeout = {materials:210000, calendar:90000, read:95000}[action] ?? 22000
     const deadline = Math.min(expires, Date.now() + timeout)
     if (deadline <= Date.now()) throw Error('采集超时')
     do {
@@ -74,23 +76,32 @@ export async function capture(page, scope, onPage) {
     } while (Date.now()<deadline)
     throw Error('身份、控件或页面回读超时 '+action)
   }
-  await run('materials')
-  if (await run('calendar') !== 'ready') {
-    const [start,end] = scope.dates
-    await sleep(400)
-    if (start.slice(0,7)!==end.slice(0,7)) {
-      await run('previous',start)
-      await sleep(500)
-    }
-    for (const d of scope.dates) {
-      await run('date',d)
+  if (page.managed) {
+    const old = await page.run(interact,scope,'read')
+    if (!old || old.page!==1 || old.total<=100 || old.total>500 || old.rows.length!==100 ||
+        !old.rows.every(r=>r[5]?.match(/ID[:：]\s*(\d+)/)?.[1]===scope.product)) throw Error('专用页不可用')
+    await run('jump',2)
+    await run('read',2,s=>s.page===2 && s.rows.length && !old.rows.some(r=>r[1]===s.rows[0][1]))
+    await run('jump',1)
+  } else {
+    await run('materials')
+    if (await run('calendar') !== 'ready') {
+      const [start,end] = scope.dates
       await sleep(400)
+      if (start.slice(0,7)!==end.slice(0,7)) {
+        await run('previous',start)
+        await sleep(500)
+      }
+      for (const d of scope.dates) {
+        await run('date',d)
+        await sleep(400)
+      }
+      await sleep(1100)
     }
-    await sleep(1100)
-  }
-  if (await run('size') !== 'ready') {
-    await run('resize')
-    await sleep(1400)
+    if (await run('size') !== 'ready') {
+      await run('resize')
+      await sleep(1400)
+    }
   }
   const rows = []
   const seen = new Set()
@@ -112,7 +123,13 @@ export async function capture(page, scope, onPage) {
       rows.push(r)
     }
     await onPage(state)
-    if (rows.length===total) return rows
+    if (rows.length===total) {
+      if (page.managed && i>1) {
+        await run('jump',1)
+        await run('read',1,s=>s.page===1 && s.total===total && s.rows.length===100 && s.rows[0][1]===rows[0][1])
+      }
+      return rows
+    }
     await run('jump',i+1)
   }
   throw Error('素材缺页')

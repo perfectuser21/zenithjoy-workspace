@@ -69,13 +69,16 @@ async function connect(profile, scope, timeout) {
 }
 
 async function visit({send,tabs}, scope, timeout, callback) {
-  const {targetId} = await send('Target.createTarget',{url:'about:blank',background:true})
+  const managed = scope.managedTarget !== undefined
+  if (managed && (!/^[A-F0-9]{32}$/.test(scope.managedTarget) ||
+      tabs.filter(t=>t.id===scope.managedTarget).length!==1)) throw Error('missing managed target')
+  const {targetId} = managed ? {targetId:scope.managedTarget} : await send('Target.createTarget',{url:'about:blank',background:true})
   if (!targetId) throw Error('missing target')
   try {
     const {sessionId} = await send('Target.attachToTarget',{targetId,flatten:true})
     if (!sessionId) throw Error('missing session')
     const call = (method,params)=>send(method,params,sessionId)
-    const nav = await call('Page.navigate',{url:tabs[0].url})
+    const nav = managed ? {} : await call('Page.navigate',{url:tabs[0].url})
     if (nav.errorText || nav.isDownload) throw Error('plan navigation failed')
     const check = '(' + matches.toString() + ')(location.href,' + JSON.stringify(scope) + ')'
     const until = Date.now()+timeout
@@ -92,7 +95,7 @@ async function visit({send,tabs}, scope, timeout, callback) {
       return r.result
     }
     const page = {
-      sourceCount:tabs.length,
+      managed,sourceCount:tabs.length,
       async run(fn,...args) { return (await evaluate(fn,args,true)).value },
       async ax(fn,...args) {
         const {objectId} = await evaluate(fn,args,false)
@@ -114,12 +117,12 @@ async function visit({send,tabs}, scope, timeout, callback) {
     }
     return await callback(page)
   } finally {
-    await send('Target.closeTarget',{targetId})
+    if (!managed) await send('Target.closeTarget',{targetId})
   }
 }
 
-export async function withPage({profile,origin,pathname,plan,account,timeoutMs=45000},callback) {
-  const scope={origin,pathname,plan,account}
+export async function withPage({profile,origin,pathname,plan,account,managedTarget,timeoutMs=45000},callback) {
+  const scope={origin,pathname,plan,account,managedTarget}
   if (typeof origin!=='string' || !origin.startsWith('https://') || !pathname ||
       !plan || !account) throw Error('invalid scope')
   // The OS releases the SQLite file lock when its owner exits, even on SIGKILL.

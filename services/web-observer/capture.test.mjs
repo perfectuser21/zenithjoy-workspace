@@ -66,3 +66,13 @@ test('ambiguous navigation aborts without another action', async () => {
   await assert.rejects(capture(page,scope,()=>assert.fail()), /不唯一/)
   assert.equal(count,1)
 })
+
+test('managed tab refreshes through pagination and returns to page one',async()=>{
+  const rows=Array.from({length:106},(_,i)=>row(i))
+  const tab={...fixture(rows),managed:true}
+  assert.deepEqual(await capture(tab,scope,async()=>{}),rows)
+  assert.deepEqual(tab.calls,['read','jump','read','jump','read','jump','read','jump','read'])
+  const wrong={...fixture([row(1)]),managed:true}
+  await assert.rejects(capture(wrong,scope,assert.fail),/专用页/)
+  assert.deepEqual(wrong.calls,['read'])
+})

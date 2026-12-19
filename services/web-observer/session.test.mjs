@@ -15,7 +15,7 @@ function fixture(t) {
   const tabs = [url, url, url+'4', url.replace('test.', 'evil.')]
   const calls = []
   const browser = { URL, location:{href:url}, document:{body:{}}, stalled:false }
-  t.mock.method(globalThis, 'fetch', async () => Response.json(tabs.map(url => ({ type:'page', url }))))
+  t.mock.method(globalThis, 'fetch', async () => Response.json(tabs.map((url,i) => ({ type:'page', url, id:String(i).repeat(32) }))))
   const original = globalThis.WebSocket
   t.after(() => { globalThis.WebSocket = original })
   globalThis.WebSocket = class {
@@ -89,4 +89,11 @@ test('times out on missing reply and closes only the owned tab', async t => {
   browser.stalled=true
   await assert.rejects(withPage({...options,timeoutMs:20},assert.fail),/Runtime.evaluate failed/)
   assert.equal(calls.at(-1).method,'Target.closeTarget')
+})
+
+test('only an exact managed target may be attached, never navigated or closed',async t=>{
+  const {options,calls}=fixture(t)
+  await withPage({...options,managedTarget:'1'.repeat(32)},p=>assert.ok(p.managed))
+  await assert.rejects(withPage({...options,managedTarget:'2'.repeat(32)},assert.fail),/target/)
+  assert.deepEqual(calls.filter(c=>c.method.startsWith('Target.')||c.method==='Page.navigate').map(c=>c.method),['Target.attachToTarget'])
 })

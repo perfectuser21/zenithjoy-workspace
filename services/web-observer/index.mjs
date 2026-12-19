@@ -13,7 +13,7 @@ export async function collect(input, deps={dir:'web-evidence',withPage,capture,o
   const run = mkdtempSync(join(deps.dir,Date.now()+'-'))
   const receipt = {timestamp:new Date().toISOString(),stage:'scope',pages:[],sourceCount:0,total:0,ok:false}
   try {
-    const {account,plan,product,focusId} = JSON.parse(input)
+    const {account,plan,product,focusId,managedTarget} = JSON.parse(input)
     const scope={account,plan,product,focusId}
     if (![account,plan,product,...(focusId===undefined?[]:[focusId])].every(x=>typeof x==='string' && /^\d+$/.test(x))) throw Error()
     receipt.scopeHash=createHash('sha256').update(JSON.stringify(scope)).digest('hex')
@@ -22,9 +22,10 @@ export async function collect(input, deps={dir:'web-evidence',withPage,capture,o
     receipt.stage='session'
     const rows=await deps.withPage({
       profile:'browser',origin:'https://qianchuan.jinritemai.com',
-      pathname:'/uni-prom/detail',account,plan,timeoutMs:45000
+      pathname:'/uni-prom/detail',account,plan,managedTarget,timeoutMs:45000
     },async page=>{
       receipt.sourceCount=page.sourceCount
+      receipt.managed=!!page.managed
       receipt.stage='capture'
       return deps.capture(page,scope,async state=>{
         receipt.stage='observe'
