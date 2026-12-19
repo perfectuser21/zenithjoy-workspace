@@ -1,0 +1,23 @@
+{
+  "schema": "historical-test-fixture/v1",
+  "revision": "8a111480f4e6f2f0caf171c89d67a569037e76e0",
+  "archive_sha256": "144f13a87283070def118cf73be598e9653d765e851fc2f3ce39b33d9dee07a3",
+  "files": {
+    "product-map/contracts/douyin_video_discovery.yaml": {
+      "sha256": "c8351c722fcc3735239eefbe818f9a1e926b533e44d5a688709bd540ebcc198d",
+      "git_blob": "820ac909628c55ce0eee1b25852dc24467bee71a"
+    },
+    "product-map/contracts/douyin_video_processing.yaml": {
+      "sha256": "68fbc577b4bd68c973e206d513c2d9e6c1e3d4c7f9eea2de1491c4bea6db8707",
+      "git_blob": "c6cf01407366cea33d4228b69eb31dd7d2177075"
+    },
+    "product-map/contracts/douyin_comment_scoring.yaml": {
+      "sha256": "c3f21cef714f38dca85302428ee5a1b140730ded1a485bb009093edb78ef7cf4",
+      "git_blob": "c402ccd8eb737ed681370562dd8a8c69fa16f1e2"
+    },
+    "product-map/contracts/douyin_lead_outreach.yaml": {
+      "sha256": "3897b3906d8291a1401de79723373a2b49de93c40d1ab1c0286c2a6b181a58b0",
+      "git_blob": "2b3e7b94ebfc63cd09b27351eb8e54e5dcc3a6e7"
+    }
+  }
+}

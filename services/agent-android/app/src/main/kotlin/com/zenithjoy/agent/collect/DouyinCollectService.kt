@@ -13,15 +13,27 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.zenithjoy.agent.command.AutomationLease
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import com.zenithjoy.agent.account.DouyinLaunchTrampoline
+import com.zenithjoy.agent.AgentConfig
+import com.zenithjoy.agent.BuildConfig
+import com.zenithjoy.agent.uia.LocatorAssistClient
+import com.zenithjoy.agent.uia.UiTreeSnapshot
+import com.zenithjoy.agent.uia.FailureClassifier
+import com.zenithjoy.agent.uia.NodeAwait
+import com.zenithjoy.agent.uia.WaitFailure
+import com.zenithjoy.agent.uia.awaitNode
+import com.zenithjoy.agent.uia.awaitAppForeground
 import com.zenithjoy.agent.account.ScanMutex
 
 /**
@@ -179,7 +191,7 @@ class DouyinCollectService : AccessibilityService() {
             State.OPENING_FIRST_VIDEO -> handleVideoOpened(event)
             State.OPENING_COMMENTS -> handleCommentsOpened(event)
             State.EXTRACTING_COMMENTS -> Unit
-            State.OPENING_VIDEO_URL -> handleVideoUrlOpened(event)
+            State.OPENING_VIDEO_URL -> Unit  // 在 startStage2Collect() 协程中主动两层等待
             else -> Unit
         }
     }
@@ -191,6 +203,12 @@ class DouyinCollectService : AccessibilityService() {
     // ── 任务入口 ──────────────────────────────────────────────────────────────
 
     private fun startCollect(keyword: String, taskId: String) {
+        // OpenClaw 信号桥·件1：远程指令会话持租约期间拒单。直接 return 不 ack——
+        // 中台 ack 看门狗会重发 dispatch，租约释放（≤120s 无指令自动过期）后任务自然恢复。
+        if (AutomationLease.isHeldByOther(AutomationLease.OWNER_NATIVE)) {
+            android.util.Log.w(TAG, "task rejected: remote command session holds automation lease")
+            return
+        }
         currentKeyword = keyword
         currentTaskId = taskId
         currentMode = Mode.STAGE1_SEARCH
@@ -208,13 +226,43 @@ class DouyinCollectService : AccessibilityService() {
                 finishWithError("LAUNCH_FAILED")
                 return@launch
             }
+            // 第一层：等抖音【真的】铺到前台，期间消除厂商插屏。
+            // 真机实证（荣耀 X30/MagicOS，2026-08-18）：冷启动抖音时
+            // com.hihonor.systemmanager/…AppSplashAdvertiseActivity 会盖在抖音之上，
+            // 只做第二层（等搜索按钮出现）会一直在广告页上找，等满 24 次 11.5 秒仍
+            // fgPkg=com.hihonor.systemmanager。dm 侧早有这层（awaitDouyinForeground），
+            // collect 一直缺，这就是同一个 NO_SEARCH_INPUT 反复复发的另一半原因。
+            var fg = awaitAppForeground(DOUYIN_PKG, AWAIT_FOREGROUND_ATTEMPTS, AWAIT_POLL_MS)
+            android.util.Log.i(TAG, "startCollect: 抖音到前台=$fg")
+            if (!fg) {
+                // 2026-08-19 真机根治（小白 realme RMX3478/ColorOS/安卓14）：
+                // ColorOS 拦截 app 发起的 Activity 启动，且是【静默】拦截——startActivity
+                // 不抛异常，launchDouyin() 的 try/catch 抓不到、直接 return true，调用方以为
+                // 拉起成功，一路走到 openSearchBar 等满 12 秒才报 NO_SEARCH_INPUT：错误码指向
+                // 搜索框，真凶却是拉起，排查被严重误导整整一天。
+                // 对照实验钉死：同一时刻 `adb shell am start` 拉抖音成功（shell 权限不受限）、
+                // agent 自己 startActivity 失败；agent 的 MainActivity 当时就在前台，
+                // 所以不是"缺前台身份"，是 ColorOS 直接禁止 app 间启动。
+                // 荣耀侧已有先例（透明 trampoline 绕 iAware，PR #1637）；ColorOS 需要平行路径。
+                // 最保险的形态是【无障碍手势点击桌面图标】——完全模拟真人，任何 ROM 的后台启动
+                // 限制都拦不住（无障碍服务本就是为替用户操作而生）。荣耀上也能作最终兜底。
+                fg = launchDouyinByGesture()
+                android.util.Log.i(TAG, "startCollect: 手势兜底拉起结果=$fg")
+            }
             delay(RandomDelay.sample(RandomDelay.NAV_MS))
+            // 第二层：等搜索入口这个具体节点就绪（见 openSearchBar）
             openSearchBar()
         }
     }
 
     // Stage2 入口：通过深链打开指定视频，进评论区抓评论
     private fun startStage2Collect(videoUrl: String, videoId: String, taskId: String) {
+        // OpenClaw 信号桥·件1：远程指令会话持租约期间拒单。直接 return 不 ack——
+        // 中台 ack 看门狗会重发 dispatch，租约释放（≤120s 无指令自动过期）后任务自然恢复。
+        if (AutomationLease.isHeldByOther(AutomationLease.OWNER_NATIVE)) {
+            android.util.Log.w(TAG, "task rejected: remote command session holds automation lease")
+            return
+        }
         currentKeyword = videoUrl
         currentTaskId = taskId
         currentMode = Mode.STAGE2_VIDEO_URL
@@ -231,59 +279,132 @@ class DouyinCollectService : AccessibilityService() {
                 finishWithError("DEEPLINK_LAUNCH_FAILED")
                 return@launch
             }
-            startVideoUrlOpenTimeout()
+            // 2026-08-19 根治：这里原先只 startVideoUrlOpenTimeout()，靠 handleVideoUrlOpened
+            // 这个【事件回调】撞运气——事件来时 rootInActiveWindow 或评论按钮任一拿不到就
+            // `?: return` 静默丢弃，没有任何重试。深链刚拉起抖音时详情页尚未渲染完，这一次
+            // 探测必然扑空，随后 watchdog 兜底在【没打开评论面板的详情页】上抓，稳定 0 条。
+            // 真机实证（0819 四号机 2.1.24-e2e，关键词「装修」，两个视频均判定 matched）：
+            //   09:25:30 stage2 task received → 09:25:38 extracted 0 comments（8 秒）
+            //   09:25:40 stage2 task received → 09:25:48 extracted 0 comments（8 秒）
+            // 与被修四次的 NO_SEARCH_INPUT 同一病根：「拿一次界面快照就当目标页面就绪」。
+            // PR #1651/#1652/#1653 迁的是搜索链，抓评论链是事件回调、不在那 16 个调用点里，
+            // 整条漏网。改为与 startCollect 完全相同的两层等待。
+            //
+            // 第一层：等抖音真的铺到前台（消厂商插屏）
+            val fg = awaitAppForeground(DOUYIN_PKG, AWAIT_FOREGROUND_ATTEMPTS, AWAIT_POLL_MS)
+            android.util.Log.i(TAG, "startStage2Collect: 抖音到前台=$fg videoId=$videoId")
+            delay(RandomDelay.sample(RandomDelay.NAV_MS))
+            // 第二层：等【评论按钮】这个具体节点就绪
+            val outcome = awaitNode(AWAIT_COMMENT_BTN_ATTEMPTS, AWAIT_POLL_MS, expectPkg = DOUYIN_PKG) { r ->
+                findVisibleCommentButton(r)
+            }
+            val commentBtn = outcome.value
+            android.util.Log.i(
+                TAG,
+                "startStage2Collect: commentBtn=${commentBtn != null} attempts=${outcome.attempts} " +
+                    "waitedMs=${outcome.waitedMs(AWAIT_POLL_MS)} fgPkg=${outcome.lastForegroundPkg}"
+            )
+            var commentBtnFinal = commentBtn
+            if (commentBtnFinal == null) {
+                // 必须报错码，不能静默交 0 条：服务端只看 comments_reported_at 是否落章
+                // （count(comments_reported_at) = videoDone），静默 0 条会让任务照常结算 done，
+                // 把断点掩盖成"抓到了但一条评论都没有"。
+                val failure = NodeAwait.classifyFailure(outcome, DOUYIN_PKG)
+                android.util.Log.w(TAG, "startStage2Collect: 等待评论按钮超时 failure=$failure")
+                // AI 保底（铺满刀C2）：评论按钮找不到=这条视频零线索，判死前问一次
+                if (FailureClassifier.shouldAssist(failure)) {
+                    commentBtnFinal = tryLocatorAssist("collect_comment_button", "评论按钮（打开这条视频的评论列表）", "NO_COMMENT_BUTTON")
+                }
+                if (commentBtnFinal == null) {
+                    finishWithError(if (failure == WaitFailure.NO_ROOT) "NO_WINDOW" else "NO_COMMENT_BUTTON")
+                    return@launch
+                }
+            }
+            state = State.OPENING_COMMENTS
+            clickCommentButton(commentBtnFinal)
+            startCommentsTimeout()
+            startExtractionWatchdog()
         }
     }
 
     // 深链打开抖音视频：snssdk1128://aweme/detail/<videoId>
+    // 与账号扫描/私信同款问题：从后台无障碍服务直接 startActivity 拉抖音被荣耀 iAware 拦截，
+    // 先经透明 trampoline 过一道前台 Activity 再转发；trampoline 起不来（异常）则回退直接启动。
     private fun launchVideoByDeepLink(videoId: String): Boolean {
+        val uri = Uri.parse("snssdk1128://aweme/detail/$videoId")
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         return try {
-            val uri = Uri.parse("snssdk1128://aweme/detail/$videoId")
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            applicationContext.startActivity(intent)
+            applicationContext.startActivity(
+                DouyinLaunchTrampoline.buildTrampolineIntentForTarget(applicationContext, intent),
+            )
             true
         } catch (e: Exception) {
-            android.util.Log.e(TAG, "deeplink launch failed videoId=$videoId: ${e.message}")
-            false
-        }
-    }
-
-    private fun startVideoUrlOpenTimeout() {
-        scope.launch {
-            delay(VIDEO_OPEN_TIMEOUT_MS)
-            if (state == State.OPENING_VIDEO_URL) {
-                finishWithError("VIDEO_URL_OPEN_TIMEOUT")
+            android.util.Log.w(TAG, "trampoline deeplink launch failed videoId=$videoId: ${e.message}, 回退直启")
+            try {
+                applicationContext.startActivity(intent)
+                true
+            } catch (e2: Exception) {
+                android.util.Log.e(TAG, "deeplink launch failed videoId=$videoId: ${e2.message}")
+                false
             }
         }
     }
 
-    // Stage2：等待视频页面加载后点评论按钮（与 handleVideoOpened 逻辑相同）
-    private fun handleVideoUrlOpened(event: AccessibilityEvent) {
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        ) return
-        if (state != State.OPENING_VIDEO_URL) return
-        if (event.packageName != DOUYIN_PKG) return
 
-        val root = rootInActiveWindow ?: return
-        val commentBtn = findNodeByContentDescPrefix(root, "评论") ?: findNodeByIds(root,
+    /**
+     * 找【当前视频、屏幕内可见】的评论按钮（Brain task 28cee213，2026-08-16 4号机真机实证）：
+     * 详情页竖向 feed 的无障碍树里同时有相邻视频的"评论N，按钮"（bounds 在屏外，top 为负/超屏），
+     * 旧逻辑 findNodeByContentDescPrefix 取 DFS 首个命中 → 点在屏外 → 面板没开 → 0 条评论。
+     * 候选全部收集后交纯逻辑 [CommentButtonPicker] 挑屏内最靠下的；全在屏外返回 null 不点。
+     * resource-id 候选保留兜底（抖音 id 混淆，大概率命中不了）。
+     */
+    private fun findVisibleCommentButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        // 2026-08-19：原为无界 while(queue.isNotEmpty()) 全树 BFS。本函数现在是 awaitNode 的
+        // finder，每轮都会被调用，必须廉价——每个 getChild() 都是跨进程 binder 调用，前台闸
+        // 就因同样的无界遍历在真机上卡死 144 秒（PR #1653）。改用带 maxNodes 上限的既有工具。
+        val matches = NodeTreeFlattener
+            .flattenDfs(root, MAX_NODES_PER_PROBE) { n ->
+                (0 until n.childCount).mapNotNull { n.getChild(it) }
+            }
+            .filter { it.contentDescription?.toString()?.startsWith("评论") == true }
+        if (matches.isNotEmpty()) {
+            val rect = Rect()
+            val cands = matches.mapIndexed { i, n ->
+                n.getBoundsInScreen(rect)
+                CommentButtonPicker.Candidate(i, rect.top, rect.bottom, n.isVisibleToUser)
+            }
+            val idx = CommentButtonPicker.pick(cands, resources.displayMetrics.heightPixels)
+            if (idx != null) return matches[idx]
+            android.util.Log.w(TAG, "评论按钮候选 ${matches.size} 个全在屏外/不可见，不点")
+            return null
+        }
+        return findNodeByIds(root,
             "com.ss.android.ugc.aweme:id/iv_comment",
             "com.ss.android.ugc.aweme:id/comment_icon",
             "com.ss.android.ugc.aweme:id/tv_comment_count",
             "com.ss.android.ugc.aweme:id/comment_count",
         )
-        if (commentBtn == null) return
+    }
 
-        state = State.OPENING_COMMENTS
-        commentBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        startCommentsTimeout()
-        startExtractionWatchdog()
+    /** 评论按钮优先手势点中心（抖音多数动作栏节点 ACTION_CLICK 无效），bounds 空才退回 ACTION_CLICK。 */
+    private fun clickCommentButton(node: AccessibilityNodeInfo) {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.isEmpty) {
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        } else {
+            tapNodeCenter(node)
+        }
     }
 
     // ── 1. 启动抖音 ───────────────────────────────────────────────────────────
 
+    // 从后台无障碍服务直接 startActivity 拉抖音被荣耀 iAware 拦截（真机实证，logcat
+    // `prevent start activity by iaware`），先经透明 trampoline 过一道前台 Activity 再转发，
+    // 目标 Intent 自带的 stage1LaunchFlags（CLEAR_TASK 语义）原样保留、trampoline 不改写。
+    // trampoline 起不来（异常）则回退 launchDouyinDirect() 直启，行为与改动前完全一致。
     private fun launchDouyin(): Boolean {
         return try {
             val pm = applicationContext.packageManager
@@ -291,6 +412,63 @@ class DouyinCollectService : AccessibilityService() {
             // 必须叠加 CLEAR_TASK：仅 NEW_TASK 会 resume 到上次采集残留的 DetailActivity
             // （取分享链会点进视频详情页，任务中途死留栈）→ 在详情页跑搜索 → SEARCH_TIMEOUT。
             // CLEAR_TASK 强制清栈从 launcher 全新启动回干净首页 feed（不动登录态，真机实证）。
+            launchIntent.flags = stage1LaunchFlags(launchIntent.flags)
+            applicationContext.startActivity(
+                DouyinLaunchTrampoline.buildTrampolineIntentForTarget(applicationContext, launchIntent),
+            )
+            true
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "trampoline launch douyin failed: ${e.message}, 回退直启")
+            launchDouyinDirect()
+        }
+    }
+
+    /**
+     * 最终兜底：回桌面 → 手势点击抖音图标。
+     *
+     * 用于 startActivity 被厂商 ROM 静默拦截时（ColorOS 实证）。走无障碍手势 = 完全模拟真人
+     * 触摸，不受任何后台启动限制约束。
+     *
+     * finder 必须廉价（NodeAwait 的死规矩）：只用系统索引查询
+     * findAccessibilityNodeInfosByText，不做全树遍历——桌面在部分 ROM 上是巨树。
+     */
+    private suspend fun launchDouyinByGesture(): Boolean {
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        delay(RandomDelay.sample(RandomDelay.NAV_MS))
+        val outcome = awaitNode(AWAIT_LAUNCHER_ICON_ATTEMPTS, AWAIT_POLL_MS) { r ->
+            findDouyinIconCheap(r)
+        }
+        val icon = outcome.value
+        android.util.Log.i(
+            TAG,
+            "launchDouyinByGesture: 桌面图标命中=${icon != null} attempts=${outcome.attempts} " +
+                "waitedMs=${outcome.waitedMs(AWAIT_POLL_MS)} fgPkg=${outcome.lastForegroundPkg}"
+        )
+        if (icon == null) {
+            android.util.Log.w(TAG, "launchDouyinByGesture: 桌面上找不到抖音图标，手势兜底放弃")
+            return false
+        }
+        tapNodeCenter(icon)
+        val ok = awaitAppForeground(DOUYIN_PKG, AWAIT_FOREGROUND_ATTEMPTS, AWAIT_POLL_MS)
+        android.util.Log.i(TAG, "launchDouyinByGesture: 手势点击后抖音到前台=$ok")
+        return ok
+    }
+
+    /**
+     * 桌面上找抖音图标。系统索引只保证匹配 text，不保证匹配 content-desc（0818 真机教训），
+     * 所以两者都要校验；命中后仍要精确比对，避免"抖音极速版""抖音火山版"误伤。
+     */
+    private fun findDouyinIconCheap(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        root.findAccessibilityNodeInfosByText(DOUYIN_ICON_LABEL)?.firstOrNull {
+            it.text?.toString()?.trim() == DOUYIN_ICON_LABEL ||
+                it.contentDescription?.toString()?.trim() == DOUYIN_ICON_LABEL
+        }
+
+    // 直启回退：trampoline 起不来时的兜底路径，逻辑与改动前的 launchDouyin() 完全一致。
+    private fun launchDouyinDirect(): Boolean {
+        return try {
+            val pm = applicationContext.packageManager
+            val launchIntent = pm.getLaunchIntentForPackage(DOUYIN_PKG) ?: return false
             launchIntent.flags = stage1LaunchFlags(launchIntent.flags)
             applicationContext.startActivity(launchIntent)
             true
@@ -311,19 +489,42 @@ class DouyinCollectService : AccessibilityService() {
     private fun openSearchBar() {
         state = State.TYPING_KEYWORD
         scope.launch {
-            val root = awaitRootInActiveWindow() ?: run {
-                finishWithError("NO_WINDOW")
-                return@launch
-            }
             // 真机验证发现：抖音的 resource-id 是混淆过的短乱码（如 "0fs"/"6ia"），
             // 猜测式的人类可读 id（search_btn/iv_search 等）在真实包里根本不存在。
             // content-description（无障碍朗读用的文案，如"搜索"）不受混淆影响，
             // 真机 dump 验证过存在，改为优先按 content-desc 匹配。
-            val searchBtn = findNodeByContentDesc(root, "搜索") ?: findNodeByIds(root,
-                "com.ss.android.ugc.aweme:id/search_btn",
-                "com.ss.android.ugc.aweme:id/iv_search",
-                "com.ss.android.ugc.aweme:id/action_search",
+            //
+            // 2026-08-18 根治：这里原先先 awaitRootInActiveWindow()（语义 = 等到有【任何】窗口就返回）
+            // 再问一次「搜索按钮在不在」。抖音闪屏页、荣耀系统管家 AppSplashAdvertiseActivity 开屏广告页
+            // 都满足「有窗口」，于是在半成品页面上找按钮、找不到就判死——这正是 NO_SEARCH_INPUT 被
+            // 修过四次（#1120/#1375/#1640 各修一处）仍复发的根子。改为轮询等它【真的出现】。
+            // 真机 A/B 对照（荣耀 X30/Android 13/抖音 40.0.0）：抖音进程热 → searchBtn=true 采到 3 张卡；
+            // force-stop 冷启动 → searchBtn=false 必崩。同设备同选择器，差别只在时机。
+            val searchOutcome = awaitNode(AWAIT_SEARCH_ENTRY_ATTEMPTS, AWAIT_POLL_MS, expectPkg = DOUYIN_PKG) { r ->
+                findNodeByContentDescCheap(r, "搜索") ?: findNodeByIds(r,
+                    "com.ss.android.ugc.aweme:id/search_btn",
+                    "com.ss.android.ugc.aweme:id/iv_search",
+                    "com.ss.android.ugc.aweme:id/action_search",
+                )
+            }
+            var searchBtn = searchOutcome.value
+            android.util.Log.i(
+                TAG,
+                "openSearchBar: searchBtn=${searchBtn != null} attempts=${searchOutcome.attempts} " +
+                    "waitedMs=${searchOutcome.waitedMs(AWAIT_POLL_MS)} fgPkg=${searchOutcome.lastForegroundPkg}"
             )
+            if (searchBtn == null) {
+                val failure = NodeAwait.classifyFailure(searchOutcome, DOUYIN_PKG)
+                android.util.Log.w(TAG, "openSearchBar: 等待搜索入口超时 failure=$failure")
+                // AI 保底（铺满刀C3）：搜索入口是采集链门户，找不到=整轮零线索，判死前问一次
+                if (FailureClassifier.shouldAssist(failure)) {
+                    searchBtn = tryLocatorAssist("collect_search_entry", "搜索入口按钮（放大镜图标，点击进入搜索页）", "NO_SEARCH_INPUT")
+                }
+                if (searchBtn == null) {
+                    finishWithError(if (failure == WaitFailure.NO_ROOT) "NO_WINDOW" else "NO_SEARCH_INPUT")
+                    return@launch
+                }
+            }
             // 真机验证发现：点击搜索按钮后页面已经跳转到搜索输入页，但如果这里
             // 继续用点击前的 root 快照调 typeKeyword，那个快照里根本没有输入框，
             // 必然报 NO_SEARCH_INPUT——从没进过搜索页。点击后必须重新抓一次
@@ -333,14 +534,29 @@ class DouyinCollectService : AccessibilityService() {
             // 整条无障碍祖先链 clickable=false，performAction(ACTION_CLICK) 是空操作、
             // 点不动，页面根本不跳转 → 之前恒报 NO_SEARCH_INPUT。改用 clickNodeRobustly
             // （链上无可点击节点时退回坐标手势），对齐 triggerSearch 早已采用的 tapNodeCenter。
-            android.util.Log.i(TAG, "openSearchBar: searchBtn=${searchBtn != null}")
-            val postClickRoot = if (searchBtn != null) {
-                clickNodeRobustly(searchBtn)
-                delay(RandomDelay.sample(RandomDelay.CLICK_MS))
-                awaitRootInActiveWindow(attempts = 4) ?: root
-            } else {
-                root
+            clickNodeRobustly(searchBtn)
+            delay(RandomDelay.sample(RandomDelay.CLICK_MS))
+            // 点击后同样不能「抓一次就用」：等搜索输入框真出现。这里只做诊断、不改控制流——
+            // 输入框没等到时仍交给下面的 state 守卫与 typeKeyword 判空处理，避免动到 #1375 的语义。
+            // ⚠️ finder 每轮都会执行，必须廉价：这里只用 findNodeByIds（走系统的
+            // findAccessibilityNodeInfosByViewId 索引查询），**不能**顺手加 findFirstEditText——
+            // 那是无界 BFS，而 AccessibilityNodeInfo.getChild() 每次都是跨进程 binder 调用，
+            // 在 Lynx 渲染的 SearchResultActivity 巨树上单次遍历就要几十秒，乘以轮询次数会把
+            // 整条协程拖死（2026-08-18 真机实测：日志停在本行之前两分钟无进展）。
+            // 兜底的 findFirstEditText 仍由其后的 typeKeyword 调用一次，行为不变。
+            val inputOutcome = awaitNode(AWAIT_SEARCH_INPUT_ATTEMPTS, AWAIT_POLL_MS, expectPkg = DOUYIN_PKG) { r ->
+                findNodeByIds(r,
+                    "com.ss.android.ugc.aweme:id/search_input",
+                    "com.ss.android.ugc.aweme:id/search_edit_text",
+                    "com.ss.android.ugc.aweme:id/et_search_kw",
+                )
             }
+            android.util.Log.i(
+                TAG,
+                "openSearchBar: inputReady=${inputOutcome.hit} attempts=${inputOutcome.attempts} " +
+                    "waitedMs=${inputOutcome.waitedMs(AWAIT_POLL_MS)}"
+            )
+            val postClickRoot = rootInActiveWindow ?: searchBtn
             // 真机复现（NO_SEARCH_INPUT 偶发）：上面这段 delay+awaitRootInActiveWindow 期间，
             // TYPE_WINDOW_STATE_CHANGED 事件驱动的 handleTypingKeyword() 常常已经抢先完成打字、
             // 把 state 推进到 SUBMITTING_SEARCH。这里如果不做同样的判断就无条件调用 typeKeyword，
@@ -359,18 +575,11 @@ class DouyinCollectService : AccessibilityService() {
         }
     }
 
-    /** 有限次轮询等待窗口根节点就绪，替代"一次固定延时后抓不到就判死"。 */
-    private suspend fun awaitRootInActiveWindow(
-        attempts: Int = 8,
-        intervalMs: Long = 500L,
-    ): AccessibilityNodeInfo? {
-        repeat(attempts) { attempt ->
-            delay(intervalMs)
-            rootInActiveWindow?.let { return it }
-            android.util.Log.d(TAG, "awaitRootInActiveWindow: attempt ${attempt + 1}/$attempts still null")
-        }
-        return rootInActiveWindow
-    }
+    // 2026-08-18 已删除 awaitRootInActiveWindow：它的语义是「等到屏幕上有任何窗口就返回」，
+    // 抖音闪屏页与厂商开屏广告页都满足，调用方拿它当「目标页面已就绪」用，是 NO_SEARCH_INPUT
+    // 被修四次仍复发的根子；超时还 return rootInActiveWindow 兜底，会退回点击前的旧快照。
+    // 一律改用 com.zenithjoy.agent.uia.awaitNode（等具体条件成立，超时明确失败）。
+    // 保留此说明是为了让后来者不要「顺手加回来」。
 
     // ── 3. 输入关键词 ─────────────────────────────────────────────────────────
 
@@ -651,19 +860,52 @@ class DouyinCollectService : AccessibilityService() {
             }
             tapNodeCenter(card)
             delay(RandomDelay.sample(RandomDelay.NAV_MS))
-            val detailRoot = awaitRootInActiveWindow(attempts = 6) ?: run {
-                android.util.Log.w(TAG, "capture abort card#$index: STEP1_detailRoot_null (tap didn't yield a window)")
-                return@withTimeoutOrNull null
+            // 等详情页【真的渲染出可见的分享入口】，而不是「屏幕上有窗口了」就往下走。
+            // 详情页从 tap 到分享按钮进无障碍树有肉眼可见的延迟，慢机器上尤其明显。
+            val detailOutcome = awaitNode(AWAIT_DETAIL_ATTEMPTS, AWAIT_POLL_MS, expectPkg = DOUYIN_PKG) { r ->
+                // finder 每轮执行，必须廉价：先用系统索引拿候选再判可见性，不做全树 BFS
+                (r.findAccessibilityNodeInfosByText("分享").orEmpty() +
+                    r.findAccessibilityNodeInfosByText("转发").orEmpty())
+                    .firstOrNull { n ->
+                        val d = n.contentDescription?.toString().orEmpty()
+                        (d.startsWith("分享") || d.startsWith("转发")) && n.isVisibleToUser
+                    }
+                    ?: findVisibleNodeByContentDescPrefix(r, "分享")
+                    ?: findVisibleNodeByContentDescPrefix(r, "转发")
             }
-            // 详情页树全景：定位分享按钮实际 desc / 是否折叠
-            dumpNodeDescs(detailRoot, "detail")
+            var shareBtnFromAssist: AccessibilityNodeInfo? = null
+            val detailRoot = rootInActiveWindow
+            if (detailRoot == null || !detailOutcome.hit) {
+                val failure = NodeAwait.classifyFailure(detailOutcome, DOUYIN_PKG)
+                android.util.Log.w(
+                    TAG,
+                    "capture abort card#$index: STEP1_detail_not_ready failure=$failure " +
+                        "attempts=${detailOutcome.attempts} waitedMs=${detailOutcome.waitedMs(AWAIT_POLL_MS)} " +
+                        "fgPkg=${detailOutcome.lastForegroundPkg}"
+                )
+                // AI 保底（铺满第二批）：详情页分享入口迟迟没渲染出来，判死前问一次；
+                // 命中的候选直接当分享按钮用，跳过下面 STEP2 自己的查找。
+                if (FailureClassifier.shouldAssist(failure)) {
+                    shareBtnFromAssist = tryLocatorAssist(
+                        "collect_detail_share_button",
+                        "分享按钮（打开分享面板，用于取得这条视频的分享链接）",
+                        "STEP1_DETAIL_NOT_READY",
+                    )
+                }
+                if (shareBtnFromAssist == null) {
+                    return@withTimeoutOrNull null
+                }
+            }
+            // 详情页树全景：定位分享按钮实际 desc / 是否折叠（AI 候选命中时 detailRoot 可能仍为
+            // null，跳过树全景转储——不影响后续点击，dumpNodeDescs 只是诊断用途）
+            detailRoot?.let { dumpNodeDescs(it, "detail") }
 
             // 2. 点分享（只取在屏可见的分享按钮，避开翻页器里相邻视频屏幕外的同名按钮）
-            val shareBtn = findVisibleNodeByContentDescPrefix(detailRoot, "分享")
-                ?: findVisibleNodeByContentDescPrefix(detailRoot, "转发")
+            val shareBtn = shareBtnFromAssist
+                ?: detailRoot?.let { findVisibleNodeByContentDescPrefix(it, "分享") ?: findVisibleNodeByContentDescPrefix(it, "转发") }
                 ?: run {
                     android.util.Log.w(TAG,
-                        "capture abort card#$index: STEP2_no_visible_share_btn (detailChild=${detailRoot.childCount})")
+                        "capture abort card#$index: STEP2_no_visible_share_btn (detailChild=${detailRoot?.childCount})")
                     return@withTimeoutOrNull null
                 }
             tapNodeCenter(shareBtn)
@@ -905,18 +1147,11 @@ class DouyinCollectService : AccessibilityService() {
         if (event.packageName != DOUYIN_PKG) return
 
         val root = rootInActiveWindow ?: return
-        // resource-id 混淆同上——评论按钮改为优先按 content-desc 匹配（"评论"/带数字的
-        // "评论 N" 朗读文案），resource-id 候选值保留兜底但大概率命中不了。
-        val commentBtn = findNodeByContentDescPrefix(root, "评论") ?: findNodeByIds(root,
-            "com.ss.android.ugc.aweme:id/iv_comment",
-            "com.ss.android.ugc.aweme:id/comment_icon",
-            "com.ss.android.ugc.aweme:id/tv_comment_count",
-            "com.ss.android.ugc.aweme:id/comment_count",
-        )
-        if (commentBtn == null) return
+        // 只挑屏幕内可见的评论按钮 + 手势点（见 findVisibleCommentButton / clickCommentButton）。
+        val commentBtn = findVisibleCommentButton(root) ?: return
 
         state = State.OPENING_COMMENTS
-        commentBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        clickCommentButton(commentBtn)
         startCommentsTimeout()
         startExtractionWatchdog()
     }
@@ -1003,6 +1238,8 @@ class DouyinCollectService : AccessibilityService() {
                 delay(COMMENT_LIST_POLL_MS)
             }
         }
+        // 诊断（28cee213）：全部轮询仍 0 条时把当前树打出来，下次别再靠猜（荣耀只留 W/E 级日志时也可见）。
+        rootInActiveWindow?.let { dumpNodeDescs(it, "comments-empty", 60) }
         return sawWindow to emptyList()
     }
 
@@ -1048,14 +1285,31 @@ class DouyinCollectService : AccessibilityService() {
      * 评论列表虚拟化回收后的 index 漂移。
      */
     private suspend fun resolveDouyinIdForCommenter(nickname: String): String? {
-        val panelRoot = awaitRootInActiveWindow() ?: return null
-        val avatar = findNodeByContentDesc(panelRoot, avatarContentDesc(nickname)) ?: run {
-            android.util.Log.d(TAG, "avatar not found for $nickname (可能已滚出可视区)")
+        // 等这位评论者的头像/昵称节点【真的出现】再动手：评论面板是异步加载的，
+        // 「有窗口」不代表这一行已经渲染进无障碍树。
+        val panelOutcome = awaitNode(AWAIT_COMMENT_PANEL_ATTEMPTS, AWAIT_POLL_MS, expectPkg = DOUYIN_PKG) { r ->
+            findNodeByContentDescCheap(r, avatarContentDesc(nickname))
+                ?: r.findAccessibilityNodeInfosByText(nickname)?.firstOrNull()
+        }
+        val panelRoot = rootInActiveWindow ?: run {
+            android.util.Log.d(
+                TAG,
+                "resolveDouyinIdForCommenter: 无窗口 failure=" +
+                    "${NodeAwait.classifyFailure(panelOutcome, DOUYIN_PKG)} attempts=${panelOutcome.attempts}"
+            )
+            return null
+        }
+        val avatar = findNodeByContentDesc(panelRoot, avatarContentDesc(nickname))
+        // 结构定位兜底（28cee213，2026-08-16）：新版评论头像无 desc/无 id，按昵称文本节点的
+        // bounds 在其左侧同一行手势点（头像圆心）；昵称贴着面板左缘则判无头像。
+        val structuralPoint = if (avatar == null) structuralAvatarTapPoint(panelRoot, nickname) else null
+        if (avatar == null && structuralPoint == null) {
+            android.util.Log.d(TAG, "avatar not found for $nickname (可能已滚出可视区/无头像锚)")
             return null
         }
 
         val beforeTapToken = fetchToken
-        tapNodeCenter(avatar)
+        if (avatar != null) tapNodeCenter(avatar) else tapPoint(structuralPoint!!.first, structuralPoint.second)
         delay(RandomDelay.sample(RandomDelay.CLICK_MS))
         // 快照纪律：点击跨窗口后必须重新抓取，禁止复用点击前的 root。
         fetchToken = SnapshotDiscipline.nextFetchToken(beforeTapToken)
@@ -1078,7 +1332,90 @@ class DouyinCollectService : AccessibilityService() {
             }
             delay(intervalMs)
         }
-        return null
+        // AI 保底（读取类，铺满刀A）：代码正则读不到"抖音号：xxx"行时，把主页树发给 AI 抽一次。
+        // 主页进树（懒加载已轮询穷尽），走 tree-llm extract；格式验证闸挡住 AI 幻觉。
+        // 这是 26/35 缺号死线索的正解——读号失败不再直接 null 放弃。
+        return tryExtractDouyinIdViaAssist()
+    }
+
+    /** extract 保底：AI 从主页树抽抖音号，过格式闸才用。fail-open：任何失败返回 null。 */
+    private suspend fun tryExtractDouyinIdViaAssist(): String? {
+        val tree = runCatching {
+            rootInActiveWindow?.let { UiTreeSnapshot.serialize(UiTreeSnapshot.fromAccessibilityNode(it)) }
+        }.getOrNull() ?: return null
+        val httpBase = AgentConfig(applicationContext).deriveHttpBase()
+        if (httpBase.isBlank()) return null
+        val douyinVer = runCatching {
+            applicationContext.packageManager.getPackageInfo(DOUYIN_PKG, 0).versionName
+        }.getOrNull()
+        val body = LocatorAssistClient.buildAssistBody(
+            step = "collect_read_douyin_id",
+            targetDesc = "这个人主页上的抖音号（形如 抖音号：xxx 那一行的值）",
+            uiTree = tree,
+            errorCode = "DOUYIN_ID_NOT_FOUND",
+            deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+            osVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+            douyinVersion = douyinVer,
+            appVersion = BuildConfig.VERSION_NAME,
+            mode = "extract",
+        )
+        val (value, assistId) = withContext(Dispatchers.IO) {
+            LocatorAssistClient.requestExtractBlocking(httpBase, body)
+        } ?: return null
+        // 格式验证闸：抖音号是字母数字+._-，2 字符以上。AI 抽出昵称/乱码一律拦掉。
+        val valid = value.matches(Regex("^[a-zA-Z0-9._-]{2,}$"))
+        android.util.Log.i(TAG, "assist extract douyinId=$value valid=$valid")
+        if (assistId != null) {
+            val ok = valid
+            scope.launch(Dispatchers.IO) {
+                LocatorAssistClient.reportVerifiedBlocking(httpBase, assistId, ok)
+            }
+        }
+        return if (valid) value else null
+    }
+
+    /**
+     * locate 版 AI 保底（铺满刀C2）：某定位判死前把树发 AI 问"哪个是<目标>"，返回该 node。
+     * 只用带 view_id 的候选。fail-open：任何失败返回 null，调用方走原判死路径。
+     */
+    private suspend fun tryLocatorAssist(step: String, targetDesc: String, errorCode: String): AccessibilityNodeInfo? {
+        val tree = runCatching {
+            rootInActiveWindow?.let { UiTreeSnapshot.serialize(UiTreeSnapshot.fromAccessibilityNode(it)) }
+        }.getOrNull() ?: return null
+        val httpBase = AgentConfig(applicationContext).deriveHttpBase()
+        if (httpBase.isBlank()) return null
+        val douyinVer = runCatching {
+            applicationContext.packageManager.getPackageInfo(DOUYIN_PKG, 0).versionName
+        }.getOrNull()
+        val body = LocatorAssistClient.buildAssistBody(
+            step = step,
+            targetDesc = targetDesc,
+            uiTree = tree,
+            errorCode = errorCode,
+            deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+            osVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+            douyinVersion = douyinVer,
+            appVersion = BuildConfig.VERSION_NAME,
+        )
+        val answer = withContext(Dispatchers.IO) {
+            LocatorAssistClient.requestAssistBlocking(httpBase, body)
+        } ?: return null
+        val cand = answer.candidates.firstOrNull()
+        android.util.Log.i(TAG, "assist locate step=$step cacheHit=${answer.cacheHit} viewId=${cand?.viewId} bounds=${cand?.bounds}")
+        val viewId = cand?.viewId
+        // 真机撞出的真bug（0823）：很多自定义渲染的按钮没有 view_id，AI 答对了纯坐标候选
+        // 却被当"没找到"直接扔掉——加 bounds 兜底匹配，view_id 找不到时按坐标在树里找回节点。
+        val boundsRect = LocatorAssistClient.parseBounds(cand?.bounds)
+        val aid = answer.assistId
+        if (viewId == null && boundsRect == null) {
+            if (aid != null) scope.launch(Dispatchers.IO) { LocatorAssistClient.reportVerifiedBlocking(httpBase, aid, false) }
+            return null
+        }
+        val node = rootInActiveWindow?.let { r ->
+            viewId?.let { findNodeByIds(r, it) } ?: boundsRect?.let { findNodeByBounds(r, it) }
+        }
+        if (aid != null) scope.launch(Dispatchers.IO) { LocatorAssistClient.reportVerifiedBlocking(httpBase, aid, node != null) }
+        return node
     }
 
     /**
@@ -1099,8 +1436,28 @@ class DouyinCollectService : AccessibilityService() {
         android.util.Log.w(TAG, "navigateBackToComments: 按满 $MAX_BACK_TO_COMMENTS 次仍未确认回到评论面板")
     }
 
-    private fun countAvatarNodes(root: AccessibilityNodeInfo): Int =
-        root.findAccessibilityNodeInfosByViewId("$DOUYIN_PKG:id/avatar")?.size ?: 0
+    // 28cee213：新版评论面板无 id/avatar，用结构判据（"N条评论"标题 / 「回复」动作文本）等价计数 1。
+    private fun countAvatarNodes(root: AccessibilityNodeInfo): Int {
+        val byId = root.findAccessibilityNodeInfosByViewId("$DOUYIN_PKG:id/avatar")?.size ?: 0
+        if (byId > 0) return byId
+        return if (CommentAvatarLocator.looksLikeCommentPanel(collectNodeTexts(root))) 1 else 0
+    }
+
+    /** 昵称文本节点左侧同一行的头像点击点（无 desc/无 id 头像的结构定位）。 */
+    private fun structuralAvatarTapPoint(root: AccessibilityNodeInfo, nickname: String): Pair<Int, Int>? {
+        val nick = findNodeByText(root, nickname) ?: return null
+        val b = Rect(); nick.getBoundsInScreen(b)
+        if (b.isEmpty) return null
+        return CommentAvatarLocator.tapPointLeftOfNickname(b.left, b.top, b.right, b.bottom, panelLeft = 0)
+    }
+
+    private fun tapPoint(x: Int, y: Int) {
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
 
     /** 主页独有的 "抖音号：" 行是否还在树上（在 = 还没退出主页）。 */
     private fun hasDouyinIdLine(root: AccessibilityNodeInfo): Boolean =
@@ -1186,6 +1543,50 @@ class DouyinCollectService : AccessibilityService() {
         for (id in ids) {
             val list = root.findAccessibilityNodeInfosByViewId(id)
             if (list.isNotEmpty()) return list[0]
+        }
+        return null
+    }
+
+    /** 按候选矩形在当前树里找回节点——view_id 为空时的兜底匹配（0823 真机bug修复）。 */
+    private fun findNodeByBounds(root: AccessibilityNodeInfo, target: LocatorAssistClient.BoundsRect): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        val r = Rect()
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            node.getBoundsInScreen(r)
+            if (r.left == target.left && r.top == target.top && r.right == target.right && r.bottom == target.bottom) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    /**
+     * 廉价版 content-desc 精确匹配：先用系统索引 findAccessibilityNodeInfosByText 缩小候选
+     * （它同时匹配 text 与 contentDescription），再精确校验。
+     *
+     * **轮询用的 finder 必须走这个，不能走 [findNodeByContentDesc]**——后者是手动全树 BFS，
+     * 每个 getChild() 都是跨进程调用，在抖音闪屏/结果页这种大树上单次就要数秒，
+     * 而 finder 每轮都会执行（2026-08-18 真机连踩四次）。
+     */
+    private fun findNodeByContentDescCheap(root: AccessibilityNodeInfo, desc: String): AccessibilityNodeInfo? {
+        // ① 先走系统索引（廉价）。注意：它只保证匹配 text，**不保证匹配 content-desc**——
+        //    2026-08-18 真机踩过：把 content-desc 查找整个换成索引查询后，抖音首页那个只有
+        //    content-desc="搜索"、没有 text 的放大镜按钮就再也找不到了（截图证明它一直在屏幕上），
+        //    报 TARGET_ABSENT。为性能牺牲正确性，是比慢更糟的结果。
+        root.findAccessibilityNodeInfosByText(desc)?.firstOrNull {
+            it.contentDescription?.toString()?.trim() == desc || it.text?.toString()?.trim() == desc
+        }?.let { return it }
+        // ② 索引没命中才遍历 content-desc，但**带节点上限**，不让单次 probe 失控
+        //    （每个 getChild() 都是跨进程调用）。
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_NODES_PER_PROBE) {
+            val node = queue.removeFirst()
+            visited++
+            if (node.contentDescription?.toString()?.trim() == desc) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
         }
         return null
     }
@@ -1530,6 +1931,29 @@ class DouyinCollectService : AccessibilityService() {
             state == State.OPENING_COMMENTS
         // Bug C 剪贴板取链：单张卡片全程硬超时 + 各阶段等待预算
         // （internal：PER_LEAD_ENRICH_TIMEOUT_MS 的量级守卫要拿它当参照上界）
+        // ── 等「目标就绪」的轮询预算（2026-08-18，替代旧的「等到有窗口就动手」）──
+        // 上限均低于其所在链路的既有总预算：搜索入口 12s < SUBMIT_SEARCH_TIMEOUT_MS(15s)；
+        // 详情页 6s < PER_CARD_TIMEOUT_MS(25s)；评论面板 4s < PER_LEAD_ENRICH_TIMEOUT_MS(20s)。
+        private const val AWAIT_POLL_MS = 500L
+        /** 单次 probe 最多遍历多少节点——每个 getChild() 都是跨进程调用，无界遍历会拖死协程。 */
+        private const val MAX_NODES_PER_PROBE = 1_500
+        private const val AWAIT_FOREGROUND_ATTEMPTS = 24   // 12s：等抖音真到前台+消插屏
+        private const val AWAIT_SEARCH_ENTRY_ATTEMPTS = 24
+
+        /** Stage2 等评论按钮就绪的轮询次数（×AWAIT_POLL_MS=500ms → 12 秒）。
+         *  深链拉起详情页比搜索页快，但抖音首帧到动作栏渲染完仍有明显间隔，
+         *  真机实测原来那一次性探测（0 秒等待）稳定扑空。 */
+        private const val AWAIT_COMMENT_BTN_ATTEMPTS = 24
+
+        /** 手势兜底时等桌面抖音图标出现的轮询次数（×500ms → 6 秒，回桌面很快）。 */
+        private const val AWAIT_LAUNCHER_ICON_ATTEMPTS = 12
+
+        /** 桌面抖音图标的文案（精确比对，避免误伤极速版/火山版）。 */
+        private const val DOUYIN_ICON_LABEL = "抖音"
+        private const val AWAIT_SEARCH_INPUT_ATTEMPTS = 8
+        private const val AWAIT_DETAIL_ATTEMPTS = 12
+        private const val AWAIT_COMMENT_PANEL_ATTEMPTS = 8
+
         internal const val PER_CARD_TIMEOUT_MS = 25_000L
         private const val CLEAR_WAIT_MS = 2_000L
         private const val READ_DELIVER_MS = 4_000L
@@ -1542,6 +1966,9 @@ class DouyinCollectService : AccessibilityService() {
         // 当前采集中的服务实例（同进程，照 onCollectResult 的回调模式，不走系统广播）。
         @Volatile
         private var activeInstance: DouyinCollectService? = null
+
+        /** command 包唯一取用无障碍宿主的入口（GestureRunner/TypeRunner/tree_dump 用）。 */
+        internal fun commandHost(): DouyinCollectService? = activeInstance
 
         /**
          * ShareIngestActivity 读回剪贴板文案后投递；token 校验通过才 complete，防跨卡串号。

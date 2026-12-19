@@ -1,3 +1,4 @@
+import { acquisitionHistoryAuth } from '../middleware/acquisition-history-auth';
 /**
  * Path 2 Sprint B-1 WS3 — 中台 burner 路由
  *
@@ -14,22 +15,47 @@
  *   MISSING_VIDEO_URL / NO_BURNER_SESSION / FEISHU_NOT_BOUND
  */
 import { Router, Request, Response } from 'express';
+import { lookupAgentIdentity } from '../services/agent-identity-lookup';
 import pool from '../db/connection';
 import { writeDmOutreachStatus, type DmStatus } from '../services/lead-writer';
 import { tenantContextOptional } from '../middleware/tenant-context';
 import { agentContext } from '../middleware/agent-context';
-import { simpleRateLimit } from '../middleware/simple-rate-limit';
+import { legacyAcquisitionRetired } from './legacy-acquisition-retired';
+import { simpleRateLimit, ipKeyFn } from '../middleware/simple-rate-limit';
 
 // CodeQL js/missing-rate-limiting：/account-scan-result 无 tenantContext（鉴权靠 body.agent_id
 // 直接反查），且本次 account_label 语义统一 sprint 大幅改写了该 handler，触发静态分析对
 // "改动过的代码"重新计入告警。按 agent_id 限流——真机心跳循环~30s一次、dashboard 手动触发已由
 // accountScanTriggerRateLimit（acquisition.ts）单独限流 1次/60s，这里给足并发/连续调用余量。
+// Isolated IP limits protect auth/DB before the retired entry points are rejected.
+// They do not affect device result callbacks or the active /sessions bridge.
+const retiredQrBindRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const retiredCrawlRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const retiredDmRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const historyWarmupRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+
 const accountScanResultRateLimit = simpleRateLimit({
   windowMs: 60_000,
   max: 60,
   keyFn: (req) => (req.body && req.body.agent_id) || 'anonymous',
 });
+// dm-outreach-result 限流（CodeQL js/missing-rate-limiting——本 PR 新增树快照写库
+// 让"改动过的代码"重新计入告警）。真实节奏：每号 dm_per_hour=20 + 重试，60次/分/agent
+// 给足整机队并发余量；快照最大 64KB，限流同时也是对这条大 body 通道的写入保护。
+const dmOutreachResultRateLimit = simpleRateLimit({
+  windowMs: 60_000,
+  max: 60,
+  keyFn: (req) => (req.body && req.body.agent_id) || 'anonymous',
+});
+// locator-assist 限流（AI on-call 刀2a）：每次求助都可能烧一次模型钱，30次/分/agent
+// 已远超真实失败率（每号 20 条/小时 × 失败率），同时挡住失控循环把模型账单打爆。
+const locatorAssistRateLimit = simpleRateLimit({
+  windowMs: 60_000,
+  max: 30,
+  keyFn: (req) => (req.body && req.body.agent_id) || 'anonymous',
+});
 import { isDuplicateDmOutreachResult } from '../services/device-platform';
+import { requestLocatorAssist, markAssistVerified, TREE_MAX_CHARS } from '../services/locator-assist';
 
 const router = Router();
 
@@ -116,7 +142,7 @@ async function getFeishuBinding(tenantId: string) {
 // ── 1. POST /qr-bind — 派 burner 绑定 task ──
 // architecture（2026-05-10 hotfix）：tenantContext + agentContext 自动 resolve
 // frontend / lead 自验仅传 { account_label } 即可；body explicit tenant_id/agent_id 仍兼容
-router.post('/qr-bind', tenantContextOptional, agentContext, async (req: Request, res: Response) => {
+router.post('/qr-bind', retiredQrBindRateLimit, tenantContextOptional, agentContext, legacyAcquisitionRetired, async (req: Request, res: Response) => {
   const { account_label } = req.body || {};
   // middleware 注入或 body 显式（agentContext 内部已处理 body 优先）
   const tenant_id = req.body?.tenant_id || req.tenantId;
@@ -252,11 +278,8 @@ router.post('/uia-signal', uiaSignalRateLimit, async (req: Request, res: Respons
   if (!xAgentId) return res.status(401).json(ERR('MISSING_AGENT_ID', '缺 x-agent-id header'));
 
   // 用 x-agent-id 反查 tenant_id（同 acquisition.ts 等路由的做法）
-  const agentRes = await pool.query<{ tenant_id: string }>(
-    `SELECT tenant_id FROM zenithjoy.agents WHERE agent_id = $1 OR id::text = $1 LIMIT 1`,
-    [xAgentId],
-  );
-  const tenantId = agentRes.rows[0]?.tenant_id ?? null;
+  const identity = await lookupAgentIdentity(pool, xAgentId);
+  const tenantId = identity.kind === 'resolved' ? identity.tenantId : null;
   if (!tenantId) return res.status(401).json(ERR('UNKNOWN_AGENT', 'agent 未注册'));
 
   const { account_label, uia_online, uia_error } = req.body || {};
@@ -390,7 +413,7 @@ router.post('/sessions/invalidate', agentContext, async (req: Request, res: Resp
 
 // ── 4. POST /crawl-comments — 派抓评论 task ──
 // architecture（2026-05-10 hotfix）：同 qr-bind，tenantContext + agentContext 自动 resolve
-router.post('/crawl-comments', tenantContextOptional, agentContext, async (req: Request, res: Response) => {
+router.post('/crawl-comments', retiredCrawlRateLimit, tenantContextOptional, agentContext, legacyAcquisitionRetired, async (req: Request, res: Response) => {
   const { account_label, video_url } = req.body || {};
   const tenant_id = req.body?.tenant_id || req.tenantId;
   const agent_id = req.body?.agent_id || req.agentId;
@@ -586,7 +609,7 @@ router.get('/crawl-tasks/:task_id', async (req: Request, res: Response) => {
 const DM_SESSION_KILLERS = ['SESSION_EXPIRED', 'RISK'];
 
 // ── 7. POST /dm-outreach — 派私信触达单 ──
-router.post('/dm-outreach', tenantContextOptional, agentContext, async (req: Request, res: Response) => {
+router.post('/dm-outreach', retiredDmRateLimit, tenantContextOptional, agentContext, legacyAcquisitionRetired, async (req: Request, res: Response) => {
   const { account_label, profile_url, message } = req.body || {};
   const tenant_id = req.body?.tenant_id || req.tenantId;
   const agent_id = req.body?.agent_id || req.agentId;
@@ -637,14 +660,88 @@ router.post('/dm-outreach', tenantContextOptional, agentContext, async (req: Req
   return res.json(OK({ task_id: r.rows[0].id }));
 });
 
+// ── 8b. POST /locator-assist — AI on-call 定位求助（刀2a，每步通用保底协议）──
+// 安卓 RPA 某步找不到元素 → 树快照+目标发上来 → 缓存/AI 指认候选 node 返回。
+// fail-open：本端点任何内部失败都回 200 + unavailable，安卓端走原失败路径。
+router.post('/locator-assist', locatorAssistRateLimit, async (req: Request, res: Response) => {
+  const {
+    step, target_desc, ui_tree_snapshot, error_code, backend, mode,
+    screenshot_b64, vision_candidate_count,
+    device_model, os_version, douyin_version, app_version,
+  } = req.body || {};
+  const resolvedMode = mode === 'extract' ? 'extract'
+    : mode === 'extract_list' ? 'extract_list'
+    : mode === 'vision_select' ? 'vision_select' : 'locate';
+  // vision_select 走截图不走树；其余模式必须有树
+  if (!step || !target_desc) {
+    return res.status(400).json(ERR('MISSING_FIELDS', 'step / target_desc 必填'));
+  }
+  if (resolvedMode !== 'vision_select' && (typeof ui_tree_snapshot !== 'string' || !ui_tree_snapshot)) {
+    return res.status(400).json(ERR('MISSING_FIELDS', 'ui_tree_snapshot 必填（非 vision_select 模式）'));
+  }
+  const result = await requestLocatorAssist({
+    tenantId: (req as Request & { tenantId?: string }).tenantId || 'unknown',
+    step: String(step),
+    targetDesc: String(target_desc),
+    uiTree: typeof ui_tree_snapshot === 'string' ? ui_tree_snapshot.slice(0, TREE_MAX_CHARS) : '',
+    errorCode: typeof error_code === 'string' ? error_code : undefined,
+    backend: backend === 'vision' ? 'vision' : 'tree-llm',
+    mode: resolvedMode,
+    screenshotB64: typeof screenshot_b64 === 'string' && screenshot_b64 ? screenshot_b64 : undefined,
+    visionCandidateCount: typeof vision_candidate_count === 'number' ? vision_candidate_count : undefined,
+    deviceModel: typeof device_model === 'string' ? device_model : undefined,
+    osVersion: typeof os_version === 'string' ? os_version : undefined,
+    douyinVersion: typeof douyin_version === 'string' ? douyin_version : undefined,
+    appVersion: typeof app_version === 'string' ? app_version : undefined,
+  });
+  if (result.status === 'unavailable') {
+    return res.json(OK({ status: 'unavailable', reason: result.reason }));
+  }
+  return res.json(OK({
+    status: 'ok',
+    cache_hit: result.cacheHit === true,
+    backend: result.backend,
+    mode: resolvedMode,
+    candidates: result.candidates,
+    extracted_value: result.extractedValue ?? null,
+    extracted_values: result.extractedValues ?? null,
+    match_index: typeof result.matchIndex === 'number' ? result.matchIndex : null,
+    assist_id: result.assistId ?? null,
+  }));
+});
+
+// ── 8c. POST /locator-assist/verify — 验证闸回执（刀2b）──────────────────
+// 安卓端用完候选、跑完本步预期状态检查后回执。verified 是刀3 周报判
+// "AI 在该碎片化格子的答案稳不稳、能不能固化进定位器"的唯一依据。
+router.post('/locator-assist/verify', locatorAssistRateLimit, async (req: Request, res: Response) => {
+  const { assist_id, verified } = req.body || {};
+  if (!assist_id || typeof verified !== 'boolean') {
+    return res.status(400).json(ERR('MISSING_FIELDS', 'assist_id / verified(boolean) 必填'));
+  }
+  try {
+    const updated = await markAssistVerified(String(assist_id), verified);
+    return res.json(OK({ updated }));
+  } catch (e) {
+    // fail-open：回执失败不影响安卓端主流程（它是 fire-and-forget 发的）
+    console.error('[locator-assist/verify] 回执落库失败: %s', (e as Error).message);
+    return res.json(OK({ updated: false }));
+  }
+});
+
 // ── 8. POST /dm-outreach-result — Agent 回报触达结果 → 写飞书 + 单号停用不连坐 ──
-router.post('/dm-outreach-result', async (req: Request, res: Response) => {
+router.post('/dm-outreach-result', dmOutreachResultRateLimit, async (req: Request, res: Response) => {
   const {
     task_id,
     agent_id,
     account_label,
     status,
     error_code,
+    foreground_pkg,
+    failure_diag,
+    ui_tree_snapshot,
+    device_model,
+    os_version,
+    app_version,
     profile_url,
     screenshot_path,
     device_platform,
@@ -741,10 +838,43 @@ router.post('/dm-outreach-result', async (req: Request, res: Response) => {
     // dm_assignment_id 存在时：把 dm_outreach_log 的对应行(assignment_id 关联)从 dispatched
     // 推进到真实终态 + 同步 dm_assignments.status（幂等去重键，重复回传被上面 isDuplicate 短路）
     if (assignmentId) {
+      // ⚠️ error_code 必须跟着 status 一起写进**正表**。
+      // 它本来只写 status，原因被丢在上面 publish_tasks.response 的 JSONB 里——
+      // 而人和看板看的是 dm_outreach_log，于是永远只看得到"failed"三个字，
+      // 看不到"因为等输入框时前台被抢走了"。NO_SEARCH_INPUT 能"修好又复发"四次
+      // 没被抓住，就是因为失败原因从来不在人会看的地方（0821 是硬翻 JSON 才
+      // 发现连续 6 次全是同一个错误码）。守卫见 agent-burner-dm-error-code.test.ts。
+      // 失败现场（invariant 93ed0761）：前台包名 + 诊断行必须跟着 error_code 一起
+      // 进正表。只有 error_code 只能告诉你"哪一步死的"，告诉不了"当时屏幕上是谁"——
+      // 0821 正是靠这两件推翻了错判（searchBtnFound=true / 前台是荣耀全局搜索）。
+      // 守卫见 agent-burner-failure-scene.test.ts。
+      // 现场第三件 + 设备版本三件套（AI on-call 刀1）：树快照供后续 AI 定位求助
+      // 与周报聚类；设备三件按行落库——机队版本随时间漂移（2.1.32~2.1.35 并存过），
+      // 行内不带版本就没法按机型×版本对账。快照服务端二次截断（不信任客户端）。
       await pool.query(
-        `UPDATE zenithjoy.dm_outreach_log SET status=$2
+        `UPDATE zenithjoy.dm_outreach_log
+            SET status=$2, error_code=$3, foreground_pkg=$4, failure_diag=$5,
+                ui_tree_snapshot=$6, device_model=$7, os_version=$8, app_version=$9
            WHERE assignment_id=$1`,
-        [assignmentId, dmStatus],
+        [
+          assignmentId,
+          dmStatus,
+          error_code || null,
+          typeof foreground_pkg === 'string' && foreground_pkg ? foreground_pkg : null,
+          typeof failure_diag === 'string' && failure_diag ? failure_diag.slice(0, 512) : null,
+          typeof ui_tree_snapshot === 'string' && ui_tree_snapshot ? ui_tree_snapshot.slice(0, 65536) : null,
+          typeof device_model === 'string' && device_model ? device_model.slice(0, 128) : null,
+          typeof os_version === 'string' && os_version ? os_version.slice(0, 64) : null,
+          typeof app_version === 'string' && app_version ? app_version.slice(0, 64) : null,
+        ],
+      );
+      // 快照 30 天保留期（主理人拍板）：低频端点上惰性清扫，零新增基建。
+      // 只清快照重列——error_code/foreground_pkg/failure_diag 是永久病历，不动。
+      await pool.query(
+        `UPDATE zenithjoy.dm_outreach_log
+            SET ui_tree_snapshot = NULL
+          WHERE ui_tree_snapshot IS NOT NULL
+            AND sent_at < NOW() - INTERVAL '30 days'`,
       );
       await pool.query(
         `UPDATE zenithjoy.dm_assignments SET status=$2, updated_at=now() WHERE id=$1`,
@@ -814,7 +944,13 @@ router.get('/dm-tasks/:task_id', async (req: Request, res: Response) => {
 //       无限循环，battery drain + 抖音风控风险。
 // 幂等：镜像 /warmup-result 的模式——已终态(done/failed)的行直接短路，不重复写。
 router.post('/account-scan-result', accountScanResultRateLimit, async (req: Request, res: Response) => {
-  const { agent_id, request_id, ok, account_ids, error_code, screenshot_b64, tree_dump } = req.body || {};
+  const {
+    agent_id, request_id, ok, account_ids, error_code, screenshot_b64, tree_dump,
+    version_name, stage, foreground_package,
+    // 本次bug修复：screenshot_failure_reason 区分诊断截图为什么拿不到（service_null/
+    // capture_returned_null/capture_threw:<msg>），douyin_version_name 是设备上抖音真实版本号。
+    screenshot_failure_reason, douyin_version_name,
+  } = req.body || {};
   if (!agent_id || typeof agent_id !== 'string') {
     return res.status(400).json(ERR('MISSING_AGENT_ID', 'agent_id 必填'));
   }
@@ -921,6 +1057,15 @@ router.post('/account-scan-result', accountScanResultRateLimit, async (req: Requ
         JSON.stringify({
           screenshot_b64: typeof screenshot_b64 === 'string' ? screenshot_b64 : null,
           tree_dump: typeof tree_dump === 'string' ? tree_dump : null,
+          // sprint 08031620-android-scan-preconditions：运维排障免登真机复现所需三字段，
+          // 沿用既有 screenshot_b64/tree_dump 同款类型守卫，非法/缺省一律降级为 null。
+          version_name: typeof version_name === 'string' ? version_name : null,
+          stage: typeof stage === 'string' ? stage : null,
+          foreground_package: typeof foreground_package === 'string' ? foreground_package : null,
+          // 本次bug修复：诊断截图恒为null时区分三种失败原因 + 设备上抖音真实版本号，
+          // 同款类型守卫，非法/缺省一律降级为 null。
+          screenshot_failure_reason: typeof screenshot_failure_reason === 'string' ? screenshot_failure_reason : null,
+          douyin_version_name: typeof douyin_version_name === 'string' ? douyin_version_name : null,
         }),
       ],
     );
@@ -941,6 +1086,11 @@ router.post('/account-scan-result', accountScanResultRateLimit, async (req: Requ
           error_code: typeof error_code === 'string' ? error_code : null,
           screenshot_b64: typeof screenshot_b64 === 'string' ? screenshot_b64 : null,
           tree_dump: typeof tree_dump === 'string' ? tree_dump : null,
+          // 本次bug修复：此前这个 response 只有 ok/account_ids/error_code/screenshot_b64/
+          // tree_dump 五个字段——account-scan-realmachine-smoke.sh 读的正是这个字段，
+          // 诊断截图恒为null时看不出原因。补上失败原因分类 + 设备上抖音真实版本号。
+          screenshot_failure_reason: typeof screenshot_failure_reason === 'string' ? screenshot_failure_reason : null,
+          douyin_version_name: typeof douyin_version_name === 'string' ? douyin_version_name : null,
         }),
       ],
     );
@@ -997,11 +1147,12 @@ router.post('/warmup-result', async (req: Request, res: Response) => {
 
 // ── warmup 验活状态查询（dashboard）——某 agent 最近每号活/掉线 ──
 // 租户隔离：只能查本租户名下 agent（JOIN agents 校验归属，防跨租户读小号昵称/粉丝）。
-router.get('/warmup-liveness', tenantContextOptional, async (req: Request, res: Response) => {
+router.get('/warmup-liveness', historyWarmupRateLimit, acquisitionHistoryAuth, async (req: Request, res: Response) => {
   const tenantId = tenantOf(req, res);
   if (!tenantId) return;
   const agentId = String(req.query.agent_id || '');
   if (!agentId) return res.status(400).json(ERR('MISSING_AGENT_ID', 'agent_id 必填'));
+  try {
   const r = await pool.query(
     `SELECT l.nickname, l.alive, l.followers, l.reason, l.checked_at
        FROM zenithjoy.agent_warmup_liveness l
@@ -1010,6 +1161,9 @@ router.get('/warmup-liveness', tenantContextOptional, async (req: Request, res: 
     [agentId, tenantId],
   );
   return res.json(OK({ liveness: r.rows }));
+  } catch {
+    return res.status(503).json(ERR('HISTORY_UNAVAILABLE', '历史记录暂时不可用，请稍后重试'));
+  }
 });
 
 // ════════════════════════════════════════════════════════════════════════

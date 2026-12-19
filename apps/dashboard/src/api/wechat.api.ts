@@ -45,7 +45,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     headers,
     body: JSON.stringify(body),
   });
-  let json: Record<string, unknown> = {};
+  let json: Record<string, unknown>;
   try {
     json = (await res.json()) as Record<string, unknown>;
   } catch {

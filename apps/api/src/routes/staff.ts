@@ -35,6 +35,10 @@ import {
   submitResults,
   type SubmitResultItem,
 } from '../services/acceptance';
+import { fetchWorkbenchSummary, submitWorkbenchFeedback } from '../services/workbench';
+import { isDirectoryConfigured, isStaffDeclared, resolveStaffOrg } from '../staff-directory';
+import { issueStaffSession } from '../staff-session';
+import pool from '../db/connection';
 
 const router = Router();
 // 登录端点身份未知，按来源 IP 限流（不能按 tenant/user，此时还没有）：
@@ -55,16 +59,13 @@ function deriveSkillName(originalname: string): string {
 }
 
 // ─── 飞书登录（公开路由，不受 staffGuard 保护 —— 登录前谈不上"已登录"）───────
-const FEISHU_API_BASE = process.env.FEISHU_API_BASE ?? 'https://open.feishu.cn';
+// 每次调用现读 env：测试与 smoke 会在进程起来之后再把上游指向假飞书，
+// 模块加载那一刻取值会把它们全部锁死在真 open.feishu.cn 上。
+const feishuApiBase = (): string => process.env.FEISHU_API_BASE ?? 'https://open.feishu.cn';
 
 function parseStaffEmailsForLogin(): string[] {
   const raw = process.env.STAFF_EMAILS ?? '';
   return raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-}
-
-function parseStaffFeishuOpenIdsForLogin(): string[] {
-  const raw = process.env.STAFF_FEISHU_OPENIDS ?? '';
-  return raw.split(',').map((s) => s.trim()).filter(Boolean);
 }
 
 interface FeishuAppAccessTokenResp {
@@ -88,7 +89,7 @@ interface FeishuUserInfoResp {
 
 async function fetchFeishuAppAccessToken(appId: string, appSecret: string): Promise<string> {
   const resp = await axios.post<FeishuAppAccessTokenResp>(
-    `${FEISHU_API_BASE}/open-apis/auth/v3/app_access_token/internal`,
+    `${feishuApiBase()}/open-apis/auth/v3/app_access_token/internal`,
     { app_id: appId, app_secret: appSecret },
     { headers: { 'Content-Type': 'application/json' }, timeout: 10000 }
   );
@@ -104,7 +105,7 @@ async function fetchFeishuUserByCode(
   code: string
 ): Promise<{ openId: string; name: string; email: string; accessToken: string }> {
   const resp = await axios.post<FeishuUserInfoResp>(
-    `${FEISHU_API_BASE}/open-apis/authen/v1/access_token`,
+    `${feishuApiBase()}/open-apis/authen/v1/access_token`,
     { grant_type: 'authorization_code', code },
     {
       headers: {
@@ -145,18 +146,55 @@ router.post('/feishu-login', feishuLoginRateLimit, async (req, res): Promise<voi
     const feishuUser = await fetchFeishuUserByCode(appAccessToken, code);
     console.log(`[feishu-login] 换到用户信息: openId=${feishuUser.openId} email=${feishuUser.email || '(空)'}`);
 
-    const staffOpenIds = parseStaffFeishuOpenIdsForLogin();
-    const staffEmails = parseStaffEmailsForLogin();
-    const openIdOk = staffOpenIds.includes(feishuUser.openId);
-    const emailOk = feishuUser.email !== '' && staffEmails.includes(feishuUser.email);
+    const emailOk = feishuUser.email !== '' && parseStaffEmailsForLogin().includes(feishuUser.email);
 
-    if (!openIdOk && !emailOk) {
+    // 员工目录（分组声明）配了才谈得上归属与会话；没配 = 知识中枢未启用，
+    // 本端点保持既有行为一字不变，免得存量部署一升级就全体登不进来。
+    const directoryOn = isDirectoryConfigured(process.env);
+
+    // 「是不是员工」看整本员工目录（扁平名单 ∪ 所有企业分组），不能只看扁平名单：
+    // A30-1a 要求扁平名单恰好等于主企业那一组，非主企业的员工按定义不在里面。
+    if (!isStaffDeclared(process.env, feishuUser.openId, feishuUser.email)) {
       console.warn(`[feishu-login] 拒绝: openId=${feishuUser.openId} email=${feishuUser.email || '(空)'} 均不在白名单`);
       res.status(403).json({ success: false, error: '该飞书账号不在员工白名单内' });
       return;
     }
 
-    console.log(`[feishu-login] 登录成功: openId=${feishuUser.openId}${emailOk ? ` email=${feishuUser.email}` : ''}`);
+    let orgKey = '(目录未配置)';
+    if (directoryOn) {
+      // 归属只认员工目录里的显式声明。声明缺失 = 无归属，直接拒绝：不建 user、不签会话、
+      // 不写成员行。这里若给个默认组织兜底，这名员工会安静地落进别人家的经验池。
+      const assignment = resolveStaffOrg(process.env, feishuUser.openId, feishuUser.email);
+      if (!assignment) {
+        console.warn(`[feishu-login] 拒绝: openId=${feishuUser.openId} 在员工目录中无企业归属声明`);
+        res.status(403).json({
+          success: false,
+          data: null,
+          error: { code: 'NO_ORG_ASSIGNMENT', message: '你的账号未在员工目录中声明企业归属' },
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
+      orgKey = assignment.orgKey;
+
+      // 入驻到**声明的**那家企业。登录只补成员行，不新建租户——
+      // 自动建租户会让每个新员工各自落进一个 Personal-xxx 的独立组织，跨企业隔离看着是绿的，
+      // 实际是每个人都被隔离在自己的孤岛里，谁也看不到同事沉淀的经验。
+      await pool.query(
+        `INSERT INTO zenithjoy.tenant_members (tenant_id, feishu_user_id, role)
+         VALUES ($1::uuid, $2, 'member') ON CONFLICT DO NOTHING`,
+        [assignment.tenantId, feishuUser.openId]
+      );
+      await issueStaffSession(res, {
+        openId: feishuUser.openId,
+        name: feishuUser.name,
+        email: feishuUser.email,
+      });
+    }
+
+    console.log(
+      `[feishu-login] 登录成功: openId=${feishuUser.openId} org=${orgKey}${emailOk ? ` email=${feishuUser.email}` : ''}`
+    );
     res.json({
       success: true,
       user: {
@@ -335,12 +373,46 @@ router.post('/acceptance/results', async (req, res): Promise<void> => {
     res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'results must be a non-empty array' } });
     return;
   }
+  // run_key 是写入作用域：同批合并的 cecelia D1 PR 把 Brain 的 submitAcceptanceResults
+  // 改成无 run_key 一律 400，这里先挡住，不白跑一趟网络。
+  // 作用域的真正校验（check_key 属不属于该 run）在 Brain 侧按 run_id 做，网关不重复判。
+  const runKey = typeof req.body?.run_key === 'string' ? req.body.run_key.trim() : '';
+  if (!runKey) {
+    res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'run_key required（写入必须限定在单个 run 作用域内）' } });
+    return;
+  }
   const submittedBy = (req as Request & { staffIdentity?: string }).staffIdentity ?? 'unknown';
   try {
-    const result = await submitResults(items, submittedBy);
+    const result = await submitResults(items, submittedBy, runKey);
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     const message = axios.isAxiosError(err) ? err.message : (err as Error).message || 'submit failed';
+    res.status(502).json({ success: false, error: { code: 'BRAIN_UNAVAILABLE', message } });
+  }
+});
+
+// ─── 员工工作台（Workbench，任务 9cc10ff2 · 决策 af0d0818 执行层）────────────
+// 汇总"今天轮到我判断什么" + 反馈网关（→Brain captures 进箱走去向链）。
+
+router.get('/workbench/summary', async (_req, res): Promise<void> => {
+  const result = await fetchWorkbenchSummary();
+  res.status(200).json({ success: true, ...result });
+});
+
+router.post('/workbench/feedback', async (req, res): Promise<void> => {
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  if (!content) {
+    res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'content is required' } });
+    return;
+  }
+  const nature = req.body?.nature === 'issue' ? 'issue' as const : undefined;
+  const link = typeof req.body?.link === 'string' && req.body.link.trim() ? req.body.link.trim() : undefined;
+  const email = (req as Request & { staffIdentity?: string }).staffIdentity;
+  try {
+    const capture = await submitWorkbenchFeedback({ content, nature, link, email });
+    res.status(200).json({ success: true, capture });
+  } catch (err) {
+    const message = axios.isAxiosError(err) ? err.message : (err as Error).message || 'feedback failed';
     res.status(502).json({ success: false, error: { code: 'BRAIN_UNAVAILABLE', message } });
   }
 });

@@ -108,12 +108,34 @@ function makeFakePool(seed: {
           .map((a) => ({ id: a.id, lead_id: a.lead_id, account_label: a.account_label }));
         return { rows };
       }
-      // dedup check
-      if (sql.includes('FROM zenithjoy.dm_assignments') && sql.includes('UNION ALL') && sql.includes('dm_outreach_log')) {
+      // 去重统计（口径改为"成功过才不再派"后的新查询，见 dm-retry-policy.ts）。
+      // 断言不变——'已有 queued 指派 → 跳过'在新策略下走 hasActiveAssignment 分支，行为一致。
+      if (sql.includes('AS sent_by_this') && sql.includes('AS failed_cnt')) {
         const [tenant, leadId, label] = params as string[];
-        const inA = assignments.some((x) => x.tenant_id === tenant && x.lead_id === leadId && x.account_label === label);
-        const inL = logs.some((x) => x.tenant_id === tenant && x.lead_id === leadId && x.account_label === label);
-        return { rows: inA || inL ? [{ '?column?': 1 }] : [] };
+        const sentByThis = logs.filter(
+          (x) => x.tenant_id === tenant && x.lead_id === leadId && x.account_label === label && x.status === 'sent',
+        ).length;
+        // 真实 SQL 有两条：主路径统计 queued/dispatched/pending_dispatch；
+        // pending_dispatch 补派那条**故意排除自己**（否则补派永远被自己挡住）。
+        // 假 pool 照 SQL 文本区分，别用同一个过滤糊弄过去。
+        const activeStatuses = sql.includes("'pending_dispatch'")
+          ? ['queued', 'dispatched', 'pending_dispatch']
+          : ['queued', 'dispatched'];
+        const activeAssign = assignments.filter(
+          (x) => x.tenant_id === tenant && x.lead_id === leadId && activeStatuses.includes(x.status),
+        ).length;
+        const failedLogs = logs.filter(
+          (x) => x.tenant_id === tenant && x.lead_id === leadId && x.status === 'failed',
+        );
+        return {
+          rows: [{
+            sent_by_this: String(sentByThis),
+            active_assign: String(activeAssign),
+            failed_cnt: String(failedLogs.length),
+            // 假 pool 不模拟时间流逝：有失败就当作已过冷却，让"允许重投"的路径可测
+            mins_since_fail: failedLogs.length > 0 ? '999' : null,
+          }],
+        };
       }
       // insert assignment (pending_dispatch path: 2 params; queued path: 5 params with dispatch_reason)
       if (sql.startsWith('INSERT INTO zenithjoy.dm_assignments')) {
@@ -228,10 +250,18 @@ describe('acquisition-dispatch service — 纯函数', () => {
   it('defaultConfig 全字段 + 默认值正确', () => {
     const c = defaultConfig('x');
     expect(c.dm_per_day).toBe(30);
-    expect(c.dm_per_hour).toBe(5);
+    expect(c.dm_per_hour).toBe(20);
     expect(c.burner_count).toBe(3);
     expect(c.dm_active_start).toBe('09:00');
     expect(c.cookie_check_interval_hours).toBe(6);
+  });
+
+  it('defaultConfig dm_per_hour=20、发送间隔120-180s随机（0821主理人拍板：原5/300-900s是自拍保守值卡住重投产能）', () => {
+    const c = defaultConfig('y');
+    expect(c.dm_per_hour).toBe(20);
+    expect(c.dm_interval_min_sec).toBe(120);
+    expect(c.dm_interval_max_sec).toBe(180);
+    expect(c.dm_interval_min_sec).toBeLessThanOrEqual(c.dm_interval_max_sec);
   });
 
   it('validateConfigPatch — 合法通过/越界拒绝/min>max 拒绝/时段格式', () => {

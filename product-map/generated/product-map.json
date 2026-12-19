@@ -6,15 +6,27 @@
       "lines": [
         {
           "id": "line01",
-          "name": "Line 01 客户首次成功"
+          "name": "Line 01 智能发布"
         },
         {
           "id": "line02",
-          "name": "Line 02 客户智能获客"
+          "name": "Line 02 智能获客"
         },
         {
           "id": "line04",
-          "name": "Line 04 客户私域 AI 接管"
+          "name": "Line 04 智能客服"
+        },
+        {
+          "id": "line05",
+          "name": "Line 05 视频剪辑"
+        },
+        {
+          "id": "line07",
+          "name": "Line 07 AI爆款视频翻拍"
+        },
+        {
+          "id": "line08",
+          "name": "Line 08 电商商品运营"
         }
       ]
     },
@@ -24,7 +36,15 @@
       "lines": [
         {
           "id": "line00",
-          "name": "Line 00 运营与系统"
+          "name": "Line 00 运营中枢"
+        },
+        {
+          "id": "line10",
+          "name": "Line 10 客户管理"
+        },
+        {
+          "id": "line11",
+          "name": "Line 11 员工知识中枢"
         }
       ]
     }
@@ -41,13 +61,46 @@
   ],
   "golden_paths": [
     {
+      "id": "android_worker_publish",
+      "app_id": "customer_app",
+      "line_id": "line01",
+      "name": "内容生产 · 多平台发布",
+      "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/codex-publish-contract-smoke.sh",
+        ".github/workflows/scripts/smoke/commander-codex-agent-smoke.sh"
+      ],
+      "steps": [
+        {
+          "id": "step1",
+          "name": "取得本人账号与同run发布上下文"
+        },
+        {
+          "id": "step2",
+          "name": "准确素材及文案形成待发布稿"
+        },
+        {
+          "id": "step3",
+          "name": "单次提交并保原outward账本"
+        },
+        {
+          "id": "step4",
+          "name": "读回准确目标及实际作品状态"
+        },
+        {
+          "id": "step5",
+          "name": "安全归位与精确双锁释放"
+        }
+      ]
+    },
+    {
       "id": "customer_first_success",
       "app_id": "customer_app",
       "line_id": "line01",
       "name": "客户首次成功",
       "status": "active",
       "smoke_files": [
-        ".github/workflows/scripts/smoke/golden-path-1-smoke.sh"
+        ".github/workflows/scripts/smoke/business-contracts-smoke.sh"
       ],
       "steps": [
         {
@@ -111,36 +164,28 @@
       "name": "关键词获客",
       "status": "active",
       "smoke_files": [
-        ".github/workflows/scripts/smoke/golden-path-2-smoke.sh"
+        ".github/workflows/scripts/smoke/golden-path-2-smoke.sh",
+        "scripts/smoke/leadgen-registered-phone-smoke.sh",
+        "scripts/smoke/leadgen-registered-workflow-smoke.sh",
+        ".github/workflows/scripts/smoke/keyword-return-route-smoke.sh",
+        ".github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh"
       ],
       "steps": [
         {
           "id": "step1",
-          "name": "注册客户端自动登录"
+          "name": "中台显示手机上有 N 个可用抖音小号"
         },
         {
           "id": "step2",
-          "name": "装客户端 + Android 端 Agent 连中台"
+          "name": "系统按关键词替客户找到符合画像的目标视频，中台可见清单"
         },
         {
           "id": "step3",
-          "name": "系统自动建 3 张本地表（获客画像 / 对标视频 / Lead）落本地中台 DB"
+          "name": "Lead 表出现带抖音号的潜在客户"
         },
         {
           "id": "step4",
-          "name": "客户在本地界面填获客画像 + 关键词"
-        },
-        {
-          "id": "step5",
-          "name": "手机端登录 2-3 个抖音小号 + 中台检测登录态"
-        },
-        {
-          "id": "step6",
-          "name": "按关键词搜索目标视频（替代手填对标 URL）"
-        },
-        {
-          "id": "step7",
-          "name": "评论区挖客闭环——抓评论→触达带企微号→企微webhook收好友→AI首答→写本地Lead表"
+          "name": "系统用小号给线索发出私信，客户看到每条已发出/被限流/失败/已送达"
         }
       ]
     },
@@ -163,6 +208,17 @@
           "id": "step3",
           "name": "触达带企微号→收好友→AI首答→写Lead表"
         }
+      ]
+    },
+    {
+      "id": "rpa_ai_oncall_locator",
+      "app_id": "customer_app",
+      "line_id": "line02",
+      "name": "AI on-call 定位求助（RPA 碎片化失败保底，横切底座）",
+      "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/media-extra-contracts-smoke.sh",
+        ".github/workflows/scripts/smoke/rpa-failure-scene-snapshot-smoke.sh"
       ]
     },
     {
@@ -192,6 +248,9 @@
       "line_id": "line04",
       "name": "智能客服·GP-A 主动语音触达",
       "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/gpa-voice-outreach-smoke.sh"
+      ],
       "steps": [
         {
           "id": "step1",
@@ -217,6 +276,9 @@
       "line_id": "line04",
       "name": "智能客服·GP-D 经营汇报",
       "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/cs-daily-report-smoke.sh"
+      ],
       "steps": [
         {
           "id": "step1",
@@ -238,6 +300,10 @@
       "line_id": "line04",
       "name": "智能客服·绑定/安装（共享前置）",
       "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/wechat-cs-android-smoke.sh",
+        ".github/workflows/scripts/smoke/golden-path-4-smoke.sh"
+      ],
       "steps": [
         {
           "id": "step1",
@@ -337,6 +403,9 @@
       "line_id": "line04",
       "name": "智能客服·GP-C 朋友圈发布",
       "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/path4-sprint-1-ws4-smoke.sh"
+      ],
       "steps": [
         {
           "id": "step1",
@@ -358,6 +427,13 @@
       "line_id": "line04",
       "name": "智能客服·GP-B 被动接待",
       "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/wechat-cs-android-smoke.sh",
+        ".github/workflows/scripts/smoke/golden-path-4-smoke.sh",
+        ".github/workflows/scripts/smoke/line04-cs-memory-smoke.sh",
+        ".github/workflows/scripts/smoke/line04-crm-analysis-smoke.sh",
+        ".github/workflows/scripts/smoke/business-contracts-smoke.sh"
+      ],
       "steps": [
         {
           "id": "step1",
@@ -378,11 +454,133 @@
       ]
     },
     {
+      "id": "batch_mashup",
+      "app_id": "customer_app",
+      "line_id": "line05",
+      "name": "批量混剪",
+      "status": "active",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "客户的素材变成系统认得出内容的可用库（素材打标签）"
+        },
+        {
+          "id": "step2",
+          "name": "客户定下这批视频要按什么套路剪（槽位模板分配）"
+        },
+        {
+          "id": "step3",
+          "name": "客户刷到一屏候选方案任选（语义检索候选生成）"
+        },
+        {
+          "id": "step4",
+          "name": "客户选中的方案变成能直接发的高清成片（渲染+内容安全Gate）"
+        }
+      ],
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/material-tagging-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-slot-assignment-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh",
+        ".github/workflows/scripts/smoke/media-contracts-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-history-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-worker-smoke.sh",
+        ".github/workflows/scripts/smoke/product-mix-smoke.sh"
+      ]
+    },
+    {
+      "id": "video_editing",
+      "app_id": "customer_app",
+      "line_id": "line05",
+      "name": "视频剪辑",
+      "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/ai-video-pipeline-local-smoke.sh"
+      ]
+    },
+    {
+      "id": "viral_video_remake",
+      "app_id": "customer_app",
+      "line_id": "line07",
+      "name": "AI爆款视频翻拍",
+      "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/media-contracts-smoke.sh"
+      ]
+    },
+    {
+      "id": "pdd_product_listing",
+      "app_id": "customer_app",
+      "line_id": "line08",
+      "name": "拼多多 · 图书商品上架（计划与驱动待真机验收）",
+      "status": "proposed",
+      "required_surfaces": [
+        "android"
+      ],
+      "steps": [
+        {
+          "id": "step1",
+          "name": "形成可核对的待提交商品内容和单次提交执行计划"
+        }
+      ],
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/product-delivery-contracts-smoke.sh"
+      ]
+    },
+    {
       "id": "ability_acceptance",
       "app_id": "staff_app",
       "line_id": "line00",
       "name": "Ability 验收流程",
       "status": "active"
+    },
+    {
+      "id": "ding_workbench",
+      "app_id": "staff_app",
+      "line_id": "line00",
+      "name": "钉钉任务工作台内部试用",
+      "status": "proposed",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "个人创建任务、提交成果并验收"
+        },
+        {
+          "id": "step2",
+          "name": "钉钉工作台免登并同步待办"
+        }
+      ],
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/ding-workbench-smoke.sh"
+      ]
+    },
+    {
+      "id": "f1_dev_loop",
+      "app_id": "staff_app",
+      "line_id": "line00",
+      "name": "工厂 · F1 开发闭环",
+      "status": "active",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "接单进车间即分档"
+        },
+        {
+          "id": "step2",
+          "name": "合同即法律"
+        },
+        {
+          "id": "step3",
+          "name": "造完真验"
+        },
+        {
+          "id": "step4",
+          "name": "交付有回执"
+        },
+        {
+          "id": "step5",
+          "name": "kernel-contract-a20"
+        }
+      ]
     },
     {
       "id": "gp_anchor_enforcement",
@@ -391,7 +589,7 @@
       "name": "GP锚定闭环",
       "status": "active",
       "smoke_files": [
-        ".github/workflows/scripts/smoke/golden-path-f1-anchor-smoke.sh"
+        ".github/workflows/scripts/smoke/gp-anchor-contracts-smoke.sh"
       ]
     },
     {
@@ -406,8 +604,78 @@
       "app_id": "staff_app",
       "line_id": "line00",
       "name": "Skill 验收流程",
-      "status": "active"
+      "status": "deprecated"
+    },
+    {
+      "id": "customer_management",
+      "app_id": "staff_app",
+      "line_id": "line10",
+      "name": "客户管理",
+      "status": "active",
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/customer-admin-backend-smoke.sh"
+      ]
+    },
+    {
+      "id": "collaborative_docs",
+      "app_id": "staff_app",
+      "line_id": "line11",
+      "name": "协同笔记",
+      "status": "proposed"
+    },
+    {
+      "id": "knowledge_experience_qa",
+      "app_id": "staff_app",
+      "line_id": "line11",
+      "name": "经验沉淀与问答",
+      "status": "proposed",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "经验被留住（人侧自动触发 + agent 干完自动写回，「最近沉淀」立刻可见）"
+        },
+        {
+          "id": "step2",
+          "name": "问得到（大白话提问，答案带出处；「库里没有」与「暂时查不了」两种明确回答）"
+        },
+        {
+          "id": "step3",
+          "name": "干活前被喂到（agent 开工强制注入仍然成立的经验，中台可见注入台账）"
+        }
+      ]
+    },
+    {
+      "id": "org_context_switch",
+      "app_id": "staff_app",
+      "line_id": "line11",
+      "name": "组织与权限底座·多组织切换",
+      "status": "proposed"
+    },
+    {
+      "id": "structured_workbench",
+      "app_id": "staff_app",
+      "line_id": "line11",
+      "name": "结构化工作台",
+      "status": "proposed",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "建得出表(自定义字段+组织归属+模板起步+表级可见性)"
+        },
+        {
+          "id": "step2",
+          "name": "数据进得来(行内编辑+冲突可见+粘贴导入+详情面板+回收站+JSON导出)"
+        },
+        {
+          "id": "step3",
+          "name": "视图切得开(筛/排/表格↔看板拖拽/视图偏好记住你)"
+        },
+        {
+          "id": "step4",
+          "name": "关联连得上(Relation+反向可见+引用不悬空)"
+        }
+      ]
     }
   ],
-  "digest": "5011e4ef15b9419c3b21ea0cd0b36bd4d0f2b26fc12c7e85fc3376e540765f5b"
+  "digest": "baa7f2a7ca950841bee4f6b755ae2b87be77be05de9b2136367fd213c0efe813"
 }

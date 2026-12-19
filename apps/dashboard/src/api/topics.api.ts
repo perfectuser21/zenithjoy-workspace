@@ -1,14 +1,7 @@
+import type { PipelineRegistration } from './pipeline.api'
 /**
- * 选题池（topics）API 客户端 — 选题池 v1
- *
- * 对接 services/content-pipeline 的 `/api/topics` 路由。
- * 响应统一 `{ success, data, error }` 格式。
+ * 选题池 API 客户端。通过本站的员工会话访问内容工厂。
  */
-
-// 注意：topics API 挂在 creator 服务（默认 /api 转到 creator）
-// 单独暴露一个 baseURL，允许通过 VITE_CREATOR_API_BASE 覆盖；默认复用 /api
-const CREATOR_BASE =
-  (import.meta.env.VITE_CREATOR_API_BASE as string | undefined)?.replace(/\/$/, '') || ''
 
 export type TopicStatus = '待研究' | '已通过' | '研究中' | '已发布' | '已拒绝'
 
@@ -80,7 +73,7 @@ async function api<T>(
   path: string,
   init: RequestInit = {}
 ): Promise<T> {
-  const url = `${CREATOR_BASE}/api/topics${path}`
+  const url = `/api/content-factory/topics${path}`
 
   // 超时控制（fetch 默认无超时）
   const controller = new AbortController()
@@ -89,8 +82,7 @@ async function api<T>(
   let res: Response
   try {
     res = await fetch(url, {
-      // 注：本应用与后端同源，CSRF 由 SameSite cookie + 同源策略覆盖；
-      // 如未来跨域，需在此追加 X-CSRF-Token header。
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         ...(init.headers || {}),
@@ -100,16 +92,16 @@ async function api<T>(
     })
   } catch (e) {
     if ((e as { name?: string })?.name === 'AbortError') {
-      throw new Error(`请求超时（${DEFAULT_TIMEOUT_MS / 1000}s）`)
+      throw new Error(`请求超时（${DEFAULT_TIMEOUT_MS / 1000}s）`, { cause: e })
     }
     throw new Error(
-      `请求失败（网络）：${e instanceof Error ? e.message : String(e)}`
+      `请求失败（网络）：${e instanceof Error ? e.message : String(e)}`, { cause: e }
     )
   } finally {
     clearTimeout(timer)
   }
 
-  let body: ApiEnvelope<T> | { detail?: { error?: { message?: string } } } | null = null
+  let body: ApiEnvelope<T> | { detail?: { error?: { message?: string } } } | null
   try {
     body = await res.json()
   } catch {
@@ -199,22 +191,13 @@ export async function updatePacingConfig(
 
 // ─── 立即发布（调 apps/api pipeline/trigger）──────────────────────
 
-export async function publishTopicNow(topic: Topic): Promise<{ id?: string }> {
-  // 经由 apps/api /api/pipeline/trigger，带 topic_id
+export async function publishTopicNow(topic: Topic): Promise<PipelineRegistration> {
   const res = await fetch('/api/pipeline/trigger', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      content_type: 'post',
-      topic: topic.title,
-      topic_id: topic.id,
-      triggered_by: 'dashboard-topic-pool',
-    }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({content_type:'solo-company-case', topic:topic.title, topic_id:topic.id, triggered_by:'dashboard-topic-pool'}),
   })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error(body.error || `立即发布失败：${res.status}`)
-  }
-  const data = await res.json()
-  return { id: data?.id }
+  const { readPipelineResponse } = await import('./pipeline.api')
+  const run = await readPipelineResponse<PipelineRegistration>(res, '内容任务登记失败')
+  if (!run?.id || !['pending','running','completed','failed'].includes(run.status) || !run.cecelia_task_id) throw new Error('未取得 Brain 任务登记回执')
+  return run
 }

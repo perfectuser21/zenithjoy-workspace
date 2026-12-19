@@ -196,10 +196,11 @@ describe('LINE_DEFS / findLineDef', () => {
 });
 
 describe('loadCustomerLines — product-map.json 权威清单', () => {
-  it('真读仓库内 product-map.json，拿到 customer_app 的三条业务线', () => {
+  it('真读仓库内 product-map.json，拿到 customer_app 的六条业务线', () => {
+    // 候选line08纳入权威清单不代表已验收或新增上线健康探针；LINE_DEFS仍单独断言。
     const { lines, error } = loadCustomerLines();
     expect(error).toBeNull();
-    expect(lines?.map((l) => l.id).sort()).toEqual(['line01', 'line02', 'line04']);
+    expect(lines?.map((l) => l.id).sort()).toEqual(['line01', 'line02', 'line04', 'line05', 'line07', 'line08']);
   });
 
   it('文件路径不存在时返回 error 而非抛异常（供上层兜底）', () => {
