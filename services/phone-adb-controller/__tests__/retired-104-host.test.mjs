@@ -9,7 +9,7 @@ test('旧 104 专用提供器不再参与运行时装配', () => {
     'registered-activity/managed-send-evidence.mjs', 'registered-activity/managed-send-once.mjs',
     'registered-activity/managed-send-ui.py', 'registered-activity/order-read-tools.mjs',
     'registered-activity/outreach-approval-scope.mjs', 'registered-activity/outreach-day-read.mjs',
-    'registered-activity/outreach-preflight-facts.mjs',
+    'registered-activity/outreach-preflight-facts.mjs', 'registered-activity/managed-visual-ui.mjs',
   ];
   const catalog = JSON.parse(readFileSync(new URL('../registered-activity/capability-catalog.json', import.meta.url)));
   for (const file of removed) {

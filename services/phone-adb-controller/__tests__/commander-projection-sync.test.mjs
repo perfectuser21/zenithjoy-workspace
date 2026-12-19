@@ -1,10 +1,10 @@
 import { seedRunner, HISTORICAL_ENGINE_PLAN_DIR } from './fixtures/frozen-runtime.mjs';
 // Commander 投影与三档权限对齐 + 平滑收工正规入口（Brain 任务 2fc3b6fc，决策 3c98fb36 阶段 2 补 / 018e4e84 同权 / ce4849e0）。
-// #2043 只把真身 COMMANDER.md 改成三档（自动做 / Bark 请示 / 只报不做），三份投影（escort SOP / stream 哨兵 SOP / 分身唤起词）
-// 仍写「无杀权 / 绝不终止 run」，escort、哨兵、分身照旧宪法行事；而「平滑收工」在真身里只有定义没有入口——Commander 想停只能
+// #2043 只把真身 COMMANDER.md 改成三档（自动做 / Bark 请示 / 只报不做），两份现役投影（stream 哨兵 SOP / 分身唤起词）
+// 仍写「无杀权 / 绝不终止 run」，哨兵、分身照旧宪法行事；而「平滑收工」在真身里只有定义没有入口——Commander 想停只能
 // kill（手机现场不清、锁不放、账本 lost）。这里钉两件事：
-//   ① 三份投影：不得再含「无杀权」「绝不终止」；必含「三档」「平滑收工」「.stop」；平滑收工写明 touch ~/wf-runs/<TAG>.stop、禁止 kill -9；
-//      Bark 请示写明命令；保留帮不拦 / 先动手后汇报 / 读不到就说读不到 / 注销权 / 心跳条款。
+//   ① 两份现役投影：不得再含「无杀权」「绝不终止」；必含「三档」「平滑收工」「.stop」；平滑收工写明 touch ~/wf-runs/<TAG>.stop、禁止 kill -9；
+//      Bark 请示写明命令；保留帮不拦 / 先动手后汇报 / 读不到就说读不到。
 //   ② stop 文件机制：wf-run 起跑 export WF_STOP_FILE=~/wf-runs/<TAG>.stop；batch2 词边界、harvest-keyword 等锁与视频边界
 //      检测到即按 deadline 同路径平滑收工（已采落池分拣、放锁），账本 finalize partial reason=commander_stop；无 stop 文件行为不变。
 import { test } from "node:test";
@@ -25,10 +25,10 @@ const JQ = spawnSync("bash", ["-lc", "command -v jq"], { encoding: "utf8" }).std
 const SKIP = !ZSH && "no zsh (CI: sudo apt-get install -y zsh)";
 const SKIP_E2E = (!ZSH && "no zsh (CI: sudo apt-get install -y zsh)") || (!JQ && "no jq");
 
-const PROJECTIONS = ["cmdr-escort.txt", "cmdr-stream.txt", "escort-claude-escalation.sh"];
+const PROJECTIONS = ["cmdr-stream.txt", "escort-claude-escalation.sh"];
 
 // ── ① 投影文本守卫 ──
-test("三份投影：删「无杀权」「绝不终止」，必含「三档」「平滑收工」「.stop」与三档名", () => {
+test("两份现役投影：删「无杀权」「绝不终止」，必含「三档」「平滑收工」「.stop」与三档名", () => {
   for (const p of PROJECTIONS) {
     const txt = read(p);
     assert.doesNotMatch(txt, /无杀权/, `${p} 仍写「无杀权」（与决策 018e4e84 冲突）`);
@@ -40,7 +40,7 @@ test("三份投影：删「无杀权」「绝不终止」，必含「三档」�
   }
 });
 
-test("三份投影：平滑收工 = touch ~/wf-runs/<TAG>.stop，禁止 kill", () => {
+test("两份现役投影：平滑收工 = touch ~/wf-runs/<TAG>.stop，禁止 kill", () => {
   for (const p of PROJECTIONS) {
     const txt = read(p);
     assert.match(txt, /touch ~\/wf-runs\/<TAG>\.stop/, `${p} 平滑收工必须写明 touch ~/wf-runs/<TAG>.stop`);
@@ -49,7 +49,7 @@ test("三份投影：平滑收工 = touch ~/wf-runs/<TAG>.stop，禁止 kill", (
   }
 });
 
-test("三份投影：Bark 请示写明命令（source bark.env → POST api.day.app/$BARK_TOKEN），禁把凭据文件内容重定向", () => {
+test("两份现役投影：Bark 请示写明命令（source bark.env → POST api.day.app/$BARK_TOKEN），禁把凭据文件内容重定向", () => {
   for (const p of PROJECTIONS) {
     const txt = read(p);
     assert.match(txt, /source ~\/\.credentials\/bark\.env/, `${p} Bark 请示缺 source bark.env`);
@@ -58,7 +58,7 @@ test("三份投影：Bark 请示写明命令（source bark.env → POST api.day.
   }
 });
 
-test("三份投影：保留帮不拦（不判 FAIL 不扣格子）/ 先动手后汇报 / 读不到就说读不到 / 改代码只报不做", () => {
+test("两份现役投影：保留帮不拦（不判 FAIL 不扣格子）/ 先动手后汇报 / 读不到就说读不到 / 改代码只报不做", () => {
   for (const p of PROJECTIONS) {
     const txt = read(p);
     assert.match(txt, /帮不拦/, `${p} 缺帮不拦`);
@@ -69,11 +69,12 @@ test("三份投影：保留帮不拦（不判 FAIL 不扣格子）/ 先动手后
   }
 });
 
-test("cmdr-escort.txt：注销权只归 run 收尾 + 心跳条款仍在；cmdr-stream.txt 分身描述不再写「同样无杀权」", () => {
-  const sop = read("cmdr-escort.txt");
-  assert.match(sop, /本 TAG/, "注销条款：只认本 TAG 批完成");
-  assert.match(sop, /commander-heartbeat/, "心跳条款必须保留");
-  assert.match(sop, /禁止 openclaw cron rm/, "日志停滞≠收工禁令必须保留");
+test("退休陪跑 SOP 不再下发，保留 stream 哨兵与分身救活权限", () => {
+  assert.equal(existsSync(join(SRC, "cmdr-escort.txt")), false);
+  assert.doesNotMatch(read("deploy.sh"), /cmdr-escort\.txt/);
+  for (const p of [...PROJECTIONS, "COMMANDER.md"]) {
+    assert.doesNotMatch(read(p), /重拉\s*escort|openclaw cron|cmdr-escort\.txt/);
+  }
   const stream = read("cmdr-stream.txt");
   assert.doesNotMatch(stream, /同样无杀权/);
   assert.match(stream, /三档/);
@@ -290,7 +291,7 @@ function setupE2E(tag) {
   return { home, env };
 }
 
-test("wf-run 假机整链：Commander touch ~/wf-runs/<TAG>.stop → 第 2 个词不开、已采落池、锁 free、账本 final=partial reason=commander_stop、escort 注销、stop 文件收工后清除", { skip: SKIP_E2E }, () => {
+test("wf-run 假机整链：Commander touch ~/wf-runs/<TAG>.stop → 第 2 个词不开、已采落池、锁 free、账本 final=partial reason=commander_stop、不查询或注销任何陪跑、stop 文件收工后清除", { skip: SKIP_E2E }, () => {
   const TAG = "cmd09301800";
   const { home, env } = setupE2E(TAG);
   seedRunner(env,["keyword_acquisition","--tag",TAG]);
@@ -313,7 +314,7 @@ test("wf-run 假机整链：Commander touch ~/wf-runs/<TAG>.stop → 第 2 个�
   assert.match(ctl, new RegExp(`lock-release ${TAG}`));
   assert.match(ctl, /close-app/);
   assert.match(ctl, /return-safe-desktop/);
-  assert.match(ssh, /openclaw cron rm cmdr-abc/, "escort 照常注销");
+  assert.doesNotMatch(ssh, /openclaw cron|cmdr-abc/, "兼容旧参数也不得调用或撤销定时任务");
   assert.match(log, /账本finalize: ok=1 final=partial lock_released=1 .*reason=commander_stop/);
   assert.ok(!existsSync(join(home, "wf-runs", `${TAG}.stop`)), "收工后 stop 文件应清除（下一批同 TAG 不受影响）");
   const art = readdirSync(join(home, "wfr", "workflow-runs"));

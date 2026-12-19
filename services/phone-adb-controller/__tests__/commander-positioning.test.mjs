@@ -49,9 +49,35 @@ test("AGENTS.md 真身：通用Commander身份/冻结归属/核验恢复，n8n V
   assert.ok(agents.split("\n").length < 70, `AGENTS.md 应当短（现 ${agents.split("\n").length} 行）`);
 });
 
-test("deploy.sh：AGENTS.md 同步到 MMV work-commander 工作区，改真身走 PR", () => {
+test("deploy.sh：AGENTS.md 同步到 MMV Codex 项目，改真身走 PR", () => {
   const deploy = read("deploy.sh");
   assert.match(deploy, /^source "\$D\/deployment-functions\.sh"$/m);
   const functions = read("deployment-functions.sh");
-  assert.match(functions, /push_atomic "\$D\/commander\/AGENTS\.md" mmv "~\/openclaw-root\/workspaces-root\/clawd-work-commander" AGENTS\.md/);
+  assert.doesNotMatch(functions, /openclaw-root|\.openclaw\/skills/);
+  assert.match(functions, /push_atomic "\$D\/commander\/AGENTS\.md" mmv "~\/\.local\/share\/zenithjoy\/commander" AGENTS\.md/);
+});
+
+test("Commander 入口指向已登记的 Codex 项目，保留报告脚本实际落点", () => {
+  const instructions = read("commander/AGENTS.md");
+  const active = read("COMMANDER.md").split("\n").filter(line => !line.includes("已退役")).join("\n");
+  for (const text of [instructions, active]) {
+    assert.ok(text.includes("~/.local/share/zenithjoy/commander/AGENTS.md"));
+    assert.doesNotMatch(text, /openclaw-root|OpenClaw agent|在 OpenClaw 召唤/);
+  }
+  const commander = JSON.parse(read("commander/contracts/workflow-commander.json"));
+  assert.match(commander.runtime.entrypoint, /Codex .*wf-launch\.sh --envelope$/);
+  assert.doesNotMatch(commander.runtime.entrypoint, /openclaw/i);
+  assert.doesNotMatch(read("README.md"), /openclaw-gateway:/);
+  const report = JSON.parse(read("commander/contracts/workflow-report.json"));
+  assert.equal(report.execution_profile, "codex_agent");
+  for (const action of ["collect", "verify"]) {
+    assert.ok(JSON.stringify(report).includes("~/.openclaw/commander/wf-report.py " + action));
+  }
+  assert.match(read("deployment-functions.sh"), /wf-v2\.py[^\n]*wf-report\.py/);
+});
+
+test("业务外壳只接收 Commander 交接，不准备旧 CLI", () => {
+  const shell = read("commander/wf-agent-run.sh");
+  assert.match(shell, /wf-agent-handoff\.py/);
+  assert.doesNotMatch(shell, /^OPENCLAW=|openclaw CLI|OpenClaw skill-factory/m);
 });

@@ -61,7 +61,7 @@ bark() {
   if [[ -z "$token" ]]; then echo no-token; return; fi
   title="${TITLE_PREFIX}日志桥停更 $h"
   if (( age < 0 )); then body="$h-live.log 不存在"; else body="$h-live.log 已 $((age / 60)) 分钟没有新条目"; fi
-  body="$body,但该机有 run 在跑——escort 正在读死文件。查执行机 launchd com.zenithjoy.logstreampush(launchctl kickstart -k)与 ssh mmv 连通性。$(ts)"
+  body="$body,但该机有 run 在跑——当前日志未能反映运行进度。查执行机 launchd com.zenithjoy.logstreampush(launchctl kickstart -k)与 ssh mmv 连通性。$(ts)"
   payload=$(printf '{"title":"%s","body":"%s","group":"leadgen","level":"timeSensitive"}' "$title" "$body")
   if curl -s -m 10 -X POST "$BARK_URL_BASE/$token" -H 'Content-Type: application/json; charset=utf-8' -d "$payload" 2>/dev/null | grep -q '"code":200'; then
     now > "$marker"
