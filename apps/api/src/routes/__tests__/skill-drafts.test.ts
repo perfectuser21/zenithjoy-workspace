@@ -261,7 +261,9 @@ describe('[BEHAVIOR] 11 — 真实 claude CLI 会话生命周期', () => {
         ].join('\n'));
         const reply = await request(app).post(`/api/staff/skill-drafts/${draft.body.data.id}/chat`)
           .set(staff).send({ message }).expect(200);
-        expect(reply.text).toContain('收到需求');
+        const events = reply.text.split(/\r?\n/).filter(line => line.startsWith('data:'))
+          .map(line => JSON.parse(line.slice(5)));
+        expect(events).toContainEqual({ type: 'text', text: '收到需求' });
         expect(reply.text).toContain('event: done');
         const [command, [host, invocation]] = spawnMock.mock.calls.at(-1)!;
         expect([command, host]).toEqual(['ssh', 'mmv']);
