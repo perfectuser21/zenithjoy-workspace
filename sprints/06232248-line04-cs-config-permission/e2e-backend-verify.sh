@@ -23,8 +23,8 @@ psql "$DB" -f sprints/06232248-line04-cs-config-permission/seed-e2e.sql
 PERSONA='{"self_name":"小齐","address_style":"x","tone":"x","sentence_style":"x","use_emoji":"x","banned_phrases":[],"few_shot":[]}'
 BODY=$(jq -n --argjson p "$PERSONA" '{persona:$p, business_hours_start:"09:00", business_hours_end:"21:00", daily_limit:50, whitelist:["客户甲"]}')
 
-STAFF_USER_ADMIN_A=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "user-admin-A")
-STAFF_USER_MEMBER_A=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "user-member-A")
+STAFF_USER_ADMIN_A=$(node apps/api/test-utils/smoke-session.cjs "$API" "user-admin-A")
+STAFF_USER_MEMBER_A=$(node apps/api/test-utils/smoke-session.cjs "$API" "user-member-A")
 echo "── 1. 管理员正常路径：tenant-A admin 改 tenant-A 客服 → 200 + DB 写入（时间窗防伪）──"
 curl -sf -X PUT "$API/api/wechat/cs/config/wxid_csa" -H 'Content-Type: application/json' \
   -H @<(printf '%s\n' "$STAFF_USER_ADMIN_A") -d "$BODY" | jq -e '.success == true'
