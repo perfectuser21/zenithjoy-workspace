@@ -79,7 +79,7 @@ interface ApiEnvelope<T> {
 }
 
 async function parseEnvelope<T>(r: Response): Promise<T> {
-  let j: ApiEnvelope<T> | null = null;
+  let j: ApiEnvelope<T> | null;
   try {
     j = (await r.json()) as ApiEnvelope<T>;
   } catch {
