@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,3 +59,25 @@ for(const capability of retired)test('退役门禁必须先于历史冻结运行
  const result=spawnSync(ZSH,[join(SRC,'wf-run.sh'),capability,'p1','SER1','业务','--tag','retired-resume'],{env,encoding:'utf8',timeout:10000});
  assert.equal(result.status,1,result.stderr);assert.match(result.stderr,/旧获客流程已退役/);assert.equal(read(join(home,'external-actions.log')),'');
 });
+
+for (const cap of ['keyword_acquisition', 'benchmark_link_acquisition']) {
+  for (const stale of [false, true]) {
+    test(`正式目录 ${cap} 在计划${stale ? '过期' : '缺失'}时仍须拒绝，不能复活历史任务`, () => {
+      const home = mkdtempSync(join(tmpdir(), 'wf-deployed-retired-'));
+      const root = join(home, 'bin-harvest');
+      const plans = join(home, 'external-plans');
+      mkdirSync(root);
+      mkdirSync(plans);
+      for (const name of ['wf-run.sh', 'wf-run-lib.sh', 'wf-limits.sh']) copyFileSync(join(SRC, name), join(root, name));
+      if (stale) writeFileSync(join(plans, cap + '.plan'), 'echo plan >> "$HOME/actions"\nWF_RETIRED=0\n');
+      const wfr = join(root, 'wfr');
+      writeFileSync(wfr, '#!/bin/sh\necho "$1" >> "$HOME/actions"\nexit 98\n', {mode: 0o755});
+      const env = {HOME: home, PATH: process.env.PATH, WF_PLAN_DIR: plans, WFR: wfr};
+      const result = spawnSync(ZSH, [join(root, 'wf-run.sh'), cap, 'p1', 'SER1', '业务', '--allow-missing'],
+        {env, encoding: 'utf8', timeout: 10000});
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(read(join(home, 'actions')), '', '不得加载过期计划或定位历史快照');
+      assert.match(result.stderr, /旧获客流程已退役/);
+    });
+  }
+}
