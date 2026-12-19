@@ -1,3 +1,4 @@
+import {header} from './header.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs'
@@ -9,7 +10,6 @@ import {chromium} from 'playwright'
 
 const cli=fileURLToPath(new URL('../index.mjs',import.meta.url))
 const scope={account:'1000000000000001',plan:'2000000000000002',product:'3000000000000003'}
-const header='|视频|操作|素材类型|审核状态|商品信息|标签|创建时间|整体展示次数|整体点击次数|整体点击率|整体转化率|整体消耗(元)|整体成交订单数|整体成交金额(元)|整体支付ROI|整体成交订单成本(元)|用户实际支付金额(元)|整体千次展现费用(元)|整体点击单价(元)|智能优惠券金额(元)|电商平台补贴金额(元)|综合成本(元)|1小时净成交综合营销ROI|1小时净成交单均综合成本(元)|预估达人佣金(元)|1小时净成交ROI|1小时净成交金额(元)|1小时净成交订单数|1小时净成交单均成本(元)|1小时净成交金额结算率|1小时内退款率'
 const url='https://qianchuan.jinritemai.com/uni-prom/detail?aavid='+scope.account+'&adId='+scope.plan
 
 // Drive the real CLI in a separate process. No credentials or outbound requests.

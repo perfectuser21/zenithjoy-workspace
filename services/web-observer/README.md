@@ -45,3 +45,11 @@ node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.
 | 两页均有重复按钮，文件名含一键修复 | 两页均标记人工复核，整轮最多保存一张局部图。点击记录仅有页码，网络记录只有首次模拟页面读取 |
 
 本地测试只用于开发验证。独立验收由原任务的独立验收服务执行。
+
+## 离线排查
+
+运行 `node --test services/web-observer/offline.test.mjs`。只需 Node 22.13 或更高版本。测试在临时目录运行，不读取实际浏览器或账号。
+
+正式入口是 `index.mjs` 导出的 `collect(input, deps)`。input 是与 CLI 标准输入相同的 JSON 字符串。线上调用省略 deps。离线时使用真实 capture、observe 和临时 dir，仅将 withPage 替换为提供本地页面的传输层。页面的 run 执行传入的页面函数，ax 用同一行的素材 ID 定位抽查对象，screenshot 记录实际裁剪区域。返回值是完整行数组，回执存于 dir 下每次运行的 receipt.json。
+
+固定同一文件名，依次设置零个、一个、两个同名审核按钮，可核对识别数量、歧义标记、截图和点击记录。计划字段错误时，即使页面正文出现正确 ID 也不应点击。无障碍树和 DOM 的素材 ID 不一致时，不应发布部分结果或保存截图。

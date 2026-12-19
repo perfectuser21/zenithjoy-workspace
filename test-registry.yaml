@@ -13399,6 +13399,14 @@ tests:
     execution: "web-observer.yml / web-observer / node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.mjs"
     product: unclassified
 
+  - id: web-observer-offline
+    path: services/web-observer/offline.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    execution: "web-observer.yml / web-observer / node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.mjs"
+    product: unclassified
+
   - id: web-observer-chromium-cli
     path: services/web-observer/tests/browser.test.mjs
     type: integration
