@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'node:http';
 import WS,{WebSocketServer} from 'ws';import {GatewayProtocolClient,rawDataToString,createClient,openWire} from './fixtures/archived-wire/replay.mjs';
-import {using} from './fixtures/official-control-fixture.mjs';import {lstatSync,rmSync,readFileSync,writeFileSync,readdirSync,mkdtempSync,mkdirSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import {using} from './fixtures/official-control-fixture.mjs';import {chmodSync,lstatSync,rmSync,readFileSync,writeFileSync,readdirSync,mkdtempSync,mkdirSync,symlinkSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 const hiddenSession=run=>'internal-session-effects-'+run+'-'+createHash('sha256').update(run).digest('hex').slice(0,16);
 
 test('模型客户端stop抛错仍归还真实WS及三close证明，Caller保留unknown',async t=>{
@@ -117,7 +117,11 @@ async function isolatedDefaultCredential(mode,fn){
  const value='OPENCLAW_GATEWAY_TOKEN=fixture-default-only\n';
  if(mode!=='missing'){
   if(mode==='symlink'){const target=join(root,'fixture-token');writeFileSync(target,value,{mode:0o600});symlinkSync(target,file);}
-  else writeFileSync(file,mode==='duplicate'?value+value:value,{mode:mode==='permissions'?0o644:0o600});
+  else writeFileSync(file,mode==='duplicate'?value+value:value,{mode:0o600});
+  if(mode==='permissions'){
+   chmodSync(file,0o644);
+   assert.equal(lstatSync(file).mode&0o777,0o644);
+  }
  }
  process.env.HOME=root;
  try{return await fn();}finally{if(previous===undefined)delete process.env.HOME;else process.env.HOME=previous;rmSync(root,{recursive:true,force:true});}
