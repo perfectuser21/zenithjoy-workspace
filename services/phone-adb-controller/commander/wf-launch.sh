@@ -2,7 +2,7 @@
 # wf-launch.sh —— Commander 发起一次 workflow run（决策 7f842d12：Commander 当入口，不再是脚本第⓪步）
 #
 # Commander 通过 SSH 启动已部署的计划，回读 WF_RUN_STARTED 后向 Brain 登记。
-# 跑在网关机 MMV（openclaw CLI 在本机）；执行机只认 ssh 别名 xian-m4 / xian-m1。
+# 跑在 MMV；执行机只认 ssh 别名 xian-m4 / xian-m1。
 #
 # 用法:
 #   wf-launch.sh <capability> <host> <profile> <serial> <biz> [--n N] [--push 0|1] [--sources "链接1,链接2"] [--allow-missing] [--dry-run]

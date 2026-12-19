@@ -219,6 +219,8 @@ def prepare(home, transaction, entries, identity):
     # Validate the entire write set before creating a snapshot or admission marker.
     for entry in entries:
         require(set(entry) == {'path', 'after'} and entry['path'] not in seen, 'invalid/duplicate destination')
+        # 旧事务仍可恢复，禁止新事务重新投递陪跑指令。
+        require(entry['path'] != '.openclaw/cmdr-escort.txt', 'retired escort destination')
         path = record_path(home, entry['path'])
         validate_description(entry['after'])
         validate_link(home, entry['path'], entry['after'])
