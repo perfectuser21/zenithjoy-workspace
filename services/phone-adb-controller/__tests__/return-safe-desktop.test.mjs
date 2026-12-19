@@ -12,7 +12,7 @@ import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { writeFileSync, mkdtempSync, chmodSync, existsSync, readFileSync } from "node:fs";
+import { readdirSync, statSync, symlinkSync, mkdirSync, writeFileSync, mkdtempSync, chmodSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -25,7 +25,7 @@ test("前置：zsh 可用", () => {
 
 // 假 adb：resolve-activity 返回可配置的 launcher 包名；dumpsys window 的前台按
 // "跳过前N次是抖音,之后是launcher"的策略回，模拟"按了几次HOME才真正回到桌面"。
-function makeFakeAdb({ launcherPkg = "com.hihonor.android.launcher", settleAfter = 1, foregroundPkg = launcherPkg, priorActivity = ".MainActivity", priorFocus = "mCurrentFocus", additionalDisplay = false, afterActivity = ".MainActivity", packageOnly = false }) {
+function makeFakeAdb({ launcherPkg = "com.hihonor.android.launcher", settleAfter = 1, foregroundPkg = launcherPkg, priorActivity = ".MainActivity", priorFocus = "mCurrentFocus", additionalDisplay = false, afterActivity = ".MainActivity", packageOnly = false, duplicateHome = false, failure = "" }) {
   return `#!/bin/sh
 HOME_PRESS_COUNT_FILE="\${TMPDIR:-/tmp}/rsd-home-presses-$$-marker"
 [ -n "$RSD_COUNT_FILE" ] && HOME_PRESS_COUNT_FILE="$RSD_COUNT_FILE"
@@ -33,13 +33,16 @@ args="$*"
 case "$args" in
   *"get-state"*) echo device; exit 0;;
   *"resolve-activity"*)
+    if [ "${duplicateHome}" = true ]; then printf 'ActivityInfo:\n name=${launcherPkg}.MainActivity\n packageName=${launcherPkg}\nActivityInfo:\n packageName=other.launcher\n'; exit 0; fi
     if [ "${packageOnly}" = true ]; then echo "packageName=${launcherPkg}"; exit 0; fi
     printf 'ActivityInfo:\\n  name=${launcherPkg}.MainActivity\\n  packageName=${launcherPkg}\\n'; exit 0;;
   *"input keyevent 3"*)
+    if [ "${failure}" = input ]; then echo private_value >&2; exit 31; fi
     n=$(cat "$HOME_PRESS_COUNT_FILE" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$HOME_PRESS_COUNT_FILE"
     exit 0;;
   *"dumpsys window"*)
     n=$(cat "$HOME_PRESS_COUNT_FILE" 2>/dev/null || echo 0)
+    if [ "${failure}" = query ] && [ "$n" -gt 0 ]; then echo private_value >&2; exit 32; fi
     if [ "$n" -ge "${settleAfter}" ]; then
       if [ "$n" -eq 0 ]; then
         printf '${priorFocus}=Window{abc u0 ${foregroundPkg}/${priorActivity}}\\n'
@@ -72,6 +75,12 @@ function setup(options) {
 
 function run(options = {}) {
   const { dir, reg, adbPath, countFile } = setup(options);
+  const errors = join(dir, "phone", "desktop-errors");
+  if (options.redirect) {
+    mkdirSync(join(dir,"phone"));
+    mkdirSync(join(dir,"outside"));
+    symlinkSync(join(dir,"outside"),errors);
+  }
   return new Promise((resolve) => {
     const p = spawn("zsh", [SCRIPT, "--profile", "legacy", "return-safe-desktop"], {
       env: { ...process.env, HOME: dir, ...fixturePythonEnv(), ...phoneLockFixtureEnv(reg, join(dir, 'phone')), DOUYIN_ADB_BIN: fixtureAdb(adbPath), RSD_COUNT_FILE: countFile },
@@ -79,7 +88,7 @@ function run(options = {}) {
     let out = "", err = "";
     p.stdout.on("data", (d) => { out += d; });
     p.stderr.on("data", (d) => { err += d; });
-    p.on("close", (code) => resolve({ code, out: out.trim(), err: err.trim(), homePresses: existsSync(countFile) ? Number(readFileSync(countFile, "utf8")) : 0 }));
+    p.on("close", (code) => resolve({ code, errors, out: out.trim(), err: err.trim(), homePresses: existsSync(countFile) ? Number(readFileSync(countFile, "utf8")) : 0 }));
   });
 }
 
@@ -155,4 +164,44 @@ test("仅有桌面包名时必须先按 HOME，再以兼容方式读回", async 
   const r = await run({ launcherPkg:"com.android.launcher3", settleAfter:0, packageOnly:true });
   assert.equal(r.code, 0, r.err);
   assert.equal(r.homePresses, 1);
+});
+
+
+test("默认 HOME 解析不唯一时不能省去按键或报告已归位", async () => {
+  const r = await run({settleAfter:0,duplicateHome:true});
+  assert.notEqual(r.code,0);
+  assert.match(r.err,/SAFE_DESKTOP_RESOLVE_FAILED/);
+});
+
+for (const [failure,phase,reason] of [
+  ["input","home_input","SAFE_DESKTOP_HOME_INPUT_FAILED"],
+  ["query","foreground_query","SAFE_DESKTOP_FOREGROUND_QUERY_FAILED"],
+  ["mismatch","verification","SAFE_DESKTOP_NOT_REACHED"],
+]) {
+  test("收尾失败仅保留一份私有有限证据 "+phase, async () => {
+    const r = await run({failure,afterActivity:".private_value"});
+    assert.equal(r.code,2);
+    assert.doesNotMatch(r.err+r.out,/private_value|SER1|launcher=/);
+    assert.equal(statSync(r.errors).mode&0o777,0o700);
+    const files=readdirSync(r.errors);
+    assert.equal(files.length,1);
+    const file=join(r.errors,files[0]);
+    assert.equal(statSync(file).mode&0o777,0o600);
+    const raw=readFileSync(file,"utf8");
+    assert.ok(raw.length<512);
+    assert.doesNotMatch(raw,/private_value|SER1|launcher|legacy/);
+    const proof=JSON.parse(raw);
+    assert.equal(proof.phase,phase);
+    assert.equal(proof.reason,reason);
+    assert.equal(proof.controller_exit_code,r.code);
+    assert.equal(proof.attempt,failure==="mismatch"?3:1);
+    assert.ok(proof.observed_at_ms>=proof.phase_started_at_ms&&proof.phase_started_at_ms>0);
+  });
+}
+
+test("私有目录被重定向时仍拒绝失败动作，不向链接写入",async()=>{
+  const r=await run({failure:"input",redirect:true});
+  assert.equal(r.code,2);
+  assert.match(r.err,/SAFE_DESKTOP_HOME_INPUT_FAILED/);
+  assert.deepEqual(readdirSync(r.errors),[]);
 });
