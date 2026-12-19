@@ -9,7 +9,7 @@ implementation:
     activities:
       dedup:
         operations: [read, update]
-        upstream: &registered_video_source
+        upstream:
           task_input: [producer_key]
           ids_input: [scope, video_ids]
           runs_input: [scope, upstream]
@@ -66,7 +66,33 @@ implementation:
                 harvest_batch: [{context: run_id}]
       cleanup:
         operations: [read, update]
-        upstream: *registered_video_source
+        upstream: &registered_video_source
+          task_input: [producer_key]
+          ids_input: [scope, video_ids]
+          runs_input: [scope, upstream]
+          run_field: run
+          workflow: douyin_video_discovery
+          activity: collect_videos
+          collection: Video
+          key: video_id
+          direct_record:
+            mode_input: [source_mode]
+            mode: tenant_record
+            url_input: [scope, video_url]
+            row_url: [video_url]
+            source_run: [discovery_metrics, run_id]
+            binding_run: [discovery_metrics, company_binding, run_id]
+            seals:
+              - [discovery_metrics, digest]
+              - [discovery_metrics, evidence, sha256]
+          output_scope: *registered_video_scope
+          row_bindings: *registered_video_scope
+          matching_fields: [video_url, discovery_metrics.run_id, discovery_metrics.digest, discovery_metrics.evidence.sha256]
+          host_aliases:
+            path: [producers]
+            run_tag: run_tag
+            run_id: run_id
+            row_bindings: {discovery_metrics.run: run_tag, discovery_metrics.run_id: run_id}
         policy:
           relation: zenithjoy.leadgen_videos
           scope: {line_key: line}
