@@ -13,7 +13,6 @@ from pathlib import Path
 import re
 import secrets
 import stat
-import subprocess
 import sys
 import tempfile
 import time
@@ -237,12 +236,8 @@ def status(directory):
 
 
 def rpc(method, payload, timeout=20):
-    result = subprocess.run([os.environ.get('OPENCLAW', 'openclaw'), 'gateway', 'call', method,
-                             '--params', json.dumps(payload), '--json', '--timeout', str(int(timeout * 1000))],
-                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout + 2)
-    if result.returncode:
-        raise ValueError('child lifecycle RPC failed')
-    return json.loads(result.stdout)
+    # 旧 run 与 Codex 线程不能互证。既无权威回执，也不允许从环境选取执行器。
+    raise ValueError('LEGACY_SESSION_FROZEN: child lifecycle unverified')
 
 
 def cleanup_end(directory):

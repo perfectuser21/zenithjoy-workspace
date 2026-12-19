@@ -6,7 +6,7 @@ import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {publicSkillAuthority,verifyPublicSkillCurrent} from './skill-public-authority.mjs';
-import {execInput,executionDidNotStart} from './leadgen-client.mjs';
+import {execInput,archivedOwnerRecord,requireArchivedReader,executionDidNotStart} from './leadgen-client.mjs';
 import {digest as contractDigest,validateDiscoveryInput} from './runtime-definition.mjs';
 import {workflowCommanderSession,reserveWorkflowCommanderTurn} from './activity-commander.mjs';
 import {runOfficialSkillOwner,closeOfficialSkillOwner,officialOwnerRunTerminated,officialOwnerTerminated} from './official-skill-owner.mjs';
@@ -57,7 +57,7 @@ async function verifyPreviousOwner(previous,q,execute){
   const start=Date.now(),end=Math.min(q.deadline_ms,start+10000);
   const read=async(method,params)=>{
    const timeout=end-Date.now();if(timeout<=0)throw Error('expired');
-   const raw=await execute('openclaw',['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(timeout)],{timeoutMs:timeout,env:process.env});
+   const raw=await execute(archivedOwnerRecord,['gateway','call',method,'--params',JSON.stringify(params),'--json','--timeout',String(timeout)],{timeoutMs:timeout,env:process.env});
    if(raw.code!==0)throw Error('owner read failed');return {raw,value:JSON.parse(raw.stdout)};
   };
   const wait=await read('agent.wait',{runId:body.runId,timeoutMs:0});
@@ -195,7 +195,8 @@ export async function verifySkillRequest(q,{get=centralGet,verifyMethod:verifyLo
  if(publicPrimary)await verifyPublicSkillCurrent(q,publicRunDirectory,binding,get);
  return true;
 }
-const workspaceHashes=Object.freeze({agents:'6076979066dc81b04b83a79b7a899b69ba69f980107cb13e0cf1cbd7a1ac0b08',expected:'327a3d46ba8b931e0df98568b5958da9f9e97db025a4e010e8f2e680f752035b',actual:'360f1e520b308dcd2db6b6e41f634e27107c90ae9b2832bbbeee2ea0fcb5489a',runtime:'dfc1cd1c76fef9e4cfee706f36400290a5cb52623b23be1cef4d26e43693772d'});
+// 现行文件与归档 2.1 的部署说明不同，分别固定两份原始字节。
+const workspaceHashes=Object.freeze({sourceAgents:'2819077fca0e3376ea56690177b1a394fd96c62993ef1edc42985eb45d0c0c07',agents:'6076979066dc81b04b83a79b7a899b69ba69f980107cb13e0cf1cbd7a1ac0b08',expected:'327a3d46ba8b931e0df98568b5958da9f9e97db025a4e010e8f2e680f752035b',actual:'360f1e520b308dcd2db6b6e41f634e27107c90ae9b2832bbbeee2ea0fcb5489a',runtime:'dfc1cd1c76fef9e4cfee706f36400290a5cb52623b23be1cef4d26e43693772d'});
 const workspaceSha=b=>createHash('sha256').update(b).digest('hex');
 function publicWorkspaceScope(q){
  const p=q?.public_domain,i=p?.identity,b=p?.run_binding,uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -213,7 +214,7 @@ function compatibleWorkspace(q,deployed,workspace){
  if(!publicWorkspaceScope(q))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
  for(const dir of [deployed,workspace])if(realpathSync(dir)!==dir||lstatSync(dir).isSymbolicLink()||existsSync(join(dir,'.deploying')))throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
  const skill='skills/workflow-commander/SKILL.md';
- if(workspaceSha(readFileSync(join(root,'commander','AGENTS.md')))!==workspaceHashes.agents||workspaceSha(readFileSync(join(root,'commander',skill)))!==workspaceHashes.expected)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
+ if(workspaceSha(readFileSync(join(root,'commander','AGENTS.md')))!==workspaceHashes.sourceAgents||workspaceSha(readFileSync(join(root,'commander',skill)))!==workspaceHashes.expected)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
  for(const dir of [deployed,workspace])if(workspaceSha(workspaceBytes(join(dir,'AGENTS.md')))!==workspaceHashes.agents||workspaceSha(workspaceBytes(join(dir,skill)))!==workspaceHashes.actual)throw Error('RPC_SKILL_COMMANDER_WORKSPACE_DRIFT');
  const manifestPath=join(deployed,'runtime-manifest.json'),raw=workspaceBytes(manifestPath),manifest=JSON.parse(raw);
  const names=['wf-launch.sh','wf-status.sh','wf-agent-run.sh','wf-agent-lib.py','wf-agent-handoff.py','wf-v2.py','wf-v2-io.py','wf-v2-phone.py','wf-v2-shell.py','wf-report.py','workflow-contracts.json','AGENTS.md'];
@@ -324,8 +325,9 @@ export async function stopSkillAgent(q,{home=homedir(),execute=execInput,verifyW
  try{const terminal=privateJson(join(dir,'child-stop-readback.json'));child=terminal.runId===binding.child_run_id&&Number.isFinite(terminal.endedAt)&&['ok','error','aborted','timeout'].includes(terminal.status);}catch{/* 未验证停止。 */}
  return {status:'unknown',execution_stopped:false,child_execution_stopped:child,child_run_id:binding.child_run_id,reason:'commander_stop_owner_readback_required'};
 }
-export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWorkspace=verifyCommanderWorkspace,beforeLaunch,ownerReadConnectionFactory}={}){
+export async function runSkillAgent(q,{home=homedir(),execute,replaySource=archivedOwnerRecord,verifyWorkspace=verifyCommanderWorkspace,beforeLaunch,ownerReadConnectionFactory}={}){
  validate(q);
+ requireArchivedReader(execute);
  if(publicWorkspaceScope(q)&&(!beforeLaunch||typeof beforeLaunch!=='function'||await beforeLaunch()!==true))throw Error('RPC_SKILL_LAUNCH_UNAUTHORIZED');
  let workspace=verifyWorkspace({home,request:q});if(Date.now()>=q.deadline_ms) return {status:'blocked',execution_stopped:true,reason:'deadline_exhausted'};
  const previous=q.transport_generation===1?previousGeneration(q,home):null;
@@ -420,9 +422,9 @@ export async function runSkillAgent(q,{home=homedir(),execute=execInput,verifyWo
  if(officialParent(q)){
   try{parentResult=await runOfficialSkillOwner({request:q,parent,directory:dir,message:parentMessage,execute,authorize:async()=>{await ownerTurn.check();return typeof beforeLaunch==='function'&&await beforeLaunch()===true;}});}
   catch{writeFileSync(join(dir,'owner-rpc-error.json'),JSON.stringify({reason:'official_owner_unverified'}),{flag:'wx',mode:0o600});}
- }else try{parentResult=await execute('openclaw',parentArgs,{timeoutMs:Math.max(1,receiptDeadline-Date.now()),env:process.env});
+ }else try{parentResult=await execute(replaySource,parentArgs,{timeoutMs:Math.max(1,receiptDeadline-Date.now()),env:process.env});
   writeFileSync(join(dir,'parent-cli-result.json'),JSON.stringify(parentResult),{mode:0o600});
- }catch(error){writeFileSync(join(dir,'parent-cli-error.json'),JSON.stringify({reason:String(error.message).slice(0,200)}),{mode:0o600});if(executionDidNotStart(error,'openclaw',parentArgs)){await ownerTurn.notStarted(error,'openclaw',parentArgs);return {status:'blocked',execution_stopped:true,reason:'parent_cli_not_started'};}}
+ }catch(error){writeFileSync(join(dir,'parent-cli-error.json'),JSON.stringify({reason:String(error.message).slice(0,200)}),{mode:0o600});if(executionDidNotStart(error,replaySource,parentArgs)){await ownerTurn.notStarted(error,replaySource,parentArgs);return {status:'blocked',execution_stopped:true,reason:'parent_cli_not_started'};}}
  const archiveOwner=raw=>officialParent(q)?ownerTurn.observedTerminal(parentResult):ownerTurn.returned(raw);
  const closeOwner=async child=>{if(officialParent(q)&&officialOwnerRunTerminated(parentResult,q))parentResult=await closeOfficialSkillOwner({result:parentResult,request:q,child,directory:dir,execute,ownerReadConnectionFactory});};
  try{
