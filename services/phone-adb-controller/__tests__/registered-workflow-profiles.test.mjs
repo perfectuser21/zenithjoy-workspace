@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync, writeFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync} from 'node:fs';
+import {readFileSync, writeFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -399,7 +399,15 @@ test('102 判重和资格判定复用同一通用短链解析器核对 VID', asy
   assert.deepEqual(requests, [short,short,short,short]);
 });
 
-test('102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
+test('当前 102 判重核验本轮原生查询与独立读回，动作身份及来源可查', () => {
+  const source = parse(readFileSync(new URL('product-map/contracts/douyin_video_processing.yaml',root),'utf8'));
+  const dedup = source.activities.find(a => a.key === 'dedup');
+  assert.match(dedup.inputs[0].source,/原生 PG 参数化查询的成功终态原件/);
+  assert.match(dedup.preconditions[1],/本轮审计记录.*Task、Run、Activity、执行身份、动作、时间、脱敏绑定参数、终态和摘要.*独立 PG 读回.*来源 run.*原证据摘要.*缺失或不一致保持未决/);
+  assert.match(dedup.postconditions[1].asserts,/授权域.*逐跳 HEAD.*禁自动跟跳.*Location.*完整跳转原件/);
+});
+
+test('历史回滚包的 102 判重验收把已授权的原始记录读回与现场分享原件分别核对', () => {
   const {contract} = JSON.parse(read(documents.douyin_video_processing.runtime.profile_ref.path));
   const dedup = contract.activities.find(slot => slot.key === 'dedup').acceptance.document;
   const {files, facts, criteria} = dedup.delivery.report;
@@ -423,7 +431,7 @@ test('102 判重验收把已授权的原始记录读回与现场分享原件分�
     assert.equal(files[role].role, role);
     assert.ok(criteria.postconditions_1.includes(role), role);
   }
-  const identity = dedup.postconditions.find(row => ["已实际取得并独立核验的 "].some(prefix => row.asserts.startsWith(prefix))).asserts;
+  const identity = dedup.postconditions.find(row => row.probe === 'dedup_own_filter_verified').asserts;
   assert.match(identity, /不提交.*空.*聚焦.*输入框/);
   assert.match(identity, /复制确认.*粘贴/);
   assert.match(identity, /跳转.*冻结 VID.*不一致.*未决/);
@@ -457,14 +465,6 @@ for (const [index, name] of names.entries()) {
       /leadgen-foundation\/(adapter|assembly|worker)\.mjs$|\/(activity-commander\.mjs|leadgen-queue\.js|leadgen-workflow\.mjs)$/.test(path)));
     const dir = mkdtempSync(path.join(tmpdir(), 'registered-profile-'));
     try {
-      // Profile 验证必须使用该历史发行的真实 validator / capability 定义。
-      // 新版能力表已退役旧视觉 provider，不能套用于旧发布。
-      const revision=source.runtime.profile_ref.revision;
-      const archive=execFileSync('git',['--no-replace-objects','-C',repoRoot,'archive',revision,'services/phone-adb-controller'],{maxBuffer:128*1024*1024});
-      execFileSync('tar',['-xf','-','-C',dir],{input:archive});
-      symlinkSync(path.join(repoRoot,'node_modules'),path.join(dir,'node_modules'),'dir');
-      const historic=await import(pathToFileURL(path.join(dir,'services/phone-adb-controller/registered-activity/profile-definition.mjs')).href);
-      assert.equal(historic.verifyRegisteredProfile(profileDocument,{documents,workflow:name}),true);
       for (const [name, digest] of legacyRuntimeFiles(profile)) {
         const bytes = readLegacy(name, source.runtime.profile_ref.revision);
         assert.equal(sha(bytes), digest, name);
@@ -476,6 +476,17 @@ for (const [index, name] of names.entries()) {
       const script = 'for(const file of process.argv.slice(1)) await import(file)';
       execFileSync(process.execPath, ['--input-type=module', '-e', script, ...modules.map(file => pathToFileURL(path.join(dir, file)).href)],
         {cwd: dir, env: {PATH: process.env.PATH}, stdio: 'pipe', timeout: 15000});
+      // 回滚包必须由同一历史版本的能力目录及合同验证，当前服务已撤销录制和转写。
+      const verifier='services/phone-adb-controller/registered-activity/profile-definition.mjs';
+      for(const module of [verifier,'services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs',
+        'services/phone-adb-controller/registered-activity/native-adb.mjs']){
+        if(Object.hasOwn(profile.files,module))continue;
+        const file=path.join(dir,module);
+        mkdirSync(path.dirname(file),{recursive:true});
+        writeFileSync(file,readLegacy(module));
+      }
+      const {verifyRegisteredProfile}=await import(pathToFileURL(path.join(dir,verifier)));
+      assert.equal(verifyRegisteredProfile(profileDocument,{documents,workflow:name}),true);
     } finally {
       rmSync(dir, {recursive: true, force: true});
     }
@@ -483,23 +494,13 @@ for (const [index, name] of names.entries()) {
   });
 }
 
-test('历史发行的公共工具按各自固定源码读取并核对', async () => {
+test('四条正式入口都冻结公共 Agent 工具，包括本 workflow 没有逐项声明的工具', async () => {
+  const {capabilityKinds} = await import('../registered-activity/workflow-capabilities.mjs');
   for (const name of names) {
-    const source=documents[name],revision=source.runtime.profile_ref.revision;
-    const {profile}=JSON.parse(read(source.runtime.profile_ref.path));
-    const dir=mkdtempSync(path.join(tmpdir(),'historical-capabilities-'));
-    try {
-      for (const file of ['binding.mjs','workflow-capabilities.mjs']) {
-        const rel='services/phone-adb-controller/registered-activity/'+file;
-        const bytes=readLegacy(rel,revision);
-        assert.equal(sha(bytes),profile.files[rel],name+' '+rel);
-        writeFileSync(path.join(dir,file),bytes);
-      }
-      const {capabilityKinds}=await import(pathToFileURL(path.join(dir,'workflow-capabilities.mjs')).href);
-      for (const kind of capabilityKinds) {
-        assert.ok(profile.skill_runtime.host_tools.kinds.includes(kind),name+' '+kind);
-        assert.ok(profile.files[profile.registered_activity.capabilities[kind]],kind);
-      }
-    } finally {rmSync(dir,{recursive:true,force:true});}
+    const {profile} = JSON.parse(read(documents[name].runtime.profile_ref.path));
+    for (const kind of capabilityKinds) {
+      assert.ok(profile.skill_runtime.host_tools.kinds.includes(kind), name+' '+kind);
+      assert.ok(profile.files[profile.registered_activity.capabilities[kind]], kind);
+    }
   }
 });

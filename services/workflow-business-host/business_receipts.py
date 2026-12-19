@@ -6,8 +6,7 @@ from threading import Lock
 from time import monotonic, time
 from uuid import uuid4
 
-PRODUCERS = {'record_read': 'record_read', 'company_snapshot': 'company_snapshot',
-             'asr': 'asr_transcribe'}
+PRODUCERS = {'record_read': 'record_read', 'company_snapshot': 'company_snapshot'}
 WRITES = {'record_update', 'record_insert'}
 MAX_ITEM_BYTES = 384 * 1024
 MAX_TOTAL_BYTES = 12 * 1024 * 1024

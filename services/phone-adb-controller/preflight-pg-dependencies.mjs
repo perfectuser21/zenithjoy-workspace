@@ -7,7 +7,7 @@ import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,readdirSync,
 import {dirname,resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const HERE=dirname(fileURLToPath(import.meta.url));
-const LOCK_SHA='8c32bcc3e4ad614b4ccec2969078ba3e6bd3dfc2a597a698365a3234de698c41';
+const LOCK_SHA='888439178f3dce723d273bace8007806a6ddb90108dd252854a7f2875a00aa71';
 const need=(v,code)=>{if(!v)throw Error('PREFLIGHT_PG_'+code);};
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const decodeJson=(bytes,reason)=>{try{return JSON.parse(bytes);}catch{throw Error('PREFLIGHT_PG_'+reason);}};
@@ -93,6 +93,10 @@ function verifyPgDependency({runtimeRoot,frozen,key}){
  need(JSON.stringify(actualPaths)===JSON.stringify(expected.sort()),'EXTRA_FILES');need(JSON.stringify(files.sort((a,b)=>a.path.localeCompare(b.path)))===JSON.stringify(manifest.files),'MANIFEST_FILES');return {manifest,manifest_sha256:sha(regular(join(dest,'manifest.json')))};
 }
 export function verifyPreflightPg(input){return verifyPgDependency({...input,key:'preflight_pg'});}
+function scoringScope(frozen){
+ if(frozen?.execution_mode!=='agent'||frozen.workflow_version?.payload?.key!=='douyin_comment_scoring'||frozen.agent_input?.workflow_key!=='douyin_comment_scoring'||frozen.agent_input.profile!=='mmv-scoring'||frozen.agent_input.serial!=='none'||Object.hasOwn(frozen,'preflight_pg')||Object.hasOwn(frozen,'control_scope')||!frozen.scoring_pg)throw Error('SCORING_PG_SCOPE');
+}
+export function verifyScoringPg(input){scoringScope(input.frozen);return verifyPgDependency({...input,key:'scoring_pg'});}
 // Explicit offline handoff from a source-verified candidate into this run's
 // private frozen tree. Runtime never searches the candidate or downloads packages.
 async function prepareFrozenPgDependency({sourceRuntimeRoot,runtimeRoot,frozen,expectedDeployment,key}){
@@ -107,8 +111,13 @@ async function prepareFrozenPgDependency({sourceRuntimeRoot,runtimeRoot,frozen,e
  need(canonical(preflightPgDeployment({runtimeRoot:sourceRuntimeRoot,sourceCommit}))===canonical(observed),'FREEZE_SOURCE_CHANGED');return installed;
 }
 export async function prepareFrozenPreflightPg(input){return prepareFrozenPgDependency({...input,key:'preflight_pg'});}
+export async function prepareFrozenScoringPg(input){scoringScope(input.frozen);return prepareFrozenPgDependency({...input,key:'scoring_pg'});}
 export function loadPreflightPg({runtimeRoot,frozen}){
  verifyPreflightPg({runtimeRoot,frozen});need(!process.env.NODE_PG_FORCE_NATIVE&&!process.env.NODE_PATH,'ENVIRONMENT_ROUTE');const dest=target(realpathSync(runtimeRoot)),require=createRequire(join(dest,'package.json'));
+ need(require.resolve('pg')===join(dest,'node_modules/pg/lib/index.js'),'MODULE_ROUTE');const {Pool}=require('pg');need(typeof Pool==='function','POOL_EXPORT');return Object.freeze({Pool});
+}
+export function loadScoringPg({runtimeRoot,frozen}){
+ verifyScoringPg({runtimeRoot,frozen});need(!process.env.NODE_PG_FORCE_NATIVE&&!process.env.NODE_PATH,'ENVIRONMENT_ROUTE');const dest=target(realpathSync(runtimeRoot)),require=createRequire(join(dest,'package.json'));
  need(require.resolve('pg')===join(dest,'node_modules/pg/lib/index.js'),'MODULE_ROUTE');const {Pool}=require('pg');need(typeof Pool==='function','POOL_EXPORT');return Object.freeze({Pool});
 }
 export function preflightPgDeployment({runtimeRoot,sourceCommit}){

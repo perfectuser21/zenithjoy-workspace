@@ -25,3 +25,16 @@ export const historicalActivitySkill = name =>
   historicalLeadgenText('services/phone-adb-controller/skills/douyin-leadgen-activity-'+name+'/SKILL.md');
 export const historicalSteps=flow=>JSON.parse(historicalLeadgenText('services/phone-adb-controller/plans/'+flow+'.steps.json'));
 export const historicalContract=flow=>historicalLeadgenText('product-map/contracts/'+flow+'.yaml');
+
+// 旧登记工具仍须以其真实发行合同回归。当前派单只消费独立数据策略。
+const recordArchive=readFileSync(new URL('./historical-leadgen-8a111.json.gz',import.meta.url));
+const recordSource=JSON.parse(readFileSync(new URL('./historical-leadgen-8a111.provenance.json',import.meta.url)));
+if(recordSource.revision!=='8a111480f4e6f2f0caf171c89d67a569037e76e0'||hash(recordArchive)!==recordSource.archive_sha256)throw Error('HISTORICAL_RECORD_SOURCE');
+const recordContracts=JSON.parse(gunzipSync(recordArchive));
+export function archivedRecordContract(key) {
+  const path='product-map/contracts/'+key+'.yaml';
+  if(!contract.test(path))throw Error('HISTORICAL_FIXTURE_PATH');
+  const raw=recordContracts[path];
+  if(typeof raw!=='string'||hash(raw)!==recordSource.files[path]?.sha256)throw Error('HISTORICAL_RECORD_DIGEST');
+  return raw;
+}

@@ -51,7 +51,7 @@ function scalar(value) {
 
 async function openRecords(context,route,deadlineAt) {
   return orders.orderClient(route,{
-    credentialsPath:privateFile(context.credentials.feishu),deadlineAt,
+    env:{LEADGEN_FEISHU_CREDENTIALS:privateFile(context.credentials.feishu)},deadlineAt,
   });
 }
 

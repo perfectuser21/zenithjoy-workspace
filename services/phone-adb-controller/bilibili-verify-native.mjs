@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { BILIBILI_APPROVED } from './bilibili-verify-release.mjs';
-import { assertPreflightPng } from './png-validation.mjs';
+import { assertPreflightPng } from './preflight-phone-driver.mjs';
 
 const pkg = 'tv.danmaku.bili';
 const main = pkg + '/tv.danmaku.bili.MainActivityV2';

@@ -47,12 +47,15 @@ test('T2: validateSchema — 缺失 apps 字段时返回非空 errors', () => {
 
 // ─── Test 3: 种子分类精确性 ───────────────────────────────────────────────────
 
-test('T3: staff_app/line00 精确 5 个 GP（含gp_anchor_enforcement、f1_dev_loop），skill_acceptance已deprecated，ability_acceptance status=active（2026-07-31 决策fc7b5dc0覆盖07-29：验收收回自家前端直连Brain；2026-08-12 本sprint收敛skill_acceptance→deprecated，判定点见contract-draft.md）', async () => {
+test('T3: staff_app/line00 精确 6 个 GP（含 ding_workbench 内测），skill_acceptance已deprecated，ability_acceptance status=active（2026-07-31 决策fc7b5dc0覆盖07-29：验收收回自家前端直连Brain；2026-08-12 本sprint收敛skill_acceptance→deprecated，判定点见contract-draft.md）', async () => {
   const { map } = await loadAndValidateProductMap();
   const line00Gps = map.golden_paths.filter(g => g.app_id === 'staff_app' && g.line_id === 'line00');
   // 2026-08-19 决策 109dd8eb（cecelia）：工厂 F1 开发闭环注册为 line00/f1_dev_loop，
   // cecelia 流水线修复必须锚到它的某一步（此前 F1 不在 map → hook 写不出合法锚 → 人人 none(infra)）。
-  assert.deepEqual(line00Gps.map(g => g.id).sort(), ['ability_acceptance', 'f1_dev_loop', 'gp_anchor_enforcement', 'line_health', 'skill_acceptance']);
+  assert.deepEqual(line00Gps.map(g => g.id).sort(), ['ability_acceptance', 'ding_workbench', 'f1_dev_loop', 'gp_anchor_enforcement', 'line_health', 'skill_acceptance']);
+  const pilot = line00Gps.find(g => g.id === 'ding_workbench');
+  assert.equal(pilot.status, 'proposed');
+  assert.deepEqual(pilot.smoke_files, ['.github/workflows/scripts/smoke/ding-workbench-smoke.sh']);
   const f1 = line00Gps.find(g => g.id === 'f1_dev_loop');
   assert.equal(f1.status, 'active');
   assert.equal(f1.steps.length, 5, 'F1 五步：接单进车间即分档/合同即法律/造完真验/交付有回执/kernel-contract-a20');
@@ -126,6 +129,7 @@ test('T3: staff_app/line00 精确 5 个 GP（含gp_anchor_enforcement、f1_dev_l
     '.github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh',
     '.github/workflows/scripts/smoke/media-contracts-smoke.sh',
     '.github/workflows/scripts/smoke/mashup-history-smoke.sh',
+    '.github/workflows/scripts/smoke/mashup-worker-smoke.sh',
   ]);
   assert.deepEqual(batchMashup.steps.map(s => s.id), ['step1', 'step2', 'step3', 'step4']);
   const viralRemake = customerGps.find(g => g.id === 'viral_video_remake');
@@ -256,4 +260,21 @@ test('T7: assertBootstrapParity — 正常 doc 通过；注入 customer_app 抛 
     (err) => err.message.toLowerCase().includes('duplicates product map fact'),
     '须抛出 "duplicates Product Map fact"'
   );
+});
+
+test('Workspace 两个启动文件从同一固定 P-Stack 入口开发并保留业务验收', () => {
+  const read = path => readFileSync(resolve(__dirname, '../../..', path), 'utf8');
+  const agents = read('AGENTS.md');
+  const claude = read('.claude/CLAUDE.md');
+  for (const entry of [claude, agents]) {
+    assert.doesNotMatch(entry, /harness-planner|\/dev\s*路径\s*[ABC]|git (?:checkout -b|switch -c|push origin) (?:feature|hotfix)\//i);
+    assert.match(entry, /P-Stack/);
+    assert.match(entry, /\/dev\b/);
+    assert.match(entry, /npm run product-map:check/);
+  }
+  assert.match(claude, /\(\.\.\/AGENTS\.md(?:#[^)]*)?\)/);
+  assert.match(claude, /真机 bug 修复 PR 必须回流 smoke/);
+  for (const rule of ['ensure-coding-skills-source.sh', '.claude/skills/dev/SKILL.md', 'Poteto Mode', 'PLAY', 'poteto/independent-e2e-v1']) {
+    assert.ok(agents.includes(rule), rule);
+  }
 });

@@ -34,9 +34,10 @@ function registry() {
 
 function ctl(args, extraEnv = {}) {
   const { dir, reg } = registry();
-  const env = { ...process.env, HOME: dir, ...fixturePythonEnv(), ...phoneLockFixtureEnv(reg, join(dir, 'phone')), ...extraEnv };
-  delete env.ZJ_ADB_HOST_CONFIG;
-  const r = spawnSync("zsh", [SCRIPT, "--profile", "legacy", ...args], { encoding: "utf8", env });
+  const r = spawnSync("zsh", [SCRIPT, "--profile", "legacy", ...args], {
+    encoding: "utf8",
+    env: { ...process.env, ...fixturePythonEnv(), ...phoneLockFixtureEnv(reg, join(dir, 'phone')), ...extraEnv },
+  });
   return { code: r.status, out: r.stdout.replace(/\n+$/, ""), err: r.stderr.trim(), dir };
 }
 

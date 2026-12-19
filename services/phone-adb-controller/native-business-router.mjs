@@ -32,9 +32,9 @@ function privateResource(env,principal,key,scope) {
 
 export function resolveNativeBusinessScope(task,principal,env,{
   deviceCapture=false,managedRecordRead=false,managedRecordUpdate=false,managedRecordInsert=false,
-  managedCompanySnapshot=false,managedDescribe=false,managedAsr=false,managedOutbox=false,managedExternalRecordRead=false,managedActionReservation=false,
+  managedCompanySnapshot=false,managedDescribe=false,managedOutbox=false,managedExternalRecordRead=false,managedActionReservation=false,
 }={}) {
-  const managedRecord = managedRecordRead || managedRecordUpdate || managedRecordInsert || managedCompanySnapshot || managedDescribe || managedAsr || managedOutbox || managedExternalRecordRead || managedActionReservation;
+  const managedRecord = managedRecordRead || managedRecordUpdate || managedRecordInsert || managedCompanySnapshot || managedDescribe || managedOutbox || managedExternalRecordRead || managedActionReservation;
   checkPrincipal(principal);
   const {task_id,run_id,tenant_id,machine_id}=principal;
   const p=task?.payload,job=task?.result?.foundation_runner,run=job?.run;
@@ -52,9 +52,8 @@ export function resolveNativeBusinessScope(task,principal,env,{
   need(Number.isSafeInteger(deadline) && deadline>0 && run.deadline_ms===deadline
     && run.cleanup_deadline_ms===cleanup_deadline_ms && (managedRecord && cleanup_deadline_ms===undefined
       || Number.isSafeInteger(cleanup_deadline_ms) && cleanup_deadline_ms>=deadline),'BUSINESS_DEADLINE_BINDING');
-  const activities=managedAsr ? (run.contract.activities??[]).map(activity=>activity.key) : undefined;
   return {workflow,input,binding_key,deadline,cleanup_deadline_ms:cleanup_deadline_ms??deadline,business,...deliveryMode,
-    ...(managedAsr?{activities}:{}),resource:privateResource(env,principal,binding_key,scope)};
+    resource:privateResource(env,principal,binding_key,scope)};
 }
 
 export async function readNativeBusinessScope(principal,env,options) {

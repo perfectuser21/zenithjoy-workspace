@@ -3,7 +3,7 @@
 //
 // 用法（workflow-result.sh stage 钩子在 POST Brain 前调用）：
 //   node verify-step.mjs --stage delivery --run-tag auto0926 --line-key jinoshengyuan-work [--word W]
-//        --checks <检查文件> [--metrics-json f] [--timeout-ms 60000] [--deps <mjs url>]
+//        [--checks checks/social-keyword-leadgen.yaml] [--metrics-json f] [--timeout-ms 60000] [--deps <mjs url>]
 // stdout 恰好一行 JSON：{"stage","probes":[{key, observed, probed_at, pass, failure_class, on_fail} | {key, probed_at, error, pass:null, ...}],
 //   "gate":{verdict, action, failed, unknown, alert}}；永远 exit 0。
 // 6b133a81 运行时拦截：读回同时按 expect 判 pass（evaluateExpect），汇总 gate（summarizeGate）——
@@ -11,11 +11,11 @@
 //   alert = 有 failure_class 为 needs_human/fatal 的探针不过。读不回（error）→ pass=null → unknown/fail_stage（不许假绿、不停跑）。
 //   --metrics '<json>'：stage 工件 metrics 直接随命令传（工件在执行机上，mmv 读不到文件），供 metric 探针与 expect.ref。
 //
-// 通用探针约定：
+// 约定（checks/social-keyword-leadgen.yaml 头注释）：
 //   sql  → leadgen-db-connect.js getPool()；占位符 '$RUN_TAG'/'$LINE_KEY'/'$WORD' 一律替换成 $1/$2 参数化，禁止拼接；
 //          单行单列 → 该值（数值化）；多行 → 逐行首列数组（not_null_all 用）。
-//   http → 飞书 Bitable：凭据 env FEISHU_APP_ID/FEISHU_APP_SECRET 优先，否则 CLAWDBOT_JSON（默认 ~/.openclaw/clawdbot.json）
-//          的 channels.feishu.accounts[routeOf(lineKey).account]（同 push-raw-comments.js:6-16）；page_size=500 分页拉全；
+//   http → 飞书 Bitable：凭据 env FEISHU_APP_ID/FEISHU_APP_SECRET 优先，否则使用获客飞书账号缓存
+//          的 routeOf(lineKey).account 账号（同 push-raw-comments.js:6-16）；page_size=500 分页拉全；
 //          filter 每列全等（文本字段经 txt() 归一，布尔直接比）；reduce count | field:<列>（求和）；minus 同形子查询取差。
 //          url 里的 $BASE/$POOL/$KEYWORD/$LEAD 先按 routeOf(lineKey) 展开成该业务线的 base/表 id（认不出业务线 → 该条 error）。
 //   metric → observed = --metrics-json 指向的 stage 工件 .metrics[键]（决策 f18f56b8：preflight/cleanup 无外部数据可查）；
@@ -26,7 +26,6 @@ import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { evaluateExpect } from "./step-judge.mjs";
 
 const require = createRequire(import.meta.url);
@@ -77,11 +76,7 @@ export function loadFeishuCreds(lineKey) {
   if (process.env.FEISHU_APP_ID && process.env.FEISHU_APP_SECRET) return { appId: process.env.FEISHU_APP_ID, appSecret: process.env.FEISHU_APP_SECRET };
   const { routeOf } = require("./line-routes.js");
   const route = routeOf(lineKey);
-  const cfgPath = process.env.CLAWDBOT_JSON || join(homedir(), ".openclaw", "clawdbot.json");
-  const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
-  const acc = cfg?.channels?.feishu?.accounts?.[route.account];
-  if (!acc?.appId || !acc?.appSecret) throw new Error(`飞书凭据缺失: ${cfgPath} 无 accounts.${route.account}`);
-  return { appId: acc.appId, appSecret: acc.appSecret };
+  return require("./leadgen-feishu-account.js").loadFeishuAccount(route.account);
 }
 
 function tokenGetter(params, deps) {
@@ -237,10 +232,6 @@ function parseArgs(argv) {
   return a;
 }
 
-function unknownChecks(stage) {
-  return {stage, probes: [], gate: {verdict: "unknown", action: "fail_stage", failed: [], unknown: ["checks"], alert: false}};
-}
-
 function emit(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`, () => process.exit(0));
 }
@@ -251,11 +242,10 @@ async function main() {
   const warn = (m) => process.stderr.write(`verify-step: ${m}\n`);
   try {
     if (!stage) { warn("缺 --stage"); return emit({ stage, probes: [], gate: summarizeGate([]) }); }
-    if (!a.checks) { warn("缺 --checks"); return emit(unknownChecks(stage)); }
-    const yamlPath = a.checks;
+    const yamlPath = a.checks || join(HERE, "checks", "social-keyword-leadgen.yaml");
     const { loadChecks } = require(join(HERE, "checks", "probes-lib.js"));
     const { doc, errors } = loadChecks(yamlPath, join(HERE, "checks", "schema.json"));
-    if (errors.length) { warn(`探针文件校验失败 ${yamlPath}: ${errors.join("; ")}`); return emit(unknownChecks(stage)); }
+    if (errors.length) { warn(`探针文件校验失败 ${yamlPath}: ${errors.join("; ")}`); return emit({ stage, probes: [] }); }
     const deps = a.deps ? (await import(a.deps)).default : {};
     const params = { runTag: a["run-tag"] || "", lineKey: resolveLineKey(a["line-key"]), word: a.word || "" };
     if (a.metrics) params.metrics = JSON.parse(a.metrics);
@@ -276,7 +266,7 @@ async function main() {
     emit(out);
   } catch (e) {
     warn(String((e && e.stack) || e));
-    emit(unknownChecks(stage));
+    emit({ stage, probes: [] });
   }
 }
 

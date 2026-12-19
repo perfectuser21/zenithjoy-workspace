@@ -63,7 +63,7 @@ export function describeNativeBusiness(scope, input) {
   const deliveryResources=names(resolveOutboxGrants(scope));
   if (deliveryResources.length) {
     for (const operation of outboxOperations) {
-      const payloadKeys=operation==='outbox_deliver'?['key','outbox_id','payload_sha256','fields']:[];
+      const payloadKeys=operation==='outbox_deliver'?['key','outbox_id','payload_sha256','qualification_status','fields']:[];
       operations[operation]=deliveryResources.map(delivery_resource=>({delivery_resource,payload_keys:payloadKeys}));
     }
   }
@@ -76,14 +76,6 @@ export function describeNativeBusiness(scope, input) {
   const company = authorized(scope,'native_company_snapshots');
   if (Array.isArray(company?.fields)) operations.company_snapshot={fields:company.fields.filter(field =>
     typeof field === 'string' && /^(wiki|runtime_config)\.[a-z][a-z0-9_]{0,63}$/.test(field) && !sensitive.test(field))};
-  const audio=authorized(scope,'native_asr');
-  const recordings=names(audio).filter(resource=>audio[resource]?.source==='managed_recording');
-  const asr=names(audio).filter(resource=>recordings.includes(resource)
-    || Object.hasOwn(scope.business?.scope?.audio_resources ?? {},resource));
-  if (asr.length) operations.asr={audio_resources:asr};
-  if (recordings.length) operations.capture_audio_original={audio_resources:recordings.map(resource=>({
-    audio_resource:resource,max_seconds:audio[resource].max_seconds,
-  }))};
   if (typeof scope.resource.context?.adb_host_config === 'string' && /^[a-f0-9]{64}$/.test(scope.resource.context.adb_host_config_sha256 ?? '')) {
     operations.capture_adb_original={formats:['xml','png']};
   }
