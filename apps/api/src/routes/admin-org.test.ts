@@ -34,7 +34,7 @@ describe('POST /api/admin/org/grant', () => {
   });
 
   it('目标企业不存在 → 400 ORG_NOT_FOUND', async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [] } as any); // SELECT 1 FROM tenants → 无
+    mockQuery.mockResolvedValueOnce({ rows: [] }); // SELECT 1 FROM tenants → 无
     const r = await authenticate()
       .send({ feishu_user_id: 'ou_x', org_id: ORG });
     expect(r.status).toBe(400);
@@ -42,8 +42,8 @@ describe('POST /api/admin/org/grant', () => {
   });
 
   it('企业存在 → 200 幂等补行（ON CONFLICT DO NOTHING）', async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [{ '1': 1 }] } as any); // tenants 存在
-    mockQuery.mockResolvedValueOnce({ rows: [] } as any); // INSERT
+    mockQuery.mockResolvedValueOnce({ rows: [{ '1': 1 }] }); // tenants 存在
+    mockQuery.mockResolvedValueOnce({ rows: [] }); // INSERT
     const r = await authenticate()
       .send({ feishu_user_id: 'ou_x', org_id: ORG });
     expect(r.status).toBe(200);

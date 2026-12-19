@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * org-context 路由的单元测试（mock 会话 + 成员表，无 PG，跑在 L3）。
  * 真库端到端在 sprints/08221800-org-context-switch-core/tests/。
