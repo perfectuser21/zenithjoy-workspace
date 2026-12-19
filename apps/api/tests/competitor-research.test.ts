@@ -74,7 +74,7 @@ describe('POST /api/competitor-research/start', () => {
 describe('GET /api/competitor-research/status/:jobId', () => {
   it('不存在的 jobId 返回 404', async () => {
     const res = await request(app)
-      .get('/api/competitor-research/status/nonexistent-id');
+      .get('/api/competitor-research/status/nonexistent-id').set(AUTH_HEADER);
 
     expect(res.status).toBe(404);
     expect(res.body.error).toBeDefined();
@@ -88,7 +88,7 @@ describe('GET /api/competitor-research/status/:jobId', () => {
 
     const jobId = startRes.body.jobId;
     const statusRes = await request(app)
-      .get(`/api/competitor-research/status/${jobId}`);
+      .get(`/api/competitor-research/status/${jobId}`).set(AUTH_HEADER);
 
     expect(statusRes.status).toBe(200);
     expect(['pending', 'running']).toContain(statusRes.body.status);
@@ -104,8 +104,21 @@ describe('GET /api/competitor-research/results/:jobId', () => {
       .send({ topic: '测试', roundLimit: 1 });
 
     const res = await request(app)
-      .get(`/api/competitor-research/results/${startRes.body.jobId}`);
+      .get(`/api/competitor-research/results/${startRes.body.jobId}`).set(AUTH_HEADER);
 
     expect(res.status).toBe(400);
   });
+});
+
+it('查询状态和结果必须仍是任务所属企业的成员', async () => {
+  const created = await request(app).post('/api/competitor-research/start').set(AUTH_HEADER).send({});
+  expect(created.status).toBe(200);
+  for (const name of ['status', 'results']) {
+    const path = '/api/competitor-research/' + name + '/' + created.body.jobId;
+    await request(app).get(path).set('X-Feishu-User-Id', 'ou_competitor_research_test').expect(401);
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [{ tenant_id: 'other', role: 'owner' }] } as never);
+    const denied = await request(app).get(path).set(AUTH_HEADER).expect(404);
+    expect(denied.body).toEqual({ error: '任务不存在' });
+    await request(app).get(path).set(AUTH_HEADER).expect(name === 'status' ? 200 : 400);
+  }
 });

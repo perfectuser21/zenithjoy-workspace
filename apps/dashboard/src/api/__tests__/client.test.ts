@@ -64,3 +64,23 @@ it('创作和发布请求固定页面初次加载时的企业，不接受伪造�
     vi.unstubAllGlobals();
   }
 });
+
+it('跨端口读取本人凭据和字段管理使用会话，不发送旧身份', async () => {
+  setUserCookie({ id: 'legacy-admin' });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true, json: async () => ({ data: { active_org_id: 'org-A' } }),
+  }));
+  try {
+    for (const path of ['/account/me', '/fields', '/fields/1']) {
+      const { data } = await apiClient.get(path, {
+        adapter: async input => ({ data: input, status: 200, statusText: 'OK', headers: {}, config: input }),
+      });
+      expect(data.withCredentials).toBe(true);
+      expect(data.headers['X-Feishu-User-Id']).toBeUndefined();
+      expect(data.headers.Authorization).toBeUndefined();
+      if (path.startsWith('/fields')) expect(data.headers['If-Org-Match']).toBe('org-A');
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
