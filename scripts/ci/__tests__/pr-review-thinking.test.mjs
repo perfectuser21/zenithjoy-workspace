@@ -70,3 +70,68 @@ for(const [name,body] of [
  assert.equal(count,3);
  assert.deepEqual(delays,[5000,5000]);
 });
+
+test('候选测试、固定审查器与评论分属独立权限域',()=>{
+ const job=name=>workflow.match(new RegExp('^  '+name+':\\n((?:(?:    .*|)\\n)+)','m'))?.[1]??'';
+ const tests=job('candidate-tests'),model=job('terra-review'),publish=job('publish-review');
+ assert.match(tests,/node --test .*pr-review-chunks\.test\.mjs/);
+ for(const body of [tests,model]){
+  assert.match(body,/contents: read/);
+  assert.match(body,/persist-credentials: false/);
+  assert.doesNotMatch(body,/pull-requests: write|GITHUB_TOKEN:/);
+ }
+ assert.doesNotMatch(tests,/secrets\.|upload-artifact|GITHUB_TOKEN/);
+ assert.match(model,/needs: candidate-tests/);
+ assert.match(model,/2f65f050969ce054ce45cf4a247d96556b6aa78a/);
+ assert.match(model,/dfd3c8dce6b3aac8c6abd50e4953c9da9f4ed012282e6892df9e18a242542c15/);
+ assert.match(model,/sha256sum --check/);
+ assert.match(model,/cd "\$RUNNER_TEMP\/verified"\s+node scripts\/ci\/pr-review-chunks.mjs/);
+ assert.doesNotMatch(model,/node --test|npm (ci|install)|gh pr comment/);
+ assert.match(publish,/needs: terra-review/);
+ assert.match(publish,/pull-requests: write/);
+ assert.match(publish,/needs\.terra-review\.outputs\.pages_digest/);
+ assert.match(publish,/gh pr comment .*--body-file/);
+ assert.doesNotMatch(publish,/actions\/checkout|OPENROUTER_API_KEY|node scripts/);
+ assert.doesNotMatch(workflow,/pull_request_target/);
+ assert.equal(workflow.match(/secrets\.OPENROUTER_API_KEY/g)?.length,1);
+ assert.equal(workflow.match(/pull-requests: write/g)?.length,1);
+});
+
+test('评论步骤在第一条发布前核对全部分页，篡改或缺页时不发布',async t=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,rmSync,renameSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {spawnSync}=await import('node:child_process');
+ const root=mkdtempSync(join(tmpdir(),'review-pages-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const parts=join(root,'review-parts'),output=join(root,'output');
+ mkdirSync(parts);
+ const page=index=>join(parts,'0000'+index+'.txt');
+ writeFileSync(page(1),'第一页');writeFileSync(page(2),'第二页');
+ const extract=marker=>{
+  const start=workflow.indexOf(marker);
+  assert.ok(start>=0);
+  const run=workflow.slice(start).match(/run: \|\n((?:          [^\n]*\n)+)/);
+  assert.ok(run);
+  return run[1].replace(/^          /gm,'');
+ };
+ const env={PATH:process.env.PATH,RUNNER_TEMP:root,GITHUB_OUTPUT:output,PR_NUMBER:'2773',GITHUB_REPOSITORY:'fixture/repo'};
+ const bash=script=>spawnSync('/bin/bash',['-ec',script],{env,encoding:'utf8'});
+ const sealed=bash(extract('id: seal'));
+ assert.equal(sealed.status,0,sealed.stderr);
+ env.EXPECTED_DIGEST=readFileSync(output,'utf8').trim().split('=')[1];
+ assert.match(env.EXPECTED_DIGEST,/^[a-f0-9]{64}$/);
+ mkdirSync(join(root,'review-output'));
+ renameSync(parts,join(root,'review-output','review-parts'));
+ const publish=()=>bash('gh(){ echo "$7"; }\n'+extract('PR_NUMBER:'));
+ const ok=publish();
+ assert.equal(ok.status,0,ok.stderr);
+ assert.equal(ok.stdout,'00001.txt\n00002.txt\n');
+ const second=join(root,'review-output','review-parts','00002.txt');
+ for(const mutate of [()=>writeFileSync(second,'被篡改'),()=>rmSync(second)]){
+  mutate();
+  const blocked=publish();
+  assert.equal(blocked.status,1);
+  assert.equal(blocked.stdout,'');
+ }
+});
