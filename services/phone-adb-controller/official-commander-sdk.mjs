@@ -2,13 +2,12 @@
 // It does not install or claim that Gateway loaded the packaged Commander workspace.
 import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync,lstatSync,readdirSync,realpathSync,openSync,closeSync,fsyncSync,writeSync,constants} from 'node:fs';
-import {join,resolve,dirname} from 'node:path';import {fileURLToPath} from 'node:url';import {homedir} from 'node:os';
+import {join,resolve,dirname} from 'node:path';import {fileURLToPath} from 'node:url';
 import {canonical} from './runtime-definition.mjs';import {verifyRpcSource} from './leadgen-rpc.mjs';import {workflowCommanderSession} from './commander-owner-state.mjs';import {readOfficialGatewayPolicy,validateOfficialSuccessEvidence,officialSuccessEvidenceFailures,deriveOfficialExecutionIdentity,projectOfficialResponse as responseProjection} from './official-gateway-runtime.mjs';import {performOfficialModelTurn,readOfficialModelTurn,boundedModelTimeout} from './official-model-turn.mjs';
 const fail=code=>Object.assign(Error('OFFICIAL_COMMANDER_'+code),{code:'OFFICIAL_COMMANDER_'+code});const sha=b=>createHash('sha256').update(b).digest('hex');
 const errorCodes=new Set(['SCOPE','SOURCE','JOURNAL','BUSY','REPLAY','CREDENTIAL','CLOSED','UNKNOWN','DEADLINE','TERMINAL','GATEWAY_ALLOCATION','GATEWAY_IO','GATEWAY_FRAME','GATEWAY_CHALLENGE','GATEWAY_AUTH','GATEWAY_PROTOCOL','GATEWAY_READ'].map(code=>'OFFICIAL_COMMANDER_'+code));
 const diagnosticError=error=>errorCodes.has(error?.code)?error.code:'OFFICIAL_COMMANDER_UNCLASSIFIED';
-function token(){const path=join(homedir(),'.credentials/mmv-official-gateway.env'),st=lstatSync(path);if(!st.isFile()||st.isSymbolicLink()||st.uid!==process.getuid()||(st.mode&0o777)!==0o600)throw fail('CREDENTIAL');const rows=[...readFileSync(path,'utf8').matchAll(/^OPENCLAW_GATEWAY_TOKEN=([^\r\n]+)$/gm)];if(rows.length!==1)throw fail('CREDENTIAL');return rows[0][1];}
-export function createOfficialCommanderExecute({control,request,source,runtimeRoot,directory,gatewayDependencies,gatewayCredential=token}={}){
+export function createOfficialCommanderExecute({control,request,source,runtimeRoot,directory,gatewayDependencies,gatewayCredential}={}){
  const q=structuredClone(request),fixedSource=structuredClone(source);if(q?.execution_transport!=='raw-model-v1'||q.mode!=='execute'||q.broker_host!=='mmv'||q.source_commit!==fixedSource?.commit||!Number.isSafeInteger(q.deadline_ms)||typeof control?.authorizeParentContext!=='function'||typeof gatewayCredential!=='function')throw fail('SCOPE');
  if(realpathSync(runtimeRoot)!==realpathSync(dirname(fileURLToPath(import.meta.url))))throw fail('SOURCE');const st=lstatSync(directory);if(!st.isDirectory()||st.isSymbolicLink()||st.uid!==process.getuid()||(st.mode&0o077)||realpathSync(directory)!==resolve(directory))throw fail('JOURNAL');
  const previousCallerUnknown=readdirSync(directory).length!==0;let sealed=false,unknown=previousCallerUnknown,active=null;const snapshots=new WeakSet(),runs=new Set();

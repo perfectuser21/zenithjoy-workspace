@@ -11,8 +11,8 @@ import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {createHash,randomUUID} from 'node:crypto';
 import WS,{WebSocketServer} from 'ws';
-import {GatewayProtocolClient} from '@openclaw/gateway-client/browser';
-import {rawDataToString} from '@openclaw/gateway-client/websocket-data';
+import {GatewayProtocolClient,rawDataToString,createClient,openWire} from './fixtures/archived-wire/replay.mjs';
+
 import fs from 'node:fs';import childProcess,{execFileSync} from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 
 async function withFixtureHome(f, run) {
@@ -105,7 +105,7 @@ async function loopbackGateway(t){
  });});
  await new Promise(r=>http.listen(0,'127.0.0.1',r));t.after(async()=>{release();for(const ws of sockets)ws.terminate();await new Promise(r=>wss.close(r));await new Promise(r=>http.close(r));});
  class Socket extends WS{constructor(url,options){assert.equal(url,'ws://127.0.0.1:18789');super('ws://127.0.0.1:'+http.address().port,options);}}
- return {frames,waiting,release,dependencies:{GatewayProtocolClient,WebSocket:Socket,rawDataToString}};
+ return {frames,waiting,release,dependencies:{createClient,openWire,GatewayProtocolClient,WebSocket:Socket,rawDataToString}};
 }
 for(const processing of [false,true])test('真实模型WS及有界owner未归还时不跨slot，跨AV全桥预算不重置 '+(processing?'102':'101'),async t=>{
  const gateway=await loopbackGateway(t);
