@@ -70,10 +70,10 @@ test("源码守卫: watcher/wf-run/SOP/COMMANDER 的升级与日志路径全部�
   const body = wfrun.slice(at, at + 600);
   assert.match(body, /ssh [^\n]*\bmmv\b[^\n]*\/Users\/administrator\/\.openclaw\/m4-logs\/escalation\.log/, "wf-run escalate() 必须 ssh mmv 写 MMV 文件");
   assert.doesNotMatch(body, /us-vps/);
-  for (const f of ["cmdr-escort.txt", "cmdr-stream.txt", "COMMANDER.md"]) {
+  for (const f of ["cmdr-stream.txt", "COMMANDER.md"]) {
     const t = readFileSync(join(SRC, f), "utf8");
     assert.doesNotMatch(t, /\/root\/\.openclaw\/m4-logs/, `${f} 仍写 us-vps 容器路径 /root/.openclaw/m4-logs`);
     assert.match(t, /\/Users\/administrator\/\.openclaw\/m4-logs/, `${f} 应指向 MMV 路径`);
   }
-  assert.doesNotMatch(readFileSync(join(SRC, "cmdr-escort.txt"), "utf8"), /日志桥每小时同步一次/, "live.log 现在是实时推流,SOP 不能再说每小时");
+  assert.doesNotMatch(readFileSync(join(SRC, "cmdr-stream.txt"), "utf8"), /日志桥每小时同步一次/, "live.log 现在是实时推流,SOP 不能再说每小时");
 });
