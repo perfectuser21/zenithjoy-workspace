@@ -13382,3 +13382,19 @@ tests:
     status: active
     product: line02
     execution: "vitest run sprints/10020110-smoke-ffmpeg-fetch/tests/ffmpeg-fetch.test.mjs"
+
+  - id: devalue-security-smoke
+    path: .github/workflows/scripts/tests/devalue-security.test.mjs
+    type: integration
+    ci: L4
+    status: active
+    product: line02
+    execution: "ci-smoke-glob-runner.yml / devalue-security-smoke.sh"
+
+  - id: devalue-security-sprint
+    path: sprints/10020145-devalue-security/tests/devalue-security.test.mjs
+    type: contract
+    ci: manual
+    status: active
+    product: line02
+    execution: "vitest run sprints/10020145-devalue-security/tests/devalue-security.test.mjs"
