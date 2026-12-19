@@ -9,42 +9,7 @@ implementation:
     activities:
       dedup:
         operations: [read, update]
-        upstream:
-          task_input: [producer_key]
-          ids_input: [scope, video_ids]
-          runs_input: [scope, upstream]
-          run_field: run
-          workflow: douyin_video_discovery
-          activity: collect_videos
-          collection: Video
-          key: video_id
-          direct_record:
-            mode_input: [source_mode]
-            mode: tenant_record
-            url_input: [scope, video_url]
-            row_url: [video_url]
-            link_identity:
-              canonical_prefix: https://www.douyin.com/video/
-              share_prefix: https://www.iesdouyin.com/share/video/
-              short_pattern: '^https://v\.douyin\.com/[A-Za-z0-9_-]{1,64}/?(?![\s\S])'
-              content_type: video
-            source_run: [discovery_metrics, run_id]
-            binding_run: [discovery_metrics, company_binding, run_id]
-            seals:
-              - [discovery_metrics, digest]
-              - [discovery_metrics, evidence, sha256]
-          output_scope: &registered_video_scope
-            line_key: line
-            discovery_metrics.company_binding.company_id: company_id
-            discovery_metrics.company_binding.tenant_id: tenant_id
-            discovery_metrics.company_binding.version: verification.policy_version
-          row_bindings: *registered_video_scope
-          matching_fields: [video_url, discovery_metrics.run_id, discovery_metrics.digest, discovery_metrics.evidence.sha256]
-          host_aliases:
-            path: [producers]
-            run_tag: run_tag
-            run_id: run_id
-            row_bindings: {discovery_metrics.run: run_tag, discovery_metrics.run_id: run_id}
+        upstream: {"task_input":["producer_key"],"ids_input":["scope","video_ids"],"runs_input":["scope","upstream"],"run_field":"run","workflow":"douyin_video_discovery","activity":"collect_videos","collection":"Video","key":"video_id","direct_record":{"mode_input":["source_mode"],"mode":"tenant_record","url_input":["scope","video_url"],"row_url":["video_url"],"link_identity":{"canonical_prefix":"https://www.douyin.com/video/","share_prefix":"https://www.iesdouyin.com/share/video/","short_pattern":"^https://v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?(?![\\s\\S])","content_type":"video"},"source_run":["discovery_metrics","run_id"],"binding_run":["discovery_metrics","company_binding","run_id"],"seals":[["discovery_metrics","digest"],["discovery_metrics","evidence","sha256"]]},"output_scope":{"line_key":"line","discovery_metrics.company_binding.company_id":"company_id","discovery_metrics.company_binding.tenant_id":"tenant_id","discovery_metrics.company_binding.version":"verification.policy_version"},"row_bindings":{"line_key":"line","discovery_metrics.company_binding.company_id":"company_id","discovery_metrics.company_binding.tenant_id":"tenant_id","discovery_metrics.company_binding.version":"verification.policy_version"},"matching_fields":["video_url","discovery_metrics.run_id","discovery_metrics.digest","discovery_metrics.evidence.sha256"],"host_aliases":{"path":["producers"],"run_tag":"run_tag","run_id":"run_id","row_bindings":{"discovery_metrics.run":"run_tag","discovery_metrics.run_id":"run_id"}}}
         policy:
           relation: zenithjoy.leadgen_videos
           scope: {line_key: line}
@@ -85,7 +50,11 @@ implementation:
             seals:
               - [discovery_metrics, digest]
               - [discovery_metrics, evidence, sha256]
-          output_scope: *registered_video_scope
+          output_scope: &registered_video_scope
+            line_key: line
+            discovery_metrics.company_binding.company_id: company_id
+            discovery_metrics.company_binding.tenant_id: tenant_id
+            discovery_metrics.company_binding.version: verification.policy_version
           row_bindings: *registered_video_scope
           matching_fields: [video_url, discovery_metrics.run_id, discovery_metrics.digest, discovery_metrics.evidence.sha256]
           host_aliases:
