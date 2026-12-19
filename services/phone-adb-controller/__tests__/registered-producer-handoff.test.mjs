@@ -356,7 +356,7 @@ test('102 以当前判重合同接收分享原址，原行变更、跨企业、�
     const input = {binding_key:'fixture', business:binding.business};
     const original = structuredClone(input);
     assert.equal(accepts(input), true);
-    const verify = actual => verifyUpstreamRecord({binding, row:actual, recordKey:{video_id:video},
+    const verify = actual => verifyUpstreamRecord({binding, resolveLink: async original => {assert.equal(original, link);return {content_type:"video",content_id:video,resolved_url:"https://www.douyin.com/video/"+video};}, row:actual, recordKey:{video_id:video},
       declaration, readTask:async () => assert.fail('独立库存不得回查整单')});
     assert.deepEqual(await verify(row), {source_mode:'tenant_record',run_id:source});
     assert.deepEqual(input, original);
@@ -370,5 +370,28 @@ test('102 以当前判重合同接收分享原址，原行变更、跨企业、�
     const unsealed = structuredClone(row);
     delete unsealed.discovery_metrics.evidence.sha256;
     await assert.rejects(verify(unsealed), /upstream_direct_record/);
+  }
+});
+
+test('102 判重只接受独立解析到同一视频的短链，输入自报、错误跳转和不可核实均不得放行', async () => {
+  const {readFileSync} = await import('node:fs');
+  const contract = parse(readFileSync(new URL('../../../product-map/contracts/douyin_video_processing.yaml', import.meta.url),'utf8'));
+  const declaration = contract.implementation.data_policy.activities.dedup.upstream;
+  const {binding,row} = fixture();
+  const original = row.video_url = 'https://v.douyin.com/Test_A1-b/';
+  const proof = {content_type:'video',content_id:video,resolved_url:'https://www.douyin.com/video/'+video};
+  binding.business = {source_mode:'tenant_record',comment_limit:1,
+    scope:{video_ids:[video],video_url:original,qualification_input:{},...proof}};
+  const verify = resolveLink => verifyUpstreamRecord({binding,row,recordKey:{video_id:video},declaration,resolveLink});
+  for (const result of [undefined,{}, {...proof,content_type:'note'}, {...proof,content_id:'7722222222222222222'},
+    {...proof,resolved_url:'https://www.douyin.com/video/7722222222222222222'}]) {
+    await assert.rejects(verify(async () => result), /upstream_link/);
+  }
+  await assert.rejects(verify(async () => {throw Error('offline');}), /offline/);
+  assert.deepEqual(await verify(async url => {assert.equal(url,original);return proof;}),
+    {source_mode:'tenant_record',run_id:source});
+  for(const url of ['https://www.douyin.com/video/7722222222222222222','https://v.douyin.com.evil/Test/']){
+    row.video_url = binding.business.scope.video_url = url;
+    await assert.rejects(verify(async () => assert.fail('不得解析非法地址')), /upstream_link/);
   }
 });
