@@ -35,6 +35,9 @@ export class CosMaterialStorage implements MaterialStorage {
     this.cos = new COS({
       SecretId: env.COS_SECRET_ID as string,
       SecretKey: env.COS_SECRET_KEY as string,
+      UseAccelerate: env.COS_USE_ACCELERATE === 'true',
+      Timeout: 30000,
+      ChunkRetryTimes: 1,
     });
   }
 
@@ -47,6 +50,7 @@ export class CosMaterialStorage implements MaterialStorage {
       Key: input.key,
       FilePath: input.filePath,
       ...(input.contentType ? { ContentType: input.contentType } : {}),
+      ...(input.acl ? { ACL: input.acl } : {}),
     };
     await new Promise<void>((resolve, reject) => {
       const cb = (err: unknown) => (err ? reject(err) : resolve());

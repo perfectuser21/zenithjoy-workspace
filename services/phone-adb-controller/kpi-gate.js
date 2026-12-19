@@ -1,9 +1,8 @@
 // kpi-gate.js <业务线> —— KPI 闸: 读「获客｜经营目标」表 + 今日实际线索,决定本批跑不跑/跑几词
 // 0916 主理人要求"KPI驱动自动获客"。表是 SSOT: 改目标改表,不改代码不改 cron。
 // 输出单行 JSON 供 harvest-cron.sh 消费: {verdict:"go"|"done"|"off", target, actual, gap, words, reason}
-const fs = require("fs");
-const cfg = JSON.parse(fs.readFileSync("/Users/administrator/.openclaw/clawdbot.json"));
-const acc = cfg.channels.feishu.accounts.jinoshengyuan;
+const { loadFeishuAccount } = require("./leadgen-feishu-account.js");
+const acc = loadFeishuAccount("jinoshengyuan");
 const BIZ = process.argv[2] || "AI人工智能训练师";
 const DEFAULT_WORDS = parseInt(process.argv[3] || "6", 10);
 const B = "GNuwbzY0da8GP0sv6MGcOTu9ntd", GOAL = "tblpwc9GF9mIhdAG", LEAD = "tblTLFj69CflUqSr";

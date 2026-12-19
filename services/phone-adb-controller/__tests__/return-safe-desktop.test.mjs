@@ -1,3 +1,5 @@
+import {fixtureAdb,fixturePythonEnv} from './adb-existing-route.test.mjs';
+import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
 // douyin-phone-adb return-safe-desktop 子命令回归测试（0929 DoD 审计批次4新建）。
 // 事故形状：契约"回安全桌面"(cleanup 活动 step 3)从建成起就是零实现——
 // close-app 虽然也按 HOME 键，但只验证"前台不再是抖音"，不验证"真的回到了桌面"
@@ -23,7 +25,7 @@ test("前置：zsh 可用", () => {
 
 // 假 adb：resolve-activity 返回可配置的 launcher 包名；dumpsys window 的前台按
 // "跳过前N次是抖音,之后是launcher"的策略回，模拟"按了几次HOME才真正回到桌面"。
-function makeFakeAdb({ launcherPkg = "com.hihonor.android.launcher", settleAfter = 1 }) {
+function makeFakeAdb({ launcherPkg = "com.hihonor.android.launcher", settleAfter = 1, foregroundPkg = launcherPkg }) {
   return `#!/bin/sh
 HOME_PRESS_COUNT_FILE="\${TMPDIR:-/tmp}/rsd-home-presses-$$-marker"
 [ -n "$RSD_COUNT_FILE" ] && HOME_PRESS_COUNT_FILE="$RSD_COUNT_FILE"
@@ -37,7 +39,7 @@ case "$args" in
   *"dumpsys window"*)
     n=$(cat "$HOME_PRESS_COUNT_FILE" 2>/dev/null || echo 0)
     if [ "$n" -ge "${settleAfter}" ]; then
-      printf 'mCurrentFocus=Window{abc u0 ${launcherPkg}/.MainActivity}\\n'
+      printf 'mCurrentFocus=Window{abc u0 ${foregroundPkg}/.MainActivity}\\n'
     else
       printf 'mCurrentFocus=Window{abc u0 com.ss.android.ugc.aweme/.MainActivity}\\n'
     fi
@@ -48,22 +50,22 @@ esac
 exit 0`;
 }
 
-function setup({ launcherPkg, settleAfter } = {}) {
+function setup({ launcherPkg, settleAfter, foregroundPkg } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "rsd-"));
   const reg = join(dir, "r.tsv");
   writeFileSync(reg, "legacy\tSER1\tANY-MODEL\t1199\t2663\n");
   const adbPath = join(dir, "fake-adb");
-  writeFileSync(adbPath, makeFakeAdb({ launcherPkg, settleAfter }));
+  writeFileSync(adbPath, makeFakeAdb({ launcherPkg, settleAfter, foregroundPkg }));
   chmodSync(adbPath, 0o755);
   const countFile = join(dir, "home-presses");
   return { dir, reg, adbPath, countFile };
 }
 
-function run({ launcherPkg, settleAfter } = {}) {
-  const { reg, adbPath, countFile } = setup({ launcherPkg, settleAfter });
+function run({ launcherPkg, settleAfter, foregroundPkg } = {}) {
+  const { dir, reg, adbPath, countFile } = setup({ launcherPkg, settleAfter, foregroundPkg });
   return new Promise((resolve) => {
     const p = spawn("zsh", [SCRIPT, "--profile", "legacy", "return-safe-desktop"], {
-      env: { ...process.env, DOUYIN_PHONE_REGISTRY: reg, DOUYIN_ADB_BIN: adbPath, RSD_COUNT_FILE: countFile },
+      env: { ...process.env, ...fixturePythonEnv(), ...phoneLockFixtureEnv(reg, join(dir, 'phone')), DOUYIN_ADB_BIN: fixtureAdb(adbPath), RSD_COUNT_FILE: countFile },
     });
     let out = "", err = "";
     p.stdout.on("data", (d) => { out += d; });
@@ -94,4 +96,9 @@ test("不 hardcode 厂商包名: 换一个完全不同的launcher包名(vivo)同
   const r = await run({ launcherPkg: "com.bbk.launcher2", settleAfter: 1 });
   assert.equal(r.code, 0, `err=${r.err}`);
   assert.match(r.out, /launcher=com\.bbk\.launcher2/);
+});
+
+test('含桌面包名的其他包不能冒充默认桌面',async()=>{
+ const r=await run({launcherPkg:'com.hihonor.android.launcher',foregroundPkg:'com.hihonor.android.launcher.fake'});
+ assert.notEqual(r.code,0);assert.match(r.err,/still not on safe desktop/);
 });

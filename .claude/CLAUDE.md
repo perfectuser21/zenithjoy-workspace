@@ -1,5 +1,9 @@
 # ZenithJoy 开发指南
 
+## 编程入口
+
+收到编程请求时，按 [AGENTS.md](../AGENTS.md) 的「P-Stack 编程入口」加载团队 `/dev` 和固定剧本。产品规则用于确定验收条件，PR 按同一文件的「P-Stack 候选交付」核验。
+
 ## 产品分类 SSOT
 
 **产品 App / Line / Golden Path 的分类事实存放在 `product-map/product-map.yaml`，不在本文件中。**
@@ -29,11 +33,13 @@ npm run product-map:check
 
 1. **每个 PR 必须推进其声明的 Path 对应 golden-path-N-smoke.sh 至少多过一关，或保持其全绿**。
 2. **多 Path 可并行启 sprint，但每个 sprint 必须显式声明推进哪条 Path 的哪些 Step**。
-3. **新 Feature 默认 thin**。要建 medium/thick 必须通过 /dev 路径C 走 harness 加厚流程。
+3. **新 Feature 默认 thin**。升级到 medium/thick 时，在所选剧本中记录目标和验收证据。
 4. **加厚是"先减肥再增肌"**：升级 thickness 必须两段式 commit。
 5. **真机 bug 修复 PR 必须回流 smoke**。
 
-### 调用 harness-planner 前必填 6 问
+### 产品功能规划的六项核验
+
+从产品地图、已有实现和测试中核实以下内容，随原任务记录。已能取证的事项直接推进。
 
 ```
 1. 本 sprint 推进哪条 Journey？须填 product-map/generated/product-map.json 里机器可查的 GP id（如 line02/customer_smart_acquisition），填不出来 = 6问不通过
@@ -76,23 +82,6 @@ npm run product-map:check
 
 ---
 
-## 开发工作流
-
-### 功能开发
-```bash
-git checkout -b feature/your-feature-name
-git add .
-git commit -m "feat: your feature description"
-git push origin feature/your-feature-name
-```
-
-### Bug 修复
-```bash
-git checkout -b hotfix/bug-description
-```
-
----
-
 ## API 规范
 
 ### RESTful 设计
@@ -131,5 +120,5 @@ DELETE /api/resources/:id
 
 ---
 
-最后更新: 2026-07-28
+最后更新: 2026-12-16
 版本: 2.0.0（thin bootstrap — 分类事实已迁移至 product-map/product-map.yaml）

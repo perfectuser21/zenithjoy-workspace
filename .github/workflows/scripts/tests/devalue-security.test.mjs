@@ -8,7 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { stringify, parse, uneval } from 'devalue';
 
-const root = resolve(import.meta.dirname, '../../../..');
+// The smoke launcher may copy this file beside the isolated installation.
+const root = process.cwd();
 const require = createRequire(import.meta.url);
 const installed = JSON.parse(readFileSync(resolve(dirname(require.resolve('devalue')), 'package.json'), 'utf8'));
 const lock = JSON.parse(readFileSync(resolve(root, 'package-lock.json'), 'utf8'));
@@ -19,7 +20,11 @@ test('actual resolved package matches the lock and is outside official affected 
   const [major, minor, patch] = entry.version.split('.').map(Number);
   assert.ok(major > 5 || (major === 5 && (minor > 9 || (minor === 9 && patch >= 3))),
     `GHSA-j22f-vq7h-c4qm affects ${entry.version}; official patched version is 5.9.3`);
-  assert.equal(lock.packages['node_modules/astro'].dependencies.devalue, '^5.6.2');
+  const astro = lock.packages['apps/geoai/node_modules/astro'] ?? lock.packages['node_modules/astro'];
+  assert.equal(astro.dependencies.devalue, '^5.8.1');
+  for (const key of Object.keys(lock.packages)) {
+    if (key.endsWith('/node_modules/devalue')) assert.equal(lock.packages[key].version, entry.version);
+  }
 });
 
 function viewFixture(kind) {
@@ -69,6 +74,7 @@ test('normal structured values and deliberately supplied full ArrayBuffers still
   assert.deepEqual([...new Uint8Array(output.full)], [5, 6, 7]);
 });
 
+// Audit only the real checkout. Bootstrap fixtures below exercise installation and serialization.
 test('the actual workspace npm audit has no high/critical devalue advisory', () => {
   const result = spawnSync('npm', ['audit', '--json'], { cwd: root, encoding: 'utf8', timeout: 60000,
     maxBuffer: 4 * 1024 * 1024 });
@@ -80,7 +86,7 @@ test('the actual workspace npm audit has no high/critical devalue advisory', () 
   // The existing global audit-gate remains responsible for every other dependency and its allowlist.
 });
 
-// CI bootstrap regression: inner fixtures retain the nine real serialization/audit tests above.
+// Bootstrap checks run the same serialization tests with a synthetic installer.
 for (const state of ['missing', 'present', 'install-fails']) {
   test(`CI bootstrap ${state}: rebuild missing workspace dependencies and fail closed`, () => {
     const own = mkdtempSync(join(tmpdir(), 'devalue-ci-bootstrap-'));
@@ -93,21 +99,25 @@ for (const state of ['missing', 'present', 'install-fails']) {
         writeFileSync(join(own, name), readFileSync(join(root, name)));
       }
       writeFileSync(join(testDir, 'devalue-security.test.mjs'),
-        readFileSync(import.meta.filename, 'utf8').split('// CI bootstrap regression:')[0]);
+        readFileSync(import.meta.filename, 'utf8').split('// Audit only the real checkout.')[0]);
       writeFileSync(join(smokeDir, 'devalue-security-smoke.sh'),
         readFileSync(join(root, '.github/workflows/scripts/smoke/devalue-security-smoke.sh')));
-      const npmPath = spawnSync('sh', ['-c', 'command -v npm'], { encoding: 'utf8' }).stdout.trim();
-      assert.ok(npmPath.startsWith('/'), 'real npm audit binary must resolve before the fixture PATH');
+      const modules = join(own, 'node_modules');
+      mkdirSync(modules);
+      const sentinel = join(modules, 'existing-workspace');
+      writeFileSync(sentinel, 'unchanged');
+      const actual = dirname(require.resolve('devalue'));
+      if (state === 'present') symlinkSync(actual, join(modules, 'devalue'));
       writeFileSync(join(bin, 'npm'), `#!/bin/sh
-if [ "$1" = ci ]; then
-  printf '%s\\n' "$*" >> "$CI_NPM_CALLS"
-  if [ "$CI_INSTALL_FAILS" = yes ]; then exit 42; fi
-  ln -s "$CI_INSTALLED_MODULES" "$CI_PROJECT/node_modules"
-  exit 0
-fi
-exec "$CI_REAL_NPM" "$@"
+set -eu
+[ "$1" = ci ] || exit 40
+[ ! -e node_modules/existing-workspace ] || exit 41
+printf '%s\\n' "$*" >> "$CI_NPM_CALLS"
+cp package-lock.json "$CI_LOCK_COPY"
+if [ "$CI_INSTALL_FAILS" = yes ]; then exit 42; fi
+mkdir node_modules
+ln -s "$CI_DEVALUE" node_modules/devalue
 `, { mode: 0o700 });
-      if (state === 'present') symlinkSync(join(root, 'node_modules'), join(own, 'node_modules'));
       const calls = join(own, 'npm-ci-calls');
       const childEnv = { ...process.env };
       delete childEnv.NODE_TEST_CONTEXT; // The fixture runs an independent Node test process.
@@ -115,16 +125,22 @@ exec "$CI_REAL_NPM" "$@"
         cwd: own, encoding: 'utf8', timeout: 65000, maxBuffer: 4 * 1024 * 1024,
         env: { ...childEnv, PATH: bin + ':' + process.env.PATH,
           CI_NPM_CALLS: calls, CI_INSTALL_FAILS: state === 'install-fails' ? 'yes' : 'no',
-          CI_INSTALLED_MODULES: join(root, 'node_modules'), CI_PROJECT: own, CI_REAL_NPM: npmPath },
+          CI_DEVALUE: actual, CI_LOCK_COPY: join(own, 'isolated-lock') },
       });
       assert.equal(result.error, undefined, result.error?.message);
       assert.equal(result.status, state === 'install-fails' ? 42 : 0, result.stdout + result.stderr);
       let recorded = '';
       try { recorded = readFileSync(calls, 'utf8'); } catch { /* no installation expected for present */ }
       if (state === 'present') assert.equal(recorded, '');
-      else assert.match(recorded, /^ci --no-audit --no-fund/);
+      else {
+        assert.match(recorded, /^ci --no-audit --no-fund --ignore-scripts/);
+        const copy = JSON.parse(readFileSync(join(own, 'isolated-lock'), 'utf8'));
+        assert.deepEqual(Object.keys(copy.packages).sort(), ['', 'node_modules/devalue']);
+        assert.deepEqual(copy.packages['node_modules/devalue'], lock.packages['node_modules/devalue']);
+      }
+      assert.equal(readFileSync(sentinel, 'utf8'), 'unchanged');
+      assert.deepEqual(JSON.parse(readFileSync(join(own, 'package-lock.json'), 'utf8')), lock);
       if (state !== 'install-fails') assert.match(result.stdout, /(?:fail 0|# fail 0)/);
-      // The ci command is the only fixture boundary. Installed bytes and npm audit above stay real.
     } finally {
       rmSync(own, { recursive: true, force: true });
     }

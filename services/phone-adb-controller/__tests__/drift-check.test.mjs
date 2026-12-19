@@ -93,6 +93,7 @@ function setup() {
     DRIFT_SKIP_FETCH: "1",
     DRIFT_STATE_DIR: join(fake, "state"),
     DRIFT_DATE: "20260929",
+    DRIFT_DEVICE_HOSTS: "xian-m4 xian-m1", // 显式额外目标仍可检查；生产默认只M4。
   };
   return {
     fake, repo, env, put,
@@ -110,35 +111,60 @@ function setup() {
 }
 
 test("--list: 从真实 deploy.sh 解析出全部部署目标(两个控制器目录/账本/SOP 都在)", () => {
-  const r = spawnSync("bash", [SCRIPT, "--list"], {
-    encoding: "utf8",
-    env: { ...process.env, DRIFT_REPO: join(SRC, "..", ".."), DRIFT_REF: "HEAD", DRIFT_SKIP_FETCH: "1" },
-  });
+  // Pilot不继承HOME；只读夹具使用自己的状态目录，不借开发机配置。
+  const stateDir = mkdtempSync(join(tmpdir(), "drift-list-state-"));
+  const env = { ...process.env, DRIFT_REPO: join(SRC, "..", ".."), DRIFT_REF: "HEAD", DRIFT_SKIP_FETCH: "1", DRIFT_STATE_DIR: stateDir };
+  delete env.HOME;
+  let r;
+  try {
+    r = spawnSync("bash", [SCRIPT, "--list"], { encoding: "utf8", env, timeout: 60000 });
+  } finally { rmSync(stateDir, { recursive: true, force: true }); }
   assert.equal(r.status, 0, r.stderr);
   const lines = r.stdout.split("\n").filter(Boolean);
-  const deploy = readFileSync(join(SRC, "deploy.sh"), "utf8");
+  // --list读取DRIFT_REF=HEAD；期望也取同一固定commit，避免把未提交工作树与HEAD混比。
+  const deploy = spawnSync("git", ["-C", SRC, "show", "HEAD:services/phone-adb-controller/deploy.sh"], {encoding:"utf8"}).stdout;
   const arr = (name) => {
     const m = deploy.match(new RegExp(`^${name}=\\(([\\s\\S]*?)\\)`, "m"));
-    return m[1].split("\n").map((l) => l.replace(/#.*/, "")).join(" ").split(/\s+/).filter(Boolean);
+    return m ? m[1].split("\n").map((l) => l.replace(/#.*/, "")).join(" ").split(/\s+/).filter(Boolean) : [];
   };
   const expected = arr("MMV_JS_FILES").length + arr("MMV_TOPLEVEL_FILES").length + arr("MMV_PROBE_FILES").length + arr("MMV_BIN_FILES").length
-    + 2 * (arr("DEVICE_SH_FILES").length + arr("DEVICE_NODE_FILES").length + arr("DEVICE_PLAN_FILES").length
-      + arr("DEVICE_CTL_FILES").length * arr("DEVICE_CTL_DIRS").length);
+    + (arr("DEVICE_SH_FILES").length + arr("DEVICE_NODE_FILES").length + arr("DEVICE_PLAN_FILES").length
+      + arr("DEVICE_CTL_FILES").length * arr("DEVICE_CTL_DIRS").length)
+    + arr("DEVICE_RPC_PROBE_FILES").length * 3
+    + (deploy.includes("RELEASE_EVIDENCE_FILES=(") ? arr("RELEASE_EVIDENCE_FILES").length * 3 : 0);
   assert.equal(lines.length, expected);
+  assert.ok(lines.every(line=>!line.startsWith('xian-m1 ')));
   for (const want of [
     "mmv .openclaw/leadgen-scripts/notify-bark.js notify-bark.js",
     "mmv .openclaw/cmdr-escort.txt cmdr-escort.txt",
     "mmv bin/log-bridge-liveness.sh log-bridge-liveness.sh",
     "mmv bin/escort-claude-escalation.sh escort-claude-escalation.sh",
     "xian-m4 bin-harvest/ledger.mjs ledger.mjs",
-    "xian-m1 bin-harvest/harvest-cron.sh harvest-cron.sh",
-    "xian-m1 bin-harvest/wf-run.sh wf-run.sh",
+    "xian-m4 bin-harvest/harvest-cron.sh harvest-cron.sh",
+    "xian-m4 bin-harvest/wf-run.sh wf-run.sh",
     "xian-m4 bin-harvest/discover-keyword.sh discover-keyword.sh",
     "xian-m4 bin-harvest/plans/keyword_acquisition.plan plans/keyword_acquisition.plan",
-    "xian-m1 bin-harvest/plans/benchmark_link_acquisition.plan plans/benchmark_link_acquisition.plan",
-    "xian-m1 .local/bin/douyin-phone-adb douyin-phone-adb",
+    "xian-m4 bin-harvest/plans/benchmark_link_acquisition.plan plans/benchmark_link_acquisition.plan",
+    "xian-m4 .local/bin/douyin-phone-adb douyin-phone-adb",
     "xian-m4 bin-harvest/douyin-phone-adb douyin-phone-adb",
   ]) assert.ok(lines.includes(want), `缺 ${want}\n${r.stdout}`);
+});
+
+test('配套Skill与引用文件在设备和MMV两个正式路径都纳入漂移检查',()=>{
+  const c=setup();
+  try{
+    const d=join(c.repo,'services','phone-adb-controller');
+    const paths=['skills/douyin-leadgen-103/SKILL.md','skills/douyin-leadgen-103/references/runtime-calls.json'];
+    writeFileSync(join(d,'deploy.sh'),MINI_DEPLOY+'\nDEVICE_RPC_PROBE_FILES=('+paths.join(' ')+')\n');
+    git(c.repo,'-c','user.email=t@t','-c','user.name=t','add','-A');
+    git(c.repo,'-c','user.email=t@t','-c','user.name=t','commit','--no-verify','-qm','skill manifest');
+    const r=c.run({},['--list']);
+    assert.equal(r.status,0,r.stderr);
+    const lines=r.stdout.trim().split('\n');
+    for(const path of paths)for(const [host,dir] of [['mmv','bin-harvest'],['mmv','.openclaw/leadgen-scripts'],['xian-m4','bin-harvest']]){
+      assert.ok(lines.includes(host+' '+dir+'/'+path+' '+path),'漏检查 '+host+':'+dir+'/'+path);
+    }
+  }finally{c.cleanup();}
 });
 
 test("--list: 注释里的文件名不算,单行数组也能解析", () => {
@@ -220,4 +246,100 @@ test("机器连不上: 记 UNREACHABLE 并告警", () => {
     assert.match(r.stdout, /UNREACHABLE xian-m1/);
     assert.equal(c.barks().length, 1);
   } finally { c.cleanup(); }
+});
+
+test('默认只对账M4与MMV，零手机的M1离线不告警也不访问',()=>{
+ const c=setup();try{
+  writeFileSync(join(c.fake,'hosts','xian-m1','UNREACHABLE'),'');
+  const r=c.run({DRIFT_DEVICE_HOSTS:''});assert.equal(r.status,0,r.stdout+r.stderr);
+  assert.equal(c.barks().length,0);
+  assert.doesNotMatch(readFileSync(join(c.fake,'ssh-calls.log'),'utf8'),/^xian-m1 /m);
+ }finally{c.cleanup();}
+});
+
+// 新SQL附件使用真实Git源字节；三个执行副本进入原drift路径，缺失/篡改都必须拒绝。
+test("固定源SQL附件三副本均参与真实drift，缺失或篡改拒绝", () => {
+ const c=setup();
+ try {
+  const source="apps/api/db/migrations/20261014_130000_leadgen_outreach_bridge.sql";
+  const destination="release-evidence/20261014_130000_leadgen_outreach_bridge.sql";
+  const data=readFileSync(join(SRC,"../..",source));
+  const path=join(c.repo,source);mkdirSync(dirname(path),{recursive:true});writeFileSync(path,data);
+  writeFileSync(join(c.repo,"services/phone-adb-controller/deploy.sh"),MINI_DEPLOY+`\nRELEASE_EVIDENCE_FILES=(\n ${source}=${destination}\n)\n`);
+  git(c.repo,"add",".");git(c.repo,"-c","user.email=t@t","-c","user.name=t","commit","--no-verify","-qm","SQL evidence");
+  const targets=[["mmv",`bin-harvest/${destination}`],["mmv",`.openclaw/leadgen-scripts/${destination}`],["xian-m4",`bin-harvest/${destination}`]];
+  for(const [host,path] of targets)c.put(host,path,data);
+  assert.equal(c.run({DRIFT_DEVICE_HOSTS:"xian-m4"}).status,0);
+  for(const [host,path] of targets){
+   const actual=join(c.fake,"hosts",host,path);rmSync(actual);
+   assert.equal(c.run({DRIFT_DEVICE_HOSTS:"xian-m4"}).status,1);
+   c.put(host,path,"tampered");assert.equal(c.run({DRIFT_DEVICE_HOSTS:"xian-m4"}).status,1);
+   c.put(host,path,data);assert.equal(c.run({DRIFT_DEVICE_HOSTS:"xian-m4"}).status,0);
+  }
+ } finally {c.cleanup();}
+});
+
+
+test("缺失Git基准时在远端读取和通知前exit 2", () => {
+  const c = setup();
+  try {
+    git(c.repo, "rm", "services/phone-adb-controller/a.js");
+    git(c.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--no-verify", "-qm", "missing baseline");
+    const r = c.run();
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.equal(existsSync(join(c.fake, "ssh-calls.log")), false, "不得读取远端或发送告警");
+  } finally { c.cleanup(); }
+});
+
+test("迁走基准从固定ref加载器读取原始字节，忽略工作树加载器", () => {
+  const c = setup();
+  try {
+    const loader = join(c.repo, "scripts", "skills-source.py");
+    mkdirSync(dirname(loader), { recursive: true });
+    writeFileSync(loader, `import sys\nassert sys.argv[1:] == ['cat', '--workspace', ${JSON.stringify(c.repo)}, '--ref', 'HEAD', '--path', 'services/phone-adb-controller/a.js']\nsys.stdout.buffer.write(b'A1\\n')\n`);
+    git(c.repo, "rm", "services/phone-adb-controller/a.js");
+    git(c.repo, "add", "scripts/skills-source.py");
+    git(c.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--no-verify", "-qm", "migrated baseline");
+    writeFileSync(loader, "raise Exception('working tree must not execute')\n");
+    const r = c.run();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /DRIFT_CHECK OK/);
+    assert.equal(c.barks().length, 0);
+  } finally { c.cleanup(); }
+});
+
+test("中心基准校验失败丢弃部分输出并在远端访问前exit 2", () => {
+  const c = setup();
+  try {
+    const loader = join(c.repo, "scripts", "skills-source.py");
+    mkdirSync(dirname(loader), { recursive: true });
+    writeFileSync(loader, "import sys\nsys.stdout.buffer.write(b'A1\\n')\nsys.exit(1)\n");
+    git(c.repo, "rm", "services/phone-adb-controller/a.js");
+    git(c.repo, "add", "scripts/skills-source.py");
+    git(c.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--no-verify", "-qm", "broken source");
+    const r = c.run();
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.equal(existsSync(join(c.fake, "ssh-calls.log")), false);
+  } finally { c.cleanup(); }
+});
+
+test('旧宿主漂移检查以旧方法字节为基准，其余组件继续核当前提交',t=>{
+  const c=setup(); t.after(c.cleanup);
+  const prefix='services/phone-adb-controller', d=join(c.repo,prefix);
+  const rel='skills/douyin-leadgen-activity-104-send-dm/SKILL.md';
+  const commit=message=>{git(c.repo,'add','-A');git(c.repo,'-c','user.email=t@t','-c','user.name=t','commit','--no-verify','-qm',message);};
+  mkdirSync(dirname(join(d,rel)),{recursive:true});
+  writeFileSync(join(d,'deploy.sh'),MINI_DEPLOY.replace('a.js b.js','a.js b.js '+rel));
+  writeFileSync(join(d,rel),'archived method');
+  commit('archived host');
+  const revision=git(c.repo,'rev-parse','HEAD').trim();
+  writeFileSync(join(d,rel),'new native method');
+  writeFileSync(join(d,'a.js'),'current component');
+  writeFileSync(join(d,'legacy-host-skill-archive.json'),JSON.stringify({revision,paths:[prefix+'/'+rel]}));
+  commit('new native source');
+  c.put('mmv','.openclaw/leadgen-scripts/'+rel,'archived method');
+  c.put('mmv','.openclaw/leadgen-scripts/a.js','current component');
+  const ok=c.run(); assert.equal(ok.status,0,ok.stderr);
+  c.put('mmv','.openclaw/leadgen-scripts/'+rel,'new native method');
+  assert.equal(c.run().status,1);
 });

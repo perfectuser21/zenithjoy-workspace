@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, copyFileSync, chmodSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, copyFileSync, chmodSync, mkdirSync, existsSync, rmSync, symlinkSync, readdirSync, openSync, closeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -186,6 +186,27 @@ test("d CLAIM_FAILED：tick 结束、Bark 1 次、无发送、不 mark", { skip:
   // 1 小时内同类告警去重
   c.tickRun();
   assert.equal(barkCalls(c).length, 1);
+});
+
+// ── e0. 「暂时没出来」与「真的没有」分开（Brain 任务 4e06da4c，决策 1b469079 故障处置表）──
+// 页面还没加载出来（深链接没落地、更多/分享按钮/名片锚点没出现、剪贴板没刷新）控制器报 TARGET_PENDING，
+// 应按瞬时失败退避重试、用尽回队列；身份不符 / 对方没开私信 / 私密注销等仍报 TARGET_ABSENT，判终态。
+test("e0 classify_failure：TARGET_PENDING 归 transient，TARGET_ABSENT 仍 terminal，账号不符仍最优先", { skip: SKIP }, () => {
+  const c = setup();
+  const cases = [
+    ["profile deeplink did not land on a verified user profile (sec_uid=x)\nfailure_class=TARGET_PENDING", "transient"],
+    ["更多 entry was not found on target profile\nfailure_class=TARGET_PENDING", "transient"],
+    ["link route: deeplink stayed on the sender's own profile (observed langzi63485, claimed heziyi_happy)\nfailure_class=TARGET_PENDING", "transient"],
+    ["current sender account does not match the claimed distribution account\nfailure_class=TARGET_PENDING", "account_mismatch"],
+    ["link route: profile id a does not match claimed b\nfailure_class=TARGET_ABSENT", "terminal"],
+    ["发私信 was not present in the 更多 panel\nfailure_class=TARGET_ABSENT", "terminal"],
+    // 最后一个 failure_class 为准
+    ["failure_class=TARGET_ABSENT\nretry...\nfailure_class=TARGET_PENDING", "transient"],
+  ];
+  for (const [out, want] of cases) {
+    const r = c.fn('classify_failure "$1"', out);
+    assert.equal(r.stdout.trim(), want, `输出 ${JSON.stringify(out)} 应归 ${want}，实际 ${r.stdout.trim()} ${r.stderr}`);
+  }
 });
 
 // ── e. 分类 / 软熔断 / notify_once ──
@@ -504,4 +525,41 @@ exit 0`);
   assert.equal(c.tickRun().status, 0);
   assert.ok(!existsSync(join(c.state, "dm-pausecount-legacy.txt")));
   assert.ok(!existsSync(join(c.state, "dm-anomaly-legacy.txt")));
+});
+
+
+// crontab受OS权限限制未能移除：真正已发布canonical入口必须由代码拒绝，TESTING不得豁免。
+for(const variant of ['absolute','testing','relative','entry-symlink','directory-symlink'])test(`canonical旧tick入口退役 ${variant} 且无状态/外部副作用`,{skip:SKIP},()=>{
+ const c=setup();
+ try {
+  const canonical=join(c.home,'bin-harvest'),physical=variant==='directory-symlink'?join(c.home,'published-real'):canonical;
+  mkdirSync(join(physical,'state'),{recursive:true});
+  for(const name of ['outreach-tick.sh','dm-daily-cap.js','dm-rate-ramp-lib.js'])copyFileSync(join(c.tick,name),join(physical,name));
+  mkdirSync(join(physical,'config'));copyFileSync(join(c.tick,'config/dm-rate-ramp.json'),join(physical,'config/dm-rate-ramp.json'));
+  if(variant==='directory-symlink')symlinkSync(physical,canonical,'dir');
+  const preserved={'dm-paused-legacy.flag':'人工永久暂停\n不设soft_until\n','dm-count-legacy-20261014.txt':'17\n'};
+  for(const [name,data] of Object.entries(preserved))writeFileSync(join(physical,'state',name),data);
+  const env={...c.env};if(variant==='absolute')delete env.OUTREACH_TICK_TESTING;else env.OUTREACH_TICK_TESTING='1';
+  let script=join(canonical,'outreach-tick.sh');
+  if(variant==='relative')script='bin-harvest/outreach-tick.sh';
+  if(variant==='entry-symlink'){script=join(c.home,'old-tick-link.sh');symlinkSync(join(canonical,'outreach-tick.sh'),script);}
+  const outPath=join(c.home,'retirement-stdout'),errPath=join(c.home,'retirement-stderr');
+  const outFd=openSync(outPath,'w',0o600),errFd=openSync(errPath,'w',0o600);let r;
+  try{r=spawnSync(ZSH,[script],{env,cwd:c.home,stdio:['ignore',outFd,errFd],detached:true,timeout:2000,killSignal:'SIGKILL'});}
+  finally{closeSync(outFd);closeSync(errFd);if(r?.error?.code==='ETIMEDOUT'&&r.pid)try{process.kill(-r.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}}
+  r.stdout=readFileSync(outPath,'utf8');r.stderr=readFileSync(errPath,'utf8');
+  assert.equal(r.error,undefined,'退役须立即结束，不能睡眠或等待主体');assert.equal(r.status,1);assert.match(r.stderr,/OUTREACH_TICK_RETIRED/);
+  for(const [name,data] of Object.entries(preserved))assert.equal(readFileSync(join(physical,'state',name),'utf8'),data);
+  assert.deepEqual(c.ssh(),[]);assert.deepEqual(c.adb(),[]);assert.equal(c.log(),'');
+  for(const name of ['tick.lock','brain-calls.log','wfr-counts.log','pg-calls.log','send-calls.log'])assert.equal(existsSync(join(c.home,name)),false);
+  assert.deepEqual(readdirSync(join(physical,'state')).sort(),Object.keys(preserved).sort(),'不得清pause或增加计数/告警标记');
+ }finally{rmSync(c.home,{recursive:true,force:true});}
+});
+test('canonical旧tick SOURCED仍可读取归因函数且不进入主体',{skip:SKIP},()=>{
+ const c=setup();
+ try{
+  const canonical=join(c.home,'bin-harvest');mkdirSync(canonical);const script=join(canonical,'outreach-tick.sh');copyFileSync(c.script,script);
+  const r=spawnSync(ZSH,['-c','OUTREACH_TICK_SOURCED=1 source "$1"; classify_failure "current sender account does not match the claimed distribution account"','_',script],{encoding:'utf8',env:c.env,timeout:2000});
+  assert.equal(r.status,0,r.stderr);assert.equal(r.stdout.trim(),'account_mismatch');assert.deepEqual(c.ssh(),[]);assert.deepEqual(c.adb(),[]);assert.equal(c.log(),'');
+ }finally{rmSync(c.home,{recursive:true,force:true});}
 });

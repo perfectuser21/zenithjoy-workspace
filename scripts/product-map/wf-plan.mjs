@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadContractsFromDisk, assemble } from './contracts-lib.mjs';
+import { loadContractsFromDisk, assemble, contractsDigest, contractHash } from './contracts-lib.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const PLANS_DIR = 'services/phone-adb-controller/plans';
@@ -36,29 +36,48 @@ function stagesOf(acts, kind) {
 }
 
 export function planFor(ctx, capId, { allowMissing = false } = {}) {
+  if(ctx.contracts[capId]?.runtime?.kind==='commander-foundation-v1')return {ok:false,errors:['FOUNDATION_API_ONLY: 使用正式Foundation API与冻结profile，不执行旧wf-run'],activities:[]};
   const r = assemble(ctx, capId);
   if (!r.ok) return { ok: false, errors: r.errors, activities: r.activities };
   const acts = r.activities;
   const errors = [];
+  const doc = ctx.contracts[capId];
+  if (doc?.execution_profile === 'codex_agent') return { ok: false, errors: [`${capId}: Codex agent合同不属于wf-run获客计划`], activities: [] };
+  if (!/^[a-z][a-z0-9_]+$/.test(doc.brain_workflow_key || '')) errors.push(`${capId}: 缺有效 brain_workflow_key`);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(doc.source_repo || '')) errors.push(`${capId}: 缺有效 source_repo`);
   for (const a of acts) if (!a.runtime) errors.push(`${capId}.${a.key}: 缺 runtime（无实现绑定不得跑）`);
   const missing = acts.flatMap((a) => (a.steps || []).filter((s) => s.implementation?.status === 'missing').map((s) => `${a.key}.${s.key}`));
   if (missing.length && !allowMissing) errors.push(`${capId}: 步骤 implementation=missing 不得跑（无实现不得跑，真机调试加 --allow-missing）：${missing.join(', ')}`);
   if (errors.length) return { ok: false, errors, activities: acts };
 
   const sources = acts.filter((a) => a.runtime.phase === 'source');
-  if (sources.length !== 1) return { ok: false, errors: [`${capId}: phase=source 的活动必须恰好一个，实有 ${sources.length}`], activities: acts };
+  if (!doc.runner && sources.length !== 1) return { ok: false, errors: [`${capId}: phase=source 的活动必须恰好一个，实有 ${sources.length}`], activities: acts };
   const [src] = sources;
-  const kinds = [...new Set(src.inputs.map((i) => SOURCE_KINDS[i.type]).filter(Boolean))];
+  const kinds = doc.runner ? [doc.runner.queue] : [...new Set(src.inputs.map((i) => SOURCE_KINDS[i.type]).filter(Boolean))];
   if (kinds.length !== 1) return { ok: false, errors: [`${capId}.${src.key}: 输入里认不出唯一源类型（Keyword/BenchmarkAccount）`], activities: acts };
+  if (doc.runner && acts.some(a => a.commander?.entry !== 'activity-commander.mjs')) {
+    return { ok: false, errors: [`${capId}: 新流程每个活动必须绑定Commander`], activities: acts };
+  }
 
   const env = {
     WF_CAP: capId,
     WF_WORKFLOW: ctx.contracts[capId].workflow,
-    WF_STAGES: stagesOf(acts, kinds[0]),
+    WF_BRAIN_WORKFLOW: doc.brain_workflow_key,
+    WF_SOURCE_REPO: doc.source_repo,
+    WF_CONTRACT_SHA256: contractsDigest(ctx).capabilities[capId].sha256,
+    WF_CONTRACT_RAW_SHA256: contractHash(doc),
+    WF_ACTIVITY_REFS: JSON.stringify(acts.map(a => {
+      const { from, ...contract } = a;
+      return { slot_key: a.key, sequence_no: a.order, definition_key: `${from}.${a.key}`, source_capability: from, contract_sha256: contractHash(contract) };
+    })),
+    WF_STEP_SPEC: `plans/${capId}.steps.json`,
+    WF_STAGES: doc.runner ? acts.map(a => a.name).join(',') : stagesOf(acts, kinds[0]),
     WF_SOURCE_KIND: kinds[0],
-    WF_DISCOVER_CMD: src.runtime.entry,
+    WF_DISCOVER_CMD: doc.runner ? '' : src.runtime.entry,
     WF_MISSING: missing.join(','),
   };
+  if (doc.runner) env.WF_RUNNER = doc.runner.entry;
+  if (doc.lifecycle === 'retired') env.WF_RETIRED = '1';
   // 7d150e33（阶段1）：每活动 budget.max_duration_s 编进计划，执行器按它封顶各活动段（缺 budget = 0 = 不限）；
   // 超时时按契约 failure 分类：retryable 里声明了超时类条目 → retryable（重试一次），否则 record（记账后进入下一单元）
   for (const a of acts) env[`WF_BUDGET_${a.key}`] = String(a.budget?.max_duration_s ?? 0);
@@ -77,7 +96,12 @@ export function renderEnv(env) {
   return Object.entries(env).map(([k, v]) => `${k}=${sq(v)}`).join('\n') + '\n';
 }
 
+export function foundationPlan(capId){
+ if(!/^[a-z][a-z0-9_]+$/.test(capId))throw Error('FOUNDATION_PLAN_KEY');
+ return `# Foundation ${capId}：仅原API/profile入口，禁止旧wf-run\nprintf '%s\\n' 'FOUNDATION_API_ONLY' >&2\nreturn 64 2>/dev/null || exit 64\n`;
+}
 function planFile(ctx, capId) {
+  if(ctx.contracts[capId]?.runtime?.kind==='commander-foundation-v1')return {ok:true,text:foundationPlan(capId)};
   const r = planFor(ctx, capId, { allowMissing: true });
   if (!r.ok) return r;
   return { ...r, text: `# 由 scripts/product-map/wf-plan.mjs --write 从 product-map/contracts/${capId}.yaml 生成，勿手改\n${renderEnv(r.env)}` };
@@ -90,6 +114,8 @@ function main(argv) {
     let bad = 0;
     const want = new Set();
     for (const capId of Object.keys(ctx.contracts).sort()) {
+      // 明确Codex执行归属不产获客plan；直接请求仍拒绝，孤儿plan检查照常。
+      if (ctx.contracts[capId].execution_profile === 'codex_agent') continue;
       const r = planFile(ctx, capId);
       if (!r.ok) { console.error(`FAIL ${capId}:\n  ${r.errors.join('\n  ')}`); bad = 1; continue; }
       const p = join(dir, `${capId}.plan`);

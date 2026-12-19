@@ -16,6 +16,7 @@ import douyinAuthRouter from './routes/douyin-auth';
 import pipelineRouter from './routes/pipeline';
 import contentImagesRouter from './routes/content-images';
 import topicsRouter from './routes/topics';
+import contentFactoryTopicsRouter from './routes/content-factory-topics';
 import pacingConfigRouter from './routes/pacing-config';
 import pipelinesWorkerRouter from './routes/pipelines-worker';
 import competitorResearchRouter from './routes/competitor-research';
@@ -66,12 +67,15 @@ import clipsAuthRouter from './routes/clips-auth';
 import { acquisitionRouter } from './routes/acquisition';
 import { acquisitionDispatchRouter } from './routes/acquisition-dispatch';
 import { companyProfileRouter } from './routes/company-profile';
+import { customerWorkspacesRouter } from './routes/customer-workspaces';
 import { line02Router } from './routes/line02';
-import { brainSprintStateRouter } from './routes/brain-sprint-state';
 // Line 00 Session Health Medium WS2 — 运营中枢 8 平台 session 端点
 import { operatorSessionsRouter } from './routes/operator-sessions';
 // Line 07 — AI 爆款视频翻拍 9节点流水线
 import videoRemakeRouter from './routes/video-remake';
+import { createVideoToolsRouter } from './routes/video-tools';
+import { createAidgeRouter } from './routes/aidge';
+import { createAidgeViewerGuard } from './middleware/aidge-viewer';
 import staffRouter from './routes/staff';
 // Line11 员工知识中枢 路① — 经验录入/最近沉淀/投影只读（挂 knowledgeAuthGuard，只信会话）
 import { knowledgeRouter } from './routes/knowledge';
@@ -108,6 +112,9 @@ app.use(
 if (!process.env.VITEST) {
   app.all('/api/auth/*', toNodeHandler(auth));
 }
+
+// 试用账号的服务端边界必须先于支付、画布及其它 API 路由。
+app.use(createAidgeViewerGuard());
 
 // 支付回调必须在 express.json() 之前挂载：
 // APIv3 验签基于原始字节，body 被解析后无法还原签名串（同 better-auth 的理由）
@@ -207,6 +214,7 @@ app.use('/api/pipeline', pipelineRouter);
 // content-images：公开访问（图片由 <img> 直接加载，不能加鉴权中间件）
 app.use('/api/content-images', contentImagesRouter);
 app.use('/api/topics', topicsRouter);
+app.use('/api/content-factory/topics', contentFactoryTopicsRouter);
 app.use('/api/pacing-config', pacingConfigRouter);
 app.use('/api/pipelines', pipelinesWorkerRouter);
 app.use('/api/competitor-research', competitorResearchRouter);
@@ -281,9 +289,10 @@ app.use('/api/clips/auth', clipsAuthRouter);
 app.use('/api/acquisition', acquisitionDispatchRouter);
 app.use('/api/acquisition', acquisitionRouter);
 // Harness Sprint State — Walking Skeleton 本地持久化（Brain DB source of truth）
-app.use('/api/brain', brainSprintStateRouter);
 // Line 07 — AI 爆款视频翻拍 9节点流水线
 app.use('/api/video-remake', videoRemakeRouter);
+app.use('/api/video-tools', createVideoToolsRouter({ resultWorkerIntervalMs: process.env.NODE_ENV === 'test' ? undefined : 15000 }));
+app.use('/api/aidge', createAidgeRouter());
 app.use('/api/staff/skill-drafts', skillDraftsRouter);
 // 内部回调端点（子进程完成后通知终态，不挂员工身份头闸，无公网暴露）
 app.use('/internal/skill-drafts', skillDraftsInternalRouter);
@@ -304,6 +313,7 @@ app.use('/api/workbench/documents', documentsRouter);
 app.use('/api/staff', staffRouter);
 // Line 02 — 公司信息页 + 账号状态
 app.use('/api/company-profile', companyProfileRouter);
+app.use('/api/internal/customer-workspaces', customerWorkspacesRouter);
 app.use('/api/line02', line02Router);
 // (operatorSessionsRouter 已在 operatorRouter 之前注册，见上方)
 

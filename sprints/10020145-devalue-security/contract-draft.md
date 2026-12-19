@@ -4,7 +4,7 @@
 
 ## 批准范围
 
-仅root package-lock.json既有devalue节点version/resolved/integrity三字段更新5.8.1→5.9.3，永久真实Buffer/解析/npm audit测试、smoke/baseline及原生合同工件；smoke仅缺包时复用既有lock-based根npm ci依赖重建。保Astro ^5.6.2、原audit-gate/allowlist、业务与生产字节。Buffer池保护不等同于普通显式TypedArray backing裁剪。
+主线已锁定 devalue 5.9.3。保持现有锁文件逐字节不变，保留永久真实Buffer/解析/npm audit测试、smoke/baseline及原生合同工件；缺包时从现有锁文件提取该包的完整锁记录，通过隔离目录 npm ci 安装且不执行安装脚本。保留 GeoAI 的 Astro 对 devalue 的 ^5.8.1 约束、原audit-gate/allowlist、业务与生产字节。Buffer池保护不等同于普通显式TypedArray backing裁剪。
 
 ## 官方发行来源验收
 
