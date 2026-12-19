@@ -33,7 +33,16 @@ vi.mock('../../../db/connection', () => ({
       }
       if (/INSERT INTO zenithjoy\.wechat_cs_account_config/i.test(sql)) {
         const [wechatId, value] = params as [string, string];
-        rows.set(wechatId, JSON.parse(value));
+        const data = JSON.parse(value);
+        const prior = rows.get(wechatId);
+        // 新行取迁移默认值，冲突更新只写 SQL 实际赋值的字段。
+        const defaults = { takeover_mode: 'blacklist', blacklist: [] };
+        const update = sql.split(/DO UPDATE/i)[1] ?? '';
+        for (const [key, value] of Object.entries(defaults)) {
+          if (!sql.includes("'" + key + "'")) data[key] = value;
+          if (prior && !update.includes(key + ' = EXCLUDED.' + key)) delete data[key];
+        }
+        rows.set(wechatId, { ...prior, ...data });
         return { rows: [] };
       }
       if (/SELECT[\s\S]+wechat_cs_account_config/i.test(sql)) {
@@ -94,6 +103,25 @@ describe('cs-account-config-store — 按 wechat_id 隔离', () => {
     expect(c?.daily_limit).toBe(0);
   });
 
+  it('新接入客服号沿用迁移默认值 blacklist 和空名单', async () => {
+    await saveCSConfig('wxid_takeover', { persona: personaOf('测试') });
+    const c = await getCSConfig('wxid_takeover');
+    // agent 拉到的配置必须带这两个字段，blacklist 全接管模式才能真正生效
+    expect(c?.takeover_mode).toBe('blacklist');
+    expect(c?.blacklist).toEqual([]);
+  });
+
+  it('saveCSConfig 可持久化 takeover_mode=whitelist 和 blacklist 名单', async () => {
+    await saveCSConfig('wxid_bl', {
+      persona: personaOf('测试'),
+      takeover_mode: 'whitelist',
+      blacklist: ['张三', '李四'],
+    });
+    const c = await getCSConfig('wxid_bl');
+    expect(c?.takeover_mode).toBe('whitelist');
+    expect(c?.blacklist).toEqual(['张三', '李四']);
+  });
+
   it('写一行不覆盖另一行', async () => {
     await saveCSConfig('wxid_a', { persona: personaOf('萌萌'), whitelist: ['客户甲'] });
     await saveCSConfig('wxid_b', { persona: personaOf('天下第一'), auto_agent_enabled: true });
@@ -104,6 +132,35 @@ describe('cs-account-config-store — 按 wechat_id 隔离', () => {
     expect(a?.whitelist).toContain('客户甲');
     expect(b?.persona.self_name).toBe('天下第一');
     expect(b?.auto_agent_enabled).toBe(true);
+  });
+
+  it('仅更新接管模式不改 CRM 黑名单，显式空数组清空名单且保留模式', async () => {
+    rows.set('cs-a', { takeover_mode: 'whitelist', blacklist: ['甲'] });
+    await saveCSConfig('cs-a', { takeover_mode: 'blacklist' });
+    expect(await getCSConfig('cs-a')).toMatchObject({ takeover_mode: 'blacklist', blacklist: ['甲'] });
+    await saveCSConfig('cs-a', { blacklist: [] });
+    expect(await getCSConfig('cs-a')).toMatchObject({ takeover_mode: 'blacklist', blacklist: [] });
+  });
+
+  it('未定义或非法配置不能清空原黑名单，也不能把旧号切换为全接管', async () => {
+    rows.set('cs-guard', { takeover_mode: 'whitelist', blacklist: ['甲'] });
+    const invalid = JSON.parse('{"takeover_mode":"all","blacklist":["乙",null]}');
+    for (const patch of [{ takeover_mode: undefined, blacklist: undefined }, invalid]) {
+      await saveCSConfig('cs-guard', { ...patch, daily_limit: 15 });
+      expect(await getCSConfig('cs-guard')).toMatchObject({
+        takeover_mode: 'whitelist', blacklist: ['甲'], daily_limit: 15,
+      });
+    }
+  });
+
+  it('话术保存读取后 CRM 改名单，不得把读到的旧名单写回', async () => {
+    rows.set('cs-race', { takeover_mode: 'whitelist', blacklist: ['甲'] });
+    const saving = saveCSConfig('cs-race', { persona: personaOf('新话术') });
+    rows.set('cs-race', { takeover_mode: 'blacklist', blacklist: ['乙'] });
+    await saving;
+    expect(await getCSConfig('cs-race')).toMatchObject({
+      persona: { self_name: '新话术' }, takeover_mode: 'blacklist', blacklist: ['乙'],
+    });
   });
 
   it('未注册号 getCSConfig 返回 null', async () => {
@@ -134,6 +191,7 @@ describe('cs-account-config-store — 按 wechat_id 隔离', () => {
       whitelist: ['某客户'],
       daily_limit: 50,
     });
+    await saveCSConfig('cs-legacy', { daily_limit: 60 });
     const cfg = await getCSConfig('cs-legacy');
     expect(cfg?.takeover_mode).toBeUndefined();
     expect(cfg?.whitelist).toEqual(['某客户']);
