@@ -50,7 +50,6 @@ const contentHtml = simpleMarkdownToHtml(post.content);
 ---
 
 {isShortPost ? (
-  <!-- Short content: Social post style -->
   <Post
     title={post.title}
     content={post.content}
@@ -59,7 +58,6 @@ const contentHtml = simpleMarkdownToHtml(post.content);
     slug={slug}
   />
 ) : (
-  <!-- Long article: Blog style -->
   <Article
     slug={slug}
     title={post.title}

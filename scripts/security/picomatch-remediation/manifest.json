@@ -58,11 +58,6 @@
     },
     {
       "lockfile": "package-lock.json",
-      "package_path": "node_modules/micromatch/node_modules/picomatch",
-      "version": "2.3.2"
-    },
-    {
-      "lockfile": "package-lock.json",
       "package_path": "node_modules/picomatch",
       "version": "4.0.7"
     },
@@ -75,11 +70,6 @@
       "lockfile": "apps/dashboard/package-lock.json",
       "package_path": "node_modules/@rollup/pluginutils/node_modules/picomatch",
       "version": "4.0.7"
-    },
-    {
-      "lockfile": "apps/dashboard/package-lock.json",
-      "package_path": "node_modules/picomatch",
-      "version": "2.3.2"
     },
     {
       "lockfile": "apps/dashboard/package-lock.json",

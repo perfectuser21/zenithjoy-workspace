@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>混剪工作台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="bar">
+  <strong><span class="icon">▶</span> 混剪工作台</strong>
+  <span id="progress" role="status">连接本地服务…</span>
+</div></header>
+<main>
+  <div id="error" role="alert"></div>
+  <div class="row">
+    <div><small>商品项目</small><h1 id="product">加载中…</h1></div>
+    <button id="scan" class="primary" disabled>扫描新增素材</button>
+  </div>
+  <details class="locations" open>
+    <summary>素材来源与交付位置</summary>
+    <p>将视频放进素材目录下的分组文件夹，如「01-开头」「02-卖点」「03-结尾」，同名 .txt 可提供文案，再扫描新增素材。</p>
+    <div class="location"><b>素材目录</b><code id="source"></code></div>
+    <div class="location"><b>交付目录</b><code id="delivery"></code></div>
+  </details>
+  <div id="stats"></div>
+  <nav aria-label="流程">
+    <button data-pane="library" aria-pressed="true">01　素材预审</button>
+    <button data-pane="planning">02　组合方案</button>
+    <button data-pane="history">03　生产批次</button>
+  </nav>
+  <section id="library">
+    <details open id="report"><summary>素材诊断</summary><ul></ul></details>
+    <div class="row">
+      <h2>文案矩阵</h2>
+      <input id="search" type="search" placeholder="搜索文件、分组、文案…" aria-label="搜索素材">
+      <select id="filter" aria-label="复核状态">
+        <option value="">全部状态</option>
+        <option value="pending">待复核</option>
+        <option value="ready">可混剪</option>
+        <option value="paused">已暂停</option>
+      </select>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>分组 / 文件</th><th>口播文案</th><th>卖点 / 受众</th><th>时长 / 响度</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody id="assets"></tbody>
+      </table>
+    </div>
+    <p>规则提示仅供内部复核。请核实商品资料、口播和画面后再标记可混剪。</p>
+  </section>
+  <section id="planning" hidden>
+    <div class="row">
+      <label>生产上限 <input type="number" min="1" max="200" value="10" id="limit" required> 条</label>
+      <button class="primary" id="plan">生成候选</button>
+      <button id="load">导入清单</button><input id="file" type="file" accept=".json" hidden>
+      <button id="export">导出清单</button>
+    </div>
+    <p>仅使用可混剪素材。清单包含文案和素材编号，不含视频。导入时仅匹配本商品现有素材。</p>
+    <div id="plans"></div>
+    <footer class="row" id="approval" hidden>
+      <b id="total"></b>
+      <button id="review">重新预审</button>
+      <label><input type="checkbox" id="checked"> 我已核实文案、画面和提示</label>
+      <button id="confirm" class="primary" disabled>确认并混剪</button>
+    </footer>
+  </section>
+  <section id="history" hidden>
+    <h2>生产批次</h2><p>确认后的组合按当时的素材版本执行。新增素材可用于下一批。</p>
+    <div id="batches"></div>
+  </section>
+</main>
+<dialog id="editor">
+  <div class="row"><h2 id="title"></h2><button id="close">关闭</button></div>
+  <div id="dialogError" role="alert"></div>
+  <div class="split">
+    <video id="video" controls playsinline preload="metadata"></video>
+    <form id="edit">
+      <div class="pair">
+        <label>分组<input name="slot" required></label>
+        <label>卖点<input name="topic"></label>
+      </div>
+      <label>口播文案<textarea rows="5" name="transcript"></textarea></label>
+      <ul id="issues"></ul>
+      <label>核实依据<textarea rows="2" name="evidence" placeholder="涉及功效、活动等请注明依据，供内部复查"></textarea></label>
+      <div class="row">
+        <select name="status" aria-label="素材状态"><option value="pending">待复核</option><option value="ready">可混剪</option><option value="paused">暂停使用（退出组合）</option></select>
+        <button class="primary">保存修改</button>
+      </div>
+    </form>
+    <div id="watch" hidden><p id="caption"></p><button id="next">下一段</button></div>
+  </div>
+</dialog>
+</body></html>
