@@ -1,0 +1,92 @@
+*{box-sizing:border-box}
+:root{font:15px/1.55 system-ui,"PingFang SC","Microsoft Yahei",sans-serif;color:#182d3c;background:#f4f8f7;--green:#087568;--line:#dae6e2;--muted:#546875}
+body,h1,h2,p{margin:0}
+header{background:white;border-bottom:1px solid var(--line)}
+.wrap{width:min(100% - 40px,980px);margin:auto}
+header div,.intro,.bar,button,article{display:flex;align-items:center;gap:12px}
+header div{height:74px}
+strong{font-size:19px}
+#mode,.tag{padding:3px 9px;border-radius:6px;background:#e5f4ee;color:var(--green);font-size:13px}
+#user{margin-left:auto}
+.intro{justify-content:space-between;margin:44px 0 23px}
+#date,footer,p,time{color:var(--muted);font-size:14px}
+h1{font-size:32px;margin-top:3px}
+h2{font-size:18px}
+button,input,textarea{font:inherit;color:inherit}
+button{border:0;background:white;justify-content:center;border-radius:10px;cursor:pointer;padding:10px 18px;font-weight:600;transition:.2s}
+button:hover{filter:brightness(.95)}
+button:disabled{opacity:.55;cursor:wait}
+.primary{background:var(--green);color:white;box-shadow:0 3px 7px #08665716}
+.secondary{color:var(--green);border:1px solid #badad1}
+button svg{width:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+nav button{justify-content:flex-start;gap:9px;padding:20px 16px;border:1px solid var(--line);color:#445c69;font-size:14px}
+nav b{margin-left:auto;font-size:25px}
+nav [aria-pressed=true]{background:#163b40;color:white;border-color:#163b40}
+nav svg{color:var(--green)}
+nav [aria-pressed=true] svg{color:#92efd1}
+#list{margin:20px 0;background:white;border:1px solid var(--line);border-radius:16px}
+.empty{text-align:center;padding:60px 16px}
+.empty h2{margin:15px 0 6px}
+.empty button{margin:21px auto 0}
+footer{text-align:center;margin:24px 0 36px;font-size:13px}
+article{padding:19px 22px}
+article+article{border-top:1px solid var(--line)}
+article div{flex:1;overflow-wrap:anywhere}
+article h2{font-size:16px}
+time{font-size:12px}
+.open{background:#edf3fe;color:#315c96}
+.submitted{background:#fff1dd;color:#9c5811}
+dialog{width:min(90%,460px);border:0;border-radius:20px;color:inherit;padding:24px;overflow-wrap:anywhere}
+dialog::backdrop{background:#10292e66}
+.bar{justify-content:space-between;margin-bottom:16px}
+#close{font-size:22px;background:#eff4f3;padding:0;width:34px}
+label{font-size:14px}
+input,textarea{display:block;width:100%;padding:11px;margin:6px 0 15px;border:1px solid #bacdca;border-radius:8px;font-size:16px}
+textarea{min-height:110px;resize:vertical}
+#confirm{width:100%}
+#summary p{white-space:pre-wrap;margin:6px 0 15px}
+#error,#notice{color:#a43b24;margin-bottom:12px}
+[hidden]{display:none}
+@media(max-width:720px){
+.wrap{width:calc(100% - 28px)}
+header div{height:62px;gap:7px}
+strong{font-size:16px}
+#user{font-size:13px}
+.intro{margin:26px 0 18px}
+h1{font-size:26px}
+nav{gap:6px}
+nav button{flex-direction:column;font-size:13px;padding:9px 0;gap:0}
+nav b{margin:0;font-size:21px}
+nav svg{display:none}
+button{padding:9px 12px;gap:5px;font-size:14px}
+article{padding:14px 10px;gap:8px}
+.tag{font-size:12px;padding:3px 5px}
+article h2{font-size:14px}
+.empty{padding:40px 12px}
+}
+#delivery{display:flex;gap:12px;border-radius:12px;align-items:flex-start;background:#e8eff4;color:#385576;padding:15px 18px;margin-bottom:18px}
+#delivery.connected{background:#dff3ec;color:#006458}
+#delivery p{margin-top:2px;color:inherit}
+#delivery svg{flex:none}
+#delivery[hidden]{display:none}
+.delivery-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.sync,.retry{font-size:12px}
+.sync{border-radius:6px;padding:3px 7px;background:#edf2f5;color:#506176}
+.sync.synced,.sync.done{color:#026451;background:#e3f7ee}
+.sync.failed,.sync.unknown{color:#914711;background:#fff0df}
+.retry{padding:4px;color:#09695d;text-decoration:underline;text-underline-offset:3px}
+article>div{min-width:0}
+article>.secondary,.tag{flex:none}
+@media(max-width:720px){
+#delivery{padding:12px;gap:8px;font-size:14px;margin-bottom:14px}
+#delivery svg{width:20px;height:20px}
+#delivery p{font-size:13px}
+.delivery-status{gap:4px}
+.retry{min-height:36px}
+article{align-items:flex-start}
+article>.tag{margin-top:1px}
+}
+#pilot{margin:0 0 20px;border:1px solid var(--line);border-radius:12px;background:white;padding:14px 18px}
+#pilot button{display:inline-flex;margin-bottom:7px}
+#pilot-status:not(:empty){margin-top:6px;color:#163b40;font-weight:600}

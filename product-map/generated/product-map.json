@@ -483,6 +483,7 @@
         ".github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh",
         ".github/workflows/scripts/smoke/media-contracts-smoke.sh",
         ".github/workflows/scripts/smoke/mashup-history-smoke.sh",
+        ".github/workflows/scripts/smoke/mashup-worker-smoke.sh",
         ".github/workflows/scripts/smoke/product-mix-smoke.sh"
       ]
     },
@@ -531,6 +532,26 @@
       "line_id": "line00",
       "name": "Ability 验收流程",
       "status": "active"
+    },
+    {
+      "id": "ding_workbench",
+      "app_id": "staff_app",
+      "line_id": "line00",
+      "name": "钉钉任务工作台内部试用",
+      "status": "proposed",
+      "steps": [
+        {
+          "id": "step1",
+          "name": "个人创建任务、提交成果并验收"
+        },
+        {
+          "id": "step2",
+          "name": "钉钉工作台免登并同步待办"
+        }
+      ],
+      "smoke_files": [
+        ".github/workflows/scripts/smoke/ding-workbench-smoke.sh"
+      ]
     },
     {
       "id": "f1_dev_loop",
@@ -656,5 +677,5 @@
       ]
     }
   ],
-  "digest": "cac153c009ce6a7cb64e9296f0bf66a02c7c5319f5eab08deb739d5d13359aaf"
+  "digest": "baa7f2a7ca950841bee4f6b755ae2b87be77be05de9b2136367fd213c0efe813"
 }

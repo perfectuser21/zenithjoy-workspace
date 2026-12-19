@@ -67,6 +67,19 @@ golden_paths:
     name: Skill 验收流程
     status: deprecated
 
+  - id: ding_workbench
+    app_id: staff_app
+    line_id: line00
+    name: 钉钉任务工作台内部试用
+    status: proposed
+    steps:
+      - id: step1
+        name: 个人创建任务、提交成果并验收
+      - id: step2
+        name: 钉钉工作台免登并同步待办
+    smoke_files:
+      - .github/workflows/scripts/smoke/ding-workbench-smoke.sh
+
   # 2026-07-31 用户拍板（决策 fc7b5dc0，覆盖 07-29 走 Notion 的决策）：验收+展示全部收回
   # 自家前端，Staff Hub 直连 Brain 零同步层重新实现（cecelia PR #4516 后端 + 本仓库前端）
   - id: ability_acceptance
@@ -405,6 +418,7 @@ golden_paths:
       - .github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh
       - .github/workflows/scripts/smoke/media-contracts-smoke.sh
       - .github/workflows/scripts/smoke/mashup-history-smoke.sh
+      - .github/workflows/scripts/smoke/mashup-worker-smoke.sh
       - .github/workflows/scripts/smoke/product-mix-smoke.sh
 
   - id: viral_video_remake
