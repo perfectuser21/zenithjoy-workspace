@@ -13323,3 +13323,11 @@ tests:
     status: active
     product: 客户智能获客
     note: "真 Postgres + 生产路由与 tenant middleware 验证 acquisition config 有效态拒绝、原子并发和双租户隔离。"
+
+  - id: acquisition-effective-config-put-integration
+    path: sprints/08021518-ab-kernel-acquisition-config-recovery-7/tests/acquisition-config-effective-validation.integration.test.ts
+    type: contract
+    ci: L4
+    status: active
+    product: 客户智能获客
+    note: "PostgreSQL 集成测试覆盖 PUT 上下界校验、零写入、响应结构和租户隔离。"
