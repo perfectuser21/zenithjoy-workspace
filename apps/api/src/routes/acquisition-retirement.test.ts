@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import pool from '../db/connection';
+import { sseService } from '../services/sse.service';
+import { legacyAcquisitionRetired } from './legacy-acquisition-retired';
 import { acquisitionRouter } from './acquisition';
 import { acquisitionDispatchRouter } from './acquisition-dispatch';
 import { buildAssignments, dispatchDue, scoreLeads } from '../services/acquisition-dispatch';
@@ -31,6 +33,52 @@ describe('retired Kotlin acquisition entry points', () => {
     vi.mocked(buildAssignments).mockResolvedValue({ assigned: 0 } as any);
     vi.mocked(dispatchDue).mockResolvedValue({ dispatched: 0 } as any);
   });
+  for (const path of retired.filter(path => path !== '/collect/start')) {
+    it(`${path} ends at the retirement guard`, () => {
+      const layers = [...acquisitionRouter.stack, ...acquisitionDispatchRouter.stack];
+      const handlers = layers.find(layer => layer.route?.path === path)?.route?.stack;
+      expect(handlers?.[handlers.length - 1].handle).toBe(legacyAcquisitionRetired);
+    });
+  }
+
+  for (const { account_label, agent_id, remaining, status } of [
+    { account_label: 'fixture', agent_id: undefined, remaining: null, status: 410 },
+    { account_label: undefined, agent_id: 'agent-a', remaining: null, status: 410 },
+    { account_label: 'fixture', agent_id: 'agent-a', remaining: 42, status: 409 },
+  ]) {
+    it(`the isolated start callback only checks cooldown and denies dispatch (${status}, ${account_label})`, async () => {
+      // The public route always terminates earlier. Exercise the residual handler in isolation.
+      const stack = acquisitionRouter.stack.find(layer => layer.route?.path === '/collect/start')?.route?.stack;
+      if (!stack || stack.length < 2) throw new Error('Missing collect/start handlers');
+      expect(stack[stack.length - 2].handle).toBe(legacyAcquisitionRetired);
+      const isolated = express();
+      isolated.use(express.json());
+      isolated.post('/', (req, _res, next) => { req.tenantId = 'tenant-a'; next(); }, stack[stack.length - 1].handle);
+      const emit = vi.spyOn(sseService, 'emit').mockImplementation(() => {});
+      vi.stubEnv('DATABASE_URL', 'postgres://mock.invalid/test');
+      try {
+        if (agent_id) {
+          vi.mocked(pool.query).mockResolvedValueOnce({ rows: [{ machine_id: 'machine-a' }] } as any)
+            .mockResolvedValueOnce({ rows: remaining ? [{ remaining_seconds: remaining }] : [] } as any);
+        }
+        const result = await request(isolated).post('/').send({ account_label, agent_id, keywords: ['fixture'] });
+        expect(result.status).toBe(status);
+        expect(result.body.error.code).toBe(remaining ? 'DEVICE_CANCEL_COOLDOWN' : 'LEGACY_ACQUISITION_RETIRED');
+        if (remaining) expect(result.body.error.remaining_seconds).toBe(remaining);
+        expect(pool.query).toHaveBeenCalledTimes(agent_id ? 2 : 0);
+        if (agent_id) {
+          expect(pool.query).toHaveBeenNthCalledWith(1, expect.stringContaining('license_machines'), [agent_id, 'tenant-a']);
+          expect(pool.query).toHaveBeenNthCalledWith(2, expect.stringContaining('cancelled_at'), ['tenant-a', 'machine-a']);
+        }
+        expect(pool.connect).not.toHaveBeenCalled();
+        expect(emit).not.toHaveBeenCalled();
+      } finally {
+        emit.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+  }
+
   for (const path of retired) {
     it(`${path} retains tenant authentication and rejects new work without business side effects`, async () => {
       const unauth = await request(app).post(`/api/acquisition${path}`).send({ keywords: ['test'] });
