@@ -19,7 +19,7 @@
 # 覆盖范围(v1,有意从小做起,见下方"不在本次范围"):
 #   *.js  → mmv:~/.openclaw/leadgen-scripts/(判定链+数据层)
 #   *.sh  → xian-m4:~/bin-harvest/(四台手机所在的设备/ADB层)
-#   cmdr-escort.txt / cmdr-stream.txt → mmv:~/.openclaw/(agent SOP,按绝对路径引用)
+#   cmdr-stream.txt → mmv:~/.openclaw/(agent SOP,按绝对路径引用)
 #   plans/*.plan → xian-m4:~/bin-harvest/plans/(wf-run.sh 的执行计划,契约生成)
 #   MMV_BIN_FILES → mmv:~/bin/(0930 任务 975aa6ec: 分身 watcher escort-claude-escalation.sh + 日志桥活性守卫
 #     log-bridge-liveness.sh,两者由 mmv launchd 拉起;watcher 换版自动 kickstart -k,守卫按 StartInterval 自然读新版)
@@ -90,7 +90,7 @@ leadgen-runner-adapter.mjs common-runner/activity-runtime.js common-runner/activ
   pg-notion-mirror-lib.js leadgen-notion-mirror.js
   preflight-pg-dependencies.mjs preflight-pg-lock.json deployment-manifest.mjs deployment-fixed-source.mjs deployment-legacy-host-skills.mjs deployment-publish-release.mjs runtime-definition.mjs producer-descriptor.mjs no-comments-evidence.mjs comment-count-evidence.py runtime-host.mjs runtime-release.mjs runtime-binding.mjs runtime-outbox.mjs
 )
-MMV_TOPLEVEL_FILES=(cmdr-escort.txt cmdr-stream.txt)
+MMV_TOPLEVEL_FILES=(cmdr-stream.txt)
 # 0930(任务 975aa6ec): mmv 本机 launchd 拉起的两支脚本。escort-claude-escalation.sh 此前列在 DEVICE_SH_FILES 发去执行机
 # 的 bin-harvest(那里从来没人跑它),真身一直是 mmv ~/bin/ 的手工拷贝(0916 起没更新过)。
 MMV_BIN_FILES=(escort-claude-escalation.sh log-bridge-liveness.sh)
