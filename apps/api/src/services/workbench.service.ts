@@ -540,22 +540,20 @@ export async function renameTable(
 ): Promise<RenameTableOutcome> {
   const name = typeof rawName === 'string' ? rawName.trim() : '';
   if (!name) throw new WorkbenchValidationError('表名不能为空');
-  const t = await getTable(orgId, memberId, tableId);
-  if (!t) return { kind: 'not_found' };
+  if (!isUuid(tableId)) return { kind: 'not_found' };
+  // 改名与审计在同一条 SQL 内完成，审计失败时不保留改名。
   const r = await pool.query(
-    `UPDATE zenithjoy.db_tables SET name = $3, updated_at = NOW()
-      WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
-      RETURNING id`,
-    [tableId, orgId, name]
+    `WITH renamed AS (
+       UPDATE zenithjoy.db_tables SET name = $3, updated_at = NOW()
+        WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
+          AND (visibility = 'org' OR owner_member_id = $4)
+        RETURNING id, org_id
+     )
+     INSERT INTO zenithjoy.db_audit (org_id, table_id, member_id, action, detail)
+       SELECT org_id, id, $4, 'rename_table', '{}'::jsonb FROM renamed`,
+    [tableId, orgId, name, memberId]
   );
   if (r.rowCount === 0) return { kind: 'not_found' };
-  await pool
-    .query(
-      `INSERT INTO zenithjoy.db_audit (org_id, table_id, member_id, action, detail)
-       VALUES ($1, $2, $3, 'rename_table', '{}'::jsonb)`,
-      [orgId, tableId, memberId]
-    )
-    .catch(() => undefined);
   const detail = await getTable(orgId, memberId, tableId);
   return detail ? { kind: 'renamed', detail } : { kind: 'not_found' };
 }
@@ -578,23 +576,27 @@ export async function renameField(
 ): Promise<RenameFieldOutcome> {
   const name = typeof rawName === 'string' ? rawName.trim() : '';
   if (!name) throw new WorkbenchValidationError('字段名不能为空');
-  const t = await getTable(orgId, memberId, tableId);
-  if (!t) return { kind: 'not_found' };
-  if (!isUuid(fieldId)) return { kind: 'not_found' };
+  if (!isUuid(tableId) || !isUuid(fieldId)) return { kind: 'not_found' };
   const r = await pool.query(
-    `UPDATE zenithjoy.db_fields SET name = $4
-      WHERE id = $1 AND table_id = $2 AND org_id = $3 AND deleted_at IS NULL
-      RETURNING id, name, field_type, options, display_order`,
-    [fieldId, tableId, orgId, name]
+    `WITH visible AS (
+       SELECT id FROM zenithjoy.db_tables
+        WHERE id = $2 AND org_id = $3 AND deleted_at IS NULL
+          AND (visibility = 'org' OR owner_member_id = $5)
+        FOR SHARE
+     ), renamed AS (
+       UPDATE zenithjoy.db_fields SET name = $4
+        WHERE id = $1 AND table_id IN (SELECT id FROM visible)
+          AND org_id = $3 AND deleted_at IS NULL
+        RETURNING id, org_id, table_id, name, field_type, options, display_order
+     ), audited AS (
+       INSERT INTO zenithjoy.db_audit (org_id, table_id, member_id, action, detail)
+         SELECT org_id, table_id, $5, 'rename_field', '{}'::jsonb FROM renamed
+         RETURNING table_id
+     )
+     SELECT id, name, field_type, options, display_order FROM renamed JOIN audited USING (table_id)`,
+    [fieldId, tableId, orgId, name, memberId]
   );
   if (r.rowCount === 0) return { kind: 'not_found' };
-  await pool
-    .query(
-      `INSERT INTO zenithjoy.db_audit (org_id, table_id, member_id, action, detail)
-       VALUES ($1, $2, $3, 'rename_field', '{}'::jsonb)`,
-      [orgId, tableId, memberId]
-    )
-    .catch(() => undefined);
   return { kind: 'renamed', field: rowToFieldOut(r.rows[0]) };
 }
 
