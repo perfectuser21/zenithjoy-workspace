@@ -230,7 +230,7 @@ for(const budget of [1000,3000])test(`真实Python stop消费execute冻结截止
  let result;
  const actual=await stopSkillAgent(q,{home,verifyWorkspace:()=>true,execute:async(command,args,options)=>{
   assert.equal(command,'python3');assert.equal(args[0],fileURLToPath(new URL('../commander/wf-agent-handoff.py',import.meta.url)));assert.ok(options.timeoutMs<=budget);
-  try{result=await execInput('/usr/bin/python3',args,{...options,env:{...process.env,OPENCLAW:cli,STOP_TRACE:join(dir,'trace')}});return result;}catch(error){result={code:-1,stderr:error.message};throw error;}
+  try{result=await execInput('/usr/bin/python3',[fileURLToPath(new URL('./fixtures/handoff-replay.py',import.meta.url)),...args],{...options,env:{...process.env,HANDOFF_REPLAY:cli,STOP_TRACE:join(dir,'trace')}});return result;}catch(error){result={code:-1,stderr:error.message};throw error;}
  }});assert.equal(actual.execution_stopped,false);assert.equal(actual.child_execution_stopped,false);
  assert.notEqual(result.code,0);assert.ok(Date.now()<deadline+600,'真实stop进程必须在冻结截止附近退出，不能等满44秒');
  if(budget===1000)assert.equal(existsSync(join(dir,'trace')),false,'不足RPC+退出余量不得启动网络子进程');
