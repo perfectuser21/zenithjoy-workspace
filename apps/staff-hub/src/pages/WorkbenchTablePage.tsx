@@ -8,6 +8,7 @@
  *
  * 上限不写死在前端：row_limit 由服务端随行列表下发。
  */
+import { useRenameDraft } from '../lib/useRenameDraft';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import WorkbenchRowGrid, { type RelationMeta, type RollupMeta } from '../components/WorkbenchRowGrid';
@@ -91,8 +92,6 @@ export default function WorkbenchTablePage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   // 行内改名（表名双击编辑）
-  const [renamingName, setRenamingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState('');
 
   // ── 视图状态（S3）──────────────────────────────────────────────────────────
   const [views, setViews] = useState<WorkbenchView[]>([]);
@@ -424,18 +423,17 @@ export default function WorkbenchTablePage() {
   }, [tableId]);
 
   // ── 行内改名（表名 / 字段名，cp-08230010）──────────────────────────────────
-  const commitRenameTable = useCallback(async () => {
-    setRenamingName(false);
-    const next = nameDraft.trim();
-    if (!next || next === tableName) return;
+  const title = useRenameDraft(tableName, async next => {
     try {
       const updated = await renameTable(tableId, next);
       setTableName(updated.name);
       setError('');
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : '改表名失败');
+      return false;
     }
-  }, [nameDraft, tableName, tableId]);
+  });
 
   const renameFieldInline = useCallback(
     async (fieldId: string, name: string) => {
@@ -443,8 +441,10 @@ export default function WorkbenchTablePage() {
         const updated = await renameField(tableId, fieldId, name);
         setFields((prev) => prev.map((f) => (f.field_id === fieldId ? updated : f)));
         setError('');
+        return true;
       } catch (e) {
         setError(e instanceof Error ? e.message : '改字段名失败');
+        return false;
       }
     },
     [tableId]
@@ -611,32 +611,19 @@ export default function WorkbenchTablePage() {
                 <path d="M3.5 9.5h17M3.5 14.5h17M9 9.5v10" />
               </svg>
             </span>
-            {renamingName ? (
+            {title.editing ? (
               <input
                 className="wb-title-input"
                 data-testid="table-name-rename-input"
                 autoFocus
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                onBlur={() => void commitRenameTable()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void commitRenameTable();
-                  } else if (e.key === 'Escape') {
-                    setRenamingName(false);
-                  }
-                }}
+                {...title.input}
               />
             ) : (
               <span
                 className="wb-title-text"
                 data-testid="table-name-title"
                 title="双击改表名"
-                onDoubleClick={() => {
-                  setNameDraft(tableName);
-                  setRenamingName(true);
-                }}
+                onDoubleClick={title.begin}
               >
                 {tableName || '表格视图'}
               </span>
@@ -765,7 +752,7 @@ export default function WorkbenchTablePage() {
               onRelationJump={relationJump}
               rollupMeta={rollupMeta}
               onAddRow={() => void addRow()}
-              onRenameField={(fieldId, name) => void renameFieldInline(fieldId, name)}
+              onRenameField={renameFieldInline}
             />
           )}
         </div>

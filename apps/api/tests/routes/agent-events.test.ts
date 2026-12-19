@@ -8,26 +8,33 @@
  * 鉴权说明：
  *   - POST 走 licenseAuth → validateLicense 先查 licenses 表（mock 第 1 次 query），再 INSERT（第 2 次）。
  *     license 不存在 → 401；kind 非法 → 400（不落库）。
- *   - GET 走 tenantContextOptional，用 X-Tenant-Id 头驱动已认证租户（参照 agent-machines.test 修复后写法）；
+ *   - GET 走 tenantContextOptional，用 会话驱动已认证租户（参照 agent-machines.test 修复后写法）；
  *     绝不信 query.tenant_id。先查 agents（tenant 双过滤），不属本租户 → 404。
  */
 
 import request from 'supertest';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import app from '../../src/app';
-import pool from '../../src/db/connection';
 
+vi.mock('../../src/auth', () => import('../helpers/works-session'));
+const mockQuery = vi.hoisted(() => vi.fn());
 vi.mock('../../src/db/connection', () => ({
-  default: { query: vi.fn(), end: vi.fn(), connect: vi.fn() },
+  default: {
+    query: (sql: string, params: unknown[]) => {
+      if (sql.includes('FROM zenithjoy.tenant_members') && params[0] === 'member-a') {
+        return Promise.resolve({ rows: [{ tenant_id: TENANT, role: 'member' }] });
+      }
+      return mockQuery(sql, params);
+    },
+    end: vi.fn(), connect: vi.fn(),
+  },
 }));
-
-const mockQuery = pool.query as ReturnType<typeof vi.fn>;
 
 const TENANT = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const AGENT_UUID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const AGENT_TEXT = 'agent-text-1';
 const LICENSE_KEY = 'LIC-TEST-123';
-const AUTH = { 'X-Tenant-Id': TENANT };
+const AUTH = { Cookie: 'fixture-user=member-a' };
 
 // licenseAuth 校验时 validateLicense 查 licenses 表返回的行
 function licenseRow(overrides = {}) {

@@ -69,6 +69,8 @@ export function requireCsAdmin(req: Request, res: Response, next: NextFunction):
 
 /** 当前请求是否带「legacy 服务/超管」凭证（飞书白名单 id、邮箱超管 或 internal token）。 */
 function hasLegacyServiceCredential(req: Request): boolean {
+  // 浏览器必须走当前会话，不允许旧控制台头覆盖企业。
+  if (req.headers.cookie) return false;
   const feishuId =
     typeof req.headers['x-feishu-user-id'] === 'string'
       ? req.headers['x-feishu-user-id'].trim()
@@ -166,6 +168,10 @@ export async function requireServiceCredential(
   res: Response,
   next: NextFunction
 ): Promise<void> {
+  if (req.headers.cookie) {
+    deny(res, 403, 'SERVICE_ONLY', '服务上报接口不接受浏览器会话');
+    return;
+  }
   const licenseKey = extractAgentLicenseKey(req);
   if (licenseKey) {
     try {

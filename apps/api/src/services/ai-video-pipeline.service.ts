@@ -50,10 +50,10 @@ export class AiVideoPipelineService {
     return result.rows[0];
   }
 
-  async getJob(id: string): Promise<PipelineJob | null> {
+  async getJob(id: string, licenseId: string): Promise<PipelineJob | null> {
     const result = await pool.query(
-      'SELECT * FROM zenithjoy.ai_video_pipeline_jobs WHERE id = $1',
-      [id],
+      'SELECT * FROM zenithjoy.ai_video_pipeline_jobs WHERE id = $1 AND license_id = $2',
+      [id, licenseId],
     );
     return result.rows[0] ?? null;
   }
@@ -93,6 +93,7 @@ export class AiVideoPipelineService {
   async updateStatus(
     id: string,
     params: {
+      licenseId: string;
       status?: PipelineJob['status'];
       progress?: number;
       resultUrl?: string;
@@ -118,11 +119,12 @@ export class AiVideoPipelineService {
     if (params.step15Confidence !== undefined) { fields.push(`step15_confidence = $${i++}`); values.push(params.step15Confidence); }
     if (params.step15Reasoning !== undefined) { fields.push(`step15_reasoning = $${i++}`); values.push(params.step15Reasoning); }
 
-    values.push(id);
+    values.push(id, params.licenseId);
     const result = await pool.query(
-      `UPDATE zenithjoy.ai_video_pipeline_jobs SET ${fields.join(', ')} WHERE id = $${i} RETURNING *`,
+      `UPDATE zenithjoy.ai_video_pipeline_jobs SET ${fields.join(', ')} WHERE id = $${i} AND license_id = $${i + 1} RETURNING *`,
       values,
     );
+    if (!result.rows[0]) throw Object.assign(new Error('job not found'), { status: 404 });
     return result.rows[0];
   }
 }

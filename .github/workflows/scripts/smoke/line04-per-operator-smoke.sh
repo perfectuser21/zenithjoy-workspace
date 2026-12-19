@@ -4,8 +4,8 @@
 # 钉死用户拍板模型:一个运营(tenant owner)登录→自动只看自己租户客户、/cs/machines 只列自己机器、
 # 真实微信号(SSOT)落 service_agents.real_wechat_id。**不需超管、不强制 cs_wechat_id**(决策5 仅超管旁路)。
 #
-# 鉴权走 dashboard 租户管理员通道(X-Feishu-User-Id 头映射 tenant_members owner)——与 better-auth cookie 同闸链。
-# 该头不放进 ADMIN_FEISHU_OPENIDS,否则被当 legacy 超管旁路,验不出 per-operator 自动 scope。
+# 鉴权走 dashboard 租户管理员通道(真实员工会话映射 tenant_members owner)——与 better-auth cookie 同闸链。
+# 该测试账号不放进 ADMIN_FEISHU_OPENIDS,否则被当 legacy 超管旁路,验不出 per-operator 自动 scope。
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -25,8 +25,9 @@ REAL_WX="perfect-xx-$$"   # 真实微信号(SSOT)
 DISPLAY="默忆-$$"          # 微信昵称(display)
 
 psql_q() { PGPASSWORD="$PSQL_PASS" psql -h "$PSQL_HOST" -U "$PSQL_USER" -d "$PSQL_DB" -qtAc "$1"; }
-co()  { curl -s -H "X-Feishu-User-Id: $OWNER" "$@"; }
-cof() { curl -sf -H "X-Feishu-User-Id: $OWNER" "$@"; }
+STAFF_OWNER=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$OWNER")
+co()  { curl -s -H @<(printf '%s\n' "$STAFF_OWNER") "$@"; }
+cof() { curl -sf -H @<(printf '%s\n' "$STAFF_OWNER") "$@"; }
 
 echo "[bootstrap] schema + migrations（幂等）"
 psql_q "CREATE SCHEMA IF NOT EXISTS zenithjoy;" >/dev/null || true

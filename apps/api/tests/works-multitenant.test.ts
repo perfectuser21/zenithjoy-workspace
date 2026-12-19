@@ -8,6 +8,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import app from '../src/app';
 import pool from '../src/db/connection';
 
+vi.mock('../src/auth', () => import('./helpers/works-session'));
 vi.mock('../src/db/connection', () => ({
   default: { query: vi.fn(), end: vi.fn() },
 }));
@@ -70,7 +71,7 @@ describe('Tenant 级隔离 [BEHAVIOR]', () => {
     mockQuery.mockResolvedValueOnce({ rows: [] });
     const res = await request(app)
       .get('/api/works')
-      .set('X-Feishu-User-Id', NOT_A_MEMBER);
+      .set('Cookie', 'fixture-user=' + NOT_A_MEMBER);
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('NO_TENANT');
   });
@@ -83,7 +84,7 @@ describe('Tenant 级隔离 [BEHAVIOR]', () => {
 
     const res = await request(app)
       .get('/api/works')
-      .set('X-Feishu-User-Id', BOB);
+      .set('Cookie', 'fixture-user=' + BOB);
 
     expect(res.status).toBe(200);
     expect(res.body.data.length).toBe(1);
@@ -98,7 +99,7 @@ describe('Tenant 级隔离 [BEHAVIOR]', () => {
 
     const res = await request(app)
       .post('/api/works')
-      .set('X-Feishu-User-Id', ALICE)
+      .set('Cookie', 'fixture-user=' + ALICE)
       .send({
         title: 'Alice 作品',
         content_type: 'video',
@@ -127,7 +128,7 @@ describe('Tenant 级隔离 [BEHAVIOR]', () => {
 
     const res = await request(app)
       .get(`/api/works/${BOB_WORK.id}`)
-      .set('X-Feishu-User-Id', 'ou_carol_003');
+      .set('Cookie', 'fixture-user=' + 'ou_carol_003');
 
     expect(res.status).toBe(404);
   });
@@ -138,7 +139,7 @@ describe('Tenant 级隔离 [BEHAVIOR]', () => {
 
     const res = await request(app)
       .put(`/api/works/${BOB_WORK.id}`)
-      .set('X-Feishu-User-Id', 'ou_carol_003')
+      .set('Cookie', 'fixture-user=' + 'ou_carol_003')
       .send({ title: '篡改' });
 
     expect(res.status).toBe(404);
@@ -150,24 +151,29 @@ describe('Tenant 级隔离 [BEHAVIOR]', () => {
 
     const res = await request(app)
       .delete(`/api/works/${BOB_WORK.id}`)
-      .set('X-Feishu-User-Id', 'ou_carol_003');
+      .set('Cookie', 'fixture-user=' + 'ou_carol_003');
 
     expect(res.status).toBe(404);
   });
 
-  it('super-admin X-Bypass-Tenant=true 返回全部作品（跨 tenant）', async () => {
-    mockQuery
-      .mockResolvedValueOnce({ rows: [{ total: '2' }] })
-      .mockResolvedValueOnce({ rows: [ALICE_WORK, CAROL_WORK] });
+  it('未登录请求不能使用管理员头读取全部作品', async () => {
+    const res = await request(app).get('/api/works')
+      .set('X-Feishu-User-Id', ADMIN).set('X-Bypass-Tenant', 'true');
+    expect(res.status).toBe(401);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
 
-    const res = await request(app)
-      .get('/api/works')
-      .set('X-Feishu-User-Id', ADMIN)
-      .set('X-Bypass-Tenant', 'true');
-
+  it('登录后伪造管理员头仍按会话企业过滤', async () => {
+    mockTenantMember(TENANT_A);
+    mockQuery.mockResolvedValueOnce({ rows: [{ total: '1' }] })
+      .mockResolvedValueOnce({ rows: [ALICE_WORK] });
+    const res = await request(app).get('/api/works').set('Cookie', 'fixture-user=' + ALICE)
+      .set('X-Feishu-User-Id', ADMIN).set('X-Bypass-Tenant', 'true');
     expect(res.status).toBe(200);
-    expect(res.body.data.length).toBe(2);
-    const sqls = mockQuery.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(sqls).not.toMatch(/tenant_id\s*=\s*\$/);
+    expect(res.body.data).toEqual([ALICE_WORK]);
+    for (const [sql, args] of mockQuery.mock.calls.slice(1)) {
+      expect(sql).toMatch(/tenant_id\s*=\s*\$/);
+      expect(args).toContain(TENANT_A);
+    }
   });
 });

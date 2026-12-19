@@ -78,10 +78,15 @@ TOTAL_ROG=$(psql_q "SELECT count(*) FROM zenithjoy.agents WHERE hostname='${HOST
 echo "  OK: tenant 隔离成立"
 
 echo "==> [5/5] 旧 qr-bind 创建必须拒绝，不新增任务"
+STAFF_SESSION=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "ou_burner_smoke_$$" "$TENANT_A")
+UNSCOPED=$(curl -s -o /dev/null -w '%{http_code}' "$API_BASE/api/agent/burner/sessions")
+[ "$UNSCOPED" = 401 ] || { echo "FAIL: 未登录读取账号预期 401，得到 $UNSCOPED"; exit 1; }
+DENIED=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Tenant-Id: $TENANT_A" "$API_BASE/api/agent/burner/qr-bind")
+[ "$DENIED" = 401 ] || { echo "FAIL: 仅带企业头预期 401，得到 $DENIED"; exit 1; }
 BEFORE=$(psql_q "SELECT count(*) FROM zenithjoy.publish_tasks WHERE tenant_id='${TENANT_A}'")
 TMP=$(mktemp); trap 'rm -f "$TMP"' EXIT
 CODE=$(curl -s -o "$TMP" -w '%{http_code}' -X POST -H "Content-Type: application/json" \
-  -H "X-Tenant-Id: ${TENANT_A}" -d "{\"agent_id\":\"${UUID1}\",\"account_label\":\"dedup-burner\"}" \
+  -H @<(printf '%s\n' "$STAFF_SESSION") -d "{\"agent_id\":\"${UUID1}\",\"account_label\":\"dedup-burner\"}" \
   "${API_BASE}/api/agent/burner/qr-bind")
 [ "$CODE" = 410 ] || { echo "FAIL: retired qr-bind expected 410, got $CODE"; exit 1; }
 node -e 'const fs=require("fs");if(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).error?.code!=="LEGACY_ACQUISITION_RETIRED")process.exit(1)' "$TMP"

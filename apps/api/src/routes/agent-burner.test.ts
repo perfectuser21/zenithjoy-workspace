@@ -693,3 +693,17 @@ describe('POST /account-scan-result — 账号扫描结果写回', () => {
     expect(responseJson.tree_dump).toBeNull();
   });
 });
+
+it.each(['crawl-tasks', 'dm-tasks'])('%s 状态读取按来源独立限流，超限不查库', async (route) => {
+  const api = buildApp().set('trust proxy', 'loopback');
+  vi.mocked(pool.query).mockReset().mockResolvedValue({ rows: [] } as never);
+  const read = (ip: string, id: number) => request(api).get(`/api/agent/burner/${route}/${id}`)
+    .set('X-Forwarded-For', ip).set('X-Test-Tenant-Id', TENANT_UUID);
+  for (let i = 0; i < 120; i++) await read('192.0.2.1', i).expect(404);
+  const blocked = await read('192.0.2.1', 120);
+  expect(blocked.status).toBe(429);
+  expect(blocked.body.error.code).toBe('RATE_LIMITED');
+  expect(pool.query).toHaveBeenCalledTimes(120);
+  await read('192.0.2.2', 120).expect(404);
+  expect(pool.query).toHaveBeenCalledTimes(121);
+});

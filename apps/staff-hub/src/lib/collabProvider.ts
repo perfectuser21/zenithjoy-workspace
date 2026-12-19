@@ -26,6 +26,7 @@ export class RawWsProvider {
   private opts: RawWsProviderOpts;
   private closedByUser = false;
   private offline = false;
+  private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(url: string, doc: Y.Doc, opts: RawWsProviderOpts = {}) {
@@ -45,15 +46,19 @@ export class RawWsProvider {
 
   private onOffline = (): void => {
     this.offline = true;
+    this.clearHandshake();
+    const previous = this.ws;
+    this.ws = null;
     this.opts.onStatus?.('disconnected');
     try {
-      this.ws?.close();
+      previous?.close();
     } catch {
       /* 忽略 */
     }
   };
 
   private onOnline = (): void => {
+    if (!this.offline) return;
     this.offline = false;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -69,7 +74,13 @@ export class RawWsProvider {
     }
   };
 
+  private clearHandshake(): void {
+    if (this.handshakeTimer !== null) clearTimeout(this.handshakeTimer);
+    this.handshakeTimer = null;
+  }
+
   private connect(): void {
+    if (this.offline || this.closedByUser || this.ws) return;
     this.opts.onStatus?.('connecting');
     let ws: WebSocket;
     try {
@@ -80,8 +91,19 @@ export class RawWsProvider {
     }
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
+    // 网络刚恢复时握手可能一直挂起。只回收本次握手，重试仍经原会话鉴权。
+    this.handshakeTimer = setTimeout(() => {
+      if (this.ws !== ws || ws.readyState === WebSocket.OPEN) return;
+      this.ws = null;
+      this.handshakeTimer = null;
+      this.opts.onStatus?.('disconnected');
+      this.scheduleReconnect();
+      ws.close();
+    }, 8000);
 
     ws.onopen = () => {
+      if (this.ws !== ws || this.closedByUser) return;
+      this.clearHandshake();
       this.opts.onStatus?.('connected');
       // resync：把本地全量状态推给服务端，找回离线期改动（零丢字）
       try {
@@ -91,6 +113,7 @@ export class RawWsProvider {
       }
     };
     ws.onmessage = (ev: MessageEvent) => {
+      if (this.ws !== ws || this.closedByUser) return;
       const data = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : null;
       if (!data) return;
       try {
@@ -100,8 +123,11 @@ export class RawWsProvider {
       }
     };
     ws.onclose = () => {
+      if (this.ws !== ws || this.closedByUser) return;
+      this.clearHandshake();
+      this.ws = null;
       this.opts.onStatus?.('disconnected');
-      if (!this.closedByUser) this.scheduleReconnect();
+      this.scheduleReconnect();
     };
     ws.onerror = () => {
       try {
@@ -122,6 +148,7 @@ export class RawWsProvider {
 
   destroy(): void {
     this.closedByUser = true;
+    this.clearHandshake();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
       window.removeEventListener('offline', this.onOffline);

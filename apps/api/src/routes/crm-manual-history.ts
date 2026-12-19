@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import pool from '../db/connection';
 import { fromNodeHeaders } from 'better-auth/node';
 import { auth } from '../auth';
+import { resolveActiveOrg, organizationChanged } from '../middleware/active-org';
 import { ManualHistoryService, ManualHistoryError, type ManualDb, type ManualGenerate, type ManualScope } from '../services/crm/manual-history';
 
 interface Dependencies { db?:ManualDb;generate?:ManualGenerate;authenticate?:RequestHandler;now?:()=>number }
@@ -17,9 +18,12 @@ function sessionAuthentication(db:ManualDb):RequestHandler{
    const session=await auth.api.getSession({headers:fromNodeHeaders({cookie:req.headers.cookie})});
    const actor=session?.user?.id;
    if(typeof actor!=='string'||!actor){res.status(401).json({error:{code:'UNAUTHORIZED',message:'登录已失效，请重新登录'}});return;}
-   const member=await db.query(`SELECT tenant_id,role FROM zenithjoy.tenant_members WHERE feishu_user_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,created_at ASC LIMIT 1`,[actor]);
-   if(!member.rows.length){res.status(403).json({error:{code:'NO_TENANT',message:'当前账号未关联客户组织'}});return;}
-   req.tenantId=member.rows[0].tenant_id;req.tenantRole=member.rows[0].role;req.feishuUserId=actor;next();
+   const member=await db.query('SELECT tenant_id,role FROM zenithjoy.tenant_members WHERE feishu_user_id=$1',[actor]);
+   const selected = session?.session?.activeOrg;
+   const org=resolveActiveOrg(member.rows.map(row=>row.tenant_id),typeof selected==='string'? selected:null);
+   if(!org.ok){res.status(org.status).json({error:{code:org.code,message:org.message}});return;}
+   if(organizationChanged(req, org.orgId)){res.status(409).json({error:{code:'ORG_CONTEXT_CHANGED',message:'当前企业已切换，请刷新'}});return;}
+   req.tenantId=org.orgId;req.tenantRole=member.rows.find(row=>row.tenant_id===org.orgId)?.role;req.feishuUserId=actor;next();
   })().catch(()=>{res.status(503).json({error:{code:'AUTH_UNAVAILABLE',message:'登录验证暂时不可用，请重试'}});});
  };
 }

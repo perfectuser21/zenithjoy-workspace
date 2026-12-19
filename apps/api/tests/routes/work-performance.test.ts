@@ -3,6 +3,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 import app from '../../src/app';
 import pool from '../../src/db/connection';
 
+vi.mock('../../src/auth', () => import('../helpers/works-session'));
 vi.mock('../../src/db/connection', () => ({
   default: { query: vi.fn(), end: vi.fn() },
 }));
@@ -37,7 +38,7 @@ describe('Work Performance API', () => {
 
       const res = await request(app)
         .get('/api/works/work-uuid-001/performance')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(res.status).toBe(200);
       expect(res.body.work_id).toBe('work-uuid-001');
@@ -55,7 +56,7 @@ describe('Work Performance API', () => {
 
       const res = await request(app)
         .get('/api/works/work-uuid-empty/performance')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(res.status).toBe(200);
       expect(res.body.work_id).toBe('work-uuid-empty');
@@ -67,7 +68,7 @@ describe('Work Performance API', () => {
 
       const res = await request(app)
         .get('/api/works/work-uuid-001/performance')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);
@@ -93,7 +94,7 @@ describe('Work Performance API', () => {
 
       const res = await request(app)
         .get('/api/works/work-uuid-001/performance/douyin')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(res.status).toBe(200);
       expect(res.body.work_id).toBe('work-uuid-001');
@@ -108,7 +109,7 @@ describe('Work Performance API', () => {
 
       const res = await request(app)
         .get('/api/works/work-uuid-001/performance/kuaishou')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(res.status).toBe(200);
       expect(res.body.work_id).toBe('work-uuid-001');
@@ -122,7 +123,7 @@ describe('Work Performance API', () => {
 
       const res = await request(app)
         .get('/api/works/work-uuid-001/performance/weibo')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);

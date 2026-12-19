@@ -71,7 +71,11 @@ psql_q "INSERT INTO zenithjoy.cs_memory_messages (tenant_id, contact, role, text
 ok "已模拟入册: $CONTACT"
 
 echo "== [4/5] Line04 读侧：CRM 名册可见该客户 =="
-CRM_A=$(curl -sf -H "X-Feishu-User-Id: $USER_A" "$API_BASE/api/crm/customers") || fail "CRM API 调用失败"
+STAFF_A=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$USER_A")
+STAFF_B=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$USER_B")
+FORGED=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Feishu-User-Id: $USER_A" "$API_BASE/api/crm/customers")
+[ "$FORGED" = 401 ] || fail "仅凭 A 用户头读取 CRM 应当被拒绝，实际 $FORGED"
+CRM_A=$(curl -sf -H @<(printf '%s\n' "$STAFF_A") "$API_BASE/api/crm/customers") || fail "CRM API 调用失败"
 echo "$CRM_A" | grep -q "$CONTACT" || fail "tenant A 名册看不到 $CONTACT"
 ok "tenant A 名册可见 $CONTACT"
 
@@ -81,7 +85,7 @@ if [ "${FIRE_TEST:-0}" = "1" ]; then
 fi
 
 echo "== [5/5] 双向租户隔离 =="
-CRM_B=$(curl -sf -H "X-Feishu-User-Id: $USER_B" "$API_BASE/api/crm/customers") || fail "CRM API (B) 调用失败"
+CRM_B=$(curl -sf -H @<(printf '%s\n' "$STAFF_B") "$API_BASE/api/crm/customers") || fail "CRM API (B) 调用失败"
 if echo "$CRM_B" | grep -q "$CONTACT"; then fail "租户隔离破裂：tenant B 看到了 A 的客户"; fi
 HTTP_CODE=$(curl -s -o /dev/null -w '%{http_code}' "$API_BASE/api/crm/customers")
 [ "$HTTP_CODE" = "401" ] || fail "无头访问应 401，实际 $HTTP_CODE"

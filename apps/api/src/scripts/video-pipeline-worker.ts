@@ -8,7 +8,7 @@
  * 或编译后：node dist/scripts/video-pipeline-worker.js
  */
 
-import { execSync, execFile } from 'child_process';
+import { execFileSync, execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
 import https from 'https';
@@ -17,13 +17,30 @@ import path from 'path';
 
 const execFileAsync = promisify(execFile);
 
-const API_BASE = process.env.API_BASE || 'http://localhost:5200';
+const API_BASE = (process.env.API_BASE || 'http://localhost:5200').replace(/\/+$/, '');
+const licenseKey = process.env.ZENITHJOY_LICENSE?.trim();
+const origin = new URL(API_BASE);
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname);
+const trusted = !origin.username && !origin.password && !origin.search && !origin.hash &&
+  (local || (origin.protocol === 'https:' && API_BASE === process.env.ZENITHJOY_API_BASE?.trim().replace(/\/+$/, '')));
 const POLL_INTERVAL_MS = 10_000;
 
 // ── HTTP helpers ─────────────────────────────────────────────────────────────
 
+async function callPipeline(url: string, options: RequestInit): Promise<Response> {
+  const target = new URL(url);
+  if (!trusted || !licenseKey || target.origin !== origin.origin || !target.pathname.startsWith('/api/ai-video/jobs')) {
+    throw new Error('缺少许可证或服务地址未经确认');
+  }
+  const response = await fetch(url, {
+    ...options, redirect: 'error', headers: { ...options.headers, Authorization: `Bearer ${licenseKey}` },
+  });
+  if (!response.ok) throw new Error(`视频任务接口 HTTP ${response.status}`);
+  return response;
+}
+
 function fetchJson<T>(url: string, opts: RequestInit = {}): Promise<T> {
-  return fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...opts.headers } })
+  return callPipeline(url, { ...opts, headers: { 'Content-Type': 'application/json', ...opts.headers } })
     .then((r) => r.json() as Promise<T>);
 }
 
@@ -67,9 +84,10 @@ async function processJob(job: {
   // ── Step 1: probe video duration ─────────────────────────────────────────
   let duration = 3;
   try {
-    const probe = execSync(
-      `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${src_video}"`,
-    ).toString().trim();
+    const probe = execFileSync('ffprobe', [
+      '-v', 'error', '-show_entries', 'format=duration', '-of',
+      'default=noprint_wrappers=1:nokey=1', '-i', src_video,
+    ], { encoding: 'utf8' }).trim();
     duration = parseFloat(probe) || 3;
   } catch { /* use default */ }
   await progress(id, 15);
@@ -100,7 +118,7 @@ async function processJob(job: {
   interface TranscribeResult { transcript: string; segments: { start: number; end: number; text: string }[] }
   let transcribeResult: TranscribeResult = { transcript: topic || '', segments: [] };
   try {
-    const r = await fetch(`${API_BASE}/api/ai-video/jobs/${id}/transcribe`, {
+    const r = await callPipeline(`${API_BASE}/api/ai-video/jobs/${id}/transcribe`, {
       method: 'POST', body: formData,
     });
     transcribeResult = await r.json() as TranscribeResult;
@@ -115,7 +133,7 @@ async function processJob(job: {
   interface DesignResult { scenes: Array<{ start: number; duration: number; layout: string; eyebrow: string; title: string; body: string; tags?: string[] }> }
   let designResult: DesignResult = { scenes: [] };
   try {
-    const r = await fetch(`${API_BASE}/api/ai-video/jobs/${id}/design`, {
+    const r = await callPipeline(`${API_BASE}/api/ai-video/jobs/${id}/design`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -136,7 +154,7 @@ async function processJob(job: {
   // ── Step 5: compose HTML ──────────────────────────────────────────────────
   const htmlPath = path.join(outDir, 'hyperframe.html');
   try {
-    const r = await fetch(`${API_BASE}/api/ai-video/jobs/${id}/compose-html`, {
+    const r = await callPipeline(`${API_BASE}/api/ai-video/jobs/${id}/compose-html`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -160,7 +178,7 @@ async function processJob(job: {
   fs.mkdirSync(bgmDir, { recursive: true });
   const bgmPath = path.join(bgmDir, 'bgm.mp3');
   try {
-    const r = await fetch(`${API_BASE}/api/ai-video/jobs/${id}/bgm`, {
+    const r = await callPipeline(`${API_BASE}/api/ai-video/jobs/${id}/bgm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ style: 'upbeat motivational, electronic, no vocals, 120 BPM' }),
@@ -252,7 +270,7 @@ async function poll() {
           method: 'PATCH',
           body: JSON.stringify({ status: 'processing', progress: 1 }),
         });
-      } catch { /* if endpoint missing, continue */ }
+      } catch { return; }
       await processJob(job);
     }
   } catch (err) {
@@ -260,6 +278,10 @@ async function poll() {
   }
 }
 
-console.log(`[worker] starting — polling ${API_BASE} every ${POLL_INTERVAL_MS / 1000}s`);
-poll();
-setInterval(poll, POLL_INTERVAL_MS);
+if (licenseKey && trusted) {
+  console.log(`[worker] starting — polling ${origin.origin} every ${POLL_INTERVAL_MS / 1000}s`);
+  poll();
+  setInterval(poll, POLL_INTERVAL_MS);
+} else {
+  console.warn('[worker] 未配置 ZENITHJOY_LICENSE 或未核准 API 地址，未启动');
+}

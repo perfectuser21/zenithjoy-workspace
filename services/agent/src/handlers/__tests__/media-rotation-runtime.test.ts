@@ -13,6 +13,6 @@ describe('current orientation normalization and stale recovery runtime',()=>{
  it('uses real HTTP with license and fails only the returned stale job',async()=>{
   const calls:any[]=[];server=createServer(async(req,res)=>{let body='';for await(const c of req)body+=c;calls.push({url:req.url,headers:req.headers,body:body?JSON.parse(body):null});res.setHeader('Content-Type','application/json');res.end(req.method==='GET'?'{"data":[{"id":"stale-owned"}]}':'{}');});
   await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));await recoverStaleJobs(`http://127.0.0.1:${(server.address()as any).port}`,'fixture-license');
-  expect(calls.map(c=>c.url)).toEqual(['/api/ai-video/jobs?status=processing&stale_minutes=5','/api/ai-video/jobs/stale-owned/progress']);expect(calls[0].headers.authorization).toBe('Bearer fixture-license');expect(calls[1].body).toEqual({status:'failed',progress:0});
+  expect(calls.map(c=>c.url)).toEqual(['/api/ai-video/jobs?status=processing&stale_minutes=5','/api/ai-video/jobs/stale-owned/progress']);expect(calls[0].headers.authorization).toBe('Bearer fixture-license');expect(calls[1].headers.authorization).toBe('Bearer fixture-license');expect(calls[1].body).toEqual({status:'failed',progress:0});
  });
 });

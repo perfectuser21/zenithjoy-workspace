@@ -19,7 +19,7 @@ describe('current transcript/orientation provider adapters over loopback HTTP',(
   boundary.reply={choices:[{message:{content:JSON.stringify({orientation:'cw90',confidence:0.87,reasoning:'sideways face'})}}]};
   const result=await orientation();expect(result.status).toBe(200);expect(result.body).toEqual({orientation:'cw90',confidence:0.87,reasoning:'sideways face'});
   expect(boundary.payloads[0]).toMatchObject({model:'google/gemini-2.0-flash-lite-001',messages:[{content:[{type:'text'},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+Buffer.from('raw-frame-bytes').toString('base64')}}]}]});
-  const update=boundary.query.mock.calls.find(c=>String(c[0]).startsWith('UPDATE'));expect(update?.[1]).toEqual(['cw90',0.87,'sideways face','job']);
+  const update=boundary.query.mock.calls.find(c=>String(c[0]).startsWith('UPDATE'));expect(update?.[1]).toEqual(['cw90',0.87,'sideways face','job','license-a']);
  });
  it.each(['W-G','C','R'])('composes current %s template through HTTP with scene timing, HTML and overlay rectangle',async template=>{
   boundary.query.mockResolvedValue({rows:[{id:'job',template_id:template,original_script:'原始意图'}]});
@@ -52,3 +52,11 @@ describe('current transcript/orientation provider adapters over loopback HTTP',(
   boundary.reply={choices:[{message:{content:'{"orientation":"sideways","confidence":0.1}'}}]};expect((await orientation()).body).toMatchObject({orientation:'none',confidence:0.1});
  });
 });
+
+// The PostgreSQL route suite exercises the actual credential boundary.
+vi.mock('../../routes/ai-video-pipeline-auth', () => ({
+  pipelineAuth(req: {pipelineLicenseId: string}, _res: unknown, next: () => void) {
+    req.pipelineLicenseId = 'license-a';
+    next();
+  },
+}));

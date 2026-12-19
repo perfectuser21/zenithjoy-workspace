@@ -44,7 +44,7 @@ describe('PanelLine02Bridge — 真实 ingest 进 PanelEventBus [BEHAVIOR]', () 
     });
 
     const bridge = new PanelLine02Bridge({
-      bus, apiBase: 'http://fake-brain-api.local', tenantId: 'tenant-x', agentId: 'agent-x',
+      bus, apiBase: 'https://fake-brain-api.local', licenseKey: 'fixture', tenantId: 'tenant-x', agentId: 'agent-x',
     });
     await bridge.pollOnce();
 
@@ -70,7 +70,7 @@ describe('PanelLine02Bridge — 真实 ingest 进 PanelEventBus [BEHAVIOR]', () 
       }),
     });
     const bridge = new PanelLine02Bridge({
-      bus, apiBase: 'http://fake-brain-api.local', tenantId: 'tenant-x', agentId: 'agent-x',
+      bus, apiBase: 'https://fake-brain-api.local', licenseKey: 'fixture', tenantId: 'tenant-x', agentId: 'agent-x',
     });
     await bridge.pollOnce();
     expect(bus.getActiveTasks('line02')).toHaveLength(1);
@@ -93,7 +93,7 @@ describe('PanelLine02Bridge — 真实 ingest 进 PanelEventBus [BEHAVIOR]', () 
       }),
     });
     const bridge = new PanelLine02Bridge({
-      bus, apiBase: 'http://fake-brain-api.local', tenantId: 'tenant-x', agentId: 'agent-x',
+      bus, apiBase: 'https://fake-brain-api.local', licenseKey: 'fixture', tenantId: 'tenant-x', agentId: 'agent-x',
     });
     await bridge.pollOnce();
     expect(bus.getActiveTasks('line02')).toHaveLength(0);

@@ -7,7 +7,7 @@
 #   3. 标 customer → identity='customer' + config.blacklist 移除该人（恢复接管）。
 #   4. 非法 identity 值 → 400；跨租户写 → 403 CROSS_TENANT。
 #
-# 鉴权：dashboard 租户管理员通道（X-Feishu-User-Id 头映射 tenant_members admin），
+# 鉴权：dashboard 租户管理员通道（真实员工会话映射 tenant_members admin），
 # 与 line04-crm-customer-list-smoke 同套，能验跨租户隔离。
 set -euo pipefail
 
@@ -28,9 +28,11 @@ ADMIN_A="${ADMIN_A:-ou_idmark_A_$$}"
 ADMIN_B="${ADMIN_B:-ou_idmark_B_$$}"
 
 psql_q() { PGPASSWORD="$PSQL_PASS" psql -h "$PSQL_HOST" -U "$PSQL_USER" -d "$PSQL_DB" -qtAc "$1"; }
-ca()  { curl -s -H "X-Feishu-User-Id: $ADMIN_A" "$@"; }
-caf() { curl -sf -H "X-Feishu-User-Id: $ADMIN_A" "$@"; }
-cb()  { curl -s -H "X-Feishu-User-Id: $ADMIN_B" "$@"; }
+STAFF_ADMIN_A=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$ADMIN_A")
+STAFF_ADMIN_B=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$ADMIN_B")
+ca()  { curl -s -H @<(printf '%s\n' "$STAFF_ADMIN_A") "$@"; }
+caf() { curl -sf -H @<(printf '%s\n' "$STAFF_ADMIN_A") "$@"; }
+cb()  { curl -s -H @<(printf '%s\n' "$STAFF_ADMIN_B") "$@"; }
 
 echo "[bootstrap] schema + 迁移（幂等）"
 psql_q "CREATE SCHEMA IF NOT EXISTS zenithjoy;" >/dev/null || true

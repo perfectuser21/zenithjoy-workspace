@@ -40,7 +40,7 @@ const migrations = [
   '20260721_100000_agents_add_owner_type.sql',
   '20260722_android_signal_reporting.sql',
   '20260731_acquisition_cancel_lifecycle.sql',
-  '20260820_120000_structured_workbench.sql',
+  '20260820_120000_structured_workbench.sql', '20260823_000000_org_context_active_org.sql',
   '20260904_224500_materials_contents.sql', '20260910_083000_contents_scheduled_at.sql',
   '20260922_120000_payment_orders.sql',
 ];

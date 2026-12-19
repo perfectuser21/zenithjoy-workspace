@@ -35,12 +35,13 @@ EOF
 echo "── publish-logs-auth-guard ──"
 http_no_auth=$(curl -s -o /dev/null -w "%{http_code}" "$API/api/works/test-id/publish-logs")
 [[ "$http_no_auth" == "401" ]] \
-  && ok "GET /works/:id/publish-logs 缺 feishu header → 401" \
+  && ok "GET /works/:id/publish-logs 缺会话 → 401" \
   || fail "GET /works/:id/publish-logs 缺 auth 未返回 401 (HTTP $http_no_auth)"
 
+STAFF_ALICE_FEISHU_ID=$(node apps/api/test-utils/smoke-session.cjs "$API" "$ALICE_FEISHU_ID")
 echo "── publish-logs-create-work ──"
 r=$(curl -s -X POST "$API/api/works" \
-    -H "X-Feishu-User-Id: $ALICE_FEISHU_ID" \
+    -H @<(printf '%s\n' "$STAFF_ALICE_FEISHU_ID") \
     -H "Content-Type: application/json" \
     -d '{"title":"smoke-publish-logs-work","content_type":"video","body":"smoke"}')
 WORK_ID=$(echo "$r" | jq -r '.id // empty')
@@ -50,14 +51,14 @@ WORK_ID=$(echo "$r" | jq -r '.id // empty')
 
 if [[ -n "$WORK_ID" ]]; then
   echo "── publish-logs-list-empty ──"
-  r2=$(curl -s "$API/api/works/$WORK_ID/publish-logs" -H "X-Feishu-User-Id: $ALICE_FEISHU_ID")
+  r2=$(curl -s "$API/api/works/$WORK_ID/publish-logs" -H @<(printf '%s\n' "$STAFF_ALICE_FEISHU_ID"))
   echo "$r2" | jq -e 'type == "array"' >/dev/null 2>&1 \
     && ok "GET /works/:id/publish-logs 返回数组（初始为空）" \
     || fail "GET /works/:id/publish-logs 响应异常 ($r2)"
 
   echo "── publish-logs-create ──"
   r3=$(curl -s -X POST "$API/api/works/$WORK_ID/publish-logs" \
-      -H "X-Feishu-User-Id: $ALICE_FEISHU_ID" \
+      -H @<(printf '%s\n' "$STAFF_ALICE_FEISHU_ID") \
       -H "Content-Type: application/json" \
       -d '{"platform":"douyin","status":"pending","content_snapshot":"smoke content"}')
   LOG_ID=$(echo "$r3" | jq -r '.id // empty')
@@ -68,7 +69,7 @@ if [[ -n "$WORK_ID" ]]; then
   if [[ -n "$LOG_ID" ]]; then
     echo "── publish-logs-update ──"
     r4=$(curl -s -X PUT "$API/api/publish-logs/$LOG_ID" \
-        -H "X-Feishu-User-Id: $ALICE_FEISHU_ID" \
+        -H @<(printf '%s\n' "$STAFF_ALICE_FEISHU_ID") \
         -H "Content-Type: application/json" \
         -d '{"status":"published","platform_post_id":"douyin-smoke-post-001"}')
     echo "$r4" | jq -e '.id != null' >/dev/null 2>&1 \

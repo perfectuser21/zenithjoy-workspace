@@ -4,9 +4,9 @@
 # 真 API :5200 + 真 zenithjoy postgres：造两租户验隔离 + 登录态 401/200 + 接管开关写 whitelist +
 # 状态 A1-A5 持久化 + 加客户 source=manual + should_reply 白名单 gate + 跨租户 403 CROSS_TENANT。
 #
-# 鉴权：用 dashboard 租户管理员通道 —— X-Feishu-User-Id 头映射 tenant_members（owner/admin），
+# 鉴权：用 dashboard 租户管理员通道 —— 真实员工会话映射 tenant_members（owner/admin），
 # 走 tenantContext→requireCsAdmin→requireSameTenant（与 better-auth cookie 同一条闸链，能验跨租户隔离）。
-# 该头**不**放进 ADMIN_FEISHU_OPENIDS，否则会被当 legacy 超管跨租户放行，验不出 CROSS_TENANT。
+# 该测试账号**不**放进 ADMIN_FEISHU_OPENIDS，否则会被当 legacy 超管跨租户放行，验不出 CROSS_TENANT。
 #
 # --leg=cookie-seam：cookie 接缝真目标 leg —— 起 dashboard preview（vite proxy /api→:5200）+
 #   playwright install chromium + 真登录 bootstrap 导出 REAL_SESSION_COOKIE → 跑
@@ -32,10 +32,10 @@ ADMIN_B="${ADMIN_B:-ou_crm_smoke_admin_B_$$}"
 # -q 抑制命令状态标签（如 "INSERT 0 1"），否则 INSERT...RETURNING 捕获会把标签和 id 一起带出 → tenant_id 被污染成 "uuid\nINSERT 0 1"
 psql_q() { PGPASSWORD="$PSQL_PASS" psql -h "$PSQL_HOST" -U "$PSQL_USER" -d "$PSQL_DB" -qtAc "$1"; }
 
-# A 租户管理员的 curl（X-Feishu-User-Id 头）
-ca()  { curl -s -H "X-Feishu-User-Id: $ADMIN_A" "$@"; }
-caf() { curl -sf -H "X-Feishu-User-Id: $ADMIN_A" "$@"; }
-cb()  { curl -s -H "X-Feishu-User-Id: $ADMIN_B" "$@"; }
+# A 租户管理员的 curl（员工会话）
+ca()  { curl -s -H @<(printf '%s\n' "$STAFF_ADMIN_A") "$@"; }
+caf() { curl -sf -H @<(printf '%s\n' "$STAFF_ADMIN_A") "$@"; }
+cb()  { curl -s -H @<(printf '%s\n' "$STAFF_ADMIN_B") "$@"; }
 
 bootstrap() {
   echo "[bootstrap] 建 schema + crm_customers + blacklist 迁移（幂等）"
@@ -73,6 +73,9 @@ bootstrap() {
 
 mode_a() {
   bootstrap
+  local STAFF_ADMIN_A STAFF_ADMIN_B
+  STAFF_ADMIN_A=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$ADMIN_A")
+  STAFF_ADMIN_B=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$ADMIN_B")
 
   echo "[1] 登录态：无头 → 401；有头 → 非 401"
   CODE=$(curl -s -o /dev/null -w "%{http_code}" "${API_BASE}/api/crm/customers")

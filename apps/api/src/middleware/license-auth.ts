@@ -1,3 +1,4 @@
+import { licenseMatchesSession } from './active-org';
 /**
  * License Auth 中间件 — Walking Skeleton #1
  *
@@ -69,6 +70,10 @@ export async function licenseAuth(
         code: result.code,
         message: result.message,
       });
+      return;
+    }
+    if (!(await licenseMatchesSession(req, result.license.tenant_id))) {
+      res.status(403).json({ ok: false, code: 'ORG_FORBIDDEN', message: '当前企业不可用，请重新选择' });
       return;
     }
     req.license = result.license;

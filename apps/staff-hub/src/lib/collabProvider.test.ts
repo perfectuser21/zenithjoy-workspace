@@ -69,3 +69,54 @@ describe('RawWsProvider', () => {
     expect(ws.sent.length).toBe(after); // 已 destroy，不再发
   });
 });
+
+it('重连时丢弃上次连接的迟到关闭事件，不覆盖新状态或再建连接', () => {
+  vi.useFakeTimers();
+  const states: string[] = [];
+  const doc = new Y.Doc();
+  const provider = new RawWsProvider('ws://x/collab-ws?doc_id=1', doc, { onStatus: s => states.push(s) });
+  try {
+    const first = FakeWS.instances[0];
+    first.onopen?.();
+    vi.spyOn(first, 'close').mockImplementation(() => { first.readyState = 2; });
+    window.dispatchEvent(new Event('offline'));
+    doc.getText('notes').insert(0, 'offline edit');
+    window.dispatchEvent(new Event('online'));
+    const next = FakeWS.instances[1];
+    next.onopen?.();
+    first.onclose?.();
+    vi.advanceTimersByTime(1500);
+    expect(states.at(-1)).toBe('connected');
+    expect(FakeWS.instances).toHaveLength(2);
+    const peer = new Y.Doc();
+    Y.applyUpdate(peer, next.sent[0] as Uint8Array);
+    expect(peer.getText('notes').toString()).toBe('offline edit');
+  } finally {
+    provider.destroy();
+    vi.useRealTimers();
+  }
+});
+
+it('恢复网络后握手一直无响应会重连，保留离线文本', () => {
+  vi.useFakeTimers();
+  const doc = new Y.Doc();
+  const provider = new RawWsProvider('ws://x/collab-ws?doc_id=2', doc);
+  try {
+    FakeWS.instances[0].onopen?.();
+    window.dispatchEvent(new Event('offline'));
+    doc.getText('notes').insert(0, 'saved');
+    window.dispatchEvent(new Event('online'));
+    const stalled = FakeWS.instances[1];
+    stalled.readyState = 0;
+    vi.advanceTimersByTime(10000);
+    expect(stalled.readyState).toBe(3);
+    expect(FakeWS.instances).toHaveLength(3);
+    FakeWS.instances[2].onopen?.();
+    const peer = new Y.Doc();
+    Y.applyUpdate(peer, FakeWS.instances[2].sent[0] as Uint8Array);
+    expect(peer.getText('notes').toString()).toBe('saved');
+  } finally {
+    provider.destroy();
+    vi.useRealTimers();
+  }
+});

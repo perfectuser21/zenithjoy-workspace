@@ -134,6 +134,8 @@ export const OPTIONAL_ENV: { name: string; reason: string }[] = [
   { name: 'GITHUB_TOKEN', reason: 'GitHub API 读取 token 的 Actions 默认别名，缺则退回 GH_TOKEN 或匿名请求' },
 
   // —— Agent / 安装包分发 ——
+  { name: 'ZENITHJOY_API_BASE', reason: '独立视频 Worker 的可信中台地址，未配置时只允许本地回环服务' },
+  { name: 'ZENITHJOY_LICENSE', reason: '独立视频 Worker 的授权凭证，缺少时不拉取任务' },
   { name: 'ZENITHJOY_API_URL', reason: '中台对外 API url，缺则用默认/请求推导' },
   { name: 'AGENT_PUBLIC_WS_URL', reason: '本实例对外 agent WS 地址(wss://.../agent-ws)，下载时烧进 agent .env 的 ZENITHJOY_API_URL；缺则不烧(agent 用 start.bat 生产兜底)' },
   { name: 'AGENT_PUBLIC_BASE_URL', reason: '本实例对外 agent HTTPS 根地址，下载时烧进 agent .env 的 ZENITHJOY_API_BASE；缺则不烧' },

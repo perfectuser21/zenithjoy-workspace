@@ -32,6 +32,8 @@ import {
   useState,
 } from 'react';
 import { AgGridReact } from 'ag-grid-react';
+import { useRenameDraft } from '../lib/useRenameDraft';
+import { markDraftDirty } from '../lib/draftGuard';
 import type { ColDef, ICellRendererParams, IHeaderParams } from 'ag-grid-community';
 import {
   parseCellInput,
@@ -492,37 +494,20 @@ function RowCell({ rowId, field, value }: { rowId: string; field: WorkbenchField
 
 /** 列头：类型图标 + 字段名（双击行内改名，真保存）。 */
 function ColumnHeader(
-  props: IHeaderParams & { fieldType: string; fieldId?: string; onRename?: (fieldId: string, name: string) => void }
+  props: IHeaderParams & { fieldType: string; fieldId?: string; onRename?: (fieldId: string, name: string) => Promise<boolean> }
 ) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(props.displayName);
   const canRename = Boolean(props.fieldId && props.onRename);
+  const title = useRenameDraft(props.displayName, async next =>
+    props.fieldId && props.onRename ? props.onRename(props.fieldId, next) : false
+  );
 
-  const commit = () => {
-    setEditing(false);
-    const next = draft.trim();
-    if (next && next !== props.displayName && props.fieldId) props.onRename!(props.fieldId, next);
-    else setDraft(props.displayName);
-  };
-
-  if (editing) {
+  if (title.editing) {
     return (
       <input
         className="wb-colhead-input"
         data-testid={props.fieldId ? `colhead-input-${props.fieldId}` : undefined}
         autoFocus
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commit();
-          } else if (e.key === 'Escape') {
-            setDraft(props.displayName);
-            setEditing(false);
-          }
-        }}
+        {...title.input}
       />
     );
   }
@@ -533,8 +518,7 @@ function ColumnHeader(
       title={`${props.displayName} · ${fieldTypeLabel(props.fieldType)}${canRename ? ' · 双击改名' : ''}`}
       onDoubleClick={() => {
         if (!canRename) return;
-        setDraft(props.displayName);
-        setEditing(true);
+        title.begin();
       }}
     >
       <span className="wb-colhead-ico">
@@ -570,7 +554,7 @@ export interface WorkbenchRowGridProps {
   /** 空表引导的「新建第一行」入口（回落到工具栏新增行） */
   onAddRow?: () => void;
   /** 列头双击改字段名（行内改名，真保存） */
-  onRenameField?: (fieldId: string, name: string) => void;
+  onRenameField?: (fieldId: string, name: string) => Promise<boolean>;
 }
 
 export default function WorkbenchRowGrid({
@@ -601,6 +585,23 @@ export default function WorkbenchRowGrid({
     activeRef.current = next;
     setActive(next);
   }, []);
+
+  // 有格子在编辑 = 有未提交草稿：上抛到全局哨兵（跨标签页切企业时据此拦截），
+  // 并挂 beforeunload 守卫，防止编辑到一半整页刷新/关闭把草稿冲掉。
+  useEffect(() => {
+    const dirty = active !== null;
+    markDraftDirty('workbench-row-grid', dirty);
+    if (!dirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => {
+      window.removeEventListener('beforeunload', handler);
+      markDraftDirty('workbench-row-grid', false);
+    };
+  }, [active]);
 
   const beginEdit = useCallback(
     (rowId: string, field: WorkbenchField, value: CellValue) => {

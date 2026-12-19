@@ -1,3 +1,4 @@
+import { licenseMatchesSession } from '../middleware/active-org';
 // apps/api/src/routes/materials.ts
 //
 // 素材上传：所有入口唯一认识的地址。
@@ -131,6 +132,10 @@ async function authenticate(
     // INVALID_LICENSE = 认不出这张证 → 401；其余（REVOKED/SUSPENDED/EXPIRED/
     // NO_TENANT）= 认得出但不给用 → 403。与 worker-agent-auth 口径一致。
     fail(res, r.code === 'INVALID_LICENSE' ? 401 : 403, r.code, r.message);
+    return null;
+  }
+  if (!(await licenseMatchesSession(req, r.license.tenant_id))) {
+    fail(res, 403, 'ORG_FORBIDDEN', '当前企业不可用，请重新选择');
     return null;
   }
   return { tenantId: r.license.tenant_id as string, licenseId: r.license.id as string };
