@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { withPage } from './session.mjs'
@@ -10,6 +10,8 @@ const day = offset => new Date(Date.now()+28800000+86400000*offset).toISOString(
 
 export async function collect(input, deps={dir:'web-evidence',withPage,capture,observe}) {
   mkdirSync(deps.dir,{recursive:true,mode:0o700})
+  const dir = lstatSync(deps.dir)
+  if (!dir.isDirectory() || dir.uid!==process.getuid() || (dir.mode&0o077)) throw Error("private evidence directory required")
   const run = mkdtempSync(join(deps.dir,Date.now()+'-'))
   const receipt = {timestamp:new Date().toISOString(),stage:'scope',pages:[],sourceCount:0,total:0,ok:false}
   try {

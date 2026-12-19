@@ -23,6 +23,11 @@ function interact(scope, action, arg) {
     const matches = all('*').filter(el=>el.innerText?.trim()==='素材')
     return click(matches.filter(el=>!matches.some(x=>x!==el && el.contains(x))))
   }
+  if (action === 'retry') {
+    if (!rangeOK || !body.includes('添加视频') || !body.includes('暂无数据') ||
+        !body.includes('获取素材列表失败') || body.includes('素材ID') || body.includes('加载中...')) return false
+    return click([dateInputs[0]])
+  }
   if (action === 'calendar') {
     if (!body.includes('添加视频') || body.includes('加载中...') || dateInputs.length!==2) return false
     return rangeOK ? 'ready' : click([dateInputs[0]])
@@ -60,7 +65,8 @@ function interact(scope, action, arg) {
 
 export async function capture(page, scope, onPage) {
   if (![scope.account,scope.product,scope.plan].every(i=>typeof i==='string' && /^\d{16,22}$/.test(i)) ||
-      !Array.isArray(scope.dates) || scope.dates.length!==2 || !scope.dates.every(d=>/^\d{4}-\d{2}-\d{2}$/.test(d))) {
+      !Array.isArray(scope.dates) || scope.dates.length!==2 || !scope.dates.every(d=>/^\d{4}-\d{2}-\d{2}$/.test(d) &&
+        Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d)) {
     throw Error('计划范围无效')
   }
   const expires = Date.now() + 360000
@@ -76,16 +82,17 @@ export async function capture(page, scope, onPage) {
     } while (Date.now()<deadline)
     throw Error('身份、控件或页面回读超时 '+action)
   }
-  if (page.managed) {
-    const old = await page.run(interact,scope,'read')
-    if (!old || old.page!==1 || old.total<=100 || old.total>500 || old.rows.length!==100 ||
+  const old = page.managed && await page.run(interact,scope,'read')
+  if (old) {
+    if (old.page!==1 || old.total<=100 || old.total>500 || old.rows.length!==100 ||
         !old.rows.every(r=>r[5]?.match(/ID[:：]\s*(\d+)/)?.[1]===scope.product)) throw Error('专用页不可用')
     await run('jump',2)
     await run('read',2,s=>s.page===2 && s.rows.length && !old.rows.some(r=>r[1]===s.rows[0][1]))
     await run('jump',1)
   } else {
-    await run('materials')
-    if (await run('calendar') !== 'ready') {
+    if (!page.managed) await run('materials')
+    const chooseDates = page.managed ? await run('retry') : await run('calendar') !== 'ready'
+    if (chooseDates) {
       const [start,end] = scope.dates
       await sleep(400)
       if (start.slice(0,7)!==end.slice(0,7)) {

@@ -76,3 +76,15 @@ test('managed tab refreshes through pagination and returns to page one',async()=
   await assert.rejects(capture(wrong,scope,assert.fail),/专用页/)
   assert.deepEqual(wrong.calls,['read'])
 })
+
+test('managed empty error page only accepts a confirmed refresh, never an empty list',async()=>{
+  const tab={managed:true,run:async(fn,s,action)=>{
+    if(action==='read')return false
+    assert.equal(action,'retry')
+    return 'ambiguous'
+  }}
+  await assert.rejects(capture(tab,scope,assert.fail),/不唯一/)
+})
+test('impossible calendar dates fail before contacting the page',async()=>{
+  await assert.rejects(capture({run:assert.fail},{...scope,dates:['2026-02-30','2026-03-01']},assert.fail),/无效/)
+})

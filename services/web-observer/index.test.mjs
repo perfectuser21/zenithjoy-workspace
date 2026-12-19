@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { collect } from './index.mjs'
@@ -32,4 +32,16 @@ test('failure writes only redacted stage and does not release partial rows',asyn
   deps.observe=async()=>{throw Error('sensitive')}
   await assert.rejects(collect(input,deps),/observe/)
   assert.equal(receipt(deps.dir).stage,'observe')
+})
+test('empty inventory cannot overwrite the last known snapshot',async t=>{
+  const deps=fixture(t)
+  deps.capture=async()=>[]
+  await assert.rejects(collect(input,deps),/validate/)
+  assert.equal(receipt(deps.dir).ok,false)
+})
+test('rejects an existing shared evidence directory before opening the browser',async t=>{
+  const deps=fixture(t)
+  chmodSync(deps.dir,0o755)
+  await assert.rejects(collect(input,deps),/private/)
+  assert.deepEqual(readdirSync(deps.dir),[])
 })
