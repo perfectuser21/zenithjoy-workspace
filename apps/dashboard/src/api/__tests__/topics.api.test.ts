@@ -18,4 +18,22 @@ describe('employee Topics API', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/content-factory/topics/pacing/config',
       expect.objectContaining({ credentials: 'same-origin' }))
   })
+
+  it('保留请求超时的原始异常和界面提示', async () => {
+    const cause = new DOMException('canceled', 'AbortError')
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(cause))
+    const error = await getPacingConfig().catch((e: Error) => e)
+    expect(error).toBeInstanceOf(Error)
+    expect(error).toHaveProperty('message', '请求超时（30s）')
+    expect(error).toHaveProperty('cause', cause)
+  })
+
+  it('保留网络失败的原始异常和界面提示', async () => {
+    const cause = new TypeError('offline')
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(cause))
+    const error = await getPacingConfig().catch((e: Error) => e)
+    expect(error).toBeInstanceOf(Error)
+    expect(error).toHaveProperty('message', '请求失败（网络）：offline')
+    expect(error).toHaveProperty('cause', cause)
+  })
 })

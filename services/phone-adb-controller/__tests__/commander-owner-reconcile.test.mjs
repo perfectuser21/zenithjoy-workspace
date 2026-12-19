@@ -103,24 +103,33 @@ test('helper丢失后父仍保同一内核锁，显式关闭后新持有者才�
  assert.deepEqual(readFileSync(f.file),f.raw);
 });
 
-test('正式本机maintenance CLI真实读取请求并归档；仅外部官方与ps边界替身',async t=>{
+test('正式CLI无终止证明冻结；相同作用域由独立读回验证器复验时保留原归档合同',async t=>{
  const {writeFileSync}=await import('node:fs'),{execFileSync}=await import('node:child_process');
  const f=await fixture(t),old={...f.record,started_at:'2020-01-01T00:00:00.000Z'};writeFileSync(f.file,JSON.stringify(old),{mode:0o600});
  const s=lstatSync(f.file);f.request.expected={...f.request.expected,ino:s.ino,sha256:sha(readFileSync(f.file))};
  const request=join(f.home,'request.json'),preload=join(f.home,'external-boundaries.mjs');writeFileSync(request,JSON.stringify(f.request));
  const fake=`import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
- const spawn=cp.spawn,exec=cp.execFileSync,key=${JSON.stringify(f.request.session)};
+ const key=${JSON.stringify(f.request.session)};
  cp.execFileSync=(command,args,options)=>{if(command!=='/bin/ps'||JSON.stringify(args)!==JSON.stringify(['-axo','pid=,ppid=,uid=,lstart=,command=']))throw Error('unexpected host call');return '200 1 '+process.getuid()+' Wed Oct 21 23:15:02 2026 /opt/homebrew/opt/node/bin/node /opt/homebrew/lib/node_modules/openclaw/dist/index.js gateway --port 18789\\n';};
- cp.spawn=(command,args,options)=>{if(command==='/usr/bin/python3')return spawn(command,args,options);if(command!=='openclaw'||args[0]!=='gateway'||args[1]!=='call')throw Error('unexpected external command');const m=args[2],p=JSON.parse(args[4]);if((p.key??p.sessionKey??p.spawnedBy)!==key)throw Error('wrong owner');let r;
+ export async function readOfficial(m,p){if((p.key??p.sessionKey??p.spawnedBy)!==key)throw Error('wrong owner');let r;
  if(m==='sessions.describe')r={session:{key,sessionId:'original-session',snapshotAt:Date.now(),hasActiveRun:false,activeRunIds:[]}};
  else if(m==='sessions.get')r={messages:[{role:'assistant',timestamp:Date.now()}]};
  else if(m==='chat.history')r={sessionKey:key,sessionId:'original-session',pendingInputs:{total:0,queuedCount:0,items:[]}};
  else if(m==='sessions.list')r={ts:Date.now(),sessions:[],hasMore:false};
  else if(m==='tools.invoke')r={ok:true,toolName:'subagents',source:'core',output:{details:{status:'ok',action:'list',callerIsSubagent:false,callerSessionKey:key,requesterSessionKey:key,active:[]}}};else throw Error('unexpected method');
- return spawn(process.execPath,['-e','process.stdout.write('+JSON.stringify(JSON.stringify(r))+')'],options);};syncBuiltinESMExports();`;
+ return r;} syncBuiltinESMExports();`;
  writeFileSync(preload,fake);
  const cli=new URL('../commander-owner-reconcile.mjs',import.meta.url);
- const result=JSON.parse(execFileSync(process.execPath,['--import',preload,cli.pathname,request],{encoding:'utf8',timeout:10000,env:{...process.env,HOME:f.home}}));
+ const options={encoding:'utf8',timeout:10000,env:{...process.env,HOME:f.home}};
+ const archived=readFileSync(f.file);
+ assert.throws(()=>execFileSync(process.execPath,[cli.pathname,request],options),/LEGACY_SESSION_FROZEN/);
+ assert.deepEqual(readFileSync(f.file),archived);
+ const script=`import {readOfficial} from ${JSON.stringify(preload)};
+ import {readFileSync} from "node:fs";
+ const {reconcileWorkflowCommanderTurn}=await import(${JSON.stringify(cli.href)});
+ const result=await reconcileWorkflowCommanderTurn(JSON.parse(readFileSync(process.argv[1])),{readOfficial});
+ process.stdout.write(JSON.stringify(result));`;
+ const result=JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',script,request],options));
  assert.equal(result.status,'reconciled_inactive');assert.equal(existsSync(f.file),false);assert.equal(JSON.parse(readFileSync(result.original_path)).status,'reserved');
 });
 
@@ -200,4 +209,9 @@ test('真实macOS ps负UID是合法census行；关联进程仍可见且非法UID
    assert.throws(()=>readOwnerHost(scope,'nonce'),/COMMANDER_OWNER_RECONCILE_HOST_CENSUS_UNKNOWN/,invalid);
   }
  }finally{cp.execFileSync=original;syncBuiltinESMExports();}
+});
+test('旧会话没有关闭证据时原 pending 原样冻结，即使主机空闲也不核销',async t=>{
+ const f=await fixture(t);
+ await assert.rejects(owner.reconcileWorkflowCommanderTurn(f.request,{home:f.home,readHost:readers(f).readHost}),/LEGACY_SESSION_FROZEN/);
+ assert.deepEqual(readFileSync(f.file),f.raw);
 });

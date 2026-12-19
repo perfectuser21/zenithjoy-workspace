@@ -12,9 +12,9 @@ import tempfile
 import uuid
 
 STATE = '.local/share/zenithjoy/phone-transactions'
-ROOTS = ('bin-harvest/', '.local/bin/', '.openclaw/leadgen-scripts/',
+ROOTS = ('.local/share/zenithjoy/commander/.agents/skills/', 'bin-harvest/', '.local/bin/', '.openclaw/leadgen-scripts/',
          '.openclaw/commander/', 'openclaw-root/workspaces-root/clawd-work-commander/skills/')
-EXACT = {'bin/escort-claude-escalation.sh', 'bin/log-bridge-liveness.sh',
+EXACT = {'.local/share/zenithjoy/commander/AGENTS.md', 'bin/escort-claude-escalation.sh', 'bin/log-bridge-liveness.sh',
          '.openclaw/cmdr-escort.txt', '.openclaw/cmdr-stream.txt',
          '.codex-team1/skills/multi-platform-publish', '.openclaw/skills/multi-platform-publish',
          'openclaw-root/workspaces-root/clawd-work-commander/AGENTS.md'}
@@ -276,6 +276,9 @@ def prepare(home, transaction, entries, identity):
     # Validate the entire write set before creating a snapshot or admission marker.
     for entry in entries:
         require(set(entry) == {'path', 'after'} and entry['path'] not in seen, 'invalid/duplicate destination')
+        # 旧事务仍可恢复，禁止新事务重新投递陪跑指令。
+        require(entry['path'] != '.openclaw/cmdr-escort.txt', 'retired escort destination')
+        require(entry['path'] != '.openclaw/skills/multi-platform-publish' and not entry['path'].startswith('openclaw-root/workspaces-root/clawd-work-commander/'), 'retired skill symlink or workspace')
         path = record_path(home, entry['path'])
         validate_description(entry['after'])
         validate_link(home, entry['path'], entry['after'])

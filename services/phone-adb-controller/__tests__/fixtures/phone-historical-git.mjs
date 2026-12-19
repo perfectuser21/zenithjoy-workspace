@@ -7,7 +7,7 @@ import {gunzipSync} from 'node:zlib';
 // Git objects retain the commit→tree→blob chain, including the original commit bytes.
 export function installHistoricalObjects(root) {
  const archive=readFileSync(new URL('./phone-registry-recovery-git-objects.json.gz',import.meta.url));
- assert.equal(createHash('sha256').update(archive).digest('hex'),'4ff441fb8213f0135a6bda72f7f3f6fc04d747e04888fee92df9ad7bda6a62e9');
+ assert.equal(createHash('sha256').update(archive).digest('hex'),'81a901ed2e442aa69143ee15944363207532d00f4bed3581c0129232e8c623b9');
  const objects=JSON.parse(gunzipSync(archive));
  mkdirSync(root,{recursive:true});
  execFileSync('git',['init','-q',root]);

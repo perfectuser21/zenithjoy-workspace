@@ -6,21 +6,29 @@ def module(name):
  spec=importlib.util.spec_from_file_location(name,Path(__file__).resolve().parent.parent/(name+'.py'));mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
 p=module('deployment-installed');c=p
 class Tests(unittest.TestCase):
+ def test_codex_disabled_ambiguous_shadowed_or_different_scope_never_accepted(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp).resolve();target=root/'SKILL.md';target.write_text('installed')
+   item=dict(name='workflow-commander',scope='repo',enabled=True,path=str(target))
+   for rows in ([],[item,item],[dict(item,enabled=False)],[dict(item,scope='user')],[dict(item,path=str(root/'other'))],[dict(item,pluginId='other')]):
+    with self.subTest(rows=rows),self.assertRaises(ValueError):
+     p.require_skill(rows,'workflow-commander','repo',target)
+   self.assertEqual(p.require_skill([item],'workflow-commander','repo',target),item)
+
  def test_installed_package_identity_and_actual_paths(self):
   with tempfile.TemporaryDirectory() as tmp:
    home=Path(tmp).resolve();package=home/'.local/share/zenithjoy/publish-releases'/('a'*40);root=package/'.agents/skills/multi-platform-publish';root.mkdir(parents=True)
    for name in p.ATTACHMENTS+p.CONTROLLERS:
     file=package/name;file.parent.mkdir(parents=True,exist_ok=True);file.write_bytes(b'installed')
-   managed=home/'.openclaw/skills/multi-platform-publish';managed.parent.mkdir(parents=True);managed.symlink_to(root)
    codex=home/'.codex-team1/skills/multi-platform-publish';codex.parent.mkdir(parents=True);codex.symlink_to(root)
    runtime=package/'.skills-runtime/android-publish/SKILL.md';runtime.parent.mkdir(parents=True);runtime.write_bytes(b'installed')
    closure=dict(schema_version=1,source_repo='perfectuser21/zenithjoy-workspace',source_commit='a'*40,files=[dict(path=x,sha256=hashlib.sha256(b'installed').hexdigest()) for x in p.ATTACHMENTS+p.CONTROLLERS+('.skills-runtime/android-publish/SKILL.md',)])
    (package/'publish-source-manifest.json').write_text(json.dumps(closure))
-   info=dict(source='openclaw-managed',eligible=True,modelVisible=True,baseDir=str(root),filePath=str(root/'SKILL.md'))
+   info=dict(name='multi-platform-publish',scope='user',enabled=True,path=str(root/'SKILL.md'))
    digest=hashlib.sha256(b'installed').hexdigest();entries=[dict(path=x,content_sha256=digest) for x in p.ATTACHMENTS+p.CONTROLLERS]
    remote=dict(manifest={'source_commit':'b'*40},execution_copies=[dict(repo_path=x,path=d+'/'+Path(x).name,sha256=digest) for x in p.CONTROLLERS for d in ('bin-harvest','.local/bin')])
-   def call(args,**kw):return json.dumps(info if args[0]=='openclaw' else closure if args[0]=='node' else remote).encode()
-   with patch.object(p.subprocess,'check_output',side_effect=call):
+   def call(args,**kw):return json.dumps(closure if args[0]=='node' else remote).encode()
+   with patch.object(p,'codex_skills',return_value=[info]),patch.object(p.subprocess,'check_output',side_effect=call):
     result=p.collect_publish(home,entries,c.read_regular);self.assertEqual(result['installed_package_revision'],'a'*40);self.assertEqual(len(result['files']),8)
     self.assertEqual(result['locations'][p.CONTROLLERS[0]]['installed_revision'],'b'*40)
     self.assertGreater(result['source_closure']['file_count'],len(p.ATTACHMENTS));self.assertNotIn('files',result['source_closure'])
@@ -32,7 +40,7 @@ class Tests(unittest.TestCase):
     remote['execution_copies'][0]['sha256']=digest
     file=package/p.ATTACHMENTS[-1];file.unlink();file.symlink_to(root/'SKILL.md')
     with self.assertRaisesRegex(ValueError,'软链接'):p.collect_publish(home,entries,c.read_regular)
-    file.unlink();file.write_bytes(b'installed');info['baseDir']=str(home/'checkout/.agents/skills/multi-platform-publish')
+    file.unlink();file.write_bytes(b'installed');info['path']=str(home/'checkout/.agents/skills/multi-platform-publish/SKILL.md')
     with self.assertRaisesRegex(ValueError,'安装根'):p.collect_publish(home,entries,c.read_regular)
 
 
@@ -42,12 +50,11 @@ class AggregateTests(unittest.TestCase):
   original=subprocess.check_output
   with tempfile.TemporaryDirectory() as tmp:
    home=Path(tmp).resolve();remote=home/'phone';remote.mkdir();package=home/'.local/share/zenithjoy/publish-releases'/('b'*40)
-   runtime=home/'.openclaw/commander';workspace=home/'openclaw-root/workspaces-root/clawd-work-commander'
+   runtime=home/'.openclaw/commander';workspace=home/'.local/share/zenithjoy/commander'
    data=b'fixed production source';h=hashlib.sha256(data).hexdigest()
    def put(root,name):
     file=root/name;file.parent.mkdir(parents=True,exist_ok=True);file.write_bytes(data)
    for name in p.ATTACHMENTS+p.CONTROLLERS:put(package,name)
-   managed=home/'.openclaw/skills/multi-platform-publish';managed.parent.mkdir(parents=True);managed.symlink_to(package/'.agents/skills/multi-platform-publish')
    codex=home/'.codex-team1/skills/multi-platform-publish';codex.parent.mkdir(parents=True);codex.symlink_to(package/'.agents/skills/multi-platform-publish')
    for name in p.CONTROLLERS:put(package,name)
    put(package,'.skills-runtime/android-publish/SKILL.md')
@@ -66,21 +73,18 @@ class AggregateTests(unittest.TestCase):
    ack=dict(source_repo='repo',source_commit='b'*40,release_id='xian-release',observation_id='xian-observation',environment='production',target='xian-m4',files=controller_entries)
    (remote/'bin-harvest/deployment-manifest.json').write_text(json.dumps(ack))
    files={'AGENTS.md':h,'skills/workflow-commander/SKILL.md':h}
-   for name in files:put(runtime,name);put(workspace,name)
+   for name in files:put(runtime,name);put(workspace,'.agents/'+name if name.startswith('skills/') else name)
    releases={'release':{'workflows':{'one':{'snapshot_sha256':h}}}}
    (runtime/'runtime-manifest.json').write_text(json.dumps(dict(protocol='commander-v2',files=files,releases=releases,runtime_snapshot_sha256=hashlib.sha256(json.dumps(files,sort_keys=True,separators=(',',':')).encode()).hexdigest())))
    paths=list(p.ATTACHMENTS+p.CONTROLLERS)+['services/phone-adb-controller/commander/'+name for name in files]
    spec=dict(manifest=dict(source_repo='repo',source_commit='b'*40,files=[dict(path=n,deployed_path='component:'+n,content_sha256=h) for n in paths]),local_manifest=dict(files=controller_entries),commander_files=files,commander_releases=releases,xian_ack=ack)
    paths.append(sql_path);spec['manifest']['files'].append(dict(path=sql_path,deployed_path=sql_dest,content_sha256=sql_sha))
-   work_info=dict(source='openclaw-workspace',eligible=True,modelVisible=True,filePath=str(workspace/'skills/workflow-commander/SKILL.md'))
+   work_info=dict(name='workflow-commander',scope='repo',enabled=True,path=str(workspace/'.agents/skills/workflow-commander/SKILL.md'))
    def call(args,**kwargs):
-    if args[0]=='openclaw':
-     if 'work-commander' in args:return json.dumps(work_info).encode()
-     return json.dumps(dict(source='openclaw-managed',eligible=True,modelVisible=True,baseDir=str(package/'.agents/skills/multi-platform-publish'),filePath=str(package/p.ATTACHMENTS[0]))).encode()
     if args[0]=='node':return json.dumps(closure).encode()
     code=shlex.split(args[-1])[2]
     return original([sys.executable,'-c',"import socket;socket.gethostname=lambda:'mac-mini-m4-xian';"+code],env=dict(os.environ,HOME=str(remote)))
-   with patch.object(p.socket,'gethostname',return_value='r10-7.macminivault.com'),patch.object(p.subprocess,'check_output',side_effect=call):
+   with patch.object(p,'codex_skills',return_value=[work_info,dict(name='multi-platform-publish',scope='user',enabled=True,path=str(package/p.ATTACHMENTS[0]))]),patch.object(p.socket,'gethostname',return_value='r10-7.macminivault.com'),patch.object(p.subprocess,'check_output',side_effect=call):
     for actual_hostname in ('aad17-2.macminivault.com','r10-7.macminivault.com'):
      with self.subTest(hostname=actual_hostname),patch.object(p.socket,'gethostname',return_value=actual_hostname):
       self.assertEqual(len(p.collect(spec,home)['files']),len(paths))
@@ -95,9 +99,9 @@ class AggregateTests(unittest.TestCase):
       with self.assertRaises((ValueError,subprocess.CalledProcessError)):p.collect(spec,home)
       file.unlink();file.write_bytes(sql_data)
       self.assertEqual(len(p.collect(spec,home)['files']),len(paths))
-    work_info['source']='openclaw-managed'
+    work_info['scope']='user'
     with self.assertRaisesRegex(ValueError,'官方实际skill'):p.collect(spec,home)
-    work_info['source']='openclaw-workspace';spec['xian_ack']=dict(ack,observation_id='other')
+    work_info['scope']='repo';spec['xian_ack']=dict(ack,observation_id='other')
     with self.assertRaisesRegex(ValueError,'ACK'):p.collect(spec,home)
 
 class HostIdentityTests(unittest.TestCase):

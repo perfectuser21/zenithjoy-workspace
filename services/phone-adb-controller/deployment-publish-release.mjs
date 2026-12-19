@@ -25,7 +25,7 @@ function safeDirectory(path){
  return absolute;
 }
 const base=home=>join(resolve(home),'.local/share/zenithjoy/publish-releases');
-const links=home=>['.codex-team1/skills/multi-platform-publish','.openclaw/skills/multi-platform-publish'].map(p=>join(resolve(home),p));
+const links=home=>['.codex-team1/skills/multi-platform-publish'].map(p=>join(resolve(home),p));
 function ownGit(source,revision,target,{cacheOnly=false}={}){
  need(/^[0-9a-f]{40}$/.test(revision)&&isAbsolute(source),'固定发布来源无效');safeDirectory(target);
  git(target,['init','--quiet']);git(target,['config','core.hooksPath','/dev/null']);
@@ -109,7 +109,10 @@ function previousLinks(home){
  });
 }
 export function rollbackPublishRelease(receipt,{home=homedir()}={}){
- const pkg=validatePackage(receipt.package,home),allowed=links(home);need(receipt.links?.length===allowed.length&&new Set(receipt.links.map(r=>r.path)).size===allowed.length,'回退链接清单不完整');
+ const pkg=validatePackage(receipt.package,home),allowed=links(home);
+ // 已登记的旧双链接回退仍须逐项核对。新事务只安装 Codex。
+ if(receipt.schema_version===1&&receipt.links?.length===2)allowed.push(join(resolve(home),'.openclaw/skills/multi-platform-publish'));
+ need(receipt.links?.length===allowed.length&&new Set(receipt.links.map(r=>r.path)).size===allowed.length,'回退链接清单不完整');
  for(const row of receipt.links){
   need(allowed.includes(row.path),'非法回退路径');
   if(row.before!==null){const previous=resolve(dirname(row.path),row.before);need(dirname(dirname(dirname(dirname(previous))))===base(home)&&/^[0-9a-f]{40}$/.test(dirname(dirname(dirname(previous))).split('/').at(-1))&&previous.endsWith('/'+ENTRY),'非法回退目标');}
@@ -119,10 +122,16 @@ export function rollbackPublishRelease(receipt,{home=homedir()}={}){
  }
  return {...receipt,status:'rolled_back'};
 }
-export function activatePublishRelease(packageRoot,{home=homedir(),verifyActivated=()=>{},persist=()=>{}}={}){
+function verifyCodexPublish(receipt,home){
+ const script=fileURLToPath(new URL('./deployment-installed.py',import.meta.url));
+ const info=JSON.parse(execFileSync('python3',['-I',script,'verify-publish'],{env:{HOME:home,PATH:process.env.PATH},encoding:'utf8',timeout:30000}));
+ need(info.enabled===true&&info.scope==='user'&&info.name==='multi-platform-publish'&&info.path===join(receipt.package,ENTRY,'SKILL.md'),'Codex 实际加载的技能不属于本次发布');
+ return info;
+}
+export function activatePublishRelease(packageRoot,{home=homedir(),verifyActivated=verifyCodexPublish,persist=()=>{}}={}){
  const pkg=validatePackage(packageRoot,home);verifyPublishRelease(pkg.path,pkg.revision);
- const receipt={schema_version:1,package:pkg.path,revision:pkg.revision,links:previousLinks(home),status:'prepared'};persist(receipt);
- try{for(const row of receipt.links)atomicLink(row.path,pkg.target);verifyActivated(receipt);receipt.status='active';persist(receipt);return receipt;}
+ const receipt={schema_version:2,package:pkg.path,revision:pkg.revision,links:previousLinks(home),status:'prepared'};persist(receipt);
+ try{for(const row of receipt.links)atomicLink(row.path,pkg.target);receipt.skill=verifyActivated(receipt,home);receipt.status='active';persist(receipt);return receipt;}
  catch(error){persist(rollbackPublishRelease(receipt,{home}));throw error;}
 }
 function receiptFile(home,revision){need(/^[0-9a-f]{40}$/.test(revision),'非法发布事务版本');const root=safeDirectory(join(home,'.local/share/zenithjoy/publish-transactions'));return join(root,revision+'.json');}

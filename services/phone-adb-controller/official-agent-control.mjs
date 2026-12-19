@@ -127,18 +127,16 @@ export function createOfficialAgentControl({source,runtimeRoot,request,home=home
   });
  }
  function gatewayToken(){
-  if(gatewayCredential)return gatewayCredential();
-  const path=join(homedir(),'.credentials/mmv-official-gateway.env'),st=lstatSync(path);
-  if(!st.isFile()||st.isSymbolicLink()||st.uid!==process.getuid()||(st.mode&0o777)!==0o600)throw failure('OFFICIAL_CONTROL_GATEWAY_CREDENTIAL');
-  const matches=[...readFileSync(path,'utf8').matchAll(/^OPENCLAW_GATEWAY_TOKEN=([^\r\n]+)$/gm)];if(matches.length!==1)throw failure('OFFICIAL_CONTROL_GATEWAY_CREDENTIAL');return matches[0][1];
+  if(typeof gatewayCredential!=='function')throw failure('OFFICIAL_CONTROL_GATEWAY_CREDENTIAL');
+  return gatewayCredential();
  }
  async function gatewayRead(method,params,e,job,policy={}){
   const scopes=policy.scopes||['operator.read'],rpcEnd=policy.cleanup?cleanupDeadlineMs:deadlineMs;const check=()=>{if(policy.cleanup){if(e!==epoch||Date.now()>=cleanupDeadlineMs||tainted||journalClosed)throw failure('OFFICIAL_CONTROL_CLOSED');}else guard(e);};let applicationRequestId;
   check();let deps;
   try{deps=typeof gatewayDependencies==='function'?await gatewayDependencies({runtimeRoot,source:fixedSource}):gatewayDependencies;
-   if(!deps){const loader=await import('./official-gateway-dependencies.mjs');deps=await loader.loadOfficialGatewayDependencies({runtimeRoot,source:fixedSource});}
+   if(!deps)throw failure('OFFICIAL_CONTROL_GATEWAY_DEPENDENCIES');
   }catch{throw failure('OFFICIAL_CONTROL_GATEWAY_DEPENDENCIES');}
-  check();if(typeof deps?.GatewayProtocolClient!=='function'||typeof deps?.WebSocket!=='function'||typeof deps?.rawDataToString!=='function')throw failure('OFFICIAL_CONTROL_GATEWAY_DEPENDENCIES');
+  check();if(typeof deps?.createClient!=='function'||typeof deps?.openWire!=='function'||typeof deps?.rawDataToString!=='function')throw failure('OFFICIAL_CONTROL_GATEWAY_DEPENDENCIES');
   const token=gatewayToken();if(typeof token!=='string'||!token||/[\r\n]/.test(token))throw failure('OFFICIAL_CONTROL_GATEWAY_CREDENTIAL');
   let ws,request,socket,client,requestClosed=false,websocketClosed=false,socketClosed=false,created=false;
   let resolveHello,rejectHello,resolveClosed;const hello=new Promise((r,j)=>{resolveHello=r;rejectHello=j;}),closed=new Promise(r=>resolveClosed=r);
@@ -148,10 +146,10 @@ export function createOfficialAgentControl({source,runtimeRoot,request,home=home
   record({event:'gateway_read_intent',method,epoch:e});
   let value,error;
   try{
-   check();client=new deps.GatewayProtocolClient({createSocket(handlers){
+   check();client=deps.createClient({createSocket(handlers){
     check();created=true;
     try{
-     ws=new deps.WebSocket('ws://127.0.0.1:18789',{handshakeTimeout:Math.max(1,rpcEnd-Date.now()),followRedirects:false,perMessageDeflate:false,maxPayload:2*1024*1024});
+     ws=deps.openWire({handshakeTimeout:Math.max(1,rpcEnd-Date.now()),followRedirects:false,perMessageDeflate:false,maxPayload:2*1024*1024});
      request=ws._req;if(!request)throw failure('OFFICIAL_CONTROL_GATEWAY_ALLOCATION');
      request.once('close',()=>{requestClosed=true;checkClosed();});
      request.once('socket',s=>{socket=s;socket.once('close',()=>{socketClosed=true;checkClosed();});if(sealed&&!policy.cleanup||e!==epoch)s.destroy();});

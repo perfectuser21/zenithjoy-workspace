@@ -74,6 +74,25 @@ class TransactionTest(unittest.TestCase):
                 self.module.regular(self.target)
         self.assertLessEqual(read_bytes, 32 * 1024 * 1024 + 1)
 
+    def test_new_release_cannot_reintroduce_retired_escort(self):
+        with self.assertRaisesRegex(ValueError, 'retired escort'):
+            self.prepare([self.file('.openclaw/cmdr-escort.txt')])
+        self.assertFalse(self.module.active_file(self.home).exists())
+
+    def test_old_escort_journal_can_still_be_read_and_rolled_back(self):
+        # 旧版安装记下的文件必须能按原快照回滚，不为新事务重新开放该路径。
+        root = self.home / '.openclaw'
+        root.mkdir()
+        path = root / 'cmdr-escort.txt'
+        record = self.prepare([self.file('.openclaw/cmdr-stream.txt')])
+        record['entries'][0]['path'] = '.openclaw/cmdr-escort.txt'
+        self.module.save(self.module.transaction_directory(self.home, self.tx), record)
+        path.write_bytes(self.new)
+        path.chmod(0o755)
+        self.module.rollback(self.home, self.tx)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.module.read_transaction(self.home, self.tx)['phase'], 'restored')
+
     def test_partial_install_restores_entire_previous_bytes_and_permissions(self):
         other = self.target.with_name('b.js')
         other.write_bytes(b'previous b')
@@ -285,7 +304,7 @@ class TransactionTest(unittest.TestCase):
                 self.module.prepare(self.home, other, [{'path':path,'after':{'kind':'symlink','target':'/tmp/outside'}}], self.identity)
 
     def test_previous_crash_link_staging_name_cannot_block_a_later_rollback(self):
-        relative = '.openclaw/skills/multi-platform-publish'
+        relative = '.codex-team1/skills/multi-platform-publish'
         path = self.home/relative
         path.parent.mkdir(parents=True)
         target = lambda sha: str(self.home/'.local/share/zenithjoy/publish-releases'/sha/'.agents/skills/multi-platform-publish')
