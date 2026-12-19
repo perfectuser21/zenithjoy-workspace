@@ -69,6 +69,12 @@ describe('Workstream 3a — agent-burner routes [BEHAVIOR]', () => {
     await request(app).get(url).set('X-Tenant-Id', tenantId).expect(401);
   });
 
+  it('失效上报缺少认证时拒绝，保留机器端原错误码', async () => {
+    const url = '/api/agent/burner/sessions/invalidate';
+    const denied = await request(app).post(url).send({ agent_id: agentId }).expect(401);
+    expect(denied.body.error.code).toBe('NO_TENANT_FOR_AGENT_CONTEXT');
+  });
+
   it('retired qr-bind never creates a new task, even for previously valid or invalid inputs', async () => {
     const before = await pool.query(`SELECT count(*)::int AS n FROM zenithjoy.publish_tasks WHERE tenant_id=$1`, [tenantId]);
     for (const body of [
