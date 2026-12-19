@@ -483,7 +483,8 @@
         ".github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh",
         ".github/workflows/scripts/smoke/media-contracts-smoke.sh",
         ".github/workflows/scripts/smoke/mashup-history-smoke.sh",
-        ".github/workflows/scripts/smoke/mashup-worker-smoke.sh"
+        ".github/workflows/scripts/smoke/mashup-worker-smoke.sh",
+        ".github/workflows/scripts/smoke/product-mix-smoke.sh"
       ]
     },
     {
@@ -676,5 +677,5 @@
       ]
     }
   ],
-  "digest": "40a1aded9996ab1d244a8b2b18675a25e53524aaf95af27e3e362d423434f99f"
+  "digest": "baa7f2a7ca950841bee4f6b755ae2b87be77be05de9b2136367fd213c0efe813"
 }

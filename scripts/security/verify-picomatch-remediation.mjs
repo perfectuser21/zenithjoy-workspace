@@ -11,8 +11,8 @@ const UPSTREAM={
  '4.0.7':'sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA=='
 };
 const SITES={
- 'package-lock.json':{'node_modules/picomatch':'4.0.7','node_modules/anymatch/node_modules/picomatch':'2.3.2','node_modules/micromatch/node_modules/picomatch':'2.3.2','node_modules/readdirp/node_modules/picomatch':'2.3.2'},
- 'apps/dashboard/package-lock.json':{'node_modules/picomatch':'2.3.2','node_modules/@rollup/pluginutils/node_modules/picomatch':'4.0.7','node_modules/tinyglobby/node_modules/picomatch':'4.0.7','node_modules/vite/node_modules/picomatch':'4.0.7','node_modules/vitest/node_modules/picomatch':'4.0.7'}
+ 'package-lock.json':{'node_modules/picomatch':'4.0.7','node_modules/anymatch/node_modules/picomatch':'2.3.2','node_modules/readdirp/node_modules/picomatch':'2.3.2'},
+ 'apps/dashboard/package-lock.json':{'node_modules/@rollup/pluginutils/node_modules/picomatch':'4.0.7','node_modules/tinyglobby/node_modules/picomatch':'4.0.7','node_modules/vite/node_modules/picomatch':'4.0.7','node_modules/vitest/node_modules/picomatch':'4.0.7'}
 };
 const MARKER='  const extglobOpen = (type, value) => {';
 const GUARD="\n    if (type === 'plus' || type === 'star') {\n      throw Object.assign(new SyntaxError('Repeated extglob syntax is disabled by GHSA-fc5q-39xc-vjpf remediation'), { code: 'PICOMATCH_REPEATED_EXTGLOB_BLOCKED' });\n    }";
