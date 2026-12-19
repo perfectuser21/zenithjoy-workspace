@@ -265,6 +265,9 @@ const panelActiveTasksRateLimit = simpleRateLimit({windowMs: 60_000, max: 120, k
 // 面板和失效上报既服务机器也服务已登录的后台。机器凭证必须绑定到同一台设备。
 function machineOrSession(req: Request, res: Response, next: import('express').NextFunction) {
   if (!req.headers['x-license-key'] && !req.headers.authorization) {
+    if (!req.header('Cookie')) {
+      return res.status(401).json(ERR('NO_TENANT_FOR_AGENT_CONTEXT', '缺少员工或机器认证'));
+    }
     return tenantContextOptional(req, res, next);
   }
   return licenseAuth(req, res, () => {
@@ -1258,13 +1261,20 @@ router.post('/panel-event', panelEventRateLimit, async (req: Request, res: Respo
 });
 
 // ── GET /panel-active-tasks — 中台看门狗计算：跨设备(安卓)line02任务活性聚合 ──
-// 鉴权：X-Tenant-Id header（与 GET /sessions 同款 tenantContextOptional 语义，缺则 400，
-// 不复用 tenantOf() 的 401——DoD/合同断言明确要求 400）。
+// 旧客户端完全缺身份与企业提示时保留 MISSING_TENANT。企业头本身绝不授予访问权。
+function panelContext(req: Request, res: Response, next: import('express').NextFunction) {
+  if (!req.header('X-Tenant-Id')?.trim() && !req.header('Cookie') &&
+      !req.header('X-License-Key') && !req.header('Authorization')) {
+    return res.status(400).json({ error: 'MISSING_TENANT', message: '缺企业上下文' });
+  }
+  return machineOrSession(req, res, next);
+}
+
 // state 计算（服务端行为契约）：取每个 task_id 最新一条 panel_events 行；
 //   - 最新事件是 done/failed → 归入 recentCompleted，state=该事件值；
 //   - 否则若 NOW()-最新行created_at > PANEL_LINE02_STUCK_THRESHOLD_MS → state='stuck'；
 //   - 否则按最新事件映射（task_started/step→work，waiting→waiting，stuck→stuck）。
-router.get('/panel-active-tasks', panelActiveTasksRateLimit, machineOrSession, async (req: Request, res: Response) => {
+router.get('/panel-active-tasks', panelActiveTasksRateLimit, panelContext, async (req: Request, res: Response) => {
   const tenantId = req.tenantId;
   const line = typeof req.query.line === 'string' && req.query.line ? req.query.line : 'line02';
 

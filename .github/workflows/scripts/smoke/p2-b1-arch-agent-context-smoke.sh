@@ -67,9 +67,10 @@ HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: app
 [ "$HTTP_CODE" = "401" ] || { echo "  FAIL: 期望 401 unauth, got $HTTP_CODE"; exit 1; }
 echo "  OK: 401 unauthorized 无 session"
 
-echo "==> [4/7] qr-bind 带 X-Feishu-User-Id 但没绑 tenant → 403 NO_TENANT"
+STAFF_SESSION=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" ou_smoke_no_tenant_xyz)
+echo "==> [4/7] qr-bind 有会话 但没绑 tenant → 403 NO_TENANT"
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" \
-  -H "X-Feishu-User-Id: ou_smoke_no_tenant_xyz" \
+  -H @<(printf '%s\n' "$STAFF_SESSION") \
   -d '{"account_label":"smoke-label-2"}' \
   "${API_BASE}/api/agent/burner/qr-bind")
 [ "$HTTP_CODE" = "403" ] || { echo "  FAIL: 期望 403 no-tenant, got $HTTP_CODE"; exit 1; }
@@ -85,9 +86,10 @@ ON CONFLICT (tenant_id, feishu_user_id) DO NOTHING;
 DELETE FROM zenithjoy.agents WHERE tenant_id = '${TENANT_AC_ID}';
 EOF
 
+STAFF_SESSION=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" ou_smoke_p2b1arch)
 echo "==> [5/7] qr-bind tenant 已绑但没 agent → 401 NO_AGENT_CONTEXT"
 RESP=$(curl -s -X POST -H "Content-Type: application/json" \
-  -H "X-Feishu-User-Id: ou_smoke_p2b1arch" \
+  -H @<(printf '%s\n' "$STAFF_SESSION") \
   -d '{"account_label":"smoke-label-3"}' \
   "${API_BASE}/api/agent/burner/qr-bind")
 ERR_CODE=$(echo "$RESP" | sed -E 's/.*"code":"([^"]+)".*/\1/' | head -c 64)
@@ -105,13 +107,13 @@ echo "==> [6/7] tenant and resolved agent reach retirement boundary"
 BEFORE=$(PGPASSWORD="$PSQL_PASS" psql -h "$PSQL_HOST" -U "$PSQL_USER" -d "$PSQL_DB" -t -A -c "SELECT count(*) FROM zenithjoy.publish_tasks WHERE tenant_id='${TENANT_AC_ID}'")
 TMP=$(mktemp); trap 'rm -f "$COOKIE_NA" "$TMP"' EXIT
 CODE=$(curl -s -o "$TMP" -w '%{http_code}' -X POST -H "Content-Type: application/json" \
-  -H "X-Feishu-User-Id: ou_smoke_p2b1arch" -d '{"account_label":"smoke-label-real"}' \
+  -H @<(printf '%s\n' "$STAFF_SESSION") -d '{"account_label":"smoke-label-real"}' \
   "${API_BASE}/api/agent/burner/qr-bind")
 [ "$CODE" = 410 ] || { echo "  FAIL: expected 410 got $CODE"; exit 1; }
 node -e 'const fs=require("fs");if(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).error?.code!=="LEGACY_ACQUISITION_RETIRED")process.exit(1)' "$TMP"
 echo "==> [7/7] explicit tenant and agent also refuse old creation"
 CODE=$(curl -s -o "$TMP" -w '%{http_code}' -X POST -H "Content-Type: application/json" \
-  -d "{\"tenant_id\":\"${TENANT_AC_ID}\",\"agent_id\":\"${AGENT_UUID_REAL}\",\"account_label\":\"smoke-label-explicit\"}" \
+  -H @<(printf '%s\n' "$STAFF_SESSION") -d "{\"tenant_id\":\"${TENANT_AC_ID}\",\"agent_id\":\"${AGENT_UUID_REAL}\",\"account_label\":\"smoke-label-explicit\"}" \
   "${API_BASE}/api/agent/burner/qr-bind")
 [ "$CODE" = 410 ] || { echo "  FAIL: expected 410 got $CODE"; exit 1; }
 node -e 'const fs=require("fs");if(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).error?.code!=="LEGACY_ACQUISITION_RETIRED")process.exit(1)' "$TMP"

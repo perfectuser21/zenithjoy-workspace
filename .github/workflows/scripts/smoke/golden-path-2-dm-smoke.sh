@@ -16,6 +16,7 @@ RESET_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "${FEISHU_API_BASE}/
 
 echo "=== 前置 seed: tenant + 飞书 binding + agent + active burner session ==="
 TENANT_ID=$(psql "$DB" -At -c "INSERT INTO zenithjoy.tenants (name, license_key, plan) VALUES ('smoke-dm-${RANDOM}', 'smoke-dm-key-${RANDOM}', 'free') RETURNING id" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
+STAFF_SESSION=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "ou_burner_smoke_$$" "$TENANT_ID")
 psql "$DB" -c "INSERT INTO zenithjoy.tenant_feishu_bindings (tenant_id, tenant_access_token, expires_at, app_token, table_id_lead_profile, table_id_target_videos, table_id_leads, bound_at) VALUES ('$TENANT_ID','fake_t_dm',NOW()+interval'1 hour','bascn_dm_app','tbl_dm_profile','tbl_dm_videos','tbl_b1_leads',NOW())" >/dev/null
 AGENT_ID=$(psql "$DB" -At -c "INSERT INTO zenithjoy.agents (tenant_id, agent_id, hostname, status) VALUES ('$TENANT_ID','xian-pc-dm-${RANDOM}','xian-pc','online') RETURNING id" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
 LABEL="装修小号1"
@@ -82,17 +83,19 @@ sleep 1
 curl -sf "${FEISHU_API_BASE}/__test/seen-records?table_id=tbl_b1_leads" | jq -e '[.records[] | select(.["触达主页 URL"]=="https://www.douyin.com/user/MS4wccc")] | any(.["触达状态"]=="失败" and (.["失败原因"]=="SESSION_EXPIRED"))' >/dev/null || { echo "FAIL Step 5: 飞书 失败原因 未写 SESSION_EXPIRED"; exit 1; }
 
 echo "=== Step 6: 查状态端点终态 + 未知 task_id 404 NO_DM_TASK ==="
-curl -sf "$API_BASE/api/agent/burner/dm-tasks/$DM_TASK_ID" \
+DENIED=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-Tenant-Id: $TENANT_ID" "$API_BASE/api/agent/burner/dm-tasks/$DM_TASK_ID")
+[ "$DENIED" = 401 ] || { echo "FAIL Step 6: 仅凭企业头读取历史任务应 401 got $DENIED"; exit 1; }
+curl -H @<(printf '%s\n' "$STAFF_SESSION") -sf "$API_BASE/api/agent/burner/dm-tasks/$DM_TASK_ID" \
   | jq -e '.success == true and .data.status == "done" and .data.dm_status == "sent" and (.data.feishu_bitable_url | type == "string")' >/dev/null \
   || { echo "FAIL Step 6: 查状态端点终态不匹配"; exit 1; }
-CODE=$(curl -s -o /tmp/dm404.json -w '%{http_code}' "$API_BASE/api/agent/burner/dm-tasks/00000000-0000-0000-0000-000000000000")
+CODE=$(curl -H @<(printf '%s\n' "$STAFF_SESSION") -s -o /tmp/dm404.json -w '%{http_code}' "$API_BASE/api/agent/burner/dm-tasks/00000000-0000-0000-0000-000000000000")
 [ "$CODE" = "404" ] || { echo "FAIL Step 6: 未知 task 应 404 got $CODE"; exit 1; }
 jq -e '.error.code == "NO_DM_TASK"' /tmp/dm404.json >/dev/null || { echo "FAIL Step 6: 404 错码非 NO_DM_TASK"; exit 1; }
 
 echo "=== Step 7: retired new dispatch is refused ==="
 RFILE=$(mktemp); trap 'rm -f "$RFILE"' EXIT
 BEFORE=$(psql "$DB" -At -c "SELECT count(*) FROM zenithjoy.publish_tasks WHERE tenant_id='$TENANT_ID'")
-CODE=$(curl -s -o "$RFILE" -w '%{http_code}' -X POST "$API_BASE/api/agent/burner/dm-outreach" -H 'Content-Type: application/json' \
+CODE=$(curl -H @<(printf '%s\n' "$STAFF_SESSION") -s -o "$RFILE" -w '%{http_code}' -X POST "$API_BASE/api/agent/burner/dm-outreach" -H 'Content-Type: application/json' \
  -d "{\"tenant_id\":\"$TENANT_ID\",\"agent_id\":\"$AGENT_ID\",\"account_label\":\"$LABEL\",\"profile_url\":\"https://www.douyin.com/user/x\",\"message\":\"x\"}")
 [ "$CODE" = 410 ] && jq -e '.error.code == "LEGACY_ACQUISITION_RETIRED"' "$RFILE" >/dev/null || { echo "FAIL: retired dispatch expected 410"; exit 1; }
 AFTER=$(psql "$DB" -At -c "SELECT count(*) FROM zenithjoy.publish_tasks WHERE tenant_id='$TENANT_ID'")

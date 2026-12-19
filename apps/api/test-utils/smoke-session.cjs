@@ -6,12 +6,23 @@ const scratch = env.NODE_ENV === 'test' && env.DATABASE_NAME === 'cecelia_scratc
 if (process.stdout.isTTY || (!hosted && !scratch) || env.NODE_ENV === 'production' ||
     !['localhost', '127.0.0.1'].includes(env.DATABASE_HOST) ||
     !/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin) ||
-    !/^(?:user-(?:admin|member)-A|ou_(?:pipeline_smoke_001|alice_tu_001|bob_tu_002|carol_tu_003|dave_tu_004|admin_smoke_999|credits_smoke_user_001|fields_smoke_\d+|worker_activity_smoke_\d+|competitor_research_smoke_001|crm_smoke_admin_[AB]_\d+|perop_owner_\d+|intperson_owner_\d+|idmark_[AB]_\d+))$/.test(openId)) {
+    !/^(?:ci-cross-[ab]-\d+|user-(?:admin|member)-A|ou_(?:burner_smoke_\d+|smoke_no_tenant_xyz|smoke_p2b1arch|pipeline_smoke_001|alice_tu_001|bob_tu_002|carol_tu_003|dave_tu_004|admin_smoke_999|credits_smoke_user_001|fields_smoke_\d+|worker_activity_smoke_\d+|competitor_research_smoke_001|crm_smoke_admin_[AB]_\d+|perop_owner_\d+|intperson_owner_\d+|idmark_[AB]_\d+))$/.test(openId)) {
   throw new Error('需要隔离测试数据库、回环服务和已登记测试身份');
 }
 const { issueStaffSession } = require('../dist/staff-session');
 const pool = require('../dist/db/connection').default;
 async function run() {
+  if (openId.startsWith('ou_burner_smoke_')) {
+    const tenant = process.argv[4];
+    if (!tenant || !/^[0-9a-f-]{36}$/.test(tenant)) throw Error('需要测试企业');
+    const member = await pool.query(
+      `INSERT INTO zenithjoy.tenant_members (tenant_id, feishu_user_id, role)
+       SELECT id, $2, 'owner' FROM zenithjoy.tenants WHERE id = $1
+       AND (name LIKE 'smoke-b1-%' OR name LIKE 'smoke-dm-%' OR name LIKE 'p2-smoke-panel-other-%'
+         OR name LIKE 'invalidate-smoke-%' OR name LIKE 'acq-config-eval-%' OR name IN ('IdentityDedup-A', 'smoke-device-type-tenant')) RETURNING tenant_id`,
+      [tenant, openId]);
+    if (member.rowCount !== 1) throw Error('未找到本次隔离测试企业');
+  }
   if (openId === 'ou_pipeline_smoke_001') {
     if (env.SMOKE_SCRATCH_API !== '1') throw new Error('需要明确的一次性测试接口');
     const key = 'ZJ-PIPELINE-SMOKE-ONLY';
