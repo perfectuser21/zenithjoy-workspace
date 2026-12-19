@@ -57,12 +57,12 @@ export function buildWriteSet({groups:g,sha,homes,read,mode,commanderFiles,comma
  for(const f of commanderFiles){
   need(pathOK(f),'invalid Commander path');
   file('mmv','.openclaw/commander/'+f,'commander/'+f,/\.(sh|py)$/.test(f));
-  if(f==='AGENTS.md'||f.startsWith('skills/'))file('mmv','openclaw-root/workspaces-root/clawd-work-commander/'+f,'commander/'+f);
+  if(f==='AGENTS.md'||f.startsWith('skills/'))file('mmv','.local/share/zenithjoy/commander/'+(f.startsWith('skills/')?'.agents/':'')+f,'commander/'+f);
  }
  put('mmv','.openclaw/commander/runtime-manifest.json',{kind:'file',sha256:digest(commanderManifest),mode:0o600});
  for(const [host,path]of [['mmv','bin-harvest/deployment-manifest.json'],['mmv','.openclaw/leadgen-scripts/deployment-manifest.json'],['xian-m4','bin-harvest/deployment-manifest.json']])
   put(host,path,{kind:'missing'}); // 实际ACK在唯一观察器写入前authorize，不能预填观测ID。
- for(const path of ['.codex-team1/skills/multi-platform-publish','.openclaw/skills/multi-platform-publish']){
+ for(const path of ['.codex-team1/skills/multi-platform-publish']){
   need(/^\/[A-Za-z0-9_/-]+$/.test(homes.mmv),'canonical MMV home required');
   put('mmv',path,{kind:'symlink',target:homes.mmv+'/.local/share/zenithjoy/publish-releases/'+sha+'/.agents/skills/multi-platform-publish'});
  }

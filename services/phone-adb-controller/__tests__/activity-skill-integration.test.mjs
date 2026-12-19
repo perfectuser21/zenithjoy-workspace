@@ -23,7 +23,7 @@ for(const verdict of [true,false])test('real single-slot broker CLI → parent t
    if(input.kind==='activity_skill_authority')return {authorized:skillAuthority(input.request,{home:d,verifyWorkspace:()=>true})};
    assert.equal(input.kind,'activity_skill');
    return {result:await runSkillAgent(input.request,{home:d,verifyWorkspace:()=>true,execute:async(command,args)=>{
-    if(command==='openclaw'){
+    if(command===Symbol.for('zenithjoy.archived-owner-v1')){
      launches++;const dir=dirname(args[args.indexOf('--message-file')+1]),request=JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'));
      assert.deepEqual(JSON.parse(readFileSync(join(dir,'activity-contract.json'),'utf8')),input.request.method.contract,'child must read an actual authority-bound frozen contract, not an absent repository YAML');
      claimSkillSpawn(dir,{home:d,verifyWorkspace:()=>true});
@@ -57,13 +57,13 @@ async function continuationFixture({policy={max_additional_turns:1},activityKey=
    if(input.kind==='activity_skill_authority')return {authorized:skillAuthority(input.request,{home:d,verifyWorkspace:()=>true})};
    turns.push(input.request);const turn=turns.length-1;if(turn===1&&secondRpcUnknown)throw Error('official transport result unavailable');
    return {result:await runSkillAgent(input.request,{home:d,verifyWorkspace:()=>true,execute:async(command,args)=>{
-    if(command==='openclaw'&&args[0]==='gateway'){
+    if(command===Symbol.for('zenithjoy.archived-owner-v1')&&args[0]==='gateway'){
      if(args[2]==='tools.invoke'){const parent=JSON.parse(readFileSync(join(directories[0],'agent-request.json'),'utf8')).parent_session_key;return {code:0,stdout:JSON.stringify({ok:true,toolName:'subagents',source:'core',output:{details:{status:'ok',action:'list',callerIsSubagent:false,callerSessionKey:ownerState==='registry_identity'?'other':parent,requesterSessionKey:parent,active:ownerState==='registry_active'?[{runId:'unbound-live-child'}]:ownerState==='registry_missing'?undefined:[]}}}),stderr:''};}
      if(args[2]==='agent.wait')return {code:0,stdout:JSON.stringify({runId:ownerState==='wrong_run'?'other':'owner-turn-0',status:ownerState==='wait_missing'?'timeout':'ok',endedAt:ownerState==='wait_missing'?null:Date.now()}),stderr:''};
      const previous=JSON.parse(readFileSync(join(directories[0],'agent-request.json'),'utf8'));
      return {code:0,stdout:JSON.stringify({ts:Date.now(),sessions:[{key:previous.parent_session_key,lastRunId:['wrong_run','later_done'].includes(ownerState)?'other':'owner-turn-0',sessionId:ownerState==='wrong_session'?'other-session':'owner-session-0',...(ownerState==='live_subagent'?{hasActiveSubagentRun:true}:{}),...(ownerState==='pending'?{pendingInputs:['unconsumed']}:{}),status:'done',endedAt:ownerState==='missing_end'?null:Date.now(),hasActiveRun:ownerState==='missing_active'?undefined:ownerState==='active',activeRunIds:ownerState==='active'?['late-owner']:[]}]}),stderr:''};
     }
-    if(command==='openclaw'){
+    if(command===Symbol.for('zenithjoy.archived-owner-v1')){
      launches++;const dir=dirname(args[args.indexOf('--message-file')+1]);directories.push(dir);
      const request=JSON.parse(readFileSync(join(dir,'agent-request.json'),'utf8'));claimSkillSpawn(dir,{home:d,verifyWorkspace:()=>true});
      const receipt={runId:`11111111-1111-4111-8111-${String(turn+1).padStart(12,'0')}`,childSessionKey:'agent:skill-factory:subagent:fixture'+turn,resolvedProvider:'openai',resolvedModel:'gpt-6.1-sol'};

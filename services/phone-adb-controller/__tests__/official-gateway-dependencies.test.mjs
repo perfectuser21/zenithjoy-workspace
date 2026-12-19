@@ -7,11 +7,12 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {WebSocketServer} from 'ws';
 
-const base=fileURLToPath(new URL('../',import.meta.url));
+const baseRuntime=fileURLToPath(new URL('../',import.meta.url));
+const base=fileURLToPath(new URL('./fixtures/archived-wire/',import.meta.url));
 const paths=['official-gateway-dependencies.mjs','vendor/official-gateway-sdk.json','vendor/official-gateway-client.mjs','vendor/official-gateway-client.LICENSE.txt'];
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
-const api=await import('../official-gateway-dependencies.mjs').catch(error=>{
- if(error.code==='ERR_MODULE_NOT_FOUND'&&error.url===new URL('../official-gateway-dependencies.mjs',import.meta.url).href)return {};
+const api=await import('./fixtures/archived-wire/official-gateway-dependencies.mjs').catch(error=>{
+ if(error.code==='ERR_MODULE_NOT_FOUND'&&error.url===new URL('./fixtures/archived-wire/official-gateway-dependencies.mjs',import.meta.url).href)return {};
  throw error;
 });
 async function using(fn){
@@ -87,3 +88,11 @@ test('cold-loaded official WebSocket uses real TCP and closes its request, WebSo
   ws?.terminate();for(const client of server.clients)client.terminate();await new Promise(resolve=>server.close(resolve));
  }
 }));
+
+test('发布清单、锁文件与正式运行入口不再携带旧 SDK，历史回放限于测试',()=>{
+ for(const name of ['../../package.json','../../package-lock.json','leadgen-client.mjs','deploy.sh',
+                    'official-agent-control.mjs','official-model-turn.mjs','official-owner-read-connection.mjs']){
+  const source=readFileSync(join(baseRuntime,name),'utf8');
+  assert.equal(/@openclaw\/gateway-|official-gateway-dependencies|vendor\/official-gateway|new deps\.GatewayProtocolClient|127\.0\.0\.1:18789/.test(source),false,name);
+ }
+});

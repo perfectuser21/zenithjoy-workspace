@@ -3,12 +3,12 @@
 # wf_parse_args ARGS... —— 位置参数 <能力> <profile> <serial> <biz> [n] [push],选项可出现在任意位置
 wf_parse_args(){
   local -a pos
-  WF_SOURCES=""; WF_COMMANDER=""; WF_TAG=""; WF_ALLOW_MISSING=${WF_ALLOW_MISSING:-0}
+  WF_SOURCES=""; WF_TAG=""; WF_ALLOW_MISSING=${WF_ALLOW_MISSING:-0}
   while (( $# )); do
     case "$1" in
       --sources) WF_SOURCES="${2:-}"; shift; (( $# )) && shift;;
       --tag) WF_TAG="${2:-}"; shift; (( $# )) && shift;;
-      --commander) WF_COMMANDER="${2:-}"; shift; (( $# )) && shift;;
+      --commander) shift; (( $# )) && shift;;  # 兼容原位置参数，不使用旧定时任务标识
       --allow-missing) WF_ALLOW_MISSING=1; shift;;
       *) pos+=("$1"); shift;;
     esac
@@ -80,117 +80,6 @@ wfr_bootstrap(){
     eval "$(bash "$WFR" enter 2>>${LOG:-/dev/null})" 2>/dev/null || true
   fi
   export WFR_ATTEMPT WFR_SKIP_WORDS
-}
-# escort_alive ESCORT_ID —— 30s 复核只按 id 精确判(决策 711ca6cf,判定点 4f85a74d)。
-#   0927 两批假阳性根因: `openclaw cron list` 表格 Name 列定宽截断, escort-xian-m4-auto09270600 显示为
-#   escort-xian-m4-auto09..., 按名字 grep -F 全名永不命中 → 每批误升级分身而 escort 明明活着。
-#   优先 `cron list --json` 取 .jobs[].id(jq 缺则 grep 精确键值); --json 不可用或回非 JSON → 退回表格首列 awk 精确匹配。
-#   永远不碰 name 列。
-escort_alive(){
-  local id="$1" out rc
-  [[ -n "$id" ]] || return 1
-  if out=$(ssh -o ConnectTimeout=20 mmv "openclaw cron list --json" 2>>${LOG:-/dev/null}) && [[ -n "$out" ]]; then
-    if command -v jq >/dev/null 2>&1; then
-      jq -e --arg id "$id" '[.jobs[]? | select(.id==$id)] | length > 0' <<< "$out" >/dev/null 2>&1; rc=$?
-      (( rc == 0 )) && return 0
-      (( rc == 1 )) && return 1          # 合法 JSON 但没这个 id = 真未命中
-    elif grep -qE "\"id\":[[:space:]]*\"$id\"" <<< "$out"; then
-      return 0
-    fi
-    # jq 解析失败(网关回了非 JSON)或无 jq 且 grep 未命中 → 不信这份输出,退回表格
-  fi
-  out=$(ssh -o ConnectTimeout=20 mmv "openclaw cron list" 2>>${LOG:-/dev/null}) || true
-  [[ -n "$(awk -v id="$id" '$1==id' <<< "$out")" ]]
-}
-# ── escort 在途保护(任务 1ebaeb00,决策 3c98fb36 阶段1·稳 / fd2a22f4) ──
-# 0930 02:54 实证: escort d417a34c 是被 escort 自己在 run 在途时 `openclaw cron rm` 删掉的(它读到 MMV 上 0918 起就死掉的
-#   日志桥文件,判"日志停滞"后把自己当"已收工"注销),run 随后死循环 5 小时无人陪跑;audit_events 0916 起 58 次同形。
-#   这里三件事: ①注销只删"id 在表且 name 全等 escort-$HOSTKEY-$TAG"的 cron ②看门狗每 ESCORT_WATCH_INTERVAL 秒复核,
-#   在途被移除立即同名同会话重拉(跨轮记忆不断) ③重拉后的新 id 落 ESCORT_ID_FILE,注销跟着用新 id。
-# escort_add —— 单次 cron add(拉起与看门狗重拉共用),stdout 新 id;失败回空。起跑时间用 ESCORT_START_HM(重拉不改起跑)。
-escort_add(){
-  ssh -o ConnectTimeout=20 mmv "openclaw cron add --timeout 90000 --name 'escort-$HOSTKEY-$TAG' --agent media --session 'session:escort-$HOSTKEY-$TAG' --every 10m --no-deliver --message '先读 /Users/administrator/.openclaw/cmdr-escort.txt 作为你的SOP并严格遵守辅佐三原则。本轮上下文: TAG=$TAG 机器=$HOSTKEY serial=$SERIAL profile=$P 起跑=${ESCORT_START_HM:-$(date +%H:%M)} 日志=/Users/administrator/.openclaw/m4-logs/${HOSTKEY}-live.log escort名=escort-$HOSTKEY-$TAG。注意:你上岗时本批尚未做设备preflight与取词单,这两步失败会升级给分身,你看到日志里没有词单行属正常早期阶段。'" 2>>${LOG:-/dev/null} | grep -oE '"id": "[a-f0-9-]+"' | head -1 | cut -d'"' -f4
-}
-# escort_current_id —— 当前 escort id: 看门狗重拉后写在 ESCORT_ID_FILE 的新 id 优先,否则 ESCORT_ID
-escort_current_id(){
-  if [[ -n "${ESCORT_ID_FILE:-}" && -s "$ESCORT_ID_FILE" ]]; then head -1 "$ESCORT_ID_FILE" | tr -d '[:space:]'
-  else print -rn -- "${ESCORT_ID:-}"; fi
-}
-# escort_owned ID WANT_NAME —— 这个 id 是不是本 run 的 escort。stdout: match / absent / mismatch:<name> / unknown(网关读不到)。
-#   优先 cron list --json 按 id 取 name 全等比;--json 不可用退回表格: 首列 id 命中 + Name 列去掉截断的 ... 后是期望名前缀。
-escort_owned(){
-  local id="$1" want="$2" out name rc
-  [[ -n "$id" ]] || { print absent; return 0; }
-  if out=$(ssh -o ConnectTimeout=20 mmv "openclaw cron list --json" 2>>${LOG:-/dev/null}) && [[ -n "$out" ]] && command -v jq >/dev/null 2>&1; then
-    name=$(jq -r --arg id "$id" '[.jobs[]? | select(.id==$id)][0].name // "__absent__"' <<< "$out" 2>/dev/null); rc=$?
-    if (( rc == 0 )) && [[ -n "$name" ]]; then
-      case "$name" in
-        __absent__) print absent;;
-        "$want") print match;;
-        *) print "mismatch:$name";;
-      esac
-      return 0
-    fi
-  fi
-  out=$(ssh -o ConnectTimeout=20 mmv "openclaw cron list" 2>>${LOG:-/dev/null}) || { print unknown; return 0; }
-  [[ -n "$out" ]] || { print unknown; return 0; }
-  name=$(awk -v id="$id" '$1==id {print $3; exit}' <<< "$out"); name="${name%...}"
-  if [[ -z "$name" ]]; then print absent
-  elif [[ "$want" == "$name"* ]]; then print match
-  else print "mismatch:$name"; fi
-}
-# escort_dismiss —— 只注销本 run 登记的 escort: escort_owned 判 match 才 cron rm;不在表/别人的/读不到 → 只记日志不删。
-escort_dismiss(){
-  local id want="escort-$HOSTKEY-$TAG" verdict
-  id=$(escort_current_id)
-  [[ -n "$id" ]] || return 0
-  verdict=$(escort_owned "$id" "$want")
-  case "$verdict" in
-    match)   ssh -o ConnectTimeout=20 mmv "openclaw cron rm $id" >>${LOG:-/dev/null} 2>&1 && log "escort已注销";;
-    absent)  log "escort注销跳过: id=$id 已不在 cron 表(在途被移除/已被别处注销)";;
-    unknown) log "escort注销跳过: id=$id cron list 不可达,不盲删";;
-    *)       log "escort注销拒绝: id=$id name=${verdict#mismatch:} 非本run(期望 $want),不删";;
-  esac
-  [[ -n "${ESCORT_ID_FILE:-}" ]] && rm -f "$ESCORT_ID_FILE"
-  true
-}
-# escort_watch_tick —— 看门狗一轮: 当前 id 判 absent(网关可读且真不在表)才重拉;unknown 不动(防 list 抖动拉出两个陪跑)。
-escort_watch_tick(){
-  local cur new verdict want="escort-$HOSTKEY-$TAG"
-  cur=$(escort_current_id)
-  [[ -n "$cur" ]] || return 0
-  verdict=$(escort_owned "$cur" "$want")
-  [[ "$verdict" == absent ]] || return 0
-  new=$(escort_add)
-  if [[ -n "$new" ]]; then
-    print -r -- "$new" > "$ESCORT_ID_FILE"
-    log "escort在途被移除(id=$cur),已重拉: 新id=$new"
-    escalate "escort(id=$cur)在 run 在途被移除,已同名重拉 新id=$new;移除者查 mmv gateway.log 的 cron.remove"
-  else
-    log "escort在途被移除(id=$cur),重拉失败,下一轮再试"
-  fi
-}
-ESCORT_WATCH_PID=""
-escort_watch_start(){
-  local iv="${ESCORT_WATCH_INTERVAL:-300}" parent=$$
-  [[ -n "${ESCORT_ID:-}" && -n "${ESCORT_ID_FILE:-}" ]] || return 0
-  escort_watch_stop
-  print -r -- "$ESCORT_ID" > "$ESCORT_ID_FILE"
-  ( while kill -0 $parent 2>/dev/null; do
-      /bin/sleep $iv
-      kill -0 $parent 2>/dev/null || break
-      escort_watch_tick
-    done ) </dev/null >/dev/null 2>&1 &
-  ESCORT_WATCH_PID=$!
-}
-escort_watch_stop(){
-  if [[ -n "$ESCORT_WATCH_PID" ]]; then
-    pkill -P "$ESCORT_WATCH_PID" 2>/dev/null
-    kill "$ESCORT_WATCH_PID" 2>/dev/null
-    wait "$ESCORT_WATCH_PID" 2>/dev/null
-  fi
-  ESCORT_WATCH_PID=""
-  true
 }
 # device_call_busy MCALLSTATE —— 0929修复(DoD审计发现): 契约"验通话空闲"是死代码,
 # douyin-phone-adb的preflight子命令里有真实call_state检测(telephony.registry的

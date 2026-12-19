@@ -5,9 +5,9 @@ import {homedir} from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {execFileReceipt,executionDidNotStart} from './leadgen-client.mjs';
+import {archivedOwnerRecord,requireArchivedReader,executionDidNotStart} from './leadgen-client.mjs';
 import {commanderModelReceipt} from './commander-model-receipt.mjs';
-const exec = execFileReceipt;
+
 const require = createRequire(import.meta.url);
 const safeError = error => String(error?.message || error)
   .replace(/Bearer\s+[^\s"']+/gi, 'Bearer ***')
@@ -33,9 +33,10 @@ export {workflowCommanderSession,reserveWorkflowCommanderTurn,assertWorkflowOwne
 import {workflowCommanderSession,reserveWorkflowCommanderTurn,ownerPending} from './commander-owner-state.mjs';
 export {reconcileWorkflowCommanderTurn} from './commander-owner-reconcile.mjs';
 
-export function openClawCommander({ agent = 'work-commander', model, timeoutMs = 60000, execute = exec,home=homedir(),reserveOwner=reserveWorkflowCommanderTurn } = {}) {
+export function openClawCommander({ agent = 'work-commander', model, timeoutMs = 60000, execute, replaySource=archivedOwnerRecord,home=homedir(),reserveOwner=reserveWorkflowCommanderTurn } = {}) {
   if(agent!=='work-commander')throw Error('COMMANDER_OWNER_AGENT_INVALID');
   return async receipt => {
+    requireArchivedReader(execute);
     const key = workflowCommanderSession(receipt);
     const prompt = `你是本Workflow唯一的Commander负责人，本轮是节点证据判读，不是新的执行任务。当前判读只分析提供的证据，不调用任何工具、不自行发私信或改网络、账号、代码、定时器。`
       + `只输出JSON action=none|answer|steer|abort；answer/steer必须附text，abort必须附reason。steer/abort附trace：发生了什么→告诉执行者怎么改→对应规则。固定Commander Skill：\n${receipt.skill?.content||'未提供固定Skill，明确证据不足。'}\n`
@@ -48,7 +49,7 @@ export function openClawCommander({ agent = 'work-commander', model, timeoutMs =
     const started=performance.now();let status='transport_error';
     try {
       await reservation.check();
-      const { stdout } = await execute('openclaw', args, { timeout: timeoutMs + 5000, maxBuffer: 1024 * 1024 });
+      const { stdout } = await execute(replaySource, args, { timeout: timeoutMs + 5000, maxBuffer: 1024 * 1024 });
       status='protocol_invalid';const body=JSON.parse(stdout);
       if(body?.status==='accepted'){status='nonfinal';throw Error('COMMANDER_GATEWAY_FINAL_REQUIRED');}
       if(body?.status==='timeout'){status='execution_timeout';throw Error('COMMANDER_GATEWAY_TIMEOUT');}
@@ -61,8 +62,8 @@ export function openClawCommander({ agent = 'work-commander', model, timeoutMs =
       await reservation.returned(stdout);
       return decision;
     } catch (error) {
-      const notStarted=executionDidNotStart(error,'openclaw',args);
-      if(notStarted)await reservation.notStarted(error,'openclaw',args);
+      const notStarted=executionDidNotStart(error,replaySource,args);
+      if(notStarted)await reservation.notStarted(error,replaySource,args);
       if(error.killed||error.code==='ETIMEDOUT')status='transport_timeout';
       const code=Number.isInteger(error.code)&&error.code>=0&&error.code<=255?String(error.code):['ENOENT','EACCES','ETIMEDOUT'].includes(error.code)?error.code:'invalid_response';
       const signal=['SIGTERM','SIGKILL','SIGINT'].includes(error.signal)?error.signal:'';

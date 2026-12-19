@@ -2,8 +2,7 @@ import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
-import {loadOfficialGatewayDependencies} from './official-gateway-dependencies.mjs';
-import {readOfficialGatewayPolicy,verifyOfficialGatewayRuntime} from './official-gateway-runtime.mjs';
+import {readOfficialGatewayPolicy} from './official-gateway-runtime.mjs';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 const fail=()=>Error('OFFICIAL_OWNER_READ_CONNECTION_UNKNOWN');
@@ -69,10 +68,10 @@ export function createOwnerReadConnectionFactory({runtimeRoot,source,gatewayRout
   })();
   try{
    const selected=current();const policy=checkSource();if(await Promise.race([authorize(request),interrupted])!==true)throw fail();guard();
-   const deps=gatewayDependencies??await Promise.race([loadOfficialGatewayDependencies({runtimeRoot,source:fixed}),interrupted]);guard();
+   const deps=gatewayDependencies;if(!deps?.createClient)throw fail();guard();
    const params={minProtocol:4,maxProtocol:4,client:{id:'cli',version:'2026.8.1',platform:process.platform,mode:'cli',instanceId:randomUUID()},role:'operator',scopes:['operator.read','operator.write'],caps:[],auth:{token:selected.token}};
    expected={method:'connect',params};
-   client=new deps.GatewayProtocolClient({createSocket(handlers){
+   client=deps.createClient({createSocket(handlers){
     guard();if(++allocations!==1)throw fail();
     ws=new deps.WebSocket(selected.url,{handshakeTimeout:Math.max(1,end-Date.now()),followRedirects:false,perMessageDeflate:false,maxPayload:2*1024*1024});
     req=ws._req;if(!req)throw fail();req.once('close',()=>{requestClosed=true;finish();});req.once('socket',s=>{socket=s;s.once('close',()=>{socketClosed=true;finish();});if(closing)s.destroy();});
@@ -96,7 +95,7 @@ export function createOwnerReadConnectionFactory({runtimeRoot,source,gatewayRout
    onHello:helloResolve,onConnectError:poison,onSocketFactoryError:poison,onParseError:poison,resolveClose:()=>({retry:false,notify:true}),onClose:()=>{if(!closing)poison();},handshake:{mode:'require-challenge',timeoutMs:Math.max(1,end-Date.now())},reconnect:{initialMs:100,multiplier:1,maxMs:100},requestTimeoutMs:Math.max(1,end-Date.now())});
    client.start();const accepted=await Promise.race([hello,interrupted]);guard();
    if(accepted.protocol!==4||accepted.auth?.role!=='operator'||canonical(accepted.auth.scopes)!==canonical(params.scopes)||accepted.server?.version!==policy.gateway_version)throw fail();
-   if(!gatewayDependencies)verifyOfficialGatewayRuntime({runtimeRoot,source:fixed,gatewayVersion:accepted.server.version});guard();
+   guard();
    const allowed={'sessions.describe':{key:parent,agentId:'work-commander'},'chat.history':{sessionKey:parent,limit:1},'tools.invoke':{name:'subagents',sessionKey:parent,args:{action:'list'}}};
    return Object.freeze({async read(method,args){
     guard();if(reading||!Object.hasOwn(allowed,method)||canonical(args)!==canonical(allowed[method])){poison();throw fail();}

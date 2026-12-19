@@ -1,102 +1,137 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,writeFileSync,mkdtempSync,mkdirSync,rmSync,existsSync} from 'node:fs';
-import {spawnSync,execFileSync} from 'node:child_process';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {readFileSync} from 'node:fs';
+import {chunkDiff,sendReview} from '../pr-review-chunks.mjs';
 
-const path=new URL('../../../.github/workflows/pr-review-terra.yml',import.meta.url);
-const source=readFileSync(path,'utf8');
-const run=source.match(/id: ai-review[\s\S]*?run: \|([\s\S]*?)(?=\n      - name:|$)/)?.[1];
-assert.ok(run,'实际审查步骤存在，测试只用Node内置模块');
-test('真实CI文件固定Terra、仅输出最终正文并保留输出预算',()=>{
- const folder=mkdtempSync(join(tmpdir(),'pr-review-payload-'));
- try{
-  writeFileSync(join(folder,'pr-review-system.txt'),'审查代码');writeFileSync(join(folder,'pr-review.diff'),'diff --git a/a.py b/a.py');
-  const fragment=run.match(/jq -n([\s\S]*?)> "\$RUNNER_TEMP\/pr-review-request.json"/);assert.ok(fragment);
-  const built=spawnSync('bash',['-c','jq -n'+fragment[1]],{encoding:'utf8',env:{...process.env,RUNNER_TEMP:folder}});assert.equal(built.status,0,built.stderr);
-  const request=JSON.parse(built.stdout);assert.equal(request.model,'openai/gpt-6.1-terra');assert.deepEqual(request.reasoning,{effort:'none',exclude:true});assert.equal(request.max_completion_tokens,4096);assert.equal(request.temperature,undefined);assert.equal(request.enable_thinking,undefined);assert.equal(request.thinking,undefined);
-  assert.deepEqual(request.messages,[{role:'system',content:'审查代码'},{role:'user',content:'请审查以下代码变更：\n\n```diff\ndiff --git a/a.py b/a.py\n```'}]);
- }finally{rmSync(folder,{recursive:true,force:true});}
+const workflow=readFileSync(new URL('../../../.github/workflows/pr-review-terra.yml',import.meta.url),'utf8');
+const chunk=chunkDiff(Buffer.from('diff --git a/a b/a\n+x\n'))[0];
+test('single chunk keeps the original model, prompt, output budget and no thinking',async()=>{
+ let request;
+ const result=await sendReview({chunk,system:'审查代码',total:1},{token:'fixture-only',fetchFn:async(url,opts)=>{request={url,opts,body:JSON.parse(opts.body)};return {ok:true,json:async()=>({choices:[{message:{content:'审查完成'},finish_reason:'stop'}]})};},sleep:async()=>{}});
+ assert.equal(result,'审查完成');assert.equal(request.url,'https://openrouter.ai/api/v1/chat/completions');assert.equal(request.body.model,'openai/gpt-6.1-terra');assert.deepEqual(request.body.reasoning,{effort:'none',exclude:true});assert.equal(request.body.max_completion_tokens,4096);
+ assert.equal(request.body.messages[1].content,'请审查以下代码变更：\n\n```diff\ndiff --git a/a b/a\n+x\n\n```');
+});
+for(const kind of ['http','empty','reasoning','length','transport'])test(`${kind} cannot become a successful review`,async()=>{
+ let calls=0,sleeps=0;
+ const fetchFn=async()=>{calls++;if(kind==='transport')throw Error('fixture token must not leak');return {ok:kind!=='http',json:async()=>({choices:[{message:{content:kind==='empty'?'  ':kind==='reasoning'?undefined:'content'},finish_reason:kind==='length'?'length':'stop'}]})};};
+ await assert.rejects(sendReview({chunk,system:'s',total:1},{token:'fixture-key',fetchFn,sleep:async()=>{sleeps++;}}),error=>!error.message.includes('fixture-key'));
+ assert.equal(calls,3);assert.equal(sleeps,2);
+});
+test('workflow uses complete local diff and fails if a chunk fails',()=>{
+ assert.match(workflow,/node scripts\/ci\/pr-review-diff\.mjs/);assert.match(workflow,/node scripts\/ci\/pr-review-chunks\.mjs/);assert.match(workflow,/--body-file/);assert.doesNotMatch(workflow,/\|\|\s*true/);
+});
+test('a UTF-8 byte order mark at a chunk boundary reaches the model',async()=>{
+ const marked=Buffer.from('\ufeffabc');let body;
+ await sendReview({chunk:chunkDiff(marked)[0],system:'s',total:1},{token:'fixture',fetchFn:async(_url,opts)=>{body=JSON.parse(opts.body);return {ok:true,json:async()=>({choices:[{message:{content:'ok'},finish_reason:'stop'}]})};},sleep:async()=>{}});
+ assert.ok(body.messages[1].content.includes('\ufeffabc'));
 });
 
-// 隔离传输fixture：执行实际CI step.run，curl/sleep仅替换为临时目录程序；
-// 唯一脚本文本替换是将固定/tmp结果文件映射到本用例目录，避免触碰机器原文件。
-for(const row of [
- {name:'空正文',response:{choices:[{message:{content:''}}]},pass:false},
- {name:'仅reasoning',response:{choices:[{message:{reasoning:'fixture reasoning without final review'}}]},pass:false},
- {name:'额度错误不能冒审查',response:{error:{code:402,message:'fixture only'}},pass:false},
- {name:'HTTP503即使含最终字段也失败',response:{choices:[{message:{content:'fixture final review'}}]},http:503,pass:false},
- {name:'超时即使已收到最终字段也失败',response:{choices:[{message:{content:'fixture final review'}}]},exit:28,pass:false},
- {name:'HTTP200空白keepalive无JSON',raw:' \n  \t \n',pass:false},
- {name:'最终content仅空白',response:{choices:[{message:{content:' \n \t '}}]},pass:false},
- {name:'最终content错误类型',response:{choices:[{message:{content:{text:'not a final string'}}}]},pass:false},
- {name:'真实最终字段有正文',response:{choices:[{message:{content:'fixture final review',reasoning:'fixture hidden reasoning'}}]},pass:true},
-])test('实际审查step.run隔离fixture：'+row.name,()=>{
- const folder=mkdtempSync(join(tmpdir(),'pr-review-step-fixture-'));
- try{
-  const bin=join(folder,'bin');mkdirSync(bin);
-  const calls=join(folder,'calls.jsonl'),sleeps=join(folder,'sleep.jsonl'),response=join(folder,'response.json'),output=join(folder,'review-result.txt');
-  writeFileSync(response,row.raw??JSON.stringify(row.response));
-  writeFileSync(output,'stale review must never survive a failed call');
-  writeFileSync(join(bin,'curl'),'#!'+process.execPath+'\n'+`const fs=require('node:fs'),args=process.argv.slice(2);fs.appendFileSync(process.env.FIXTURE_CALLS,JSON.stringify(args)+'\\n');fs.writeFileSync(args[args.indexOf('--output')+1],fs.readFileSync(process.env.FIXTURE_RESPONSE));process.stderr.write('fixture-sensitive-error Authorization: '+process.env.OPENROUTER_API_KEY+'\\n');process.stdout.write(process.env.FIXTURE_HTTP);process.exit(Number(process.env.FIXTURE_EXIT));\n`,{mode:0o755});
-  writeFileSync(join(bin,'sleep'),'#!'+process.execPath+'\n'+`require('node:fs').appendFileSync(process.env.FIXTURE_SLEEPS,JSON.stringify(process.argv.slice(2))+'\\n');\n`,{mode:0o755});
-  writeFileSync(join(folder,'pr-review.diff'),'fixture diff only');
-  const script=run.replace(/^          /gm,'').replaceAll('/tmp/review-result.txt',output);
-  const result=spawnSync('bash',['-e','-o','pipefail','-c',script],{cwd:folder,encoding:'utf8',timeout:10000,env:{...process.env,PATH:bin+':'+process.env.PATH,RUNNER_TEMP:folder,OPENROUTER_API_KEY:'fixture-key-not-a-secret',TOAPIS_API_KEY:'fixture-old-key-not-used',FIXTURE_CALLS:calls,FIXTURE_SLEEPS:sleeps,FIXTURE_RESPONSE:response,FIXTURE_HTTP:String(row.http??200),FIXTURE_EXIT:String(row.exit??0)}});
-  assert.equal(result.error,undefined,result.error?.message);
-  const observed=readFileSync(calls,'utf8').trim().split('\n').map(JSON.parse);
-  assert.equal(observed.length,row.pass?1:3,'保留三次调用预算，最终正文成功即停止');
-  for(const args of observed){
-   const methodIndex=args.indexOf('-X');assert.equal(args[methodIndex+1],'POST');
-   assert.equal(args[methodIndex+2],'https://openrouter.ai/api/v1/chat/completions');
-   assert.ok(args.includes('Authorization: Bearer fixture-key-not-a-secret'));
-   assert.equal(args[args.indexOf('--connect-timeout')+1],'20');assert.equal(args[args.indexOf('--max-time')+1],'180');assert.ok(!args.includes('--retry'),'one retry owner; curl must not multiply calls');
-   const body=JSON.parse(readFileSync(args[args.indexOf('--data-binary')+1].slice(1),'utf8'));assert.equal(body.model,'openai/gpt-6.1-terra');assert.deepEqual(body.reasoning,{effort:'none',exclude:true});assert.equal(body.max_completion_tokens,4096);
-  }
-  assert.match(result.stdout,new RegExp(`curl_exit=${row.exit??0} category=\\w+ http=${row.http??200} response_bytes=\\d+ stderr_bytes=\\d+`));
-  assert.ok(!(result.stdout+result.stderr).includes('fixture-sensitive-error'));assert.ok(!(result.stdout+result.stderr).includes('fixture-key-not-a-secret'));
-  const retries=existsSync(sleeps)?readFileSync(sleeps,'utf8').trim().split('\n').map(JSON.parse):[];
-  assert.equal(retries.length,row.pass?0:2);for(const args of retries)assert.deepEqual(args,['5']);
-  if(row.pass){assert.equal(result.status,0,result.stderr);assert.equal(readFileSync(output,'utf8'),'fixture final review\n');}
-  else{assert.equal(result.status,1,result.stderr);assert.equal(existsSync(output),false,'缺最终正文不能生成冒成功的review文件');}
- }finally{rmSync(folder,{recursive:true,force:true});}
+test('审查只向固定地址发送一次 POST，拒绝跟随重定向',async()=>{
+ const calls=[];
+ const fetchFn=async(url,opts)=>{
+  calls.push({url,opts});
+  return new Response(JSON.stringify({choices:[{message:{content:'完成'},finish_reason:'stop'}]}));
+ };
+ await sendReview({chunk,system:'审查',total:1},{token:'fixture',fetchFn});
+ assert.equal(calls.length,1);
+ const [{url,opts}]=calls;
+ assert.equal(url,'https://openrouter.ai/api/v1/chat/completions');
+ assert.equal(opts.method,'POST');
+ assert.equal(opts.redirect,'error');
+ assert.equal(opts.headers.Authorization,'Bearer fixture');
+ assert.equal(opts.headers['Content-Type'],'application/json');
+ assert.ok(opts.signal instanceof AbortSignal);
 });
 
-test('真实workflow保留大单行XML diff于文件，正文不进入环境或进程参数',()=>{
- const folder=mkdtempSync(join(tmpdir(),'pr-review-large-diff-'));
- try{
-  const bin=join(folder,'bin');mkdirSync(bin);
-  const xml='<node text="真实fixture"/>'.repeat(18000)+'\n';
-  const git=(...args)=>execFileSync('git',args,{cwd:folder,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
-  git('init','-q');mkdirSync(join(folder,'hooks'));git('config','core.hooksPath',join(folder,'hooks'));git('config','user.name','fixture');git('config','user.email','fixture@example.invalid');git('remote','add','origin','https://github.com/fixture/repository.git');
-  writeFileSync(join(folder,'base.txt'),'base');git('add','.');git('commit','-qm','base');const base=git('rev-parse','HEAD');
-  writeFileSync(join(folder,'fixture.xml'),xml);git('add','.');git('commit','-qm','large XML');const head=git('rev-parse','HEAD');
-  const diff=execFileSync('git',['diff','--binary','--full-index',base+'...'+head],{cwd:folder,encoding:'utf8'});
-  mkdirSync(join(folder,'scripts','ci'),{recursive:true});writeFileSync(join(folder,'scripts','ci','pr-review-diff.mjs'),readFileSync(new URL('../pr-review-diff.mjs',import.meta.url)));
-  const eventPath=join(folder,'event.json');writeFileSync(eventPath,JSON.stringify({pull_request:{base:{sha:base,repo:{full_name:'fixture/repository'}},head:{sha:head}}}));
-  const envFile=join(folder,'github.env'),calls=join(folder,'calls.jsonl');
-  writeFileSync(envFile,'');
-  writeFileSync(join(bin,'gh'),'#!'+process.execPath+'\n'+`console.error('API diff is capped at 300 files; local Git must be used');process.exit(1);\n`,{mode:0o755});
-  writeFileSync(join(bin,'curl'),'#!'+process.execPath+'\n'+`const fs=require('node:fs'),args=process.argv.slice(2),i=args.indexOf('--data-binary');fs.appendFileSync(process.env.FIXTURE_CALLS,JSON.stringify({args,request:i<0?null:JSON.parse(fs.readFileSync(args[i+1].slice(1)))})+'\\n');fs.writeFileSync(args[args.indexOf('--output')+1],JSON.stringify({choices:[{message:{content:'fixture final review'}}]}));process.stdout.write('200');\n`,{mode:0o755});
-  const env={...process.env,PATH:bin+':'+process.env.PATH,RUNNER_TEMP:folder,GITHUB_ENV:envFile,FIXTURE_CALLS:calls,OPENROUTER_API_KEY:'fixture-key',GITHUB_EVENT_PATH:eventPath,GITHUB_EVENT_NAME:'pull_request',GITHUB_REPOSITORY:'fixture/repository',GITHUB_SERVER_URL:'https://github.com',PR_BASE_SHA:base,PR_HEAD_SHA:head};
-  const get=source.match(/id: get-diff[\s\S]*?run: ([^\n]+)/)[1];
-  const captured=spawnSync('bash',['-e','-o','pipefail','-c',get],{encoding:'utf8',env,cwd:folder});assert.equal(captured.status,0,captured.stderr);
-  assert.equal(readFileSync(envFile,'utf8'),'','diff正文不得写入GITHUB_ENV，单行XML会触发Linux单变量上限');
-  assert.equal(readFileSync(join(folder,'pr-review.diff'),'utf8'),diff,'真实diff完整保留，不按行或字节截断');
-  const reviewed=spawnSync('bash',['-e','-o','pipefail','-c',run.replace(/^          /gm,'').replaceAll('/tmp/review-result.txt',join(folder,'review.txt'))],{encoding:'utf8',env,cwd:folder});assert.equal(reviewed.status,0,reviewed.stderr);
-  const call=JSON.parse(readFileSync(calls,'utf8').trim());assert.ok(call.args.every(x=>!x.includes('<node')));assert.ok(call.request.messages[1].content.includes(diff));assert.deepEqual(call.request.reasoning,{effort:'none',exclude:true});
- }finally{rmSync(folder,{recursive:true,force:true});}
+const finalChoice={message:{content:'不可接受的正文'},finish_reason:'stop'};
+for(const [name,body] of [
+ ['正文尚未结束',{choices:[{...finalChoice,finish_reason:null}]}],
+ ['正文缺少结束标记',{choices:[{message:finalChoice.message}]}],
+ ['伪数组响应',{choices:{0:finalChoice}}],
+ ['额度错误',{error:{code:402}}],
+ ['错误同时带有正文',{error:{code:402},choices:[finalChoice]}],
+ ['分块错误同时带有正文',{choices:[{...finalChoice,error:{code:500}}]}],
+ ['拒绝回答同时带有正文',{choices:[{message:{...finalChoice.message,refusal:'拒绝'}}]}],
+ ['正文类型错误',{choices:[{message:{content:{text:'无效'}}}]}],
+ ['仅有推理',{choices:[{message:{reasoning:'不能替代正文'}}]}],
+ ['空白响应',' \n  \t '],
+ ['读取超时',null]
+])test(name+' 必须失败并保留三次请求预算',async()=>{
+ let count=0;
+ const delays=[];
+ const fetchFn=async()=>{
+  count++;
+  if(body===null)throw new DOMException('fixture-sensitive-error','TimeoutError');
+  return new Response(typeof body==='string'?body:JSON.stringify(body));
+ };
+ await assert.rejects(sendReview({chunk,system:'测试',total:1},
+  {token:'fixture-key',fetchFn,sleep:async ms=>delays.push(ms)}),
+  error=>/review chunk 1\/1 failed/.test(error.message)&&!/fixture|不可接受/.test(error.message));
+ assert.equal(count,3);
+ assert.deepEqual(delays,[5000,5000]);
 });
 
+test('候选测试、固定审查器与评论分属独立权限域',()=>{
+ const job=name=>workflow.match(new RegExp('^  '+name+':\\n((?:(?:    .*|)\\n)+)','m'))?.[1]??'';
+ const tests=job('candidate-tests'),model=job('terra-review'),publish=job('publish-review');
+ assert.match(tests,/node --test .*pr-review-chunks\.test\.mjs/);
+ for(const body of [tests,model]){
+  assert.match(body,/contents: read/);
+  assert.match(body,/persist-credentials: false/);
+  assert.doesNotMatch(body,/pull-requests: write|GITHUB_TOKEN:/);
+ }
+ assert.doesNotMatch(tests,/secrets\.|upload-artifact|GITHUB_TOKEN/);
+ assert.match(model,/needs: candidate-tests/);
+ assert.match(model,/2f65f050969ce054ce45cf4a247d96556b6aa78a/);
+ assert.match(model,/dfd3c8dce6b3aac8c6abd50e4953c9da9f4ed012282e6892df9e18a242542c15/);
+ assert.match(model,/sha256sum --check/);
+ assert.match(model,/cd "\$RUNNER_TEMP\/verified"\s+node scripts\/ci\/pr-review-chunks.mjs/);
+ assert.doesNotMatch(model,/node --test|npm (ci|install)|gh pr comment/);
+ assert.match(publish,/needs: terra-review/);
+ assert.match(publish,/pull-requests: write/);
+ assert.match(publish,/needs\.terra-review\.outputs\.pages_digest/);
+ assert.match(publish,/gh pr comment .*--body-file/);
+ assert.doesNotMatch(publish,/actions\/checkout|OPENROUTER_API_KEY|node scripts/);
+ assert.doesNotMatch(workflow,/pull_request_target/);
+ assert.equal(workflow.match(/secrets\.OPENROUTER_API_KEY/g)?.length,1);
+ assert.equal(workflow.match(/pull-requests: write/g)?.length,1);
+});
 
-test('provider deadline is bounded by 3 attempts, two waits and the job ceiling',()=>{
- const attempts=Number(run.match(/MAX_RETRY=(\d+)/)[1]);
- const maxTime=Number(run.match(/--max-time (\d+)/)[1]);
- const connectTime=Number(run.match(/--connect-timeout (\d+)/)[1]);
- const wait=Number(run.match(/sleep (\d+)/)[1]);
- const jobMinutes=Number(source.match(/timeout-minutes: (\d+)/)[1]);
- assert.equal(attempts,3);assert.equal(maxTime,180);assert.equal(connectTime,20);
- assert.equal(attempts*maxTime+(attempts-1)*wait,550);
- assert.equal(jobMinutes,12);assert.ok(attempts*maxTime+(attempts-1)*wait < jobMinutes*60);
+test('评论步骤在第一条发布前核对全部分页，篡改或缺页时不发布',async t=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,rmSync,renameSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {spawnSync}=await import('node:child_process');
+ const root=mkdtempSync(join(tmpdir(),'review-pages-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const parts=join(root,'review-parts'),output=join(root,'output');
+ mkdirSync(parts);
+ const page=index=>join(parts,'0000'+index+'.txt');
+ writeFileSync(page(1),'第一页');writeFileSync(page(2),'第二页');
+ const extract=marker=>{
+  const start=workflow.indexOf(marker);
+  assert.ok(start>=0);
+  const run=workflow.slice(start).match(/run: \|\n((?:          [^\n]*\n)+)/);
+  assert.ok(run);
+  return run[1].replace(/^          /gm,'');
+ };
+ const env={PATH:process.env.PATH,RUNNER_TEMP:root,GITHUB_OUTPUT:output,PR_NUMBER:'2773',GITHUB_REPOSITORY:'fixture/repo'};
+ const bash=script=>spawnSync('/bin/bash',['-ec',script],{env,encoding:'utf8'});
+ const sealed=bash(extract('id: seal'));
+ assert.equal(sealed.status,0,sealed.stderr);
+ env.EXPECTED_DIGEST=readFileSync(output,'utf8').trim().split('=')[1];
+ assert.match(env.EXPECTED_DIGEST,/^[a-f0-9]{64}$/);
+ mkdirSync(join(root,'review-output'));
+ renameSync(parts,join(root,'review-output','review-parts'));
+ const publish=()=>bash('gh(){ echo "$7"; }\n'+extract('PR_NUMBER:'));
+ const ok=publish();
+ assert.equal(ok.status,0,ok.stderr);
+ assert.equal(ok.stdout,'00001.txt\n00002.txt\n');
+ const second=join(root,'review-output','review-parts','00002.txt');
+ for(const mutate of [()=>writeFileSync(second,'被篡改'),()=>rmSync(second)]){
+  mutate();
+  const blocked=publish();
+  assert.equal(blocked.status,1);
+  assert.equal(blocked.stdout,'');
+ }
 });

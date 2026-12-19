@@ -1,23 +1,17 @@
 #!/bin/zsh
-# wf-run.sh <能力> <profile> <serial> <biz> [n] [push] [--sources <文件>] [--commander <escort cron id>] [--tag <TAG>] [--allow-missing]
+# wf-run.sh <能力> <profile> <serial> <biz> [n] [push] [--sources <文件>] [--tag <TAG>] [--allow-missing]
 # 契约组装执行的通用驱动(决策 7f842d12: Commander 当入口 + 契约组装执行)。由 harvest-cron.sh 泛化而来——
 #   harvest-cron.sh 现在是薄壳 `exec wf-run.sh keyword_acquisition "$@"`(现网 crontab 一字不改)。
 # 执行计划: ~/bin-harvest/plans/<能力>.plan(scripts/product-map/wf-plan.mjs 从契约生成、deploy.sh 同步),
 #   给出 WF_STAGES(控制塔阶段串)/WF_SOURCE_KIND(keyword|benchmark)/WF_DISCOVER_CMD(发现实现)/WF_MISSING(未实现步骤)。
-#   计划缺失 / 有未实现步骤(除非 --allow-missing) → 拒跑(无实现不得跑),拒跑发生在拉 escort 之前。
+#   计划缺失 / 有未实现步骤(除非 --allow-missing) → 拒跑(无实现不得跑)。
 # 取源: keyword → KPI 闸 + next-keywords 词单(原样);benchmark → 读 --sources 文件(每行一个对标主页链接或 sec_uid),
 #   KPI 达标仍退让但不按缺口放大。发现实现经 env DISCOVER_CMD 传给 batch2 → harvest-keyword。
-# --commander <escort cron id> = 由 Commander 启动器(wf-launch.sh)发起、escort 已登记:跳过自拉,但把它当 ESCORT_ID
-#   (按 id 复核、退出 trap 注销);没给 = 旧行为自拉 escort。--tag 覆盖默认 TAG(autoMMDDHHMM)。
 # 起跑(计划通过后)向 stdout 打一行 `WF_RUN_STARTED tag=<TAG> cap=<能力> serial=<serial>` 供启动器确认。
-# 全自动: Commander上岗 → 设备preflight → 取源 → batch2 采收 → 落池 → 效果回写
-# 0916 改序(主理人拍板): Commander是第一步不是第三步——它必须看着 preflight 与取词单,
-#   因为 0915 凌晨三批正是死在这两步、静默 exit、全线 6 小时无人知晓。
+# 全自动: 设备preflight → 取源 → batch2 采收 → 落池 → 效果回写
 # 失败不静默(同上): 任何非正常退出都先 escalate 再退,报警走 MMV 本机文件(网关死了照样能写)。
 # 0927 棒3b-3(决策 2ca30c4d): 账本钩子内建(原 harvest-cron-v4.sh 副本已废——与现网分叉、影子跑拿不到设备、
-#   孤儿清理误杀在跑生产批 escort)。WFR_DISABLED=1 / workflow-result.sh 缺失或不可执行 → 钩子全部 no-op。
-#   孤儿 escort 清理**不并入**: openclaw cron list 只有名字,分不清"上批 kill -9 遗留"与"同机另一批仍在跑"
-#   (三批衔接无空窗),kill -9 遗留由 escort 自身 --timeout 与分身值守兜底。
+#   孤儿清理误杀在跑生产批)。WFR_DISABLED=1 / workflow-result.sh 缺失或不可执行 → 钩子全部 no-op。
 # ── 库块(WF_RUN_LIB=1 / HARVEST_CRON_LIB=1 source 只装函数不跑主体,供单测)——默认值必须在 set -u 之前定义 ──
 WF_HOME=${${(%):-%x}:A:h}
 WFR=${WFR:-$WF_HOME/workflow-result.sh}
@@ -31,13 +25,26 @@ source "$WF_HOME/wf-run-lib.sh" || exit 1
 set -uo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 wf_parse_args "$@"
-TAG="${WF_TAG:-auto$(date +%m%d%H%M)}"   # --tag 覆盖(启动器传 cmdMMDDHHMM,escort 会话名/日志/账本 run 对得上)
+TAG="${WF_TAG:-auto$(date +%m%d%H%M)}"   # --tag 覆盖(启动器传 cmdMMDDHHMM,日志/账本 run 对得上)
 C=${C:-$HOME/.local/bin/douyin-phone-adb}
 DOUYIN_ACCOUNT_REGISTRY="${DOUYIN_ACCOUNT_REGISTRY:-$HOME/.config/openclaw/douyin-account-routes.tsv}"
 LOG=~/harvest-cron.log
+# 四条新版计划只允许 Foundation 入口，旧运行快照和旧计划不能恢复业务。
+case "$WF_ARG_CAP" in
+  keyword_acquisition|benchmark_link_acquisition)
+    # 与 harvest-cron 的正式部署路径一致，不信任过期或缺失的计划及外部计划目录。
+    deployed_root="$HOME/bin-harvest"
+    if [[ "$WF_HOME" == "${deployed_root:A}" ]]; then
+      print -u2 -- '旧获客流程已退役；请使用注册的 Workflow Skill。'
+      exit 1
+    fi ;;
+  douyin_video_discovery|douyin_video_processing|douyin_comment_scoring|douyin_lead_outreach)
+    print -u2 -- '旧获客流程已退役；请使用注册的 Workflow Skill。'
+    exit 1 ;;
+esac
 # 退役是生产入口政策，必须在历史快照续跑前检查；不能由旧冻结副本重新启用。
 if [[ -r "$WF_PLAN_DIR/$WF_ARG_CAP.plan" ]] && ( source "$WF_PLAN_DIR/$WF_ARG_CAP.plan"; [[ "${WF_RETIRED:-0}" == 1 ]] ); then
-  print -u2 -- '旧获客流程已退役；请使用 leadgen-run.sh 的四个独立流程。'
+  print -u2 -- '旧获客流程已退役；请使用注册的 Workflow Skill。'
   exit 1
 fi
 # cap+tag索引仅定位，身份与完整性仍由run-definition验证；在latest计划门禁之前续跑。
@@ -69,14 +76,14 @@ esac
 # ── escalate: 升级给 Claude 分身(三级响应第2级) ──
 # 直写 MMV 本机文件(ssh+文件追加,不经网关进程):0916 实证网关死时宿主仍活,这条通路是"网关都死了还能叫到人"的唯一保障。
 # 0930(任务 975aa6ec): 目标由 us-vps 宿主文件改为 MMV ~/.openclaw/m4-logs/escalation.log——0921 网关迁 MMV 后
-# escort/stream 哨兵与分身 watcher 都在 MMV,us-vps 那份已无人读。
+# stream 哨兵与分身 watcher 都在 MMV,us-vps 那份已无人读。
 escalate() {
   local msg="$1"
   log "升级分身: $msg"
   ssh -o ConnectTimeout=20 mmv "echo '[$(date +%m%d-%H:%M)][$HOSTKEY][采收$TAG] $msg' >> /Users/administrator/.openclaw/m4-logs/escalation.log" 2>>$LOG \
     || log "升级通道也不可达(mmv ssh 失败),仅留本地日志"
 }
-# ── ⓪ 执行计划(契约组装): 无计划/无实现不得跑——在拉 escort 之前拦,拒跑要升级(多半是部署漏了 plans/ 或契约缺口) ──
+# ── ⓪ 执行计划(契约组装): 无计划/无实现不得跑——预检前拦截,拒跑要升级(多半是部署漏了 plans/ 或契约缺口) ──
 if [[ -n "${WF_FROZEN_ROOT:-}" && "$WF_HOME" == "${WF_FROZEN_ROOT:A}" ]]; then
   source "$WFR_RUN_DIR/workflow.plan"
   for k in ${(k)parameters}; do [[ "$k" == WF_BUDGET_* || "$k" == WF_TIMEOUT_CLASS_* ]] && export "$k"; done
@@ -89,7 +96,7 @@ if ! wf_load_plan "$WF_ARG_CAP"; then
 fi
 fi
 if [[ "${WF_RETIRED:-0}" == 1 ]]; then
-  print -u2 -- '旧获客流程已退役；请使用 leadgen-run.sh 的四个独立流程。'
+  print -u2 -- '旧获客流程已退役；请使用注册的 Workflow Skill。'
   exit 1
 fi
 DISCOVER_CMD="$(wf_discover_cmd)"
@@ -100,7 +107,7 @@ if [[ ! -x "$DISCOVER_CMD" ]]; then
   exit 1
 fi
 export DISCOVER_CMD
-# 固定版本失败时只留本地错误；在控制塔、escort、设备动作之前拒跑。
+# 固定版本失败时只留本地错误；在控制塔、设备动作之前拒跑。
 export WF_ARG_CAP P SERIAL WFR_TAG="$TAG"
 export WF_HOME WF_DEPLOYMENT_ROOT="${WF_DEPLOYMENT_ROOT:-$WF_HOME}"
 export WF_PLAN_PATH="$WF_PLAN_DIR/$WF_ARG_CAP.plan" WF_BRAIN_WORKFLOW WF_CONTRACT_RAW_SHA256 WF_ACTIVITY_REFS WF_STEP_SPEC
@@ -126,7 +133,7 @@ fi
 source "$WFR_RUN_DIR/workflow.plan"
 export DISCOVER_CMD="$(wf_discover_cmd)"
 export WFR_STEP_SPEC="$WFR_RUN_DIR/step-dod.json"
-# 发布绑定ACK必须先于控制塔、escort与设备动作；失败保留本地固定请求。
+# 发布绑定ACK必须先于控制塔与设备动作；失败保留本地固定请求。
 export WFR_HOSTKEY="$HOSTKEY"
 WF_RT_ERR=$(mktemp -t wfrt.XXXXXX)
 if ! WF_BIND_EXPORTS=$(wf_bind_run "$WF_RT_ERR"); then
@@ -142,7 +149,7 @@ print -r -- "WF_RUN_STARTED tag=$TAG cap=$WF_CAP serial=$SERIAL"
 # 7d150e33: 整批总时限——起跑记时刻,默认 4h(WF_RUN_MAX_SECONDS 可覆盖);batch2 在词边界、harvest-keyword 在视频边界各自判到点平滑收工
 export WF_RUN_START_TS=$(date +%s) WF_RUN_MAX_SECONDS="${WF_RUN_MAX_SECONDS:-14400}"
 # 2fc3b6fc: Commander 平滑收工的正规入口(三档「自动做」,决策 018e4e84)——起跑登记 ~/wf-runs/<TAG>.stop 约定;
-#   escort/分身在执行机 touch 该文件,batch2 词边界 / harvest-keyword 视频边界检测到即按 deadline 同路径收工。
+#   分身在执行机 touch 该文件,batch2 词边界 / harvest-keyword 视频边界检测到即按 deadline 同路径收工。
 #   起跑先清残留(同 TAG 上一次遗留的 stop 会让新批第 1 个词都不开);收工 finalize 后再清。
 export WF_STOP_FILE="$HOME/wf-runs/$TAG.stop"
 mkdir -p "$HOME/wf-runs"; rm -f "$WF_STOP_FILE"
@@ -156,44 +163,6 @@ export WFR_BRAIN_TASK_ID
 wfr_on && log "Brain单: ${WFR_BRAIN_TASK_ID:-无(回执跳过)}"
 wr step "$SERIAL" 0 doing
 
-# ── ① Commander 上岗(第一步,0916 改序) ──
-# 辅佐姿态(帮不拦/先动手后汇报/读不到就说读不到),宪法 SSOT=COMMANDER.md,SOP=网关 /Users/administrator/.openclaw/cmdr-escort.txt
-# 0915 真测实证: 网关重启窗口 ECONNREFUSED、拥堵期握手 30s 超时都会让单发拉起静默失败——
-# 加 --timeout 90000 + 重试 3 次(间隔 30s)。3 次仍失败=升级分身(网关多半有病),不阻塞采收。
-# 0921 网关迁移: us-vps 那份 openclaw-gateway 容器已退役(决策 96054a8b),openclaw CLI
-# 原生跑在 MMV,直接 ssh+openclaw 调用,不再经 docker exec。
-# 7f842d12: --commander 给了 = 由 Commander 发起、escort 已由它登记,这里不再自拉(否则一批两个陪跑员)。
-ESCORT_ID=""
-ESCORT_ID_FILE="$HOME/wf-escort-$TAG.id"   # 看门狗重拉后的新 id 落这里,注销读它(escort_current_id)
-ESCORT_START_HM=$(date +%H:%M)
-escort_launch(){
-for _ea in 1 2 3; do
-  ESCORT_ID=$(escort_add)
-  [[ -n "$ESCORT_ID" ]] && break
-  log "escort拉起第${_ea}次失败,30s后重试"
-  /bin/sleep 30
-done
-if [[ -n "$ESCORT_ID" ]]; then
-  log "escort已拉起: $ESCORT_ID"
-  # escort 真活复核: 拉起返回了 id 不等于它真在 cron 表里(网关重启窗口会吞掉),30s 后按 id 复核(escort_alive,禁按名字)
-  /bin/sleep 30
-  if escort_alive "$ESCORT_ID"; then log "escort复核命中(id=$ESCORT_ID)"
-  else log "escort复核未命中(id=$ESCORT_ID)"; escalate "escort 拉起返回 id=$ESCORT_ID 但 30s 后 cron list(按 id)未命中，本批可能无人陪跑"; fi
-else
-  log "escort拉起3次均失败(不阻塞采收)"
-  escalate "escort拉起3次均失败,本批全程无陪跑;网关可能不可达或容器异常,请查网关健康"
-fi
-}
-if [[ -n "$WF_COMMANDER" ]]; then
-  # --commander 的值 = 启动器(wf-launch.sh)已登记的 escort cron id: 当本批 ESCORT_ID 用——按 id 复核一次(登记在先,不再等 30s),
-  #   退出 trap 照旧 escort_dismiss 注销,生命周期与自拉的 escort 一致
-  ESCORT_ID="$WF_COMMANDER"
-  log "由 Commander 发起,escort=$ESCORT_ID(启动器已登记,跳过自拉)"
-  if escort_alive "$ESCORT_ID"; then log "escort复核命中(id=$ESCORT_ID)"
-  else log "escort复核未命中(id=$ESCORT_ID)"; escalate "Commander 传入的 escort id=$ESCORT_ID 在 cron list(按 id)未命中，本批可能无人陪跑"; fi
-else escort_launch; fi
-# escort 看门狗: 从这里到收尾,在途被移除(不管谁删的)立即同名重拉;trap 里先停看门狗再注销(1ebaeb00)
-escort_watch_start
 # 账本收工(trap 里跑,正常退让路径也会经过): 未 init 只记 skipped;自检不过 escalate
 # 40f02c5e: 收尾顺序 = 锁内清场(close-app/回桌面) → 放锁 → 账本 finalize。此前 trap 先 release_run_lock 再清场,
 #   下一批一拿到锁就被我们 close-app;现在清场前先以本批 TAG lock-acquire 确认锁仍是本 run 的(幂等),
@@ -244,7 +213,7 @@ run_finalize(){
   gate_check "收工" >/dev/null || true
 }
 # 40f02c5e: 放锁并入 run_finalize(锁内清场 → 放锁 → 账本),trap 里不再单列 release_run_lock
-if [[ -n "$ESCORT_ID" ]]; then trap 'lease_heartbeat_stop; escort_watch_stop; escort_dismiss; run_finalize' EXIT INT TERM; else trap 'lease_heartbeat_stop; run_finalize' EXIT INT TERM; fi
+trap 'lease_heartbeat_stop; run_finalize' EXIT INT TERM
 wr step "$SERIAL" 0 done; wr step "$SERIAL" 1 doing
 
 # ── ② 设备 preflight: 在线 + 屏幕亮 + 解锁(0915 锁屏=整机瘫痪且静默的教训) ──
@@ -412,7 +381,7 @@ B2OUT=$(/bin/zsh "$BATCH2" "$P" "$WF" "$TAG" "$PUSH" "$SERIAL" 2>&1 | tee -a $LO
 lease_heartbeat_stop
 if print -r -- "$B2OUT" | grep -q 'BATCH2_ESCALATE=hash_mismatch'; then escalate "词单在 init 后被改动(hash 不一致)，本批已停(fail-closed)"; fi
 # 7d150e33 / 2fc3b6fc: batch2 报收工原因(deadline 到点 / commander_stop Commander touch 了 stop 文件)→ 账本终态记 partial 并带原因,
-#   收工动作(放锁/回桌面/escort 注销/效果回写)照常
+#   收工动作(放锁/回桌面/效果回写)照常
 B2_STOP_REASON=$(print -r -- "$B2OUT" | sed -n 's/^BATCH2_STOP_REASON=//p' | tail -1)
 if [[ "$B2_STOP_REASON" == deadline ]]; then
   export WFR_FINAL_REASON="$B2_STOP_REASON"
