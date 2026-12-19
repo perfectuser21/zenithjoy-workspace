@@ -13370,29 +13370,41 @@ tests:
   - id: web-observer-capture
     path: services/web-observer/capture.test.mjs
     type: unit
-    ci: unverified
-    status: pending-ci
+    ci: L3
+    status: active
+    execution: "web-observer.yml / web-observer / node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.mjs"
     product: unclassified
 
   - id: web-observer-index
     path: services/web-observer/index.test.mjs
     type: unit
-    ci: unverified
-    status: pending-ci
+    ci: L3
+    status: active
+    execution: "web-observer.yml / web-observer / node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.mjs"
     product: unclassified
 
   - id: web-observer-observe
     path: services/web-observer/observe.test.mjs
     type: unit
-    ci: unverified
-    status: pending-ci
+    ci: L3
+    status: active
+    execution: "web-observer.yml / web-observer / node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.mjs"
     product: unclassified
 
   - id: web-observer-session
     path: services/web-observer/session.test.mjs
     type: unit
-    ci: unverified
-    status: pending-ci
+    ci: L3
+    status: active
+    execution: "web-observer.yml / web-observer / node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.mjs"
+    product: unclassified
+
+  - id: web-observer-chromium-cli
+    path: services/web-observer/tests/browser.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    execution: "web-observer.yml / web-observer / node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.mjs"
     product: unclassified
 
   - id: ci-ffmpeg-fetch-smoke

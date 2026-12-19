@@ -31,7 +31,7 @@ export async function collect(input, deps={dir:'web-evidence',withPage,capture,o
       receipt.stage='capture'
       return deps.capture(page,scope,async state=>{
         receipt.stage='observe'
-        const {summary,image}=await deps.observe(page,scope,state)
+        const {summary,image}=await deps.observe(page,scope,state,!receipt.pages.some(p=>p.image))
         if (image) {
           const file='page-'+(receipt.pages.length+1)+'.png'
           writeFileSync(join(run,file),image,{flag:'wx',mode:0o600})
@@ -48,7 +48,8 @@ export async function collect(input, deps={dir:'web-evidence',withPage,capture,o
     receipt.ok=true
     receipt.stage='complete'
     return rows
-  } catch {
+  } catch (error) {
+    if (['scope_changed','dialog_open','ambiguous','timeout'].includes(error?.code)) receipt.reason=error.code
     throw Error('observer failed at '+receipt.stage)
   } finally {
     const tmp=join(run,'receipt.tmp')

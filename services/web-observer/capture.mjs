@@ -7,12 +7,15 @@ function interact(scope, action, arg) {
   const all = selector => [...document.querySelectorAll(selector)].filter(visible)
   const field = (selector,expected) => {
     const values=all(selector).map(el=>el.innerText.trim().match(/^ID[:：]\s*(\d+)$/)?.[1]).filter(Boolean)
-    return values.length===1 && values[0]===expected
+    if (values.length && (values.length!==1 || values[0]!==expected)) return 'changed'
+    return values.length===1
   }
-  if (!field('.account-info-box .shop-name',scope.account) ||
-      !field('.oc-promotion-key-info-bar-text-con',scope.plan)) return false
+  const account=field('.account-info-box .shop-name',scope.account)
+  const plan=field('.oc-promotion-key-info-bar-text-con',scope.plan)
+  if (account==='changed' || plan==='changed') return 'scope_changed'
+  if (!account || !plan) return false
   if (!body.includes('投放状态：投放中')) return false
-  if (all('[role=dialog],.ovui-drawer').length || body.includes('已选择 ')) return false
+  if (all('[role=dialog],.ovui-drawer').length || body.includes('已选择 ')) return 'dialog_open'
   const click = nodes => {
     if (nodes.length>1) return 'ambiguous'
     const el = nodes[0]
@@ -75,21 +78,27 @@ export async function capture(page, scope, onPage) {
     throw Error('计划范围无效')
   }
   const expires = Date.now() + 360000
+  const guarded = async (action,arg) => {
+    const value=await page.run(interact,scope,action,arg)
+    if (['scope_changed','dialog_open','ambiguous'].includes(value)) {
+      throw Object.assign(Error('页面身份变化、弹窗或控件不唯一 '+action),{code:value})
+    }
+    return value
+  }
   const run = async (action,arg,accept=Boolean) => {
     const timeout = {materials:210000, calendar:90000, read:95000}[action] ?? 22000
     const deadline = Math.min(expires, Date.now() + timeout)
     if (deadline <= Date.now()) throw Error('采集超时')
     do {
-      const value = await page.run(interact,scope,action,arg)
-      if (value==='ambiguous') throw Error('控件不唯一 '+action)
+      const value = await guarded(action,arg)
       if (value && accept(value)) return value
       await sleep(350)
     } while (Date.now()<deadline)
-    throw Error('身份、控件或页面回读超时 '+action)
+    throw Object.assign(Error('身份、控件或页面回读超时 '+action),{code:'timeout'})
   }
   const membership = rows=>rows.map(r=>r[1]?.match(/素材ID[:：]\s*(\d+)/)?.[1]).sort().join(',')
   let refreshed
-  const old = page.managed && await page.run(interact,scope,'read')
+  const old = page.managed && await guarded('read')
   if (old) {
     if (old.page!==1 || old.total<=100 || old.total>500 || old.rows.length!==100 ||
         !old.rows.every(r=>r[5]?.match(/ID[:：]\s*(\d+)/)?.[1]===scope.product)) throw Error('专用页不可用')

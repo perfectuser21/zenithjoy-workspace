@@ -62,7 +62,7 @@ test('ambiguous navigation aborts without another action', async () => {
     const evaluate = () => vm.runInNewContext('('+fn+')(...args)',{document,args,getComputedStyle:()=>({visibility:'visible'})})
     const value = evaluate()
     document.body.innerText+='1'
-    assert.equal(evaluate(),false)
+    assert.equal(evaluate(),'scope_changed')
     return value
   }}
   await assert.rejects(capture(page,scope,()=>assert.fail()), /不唯一/)

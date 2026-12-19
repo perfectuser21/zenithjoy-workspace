@@ -20,7 +20,7 @@ function fixture(count=0) {
   }))
   const doc={
     body:{innerText:'ID：111 ID：222 共 1 个视频'},
-    querySelectorAll:s=>s.startsWith('.account')?[{innerText:'ID：111'}]:
+    querySelectorAll:s=>s.startsWith('[role=dialog]')?[]:s.startsWith('.account')?[{innerText:'ID：111'}]:
       s.startsWith('.oc-')?[{innerText:'ID：222'}]:s==='tr'?[{innerText:row.join('\n'),cells}]:dates.map(value=>({value})),
     querySelector:()=>({innerText:'1'}),elementFromPoint:()=>cells[4]
   }

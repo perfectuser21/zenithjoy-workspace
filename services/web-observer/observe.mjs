@@ -3,6 +3,7 @@ function inspect(scope,state,labels,clipAt) {
   const all = selector => [...document.querySelectorAll(selector)].filter(e =>
     e.offsetWidth!==0 && e.offsetHeight!==0 && getComputedStyle(e).visibility==='visible')
   const body=document.body.innerText
+  if (body.includes('已选择 ') || all('[role=dialog],.ovui-drawer').length) return null
   const field = (selector,expected) => {
     const values=all(selector).map(el=>el.innerText.trim().match(/^ID[:：]\s*(\d+)$/)?.[1]).filter(Boolean)
     return values.length===1 && values[0]===expected
@@ -61,7 +62,7 @@ function focusRow(id) {
 }
 
 const labels=['审核建议','删除','编辑','一键修复']
-export async function observe(page,scope,state) {
+export async function observe(page,scope,state,allowImage=true) {
   const ids=state.rows.map(row=>row[1]?.match(/素材ID[:：]\s*(\d+)/)?.[1])
   if (!ids.every(Boolean) || ids.length!==new Set(ids).size ||
       state.rows.some(row=>row.length!==32 || row[5].match(/ID[:：]\s*(\d+)/)?.[1]!==scope.product))
@@ -86,7 +87,7 @@ export async function observe(page,scope,state) {
   if (!end || JSON.stringify(start)!==JSON.stringify({controls:end.controls,ambiguous:end.ambiguous}))
     throw Error('观察后页面范围或候选变化')
   const summary={page:state.page,rows:ids.length,controls:end.controls,axCells,ambiguous,review}
-  if (review && end.clip) {
+  if (allowImage && review && end.clip) {
     const image=await page.screenshot(end.clip)
     const after=await page.run(inspect,scope,state,labels,clipAt)
     if (JSON.stringify(after)!==JSON.stringify(end)) throw Error('局部取证范围变化')
