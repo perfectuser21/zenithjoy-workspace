@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: [
+      'tests/integration/acquisition-config-disconnect.test.ts',
       'tests/pg-contracts/disposable-db.test.ts',
       'tests/pg-contracts/run-company-freeze.test.ts',
       'tests/pg-contracts/routing-normalization-pg.test.ts',

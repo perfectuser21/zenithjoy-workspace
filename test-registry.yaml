@@ -10828,6 +10828,15 @@ tests:
     product: 获客
     note: "Notion 待同步选择、编辑者登记边界及原页回执协议"
 
+  - id: acquisition-config-disconnect-real-pg
+    path: apps/api/tests/integration/acquisition-config-disconnect.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 获客
+    note: "一次性 PostgreSQL 实测配置写入断库、整行回滚与同池重试"
+    execution: ci-l4-integration.yml / api-integration-test / vitest.pg-contracts.config.ts
+
   - id: company-source-sync-real-pg
     path: apps/api/tests/pg-contracts/company-source-sync-pg.test.ts
     type: integration
