@@ -1,8 +1,8 @@
 // 开机与定时只读自检；离线时在设备锁内定向恢复，不代替手机端USB授权。
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
-import { homedir, hostname } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, lstatSync } from 'node:fs';
+import { hostname, userInfo } from 'node:os';
+import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function targetsForHost(text, host) {
@@ -39,7 +39,7 @@ export function honorDisks(tree, serial) {
 }
 
 export function acquireRecoveryLock(root, serial, owner) {
-  mkdirSync(root, { recursive: true });
+  if (!verifiedRecoveryRoot(root)) return false;
   const lock = join(root, `${serial}.lock`);
   try { mkdirSync(lock); } catch { return false; }
   writeFileSync(join(lock, 'acquired_at'), `${Math.floor(Date.now() / 1000)}\n`);
@@ -47,11 +47,31 @@ export function acquireRecoveryLock(root, serial, owner) {
   return true;
 }
 
-export async function recoverPhones({ targets, run, sleep, notify, bins, state, now, log, acquire, owns = () => false, loadState = () => null, persist = () => {}, notifyManagesState = false }) {
+export const recoveryLockRoot = home => join(home, '.local/share/zenithjoy/phone-locks');
+export function recoveryServiceRoot(account) {
+  if (account.username !== 'jinnuoshengyuan' || account.homedir !== '/Users/jinnuoshengyuan')
+    throw new Error('PHONE_RECOVERY_SERVICE_ACCOUNT_INVALID: system LaunchDaemon service account differs from phone controller');
+  return recoveryLockRoot(account.homedir);
+}
+export function verifiedRecoveryRoot(root) {
+  try {
+    const info = lstatSync(root);
+    if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o777) !== 0o700 || info.uid !== process.geteuid()) return false;
+    const markerPath = join(root, '.migration-complete.json');
+    const markerInfo = lstatSync(markerPath);
+    if (!markerInfo.isFile() || markerInfo.isSymbolicLink() || markerInfo.uid !== process.geteuid()) return false;
+    const marker = JSON.parse(readFileSync(markerPath, 'utf8'));
+    return marker.schema_version === 1 && marker.state === 'complete' &&
+      marker.legacy_root === '/private/tmp/openclaw-phone/locks' && /^[a-f0-9]{64}$/.test(marker.source_sha256);
+  } catch { return false; }
+}
+
+export async function recoverPhones({ targets, run, sleep, notify, bins, state, now, log, acquire, owns = () => false, loadState = () => null, persist = () => {}, notifyManagesState = false, managed = false }) {
   const results = [];
   const call = (bin, args) => run(bins[bin], args);
   const online = serial => {
     const out = call('adb', ['devices']);
+    if (managed && out.status !== 0) throw new Error('ADB_MANAGED_UNAVAILABLE: server health unknown; USB recovery refused');
     return out.status === 0 && out.stdout.split(/\r?\n/).some(x => x.trim() === `${serial}\tdevice`);
   };
   for (const { profile, serial } of targets) {
@@ -144,7 +164,10 @@ with os.fdopen(fd, 'a+') as lock:
 `;
 
 async function main() {
-  const base = join(homedir(), '.config/zenithjoy');
+  const account = userInfo();
+  const root = recoveryServiceRoot(account);
+  const serviceHome = account.homedir;
+  const base = join(serviceHome, '.config/zenithjoy');
   mkdirSync(base, { recursive: true });
   const loadState = serial => {
     const record = {};
@@ -168,20 +191,22 @@ async function main() {
   };
   {
     const state = {};
-    const targets = targetsForHost(readFileSync(join(homedir(), '.config/openclaw/douyin-phone-profiles.tsv'), 'utf8'), process.env.PHONE_RECOVERY_HOST || '');
+    const targets = targetsForHost(readFileSync(join(serviceHome, '.config/openclaw/douyin-phone-profiles.tsv'), 'utf8'), process.env.PHONE_RECOVERY_HOST || '');
     for (const { serial } of targets) state[serial] = loadState(serial);
-    const root = '/private/tmp/openclaw-phone/locks';
     const acquire = (serial, owner) => acquireRecoveryLock(root, serial, owner);
-    const owns = (serial, owner) => { try { return readFileSync(join(root, `${serial}.lock/owner`), 'utf8').trim() === owner; } catch { return false; } };
-    const bins = { adb: '/opt/homebrew/bin/adb', ctl: join(homedir(), '.local/bin/douyin-phone-adb'), hub: '/opt/homebrew/bin/uhubctl', profiler: '/usr/sbin/system_profiler', disk: '/usr/sbin/diskutil' };
+    const owns = (serial, owner) => { try { return verifiedRecoveryRoot(root) && readFileSync(join(root, `${serial}.lock/owner`), 'utf8').trim() === owner; } catch { return false; } };
+    let defaultPolicyExists = false;
+    try { lstatSync(join(serviceHome, '.config/zenithjoy/adb-service.json')); defaultPolicyExists = true; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const managed = Object.hasOwn(process.env, 'ZJ_ADB_HOST_CONFIG') || defaultPolicyExists;
+    const bins = { adb: managed ? join(dirname(fileURLToPath(import.meta.url)), 'adb-managed-client.py') : '/opt/homebrew/bin/adb', ctl: join(serviceHome, '.local/bin/douyin-phone-adb'), hub: '/opt/homebrew/bin/uhubctl', profiler: '/usr/sbin/system_profiler', disk: '/usr/sbin/diskutil' };
     const notify = async (body, serial, now) => {
-      const out = run('/usr/bin/python3', ['-c', BARK_ONCE_PY, base, serial, String(now), '/opt/homebrew/bin/node', join(homedir(), 'bin-harvest/notify-bark.js'), Buffer.from('手机ADB自检异常').toString('base64'), Buffer.from(body).toString('base64')]);
+      const out = run('/usr/bin/python3', ['-c', BARK_ONCE_PY, base, serial, String(now), '/opt/homebrew/bin/node', join(serviceHome, 'bin-harvest/notify-bark.js'), Buffer.from('手机ADB自检异常').toString('base64'), Buffer.from(body).toString('base64')]);
       const ok = out.status === 0 && out.stdout.includes('BARK_SENT');
       console.log(`PHONE_RECOVERY bark=${ok ? 'sent' : out.stdout.includes('BARK_SKIPPED') ? 'cooldown' : 'failed'}`);
       return ok;
     };
     const log = text => console.log(`${new Date().toISOString()} PHONE_RECOVERY ${text}`);
-    const result = await recoverPhones({ targets, run, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), notify, bins, state, now: Date.now(), log, acquire, owns, loadState, persist, notifyManagesState: true });
+    const result = await recoverPhones({ targets, run, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), notify, bins, state, now: Date.now(), log, acquire, owns, loadState, persist, notifyManagesState: true, managed });
     if (!targets.length) { log('本机registry无目标，配置失败'); process.exitCode = 1; }
     log(JSON.stringify(result));
   }

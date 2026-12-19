@@ -2,7 +2,7 @@
   "version": 1,
   "capability": "benchmark_link_acquisition",
   "brain_workflow_key": "douyin_benchmark_leadgen",
-  "contract_sha256": "3a8ff0e11f4edceefae6297c9ae3d84fbf20e0d76dad3ba540f2560b4267ad5d",
+  "contract_sha256": "f4a811707076a37cb8ff33433863fbc914acb0707c7710016659bae477e23633",
   "promotion": {
     "min_consecutive_pass": 20
   },

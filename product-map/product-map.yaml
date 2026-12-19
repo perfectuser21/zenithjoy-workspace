@@ -18,6 +18,8 @@ apps:
         name: Line 05 视频剪辑
       - id: line07
         name: Line 07 AI爆款视频翻拍
+      - id: line08
+        name: Line 08 电商商品运营
 
   - id: staff_app
     name: 员工后台（Staff App）
@@ -43,6 +45,19 @@ editions:
 
 # Golden Paths
 golden_paths:
+  # 候选业务流程：当前交付待提交内容与单次提交计划，真实生产上架尚未验收。
+  - id: pdd_product_listing
+    app_id: customer_app
+    line_id: line08
+    name: 拼多多 · 图书商品上架（计划与驱动待真机验收）
+    status: proposed
+    required_surfaces: [ android ]
+    steps:
+      - id: step1
+        name: 形成可核对的待提交商品内容和单次提交执行计划
+    smoke_files:
+      - .github/workflows/scripts/smoke/product-delivery-contracts-smoke.sh
+
   # 2026-08-12 收敛（本 sprint，判定点见 contract-draft.md）：与 ability_acceptance 疑似功能重叠，
   # 决策 fc7b5dc0 重写的是"验收"（ability_acceptance 所指代的功能域），skill_acceptance 未见后续
   # 重写/CI 覆盖证据，标记 deprecated（条目保留不删除）。
@@ -51,6 +66,19 @@ golden_paths:
     line_id: line00
     name: Skill 验收流程
     status: deprecated
+
+  - id: ding_workbench
+    app_id: staff_app
+    line_id: line00
+    name: 钉钉任务工作台内部试用
+    status: proposed
+    steps:
+      - id: step1
+        name: 个人创建任务、提交成果并验收
+      - id: step2
+        name: 钉钉工作台免登并同步待办
+    smoke_files:
+      - .github/workflows/scripts/smoke/ding-workbench-smoke.sh
 
   # 2026-07-31 用户拍板（决策 fc7b5dc0，覆盖 07-29 走 Notion 的决策）：验收+展示全部收回
   # 自家前端，Staff Hub 直连 Brain 零同步层重新实现（cecelia PR #4516 后端 + 本仓库前端）
@@ -76,7 +104,7 @@ golden_paths:
     name: GP锚定闭环
     status: active
     smoke_files:
-      - .github/workflows/scripts/smoke/golden-path-f1-anchor-smoke.sh
+      - .github/workflows/scripts/smoke/gp-anchor-contracts-smoke.sh
 
   # 工厂 · F1 开发闭环（cecelia kernel harness 2.0 自身的 Golden Path，journey e6f803f2）。
   # 2026-08-19 决策 109dd8eb：cecelia 流水线路径的修复必须锚到本 GP 的某一步，
@@ -108,11 +136,7 @@ golden_paths:
     name: 客户首次成功
     status: active
     smoke_files:
-      - .github/workflows/scripts/smoke/golden-path-1-smoke.sh
-      - .github/workflows/scripts/smoke/content-publish-dispatch-smoke.sh
-      - .github/workflows/scripts/smoke/notion-orchestrator-selfcheck-smoke.sh
-      - .github/workflows/scripts/smoke/feishu-orchestrator-selfcheck-smoke.sh
-      - .github/workflows/scripts/smoke/my-works-api-smoke.sh
+      - .github/workflows/scripts/smoke/business-contracts-smoke.sh
     steps:
       - id: step1
         name: 注册自动登录（含 free license）
@@ -142,6 +166,10 @@ golden_paths:
     status: active
     smoke_files:
       - .github/workflows/scripts/smoke/golden-path-2-smoke.sh
+      - scripts/smoke/leadgen-registered-phone-smoke.sh
+      - scripts/smoke/leadgen-registered-workflow-smoke.sh
+      - .github/workflows/scripts/smoke/keyword-return-route-smoke.sh
+      - .github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh
     # 承诺式骨干 4 步（决策 60da58cf，2026-08-15，按 capability/references/step-cutting.md 四测试扫出）。
     # 每步是「客户可观察的状态变化」承诺；注册/装机/建表/填画像=共享前置件(复用 Path1)，不算本路骨干；
     # 挂片/FR/NFR/判定点/断言落 Brain 账本(journey_features + journey_step_links)，不进本文件（决策 26793221）。
@@ -209,7 +237,7 @@ golden_paths:
     name: AI on-call 定位求助（RPA 碎片化失败保底，横切底座）
     status: active
     smoke_files:
-      - .github/workflows/scripts/smoke/rpa-locator-assist-smoke.sh
+      - .github/workflows/scripts/smoke/media-extra-contracts-smoke.sh
       - .github/workflows/scripts/smoke/rpa-failure-scene-snapshot-smoke.sh
 
   - id: customer_private_ai
@@ -242,6 +270,7 @@ golden_paths:
     name: 智能客服·绑定/安装（共享前置）
     status: active
     smoke_files:
+      - .github/workflows/scripts/smoke/wechat-cs-android-smoke.sh
       - .github/workflows/scripts/smoke/golden-path-4-smoke.sh
     steps:
       - id: step1
@@ -278,10 +307,11 @@ golden_paths:
     name: 智能客服·GP-B 被动接待
     status: active
     smoke_files:
+      - .github/workflows/scripts/smoke/wechat-cs-android-smoke.sh
       - .github/workflows/scripts/smoke/golden-path-4-smoke.sh
-      - .github/workflows/scripts/smoke/line04-wxid-whitelist-smoke.sh
       - .github/workflows/scripts/smoke/line04-cs-memory-smoke.sh
-      - .github/workflows/scripts/smoke/line04-cs-tenant-isolation-smoke.sh
+      - .github/workflows/scripts/smoke/line04-crm-analysis-smoke.sh
+      - .github/workflows/scripts/smoke/business-contracts-smoke.sh
     steps:
       - id: step1
         name: 消息被感知
@@ -386,8 +416,10 @@ golden_paths:
       - .github/workflows/scripts/smoke/material-tagging-smoke.sh
       - .github/workflows/scripts/smoke/mashup-slot-assignment-smoke.sh
       - .github/workflows/scripts/smoke/mashup-candidate-generation-smoke.sh
-      - .github/workflows/scripts/smoke/mashup-render-smoke.sh
+      - .github/workflows/scripts/smoke/media-contracts-smoke.sh
       - .github/workflows/scripts/smoke/mashup-history-smoke.sh
+      - .github/workflows/scripts/smoke/mashup-worker-smoke.sh
+      - .github/workflows/scripts/smoke/product-mix-smoke.sh
 
   - id: viral_video_remake
     app_id: customer_app
@@ -395,7 +427,7 @@ golden_paths:
     name: AI爆款视频翻拍
     status: active
     smoke_files:
-      - .github/workflows/scripts/smoke/golden-path-7-video-remake-smoke.sh
+      - .github/workflows/scripts/smoke/media-contracts-smoke.sh
 
   - id: customer_management
     app_id: staff_app
@@ -455,3 +487,25 @@ golden_paths:
     line_id: line11
     name: 组织与权限底座·多组织切换
     status: proposed
+
+  # 六层真树既有能力：24987ee5-53a0-4c37-946f-1b749954cac7；不是新业务能力。
+  # parent 内容生产1489c4e5... / 新媒体部708dab3c...；历史line01锚仍保留。
+  - id: android_worker_publish
+    app_id: customer_app
+    line_id: line01
+    name: 内容生产 · 多平台发布
+    status: active
+    smoke_files:
+      - .github/workflows/scripts/smoke/codex-publish-contract-smoke.sh
+      - .github/workflows/scripts/smoke/commander-codex-agent-smoke.sh
+    steps:
+      - id: step1
+        name: 取得本人账号与同run发布上下文
+      - id: step2
+        name: 准确素材及文案形成待发布稿
+      - id: step3
+        name: 单次提交并保原outward账本
+      - id: step4
+        name: 读回准确目标及实际作品状态
+      - id: step5
+        name: 安全归位与精确双锁释放

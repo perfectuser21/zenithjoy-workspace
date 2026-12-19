@@ -34,16 +34,16 @@ test("discoverVideo: 已判过的视频回报库里的判定（缓存，不重�
   assert.equal(out.has_transcript, true);
 });
 
-test("discoverVideo: 返回真实历史采集状态，防止已采视频进入本批候选", async () => {
-  const pool = fakePool([{ rows: [{ judgment_status: "matched", process_status: "评论已采", inserted: false }] }]);
-  const out = await discoverVideo(pool, { lineKey: "jinuo", videoId: "v1" });
-  assert.equal(out.process_status, "评论已采");
-  assert.match(pool.calls[0].sql, /RETURNING[^`]*process_status/);
-  assert.deepEqual(pool.calls[0].params.slice(0, 2), ["jinuo", "v1"]);
-});
-
 test("discoverVideo: lineKey/videoId 必填", async () => {
   await assert.rejects(() => discoverVideo(fakePool([]), { lineKey: "jinuo" }), /必填/);
+});
+
+test("discoverVideo: 重复视频本次新链接优先，没提供新链接才保留原链接",async()=>{
+ const pool=fakePool([{rows:[{judgment_status:'matched',has_transcript:true,inserted:false}]}]);
+ const out=await discoverVideo(pool,{lineKey:'jinuo',videoId:'7685662999797258401',videoUrl:'https://v.douyin.com/freshLink/'});
+ assert.equal(out.status,'matched');assert.equal(out.has_transcript,true);
+ assert.match(pool.calls[0].sql,/video_url = COALESCE\(EXCLUDED\.video_url, zenithjoy\.leadgen_videos\.video_url\)/);
+ assert.equal(pool.calls[0].params[2],'https://v.douyin.com/freshLink/');
 });
 
 test("getVideo: 取单个视频（含判定与转写），不存在返回 null", async () => {

@@ -1,14 +1,11 @@
-name: Deploy phone-adb-controller to mmv+xian-m4+xian-m1
+name: Deploy phone-adb-controller to mmv+xian-m4
 
 # ───────────────────────────────────────────────────────────────────────────
-# 背景（0929）：services/phone-adb-controller/ 的代码合并到 main 之后，此前完全靠人肉记得
-# 手动跑 deploy.sh 才会真的出现在跑它的三台机器（mmv 本机 + 西安 xian-m4/xian-m1）上——
-# DoD 审计批次4(PR #2006) merge 6 小时后三机仍是旧代码就是实锤。决策 639800cc：
-# 合并自动直推三机，不加人工确认闸（这三台物理机本身就是生产，没有等价的 staging 手机）。
+# Pilot仅证明登记回归；自动事件只准备独立候选，不切生产。
+# 显式promote必须带同SHA真实候选run IDs，Brain逐项对账后才写正式根。
 #
-# 连接模式完全复用 deploy-us-vps.yml / promote-prod-hk.yml 已验证过的
-# tailscale/github-action + SSH 到 mmv，不新建任何连接通道。
-# mmv 自己已配置好到 xian-m4/xian-m1 的 SSH 别名，deploy.sh 从 mmv 上跑就能推三机。
+# 通过 Tailscale 和 SSH 连接 mmv，再由 mmv 访问另一台主机。
+# mmv 自己已配置好到 xian-m4 的 SSH 别名，deploy.sh 从 mmv 上跑就能推两机。
 # ───────────────────────────────────────────────────────────────────────────
 
 on:
@@ -19,8 +16,32 @@ on:
   workflow_dispatch:
     inputs:
       implementation_run_id:
-        description: '本仓当前main SHA对应的成功Pilot release verification run ID'
+        description: 'candidate/promote必填：本仓候选SHA对应的成功Pilot run ID；恢复不依赖过期artifact'
+        required: false
+        type: string
+      candidate_sha:
+        description: '已合并main的完整40位候选SHA'
         required: true
+        type: string
+      mode:
+        description: '准备候选、安全围栏安装/原事务恢复、业务验收后晋级或整包恢复'
+        required: true
+        default: candidate
+        type: choice
+        options: [candidate, maintenance-install, maintenance-recover, promote, recover, rollback]
+      transaction_id:
+        description: 'recover/rollback必填：原部署日志PHONE_PACKAGE_TRANSACTION的完整ID'
+        required: false
+        type: string
+      business_run_ids:
+        description: 'promote必填：Brain候选run ID的JSON数组，不接受PASS声明'
+        required: false
+        default: '[]'
+        type: string
+      business_acceptance_task_ids:
+        description: 'promote必填：run ID到独立完整Skill验收task ID的JSON对象'
+        required: false
+        default: '{}'
         type: string
 
 permissions:
@@ -33,7 +54,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: 部署到 mmv + xian-m4 + xian-m1
+    name: 候选准备或同版本真实验收后晋级
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     outputs:
@@ -44,15 +65,23 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Restore pinned skill sources
+        if: hashFiles('.skills-source.json') != ''
+        uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: 校验同一次主线成功CI及固定JSON产物
+      - name: 核验固定来源（新部署核Pilot，恢复核原事务来源）
         id: evidence
         env:
           GH_TOKEN: ${{ github.token }}
           IMPLEMENTATION_RUN_ID: ${{ inputs.implementation_run_id || github.event.workflow_run.id }}
-        run: node .github/workflows/scripts/phone-deploy-evidence.mjs "$IMPLEMENTATION_RUN_ID" phone-release-evidence.json
+          IMPLEMENTATION_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          DEPLOY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'candidate' }}
+        run: node .github/workflows/scripts/phone-deploy-evidence.mjs "$IMPLEMENTATION_RUN_ID" phone-release-evidence.json "$CANDIDATE_SHA" "$DEPLOY_MODE" "$IMPLEMENTATION_RUN_ATTEMPT"
       - name: 接入 Tailscale
         uses: tailscale/github-action@v3
         with:
@@ -70,13 +99,17 @@ jobs:
           echo "── tailscale ping"
           sudo tailscale ping -c 3 --timeout 5s "$SSH_HOST" || echo "⚠️ tailscale ping 不通"
 
-      - name: SSH 到 mmv 部署三机 + drift-check + Bark 通知
+      - name: SSH 到 mmv 部署两机 + drift-check + Bark 通知
         env:
           SSH_KEY: ${{ secrets.US_MAC_SSH_KEY }}
           SSH_HOST: ${{ secrets.US_MAC_TAILSCALE_IP }}
           SSH_USER: ${{ secrets.US_MAC_USER }}
           DEPLOY_SHA: ${{ steps.evidence.outputs.sha }}
           IMPLEMENTATION_RUN_ID: ${{ steps.evidence.outputs.run_id }}
+          DEPLOY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'candidate' }}
+          BUSINESS_RUN_IDS: ${{ inputs.business_run_ids || '[]' }}
+          BUSINESS_ACCEPTANCE_TASK_IDS: ${{ inputs.business_acceptance_task_ids || '{}' }}
+          TRANSACTION_ID: ${{ inputs.transaction_id }}
         timeout-minutes: 30
         run: |
           KEY_FILE=$(mktemp)
@@ -86,10 +119,25 @@ jobs:
           # 只把JSON编码为数据；不将artifact路径或内容当作shell/代码执行。
           {
           printf "CI_BUNDLE_B64='%s'\n" "$(base64 -w0 phone-release-evidence.json)"
+          printf "BUSINESS_RUNS_B64='%s'\n" "$(printf '%s' "$BUSINESS_RUN_IDS" | base64 -w0)"
+          printf "ACCEPTANCE_TASKS_B64='%s'\n" "$(printf '%s' "$BUSINESS_ACCEPTANCE_TASK_IDS" | base64 -w0)"
+          AUTOMATIC_CANDIDATE=0
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then AUTOMATIC_CANDIDATE=1; fi
+          printf "AUTOMATIC_CANDIDATE='%s'\n" "$AUTOMATIC_CANDIDATE"
+          printf "TRANSACTION_B64='%s'\n" "$(printf '%s' "$TRANSACTION_ID" | base64 -w0)"
           cat << 'REMOTE_EOF'
           set -euo pipefail
           DEPLOY_SHA="$1"
-          DEPLOY_ATTEMPT="github:$2:$3:$4"
+          # OpenSSH 将远端 argv 拼成命令文本，中间空参数会丢失。
+          # 恢复模式没有 Pilot run ID；唯一可空参数固定放末尾。
+          DEPLOY_ATTEMPT="github:${6:-}:$2:$3"
+          DEPLOY_MODE="$4"
+          TOOL_SHA="$5"
+          BUSINESS_RUN_IDS="$(printf '%s' "$BUSINESS_RUNS_B64" | node -e 'process.stdout.write(Buffer.from(require("fs").readFileSync(0,"utf8"),"base64").toString())')"
+          BUSINESS_ACCEPTANCE_TASK_IDS="$(printf '%s' "$ACCEPTANCE_TASKS_B64" | node -e 'process.stdout.write(Buffer.from(require("fs").readFileSync(0,"utf8"),"base64").toString())')"
+          TRANSACTION_ID="$(printf '%s' "$TRANSACTION_B64" | node -e 'process.stdout.write(Buffer.from(require("fs").readFileSync(0,"utf8"),"base64").toString())')"
+          case "$DEPLOY_MODE" in candidate|maintenance-install|promote) ;; maintenance-recover) [[ "$TRANSACTION_ID" =~ ^phone-safety-[a-f0-9]{24}$ ]] || exit 1;; recover|rollback) [[ "$TRANSACTION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$ ]] || exit 1;; *) exit 1;; esac
+          [[ "$TOOL_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
           CI_BUNDLE=$(mktemp)
           trap 'rm -f "$CI_BUNDLE"' EXIT
           printf '%s' "$CI_BUNDLE_B64" | node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],Buffer.from(fs.readFileSync(0,"utf8"),"base64"),{mode:0o600})' "$CI_BUNDLE"
@@ -104,12 +152,18 @@ jobs:
           }
 
           echo "=== [0/4] git fetch(只更新引用,不碰工作区) ==="
-          git -C "$REPO" fetch --force --prune origin main
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          case "$(git -C "$REPO" remote get-url origin)" in
+            https://github.com/perfectuser21/zenithjoy-workspace.git|https://github.com/perfectuser21/zenithjoy-workspace|git@github.com:perfectuser21/zenithjoy-workspace.git) ;;
+            *) echo "部署源仓库身份不符" >&2; exit 1 ;;
+          esac
+          git -C "$REPO" fetch --force origin refs/heads/main:refs/remotes/origin/main
+          git -C "$REPO" merge-base --is-ancestor "$DEPLOY_SHA" origin/main
+          git -C "$REPO" merge-base --is-ancestor "$TOOL_SHA" origin/main
 
-          # 用目标commit版本的lib,不能从当前(未同步)工作区source——
-          # 工作区可能是上一版部署遗留的旧lib,或者第一次跑时这个文件压根还不存在。
+          # 门禁工具固定于本次主线控制版本；被测候选只提供部署源字节。
           LIB_TMP=$(mktemp)
-          if ! git -C "$REPO" show "$DEPLOY_SHA:.github/workflows/scripts/deploy-phone-adb-remote-lib.sh" > "$LIB_TMP" 2>/dev/null; then
+          if ! git -C "$REPO" show "$TOOL_SHA:.github/workflows/scripts/deploy-phone-adb-remote-lib.sh" > "$LIB_TMP" 2>/dev/null; then
             notify "phone-adb自动部署失败" "取不到目标commit的部署lib脚本(sha=${DEPLOY_SHA:0:8})"
             rm -f "$LIB_TMP"
             exit 1
@@ -118,61 +172,56 @@ jobs:
           source "$LIB_TMP"
           rm -f "$LIB_TMP"
 
-          CURRENT_BRANCH="$(git -C "$REPO" symbolic-ref --short HEAD 2>/dev/null || echo "(detached)")"
-          if [[ "$CURRENT_BRANCH" != "main" ]]; then
-            notify "phone-adb自动部署已跳过" "mmv checkout当前在分支${CURRENT_BRANCH}非main,需人工检查(sha=${DEPLOY_SHA:0:8})"
+          echo "=== [1/4] 独立detached部署checkout → ${DEPLOY_SHA} ==="
+          if ! DEPLOY_CHECKOUT="$(prepare_deployment_checkout "$REPO" "$DEPLOY_SHA")"; then
+            notify "phone-adb自动部署已拒绝" "固定SHA独立checkout核验失败，现场保留(sha=${DEPLOY_SHA:0:8})"
             exit 1
           fi
+          TOOL_CHECKOUT="$(prepare_deployment_checkout "$REPO" "$TOOL_SHA")"
+          export WF_PHONE_TOOL_SHA="$TOOL_SHA"
 
-          if ! check_clean_checkout "$REPO"; then
-            notify "phone-adb自动部署已跳过" "mmv本地checkout不干净,需人工检查(sha=${DEPLOY_SHA:0:8})"
-            exit 1
+          echo "=== [2/4] ${DEPLOY_MODE}（固定 ${DEPLOY_SHA}）==="
+          cd "$DEPLOY_CHECKOUT"
+          export PYTHONDONTWRITEBYTECODE=1
+          # 安全事务也必须继承部署租锁 FD；普通候选和整包晋级仍走原入口。
+          DEPLOY_ENTRY=(node "$TOOL_CHECKOUT/services/phone-adb-controller/deployment-prepare.mjs")
+          if [[ "$DEPLOY_MODE" == maintenance-install || "$DEPLOY_MODE" == maintenance-recover ]]; then
+            DEPLOY_ENTRY=(python3 "$TOOL_CHECKOUT/services/phone-adb-controller/deployment-guard.py" "${DEPLOY_ENTRY[@]}")
           fi
-
-          # 防重跑旧 run 把生产静默回滚(I-B)：DEPLOY_SHA 必须等于当前 origin/main，
-          # 且当前 HEAD 必须是 DEPLOY_SHA 的祖先(即 reset 只会前进不会后退)。
-          # 这道闸同时防住 mmv 共享 checkout 上 main 分支有本地未推送 commit 时被 reset --hard 静默冲掉。
-          if [[ "$(git -C "$REPO" rev-parse origin/main)" != "$DEPLOY_SHA" ]] || \
-             ! git -C "$REPO" merge-base --is-ancestor HEAD "$DEPLOY_SHA"; then
-            notify "phone-adb自动部署已跳过" "目标SHA不是当前origin/main,或会让mmv checkout后退(sha=${DEPLOY_SHA:0:8}),可能是重跑了旧run,已阻止"
-            exit 1
-          fi
-
-          echo "=== [1/4] git reset --hard → ${DEPLOY_SHA} ==="
-          git -C "$REPO" reset --hard "$DEPLOY_SHA"
-
-          echo "=== [2/4] deploy.sh（推 mmv + xian-m4 + xian-m1）==="
-          cd "$REPO"
-          # wrapper从mmv 0600凭据镜像读token，先构造/核验release，再调用现有deploy.sh。
-          if ! DEPLOY_LOG=$(node services/phone-adb-controller/deployment-prepare.mjs "$DEPLOY_SHA" "$CI_BUNDLE" "$DEPLOY_ATTEMPT" </dev/null 2>&1); then
+          export WF_PHONE_AUTOMATIC_CANDIDATE="$AUTOMATIC_CANDIDATE"
+          if ! DEPLOY_LOG=$("${DEPLOY_ENTRY[@]}" "$DEPLOY_SHA" "$CI_BUNDLE" "$DEPLOY_ATTEMPT" "$DEPLOY_MODE" "$BUSINESS_RUN_IDS" "$TRANSACTION_ID" "$BUSINESS_ACCEPTANCE_TASK_IDS" </dev/null 2>&1); then
             echo "$DEPLOY_LOG"
             DEPLOY_FAIL_DETAIL="$(echo "$DEPLOY_LOG" | grep '❌' | head -3 | tr '\n' ';' || true)"
             [[ -z "$DEPLOY_FAIL_DETAIL" ]] && DEPLOY_FAIL_DETAIL="$(echo "$DEPLOY_LOG" | tail -5 | tr '\n' ';')"
-            notify "phone-adb自动部署失败" "deploy.sh失败(可能已部分部署,三机版本可能不一致): ${DEPLOY_FAIL_DETAIL}(sha=${DEPLOY_SHA:0:8})"
+            if [[ "$DEPLOY_MODE" == candidate ]]; then
+              notify "phone-adb候选准备失败" "正式安装未切换: ${DEPLOY_FAIL_DETAIL}(sha=${DEPLOY_SHA:0:8})"
+            else
+              notify "phone-adb晋级失败" "生产写入或后验失败，需检查两机安装状态: ${DEPLOY_FAIL_DETAIL}(sha=${DEPLOY_SHA:0:8})"
+            fi
             exit 1
           fi
           echo "$DEPLOY_LOG"
-
-          echo "=== [3/4] drift-check.sh 后验(锁定本次部署的SHA,不重新fetch避免中途又有合并造成误报) ==="
-          if ! DRIFT_LOG=$(DRIFT_REF="$DEPLOY_SHA" DRIFT_SKIP_FETCH=1 bash services/phone-adb-controller/drift-check.sh </dev/null 2>&1); then
-            echo "$DRIFT_LOG"
-            notify "phone-adb自动部署后验失败" "drift-check未通过(sha=${DEPLOY_SHA:0:8}): $(echo "$DRIFT_LOG" | tail -3 | tr '\n' ';')"
-            exit 1
+          if [[ "$DEPLOY_MODE" == candidate ]]; then
+            notify "phone-adb候选已准备" "独立版本目录就绪，业务尚未验收，正式安装未切换(sha=${DEPLOY_SHA:0:8})" "active"
+            exit 0
           fi
-          echo "$DRIFT_LOG"
-
-          # 防第二种假绿(N3)：drift-check.sh 退出码是0不代表真的做了对账，必须确认输出里有 DRIFT_CHECK OK。
-          if ! echo "$DRIFT_LOG" | grep -q "DRIFT_CHECK OK"; then
-            notify "phone-adb自动部署可疑" "drift-check退出码是0但输出里没有DRIFT_CHECK OK,可能没有真的对账(sha=${DEPLOY_SHA:0:8})"
-            exit 1
+          if [[ "$DEPLOY_MODE" == maintenance-install || "$DEPLOY_MODE" == maintenance-recover ]]; then
+            notify "phone安全围栏事务" "安全-only结果见原始回执；业务包及生产release未晋级(sha=${DEPLOY_SHA:0:8}, mode=$DEPLOY_MODE)" "active"
+            exit 0
           fi
 
-          notify "phone-adb自动部署成功" "已部署到mmv+xian-m4+xian-m1并通过drift-check(sha=${DEPLOY_SHA:0:8})" "active"
+          # 固定SHA drift-check、双机真实观测和恢复均已在事务屏障内完成。
+          # 外层不在提交后再做一次可能与后续调度竞争的验收。
+          if [[ "$DEPLOY_MODE" == promote ]]; then
+            notify "phone-adb自动部署成功" "已部署到mmv+xian-m4并通过drift-check与整包事务(sha=${DEPLOY_SHA:0:8})" "active"
+          else
+            notify "phone-adb原事务已处理" "${DEPLOY_MODE}已完成双机核验(transaction=${TRANSACTION_ID}, sha=${DEPLOY_SHA:0:8})" "active"
+          fi
           echo "✅ 全部完成"
           REMOTE_EOF
           } | ssh -o StrictHostKeyChecking=no -o ConnectTimeout=30 -o ServerAliveInterval=60 \
               -i "$KEY_FILE" -p 22 "${SSH_USER}@${SSH_HOST}" \
-              bash -s -- "$DEPLOY_SHA" "$IMPLEMENTATION_RUN_ID" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+              bash -s -- "$DEPLOY_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$DEPLOY_MODE" "$(git rev-parse HEAD)" "$IMPLEMENTATION_RUN_ID"
 
           rm -f "$KEY_FILE"
 

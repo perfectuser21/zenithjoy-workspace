@@ -14,6 +14,8 @@ jobs:
     name: Pilot release caller contract
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      bilibili_required: ${{ steps.bilibili.outputs.required }}
     steps:
       - name: 发布验证只接受main
         env:
@@ -26,20 +28,136 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - id: bilibili
+        run: |
+          node --input-type=module -e 'import {hasBilibiliPilotSource} from "./services/phone-adb-controller/deployment-fixed-source.mjs"; console.log(`required=${hasBilibiliPilotSource(process.cwd(), process.env.GITHUB_SHA)}`)' >> "$GITHUB_OUTPUT"
       - run: npm ci --ignore-scripts --workspaces=false
       - run: node --test scripts/ci/__tests__/pilot-release-workflow.test.mjs
+
+  authoring-main-source:
+    name: Register fixed main authoring sources
+    concurrency:
+      group: authoring-main-source-${{ github.repository }}
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main'
+    needs: caller-contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: mirror.gcr.io/pgvector/pgvector:pg15
+        env:
+          POSTGRES_USER: cecelia
+          POSTGRES_PASSWORD: source-test-only
+          POSTGRES_DB: cecelia_scratch
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_NAME: cecelia_scratch
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_USER: cecelia
+      DB_PASSWORD: source-test-only
+      AUTHORING_BRAIN_ROOT: ${{ github.workspace }}/.ci-brain-tooling
+      AUTHORING_BRAIN_REVISION: 0edd6b0f47d972f0ea7d6a11d7d36b5d98f37411
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/skills-source
+        with:
+          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+      - uses: actions/checkout@v4
+        with:
+          repository: perfectuser21/cecelia
+          ref: 0edd6b0f47d972f0ea7d6a11d7d36b5d98f37411
+          fetch-depth: 0
+          path: .ci-brain-tooling
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --workspace packages/brain
+        working-directory: .ci-brain-tooling
+      - run: node packages/brain/src/migrate.js
+        working-directory: .ci-brain-tooling
+      - uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+      - run: node scripts/ci/authoring-main-source.mjs
+        env:
+          AUTHORING_ALLOW_WRITE: '1'
+          BRAIN_URL: ${{ secrets.BRAIN_DEPLOY_URL || 'http://100.79.41.61:5221' }}
+          CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: authoring-source-${{ github.sha }}
+          path: evidence/authoring-source/
+          if-no-files-found: error
 
   verify:
     name: Complete pilot release verification
     if: github.ref == 'refs/heads/main'
-    needs: caller-contract
-    uses: perfectuser21/cecelia/.github/workflows/pilot-release-verification.yml@6cf5de97573f2cfb40bbafbb5af9cf8548c05890
+    needs: [caller-contract, authoring-main-source]
+    uses: ./.github/workflows/pilot-release-regression.yml
     with:
       source_repo: perfectuser21/zenithjoy-workspace
       scope: zenithjoy
       head_revision: ${{ github.sha }}
-      tooling_revision: 6cf5de97573f2cfb40bbafbb5af9cf8548c05890
+      tooling_revision: dc19c8987046ef7289fe4ad6049e9008c85ef71e
     secrets:
       TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
       CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
       BRAIN_DEPLOY_URL: ${{ secrets.BRAIN_DEPLOY_URL }}
+      SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+
+  verify-commander:
+    name: Complete commander release verification
+    if: github.ref == 'refs/heads/main'
+    needs: [caller-contract, authoring-main-source]
+    uses: ./.github/workflows/pilot-release-regression.yml
+    with:
+      source_repo: perfectuser21/zenithjoy-workspace
+      scope: commander-generic
+      head_revision: ${{ github.sha }}
+      tooling_revision: 6751773f51408f28b2cc0f03ff4436ef39fd1c7a
+    secrets:
+      TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+      CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
+      BRAIN_DEPLOY_URL: ${{ secrets.BRAIN_DEPLOY_URL }}
+      SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+
+  verify-patrol-definitions:
+    name: Complete patrol definitions release verification
+    if: github.ref == 'refs/heads/main'
+    needs: [caller-contract, authoring-main-source]
+    uses: ./.github/workflows/pilot-release-regression.yml
+    with:
+      source_repo: perfectuser21/zenithjoy-workspace
+      scope: cecelia-device-patrol-definitions
+      head_revision: ${{ github.sha }}
+      tooling_revision: 6751773f51408f28b2cc0f03ff4436ef39fd1c7a
+    secrets:
+      TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+      CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
+      BRAIN_DEPLOY_URL: ${{ secrets.BRAIN_DEPLOY_URL }}
+      SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
+
+  verify-bilibili-readonly:
+    name: Complete Bilibili read-only release verification
+    if: github.ref == 'refs/heads/main' && needs.caller-contract.outputs.bilibili_required == 'true'
+    needs: [caller-contract, authoring-main-source]
+    uses: ./.github/workflows/pilot-release-regression.yml
+    with:
+      source_repo: perfectuser21/zenithjoy-workspace
+      scope: android-bilibili-readonly
+      head_revision: ${{ github.sha }}
+      tooling_revision: 6751773f51408f28b2cc0f03ff4436ef39fd1c7a
+    secrets:
+      TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+      CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
+      BRAIN_DEPLOY_URL: ${{ secrets.BRAIN_DEPLOY_URL }}
+      SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}

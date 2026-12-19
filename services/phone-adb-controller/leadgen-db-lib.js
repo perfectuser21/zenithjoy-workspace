@@ -48,7 +48,7 @@ async function listPendingVideos(pool, lineKey, limit = 50) {
 // 0929修复(DoD审计发现): 契约要求 judgment_reason 非空(便于事后追溯判定依据),但此前
 // judge-jev.js 对 matched 结果给 reason:null，这里又完全不校验，导致 matched 视频的
 // judgment_reason 在库里必为 NULL——契约自己写的断言，代码毫无感知。现在真正拦住它。
-function markVideoJudgment(pool, { lineKey, videoId, verdict, reason = null, transcript = null }) {
+function markVideoJudgment(pool, { lineKey, videoId, verdict, reason = null, transcript = null, configEvidence = null }) {
   if (verdict !== "matched" && verdict !== "rejected") {
     throw new Error(`markVideoJudgment: verdict 必须是 matched/rejected,收到 ${verdict}`);
   }
@@ -57,9 +57,9 @@ function markVideoJudgment(pool, { lineKey, videoId, verdict, reason = null, tra
   }
   return pool.query(
     `UPDATE zenithjoy.leadgen_videos
-        SET judgment_status = $3, judgment_reason = $4, transcript = COALESCE($5, transcript), updated_at = now()
+        SET judgment_status = $3, judgment_reason = $4, transcript = COALESCE($5, transcript), judgment_config = $6::jsonb, updated_at = now()
       WHERE line_key = $1 AND video_id = $2`,
-    [lineKey, videoId, verdict, reason, transcript]
+    [lineKey, videoId, verdict, reason, transcript, JSON.stringify(configEvidence)]
   );
 }
 
@@ -85,25 +85,37 @@ function markVideoJudgeError(pool, { lineKey, videoId, reason, transcript = null
 // 不改归属(6b133a81:0929 前先采后判留下的 rejected+评论已采 老行若被搬进本批,coll_only_matched 会误判本批白采而停跑);
 // 已有判定(judgment_status)与转写绝不覆盖,回报给调用方当缓存:rejected 不再录不再判,matched 直接采。
 async function discoverVideo(pool, row) {
-  const { lineKey, videoId, videoUrl = null, title = "", keyword = null, harvestBatch = null } = row;
+  const { lineKey, videoId, videoUrl = null, title = "", keyword = null, harvestBatch = null, discoveryMetrics = null } = row;
   if (!lineKey || !videoId) throw new Error("discoverVideo: lineKey/videoId 必填");
   const res = await pool.query(
     `INSERT INTO zenithjoy.leadgen_videos
-       (line_key, video_id, video_url, title, keyword, comment_count, harvest_batch, process_status)
-     VALUES ($1,$2,$3,$4,$5,0,$6,$7)
+       (line_key, video_id, video_url, title, keyword, comment_count, harvest_batch, process_status, discovery_metrics)
+     VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8::jsonb)
      ON CONFLICT (line_key, video_id) DO UPDATE
        SET harvest_batch = CASE WHEN zenithjoy.leadgen_videos.process_status = '评论已采'
                                 THEN zenithjoy.leadgen_videos.harvest_batch ELSE EXCLUDED.harvest_batch END,
            keyword = CASE WHEN zenithjoy.leadgen_videos.process_status = '评论已采'
                           THEN zenithjoy.leadgen_videos.keyword ELSE COALESCE(EXCLUDED.keyword, zenithjoy.leadgen_videos.keyword) END,
-           video_url = COALESCE(zenithjoy.leadgen_videos.video_url, EXCLUDED.video_url),
+           video_url = COALESCE(EXCLUDED.video_url, zenithjoy.leadgen_videos.video_url),
+           discovery_metrics = CASE WHEN EXCLUDED.discovery_metrics IS NULL THEN zenithjoy.leadgen_videos.discovery_metrics
+             WHEN zenithjoy.leadgen_videos.discovery_metrics IS NULL
+               OR EXCLUDED.discovery_metrics->>'observed_at' > zenithjoy.leadgen_videos.discovery_metrics->>'observed_at'
+               OR EXCLUDED.discovery_metrics = zenithjoy.leadgen_videos.discovery_metrics
+             THEN EXCLUDED.discovery_metrics ELSE zenithjoy.leadgen_videos.discovery_metrics END,
            updated_at = now()
-     RETURNING judgment_status, process_status, (transcript IS NOT NULL AND transcript <> '') AS has_transcript, (xmax = 0) AS inserted`,
-    [lineKey, videoId, videoUrl, title, keyword, harvestBatch, "待判定"]
+     WHERE EXCLUDED.discovery_metrics IS NULL OR zenithjoy.leadgen_videos.discovery_metrics IS NULL
+       OR EXCLUDED.discovery_metrics->>'observed_at' > zenithjoy.leadgen_videos.discovery_metrics->>'observed_at'
+       OR EXCLUDED.discovery_metrics = zenithjoy.leadgen_videos.discovery_metrics
+     RETURNING judgment_status, (transcript IS NOT NULL AND transcript <> '') AS has_transcript, (xmax = 0) AS inserted`,
+    [lineKey, videoId, videoUrl, title, keyword, harvestBatch, "待判定", discoveryMetrics === null ? null : JSON.stringify(discoveryMetrics)]
   );
   const r = res.rows[0] || {};
+  if(discoveryMetrics!==null){
+    const proof=await pool.query('SELECT discovery_metrics=$3::jsonb AS verified FROM zenithjoy.leadgen_videos WHERE line_key=$1 AND video_id=$2',[lineKey,videoId,JSON.stringify(discoveryMetrics)]);
+    if(proof.rows.length!==1||proof.rows[0].verified!==true)throw Error('METRICS_READBACK_MISMATCH');
+  }
   return { status: r.judgment_status || "pending", has_transcript: !!r.has_transcript, inserted: !!r.inserted,
-    ...(r.process_status !== undefined ? { process_status: r.process_status } : {}) };
+    ...(discoveryMetrics!==null?{metrics_verified:true,metrics_digest:discoveryMetrics.digest}:{}) };
 }
 
 async function getVideo(pool, lineKey, videoId) {
@@ -133,19 +145,19 @@ async function upsertComment(pool, row) {
   const {
     lineKey, harvestBatch = null, keyword = null, sourceVideo = null, sourceVideoUrl = null,
     commentBody = "", nickname = "", douyinId = null, profileUrl = null, accountType = null,
-    commentTime = null, profileIp = null, region = null,
+    commentTime = null, profileIp = null, region = null, recipientEvidence = undefined,
   } = row;
   if (!lineKey) throw new Error("upsertComment: lineKey 必填");
   const dedupKey = commentDedupKey(nickname, douyinId, commentBody);
   const res = await pool.query(
     `INSERT INTO zenithjoy.leadgen_comments
        (line_key, dedup_key, harvest_batch, keyword, source_video, source_video_url,
-        comment_body, nickname, douyin_id, profile_url, account_type, comment_time, profile_ip, region)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        comment_body, nickname, douyin_id, profile_url, account_type, comment_time, profile_ip, region${recipientEvidence!==undefined?', recipient_evidence':''})
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14${recipientEvidence!==undefined?', $15::jsonb':''})
      ON CONFLICT (line_key, dedup_key) DO NOTHING
      RETURNING id`,
     [lineKey, dedupKey, harvestBatch, keyword, sourceVideo, sourceVideoUrl,
-     commentBody, nickname, douyinId, profileUrl, accountType, commentTime, profileIp, region]
+     commentBody, nickname, douyinId, profileUrl, accountType, commentTime, profileIp, region,...(recipientEvidence!==undefined?[JSON.stringify(recipientEvidence)]:[])]
   );
   return { inserted: res.rows.length > 0, id: res.rows[0] ? res.rows[0].id : null, dedupKey };
 }

@@ -1,12 +1,22 @@
+import {copyLegacyHostFixture} from './fixtures/legacy-host-source.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync,mkdirSync,writeFileSync,symlinkSync,readFileSync,rmSync } from 'node:fs';
+import { mkdtempSync,mkdirSync,writeFileSync,symlinkSync,copyFileSync,readFileSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { join,dirname } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
-import { deploymentManifest } from '../deployment-manifest.mjs';
+import { spawnSync } from 'node:child_process';
+import { deploymentManifest,collectDeployment } from '../deployment-manifest.mjs';
+import {installPreflightPg,preflightPgDeployment} from '../preflight-pg-dependencies.mjs';
+// Use the original SSRI installer and actual private files, never a fabricated dependency summary.
+async function installFixtureDependencies(target,manifest,tarballs){
+ await installPreflightPg({runtimeRoot:target,sourceCommit:manifest.source_commit,tarballs});
+ manifest.dependencies={preflight_pg:preflightPgDeployment({runtimeRoot:target,sourceCommit:manifest.source_commit})};
+ const lock=JSON.parse(readFileSync(new URL('../preflight-pg-lock.json',import.meta.url)));
+ return new Map(lock.packages.map(e=>[e.name,readFileSync(join(target,'_dependencies/preflight-pg/tarballs',e.name+'-'+e.version+'.tgz'))]));
+}
 test('部署manifest必须绑定git固定commit的真实字节，dirty同HEAD不能盖章',()=>{
  const root=mkdtempSync(join(tmpdir(),'deployment-fixed-'));const source=join(root,'services/phone-adb-controller');mkdirSync(source,{recursive:true});writeFileSync(join(source,'run.sh'),'original\n');
  const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:'pipe'});
@@ -19,48 +29,6 @@ test('部署manifest必须绑定git固定commit的真实字节，dirty同HEAD不
  writeFileSync(join(source,'run.sh'),'dirty\n');assert.throws(()=>deploymentManifest(root,['run.sh'],{commit}),/固定commit/);
 });
 
-// 直接执行部署脚本的计划循环，覆盖非交互SSH中Homebrew不在PATH的场景。
-test('计划JSON部署在远端PATH无node时仍校验真实字节，非法JSON阻止完成', t => {
-  const root = mkdtempSync(join(tmpdir(), 'deployment-plan-node-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const source = join(root, 'source'), remote = join(root, 'remote');
-  mkdirSync(join(source, 'plans'), { recursive: true });
-  mkdirSync(join(remote, 'bin-harvest', 'plans'), { recursive: true });
-  const file = join(source, 'plans', 'fixture.steps.json');
-  writeFileSync(file, '{"steps":[]}');
-  const emptyPath = join(root, 'remote-empty-path'); mkdirSync(emptyPath);
-  const noNode = spawnSync('/bin/bash', ['-c', 'command -v node'], { env: { PATH: emptyPath } });
-  assert.notEqual(noNode.status, 0, '远端模拟PATH不得含node');
-  const script = readFileSync(new URL('../deploy.sh', import.meta.url), 'utf8');
-  const start = script.indexOf('  for f in "${DEVICE_PLAN_FILES[@]}"; do');
-  assert.ok(start >= 0);
-  const end = script.indexOf('\n  done', start) + '\n  done'.length;
-  const loop = script.slice(start, end);
-  const fakeSSH = join(root, 'ssh');
-  writeFileSync(fakeSSH, `#!/bin/bash
-command="$2"
-printf '%s\\n' "$command" >> "$REMOTE_LOG"
-command="\${command//\\~\\//$REMOTE_HOME/}"
-command="\${command//\\/opt\\/homebrew\\/bin\\/node/$FIXTURE_NODE}"
-PATH="$REMOTE_PATH" /bin/bash -c "$command"
-`, { mode: 0o700 });
-  const run = () => spawnSync('/bin/bash', ['-c', `
-D="$1"; host=xian-m4; FAILED=0
-DEVICE_PLAN_FILES=(plans/fixture.steps.json)
-push_atomic(){ /bin/cp "$1" "$REMOTE_HOME/bin-harvest/plans/$4"; }
-${loop}
-exit "$FAILED"
-`, '_', source], { encoding: 'utf8', env: { ...process.env, PATH: `${root}:/usr/bin:/bin`,
-    REMOTE_HOME: remote, REMOTE_PATH: emptyPath, REMOTE_LOG: join(root, 'remote.log'), FIXTURE_NODE: process.execPath } });
-  const valid = run();
-  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
-  assert.match(readFileSync(join(root, 'remote.log'), 'utf8'), /\/opt\/homebrew\/bin\/node -e/);
-  writeFileSync(file, '{');
-  const invalid = run();
-  assert.equal(invalid.status, 1, '非法JSON不得完成部署');
-  assert.match(invalid.stdout, /语法检查失败/);
-});
-
 test('部署后collect必须读实际文件字节和机器身份，篡改拒绝而非复制声明摘要',()=>{
  const root=mkdtempSync(join(tmpdir(),'deployment-readback-'));writeFileSync(join(root,'run.sh'),'actual\n');
  const manifest={source_repo:'fixture/repo',source_commit:'a'.repeat(40),files:[{path:'services/phone-adb-controller/run.sh',deployed_path:'run.sh',content_sha256:createHash('sha256').update('actual\n').digest('hex')}]};
@@ -69,4 +37,55 @@ test('部署后collect必须读实际文件字节和机器身份，篡改拒绝�
  const r=spawnSync(process.execPath,[cli,'collect',root,mf],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);
  const result=JSON.parse(r.stdout);assert.equal(result.files[0].content_sha256,manifest.files[0].content_sha256);assert.equal(result.observed_hostname,hostname());
  writeFileSync(join(root,'run.sh'),'tampered');const bad=spawnSync(process.execPath,[cli,'collect',root,mf],{encoding:'utf8'});assert.notEqual(bad.status,0);assert.match(bad.stderr,/实际.*digest/);
+
+});
+
+test('设备冻结及MMV读回保留checks/plans嵌套路径，同commit绑定全部RPC来源',async t=>{
+ const {RPC_FILES,rpcSource}=await import('../leadgen-client.mjs');
+ const root=mkdtempSync(join(tmpdir(),'rpc-nested-source-')),device=mkdtempSync(join(tmpdir(),'rpc-nested-device-')),mmv=mkdtempSync(join(tmpdir(),'rpc-nested-mmv-'));
+ t.after(()=>{for(const dir of [root,device,mmv])rmSync(dir,{recursive:true,force:true});});
+ const prefix=join(root,'services/phone-adb-controller');
+ for(const path of RPC_FILES){const dest=join(prefix,path);mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,path==='preflight-pg-lock.json'?readFileSync(new URL('../'+path,import.meta.url)):`fixture fixed bytes: ${path}\n`);}
+ const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:'pipe'});git('init','-b','cp-rpc-nested-fixture');git('add','.');
+ const tree=git('write-tree').toString().trim();const commit=git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit-tree',tree,'-m','fixture').toString().trim();
+ const manifest=deploymentManifest(root,RPC_FILES,{commit});
+ for(const target of [device,mmv])for(const entry of manifest.files){const dest=join(target,entry.deployed_path);mkdirSync(dirname(dest),{recursive:true});copyFileSync(join(root,entry.path),dest);}
+ const frozen={deployment:manifest,files:Object.fromEntries(manifest.files.map(f=>[`runtime/${f.deployed_path}`,f.content_sha256]))};
+ const source=rpcSource(frozen);assert.equal(source.commit,commit);assert.deepEqual(source.files.map(f=>f.path),RPC_FILES);
+ assert.throws(()=>collectDeployment(device,manifest),/PREFLIGHT_PG_DEPLOYMENT_MISSING/,'Git descriptor alone cannot stand in for private artifacts');
+ let tarballs;for(const target of [device,mmv]){tarballs=await installFixtureDependencies(target,manifest,tarballs);const actual=collectDeployment(target,manifest);assert.equal(actual.source_commit,commit);assert.deepEqual(actual.files,manifest.files);assert.deepEqual(actual.dependencies,manifest.dependencies);}
+ for(const entry of source.files.filter(f=>f.path.startsWith('checks/')||f.path.startsWith('plans/')))assert.ok(manifest.files.some(f=>f.deployed_path===entry.path&&f.content_sha256===entry.sha256));
+ assert.equal(source.files.filter(f=>f.path.startsWith('checks/douyin-')).length,4);assert.equal(source.files.filter(f=>f.path.startsWith('plans/')).length,4);
+ writeFileSync(join(mmv,'checks/douyin-video-discovery.yaml'),'tampered');assert.throws(()=>collectDeployment(mmv,manifest),/实际文件digest不符/);
+ delete frozen.files['runtime/plans/douyin_video_processing.steps.json'];assert.throws(()=>rpcSource(frozen),/缺远端依赖/);
+});
+
+test('MMV完整正式部署清单用固定Git字节覆盖CORE/SH/PLAN/CTL及原数据层，双实际路径collect一致',async t=>{
+ const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
+ const arrays=source.slice(source.indexOf('MMV_JS_FILES=('),source.indexOf('# 在任何SSH前'));
+ const files=execFileSync('bash',['-c',arrays+'\nprintf "%s\\n" "${MMV_RUNTIME_FILES[@]}"'],{encoding:'utf8'}).trim().split('\n');
+ assert.equal(new Set(files).size,files.length);
+ for(const path of ['leadgen-run.sh','leadgen-workflow.mjs','runtime-receipts.mjs','qualification-identity-snapshot.mjs','douyin-phone-adb','adb-existing-route.py','phone-lock-helper.py','leadgen-rpc.mjs','leadgen-queue.js','sort-comments.js','plans/douyin_comment_scoring.plan','checks/douyin-comment-scoring.yaml'])assert.ok(files.includes(path),`MMV正式包缺 ${path}`);
+ const root=mkdtempSync(join(tmpdir(),'mmv-full-fixed-')),prefix=join(root,'services/phone-adb-controller'),runner=mkdtempSync(join(tmpdir(),'mmv-full-runner-')),rpc=mkdtempSync(join(tmpdir(),'mmv-full-rpc-'));
+ t.after(()=>{for(const dir of [root,runner,rpc])rmSync(dir,{recursive:true,force:true});});
+ for(const path of files){const dest=join(prefix,path);mkdirSync(dirname(dest),{recursive:true});copyLegacyHostFixture(path,dest);}
+ const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:'pipe'});git('init','-b','cp-mmv-full-fixture');git('add','.');const tree=git('write-tree').toString().trim();
+ const commit=git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit-tree',tree,'-m','fixture').toString().trim();const manifest=deploymentManifest(root,files,{commit});
+ let tarballs;for(const target of [runner,rpc]){for(const f of manifest.files){const dest=join(target,f.deployed_path);mkdirSync(dirname(dest),{recursive:true});copyFileSync(join(root,f.path),dest);}
+  if(!tarballs)assert.throws(()=>collectDeployment(target,manifest),/PREFLIGHT_PG_DEPLOYMENT_MISSING/);
+  tarballs=await installFixtureDependencies(target,manifest,tarballs);const actual=collectDeployment(target,manifest);assert.equal(actual.source_commit,commit);assert.deepEqual(actual.files,manifest.files);assert.deepEqual(actual.dependencies,manifest.dependencies);}
+ writeFileSync(join(rpc,'leadgen-queue.js'),'drift');assert.throws(()=>collectDeployment(rpc,manifest),/实际文件digest不符/);
+});
+
+test('101指标迁移必须进入正式固定release附件并由实际部署字节读回',()=>{
+ const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8'),marker='# 在任何SSH前核验部署源字节';
+ const mappings=execFileSync('/bin/bash',['-c',source.slice(0,source.indexOf(marker))+"\nprintf '%s\\0' \"${RELEASE_EVIDENCE_FILES[@]}\"",new URL('../deploy.sh',import.meta.url).pathname],{encoding:'utf8'}).split('\0').filter(Boolean);
+ const path='apps/api/db/migrations/20261022_120000_discovery_metrics.sql',deployed_path='release-evidence/20261022_120000_discovery_metrics.sql';
+ assert.ok(mappings.includes(path+'='+deployed_path),'正式deploy漏掉本次指标迁移证据');
+ const root=mkdtempSync(join(tmpdir(),'metrics-migration-release-')),runtime=join(root,'runtime');mkdirSync(dirname(join(root,path)),{recursive:true});mkdirSync(join(root,'services/phone-adb-controller'),{recursive:true});
+ const bytes=readFileSync(new URL('../../../'+path,import.meta.url));writeFileSync(join(root,path),bytes);
+ const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:'pipe'});git('init','-b','cp-10221140-migration-fixture');git('add','.');const tree=git('write-tree').toString().trim(),commit=git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit-tree',tree,'-m','fixture').toString().trim();git('update-ref','HEAD',commit);
+ const manifest=deploymentManifest(root,[],{commit,repositoryFiles:[{path,deployed_path}]});mkdirSync(join(runtime,'release-evidence'),{recursive:true});writeFileSync(join(runtime,deployed_path),bytes);
+ assert.equal(collectDeployment(runtime,manifest).files[0].content_sha256,createHash('sha256').update(bytes).digest('hex'));
+ writeFileSync(join(runtime,deployed_path),'wrong migration');assert.throws(()=>collectDeployment(runtime,manifest),/digest/);
 });

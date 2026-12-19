@@ -23,8 +23,6 @@ WF_HOME=${${(%):-%x}:A:h}
 WFR=${WFR:-$WF_HOME/workflow-result.sh}
 BATCH2=${BATCH2:-$WF_HOME/batch2.sh}
 WF_PLAN_DIR=${WF_PLAN_DIR:-$WF_HOME/plans}
-source "$WF_HOME/wf-aftercare.sh" 2>/dev/null \
-  || { escort_aftercare(){ log 'escort售后保留: wf-aftercare.sh缺失，未注销'; } }
 # 7d150e33(阶段1): 整批总时限 + 每活动按契约预算封顶,函数在 wf-limits.sh(deploy.sh 同步);库缺失 → 兜底为"不限时",行为与并入前一致
 source "$WF_HOME/wf-limits.sh" 2>/dev/null \
   || { wf_deadline_reached(){ return 1 }; wf_budget_of(){ print 0 }; wf_timeout_class(){ print record }; wf_run_bounded(){ shift; "$@" } }
@@ -37,6 +35,11 @@ TAG="${WF_TAG:-auto$(date +%m%d%H%M)}"   # --tag 覆盖(启动器传 cmdMMDDHHMM
 C=${C:-$HOME/.local/bin/douyin-phone-adb}
 DOUYIN_ACCOUNT_REGISTRY="${DOUYIN_ACCOUNT_REGISTRY:-$HOME/.config/openclaw/douyin-account-routes.tsv}"
 LOG=~/harvest-cron.log
+# 退役是生产入口政策，必须在历史快照续跑前检查；不能由旧冻结副本重新启用。
+if [[ -r "$WF_PLAN_DIR/$WF_ARG_CAP.plan" ]] && ( source "$WF_PLAN_DIR/$WF_ARG_CAP.plan"; [[ "${WF_RETIRED:-0}" == 1 ]] ); then
+  print -u2 -- '旧获客流程已退役；请使用 leadgen-run.sh 的四个独立流程。'
+  exit 1
+fi
 # cap+tag索引仅定位，身份与完整性仍由run-definition验证；在latest计划门禁之前续跑。
 if [[ -z "${WF_FROZEN_ROOT:-}" ]]; then
   frozen_run=$(bash "$WFR" locate-run "$WF_ARG_CAP" "$TAG" "$P" "$SERIAL") || exit 1
@@ -85,6 +88,10 @@ if ! wf_load_plan "$WF_ARG_CAP"; then
   exit 1
 fi
 fi
+if [[ "${WF_RETIRED:-0}" == 1 ]]; then
+  print -u2 -- '旧获客流程已退役；请使用 leadgen-run.sh 的四个独立流程。'
+  exit 1
+fi
 DISCOVER_CMD="$(wf_discover_cmd)"
 if [[ ! -x "$DISCOVER_CMD" ]]; then
   log "拒跑: 发现实现 $DISCOVER_CMD 不存在或不可执行"
@@ -99,11 +106,19 @@ export WF_HOME WF_DEPLOYMENT_ROOT="${WF_DEPLOYMENT_ROOT:-$WF_HOME}"
 export WF_PLAN_PATH="$WF_PLAN_DIR/$WF_ARG_CAP.plan" WF_BRAIN_WORKFLOW WF_CONTRACT_RAW_SHA256 WF_ACTIVITY_REFS WF_STEP_SPEC
 export WFR_RUN_ID="${WF_WORKFLOW}-crontab-$TAG"
 export WFR_RUN_DIR="${WFR_HOME:-$HOME/.config/zenithjoy}/ledger/$WFR_RUN_ID"
-if ! bash "$WFR" prepare; then
-  log "拒跑: 工作流定义版本冻结失败"
-  print -u2 -- "拒跑: 工作流定义版本冻结失败"
+# 运行时子命令的 stderr 先落临时文件再脱敏进日志：crontab 把 stderr 丢 /dev/null，且原始报错可能带 Bearer token。
+# 固定版本/绑定失败只留本地错误（不 ssh、不 escalate）：拒跑必须先于任何外部动作；告警由 MMV 侧读日志桥完成。
+wf_runtime_why() {  # $1=stderr 文件 → 打印脱敏后的末尾两行（≤400 字）
+  sed -E 's/(Bearer )[^ "]+/\1***/g; s/(BRAIN_INTERNAL_TOKEN=)[^ ]+/\1***/g' "$1" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -2 | tr '\n' ' ' | cut -c1-400
+}
+WF_RT_ERR=$(mktemp -t wfrt.XXXXXX)
+if ! bash "$WFR" prepare 2>"$WF_RT_ERR"; then
+  WHY=$(wf_runtime_why "$WF_RT_ERR"); rm -f "$WF_RT_ERR"
+  log "拒跑: 工作流定义版本冻结失败: $WHY"
+  print -u2 -- "拒跑: 工作流定义版本冻结失败: $WHY"
   exit 1
 fi
+rm -f "$WF_RT_ERR"
 # 转到冻结shell本身：zsh后续读取与相对source也不能再命中全局部署目录。
 if [[ "$WF_HOME" != "${WFR_RUN_DIR:A}/runtime" ]]; then
   wf_exec_frozen "$@"
@@ -113,9 +128,13 @@ export DISCOVER_CMD="$(wf_discover_cmd)"
 export WFR_STEP_SPEC="$WFR_RUN_DIR/step-dod.json"
 # 发布绑定ACK必须先于控制塔、escort与设备动作；失败保留本地固定请求。
 export WFR_HOSTKEY="$HOSTKEY"
-if ! WF_BIND_EXPORTS=$(bash "$WFR" bind-run); then
-  log "拒跑: 运行发布绑定未确认"; print -u2 -- "拒跑: 运行发布绑定未确认"; exit 1
+WF_RT_ERR=$(mktemp -t wfrt.XXXXXX)
+if ! WF_BIND_EXPORTS=$(wf_bind_run "$WF_RT_ERR"); then
+  WHY=$(wf_runtime_why "$WF_RT_ERR"); rm -f "$WF_RT_ERR"
+  log "拒跑: 运行发布绑定未确认: $WHY"; print -u2 -- "拒跑: 运行发布绑定未确认: $WHY"
+  exit 1
 fi
+rm -f "$WF_RT_ERR"
 eval "$WF_BIND_EXPORTS"
 export WFR_ATTEMPT WFR_SKIP_WORDS
 # 起跑回执(启动器/Commander 看 nohup 日志确认已起跑);计划拒跑时不打
@@ -213,6 +232,7 @@ run_finalize(){
   # 2fc3b6fc: 收工后清 stop 文件(账本已带 reason=commander_stop,文件本身不是证据;留着会让同 TAG 重跑第 1 个词都不开)
   [[ -n "${WF_STOP_FILE:-}" ]] && rm -f "$WF_STOP_FILE"
   wfr_on || return 0
+  [[ "${WF_YIELDED:-0}" == 1 ]] && { log "账本finalize: skipped(时窗退让,未建账本)"; return 0; }
   finalize_needed || { log "账本finalize: skipped(not_initialized, 正常退让)"; return 0; }
   # 0929批次4(6b133a81): cleanup 活动"关App"/"回安全桌面"真跑真记——现在在 device_cleanup_in_lock 里(锁内)做,
   # 指标 WFR_CLOSE_APP_ATTEMPTS/WFR_SAFE_DESKTOP_VISIBLE 已 export,这里只写账本
@@ -222,11 +242,9 @@ run_finalize(){
   log "账本finalize: ok=${WFR_FINALIZE_OK:-?} final=${WFR_FINALIZE_FINAL:-?} lock_released=${WFR_LOCK_RELEASED:-?} ${WFR_FINALIZE_MSG:-}"
   [[ "${WFR_FINALIZE_OK:-0}" == "1" ]] || escalate "账本收工自检未通过: ${WFR_FINALIZE_MSG:-unknown}"
   gate_check "收工" >/dev/null || true
-  # finalize 未确认成功时保留陪跑，不让后续闸检查的退出码抹掉账本失败。
-  [[ "${WFR_FINALIZE_OK:-0}" == "1" ]]
 }
 # 40f02c5e: 放锁并入 run_finalize(锁内清场 → 放锁 → 账本),trap 里不再单列 release_run_lock
-if [[ -n "$ESCORT_ID" ]]; then trap 'lease_heartbeat_stop; escort_watch_stop; run_finalize && escort_aftercare' EXIT INT TERM; else trap 'lease_heartbeat_stop; run_finalize' EXIT INT TERM; fi
+if [[ -n "$ESCORT_ID" ]]; then trap 'lease_heartbeat_stop; escort_watch_stop; escort_dismiss; run_finalize' EXIT INT TERM; else trap 'lease_heartbeat_stop; run_finalize' EXIT INT TERM; fi
 wr step "$SERIAL" 0 done; wr step "$SERIAL" 1 doing
 
 # ── ② 设备 preflight: 在线 + 屏幕亮 + 解锁(0915 锁屏=整机瘫痪且静默的教训) ──
@@ -296,8 +314,8 @@ wr step "$SERIAL" 1 done
 
 # 触达时窗守卫: 8-22点是触达的地盘,采收 cron 不该在白天抢(冗余保险,crontab已限时)
 # 这是**正常退让**不是故障,不升级(升级=狼来了)。
-H=$(date +%H)
-if (( H >= 8 && H < 22 )); then log "白天触达时窗,采收退让"; wr step "$SERIAL" 1 done "白天时窗退让"; wr done "$SERIAL"; exit 0; fi
+# 退让发生在账本 init 之前: 打 WF_YIELDED 标记,收尾走 skipped,不跑账本自检、不升级(10-08 误报 not_initialized 升级分身)
+if wf_window_yield; then WF_YIELDED=1; log "白天触达时窗,采收退让"; wr step "$SERIAL" 1 done "白天时窗退让"; wr done "$SERIAL"; exit 0; fi
 
 # ── ③ 取源: keyword=词单←网关(关键词表 SSOT) / benchmark=--sources 对标清单 ──
 # ── ③ KPI 闸(0916 主理人要求"KPI驱动自动获客,不是一天三次") ──

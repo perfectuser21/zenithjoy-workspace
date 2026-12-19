@@ -2,7 +2,7 @@
   "version": 1,
   "capability": "keyword_acquisition",
   "brain_workflow_key": "douyin_keyword_leadgen",
-  "contract_sha256": "9bef0621e6c8c522290926a9dfb7c7978f82f592a2d74c73992b1f22346eff25",
+  "contract_sha256": "92245862452dc3dddeede94765dc46c6f54a818f4bad0926577b403a4508d1ba",
   "promotion": {
     "min_consecutive_pass": 20
   },

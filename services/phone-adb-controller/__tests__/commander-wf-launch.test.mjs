@@ -19,7 +19,7 @@ host="$5"; cmd="$6"
 printf '%s\\t%s\\n' "$host" "$cmd" >> "$HOME/ssh-argv.log"
 case "$cmd" in
   *"test -r ~/bin-harvest/plans/"*) [ "$STUB_DEPLOYED" = "no" ] && exit 1; exit 0;;
-  *"pgrep -fl"*) [ "$STUB_BUSY" = "yes" ] && echo "123 /bin/zsh wf-run.sh keyword_acquisition legacy ANGYVB4402004137"; exit 0;;
+  *"pgrep -fl"*) [ "$STUB_BUSY" = "yes" ] && echo "123 /bin/zsh wf-run.sh fixture_acquisition legacy ANGYVB4402004137"; exit 0;;
   *"cat > ~/wf-sources/"*) cat > "$HOME/sources-received.txt"; exit 0;;
   *"nohup /bin/zsh ~/bin-harvest/wf-run.sh"*) echo "PID=4242"; exit 0;;
   *"grep -q WF_RUN_STARTED"*) [ "$STUB_STARTED" = "no" ] && exit 1; exit 0;;
@@ -42,11 +42,6 @@ exit 0`;
 function setup(stub = {}) {
   const home = mkdtempSync(join(tmpdir(), "wflaunch-"));
   const bin = join(home, "bin"); mkdirSync(bin);
-  const skillRoot = join(home, 'skills'); mkdirSync(skillRoot);
-  for (const cap of ['keyword_acquisition', 'benchmark_link_acquisition']) {
-    mkdirSync(join(skillRoot, 'wf-' + cap));
-    writeFileSync(join(skillRoot, 'wf-' + cap, 'SKILL.md'), `---\nname: wf-${cap}\ncommander_capability: ${cap}\n---\n契约生成的陪跑指令\n`);
-  }
   for (const [n, body] of [["ssh", FAKE_SSH], ["openclaw", FAKE_OC], ["curl", FAKE_CURL]]) {
     const p = join(bin, n); writeFileSync(p, body); chmodSync(p, 0o755);
   }
@@ -55,31 +50,16 @@ function setup(stub = {}) {
     WF_START_WAIT: "0", WF_ESCORT_RETRY_SLEEP: "0",
     STUB_DEPLOYED: stub.deployed ?? "yes", STUB_BUSY: stub.busy ?? "no", STUB_STARTED: stub.started ?? "yes",
     STUB_BRAIN: stub.brain ?? "up", WF_BRAIN_URL: "http://brain.test:5221",
-    WF_COMMANDER_SKILL_ROOT: skillRoot,
   };
   return { home, env };
 }
 const run = (args, env) => spawnSync("bash", [LAUNCH, ...args], { encoding: "utf8", env });
 const read = (home, f) => (existsSync(join(home, f)) ? readFileSync(join(home, f), "utf8") : "");
-const BASE = ["keyword_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "AI人工智能训练师"];
-
-test('专属skill缺失或能力不符时退4，不SSH、不登记escort；正常起跑打印并让陪跑读取同一skill', () => {
-  const missing = setup(); missing.env.WF_COMMANDER_SKILL_ROOT = join(missing.home, 'absent');
-  assert.equal(run(BASE, missing.env).status, 4);
-  assert.equal(read(missing.home, 'ssh-argv.log'), ''); assert.equal(read(missing.home, 'oc-argv.log'), '');
-  const wrong = setup();
-  writeFileSync(join(wrong.env.WF_COMMANDER_SKILL_ROOT, 'wf-keyword_acquisition', 'SKILL.md'), 'commander_capability: other\n');
-  assert.equal(run(BASE, wrong.env).status, 4);
-  const valid = setup(), r = run(BASE, valid.env);
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /WF_COMMANDER_SKILL .*wf-keyword_acquisition\/SKILL.md/);
-  assert.match(r.stdout, /契约生成的陪跑指令/);
-  assert.match(read(valid.home, 'oc-argv.log'), /cat.*wf-keyword_acquisition\/SKILL.md/);
-});
+const BASE = ["fixture_acquisition", "xian-m4", "legacy", "ANGYVB4402004137", "AI人工智能训练师"];
 
 test("参数校验：未知 host / 非法 capability 直接退 2，不碰 ssh", () => {
   const { home, env } = setup();
-  assert.equal(run(["keyword_acquisition", "us-vps", "legacy", "S1", "biz"], env).status, 2);
+  assert.equal(run(["fixture_acquisition", "us-vps", "legacy", "S1", "biz"], env).status, 2);
   assert.equal(run(["Bad-Cap;rm", "xian-m4", "legacy", "S1", "biz"], env).status, 2);
   assert.equal(read(home, "ssh-argv.log"), "", "参数错不应发起任何 ssh");
 });
@@ -104,24 +84,15 @@ test("正常起跑：escort 登记 → 起跑命令带 --tag 与 --commander <es
   const r = run(BASE, env);
   assert.equal(r.status, 0, r.stderr);
   const oc = read(home, "oc-argv.log");
-  assert.match(oc, /cron add .*--agent work-commander/);
+  assert.match(oc, /cron add .*--agent media/);
+  // 决策 c7ff6e02：陪跑运行记录进 runs/Notion，不再推飞书群
+  assert.match(oc, /cron add .*--no-deliver/);
+  assert.doesNotMatch(oc, /--announce|--channel feishu|oc_ef60d6e3f199d90dd695b6ecc213d662/);
   assert.match(oc, /escort-xian-m4-cmd\d{8}/);
   const launch = read(home, "ssh-argv.log").split("\n").find((l) => l.includes("nohup"));
   assert.ok(launch, "应有一次 nohup 起跑");
-  assert.match(launch, /wf-run\.sh keyword_acquisition legacy ANGYVB4402004137 'AI人工智能训练师' 6 1 --tag cmd\d{8} --commander d76fe21a/);
-  assert.match(r.stdout.trim().split("\n").pop(), new RegExp(`^WF_LAUNCHED tag=cmd\\d{8} host=xian-m4 cap=keyword_acquisition serial=ANGYVB4402004137 escort=${ESCORT_ID}`));
-});
-
-test("跑场上的 escort 先经 SSH 读网关 SOP，并经网关发送心跳", () => {
-  const { home, env } = setup();
-  const result = run(BASE, env);
-  assert.equal(result.status, 0, result.stderr);
-  const message = read(home, "oc-argv.log");
-  assert.match(message, /ssh -o BatchMode=yes -o ConnectTimeout=10 administrator@100\.71\.151\.105/);
-  assert.match(message, /cat.*cmdr-escort\.txt/);
-  assert.match(message, /日志.*网关/);
-  assert.match(message, /终态优先/);
-  assert.match(message, /ssh[^\n]*curl[^\n]*commander-heartbeat/);
+  assert.match(launch, /wf-run\.sh fixture_acquisition legacy ANGYVB4402004137 'AI人工智能训练师' 6 1 --tag cmd\d{8} --commander d76fe21a/);
+  assert.match(r.stdout.trim().split("\n").pop(), new RegExp(`^WF_LAUNCHED tag=cmd\\d{8} host=xian-m4 cap=fixture_acquisition serial=ANGYVB4402004137 escort=${ESCORT_ID}`));
 });
 
 test("Brain 起跑登记（任务 17ea4536）：起跑确认后 POST commander-heartbeat kind=launch 带 escort id；escort 消息含心跳指令；Brain 不通不阻塞", () => {
@@ -151,11 +122,11 @@ test("Brain 起跑登记（任务 17ea4536）：起跑确认后 POST commander-h
 
 test("--sources：中英文逗号都拆成逐行写到执行机，并以 --sources 传给 wf-run", () => {
   const { home, env } = setup();
-  const r = run(["benchmark_link_acquisition", ...BASE.slice(1), "--sources", "https://www.douyin.com/user/AAA， MS4wBBB,https://v.douyin.com/xyz/"], env);
+  const r = run(["fixture_benchmark", ...BASE.slice(1), "--sources", "https://www.douyin.com/user/AAA， MS4wBBB,https://v.douyin.com/xyz/"], env);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(read(home, "sources-received.txt"), "https://www.douyin.com/user/AAA\nMS4wBBB\nhttps://v.douyin.com/xyz/\n");
   const launch = read(home, "ssh-argv.log").split("\n").find((l) => l.includes("nohup"));
-  assert.match(launch, /wf-run\.sh benchmark_link_acquisition .* --sources ~\/wf-sources\/cmd\d{8}\.txt --tag/);
+  assert.match(launch, /wf-run\.sh fixture_benchmark .* --sources ~\/wf-sources\/cmd\d{8}\.txt --tag/);
 });
 
 test("起跑后未见 WF_RUN_STARTED → 撤销 escort 并退 5，报错带日志尾", () => {
@@ -171,7 +142,7 @@ test("--allow-missing 透传给 wf-run；能力校验认 plans/<cap>.plan", () =
   const r = run([...BASE, "--allow-missing"], env);
   assert.equal(r.status, 0, r.stderr);
   const lines = read(home, "ssh-argv.log").split("\n");
-  assert.ok(lines.some((l) => l.includes("test -r ~/bin-harvest/plans/keyword_acquisition.plan")));
+  assert.ok(lines.some((l) => l.includes("test -r ~/bin-harvest/plans/fixture_acquisition.plan")));
   assert.match(lines.find((l) => l.includes("nohup")), / 6 1 --allow-missing --tag cmd\d{8}/);
 });
 

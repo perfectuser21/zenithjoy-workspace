@@ -1,3 +1,4 @@
+import {historicalSteps} from './fixtures/historical-leadgen-contract.mjs';
 // 步骤 DoD 可执行化（任务 9032cdad，决策 2a60378a：步骤 DoD 读回型、外部统一裁判执行、agent 保持纯 skill；
 // 新步骤先 checkpoint 只记录不拦，跑稳证明不误报再升 hard；与 skill-distill 同一套格式）。
 //
@@ -8,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -230,3 +231,77 @@ test("接线守卫：批次/收工/触达三处给裁判读回上下文；部署
   }
   assert.match(dep.slice(dep.indexOf("MMV_PROBE_FILES=(")), /step-judge\.mjs step-dod\.json step-dod-stats\.mjs/);
 });
+
+// 新正式102 r3：原件评论4头与真实输入树，不把正文评论文本当面板。
+function processCommentPanelJudgment(xml,{scoped=true,tag='headerProof'}={}) {
+ const d=mkdtempSync(join(tmpdir(),'comment-header-'));
+ try {
+ const name=scoped?`${tag}-v7674939415818521875-collection-comments-panel.xml`:`${tag}-collection-comments-panel.xml`;
+ writeFileSync(join(d,name),xml);
+ writeFileSync(join(d,'comments.tsv'),`COLLECTION\t7674939415818521875\tcollected\t1\n`);
+ const all=historicalSteps('douyin_video_processing');
+ const step=all.steps.find(s=>s.key==='douyin_video_processing.collection.open_comment_section');
+ return judgeSteps({spec:{steps:[step]},stage:'collection',ctx:{tag,evidenceDir:d,runDir:d,tsvFile:join(d,'comments.tsv'),metrics:{videos_processed:1}}}).steps[0];
+ } finally {rmSync(d,{recursive:true,force:true});}
+}
+const POI_COMMENT_FIXTURE=join(HERE,'fixtures','comment-panel','poi-header-861.xml');
+test('正式102真实评论 n头原件通过；无需降videos_processed阈值',()=>{
+ const original=readFileSync(process.env.COMMENT_PANEL_REAL_XML||POI_COMMENT_FIXTURE,'utf8');
+ const result=processCommentPanelJudgment(original);
+ assert.deepEqual([result.observed,result.pass],[1,true]);
+});
+test('正式102正文评论 n、地点点评、缺输入框、错包不得冒评论header',()=>{
+ const original=readFileSync(POI_COMMENT_FIXTURE,'utf8');
+ for(const wrong of [original.replace('text="评论 4"','text="评论 4"').replace('resource-id="com.ss.android.ugc.aweme:id/ez-"','resource-id="com.ss.android.ugc.aweme:id/comment_body"'),original.replace('text="评论 4"','text="点评 4"'),original.replace('class="android.widget.EditText"','class="android.widget.TextView"'),original.replaceAll('com.ss.android.ugc.aweme','com.ss.android.ugc.aweme.evil')]){
+  const r=processCommentPanelJudgment(wrong);assert.deepEqual([r.observed,r.pass],[0,false]);
+ }
+});
+test('正式102缺本run逐VID scope不能用面板通过，不改独立实际VID门禁',()=>{
+ const r=processCommentPanelJudgment(readFileSync(POI_COMMENT_FIXTURE,'utf8'),{scoped:false});
+ assert.deepEqual([r.observed,r.pass],[0,false]);
+});
+
+test('正式102旧真实n条评论header继续通过',()=>{
+ const r=processCommentPanelJudgment(readFileSync(join(HERE,'fixtures','comment-panel','legacy-header-861.xml'),'utf8'));
+ assert.deepEqual([r.observed,r.pass],[1,true]);
+});
+
+test('正式102属性重排合法，exact头字段不可拆分拼接',()=>{
+ const original=readFileSync(POI_COMMENT_FIXTURE,'utf8');
+ const permuted=original.replace(/<node[^>]*resource-id="com.ss.android.ugc.aweme:id\/ez-"[^>]*>/,tag=>{
+  const attrs=[...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(a=>`${a[1]}="${a[2]}"`);
+  return '<node '+attrs.reverse().join(' ')+'>';
+ });
+ assert.equal(processCommentPanelJudgment(permuted).pass,true);
+ const split=original.replace('text="评论 4"','text="评论 4个想法"');
+ assert.equal(processCommentPanelJudgment(split).pass,false);
+});
+
+const APPROVED_PANEL_LAYOUTS = [
+ ['SDK31 e19', join(HERE,'fixtures','comment-panel','cloud-e19-184653.xml'), 'e19'],
+ ['蓝 eyi', join(HERE,'fixtures','blue-recipient','returned.xml'), 'eyi'],
+ ['旧 ety', join(HERE,'fixtures','comment-panel','legacy-header-861.xml'), 'ety'],
+];
+for (const [layout,path,input] of APPROVED_PANEL_LAYOUTS) {
+ test(`正式102 ${layout}真实原生header与EditText配对通过`,()=>{
+  assert.deepEqual([processCommentPanelJudgment(readFileSync(path,'utf8')).observed,
+    processCommentPanelJudgment(readFileSync(path,'utf8')).pass],[1,true]);
+ });
+ test(`正式102 ${layout}精确资源/包/class/header与逐VID边界仍拒绝负例`,()=>{
+  const xml=readFileSync(path,'utf8');
+  const inputRid=`resource-id="com.ss.android.ugc.aweme:id/${input}"`;
+  assert.ok(xml.includes(inputRid));
+  const bad=[
+   xml.replace(inputRid,`resource-id="com.ss.android.ugc.aweme:id/${input}-unapproved"`),
+   xml.replaceAll('com.ss.android.ugc.aweme','com.ss.android.ugc.aweme.evil'),
+   xml.replace(/<node[^>]*class="android.widget.EditText"[^>]*>/g,node=>node.replace('package="com.ss.android.ugc.aweme"','package="foreign.app"')),
+   xml.replace(/<node[^>]*resource-id="com.ss.android.ugc.aweme:id\/(?:title|ez-)"[^>]*>/g,node=>node.replace('class="android.widget.TextView"','class="android.widget.EditText"')),
+
+   xml.replace(/class="android.widget.EditText"/g,'class="android.widget.TextView"'),
+   xml.replace(/text="[0-9万.]+条评论"/g,'text="相关搜索"').replace(/text="评论 [0-9万.]+"/g,'text="相关搜索"'),
+   xml.replace(/resource-id="com.ss.android.ugc.aweme:id\/(?:title|ez-)"/g,'resource-id="com.ss.android.ugc.aweme:id/comment_body"'),
+  ];
+  for(const wrong of bad) assert.deepEqual([processCommentPanelJudgment(wrong).observed,processCommentPanelJudgment(wrong).pass],[0,false]);
+  assert.equal(processCommentPanelJudgment(xml,{scoped:false}).pass,false);
+ });
+}

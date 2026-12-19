@@ -1,4 +1,4 @@
-import { seedRunner } from './fixtures/frozen-runtime.mjs';
+import { seedRunner, HISTORICAL_ENGINE_PLAN_DIR } from './fixtures/frozen-runtime.mjs';
 // Commander 投影与三档权限对齐 + 平滑收工正规入口（Brain 任务 2fc3b6fc，决策 3c98fb36 阶段 2 补 / 018e4e84 同权 / ce4849e0）。
 // #2043 只把真身 COMMANDER.md 改成三档（自动做 / Bark 请示 / 只报不做），三份投影（escort SOP / stream 哨兵 SOP / 分身唤起词）
 // 仍写「无杀权 / 绝不终止 run」，escort、哨兵、分身照旧宪法行事；而「平滑收工」在真身里只有定义没有入口——Commander 想停只能
@@ -83,12 +83,12 @@ test("cmdr-escort.txt：注销权只归 run 收尾 + 心跳条款仍在；cmdr-s
   assert.equal(spawnSync(ZSH || "zsh", ["-n", join(SRC, "escort-claude-escalation.sh")], { encoding: "utf8" }).status, 0, "唤起词脚本必须过 zsh -n");
 });
 
-test("真身同步：COMMANDER.md / AGENTS.md / SKILL.md 平滑收工带 stop 文件写法", () => {
+test("真身同步：历史 COMMANDER 保留 stop 文件，新通用 Commander 使用绑定 child 终止读回", () => {
   const law = read("COMMANDER.md");
   assert.match(law, /wf-runs\/<TAG>\.stop/, "宪法平滑收工定义必须写明 stop 文件入口");
   assert.match(law, /平滑收工[^\n]*(放锁)[^\n]*(落池)[^\n]*(回桌面)[^\n]*(finalize)/, "四步定义行保持不动（commander-positioning 守卫）");
-  assert.match(read("commander/AGENTS.md"), /\.stop/, "AGENTS.md 三档表平滑收工带 stop 写法");
-  assert.match(read("commander/skills/workflow-commander/SKILL.md"), /\.stop/, "SKILL.md 三档行平滑收工带 stop 写法");
+  assert.match(read("commander/AGENTS.md"), /agent\.wait/, "正式 Commander 按官方 child 监督");
+  assert.match(read("commander/skills/workflow-commander/SKILL.md"), /sessions\.abort[^\n]*终态读回独立/, "正式收尾取消与终态确认独立");
 });
 
 // ── ② stop 文件机制 ──
@@ -280,7 +280,7 @@ function setupE2E(tag) {
   writeFileSync(join(home, ".config", "openclaw", "douyin-account-routes.tsv"), "p1\tdy001\n");
   const env = {
     ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`,
-    WF_PLAN_DIR: join(SRC, "plans"), WFR: join(SRC, "workflow-result.sh"), BATCH2: join(SRC, "batch2.sh"), HARVEST_KEYWORD: hk,
+    WF_PLAN_DIR: HISTORICAL_ENGINE_PLAN_DIR, WFR: join(SRC, "workflow-result.sh"), BATCH2: join(SRC, "batch2.sh"), HARVEST_KEYWORD: hk,
     WALL_REPORT: join(home, "no-wall"), BATCH_SLEEP: "0", PF_LOCK_WAIT: "0", WF_TESTING: "1",
     WFR_HOME: join(home, "wfr"), WFR_NODE: process.execPath, WFR_JQ: JQ, WFR_LEDGER_MJS: join(SRC, "ledger.mjs"),
     WFR_SCP_TARGET: "", WFR_PROBE_STAGES: "", WFR_BRAIN_ENV: join(home, "no-brain.env"), BRAIN_URL: "", BRAIN_INTERNAL_TOKEN: "",
@@ -313,8 +313,7 @@ test("wf-run 假机整链：Commander touch ~/wf-runs/<TAG>.stop → 第 2 个�
   assert.match(ctl, new RegExp(`lock-release ${TAG}`));
   assert.match(ctl, /close-app/);
   assert.match(ctl, /return-safe-desktop/);
-  assert.doesNotMatch(ssh, /openclaw cron rm/, "finalize不能取消仍在做售后的tick");
-  assert.match(log, /escort售后(?:已交接|保留)/, "必须请求售后或保留现场并说明原因");
+  assert.match(ssh, /openclaw cron rm cmdr-abc/, "escort 照常注销");
   assert.match(log, /账本finalize: ok=1 final=partial lock_released=1 .*reason=commander_stop/);
   assert.ok(!existsSync(join(home, "wf-runs", `${TAG}.stop`)), "收工后 stop 文件应清除（下一批同 TAG 不受影响）");
   const art = readdirSync(join(home, "wfr", "workflow-runs"));
