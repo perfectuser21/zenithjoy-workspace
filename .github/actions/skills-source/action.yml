@@ -12,8 +12,53 @@ runs:
         SKILLS_SOURCE_SSH_KEY: ${{ inputs.ssh-key }}
         GIT_TERMINAL_PROMPT: "0"
       run: |
+        set -eo pipefail
+        public_source=
+        if [[ -z "${SKILLS_SOURCE_SSH_KEY:-}" && "$GITHUB_ACTOR" == 'dependabot[bot]' &&
+              "$GITHUB_REPOSITORY" == 'perfectuser21/zenithjoy-workspace' &&
+              "$GITHUB_EVENT_NAME" == 'pull_request' ]]; then
+          python_bin=python3
+          command -v python3 >/dev/null || python_bin=python
+          public_source=$("$python_bin" -I - <<'PY'
+        import json, os, re, subprocess, sys, tempfile
+        from pathlib import Path
+
+        lock = json.loads((Path(os.environ["GITHUB_WORKSPACE"]) / ".skills-source.json").read_bytes())
+        revision = lock.get("revision")
+        if (lock.get("version") != 1 or lock.get("profile") != "zenithjoy"
+                or lock.get("repository") != "perfectuser21/zenithjoy-skills"
+                or not re.fullmatch("[0-9a-f]{40}", revision or "")
+                or not re.fullmatch("[0-9a-f]{64}", lock.get("loader_sha256") or "")):
+            raise SystemExit("Invalid Workspace skill source lock")
+
+        # No checkout credentials, URL rewrites or SSH fallback for the public fetch.
+        source = Path(tempfile.mkdtemp(prefix="pinned-skills-", dir=os.environ["RUNNER_TEMP"])).resolve()
+        if "\n" in str(source) or "\r" in str(source):
+            raise SystemExit("Invalid runner temp path")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "SSH_"))}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
+                   HOME=str(source), CURL_HOME=str(source))
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=source, env=env, timeout=35)
+
+        git("init", "--quiet")
+        git("-c", "credential.helper=", "-c", "http.followRedirects=false",
+            "fetch", "--quiet", "--no-tags", "--depth=1",
+            "https://github.com/perfectuser21/zenithjoy-skills.git", revision)
+        git("-c", "core.autocrlf=false", "checkout", "--quiet", "--detach", revision)
+        if git("rev-parse", "HEAD").decode().strip() != revision:
+            raise SystemExit("Public skill source revision mismatch")
+        sys.stdout.write(source.as_posix())
+        PY
+          )
+          export SKILLS_SOURCE_DIR="$public_source"
+        fi
         bash scripts/ensure-skills-source.sh "$GITHUB_WORKSPACE"
         if [ -n "$(git ls-files '**/SKILL.md' 'SKILL.md')" ]; then
           echo "Skill bodies must be maintained in zenithjoy-skills" >&2
           exit 1
+        fi
+        if [[ -n "$public_source" ]]; then
+          printf 'SKILLS_SOURCE_DIR=%s\n' "$public_source" >> "$GITHUB_ENV"
         fi
