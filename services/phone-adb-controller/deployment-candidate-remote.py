@@ -15,6 +15,9 @@ import zlib
 
 mode, encoded = sys.argv[1:3]
 spec = json.loads(zlib.decompress(base64.b64decode(encoded)))
+protocol = spec.get('protocol', 'phone-package-transaction-v1')
+if protocol not in ('phone-package-transaction-v1', 'phone-package-transaction-v2'):
+    raise ValueError('unknown candidate protocol')
 sha = spec['sha']
 if len(sha) != 40 or any(c not in '0123456789abcdef' for c in sha):
     raise ValueError('invalid candidate SHA')
@@ -69,6 +72,57 @@ def regular(path, private=False, dependency=False):
         os.close(fd)
 
 
+def verify_retired(root):
+    if protocol != 'phone-package-transaction-v2':
+        return
+    if not directory(root):
+        raise ValueError('candidate runtime missing')
+    if os.path.lexists(root / 'deployment-effects.py'):
+        raise ValueError('retired authorization tool present')
+    for name in (
+        'official-agent-control.mjs',
+        'wf-run.sh', 'wf-run-lib.sh', 'harvest-cron.sh', 'harvest-fallback.sh',
+        'official-child-host.mjs',
+        'single-video-recovery.js',
+        'single-video-recovery-authority.js',
+        'single-video-recovery-0353.js',
+        'single-video-recovery-0353-authority.js',
+        'qualification-maintenance-commander.mjs', 'official-skill-owner.mjs',
+        'official-commander-sdk.mjs', 'legacy-commander-cli.mjs', 'commander-owner-reconcile.mjs',
+        'official-model-turn.mjs',
+        'official-owner-read-connection.mjs',
+        'runner-official-commander.mjs',
+        'leadgen-skill-agent.mjs',
+        'official-gateway-dependencies.mjs',
+        'official-gateway-runtime.json',
+        'official-gateway-runtime.mjs',
+        'vendor/official-gateway-client.LICENSE.txt',
+        'vendor/official-gateway-client.mjs',
+        'vendor/official-gateway-sdk.json',
+        'scripts/build-official-gateway-sdk.mjs',
+        'scripts/official-gateway-sdk-inputs.json',
+        'cmdr-escort.txt',
+        'cmdr-stream.txt'
+    ):
+        path = root / name
+        if path.parent != root and not directory(path.parent):
+            continue
+        if os.path.lexists(path):
+            raise ValueError('retired gateway file present: ' + name)
+    legacy = root / 'commander'
+    if directory(legacy):
+        expected = {e['deployed_path'] for e in spec['files']}
+        pinned = {'wf-agent-handoff.py': '011d221a520190a77bb21d328cbc1b4d4138a8509752b2cb5ef5d63c5cc0ee50', 'wf-agent-lib.py': '290b2dc9bdcaddee59af3a85104f48472c9f91765b69c7845aafdd1828ea6b0a'}
+        for entry in legacy.iterdir():
+            if entry.name in pinned and hashlib.sha256(regular(entry)).hexdigest() == pinned[entry.name]:
+                continue
+            if entry.name != 'skills' or entry.is_symlink():
+                raise ValueError('retired Commander entry present')
+        for entry in legacy.rglob('*'):
+            if entry.is_symlink() or (not entry.is_dir() and entry.relative_to(root).as_posix() not in expected):
+                raise ValueError('unexpected retired Commander file')
+
+
 def presence():
     if pending():
         raise ValueError('same SHA candidate installation pending')
@@ -76,6 +130,7 @@ def presence():
         return {'protocol': 'candidate_presence_v1', 'state': 'absent'}
     if not directory(final / 'runtime'):
         raise ValueError('candidate runtime missing')
+    verify_retired(final / 'runtime')
     identity = json.loads(regular(final / 'candidate-identity.json', private=True))
     if set(identity) != {'source_commit', 'release_id', 'manifest_sha256'} or identity != spec['identity']:
         raise ValueError('candidate identity mismatch')
@@ -149,6 +204,7 @@ def install_candidate(archive):
         subprocess.run(['tar', '-xf', '-', '-C', str(stage)], stdin=archive, check=True)
         if pending(stage) or final.exists() or final.is_symlink():
             raise ValueError('candidate writer appeared before commit')
+        verify_retired(stage / 'runtime')
         rename_exclusive(stage, final)
     finally:
         # 只清理本人已终止操作的暂存，不碰任何其他未知安装。

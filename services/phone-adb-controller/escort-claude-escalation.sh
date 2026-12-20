@@ -3,15 +3,12 @@
 # v2: account1(account2 OAuth过期) + claude -p 加 </dev/null(防偷吃tail管道stdin)
 # v3(0930 任务 2fc3b6fc): 唤起词按宪法 COMMANDER.md 三档权限重写(决策 018e4e84 与有头会话同权,覆盖旧第1条"只升级、不停");
 #   平滑收工 = touch ~/wf-runs/<TAG>.stop,禁止 kill。本文件是宪法的投影,改宪法改真身。落点 US-Mac ~/bin/(LaunchAgent com.zenithjoy.escortclaude)。
-# v3b(0930,任务 975aa6ec): 升级文件统一到 MMV 本机 ~/.openclaw/m4-logs/escalation.log——0921 网关迁 MMV 后 escort/stream
-#   哨兵(跑在 MMV 网关)把升级行写到 MMV 文件,而这里还 ssh us-vps tail 宿主文件,两边各写各读,升级行无人接管。
-#   现在直接 tail 本机文件,零 ssh;分身简报也落本机 escalation-reports.log。由 deploy.sh(MMV_BIN_FILES)同步到 ~/bin/,
-#   换版后 deploy.sh 自动 launchctl kickstart -k。
-# 环境变量(测试/定制): ESC_LOG_DIR(默认 ~/.openclaw/m4-logs) / ESC_LOG / ESC_LOCK / ESC_RECONNECT_SLEEP / ESC_COOLDOWN(分身收工后冷却秒)
+# 读取 MMV 本机日志桥，处理结果追加到同目录的 escalation-reports.log。
+# 环境变量(测试/定制): ESC_LOG_DIR(默认 ~/.local/share/zenithjoy/log-bridge) / ESC_LOG / ESC_LOCK / ESC_RECONNECT_SLEEP / ESC_COOLDOWN(分身收工后冷却秒)
 # 追加而不是前置: 测试靠 PATH 首位的假 claude 拦真唤起
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 export CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-/Users/administrator/.claude-account1}"
-LOG_DIR="${ESC_LOG_DIR:-$HOME/.openclaw/m4-logs}"
+LOG_DIR="${ESC_LOG_DIR:-$HOME/.local/share/zenithjoy/log-bridge}"
 ESC_FILE="$LOG_DIR/escalation.log"
 REPORTS_FILE="$LOG_DIR/escalation-reports.log"
 LOG="${ESC_LOG:-$HOME/escort-escalation.log}"
@@ -27,12 +24,12 @@ CONSTITUTION='你是获客Commander的Claude分身(三级响应第2级),stream�
      禁止 kill: 不得 kill -9 / kill -TERM / pkill 任何 wf-run.sh、batch2.sh、harvest-keyword.sh、adb 进程——kill 不清手机现场、不放锁、账本 lost,那是弄死不是收工。
    - Bark 请示(不可逆或越出本 run): 删数据、改 crontab/配置、改 DB schema、改网络配置、重启健康的生产容器、切换抖音登录号。
      做法: source ~/.credentials/bark.env && curl -s -m 8 -X POST "https://api.day.app/$BARK_TOKEN" --data-urlencode "title=Commander 请示 <机器> <TAG>" --data-urlencode "body=<现场>|拟做:<动作>|不做的后果:<后果>" -d group=leadgen -d level=timeSensitive。禁止 cat/echo/重定向 bark.env 内容到任何输出,只 source。主理人回复前不动手;等不到回复=不做,只写报告。
-     例外-救活权(0916拍板): 不得重启已退役的服务。对在用服务，重启**已确认死亡**(exited)或持续unhealthy的容器属于救活不属于请示,允许自动做,但必须①先取证(docker inspect状态+日志尾,写进报告)②只对确已停摆的目标动手,健康容器一律不碰③重启后回读验证并写报告。
+     例外-救活权(0916拍板): 不得重启已退役的服务。已退役的 OpenClaw 网关禁止拉起。对在用服务，重启**已确认死亡**(exited)或持续unhealthy的容器属于救活不属于请示,允许自动做,但必须①先取证(docker inspect状态+日志尾,写进报告)②只对确已停摆的目标动手,健康容器一律不碰③重启后回读验证并写报告。
    - 只报不做: 改代码。发现需要改代码的bug,把根因和修法写进报告留给白天有头session走PR;不改任何代码/配置文件。
 2. 先动手后汇报: 自动做档内直接做;做完写进报告。
 3. 读不到就说读不到,绝不根据缺失的信息编造结论(0913血教训)。
 4. 旧陪跑已退役。日志失联只报告，不自动重建任务。
-可用资源: ssh xian-m4(金诺采收机,日志~/harvest-cron.log,adb设备ANGYVB4227006983/ANGYVB4402004137) / ssh xian-m1(悦升机,adb e6c7ef34) / 本机=mmv。双机实时日志在本机 '"$LOG_DIR"'/xian-m4-live.log 与 xian-m1-live.log。
+可用资源: ssh xian-m4(金诺采收机,日志~/harvest-cron.log,adb设备ANGYVB4227006983/ANGYVB4402004137) / ssh xian-m1(悦升机,adb e6c7ef34) / 本机=mmv，按 Brain 任务与实际运行记录排查，禁止调用旧网关。双机实时日志在本机 '"$LOG_DIR"'/xian-m4-live.log 与 xian-m1-live.log。
 排查铁律:先抓现场(日志尾30行/adb前台窗口/screencap)再判断,禁止猜。
 收尾必做:把简报(事件/现场证据/动作/结果/剩余风险,10行内)追加到本机报告文件 '"$REPORTS_FILE"' 输入格式 [时间][分身] 内容。'
 

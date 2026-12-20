@@ -7,7 +7,7 @@ import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,readdirSync,
 import {dirname,resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const HERE=dirname(fileURLToPath(import.meta.url));
-const LOCK_SHA='00fbeb35ac3be1e8e48278860a45a536314856f9bd228238fce942874f77a999';
+const LOCK_SHA='864527b6d313fa8fded4b809f2b70a3706539dd9afc5a2097893509a2f990f15';
 const need=(v,code)=>{if(!v)throw Error('PREFLIGHT_PG_'+code);};
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const decodeJson=(bytes,reason)=>{try{return JSON.parse(bytes);}catch{throw Error('PREFLIGHT_PG_'+reason);}};

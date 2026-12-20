@@ -36,6 +36,104 @@ class TransactionTest(unittest.TestCase):
     def prepare(self, entries=None):
         return self.module.prepare(self.home, self.tx, entries or [self.file()], self.identity)
 
+    def test_v2_pinned_helpers_commit_reopen_and_rollback(self):
+        self.identity['protocol'] = self.module.V2
+        files = {root + 'commander/' + name: (SOURCE.parent / 'commander' / name).read_bytes()
+                 for root in ('bin-harvest/', '.local/share/zenithjoy/leadgen-scripts/')
+                 for name in ('wf-agent-handoff.py', 'wf-agent-lib.py')}
+        self.prepare([self.file(path, data) for path, data in files.items()])
+        for path, data in files.items():
+            dest = self.home / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            self.module.atomic_bytes(dest, data, 0o755)
+        self.module.commit(self.home, self.tx)
+        self.module.release(self.home, self.tx, self.identity['release_id'])
+        self.module.reopen(self.home, self.tx, self.identity['source_commit'])
+        self.module.rollback(self.home, self.tx, explicit=True)
+        for path in files:
+            self.assertFalse((self.home / path).exists())
+
+    def test_v2_real_manifest_and_mirror_commit_reopen_and_restore(self):
+        self.identity['protocol']='phone-package-transaction-v2'
+        root='.local/share/zenithjoy/'
+        manifest=root+'leadgen-scripts/deployment-manifest.json'
+        mirror=root+'leadgen-scripts/leadgen-notion-mirror.js'
+        original=self.home/manifest
+        original.parent.mkdir(parents=True)
+        original.write_bytes(b'old')
+        original.chmod(0o600)
+        self.prepare([{'path':manifest,'after':{'kind':'missing'}},self.file(mirror)])
+        after=dict(self.file()['after'],mode=0o600)
+        self.module.authorize(self.home,self.tx,manifest,after)
+        self.module.atomic_bytes(original,self.new)
+        self.module.atomic_bytes(self.home/mirror,self.new,0o755)
+        self.module.commit(self.home,self.tx)
+        self.module.release(self.home,self.tx,self.identity['release_id'])
+        self.module.reopen(self.home,self.tx,self.identity['source_commit'])
+        self.module.rollback(self.home,self.tx,explicit=True)
+        self.assertEqual(original.read_bytes(),b'old')
+        self.assertFalse((self.home/mirror).exists())
+        self.module.authorize_restored(self.home,self.tx,manifest,after)
+        self.module.atomic_bytes(original,self.new)
+        self.module.release(self.home,self.tx,self.identity['previous_release_id'])
+        self.assertFalse((self.home/'.openclaw').exists())
+
+    def test_v2_detects_unlisted_live_files_before_prepare_commit_and_release(self):
+        self.identity['protocol'] = self.module.V2
+        for root in ['bin-harvest', '.local/share/zenithjoy/leadgen-scripts']:
+            stale = self.home / root / 'commander/wf-agent-handoff.py'
+            stale.parent.mkdir(parents=True, exist_ok=True)
+            stale.write_bytes(b'previous installation')
+            with self.assertRaisesRegex(ValueError, 'retired'):
+                self.prepare()
+            self.assertEqual(stale.read_bytes(), b'previous installation')
+            self.assertFalse(self.module.active_file(self.home).exists())
+            stale.unlink()
+        self.identity['target'] = 'xian-m4'
+        self.prepare()
+        self.target.write_bytes(self.new)
+        leftover = self.home / 'bin-harvest/wf-run-lib.sh'
+        leftover.symlink_to('missing')
+        with self.assertRaises(ValueError):
+            self.module.commit(self.home, self.tx)
+        leftover.unlink()
+        self.module.commit(self.home, self.tx)
+        leftover.write_bytes(b'unexpected')
+        with self.assertRaisesRegex(ValueError,'retired'):
+            self.module.release(self.home, self.tx, self.identity['release_id'])
+        self.assertTrue(self.module.active_file(self.home).exists())
+        leftover.unlink()
+        self.module.release(self.home, self.tx, self.identity['release_id'])
+
+    def test_protocol_conflicts_fail_before_snapshot(self):
+        new='.local/share/zenithjoy/leadgen-scripts/run.js'
+        for version,target,name in [
+            ('v1','mmv',new),('v2','xian-m4',new),('v3','mmv','bin-harvest/test.js'),
+            *[('v2','mmv',path) for path in (
+                'bin-harvest/wf-run-lib.sh','bin-harvest/harvest-cron.sh',
+                'bin-harvest/leadgen-skill-agent.mjs',
+                '.local/share/zenithjoy/leadgen-scripts/vendor/official-gateway-client.mjs',
+                'bin-harvest/commander/wf-agent-lib.py',
+                '.openclaw/commander/job','.openclaw/leadgen-scripts/run.js',
+                '.openclaw/skills/multi-platform-publish','.openclaw/cmdr-stream.txt',
+                'openclaw-root/workspaces-root/clawd-work-commander/AGENTS.md',
+                '.local/share/zenithjoy/leadgen-sops/cmdr-escort.txt',
+                '.local/share/zenithjoy/leadgen-sops/cmdr-stream.txt',
+                '.local/share/zenithjoy/leadgen-sops/other.txt','bin-harvest/openclaw-root/job')]]:
+            with self.subTest(name=name,version=version,target=target):
+                self.identity.update(protocol='phone-package-transaction-'+version,target=target)
+                with self.assertRaises(ValueError):
+                    self.prepare([self.file(name)])
+                self.assertFalse(self.module.active_file(self.home).exists())
+
+    def test_only_codex_workspace_can_receive_v1_skill(self):
+        for name in ('.openclaw/skills/multi-platform-publish',
+                     'openclaw-root/workspaces-root/clawd-work-commander/skills/a/SKILL.md',
+                     '.local/share/zenithjoy/commander/.agents/skills/a/.state'):
+            with self.assertRaises(ValueError):
+                self.prepare([self.file(name)])
+        self.prepare([self.file('.local/share/zenithjoy/commander/.agents/skills/a/SKILL.md')])
+
     def test_regular_file_limit_accepts_exact_boundary_and_rejects_excess(self):
         limit = 32 * 1024 * 1024
         with self.target.open('wb') as stream:

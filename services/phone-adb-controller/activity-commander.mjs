@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import { createRequire } from 'node:module';
-import {readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync,writeFileSync,lstatSync} from 'node:fs';
 import {homedir} from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,11 +31,21 @@ export function parseCommanderResponse(raw) {
 // existing owner's context; the run's frozen source is part of the identity.
 export {workflowCommanderSession,reserveWorkflowCommanderTurn,assertWorkflowOwnerAvailable} from './commander-owner-state.mjs';
 import {workflowCommanderSession,reserveWorkflowCommanderTurn,ownerPending} from './commander-owner-state.mjs';
-export {reconcileWorkflowCommanderTurn} from './commander-owner-reconcile.mjs';
+// V2 包不携带归档回放模块，必须在读取回执或创建本地锁前停止。
+function requireReplayModule() {
+  const url=new URL('./commander-owner-reconcile.mjs',import.meta.url);
+  if(!lstatSync(url,{throwIfNoEntry:false})?.isFile())throw Error('COMMANDER_GATEWAY_RETIRED');
+  return url;
+}
+export async function reconcileWorkflowCommanderTurn(...args) {
+  const archived=await import(requireReplayModule().href);
+  return archived.reconcileWorkflowCommanderTurn(...args);
+}
 
 export function openClawCommander({ agent = 'work-commander', model, timeoutMs = 60000, execute, replaySource=archivedOwnerRecord,home=homedir(),reserveOwner=reserveWorkflowCommanderTurn } = {}) {
   if(agent!=='work-commander')throw Error('COMMANDER_OWNER_AGENT_INVALID');
   return async receipt => {
+    requireReplayModule();
     requireArchivedReader(execute);
     const key = workflowCommanderSession(receipt);
     const prompt = `你是本Workflow唯一的Commander负责人，本轮是节点证据判读，不是新的执行任务。当前判读只分析提供的证据，不调用任何工具、不自行发私信或改网络、账号、代码、定时器。`

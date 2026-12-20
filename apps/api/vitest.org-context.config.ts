@@ -6,7 +6,7 @@
  * 塞进去会把绿的 required 车道打红。正确落点是「专用 config + 有库的 job」（e2e-knowledge-hub-path3
  * 的 linux job 自带 postgres:16 + E2E_DATABASE_URL + migrate）。
  *
- * singleFork + 非并发：双企业 + dave 种子共用一个库，多 suite 并发跑会互相踩。
+ * fileParallelism: false + 非并发：双企业 + dave 种子共用一个库，多 suite 并发跑会互相踩。
  */
 import { defineConfig } from 'vitest/config';
 
@@ -19,7 +19,7 @@ export default defineConfig({
     include: ['../../sprints/08221800-org-context-switch-core/tests/**/*.test.ts'],
     setupFiles: ['./vitest.org-context.setup.ts'],
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    fileParallelism: false,
     sequence: { concurrent: false },
     testTimeout: 30_000,
     hookTimeout: 30_000,

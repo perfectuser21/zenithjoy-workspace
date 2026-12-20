@@ -6,7 +6,7 @@
 //
 // 为什么跑在 MMV、不在 Brain：hk-vps 的 PG 只监听 127.0.0.1，us-vps（Brain）既没有到它的隧道、本机也没有 zenithjoy 库；
 // MMV 已有常驻隧道 com.zenithjoy.pg-tunnel-hk（127.0.0.1:15532 → hk-vps:5432）和获客脚本运行目录，
-// 本文件随 deploy.sh 的 MMV_JS_FILES 自动下发到 ~/.openclaw/leadgen-scripts/，由 launchd com.zenithjoy.leadgen-notion-mirror
+// 本文件随 deploy.sh 的 MMV_JS_FILES 自动下发到 ~/.local/share/zenithjoy/leadgen-scripts/，由 launchd com.zenithjoy.leadgen-notion-mirror
 // 每 5 分钟跑一轮（模板 launchd/com.zenithjoy.leadgen-notion-mirror.plist）。
 //
 // 用法：node leadgen-notion-mirror.js            三表各同步一轮，stdout 打一行 JSON 汇总，有失败 exit 1

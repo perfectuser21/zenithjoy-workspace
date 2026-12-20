@@ -20,6 +20,6 @@ export default defineConfig({
     // Sequential to avoid DB state conflicts between suites
     sequence: { concurrent: false },
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    fileParallelism: false,
   },
 });

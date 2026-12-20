@@ -13,7 +13,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const PoolMock = vi.fn(() => ({ on: vi.fn() }));
+const PoolMock = vi.fn(function () { return { on: vi.fn() }; });
 
 vi.mock('pg', () => ({
   Pool: PoolMock,

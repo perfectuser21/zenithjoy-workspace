@@ -185,6 +185,7 @@ jobs:
       - name: Run release admission and HK rollback regressions
         run: |
           python3 services/phone-adb-controller/__tests__/deployment-transaction.test.py
+          python3 services/phone-adb-controller/__tests__/deployment-guard-layout.test.py
           python3 services/phone-adb-controller/__tests__/deployment-maintenance.test.py
           python3 services/phone-adb-controller/__tests__/deployment-maintenance-legacy-alias.test.py
           python3 services/phone-adb-controller/__tests__/deployment-maintenance-registry-guard.test.py
@@ -194,6 +195,11 @@ jobs:
           sudo -n python3 services/phone-adb-controller/__tests__/deployment-service-root.test.py
           python3 services/phone-adb-controller/__tests__/deployment-host.test.py
           python3 services/phone-adb-controller/__tests__/deployment-installed.test.py
+          python3 services/phone-adb-controller/__tests__/log-bridge-preflight.test.py
+          python3 services/phone-adb-controller/__tests__/log-chunk-receiver.test.py
+          python3 services/phone-adb-controller/__tests__/log-chunk-sender.test.py
+          python3 services/phone-adb-controller/__tests__/log-live-projection.test.py
+          python3 services/phone-adb-controller/__tests__/log-source-boundary.test.py
           python3 services/phone-adb-controller/__tests__/maintenance-install-window.test.py
           python3 services/phone-adb-controller/__tests__/maintenance-install-transaction.test.py
           python3 services/phone-adb-controller/__tests__/maintenance-install-host.test.py
@@ -214,6 +220,12 @@ jobs:
           node --test scripts/release-gate/__tests__/*.test.mjs scripts/deploy/__tests__/*.test.mjs \
             services/phone-adb-controller/__tests__/deployment-coordinator.test.mjs services/phone-adb-controller/__tests__/deployment-rehearsal.test.mjs services/phone-adb-controller/__tests__/deployment-protocol.test.mjs services/phone-adb-controller/__tests__/deployment-drift.test.mjs \
             services/phone-adb-controller/__tests__/deployment-write-set.test.mjs \
+            services/phone-adb-controller/__tests__/deployment-first-migration.test.mjs \
+            services/phone-adb-controller/__tests__/deployment-retirement-v2.test.mjs \
+            services/phone-adb-controller/__tests__/deployment-frozen-helpers.test.mjs \
+            services/phone-adb-controller/__tests__/log-bridge-liveness.test.mjs \
+            services/phone-adb-controller/__tests__/log-stream-push.test.mjs \
+            services/phone-adb-controller/__tests__/preflight-pg-dependencies.test.mjs \
             services/phone-adb-controller/__tests__/deployment-business-admission.test.mjs \
             services/phone-adb-controller/__tests__/deployment-candidate.test.mjs \
             services/phone-adb-controller/__tests__/deployment-candidate-rpc.test.mjs \

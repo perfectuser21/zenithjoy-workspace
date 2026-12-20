@@ -64,6 +64,7 @@ function setup() {
   const d = join(repo, "services", "phone-adb-controller");
   mkdirSync(d, { recursive: true });
   writeFileSync(join(d, "deploy.sh"), MINI_DEPLOY);
+  writeFileSync(join(d, "deployment-protocol.json"),JSON.stringify({protocol:'phone-package-transaction-v1'}));
   for (const [f, c] of Object.entries(FILES)) writeFileSync(join(d, f), c);
   git(repo, "init", "-q");
   git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A");
@@ -297,7 +298,7 @@ test("迁走基准从固定ref加载器读取原始字节，忽略工作树加�
   try {
     const loader = join(c.repo, "scripts", "skills-source.py");
     mkdirSync(dirname(loader), { recursive: true });
-    writeFileSync(loader, `import sys\nassert sys.argv[1:] == ['cat', '--workspace', ${JSON.stringify(c.repo)}, '--ref', 'HEAD', '--path', 'services/phone-adb-controller/a.js']\nsys.stdout.buffer.write(b'A1\\n')\n`);
+    writeFileSync(loader, `import sys,subprocess\nfixed=subprocess.check_output(['git','-C',sys.argv[3],'rev-parse','HEAD'],text=True).strip()\nassert sys.argv[1:] == ['cat', '--workspace', ${JSON.stringify(c.repo)}, '--ref', fixed, '--path', 'services/phone-adb-controller/a.js']\nsys.stdout.buffer.write(b'A1\\n')\n`);
     git(c.repo, "rm", "services/phone-adb-controller/a.js");
     git(c.repo, "add", "scripts/skills-source.py");
     git(c.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--no-verify", "-qm", "migrated baseline");
@@ -343,4 +344,65 @@ test('旧宿主漂移检查以旧方法字节为基准，其余组件继续核�
   const ok=c.run(); assert.equal(ok.status,0,ok.stderr);
   c.put('mmv','.openclaw/leadgen-scripts/'+rel,'new native method');
   assert.equal(c.run().status,1);
+});
+
+test('对账目标和告警入口由同一 Git 版本决定，协议缺失或未知时不联系任何主机',t=>{
+ const c=setup();t.after(()=>c.cleanup());
+ const file=join(c.repo,'services/phone-adb-controller/deployment-protocol.json');
+ const commit=()=>{
+  git(c.repo,'add','-A');
+  const tree=git(c.repo,'write-tree').trim();
+  c.env.DRIFT_REF=git(c.repo,'-c','user.email=t@t','-c','user.name=t','commit-tree',tree,'-m','protocol fixture').trim();
+ };
+ const calls=join(c.fake,'ssh-calls.log');
+ for(const value of ['{"protocol":"unknown"}','{"protocol":"phone-package-transaction-v2","force":true}',null]){
+  if(value===null)rmSync(file);else writeFileSync(file,value);
+  commit();assert.equal(c.run().status,2);assert.equal(existsSync(calls),false);
+ }
+ writeFileSync(file,'{"protocol":"phone-package-transaction-v2"}');commit();
+ writeFileSync(file,'{"protocol":"phone-package-transaction-v1"}');
+ const root='.local/share/zenithjoy/leadgen-scripts';
+ const list=c.run({},['--list']);assert.equal(list.status,0,list.stderr);
+ assert.doesNotMatch(list.stdout,/openclaw/);
+ assert.ok(list.stdout.includes('mmv '+root+'/a.js a.js'));
+ assert.doesNotMatch(list.stdout,/leadgen-sops|sop\.txt/);
+ const paths=list.stdout.trim().split('\n').filter(line=>line.startsWith('mmv '));
+ const names=Object.keys(FILES).filter(f=>f!=='sop.txt');
+ assert.equal(paths.length,names.length*2);
+ for(const directory of [root,'bin-harvest'])for(const name of names){
+  assert.ok(paths.includes('mmv '+directory+'/'+name+' '+name));
+  c.put('mmv',directory+'/'+name,FILES[name]);
+ }
+ assert.equal(c.run().status,0);
+ c.put('mmv','bin-harvest/run.sh','different');
+ assert.equal(c.run().status,1);
+ c.put('mmv','bin-harvest/run.sh',FILES['run.sh']);
+ c.put('mmv',root+'/a.js','different');
+ assert.equal(c.run().status,1);
+ assert.ok(readFileSync(calls,'utf8').includes('/'+root+'/notify-bark.js'));
+ assert.doesNotMatch(readFileSync(calls,'utf8'),/openclaw/);
+});
+
+test('新版对账逐项覆盖两台主机真实清单中的静态文件，每个落点只查一次',async t=>{
+ const {buildWriteSet,parseDeployArrays}=await import('../deployment-write-set.mjs');
+ const c=setup();t.after(()=>c.cleanup());
+ const directory=join(c.repo,'services/phone-adb-controller');
+ const deploy=readFileSync(join(SRC,'deploy.sh'),'utf8');
+ const protocol='phone-package-transaction-v2';
+ writeFileSync(join(directory,'deploy.sh'),deploy);
+ writeFileSync(join(directory,'deployment-protocol.json'),JSON.stringify({protocol}));
+ git(c.repo,'add','-A');
+ const sha=git(c.repo,'-c','user.email=t@t','-c','user.name=t','commit-tree',git(c.repo,'write-tree').trim(),'-m','v2').trim();
+ const set=buildWriteSet({protocol,sha,groups:parseDeployArrays(deploy),homes:{mmv:'/Users/mmv'},
+  read:path=>/\/commander\/wf-agent-(handoff|lib)\.py$/.test(path)
+    ?readFileSync(join(SRC,'../..',path)):Buffer.from(path),mode:()=>0o644});
+ const list=c.run({DRIFT_REF:sha,DRIFT_DEVICE_HOSTS:'xian-m4'},['--list']);
+ assert.equal(list.status,0,list.stderr);
+ const lines=list.stdout.trim().split('\n');
+ for(const [host,entries] of Object.entries(set)){
+  const paths=lines.filter(l=>l.startsWith(host+' ')).map(l=>l.split(' ')[1]);
+  const expected=entries.filter(e=>e.after.kind==='file').map(e=>e.path);
+  assert.deepEqual(paths.sort(),expected.sort(),host);
+ }
+ assert.ok(lines.includes('xian-m4 bin-harvest/_components/scripts/phone-account-patrol/ocr.swift scripts/phone-account-patrol/ocr.swift'));
 });

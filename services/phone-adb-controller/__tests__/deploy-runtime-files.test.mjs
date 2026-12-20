@@ -38,6 +38,7 @@ test('正式部署在系统 bash nounset 下组装完整去重的 MMV 运行包�
 // SSH only redirects the destination; the actual Node/Python parser still runs.
 for (const [array, host, destination] of [
   ['MMV_JS_FILES', 'mmv', '.openclaw/leadgen-scripts'],
+  ['MMV_JS_FILES', 'mmv', '.local/share/zenithjoy/leadgen-scripts'],
   ['DEVICE_NODE_FILES', '"$host"', 'bin-harvest'],
 ]) {
   const cases = [
@@ -49,7 +50,7 @@ for (const [array, host, destination] of [
   if (array === 'DEVICE_NODE_FILES') cases.push(
     ['valid.json', '{"value":1}', true], ['invalid.json', '{"value":}', false],
   );
-  for (const [filename, content, valid] of cases) test(`${array} 使用真实语法解析器检查 ${filename}`, () => {
+  for (const [filename, content, valid] of cases) test(`${array} ${destination} 使用真实语法解析器检查 ${filename}`, () => {
     const source = readFileSync(new URL('../deploy.sh', import.meta.url), 'utf8');
     if (array === 'DEVICE_NODE_FILES') {
       const root = realpathSync(mkdtempSync(join(tmpdir(), 'deployment-node-syntax-')));
@@ -85,7 +86,7 @@ for (const [array, host, destination] of [
     try {
       mkdirSync(join(home, destination), {recursive:true});
       writeFileSync(join(home, destination, filename), content);
-      const script = `f=${filename}\nhost=fixture\n${selection}\n` +
+      const script = `MMV_SCRIPT_ROOT="$HOME/${destination}"\nf=${filename}\nhost=fixture\n${selection}\n` +
         'ssh() { shift; local cmd="$1"; case "$cmd" in /opt/homebrew/bin/node*) cmd="node${cmd#/opt/homebrew/bin/node}";; esac; bash -c "$cmd"; }\n' +
         `ssh ${host} "${command}"\n`;
       const result = spawnSync('/bin/bash', ['-c', script], {

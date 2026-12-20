@@ -1,6 +1,6 @@
 /** Versioned, self-contained publishing source package. Existing deployment admission serializes writers. */
 import {execFileSync} from 'node:child_process';
-import {existsSync,lstatSync,readFileSync,writeFileSync,mkdirSync,mkdtempSync,renameSync,rmSync,symlinkSync,readlinkSync,realpathSync,readdirSync} from 'node:fs';
+import {existsSync,lstatSync,readFileSync,writeFileSync,mkdirSync,mkdtempSync,renameSync,rmSync,rmdirSync,symlinkSync,readlinkSync,realpathSync,readdirSync} from 'node:fs';
 import {resolve,join,dirname,isAbsolute} from 'node:path';
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
@@ -25,6 +25,7 @@ function safeDirectory(path){
  return absolute;
 }
 const base=home=>join(resolve(home),'.local/share/zenithjoy/publish-releases');
+const V1='phone-package-transaction-v1',V2='phone-package-transaction-v2';
 const links=home=>['.codex-team1/skills/multi-platform-publish'].map(p=>join(resolve(home),p));
 function ownGit(source,revision,target,{cacheOnly=false}={}){
  need(/^[0-9a-f]{40}$/.test(revision)&&isAbsolute(source),'固定发布来源无效');safeDirectory(target);
@@ -108,17 +109,39 @@ function previousLinks(home){
   return {path,before};
  });
 }
+function rollbackLink(path){
+ const stat=lstatSync(path,{bigint:true,throwIfNoEntry:false});
+ if(!stat)return {target:null};
+ need(stat.isSymbolicLink(),'回退入口已被其他写者替换');
+ return {target:readlinkSync(path),dev:stat.dev,ino:stat.ino};
+}
+function receiptProtocol(receipt){
+ const implicit=!Object.hasOwn(receipt,'protocol');
+ if(receipt.schema_version===1&&(implicit||receipt.protocol===V1))return V1;
+ if(receipt.schema_version===2&&implicit)return V1; // 主线的默认单链接回执
+ if(receipt.schema_version===2&&receipt.protocol===V2)return V2;
+ throw Error('unsupported publish receipt protocol');
+}
 export function rollbackPublishRelease(receipt,{home=homedir()}={}){
+ need(receipt && typeof receipt==='object','回执身份无效');
+ receiptProtocol(receipt);
  const pkg=validatePackage(receipt.package,home),allowed=links(home);
- // 已登记的旧双链接回退仍须逐项核对。新事务只安装 Codex。
- if(receipt.schema_version===1&&receipt.links?.length===2)allowed.push(join(resolve(home),'.openclaw/skills/multi-platform-publish'));
+ // 仅已登记的历史双链接回执可以回退旧入口。
+ if(receipt.schema_version===1)allowed.push(join(resolve(home),'.openclaw/skills/multi-platform-publish'));
+ need(receipt.revision===pkg.revision,'回执版本身份不符');
  need(receipt.links?.length===allowed.length&&new Set(receipt.links.map(r=>r.path)).size===allowed.length,'回退链接清单不完整');
- for(const row of receipt.links){
-  need(allowed.includes(row.path),'非法回退路径');
-  if(row.before!==null){const previous=resolve(dirname(row.path),row.before);need(dirname(dirname(dirname(dirname(previous))))===base(home)&&/^[0-9a-f]{40}$/.test(dirname(dirname(dirname(previous))).split('/').at(-1))&&previous.endsWith('/'+ENTRY),'非法回退目标');}
-  let current=null;try{need(lstatSync(row.path).isSymbolicLink(),'回退入口已被其他写者替换');current=readlinkSync(row.path);}catch(error){if(error.code!=='ENOENT')throw error;}
-  if(current===row.before)continue;need(current===pkg.target,'回退CAS冲突，保留其他写者');
-  if(row.before===null)rmSync(row.path);else atomicLink(row.path,row.before);
+ const checked=receipt.links.map(({path,before})=>{
+  need(allowed.includes(path),'非法回退路径');
+  if(before!==null){const previous=resolve(dirname(path),before);need(dirname(dirname(dirname(dirname(previous))))===base(home)&&/^[0-9a-f]{40}$/.test(dirname(dirname(dirname(previous))).split('/').at(-1))&&previous.endsWith('/'+ENTRY),'非法回退目标');}
+  const current=rollbackLink(path);
+  need(current.target===before||current.target===pkg.target,'回退CAS冲突，保留其他写者');
+  return {path,before,current};
+ });
+ for(const {path,before,current} of checked){
+  const live=rollbackLink(path);
+  need(live.target===current.target&&live.dev===current.dev&&live.ino===current.ino,'回退CAS冲突，保留其他写者');
+  if(live.target===before)continue;
+  if(before===null)rmSync(path);else atomicLink(path,before);
  }
  return {...receipt,status:'rolled_back'};
 }
@@ -128,26 +151,94 @@ function verifyCodexPublish(receipt,home){
  need(info.enabled===true&&info.scope==='user'&&info.name==='multi-platform-publish'&&info.path===join(receipt.package,ENTRY,'SKILL.md'),'Codex 实际加载的技能不属于本次发布');
  return info;
 }
-export function activatePublishRelease(packageRoot,{home=homedir(),verifyActivated=verifyCodexPublish,persist=()=>{}}={}){
+export function activatePublishRelease(packageRoot,{home=homedir(),protocol=V1,verifyActivated=verifyCodexPublish,persist=()=>{}}={}){
+ need(protocol===V1||protocol===V2,'unsupported publish protocol');
  const pkg=validatePackage(packageRoot,home);verifyPublishRelease(pkg.path,pkg.revision);
- const receipt={schema_version:2,package:pkg.path,revision:pkg.revision,links:previousLinks(home),status:'prepared'};persist(receipt);
+ const receipt={schema_version:2,package:pkg.path,revision:pkg.revision,links:previousLinks(home),status:'prepared'};
+ if(protocol===V2)receipt.protocol=protocol;
+ persist(receipt);
  try{for(const row of receipt.links)atomicLink(row.path,pkg.target);receipt.skill=verifyActivated(receipt,home);receipt.status='active';persist(receipt);return receipt;}
  catch(error){persist(rollbackPublishRelease(receipt,{home}));throw error;}
 }
-function receiptFile(home,revision){need(/^[0-9a-f]{40}$/.test(revision),'非法发布事务版本');const root=safeDirectory(join(home,'.local/share/zenithjoy/publish-transactions'));return join(root,revision+'.json');}
+function receiptFile(home,revision,protocol=V1){
+ need(protocol===V1||protocol===V2,'unsupported publish protocol');
+ need(/^[0-9a-f]{40}$/.test(revision),'非法发布事务版本');
+ const root=safeDirectory(join(home,'.local/share/zenithjoy/publish-transactions',...(protocol===V2?['v2']:[])));
+ return join(root,revision+'.json');
+}
+function newReceiptFile(home,revision,protocol=V1){
+ const file=receiptFile(home,revision,protocol);
+ if(protocol===V1)return file;
+ try{lstatSync(file);}catch(error){if(error.code==='ENOENT')return file;throw error;}
+ throw Error('发布回执已存在，拒绝覆盖');
+}
+// v2 独占整个技能入口。中断或可能已发生修改的失败保留占用，不按时间猜测所有权。
+function withV2Publisher(home,operation){
+ const root=safeDirectory(join(home,'.local/share/zenithjoy/publish-transactions/v2'));
+ const lock=join(root,'.publisher.lock');
+ try{mkdirSync(lock,{mode:0o700});}catch(error){if(error.code==='EEXIST')throw Error('发布事务占用，拒绝并发或接管未知状态');throw error;}
+ const owner=lstatSync(lock);let safe=true;
+ const phase={mutating(){safe=false;},verified(){safe=true;}};
+ try{return operation(phase);}
+ finally{
+  if(safe){
+   const current=lstatSync(lock);
+   need(current.isDirectory()&&!current.isSymbolicLink()&&current.dev===owner.dev&&current.ino===owner.ino,'发布占用身份漂移');
+   rmdirSync(lock);
+  }
+ }
+}
 function saveReceipt(file,data){const temp=file+'.tmp-'+process.pid;writeFileSync(temp,JSON.stringify(data),{mode:0o600,flag:'wx'});renameSync(temp,file);}
+// 只有本次回退落盘并读回一致，才可从不确定状态恢复。原验收异常仍由调用方抛出。
+function persistPublisher(file,receipt,phase){
+ if(!phase||receipt.status!=='rolled_back')return saveReceipt(file,receipt);
+ const restored=receipt.links.map(({path,before})=>{
+  const link=rollbackLink(path);
+  need(link.target===before,'回退入口未恢复');
+  return link;
+ });
+ saveReceipt(file,receipt);
+ const bytes=regular(dirname(file),file.split('/').at(-1));
+ need(bytes.equals(Buffer.from(JSON.stringify(receipt))),'回退回执读回不一致');
+ for(const [index,{path,before}] of receipt.links.entries()){
+  const live=rollbackLink(path),expected=restored[index];
+  need(live.target===before&&live.dev===expected.dev&&live.ino===expected.ino,'回退入口身份漂移');
+ }
+ phase.verified();
+}
 if(process.argv[1]&&realpathSync(process.argv[1])===fileURLToPath(import.meta.url)){
  try{
   const [action,arg,revision]=process.argv.slice(2),home=homedir();let result;
-  if(action==='deploy-stdin'){const input=JSON.parse(readFileSync(0,'utf8'));const pkg=buildPublishRelease(input.source,input.revision,{home});const file=receiptFile(home,input.revision);result=activatePublishRelease(pkg.package,{home,persist:r=>saveReceipt(file,r)});}
+  if(action==='deploy-stdin'){
+   const input=JSON.parse(readFileSync(0,'utf8'));
+   need(input&&typeof input==='object'&&!Array.isArray(input),'invalid publish input');
+   const protocol=Object.hasOwn(input,'protocol')?input.protocol:V1;
+   need(protocol===V1||protocol===V2,'unsupported publish protocol');
+   const publish=phase=>{
+    const file=newReceiptFile(home,input.revision,protocol);const pkg=buildPublishRelease(input.source,input.revision,{home});
+    phase?.mutating();const value=activatePublishRelease(pkg.package,{home,protocol,persist:r=>persistPublisher(file,r,phase)});phase?.verified();return value;
+   };
+   result=protocol===V2?withV2Publisher(home,publish):publish(null);
+  }
   else if(action==='build')result=buildPublishRelease(arg,revision,{home});
   else if(action==='verify')result=verifyPublishRelease(arg,revision);
   else if(action==='deploy'){
-   const pkg=buildPublishRelease(arg,revision,{home}),file=receiptFile(home,revision);
+   const file=newReceiptFile(home,revision),pkg=buildPublishRelease(arg,revision,{home});
    result=activatePublishRelease(pkg.package,{home,persist:r=>saveReceipt(file,r)});
   }else if(action==='rollback'){
-   const file=receiptFile(home,arg);result=existsSync(file)?rollbackPublishRelease(JSON.parse(regular(dirname(file),file.split('/').at(-1))),{home}):{status:'not_activated'};
-   if(existsSync(file))saveReceipt(file,result);
+   const protocol=revision===undefined?V1:revision;
+   need(protocol===V1||protocol===V2,'unsupported publish protocol');
+   const rollback=phase=>{
+    const file=receiptFile(home,arg,protocol);let value;
+    if(existsSync(file)){
+     const receipt=JSON.parse(regular(dirname(file),file.split('/').at(-1)));
+     need(receipt.revision===arg,'回执版本与请求身份不符');
+     need(receiptProtocol(receipt)===protocol,'回执协议与请求不符');
+     phase?.mutating();value=rollbackPublishRelease(receipt,{home});persistPublisher(file,value,phase);
+    }else value={status:'not_activated'};
+    return value;
+   };
+   result=protocol===V2?withV2Publisher(home,rollback):rollback(null);
   }else throw Error('未知发布操作');
   process.stdout.write(JSON.stringify(result)+'\n');
  }catch(error){process.stderr.write(error.message+'\n');process.exitCode=1;}

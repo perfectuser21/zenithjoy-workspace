@@ -66,6 +66,88 @@ test('官方固定闭包可在私有候选安装并载入Pool，篡改模块后�
    const file=writes[host].find(e=>e.path===dir+'/_dependencies/preflight-pg/node_modules/pg/lib/index.js');assert.ok(file,'private dependency must be declared in exact restoration write set');
    assert.equal(file.after.mode,0o600);assert.equal(file.after.sha256,createHash('sha256').update(readFileSync(join(root,'_dependencies/preflight-pg/node_modules/pg/lib/index.js'))).digest('hex'));
   }
+  const protocol='phone-package-transaction-v2';
+  const entries=buildWriteSet({protocol,groups:emptyGroups,sha:'a'.repeat(40),homes:{mmv:root,'xian-m4':root},
+   read:()=>{throw Error('unexpected Git read');},mode:()=>0o644,preflightPgRuntimeRoot:root});
+  const fixture=join(root,'package-entries.json');
+  const {bindPrivatePg}=await import('../deployment-manifest.mjs');
+  const {pgPayload,verifyPrivateWrites}=await import('../deployment-backend.mjs');
+  const {aggregateManifest,measurePrivatePg}=await import('../deployment-unified-observe.mjs');
+  const local={source_repo:'perfectuser21/zenithjoy-workspace',source_commit:'a'.repeat(40),files:[{
+   path:'services/phone-adb-controller/preflight-pg-lock.json',deployed_path:'preflight-pg-lock.json',content_sha256:dependency.lock_sha256}]};
+  const m4=structuredClone(local);
+  assert.throws(()=>bindPrivatePg([local,{...m4,files:[]}],root,local.source_commit),/PACKAGE_BINDING/);
+  assert.equal(local.dependencies,undefined);
+  const actualPg=bindPrivatePg([local,m4],root,local.source_commit);
+  const aggregate=aggregateManifest({...local,releases:{mmv:{payload:{components:[]}}}},local);
+  assert.deepEqual(aggregate.dependencies,{preflight_pg:dependency});
+  const visits=[];
+  assert.deepEqual(measurePrivatePg(local,aggregate,m4,(host,dir,m)=>{
+   visits.push(host+'/'+dir);return collectDeployment(root,m).dependencies;
+  }),local.dependencies);
+  assert.deepEqual(visits,['xian-m4/bin-harvest','mmv/bin-harvest','mmv/.local/share/zenithjoy/leadgen-scripts']);
+  for(const bad of visits)assert.throws(()=>measurePrivatePg(local,aggregate,m4,(host,dir,m)=>
+    host+'/'+dir===bad?{preflight_pg:{}}:m.dependencies),/漂移/);
+  for(const host of ['mmv','xian-m4']){
+   const paths=new Map(entries[host].map(e=>[e.path,e.after]));
+   for(const dir of visits.filter(v=>v.startsWith(host+'/')).map(v=>v.slice(host.length+1)))
+    paths.set(dir+'/preflight-pg-lock.json',{kind:'file',sha256:actualPg.lock_sha256});
+   verifyPrivateWrites(local,m4,host,paths);
+   const marker='bin-harvest/_dependencies/preflight-pg/manifest.json';
+   paths.set(marker,{kind:'file',mode:0o600,sha256:'0'.repeat(64)});
+   assert.throws(()=>verifyPrivateWrites(local,m4,host,paths),/写集/);
+   paths.delete(marker);
+   assert.throws(()=>verifyPrivateWrites(local,m4,host,paths),/数量/);
+  }
+  const payload=pgPayload(root,actualPg);
+  writeFileSync(fixture,JSON.stringify({entries,payload,local}));
+  const checked=spawnSync('python3',['-B','-c',`
+import importlib.util,json,sys,tempfile
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('tx',sys.argv[1])
+tx=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tx)
+fixture=json.loads(Path(sys.argv[2]).read_text())
+for target,entries in fixture['entries'].items():
+ with tempfile.TemporaryDirectory() as folder:
+  home=Path(folder).resolve()
+  files=[e for e in entries if '/_dependencies/' in e['path']]
+  assert len(files)==(312 if target=='mmv' else 156)
+  identity=dict(protocol=sys.argv[3],target=target,source_commit='a'*40,previous_source_commit='b'*40,
+                release_id='a'*36,previous_release_id='b'*36)
+  tx.prepare(home,'pg',files,identity)
+  import subprocess
+  root=Path(sys.argv[2]).parent
+  payload=fixture['payload']
+  last='_dependencies/preflight-pg/manifest.json'
+  for wrong in [{**payload,last:'YQ=='},{**payload,'../unexpected':'YQ=='},{}]:
+   try:tx.install_private_pg(home,'pg',wrong)
+   except ValueError:pass
+   else:raise AssertionError('bad payload installed')
+   assert not (home/'bin-harvest').exists()
+  assert tx.install_private_pg(home,'pg',payload)=={'installed':len(files)}
+  for row in files:assert tx.describe(home/row['path'])==row['after']
+  for directory in ['bin-harvest']+(['.local/share/zenithjoy/leadgen-scripts'] if target=='mmv' else []):
+   runtime=home/directory
+   (runtime/'preflight-pg-lock.json').write_bytes((root/'preflight-pg-lock.json').read_bytes())
+   data=subprocess.check_output([sys.argv[4],sys.argv[5],'collect',str(runtime),'-'],input=json.dumps(fixture['local']).encode())
+   assert json.loads(data)['dependencies']==fixture['local']['dependencies']
+  assert not (home/'.openclaw').exists()
+  tx.rollback(home,'pg')
+  for row in files:assert not (home/row['path']).exists()
+  try:tx.install_private_pg(home,'pg',payload)
+  except ValueError:pass
+  else:raise AssertionError('installed after rollback')
+  tx.release(home,'pg',identity['previous_release_id'])
+  bad=next(e for e in files if e['path'].endswith('node_modules/pg/lib/index.js'))
+  for change in [{'sha256':'0'*64},{'mode':0o755}]:
+   changed=[dict(e,after={**e['after'],**change}) if e is bad else e for e in files]
+   try:tx.prepare(home,'bad',changed,identity)
+   except ValueError:pass
+   else:raise AssertionError('altered private PG accepted')
+   assert not tx.active_file(home).exists()
+`,fileURLToPath(new URL('../deployment-transaction.py',import.meta.url)),fixture,protocol,process.execPath,fileURLToPath(new URL('../deployment-manifest.mjs',import.meta.url))],{encoding:'utf8',timeout:30000});
+  assert.equal(checked.status,0,checked.stderr);
   const script=Buffer.from('# harmless fixture');writeFileSync(join(root,'leadgen-run.sh'),script);
   const manifest={source_repo:'perfectuser21/zenithjoy-workspace',source_commit:'a'.repeat(40),files:[{path:'services/phone-adb-controller/leadgen-run.sh',deployed_path:'leadgen-run.sh',content_sha256:createHash('sha256').update(script).digest('hex')}],dependencies:{preflight_pg:dependency}};
   assert.deepEqual(collectDeployment(root,manifest).dependencies,manifest.dependencies);
@@ -115,7 +197,7 @@ for(const [label,rows]of [
 
 test('Git锁闭包机械检查拒不同版本/父级依赖映射或漏optional',async()=>{
  const {verifyPreflightPgLock}=await import('../preflight-pg-dependencies.mjs');const bytes=readFileSync(new URL('../../../package-lock.json',import.meta.url));const original=JSON.parse(bytes);
- const identity=verifyPreflightPgLock(bytes);assert.equal(identity.lock_sha256,'00fbeb35ac3be1e8e48278860a45a536314856f9bd228238fce942874f77a999');
+ const identity=verifyPreflightPgLock(bytes);assert.equal(identity.lock_sha256,'864527b6d313fa8fded4b809f2b70a3706539dd9afc5a2097893509a2f990f15');
  for(const mutate of [d=>d.packages['node_modules/pg-pool'].version='3.12.0',d=>delete d.packages['node_modules/pg'].optionalDependencies,d=>d.packages['node_modules/pg'].dependencies.pgpass='999']){
   const changed=structuredClone(original);mutate(changed);assert.throws(()=>verifyPreflightPgLock(Buffer.from(JSON.stringify(changed))),/PREFLIGHT_PG_GIT_LOCK_DIGEST/);
  }
@@ -123,7 +205,7 @@ test('Git锁闭包机械检查拒不同版本/父级依赖映射或漏optional',
 
 test('中央release固定真实Git descriptor而不将第三方文件伪装Git code',async()=>{
  const {bindingComponents}=await import('../deployment-targets.mjs');
- const identity={lock_sha256:'00fbeb35ac3be1e8e48278860a45a536314856f9bd228238fce942874f77a999',package_lock_sha256:JSON.parse(readFileSync(new URL('../preflight-pg-lock.json',import.meta.url))).package_lock_sha256};
+ const identity={lock_sha256:'864527b6d313fa8fded4b809f2b70a3706539dd9afc5a2097893509a2f990f15',package_lock_sha256:JSON.parse(readFileSync(new URL('../preflight-pg-lock.json',import.meta.url))).package_lock_sha256};
  const binding={kind:'code',scope:'activity',status:'verified',repo:'perfectuser21/zenithjoy-workspace',path:'services/phone-adb-controller/preflight-pg-lock.json',revision:'a'.repeat(40),digest:'sha256:'+identity.lock_sha256};
  const components=bindingComponents({activities:[{payload:{implementation_bindings:[binding]}}]},'a'.repeat(40),{preflightPgLock:identity});
  assert.throws(()=>bindingComponents({activities:[]},'a'.repeat(40),{preflightPgLock:identity}),/统一部署/);

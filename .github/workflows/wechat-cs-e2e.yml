@@ -70,7 +70,7 @@ jobs:
             tests/routes/wechat.test.ts \
             src/services/__tests__/wechat-heartbeat.test.ts \
             src/routes/__tests__/wechat.test.ts \
-            --reporter=basic
+            --reporter=default
 
       - name: Real HTTP draft success/failure/gating contract (no platform or paid model)
         working-directory: apps/api
@@ -81,7 +81,7 @@ jobs:
             src/routes/__tests__/wechat-message-receipt.test.ts \
             src/routes/__tests__/wechat-crm-event-access.test.ts \
             src/routes/__tests__/wechat-config.test.ts \
-            --reporter=basic
+            --reporter=default
 
       - name: Current CS routing and shared API smoke
         run: bash .github/workflows/scripts/smoke/wechat-cs-hardening-smoke.sh

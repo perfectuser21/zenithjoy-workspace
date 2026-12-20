@@ -113,7 +113,7 @@ test('pre-existing same-directory temporary file is refused without deleting ano
 test('actual pre-source guard rejects missing or modified deployment helpers before loading their code',t=>{
  const root=realpathSync(mkdtempSync(join(tmpdir(),'m4-helper-source-')));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const dir=join(root,'services/phone-adb-controller');mkdirSync(dir,{recursive:true});
- const names=['deployment-functions.sh','deployment-m4-payload.sh','deployment-m4-payload.py'];
+ const names=['deployment-functions.sh','deployment-m4-payload.sh','deployment-m4-payload.py','deployment-protocol.json','deployment-protocol.mjs'];
  for(const name of names)writeFileSync(join(dir,name),readFileSync(join(service,name)));
  const git=(...args)=>execFileSync('git',['-c','core.hooksPath=/dev/null','-C',root,...args],{stdio:'pipe'});
  git('init','-q');git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','commit','-qm','fixed source fixture');

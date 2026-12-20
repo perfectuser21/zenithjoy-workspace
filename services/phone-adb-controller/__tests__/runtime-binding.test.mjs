@@ -115,6 +115,7 @@ const modules={
  './native-phone-runtime.mjs':await import(pathToFileURL(root+'native-phone-runtime.mjs')),
  './native-scoring-workflow.mjs':await import(pathToFileURL(root+'native-scoring-workflow.mjs')),
  './preflight-judge.mjs':await import(pathToFileURL(root+'preflight-judge.mjs')),
+ './deployment-protocol.mjs':await import(pathToFileURL(root+'deployment-protocol.mjs')),
  './runner-official-commander.mjs':await import(pathToFileURL(root+'runner-official-commander.mjs')),
  './control-acceptance-tools.mjs':await import(pathToFileURL(root+'control-acceptance-tools.mjs')),
  './collection-phone-scope.mjs':await import(pathToFileURL(root+'collection-phone-scope.mjs')),

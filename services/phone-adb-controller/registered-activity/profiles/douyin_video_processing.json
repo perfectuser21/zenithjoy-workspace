@@ -232,7 +232,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "6137b25b5d90b15b080d4f2da670011a19d7c04f"
+      "revision": "b2e1434cdea2dbaafc9dc6726ef3f630792b2d8e"
     },
     "skill_runtime": {
       "activities": {
@@ -254,13 +254,13 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "e6f51abeb4bd12a1ac4ff5e3fa72b117d5753ed6a473b09cc1061929b04fa88f",
-      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "a75dd4f121e4d8dba7ab57963b3936ec2cf1d70a9fdcc56d97a813173ed3f194",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md": "d6f7b8b09d00295d61c352fb597fd7b8fa7645534354124073e15414025dcaf4",
+      "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json": "6772bf261ee5182c5445664e011e51bfd2f13ea486e764605d8ece12df0a750b",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "a933fe02e78c871c9ef931bd11d79bbfe8a3d021a3a7a4e4fa8e6a74849d4875",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "831e9767d2e907bed1b78d47579f71a940d0827cadd1cb5932b7a047d61cf98b",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md": "88bd6cef67b4134f8830f5ed45282c3b43e34d5045e69f93d8b1b4927bfe1d4f",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md": "198425c1ab394869dca9b0344ebb62a87abd9adaaa32c8a5d800a39d2a836265",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f37ec34b55aeaf483389781b553be6b981844989e41fa679b898ba2e6b73cb5e",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "bcb8eb0723f5983fa63c9c5c4a4ce2d4fd6e9cd30649f4f514e667975f7e3297"
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md": "ee83b260a606aad9d65e3288eadebdae4daf0f816a4c2dd4734d343d8b3dc5a9"
     }
   }
 }

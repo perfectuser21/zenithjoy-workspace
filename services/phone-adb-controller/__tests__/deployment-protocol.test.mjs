@@ -42,7 +42,7 @@ test('backend rejects drift in every execution helper before guard or remote act
  for(const name of ['deployment-preflight.mjs','deployment-targets.mjs','deployment-fixed-source.mjs','runtime-definition.mjs',
   'deployment-release.mjs','deployment-business-admission.mjs','company-config-readiness.mjs','company-config-lib.js','line-routes.js',
   'runtime-host.mjs','runtime-release.mjs','runtime-outbox.mjs','deployment-guard.py','deployment-installed.py',
-  'deployment-candidate-fence.py','phone-lock-root.py','commander/wf-v2-io.py','drift-check.sh']){
+  'deployment-candidate-fence.py','phone-lock-root.py','commander/wf-v2-io.py','deployment-functions.sh','drift-check.sh']){
   await t.test(name,async()=>{
    const path=join(folder,name),before=readFileSync(path);
    writeFileSync(path,Buffer.concat([before,Buffer.from('\n# accidental working-copy drift\n')]));
@@ -66,7 +66,7 @@ test('恢复实际持久descriptor/journal：未知事务、错SHA和双机身�
  assert.throws(()=>verifyRecoveryDescriptor(actual.descriptor,'c'.repeat(40),tx),/原始事务身份/);
  assert.throws(()=>verifyRecoveryDescriptor(actual.descriptor,sha,'other'),/原始事务身份/);
  assert.deepEqual(verifyRecoveryJournal(descriptor,'xian-m4',actual.journal),actual.journal);
- for(const [key,value] of [['source_commit','c'.repeat(40)],['previous_source_commit',sha],['release_id',ids.mmv],['previous_release_id',prior.mmv],['target','mmv']])assert.throws(()=>verifyRecoveryJournal(descriptor,'xian-m4',{...actual.journal,identity:{...actual.journal.identity,[key]:value}}),/journal身份/);
+ for(const [key,value] of [['protocol','phone-package-transaction-v2'],['source_commit','c'.repeat(40)],['previous_source_commit',sha],['release_id',ids.mmv],['previous_release_id',prior.mmv],['target','mmv']])assert.throws(()=>verifyRecoveryJournal(descriptor,'xian-m4',{...actual.journal,identity:{...actual.journal.identity,[key]:value}}),/journal身份/);
  assert.throws(()=>verifyRecoveryJournal(descriptor,'mmv',actual.journal),/journal身份/);
 });
 
@@ -79,4 +79,22 @@ test('安装已开始且真实持久journal缺失时拒绝恢复，不视为prep
  assert.equal(actual.started,true);assert.equal(actual.journal,null);
  for(const host of ['xian-m4','mmv'])assert.throws(()=>verifyRecoveryJournal({transaction:'phone-started'},host,actual.journal,actual.started),/已开始安装.*journal缺失/);
  assert.equal(verifyRecoveryJournal({transaction:'phone-started'},'mmv',null,false),null);
+});
+
+test('新版恢复计划绑定两台宿主的原始协议和回执，拒绝混用旧组件',()=>{
+ const protocol='phone-package-transaction-v2',repo='perfectuser21/zenithjoy-workspace',sha='a'.repeat(40);
+ const records={},manifests={};
+ for(const target of ['mmv','xian-m4']){
+  records[target]={id:target,environment:'production',target,payload:{components:[{kind:'repo',repo,revision:sha}],workflows:[]}};
+  manifests[target]={release_id:target,source_repo:repo,source_commit:sha,protocol,target,observation_id:'obs-'+target,environment:'production'};
+ }
+ const result=restorationPlan(records,manifests);
+ assert.equal(result.protocol,protocol);
+ assert.ok(!Object.hasOwn(result,'commander_releases'));
+ for(const change of [{protocol:'phone-package-transaction-v1'},{protocol:null},{protocol:'unknown'},{target:'mmv'},{environment:'other'},{observation_id:''}]){
+  const altered={...manifests,'xian-m4':{...manifests['xian-m4'],...change}};
+  assert.throws(()=>restorationPlan(records,altered),/protocol|manifest/);
+ }
+ records.mmv.payload.components.push({kind:'code',path:'services/phone-adb-controller/commander/wf-report.py'});
+ assert.throws(()=>restorationPlan(records,manifests),/Commander/);
 });

@@ -25,10 +25,10 @@ function baseFixture(t){
  return {top,home,source,revision,put,git,commit,runtime,skill};
 }
 
-export function transportFixture(t,{payloadBytes=270000,preflightPg=false}={}){
+export function transportFixture(t,{payloadBytes=270000,preflightPg=false,protocol}={}){
  const f=baseFixture(t),prefix='services/phone-adb-controller/';
  // 全部部署执行器使用原件；手机业务不会执行。
- for(const name of ['phone-epoch-admission.mjs','phone-operation-admission.mjs','official-phone-peer-authority.mjs','brain-authority-get.mjs','official-phone-execution.mjs','official-phone-peer-protocol.mjs','official-phone-peer-transport.mjs','official-phone-peer-wire.mjs','phone-scope-admission.mjs','epoch-admission-diagnostic.mjs','device-epoch-fence-reference.mjs','public-preflight-route.mjs','public-domain-authority.mjs','private-file-closure.mjs','deployment-manifest.mjs','deployment-legacy-host-skills.mjs','deployment-fixed-source.mjs','preflight-pg-dependencies.mjs','runtime-definition.mjs','epoch-source-compatibility.mjs','native-task-lease.mjs','leadgen-outreach-scope.js','line-routes.js','producer-descriptor.mjs','no-comments-evidence.mjs','comment-count-evidence.py','runtime-host.mjs','runtime-release.mjs','activity-commander.mjs','activity-skill-broker-client.mjs','activity-skill-broker.mjs','activity-skill-executor.mjs','activity-skill-parent-loop.mjs','activity-skill-primary-broker.mjs','activity-skill-recovery.mjs','activity-skill-tool.mjs','collection-acceptance-probe.mjs','collection-leaf-producer.mjs','adb-shell-v2-protocol.mjs','collection-phone-scope.mjs','commander-model-receipt.mjs','commander-owner-lock.mjs','commander-owner-reconcile.mjs','official-skill-owner.mjs','commander-owner-state.mjs','common-runner/package.json','common-runner/activity-contract.js','common-runner/activity-judgment.js','common-runner/activity-process.js','common-runner/activity-runtime.js','common-runner/runner-commander-bridge.js','control-acceptance-tools.mjs','discovery-phone-scope.mjs','leadgen-client.mjs','leadgen-runner-adapter.mjs','native-operation-receipt.mjs','runtime-binding.mjs','runtime-outbox.mjs']){
+ for(const name of ['phone-epoch-admission.mjs','phone-operation-admission.mjs','official-phone-peer-authority.mjs','brain-authority-get.mjs','official-phone-execution.mjs','official-phone-peer-protocol.mjs','official-phone-peer-transport.mjs','official-phone-peer-wire.mjs','phone-scope-admission.mjs','epoch-admission-diagnostic.mjs','device-epoch-fence-reference.mjs','public-preflight-route.mjs','public-domain-authority.mjs','private-file-closure.mjs','deployment-manifest.mjs','deployment-protocol.mjs','deployment-legacy-host-skills.mjs','deployment-fixed-source.mjs','preflight-pg-dependencies.mjs','runtime-definition.mjs','epoch-source-compatibility.mjs','native-task-lease.mjs','leadgen-outreach-scope.js','line-routes.js','producer-descriptor.mjs','no-comments-evidence.mjs','comment-count-evidence.py','runtime-host.mjs','runtime-release.mjs','activity-commander.mjs','activity-skill-broker-client.mjs','activity-skill-broker.mjs','activity-skill-executor.mjs','activity-skill-parent-loop.mjs','activity-skill-primary-broker.mjs','activity-skill-recovery.mjs','activity-skill-tool.mjs','collection-acceptance-probe.mjs','collection-leaf-producer.mjs','adb-shell-v2-protocol.mjs','collection-phone-scope.mjs','commander-model-receipt.mjs','commander-owner-lock.mjs','commander-owner-reconcile.mjs','official-skill-owner.mjs','commander-owner-state.mjs','common-runner/package.json','common-runner/activity-contract.js','common-runner/activity-judgment.js','common-runner/activity-process.js','common-runner/activity-runtime.js','common-runner/runner-commander-bridge.js','control-acceptance-tools.mjs','discovery-phone-scope.mjs','leadgen-client.mjs','leadgen-runner-adapter.mjs','native-operation-receipt.mjs','runtime-binding.mjs','runtime-outbox.mjs']){
   f.put(f.source,prefix+name,readFileSync(new URL('../'+name,import.meta.url)));
  }
  const commander=['wf-launch.sh','wf-status.sh','wf-agent-run.sh','wf-agent-lib.py','wf-agent-handoff.py','wf-v2.py','wf-v2-io.py','wf-v2-phone.py','wf-v2-shell.py','wf-report.py','workflow-contracts.json','AGENTS.md'];
@@ -40,9 +40,13 @@ export function transportFixture(t,{payloadBytes=270000,preflightPg=false}={}){
   for(const file of ['preflight-pg-dependencies.mjs','preflight-pg-lock.json'])f.put(f.source,prefix+file,readFileSync(new URL('../'+file,import.meta.url)));
   f.put(f.source,'package-lock.json',readFileSync(new URL('../../../package-lock.json',import.meta.url)));
  }
+ if(protocol){
+  f.put(f.source,prefix+'deployment-protocol.json',JSON.stringify({protocol}));
+  f.put(f.source,prefix+'deployment-effects.py','raise AssertionError("retired")');
+ }
  f.revision=f.commit(f.source);
  const environment='staging:'+f.revision,repo='perfectuser21/zenithjoy-workspace';
- f.plan={environment,releases:{},release_ids:{}};
+ f.plan={environment,releases:{},release_ids:{},...(protocol?{protocol}:{})};
  for(const host of ['mmv','xian-m4']){
   const payload={components:[{kind:'repo',repo,revision:f.revision}],workflows:[{payload:{key:'fixture'},payload_sha256:'f'.repeat(64)}]};
   if(preflightPg){

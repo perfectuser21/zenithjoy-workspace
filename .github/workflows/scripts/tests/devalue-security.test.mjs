@@ -11,7 +11,7 @@ import { stringify, parse, uneval } from 'devalue';
 // The smoke launcher may copy this file beside the isolated installation.
 const root = process.cwd();
 const require = createRequire(import.meta.url);
-const installed = JSON.parse(readFileSync(resolve(dirname(require.resolve('devalue')), 'package.json'), 'utf8'));
+const installed = JSON.parse(readFileSync(resolve(resolve(dirname(require.resolve('devalue')), '..'), 'package.json'), 'utf8'));
 const lock = JSON.parse(readFileSync(resolve(root, 'package-lock.json'), 'utf8'));
 
 test('actual resolved package matches the lock and is outside official affected <=5.9.2', () => {
@@ -21,7 +21,7 @@ test('actual resolved package matches the lock and is outside official affected 
   assert.ok(major > 5 || (major === 5 && (minor > 9 || (minor === 9 && patch >= 3))),
     `GHSA-j22f-vq7h-c4qm affects ${entry.version}; official patched version is 5.9.3`);
   const astro = lock.packages['apps/geoai/node_modules/astro'] ?? lock.packages['node_modules/astro'];
-  assert.equal(astro.dependencies.devalue, '^5.8.1');
+  assert.equal(astro.dependencies.devalue, '^6.0.3');
   for (const key of Object.keys(lock.packages)) {
     if (key.endsWith('/node_modules/devalue')) assert.equal(lock.packages[key].version, entry.version);
   }
@@ -106,7 +106,7 @@ for (const state of ['missing', 'present', 'install-fails']) {
       mkdirSync(modules);
       const sentinel = join(modules, 'existing-workspace');
       writeFileSync(sentinel, 'unchanged');
-      const actual = dirname(require.resolve('devalue'));
+      const actual = resolve(dirname(require.resolve('devalue')), '..');
       if (state === 'present') symlinkSync(actual, join(modules, 'devalue'));
       writeFileSync(join(bin, 'npm'), `#!/bin/sh
 set -eu
@@ -146,3 +146,21 @@ ln -s "$CI_DEVALUE" node_modules/devalue
     }
   });
 }
+
+test('GeoAI 构建在加载 Astro 前拒绝被改写的运行时', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'geoai-integrity-'));
+  try {
+    const platform = process.platform + '-' + process.arch;
+    const pkg = platform === 'darwin-arm64' ? 'node-bin-darwin-arm64' : 'node-' + platform.replace('win32', 'win');
+    const bin = join(dir, 'node_modules', pkg, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, process.platform === 'win32' ? 'node.exe' : 'node'), 'tampered');
+    const entry = join(dir, 'build.mjs');
+    writeFileSync(entry, readFileSync(resolve(root, 'apps/geoai/build-runtime/build.mjs')));
+    const child = spawnSync(process.execPath, [entry], { encoding: 'utf8' });
+    assert.equal(child.status, 1);
+    assert.match(child.stderr, /GeoAI 构建 Node 摘要不匹配/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

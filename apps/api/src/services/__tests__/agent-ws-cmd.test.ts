@@ -21,7 +21,7 @@ const holder = vi.hoisted(() => {
   return { make, fakeWss: make() };
 });
 
-vi.mock('ws', () => ({ WebSocketServer: vi.fn(() => holder.fakeWss), WebSocket: vi.fn() }));
+vi.mock('ws', () => ({ WebSocketServer: vi.fn(function () { return holder.fakeWss; }), WebSocket: vi.fn() }));
 vi.mock('../../db/connection', () => ({ default: { query: vi.fn() } }));
 vi.mock('../agent-registry', () => ({
   agentRegistry: {
