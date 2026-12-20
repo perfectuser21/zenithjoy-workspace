@@ -6,7 +6,7 @@ export default defineConfig({
     globalSetup: 'tests/integration/consolidated-ci/global-setup.ts',
     setupFiles: ['tests/integration/consolidated-ci/setup-env.ts', 'tests/setup-http.ts'],
     testTimeout: 15000, hookTimeout: 30000,
-    pool: 'forks', poolOptions: { forks: { singleFork: true } },
+    pool: 'forks',
     fileParallelism: false,
   },
 });
