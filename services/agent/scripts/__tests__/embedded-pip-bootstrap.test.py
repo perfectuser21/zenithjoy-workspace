@@ -29,4 +29,58 @@ class EmbeddedPipBootstrapTest(unittest.TestCase):
             self.assertTrue(calls[4].startswith('-m pip install --target '))
             self.assertIn('pywinauto pywin32', calls[4])
 
+class InstallArchiveTest(unittest.TestCase):
+    def test_build_extracts_real_archives_without_unzip(self):
+        import os
+        import sys
+        import zipfile
+
+        source = (ROOT / 'scripts/build-install-pack.sh').read_text()
+        commands = [line.strip() for line in source.splitlines()
+                    if line.strip().startswith(('unzip ', 'extract_pack_zip '))]
+        # Use the actual build commands, with no external utilities on PATH.
+        function = ''
+        if 'extract_pack_zip() {' in source:
+            start = source.index('extract_pack_zip() {')
+            function = source[start:source.index('\n}', start) + 2]
+        script = 'set -eu\nPATH=""\n' + function + '\n' + '\n'.join(commands)
+        with tempfile.TemporaryDirectory(prefix='zip test ') as folder:
+            root = pathlib.Path(folder)
+            (root / 'install-pack').mkdir()
+            archive = root / 'sample file.zip'
+            env = dict(os.environ, AGENT_DIR=str(ROOT), HOST_PYTHON=sys.executable,
+                       FFMPEG_TMP=str(archive), PYTHON_EMBED_CACHE='python.zip',
+                       PYTHON_EMBED_DIR='embed', HS_ZIP_CACHE='shell.zip', HS_DEST_DIR='shell')
+            def run():
+                return subprocess.run(['bash', '-c', script], cwd=root, env=env,
+                                      capture_output=True, text=True)
+
+            with zipfile.ZipFile(archive, 'w') as z:
+                z.writestr('build/bin/ffmpeg.exe', b'MZ\x00\xff')
+                z.writestr('build/bin/ffprobe.exe', b'MZ\r\n')
+                z.writestr('build/bin/other.exe', b'unused')
+            for name in ('python', 'shell'):
+                with zipfile.ZipFile(root / (name + '.zip'), 'w') as z:
+                    z.writestr('sub/file.exe', name.encode())
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / 'install-pack/ffmpeg.exe').read_bytes(), b'MZ\x00\xff')
+            self.assertEqual((root / 'install-pack/ffprobe.exe').read_bytes(), b'MZ\r\n')
+            self.assertEqual((root / 'embed/sub/file.exe').read_bytes(), b'python')
+            self.assertEqual((root / 'shell/sub/file.exe').read_bytes(), b'shell')
+            self.assertFalse((root / 'install-pack/other.exe').exists())
+
+            with zipfile.ZipFile(root / 'shell.zip', 'w') as z:
+                z.writestr('../escaped', b'bad')
+            self.assertNotEqual(run().returncode, 0)
+            self.assertFalse((root / 'escaped').exists())
+            (root / 'shell.zip').write_bytes(b'invalid')
+            self.assertNotEqual(run().returncode, 0)
+            with zipfile.ZipFile(root / 'shell.zip', 'w') as z:
+                z.writestr('sub/file.exe', b'shell')
+            with zipfile.ZipFile(archive, 'w') as z:
+                z.writestr('build/bin/ffmpeg.exe', b'incomplete')
+            self.assertNotEqual(run().returncode, 0)
+            self.assertEqual((root / 'install-pack/ffmpeg.exe').read_bytes(), b'MZ\x00\xff')
+
 if __name__ == '__main__': unittest.main()
