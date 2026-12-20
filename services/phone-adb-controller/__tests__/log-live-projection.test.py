@@ -96,6 +96,56 @@ class ProjectionTest(unittest.TestCase):
             self.sender.send_once()
         self.assertEqual(self.sender.position(), 4 + 262144)
 
+    def test_cold_start_and_explicit_readback_do_not_trust_warm_state(self):
+        self.history()
+        cold = LogChunkSender(self.source, self.root, HOST, FIRST, 'run1', self.bridge.accept)
+        self.assertGreaterEqual(self.count_reads(cold.send_once)['source'], self.source.stat().st_size)
+        other = LiveProjection(self.root, HOST, 'run1')
+        offset = self.source.stat().st_size
+        def deliver():
+            other.accept(HOST, FIRST, 'run1', offset, b'z\n', hashlib.sha256(b'z\n').hexdigest())
+        reads = self.count_reads(deliver)
+        self.assertGreaterEqual(reads['live'], 2 * 262144)
+        self.assertGreaterEqual(reads['chunk'], 262144)
+        def recover():
+            chunks = other.receiver.read_chunks(HOST, FIRST, 'run1')
+            self.assertEqual(chunks, [self.chunk.read_bytes(), b'z\n'])
+        self.assertGreaterEqual(self.count_reads(recover)['chunk'], 262144)
+
+    def test_append_while_reading_does_not_lose_or_mix_blocks(self):
+        self.history()
+        with self.source.open('ab') as f:
+            f.write(b'next\n')
+        read = os.pread
+        changed = []
+        def append(fd, size, offset):
+            data = read(fd, size, offset)
+            if not changed and os.fstat(fd).st_ino == self.source.stat().st_ino:
+                changed.append(True)
+                with self.source.open('ab') as f:
+                    f.write(b'last\n')
+            return data
+        with patch.object(os, 'pread', append):
+            self.sender.send_once()
+        self.sender.send_once()
+        self.assertEqual(self.sender.position(), self.source.stat().st_size)
+        self.assertTrue(self.live.read_bytes().endswith(b'[xian-m4] next\n[xian-m4] last\n'))
+
+    def test_interrupted_before_projection_intent_replays_pending_once(self):
+        self.history()
+        offset = self.sender.position()
+        with self.source.open('ab') as f:
+            f.write(b'end\n')
+        with patch('log_live_projection._save', side_effect=OSError('power loss')), self.assertRaises(OSError):
+            self.sender.send_once()
+        self.assertEqual(self.sender.position(), offset)
+        self.assertEqual(len(self.bridge.receiver.read_chunks(HOST, FIRST, 'run1')), 2)
+        new = LiveProjection(self.root, HOST, 'run1')
+        self.sender.deliver = new.accept
+        self.sender.send_once()
+        self.assertEqual(self.sender.position(), offset + 4)
+        self.assertEqual(self.live.read_bytes().count(b'[xian-m4] end\n'), 1)
+
     def test_restart_lost_ack_two_sources(self):
         source = self.root / FIRST
         source.write_bytes(b'old\n')
