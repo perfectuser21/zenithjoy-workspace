@@ -52,3 +52,14 @@ test('shared PostgreSQL suites run one file at a time so cleanup cannot truncate
     }
   }
 });
+
+test('both WeChat CI test commands use the built-in default reporter', () => {
+  const workflow = YAML.parse(readFileSync(new URL('../../../../.github/workflows/wechat-cs-e2e.yml', import.meta.url), 'utf8'));
+  const runs = Object.values(workflow.jobs).flatMap(job => job.steps ?? [])
+    .filter(step => step['working-directory'] === 'apps/api' && step.run?.startsWith('npx vitest run'));
+  assert.equal(runs.length, 2);
+  for (const step of runs) {
+    const reporter = step.run.match(/--reporter=([\w-]+)/)?.[1];
+    assert.equal(reporter, 'default');
+  }
+});
