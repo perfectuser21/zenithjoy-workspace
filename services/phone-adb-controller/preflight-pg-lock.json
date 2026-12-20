@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "package_lock_sha256": "94e14bc7ca41e4ff788eb9d1ad310e4caa4a3b9c4f2b7b2784d403f1d1f580f5",
+  "package_lock_sha256": "924d079527ebe5bc18012b7a1dcea826e2f08d101984913a4a826f5ebbebc04c",
   "entry": "pg",
   "packages": [
     {
