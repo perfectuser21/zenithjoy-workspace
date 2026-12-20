@@ -61,13 +61,26 @@ test('观测网络重试持久同event与body；409固定blocked',async()=>{
  await assert.rejects(observeDeployment(f.options),/network/);await observeDeployment(f.options);assert.deepEqual(sent[0],sent[1]);
  const conflict=fixture();let posts=0;const original=conflict.options.request;conflict.options.request=async(url,body)=>{if(body){posts++;throw Object.assign(Error('conflict'),{status:409});}return original(url,body);};await assert.rejects(observeDeployment(conflict.options),/conflict/);await assert.rejects(observeDeployment(conflict.options),/blocked/);assert.equal(posts,1);
 });
-test('deploy入口发布新模块且必须在观测回读后才原子发布manifest',()=>{
+test('deploy入口发布新模块且必须在观测回读后才原子发布manifest',async()=>{
  const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
  const files=source.match(/DEVICE_NODE_FILES=\(([^)]+)\)/s)[1];
  for(const name of ['runtime-binding.mjs','runtime-release.mjs','deployment-manifest.mjs'])assert.ok(files.includes(name),`部署漏发${name}`);
  assert.match(source,/deployment-unified-observe\.mjs/);
- const coordinator=readFileSync(new URL('../deployment-unified-observe.mjs',import.meta.url),'utf8');
- assert.ok(coordinator.indexOf('await observeDeployment')<coordinator.indexOf("await publish('xian-m4'"));
+ const {observeUnified}=await import('../deployment-unified-observe.mjs');
+ for(const version of [1,2]){
+  const {options,calls,release}=fixture(),published=[];
+  const plan={source_repo:options.manifest.source_repo,source_commit:options.manifest.source_commit,
+   release_ids:{'xian-m4':release.id},releases:{mmv:release}};
+  await assert.rejects(observeUnified({protocol:'phone-package-transaction-v'+version,plan,options,
+   xianManifest:options.manifest,mmvManifest:options.manifest,collectXian:options.collect,publish:async(host,path,ack)=>{
+    assert.equal(host,'xian-m4');assert.equal(path,'bin-harvest/deployment-manifest.json');
+    assert.equal(ack.observation_id,'obs-1');
+    assert.ok(calls.some(c=>c.endpoint.endsWith('/observations/obs-1')));
+    assert.ok(calls.at(-1).endpoint.endsWith('/gate'));
+    published.push(host);throw Error('fixture-stop-after-xian');
+   }}),/fixture-stop-after-xian/);
+  assert.deepEqual(published,['xian-m4']);
+ }
 });
 
 test('四流程正式部署覆盖 RPC 固定依赖、四新计划和 MMV 同 SHA 实测 manifest',async()=>{
@@ -112,7 +125,7 @@ test('MMV正式观测用真实中央机器hostname；device身份冒认MMV拒绝
 test('actual MMV and M4 copy loops preserve nested paths and atomic failure before ACK (isolated filesystem transport fixture)',()=>{
  const source=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
  const prefix=source.slice(0,source.indexOf('# 在任何SSH前核验部署源字节'));
- for(const scenario of [{host:'mmv',root:'~/.openclaw/leadgen-scripts',array:'MMV_JS_FILES',start:'echo \"=== [1/3]',end:'echo \"=== [1b/3]'},{host:'xian-m4',root:'~/bin-harvest',array:'DEVICE_NODE_FILES',start:'  for f in \"${DEVICE_NODE_FILES[@]}\";',end:'  # 探针在设备也必须保留原嵌套路径'}]){
+ for(const scenario of [{host:'mmv',root:'~/.local/share/zenithjoy/leadgen-scripts',version:2,array:'MMV_JS_FILES',start:'echo "=== [1/3]',end:'echo "=== [1b/3]'},{host:'mmv',root:'~/.openclaw/leadgen-scripts',array:'MMV_JS_FILES',start:'echo \"=== [1/3]',end:'echo \"=== [1b/3]'},{host:'xian-m4',root:'~/bin-harvest',array:'DEVICE_NODE_FILES',start:'  for f in \"${DEVICE_NODE_FILES[@]}\";',end:'  # 探针在设备也必须保留原嵌套路径'}]){
  const start=source.indexOf(scenario.host==='xian-m4'?'echo "=== [3/3]':scenario.start),end=source.indexOf(scenario.host==='xian-m4'?'echo "=== [4/4]':scenario.end,start);
  assert.ok(start>0&&end>start);const loop=source.slice(start,end);
  for(const failure of ['', 'mkdir', 'scp', 'mv']){
@@ -144,7 +157,7 @@ try:shutil.copy2(source,pathlib.Path(os.environ['FIXTURE_REMOTE'])/relative)
 except OSError:sys.exit(75)
 `,{mode:0o755});
    const transport=scenario.host==='xian-m4'?prepareTransport(dir):null;
-   const script=prefix+'\nD="$FIXTURE_SOURCE"\nhost="$FIXTURE_HOST"\n'+(transport?'DEVICE_SH_FILES=(); DEVICE_RPC_PROBE_FILES=(); DEVICE_PLAN_FILES=(); FAILED=0\n':'')+scenario.array+'=(top.mjs commander/wf-agent-handoff.py commander/wf-agent-lib.py config/leadgen-outreach-rate-ramp.json)\n'+loop+'\ntouch "$FIXTURE_ACK"\n';
+   const script=prefix+'\nselect_deployment_layout phone-package-transaction-v'+(scenario.version??1)+'\nD="$FIXTURE_SOURCE"\nhost="$FIXTURE_HOST"\n'+(transport?'DEVICE_SH_FILES=(); DEVICE_RPC_PROBE_FILES=(); DEVICE_PLAN_FILES=(); FAILED=0\n':'')+scenario.array+'=(top.mjs commander/wf-agent-handoff.py commander/wf-agent-lib.py config/leadgen-outreach-rate-ramp.json)\n'+loop+'\ntouch "$FIXTURE_ACK"\n';
    let failed=false,detail='';try{execFileSync('/bin/bash',['-c',script,new URL('../deploy.sh',import.meta.url).pathname],{env:{...process.env,...transport?.env,PATH:bin+':'+process.env.PATH,FIXTURE_SOURCE:src,FIXTURE_REMOTE:remote,FIXTURE_ACK:ack,FIXTURE_FAIL:failure,FIXTURE_HOST:scenario.host,FIXTURE_ROOT:scenario.root,FIXTURE_NODE:process.execPath},stdio:'pipe'});}catch(error){failed=true;detail=error.stderr?.toString()||error.message;}
    assert.equal(failed,Boolean(failure),scenario.host+' actual script failure phase '+(failure||'successful nested copy')+' '+detail);
    assert.equal(existsSync(ack),!failure,'no completion/ACK after mkdir, scp or mv failure');

@@ -95,6 +95,7 @@ test('真实Workflow main在原stop文件存在时保留partial，不进入业�
   './native-phone-runtime.mjs':{createNativePhoneRuntime:()=>{throw Error('native phone factory after Code stop');},isNativePhoneRuntime:()=>{throw Error('native phone check after Code stop');}},
   './native-scoring-workflow.mjs':{createNativeScoringWorkflow:()=>{throw Error('native scoring factory after Code stop');},isNativeScoringWorkflow:()=>{throw Error('native scoring check after Code stop');}},
   './preflight-judge.mjs':{judgePreflightInProcess:()=>{throw Error('Agent judge after Code stop');}},
+  './deployment-protocol.mjs':await import(url.pathToFileURL(path.join(path.dirname(process.argv[2]),'deployment-protocol.mjs'))),
   './runner-official-commander.mjs':{runnerCommanderPreparation:()=>{throw Error('raw Observer preparation after Code stop');},runnerCommanderClosureKnown:()=>{throw Error('raw Observer close after Code stop');}},
   './control-acceptance-tools.mjs':{validateControlScope:()=>{throw Error('raw control scope after Code stop');},validateFrozenControlAcceptance:value=>{assert.equal(value.control_scope,undefined);assert.equal(value.control_claim,undefined);return null;},createControlAcceptanceHandlers:()=>{throw Error('raw control handlers after Code stop');}},
   './runtime-receipts.mjs':{markActivityStart:()=>{throw Error('Agent recorder after Code stop');}},

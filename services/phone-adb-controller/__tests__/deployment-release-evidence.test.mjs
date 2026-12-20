@@ -28,16 +28,17 @@ test('正式CLI附件映射必须真的输出，源缺失或错commit不得盖�
  assert.equal(r.status,0,r.stderr);const m=JSON.parse(r.stdout);assert.equal(m.files.length,1);assert.equal(m.files[0].path,sql);
  const missing=spawnSync(process.execPath,[cli,root,'--repository-file=apps/api/db/migrations/absent.sql=release-evidence/absent.sql'],{encoding:'utf8'});assert.notEqual(missing.status,0);
 });
-test('原部署函数从空目录原子安装三个SQL副本且只读校验，缺失篡改/链接都不能通过',t=>{
+for(const version of [1,2])test('部署函数从空目录原子安装三个SQL副本且只读校验，缺失篡改/链接都不能通过 v'+version,t=>{
  const {root,commit}=fixture(t);const work=join(root,'fixture');mkdirSync(work);const manifest=deploymentManifest(root,[],{commit,repositoryFiles:entries});const mf=join(root,'manifest.json');writeFileSync(mf,JSON.stringify(manifest));
  const bin=join(work,'mock-bin');mkdirSync(bin);const homes=join(work,'homes');mkdirSync(homes);for(const h of ['mmv','xian-m4'])mkdirSync(join(homes,h));
  const python=execFileSync('which',['python3'],{encoding:'utf8'}).trim();const marker=join(work,'SQL_EXECUTED');
  const shim=`#!${python}\nimport os,sys,shutil,subprocess\nfrom pathlib import Path\nmode=Path(sys.argv[0]).name\nif mode=='psql':Path(os.environ['SQL_EXECUTED_MARKER']).write_text('forbidden');sys.exit(99)\nargs=sys.argv[1:]\nif mode=='scp':\n src,dest=args[-2:];\n if os.environ.get('FAIL_SCP')=='1':sys.exit(75)\n host,relative=dest.split(':',1);p=Path(os.environ['MOCK_HOST_ROOT'])/host/relative.removeprefix('~/');shutil.copy2(src,p)\nelse:\n host,cmd=args[-2:];home=str(Path(os.environ['MOCK_HOST_ROOT'])/host);sys.exit(subprocess.call(['bash','-c',cmd],env=dict(os.environ,HOME=home)))\n`;
  for(const n of ['ssh','scp','psql']){writeFileSync(join(bin,n),shim);chmodSync(join(bin,n),0o755);}
  const source=readFileSync(new URL('../deployment-functions.sh',import.meta.url),'utf8');const fn=source.slice(source.indexOf('push_atomic() {'),source.indexOf('# Commander 入口'));assert.ok(fn.includes('deploy_release_evidence()'),'actual attachment installer must exist');
- const script='set -euo pipefail\n'+fn+`\nREPO_ROOT=${JSON.stringify(root)}\nDEPLOY_MANIFEST=${JSON.stringify(mf)}\nRELEASE_EVIDENCE_FILES=(${JSON.stringify(sql+'='+deployed)})\ndeploy_release_evidence\n`;
+ const script='set -euo pipefail\n'+fn+`\nselect_deployment_layout phone-package-transaction-v${version}\nREPO_ROOT=${JSON.stringify(root)}\nDEPLOY_MANIFEST=${JSON.stringify(mf)}\nRELEASE_EVIDENCE_FILES=(${JSON.stringify(sql+'='+deployed)})\ndeploy_release_evidence\n`;
  const r=spawnSync('bash',['-c',script],{encoding:'utf8',env:{...process.env,PATH:bin+':'+process.env.PATH,MOCK_HOST_ROOT:homes,SQL_EXECUTED_MARKER:marker}});assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.equal(existsSync(marker),false);
- const targets=[join(homes,'xian-m4/bin-harvest'),join(homes,'mmv/bin-harvest'),join(homes,'mmv/.openclaw/leadgen-scripts')];
+ const targets=[join(homes,'xian-m4/bin-harvest'),join(homes,'mmv/bin-harvest'),join(homes,version===1?'mmv/.openclaw/leadgen-scripts':'mmv/.local/share/zenithjoy/leadgen-scripts')];
+ if(version===2)assert.equal(existsSync(join(homes,'mmv/.openclaw')),false);
  for(const target of targets){const p=join(target,deployed);assert.deepEqual(readFileSync(p),bytes);assert.equal(statSync(p).mode&0o777,0o600);assert.deepEqual(collectDeployment(target,manifest).files,manifest.files);
   rmSync(p);assert.throws(()=>collectDeployment(target,manifest));writeFileSync(p,'tampered');assert.throws(()=>collectDeployment(target,manifest),/digest/);rmSync(p);symlinkSync(join(root,sql),p);assert.throws(()=>collectDeployment(target,manifest),/链接|越界|symlink/);rmSync(p);writeFileSync(p,bytes,{mode:0o600});}
  // 真传输失败不能沿用旧stage或声称完成；测试只删自己的隔离FS。

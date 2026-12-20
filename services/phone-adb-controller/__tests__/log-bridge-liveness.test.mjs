@@ -33,6 +33,7 @@ while [ $# -gt 0 ]; do case "$1" in -o|-p|-i|-l) shift 2;; -*) shift;; *) break;
 host="$1"; shift
 printf '%s\\t%s\\n' "$host" "$*" >> "$FAKE/ssh-calls.log"
 [ -f "$FAKE/hosts/$host/UNREACHABLE" ] && exit 255
+[ -f "$FAKE/hosts/$host/PGREP_ERROR" ] && exit 2
 case "$*" in *pgrep*) [ -f "$FAKE/hosts/$host/running" ] && exit 0; exit 1;; esac
 exit 0
 `;
@@ -93,6 +94,140 @@ test("停更 2h 但没 run 在跑(Brain 空 + pgrep 空) → IDLE,不发 Bark", 
   assert.match(r.stdout, /LOGBRIDGE_LIVENESS OK/);
   assert.equal(s.barks().length, 0);
   s.cleanup();
+});
+
+for (const scenario of [
+  { name: "执行机 SSH 不可达", prepare(s) { writeFileSync(join(s.fake, "hosts", "xian-m4", "UNREACHABLE"), "1"); } },
+  { name: "Brain 不可达", prepare(s) { writeFileSync(join(s.fake, "brain-down"), "1"); } },
+  { name: "Brain 返回无效 JSON", prepare(s) { writeFileSync(join(s.fake, "brain.json"), "not-json"); } },
+  { name: "Brain 返回错误结构", prepare(s) { writeFileSync(join(s.fake, "brain.json"), '{"error":"unavailable"}'); } },
+  { name: "Brain 响应中携带错误", prepare(s) { writeFileSync(join(s.fake, "brain.json"), '{"tasks":[],"error":"unavailable"}'); } },
+  { name: "远端 pgrep 出错", prepare(s) { writeFileSync(join(s.fake, "hosts", "xian-m4", "PGREP_ERROR"), "1"); } },
+  { name: "Brain 总数大于返回条数", prepare(s) { writeFileSync(join(s.fake, "brain.json"), '{"tasks":[],"total":1}'); } },
+  { name: "Brain 含无效任务", prepare(s) { writeFileSync(join(s.fake, "brain.json"), '[null]'); } },
+  { name: "Brain 返回满页且可能截断", prepare(s) { writeFileSync(join(s.fake, "brain.json"), JSON.stringify(Array.from({ length: 50 }, (_, i) => ({ id: String(i), payload: { machine: "other" } })))); } },
+  { name: "Brain 明确表示还有下一页", prepare(s) { writeFileSync(join(s.fake, "brain.json"), JSON.stringify({ tasks: [], has_more: true })); } },
+]) {
+  test(`停更且${scenario.name}时 → UNKNOWN，不得伪称空闲或健康`, (t) => {
+    const s = setup();
+    t.after(() => s.cleanup());
+    s.setAge("xian-m4", 7200);
+    s.setAge("xian-m1", 10);
+    scenario.prepare(s);
+    const r = s.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /xian-m4 .*UNKNOWN/);
+    assert.doesNotMatch(r.stdout, /xian-m4 .*IDLE/);
+    assert.match(r.stdout, /LOGBRIDGE_LIVENESS UNKNOWN/);
+    assert.doesNotMatch(r.stdout, /LOGBRIDGE_LIVENESS OK/);
+    assert.equal(s.barks().length, 0);
+  });
+}
+
+test("Brain 实际数组响应完整为空，SSH 确认无进程时可报告 IDLE", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", 7200); s.setAge("xian-m1", 10);
+  writeFileSync(join(s.fake, "brain.json"), '[]');
+  const r = s.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /xian-m4 .*IDLE/);
+  assert.match(r.stdout, /LOGBRIDGE_LIVENESS OK/);
+});
+
+test("Brain 实际数组中包含该机器运行记录，SSH 不可达仍报告 STALE", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", 7200); s.setAge("xian-m1", 10);
+  writeFileSync(join(s.fake, "brain.json"), JSON.stringify([{ task_type: "workflow_run", status: "in_progress", payload: { machine: "xian-m4" } }]));
+  writeFileSync(join(s.fake, "hosts", "xian-m4", "UNREACHABLE"), "1");
+  const r = s.run();
+  assert.match(r.stdout, /xian-m4 .*STALE/);
+  assert.match(r.stdout, /LOGBRIDGE_LIVENESS STALE/);
+});
+
+test("Brain 机器注册表正式名称与执行别名映射一致", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", 7200); s.setAge("xian-m1", 10);
+  writeFileSync(join(s.fake, "brain.json"), JSON.stringify([{ task_type: "workflow_run", status: "in_progress", payload: { machine: "xian-mac-m4" } }]));
+  writeFileSync(join(s.fake, "hosts", "xian-m4", "UNREACHABLE"), "1");
+  const r = s.run();
+  assert.match(r.stdout, /xian-m4 .*STALE/);
+  assert.match(r.stdout, /LOGBRIDGE_LIVENESS STALE/);
+});
+
+test("Brain 未知机器即使文字提到目标也不得作为运行证据或空闲证据", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", 7200); s.setAge("xian-m1", 10);
+  writeFileSync(join(s.fake, "brain.json"), JSON.stringify([{ title: "参考 xian-m4", payload: { machine: "unresolved-host" } }]));
+  const r = s.run();
+  assert.match(r.stdout, /xian-m4 .*UNKNOWN/);
+  assert.doesNotMatch(r.stdout, /xian-m4 .*STALE|xian-m4 .*IDLE/);
+  assert.equal(s.barks().length, 0);
+});
+
+test("一台机器未知、另一台确认停更时，总体以 STALE 为准", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", 7200); s.setAge("xian-m1", 7200);
+  s.brainRun("xian-m1");
+  writeFileSync(join(s.fake, "hosts", "xian-m4", "UNREACHABLE"), "1");
+  const r = s.run();
+  assert.match(r.stdout, /xian-m4 .*UNKNOWN/);
+  assert.match(r.stdout, /xian-m1 .*STALE/);
+  assert.match(r.stdout, /LOGBRIDGE_LIVENESS STALE/);
+});
+
+test("先确认 STALE 再遇未知状态时，总体仍以 STALE 为准", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", 7200); s.setAge("xian-m1", 7200);
+  s.brainRun("xian-m4");
+  writeFileSync(join(s.fake, "hosts", "xian-m1", "UNREACHABLE"), "1");
+  const r = s.run();
+  assert.match(r.stdout, /xian-m4 .*STALE/);
+  assert.match(r.stdout, /xian-m1 .*UNKNOWN/);
+  assert.match(r.stdout, /LOGBRIDGE_LIVENESS STALE/);
+});
+
+test("日志文件时间不可读时报告 UNKNOWN，不得把它当成健康或停更", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", 7200); s.setAge("xian-m1", 10);
+  const stat = join(s.fake, "bin", "stat");
+  writeFileSync(stat, '#!/bin/sh\nexit 1\n'); chmodSync(stat, 0o755);
+  const r = s.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /xian-m4 .*UNKNOWN/);
+  assert.match(r.stdout, /LOGBRIDGE_LIVENESS UNKNOWN/);
+  assert.equal(s.barks().length, 0);
+});
+
+test("日志时间在未来时报告 UNKNOWN，不得把时钟异常当成健康", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", -600); s.setAge("xian-m1", 10);
+  const r = s.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /xian-m4 .*UNKNOWN/);
+  assert.match(r.stdout, /LOGBRIDGE_LIVENESS UNKNOWN/);
+  assert.equal(s.barks().length, 0);
+});
+
+test("Brain 已证实运行，即使 SSH 不可达仍报告 STALE", (t) => {
+  const s = setup();
+  t.after(() => s.cleanup());
+  s.setAge("xian-m4", 7200);
+  s.setAge("xian-m1", 10);
+  s.brainRun("xian-m4");
+  writeFileSync(join(s.fake, "hosts", "xian-m4", "UNREACHABLE"), "1");
+  const r = s.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /xian-m4 .*STALE/);
+  assert.match(r.stdout, /LOGBRIDGE_LIVENESS STALE/);
+  assert.equal(s.barks().length, 1);
 });
 
 test("Brain 有该机 workflow_run in_progress 且 live.log 停更 >30min → STALE + Bark(POST api.day.app/<token>,标题带机器,正文带分钟数)", () => {

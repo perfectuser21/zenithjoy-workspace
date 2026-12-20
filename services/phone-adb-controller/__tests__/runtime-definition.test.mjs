@@ -338,6 +338,10 @@ test('生产入口遇未收尾事务拒绝新冻结，独立候选不冒充生�
  mkdirSync(join(home,'bin-harvest'));
  const state=join(home,'.local/share/zenithjoy/phone-transactions');mkdirSync(state,{recursive:true});writeFileSync(join(state,'active.json'),'{}');
  assert.throws(()=>assertDeploymentAdmission(join(home,'bin-harvest'),home),/整包部署/);
+ for(const alias of ['.local/share/zenithjoy/leadgen-scripts','.openclaw/leadgen-scripts']){
+  mkdirSync(join(home,alias),{recursive:true});
+  assert.throws(()=>assertDeploymentAdmission(join(home,alias),home),/整包部署/);
+ }
  const candidate=join(home,'candidate');mkdirSync(candidate);assert.doesNotThrow(()=>assertDeploymentAdmission(candidate,home));
 });
 
