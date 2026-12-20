@@ -14,7 +14,7 @@ const sample = {schema:'resource-lease-tick/v1', task_id:'3bf06491-90c3-417e-a5d
   run_id:run, device_name:'X1', valid_until_ms:now*1000+90000};
 const line = data => JSON.stringify(data)+'\n';
 
-function fixture(t) {
+function fixture(t,serial='X1') {
   const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(),'lease-')));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const root=join(dir,'.local/share/zenithjoy/phone-locks');
@@ -22,17 +22,17 @@ function fixture(t) {
   const marker=join(root,'.migration-complete.json');
   fs.writeFileSync(marker,line({schema_version:1,state:'complete',source_sha256:'a'.repeat(64),
     legacy_root:'/private/tmp/openclaw-phone/locks'}),{mode:0o600});
-  const lock=join(root,'X1.lock');
+  const lock=join(root,serial+'.lock');
   fs.mkdirSync(lock,{mode:0o700});
   const stamp=join(lock,'acquired_at');
-  const guard=join(root,'X1.guard');
+  const guard=join(root,serial+'.guard');
   fs.writeFileSync(guard,'',{mode:0o600});
-  const claim=join(root,'standalone-claims','X1',owner);
-  fs.mkdirSync(join(root,'standalone-claims','X1'),{recursive:true,mode:0o700});
+  const claim=join(root,'standalone-claims',serial,owner);
+  fs.mkdirSync(join(root,'standalone-claims',serial),{recursive:true,mode:0o700});
   for(const file of [claim,join(lock,'owner'),join(lock,'standalone_review_required')])
     fs.writeFileSync(file,owner+'\n',{mode:0o600});
   fs.writeFileSync(stamp,(now-1500)+'\n');
-  function tick(data=sample,busy=false) {
+  function tick(data={...sample,device_name:serial},busy=false) {
     const script=`
 import fcntl, pwd, runpy, sys, time, types
 home, path, guard = sys.argv[1:]
@@ -41,6 +41,13 @@ time.time=lambda: ${now}
 if guard:
     f=open(guard,'r+')
     fcntl.flock(f,fcntl.LOCK_EX)
+from pathlib import Path
+native=Path.lstat
+def mapped(self):
+    if str(self)=='/private/tmp/openclaw-phone/locks/X1.guard':
+        return native(Path(home)/'legacy.guard')
+    return native(self)
+Path.lstat=mapped
 sys.argv=[path]
 runpy.run_path(path,run_name='__main__')
 `;
@@ -52,7 +59,7 @@ runpy.run_path(path,run_name='__main__')
     assert.equal(r.stdout,line({status}));
     return status;
   }
-  return {root,lock,stamp,marker,guard,tick,claim};
+  return {dir,root,lock,stamp,marker,guard,tick,claim};
 }
 
 test('仅在剩余不足十分钟刷新原生锁，再次读回不改时间', t=>{
@@ -81,6 +88,7 @@ test('输入、授权或互斥异常不写锁', t=>{
 });
 
 for (const [name,mutate] of Object.entries({
+  otherGuard:({guard})=>fs.linkSync(guard,guard+'.unknown'),
   stale:({stamp})=>fs.writeFileSync(stamp,(now-1800)+'\n'),
   future:({stamp})=>fs.writeFileSync(stamp,(now+1)+'\n'),
   owner:({lock})=>fs.writeFileSync(join(lock,'owner'),owner+'-other\n'),
@@ -99,4 +107,17 @@ for (const [name,mutate] of Object.entries({
   const before=fs.readFileSync(env.stamp,'utf8');
   assert.equal(env.tick(),'review');
   assert.equal(fs.readFileSync(env.stamp,'utf8'),before);
+});
+
+test('原生引导保留的旧 guard 同 inode 可续期', t=>{
+  const {dir,tick,guard}=fixture(t);
+  fs.linkSync(guard,join(dir,'legacy.guard'));
+  assert.equal(tick(),'renewed');
+});
+
+test('规范 TCP 设备号可用，非规范格式拒绝', t=>{
+  const {tick}=fixture(t,'127.0.0.1:15555');
+  assert.equal(tick(),'renewed');
+  for(const serial of ['01.0.0.1:1','1.2.3.4:65536','1.2.3.256:1','1.2.3.4:0'])
+    assert.equal(tick({...sample,device_name:serial}),'review');
 });
