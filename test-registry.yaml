@@ -9614,6 +9614,8 @@ tests:
   - {"id":"inventory-adaf8898f4fc943b","path":"services/phone-adb-controller/__tests__/deployment-drift.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-309a7a12b6a8a31a","path":"services/phone-adb-controller/__tests__/deployment-effects.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-8a9f9149e70c6d4b","path":"services/phone-adb-controller/__tests__/deployment-fixed-source.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-02553b28065b3d9d","path":"services/phone-adb-controller/__tests__/deployment-frozen-helpers.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-e9bad37163a7880a","path":"services/phone-adb-controller/__tests__/deployment-guard-layout.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e8eaed8bf4949daa","path":"services/phone-adb-controller/__tests__/deployment-host.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e95c661706840d32","path":"services/phone-adb-controller/__tests__/deployment-installed.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-287afb023f8a4cab","path":"services/phone-adb-controller/__tests__/deployment-maintenance.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9630,6 +9632,7 @@ tests:
   - {"id":"inventory-607cd67e26fd4db8","path":"services/phone-adb-controller/__tests__/deployment-release-cli.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-50c60f1c69ea4305","path":"services/phone-adb-controller/__tests__/deployment-release-evidence.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-96ceb9877614d9ac","path":"services/phone-adb-controller/__tests__/deployment-release.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-8a165b3ec0473edc","path":"services/phone-adb-controller/__tests__/deployment-retirement-v2.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-368bb24096ceb137","path":"services/phone-adb-controller/__tests__/deployment-service-root.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-50b7cd391228335f","path":"services/phone-adb-controller/__tests__/deployment-service.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-f585d142c081f87a","path":"services/phone-adb-controller/__tests__/deployment-transaction.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9697,6 +9700,11 @@ tests:
   - {"id":"inventory-fa3bed3f8b2505d1","path":"services/phone-adb-controller/__tests__/line-routes.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-4e245bd51a1a6d2e","path":"services/phone-adb-controller/__tests__/link-owner-propagation.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-9ddf58858f37f75b","path":"services/phone-adb-controller/__tests__/log-bridge-liveness.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-d8843b18b73673f8","path":"services/phone-adb-controller/__tests__/log-bridge-preflight.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-0d657efc9a913b67","path":"services/phone-adb-controller/__tests__/log-chunk-receiver.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-7360a66e1e772076","path":"services/phone-adb-controller/__tests__/log-chunk-sender.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-c255218d7d9349fd","path":"services/phone-adb-controller/__tests__/log-live-projection.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-ebb70df545d3748d","path":"services/phone-adb-controller/__tests__/log-source-boundary.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ee56a54d2396229e","path":"services/phone-adb-controller/__tests__/log-stream-push.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-6c549fef557ed391","path":"services/phone-adb-controller/__tests__/media-push-text-input.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-c1bee8333b3f57a8","path":"services/phone-adb-controller/__tests__/mmv-company-binding.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}

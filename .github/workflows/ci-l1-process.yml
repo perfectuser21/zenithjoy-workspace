@@ -185,6 +185,7 @@ jobs:
       - name: Run release admission and HK rollback regressions
         run: |
           python3 services/phone-adb-controller/__tests__/deployment-transaction.test.py
+          python3 services/phone-adb-controller/__tests__/deployment-guard-layout.test.py
           python3 services/phone-adb-controller/__tests__/deployment-maintenance.test.py
           python3 services/phone-adb-controller/__tests__/deployment-maintenance-legacy-alias.test.py
           python3 services/phone-adb-controller/__tests__/deployment-maintenance-registry-guard.test.py
