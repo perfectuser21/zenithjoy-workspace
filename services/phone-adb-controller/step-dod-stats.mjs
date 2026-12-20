@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // step-dod-stats.mjs —— 步骤 DoD 统计视图 + 升级清单（任务 9032cdad，决策 2a60378a：新步骤先 checkpoint，跑稳证明不误报再升 hard）。
 //
-// 数据源 = 各 run 收工 scp 到 mmv 的工件（workflow-result.sh finalize/outreach-run → WFR_SCP_TARGET），每个活动工件的 step_dod
+// 数据源 = workflow-result.sh 收工时保存在本机的工件，其他目录用 --dir 指定。每个活动工件的 step_dod
 // 是统一裁判（step-judge.mjs）当时的判定。按步骤 key 汇总：判过几次、通过/不过/读不回各几次、按时间从最近往回数的连续通过次数。
 // 升级规则：mode=checkpoint 且连续通过 ≥ N（契约 dod_promotion.min_consecutive_pass，step-dod.json 的 promotion 同步）→ 列为可升 hard。
 // 任何一次不过或读不回都把连续数清零（不过可能是真缺陷也可能是误报，两种都说明这条判定还没证明"稳且不误报"）。
 // 升级本身 = 改契约该步 dod.mode: hard + 重跑 gen-step-dod.mjs 发 PR（契约真身在 git，决策 0834e2fb），本脚本只出清单。
 // 用法: node step-dod-stats.mjs [--dir <工件目录>] [--spec step-dod.json] [--min N] [--json]
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DEFAULT_DIR = "/Users/administrator/openclaw-root/workspaces-root/clawd-work-commander/state/workflow-runs";
+const DEFAULT_DIR = join(process.env.WFR_HOME || join(homedir(), ".config", "zenithjoy"), "workflow-runs");
 
 export function computeStats(records, minPass) {
   const by = new Map();

@@ -74,13 +74,11 @@ case "$(hostname -s)" in
 esac
 
 # ── escalate: 升级给 Claude 分身(三级响应第2级) ──
-# 直写 MMV 本机文件(ssh+文件追加,不经网关进程):0916 实证网关死时宿主仍活,这条通路是"网关都死了还能叫到人"的唯一保障。
-# 0930(任务 975aa6ec): 目标由 us-vps 宿主文件改为 MMV ~/.openclaw/m4-logs/escalation.log——0921 网关迁 MMV 后
-# stream 哨兵与分身 watcher 都在 MMV,us-vps 那份已无人读。
+# 直接追加到 MMV 日志桥，与本地告警监听脚本共用同一个文件。
 escalate() {
   local msg="$1"
   log "升级分身: $msg"
-  ssh -o ConnectTimeout=20 mmv "echo '[$(date +%m%d-%H:%M)][$HOSTKEY][采收$TAG] $msg' >> /Users/administrator/.openclaw/m4-logs/escalation.log" 2>>$LOG \
+  ssh -o ConnectTimeout=20 mmv "mkdir -p /Users/administrator/.local/share/zenithjoy/log-bridge && echo '[$(date +%m%d-%H:%M)][$HOSTKEY][采收$TAG] $msg' >> /Users/administrator/.local/share/zenithjoy/log-bridge/escalation.log" 2>>$LOG \
     || log "升级通道也不可达(mmv ssh 失败),仅留本地日志"
 }
 # ── ⓪ 执行计划(契约组装): 无计划/无实现不得跑——预检前拦截,拒跑要升级(多半是部署漏了 plans/ 或契约缺口) ──
@@ -292,7 +290,7 @@ if wf_window_yield; then WF_YIELDED=1; log "白天触达时窗,采收退让"; wr
 # 达标即退让(省设备省额度),未达标按缺口放大词数。闸自身故障 fail-open(宪法帮不拦)。
 # 7d150e33: 取源段(KPI 闸 + 词单)借发现活动预算封顶——词单是发现的输入,远程调用超时收掉子进程即走既有 fail-open/兜底词单路径
 SRC_BUDGET=$(wf_budget_of discovery)
-KPI_JSON=$(wf_run_bounded "$SRC_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.openclaw/leadgen-scripts/kpi-gate.js '$BIZ' $N" 2>>$LOG)
+KPI_JSON=$(wf_run_bounded "$SRC_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/kpi-gate.js '$BIZ' $N" 2>>$LOG)
 KPI_VERDICT=$(print -r -- "$KPI_JSON" | sed -n 's/.*"verdict":"\([a-z]*\)".*/\1/p')
 KPI_REASON=$(print -r -- "$KPI_JSON" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')
 KPI_WORDS=$(print -r -- "$KPI_JSON" | sed -n 's/.*"words":\([0-9]*\).*/\1/p')
@@ -329,7 +327,7 @@ if [[ "$WF_SOURCE_KIND" == "benchmark" ]]; then
 else
   KWERR=/tmp/kwerr-$TAG.txt
   KWCACHE=~/.kw-cache-$P.txt
-  wf_run_bounded "$SRC_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.openclaw/leadgen-scripts/next-keywords.js '$BIZ' $N" > $WF 2>$KWERR
+  wf_run_bounded "$SRC_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/next-keywords.js '$BIZ' $N" > $WF 2>$KWERR
   (( $? == 124 )) && print "取词单超发现预算(${SRC_BUDGET}s),远程调用已收掉" >> $KWERR
   [[ -s $KWERR ]] && cat $KWERR >> $LOG
   if [[ -s $WF ]]; then
@@ -409,7 +407,7 @@ elif [[ "$PUSH" == "1" ]] && (( ! GATE_STOPPED )); then
   # 0923: 必须传 "${BIZ}" —— 此前不传,脚本内部写死金诺的 base,于是 m1 跑悦升的批次
   # 也在往**金诺**表回写,悦升关键词表四列长期全 0。PR#1962 改成按 line-routes 路由之后,
   # 不传参数会直接抛「未配路由」——夜批当晚就会在这一步红,不会再静默写错家。
-  ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.openclaw/leadgen-scripts/update-keyword-stats.js '${BIZ}'" >> $LOG 2>&1
+  ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/update-keyword-stats.js '${BIZ}'" >> $LOG 2>&1
   log "效果已回写关键词表(${BIZ})"
   wr step "$SERIAL" 4 done
 else

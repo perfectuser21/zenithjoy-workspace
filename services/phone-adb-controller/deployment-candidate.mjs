@@ -10,6 +10,7 @@ import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment
 import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
 import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
 import {commanderMap,verifyPreflightPgBindings} from './deployment-targets.mjs';
+import {V1,V2,frozenHelpers,verifyFrozenHelper,retiredGatewayFiles,fixedPackageProtocol,installationProtocol,verifyRetiredComponents} from './deployment-protocol.mjs';
 import {buildPublishRelease} from './deployment-publish-release.mjs';
 import {installPreflightPg,preflightPgDeployment,verifyPreflightPgLock} from './preflight-pg-dependencies.mjs';
 const remoteCode=readFileSync(new URL('./deployment-candidate-remote.py',import.meta.url),'utf8');
@@ -91,14 +92,28 @@ export function candidateRelativeRoot(sha){
  need(/^[a-f0-9]{40}$/.test(sha),'非法版本');
  return `.local/share/zenithjoy/phone-candidates/${sha}/runtime`;
 }
+function candidateProtocol(root,sha){
+ candidateRelativeRoot(sha);
+ const path=prefix+'deployment-protocol.json';
+ const pinned=execFileSync('git',['-C',root,'ls-tree','--name-only',sha,'--',path],{env:fixedSourceEnvironment(),encoding:'utf8'}).trim();
+ return pinned?fixedPackageProtocol(readDeploymentSource(root,sha,path)):V1;
+}
+function retiredCandidateFile(path){
+ if(Object.hasOwn(frozenHelpers,path.slice(prefix.length)))return false;
+ if(path===prefix+'deployment-effects.py'||retiredGatewayFiles.some(name=>path===prefix+name))return true;
+ return path.startsWith(prefix+'commander/')&&!path.startsWith(prefix+'commander/skills/');
+}
 export function materializeCandidate({root,sha,destination,release}){
  need(release?.environment===`staging:${sha}`,'只能物化候选release');candidateRelativeRoot(sha);
  const git=(...args)=>execFileSync('git',['-C',root,...args],{env:fixedSourceEnvironment(),maxBuffer:64*1024*1024,encoding:'utf8'});
+ const protocol=candidateProtocol(root,sha);
+ if(protocol===V2)verifyRetiredComponents({releases:{candidate:release}});
  const paths=new Set(git('ls-tree','-r','--name-only',sha,'--',prefix).trim().split('\n').filter(p=>p.startsWith(prefix)&&!p.includes('/__tests__/')&&!p.includes('/runtime/tests/')));
  // 迁移后的Skill不再受业务仓Git追踪，从固定catalog显式取完整同一分发版本。
  const lock=JSON.parse(readDeploymentSource(root,sha,'.skills-source.json'));
  const catalog=JSON.parse(execFileSync('git',['-C',join(root,'.skills-source'),'show',`${lock.revision}:distribution/catalog.json`],{env:fixedSourceEnvironment(),encoding:'utf8'}));
  for(const entry of catalog.profiles[lock.profile].files)if(entry.path.startsWith(prefix))paths.add(entry.path);
+ if(protocol===V2)for(const path of paths)if(retiredCandidateFile(path))paths.delete(path);
  const archived=new Map();
  for(const c of release.payload.components)if(c.kind!=='repo'){
   if(c.revision===sha)paths.add(c.path);
@@ -108,12 +123,13 @@ export function materializeCandidate({root,sha,destination,release}){
   }
  }
  const legacy=legacyHostSource(root,sha);
- const historicalOnly=new Set([...legacy.selected].filter(path=>!paths.has(path)));
+ const historicalOnly=new Set([...legacy.selected].filter(path=>!paths.has(path)&&(protocol!==V2||!retiredCandidateFile(path))));
  const files=[];
  for(const path of [...paths,...historicalOnly].sort()){
   need(!path.startsWith('/')&&!path.split('/').some(p=>['','..','.'].includes(p)),'非法固定源路径');
   const deployed_path=path.startsWith(prefix)?path.slice(prefix.length):`_components/${path}`;
   const bytes=historicalOnly.has(path)?legacy.read(path):readDeploymentSource(root,sha,path);
+  if(protocol===V2)verifyFrozenHelper(deployed_path,digest(bytes));
   const target=join(destination,deployed_path);mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o755,flag:'wx'});
   files.push({path,deployed_path,content_sha256:digest(bytes)});
  }
@@ -124,10 +140,13 @@ export function materializeCandidate({root,sha,destination,release}){
   files.push({path,deployed_path,source_revision:revision,content_sha256});
  }
  need(files.some(f=>f.deployed_path==='leadgen-run.sh')&&files.some(f=>f.deployed_path==='leadgen-rpc.mjs'),'缺候选执行入口');
- return {schema_version:1,source_repo:'perfectuser21/zenithjoy-workspace',source_commit:sha,files};
+ return {schema_version:1,...(protocol===V2?{protocol}:{}),source_repo:'perfectuser21/zenithjoy-workspace',source_commit:sha,files};
 }
 export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,progressiveXianInstall=false}){
  need(plan.environment===`staging:${sha}`,'禁止借候选写production');
+ const protocol=candidateProtocol(root,sha);
+ need(installationProtocol(plan)===protocol,'候选计划协议与固定源码不同');
+ if(protocol===V2)verifyRetiredComponents(plan);
  // 纯Skill与多平台发布的候选保留完整依赖闭包；只build，不activate正式Skill链接。
  const sourcePackage=buildPublishRelease(root,sha);
  const relative=candidateRelativeRoot(sha),temp=mkdtempSync(join(tmpdir(),'phone-candidate-'));
@@ -143,14 +162,14 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,
     await installPreflightPg({runtimeRoot:directory,sourceCommit:sha});
     manifest.dependencies={preflight_pg:preflightPgDeployment({runtimeRoot:directory,sourceCommit:sha})};
    }
-   if(host==='mmv'){
+   if(host==='mmv'&&protocol===V1){
     execFileSync('python3',['-B',join(directory,'commander/wf-v2-io.py'),'manifest',join(directory,'commander'),JSON.stringify(commanderMap(release))],{stdio:['ignore','pipe','pipe'],env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}});
     commanderSnapshot=JSON.parse(readFileSync(join(directory,'commander/runtime-manifest.json'))).runtime_snapshot_sha256;
    }
    const identity={source_commit:sha,release_id:release.id,manifest_sha256:release.manifest_sha256};
    writeFileSync(join(temp,host,'candidate-identity.json'),JSON.stringify(identity),{mode:0o600});
    writeFileSync(join(temp,host,'run.sh'),`#!/bin/bash\nset -euo pipefail\nunset WF_RELEASE_ID WF_DEPLOYMENT_MANIFEST\nexport WFR_HOME="$HOME/.local/share/zenithjoy/phone-candidate-runs/${sha}"\nexec zsh "$(cd "$(dirname "$0")" && pwd)/runtime/leadgen-run.sh" "$@"\n`,{mode:0o755});
-   const spec={sha,identity,files:manifest.files,dependency_files:manifest.dependencies?.preflight_pg.files||[],wrapper_sha256:digest(readFileSync(join(temp,host,'run.sh')))};
+   const spec={sha,identity,...(protocol===V2?{protocol}:{}),files:manifest.files,dependency_files:manifest.dependencies?.preflight_pg.files||[],wrapper_sha256:digest(readFileSync(join(temp,host,'run.sh')))};
    if(presence(host,spec)==='absent'){
     const archive=execFileSync('tar',['-C',join(temp,host),'-cf','-','runtime','candidate-identity.json','run.sh'],{maxBuffer:128*1024*1024});
     if(host==='xian-m4'&&progressiveXianInstall)await installXianWithProgress(spec,archive);
@@ -163,8 +182,9 @@ export async function stageCandidate({root,sha,plan,attemptKey,request,brainUrl,
    ssh(host,'manifest',`umask 077; cat > "$HOME/${relative}/deployment-manifest.json.tmp"; mv "$HOME/${relative}/deployment-manifest.json.tmp" "$HOME/${relative}/deployment-manifest.json"`,{input:JSON.stringify(observed),timeout:30000});
    manifests[host]=observed;
   }
-  const result={source_commit:sha,environment:`staging:${sha}`,release_ids:plan.release_ids,observation_ids:Object.fromEntries(Object.entries(manifests).map(([h,m])=>[h,m.observation_id])),commander_runtime_snapshot_sha256:commanderSnapshot,
-   candidate_root:`~/${relative}`,run_entry:`~/.local/share/zenithjoy/phone-candidates/${sha}/run.sh`,commander_entry:`~/${relative}/commander/wf-launch.sh`,
+  const result={source_commit:sha,environment:`staging:${sha}`,release_ids:plan.release_ids,observation_ids:Object.fromEntries(Object.entries(manifests).map(([h,m])=>[h,m.observation_id])),...(protocol===V2?{protocol}:{
+    commander_runtime_snapshot_sha256:commanderSnapshot,commander_entry:`~/${relative}/commander/wf-launch.sh`}),
+   candidate_root:`~/${relative}`,run_entry:`~/.local/share/zenithjoy/phone-candidates/${sha}/run.sh`,
    runtime_state:`~/.local/share/zenithjoy/phone-candidate-runs/${sha}`,skill_source_package:sourcePackage.package,business_runtime_status:'not_evaluated'};
   const record=join(homedir(),'.config/zenithjoy/candidate-observations',sha,'candidate.json');
   writeFileSync(record,JSON.stringify(result)+'\n',{mode:0o600});return {...result,record};

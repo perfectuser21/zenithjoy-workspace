@@ -163,7 +163,7 @@ release_run_lock(){
 gate_bark(){
   local tb bb
   tb=$(print -rn -- "$1" | base64 | tr -d '\n'); bb=$(print -rn -- "$2" | base64 | tr -d '\n')
-  ssh -o ConnectTimeout=15 -o BatchMode=yes mmv "node /Users/administrator/.openclaw/leadgen-scripts/notify-bark.js $tb $bb timeSensitive" </dev/null >/dev/null 2>&1
+  ssh -o ConnectTimeout=15 -o BatchMode=yes mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/notify-bark.js $tb $bb timeSensitive" </dev/null >/dev/null 2>&1
   true
 }
 # gate_check 阶段名: 读账本拦截状态(workflow-result.sh gate)。needs_human/fatal 探针不过的新告警 → 升级分身 + Bark(每条只报一次);

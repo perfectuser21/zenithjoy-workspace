@@ -255,7 +255,7 @@ elif [[ "$PUSH" == "1" && -s $OUT ]]; then
   # 7d150e33: 落池段按契约 delivery 预算封顶(远程调用,超时可安全收掉子进程);超时按契约分类——delivery 的 retryable
   # 声明了「scp/ssh 失败」→ 重试 1 次,仍超时记账(prc=124 → delivery failed)进入下一单元,不崩批
   PUSH_BUDGET=$(wf_budget_of delivery)
-  push_pool(){ wf_run_bounded "$PUSH_BUDGET" ssh -o ConnectTimeout=20 mmv "set -a; source ~/.credentials/zenithjoy-db.env 2>/dev/null; set +a; node /Users/administrator/.openclaw/leadgen-scripts/push-videos.js /tmp/$TAG.tsv $TAG $LINE && node /Users/administrator/.openclaw/leadgen-scripts/push-raw-comments.js /tmp/$TAG.tsv $TAG $LINE" >> $LOG 2>&1 }
+  push_pool(){ wf_run_bounded "$PUSH_BUDGET" ssh -o ConnectTimeout=20 mmv "set -a; source ~/.credentials/zenithjoy-db.env 2>/dev/null; set +a; node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/push-videos.js /tmp/$TAG.tsv $TAG $LINE && node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/push-raw-comments.js /tmp/$TAG.tsv $TAG $LINE" >> $LOG 2>&1 }
   push_pool; prc=$?
   if (( prc == 124 )); then
     if [[ "$(wf_timeout_class delivery)" == retryable ]]; then
@@ -285,12 +285,12 @@ elif [[ "$PUSH" == "1" && -s $OUT ]]; then
   WFR_LOG_FROM=${SORT_OFF:-0}
   # 7d150e33: 分拣段按契约 scoring 预算封顶;契约 scoring 的 retryable 没声明超时 → 只记账(src=124 → scoring failed),不重试
   SORT_BUDGET=$(wf_budget_of scoring)
-  wf_run_bounded "$SORT_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.openclaw/leadgen-scripts/sort-comments.js $LINE" >> $LOG 2>&1
+  wf_run_bounded "$SORT_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/sort-comments.js $LINE" >> $LOG 2>&1
   src=$?
   if (( src == 124 )); then
     if [[ "$(wf_timeout_class scoring)" == retryable ]]; then
       print "[$(date +%H:%M:%S)] 分拣超预算(${SORT_BUDGET}s),契约 retryable 重试 1 次" >> $LOG
-      wf_run_bounded "$SORT_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.openclaw/leadgen-scripts/sort-comments.js $LINE" >> $LOG 2>&1
+      wf_run_bounded "$SORT_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/sort-comments.js $LINE" >> $LOG 2>&1
       src=$?
     fi
     (( src == 124 )) && print "[$(date +%H:%M:%S)] 分拣超预算(${SORT_BUDGET}s),记账进入下一单元" >> $LOG

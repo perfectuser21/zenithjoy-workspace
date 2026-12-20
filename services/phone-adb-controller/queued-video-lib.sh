@@ -49,7 +49,7 @@ qv_remote(){
   for a in "$@"; do args="$args $(qv_quote "$a")"; done
   wf_run_bounded "${QUEUED_VIDEO_REMOTE_SECONDS:-180}" ssh -o ConnectTimeout=15 -o BatchMode=yes \
     -o ServerAliveInterval=5 -o ServerAliveCountMax=2 mmv \
-    "set -a; source ~/.credentials/zenithjoy-db.env; set +a; cd ~/.openclaw/leadgen-scripts && node qualify-video.js $(qv_quote "$sub")$args" </dev/null
+    "set -a; source ~/.credentials/zenithjoy-db.env; set +a; cd ~/.local/share/zenithjoy/leadgen-scripts && node qualify-video.js $(qv_quote "$sub")$args" </dev/null
 }
 qv_own(){
   node - "$QV_DIR/own-accounts-lib.js" "$QV_OWN_CONF" "$1" "${2:-}" <<'JS'

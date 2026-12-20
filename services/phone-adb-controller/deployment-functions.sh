@@ -16,13 +16,48 @@ push_atomic() {
   fi
 }
 
+# 仅由 check-child 核验的原始协议决定三个安装位置，不接纳外部路径。
+read_manifest_protocol() {
+  node --input-type=module -e '
+  import {readFileSync} from "node:fs";
+  import {fixedPackageProtocol,retiredRuntimeFiles,V2} from "./deployment-protocol.mjs";
+  const version=fixedPackageProtocol(readFileSync("deployment-protocol.json"));
+  const expected=[...retiredRuntimeFiles];
+  if(version===V2 && JSON.stringify(process.argv.slice(1).sort())!==JSON.stringify(expected.sort()))throw Error("退役组件清单不一致");
+  process.stdout.write(version);
+' "${V2_RETIRED_FILES[@]}"
+}
+filter_gateway_files() {
+  local name
+  selected_files=()
+  for name in "$@"; do
+    if [[ " ${V2_RETIRED_FILES[*]} " != *" $name "* ]]; then selected_files+=("$name"); fi
+  done
+}
+
+select_deployment_layout() {
+  case "$1" in
+    phone-package-transaction-v1)
+      MMV_SCRIPT_ROOT='~/.openclaw/leadgen-scripts'
+      MMV_SOP_ROOT='~/.openclaw'
+      ;;
+    phone-package-transaction-v2)
+      MMV_SCRIPT_ROOT='~/.local/share/zenithjoy/leadgen-scripts'
+      MMV_SOP_ROOT=''
+      ;;
+    *) echo "未知部署协议" >&2; return 1;;
+  esac
+  readonly MMV_SCRIPT_ROOT MMV_SOP_ROOT
+  readonly PACKAGE_PROTOCOL="$1"
+}
+
 # 固定源SQL仅作非执行验收附件；三份真实文件均由原collector读回。
 deploy_release_evidence() {
   local mapping source destination host base expected actual target
   for mapping in "${RELEASE_EVIDENCE_FILES[@]}"; do
     source="${mapping%%=*}"; destination="${mapping#*=}"
     expected="$(python3 -c 'import json,sys; rows=[e for e in json.load(open(sys.argv[1]))["files"] if e["path"]==sys.argv[2] and e["deployed_path"]==sys.argv[3]]; exec("if len(rows)!=1:\n raise ValueError()"); print(rows[0]["content_sha256"])' "$DEPLOY_MANIFEST" "$source" "$destination")"
-    for target in 'xian-m4|~/bin-harvest' 'mmv|~/bin-harvest' 'mmv|~/.openclaw/leadgen-scripts'; do
+    for target in 'xian-m4|~/bin-harvest' 'mmv|~/bin-harvest' "mmv|$MMV_SCRIPT_ROOT"; do
       host="${target%%|*}"; base="${target#*|}"
       ssh "$host" "python3 -c 'import pathlib,sys; home=pathlib.Path.home(); p=pathlib.Path(sys.argv[1]).expanduser(); parts=p.relative_to(home).parts; current=home; exec(\"for part in parts:\n current=current/part\n if current.is_symlink(): raise ValueError()\n current.mkdir(exist_ok=True)\")' $base/release-evidence"
       push_atomic "$REPO_ROOT/$source" "$host" "$base/release-evidence" "${destination##*/}" evidence
@@ -34,6 +69,7 @@ deploy_release_evidence() {
 
 # Commander 入口整段封成函数：仅由完整已准入的双机事务在原位置调用。
 commander_admission() {
+  [[ "$PACKAGE_PROTOCOL" == phone-package-transaction-v1 ]] || return 0
   [[ -z "${WF_PHONE_TRANSACTION:-}" ]] || return 0 # check-child已核验原内核租约及双机日志。
   # 在途外壳保留原版本；整套文件和skills同步完成才发布新manifest。
   if ! python3 "$D/deployment-guard.py" admit
@@ -43,6 +79,7 @@ commander_admission() {
 }
 
 deploy_commander() {
+  [[ "$PACKAGE_PROTOCOL" == phone-package-transaction-v1 ]] || return 0
   # 已由统一入口取得部署锁与admission；失败时.deploying保留。
   # Commander 入口(决策 7f842d12): 启动器落 mmv，skill 落 Codex 项目工作区
   echo "=== [5/5] mmv Commander 入口(wf-launch/wf-status/wf-agent-run + 合同清单 + skills + AGENTS.md) ==="

@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {readDeploymentToken,brainRequest,DEPLOY_REPO} from './deployment-preflight.mjs';
 import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment,prepareDeploymentSkillSources,pinnedSkillSupportVerifier,hasBilibiliPilotSource} from './deployment-fixed-source.mjs';
 import {prepareTargetReleases} from './deployment-targets.mjs';
-import {verifyTransactionProtocol} from './deployment-protocol.mjs';
+import {fixedPackageProtocol,V1} from './deployment-protocol.mjs';
 import {stageCandidate} from './deployment-candidate.mjs';
 import {runMaintenanceInstall} from './maintenance-install-backend.mjs';
 import {verifyPreflightPgLock} from './preflight-pg-dependencies.mjs';
@@ -22,7 +22,9 @@ export async function prepareAndDeploy({root,sha,bundlePath,attemptKey,brainUrl,
  git('merge-base','--is-ancestor',sha,'origin/main');
  const origin=git('remote','get-url','origin');
  if(![`https://github.com/${DEPLOY_REPO}.git`,`https://github.com/${DEPLOY_REPO}`,`git@github.com:${DEPLOY_REPO}.git`].includes(origin))throw Error('部署来源仓库不符');
- if(mode!=='candidate')verifyTransactionProtocol(readDeploymentSource(root,sha,'services/phone-adb-controller/deployment-protocol.json'));
+ const protocolFile='services/phone-adb-controller/deployment-protocol.json';
+ const protocol=mode==='candidate'&&!git('ls-tree','--name-only',sha,'--',protocolFile)
+  ?V1:fixedPackageProtocol(readDeploymentSource(root,sha,protocolFile));
  const token=readDeploymentToken(tokenPath),request=brainRequest(brainUrl,token,{
   retryReleaseReads:mode==='candidate',
   candidateReleaseRecovery:mode==='candidate'&&automaticCandidate===true?{sha,attemptKey}:undefined,
@@ -55,7 +57,7 @@ export async function prepareAndDeploy({root,sha,bundlePath,attemptKey,brainUrl,
  const preflightPgLock=git('ls-tree','--name-only',sha,'--',dependencyPath)===dependencyPath?
   verifyPreflightPgLock(readDeploymentSource(root,sha,'package-lock.json')):undefined;
  if(preflightPgLock){readDeploymentSource(root,sha,dependencyPath);readDeploymentSource(root,sha,'services/phone-adb-controller/preflight-pg-dependencies.mjs');}
- const plan=await prepareTargetReleases({bundle,sha,verifySupport:pinnedSkillSupportVerifier(root),environment:mode==='promote'?'production':`staging:${sha}`,businessRunIds,acceptanceTaskIds,attemptKey,request,preflightPgLock,bilibiliRequired:hasBilibiliPilotSource(root,sha),readFile:(path,revision=sha)=>{
+ const plan=await prepareTargetReleases({bundle,sha,protocol,verifySupport:pinnedSkillSupportVerifier(root),environment:mode==='promote'?'production':`staging:${sha}`,businessRunIds,acceptanceTaskIds,attemptKey,request,preflightPgLock,bilibiliRequired:hasBilibiliPilotSource(root,sha),readFile:(path,revision=sha)=>{
   return revision===sha?readDeploymentSource(root,sha,path,{materialize:true}):readArchivedDeploymentSource(root,revision,path);
  }});
  if(git('rev-parse','HEAD')!==sha||git('status','--porcelain=v1','--untracked-files=no'))throw Error('部署预检期间工作区变化');
@@ -68,10 +70,16 @@ export async function prepareAndDeploy({root,sha,bundlePath,attemptKey,brainUrl,
  }
  const folder=mkdtempSync(join(tmpdir(),'phone-deployment-plan-'));
  const planFile=join(folder,'plan.json'),mapFile=join(folder,'commander-releases.json');
- writeFileSync(planFile,JSON.stringify(plan),{mode:0o600});writeFileSync(mapFile,JSON.stringify(plan.commander_releases),{mode:0o600});
  try {
- const child=spawn('bash',[join(root,'services/phone-adb-controller/deploy.sh')],{stdio:['ignore','inherit','inherit'],env:{...fixedSourceEnvironment({network:true}),
-  DEPLOY_SHA:sha,WF_RELEASE_IDS:JSON.stringify(plan.release_ids),WF_DEPLOY_PLAN_FILE:planFile,WF_COMMANDER_RELEASES_FILE:mapFile,WF_DEPLOY_ENVIRONMENT:'production',WF_DEPLOY_COLLECTOR:'phone-adb-deployer',
+ writeFileSync(planFile,JSON.stringify(plan),{mode:0o600});
+ const env=fixedSourceEnvironment({network:true});
+ delete env.WF_COMMANDER_RELEASES_FILE;
+ if(protocol===V1){
+  writeFileSync(mapFile,JSON.stringify(plan.commander_releases),{mode:0o600});
+  env.WF_COMMANDER_RELEASES_FILE=mapFile;
+ }
+ const child=spawn('bash',[join(root,'services/phone-adb-controller/deploy.sh')],{stdio:['ignore','inherit','inherit'],env:{...env,
+  DEPLOY_SHA:sha,WF_RELEASE_IDS:JSON.stringify(plan.release_ids),WF_DEPLOY_PLAN_FILE:planFile,WF_DEPLOY_ENVIRONMENT:'production',WF_DEPLOY_COLLECTOR:'phone-adb-deployer',
   WF_BUSINESS_RUN_IDS:JSON.stringify(businessRunIds),WF_BUSINESS_ACCEPTANCE_TASK_IDS:JSON.stringify(acceptanceTaskIds),WF_DEPLOY_ATTEMPT_KEY:attemptKey,BRAIN_URL:brainUrl,BRAIN_INTERNAL_TOKEN:token}});
  const code=await new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',resolve);});
  if(code!==0)throw Error('部署或观测未完成');

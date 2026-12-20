@@ -89,10 +89,41 @@ def loaded_publish(home):
  target=link.resolve(strict=True)/'SKILL.md'
  return require_skill(codex_skills(home,home),'multi-platform-publish','user',target)
 
-def collect_publish(home, entries, read_regular, expected_revision=None):
+def codex_publish_identity(home, revision, read_regular):
+ if not isinstance(revision,str) or not re.fullmatch('[0-9a-f]{40}',revision):
+  raise ValueError('缺少固定发布版本')
+ package=home/'.local/share/zenithjoy/publish-releases'/revision
+ suffix=Path('.agents/skills/multi-platform-publish')
+ root=package/suffix
+ entry=home/'.codex-team1/skills/multi-platform-publish'
+ if any(parent.is_symlink() for parent in (entry.parent,entry.parent.parent)) or not entry.is_symlink():
+  raise ValueError('Codex 发布入口不是独立链接')
+ if entry.readlink()!=root:
+  raise ValueError('Codex 发布入口不是固定版本')
+ skill=root/'SKILL.md'
+ content=read_regular(home,skill.relative_to(home))
+ if not content.strip():raise ValueError('Codex 技能正文为空')
+ loaded=loaded_publish(home)
+ if loaded['path']!=str(skill):raise ValueError('Codex 技能实际来源与固定版本不符')
+ info=dict(loaded,source='codex',baseDir=str(root),filePath=str(skill),entry=str(entry),sha256=hashlib.sha256(content).hexdigest())
+ return package,info
+
+def v1_publish_identity(home):
  info=loaded_publish(home)
  root=Path(info['path']).parent;suffix=Path('.agents/skills/multi-platform-publish');package=root.parents[2]
  if root!=package/suffix or package.parent!=home/'.local/share/zenithjoy/publish-releases' or not re.fullmatch('[0-9a-f]{40}',package.name):raise ValueError('managed发布安装根不合法')
+ return package,info
+
+def collect_publish(home, entries, read_regular, expected_revision=None, *, protocol='phone-package-transaction-v1'):
+ if protocol=='phone-package-transaction-v2':
+  package,info=codex_publish_identity(home,expected_revision,read_regular)
+  verifier=home/'.local/share/zenithjoy/leadgen-scripts/deployment-publish-release.mjs'
+  read_regular(home,verifier.relative_to(home))
+ elif protocol=='phone-package-transaction-v1':
+  package,info=v1_publish_identity(home)
+  verifier=home/'.openclaw/leadgen-scripts/deployment-publish-release.mjs'
+ else:
+  raise ValueError('未知发布观测协议')
  # 允许managed入口链接；落点与附件每段必须是真实普通文件，不能链接回checkout。
  current=home
  for part in package.relative_to(home).parts:
@@ -101,7 +132,6 @@ def collect_publish(home, entries, read_regular, expected_revision=None):
  expected_revision=expected_revision or package.name
  if package.name!=expected_revision:raise ValueError('发布包不是本次固定业务版本')
  original_closure=read_regular(package,'publish-source-manifest.json')
- verifier=home/'.openclaw/leadgen-scripts/deployment-publish-release.mjs'
  closure=json.loads(subprocess.check_output(['node',str(verifier),'verify',str(package),expected_revision],timeout=90))
  if closure.get('schema_version')!=1 or closure.get('source_repo')!='perfectuser21/zenithjoy-workspace' or closure.get('source_commit')!=expected_revision or not closure.get('files'):raise ValueError('发布闭包来源不符')
  closure_files={entry['path']:entry['sha256'] for entry in closure['files']}
@@ -124,6 +154,11 @@ def collect_publish(home, entries, read_regular, expected_revision=None):
   measured[path]=actual
   locations[path]['source_equivalence']=dict(expected_final_sha256=expected,actual_sha256=actual,matched=True)
  if read_regular(package,'publish-source-manifest.json')!=original_closure:raise ValueError('采集期间发布依赖闭包切换')
+ if protocol=='phone-package-transaction-v2':
+  if closure_files.get('.agents/skills/multi-platform-publish/SKILL.md')!=info['sha256']:
+   raise ValueError('固定发布闭包与 Codex 技能不一致')
+  if codex_publish_identity(home,expected_revision,read_regular)!=(package,info):
+   raise ValueError('采集期间 Codex 发布入口发生变化')
  return dict(files=measured,locations=locations,official_skill_info=info,installed_package_revision=package.name,source_closure=dict(schema_version=1,source_repo=closure['source_repo'],source_commit=closure['source_commit'],skills_source=closure.get('skills_source'),file_count=len(closure_files),manifest_sha256=hashlib.sha256(original_closure).hexdigest()),xian_readback=remote)
 
 import socket,sys
@@ -140,37 +175,59 @@ def read_regular(root, relative):
         if current.is_symlink():
             raise ValueError('安装证据不能经软链接')
     if not current.is_file():
-        raise ValueError('缺少已安装文件: ' + relative)
+        raise ValueError('缺少已安装文件: ' + str(relative))
     return current.read_bytes()
 
 
 
 def collect(spec, home):
  if socket.gethostname().split('.')[0] not in ('aad17-2','r10-7'):raise ValueError('实际机器不是MMV')
- runtime=home/'.openclaw/commander';workspace=home/'.local/share/zenithjoy/commander'
- original=read_regular(runtime,'runtime-manifest.json');installed=json.loads(original)
- if installed.get('protocol')!='commander-v2' or installed.get('files')!=spec['commander_files'] or installed.get('releases')!=spec['commander_releases']:raise ValueError('Commander安装manifest与完整release不同')
- measured={};locations={};official={};skills=codex_skills(home,workspace)
+ protocol=spec.get('protocol','phone-package-transaction-v1')
+ retired=protocol=='phone-package-transaction-v2'
+ if not retired and protocol!='phone-package-transaction-v1':raise ValueError('未知整包观测协议')
+ if retired:
+  if 'commander_files' in spec or 'commander_releases' in spec:raise ValueError('新版不得混入旧 Commander 证据')
+  manifest=spec['manifest'];local=spec['local_manifest'];ack=spec['xian_ack']
+  if not local['files'] or any(not manifest.get(k) or manifest[k]!=local.get(k) or manifest[k]!=ack.get(k)
+                              for k in ('source_repo','source_commit')):
+   raise ValueError('双端安装版本不符')
+  if ack.get('target')!='xian-m4' or not all(ack.get(k) for k in ('release_id','observation_id','environment')):
+   raise ValueError('远端安装回执缺失')
+  for rows in (manifest['files'],local['files']):
+   if len(set(x['path'] for x in rows))!=len(rows):raise ValueError('安装组件重复')
+  if not set(x['path'] for x in local['files'])<=set(x['path'] for x in manifest['files']):
+   raise ValueError('聚合清单缺少本机组件')
+  folders=('bin-harvest','.local/share/zenithjoy/leadgen-scripts')
+ else:
+  folders=('bin-harvest','.openclaw/leadgen-scripts')
+ measured={};locations={};official={}
  for entry in spec['local_manifest']['files']:
   path=entry['path'];values=[]
-  for folder in ('bin-harvest','.openclaw/leadgen-scripts'):
-   actual=hashlib.sha256(read_regular(home/folder,entry['deployed_path'])).hexdigest()
+  for folder in folders:
+   relative=Path(entry['deployed_path'])
+   if relative.is_absolute() or '..' in relative.parts:raise ValueError('安装组件路径越界')
+   actual=hashlib.sha256(read_regular(home,Path(folder)/relative)).hexdigest()
    if actual!=entry['content_sha256']:raise ValueError('MMV本机执行包漂移: '+path)
    values.append(dict(path=str(home/folder/entry['deployed_path']),sha256=actual))
   measured[path]=actual;locations[path]=dict(kind='local_execution_copies',host='mmv',copies=values)
- for name,expected in spec['commander_files'].items():
-  actual=hashlib.sha256(read_regular(runtime,name)).hexdigest()
-  if actual!=expected:raise ValueError('Commander实际文件漂移: '+name)
-  path='services/phone-adb-controller/commander/'+name;measured[path]=actual;locations[path]=dict(kind='commander_runtime',host='mmv',path=str(runtime/name))
-  if name=='AGENTS.md' or name.startswith('skills/'):
-   if hashlib.sha256(read_regular(workspace,'.agents/'+name if name.startswith('skills/') else name)).hexdigest()!=expected:raise ValueError('Commander工作区实际字节漂移')
-  if name.startswith('skills/') and name.endswith('/SKILL.md'):
-   key=name.split('/')[1]
-   official[key]=require_skill(skills,key,'repo',workspace/'.agents'/name)
- canonical=json.dumps(spec['commander_files'],sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()
- if installed.get('runtime_snapshot_sha256')!=hashlib.sha256(canonical).hexdigest():raise ValueError('Commander runtime snapshot漂移')
+ if not retired:
+  runtime=home/'.openclaw/commander';workspace=home/'.local/share/zenithjoy/commander'
+  original=read_regular(runtime,'runtime-manifest.json');installed=json.loads(original)
+  if installed.get('protocol')!='commander-v2' or installed.get('files')!=spec['commander_files'] or installed.get('releases')!=spec['commander_releases']:raise ValueError('Commander安装manifest与完整release不同')
+  skills=codex_skills(home,workspace)
+  for name,expected in spec['commander_files'].items():
+   actual=hashlib.sha256(read_regular(runtime,name)).hexdigest()
+   if actual!=expected:raise ValueError('Commander实际文件漂移: '+name)
+   path='services/phone-adb-controller/commander/'+name;measured[path]=actual;locations[path]=dict(kind='commander_runtime',host='mmv',path=str(runtime/name))
+   if name=='AGENTS.md' or name.startswith('skills/'):
+    if hashlib.sha256(read_regular(workspace,'.agents/'+name if name.startswith('skills/') else name)).hexdigest()!=expected:raise ValueError('Commander工作区实际字节漂移')
+   if name.startswith('skills/') and name.endswith('/SKILL.md'):
+    key=name.split('/')[1]
+    official[key]=require_skill(skills,key,'repo',workspace/'.agents'/name)
+  canonical=json.dumps(spec['commander_files'],sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()
+  if installed.get('runtime_snapshot_sha256')!=hashlib.sha256(canonical).hexdigest():raise ValueError('Commander runtime snapshot漂移')
  extra=[entry for entry in spec['manifest']['files'] if entry['path'] in ATTACHMENTS+CONTROLLERS or entry['path'].startswith(('.agents/skills/multi-platform-publish/','.skills-runtime/')) or entry['path']=='.skills-source.json']
- publishing=collect_publish(home,extra,read_regular,spec['manifest']['source_commit'])
+ publishing=collect_publish(home,extra,read_regular,spec['manifest']['source_commit'],protocol=protocol)
  for path,value in publishing['files'].items():
   if path in measured and measured[path]!=value:raise ValueError('跨主机同component执行字节不同')
   measured[path]=value;locations[path]=dict(publishing['locations'][path],local_copies=locations.get(path))
@@ -180,8 +237,14 @@ def collect(spec, home):
  for entry in spec['manifest']['files']:
   if measured.get(entry['path'])!=entry['content_sha256']:raise ValueError('完整release缺实机component: '+entry['path'])
   files.append(dict(entry))
- if read_regular(runtime,'runtime-manifest.json')!=original:raise ValueError('采集期间Commander安装变化')
- return dict(source_repo=spec['manifest']['source_repo'],source_commit=spec['manifest']['source_commit'],files=files,observed_hostname=socket.gethostname(),locations=locations,publish_readback=publishing,official_work_commander_skills=official,installed_runtime_manifest_sha256=hashlib.sha256(original).hexdigest())
+ result=dict(source_repo=spec['manifest']['source_repo'],source_commit=spec['manifest']['source_commit'],
+             files=files,observed_hostname=socket.gethostname(),locations=locations,publish_readback=publishing)
+ if retired:
+  result['protocol']=protocol
+ else:
+  if read_regular(runtime,'runtime-manifest.json')!=original:raise ValueError('采集期间Commander安装变化')
+  result.update(official_work_commander_skills=official,installed_runtime_manifest_sha256=hashlib.sha256(original).hexdigest())
+ return result
 
 if __name__=='__main__':
  try:

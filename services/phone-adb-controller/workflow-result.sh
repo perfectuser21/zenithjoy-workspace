@@ -16,7 +16,8 @@ WFR_HOME="${WFR_HOME:-$HOME/.config/zenithjoy}"
 WFR_NODE="${WFR_NODE:-/opt/homebrew/bin/node}"
 WFR_JQ="${WFR_JQ:-/usr/bin/jq}"
 WFR_LEDGER_MJS="${WFR_LEDGER_MJS:-$HOME/bin-harvest/ledger.mjs}"
-WFR_SCP_TARGET="${WFR_SCP_TARGET-mmv:/Users/administrator/openclaw-root/workspaces-root/clawd-work-commander/state/workflow-runs/}"
+# 默认保留本地工件及 Brain 回执。附加复制仅使用明确配置的收件目录。
+WFR_SCP_TARGET="${WFR_SCP_TARGET:-}"
 warn(){ echo "WFR_WARN $(date +%m%d-%H:%M:%S) $*" >&2; }
 # 棒1 回执线(决策 702949b6/280bd091): Brain 凭据照 wall-lib.sh wall_load_env 写法——文件可读才 source,缺了不报错;
 # 环境里已有的 BRAIN_URL/BRAIN_INTERNAL_TOKEN 优先(测试注入/临时覆盖),文件只补空位
@@ -36,7 +37,7 @@ export BRAIN_URL BRAIN_INTERNAL_TOKEN
 # 只对有探针的 stage 起 ssh(discovery/collection 每词一次,不值得);本机有 YAML 按 YAML 判,没有(执行机不再放探针文件)按
 # WFR_PROBE_STAGES 兜底闸(与 YAML 的 stage 集合由 checks 单测钉死)。读回失败一律 [] + WFR_WARN,永不阻塞。
 WFR_PROBE_HOST="${WFR_PROBE_HOST:-mmv}"
-WFR_PROBE_DIR="${WFR_PROBE_DIR:-~/.openclaw/leadgen-scripts}"
+WFR_PROBE_DIR="${WFR_PROBE_DIR:-~/.local/share/zenithjoy/leadgen-scripts}"
 WFR_PROBE_STAGES="${WFR_PROBE_STAGES-preflight discovery qualification collection scoring delivery outreach cleanup}"
 WFR_CHECKS_YAML="${WFR_CHECKS_YAML:-$HOME/bin-harvest/checks/social-keyword-leadgen.yaml}"
 # 步骤 DoD 统一裁判(任务 9032cdad,决策 2a60378a):每写出一个活动工件就判 at==该活动 的步骤,结果写进工件 step_dod

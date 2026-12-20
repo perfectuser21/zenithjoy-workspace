@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { readFileSync,realpathSync } from 'node:fs';
+import { lstatSync,readFileSync,realpathSync } from 'node:fs';
 import { resolve,sep,basename } from 'node:path';
 import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,38 @@ export function deploymentManifest(root,files,{commit,repo='perfectuser21/zenith
   });
   return {schema_version:1,source_repo:repo,source_commit:commit,files:entries};
 }
+export function bindPrivatePg(manifests,runtimeRoot,sourceCommit){
+  const {preflightPgDeployment}=createRequire(import.meta.url)('./preflight-pg-dependencies.mjs');
+  const pg=preflightPgDeployment({runtimeRoot,sourceCommit});
+  if(manifests.length!==2||manifests.some(m=>{
+    const locks=m.files.filter(f=>f.deployed_path==='preflight-pg-lock.json');
+    return m.source_commit!==sourceCommit||Object.hasOwn(m,'dependencies')||locks.length!==1||
+      locks[0].path!=='services/phone-adb-controller/preflight-pg-lock.json'||locks[0].content_sha256!==pg.lock_sha256;
+  }))throw Error('PREFLIGHT_PG_PACKAGE_BINDING');
+  for(const manifest of manifests)manifest.dependencies={preflight_pg:pg};
+  return pg;
+}
+function retirementEvidence(root,manifest){
+  if(!Object.hasOwn(manifest,'protocol'))return {};
+  const {installationProtocol,V2,retiredInstallationFiles,frozenHelpers,verifyFrozenHelper}=createRequire(import.meta.url)('./deployment-protocol.mjs');
+  if(installationProtocol(manifest)!==V2)return {};
+  for(const name of Object.keys(frozenHelpers)){
+    const path=resolve(root,name),st=lstatSync(path,{throwIfNoEntry:false});
+    if(!st)continue;
+    if(!st.isFile()||realpathSync(path)!==path)throw Error('V2_HELPER_PATH');
+    verifyFrozenHelper(name,digest(readFileSync(path)));
+  }
+  for(const name of retiredInstallationFiles){
+    let path=root;
+    for(const part of name.split('/')){
+      path=resolve(path,part);
+      const st=lstatSync(path,{throwIfNoEntry:false});
+      if(!st)break;
+      if(path===resolve(root,name)||!st.isDirectory())throw Error('安装目录有退役残留或路径异常: '+name);
+    }
+  }
+  return {protocol:V2,retired_files_sha256:digest(retiredInstallationFiles)};
+}
 export function collectDeployment(root,manifest){
   root=realpathSync(root);
   if(!/^[a-f0-9]{40}$/.test(manifest.source_commit)||!manifest.source_repo||!manifest.files?.length)throw Error('部署来源不完整');
@@ -47,7 +79,7 @@ export function collectDeployment(root,manifest){
     dependencies={preflight_pg:preflightPgDeployment({runtimeRoot:root,sourceCommit:manifest.source_commit})};
     if(digest(dependencies)!==digest(manifest.dependencies))throw Error('PREFLIGHT_PG_DEPLOYMENT_DIGEST');
   }
-  return {source_repo:manifest.source_repo,source_commit:manifest.source_commit,files,...(dependencies?{dependencies}:{}),observed_hostname:hostname()};
+  return {...retirementEvidence(root,manifest),source_repo:manifest.source_repo,source_commit:manifest.source_commit,files,...(dependencies?{dependencies}:{}),observed_hostname:hostname()};
 }
 if(process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url))){
   try{const arguments_=process.argv.slice(3),repositoryFiles=[],files=[];
