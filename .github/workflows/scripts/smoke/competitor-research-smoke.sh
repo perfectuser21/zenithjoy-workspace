@@ -5,7 +5,7 @@
 # 2026-09-23（credits-recharge-payment PR）：/start 现在挂了 tenantContext +
 # createCreditCharger('competitor_research')（每次扣 10 积分，按租户），
 # 未鉴权会 401。照抄 credits-smoke.sh 的写法：psql 幂等 bootstrap 一个专属
-# 测试 tenant + tenant_member + 充足积分，用 X-Feishu-User-Id 头鉴权，
+# 测试 tenant + tenant_member + 充足积分，用真实员工会话鉴权，
 # 断言严格 200（而不是放宽成"200 或 402 都算活着"）——因为余额是我们自己
 # 灌的、完全可控，没有理由不测完整成功路径。
 set -euo pipefail
@@ -42,9 +42,10 @@ EOF
 ok "bootstrap tenant + 充值 1000 积分"
 
 echo "── competitor-research-start ──"
+STAFF_FEISHU_USER_ID=$(node apps/api/test-utils/smoke-session.cjs "$API" "$FEISHU_USER_ID")
 r=$(curl -s -X POST "$API/api/competitor-research/start" \
     -H "Content-Type: application/json" \
-    -H "X-Feishu-User-Id: ${FEISHU_USER_ID}" \
+    -H @<(printf '%s\n' "$STAFF_FEISHU_USER_ID") \
     -d '{"query":"smoke test competitor research"}')
 echo "$r" | jq -e '.jobId != null' >/dev/null 2>&1 \
   && ok "POST /competitor-research/start 返回 jobId" \
@@ -54,15 +55,15 @@ JOB_ID=$(echo "$r" | jq -r '.jobId // empty')
 
 if [[ -n "$JOB_ID" ]]; then
   echo "── competitor-research-status ──"
-  r2=$(curl -s "$API/api/competitor-research/status/$JOB_ID")
+  r2=$(curl -s -H @<(printf '%s\n' "$STAFF_FEISHU_USER_ID") "$API/api/competitor-research/status/$JOB_ID")
   echo "$r2" | jq -e '.status != null' >/dev/null 2>&1 \
     && ok "GET /competitor-research/status/:jobId 返回 status 字段 ($(echo "$r2" | jq -r '.status'))" \
     || fail "GET /competitor-research/status/:jobId 响应异常 ($r2)"
 
-  echo "── competitor-research-results-404-before-done ──"
-  # 刚开始的 job 未完成时 results 应返回 404 或空数据，验证端点存在
-  http_code=$(curl -s -o /dev/null -w "%{http_code}" "$API/api/competitor-research/results/$JOB_ID")
-  [[ "$http_code" != "000" ]] \
+  echo "── competitor-research-results-before-done ──"
+  # 已认证的当前企业可见，未完成返回 400，已完成返回 200。
+  http_code=$(curl -s -o /dev/null -w "%{http_code}" -H @<(printf '%s\n' "$STAFF_FEISHU_USER_ID") "$API/api/competitor-research/results/$JOB_ID")
+  [[ "$http_code" == "400" || "$http_code" == "200" ]] \
     && ok "GET /competitor-research/results/:jobId 端点可达 (HTTP $http_code)" \
     || fail "GET /competitor-research/results/:jobId 不可达"
 fi

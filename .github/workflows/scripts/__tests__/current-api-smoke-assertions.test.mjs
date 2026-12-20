@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
-import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -11,12 +11,24 @@ const id='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 async function smoke(t,file,handler,extra={}) {
   const dir=mkdtempSync(join(tmpdir(),'current-api-smoke-'));
   writeFileSync(join(dir,'psql'),'#!/bin/sh\ncase "$*" in *string_agg*) printf "%s\\n" "${FIXTURE_INVALIDATE_DB_STATE:-burner:needs_rebind,control:active,primary:active}";; *) printf "%s\\n" "'+id+'";; esac\n',{mode:0o755});
+  let cwd=root;
+  if(file==='burner-session-health-smoke.sh'){
+    // HTTP 与 psql 都使用本地替身。会话也在本用例的独立目录中创建，避免连接实际数据库。
+    cwd=dir;
+    const utils=join(dir,'apps/api/test-utils');
+    mkdirSync(utils,{recursive:true});
+    writeFileSync(join(utils,'smoke-session.cjs'), `
+      if(process.argv[2]!==process.env.API_BASE || process.argv[4]!=='${id}' ||
+         !/^ou_burner_smoke_[0-9]+$/.test(process.argv[3])) process.exit(1);
+      process.stdout.write('Cookie: fixture=burner-owner\\n');
+    `);
+  }
   const calls=[],server=createServer(async(req,res)=>{let body='';for await(const part of req)body+=part;calls.push({method:req.method,url:req.url,body});const [status,data,headers={}]=handler(req,body,server.address().port);res.writeHead(status,{'content-type':'application/json',...headers});res.end(Buffer.isBuffer(data)?data:JSON.stringify(data));});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   t.after(()=>{server.close();rmSync(dir,{recursive:true,force:true});});
   const base='http://127.0.0.1:'+server.address().port;
   return await new Promise((resolve,reject)=>{
-    const child=spawn('bash',['.github/workflows/scripts/smoke/'+file],{cwd:root,env:{...process.env,PATH:dir+':'+process.env.PATH,HOME:dir,APPDATA:dir,API_BASE:base,API_URL:base,SMOKE_API_BASE:base,API_PORT:String(server.address().port),ZENITHJOY_INTERNAL_TOKEN:'fixture-internal',SMOKE_SCRATCH_API:'1',...extra}});
+    const child=spawn('bash',[join(root,'.github/workflows/scripts/smoke',file)],{cwd,env:{...process.env,PATH:dir+':'+process.env.PATH,HOME:dir,APPDATA:dir,API_BASE:base,API_URL:base,SMOKE_API_BASE:base,API_PORT:String(server.address().port),ZENITHJOY_INTERNAL_TOKEN:'fixture-internal',SMOKE_SCRATCH_API:'1',...extra}});
     let output='';child.stdout.on('data',d=>output+=d);child.stderr.on('data',d=>output+=d);child.on('error',reject);
     const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error(output));},15000);
     child.on('close',status=>{clearTimeout(timer);resolve({status,output,calls});});
@@ -87,15 +99,29 @@ for(const file of ['dashboard-license-smoke.sh','android-onboarding-smoke.sh','l
     const r=await smoke(t,file,()=>[500,{}],{API_BASE:'https://example.invalid',SMOKE_API_BASE:'https://example.invalid'});assert.notEqual(r.status,0,r.output);assert.equal(r.calls.length,0);
   });
 }
-function invalidate(req,body){return JSON.parse(body).agent_id?[200,{success:true,data:{invalidated:1,reason:'DOUYIN_SESSION_EXPIRED'}}]:[401,{error:{code:'NO_TENANT_FOR_AGENT_CONTEXT'}}];}
+function invalidate(req,body){
+  if(req.headers.cookie!=='fixture=burner-owner' || JSON.parse(body).agent_id!==id)
+    return [401,{error:{code:'NO_TENANT_FOR_AGENT_CONTEXT'}}];
+  return [200,{success:true,data:{invalidated:1,reason:'DOUYIN_SESSION_EXPIRED'}}];
+}
+test('burner invalidation rejects a server accepting the forged tenant header',async t=>{
+  const r=await smoke(t,'burner-session-health-smoke.sh',(req,body)=>
+    req.headers['x-tenant-id']===id ? [200,{success:true}] : invalidate(req,body));
+  assert.notEqual(r.status,0,r.output);
+  assert.match(r.output,/forged tenant invalidation HTTP 200/);
+});
 test('burner invalidation requires success and exact DB scope readback',async t=>{
   const r=await smoke(t,'burner-session-health-smoke.sh',invalidate);assert.equal(r.status,0,r.output);
+  assert.equal(r.calls.length,3);
+  assert.deepEqual(r.calls.map(c=>JSON.parse(c.body).agent_id),[undefined,id,id]);
 });
 test('burner invalidation cannot accept repeated unauthorized HTTP responses',async t=>{
   const r=await smoke(t,'burner-session-health-smoke.sh',()=>[401,{error:{code:'NO_TENANT_FOR_AGENT_CONTEXT'}}]);assert.notEqual(r.status,0,r.output);
+  assert.match(r.output,/FAIL: invalidation HTTP 401/);
 });
 test('burner invalidation cannot pass a lost write or changed primary/control',async t=>{
   const r=await smoke(t,'burner-session-health-smoke.sh',invalidate,{FIXTURE_INVALIDATE_DB_STATE:'burner:active,control:active,primary:active'});assert.notEqual(r.status,0,r.output);
+  assert.match(r.output,/invalidation scope\/readback/);
 });
 function video(req){
   if(req.url.endsWith('/history'))return [200,{data:[],total:0}];

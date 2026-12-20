@@ -78,3 +78,4 @@ managed-records-pg-smoke.sh
 fde-pilot-smoke.sh
 ci-ffmpeg-fetch-smoke.sh
 devalue-security-smoke.sh
+org-context-switch-smoke.sh

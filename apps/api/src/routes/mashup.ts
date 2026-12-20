@@ -1,3 +1,4 @@
+import { licenseMatchesSession } from '../middleware/active-org';
 // apps/api/src/routes/mashup.ts
 //
 // 批量混剪 S2（GP f6f96e17）：客户挑模板 → 触发槽位分配 → 查看分配结果。
@@ -103,6 +104,10 @@ async function authenticate(req: Request, res: Response): Promise<{ tenantId: st
   }
   if (!r.ok) {
     fail(res, r.code === 'INVALID_LICENSE' ? 401 : 403, r.code, r.message);
+    return null;
+  }
+  if (!(await licenseMatchesSession(req, r.license.tenant_id))) {
+    fail(res, 403, 'ORG_FORBIDDEN', '当前企业不可用，请重新选择');
     return null;
   }
   return { tenantId: r.license.tenant_id as string };

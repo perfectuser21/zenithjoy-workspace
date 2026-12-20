@@ -6,9 +6,9 @@
  *   GET    /api/agent/machines/:id        机器详情 + 抖音号列表
  *   PUT    /api/agent/machines/:id        改 nickname / machine_role
  *
- * 租户解析走 tenantContextOptional：dashboard 用 session（cookie），非浏览器/测试用 X-Tenant-Id 头。
+ * 租户解析走 tenantContextOptional：dashboard 用 session（cookie），服务端解析成员归属。
  * ⚠️ 回归守卫：之前后端读 req.query.tenant_id、前端 machines.api.ts 用 Bearer 头不传 tenant_id →
- *    dashboard 机器列表永远空（真机暴露，stub e2e 测不出）。本测试用 X-Tenant-Id 头驱动已认证租户，
+ *    dashboard 机器列表永远空（真机暴露，stub e2e 测不出）。本测试用 会话驱动已认证租户，
  *    断言「不传 query.tenant_id 也能按租户返回」+「无任何认证上下文 → 401」。
  * 覆盖：三端点 happy + tenant 隔离(跨租户 404) + 非法 role 400 + 无号 sessions:[] + 无认证 401
  */
@@ -16,18 +16,25 @@
 import request from 'supertest';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import app from '../../src/app';
-import pool from '../../src/db/connection';
 
+vi.mock('../../src/auth', () => import('../helpers/works-session'));
+const mockQuery = vi.hoisted(() => vi.fn());
 vi.mock('../../src/db/connection', () => ({
-  default: { query: vi.fn(), end: vi.fn(), connect: vi.fn() },
+  default: {
+    query: (sql: string, params: unknown[]) => {
+      if (sql.includes('FROM zenithjoy.tenant_members') && params[0] === 'member-a') {
+        return Promise.resolve({ rows: [{ tenant_id: TENANT, role: 'member' }] });
+      }
+      return mockQuery(sql, params);
+    },
+    end: vi.fn(), connect: vi.fn(),
+  },
 }));
-
-const mockQuery = pool.query as ReturnType<typeof vi.fn>;
 
 const TENANT = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const AGENT_UUID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-// X-Tenant-Id 头 = 已认证上下文（tenantContextOptional 显式分支），模拟 dashboard 登录后解析出的租户
-const AUTH = { 'X-Tenant-Id': TENANT };
+// 会话 = 已认证上下文（tenantContextOptional 显式分支），模拟 dashboard 登录后解析出的租户
+const AUTH = { Cookie: 'fixture-user=member-a' };
 
 function machineRow(overrides = {}) {
   return {

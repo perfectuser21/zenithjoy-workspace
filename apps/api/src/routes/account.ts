@@ -35,6 +35,7 @@ interface LicenseRowSlice {
 accountRouter.get('/me', async (req: Request, res: Response) => {
   // 1. 解析 better-auth session
   let userId = '';
+  let activeOrg: string | null = null;
   let email: string | null = null;
   let name: string | null = null;
   try {
@@ -44,6 +45,7 @@ accountRouter.get('/me', async (req: Request, res: Response) => {
     const user = session?.user;
     if (user && typeof user.id === 'string' && user.id.length > 0) {
       userId = user.id;
+      if (typeof session?.session?.activeOrg === 'string') activeOrg = session.session.activeOrg;
       email = typeof user.email === 'string' ? user.email : null;
       name = typeof user.name === 'string' ? user.name : null;
     }
@@ -59,17 +61,21 @@ accountRouter.get('/me', async (req: Request, res: Response) => {
     });
   }
 
-  // 2. 查 license（裁剪到 4 个字段）
-  // 安全：SQL 参数化绑定 — customer_id = $1 + 第二参数 [userId]，pg 驱动负责转义，
-  // userId 不直接拼接进 SQL 字符串，无 SQL injection 风险。
+  // 许可证是机器凭证。仅交付本人持有且仍是所选企业成员的许可。
+  // 单企业未显式选择时以唯一实时归属为准，多企业未选择则不交付。
   try {
     const { rows } = await pool.query<LicenseRowSlice>(
       `SELECT license_key, tier, max_machines, expires_at
          FROM zenithjoy.licenses
-        WHERE customer_id = $1   -- $1 = userId，参数化绑定
+        WHERE customer_id = $1 AND tenant_id IN (
+          SELECT min(tenant_id::text)::uuid
+            FROM zenithjoy.tenant_members
+           WHERE feishu_user_id = $1 AND ($2::text IS NULL OR tenant_id::text = $2)
+           HAVING count(DISTINCT tenant_id) = 1
+        )
         ORDER BY created_at DESC
         LIMIT 1`,
-      [userId]  // ← 参数数组，pg 驱动安全注入到 $1 占位符
+      [userId,activeOrg]
     );
     const license = rows[0] ?? null;
 

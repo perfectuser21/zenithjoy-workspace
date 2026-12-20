@@ -1,3 +1,4 @@
+vi.mock('../src/auth', () => import('./helpers/works-session'));
 import request from 'supertest';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import app from '../src/app';
@@ -48,7 +49,7 @@ describe('Credits API', () => {
       });
       const res = await request(app)
         .get('/api/credits/balance')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data).toHaveProperty('balance');
@@ -58,7 +59,7 @@ describe('Credits API', () => {
       mockGetBalance.mockResolvedValueOnce(null);
       const res = await request(app)
         .get('/api/credits/balance')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.data.balance).toBe(0);
     });
@@ -70,7 +71,7 @@ describe('Credits API', () => {
       mockListTx.mockResolvedValueOnce([txRow]);
       const res = await request(app)
         .get('/api/credits/transactions')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       // route returns { data: { transactions: [...], total: n } }
@@ -81,7 +82,7 @@ describe('Credits API', () => {
       mockListTx.mockResolvedValueOnce([]);
       const res = await request(app)
         .get('/api/credits/transactions')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.data.total).toBe(0);
     });

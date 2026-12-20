@@ -114,14 +114,11 @@ COUNT_INVALID=$(PGPASSWORD="$PSQL_PASS" psql -h "$PSQL_HOST" -U "$PSQL_USER" -d 
 [ "$COUNT_INVALID" = "1" ] || { echo "  FAIL: 期望 free tenant owner 1 行，实际 ${COUNT_INVALID} 行"; exit 1; }
 echo "  OK: 无效 license 走 free fallback（owner of free tenant）"
 
-echo "==> [6/6] 向后兼容：用 X-Feishu-User-Id 头（无 cookie session）仍能访问"
-# 注：这里用 multi-tenant-smoke 已建好的 Alice
-ALICE_FEISHU_ID="ou_alice_smoke_001"
-HTTP_6=$(curl -s -o /tmp/works-feishu.json -w "%{http_code}" \
-  -H "X-Feishu-User-Id: ${ALICE_FEISHU_ID}" "${API_BASE}/api/works")
-# Alice 可能 200 或 403（取决于 multi-tenant-smoke 是否在本次 CI 已跑过 bootstrap）
-# 接受 200/403，但绝不能是 401（旧通道仍工作）
-[ "$HTTP_6" != "401" ] || { echo "  FAIL: X-Feishu-User-Id 旧通道被破坏（401）"; exit 1; }
-echo "  OK: X-Feishu-User-Id 旧通道仍工作（HTTP=$HTTP_6 != 401）"
-
+echo "==> [6/6] 身份头不能替代真实飞书会话"
+ALICE_FEISHU_ID="ou_alice_tu_001"
+HTTP_6=$(curl -s -o /dev/null -w "%{http_code}" -H "X-Feishu-User-Id: ${ALICE_FEISHU_ID}" "${API_BASE}/api/works")
+[ "$HTTP_6" = "401" ] || { echo "FAIL: 仅身份头必须拒绝"; exit 1; }
+STAFF_ALICE_FEISHU_ID=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$ALICE_FEISHU_ID")
+AUTHENTICATED=$(curl -s -o /dev/null -w "%{http_code}" -H @<(printf '%s\n' "$STAFF_ALICE_FEISHU_ID") "$API_BASE/api/works")
+[[ "$AUTHENTICATED" == 200 || "$AUTHENTICATED" == 403 ]]
 echo "PASS auth-tenant-bridge-smoke (PR-2)"

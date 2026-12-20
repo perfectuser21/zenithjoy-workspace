@@ -36,6 +36,9 @@ describe('SSE HTTP contracts',()=>{
   });
  });
  for(const route of ['task','jobs'])it(`valid unknown ai-video ${route} UUID returns 404`,async()=>{
-  mockQuery.mockResolvedValueOnce({rows:[]});const res=await request(app).get(`/api/ai-video/${route}/${ID}/sse`);expect(res.status).toBe(404);
+  if(route==='jobs') mockQuery.mockResolvedValueOnce({rows:[{id:'license',tenant_id:TENANT}]});
+  mockQuery.mockResolvedValueOnce({rows:[]});
+  const res=await request(app).get(`/api/ai-video/${route}/${ID}/sse`).set('X-Test-Tenant',TENANT);
+  expect(res.status).toBe(404);
  });
 });

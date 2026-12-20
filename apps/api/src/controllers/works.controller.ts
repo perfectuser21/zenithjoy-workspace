@@ -7,7 +7,6 @@ function getCtx(req: Request): TenantContext {
   return {
     tenantId: req.tenantId ?? '',
     feishuUserId: req.feishuUserId,
-    bypassTenant: req.bypassTenant === true,
   };
 }
 

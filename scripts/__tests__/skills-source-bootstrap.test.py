@@ -200,5 +200,63 @@ os.execv(os.environ['FIXTURE_REAL_GIT'],['git',*args])
         self.assertIn('loader checksum mismatch',result.stderr)
         self.assertFalse((self.workspace/'loader-called').exists())
 
+    def run_action(self, lock=None, **overrides):
+        import textwrap
+        central = BOOTSTRAP.name == 'bootstrap.py'
+        action = (BOOTSTRAP.with_name('action.yml') if central else
+                  BOOTSTRAP.parents[1] / '.github/actions/skills-source/action.yml')
+        ensure = BOOTSTRAP.with_name('ensure.sh' if central else 'ensure-skills-source.sh')
+        scripts = self.workspace / 'scripts'
+        scripts.mkdir(exist_ok=True)
+        shutil.copyfile(BOOTSTRAP, scripts / 'skills-source.py')
+        shutil.copyfile(ensure, scripts / 'ensure-skills-source.sh')
+        self.lock.update(version=1, profile='zenithjoy')
+        self.lock.update(lock or {})
+        self.write_lock()
+        subprocess.run([self.git, 'init', '-q', str(self.workspace)], check=True)
+        # Only substitute the remote. Fetch and checkout still use real Git objects.
+        (self.bin / 'git').write_text(f"""#!{sys.executable}
+import os,sys
+args=sys.argv[1:]
+if 'fetch' in args:
+    url='https://github.com/perfectuser21/zenithjoy-skills.git'
+    assert url in args and {self.revision!r} in args
+    assert not os.environ.get('SKILLS_SOURCE_SSH_KEY')
+    args[args.index(url)]={str(self.origin)!r}
+    open({str(self.log)!r},'a').write('public\\n')
+os.execv({self.git!r},['git',*args])
+""")
+        self.export = self.root / 'github-env'
+        env = dict(PATH=self.env['PATH'], HOME=str(self.root), GITHUB_WORKSPACE=str(self.workspace),
+                   RUNNER_TEMP=str(self.root), GITHUB_ENV=str(self.export), GITHUB_ACTOR='dependabot[bot]',
+                   GITHUB_EVENT_NAME='pull_request', GITHUB_REPOSITORY='perfectuser21/zenithjoy-workspace',
+                   SKILLS_SOURCE_SSH_KEY='', GIT_TERMINAL_PROMPT='0')
+        env.update(overrides)
+        shell = textwrap.dedent(action.read_text().split('run: |\n', 1)[1])
+        return subprocess.run(['bash', '-eo', 'pipefail', '-c', shell], cwd=self.workspace,
+                              env=env, capture_output=True, text=True, timeout=20)
+
+    def test_workspace_bot_public_pin(self):
+        result = self.run_action()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.workspace / 'loader-called').read_text(), 'verify')
+        self.assertEqual(self.log.read_text(), 'public\n')
+        name, path = self.export.read_text().strip().split('=', 1)
+        self.assertEqual(name, 'SKILLS_SOURCE_DIR')
+        self.assertEqual(subprocess.check_output([self.git, '-C', path, 'rev-parse', 'HEAD'],
+                                                 text=True).strip(), self.revision)
+
+    def test_workspace_bot_denies_other_contexts_and_invalid_locks(self):
+        for key, value in [('GITHUB_ACTOR','user'), ('GITHUB_EVENT_NAME','pull_request_target'),
+                           ('GITHUB_REPOSITORY','other/repo')]:
+            self.assertNotEqual(self.run_action(**{key:value}).returncode, 0)
+        for key, value in [('revision','main'), ('profile','other'), ('repository','other/repo')]:
+            self.assertNotEqual(self.run_action({key:value}).returncode, 0)
+            self.lock.update(revision=self.revision, repository='perfectuser21/zenithjoy-skills')
+        self.assertFalse(self.log.exists())
+        self.assertNotEqual(self.run_action({'loader_sha256':'0'*64}).returncode, 0)
+        self.assertFalse((self.workspace / 'loader-called').exists())
+        self.assertFalse(self.export.exists())
+
 if __name__=='__main__':
     unittest.main()

@@ -265,3 +265,18 @@ describe('Path 2 hotfix — feishu-oauth router', () => {
     expect(provisionBitable).toHaveBeenCalledWith(VALID_TENANT);
   });
 });
+
+it('绑定状态读取在查库前按来源限流，其他来源仍可用', async () => {
+  const api = express().set('trust proxy', 'loopback');
+  api.use('/api/feishu/oauth', feishuOauthRouter);
+  vi.mocked(pool.query).mockReset().mockResolvedValue({ rows: [{ bound: false }] } as never);
+  const read = (ip: string) => request(api).get('/api/feishu/oauth/status')
+    .set('X-Forwarded-For', ip).set('X-Test-Tenant-Id', VALID_TENANT);
+  for (let i = 0; i < 120; i++) await read('192.0.2.1').expect(200);
+  const blocked = await read('192.0.2.1');
+  expect(blocked.status).toBe(429);
+  expect(blocked.body.error.code).toBe('RATE_LIMITED');
+  expect(pool.query).toHaveBeenCalledTimes(120);
+  await read('192.0.2.2').expect(200);
+  expect(pool.query).toHaveBeenCalledTimes(121);
+});

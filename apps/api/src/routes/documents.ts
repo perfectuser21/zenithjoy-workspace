@@ -8,16 +8,13 @@
  * 与 workbenchAuthGuard 的唯一差异：**无归属（rows.length===0）翻 404 而非 403**。文档是反枚举
  * 资源——一个被移出企业的成员（member live 校验：tenant_members 行被删）对任何文档都应"不可达且
  * 与不存在同形"（A4：删 member 后其对成员集合文档立即 404）。用 403 会把"你没归属"暴露成一种
- * 可区分状态，与"六处过滤统一 404 同形状"冲突。多归属仍 fail-closed 409（绝不静默取 rows[0]）。
+ * 可区分状态，与"六处过滤统一 404 同形状"冲突。多归属未选择时仍返回 409（绝不静默取 rows[0]）。
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { fromNodeHeaders } from 'better-auth/node';
-import pool from '../db/connection';
-import { auth } from '../auth';
+import { queryMemberOrgIds, resolveSessionContext, resolveActiveOrg, organizationChanged } from '../middleware/active-org';
 import {
   workbenchErrorBody,
   notFoundBody,
-  MULTI_ORG_MESSAGE,
   SESSION_REQUIRED_MESSAGE,
   LEDGER_UNREACHABLE_MESSAGE,
   type WorkbenchIdentity,
@@ -40,45 +37,28 @@ import {
 
 const router = Router();
 
-async function resolveSessionMemberId(req: Request): Promise<string | null> {
-  try {
-    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    const id = session?.user?.id;
-    return typeof id === 'string' && id.length > 0 ? id : null;
-  } catch {
-    return null;
-  }
-}
-
 async function documentAuthGuard(req: Request, res: Response, next: NextFunction): Promise<void> {
-  const memberId = await resolveSessionMemberId(req);
-  if (!memberId) {
+  const ctx = await resolveSessionContext(req);
+  if (!ctx) {
     res.status(401).json(workbenchErrorBody('SESSION_REQUIRED', SESSION_REQUIRED_MESSAGE));
     return;
   }
-  let rows: Array<{ tenant_id: string }>;
   try {
-    const result = await pool.query(
-      'SELECT DISTINCT tenant_id::text AS tenant_id FROM zenithjoy.tenant_members WHERE feishu_user_id = $1',
-      [memberId]
-    );
-    rows = result.rows as Array<{ tenant_id: string }>;
-  } catch (err) {
-    console.error('[documents-auth] tenant_members 查询失败:', (err as Error).message);
+    const org = resolveActiveOrg(await queryMemberOrgIds(ctx.memberId), ctx.activeOrg);
+    if (!org.ok) {
+      if (org.status === 409) res.status(409).json(workbenchErrorBody(org.code, org.message));
+      else res.status(404).json(notFoundBody());
+      return;
+    }
+    if (organizationChanged(req, org.orgId)) {
+      res.status(409).json(workbenchErrorBody('ORG_CONTEXT_CHANGED', '当前企业已切换，请刷新'));
+      return;
+    }
+    req.workbenchIdentity = {memberId:ctx.memberId, orgId:org.orgId} as WorkbenchIdentity;
+  } catch {
     res.status(503).json(workbenchErrorBody('LEDGER_UNREACHABLE', LEDGER_UNREACHABLE_MESSAGE));
     return;
   }
-  if (rows.length === 0) {
-    // member live：被移出企业 → 对任何文档不可达，同不存在形状（反枚举）
-    res.status(404).json(notFoundBody());
-    return;
-  }
-  if (rows.length > 1) {
-    console.error(`[documents-auth] MULTI-ORG member=${memberId} orgs=${rows.length}`);
-    res.status(409).json(workbenchErrorBody('MULTI_ORG_MEMBER', MULTI_ORG_MESSAGE));
-    return;
-  }
-  req.workbenchIdentity = { memberId, orgId: rows[0].tenant_id } as WorkbenchIdentity;
   next();
 }
 

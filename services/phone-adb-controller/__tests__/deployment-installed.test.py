@@ -6,6 +6,73 @@ def module(name):
  spec=importlib.util.spec_from_file_location(name,Path(__file__).resolve().parent.parent/(name+'.py'));mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
 p=module('deployment-installed');c=p
 class Tests(unittest.TestCase):
+ def test_codex_publish_observation(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   home=Path(tmp).resolve()
+   rev='c'*40
+   package=home/'.local/share/zenithjoy/publish-releases'/rev
+   root=package/'.agents/skills/multi-platform-publish'
+   entry=home/'.codex-team1/skills/multi-platform-publish'
+   entry.parent.mkdir(parents=True)
+   entry.symlink_to(root)
+   verifier=home/'.local/share/zenithjoy/leadgen-scripts/deployment-publish-release.mjs'
+   verifier.parent.mkdir(parents=True)
+   verifier.write_bytes(b'verifier')
+   files=[]
+   for rel in p.ATTACHMENTS+('.skills-runtime/android-publish/SKILL.md',):
+    f=package/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b'installed')
+    files.append(dict(path=rel,sha256=hashlib.sha256(f.read_bytes()).hexdigest()))
+   closure=dict(schema_version=1,source_repo='perfectuser21/zenithjoy-workspace',source_commit=rev,files=files)
+   (package/'publish-source-manifest.json').write_text(json.dumps(closure))
+   entries=[dict(path=x['path'],content_sha256=x['sha256']) for x in files]
+   ack=dict(release_id='xian-release',observation_id='observation',source_repo=closure['source_repo'],
+            source_commit=rev,target='xian-m4',environment='production')
+   switch=False
+   def observe(args,**kw):
+    if args[0]=='node':
+     self.assertEqual(args,['node',str(verifier),'verify',str(package),rev])
+     return json.dumps(closure).encode()
+    self.assertEqual(args[0],'ssh')
+    if switch:entry.unlink()
+    return json.dumps(dict(manifest=ack)).encode()
+   def run(revision=rev,protocol='phone-package-transaction-v2'):
+    return p.collect_publish(home,entries,p.read_regular,revision,protocol=protocol)
+   skill=dict(name='multi-platform-publish',scope='user',enabled=True,path=str(root/'SKILL.md'))
+   with patch.object(p,'codex_skills',return_value=[skill]),patch.object(p.subprocess,'check_output',side_effect=observe) as calls:
+    for wrong in [None,'d'*40,'../bad']:
+     with self.assertRaises(ValueError):run(wrong)
+    with self.assertRaises(ValueError):run(protocol='unknown')
+    calls.assert_not_called()
+    result=run()
+    self.assertEqual(result['installed_package_revision'],rev)
+    self.assertEqual(result['official_skill_info']['source'],'codex')
+    self.assertEqual(set(result['files']),set(x['path'] for x in entries))
+    self.assertNotIn('modelVisible',result['official_skill_info'])
+    self.assertFalse((home/'.openclaw').exists())
+    file=dict(path='services/phone-adb-controller/deployment-publish-release.mjs',
+              deployed_path=verifier.name,content_sha256=hashlib.sha256(verifier.read_bytes()).hexdigest())
+    twin=home/'bin-harvest'/verifier.name
+    twin.parent.mkdir();twin.write_bytes(verifier.read_bytes())
+    local=dict(source_repo=closure['source_repo'],source_commit=rev,files=[file])
+    spec=dict(protocol='phone-package-transaction-v2',local_manifest=local,xian_ack=ack,
+              manifest=dict(local,files=[file]+entries))
+    with patch.object(p.socket,'gethostname',return_value='r10-7'):
+     observed=p.collect(spec,home)
+     self.assertEqual(observed['files'],[file]+entries)
+     self.assertNotIn('official_work_commander_skills',observed)
+     self.assertEqual(len(observed['locations'][file['path']]['copies']),2)
+     for change in [dict(protocol='unknown'),dict(commander_files={}),dict(xian_ack=dict(ack,observation_id='other')),
+                    dict(local_manifest=dict(local,source_commit='d'*40))]:
+      with self.assertRaises(ValueError):p.collect(dict(spec,**change),home)
+     twin.write_bytes(b'drift')
+     with self.assertRaises(ValueError):p.collect(spec,home)
+    skill['enabled']=False
+    with self.assertRaises(ValueError):run()
+    skill['enabled']=True
+    switch=True
+    with self.assertRaises(ValueError):run()
+    with self.assertRaises(ValueError):run()
+
  def test_codex_disabled_ambiguous_shadowed_or_different_scope_never_accepted(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp).resolve();target=root/'SKILL.md';target.write_text('installed')

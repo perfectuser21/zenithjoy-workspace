@@ -1,3 +1,4 @@
+import { licenseMatchesSession } from '../middleware/active-org';
 // apps/api/src/routes/publish-dispatch.ts
 //
 // 作品→发布任务派发接缝（line01 刀1）。
@@ -83,6 +84,10 @@ async function authenticate(
   }
   if (!r.ok) {
     fail(res, r.code === 'INVALID_LICENSE' ? 401 : 403, r.code, r.message);
+    return null;
+  }
+  if (!(await licenseMatchesSession(req, r.license.tenant_id))) {
+    fail(res, 403, 'ORG_FORBIDDEN', '当前企业不可用，请重新选择');
     return null;
   }
   return { tenantId: r.license.tenant_id as string };

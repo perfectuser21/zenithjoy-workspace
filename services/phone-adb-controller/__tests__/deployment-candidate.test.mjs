@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';
+import {realpathSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -67,4 +67,97 @@ test('候选保留只在历史宿主归档中的资源，并保持当前 Skill �
  assert.deepEqual(readFileSync(join(destination,currentPath.slice(prefix.length))),current);
  assert.equal(collectDeployment(destination,materialized).files.length,materialized.files.length);
  assert.equal(existsSync(join(source,historicalPath)),false);
+});
+
+test('新版候选保留技能原文，固定源码与远端读回都拒绝旧启动器及授权工具',async t=>{
+ const {deflateSync}=await import('node:zlib');
+ const {spawnSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ const {stageCandidate}=await import('../deployment-candidate.mjs');
+ const protocol='phone-package-transaction-v2',prefix='services/phone-adb-controller/';
+ const temp=realpathSync(mkdtempSync(join(tmpdir(),'candidate-v2-')));t.after(()=>rmSync(temp,{recursive:true,force:true}));
+ const root=join(temp,'source'),cache=join(root,'.skills-source');
+ const write=(p,value)=>{mkdirSync(join(p,'..'),{recursive:true});writeFileSync(p,value,{mode:0o600});};
+ const commit=dir=>{
+  const git=(...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
+  git('init','-q');git('add','-A');
+  git('-c','user.name=Test','-c','user.email=fixture@example.invalid','-c','core.hooksPath=/dev/null','commit','-qm','fixture');
+  return git('rev-parse','HEAD');
+ };
+ write(join(cache,'distribution/catalog.json'),JSON.stringify({profiles:{zenithjoy:{files:[]}}}));
+ write(join(root,'.gitignore'),'.skills-source\n');
+ write(join(root,'.skills-source.json'),JSON.stringify({repository:'perfectuser21/zenithjoy-skills',revision:commit(cache),profile:'zenithjoy'}));
+ const retired=['commander/AGENTS.md','commander/wf-launch.sh','commander/wf-v2-io.py','deployment-effects.py',
+ 'official-agent-control.mjs',
+ 'official-child-host.mjs',
+ 'single-video-recovery.js',
+ 'single-video-recovery-authority.js',
+ 'single-video-recovery-0353.js',
+ 'single-video-recovery-0353-authority.js',
+ 'qualification-maintenance-commander.mjs', 'official-skill-owner.mjs',
+ 'official-commander-sdk.mjs', 'legacy-commander-cli.mjs', 'commander-owner-reconcile.mjs',
+ 'official-model-turn.mjs',
+ 'official-owner-read-connection.mjs',
+ 'runner-official-commander.mjs',
+ 'leadgen-skill-agent.mjs',
+ 'official-gateway-dependencies.mjs',
+ 'official-gateway-runtime.json',
+ 'official-gateway-runtime.mjs',
+ 'vendor/official-gateway-client.LICENSE.txt',
+ 'vendor/official-gateway-client.mjs',
+ 'vendor/official-gateway-sdk.json',
+ 'scripts/build-official-gateway-sdk.mjs',
+ 'scripts/official-gateway-sdk-inputs.json',
+ 'wf-run.sh','wf-run-lib.sh','harvest-cron.sh','harvest-fallback.sh',
+ 'cmdr-escort.txt',
+ 'cmdr-stream.txt'];
+ const keep=['leadgen-run.sh','leadgen-rpc.mjs','commander/skills/workflow-commander/SKILL.md'];
+ for(const name of [...retired,...keep])write(join(root,prefix,name),'fixture '+name);
+ write(join(root,prefix,'deployment-protocol.json'),JSON.stringify({protocol}));
+ const helpers=['commander/wf-agent-handoff.py','commander/wf-agent-lib.py'];
+ for(const file of helpers)write(join(root,prefix,file),readFileSync(new URL('../'+file,import.meta.url)));
+ const sha=commit(root),release={environment:'staging:'+sha,payload:{components:[]}};
+ const folder=join(temp,'.local/share/zenithjoy/phone-candidates',sha),destination=join(folder,'runtime');
+ const manifest=materializeCandidate({root,sha,destination,release});
+ for(const file of helpers)assert.deepEqual(readFileSync(join(destination,file)),readFileSync(new URL('../'+file,import.meta.url)));
+ for(const file of retired)assert.equal(existsSync(join(destination,file)),false,file);
+ for(const file of keep)assert.equal(readFileSync(join(destination,file),'utf8'),'fixture '+file);
+ assert.equal(manifest.protocol,protocol);
+ await assert.rejects(stageCandidate({root,sha,plan:{environment:release.environment}}),/协议/);
+ for(const path of retired)assert.throws(()=>materializeCandidate({root,sha,destination:join(temp,'bad'),release:{
+  ...release,payload:{components:[{kind:'code',path:prefix+path,revision:sha}]}
+ }}),/旧 Commander/);
+ const identity={source_commit:sha,release_id:'fixture',manifest_sha256:'a'.repeat(64)};
+ write(join(folder,'candidate-identity.json'),JSON.stringify(identity));write(join(folder,'run.sh'),'test');
+ const spec={sha,protocol,identity,files:manifest.files,wrapper_sha256:createHash('sha256').update('test').digest('hex')};
+ const probe=()=>spawnSync('python3',['-I',fileURLToPath(new URL('../deployment-candidate-remote.py',import.meta.url)),
+   'presence',deflateSync(Buffer.from(JSON.stringify(spec))).toString('base64')],{env:{...process.env,HOME:temp},encoding:'utf8'});
+ const ok=probe();assert.equal(ok.status,0,ok.stderr);assert.equal(JSON.parse(ok.stdout).state,'present');
+ for(const file of [...retired,'commander/runtime-manifest.json']){
+  const path=join(destination,file);write(path,'stale');
+  const bad=probe();assert.notEqual(bad.status,0,file);assert.match(bad.stderr,/retired/);
+  rmSync(path);
+ }
+});
+
+test('新版实际候选经隔离双机安装和回读，禁止再发布旧入口或复用被污染的目录',async t=>{
+ const {transportFixture}=await import('./candidate-transport-fixture.mjs');
+ const protocol='phone-package-transaction-v2',fixture=transportFixture(t,{protocol});
+ const outcome=fixture.run('normal');
+ assert.ok(outcome.ok,JSON.stringify(outcome));assert.equal(outcome.result.protocol,protocol);
+ for(const key of ['commander_entry','commander_runtime_snapshot_sha256'])assert.ok(!Object.hasOwn(outcome.result,key));
+ for(const host of ['mmv','xian-m4']){
+  const root=join(fixture.top,'remote-'+host,'.local/share/zenithjoy/phone-candidates',fixture.revision,'runtime');
+  const installed=JSON.parse(readFileSync(join(root,'deployment-manifest.json')));
+  assert.equal(installed.protocol,protocol);
+  assert.equal(installed.target,host);
+  assert.equal(installed.observation_id,'obs-'+host);
+  for(const file of ['commander/AGENTS.md','commander/wf-launch.sh','commander/runtime-manifest.json','deployment-effects.py'])
+   assert.equal(existsSync(join(root,file)),false);
+  assert.equal(readFileSync(join(root,'commander/skills/workflow-commander/SKILL.md'),'utf8'),'# fixed fixture commander\n');
+  if(host==='mmv')writeFileSync(join(root,'commander/wf-launch.sh'),'unexpected');
+ }
+ const before=readFileSync(join(fixture.top,'brain.jsonl'),'utf8');
+ const retry=fixture.run('normal');assert.equal(retry.ok,false);assert.match(retry.error,/mmv\/presence/);
+ assert.equal(readFileSync(join(fixture.top,'brain.jsonl'),'utf8'),before);
 });

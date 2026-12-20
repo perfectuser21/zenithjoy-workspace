@@ -42,7 +42,7 @@ async function ensureUser(subject: StaffSessionSubject): Promise<string> {
       name: subject.name || subject.openId,
       email: syntheticEmail(subject.openId),
       emailVerified: true,
-    });
+    }, { method: 'oauth', oauth: { providerId: 'feishu' } });
     return created.id;
   } catch (err) {
     // 并发登录时两个请求可能同时建同一个 user，后到的那个撞唯一约束——再查一次即可

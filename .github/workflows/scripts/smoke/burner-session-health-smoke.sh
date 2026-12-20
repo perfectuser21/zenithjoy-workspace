@@ -19,7 +19,11 @@ psql_q "INSERT INTO zenithjoy.agent_platform_sessions (agent_id,platform,account
 CODE=$(curl -sS --max-time 20 -o "$TMP/unauth" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"reason":"DOUYIN_SESSION_EXPIRED"}' "$API_BASE/api/agent/burner/sessions/invalidate")
 [ "$CODE" = 401 ] || { echo "FAIL: missing context HTTP $CODE"; exit 1; }
 jq -e '.error.code == "NO_TENANT_FOR_AGENT_CONTEXT"' "$TMP/unauth" >/dev/null
-CODE=$(curl -sS --max-time 20 -o "$TMP/invalidate" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "{\"agent_id\":\"$AGENT\",\"reason\":\"DOUYIN_SESSION_EXPIRED\"}" "$API_BASE/api/agent/burner/sessions/invalidate")
+FORGED=$(curl -sS --max-time 20 -o "$TMP/forged" -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -H "X-Tenant-Id: $TENANT" -d "{\"agent_id\":\"$AGENT\"}" "$API_BASE/api/agent/burner/sessions/invalidate")
+[ "$FORGED" = 401 ] || { echo "FAIL: forged tenant invalidation HTTP $FORGED"; exit 1; }
+STAFF_SESSION=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "ou_burner_smoke_$$" "$TENANT")
+CODE=$(curl -H @<(printf '%s\n' "$STAFF_SESSION") -sS --max-time 20 -o "$TMP/invalidate" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "{\"agent_id\":\"$AGENT\",\"reason\":\"DOUYIN_SESSION_EXPIRED\"}" "$API_BASE/api/agent/burner/sessions/invalidate")
 [ "$CODE" = 200 ] || { echo "FAIL: invalidation HTTP $CODE"; exit 1; }
 jq -e '.success == true and .data.invalidated == 1 and .data.reason == "DOUYIN_SESSION_EXPIRED"' "$TMP/invalidate" >/dev/null
 ACTUAL=$(psql_q "SELECT string_agg(account_label || ':' || status, ',' ORDER BY account_label) FROM zenithjoy.agent_platform_sessions WHERE agent_id IN ('$AGENT','$CONTROL')")

@@ -3826,6 +3826,14 @@ tests:
     note: "index.ts 默认端口 3000 冒烟（WS1 端口变更配套测试）"
     retirement: "2026-11-04 CI seven-dimension retirement; original source 3aae3099636aeb63ecb461cd72b461b7665ac623:apps/api/tests/index.test.ts. Test duplicated PORT expression without importing production index; actual PORT=0 mutation still passed. Real API build/start/PORT and health remain covered by Golden Path 4 CI."
 
+  - id: staff-session-feishu-oauth
+    path: apps/api/src/staff-session.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 新媒体运营
+    note: "飞书员工首次登录、重复登录和两次会话读取"
+
   - id: operator-sessions-route-unit
     path: apps/api/src/routes/operator-sessions.test.ts
     type: unit
@@ -6432,6 +6440,15 @@ tests:
     status: active
     product: 私域运营
     note: "A4④：给 /api/fields 挂鉴权后 dashboard /works/fields 列表/新建/编辑/删除必须照旧可用。PR#1675→#1676 那次往返的唯一防线，dashboard 业务代码零改动。"
+
+  - id: workbench-rename-audit-real-pg
+    path: apps/api/tests/integration/workbench-rename-audit.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 员工知识中枢
+    note: "审计故障时改名整体回滚，恢复后验证原字段配置与审计"
+    execution: ci-l4-integration.yml / api-integration-test / vitest.pg-contracts.config.ts
 
   - id: workbench-service-pairing
     path: apps/api/src/services/workbench.service.test.ts
@@ -9605,9 +9622,15 @@ tests:
   - {"id":"inventory-adaf8898f4fc943b","path":"services/phone-adb-controller/__tests__/deployment-drift.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-309a7a12b6a8a31a","path":"services/phone-adb-controller/__tests__/deployment-effects.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-8a9f9149e70c6d4b","path":"services/phone-adb-controller/__tests__/deployment-fixed-source.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-02553b28065b3d9d","path":"services/phone-adb-controller/__tests__/deployment-frozen-helpers.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-e9bad37163a7880a","path":"services/phone-adb-controller/__tests__/deployment-guard-layout.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e8eaed8bf4949daa","path":"services/phone-adb-controller/__tests__/deployment-host.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e95c661706840d32","path":"services/phone-adb-controller/__tests__/deployment-installed.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-287afb023f8a4cab","path":"services/phone-adb-controller/__tests__/deployment-maintenance.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"phone-maintenance-legacy-alias-locks","path":"services/phone-adb-controller/__tests__/deployment-maintenance-legacy-alias.test.py","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
+  - {"id":"phone-maintenance-registry-guard","path":"services/phone-adb-controller/__tests__/deployment-maintenance-registry-guard.test.py","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
+  - {"id":"phone-registry-closure-rollback","path":"services/phone-adb-controller/__tests__/deployment-registry-closure-rollback.test.py","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
+  - {"id":"phone-historical-staging-real-source","path":"services/phone-adb-controller/__tests__/deployment-historical-staging.test.mjs","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
   - {"id":"inventory-8620887e3a7a8172","path":"services/phone-adb-controller/__tests__/deployment-manifest.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-4a3d42254ced0555","path":"services/phone-adb-controller/__tests__/deployment-preflight.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-a314ac7ac71df46b","path":"services/phone-adb-controller/__tests__/deployment-prepare.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9617,6 +9640,8 @@ tests:
   - {"id":"inventory-607cd67e26fd4db8","path":"services/phone-adb-controller/__tests__/deployment-release-cli.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-50c60f1c69ea4305","path":"services/phone-adb-controller/__tests__/deployment-release-evidence.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-96ceb9877614d9ac","path":"services/phone-adb-controller/__tests__/deployment-release.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-bc2d66ef82ad1038","path":"services/phone-adb-controller/__tests__/deployment-first-migration.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-8a165b3ec0473edc","path":"services/phone-adb-controller/__tests__/deployment-retirement-v2.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-368bb24096ceb137","path":"services/phone-adb-controller/__tests__/deployment-service-root.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-50b7cd391228335f","path":"services/phone-adb-controller/__tests__/deployment-service.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-f585d142c081f87a","path":"services/phone-adb-controller/__tests__/deployment-transaction.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9684,6 +9709,11 @@ tests:
   - {"id":"inventory-fa3bed3f8b2505d1","path":"services/phone-adb-controller/__tests__/line-routes.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-4e245bd51a1a6d2e","path":"services/phone-adb-controller/__tests__/link-owner-propagation.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-9ddf58858f37f75b","path":"services/phone-adb-controller/__tests__/log-bridge-liveness.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-d8843b18b73673f8","path":"services/phone-adb-controller/__tests__/log-bridge-preflight.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-0d657efc9a913b67","path":"services/phone-adb-controller/__tests__/log-chunk-receiver.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-7360a66e1e772076","path":"services/phone-adb-controller/__tests__/log-chunk-sender.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-c255218d7d9349fd","path":"services/phone-adb-controller/__tests__/log-live-projection.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-ebb70df545d3748d","path":"services/phone-adb-controller/__tests__/log-source-boundary.test.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ee56a54d2396229e","path":"services/phone-adb-controller/__tests__/log-stream-push.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-6c549fef557ed391","path":"services/phone-adb-controller/__tests__/media-push-text-input.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-c1bee8333b3f57a8","path":"services/phone-adb-controller/__tests__/mmv-company-binding.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -10077,8 +10107,17 @@ tests:
     ci: L1
     status: active
     product: unclassified
-    execution: pr-review-terra.yml / terra-review / node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs; real Git fixtures, no model calls
+    execution: pr-review-terra.yml / candidate-tests / node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs; real Git fixtures, no model calls
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
+
+  - id: ci-review-diff-chunk-coverage
+    path: scripts/ci/__tests__/pr-review-chunks.test.mjs
+    type: unit
+    ci: L1
+    status: active
+    product: unclassified
+    execution: pr-review-terra.yml / candidate-tests / node --test scripts/ci/__tests__/pr-review-chunks.test.mjs
+    note: Complete diff coverage, UTF-8, per-chunk failure and result preservation without model calls.
 
   - id: company-freeze-node-child-admission
     path: apps/api/tests/pg-contracts/run-company-freeze.test.ts
@@ -11571,6 +11610,15 @@ tests:
     execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
     note: "GP-Anchor: line02/keyword_acquisition keep-green；固定epoch准入与真实producer闭合永久回归，不冒充现场手机验收"
 
+  - id: foundation-epoch-brain-concurrency
+    path: services/phone-adb-controller/__tests__/foundation-epoch-brain-concurrency.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: AI员工
+    execution: ci-l3-code.yml / openclaw-scripts-test / node --test services/phone-adb-controller/__tests__/*.test.mjs
+    note: "GP-Anchor: line02/keyword_acquisition keep-green；共享设备授权分批读回，保留失败拒绝。"
+
   - id: foundation-epoch-local-lock
     path: services/phone-adb-controller/__tests__/foundation-epoch-local-lock.test.mjs
     type: integration
@@ -12743,6 +12791,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "隔离实际 CLI 及本地 owner guard，替代 ADB 传输，验证单次受管取图、PNG 原子归档与旧 USB 路径。"
 
+  - id: managed-focused-screenshot
+    path: services/phone-adb-controller/__tests__/managed-focused-screenshot.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "同一受管连接取回双前台与原始 PNG，覆盖多窗口、错前台、截断、失败和旧传输。"
+
   - id: managed-ui-evidence
     path: services/phone-adb-controller/__tests__/managed-ui-evidence.test.mjs
     type: integration
@@ -13446,3 +13503,174 @@ tests:
     status: active
     product: line02
     execution: "vitest run sprints/10020145-devalue-security/tests/devalue-security.test.mjs"
+
+  # ── 多组织切换第一刀（横切件 组织与权限底座 line11/org_context_switch#step1）──
+  - id: org-context-contract-resolve
+    path: sprints/08221800-org-context-switch-core/tests/org-context-resolve.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 员工知识中枢
+    note: "A4 缺失+伪造全挡 / A8 单企业零回归 / orgs 列表 / switch-org：dave 归属两家未选→409 ORG_SELECTION_REQUIRED；伪造 switch→403 ORG_FORBIDDEN；alice 单企业透明。真 PG+真会话。workflow: e2e-knowledge-hub-path3.yml (linux, npm run test:org-context)"
+  - id: org-context-contract-isolation
+    path: sprints/08221800-org-context-switch-core/tests/org-context-isolation.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 员工知识中枢
+    note: "A1 反枚举同形404 / A3 正向 psql tenant_id=A / A5 第二家B完整+A隔离 / A6 原子切换旧数据即刻不可见：切到 B 后 GET A 表 id→404、切回→200。真 PG。"
+  - id: org-context-contract-live-audit
+    path: sprints/08221800-org-context-switch-core/tests/org-context-live-audit.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 员工知识中枢
+    note: "A7 LIVE 成员实时重校（删 A 归属行→下一请求当次挡 ORG_FORBIDDEN 并清 active_org，非登录快照）+ A11 org 审计（越权 resolve_deny / 切换 switch 各落一条 org_audit 行）。真 PG。"
+  - id: org-context-contract-dimension
+    path: sprints/08221800-org-context-switch-core/tests/org-context-dimension.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 员工知识中枢
+    note: "A12 双向维度自检：多组织成员+维度齐备（真 session 有 activeOrg 列）→ 正常通过；多组织成员+维度缺失（指向无列表）→ 拒绝启动抛 A12-DIMENSION-MISSING。真 PG。"
+  - id: org-context-e2e-golden-path
+    path: apps/staff-hub/e2e/org-context-switch.spec.ts
+    type: e2e
+    ci: windows_cloud
+    status: active
+    product: 员工知识中枢
+    note: "多组织切换真浏览器：dave 未选阻断选择→选定A(顶部标识变A)→切到B(标识变B) / alice 单企业透明不弹选择器(A8)。四张截图。变体C：真实后端、禁请求拦截、不走 VITE_SKIP_AUTH。workflow: e2e-knowledge-hub-path3.yml (windows job, e2e-org-switch-run.ps1)"
+  - id: org-context-active-org-unit
+    path: apps/api/src/middleware/active-org.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "resolveActiveOrg 纯函数判定矩阵：0家NO_TENANT/1家透明/≥2未选 ORG_SELECTION_REQUIRED/active_org 有效解析/伪造或被移出 ORG_FORBIDDEN。无 I/O。"
+  - id: org-context-knowledge-auth-unit
+    path: apps/api/src/middleware/knowledge-auth.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "knowledgeAuthGuard 五态（mock 会话+成员表）：命门② LIMIT1 反转为按 active_org 解析，≥2 未选→409。无 PG。"
+  - id: org-context-org-route-unit
+    path: apps/api/src/routes/org-context.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "GET /orgs（0家403/单企业透明/≥2未选 needs_selection）+ POST /switch（缺 org_id 400/目标∉集合 403 ORG_FORBIDDEN/∈集合 200）。mock 会话+成员表，无 PG。"
+  - id: org-context-admin-org-unit
+    path: apps/api/src/routes/admin-org.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "J8 admin 供给端点校验：缺 feishu_user_id/org_id 非法 uuid→400、目标企业不存在→400 ORG_NOT_FOUND、存在→200 幂等 INSERT。mock super-admin 放行+mock 成员表，无 PG。"
+  - id: org-context-staff-directory-unit
+    path: apps/api/src/staff-directory.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "A30-2 归属唯一退役：A30_CHECKS 只剩三项、同一身份出现在多个分组不再报违规；resolveStaffOrg 命中/无归属。fake db 无 PG。"
+  - id: org-context-frontend-orgcontext-api
+    path: apps/staff-hub/src/api/orgContext.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "fetchOrgs→GET /api/knowledge/org、switchOrg→POST /api/knowledge/org/switch 带 org_id、只带 cookie 不拼身份头。mock fetch，jsdom。"
+  - id: org-context-frontend-draftguard
+    path: apps/staff-hub/src/lib/draftGuard.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "全局草稿哨兵 markDraftDirty/hasUnsavedDraft/clearAllDrafts（切企业前判断是否有未提交草稿要拦截）。纯逻辑。"
+  - id: org-context-frontend-knowledgefetch
+    path: apps/staff-hub/src/lib/knowledgeFetch.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "knowledgeJson 组织态错误哨兵：409 ORG_SELECTION_REQUIRED / 403 ORG_FORBIDDEN 集中上报 AuthContext 逼选/重选，其余码不误触发。mock fetch。"
+  - id: org-context-frontend-orgswitcher
+    path: apps/staff-hub/src/components/OrgSwitcher.test.tsx
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "企业切换器组件：单企业只显当前企业名不出下拉(A8)、≥2未选阻断选择、切换调 switchOrg 更新标识。testing-library+mock useAuth。"
+  - id: org-context-frontend-authcontext
+    path: apps/staff-hub/src/contexts/AuthContext.test.tsx
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "AuthContext org 维度：登录/会话恢复拉归属、switchOrg 更新 currentOrgId+广播、needs_selection 阻断、单企业零回归。真 AuthProvider+mock orgContext/betterAuth。"
+  - id: org-context-work-ownership
+    path: apps/api/src/services/works-isolation.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "作品归属和派发回执的事务约束"
+  - id: org-context-draft-drift
+    path: apps/staff-hub/src/contexts/OrgDrift.test.tsx
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "切换企业后标签页和草稿的组织一致性"
+  - id: org-context-creation-publish
+    path: sprints/08221800-org-context-switch-core/tests/org-context-creation.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 员工知识中枢
+    note: "双组织真实会话创作发布及队列隔离"
+  - id: org-context-inline-rename
+    path: apps/staff-hub/src/contexts/OrgRename.test.tsx
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "切企与会话漂移时保留工作台表名和字段名草稿"
+  - id: org-context-startup
+    path: apps/api/src/index.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "启动监听前核实多企业维度"
+  - id: org-context-stream-auth
+    path: apps/api/src/routes/ai-video-pipeline-auth.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "跨企业会话与许可失效立即终止订阅"
+  - id: org-context-stream-events
+    path: apps/api/src/services/ai-video-pipeline-events.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "流水线事件按许可分流与撤权检查"
+  - id: org-context-rename-hook
+    path: apps/staff-hub/src/lib/useRenameDraft.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 员工知识中枢
+    note: "改名编辑器各自登记与解绑草稿"
+
+  - id: device-resource-lease-tick
+    path: services/phone-adb-controller/__tests__/resource-lease-tick.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    note: 单机设备锁续期在隔离 guard 下验证有效期、精确归属与文件安全，使用原 phone_tests。

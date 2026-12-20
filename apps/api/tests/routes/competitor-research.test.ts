@@ -92,7 +92,10 @@ const TENANT_A = 'cccccccc-1111-2222-3333-444444444444';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockGetSession.mockResolvedValue(null);
+  mockGetSession.mockImplementation(({headers}: {headers: Headers}) => {
+    const id = headers.get('cookie')?.split('fixture-user=')[1];
+    return id ? {user:{id}} : null;
+  });
   mockSpawn.mockReturnValue({
     stdout: { on: vi.fn() },
     stderr: { on: vi.fn() },
@@ -107,7 +110,7 @@ describe('POST /api/competitor-research/start（行为断言：真扣减）', ()
 
     const res = await request(app)
       .post('/api/competitor-research/start')
-      .set('X-Feishu-User-Id', 'ou_user_a')
+      .set('Cookie', 'fixture-user=ou_user_a')
       .send({ topic: '测试选题' });
 
     expect(res.status).toBe(200);
@@ -122,7 +125,7 @@ describe('POST /api/competitor-research/start（行为断言：真扣减）', ()
 
     const res = await request(app)
       .post('/api/competitor-research/start')
-      .set('X-Feishu-User-Id', 'ou_user_a')
+      .set('Cookie', 'fixture-user=ou_user_a')
       .send({ topic: '测试选题' });
 
     expect(res.status).toBe(402);

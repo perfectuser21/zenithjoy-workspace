@@ -45,7 +45,7 @@ def record(home, transaction, name, value=UNSET, expected=UNSET):
 
 
 def live_writers(home, output):
-    prefixes = [str(home/p)+'/' for p in ('bin-harvest','.openclaw/leadgen-scripts','.local/bin')]
+    prefixes = [str(home/p)+'/' for p in ('bin-harvest','.openclaw/leadgen-scripts','.local/share/zenithjoy/leadgen-scripts','.local/bin')]
     found = []
     for line in output.splitlines():
         match = re.fullmatch(r'\s*([0-9]+)\s+(.+)',line)
@@ -88,12 +88,19 @@ def reload_gui(target, expected):
 
 def current(home, target):
     require(target in ('mmv','xian-m4'),'invalid host target')
-    roots = ['bin-harvest'] + (['.openclaw/leadgen-scripts'] if target == 'mmv' else [])
+    primary = tx.safe_path(home,'bin-harvest/deployment-manifest.json')
+    original = tx.regular(primary)[0]
+    protocol = json.loads(original).get('protocol','phone-package-transaction-v1')
+    require(protocol in ('phone-package-transaction-v1','phone-package-transaction-v2'),'unknown installation protocol')
+    legacy = protocol == 'phone-package-transaction-v1'
+    alias = '.openclaw/leadgen-scripts' if legacy else '.local/share/zenithjoy/leadgen-scripts'
+    roots = ['bin-harvest',alias] if target == 'mmv' else ['bin-harvest']
     manifests = {}
     for root in roots:
         path = tx.safe_path(home,root+'/deployment-manifest.json')
-        raw = tx.regular(path)[0]
+        raw = original if root == 'bin-harvest' else tx.regular(path)[0]
         value = json.loads(raw)
+        require(isinstance(value.get('files'),list) and value['files'],'empty installation manifest')
         require(value.get('environment') == 'production' and value.get('target') == target,'previous manifest is not production')
         for entry in value['files']:
             actual = tx.regular(tx.safe_path(home,root+'/'+entry['deployed_path']))[0]
@@ -102,11 +109,13 @@ def current(home, target):
         manifests[root] = value
     require(all(value == manifests['bin-harvest'] for value in manifests.values()),'previous aliases disagree')
     result = {'home':str(home),'hostname':socket.gethostname(),'manifest':manifests['bin-harvest'],'gui':gui_state(target)}
-    if target == 'mmv':
+    if target == 'mmv' and legacy:
         runtime = json.loads(tx.regular(tx.safe_path(home,'.openclaw/commander/runtime-manifest.json'))[0])
         for name, expected in runtime['files'].items():
             require(tx.digest(tx.regular(tx.safe_path(home,'.openclaw/commander/'+name))[0]) == expected,'previous Commander bytes differ')
         result['commander_manifest'] = runtime
+    require(tx.regular(primary)[0] == original,'primary manifest changed during read')
+    tx.verify_retirement(home,manifests['bin-harvest'])
     return result
 
 
@@ -135,6 +144,8 @@ def dispatch(home, action, data):
     if action == 'inspect':
         directory = tx.transaction_directory(home,transaction)
         return tx.read_transaction(home,transaction) if (directory/'journal.json').exists() else None
+    if action == 'install-private-pg':
+        return tx.install_private_pg(home,transaction,data['files'])
     if action == 'prepare':
         return tx.prepare(home,transaction,data['entries'],data['identity'])
     if action == 'reopen':
@@ -152,7 +163,7 @@ def dispatch(home, action, data):
         require(direction in ('before','after'),'invalid verification direction')
         for entry in record_value['entries']:
             wanted = tx.restored_value(entry) if direction == 'before' else entry['after']
-            require(tx.describe(tx.record_path(home,entry['path'])) == wanted,'package final bytes mismatch: '+entry['path'])
+            require(tx.describe(tx.record_path(home,entry['path'],record_value['identity'])) == wanted,'package final bytes mismatch: '+entry['path'])
         return {'verified':True}
     raise ValueError('unknown host operation')
 

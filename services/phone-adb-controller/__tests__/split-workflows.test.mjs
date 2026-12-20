@@ -60,7 +60,7 @@ else process.exit(1);
       assert.equal(receipt.loaded, '1', '保留地址不能跳过凭据加载');
       assert.equal(receipt.host,'mmv');assert.equal(receipt.localRpc,'1');
       assert.equal(receipt.profile,'mmv-scoring');assert.equal(receipt.serial,'none');
-      assert.equal(receipt.nodePath,`${home}/.openclaw/leadgen-scripts/node_modules:${home}/.openclaw/node_modules:/inherited/node_modules`);
+      assert.equal(receipt.nodePath,undefined,'评分使用冻结的 scoring_pg，不继承旧依赖');
     });
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

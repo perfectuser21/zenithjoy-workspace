@@ -3,6 +3,9 @@
 <plist version="1.0"><dict>
 <key>Label</key><string>com.zenithjoy.logstreampush</string>
 <key>ProgramArguments</key><array><string>/bin/zsh</string><string>-c</string><string>~/bin-harvest/log-stream-push.sh</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>LSP_TARGET_DIR</key><string>/Users/administrator/.local/share/zenithjoy/log-bridge</string>
+</dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
 <key>StandardErrorPath</key><string>/tmp/logstreampush.err</string>
 </dict></plist>

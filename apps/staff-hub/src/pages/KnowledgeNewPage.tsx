@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { markDraftDirty } from '../lib/draftGuard';
+import { useLayoutEffect, useState } from 'react';
 import { knowledgeJson, KnowledgeRequestError } from '../lib/knowledgeFetch';
 
 interface EntryCreated {
@@ -20,6 +21,12 @@ export default function KnowledgeNewPage() {
   const [evidenceUrl, setEvidenceUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const dirty = Boolean(triggerCondition || conclusion || evidenceUrl);
+  useLayoutEffect(() => {
+    markDraftDirty('knowledge-entry', dirty);
+    return () => markDraftDirty('knowledge-entry', false);
+  }, [dirty]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

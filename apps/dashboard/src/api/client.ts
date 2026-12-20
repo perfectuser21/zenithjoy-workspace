@@ -5,7 +5,7 @@ const API_KEY = import.meta.env.VITE_COLLECTOR_API_KEY || '';
 
 /**
  * 从 cookie 或 localStorage 读取当前飞书 user 的 open_id。
- * Sprint B 多租户隔离：所有 API 请求自动注入 X-Feishu-User-Id 头。
+ * Sprint B 多租户隔离：旧版 API 请求自动注入 X-Feishu-User-Id 头。
  *
  * 优先级：user.feishu_user_id > user.id（兼容字段）。
  * 解析失败 / 无 user → 返回空串。
@@ -50,8 +50,29 @@ export const apiClient = axios.create({
   }
 });
 
-// Sprint B 多租户：自动注入 X-Feishu-User-Id 头
-apiClient.interceptors.request.use((config) => {
+// 页面第一次加载业务数据时固定企业。另一个标签页切换企业后，由服务端拒绝旧页提交。
+let pageOrg: Promise<string> | undefined;
+async function readPageOrg(): Promise<string> {
+  const response = await fetch(API_BASE_URL.replace(/\/$/, '') + '/knowledge/org', {
+    credentials: 'include', cache: 'no-store', redirect: 'error',
+  });
+  const active = response.ok && (await response.json())?.data?.active_org_id;
+  if (typeof active !== 'string' || !active) throw new Error('请先登录并选择企业');
+  return active;
+}
+
+apiClient.interceptors.request.use(async (config) => {
+  const scoped = /^\/(works|fields|publish-logs|contents|materials|mashup|publish-dispatch)(?:[/?]|$)/.test(config.url || '');
+  if (scoped || config.url === '/account/me') {
+    config.withCredentials = true;
+    config.headers.delete('X-Feishu-User-Id');
+    config.headers.delete('Authorization');
+    // 先通过本人会话读取许可证，未登录时仍由账户路由返回 401。
+    if (!scoped) return config;
+    pageOrg ??= readPageOrg().catch(error => { pageOrg = undefined; throw error; });
+    config.headers.set('If-Org-Match', await pageOrg);
+    return config;
+  }
   const id = getFeishuUserIdFromStorage();
   if (id) {
     config.headers = config.headers ?? {};

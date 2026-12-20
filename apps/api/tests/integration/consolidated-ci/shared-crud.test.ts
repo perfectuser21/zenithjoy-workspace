@@ -1,3 +1,4 @@
+import { memberCookie } from './member-cookie';
 import { afterAll, expect, it } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,7 @@ async function member() {
   const tenant = randomUUID(), id = `member-${randomUUID()}`;
   await pool.query("INSERT INTO zenithjoy.tenants(id,name,license_key,plan) VALUES($1,'crud',$2,'free')", [tenant, `crud-${tenant}`]);
   await pool.query("INSERT INTO zenithjoy.tenant_members(tenant_id,feishu_user_id,role) VALUES($1,$2,'owner')", [tenant, id]);
-  return { tenant, headers: { 'X-Feishu-User-Id': id } };
+  return { tenant, headers: { Cookie: await memberCookie(id) } };
 }
 it('fields CRUD uses actual tenant identities, SQL rows and foreign-tenant denial', async () => {
   const a = await member(), b = await member();

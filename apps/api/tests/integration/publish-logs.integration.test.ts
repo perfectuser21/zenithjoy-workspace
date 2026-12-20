@@ -5,6 +5,7 @@
  * 使用真实 DB（zenithjoy_test），不 mock pool.query。
  */
 import request from 'supertest';
+import { staffCookie } from './helpers';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../../src/app';
 import {
@@ -18,21 +19,25 @@ const USER = 'ou_publish_integ_user_001';
 
 describe('Publish Logs Flow — integration', () => {
   let workId: string;
+  let ownerSession: string;
   let publishLogId: string;
 
   beforeAll(async () => {
     const tenant = await createTestTenant('Publish Logs Tenant');
     await addTenantMember(tenant.id, USER, 'owner');
 
+    ownerSession = await staffCookie(USER);
     // Create a work to attach publish logs to
     const res = await request(app)
       .post('/api/works')
-      .set('X-Feishu-User-Id', USER)
+      .set('Cookie', ownerSession)
       .send({
         title: '发布流程测试作品',
         content_type: 'video',
         status: 'ready',
       });
+    expect(res.status).toBe(201);
+    expect(res.body.id).toEqual(expect.any(String));
     workId = res.body.id;
   });
 
@@ -48,7 +53,7 @@ describe('Publish Logs Flow — integration', () => {
   it('POST /api/works/:workId/publish-logs creates a publish log', async () => {
     const res = await request(app)
       .post(`/api/works/${workId}/publish-logs`)
-      .set('X-Feishu-User-Id', USER)
+      .set('Cookie', ownerSession)
       .send({
         work_id: workId,
         platform: 'douyin',
@@ -74,7 +79,7 @@ describe('Publish Logs Flow — integration', () => {
   it('GET /api/works/:workId/publish-logs returns the created log', async () => {
     const res = await request(app)
       .get(`/api/works/${workId}/publish-logs`)
-      .set('X-Feishu-User-Id', USER);
+      .set('Cookie', ownerSession);
 
     expect(res.status).toBe(200);
     const logs = Array.isArray(res.body) ? res.body : res.body.logs ?? res.body.data ?? [];
@@ -85,7 +90,7 @@ describe('Publish Logs Flow — integration', () => {
   it('PUT /api/publish-logs/:id updates status to published', async () => {
     const res = await request(app)
       .put(`/api/publish-logs/${publishLogId}`)
-      .set('X-Feishu-User-Id', USER)
+      .set('Cookie', ownerSession)
       .send({ status: 'published', platform_post_id: 'dy_post_999' });
 
     expect(res.status).toBe(200);
@@ -104,7 +109,7 @@ describe('Publish Logs Flow — integration', () => {
   it('POST /api/works/:workId/publish-logs validates platform enum', async () => {
     const res = await request(app)
       .post(`/api/works/${workId}/publish-logs`)
-      .set('X-Feishu-User-Id', USER)
+      .set('Cookie', ownerSession)
       .send({
         work_id: workId,
         platform: 'instagram',  // not a valid platform
@@ -119,7 +124,7 @@ describe('Publish Logs Flow — integration', () => {
     for (const platform of platforms) {
       const res = await request(app)
         .post(`/api/works/${workId}/publish-logs`)
-        .set('X-Feishu-User-Id', USER)
+        .set('Cookie', ownerSession)
         .send({ work_id: workId, platform, status: 'pending' });
       expect(res.status).toBe(201);
     }

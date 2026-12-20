@@ -1,11 +1,3 @@
-/**
- * tenant-context 中间件单元测试（v3 — PR-2 better-auth session 桥接）
- *
- * 解析链顺序：
- *   1. better-auth session（cookie）→ tenant_members.feishu_user_id = userId
- *   2. 旧路径 X-Feishu-User-Id 头 → tenant_members.feishu_user_id（向后兼容）
- *   3. 都没 → 401
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { tenantContext } from '../../src/middleware/tenant-context';
 import pool from '../../src/db/connection';
@@ -97,21 +89,6 @@ describe('middleware/tenant-context (PR-2)', () => {
     expect(jsonCall?.error?.code).toBe('NO_TENANT');
   });
 
-  it('无 better-auth session 但有 X-Feishu-User-Id 头 → 走旧路径', async () => {
-    mockGetSession.mockResolvedValueOnce(null);
-    mockQuery.mockResolvedValueOnce({
-      rows: [{ tenant_id: 'tenant-uuid-feishu', role: 'member' }],
-    });
-    const req: any = makeReq({ 'x-feishu-user-id': 'ou_alice' });
-    const res = makeRes();
-    const next = vi.fn();
-    await tenantContext(req, res, next);
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(req.tenantId).toBe('tenant-uuid-feishu');
-    expect(req.feishuUserId).toBe('ou_alice');
-    expect(req.tenantRole).toBe('member');
-  });
-
   it('better-auth session 优先于 X-Feishu-User-Id（同时存在）', async () => {
     mockGetSession.mockResolvedValueOnce({
       user: { id: 'auth-user-uuid-2' },
@@ -134,46 +111,31 @@ describe('middleware/tenant-context (PR-2)', () => {
     expect(sqlArg).toEqual(['auth-user-uuid-2']);
   });
 
-  it('用户不在任何 tenant_members（旧路径）返回 403 NO_TENANT', async () => {
+  it.each(['ou_member', 'ou_admin'])('仅凭旧身份信息不能以 %s 操作租户', async id => {
+    vi.stubEnv('ADMIN_FEISHU_OPENIDS','ou_admin');
     mockGetSession.mockResolvedValueOnce(null);
-    mockQuery.mockResolvedValueOnce({ rows: [] });
-    const req = makeReq({ 'x-feishu-user-id': 'ou_orphan' });
-    const res = makeRes();
-    const next = vi.fn();
-    await tenantContext(req, res, next);
-    expect(res.status).toHaveBeenCalledWith(403);
-    const jsonCall = res.json.mock.calls[0]?.[0];
-    expect(jsonCall?.error?.code).toBe('NO_TENANT');
+    const res = makeRes(), next = vi.fn();
+    await tenantContext(makeReq({'x-feishu-user-id':id, 'x-bypass-tenant':'true'}),res,next);
+    expect(res.status).toHaveBeenCalledWith(401);
     expect(next).not.toHaveBeenCalled();
-  });
-
-  it('super-admin + X-Bypass-Tenant=true 跳过 tenant 查询直接 next', async () => {
-    vi.stubEnv('ADMIN_FEISHU_OPENIDS', 'ou_admin_001');
-    mockGetSession.mockResolvedValueOnce(null);
-    const req: any = makeReq({
-      'x-feishu-user-id': 'ou_admin_001',
-      'x-bypass-tenant': 'true',
-    });
-    const res = makeRes();
-    const next = vi.fn();
-    await tenantContext(req, res, next);
-    expect(next).toHaveBeenCalledTimes(1);
     expect(mockQuery).not.toHaveBeenCalled();
-    expect(req.tenantRole).toBe('super-admin');
   });
 
-  it('非 admin + X-Bypass-Tenant=true 不跳过（仍走 tenant 查询）', async () => {
-    vi.stubEnv('ADMIN_FEISHU_OPENIDS', 'ou_admin_001');
-    mockGetSession.mockResolvedValueOnce(null);
-    mockQuery.mockResolvedValueOnce({ rows: [] });
-    const req = makeReq({
-      'x-feishu-user-id': 'ou_random',
-      'x-bypass-tenant': 'true',
-    });
-    const res = makeRes();
-    const next = vi.fn();
-    await tenantContext(req, res, next);
-    expect(mockQuery).toHaveBeenCalled();
+  it('角色必须来自当前会话选择的企业，不能继承其他企业管理员权限', async () => {
+    mockGetSession.mockResolvedValueOnce({user:{id:'staff'},session:{activeOrg:'B'}});
+    mockQuery.mockResolvedValueOnce({rows:[{tenant_id:'A',role:'owner'},{tenant_id:'B',role:'member'}]});
+    const req = makeReq({'x-tenant-id':'A'}), next = vi.fn();
+    await tenantContext(req,makeRes(),next);
+    expect(next).toHaveBeenCalledOnce();
+    expect(req).toMatchObject({tenantId:'B', tenantRole:'member', feishuUserId:'staff'});
+  });
+
+  it('已取消的会话选择不能自动使用另一企业', async () => {
+    mockGetSession.mockResolvedValueOnce({user:{id:'staff'},session:{activeOrg:'A'}});
+    mockQuery.mockResolvedValueOnce({rows:[{tenant_id:'B',role:'member'}]}).mockResolvedValueOnce({rows:[]});
+    const res = makeRes(), next = vi.fn();
+    await tenantContext(makeReq(),res,next);
     expect(res.status).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
   });
 });

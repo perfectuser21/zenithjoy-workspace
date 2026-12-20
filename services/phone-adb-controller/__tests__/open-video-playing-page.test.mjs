@@ -50,7 +50,7 @@ else if(a.includes(' pull ')){const n=process.argv.indexOf('pull');if(process.ar
 });
 
 // 实际控制器CLI；只在临时副本替换既有等待函数，业务函数与守卫字节保持。
-function pausedIdle({command='open-video',policy='paused-detail',error='idle',wrongPackage=false,wrongFocus=false,ambiguousFocus=false,pauseFails=false,toggleFails=0,partial=false,freshOnFirst=false,detailFreshOnlyOnce=false,focusChangesAfterDetailDump=false,shareDetailVariant=null,historyClipboard=false,focusDriftAfterPanel=false,focusDriftAfterPasteReadback=false,stale=false,panelFails=false,fallbackFails=false,focusChangesAfterPause=false,gateDismiss=false,visionFallback=false,managedOpen=false,managedLink=false,resolveLinkDuringOpen=false,copiedVideoId=null,idleExit=1,screenshotFails=false,screenshotEmpty=false,screenshotMalformed=false,unknownStat=false,androidStat=false,statError='enoent',absence='absent',shareOverlay=false,overlayUnknown=false,overlayForeign=false,overlayStuck=false,overlayBackFails=false,overlayFocusAfterBack=false,overlayMissingPackage=false}={}) {
+function pausedIdle({command='open-video',policy='paused-detail',error='idle',wrongPackage=false,wrongFocus=false,ambiguousFocus=false,pauseFails=false,toggleFails=0,partial=false,freshOnFirst=false,detailFreshOnlyOnce=false,focusChangesAfterDetailDump=false,shareDetailVariant=null,commentDescription='评论1，按钮',historyClipboard=false,focusDriftAfterPanel=false,focusDriftAfterPasteReadback=false,stale=false,panelFails=false,fallbackFails=false,focusChangesAfterPause=false,gateDismiss=false,visionFallback=false,managedOpen=false,managedLink=false,resolveLinkDuringOpen=false,copiedVideoId=null,idleExit=1,screenshotFails=false,screenshotEmpty=false,screenshotMalformed=false,unknownStat=false,androidStat=false,statError='enoent',absence='absent',shareOverlay=false,overlayUnknown=false,overlayForeign=false,overlayStuck=false,overlayBackFails=false,overlayFocusAfterBack=false,overlayMissingPackage=false}={}) {
   const dir=mkdtempSync(join(tmpdir(),'paused-detail-idle-'));
   try {
     const source=readFileSync(script,'utf8'),wait=source.match(/^wait_ms\(\) \{[\s\S]*?^\}/m)?.[0];
@@ -89,7 +89,7 @@ sys.stdout.buffer.write(b'\\x89PNG\\r\\n\\x1a\\n'+image+chunk(b'IEND',b''))`]);
     if(overlayMissingPackage)overlay=overlay.replaceAll('package="com.ss.android.ugc.aweme"','package=""');
     if(overlayForeign)overlay=overlay.replaceAll('com.ss.android.ugc.aweme','com.other.app');
     writeFileSync(join(dir,'share.xml'),overlay);
-    let detail=readFileSync(fixture,'utf8');
+    let detail=readFileSync(fixture,'utf8').replaceAll('评论1，按钮',commentDescription);
     const share=detail.match(/<node[^>]+content-desc="分享[^"]*，按钮"[^>]*>/u)?.[0];
     if(shareDetailVariant){
       assert.ok(share);
@@ -165,6 +165,17 @@ test('open-video两次本命令暂停取证首idle即85成对兜底，仍两张�
   assert.equal(r.state.dumps,4,'两个局部阶段各首次失败+一次新鲜兜底，不再各失败3次');
   assert.equal(r.state.toggles,4);assert.equal(r.state.play,'playing');
 });
+for (const [description, expected] of [['评论8，按钮','8'], ['评论评论，按钮','0'], ['其他控件','unknown']]) {
+  test('普通开页回执区分导航、视频身份与评论数量 '+expected, () => {
+    const result=pausedIdle({managedOpen:true,androidStat:true,policy:'continuous_identity',
+      freshOnFirst:true,commentDescription:description});
+    assert.equal(result.status,0,result.stderr);
+    assert.ok(result.stdout.split('\n').includes('comment_count='+expected),result.stdout);
+    assert.match(result.stdout,/^requested_video_id=7681632828384394202$/m);
+    assert.match(result.stdout,/^video_identity_status=unverified$/m);
+    assert.doesNotMatch(result.stdout,/^video_id=/m);
+  });
+}
 test('受管 Agent 打开视频无新树时交回截图，且不把视频标为已核验',()=>{
   const result=pausedIdle({managedOpen:true,androidStat:true,fallbackFails:true,policy:'continuous_identity'});
   assert.equal(result.status,0,result.stderr+'\n'+result.calls);

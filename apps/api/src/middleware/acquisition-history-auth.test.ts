@@ -36,7 +36,7 @@ describe('acquisition history session guard', () => {
 
   it.each([
     { rows: [], status: 403, code: 'NO_TENANT' },
-    { rows: [{ tenant_id: 'a' }, { tenant_id: 'b' }], status: 409, code: 'MULTI_ORG_MEMBER' },
+    { rows: [{ tenant_id: 'a' }, { tenant_id: 'b' }], status: 409, code: 'ORG_SELECTION_REQUIRED' },
   ])('rejects ambiguous or absent memberships: $code', async ({ rows, status, code }) => {
     vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: 'member-a' } } as never);
     vi.mocked(pool.query).mockResolvedValue({ rows } as never);

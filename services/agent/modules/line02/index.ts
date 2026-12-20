@@ -360,13 +360,8 @@ async function runStage1(
   }
 
   if (sessionExpired) {
-    // burner invalidate 副作用保留（来自旧 processCollectTask L1270-1281）
-    await fetch(`${apiBase}/api/agent/burner/sessions/invalidate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: 'DOUYIN_SESSION_EXPIRED' }),
-    }).catch(() => null);
-    process.stderr.write('[line02] Douyin burner session 已过期，已标记 needs_rebind\n');
+    // 由 Core 使用已登记的机器身份和凭证上报，模块不持有凭证。
+    process.send?.({ type: 'burner-session-expired' });
   }
 
   const videos = allVideoIds.map((id) => ({ video_id: id }));

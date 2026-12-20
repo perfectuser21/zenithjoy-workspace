@@ -17,6 +17,7 @@ app.use('/api/agent/burner', agentBurnerRouter);
 let pool: Pool;
 let tenantId: string;
 let agentId: string;
+let staffCookie = '';
 
 beforeAll(async () => {
   requireDisposableDatabases();
@@ -46,6 +47,13 @@ beforeAll(async () => {
   );
   agentId = a.rows[0].id;
   await pool.query(`INSERT INTO zenithjoy.tenant_members (tenant_id, feishu_user_id, role) VALUES ($1, $2, 'owner')`, [tenantId, `pg-burner-${tenantId}`]);
+  const { issueStaffSession } = await import('../../../src/staff-session');
+  const openId = `pg-burner-${tenantId}`;
+  const sink = { append(name: string, value: string) {
+    if (name === 'Set-Cookie') staffCookie = value.split(';', 1)[0];
+  } };
+  await issueStaffSession(sink as unknown as express.Response, { openId, name: openId, email: '' });
+  expect(staffCookie).not.toBe('');
 });
 
 afterAll(async () => {
@@ -54,6 +62,19 @@ afterAll(async () => {
 });
 
 describe('Workstream 3a — agent-burner routes [BEHAVIOR]', () => {
+  it('面板缺企业保持 400，仅提供企业头不得代替员工会话', async () => {
+    const url = '/api/agent/burner/panel-active-tasks?line=line02';
+    const missing = await request(app).get(url).expect(400);
+    expect(missing.body.error).toBe('MISSING_TENANT');
+    await request(app).get(url).set('X-Tenant-Id', tenantId).expect(401);
+  });
+
+  it('失效上报缺少认证时拒绝，保留机器端原错误码', async () => {
+    const url = '/api/agent/burner/sessions/invalidate';
+    const denied = await request(app).post(url).send({ agent_id: agentId }).expect(401);
+    expect(denied.body.error.code).toBe('NO_TENANT_FOR_AGENT_CONTEXT');
+  });
+
   it('retired qr-bind never creates a new task, even for previously valid or invalid inputs', async () => {
     const before = await pool.query(`SELECT count(*)::int AS n FROM zenithjoy.publish_tasks WHERE tenant_id=$1`, [tenantId]);
     for (const body of [
@@ -61,7 +82,7 @@ describe('Workstream 3a — agent-burner routes [BEHAVIOR]', () => {
       { tenant_id: tenantId, agent_id: agentId },
       { tenant_id: tenantId, agent_id: agentId, account_label: 'default' },
     ]) {
-      const r = await request(app).post('/api/agent/burner/qr-bind').send(body);
+      const r = await request(app).post('/api/agent/burner/qr-bind').set('Cookie', staffCookie).send(body);
       expect(r.status).toBe(410);
       expect(r.body.error.code).toBe('LEGACY_ACQUISITION_RETIRED');
     }
@@ -103,7 +124,8 @@ describe('Workstream 3a — agent-burner routes [BEHAVIOR]', () => {
   });
 
   it('GET /api/agent/burner/sessions 返 burner 列表', async () => {
-    const r = await request(app).get('/api/agent/burner/sessions').set('X-Feishu-User-Id', `pg-burner-${tenantId}`);
+    await request(app).get('/api/agent/burner/sessions').set('X-Feishu-User-Id', `pg-burner-${tenantId}`).expect(401);
+    const r = await request(app).get('/api/agent/burner/sessions').set('Cookie', staffCookie);
     expect(r.status).toBe(200);
     expect(r.body.data.sessions).toHaveLength(1);
     expect(r.body.data.sessions[0].account_label).toBe('小号A');
@@ -117,7 +139,7 @@ describe('Workstream 3a — agent-burner routes [BEHAVIOR]', () => {
       { tenant_id: tenantId, agent_id: agentId, account_label: '小号A' },
       { tenant_id: tenantId, agent_id: agentId, account_label: '不存在小号_xyz', video_url: 'https://www.douyin.com/video/123' },
     ]) {
-      const r = await request(app).post('/api/agent/burner/crawl-comments').send(body);
+      const r = await request(app).post('/api/agent/burner/crawl-comments').set('Cookie', staffCookie).send(body);
       expect(r.status).toBe(410);
       expect(r.body.error.code).toBe('LEGACY_ACQUISITION_RETIRED');
     }

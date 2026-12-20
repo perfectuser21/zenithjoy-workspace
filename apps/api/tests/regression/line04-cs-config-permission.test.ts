@@ -1,3 +1,4 @@
+vi.mock('../../src/auth', () => import('../helpers/works-session'));
 /**
  * Line04 客服配置写接口安全闸（管理员 + 租户隔离）— regression（先红后绿，永久留 CI）
  *
@@ -175,7 +176,7 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('member PUT /cs/config/:wechatId → 403 NOT_ADMIN 且绝不调 saveCSConfig', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/config/wxid_csa')
-      .set('X-Feishu-User-Id', 'user-member-A')
+      .set('Cookie', 'fixture-user=user-member-A')
       .send(VALID_BODY);
     expect(res.status, 'member 非管理员必须被拒').toBe(403);
     expect(res.body?.error?.code).toBe('NOT_ADMIN');
@@ -186,7 +187,7 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('admin 同租户 PUT /cs/config/:wechatId → 200 且调 saveCSConfig 写该行', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/config/wxid_csa')
-      .set('X-Feishu-User-Id', 'user-admin-A')
+      .set('Cookie', 'fixture-user=user-admin-A')
       .send(VALID_BODY);
     expect(res.status, '本租户 admin 应放行').toBe(200);
     expect(res.body?.success).toBe(true);
@@ -198,11 +199,23 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('跨租户 admin PUT /cs/config/:wechatId（A 改 B 的客服）→ 403 CROSS_TENANT 且绝不写库', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/config/wxid_csb') // 属 tenant-B
-      .set('X-Feishu-User-Id', 'user-admin-A') // 当前是 tenant-A admin
+      .set('Cookie', 'fixture-user=user-admin-A') // 当前是 tenant-A admin
       .send(VALID_BODY);
     expect([403, 404], '跨租户必须被拒').toContain(res.status);
     if (res.status === 403) expect(res.body?.error?.code).toBe('CROSS_TENANT');
     expect(store.saveCSConfig, '跨租户绝不允许写 B 的行').not.toHaveBeenCalled();
+  });
+
+  it('旧白名单请求头不能覆盖已登录会话的企业归属', async () => {
+    vi.stubEnv('ADMIN_FEISHU_OPENIDS','claimed-admin');
+    try {
+      await request(app).put('/api/wechat/cs/config/wxid_csb')
+        .set('Cookie','fixture-user=user-admin-A')
+        .set('X-Feishu-User-Id','claimed-admin').send(VALID_BODY).expect(403);
+      expect(store.saveCSConfig).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   // ── Step 5（无身份）──
@@ -217,7 +230,7 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('deny by default：目标客服解析不到所属租户 → 404 TARGET_NOT_FOUND 且不写库', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/config/wxid_never_zzz') // service_agents 查不到
-      .set('X-Feishu-User-Id', 'user-admin-A')
+      .set('Cookie', 'fixture-user=user-admin-A')
       .send(VALID_BODY);
     expect(res.status, '解析不出目标 → deny by default').toBe(404);
     expect(res.body?.error?.code).toBe('TARGET_NOT_FOUND');
@@ -228,7 +241,7 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('deny by default：当前用户无租户关联 → 403 NO_TENANT 且不写库', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/config/wxid_csa')
-      .set('X-Feishu-User-Id', 'user-no-tenant') // tenant_members 查不到
+      .set('Cookie', 'fixture-user=user-no-tenant') // tenant_members 查不到
       .send(VALID_BODY);
     expect(res.status, '当前用户无租户 → 拒绝').toBe(403);
     expect(res.body?.error?.code).toBe('NO_TENANT');
@@ -239,7 +252,7 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('member PUT /cs/setup/:machineId → 403 且 setupCSByMachine 0 调用', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/setup/machine-A')
-      .set('X-Feishu-User-Id', 'user-member-A')
+      .set('Cookie', 'fixture-user=user-member-A')
       .send(VALID_BODY);
     expect(res.status, 'setup 写接口 member 必须被拒').toBe(403);
     expect(store.setupCSByMachine, 'member 越权绝不允许写库').not.toHaveBeenCalled();
@@ -249,7 +262,7 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('member PUT /cs/auto-agent → 403 且 saveAutoAgentConfig 0 调用', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/auto-agent')
-      .set('X-Feishu-User-Id', 'user-member-A')
+      .set('Cookie', 'fixture-user=user-member-A')
       .send({ auto_agent_enabled: true });
     expect(res.status, 'auto-agent 写接口 member 必须被拒').toBe(403);
     expect(globalStore.saveAutoAgentConfig, 'member 越权绝不允许写全局配置').not.toHaveBeenCalled();
@@ -259,7 +272,7 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('admin 合法身份传空 persona → 400 INVALID_BODY（不被新闸吞掉，也不误判 403）', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/config/wxid_csa')
-      .set('X-Feishu-User-Id', 'user-admin-A')
+      .set('Cookie', 'fixture-user=user-admin-A')
       .send({}); // 缺 persona → zod 校验失败
     expect(res.status, '空 body 应走既有 zod 校验 400').toBe(400);
     expect(res.body?.error).toBe('INVALID_BODY');
@@ -270,14 +283,14 @@ describe('Line04 客服配置写接口安全闸（管理员 + 租户隔离）[BE
   it('GET /cs/my-role：admin → can_config=true；member → can_config=false', async () => {
     const adminRes = await request(app)
       .get('/api/wechat/cs/my-role')
-      .set('X-Feishu-User-Id', 'user-admin-A');
+      .set('Cookie', 'fixture-user=user-admin-A');
     expect(adminRes.status).toBe(200);
     expect(adminRes.body?.role).toBe('admin');
     expect(adminRes.body?.can_config).toBe(true);
 
     const memberRes = await request(app)
       .get('/api/wechat/cs/my-role')
-      .set('X-Feishu-User-Id', 'user-member-A');
+      .set('Cookie', 'fixture-user=user-member-A');
     expect(memberRes.status).toBe(200);
     expect(memberRes.body?.role).toBe('member');
     expect(memberRes.body?.can_config).toBe(false);
@@ -305,7 +318,7 @@ describe('Line04 IA重设计刀1 — 每号 persona/business_kb 读写 [BEHAVIOR
   it('admin PUT /cs/config 带【完整 persona + business_kb】→ 200 且原样转发给 saveCSConfig', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/config/wxid_csa')
-      .set('X-Feishu-User-Id', 'user-admin-A')
+      .set('Cookie', 'fixture-user=user-admin-A')
       .send({ persona: FULL_PERSONA, business_kb: KB });
     expect(res.status, '完整 persona + business_kb 应被接受').toBe(200);
     expect(store.saveCSConfig).toHaveBeenCalledTimes(1);
@@ -319,7 +332,7 @@ describe('Line04 IA重设计刀1 — 每号 persona/business_kb 读写 [BEHAVIOR
   it('admin PUT /cs/setup 不带 persona（人设已挪到话术库页）→ 200 且不报 zod 必填错', async () => {
     const res = await request(app)
       .put('/api/wechat/cs/setup/machine-A')
-      .set('X-Feishu-User-Id', 'user-admin-A')
+      .set('Cookie', 'fixture-user=user-admin-A')
       .send({
         auto_agent_enabled: true,
         business_hours_start: '09:00',

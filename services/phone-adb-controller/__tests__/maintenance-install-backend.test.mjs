@@ -1,7 +1,10 @@
-import {test} from 'node:test';
+import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {gunzipSync} from 'node:zlib';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {installHistoricalObjects} from './fixtures/phone-historical-git.mjs';
+import {execFileSync} from 'node:child_process';
 import {runMaintenanceInstall,guardChannel} from '../maintenance-install-backend.mjs';
 import {TOOLS} from '../deployment-transport.mjs';
 
@@ -93,16 +96,19 @@ test('跨来源恢复若非原3fe事务或其他工具也变化，任何远端�
  }
 });
 
-// Original public repository bytes, frozen at 3fe, keep this test independent of
-// shallow CI Git history. The production profile verifies their SHA256 values.
-const originalGuardSources=JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/review-guard-3fe-source.json.gz',import.meta.url))));
+// Verify fixed Git objects and resolve each file through the original commit trees.
+const historyRepo=mkdtempSync(join(tmpdir(),'phone-history-git-'));
+installHistoricalObjects(historyRepo);
+after(()=>rmSync(historyRepo,{recursive:true,force:true}));
+const originalGuardSha='3fe8783b021fd9fa1a8cd4242d79a3c703c6c21b';
+const approvedGuardSha='252225f13a47ed36e95c248e916373c4c462fffd';
+const fixedTool=(sha,name)=>execFileSync('git',['show',`${sha}:services/phone-adb-controller/${name}`],{cwd:historyRepo});
 function guardRecoveryFixture(mutate=()=>{}){
- const original='3fe8783b021fd9fa1a8cd4242d79a3c703c6c21b',toolSha='b'.repeat(40),actions=[];
+ const original=originalGuardSha,toolSha=approvedGuardSha,actions=[];
  const before={},after={};
  for(const name of TOOLS){
-  before[name]=Buffer.from(originalGuardSources[name]??('original:'+name));
-  after[name]=['maintenance-install-host.py','deployment-maintenance.py','input-runtime-release.py'].includes(name)
-   ?readFileSync(new URL('../'+name,import.meta.url)):before[name];
+  before[name]=fixedTool(original,name);
+  after[name]=fixedTool(toolSha,name);
  }
  mutate({before,after});
  const args={root:'/original',sha:original,toolRoot:'/reviewed',toolSha,action:'recover',
@@ -112,6 +118,16 @@ function guardRecoveryFixture(mutate=()=>{}){
   transportFn:()=>({call:()=>({transaction:'phone-safety-'+original.slice(0,24),source_commit:original,secured:true})})};
  return{args,actions};
 }
+test('真实当前工具闭包不能冒充原3fe的v1恢复profile',async()=>{
+ const f=guardRecoveryFixture();
+ const current='c'.repeat(40);
+ f.args.toolSha=current;
+ f.args.readSourceFn=(_root,revision,path)=>revision===originalGuardSha
+  ?fixedTool(originalGuardSha,path.split('/').at(-1))
+  :readFileSync(new URL('../'+path.split('/').at(-1),import.meta.url));
+ await assert.rejects(runMaintenanceInstall(f.args),/闭包|profile|摘要/);
+ assert.deepEqual(f.actions,[]);
+});
 test('原3fe可通过精确受审三文件profile恢复，保留原事务和来源',async()=>{
  const f=guardRecoveryFixture();const result=await runMaintenanceInstall(f.args);
  assert.equal(result.recovery_compatibility,'review-guard-snapshot-v1');

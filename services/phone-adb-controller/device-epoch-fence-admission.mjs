@@ -291,6 +291,25 @@ export async function readPairedEpochFacts(readOld,readNew){
  return observations.map(result=>result.value);
 }
 
+const FOUNDATION_BRAIN_READ_CONCURRENCY=4;
+
+export async function readEpochBusinessInputs(paths, { foundation=false, readBudget, read=readBrain }={}) {
+ if(!foundation) return Promise.all(paths.map(path=>path===undefined?undefined:read(path,readBudget)));
+
+ // The same local Brain proxy serves task identity and release verification.
+ // A full Foundation snapshot must not open all of its connections at once.
+ const requests=paths.flatMap((path,index)=>path===undefined?[]:[{path,index}]);
+ const facts=Array(paths.length).fill(undefined);
+ for(let offset=0;offset<requests.length;offset+=FOUNDATION_BRAIN_READ_CONCURRENCY){
+  const batch=requests.slice(offset,offset+FOUNDATION_BRAIN_READ_CONCURRENCY);
+  const reads=await Promise.allSettled(batch.map(async ({path})=>await read(path,readBudget)));
+  const rejected=reads.find(result=>result.status==='rejected');
+  if(rejected)throw rejected.reason;
+  batch.forEach(({index},position)=>{facts[index]=reads[position].value;});
+ }
+ return facts;
+}
+
 export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includeCurrentAuthority=false,registeredPreflightFd}={}){
  let stage='scope';
  let daemonObservation,recovering=false;
@@ -315,20 +334,20 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  const cloudSuccessor=isCloudEpochSourceCompatibility(compatibilityRef);
  const readBusiness=async()=>{
   if(cloudSuccessor)return readCloud101BusinessFacts({frozen,record,readBudget,read});
-  const readReleaseGate=id=>{
+  const releaseGatePath=id=>{
    need(uuid.test(id??''),'EPOCH_CLEAN_AUTHORITY');
-   return read('/api/brain/releases/'+id+'/gate',readBudget);
+   return '/api/brain/releases/'+id+'/gate';
   };
-  const [tv,definition,reconciliation,locks,review,original,workflowReleaseGate,routeReleaseGate,verifierReleaseGate,verifierReply]=await Promise.all([
-   read('/api/brain/tasks/'+p.task_id,readBudget),read('/api/brain/runs/'+p.run_id+'/definition',readBudget),
-   read('/api/brain/runs/'+p.run_id+'/reconciliation',readBudget),read('/api/brain/device-locks',readBudget),
-   compatibilityRef?read('/api/brain/tasks/'+compatibilityRef.review_task_id,readBudget):undefined,
-   cloud?read('/api/brain/tasks/'+record.original.task_id,readBudget):undefined,
-   foundationHost?readReleaseGate(frozen.release?.id):undefined,
-   foundationHost?readReleaseGate(record.migration?.release_id):undefined,
-   foundationHost&&p.verifier_release?readReleaseGate(p.verifier_release.release_id):undefined,
-   foundationHost&&p.verifier_release?read('/api/brain/releases/'+p.verifier_release.release_id,readBudget):undefined,
-  ]);
+  const [tv,definition,reconciliation,locks,review,original,workflowReleaseGate,routeReleaseGate,verifierReleaseGate,verifierReply]=await readEpochBusinessInputs([
+   '/api/brain/tasks/'+p.task_id,'/api/brain/runs/'+p.run_id+'/definition',
+   '/api/brain/runs/'+p.run_id+'/reconciliation','/api/brain/device-locks',
+   compatibilityRef?'/api/brain/tasks/'+compatibilityRef.review_task_id:undefined,
+   cloud?'/api/brain/tasks/'+record.original.task_id:undefined,
+   foundationHost?releaseGatePath(frozen.release?.id):undefined,
+   foundationHost?releaseGatePath(record.migration?.release_id):undefined,
+   foundationHost&&p.verifier_release?releaseGatePath(p.verifier_release.release_id):undefined,
+   foundationHost&&p.verifier_release?'/api/brain/releases/'+p.verifier_release.release_id:undefined,
+  ],{foundation:Boolean(foundationHost),readBudget,read});
   const rows=locks.locks?.filter(r=>r.device_name===spec.serial);need(locks.success===true&&rows?.length===1,'EPOCH_CENTRAL_INVENTORY');
   const compatibilityReview=review?.task??review;let compatibilityDevelopment;
   if(compatibilityRef){
@@ -375,7 +394,20 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
  }
  const activeLock=join(userInfo().homedir,'.local/share/zenithjoy/phone-locks',spec.serial+'.lock');
  stage='evidence_root';const evidenceRoot=join(env.WFR_RUN_DIR,'epoch-fence-admission');try{mkdirSync(evidenceRoot,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}const rs=lstatSync(evidenceRoot);need(rs.isDirectory()&&!rs.isSymbolicLink()&&realpathSync(evidenceRoot)===evidenceRoot&&(rs.mode&0o777)===0o700&&rs.uid===process.getuid(),'EPOCH_EVIDENCE_ROOT');const directory=join(evidenceRoot,randomUUID());mkdirSync(directory,{mode:0o700});
- async function inventory(route,label,rawResult=false){const out=join(directory,label);mkdirSync(out,{mode:0o700});const scope={endpoint:route.endpoint,serial:spec.serial};const result=await hostOperation({operation:'inventory',scope,directory:out,readAuthority:async()=>{await readDaemon(route);return {scope,authorized_action:'inventory',lease_until:initial.central.expires_at};}});need(result.wire_complete,'EPOCH_HOST_INVENTORY');return rawResult?result:parseDeviceInventory(result.response);}
+ async function inventory(route,label,{observedDaemon,rawResult=false}={}){
+  const out=join(directory,label);
+  mkdirSync(out,{mode:0o700});
+  const scope={endpoint:route.endpoint,serial:spec.serial};
+  const authority={scope,authorized_action:'inventory',lease_until:initial.central.expires_at};
+  if(observedDaemon!==undefined)need(same(observedDaemon,route),'EPOCH_DAEMON_IDENTITY');
+  const result=await hostOperation({
+   operation:'inventory',scope,directory:out,
+   inventoryConnectAuthority:observedDaemon===undefined?undefined:authority,
+   readAuthority:async()=>{await readDaemon(route);return authority;},
+  });
+  need(result.wire_complete,'EPOCH_HOST_INVENTORY');
+  return rawResult?result:parseDeviceInventory(result.response);
+ }
  let oldInventory,newInventory,readOldInventory,beforeRecovery;
  if(clean){
   stage='route_inventory_pair';
@@ -385,8 +417,8 @@ export async function canAuthorizeNativeFrame({root,env,frozen,readBudget,includ
    return [];
   };
   [oldInventory,newInventory]=await readPairedEpochFacts(readOldInventory,async()=>{
-   if(registeredPreflightFd===undefined)return inventory(record.new_route,'new');
-   beforeRecovery=await inventory(record.new_route,'before-recovery',true);
+   if(registeredPreflightFd===undefined)return inventory(record.new_route,'new',{observedDaemon:foundationHost?newDaemon:undefined});
+   beforeRecovery=await inventory(record.new_route,'before-recovery',{rawResult:true});
    return parseDeviceInventory(beforeRecovery.response);
   });
  }else{

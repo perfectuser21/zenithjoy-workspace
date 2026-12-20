@@ -4,7 +4,7 @@
  * 这条 spec 是 PR#1675 → #1676 那次往返的唯一防线。#1675 直接下线了 /api/fields 四端点，
  * 反向的越权断言全绿，而 dashboard `/works/fields` 当场瘫痪，只好整个回滚。
  * 所以这里测的不是"越权被挡住"，是**正常用户还能不能用**：列表读得到、字段建得出、
- * 改得动、删得掉。dashboard 业务代码本刀零改动，任何一步失败都说明鉴权把腿打断了。
+ * 改得动、删得掉。业务行为断言保持不变。
  *
  * 变体C 死规则：**禁请求拦截/改写** —— 全部请求打真实 apps/api + 真 Postgres。
  * （守卫会机械 grep 本文件里有没有那个拦截 API 的名字，所以这里连提都不提它。）
@@ -19,7 +19,7 @@
  * 前置（由 sprints/.../e2e-verify.ps1 准备）：
  *   1. apps/api 起在 5200，真 PG，已跑 migration
  *   2. dashboard 起在 5174（VITE_SKIP_AUTH=true，VITE_API_BASE_URL 指向 apps/api）
- *   3. E2E_FIELDS_MEMBER_ID = 一个在 zenithjoy.tenant_members 里有归属行的成员标识
+ *   3. E2E_FIELDS_MEMBER_ID = 实际登录成员，E2E_WORKBENCH_COOKIE 为该成员的登录回执
  */
 import { test, expect, type Page } from '@playwright/test';
 
@@ -46,19 +46,23 @@ const okOf = (calls: Call[], method: string) =>
 
 test.describe('给 /api/fields 挂鉴权后 dashboard 字段管理功能不变', () => {
   test.beforeEach(async ({ context }) => {
-    // dashboard 的 api client 从 cookie 里的 user 取身份（apps/dashboard/src/api/client.ts），
-    // 再把它放进请求头。这不是伪造：那就是 dashboard 生产环境携带身份的通道，
-    // 本 spec 只是把登录那一步换成直接写 cookie —— 被测的服务端判定路径一行没变。
+    // 复用同一工作流通过员工登录接口签发的会话，不依赖旧 user 身份提示。
     expect(MEMBER_ID, 'E2E_FIELDS_MEMBER_ID 未注入：没有真实成员身份，这条回归测的就不是真链路').not.toBe('');
-    const url = new URL(BASE_URL);
-    await context.addCookies([
-      {
-        name: 'user',
-        value: encodeURIComponent(JSON.stringify({ feishu_user_id: MEMBER_ID, id: MEMBER_ID })),
-        domain: url.hostname,
-        path: '/',
-      },
-    ]);
+    const session = process.env.E2E_WORKBENCH_COOKIE || '';
+    expect(Boolean(session)).toBe(true);
+    const api = new URL(process.env.VITE_API_BASE_URL || '');
+    expect(api.hostname).toBe('localhost');
+    expect(new URL(BASE_URL).hostname).toBe(api.hostname);
+    await context.addCookies(session.split(';').map(pair => {
+      const [name, ...value] = pair.trim().split('=');
+      return { name, value: value.join('='), url: api.origin + '/', httpOnly: true };
+    }));
+    const identity = await context.request.get(api.origin + '/api/account/me', { maxRedirects: 0 });
+    expect(identity.status()).toBe(200);
+    expect((await identity.json()).user.id).toBe(MEMBER_ID);
+    const org = await context.request.get(api.origin + '/api/knowledge/org', { maxRedirects: 0 });
+    expect(org.status()).toBe(200);
+    expect((await org.json()).data.active_org_id).toBeTruthy();
   });
 
   test('列表 / 新建 / 编辑 / 删除四件事全部照旧可用', async ({ page }) => {

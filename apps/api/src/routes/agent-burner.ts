@@ -19,6 +19,7 @@ import { lookupAgentIdentity } from '../services/agent-identity-lookup';
 import pool from '../db/connection';
 import { writeDmOutreachStatus, type DmStatus } from '../services/lead-writer';
 import { tenantContextOptional } from '../middleware/tenant-context';
+import { licenseAuth } from '../middleware/license-auth';
 import { agentContext } from '../middleware/agent-context';
 import { legacyAcquisitionRetired } from './legacy-acquisition-retired';
 import { simpleRateLimit, ipKeyFn } from '../middleware/simple-rate-limit';
@@ -32,6 +33,8 @@ import { simpleRateLimit, ipKeyFn } from '../middleware/simple-rate-limit';
 const retiredQrBindRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 const retiredCrawlRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 const retiredDmRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const crawlTaskReadRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
+const dmTaskReadRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 const historyWarmupRateLimit = simpleRateLimit({ windowMs: 60_000, max: 120, keyFn: ipKeyFn });
 
 const accountScanResultRateLimit = simpleRateLimit({
@@ -145,8 +148,8 @@ async function getFeishuBinding(tenantId: string) {
 router.post('/qr-bind', retiredQrBindRateLimit, tenantContextOptional, agentContext, legacyAcquisitionRetired, async (req: Request, res: Response) => {
   const { account_label } = req.body || {};
   // middleware 注入或 body 显式（agentContext 内部已处理 body 优先）
-  const tenant_id = req.body?.tenant_id || req.tenantId;
-  const agent_id = req.body?.agent_id || req.agentId;
+  const tenant_id = req.tenantId;
+  const agent_id = req.agentId;
 
   if (!account_label || typeof account_label !== 'string') {
     return res.status(400).json(ERR('MISSING_ACCOUNT_LABEL', 'account_label 必填'));
@@ -251,24 +254,35 @@ const uiaSignalRateLimit = simpleRateLimit({
   keyFn: (req) => req.header('x-agent-id') || 'anonymous',
 });
 
-// CodeQL js/missing-rate-limiting：/panel-event 同 account-scan-result/uia-signal 无
-// tenantContext（鉴权靠 body.agent_id 直接反查），按 agent_id 限流。安卓状态机心跳/切换节奏
-// 与 account-scan-result 同量级，60次/60s 给足并发余量（同款既往修法）。
 const panelEventRateLimit = simpleRateLimit({
   windowMs: 60_000,
   max: 60,
   keyFn: (req) => (req.body && req.body.agent_id) || 'anonymous',
 });
 
-// CodeQL js/missing-rate-limiting：/panel-active-tasks 碰 DB 查询且不走 tenantContext
-// 中间件（直接读 X-Tenant-Id header，缺则 400，同 GET /sessions 的 tenantContextOptional
-// 语义但本端点故意不复用其 401 分支），按 tenant 限流。作战窗轮询节奏预期约 10s 一次
-// （services/agent 桥接轮询默认周期），120次/60s 给足并发/多设备余量。
-const panelActiveTasksRateLimit = simpleRateLimit({
-  windowMs: 60_000,
-  max: 120,
-  keyFn: (req) => req.header('X-Tenant-Id') || 'anonymous',
-});
+const panelActiveTasksRateLimit = simpleRateLimit({windowMs: 60_000, max: 120, keyFn: ipKeyFn});
+
+// 面板和失效上报既服务机器也服务已登录的后台。机器凭证必须绑定到同一台设备。
+function machineOrSession(req: Request, res: Response, next: import('express').NextFunction) {
+  if (!req.headers['x-license-key'] && !req.headers.authorization) {
+    if (!req.header('Cookie')) {
+      return res.status(401).json(ERR('NO_TENANT_FOR_AGENT_CONTEXT', '缺少员工或机器认证'));
+    }
+    return tenantContextOptional(req, res, next);
+  }
+  return licenseAuth(req, res, () => {
+    const id = req.header('x-agent-id');
+    if (!id || !req.license?.tenant_id) return res.status(401).json(ERR('NO_AGENT', '缺机器身份'));
+    const tenant = req.license.tenant_id;
+    void pool.query('SELECT id FROM zenithjoy.agents WHERE id::text = $1 AND tenant_id = $2 AND license_id = $3',
+      [id, tenant, req.license.id]).then(({ rows }) => {
+      if (rows.length !== 1) return res.status(403).json(ERR('NO_AGENT', '机器不属于当前企业'));
+      req.tenantId = tenant;
+      req.agentId = rows[0].id;
+      next();
+    }).catch(next);
+  });
+}
 
 // ── FR-1b. POST /uia-signal — UIA 在线状态写入（x-agent-id 反查 tenant）──
 // Android agent 通过 x-agent-id header 上报 UIAutomator 探测到的小号在线状态。
@@ -389,7 +403,11 @@ router.get('/sessions', tenantContextOptional, async (req: Request, res: Respons
 });
 
 // ── 3b. POST /sessions/invalidate — Agent 上报 session 过期，标记 needs_rebind ──
-router.post('/sessions/invalidate', agentContext, async (req: Request, res: Response) => {
+router.post('/sessions/invalidate', panelActiveTasksRateLimit, machineOrSession, (req, res, next) => {
+  if (req.agentId) return next();
+  if (!req.body?.agent_id) return res.status(401).json(ERR('NO_AGENT', '缺机器身份'));
+  return agentContext(req, res, next);
+}, async (req: Request, res: Response) => {
   const agent_id = req.agentId;
   if (!agent_id) {
     return res.status(401).json(ERR('NO_AGENT', '缺 agent 上下文'));
@@ -400,8 +418,9 @@ router.post('/sessions/invalidate', agentContext, async (req: Request, res: Resp
       `UPDATE zenithjoy.agent_platform_sessions
           SET status = 'needs_rebind', updated_at = NOW()
         WHERE agent_id = $1 AND platform = 'douyin' AND role = 'burner' AND status = 'active'
+          AND EXISTS (SELECT 1 FROM zenithjoy.agents WHERE id=$1 AND tenant_id=$2)
         RETURNING account_label`,
-      [agent_id],
+      [agent_id, req.tenantId],
     );
     console.log(`[burner/sessions/invalidate] agent=${agent_id} reason=${reason} updated=${r.rows.length}`);
     return res.json(OK({ invalidated: r.rows.length, reason }));
@@ -415,8 +434,8 @@ router.post('/sessions/invalidate', agentContext, async (req: Request, res: Resp
 // architecture（2026-05-10 hotfix）：同 qr-bind，tenantContext + agentContext 自动 resolve
 router.post('/crawl-comments', retiredCrawlRateLimit, tenantContextOptional, agentContext, legacyAcquisitionRetired, async (req: Request, res: Response) => {
   const { account_label, video_url } = req.body || {};
-  const tenant_id = req.body?.tenant_id || req.tenantId;
-  const agent_id = req.body?.agent_id || req.agentId;
+  const tenant_id = req.tenantId;
+  const agent_id = req.agentId;
 
   if (!video_url || typeof video_url !== 'string') {
     return res.status(400).json(ERR('MISSING_VIDEO_URL', 'video_url 必填'));
@@ -575,13 +594,13 @@ router.get('/crawl-tasks/latest', tenantContextOptional, async (req: Request, re
 });
 
 // ── 6b. GET /crawl-tasks/:task_id — 查 crawl task 状态 ──
-router.get('/crawl-tasks/:task_id', async (req: Request, res: Response) => {
+router.get('/crawl-tasks/:task_id', crawlTaskReadRateLimit, tenantContextOptional, async (req: Request, res: Response) => {
   const taskId = req.params.task_id;
   const r = await pool.query(
     `SELECT id, status, response, created_at, updated_at
        FROM zenithjoy.publish_tasks
-      WHERE id=$1`,
-    [taskId],
+      WHERE id=$1 AND agent_id IN (SELECT id FROM zenithjoy.agents WHERE tenant_id=$2)`,
+    [taskId, req.tenantId],
   );
   if (r.rows.length === 0) {
     return res.status(404).json(ERR('TASK_NOT_FOUND', 'task_id 未找到'));
@@ -611,8 +630,8 @@ const DM_SESSION_KILLERS = ['SESSION_EXPIRED', 'RISK'];
 // ── 7. POST /dm-outreach — 派私信触达单 ──
 router.post('/dm-outreach', retiredDmRateLimit, tenantContextOptional, agentContext, legacyAcquisitionRetired, async (req: Request, res: Response) => {
   const { account_label, profile_url, message } = req.body || {};
-  const tenant_id = req.body?.tenant_id || req.tenantId;
-  const agent_id = req.body?.agent_id || req.agentId;
+  const tenant_id = req.tenantId;
+  const agent_id = req.agentId;
 
   // 派单守卫（缺守卫则脏单流到真机）
   if (!profile_url || typeof profile_url !== 'string') {
@@ -902,13 +921,13 @@ router.post('/dm-outreach-result', dmOutreachResultRateLimit, async (req: Reques
 });
 
 // ── 9. GET /dm-tasks/:task_id — 查触达单状态（运营在飞书看到的终态代理）──
-router.get('/dm-tasks/:task_id', async (req: Request, res: Response) => {
+router.get('/dm-tasks/:task_id', dmTaskReadRateLimit, tenantContextOptional, async (req: Request, res: Response) => {
   const taskId = req.params.task_id;
   const r = await pool.query(
     `SELECT id, status, response, created_at, updated_at
        FROM zenithjoy.publish_tasks
-      WHERE id=$1 AND task_type='dm_outreach'`,
-    [taskId],
+      WHERE id=$1 AND agent_id IN (SELECT id FROM zenithjoy.agents WHERE tenant_id=$2) AND task_type='dm_outreach'`,
+    [taskId, req.tenantId],
   );
   if (r.rows.length === 0) {
     return res.status(404).json(ERR('NO_DM_TASK', 'dm task 未找到'));
@@ -1242,17 +1261,21 @@ router.post('/panel-event', panelEventRateLimit, async (req: Request, res: Respo
 });
 
 // ── GET /panel-active-tasks — 中台看门狗计算：跨设备(安卓)line02任务活性聚合 ──
-// 鉴权：X-Tenant-Id header（与 GET /sessions 同款 tenantContextOptional 语义，缺则 400，
-// 不复用 tenantOf() 的 401——DoD/合同断言明确要求 400）。
+// 旧客户端完全缺身份与企业提示时保留 MISSING_TENANT。企业头本身绝不授予访问权。
+function panelContext(req: Request, res: Response, next: import('express').NextFunction) {
+  if (!req.header('X-Tenant-Id')?.trim() && !req.header('Cookie') &&
+      !req.header('X-License-Key') && !req.header('Authorization')) {
+    return res.status(400).json({ error: 'MISSING_TENANT', message: '缺企业上下文' });
+  }
+  return machineOrSession(req, res, next);
+}
+
 // state 计算（服务端行为契约）：取每个 task_id 最新一条 panel_events 行；
 //   - 最新事件是 done/failed → 归入 recentCompleted，state=该事件值；
 //   - 否则若 NOW()-最新行created_at > PANEL_LINE02_STUCK_THRESHOLD_MS → state='stuck'；
 //   - 否则按最新事件映射（task_started/step→work，waiting→waiting，stuck→stuck）。
-router.get('/panel-active-tasks', panelActiveTasksRateLimit, async (req: Request, res: Response) => {
-  const tenantId = (req.header('X-Tenant-Id') || '').trim();
-  if (!tenantId) {
-    return res.status(400).json({ error: 'MISSING_TENANT', message: '缺 X-Tenant-Id' });
-  }
+router.get('/panel-active-tasks', panelActiveTasksRateLimit, panelContext, async (req: Request, res: Response) => {
+  const tenantId = req.tenantId;
   const line = typeof req.query.line === 'string' && req.query.line ? req.query.line : 'line02';
 
   try {

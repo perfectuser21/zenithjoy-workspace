@@ -13,10 +13,11 @@ set -euo pipefail
 
 echo "=== Step 1: 建 tenant + 飞书 binding seed ==="
 TENANT_ID=$(psql "$DB" -At -c "INSERT INTO zenithjoy.tenants (name, license_key, plan) VALUES ('smoke-b1-${RANDOM}', 'smoke-b1-key-${RANDOM}', 'free') RETURNING id" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
+STAFF_SESSION=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "ou_burner_smoke_$$" "$TENANT_ID")
 psql "$DB" -c "INSERT INTO zenithjoy.tenant_feishu_bindings (tenant_id, tenant_access_token, expires_at, app_token, table_id_lead_profile, table_id_target_videos, table_id_leads, bound_at) VALUES ('$TENANT_ID', 'fake_t_b1', NOW()+interval'1 hour', 'bascn_b1_app', 'tbl_b1_profile', 'tbl_b1_videos', 'tbl_b1_leads', NOW())" >/dev/null
 
 # 飞书绑定状态查询
-curl -fsS -X GET "$API_BASE/api/feishu/oauth/status" -H "X-Tenant-Id: $TENANT_ID" \
+curl -H @<(printf '%s\n' "$STAFF_SESSION") -fsS -X GET "$API_BASE/api/feishu/oauth/status" \
   | jq -e '.data.bound == true' >/dev/null \
   || { echo "FAIL Step 1: 飞书 binding 状态非 bound"; exit 1; }
 
@@ -25,7 +26,7 @@ AGENT_ID=$(psql "$DB" -At -c "INSERT INTO zenithjoy.agents (tenant_id, agent_id,
 # Old creation is retired; seed a pre-existing task in disposable PG and
 # test the retained HTTP callback without pretending a new task was dispatched.
 RFILE=$(mktemp); trap 'rm -f "$RFILE"' EXIT
-CODE=$(curl -s -o "$RFILE" -w '%{http_code}' -X POST "$API_BASE/api/agent/burner/qr-bind" \
+CODE=$(curl -H @<(printf '%s\n' "$STAFF_SESSION") -s -o "$RFILE" -w '%{http_code}' -X POST "$API_BASE/api/agent/burner/qr-bind" \
  -H 'Content-Type: application/json' -d "{\"tenant_id\":\"$TENANT_ID\",\"agent_id\":\"$AGENT_ID\",\"account_label\":\"装修小号1\"}")
 [ "$CODE" = 410 ] && jq -e '.error.code == "LEGACY_ACQUISITION_RETIRED"' "$RFILE" >/dev/null || { echo "FAIL: retired qr-bind expected 410"; exit 1; }
 TASK_ID_NEW=$(psql "$DB" -At -c "INSERT INTO zenithjoy.publish_tasks (tenant_id,agent_id,platform,status,task_type,payload) VALUES ('$TENANT_ID','$AGENT_ID','douyin','queued','qr_bind/douyin_burner',jsonb_build_object('tenant_id','$TENANT_ID','agent_id','$AGENT_ID','account_label','装修小号1')) RETURNING id" | head -1)
@@ -66,14 +67,14 @@ SESSION_COUNT=$(psql "$DB" -t -A -c "SELECT count(*) FROM zenithjoy.agent_platfo
 [ "$SESSION_COUNT" = "1" ] || { echo "FAIL Step 5: burner session 写入数 $SESSION_COUNT"; exit 1; }
 
 echo "=== Step 6: dashboard 查询 burner sessions ==="
-curl -fsS "$API_BASE/api/agent/burner/sessions" -H "X-Tenant-Id: $TENANT_ID" \
+curl -H @<(printf '%s\n' "$STAFF_SESSION") -fsS "$API_BASE/api/agent/burner/sessions" \
   | jq -e '.data.sessions | length >= 1' >/dev/null \
   || { echo "FAIL Step 6: 无 burner sessions"; exit 1; }
 
 echo "=== Step 7: 旧采集创建拒绝 + 种历史在途任务 ==="
 # Old collection creation is retired; simulate only an in-flight historical
 # row. The result callback and persisted status/leads remain real HTTP+PG.
-CODE=$(curl -s -o "$RFILE" -w '%{http_code}' -X POST "$API_BASE/api/agent/burner/crawl-comments" \
+CODE=$(curl -H @<(printf '%s\n' "$STAFF_SESSION") -s -o "$RFILE" -w '%{http_code}' -X POST "$API_BASE/api/agent/burner/crawl-comments" \
  -H 'Content-Type: application/json' -d "{\"tenant_id\":\"$TENANT_ID\",\"agent_id\":\"$AGENT_ID\"}")
 [ "$CODE" = 410 ] && jq -e '.error.code == "LEGACY_ACQUISITION_RETIRED"' "$RFILE" >/dev/null || { echo "FAIL: retired crawl expected 410"; exit 1; }
 CRAWL_TASK_ID=$(psql "$DB" -At -c "INSERT INTO zenithjoy.publish_tasks (tenant_id,agent_id,platform,status,task_type,payload) VALUES ('$TENANT_ID','$AGENT_ID','douyin','queued','crawl_comments/douyin',jsonb_build_object('video_url','https://www.douyin.com/video/7000000000000000001')) RETURNING id" | head -1)
@@ -98,7 +99,7 @@ STATUS_CHECK=$(psql "$DB" -t -A -c "SELECT count(*) FROM zenithjoy.acquisition_l
 [ "$STATUS_CHECK" -ge "5" ] || { echo "FAIL Step 9: feishu_write_status 非 local_only (count=$STATUS_CHECK)"; exit 1; }
 
 echo "=== Step 10: 验证 dashboard 状态查询 ==="
-curl -fsS "$API_BASE/api/agent/burner/crawl-tasks/$CRAWL_TASK_ID" \
+curl -H @<(printf '%s\n' "$STAFF_SESSION") -fsS "$API_BASE/api/agent/burner/crawl-tasks/$CRAWL_TASK_ID" \
   | jq -e '.data.status == "done" and .data.comment_count == 5 and .data.lead_write_status == "local_only"' >/dev/null \
   || { echo "FAIL Step 10: crawl task 状态查询不匹配"; exit 1; }
 

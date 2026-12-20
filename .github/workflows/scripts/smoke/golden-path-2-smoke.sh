@@ -109,7 +109,7 @@ echo "▶ Step 5: 本地画像写入"
 S5_TMP=$(mktemp)
 S5_HTTP=$(curl -s -o "$S5_TMP" -w "%{http_code}" --max-time 15 \
   -X PATCH "$API_BASE/api/acquisition/config" \
-  -H "Content-Type: application/json" -H "X-Tenant-Id: $TENANT_ID" \
+  -H "Content-Type: application/json" -b "$S1_COOKIES" \
   -d '{"target_profile_desc":"p2-smoke 装修行业获客画像：目标受众为准备装修的业主，钩子为免费量房报价"}')
 [ "$S5_HTTP" = "200" ] || fail "Step 5 PATCH config expected 200, got $S5_HTTP: $(cat "$S5_TMP")" 5
 S5_ROW=$(psq "SELECT count(*) FROM zenithjoy.acquisition_config WHERE tenant_id='$TENANT_ID' AND target_profile_desc <> '' AND updated_at > NOW() - interval '120 seconds'")
@@ -122,12 +122,12 @@ echo "▶ Step 5b: partial PUT 合并后边界校验"
 S5B_TMP=$(mktemp)
 S5B_HTTP=$(curl -s -o "$S5B_TMP" -w "%{http_code}" --max-time 15 \
   -X PUT "$API_BASE/api/acquisition/config" \
-  -H "Content-Type: application/json" -H "X-Tenant-Id: $TENANT_ID" \
+  -H "Content-Type: application/json" -b "$S1_COOKIES" \
   -d '{"keywords_per_round_min":3,"keywords_per_round_max":5}')
 [ "$S5B_HTTP" = "200" ] || fail "Step 5b 合法完整边界 PUT expected 200, got $S5B_HTTP: $(cat "$S5B_TMP")" 5
 S5B_HTTP=$(curl -s -o "$S5B_TMP" -w "%{http_code}" --max-time 15 \
   -X PUT "$API_BASE/api/acquisition/config" \
-  -H "Content-Type: application/json" -H "X-Tenant-Id: $TENANT_ID" \
+  -H "Content-Type: application/json" -b "$S1_COOKIES" \
   -d '{"keywords_per_round_min":10}')
 [ "$S5B_HTTP" = "400" ] || fail "Step 5b 非法 effective config expected 400, got $S5B_HTTP: $(cat "$S5B_TMP")" 5
 python3 -c "import json,sys; assert json.load(open(sys.argv[1]))['error']['code']=='INVALID_CONFIG'" "$S5B_TMP" 2>/dev/null \
@@ -159,7 +159,7 @@ ok "Step 6 ✅ 小号 $BURNER_LABEL 落库 role=burner（main/burner 物理隔�
 echo "▶ Step 7: 中台读到已登录小号"
 S7_TMP=$(mktemp)
 S7_HTTP=$(curl -s -o "$S7_TMP" -w "%{http_code}" --max-time 15 \
-  -H "X-Tenant-Id: $TENANT_ID" "$API_BASE/api/agent/burner/sessions")
+  -b "$S1_COOKIES" "$API_BASE/api/agent/burner/sessions")
 [ "$S7_HTTP" = "200" ] || fail "Step 7 burner/sessions expected 200, got $S7_HTTP: $(cat "$S7_TMP")" 7
 grep -q "$BURNER_LABEL" "$S7_TMP" || fail "Step 7 sessions 列表未出现 $BURNER_LABEL: $(cat "$S7_TMP")" 7
 ok "Step 7 ✅ 登录态检测通（中台能看到小号）"
@@ -283,7 +283,7 @@ S24_TMP=$(mktemp)
 S24_LABEL="p2-smoke-s24-${RND}"
 S24_HTTP=$(curl -s -o "$S24_TMP" -w "%{http_code}" --max-time 15 \
   -X POST "$API_BASE/api/agent/burner/qr-bind" \
-  -H "Content-Type: application/json" -H "X-Tenant-Id: $TENANT_ID" \
+  -H "Content-Type: application/json" -b "$S1_COOKIES" \
   -d "{\"agent_id\":\"$AGENT_PK\",\"account_label\":\"$S24_LABEL\"}")
 [ "$S24_HTTP" = "410" ] || fail "Step 24a retired qr-bind expected 410, got $S24_HTTP: $(cat "$S24_TMP")" 24
 python3 -c "import json,sys; assert json.load(open(sys.argv[1]))['error']['code']=='LEGACY_ACQUISITION_RETIRED'" "$S24_TMP" || fail 'Step 24a retired reason missing' 24
@@ -347,7 +347,7 @@ ok "Step 25b ✅ uia_online=true 已落库"
 # 25c：GET /sessions 返回 computed_online_status 字段
 S25_TMP2=$(mktemp)
 S25_HTTP=$(curl -s -o "$S25_TMP2" -w "%{http_code}" --max-time 15 \
-  -H "X-Tenant-Id: $TENANT_ID" "$API_BASE/api/agent/burner/sessions")
+  -b "$S1_COOKIES" "$API_BASE/api/agent/burner/sessions")
 [ "$S25_HTTP" = "200" ] || fail "Step 25c burner/sessions expected 200, got $S25_HTTP: $(cat "$S25_TMP2")" 25
 python3 -c "
 import json, sys
@@ -370,7 +370,7 @@ ok "Step 25 ✅ UIA 在线信号上报链路全通"
 echo "▶ Step 29: signal-verify 端点三字段完整性"
 S29_TMP=$(mktemp)
 S29_HTTP=$(curl -s -o "$S29_TMP" -w "%{http_code}" --max-time 15 \
-  -H "X-Tenant-Id: $TENANT_ID" "$API_BASE/api/acquisition/signal-verify")
+  -b "$S1_COOKIES" "$API_BASE/api/acquisition/signal-verify")
 [ "$S29_HTTP" = "200" ] || fail "Step 29 signal-verify expected 200, got $S29_HTTP: $(cat "$S29_TMP")" 29
 
 python3 -c "
@@ -462,7 +462,7 @@ S31_STUCK_TID="scan-stuck-$(date +%s)"
 psq "INSERT INTO zenithjoy.panel_events (tenant_id, task_id, event, line, device, title, progress, created_at) VALUES ('$TENANT_ID', '$S31_STUCK_TID', 'task_started', 'line02', 'RMX3478-c3d4', '📱 RMX3478-c3d4 第1/3步', '[1,3]', NOW() - interval '4 minutes')" > /dev/null
 S31C_TMP=$(mktemp)
 S31C_HTTP=$(curl -s -o "$S31C_TMP" -w "%{http_code}" --max-time 15 \
-  -H "X-Tenant-Id: $TENANT_ID" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02")
+  -b "$S1_COOKIES" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02")
 [ "$S31C_HTTP" = "200" ] || fail "Step 31c panel-active-tasks expected 200, got $S31C_HTTP: $(cat "$S31C_TMP")" 31
 python3 -c "
 import json, sys
@@ -480,7 +480,7 @@ S31D_TMP=$(mktemp)
 curl -s -o /dev/null --max-time 15 -X POST "$API_BASE/api/agent/burner/panel-event" -H "Content-Type: application/json" \
   -d "{\"agent_id\":\"$AGENT_PK\",\"event\":\"step\",\"task_id\":\"$S31_STUCK_TID\",\"line\":\"line02\",\"device\":\"RMX3478-c3d4\",\"title\":\"📱 RMX3478-c3d4 第2/3步\",\"progress\":[2,3]}"
 S31D_HTTP=$(curl -s -o "$S31D_TMP" -w "%{http_code}" --max-time 15 \
-  -H "X-Tenant-Id: $TENANT_ID" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02")
+  -b "$S1_COOKIES" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02")
 [ "$S31D_HTTP" = "200" ] || fail "Step 31d panel-active-tasks expected 200, got $S31D_HTTP" 31
 python3 -c "
 import json, sys
@@ -500,7 +500,7 @@ S31E_HTTP=$(curl -s -o "$S31E_TMP" -w "%{http_code}" --max-time 15 -X POST "$API
   -d "{\"agent_id\":\"$AGENT_PK\",\"event\":\"done\",\"task_id\":\"$S31_DONE_TID\",\"line\":\"line02\",\"device\":\"RMX3478-b6ee\",\"title\":\"扫描完成\"}")
 [ "$S31E_HTTP" = "200" ] || fail "Step 31e panel-event(done) expected 200, got $S31E_HTTP: $(cat "$S31E_TMP")" 31
 S31E2_TMP=$(mktemp)
-curl -s -o "$S31E2_TMP" --max-time 15 -H "X-Tenant-Id: $TENANT_ID" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02" > /dev/null
+curl -s -o "$S31E2_TMP" --max-time 15 -b "$S1_COOKIES" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02" > /dev/null
 python3 -c "
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -529,7 +529,7 @@ curl -s -o /dev/null --max-time 15 -X POST "$API_BASE/api/agent/burner/panel-eve
 curl -s -o /dev/null --max-time 15 -X POST "$API_BASE/api/agent/burner/panel-event" -H "Content-Type: application/json" \
   -d "{\"agent_id\":\"$S31_AGENT2\",\"event\":\"task_started\",\"task_id\":\"$S31_DEV2_TID\",\"line\":\"line02\",\"device\":\"RMX3478-a1f2\",\"title\":\"x\",\"progress\":[1,2]}"
 S31G_TMP=$(mktemp)
-curl -s -o "$S31G_TMP" --max-time 15 -H "X-Tenant-Id: $TENANT_ID" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02" > /dev/null
+curl -s -o "$S31G_TMP" --max-time 15 -b "$S1_COOKIES" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02" > /dev/null
 python3 -c "
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -545,8 +545,9 @@ S31_OTHER_TENANT=$(psql "$DB_URL" -At -q -c "INSERT INTO zenithjoy.tenants (name
 S31_ISO_TID="scan-isolation-$(date +%s)"
 curl -s -o /dev/null --max-time 15 -X POST "$API_BASE/api/agent/burner/panel-event" -H "Content-Type: application/json" \
   -d "{\"agent_id\":\"$AGENT_PK\",\"event\":\"task_started\",\"task_id\":\"$S31_ISO_TID\",\"line\":\"line02\",\"device\":\"x\",\"title\":\"x\",\"progress\":[1,1]}"
+STAFF_SESSION=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "ou_burner_smoke_$$" "$S31_OTHER_TENANT")
 S31H_TMP=$(mktemp)
-curl -s -o "$S31H_TMP" --max-time 15 -H "X-Tenant-Id: $S31_OTHER_TENANT" "$API_BASE/api/agent/burner/panel-active-tasks?line=line02" > /dev/null
+curl -s -o "$S31H_TMP" --max-time 15 -H @<(printf '%s\n' "$STAFF_SESSION") "$API_BASE/api/agent/burner/panel-active-tasks?line=line02" > /dev/null
 python3 -c "
 import json, sys
 d = json.load(open(sys.argv[1]))

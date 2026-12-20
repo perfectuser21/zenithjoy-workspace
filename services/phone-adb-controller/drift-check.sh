@@ -29,7 +29,6 @@ STATE_DIR="${DRIFT_STATE_DIR:-$HOME/.leadgen-drift-check}"
 MMV_HOST="${DRIFT_MMV_HOST:-mmv}"
 read -ra DEVICE_HOSTS <<< "${DRIFT_DEVICE_HOSTS:-xian-m4}"
 NOTIFY_HOST="${DRIFT_NOTIFY_HOST:-mmv}"
-NOTIFY_JS="${DRIFT_NOTIFY_JS:-/Users/administrator/.openclaw/leadgen-scripts/notify-bark.js}"
 DATE_TAG="${DRIFT_DATE:-$(TZ=Asia/Shanghai date +%Y%m%d)}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15)
 
@@ -52,7 +51,7 @@ md5_stdin() {
 list_targets() {
   local deploy f h d
   deploy="$(git -C "$REPO" show "$REF:$SUBDIR/deploy.sh" 2>/dev/null)" || { log "读不到 $REF:$SUBDIR/deploy.sh"; return 2; }
-  local -a js top probe sh node plan ctl dirs evidence rpc_probe
+  local -a js top probe sh node plan ctl dirs evidence rpc_probe mbin bilibili
   read -ra js <<< "$(parse_array MMV_JS_FILES <<< "$deploy")"
   read -ra top <<< "$(parse_array MMV_TOPLEVEL_FILES <<< "$deploy")"
   read -ra probe <<< "$(parse_array MMV_PROBE_FILES <<< "$deploy")"
@@ -63,6 +62,7 @@ list_targets() {
   read -ra rpc_probe <<< "$(parse_array DEVICE_RPC_PROBE_FILES <<< "$deploy")"
   read -ra ctl <<< "$(parse_array DEVICE_CTL_FILES <<< "$deploy")"
   read -ra dirs <<< "$(parse_array DEVICE_CTL_DIRS <<< "$deploy")"
+  read -ra bilibili <<< "$(parse_array M4_BILIBILI_NODE_FILES <<< "$deploy")"
   read -ra evidence <<< "$(parse_array RELEASE_EVIDENCE_FILES <<< "$deploy")"
   if (( ${#js[@]} == 0 || ${#sh[@]} == 0 || ${#ctl[@]} == 0 || ${#dirs[@]} == 0 )); then
     log "deploy.sh 清单解析为空(数组被改名/改形状?),拒绝给出假绿"; return 2
@@ -71,20 +71,33 @@ list_targets() {
     local source="${f%%=*}" destination="${f#*=}"
     [[ "$source" == apps/api/db/migrations/*.sql && "$destination" == release-evidence/"${source##*/}" && "$source" != *..* ]] || return 2
     echo "$MMV_HOST bin-harvest/$destination $source"
-    echo "$MMV_HOST .openclaw/leadgen-scripts/$destination $source"
+    echo "$MMV_HOST $script_root/$destination $source"
     for h in "${DEVICE_HOSTS[@]}"; do echo "$h bin-harvest/$destination $source"; done
   done
-  for f in "${js[@]}"; do echo "$MMV_HOST .openclaw/leadgen-scripts/$f $f"; done
-  for f in ${top[@]+"${top[@]}"}; do echo "$MMV_HOST .openclaw/$f $f"; done
-  for f in ${probe[@]+"${probe[@]}"}; do echo "$MMV_HOST .openclaw/leadgen-scripts/$f $f"; done
   for f in ${mbin[@]+"${mbin[@]}"}; do echo "$MMV_HOST bin/$f $f"; done
-  # 嵌套探针与配套Skill与正式manifest同步，MMV两个执行路径均核对。
-  for f in ${rpc_probe[@]+"${rpc_probe[@]}"}; do
-    echo "$MMV_HOST bin-harvest/$f $f"
-    echo "$MMV_HOST .openclaw/leadgen-scripts/$f $f"
-  done
+  if [[ -n "$sop_root" ]]; then
+    for f in "${js[@]}" ${probe[@]+"${probe[@]}"}; do echo "$MMV_HOST $script_root/$f $f"; done
+    for f in ${top[@]+"${top[@]}"}; do echo "$MMV_HOST $sop_root/$f $f"; done
+    for f in ${rpc_probe[@]+"${rpc_probe[@]}"}; do
+      echo "$MMV_HOST bin-harvest/$f $f"
+      echo "$MMV_HOST $script_root/$f $f"
+    done
+  else
+    # 新版在两个目录安装同一份运行文件。按文件名去重，避免重复告警。
+    printf '%s\n' "${js[@]}" "${sh[@]}" "${ctl[@]}" ${probe[@]+"${probe[@]}"} \
+      ${node[@]+"${node[@]}"} ${plan[@]+"${plan[@]}"} ${rpc_probe[@]+"${rpc_probe[@]}"} |
+      awk -v host="$MMV_HOST" -v root="$script_root" 'NF && !seen[$0]++ {
+        print host, "bin-harvest/" $0, $0
+        print host, root "/" $0, $0
+      }'
+  fi
   for h in "${DEVICE_HOSTS[@]}"; do
     for f in "${sh[@]}" ${node[@]+"${node[@]}"} ${plan[@]+"${plan[@]}"} ${rpc_probe[@]+"${rpc_probe[@]}"}; do echo "$h bin-harvest/$f $f"; done
+    if [[ -z "$sop_root" && "$h" == xian-m4 && -n "${bilibili[0]:-}" ]]; then
+      for f in "${bilibili[@]}"; do echo "$h bin-harvest/$f $f"; done
+      local ocr=scripts/phone-account-patrol/ocr.swift
+      echo "$h bin-harvest/_components/$ocr $ocr"
+    fi
     for f in "${ctl[@]}"; do
       for d in "${dirs[@]}"; do echo "$h $d/$f $f"; done
     done
@@ -106,8 +119,30 @@ main() {
   if [[ "${DRIFT_SKIP_FETCH:-}" != "1" ]]; then
     git -C "$REPO" fetch -q origin main 2>/dev/null || log "git fetch 失败,用本地已有的 $REF 对账"
   fi
-  local targets
+  # 一次对账只解析一个固定提交。分支移动或本地文件变化不能改变安装根。
+  local protocol script_root sop_root NOTIFY_JS
+  REF="$(git -C "$REPO" rev-parse --verify --end-of-options "$REF^{commit}")" || exit 2
+  protocol="$(git -C "$REPO" show "$REF:$SUBDIR/deployment-protocol.json")" || exit 2
+  case "$protocol" in
+    '{"protocol":"phone-package-transaction-v1"}')
+      script_root=.openclaw/leadgen-scripts
+      sop_root=.openclaw
+      ;;
+    '{"protocol":"phone-package-transaction-v2"}')
+      script_root=.local/share/zenithjoy/leadgen-scripts
+      sop_root=''
+      ;;
+    *) log "未知部署协议，停止对账"; exit 2;;
+  esac
+  NOTIFY_JS="${DRIFT_NOTIFY_JS:-/Users/administrator/$script_root/notify-bark.js}"
+  local targets retired
   targets="$(list_targets)" || exit 2
+  if [[ -z "$sop_root" ]]; then
+    retired="$(git -C "$REPO" show "$REF:$SUBDIR/deploy.sh" | parse_array V2_RETIRED_FILES)" || exit 2
+    targets="$(awk -v removed="$retired" '
+      BEGIN { n=split(removed,names); for(i=1;i<=n;i++) old[names[i]]=1 }
+      !($3 in old)' <<< "$targets")" || exit 2
+  fi
   if [[ "${1:-}" == "--list" ]]; then printf '%s\n' "$targets"; exit 0; fi
 
   local commit; commit="$(git -C "$REPO" rev-parse --short "$REF")"
@@ -132,7 +167,7 @@ ARCHIVE
   : > "$work/want"
   while IFS= read -r f; do
     source="$SUBDIR/$f"
-    [[ "$f" == apps/api/db/migrations/*.sql ]] && source="$f"
+    [[ "$f" == apps/api/db/migrations/*.sql || "$f" == scripts/phone-account-patrol/ocr.swift ]] && source="$f"
     source_ref="$REF"
     if [[ -n "$archive_ref" ]] && grep -Fxq -- "$source" "$work/legacy-paths"; then source_ref="$archive_ref"; fi
     # Read immutable baseline bytes before making any remote calls. Migrated

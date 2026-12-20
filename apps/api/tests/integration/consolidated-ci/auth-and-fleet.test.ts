@@ -1,3 +1,4 @@
+import { memberCookie } from './member-cookie';
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -50,7 +51,8 @@ it('fleet list has nonempty exact owner/os rows and owner filtering never leaks 
     await pool.query("INSERT INTO zenithjoy.agents(id,tenant_id,agent_id,hostname,os_type,owner_type,status) VALUES($1,$2,$3,$4,$5,$6,'online')", [ids[index], tenant, `fleet-${ids[index]}`, `host-${index}`, os, owner]);
   }
   expect((await request(app).get('/api/agent/machines')).status).toBe(401);
-  const get = (path: string, member = 0) => request(app).get(path).set('x-feishu-user-id', `fleet-member-${member}`);
+  const cookies = await Promise.all(tenants.map((_, index) => memberCookie(`fleet-member-${index}`)));
+  const get = (path: string, member = 0) => request(app).get(path).set('Cookie', cookies[member]);
   const all = await get('/api/agent/machines');
   expect(all.status).toBe(200); expect(all.body.data).toHaveLength(2);
   expect(all.body.data.map((row: { id: string }) => row.id).sort()).toEqual(ids.slice(0, 2).sort());

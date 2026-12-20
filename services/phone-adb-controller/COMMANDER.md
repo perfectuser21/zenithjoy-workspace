@@ -31,7 +31,7 @@
    **平滑收工**的定义（唯一允许的"停"）：放锁（设备锁/run 锁 free）→ 已采线索落池（不丢已有产物）→ 手机回桌面（清场）→ 账本 finalize `partial`（不是 failed、不是 lost）。做不到这四步的"停"不叫平滑收工，属 Bark 请示档。
    **平滑收工的唯一正规入口（任务 2fc3b6fc）**：在执行机 `touch ~/wf-runs/<TAG>.stop`（wf-run 起跑登记该约定并写进日志「收工入口=」；分身用 ssh）。batch2 在词边界、harvest-keyword 在视频边界检测到即按总时限同一路径自行收工，账本 finalize `partial reason=commander_stop`。**禁止 kill**：`kill -9` / `kill` / `pkill` 任何 wf-run.sh、batch2.sh、harvest-keyword.sh、adb 进程都不是收工，是弄死（不清现场、不放锁、账本 lost）。
    **Bark 请示**：发 Bark 说清现场 + 拟做动作 + 不做的后果，主理人回复前不动手；等不到回复 = 不做，只记录并升级。
-   **例外——救活权（0916 主理人拍板，仍有效）**：不得重启已退役的服务。对在用服务，重启**已确认死亡**（`exited`）或持续 `unhealthy` 的容器**属于救活，不属于 Bark 请示档**，允许自动做，但三个前提缺一不可：①先取证（`docker inspect` 状态 + 容器日志尾部，写进报告）②只对确已停摆的目标动手，健康容器一律不碰 ③重启后必须回读验证并写进报告。
+   **例外——救活权（0916 主理人拍板，仍有效）**：不得重启已退役的服务。已退役的 OpenClaw 网关禁止拉起。对在用服务，重启**已确认死亡**（`exited`）或持续 `unhealthy` 的容器**属于救活，不属于 Bark 请示档**，允许自动做，但三个前提缺一不可：①先取证（`docker inspect` 状态 + 容器日志尾部，写进报告）②只对确已停摆的目标动手，健康容器一律不碰 ③重启后必须回读验证并写进报告。
 2. **先动手后汇报**：白名单内的卡点先修再记录，不是先开罚单。
 3. **读不到就说读不到**：绝不根据缺失的信息编造结论。（0913 血教训：老 Commander 读不到 worker 回传，编造 "completion truncated"，把成功结果整个丢掉，造成历史上所有 "7/8 永远差一格"。）
 4. **不改代码**：发现需要改代码的 bug，把根因和修法写进报告，留给白天有头 session 走 PR。
@@ -42,8 +42,8 @@
 ## 三、升级链（三级响应）
 
 ```
-哨兵 遇到白名单外的事，或白名单动作做了仍未解决
-  └→ 追加一行到 /Users/administrator/.openclaw/m4-logs/escalation.log（MMV 本机；0930 起 wf-run escalate()/哨兵/分身 watcher 三方统一读写这一份，us-vps 那份已退役）
+哨兵遇到白名单外的事，或白名单动作做了仍未解决
+  └→ 追加一行到 /Users/administrator/.local/share/zenithjoy/log-bridge/escalation.log（MMV 本机；0930 起 wf-run escalate()/哨兵/分身 watcher 三方统一读写这一份，us-vps 那份已退役）
        格式：[MMDD-HH:MM][机器][事件类型] 一句话现场 + 已试过什么
      └→ US-Mac watcher 唤起 Claude 分身（全能力接管，宪法约束）
           └→ 处置 + 简报落 escalation-reports.log
@@ -80,9 +80,9 @@
 |---|---|
 | `log-stream-push.sh` | M4/M1 `~/bin-harvest/`（launchd `com.zenithjoy.logstreampush` 常驻）|
 | `com.zenithjoy.logstreampush.plist` | M4/M1 `~/Library/LaunchAgents/` |
-| `cmdr-stream.txt` | MMV `~/.openclaw/` |
+| `cmdr-stream.txt` | 仅旧版部署至 MMV `~/.openclaw/`，V2 不再下发 |
 | `escort-claude-escalation.sh` | US-Mac `~/bin/`（**必须用户上下文起**：launchd 拿不到 Keychain 凭据会 401）|
-| `disk-gateway-guard.sh` | us-vps `/root/bin/`（crontab `*/5`）|
+| `disk-gateway-guard.sh` | us-vps `/root/bin/`（crontab `*/5`），仅检查根盘和业务数据盘 |
 | `commander/wf-launch.sh` / `commander/wf-status.sh` | MMV `/Users/administrator/.openclaw/commander/`（deploy.sh 同步）|
 | `commander/skills/workflow-commander/SKILL.md` | MMV `~/.local/share/zenithjoy/commander/.agents/skills/workflow-commander/SKILL.md`。发布时核对 Codex 实际加载的来源和启用状态。 |
 | `commander/AGENTS.md` | MMV `~/.local/share/zenithjoy/commander/AGENTS.md`。由 deploy.sh 同步，禁止手改工作区副本。 |

@@ -13,7 +13,13 @@ BASE_URL="${BASE_URL%/}"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 AUTH=()
-if [ -n "${LICENSE:-}" ]; then AUTH=(-H "Authorization: Bearer $LICENSE"); fi
+if [ -n "${LICENSE:-}" ]; then
+  AUTH=(-H "Authorization: Bearer $LICENSE")
+else
+  # 仅一次性本机 CI 库。签发真实测试会话，许可由测试专用租户拥有。
+  node apps/api/test-utils/smoke-session.cjs "$BASE_URL" ou_pipeline_smoke_001 > "$TMP/session-header"
+  AUTH=(-H "@$TMP/session-header")
+fi
 request() {
   local expected=$1 output=$2; shift 2
   local code

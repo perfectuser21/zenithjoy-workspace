@@ -3,6 +3,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 import app from '../src/app';
 import pool from '../src/db/connection';
 
+vi.mock('../src/auth', () => import('./helpers/works-session'));
 vi.mock('../src/db/connection', () => ({
   default: { query: vi.fn(), end: vi.fn() },
 }));
@@ -45,7 +46,7 @@ describe('Works API', () => {
 
       const response = await request(app)
         .post('/api/works')
-        .set('X-Feishu-User-Id', TEST_USER)
+        .set('Cookie', 'fixture-user=' + TEST_USER)
         .send({
           title: 'Test Work 1',
           content_type: 'article',
@@ -63,7 +64,7 @@ describe('Works API', () => {
     it('should return 400 for missing required fields', async () => {
       const response = await request(app)
         .post('/api/works')
-        .set('X-Feishu-User-Id', TEST_USER)
+        .set('Cookie', 'fixture-user=' + TEST_USER)
         .send({ body: 'Missing title' });
 
       expect(response.status).toBe(400);
@@ -73,7 +74,7 @@ describe('Works API', () => {
     it('should return 400 for invalid content_type', async () => {
       const response = await request(app)
         .post('/api/works')
-        .set('X-Feishu-User-Id', TEST_USER)
+        .set('Cookie', 'fixture-user=' + TEST_USER)
         .send({ title: 'Test Work', content_type: 'invalid_type' });
 
       expect(response.status).toBe(400);
@@ -89,7 +90,7 @@ describe('Works API', () => {
 
       const response = await request(app)
         .get('/api/works')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(response.status).toBe(200);
       expect(response.body).toHaveProperty('data');
@@ -106,7 +107,7 @@ describe('Works API', () => {
 
       await request(app)
         .get('/api/works')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       // call 0 = tenantContext 的 tenant_members 查询；call 1 = COUNT 查询
       const countSql: string = mockQuery.mock.calls[1][0];
@@ -121,7 +122,7 @@ describe('Works API', () => {
 
       const response = await request(app)
         .get('/api/works?type=article')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(response.status).toBe(200);
       response.body.data.forEach((work: any) => {
@@ -136,7 +137,7 @@ describe('Works API', () => {
 
       const response = await request(app)
         .get('/api/works?limit=5&offset=0')
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(response.status).toBe(200);
       expect(response.body.limit).toBe(5);
@@ -150,7 +151,7 @@ describe('Works API', () => {
 
       const response = await request(app)
         .get(`/api/works/${WORK.id}`)
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(response.status).toBe(200);
       expect(response.body.id).toBe(WORK.id);
@@ -163,7 +164,7 @@ describe('Works API', () => {
       const fakeId = '00000000-0000-0000-0000-000000000000';
       const response = await request(app)
         .get(`/api/works/${fakeId}`)
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(response.status).toBe(404);
       expect(response.body.error.code).toBe('NOT_FOUND');
@@ -179,7 +180,7 @@ describe('Works API', () => {
 
       const response = await request(app)
         .put(`/api/works/${WORK.id}`)
-        .set('X-Feishu-User-Id', TEST_USER)
+        .set('Cookie', 'fixture-user=' + TEST_USER)
         .send({ title: 'Updated Test Work 1', status: 'published' });
 
       expect(response.status).toBe(200);
@@ -193,7 +194,7 @@ describe('Works API', () => {
       const fakeId = '00000000-0000-0000-0000-000000000000';
       const response = await request(app)
         .put(`/api/works/${fakeId}`)
-        .set('X-Feishu-User-Id', TEST_USER)
+        .set('Cookie', 'fixture-user=' + TEST_USER)
         .send({ title: 'Updated' });
 
       expect(response.status).toBe(404);
@@ -208,7 +209,7 @@ describe('Works API', () => {
 
       const response = await request(app)
         .delete(`/api/works/${WORK.id}`)
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
@@ -220,7 +221,7 @@ describe('Works API', () => {
       const fakeId = '00000000-0000-0000-0000-000000000000';
       const response = await request(app)
         .delete(`/api/works/${fakeId}`)
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
 
       expect(response.status).toBe(404);
     });

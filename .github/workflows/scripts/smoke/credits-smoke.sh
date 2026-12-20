@@ -58,6 +58,7 @@ EOF
 echo "  OK: bootstrap 完成（balance=100）"
 
 echo ""
+STAFF_TENANT_USER_FEISHU_ID=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "$TENANT_USER_FEISHU_ID")
 echo "==> [1/6] 缺鉴权 GET /api/credits/balance → 401"
 HTTP_1=$(curl -s -o /dev/null -w "%{http_code}" "${API_BASE}/api/credits/balance")
 [ "$HTTP_1" = "401" ] || { echo "  FAIL: 期望 401 实际 ${HTTP_1}"; exit 1; }
@@ -66,7 +67,7 @@ echo "  OK: 401"
 echo ""
 echo "==> [2/6] tenant 用户 GET /api/credits/balance → 200 + balance=100"
 RESP_2=$(curl -fsS \
-  -H "X-Feishu-User-Id: ${TENANT_USER_FEISHU_ID}" \
+  -H @<(printf '%s\n' "$STAFF_TENANT_USER_FEISHU_ID") \
   "${API_BASE}/api/credits/balance")
 echo "$RESP_2"
 echo "$RESP_2" | grep -q '"balance":100' || { echo "  FAIL: 期望 balance=100"; exit 1; }
@@ -75,8 +76,9 @@ echo "  OK: balance=100"
 echo ""
 echo "==> [3/6] 非 admin POST /api/credits/recharge → 403"
 HTTP_3=$(curl -s -o /tmp/credits-smoke-403.json -w "%{http_code}" \
-  -X POST -H "Content-Type: application/json" \
   -H "X-Feishu-User-Id: ${TENANT_USER_FEISHU_ID}" \
+  -X POST -H "Content-Type: application/json" \
+  -H @<(printf '%s\n' "$STAFF_TENANT_USER_FEISHU_ID") \
   -d "{\"tenant_id\":\"${TENANT_C_ID}\",\"amount\":50,\"reason\":\"recharge\"}" \
   "${API_BASE}/api/credits/recharge")
 cat /tmp/credits-smoke-403.json
@@ -98,7 +100,7 @@ echo "  OK: balance=150"
 echo ""
 echo "==> [5/6] tenant 用户 GET /api/credits/balance → 150"
 RESP_5=$(curl -fsS \
-  -H "X-Feishu-User-Id: ${TENANT_USER_FEISHU_ID}" \
+  -H @<(printf '%s\n' "$STAFF_TENANT_USER_FEISHU_ID") \
   "${API_BASE}/api/credits/balance")
 echo "$RESP_5"
 echo "$RESP_5" | grep -q '"balance":150' || { echo "  FAIL: 期望充值后 balance=150"; exit 1; }
@@ -107,7 +109,7 @@ echo "  OK: 充值后 balance=150"
 echo ""
 echo "==> [6/6] tenant 用户 GET /api/credits/transactions → ≥ 2 条记录"
 RESP_6=$(curl -fsS \
-  -H "X-Feishu-User-Id: ${TENANT_USER_FEISHU_ID}" \
+  -H @<(printf '%s\n' "$STAFF_TENANT_USER_FEISHU_ID") \
   "${API_BASE}/api/credits/transactions?limit=50")
 echo "$RESP_6"
 TX_COUNT=$(echo "$RESP_6" | grep -o '"id"' | wc -l | tr -d ' ')

@@ -28,7 +28,9 @@ let server: Server | undefined;
 let wss: WebSocketServer | undefined;
 const clients: WebSocket[] = [];
 
+let currentOrg: string | null;
 beforeEach(() => {
+  currentOrg = null;
   seedGate = deferred(); seedStarted = deferred(); persisted = deferred(); storedText = ''; writes = [];
   sql.query.mockReset().mockImplementation(async (statement: string, parameters?: unknown[]) => {
     if (statement.includes('SELECT DISTINCT tenant_id')) return { rows: [{ tenant_id: 'seed-race-org' }], rowCount: 1 };
@@ -36,7 +38,7 @@ beforeEach(() => {
       seedStarted.resolve(); await seedGate.promise;
       return { rows: [{ crdt_state: null, content: { type: 'doc', content: storedText ? [{ type: 'paragraph', content: [{ type: 'text', text: storedText }] }] : [] } }], rowCount: 1 };
     }
-    if (statement.includes('SELECT 1 FROM zenithjoy.session')) return { rows: [{ alive: true }], rowCount: 1 };
+    if (statement.includes('FROM session WHERE token')) return { rows: [{ activeOrg: currentOrg }], rowCount: 1 };
     if (statement.startsWith('UPDATE zenithjoy.documents')) {
       const bytes = parameters?.[0];
       if (!Buffer.isBuffer(bytes)) throw new Error('CV产物必须为实际二进制状态');
@@ -81,6 +83,18 @@ describe('协同房冷seed与首帧确定性回归', () => {
   });
   it('保留挂载合同：在HTTP server登记upgrade监听', async () => {
     await start(); expect(server!.listenerCount('upgrade')).toBeGreaterThanOrEqual(1);
+  });
+  it('切换组织后旧连接不能写入已打开的文档', async () => {
+    const a = await connect(await start());
+    seedGate.resolve();
+    await a.firstFrame;
+    currentOrg = 'other-org';
+    const closed = once(a.ws, 'close');
+    const doc = new Y.Doc();
+    await deliver(a.ws, Y.encodeStateAsUpdate(doc));
+    expect((await closed)[0]).toBe(4401);
+    expect(writes).toEqual([]);
+    doc.destroy();
   });
   it('seed仍等待时已到达的完整离线首帧必须持久化并被后加入者读到', async () => {
     const url = await start(), a = await connect(url); await seedStarted.promise;

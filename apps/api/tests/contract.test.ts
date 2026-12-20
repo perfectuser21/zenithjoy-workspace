@@ -17,6 +17,7 @@ import pool from '../src/db/connection';
 
 const TEST_USER = 'ou_test_works_001';
 
+vi.mock('../src/auth', () => import('./helpers/works-session'));
 vi.mock('../src/db/connection', () => ({
   default: { query: vi.fn(), end: vi.fn() },
 }));
@@ -97,7 +98,7 @@ describe('API Contract — Works', () => {
       .mockResolvedValueOnce({ rows: [{ total: '1' }] })
       .mockResolvedValueOnce({ rows: [WORK_ROW] });
 
-    const { status, body } = await request(app).get('/api/works').set('X-Feishu-User-Id', TEST_USER);
+    const { status, body } = await request(app).get('/api/works').set('Cookie', 'fixture-user=' + TEST_USER);
 
     expect(status).toBe(200);
     expect(body).toHaveProperty('data');
@@ -120,7 +121,7 @@ describe('API Contract — Works', () => {
   it('GET /api/works/:id — single work shape', async () => {
     mockQuery.mockResolvedValueOnce({ rows: [WORK_ROW] });
 
-    const { status, body } = await request(app).get(`/api/works/${WORK_UUID}`).set('X-Feishu-User-Id', TEST_USER);
+    const { status, body } = await request(app).get(`/api/works/${WORK_UUID}`).set('Cookie', 'fixture-user=' + TEST_USER);
 
     expect(status).toBe(200);
     expect(body.id).toBe(WORK_UUID);
@@ -138,7 +139,7 @@ describe('API Contract — Works', () => {
 
     const { status, body } = await request(app)
       .post('/api/works')
-      .set('X-Feishu-User-Id', TEST_USER)
+      .set('Cookie', 'fixture-user=' + TEST_USER)
       .send({ title: 'Contract Work', content_type: 'article' });
 
     expect(status).toBe(201);
@@ -156,7 +157,7 @@ describe('API Contract — Works', () => {
 
     const { status, body } = await request(app)
       .put(`/api/works/${WORK_UUID}`)
-      .set('X-Feishu-User-Id', TEST_USER)
+      .set('Cookie', 'fixture-user=' + TEST_USER)
       .send({ title: 'Updated' });
 
     expect(status).toBe(200);
@@ -169,7 +170,7 @@ describe('API Contract — Works', () => {
       .mockResolvedValueOnce({ rows: [WORK_ROW] })
       .mockResolvedValueOnce({ rows: [] });
 
-    const { status, body } = await request(app).delete(`/api/works/${WORK_UUID}`).set('X-Feishu-User-Id', TEST_USER);
+    const { status, body } = await request(app).delete(`/api/works/${WORK_UUID}`).set('Cookie', 'fixture-user=' + TEST_USER);
 
     expect(status).toBe(200);
     expect(body).toMatchObject({ success: true });
@@ -188,7 +189,7 @@ describe('API Contract — Fields', () => {
     queueTenantMember();
     mockQuery.mockResolvedValueOnce({ rows: [FIELD_ROW] });
 
-    const { status, body } = await request(app).get('/api/fields').set('X-Feishu-User-Id', TEST_USER);
+    const { status, body } = await request(app).get('/api/fields').set('Cookie', 'fixture-user=' + TEST_USER);
 
     expect(status).toBe(200);
     // fields 返回裸数组，不像 works 包 {data,total,...}
@@ -210,7 +211,7 @@ describe('API Contract — Fields', () => {
 
     const { status, body } = await request(app)
       .post('/api/fields')
-      .set('X-Feishu-User-Id', TEST_USER)
+      .set('Cookie', 'fixture-user=' + TEST_USER)
       .send({ field_name: 'test_field', field_type: 'select' });
 
     expect(status).toBe(201);
@@ -229,7 +230,7 @@ describe('API Contract — Fields', () => {
 
     const { status, body } = await request(app)
       .put(`/api/fields/${FIELD_UUID}`)
-      .set('X-Feishu-User-Id', TEST_USER)
+      .set('Cookie', 'fixture-user=' + TEST_USER)
       .send({ field_name: 'renamed' });
 
     expect(status).toBe(200);
@@ -246,7 +247,7 @@ describe('API Contract — Publish Logs', () => {
   it('GET /api/works/:workId/publish-logs — array shape', async () => {
     mockQuery.mockResolvedValueOnce({ rows: [WORK_ROW] }).mockResolvedValueOnce({ rows: [LOG_ROW] });
 
-    const { status, body } = await request(app).get(`/api/works/${WORK_UUID}/publish-logs`).set('X-Feishu-User-Id', TEST_USER);
+    const { status, body } = await request(app).get(`/api/works/${WORK_UUID}/publish-logs`).set('Cookie', 'fixture-user=' + TEST_USER);
 
     expect(status).toBe(200);
     expect(Array.isArray(body)).toBe(true);
@@ -266,7 +267,7 @@ describe('API Contract — Publish Logs', () => {
 
     const { status, body } = await request(app)
       .post(`/api/works/${WORK_UUID}/publish-logs`)
-      .set('X-Feishu-User-Id', TEST_USER)
+      .set('Cookie', 'fixture-user=' + TEST_USER)
       .send({ work_id: WORK_UUID, platform: 'douyin' });
 
     expect(status).toBe(201);
@@ -284,7 +285,7 @@ describe('API Contract — Publish Logs', () => {
 
     const { status, body } = await request(app)
       .put(`/api/publish-logs/${LOG_UUID}`)
-      .set('X-Feishu-User-Id', TEST_USER)
+      .set('Cookie', 'fixture-user=' + TEST_USER)
       .send({ status: 'published' });
 
     expect(status).toBe(200);
@@ -304,7 +305,7 @@ describe('API Contract — Error Format Consistency', () => {
     queueTenantMember(); // /api/works 走 tenantContext
     const { status, body } = await request(app)
       .post('/api/works')
-      .set('X-Feishu-User-Id', TEST_USER)
+      .set('Cookie', 'fixture-user=' + TEST_USER)
       .send({ body: 'no title' });
 
     expect(status).toBe(400);
@@ -318,7 +319,7 @@ describe('API Contract — Error Format Consistency', () => {
     mockQuery.mockResolvedValueOnce({ rows: [] });
 
     const fakeId = '00000000-0000-0000-0000-000000000000';
-    const { status, body } = await request(app).get(`/api/works/${fakeId}`).set('X-Feishu-User-Id', TEST_USER);
+    const { status, body } = await request(app).get(`/api/works/${fakeId}`).set('Cookie', 'fixture-user=' + TEST_USER);
 
     expect(status).toBe(404);
     expect(body).toHaveProperty('error');
@@ -334,7 +335,7 @@ describe('API Contract — Error Format Consistency', () => {
 
     const { status, body } = await request(app)
       .post('/api/fields')
-      .set('X-Feishu-User-Id', TEST_USER)
+      .set('Cookie', 'fixture-user=' + TEST_USER)
       .send({ field_name: 'dup', field_type: 'text' });
 
     expect(status).toBe(409);

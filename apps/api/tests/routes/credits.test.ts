@@ -45,7 +45,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   delete process.env.ZENITHJOY_INTERNAL_TOKEN;
   process.env.ADMIN_FEISHU_OPENIDS = 'ou_admin_test';
-  mockGetSession.mockResolvedValue(null);
+  mockGetSession.mockImplementation(({headers}: {headers: Headers}) => {
+    const id = headers.get('cookie')?.split('fixture-user=')[1];
+    return id ? {user:{id}} : null;
+  });
 });
 
 afterEach(() => {
@@ -69,7 +72,7 @@ describe('GET /api/credits/balance', () => {
     });
     const res = await request(app)
       .get('/api/credits/balance')
-      .set('X-Feishu-User-Id', 'ou_user_a');
+      .set('Cookie', 'fixture-user=ou_user_a');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.balance).toBe(100);
@@ -83,7 +86,7 @@ describe('GET /api/credits/balance', () => {
     mockQuery.mockResolvedValueOnce({ rows: [] }); // getBalance → null
     const res = await request(app)
       .get('/api/credits/balance')
-      .set('X-Feishu-User-Id', 'ou_user_a');
+      .set('Cookie', 'fixture-user=ou_user_a');
     expect(res.status).toBe(200);
     expect(res.body.data.balance).toBe(0);
     expect(res.body.data.total_recharged).toBe(0);
@@ -109,7 +112,7 @@ describe('GET /api/credits/transactions', () => {
     });
     const res = await request(app)
       .get('/api/credits/transactions?limit=10')
-      .set('X-Feishu-User-Id', 'ou_user_a');
+      .set('Cookie', 'fixture-user=ou_user_a');
     expect(res.status).toBe(200);
     expect(res.body.data.transactions).toHaveLength(2);
     expect(res.body.data.transactions[0].id).toBe('t2');

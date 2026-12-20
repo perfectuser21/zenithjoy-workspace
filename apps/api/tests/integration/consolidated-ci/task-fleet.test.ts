@@ -1,3 +1,4 @@
+import { memberCookie } from './member-cookie';
 import { afterAll, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -12,7 +13,7 @@ it('current debug task API derives identity from tenant membership and refuses c
     await pool.query("INSERT INTO zenithjoy.tenants(id,name,license_key,plan) VALUES($1,'fleet-contract',$2,'free')", [tenant, `fleet-contract-${tenant}`]);
     await pool.query("INSERT INTO zenithjoy.tenant_members(tenant_id,feishu_user_id,role) VALUES($1,$2,'owner')", [tenant, `debug-member-${index}`]);
   }
-  const auth = { 'X-Feishu-User-Id': 'debug-member-0' };
+  const auth = { Cookie: await memberCookie('debug-member-0') };
   expect((await request(app).post('/api/agent/tasks').send({ tenantId: a, skill: 'wechat_draft' })).status).toBe(401);
   expect((await request(app).get(`/api/agent/tasks?tenantId=${a}`)).status).toBe(401);
   expect(dispatchTask).not.toHaveBeenCalled();

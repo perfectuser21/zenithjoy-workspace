@@ -92,6 +92,15 @@ if [ ! -f "zenithjoy-agent.exe" ]; then
     exit 1
 fi
 
+# Git Bash 向原生 Python 传参时会转换 /tmp 等路径。
+extract_pack_zip() {
+    local host="${HOST_PYTHON:-python3}"
+    if [[ -z "${HOST_PYTHON:-}" && "${OS:-}" == Windows_NT ]]; then
+        host=python
+    fi
+    "$host" -I "$AGENT_DIR/scripts/extract-pack-zip.py" "$@"
+}
+
 echo "[build] ensuring ffmpeg Windows binaries..."
 # ffmpeg.exe / ffprobe.exe are large binaries — not in git (.gitignore).
 # Download from BtbN's GPL build if not already cached in install-pack/.
@@ -100,8 +109,7 @@ FFMPEG_TMP="/tmp/ffmpeg-win64-latest.zip"
 if [ ! -f "install-pack/ffmpeg.exe" ] || [ ! -f "install-pack/ffprobe.exe" ]; then
     echo "[build] downloading ffmpeg Windows binaries (~90MB)..."
     curl -L --retry 3 -o "$FFMPEG_TMP" "$FFMPEG_ZIP_URL"
-    unzip -p "$FFMPEG_TMP" "*/bin/ffmpeg.exe" > install-pack/ffmpeg.exe
-    unzip -p "$FFMPEG_TMP" "*/bin/ffprobe.exe" > install-pack/ffprobe.exe
+    extract_pack_zip "$FFMPEG_TMP" install-pack ffmpeg.exe ffprobe.exe
     rm -f "$FFMPEG_TMP"
     echo "[build] ffmpeg binaries cached in install-pack/"
 else
@@ -155,7 +163,7 @@ if [ "$PYTHON_EMBED_SHA256" != "000000000000000000000000000000000000000000000000
   }
 fi
 mkdir -p "$PYTHON_EMBED_DIR"
-unzip -q "$PYTHON_EMBED_CACHE" -d "$PYTHON_EMBED_DIR/"
+extract_pack_zip "$PYTHON_EMBED_CACHE" "$PYTHON_EMBED_DIR"
 
 # R1 mitigation: python311._pth 启用 import site（embeddable 默认禁用，导致 pip 包不可见）
 PTH_FILE="${PYTHON_EMBED_DIR}/python311._pth"
@@ -384,7 +392,7 @@ else
     echo "[build] Playwright Chromium Headless Shell already cached (rev ${PW_HS_REV}), skipping download"
 fi
 mkdir -p "$HS_DEST_DIR"
-unzip -q "$HS_ZIP_CACHE" -d "$HS_DEST_DIR/"
+extract_pack_zip "$HS_ZIP_CACHE" "$HS_DEST_DIR"
 echo "[build] playwright-browsers/chromium_headless_shell-${PW_HS_REV}/ bundled"
 
 # （python-embedded + pywinauto 预装 + wechat-rpa 脚本拷贝已在上方统一处理，去除重复块）

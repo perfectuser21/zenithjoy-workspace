@@ -3,6 +3,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 import app from '../src/app';
 import pool from '../src/db/connection';
 
+vi.mock('../src/auth', () => import('./helpers/works-session'));
 vi.mock('../src/db/connection', () => ({
   default: { query: vi.fn(), end: vi.fn(), connect: vi.fn() },
 }));
@@ -48,7 +49,7 @@ describe('Work Performance API', () => {
       mockQuery.mockResolvedValueOnce({ rows: SNAPSHOT_ROWS });
       const res = await request(app)
         .get(`/api/works/${WORK_ID}/performance`)
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       // route returns { work_id, platforms: { <platform>: [...] } }
       expect(res.body.work_id).toBe(WORK_ID);
@@ -62,7 +63,7 @@ describe('Work Performance API', () => {
       mockQuery.mockResolvedValueOnce({ rows: [] });
       const res = await request(app)
         .get(`/api/works/${WORK_ID}/performance`)
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.platforms).toEqual({});
     });
@@ -75,7 +76,7 @@ describe('Work Performance API', () => {
       mockQuery.mockResolvedValueOnce({ rows: multiPlatformRows });
       const res = await request(app)
         .get(`/api/works/${WORK_ID}/performance`)
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(200);
       expect(res.body.platforms).toHaveProperty('douyin');
       expect(res.body.platforms).toHaveProperty('xiaohongshu');
@@ -88,7 +89,7 @@ describe('Work Performance API', () => {
       mockQuery.mockRejectedValueOnce(new Error('DB error'));
       const res = await request(app)
         .get(`/api/works/${WORK_ID}/performance`)
-        .set('X-Feishu-User-Id', TEST_USER);
+        .set('Cookie', 'fixture-user=' + TEST_USER);
       expect(res.status).toBe(500);
     });
   });

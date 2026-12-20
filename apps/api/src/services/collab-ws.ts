@@ -21,6 +21,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import * as Y from 'yjs';
 import pool from '../db/connection';
 import { auth } from '../auth';
+import { resolveActiveOrg, queryMemberOrgIds } from '../middleware/active-org';
 import { getDocument } from '../workbench/document.service';
 import { runCv, proseMirrorToYDoc } from '../workbench/crdt-cv';
 import { isValidProseMirrorDoc } from '../workbench/document-schema';
@@ -29,6 +30,7 @@ const WS_PATH = '/collab-ws';
 const PING_INTERVAL_MS = 15_000;
 
 interface Room {
+  orgId: string;
   docId: string;
   ydoc: Y.Doc;
   seedPromise: Promise<void> | null;
@@ -45,10 +47,10 @@ interface CollabConn {
 
 const rooms = new Map<string, Room>();
 
-function getRoom(docId: string): Room {
+function getRoom(docId: string, orgId: string): Room {
   let room = rooms.get(docId);
   if (!room) {
-    room = { docId, ydoc: new Y.Doc(), seedPromise: null, pendingFrames: 0, clients: new Set() };
+    room = { docId, orgId, ydoc: new Y.Doc(), seedPromise: null, pendingFrames: 0, clients: new Set() };
     rooms.set(docId, room);
   }
   return room;
@@ -60,7 +62,7 @@ function seedRoom(room: Room): Promise<void> {
   // 同一房间的每个连接等待同一初始化，不能把“开始查询”当成“查询已完成”。
   room.seedPromise = (async () => {
     try {
-      const r = await pool.query('SELECT crdt_state, content FROM zenithjoy.documents WHERE id = $1', [room.docId]);
+      const r = await pool.query('SELECT crdt_state, content FROM zenithjoy.documents WHERE id = $1 AND org_id = $2', [room.docId,room.orgId]);
       if (r.rowCount === 0) return;
       const crdt = r.rows[0].crdt_state as Buffer | null;
       if (crdt && crdt.length) {
@@ -80,15 +82,16 @@ function seedRoom(room: Room): Promise<void> {
 }
 
 /** 会话是否仍存活（未被删、未过期）。A3-e：删 session 后下一写操作即断连。 */
-async function sessionAlive(token: string): Promise<boolean> {
+async function sessionAlive(conn: CollabConn): Promise<boolean> {
   try {
-    const r = await pool.query(
-      'SELECT 1 FROM zenithjoy.session WHERE token = $1 AND "expiresAt" > now() LIMIT 1',
-      [token]
+    const result = await pool.query<{ activeOrg: string | null }>(
+      'SELECT "activeOrg" FROM session WHERE token = $1 AND "userId" = $2 AND "expiresAt" > now()',
+      [conn.sessionToken, conn.memberId]
     );
-    return (r.rowCount ?? 0) > 0;
+    if (result.rows.length !== 1) return false;
+    const org = resolveActiveOrg(await queryMemberOrgIds(conn.memberId), result.rows[0].activeOrg);
+    return org.ok && org.orgId === conn.orgId && !!(await getDocument(conn.orgId, conn.memberId, conn.docId));
   } catch {
-    // 查不动会话 → fail-closed 当作失效断连（宁可断，不静默续命）
     return false;
   }
 }
@@ -110,29 +113,21 @@ async function authorize(req: IncomingMessage): Promise<CollabConn | null> {
 
   let memberId: string | null = null;
   let sessionToken = '';
+  let activeOrg: string | null = null;
   try {
     const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
     const id = session?.user?.id;
     memberId = typeof id === 'string' && id.length > 0 ? id : null;
+    activeOrg = typeof session?.session?.activeOrg === 'string' ? session.session.activeOrg : null;
     sessionToken = typeof session?.session?.token === 'string' ? session.session.token : '';
   } catch {
     return null;
   }
   if (!memberId || !sessionToken) return null;
 
-  // 单 org fail-closed：0→拒，>1→拒（绝不取 rows[0]）
-  let rows: Array<{ tenant_id: string }>;
-  try {
-    const r = await pool.query(
-      'SELECT DISTINCT tenant_id::text AS tenant_id FROM zenithjoy.tenant_members WHERE feishu_user_id = $1',
-      [memberId]
-    );
-    rows = r.rows as Array<{ tenant_id: string }>;
-  } catch {
-    return null;
-  }
-  if (rows.length !== 1) return null;
-  const orgId = rows[0].tenant_id;
+  const org = resolveActiveOrg(await queryMemberOrgIds(memberId), activeOrg);
+  if (!org.ok) return null;
+  const orgId = org.orgId;
 
   // 每连接 doc 权校验：目标文档必须本 org 可见（同 HTTP 可见性口径）
   let visible = false;
@@ -151,8 +146,8 @@ async function applyAndPersist(room: Room, update: Uint8Array): Promise<void> {
   Y.applyUpdate(room.ydoc, update);
   const { content, crdtState } = runCv(room.ydoc);
   await pool.query(
-    'UPDATE zenithjoy.documents SET crdt_state = $1, content = $2::jsonb, updated_at = NOW() WHERE id = $3',
-    [crdtState, JSON.stringify(content), room.docId]
+    'UPDATE zenithjoy.documents SET crdt_state = $1, content = $2::jsonb, updated_at = NOW() WHERE id = $3 AND org_id = $4',
+    [crdtState, JSON.stringify(content), room.docId,room.orgId]
   );
 }
 
@@ -174,7 +169,7 @@ export function attachCollabWS(server: HttpServer): WebSocketServer {
         /* 忽略 */
       }
       if (ext._conn) {
-        sessionAlive(ext._conn.sessionToken).then((alive) => {
+        sessionAlive(ext._conn).then((alive) => {
           if (!alive && ws.readyState === ws.OPEN) ws.close(4401, 'session expired');
         });
       }
@@ -206,7 +201,7 @@ export function attachCollabWS(server: HttpServer): WebSocketServer {
         ext._isAlive = true;
       });
 
-      const room = getRoom(conn!.docId);
+      const room = getRoom(conn!.docId, conn!.orgId);
       room.clients.add(ws);
       const releaseEmptyRoom = () => {
         // 已确认收到的首帧仍可能在等待seed；完成CV/广播前保留同一房间供重连者共享。
@@ -228,7 +223,7 @@ export function attachCollabWS(server: HttpServer): WebSocketServer {
         messages = messages.then(async () => {
           await seeded;
           // A3-e：每次写操作先复核会话存活，失效即断，不静默续命。
-          if (!(await sessionAlive(ext._conn!.sessionToken))) {
+          if (!(await sessionAlive(ext._conn!))) {
             try { ws.close(4401, 'session expired'); } catch { /* 连接已关闭 */ }
             return;
           }
@@ -242,6 +237,11 @@ export function attachCollabWS(server: HttpServer): WebSocketServer {
           }
           for (const client of room.clients) {
             if (client !== ws && client.readyState === client.OPEN) {
+              const recipient = (client as WebSocket & { _conn?: CollabConn })._conn;
+              if (!recipient || !(await sessionAlive(recipient))) {
+                client.close(4401, 'session expired');
+                continue;
+              }
               try { client.send(update, { binary: true }); } catch { /* 连接已关闭 */ }
             }
           }
@@ -254,6 +254,10 @@ export function attachCollabWS(server: HttpServer): WebSocketServer {
       await seeded;
       await messages;
       if (ws.readyState !== ws.OPEN) return;
+      if (!(await sessionAlive(conn!))) {
+        ws.close(4401, 'session expired');
+        return;
+      }
       // 初始状态包含初始化期间已收到的首帧，所有连接都使用完成seed后的相同基线。
       try {
         const state = Y.encodeStateAsUpdate(room.ydoc);

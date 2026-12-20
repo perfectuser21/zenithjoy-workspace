@@ -43,7 +43,7 @@ describe('AiVideoPipelineService', () => {
 
   it('getJob returns null for unknown id', async () => {
     mockQuery.mockResolvedValueOnce({ rows: [] } as never);
-    const result = await svc.getJob('nonexistent');
+    const result = await svc.getJob('nonexistent','license-a');
     expect(result).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe('AiVideoPipelineService', () => {
   it('updateStatus updates job fields', async () => {
     const updated = { id: '1', status: 'completed', progress: 100 };
     mockQuery.mockResolvedValueOnce({ rows: [updated] } as never);
-    const result = await svc.updateStatus('1', { status: 'completed', progress: 100 });
+    const result = await svc.updateStatus('1', { licenseId: 'license-a', status: 'completed', progress: 100 });
     expect(result.status).toBe('completed');
   });
 
@@ -69,7 +69,7 @@ describe('AiVideoPipelineService', () => {
       created_at: new Date(), updated_at: new Date(),
     };
     mockQuery.mockResolvedValueOnce({ rows: [fakeUpdated] });
-    const result = await svc.updateStatus('job-1', { outputDir: 'C:\\out\\job-1', status: 'completed', progress: 100 });
+    const result = await svc.updateStatus('job-1', { licenseId: 'license-a', outputDir: 'C:\\out\\job-1', status: 'completed', progress: 100 });
     expect(result.output_dir).toBe('C:\\out\\job-1');
     expect(mockQuery).toHaveBeenCalledWith(
       expect.stringContaining('output_dir'),
