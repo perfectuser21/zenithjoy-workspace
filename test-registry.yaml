@@ -13601,3 +13601,11 @@ tests:
     status: active
     product: 员工知识中枢
     note: "改名编辑器各自登记与解绑草稿"
+
+  - id: device-resource-lease-tick
+    path: services/phone-adb-controller/__tests__/resource-lease-tick.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    note: 单机设备锁续期在隔离 guard 下验证有效期、精确归属与文件安全，使用原 phone_tests。
