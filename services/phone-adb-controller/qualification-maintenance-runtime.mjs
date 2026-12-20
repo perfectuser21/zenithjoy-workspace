@@ -11,7 +11,6 @@ import {originalExecutionScope} from './qualification-maintenance-domain.mjs';
 import {readAdbServiceRecovery} from './qualification-maintenance-adb-recovery.mjs';
 import {collectMaintenanceEffects} from './qualification-maintenance-effects.mjs';
 export {verifyRestoredDevice} from './qualification-maintenance-effects.mjs';
-import {readCommanderClosure} from './qualification-maintenance-commander.mjs';
 import {readMmvRpcClosure} from './qualification-maintenance-mmv.mjs';
 import {readHistoricalCompanySnapshot,readPendingClaimOutcome,restorePendingClaim,readCommittedMaintenanceAudit} from './qualification-maintenance-pg.mjs';
 import {readMaintenanceJournal,appendMaintenanceJournal} from './qualification-maintenance-journal.mjs';
@@ -25,6 +24,9 @@ export async function closeRuntimeMaintenance(authority,{sealed,io}) {
  return result.status==='not_sealed'?closeMaintenanceEpoch(io):result;
 }
 export async function createMaintenanceRuntime({authority:initial,verb}) {
+ // 新版没有旧网关证据源，必须在任何维护动作之前拒绝。
+ const {readCommanderClosure}=await import('./qualification-maintenance-commander.mjs');
+ need(typeof readCommanderClosure==='function','MAINTENANCE_COMMANDER_ACTIVITY_UNKNOWN');
  const scope=initial?.scope;
  need(['preflight','close','readback'].includes(verb)&&initial?.contract_sha256===digest(scope));
  need(here===candidateRuntimeRoot('mmv',scope.maintenance_source.commit),'MAINTENANCE_RUNTIME_NOT_INSTALLED');

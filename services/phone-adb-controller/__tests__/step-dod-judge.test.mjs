@@ -205,6 +205,27 @@ test("workflow-result: hard 步骤不过 → 该 stage 判 fail_stage(工件 fai
   assert.match(art.summary, /step_dod_hard_failed.*acquire_device_lock/);
 });
 
+test("step-dod-stats CLI 默认读取收工工件，显式目录优先于 WFR_HOME", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "stats-home-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const custom = join(home, "custom");
+  const archive = join(home, "history");
+  const paths = [join(home, ".config/zenithjoy/workflow-runs"), join(custom, "workflow-runs"), archive];
+  for (const [index, dir] of paths.entries()) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "run.worker-result.json"), JSON.stringify({
+      step_dod: [{ key: "source-" + index, mode: "checkpoint", pass: true }]
+    }));
+  }
+  for (const [index, root, args] of [[0, "", []], [1, custom, []], [2, custom, ["--dir", archive]]]) {
+    const result = spawnSync(process.execPath, [join(SRC, "step-dod-stats.mjs"), "--json", "--min", "1", ...args], {
+      encoding: "utf8", env: { ...process.env, HOME: home, WFR_HOME: root }
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).eligible, ["source-" + index]);
+  }
+});
+
 test("step-dod-stats CLI：读工件目录 step_dod 出统计与可升 hard 清单（--json）", () => {
   const d = mkdtempSync(join(tmpdir(), "sds-"));
   for (let i = 0; i < 3; i++) {

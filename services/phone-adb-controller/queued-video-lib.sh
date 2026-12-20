@@ -40,6 +40,8 @@ JS
 }
 qv_quote(){ local q=\' s="$1"; s="${s//$q/$q\\$q$q}"; print -rn -- "'$s'"; }
 qv_remote(){
+  local mmv_scripts
+  mmv_scripts="$(/bin/bash "${${(%):-%x}:A:h}/mmv-script-root.sh")" || return 1
   local sub="$1" args="" a; shift
   # 注入独立测试执行器也保持执行时限，不改变生产命令路径。
   if [[ -n "${QUEUED_VIDEO_QUALIFY_CMD:-}" ]]; then
@@ -49,7 +51,7 @@ qv_remote(){
   for a in "$@"; do args="$args $(qv_quote "$a")"; done
   wf_run_bounded "${QUEUED_VIDEO_REMOTE_SECONDS:-180}" ssh -o ConnectTimeout=15 -o BatchMode=yes \
     -o ServerAliveInterval=5 -o ServerAliveCountMax=2 mmv \
-    "set -a; source ~/.credentials/zenithjoy-db.env; set +a; cd ~/.openclaw/leadgen-scripts && node qualify-video.js $(qv_quote "$sub")$args" </dev/null
+    "set -a; source ~/.credentials/zenithjoy-db.env; set +a; cd ${mmv_scripts} && node qualify-video.js $(qv_quote "$sub")$args" </dev/null
 }
 qv_own(){
   node - "$QV_DIR/own-accounts-lib.js" "$QV_OWN_CONF" "$1" "${2:-}" <<'JS'

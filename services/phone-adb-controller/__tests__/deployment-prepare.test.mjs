@@ -27,8 +27,8 @@ async function fixture(t,{migrated=false,protocol=true,recovery=false}={}){
   writeFileSync(join(root,'.gitignore'),'.skills-source/\n'+path+'\n');
  }
  // 假部署入口仅记录显式参数；不调用任何机器或设备。
- writeFileSync(join(dir,'deploy.sh'),`#!/bin/bash\nnode -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],JSON.stringify({ids:JSON.parse(process.env.WF_RELEASE_IDS),plan:JSON.parse(fs.readFileSync(process.env.WF_DEPLOY_PLAN_FILE)),map:JSON.parse(fs.readFileSync(process.env.WF_COMMANDER_RELEASES_FILE)),collector:process.env.WF_DEPLOY_COLLECTOR,environment:process.env.WF_DEPLOY_ENVIRONMENT,attempt:process.env.WF_DEPLOY_ATTEMPT_KEY,acceptanceTasks:JSON.parse(process.env.WF_BUSINESS_ACCEPTANCE_TASK_IDS||\"{}\"),token_present:process.env.BRAIN_INTERNAL_TOKEN==="fixture-private-token"}))' '${marker}'\n`);
- if(protocol)writeFileSync(join(dir,'deployment-protocol.json'),JSON.stringify({protocol:'phone-package-transaction-v1'}));
+ writeFileSync(join(dir,'deploy.sh'),`#!/bin/bash\nnode -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],JSON.stringify({ids:JSON.parse(process.env.WF_RELEASE_IDS),plan:JSON.parse(fs.readFileSync(process.env.WF_DEPLOY_PLAN_FILE)),map:process.env.WF_COMMANDER_RELEASES_FILE?JSON.parse(fs.readFileSync(process.env.WF_COMMANDER_RELEASES_FILE)):undefined,collector:process.env.WF_DEPLOY_COLLECTOR,environment:process.env.WF_DEPLOY_ENVIRONMENT,attempt:process.env.WF_DEPLOY_ATTEMPT_KEY,acceptanceTasks:JSON.parse(process.env.WF_BUSINESS_ACCEPTANCE_TASK_IDS||\"{}\"),token_present:process.env.BRAIN_INTERNAL_TOKEN==="fixture-private-token"}))' '${marker}'\n`);
+ if(protocol)writeFileSync(join(dir,'deployment-protocol.json'),JSON.stringify({protocol:protocol===true?'phone-package-transaction-v1':protocol}));
  if(recovery){
   // 测试仅记录被准入的固定恢复进程参数；未知事务由正式backend核验而非此fixture证明。
   writeFileSync(join(dir,'deployment-guard.py'),"import os,sys\nos.execvp(sys.argv[1],sys.argv[1:])\n");
@@ -256,4 +256,46 @@ test('cold Skill mirror missing rejects before any release API or deployment; am
  try{await assert.rejects(prepareAndDeploy(f),e=>e.message==='SKILL_SOURCE_BOOTSTRAP_KEY_INVALID');}
  finally{os.userInfo=userInfo;if(previous===undefined)delete process.env.SKILLS_SOURCE_SSH_KEY;else process.env.SKILLS_SOURCE_SSH_KEY=previous;syncBuiltinESMExports();}
  assert.equal(f.requests.length,0);assert.equal(existsSync(f.marker),false);
+});
+
+test('新版固定协议保留七和四条流程及独立验收，拒绝旧授权文件和协议降级',async t=>{
+ const protocol='phone-package-transaction-v2',f=await fixture(t,{protocol});
+ const ambient=process.env.WF_COMMANDER_RELEASES_FILE;
+ try{
+  process.env.WF_COMMANDER_RELEASES_FILE=join(f.root,'stale.json');
+  await prepareAndDeploy(f);
+ }finally{
+  if(ambient===undefined)delete process.env.WF_COMMANDER_RELEASES_FILE;
+  else process.env.WF_COMMANDER_RELEASES_FILE=ambient;
+ }
+ const actual=JSON.parse(readFileSync(f.marker)),plan=actual.plan;
+ assert.equal(plan.protocol,protocol);
+ assert.equal(Object.hasOwn(plan,'commander_releases'),false);
+ assert.equal(Object.hasOwn(actual,'map'),false);
+ assert.equal(plan.releases.mmv.payload.workflows.length,7);
+ assert.equal(plan.releases['xian-m4'].payload.workflows.length,4);
+ assert.equal(plan.business_admission.runs.length,f.businessRunIds.length);
+ const planFile=join(f.root,'plan.json');
+ const run=(value,extra={})=>new Promise((resolve,reject)=>{
+  writeFileSync(planFile,JSON.stringify(value));
+  const env={...process.env,WF_BUSINESS_RUN_IDS:JSON.stringify(f.businessRunIds),WF_BUSINESS_ACCEPTANCE_TASK_IDS:JSON.stringify(f.acceptanceTaskIds),BRAIN_URL:f.brainUrl,BRAIN_INTERNAL_TOKEN:'fixture-private-token'};
+  delete env.WF_COMMANDER_RELEASES_FILE;
+  const child=spawn(process.execPath,[new URL('../deployment-targets.mjs',import.meta.url).pathname,planFile,f.sha],
+   {cwd:join(f.root,'services/phone-adb-controller'),env:{...env,...extra},stdio:['ignore','pipe','pipe']});
+  let out='';child.stdout.on('data',c=>out+=c);child.stderr.on('data',c=>out+=c);
+  child.on('error',reject);child.on('close',status=>resolve({status,out}));
+ });
+ const result=await run(plan);assert.equal(result.status,0,result.out);
+ for(const [value,extra,reason] of [
+  [{...plan,protocol:'phone-package-transaction-v1'}, {},/协议/],
+  [{...plan,commander_releases:{}},{},/Commander/],
+  [plan,{WF_COMMANDER_RELEASES_FILE:planFile},/Commander/],
+  [plan,{WF_BUSINESS_ACCEPTANCE_TASK_IDS:'{}'},/独立Skill/]
+ ]){const denied=await run(value,extra);assert.notEqual(denied.status,0);assert.match(denied.out,reason);}
+});
+test('新版计划在任何发布请求前拦住仍绑定旧 Commander 的定义',async t=>{
+ const f=await fixture(t,{protocol:'phone-package-transaction-v2',migrated:true});
+ await assert.rejects(prepareAndDeploy(f),/旧 Commander/);
+ assert.equal(f.requests.length,0);
+ assert.equal(existsSync(f.marker),false);
 });

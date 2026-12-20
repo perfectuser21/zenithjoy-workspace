@@ -59,7 +59,7 @@ export async function runMaintenanceInstall({root,sha,attemptKey,request,candida
  need(transaction==='phone-safety-'+sha.slice(0,24),'安全事务ID与来源不符');
  guardFn('check');
  stageToolsFn(toolRoot,toolSha);
- const transport=transportFn(toolSha);
+ const transport=transportFn(toolSha,toolRoot);
  guardFn('admit');
  let began=false;
  try{

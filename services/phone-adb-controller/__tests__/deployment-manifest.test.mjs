@@ -98,3 +98,58 @@ test('101指标迁移必须进入正式固定release附件并由实际部署字�
  assert.equal(collectDeployment(runtime,manifest).files[0].content_sha256,createHash('sha256').update(bytes).digest('hex'));
  writeFileSync(join(runtime,deployed_path),'wrong migration');assert.throws(()=>collectDeployment(runtime,manifest),/digest/);
 });
+
+test('新版实际观测拒绝清单外退役残留和悬空链接，旧版保留原读回',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'clean-observation-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const bytes=Buffer.from('current');
+ writeFileSync(join(root,'job'),bytes);
+ const manifest={source_repo:'fixture/repo',source_commit:'a'.repeat(40),files:[
+  {path:'job',deployed_path:'job',content_sha256:createHash('sha256').update(bytes).digest('hex')}]};
+ const {V2,retiredGatewayFiles}=await import('../deployment-protocol.mjs');
+ const current={...manifest,protocol:V2};
+ for(const file of [...retiredGatewayFiles,'deployment-effects.py']){
+  const path=join(root,file);mkdirSync(dirname(path),{recursive:true});
+  writeFileSync(path,'retired');
+  assert.throws(()=>collectDeployment(root,current),/退役残留/,file);
+  assert.equal(collectDeployment(root,manifest).files.length,1);
+  rmSync(path);symlinkSync('missing',path);
+  assert.throws(()=>collectDeployment(root,current),/退役残留/,file);
+  rmSync(path);
+ }
+ assert.equal(collectDeployment(root,current).protocol,V2);
+ assert.throws(()=>collectDeployment(root,{...manifest,protocol:'unexpected'}),/protocol/);
+});
+
+test('新版实际观测遇到无法检查退役残留的旧采集器时拒绝回执',async()=>{
+ const {collectInstalledRuntime}=await import('../deployment-unified-observe.mjs');
+ const {V1,V2}=await import('../deployment-protocol.mjs');
+ const old=()=>JSON.stringify({files:[]});
+ assert.throws(()=>collectInstalledRuntime('xian-m4','bin-harvest',{},V2,old),/退役检查/);
+ assert.deepEqual(collectInstalledRuntime('xian-m4','bin-harvest',{},V1,old),{files:[]});
+});
+
+test('双机三个安装目录经真实命令读回退役残留检查结果，旧摘要不可复用',async t=>{
+ const {collectInstalledRuntime}=await import('../deployment-unified-observe.mjs');
+ const {V2}=await import('../deployment-protocol.mjs');
+ const base=mkdtempSync(join(tmpdir(),'three-installations-'));
+ t.after(()=>rmSync(base,{recursive:true,force:true}));
+ const cli=new URL('../deployment-manifest.mjs',import.meta.url).pathname;
+ const m={source_repo:'fixture/repo',source_commit:'b'.repeat(40),files:[
+  {path:'job',deployed_path:'job',content_sha256:createHash('sha256').update('current').digest('hex')}]};
+ for(const [host,root] of [['xian-m4','bin-harvest'],['mmv','bin-harvest'],['mmv','.local/share/zenithjoy/leadgen-scripts']]){
+  const dir=join(base,host,root);mkdirSync(dir,{recursive:true});
+  writeFileSync(join(dir,'job'),'current');
+  const invoke=(cmd,args,input)=>{
+   assert.equal(cmd,'ssh');
+   assert.deepEqual(args,['-T',host,'node ~/'+root+'/deployment-manifest.mjs collect ~/'+root+' -']);
+   assert.equal(JSON.parse(input).protocol,V2);
+   return execFileSync(process.execPath,[cli,'collect',dir,'-'],{input,stdio:'pipe',encoding:'utf8'});
+  };
+  const actual=collectInstalledRuntime(host,root,m,V2,invoke);
+  assert.deepEqual(actual.files,m.files);
+  assert.throws(()=>collectInstalledRuntime(host,root,m,V2,()=>JSON.stringify({...actual,retired_files_sha256:'0'.repeat(64)})),/退役检查/);
+  writeFileSync(join(dir,'legacy-commander-cli.mjs'),'old');
+  assert.throws(()=>collectInstalledRuntime(host,root,m,V2,invoke),/退役残留/);
+ }
+});

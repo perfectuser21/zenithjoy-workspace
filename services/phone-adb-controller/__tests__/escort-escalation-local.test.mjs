@@ -35,9 +35,10 @@ function setup() {
   mkdirSync(bin);
   writeFileSync(join(bin, "claude"), FAKE_CLAUDE); chmodSync(join(bin, "claude"), 0o755);
   writeFileSync(join(bin, "ssh"), FAKE_SSH); chmodSync(join(bin, "ssh"), 0o755);
-  const logs = join(home, "m4-logs");
-  mkdirSync(logs);
+  const logs = join(home, ".local/share/zenithjoy/log-bridge");
+  mkdirSync(logs, {recursive:true});
   const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, ESC_LOG_DIR: logs, ESC_LOCK: join(home, "lock"), ESC_RECONNECT_SLEEP: "1", ESC_COOLDOWN: "0" };
+  delete env.ESC_LOG_DIR;
   return { home, logs, env };
 }
 
@@ -46,6 +47,8 @@ test("本地 escalation.log 追加一行 → 唤起 claude 分身,提示词含�
   const child = spawn(ZSH, [SCRIPT], { env, detached: true, stdio: "ignore" });
   try {
     await sleep(1500);
+    assert.equal(existsSync(join(home, ".openclaw")),false);
+    assert.ok(existsSync(join(logs, "escalation.log")));
     appendFileSync(join(logs, "escalation.log"), "[0930-18:10][xian-m4][采收cmd09301800] 设备离线,本批无法起跑\n");
     const t0 = Date.now();
     while (Date.now() - t0 < 15000 && !read(join(home, "claude-argv.log")).includes("设备离线")) await sleep(300);
@@ -56,7 +59,7 @@ test("本地 escalation.log 追加一行 → 唤起 claude 分身,提示词含�
   assert.doesNotMatch(argv,/网关=openclaw|cron (?:list|add|rm)|重拉\s*escort/i,"告警文本不得指示排查或复活旧陪跑");
   assert.match(argv,/不得重启已退役的服务/);
   assert.match(argv, /\[0930-18:10\]\[xian-m4\]\[采收cmd09301800\] 设备离线/, `分身没被唤起或没拿到事件行:\n${argv}`);
-  assert.match(argv, new RegExp(`${esc(logs)}/escalation-reports\\.log`), "宪法里报告落点必须是本机 m4-logs 目录");
+  assert.match(argv, new RegExp(`${esc(logs)}/escalation-reports\\.log`), "宪法里报告落点必须是本机日志桥目录");
   assert.doesNotMatch(argv, /ssh us-vps|\/opt\/openclaw\/state/, "宪法不得再让分身往 us-vps 宿主文件写简报");
   assert.equal(read(join(home, "ssh-argv.log")), "", "watcher 不该再 ssh 任何机器读升级文件");
   assert.match(read(join(home, "escort-escalation.log")), /唤起分身/);
@@ -70,12 +73,13 @@ test("源码守卫: watcher/wf-run/SOP/COMMANDER 的升级与日志路径全部�
   const wfrun = noComments(readFileSync(join(SRC, "wf-run.sh"), "utf8"));
   const at = wfrun.indexOf("escalate() {");
   const body = wfrun.slice(at, at + 600);
-  assert.match(body, /ssh [^\n]*\bmmv\b[^\n]*\/Users\/administrator\/\.openclaw\/m4-logs\/escalation\.log/, "wf-run escalate() 必须 ssh mmv 写 MMV 文件");
+  assert.match(body, /ssh [^\n]*\bmmv\b[^\n]*\/Users\/administrator\/\.local\/share\/zenithjoy\/log-bridge\/escalation\.log/, "wf-run escalate() 必须 ssh mmv 写 MMV 文件");
   assert.doesNotMatch(body, /us-vps/);
   for (const f of ["cmdr-stream.txt", "COMMANDER.md"]) {
     const t = readFileSync(join(SRC, f), "utf8");
     assert.doesNotMatch(t, /\/root\/\.openclaw\/m4-logs/, `${f} 仍写 us-vps 容器路径 /root/.openclaw/m4-logs`);
-    assert.match(t, /\/Users\/administrator\/\.openclaw\/m4-logs/, `${f} 应指向 MMV 路径`);
+    assert.doesNotMatch(t, /\.openclaw\/m4-logs/);
+    assert.match(t, /\/Users\/administrator\/\.local\/share\/zenithjoy\/log-bridge/, `${f} 应指向 MMV 路径`);
   }
   assert.doesNotMatch(readFileSync(join(SRC, "cmdr-stream.txt"), "utf8"), /日志桥每小时同步一次/, "live.log 现在是实时推流,SOP 不能再说每小时");
 });

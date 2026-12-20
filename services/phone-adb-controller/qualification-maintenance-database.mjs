@@ -84,7 +84,7 @@ export async function openMaintenanceDatabase(authority) {
   const s=authority?.scope,expected=s?.original_evidence?.database_identity;
   need(s&&authority.contract_sha256===digest(s)&&authority.original_task_id===s.original_task_id&&expected?.database==='zenithjoy');
   expectedIdentity(expected);const connection=readMaintenanceDatabaseConfig();let Pool;
-  for(const base of [join(homedir(),'.openclaw/leadgen-scripts/package.json'),join(homedir(),'.openclaw/package.json'),import.meta.url]) {
+  for(const base of [import.meta.url,join(homedir(),'.local/share/zenithjoy/leadgen-scripts/package.json')]) {
    try{Pool=createRequire(base)('pg').Pool;break;}catch{}
   }
   need(Pool);return await createBoundMaintenanceDatabase({Pool,connection,expected});
