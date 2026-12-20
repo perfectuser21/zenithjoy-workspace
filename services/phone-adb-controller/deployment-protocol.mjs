@@ -55,6 +55,10 @@ export function verifyRetiredComponents(plan){
     c.path==='services/phone-adb-controller/deployment-effects.py'||
     retiredGatewayFiles.some(name=>c.path==='services/phone-adb-controller/'+name))),'新版计划不能混入旧 Commander');
 }
+export function mmvScriptRoot(protocol){
+ need(protocol===V1||protocol===V2,'unknown remote script protocol');
+ return protocol===V1?'.openclaw/leadgen-scripts':'.local/share/zenithjoy/leadgen-scripts';
+}
 export function fixedPackageProtocol(bytes){
  const raw=bytes.toString().trim();
  for(const protocol of [V1,V2])if(raw===JSON.stringify({protocol}))return protocol;

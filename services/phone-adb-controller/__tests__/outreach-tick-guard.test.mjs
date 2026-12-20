@@ -50,7 +50,7 @@ function setup({ ramp = {} } = {}) {
   const tick = join(home, "tick");
   mkdirSync(join(tick, "config"), { recursive: true });
   mkdirSync(join(tick, "state"), { recursive: true });
-  for (const f of ["outreach-tick.sh", "dm-daily-cap.js", "dm-rate-ramp-lib.js"]) copyFileSync(join(SRC, f), join(tick, f));
+  for (const f of ["mmv-script-root.sh","deployment-protocol.json","outreach-tick.sh", "dm-daily-cap.js", "dm-rate-ramp-lib.js"]) copyFileSync(join(SRC, f), join(tick, f));
   writeFileSync(join(tick, "config", "dm-rate-ramp.json"), JSON.stringify(ramp));
   writeFileSync(join(home, ".local", "bin", "ssh"), FAKE_SSH); chmodSync(join(home, ".local", "bin", "ssh"), 0o755);
   writeFileSync(join(home, ".local", "bin", "douyin-phone-adb"), FAKE_ADB); chmodSync(join(home, ".local", "bin", "douyin-phone-adb"), 0o755);
@@ -534,7 +534,7 @@ for(const variant of ['absolute','testing','relative','entry-symlink','directory
  try {
   const canonical=join(c.home,'bin-harvest'),physical=variant==='directory-symlink'?join(c.home,'published-real'):canonical;
   mkdirSync(join(physical,'state'),{recursive:true});
-  for(const name of ['outreach-tick.sh','dm-daily-cap.js','dm-rate-ramp-lib.js'])copyFileSync(join(c.tick,name),join(physical,name));
+  for(const name of ['mmv-script-root.sh','deployment-protocol.json','outreach-tick.sh','dm-daily-cap.js','dm-rate-ramp-lib.js'])copyFileSync(join(c.tick,name),join(physical,name));
   mkdirSync(join(physical,'config'));copyFileSync(join(c.tick,'config/dm-rate-ramp.json'),join(physical,'config/dm-rate-ramp.json'));
   if(variant==='directory-symlink')symlinkSync(physical,canonical,'dir');
   const preserved={'dm-paused-legacy.flag':'人工永久暂停\n不设soft_until\n','dm-count-legacy-20261014.txt':'17\n'};
@@ -559,6 +559,7 @@ test('canonical旧tick SOURCED仍可读取归因函数且不进入主体',{skip:
  const c=setup();
  try{
   const canonical=join(c.home,'bin-harvest');mkdirSync(canonical);const script=join(canonical,'outreach-tick.sh');copyFileSync(c.script,script);
+  for(const name of ['mmv-script-root.sh','deployment-protocol.json'])copyFileSync(join(c.tick,name),join(canonical,name));
   const r=spawnSync(ZSH,['-c','OUTREACH_TICK_SOURCED=1 source "$1"; classify_failure "current sender account does not match the claimed distribution account"','_',script],{encoding:'utf8',env:c.env,timeout:2000});
   assert.equal(r.status,0,r.stderr);assert.equal(r.stdout.trim(),'account_mismatch');assert.deepEqual(c.ssh(),[]);assert.deepEqual(c.adb(),[]);assert.equal(c.log(),'');
  }finally{rmSync(c.home,{recursive:true,force:true});}

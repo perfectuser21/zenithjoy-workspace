@@ -31,11 +31,12 @@ log(){ print -- "[$(date +%m%d-%H:%M:%S)] $*" >> $LOG }
 nap(){ [[ -n "${OUTREACH_TICK_TESTING:-}" ]] && return 0; /bin/sleep "$1" }
 # 脚本目录与状态目录(source 时 $0=被 source 的文件,函数里读不到 $0,所以在顶层先固化)
 SCRIPT_DIR="${0:a:h}"
+mmv_scripts="$(/bin/bash "${${(%):-%x}:A:h}/mmv-script-root.sh")" || exit 1
 STATE_DIR="$SCRIPT_DIR/state"
 OUTREACH_PROFILES=(jinoshengyuan-work legacy)
 # 派发总闸D(dd7767b8): 本轮 Brain 设备锁被别的 run 持有的 profile(取单时 --exclude 掉,不动那台手机)
 BRAIN_BUSY_PROFILES=()
-NOTIFY_JS=/Users/administrator/.local/share/zenithjoy/leadgen-scripts/notify-bark.js
+NOTIFY_JS=${mmv_scripts}/notify-bark.js
 
 # ── 归因分类(决策 c5828297): 按归因行不按整段——warning: foreground 等非致命行禁止污染判定 ──
 # 0923补齐account_mismatch: 0921真实事故(langzi463485被平台登出,设备上实际登的是另一个
@@ -96,7 +97,7 @@ mark(){
   local rid="$1" res="$2" note="$3" nb out attempt
   nb=$(print -n -- "$note" | /usr/bin/base64 | tr -d '\n')
   for attempt in 1 2; do
-    out=$(ssh -o ConnectTimeout=15 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/next-outreach.js done $rid $res $nb" 2>&1)
+    out=$(ssh -o ConnectTimeout=15 mmv "node ${mmv_scripts}/next-outreach.js done $rid $res $nb" 2>&1)
     print -r -- "$out" >> $LOG
     [[ "$out" == *MARKED* ]] && return 0
     (( attempt == 1 )) && { log "回写未确认(${res} ${rid}),3秒后重试一次"; nap 3 }
@@ -379,7 +380,7 @@ while (( SECONDS - TICK_BODY_START < TICK_BUDGET )); do
   # 不再"选到坏号→requeue→continue→又选到同一条线索"每~20秒空转。
   EXCL=$(unavailable_list)
   # 取单(网关选单器: 重复高亮优先→A级→B级, 预写触达中防重)。--exclude 拼在同一个远端命令字符串里(逗号列表无空格,安全)
-  ORDER=$(ssh -o ConnectTimeout=15 mmv 'node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/next-outreach.js next'"${EXCL:+ --exclude $EXCL}" 2>>$LOG)
+  ORDER=$(ssh -o ConnectTimeout=15 mmv "node ${mmv_scripts}/next-outreach.js next${EXCL:+ --exclude $EXCL}" 2>>$LOG)
   [[ "$ORDER" == "NO_PENDING" || -z "$ORDER" ]] && { log "无待触达单,本tick结束(已发${SENDS_THIS_TICK}条)"; break }
   [[ "$ORDER" == NO_SCRIPT* ]] && { log "话术缺失: $ORDER,本tick结束(已发${SENDS_THIS_TICK}条)"; break }
   if [[ "$ORDER" == NO_SENDER* ]]; then

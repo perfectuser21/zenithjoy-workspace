@@ -26,6 +26,7 @@ wr(){ [[ -x "$WR" ]] && "$WR" "$@" >/dev/null 2>&1; true }
 source "${0:A:h}/harvest-keyword-lib.sh" || exit 1
 # source 守卫: 单测以 HARVEST_KEYWORD_LIB=1 source 本文件只取函数,不执行主体
 [[ -n "${HARVEST_KEYWORD_LIB:-}" ]] && return 0
+mmv_scripts="$(/bin/bash "${${(%):-%x}:A:h}/mmv-script-root.sh")" || exit 1
 # RAM盘只有2G,采收截图很快塞爆(0914实证:爆盘让mkdir全军覆没误报锁被占)
 find /Volumes/EvidenceRAM/openclaw-phone/evidence -type f \( -name "*.png" -o -name "*.mkv" -o -name "*.wav" \) -mmin +30 -delete 2>/dev/null
 
@@ -36,7 +37,7 @@ find /Volumes/EvidenceRAM/openclaw-phone/evidence -type f \( -name "*.png" -o -n
 # 0921 网关迁移: us-vps 那份 openclaw-gateway 容器已退役(决策 96054a8b),脚本随迁移
 # 落到 MMV 原生跑(不再经 docker exec)。
 SEENVIDS="$(mktemp -t seen-videos)"
-ssh -o ConnectTimeout=15 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/fetch-seen-videos.js '$LINE'" > "$SEENVIDS" 2>/dev/null
+ssh -o ConnectTimeout=15 mmv "node ${mmv_scripts}/fetch-seen-videos.js '$LINE'" > "$SEENVIDS" 2>/dev/null
 # 发现改造(Brain 任务 9a8784b7,名单见 discovery-v2-lib.sh): 点开之前先去重。视频库已有标题每批拉一次(按批次键缓存,
 # 本批各词共用);本批已点过的 标题+作者 记在同目录 run 文件,跨词也不重复点。名单外的号不拉不判。
 source "${0:A:h}/discovery-v2-lib.sh" || exit 1
@@ -47,7 +48,7 @@ if (( DV2 )); then
   DV2_HIST="$DV2_DIR/dv2-hist-$HBATCH.txt"; DV2_RUN="$DV2_DIR/dv2-run-$HBATCH.txt"
   touch "$DV2_RUN"
   if [[ ! -s "$DV2_HIST" ]]; then
-    ssh -o ConnectTimeout=20 -o BatchMode=yes mmv "set -a; source ~/.credentials/zenithjoy-db.env 2>/dev/null; set +a; cd ~/.local/share/zenithjoy/leadgen-scripts && node fetch-seen-titles.js '$LINE'" 2>/dev/null </dev/null \
+    ssh -o ConnectTimeout=20 -o BatchMode=yes mmv "set -a; source ~/.credentials/zenithjoy-db.env 2>/dev/null; set +a; cd ${mmv_scripts} && node fetch-seen-titles.js '$LINE'" 2>/dev/null </dev/null \
       | while IFS= read -r _t; do dv2_title_key "$_t"; done > "$DV2_HIST.tmp.$$"
     mv -f "$DV2_HIST.tmp.$$" "$DV2_HIST"
     [[ -s "$DV2_HIST" ]] || log "⚠️ 视频库历史标题拉取为空(库/ssh 不可达?),本词只按本轮+链接 video_id 去重"

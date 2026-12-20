@@ -37,7 +37,9 @@ export BRAIN_URL BRAIN_INTERNAL_TOKEN
 # 只对有探针的 stage 起 ssh(discovery/collection 每词一次,不值得);本机有 YAML 按 YAML 判,没有(执行机不再放探针文件)按
 # WFR_PROBE_STAGES 兜底闸(与 YAML 的 stage 集合由 checks 单测钉死)。读回失败一律 [] + WFR_WARN,永不阻塞。
 WFR_PROBE_HOST="${WFR_PROBE_HOST:-mmv}"
-WFR_PROBE_DIR="${WFR_PROBE_DIR:-~/.local/share/zenithjoy/leadgen-scripts}"
+if [[ -z "${WFR_PROBE_DIR:-}" ]]; then
+  WFR_PROBE_DIR="$(/bin/bash "$(dirname "${BASH_SOURCE[0]}")/mmv-script-root.sh")" || exit 1
+fi
 WFR_PROBE_STAGES="${WFR_PROBE_STAGES-preflight discovery qualification collection scoring delivery outreach cleanup}"
 WFR_CHECKS_YAML="${WFR_CHECKS_YAML:-$HOME/bin-harvest/checks/social-keyword-leadgen.yaml}"
 # 步骤 DoD 统一裁判(任务 9032cdad,决策 2a60378a):每写出一个活动工件就判 at==该活动 的步骤,结果写进工件 step_dod

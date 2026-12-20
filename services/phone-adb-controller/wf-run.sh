@@ -47,6 +47,7 @@ if [[ -r "$WF_PLAN_DIR/$WF_ARG_CAP.plan" ]] && ( source "$WF_PLAN_DIR/$WF_ARG_CA
   print -u2 -- '旧获客流程已退役；请使用注册的 Workflow Skill。'
   exit 1
 fi
+mmv_scripts="$(/bin/bash "${${(%):-%x}:A:h}/mmv-script-root.sh")" || exit 1
 # cap+tag索引仅定位，身份与完整性仍由run-definition验证；在latest计划门禁之前续跑。
 if [[ -z "${WF_FROZEN_ROOT:-}" ]]; then
   frozen_run=$(bash "$WFR" locate-run "$WF_ARG_CAP" "$TAG" "$P" "$SERIAL") || exit 1
@@ -290,7 +291,7 @@ if wf_window_yield; then WF_YIELDED=1; log "白天触达时窗,采收退让"; wr
 # 达标即退让(省设备省额度),未达标按缺口放大词数。闸自身故障 fail-open(宪法帮不拦)。
 # 7d150e33: 取源段(KPI 闸 + 词单)借发现活动预算封顶——词单是发现的输入,远程调用超时收掉子进程即走既有 fail-open/兜底词单路径
 SRC_BUDGET=$(wf_budget_of discovery)
-KPI_JSON=$(wf_run_bounded "$SRC_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/kpi-gate.js '$BIZ' $N" 2>>$LOG)
+KPI_JSON=$(wf_run_bounded "$SRC_BUDGET" ssh -o ConnectTimeout=20 mmv "node ${mmv_scripts}/kpi-gate.js '$BIZ' $N" 2>>$LOG)
 KPI_VERDICT=$(print -r -- "$KPI_JSON" | sed -n 's/.*"verdict":"\([a-z]*\)".*/\1/p')
 KPI_REASON=$(print -r -- "$KPI_JSON" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p')
 KPI_WORDS=$(print -r -- "$KPI_JSON" | sed -n 's/.*"words":\([0-9]*\).*/\1/p')
@@ -327,7 +328,7 @@ if [[ "$WF_SOURCE_KIND" == "benchmark" ]]; then
 else
   KWERR=/tmp/kwerr-$TAG.txt
   KWCACHE=~/.kw-cache-$P.txt
-  wf_run_bounded "$SRC_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/next-keywords.js '$BIZ' $N" > $WF 2>$KWERR
+  wf_run_bounded "$SRC_BUDGET" ssh -o ConnectTimeout=20 mmv "node ${mmv_scripts}/next-keywords.js '$BIZ' $N" > $WF 2>$KWERR
   (( $? == 124 )) && print "取词单超发现预算(${SRC_BUDGET}s),远程调用已收掉" >> $KWERR
   [[ -s $KWERR ]] && cat $KWERR >> $LOG
   if [[ -s $WF ]]; then
@@ -407,7 +408,7 @@ elif [[ "$PUSH" == "1" ]] && (( ! GATE_STOPPED )); then
   # 0923: 必须传 "${BIZ}" —— 此前不传,脚本内部写死金诺的 base,于是 m1 跑悦升的批次
   # 也在往**金诺**表回写,悦升关键词表四列长期全 0。PR#1962 改成按 line-routes 路由之后,
   # 不传参数会直接抛「未配路由」——夜批当晚就会在这一步红,不会再静默写错家。
-  ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.local/share/zenithjoy/leadgen-scripts/update-keyword-stats.js '${BIZ}'" >> $LOG 2>&1
+  ssh -o ConnectTimeout=20 mmv "node ${mmv_scripts}/update-keyword-stats.js '${BIZ}'" >> $LOG 2>&1
   log "效果已回写关键词表(${BIZ})"
   wr step "$SERIAL" 4 done
 else

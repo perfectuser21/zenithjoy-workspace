@@ -1,4 +1,4 @@
-import {installationProtocol,V2,verifyFrozenHelper,retiredGatewayFiles} from './deployment-protocol.mjs';
+import {installationProtocol,mmvScriptRoot,V2,verifyFrozenHelper,retiredGatewayFiles} from './deployment-protocol.mjs';
 import { spawn,execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -218,7 +218,7 @@ export function createRpc({ frozen, execute = execInput, local = false, runConte
   if(frozen.deployment.environment&&frozen.deployment.environment!=='production'
     &&(!/^[a-f0-9]{40}$/.test(source.commit)||frozen.deployment.environment!==`staging:${source.commit}`))throw Error('候选RPC缺固定SHA或环境版本不符');
   const peerRoot=frozen.deployment.environment?.startsWith('staging:')
-    ?`~/.local/share/zenithjoy/phone-candidates/${source.commit}/runtime`:'~/.local/share/zenithjoy/leadgen-scripts';
+    ?`~/.local/share/zenithjoy/phone-candidates/${source.commit}/runtime`:'~/'+mmvScriptRoot(installationProtocol(frozen.deployment));
   if(managedOutreach)throw Error('RPC_OUTREACH_RELAY_SCOPE');
   const peer=frozen.runtime_transport;
   const transport=peer?['-o',`HostName=${peer.ssh_hostname}`,'-o',`HostKeyAlias=${peer.ssh_hostkey_alias}`]:[];

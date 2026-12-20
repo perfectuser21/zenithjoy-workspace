@@ -1,5 +1,5 @@
 // 从原deploy字面清单产生唯一恢复写集；不执行shell、不吸收整个HOME目录。
-import {verifyFrozenHelper,retiredGatewayFiles} from './deployment-protocol.mjs';
+import {mmvScriptRoot,verifyFrozenHelper,retiredGatewayFiles} from './deployment-protocol.mjs';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 const need=(v,m)=>{if(!v)throw Error('手机整包写集: '+m);};
@@ -26,7 +26,7 @@ export function parseDeployArrays(text){
 export function buildWriteSet({groups:g,sha,homes,read,mode,commanderFiles,commanderManifest,preflightPgRuntimeRoot,protocol='phone-package-transaction-v1'}){
  need(protocol==='phone-package-transaction-v1'||protocol==='phone-package-transaction-v2','unsupported protocol');
  const retired=protocol==='phone-package-transaction-v2';
- const scriptRoot=retired?'.local/share/zenithjoy/leadgen-scripts':'.openclaw/leadgen-scripts';
+ const scriptRoot=mmvScriptRoot(protocol);
  need(/^[a-f0-9]{40}$/.test(sha),'source SHA');
  const targets={mmv:new Map(),'xian-m4':new Map()};
  function put(host,path,after){

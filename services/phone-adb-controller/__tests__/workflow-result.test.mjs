@@ -145,7 +145,7 @@ test("stage delivery: 经 ssh 在 MMV 跑 verify-step（形状同 batch2.sh:55 �
   assert.equal(av[av.length - 2], "mmv", "默认主机 mmv");
   const remote = av[av.length - 1];
   assert.ok(remote.startsWith("set -a; source ~/.credentials/zenithjoy-db.env 2>/dev/null; set +a; "), `远端先 source 凭据：${remote}`);
-  assert.ok(remote.includes("cd ~/.local/share/zenithjoy/leadgen-scripts && node verify-step.mjs "), `默认目录 ~/.local/share/zenithjoy/leadgen-scripts：${remote}`);
+  assert.ok(remote.includes("cd /Users/administrator/.openclaw/leadgen-scripts && node verify-step.mjs "), `默认目录 /Users/administrator/.openclaw/leadgen-scripts：${remote}`);
   assert.match(remote, /--stage 'delivery' --run-tag 'auto09252230' --line-key 'jinoshengyuan-work' --word ''/, `参数形状：${remote}`);
   assert.ok(!remote.includes("--checks"), "checks 走 MMV 侧默认路径，不再传 --checks");
   assert.equal(sshCalls(node.calls).length, 0, "本机 node 不该再拉起 verify-step");

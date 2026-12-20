@@ -43,7 +43,7 @@ function setup() {
   const brain = join(home, "brain");
   const tick = join(home, "tick");
   for (const d of [bin, brain, join(tick, "config"), join(tick, "state")]) mkdirSync(d, { recursive: true });
-  for (const f of ["outreach-tick.sh", "dm-daily-cap.js", "dm-rate-ramp-lib.js", "brain-lock.sh"]) {
+  for (const f of ["mmv-script-root.sh","deployment-protocol.json","outreach-tick.sh", "dm-daily-cap.js", "dm-rate-ramp-lib.js", "brain-lock.sh"]) {
     if (existsSync(join(SRC, f))) copyFileSync(join(SRC, f), join(tick, f));
   }
   if (existsSync(join(tick, "brain-lock.sh"))) chmodSync(join(tick, "brain-lock.sh"), 0o755);
