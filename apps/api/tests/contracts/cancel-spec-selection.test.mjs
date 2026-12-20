@@ -35,3 +35,20 @@ test('legacy config excludes cancellation contract while required real PostgreSQ
   assert.equal(step.env.BUSINESS_PG_DISPOSABLE, '1');
   assert.ok(workflow.jobs['integration-gate'].needs.includes('api-integration-test'));
 });
+
+test('shared PostgreSQL suites run one file at a time so cleanup cannot truncate another suite', async () => {
+  const { createVitest } = await import('vitest/node');
+  for (const suite of [
+    'integration', 'pg-contracts', 'business-pg', 'consolidated-pg', 'collab-notes',
+    'org-context', 'workbench-relations', 'workbench-rollup', 'workbench-rows', 'workbench-views',
+  ]) {
+    const config = resolve(apiDir, `vitest.${suite}.config.ts`);
+    const runner = await createVitest('test', { root: apiDir, config, watch: false });
+    try {
+      assert.equal(runner.config.fileParallelism, false, suite);
+      assert.equal(runner.config.maxWorkers, 1, suite);
+    } finally {
+      await runner.close();
+    }
+  }
+});
