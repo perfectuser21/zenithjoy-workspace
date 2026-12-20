@@ -13626,3 +13626,35 @@ tests:
     status: active
     product: line02
     note: 单机设备锁续期在隔离 guard 下验证有效期、精确归属与文件安全，使用原 phone_tests。
+
+  - id: api-ali-video-provider-boundaries
+    path: apps/api/src/services/__tests__/ali-video-provider-boundaries.test.ts
+    type: unit
+    ci: L4
+    status: active
+    product: 视频服务
+    note: 媒体响应超限、异常与转存边界
+
+  - id: api-wechat-config-boundaries
+    path: apps/api/src/routes/__tests__/wechat-config-boundaries.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: line04
+    note: 微信机器授权与白名单回退
+
+  - id: api-wechat-http-boundaries
+    path: apps/api/src/routes/__tests__/wechat-http-boundaries.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: line04
+    note: 微信租户会话读写与错误响应
+
+  - id: api-gateway-boundaries
+    path: apps/api/tests/services/payment/gateway-boundaries.test.ts
+    type: unit
+    ci: L4
+    status: active
+    product: 支付
+    note: 隔离 HTTP 模拟校验支付网关响应与异常

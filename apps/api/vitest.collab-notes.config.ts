@@ -6,7 +6,7 @@
  * api-test job 没有 Postgres service，塞进去会把现在绿的 required 车道打红。正确落点是「专用
  * config + 有库的 job」：e2e-knowledge-hub-path2.yml 的 linux job 自带 postgres:16 + migrate。
  *
- * singleFork + 非并发：双企业种子共用一个库，多 suite 并发会互相踩（各自 beforeAll INSERT tenants、
+ * fileParallelism: false + 非并发：双企业种子共用一个库，多 suite 并发会互相踩（各自 beforeAll INSERT tenants、
  * afterAll 按 org_id 批量 DELETE）。collab-ws suite 还真起 http server + 真 ws 客户端，串行更稳。
  */
 import { defineConfig } from 'vitest/config';
@@ -21,7 +21,7 @@ export default defineConfig({
     // 连接串 → apps/api 认的五个离散 DATABASE_* 变量。必须在测试文件 import app 之前跑。
     setupFiles: ['./vitest.collab-notes.setup.ts'],
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    fileParallelism: false,
     sequence: { concurrent: false },
     testTimeout: 30_000,
     hookTimeout: 30_000,

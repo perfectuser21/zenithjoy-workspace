@@ -18,6 +18,6 @@ export default defineConfig({
     hookTimeout: 30_000,
     sequence: { concurrent: false },
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    fileParallelism: false,
   },
 });
