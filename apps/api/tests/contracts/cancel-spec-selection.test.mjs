@@ -58,8 +58,14 @@ test('both WeChat CI test commands use the built-in default reporter', () => {
   const runs = Object.values(workflow.jobs).flatMap(job => job.steps ?? [])
     .filter(step => step['working-directory'] === 'apps/api' && step.run?.startsWith('npx vitest run'));
   assert.equal(runs.length, 2);
+  const selectedFiles = new Set();
   for (const step of runs) {
+    assert.equal(step['continue-on-error'], undefined);
+    const files = step.run.match(/[\w./-]+\.test\.ts\b/g) ?? [];
+    assert.ok(files.length, 'a reporter check must exercise an actual suite');
+    for (const file of files) selectedFiles.add(file);
     const reporter = step.run.match(/--reporter=([\w-]+)/)?.[1];
     assert.equal(reporter, 'default');
   }
+  assert.ok(selectedFiles.size >= 8, 'retain the eight WeChat suites across the two commands');
 });
