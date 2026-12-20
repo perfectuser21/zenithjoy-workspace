@@ -3826,6 +3826,14 @@ tests:
     note: "index.ts 默认端口 3000 冒烟（WS1 端口变更配套测试）"
     retirement: "2026-11-04 CI seven-dimension retirement; original source 3aae3099636aeb63ecb461cd72b461b7665ac623:apps/api/tests/index.test.ts. Test duplicated PORT expression without importing production index; actual PORT=0 mutation still passed. Real API build/start/PORT and health remain covered by Golden Path 4 CI."
 
+  - id: staff-session-feishu-oauth
+    path: apps/api/src/staff-session.test.ts
+    type: integration
+    ci: L4
+    status: active
+    product: 新媒体运营
+    note: "飞书员工首次登录、重复登录和两次会话读取"
+
   - id: operator-sessions-route-unit
     path: apps/api/src/routes/operator-sessions.test.ts
     type: unit
