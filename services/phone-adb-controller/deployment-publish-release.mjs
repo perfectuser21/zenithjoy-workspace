@@ -189,6 +189,23 @@ function withV2Publisher(home,operation){
  }
 }
 function saveReceipt(file,data){const temp=file+'.tmp-'+process.pid;writeFileSync(temp,JSON.stringify(data),{mode:0o600,flag:'wx'});renameSync(temp,file);}
+// 只有本次回退落盘并读回一致，才可从不确定状态恢复。原验收异常仍由调用方抛出。
+function persistPublisher(file,receipt,phase){
+ if(!phase||receipt.status!=='rolled_back')return saveReceipt(file,receipt);
+ const restored=receipt.links.map(({path,before})=>{
+  const link=rollbackLink(path);
+  need(link.target===before,'回退入口未恢复');
+  return link;
+ });
+ saveReceipt(file,receipt);
+ const bytes=regular(dirname(file),file.split('/').at(-1));
+ need(bytes.equals(Buffer.from(JSON.stringify(receipt))),'回退回执读回不一致');
+ for(const [index,{path,before}] of receipt.links.entries()){
+  const live=rollbackLink(path),expected=restored[index];
+  need(live.target===before&&live.dev===expected.dev&&live.ino===expected.ino,'回退入口身份漂移');
+ }
+ phase.verified();
+}
 if(process.argv[1]&&realpathSync(process.argv[1])===fileURLToPath(import.meta.url)){
  try{
   const [action,arg,revision]=process.argv.slice(2),home=homedir();let result;
@@ -199,7 +216,7 @@ if(process.argv[1]&&realpathSync(process.argv[1])===fileURLToPath(import.meta.ur
    need(protocol===V1||protocol===V2,'unsupported publish protocol');
    const publish=phase=>{
     const file=newReceiptFile(home,input.revision,protocol);const pkg=buildPublishRelease(input.source,input.revision,{home});
-    phase?.mutating();const value=activatePublishRelease(pkg.package,{home,protocol,persist:r=>saveReceipt(file,r)});phase?.verified();return value;
+    phase?.mutating();const value=activatePublishRelease(pkg.package,{home,protocol,persist:r=>persistPublisher(file,r,phase)});phase?.verified();return value;
    };
    result=protocol===V2?withV2Publisher(home,publish):publish(null);
   }
@@ -217,7 +234,7 @@ if(process.argv[1]&&realpathSync(process.argv[1])===fileURLToPath(import.meta.ur
      const receipt=JSON.parse(regular(dirname(file),file.split('/').at(-1)));
      need(receipt.revision===arg,'回执版本与请求身份不符');
      need(receiptProtocol(receipt)===protocol,'回执协议与请求不符');
-     phase?.mutating();value=rollbackPublishRelease(receipt,{home});saveReceipt(file,value);phase?.verified();
+     phase?.mutating();value=rollbackPublishRelease(receipt,{home});persistPublisher(file,value,phase);
     }else value={status:'not_activated'};
     return value;
    };
