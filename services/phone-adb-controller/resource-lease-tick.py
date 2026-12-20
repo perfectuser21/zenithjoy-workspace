@@ -14,7 +14,9 @@ import time
 import uuid
 
 TTL = 1800
-THRESHOLD = 600
+# 原生动作要求剩余严格大于 1000 秒，提前 200 秒覆盖两轮漏报和调度抖动。
+ACTION_BUDGET = 1000
+RENEW_MARGIN = 200
 FLAGS = os.O_NOFOLLOW | os.O_NONBLOCK
 
 
@@ -120,7 +122,7 @@ def refresh(root, lock, serial, owner, until):
         now = time.time()
         remaining = int(old) + TTL - int(now)
         check(now*1000 < until and 0 < remaining <= TTL)
-        if remaining >= THRESHOLD:
+        if remaining > ACTION_BUDGET + RENEW_MARGIN:
             return 'held'
         data = f'{int(now)}\n'.encode()
         check(len(data) == len(old))
