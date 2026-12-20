@@ -2,13 +2,12 @@
 import base64
 from contextlib import contextmanager
 import fcntl
-import hashlib
 import json
 import os
 import stat
 
 from log_chunk_receiver import LogChunkReceiver, _identity, _offset, _DIR_FLAGS
-from log_chunk_sender import _read_regular, _save
+from log_chunk_sender import _prefix, _prefix_hasher, _read_regular, _save, _stamp
 
 
 def _append(fd, data):
@@ -18,18 +17,6 @@ def _append(fd, data):
         if n <= 0:
             raise OSError('日志写入未推进')
         view = view[n:]
-
-
-def _digest(fd, size):
-    digest = hashlib.sha256()
-    pos = 0
-    while pos < size:
-        data = os.pread(fd, min(65536, size - pos), pos)
-        if not data:
-            raise ValueError('已确认的日志被截断')
-        digest.update(data)
-        pos += len(data)
-    return digest.hexdigest()
 
 
 class LiveProjection:
@@ -72,7 +59,7 @@ class LiveProjection:
         info = os.fstat(fd)
         if (state['generation'] != self.generation or state['host'] != self.host
                 or state['file'] != [info.st_dev, info.st_ino]
-                or _digest(fd, _offset(state['size'])) != state['digest']):
+                or _prefix(fd, _offset(state['size'])) != state['digest']):
             raise ValueError('日志文件或代次变化')
         if state['pending'] is None and info.st_size != state['size']:
             raise ValueError('存在未登记的日志写入')
@@ -95,7 +82,7 @@ class LiveProjection:
                     self.receiver.initialize(self.host, source, self.generation, offset)
                 os.fsync(fd)
                 _save(root, self.state, dict(host=self.host, generation=self.generation,
-                      file=[info.st_dev, info.st_ino], size=info.st_size, digest=_digest(fd, info.st_size),
+                      file=[info.st_dev, info.st_ino], size=info.st_size, digest=_prefix(fd, info.st_size),
                       starts=starts, positions=starts.copy(), pending=None))
             state = self._load(root, fd)
             if starts != state['starts']:
@@ -120,10 +107,15 @@ class LiveProjection:
         _append(fd, output[written:])
         os.fsync(fd)
         info = os.stat(self.name, dir_fd=root, follow_symlinks=False)
+        prefix = _prefix_hasher(fd, size)
         if ([info.st_dev, info.st_ino] != state['file'] or info.st_size != size + len(output)
-                or os.pread(fd, len(output), size) != output or _digest(fd, size) != state['digest']):
+                or os.pread(fd, len(output), size) != output or prefix.hexdigest() != state['digest']):
             raise ValueError('日志写入后校验失败')
-        state.update(size=info.st_size, digest=_digest(fd, info.st_size), pending=None)
+        prefix.update(output)
+        digest_after = prefix.hexdigest()
+        if _stamp(info) != _stamp(os.fstat(fd)):
+            raise ValueError('日志写入后文件变化')
+        state.update(size=info.st_size, digest=digest_after, pending=None)
         state['positions'][source] = ack['end_offset']
         _save(root, self.state, state)
         return ack

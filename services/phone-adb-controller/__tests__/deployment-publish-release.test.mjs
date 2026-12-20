@@ -7,20 +7,13 @@ import {join,dirname} from 'node:path';
 import {execFileSync,spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 const hash=x=>createHash('sha256').update(x).digest('hex');
-test('CLI v2 同版本并发发布必须保留唯一回执和完整技能入口',async t=>{
- const f=fixture(t),m=await import(releaseModule(f));
- const pkg=m.buildPublishRelease(f.source,f.revision,{home:f.home});
- const protocol='phone-package-transaction-v2',root=join(f.home,'.local/share/zenithjoy/publish-transactions/v2');
- const receipt=join(root,f.revision+'.json'),gate=join(f.top,'barrier');
- mkdirSync(root,{recursive:true});mkdirSync(gate);mkdirSync(join(f.home,'.codex-team1/skills'),{recursive:true});
- const oldReceipt=join(dirname(root),f.revision+'.json'),oldBytes=Buffer.from('{"schema_version":1,"fixture":"retain old receipt"}');
- writeFileSync(oldReceipt,oldBytes);
+function concurrentPublisher(f,gate,target,protocol){
  const preload=join(f.top,'barrier.cjs');
  writeFileSync(preload,`const fs=require('node:fs'),original=fs.lstatSync,open=fs.openSync,write=fs.writeFileSync;let reached=false;
 function barrier(){
  if(reached)return;reached=true;write(process.env.TEST_MARKER,'ready');
  const until=Date.now()+20000,cell=new Int32Array(new SharedArrayBuffer(4));
- while(!fs.existsSync(process.env.TEST_PEER)){if(Date.now()>until)throw Error('test barrier timed out');Atomics.wait(cell,0,0,10)}
+ while(!fs.existsSync(process.env.TEST_PEER)&&!fs.existsSync(process.env.TEST_RELEASE)){if(Date.now()>until)throw Error('test barrier timed out');Atomics.wait(cell,0,0,10)}
 }
 fs.lstatSync=function(path,...args){
  if(!reached&&String(path)===process.env.TEST_RECEIPT){
@@ -34,15 +27,24 @@ fs.openSync=function(path,flags,...args){if(String(path)===process.env.TEST_RECE
 fs.writeFileSync=function(path,data,options){if(String(path)===process.env.TEST_RECEIPT&&options?.flag==='wx')barrier();return write.call(this,path,data,options)};
 require('node:module').syncBuiltinESMExports();`);
  const script=releaseModule(f).pathname;
- const run=id=>new Promise((resolve,reject)=>{
+ return (id,revision=f.revision)=>new Promise((resolve,reject)=>{
   const child=spawn(process.execPath,[script,'deploy-stdin'],{env:{...process.env,HOME:f.home,NODE_OPTIONS:`--require=${preload}`,
-   TEST_RECEIPT:receipt,TEST_MARKER:join(gate,String(id)),TEST_PEER:join(gate,String(3-id))},stdio:['pipe','pipe','pipe']});
+   TEST_RECEIPT:target,TEST_RELEASE:join(gate,'release'),TEST_MARKER:join(gate,String(id)),TEST_PEER:join(gate,String(3-id))},stdio:['pipe','pipe','pipe']});
   let stdout='',stderr='';child.stdout.setEncoding('utf8').on('data',s=>stdout+=s);child.stderr.setEncoding('utf8').on('data',s=>stderr+=s);
   const timer=setTimeout(()=>child.kill('SIGKILL'),30000);
   child.on('error',error=>{clearTimeout(timer);reject(error)});
-  child.on('close',(status,signal)=>{clearTimeout(timer);if(status!==0)writeFileSync(join(gate,String(id)),'rejected');resolve({status,signal,stdout,stderr})});
-  child.stdin.end(JSON.stringify({source:f.source,revision:f.revision,protocol}));
+  child.on('close',(status,signal)=>{clearTimeout(timer);if(status!==0)writeFileSync(join(gate,'release'),'rejected');resolve({status,signal,stdout,stderr,revision})});
+  child.stdin.end(JSON.stringify({source:f.source,revision,protocol}));
  });
+}
+test('CLI v2 同版本并发发布必须保留唯一回执和完整技能入口',async t=>{
+ const {f,m,pkg}=await builtFixture(t);
+ const protocol='phone-package-transaction-v2',root=join(f.home,'.local/share/zenithjoy/publish-transactions/v2');
+ const receipt=join(root,f.revision+'.json'),gate=join(f.top,'barrier');
+ mkdirSync(root,{recursive:true});mkdirSync(gate);mkdirSync(join(f.home,'.codex-team1/skills'),{recursive:true});
+ const oldReceipt=join(dirname(root),f.revision+'.json'),oldBytes=Buffer.from('{"schema_version":1,"fixture":"retain old receipt"}');
+ writeFileSync(oldReceipt,oldBytes);
+ const run=concurrentPublisher(f,gate,receipt,protocol);
  const results=await Promise.all([run(1),run(2)]);
  assert.ok(results.every(result=>!result.signal),'测试子进程不得超时退出');
  const successes=results.filter(result=>result.status===0);
@@ -103,8 +105,7 @@ test('CLI v2 不释放被替换的占用目录',async t=>{
  assert.ok(existsSync(lock+'.original'),'原占用目录亦须保留');
 });
 test('CLI v2 入口已切换后中断仍保留占用及原始回执',async t=>{
- const f=fixture(t),m=await import(releaseModule(f));
- const pkg=m.buildPublishRelease(f.source,f.revision,{home:f.home});
+ const {f,m,pkg}=await builtFixture(t);
  const root=join(f.home,'.local/share/zenithjoy/publish-transactions/v2');mkdirSync(root,{recursive:true});
  const lock=join(root,'.publisher.lock'),receipt=join(root,f.revision+'.json'),marker=join(f.top,'entry-switched');
  const entry=join(f.home,'.codex-team1/skills/multi-platform-publish'),preload=join(f.top,'pause-after-link.cjs');
@@ -142,32 +143,7 @@ test('CLI v2 不同版本并发发布不得同时占有同一技能入口',async
  mkdirSync(root,{recursive:true});mkdirSync(gate);mkdirSync(dirname(link),{recursive:true});
  const oldReceipt=join(dirname(root),f.revision+'.json'),oldBytes=Buffer.from('{"schema_version":1,"fixture":"preserve legacy"}');
  writeFileSync(oldReceipt,oldBytes);
- const preload=join(f.top,'barrier-entry.cjs');
- writeFileSync(preload,`const fs=require('node:fs'),original=fs.lstatSync;let reached=false;
-fs.lstatSync=function(path,...args){
- if(!reached&&String(path)===process.env.TEST_ENTRY){
-  try{return original.call(this,path,...args)}catch(error){
-   if(error.code!=='ENOENT')throw error;reached=true;
-   fs.writeFileSync(process.env.TEST_MARKER,'ready');
-   const until=Date.now()+20000,cell=new Int32Array(new SharedArrayBuffer(4));
-   while(!fs.existsSync(process.env.TEST_PEER)&&!fs.existsSync(process.env.TEST_RELEASE)){
-    if(Date.now()>until)throw Error('test barrier timed out');Atomics.wait(cell,0,0,10);
-   }
-   throw error;
-  }
- }
- return original.call(this,path,...args);
-};require('node:module').syncBuiltinESMExports();`);
- const script=releaseModule(f).pathname;
- const run=(id,revision)=>new Promise((resolve,reject)=>{
-  const child=spawn(process.execPath,[script,'deploy-stdin'],{env:{...process.env,HOME:f.home,NODE_OPTIONS:`--require=${preload}`,
-   TEST_ENTRY:link,TEST_MARKER:join(gate,String(id)),TEST_PEER:join(gate,String(3-id)),TEST_RELEASE:join(gate,'release')},stdio:['pipe','pipe','pipe']});
-  let stdout='',stderr='';child.stdout.setEncoding('utf8').on('data',s=>stdout+=s);child.stderr.setEncoding('utf8').on('data',s=>stderr+=s);
-  const timer=setTimeout(()=>child.kill('SIGKILL'),30000);
-  child.on('error',error=>{clearTimeout(timer);reject(error)});
-  child.on('close',(status,signal)=>{clearTimeout(timer);if(status!==0)writeFileSync(join(gate,'release'),'released');resolve({status,signal,stdout,stderr,revision})});
-  child.stdin.end(JSON.stringify({source:f.source,revision,protocol}));
- });
+ const run=concurrentPublisher(f,gate,link,protocol);
  const results=await Promise.all([run(1,f.revision),run(2,otherRevision)]);
  assert.ok(results.every(result=>!result.signal),'测试子进程不得超时退出');
  const successes=results.filter(result=>result.status===0),rejected=results.filter(result=>result.status!==0);
@@ -184,6 +160,12 @@ fs.lstatSync=function(path,...args){
  assert.ok(existsSync(join(first.package,f.skill))&&existsSync(join(second.package,f.skill)),'两份技能实体必须保留');
  assert.equal(existsSync(join(f.home,'.openclaw')),false);
 });
+async function builtFixture(t){
+ const f=fixture(t),m=await import(releaseModule(f));return {f,m,pkg:m.buildPublishRelease(f.source,f.revision,{home:f.home})};
+}
+function cli(f,script=releaseModule(f)){
+ return (args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8',stdio:['pipe','pipe','pipe']}));
+}
 function fixture(t){
  const top=realpathSync(mkdtempSync(join(tmpdir(),'publish-release-')));t.after(()=>rmSync(top,{recursive:true,force:true}));
  const home=join(top,'home'),source=join(top,'business'),central=join(source,'.skills-source');mkdirSync(central,{recursive:true});mkdirSync(home);
@@ -243,8 +225,7 @@ test('unrelated central symlink is not materialized into the independent Skill c
  assert.equal(existsSync(join(result.package,'.skills-source/douyin-phone-runtime')),false);m.verifyPublishRelease(result.package,revision);
 });
 test('CLI durable receipt restores managed entries after official observation failure',t=>{
- const f=fixture(t),script=releaseModule(f);
- const run=(args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8'}));
+ const f=fixture(t),run=cli(f);
  const first=run(['deploy-stdin'],JSON.stringify({source:f.source,revision:f.revision}));
  const link=join(f.home,'.codex-team1/skills/multi-platform-publish'),before=readlinkSync(link);
  f.put(f.source,'extra-runtime-contract.json','{"fixed":"cli-new"}\n');const next=f.commit(f.source);
@@ -285,8 +266,7 @@ test('v2 发布技能：失败回滚及成功回退只更新 Codex，旧入口�
  assert.ok(existsSync(join(first.package,f.skill))&&existsSync(join(second.package,f.skill)));
 });
 test('v2 全新发布不创建 OpenClaw 目录，技能入口指向固定发布包',async t=>{
- const f=fixture(t),m=await import(releaseModule(f));
- const pkg=m.buildPublishRelease(f.source,f.revision,{home:f.home});
+ const {f,m,pkg}=await builtFixture(t);
  const receipt=m.activatePublishRelease(pkg.package,{home:f.home,protocol:'phone-package-transaction-v2'});
  const codex=join(f.home,'.codex-team1/skills/multi-platform-publish');
  assert.equal(receipt.skill.path,join(pkg.package,f.skill));assert.equal(existsSync(join(f.home,'.openclaw')),false,'v2 不能创建旧目录');
@@ -298,8 +278,7 @@ test('v2 全新发布不创建 OpenClaw 目录，技能入口指向固定发布�
  assert.ok(existsSync(join(pkg.package,f.skill)));
 });
 test('发布拒绝未知协议和回执身份冲突，保留当前技能入口',async t=>{
- const f=fixture(t),m=await import(releaseModule(f));
- const pkg=m.buildPublishRelease(f.source,f.revision,{home:f.home});
+ const {f,m,pkg}=await builtFixture(t);
  for(const protocol of ['phone-package-transaction-v999','',null]){
   assert.throws(()=>m.activatePublishRelease(pkg.package,{home:f.home,protocol}),/protocol|协议/i);
   assert.equal(existsSync(join(f.home,'.codex-team1/skills/multi-platform-publish')),false);
@@ -313,8 +292,7 @@ test('发布拒绝未知协议和回执身份冲突，保留当前技能入口',
  assert.equal(readlinkSync(codex),before);
 });
 test('历史发布回执版本与包路径不一致时不得改变两个技能入口',async t=>{
- const f=fixture(t),m=await import(releaseModule(f));
- const pkg=m.buildPublishRelease(f.source,f.revision,{home:f.home});
+ const {f,m,pkg}=await builtFixture(t);
  const receipt=historicReceipt(m.activatePublishRelease(pkg.package,{home:f.home}));
  const codex=join(f.home,'.codex-team1/skills/multi-platform-publish');
  const legacy=join(f.home,'.openclaw/skills/multi-platform-publish');
@@ -325,8 +303,7 @@ test('历史发布回执版本与包路径不一致时不得改变两个技能�
  assert.equal(readlinkSync(legacy),legacyBefore);
 });
 test('CLI v2 全新发布只建立 Codex 入口并以持久回执回滚',t=>{
- const f=fixture(t),script=releaseModule(f);
- const run=(args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8'}));
+ const f=fixture(t),run=cli(f);
  const protocol='phone-package-transaction-v2';
  const activated=run(['deploy-stdin'],JSON.stringify({source:f.source,revision:f.revision,protocol}));
  const codex=join(f.home,'.codex-team1/skills/multi-platform-publish');
@@ -344,8 +321,7 @@ test('CLI v2 全新发布只建立 Codex 入口并以持久回执回滚',t=>{
  assert.ok(existsSync(join(activated.package,f.skill)),'回滚须保留技能实体');
 });
 test('CLI v2 回滚保留历史旧入口和技能包',t=>{
- const f=fixture(t),script=releaseModule(f);
- const run=(args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8'}));
+ const f=fixture(t),run=cli(f);
  const first=run(['deploy-stdin'],JSON.stringify({source:f.source,revision:f.revision}));
  const codex=join(f.home,'.codex-team1/skills/multi-platform-publish');
  const legacy=join(f.home,'.openclaw/skills/multi-platform-publish');
@@ -369,8 +345,7 @@ test('CLI 发布未知协议须在建立技能入口前拒绝',t=>{
  assert.equal(existsSync(join(f.home,'.openclaw')),false);
 });
 test('CLI 回执文件名与回执版本不一致时拒绝回滚并保留技能入口',t=>{
- const f=fixture(t),script=releaseModule(f);
- const run=(args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8'}));
+ const f=fixture(t),run=cli(f);
  run(['deploy-stdin'],JSON.stringify({source:f.source,revision:f.revision,protocol:'phone-package-transaction-v2'}));
  const codex=join(f.home,'.codex-team1/skills/multi-platform-publish'),before=readlinkSync(codex);
  const transactions=join(f.home,'.local/share/zenithjoy/publish-transactions/v2');
@@ -382,8 +357,7 @@ test('CLI 回执文件名与回执版本不一致时拒绝回滚并保留技能�
  assert.equal(run(['rollback',f.revision,'phone-package-transaction-v2']).status,'rolled_back');
 });
 test('CLI 同一版本 v1 和 v2 回执并存且各自回滚',t=>{
- const f=fixture(t),script=releaseModule(f);
- const run=(args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8',stdio:['pipe','pipe','pipe']}));
+ const f=fixture(t),run=cli(f);
  run(['deploy-stdin'],JSON.stringify({source:f.source,revision:f.revision}));
  const codex=join(f.home,'.codex-team1/skills/multi-platform-publish');
  const legacy=join(f.home,'.openclaw/skills/multi-platform-publish');
@@ -404,8 +378,7 @@ test('CLI 同一版本 v1 和 v2 回执并存且各自回滚',t=>{
  assert.equal(existsSync(legacy),false);
 });
 test('CLI 同一版本 v1 原有重复发布行为保持，v2 同版本重复发布拒绝覆盖回执',t=>{
- const f=fixture(t),script=releaseModule(f);
- const run=(args,input)=>JSON.parse(execFileSync(process.execPath,[script.pathname,...args],{env:{...process.env,HOME:f.home},input,encoding:'utf8',stdio:['pipe','pipe','pipe']}));
+ const f=fixture(t),run=cli(f);
  const input={source:f.source,revision:f.revision};
  run(['deploy-stdin'],JSON.stringify(input));
  const compatibility=run(['deploy-stdin'],JSON.stringify({...input,protocol:'phone-package-transaction-v1'}));
@@ -497,4 +470,29 @@ test('隔离 app-server 通过真实链接观察发布包',async t=>{
  const pkg=m.buildPublishRelease(f.source,f.revision,{home:f.home});
  const receipt=m.activatePublishRelease(pkg.package,{home:f.home});
  assert.equal(receipt.skill.path,join(pkg.package,f.skill));
+});
+for(const fault of ['clean','receipt','link','lock','write'])test('CLI v2 观察失败后仅完整回退可以解锁 '+fault,t=>{
+ const f=fixture(t),script=releaseModule(f,true),protocol='phone-package-transaction-v2';
+ const root=join(f.home,'.local/share/zenithjoy/publish-transactions/v2'),file=join(root,f.revision+'.json'),lock=join(root,'.publisher.lock');
+ const entry=join(f.home,'.codex-team1/skills/multi-platform-publish'),preload=join(f.top,'fault.cjs');
+ writeFileSync(join(f.top,'app-server-fixture'),'#!/bin/sh\nexit 9\n');
+ writeFileSync(preload,`const fs=require('node:fs'),rename=fs.renameSync,{file,lock,entry,fault}=process.env;
+ fs.renameSync=(a,b)=>{
+  if(b!==file||JSON.parse(fs.readFileSync(a)).status!=='rolled_back')return rename(a,b);
+  if(fault==='write')throw Error('no storage');
+  rename(a,b);
+  if(fault==='receipt')fs.writeFileSync(b,JSON.stringify({...JSON.parse(fs.readFileSync(b)),revision:'other'}));
+  if(fault==='link')fs.symlinkSync('other',entry);
+  if(fault==='lock'){rename(lock,lock+'.old');fs.mkdirSync(lock)}
+ };require('node:module').syncBuiltinESMExports();`);
+ const input=JSON.stringify({source:f.source,revision:f.revision,protocol});
+ const env={...process.env,HOME:f.home,NODE_OPTIONS:'--require='+preload,file,lock,entry,fault};
+ assert.throws(()=>execFileSync(process.execPath,[script.pathname,'deploy-stdin'],{input,env,stdio:'pipe'}),fault==='clean'?/verify-publish/:/./);
+ const receipt=JSON.parse(readFileSync(file));assert.equal(receipt.status,fault==='write'?'prepared':'rolled_back');
+ if(fault==='receipt')assert.equal(receipt.revision,'other');
+ if(fault==='link')assert.equal(readlinkSync(entry),'other');else assert.throws(()=>readlinkSync(entry),{code:'ENOENT'});
+ if(fault==='lock')assert.ok(existsSync(lock+'.old'));
+ assert.equal(existsSync(lock),fault!=='clean');
+ const rollback=()=>cli(f,script)(['rollback',f.revision,protocol]);
+ if(fault==='clean')assert.equal(rollback().status,'rolled_back');else assert.throws(rollback,/占用/);
 });

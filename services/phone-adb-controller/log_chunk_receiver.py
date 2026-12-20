@@ -178,6 +178,7 @@ class LogChunkReceiver:
             start, end, digest = int(match[1]), int(match[2]), match[3]
             _offset(start)
             _offset(end)
+            # 共享映射改写可能不改变时间戳，每次确认都读取实际内容。
             data = _regular(directory, name, _MAX_BYTES)
             if start != cursor or end != start + len(data) or not data or hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError('已接收块不连续或摘要不符')

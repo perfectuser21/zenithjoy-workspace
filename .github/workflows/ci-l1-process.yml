@@ -220,6 +220,7 @@ jobs:
           node --test scripts/release-gate/__tests__/*.test.mjs scripts/deploy/__tests__/*.test.mjs \
             services/phone-adb-controller/__tests__/deployment-coordinator.test.mjs services/phone-adb-controller/__tests__/deployment-rehearsal.test.mjs services/phone-adb-controller/__tests__/deployment-protocol.test.mjs services/phone-adb-controller/__tests__/deployment-drift.test.mjs \
             services/phone-adb-controller/__tests__/deployment-write-set.test.mjs \
+            services/phone-adb-controller/__tests__/deployment-first-migration.test.mjs \
             services/phone-adb-controller/__tests__/deployment-retirement-v2.test.mjs \
             services/phone-adb-controller/__tests__/deployment-frozen-helpers.test.mjs \
             services/phone-adb-controller/__tests__/log-bridge-liveness.test.mjs \
