@@ -1,4 +1,5 @@
 import hashlib
+import os
 import sys
 import tempfile
 import unittest
@@ -26,6 +27,74 @@ class ProjectionTest(unittest.TestCase):
 
     def send(self, source, offset, data):
         return self.bridge.accept(HOST, source, 'run1', offset, data, hashlib.sha256(data).hexdigest())
+
+    def history(self):
+        self.source = self.root / FIRST
+        self.source.write_bytes(b'old\n' + b'x' * 262143 + b'\n')
+        self.sender = LogChunkSender(self.source, self.root, HOST, FIRST, 'run1', self.bridge.accept)
+        self.sender.initialize(4)
+        self.sender.send_once()
+        self.chunk = next(self.root.rglob('*.chunk'))
+        self.files = dict(source=self.source, live=self.live, chunk=self.chunk)
+
+    def count_reads(self, action):
+        measured = dict.fromkeys(self.files, 0)
+        inodes = {path.stat().st_ino: key for key, path in self.files.items()}
+
+        def track(call):
+            def read(fd, *args):
+                data = call(fd, *args)
+                label = inodes.get(os.fstat(fd).st_ino)
+                if label:
+                    measured[label] += len(data)
+                return data
+            return read
+
+        with patch.object(os, 'read', track(os.read)), patch.object(os, 'pread', track(os.pread)):
+            action()
+        return measured
+
+    def test_idle_and_small_append_reuse_verified_history(self):
+        self.history()
+        idle = self.count_reads(self.sender.send_once)
+        with self.source.open('ab') as f:
+            f.write(b'next\n')
+        growth = self.count_reads(self.sender.send_once)
+        self.assertEqual(self.sender.position(), self.source.stat().st_size)
+        self.assertTrue(self.live.read_bytes().endswith(b'[xian-m4] next\n'))
+        with self.subTest(idle=idle):
+            self.assertEqual(idle['source'], 0)
+        with self.subTest(growth=growth):
+            self.assertEqual(growth['chunk'], 0)
+        for key in ['source', 'live']:
+            with self.subTest(key=key, growth=growth):
+                self.assertLessEqual(growth[key], self.files[key].stat().st_size + 1024)
+                self.assertGreaterEqual(growth[key], 262144)
+
+    def test_same_size_same_mtime_rewrites_rejected(self):
+        self.history()
+        for label, path in self.files.items():
+            original = path.read_bytes()
+            stat = path.stat()
+            path.write_bytes(b'!' + original[1:])
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                if label == 'source':
+                    self.sender.send_once()
+                else:
+                    self.send(FIRST, 4 + 262144, b'new\n')
+            path.write_bytes(original)
+        self.assertEqual(self.sender.position(), 4 + 262144)
+
+    def test_changed_prefix_plus_growth_does_not_hide_overwrite(self):
+        self.history()
+        with self.source.open('r+b') as f:
+            f.write(b'!')
+            f.seek(0, os.SEEK_END)
+            f.write(b'next\n')
+        with self.assertRaises(ValueError):
+            self.sender.send_once()
+        self.assertEqual(self.sender.position(), 4 + 262144)
 
     def test_restart_lost_ack_two_sources(self):
         source = self.root / FIRST
