@@ -1,4 +1,5 @@
 import hashlib
+import mmap
 import os
 import sys
 import tempfile
@@ -145,6 +146,43 @@ class ProjectionTest(unittest.TestCase):
         self.sender.send_once()
         self.assertEqual(self.sender.position(), offset + 4)
         self.assertEqual(self.live.read_bytes().count(b'[xian-m4] end\n'), 1)
+
+    def test_mapped_overwrite_never_advances_or_appends(self):
+        for label in ('source', 'chunk', 'live'):
+            for mode in ('first', 'second', 'flush'):
+                with self.subTest(label=label, mode=mode), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    source = root / FIRST
+                    source.write_bytes(b'junk\n')
+                    projection = LiveProjection(root, HOST, 'run1')
+                    projection.initialize({FIRST: 0})
+                    sender = LogChunkSender(source, root, HOST, FIRST, 'run1', projection.accept)
+                    sender.initialize(0)
+                    sender.send_once()
+                    live = root / projection.name
+                    paths = dict(source=source, chunk=next(root.rglob('*.chunk')), live=live)
+                    with paths[label].open('r+b') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_WRITE) as buf:
+                        if mode == 'second':
+                            buf[0] = buf[0]
+                        if label == 'source':
+                            sender.send_once()
+                        else:
+                            projection.accept(HOST, FIRST, 'run1', 0, b'junk\n', hashlib.sha256(b'junk\n').hexdigest())
+                        buf[0] = ord('X')
+                        if mode == 'flush':
+                            buf.flush()
+                        self.assertEqual(paths[label].read_bytes()[0], ord('X'))
+                        old_live = live.read_bytes()
+                        old_state = (root / projection.state).read_bytes()
+                        with self.assertRaises(ValueError):
+                            if label == 'source':
+                                sender.send_once()
+                            else:
+                                projection.accept(HOST, FIRST, 'run1', 5, b'next\n', hashlib.sha256(b'next\n').hexdigest())
+                        self.assertEqual(sender.position(), 5)
+                        self.assertEqual(live.read_bytes(), old_live)
+                        self.assertEqual((root / projection.state).read_bytes(), old_state)
+                        self.assertEqual(len(list(root.rglob('*.chunk'))), 1)
 
     def test_restart_lost_ack_two_sources(self):
         source = self.root / FIRST
