@@ -1,0 +1,36 @@
+# 仅对开发依赖的安全更新分组，其他安全更新仍独立处理。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/apps/dashboard"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      dashboard-dev-security:
+        applies-to: security-updates
+        dependency-type: development
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      root-dev-security:
+        applies-to: security-updates
+        dependency-type: development
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: npm
+    directory: "/services/agent"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      agent-dev-security:
+        applies-to: security-updates
+        dependency-type: development
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
