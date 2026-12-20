@@ -563,3 +563,28 @@ test('canonical旧tick SOURCED仍可读取归因函数且不进入主体',{skip:
   assert.equal(r.status,0,r.stderr);assert.equal(r.stdout.trim(),'account_mismatch');assert.deepEqual(c.ssh(),[]);assert.deepEqual(c.adb(),[]);assert.equal(c.log(),'');
  }finally{rmSync(c.home,{recursive:true,force:true});}
 });
+
+test("固定协议同时选择告警和派单目录，缺失、未知或链接协议不能外呼", {skip:SKIP}, () => {
+  const c=setup();
+  const pin=join(c.tick,'deployment-protocol.json');
+  for (const [version,root] of [[1,'.openclaw'],[2,'.local/share/zenithjoy']]) {
+    writeFileSync(pin,JSON.stringify({protocol:'phone-package-transaction-v'+version})+'\n');
+    const r=c.fn('notify_once route'+version+' "标题" "正文" 3600');
+    assert.equal(r.status,0,r.stderr);
+    assert.ok(barkCalls(c).at(-1).includes('/'+root+'/leadgen-scripts/notify-bark.js'));
+    const offset=c.ssh().length;
+    c.tickRun();
+    const orders=c.ssh().slice(offset).filter(line=>line.includes('next-outreach.js next'));
+    assert.ok(orders.length>0);
+    assert.ok(orders.every(line=>line.includes('/'+root+'/leadgen-scripts/next-outreach.js next')));
+  }
+  const before=c.ssh();
+  writeFileSync(pin,'{"protocol":"phone-package-transaction-v3"}');
+  assert.notEqual(c.tickRun().status,0);
+  rmSync(pin);
+  assert.notEqual(c.tickRun().status,0);
+  const res=spawnSync('ln',['-s',join(SRC,'deployment-protocol.json'),pin]);
+  assert.equal(res.status,0);
+  assert.notEqual(c.tickRun().status,0);
+  assert.deepEqual(c.ssh(),before);
+});

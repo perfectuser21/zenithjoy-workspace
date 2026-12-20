@@ -1,3 +1,4 @@
+import {activeDeploySource} from './fixtures/active-deploy-source.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {mkdtempSync,mkdirSync,copyFileSync,readFileSync,writeFileSync,rmSync,symlinkSync,realpathSync} from 'node:fs';
@@ -92,7 +93,8 @@ test('cold-loaded official WebSocket uses real TCP and closes its request, WebSo
 test('发布清单、锁文件与正式运行入口不再携带旧 SDK，历史回放限于测试',()=>{
  for(const name of ['../../package.json','../../package-lock.json','leadgen-client.mjs','deploy.sh',
                     'official-agent-control.mjs','official-model-turn.mjs','official-owner-read-connection.mjs']){
-  const source=readFileSync(join(baseRuntime,name),'utf8');
+  const raw=readFileSync(join(baseRuntime,name),'utf8');
+  const source=name==='deploy.sh'?activeDeploySource(raw):raw;
   assert.equal(/@openclaw\/gateway-|official-gateway-dependencies|vendor\/official-gateway|new deps\.GatewayProtocolClient|127\.0\.0\.1:18789/.test(source),false,name);
  }
 });

@@ -207,17 +207,21 @@ test('旧 M4 订单 RPC 不得加载 Brain 凭据或发出本地及远端请求'
  assert.equal(calls,0);
 });
 
-test('获客 RPC 生产走独立目录，候选固定提交，均不再加载旧依赖',async()=>{
+test('获客 RPC 生产按冻结协议选目录，候选固定提交，均不再加载旧依赖',async()=>{
  const sha=frozen.deployment.source_commit;
- for(const environment of ['production','staging:'+sha]){
+ const {frozenHelpers,V1,V2}=await import('../deployment-protocol.mjs');
+ for(const protocol of [V1,V2])for(const environment of ['production','staging:'+sha]){
   let command;
-  const rpc=createRpc({frozen:{...frozen,deployment:{...frozen.deployment,environment}},execute:async(cmd,args)=>{
+  const rpc=createRpc({frozen:{...frozen,files:{...frozen.files,...Object.fromEntries(Object.entries(frozenHelpers).map(([k,v])=>['runtime/'+k,v]))},deployment:{...frozen.deployment,environment,protocol}},execute:async(cmd,args)=>{
    assert.equal(cmd,'ssh');command=args.at(-1);return receipt({status:'pending',inserted:true});
   }});
   await rpc(discovery,{timeoutMs:1000});
   const root=environment==='production'?'leadgen-scripts':'phone-candidates/'+sha+'/runtime';
-  assert.ok(command.endsWith('cd ~/.local/share/zenithjoy/'+root+' && node leadgen-rpc.mjs'));
-  assert.doesNotMatch(command,/openclaw/i);
+  if(protocol===V1&&environment==='production')assert.ok(command.endsWith('cd ~/.openclaw/leadgen-scripts && node leadgen-rpc.mjs'));
+  else {
+   assert.ok(command.endsWith('cd ~/.local/share/zenithjoy/'+root+' && node leadgen-rpc.mjs'));
+   assert.doesNotMatch(command,/openclaw/i);
+  }
   assert.match(command,/unset NODE_PATH/);
   assert.doesNotMatch(command,/brain\.env/);
  }

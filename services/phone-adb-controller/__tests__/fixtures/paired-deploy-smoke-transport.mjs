@@ -84,6 +84,21 @@ function m4Batch(root,mode,args){
  const r=spawnSync(process.execPath,[fileURLToPath(new URL('./m4-deploy-transport.mjs',import.meta.url)),canonicalRoot,mode,...args],{encoding:'utf8',env:process.env});
  return {status:r.status??2,stdout:r.stdout||'',stderr:r.stderr||''};
 }
+function readBridge(host,cmd){
+ const machines=['xian-m1','xian-m4'];
+ const sender=['log_bridge_push.py','log_chunk_sender.py'];
+ const receiver=['log_bridge_receive.py','log_live_projection.py','log_chunk_receiver.py','log_chunk_sender.py'];
+ const source='harvest-cron.log',generation='fixture-001';
+ const binding=h=>({host:h,generation,target:'/Users/administrator/.local/share/zenithjoy/log-bridge',starts:{[source]:15}});
+ if(host==='mmv'&&cmd==='cat ~/.config/zenithjoy/log-bridge-peers.json')
+  return JSON.stringify(Object.fromEntries(machines.map(h=>[h,binding(h)])));
+ if(machines.includes(host)&&cmd==='cat ~/.config/zenithjoy/log-bridge-source.json')
+  return JSON.stringify({...binding(host),target_host:'mmv',observations:{[source]:{host,generation,source,complete_offset:15}}});
+ const files=host==='mmv'?receiver:machines.includes(host)?sender:[];
+ const file=files.find(name=>cmd==='cat ~/'+(host==='mmv'?'bin/':'bin-harvest/')+name);
+ if(!file)throw Error('unexpected bridge read');
+ return readFileSync(new URL('../../'+file,import.meta.url),'utf8');
+}
 export function transport(root,mode,args){
  root=resolve(root);const p=paths(root);const ok=stdout=>({status:0,stdout:stdout||'',stderr:''});
  try{
@@ -108,6 +123,7 @@ export function transport(root,mode,args){
   }
   if(mode!=='ssh')throw Error('unknown transport');
   appendFileSync(join(root,'ssh.log'),args.join(' ')+'\n');const batch=m4Batch(root,mode,args);if(batch)return batch;const [host,cmd]=args;
+  if(args.length===4&&host==='-o'&&cmd==='BatchMode=yes'&&args[3].startsWith('cat ~/'))return ok(readBridge(args[2],args[3]));
   if(args.at(-2)==='mmv'&&args.at(-1)==='set -a; source ~/.credentials/zenithjoy-db.env; set +a; cd ~/.openclaw/leadgen-scripts && node -'){
    const mode=process.env.PAIR_COMPANY_READINESS_MODE||'schema-ready';
    if(mode==='invalid-json')return ok('explicit-mock-invalid-inventory\n');
