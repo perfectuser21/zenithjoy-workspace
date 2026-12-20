@@ -4,10 +4,12 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
 import YAML from 'yaml';
 
 const apiDir = fileURLToPath(new URL('../../', import.meta.url));
-const vitest = createRequire(import.meta.url).resolve('vitest/vitest.mjs');
+const manifest = createRequire(import.meta.url).resolve('vitest/package.json');
+const vitest = resolve(dirname(manifest), JSON.parse(readFileSync(manifest, 'utf8')).bin.vitest);
 const spec = 'tests/integration/acquisition-cancel-uuid-agent.integration.test.ts';
 function selected(config) {
   const result = spawnSync(process.execPath, [vitest, 'list', '--config', config, '--filesOnly', '--passWithNoTests', spec], { cwd: apiDir, encoding: 'utf8', timeout: 30000 });
