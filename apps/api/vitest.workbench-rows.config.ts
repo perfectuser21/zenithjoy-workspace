@@ -10,7 +10,7 @@
  * 正确落点是「专用 config + 有库的 job」：`e2e-knowledge-hub-path3.yml` 的 linux job
  * 自带 postgres:16 service、`E2E_DATABASE_URL` 与 `npm run migrate`，正是这批测试要的环境。
  *
- * singleFork + 非并发：双企业种子共用一个库，四个 suite 并发跑会互相踩
+ * fileParallelism: false + 非并发：双企业种子共用一个库，四个 suite 并发跑会互相踩
  * （各自 beforeAll 里 INSERT tenants、afterAll 里按 org_id 批量 DELETE）。
  */
 import { defineConfig } from 'vitest/config';
@@ -27,7 +27,7 @@ export default defineConfig({
     // 否则被测进程连的是缺省库，报出来的是外键冲突而不是"库没配对"（理由见 setup 文件注释）。
     setupFiles: ['./vitest.workbench-rows.setup.ts'],
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    fileParallelism: false,
     sequence: { concurrent: false },
     // 真库 + 真会话签发，30s 给足；超时太短会红在"登录还没回来"而不是业务上
     testTimeout: 30_000,
