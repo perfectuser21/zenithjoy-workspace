@@ -1,6 +1,7 @@
 #!/usr/bin/env -S python3 -I
 """在原生设备 guard 内为当前运行刷新已持有的本机锁。"""
 import fcntl
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -38,7 +39,13 @@ def request():
         identity = uuid.UUID(value[key])
         check(identity.int and str(identity) == value[key])
     check(type(value['valid_until_ms']) is int and value['valid_until_ms'] > time.time()*1000)
-    check(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}', value['device_name']))
+    serial = value['device_name']
+    if ':' in serial:
+        host, port = serial.split(':')
+        check(str(ipaddress.IPv4Address(host)) == host)
+        check(re.fullmatch('[1-9][0-9]{0,4}', port) and int(port) <= 65535)
+    else:
+        check(re.fullmatch(r'[a-zA-Z0-9._-]{1,80}', serial) and serial not in ('.', '..'))
     return value
 
 
@@ -50,11 +57,16 @@ def directory(path, private=False):
         check(stat.S_IMODE(info.st_mode) == 0o700)
 
 
-def regular(path, mode=os.O_RDONLY, limit=128):
+def regular(path, mode=os.O_RDONLY, limit=128, *, guard=False):
     fd = os.open(path, mode | FLAGS)
     try:
         info = os.fstat(fd)
-        check(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+        check(stat.S_ISREG(info.st_mode))
+        if guard and info.st_nlink == 2:
+            legacy = Path('/private/tmp/openclaw-phone/locks') / path.name
+            check(os.path.samestat(info, legacy.lstat()))
+        else:
+            check(info.st_nlink == 1)
         check(info.st_uid == os.geteuid() and not info.st_mode & 0o022)
         check(info.st_size <= limit and os.path.samestat(info, path.lstat()))
         return os.fdopen(fd, 'rb' if mode == os.O_RDONLY else 'r+b', buffering=0)
@@ -126,7 +138,7 @@ def tick():
     guard = root / (serial + '.guard')
     if missing(guard) and missing(lock):
         return 'absent'
-    with regular(guard, os.O_RDWR) as file:
+    with regular(guard, os.O_RDWR, guard=True) as file:
         fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         check(os.path.samestat(os.fstat(file.fileno()), guard.lstat()))
         if missing(lock):
