@@ -2,6 +2,8 @@
 import importlib.util
 from pathlib import Path
 import contextlib
+import io
+from unittest.mock import Mock, patch
 import json
 import sys
 import subprocess
@@ -88,9 +90,6 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(json.loads((event_dir / 'gateway-result.json').read_text())['status'], 'unknown')
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 class RuntimeLimitsTests(unittest.TestCase):
     def setUp(self):
         self.module = __import__('watcher')
@@ -148,3 +147,86 @@ class RuntimeLimitsTests(unittest.TestCase):
             self.assertEqual(json.loads((Path(directory) / 'watcher-status.json').read_text())['status'],
                              'stopped')
             self.assertLessEqual(current[0], 3)
+
+
+class RetirementTests(unittest.TestCase):
+    def setUp(self):
+        self.w = __import__('watcher')
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.config = self.root / 'wiring.json'
+        self.config.write_text(json.dumps(dict(phone_command=['fixture'], openclaw='/custom/launcher',
+                                               evidence_root=str(self.root / 'evidence'))))
+        self.config.chmod(0o600)
+
+    def cli(self, *flags):
+        with patch.object(sys, 'argv', ['watcher.py', '--config', str(self.config), *flags]), \
+                patch.object(self.w.signal, 'signal'), patch.object(self.w.os, 'umask'), \
+                contextlib.redirect_stdout(io.StringIO()) as stream:
+            code = self.w.main()
+        return code, json.loads(stream.getvalue())
+
+    def test_retired_before_config_and_device(self):
+        with patch.object(self.w, 'load_phone') as phone, patch.object(self.w, 'load_config') as config, \
+                patch.object(self.w, 'Backend') as backend, patch.object(self.w, 'State') as state, \
+                patch.object(self.w.subprocess, 'Popen') as spawn:
+            code, body = self.cli()
+            self.assertEqual(code, 2)
+            self.assertIs(body['ready'], False)
+            self.assertEqual(body['reason'], 'legacy_watcher_retired')
+            for method in (config, phone, backend, state, spawn):
+                method.assert_not_called()
+            self.assertFalse((self.root / 'evidence').exists())
+
+    def test_retired_dispatch_before_claim_even_with_custom_runner(self):
+        import bridge
+        state = bridge.State(self.root / 'state.db')
+        self.addCleanup(state.close)
+        event = self.w.scan(FakePhone())[0]
+        config = dict(runtime_config='/fixture', backend_script='/fixture', backend_state='/fixture')
+        runner = Mock(side_effect=AssertionError('runner called'))
+        with patch.object(self.w.subprocess, 'Popen', side_effect=AssertionError('spawned')) as spawn, \
+                patch.object(state, 'claim', wraps=state.claim) as claim:
+            for args in [(), (runner,)]:
+                with self.subTest(custom=bool(args)), self.assertRaisesRegex(RuntimeError, 'legacy_watcher_retired'):
+                    self.w.dispatch(event, state, self.root, config | {'openclaw': '/custom/launcher'}, *args)
+            claim.assert_not_called()
+            runner.assert_not_called()
+            spawn.assert_not_called()
+            self.assertFalse((self.root / event['event_id']).exists())
+            self.assertEqual(state.db.execute('SELECT count(*) FROM events').fetchone()[0], 0)
+
+    def test_retired_serve_and_gateway_do_not_call_out(self):
+        phone, backend, state, clock = Mock(), Mock(), Mock(), Mock(return_value=0)
+        with patch.object(self.w.subprocess, 'Popen', side_effect=AssertionError('spawned')) as spawn:
+            with self.assertRaisesRegex(RuntimeError, 'legacy_watcher_retired'):
+                self.w.serve(phone, backend, state, self.root, {'max_runtime_seconds': 0}, clock=clock)
+            with self.assertRaisesRegex(RuntimeError, 'legacy_watcher_retired'):
+                self.w.bounded_gateway(['/custom/launcher'])
+            for obj in (phone, backend, state, clock, spawn):
+                self.assertEqual(obj.mock_calls, [])
+
+    def test_explicit_checks_still_enforce_preflight_without_listening(self):
+        for flag in ('--once', '--preflight-only'):
+            with self.subTest(flag=flag), patch.object(self.w, 'load_phone', return_value=FakePhone()), \
+                    patch.object(self.w, 'load_config', return_value={'auto_send_enabled': True}), \
+                    patch.object(self.w, 'Backend') as backend, patch.object(self.w, 'State') as state, \
+                    patch.object(self.w, 'check_brain_locks') as locks, patch.object(self.w, 'scan', return_value=[]) as scan, \
+                    patch.object(self.w, 'serve') as serve, patch.object(self.w, 'dispatch') as dispatch, \
+                    patch.object(self.w.subprocess, 'Popen') as spawn:
+                backend.return_value.binding.sender = 'fixture'
+                code, body = self.cli(flag)
+                self.assertEqual(code, 0)
+                self.assertEqual(body, dict(preflight_passed=True, watcher_running=False,
+                                            message_delivery_verified=False))
+                locks.assert_called_once()
+                backend.return_value.preflight.assert_called_once()
+                scan.assert_called_once()
+                state.return_value.baseline.assert_called_once_with([])
+                for method in (serve, dispatch, spawn, state.return_value.claim):
+                    method.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
