@@ -29,6 +29,7 @@ source "${0:A:h}/wf-limits.sh" 2>/dev/null \
 # nap SECONDS —— 假机整链测试(wf-run-deadline-e2e)里清场等待不真睡(同 harvest-keyword.sh nap 模式);生产不设 WF_TESTING 不受影响
 nap(){ [[ -n "${WF_TESTING:-}" ]] && return 0; /bin/sleep "$1" }
 [[ -n "${BATCH2_LIB:-}" ]] && return 0
+mmv_scripts="$(/bin/bash "${${(%):-%x}:A:h}/mmv-script-root.sh")" || exit 1
 P="$1"; WF="$2"; TAG="$3"; PUSH="${4:-0}"; SERIAL="${5:-}"
 # 这批活的回填去向（业务线名 / key / 研发用 dev）。不传就按 profile 走——
 # 隔离点在「活」上不在「机器」上（0922 主理人定），所以它是可以被调用方覆盖的。
@@ -255,7 +256,7 @@ elif [[ "$PUSH" == "1" && -s $OUT ]]; then
   # 7d150e33: 落池段按契约 delivery 预算封顶(远程调用,超时可安全收掉子进程);超时按契约分类——delivery 的 retryable
   # 声明了「scp/ssh 失败」→ 重试 1 次,仍超时记账(prc=124 → delivery failed)进入下一单元,不崩批
   PUSH_BUDGET=$(wf_budget_of delivery)
-  push_pool(){ wf_run_bounded "$PUSH_BUDGET" ssh -o ConnectTimeout=20 mmv "set -a; source ~/.credentials/zenithjoy-db.env 2>/dev/null; set +a; node /Users/administrator/.openclaw/leadgen-scripts/push-videos.js /tmp/$TAG.tsv $TAG $LINE && node /Users/administrator/.openclaw/leadgen-scripts/push-raw-comments.js /tmp/$TAG.tsv $TAG $LINE" >> $LOG 2>&1 }
+  push_pool(){ wf_run_bounded "$PUSH_BUDGET" ssh -o ConnectTimeout=20 mmv "set -a; source ~/.credentials/zenithjoy-db.env 2>/dev/null; set +a; node ${mmv_scripts}/push-videos.js /tmp/$TAG.tsv $TAG $LINE && node ${mmv_scripts}/push-raw-comments.js /tmp/$TAG.tsv $TAG $LINE" >> $LOG 2>&1 }
   push_pool; prc=$?
   if (( prc == 124 )); then
     if [[ "$(wf_timeout_class delivery)" == retryable ]]; then
@@ -285,12 +286,12 @@ elif [[ "$PUSH" == "1" && -s $OUT ]]; then
   WFR_LOG_FROM=${SORT_OFF:-0}
   # 7d150e33: 分拣段按契约 scoring 预算封顶;契约 scoring 的 retryable 没声明超时 → 只记账(src=124 → scoring failed),不重试
   SORT_BUDGET=$(wf_budget_of scoring)
-  wf_run_bounded "$SORT_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.openclaw/leadgen-scripts/sort-comments.js $LINE" >> $LOG 2>&1
+  wf_run_bounded "$SORT_BUDGET" ssh -o ConnectTimeout=20 mmv "node ${mmv_scripts}/sort-comments.js $LINE" >> $LOG 2>&1
   src=$?
   if (( src == 124 )); then
     if [[ "$(wf_timeout_class scoring)" == retryable ]]; then
       print "[$(date +%H:%M:%S)] 分拣超预算(${SORT_BUDGET}s),契约 retryable 重试 1 次" >> $LOG
-      wf_run_bounded "$SORT_BUDGET" ssh -o ConnectTimeout=20 mmv "node /Users/administrator/.openclaw/leadgen-scripts/sort-comments.js $LINE" >> $LOG 2>&1
+      wf_run_bounded "$SORT_BUDGET" ssh -o ConnectTimeout=20 mmv "node ${mmv_scripts}/sort-comments.js $LINE" >> $LOG 2>&1
       src=$?
     fi
     (( src == 124 )) && print "[$(date +%H:%M:%S)] 分拣超预算(${SORT_BUDGET}s),记账进入下一单元" >> $LOG

@@ -1,3 +1,4 @@
+import {activeDeploySource} from './fixtures/active-deploy-source.mjs';
 // brain-lock.sh / 旧采收退役 回归测试（派发总闸D「止血」，Brain 任务 dd7767b8）。
 // 背景：xian-m4 crontab 的触达 tick 与采收保底只认本机 mkdir 锁 / pgrep，Brain 派下来的手机活看不见它们，
 //       它们也看不见 Brain 的设备锁——同一台手机可能被两路同时操作。
@@ -230,6 +231,6 @@ test("旧采收保底不再随设备发布，复制或改名的 cron 也不能�
   assert.deepEqual(c.calls(), []);
   assert.equal(existsSync(join(SRC, "harvest-fallback.sh")), false);
   const deploy = readFileSync(join(SRC, "deploy.sh"), "utf8");
-  assert.doesNotMatch(deploy, /harvest-fallback\.sh/);
+  assert.doesNotMatch(activeDeploySource(deploy), /harvest-fallback\.sh/);
   assert.match(deploy, /\bbrain-lock\.sh\b/);
 });

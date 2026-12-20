@@ -245,7 +245,7 @@ export function locateRun(indexRoot,identity){
 }
 export function assertDeploymentAdmission(deploymentRoot,home=userInfo().homedir){
  const actual=realpathSync(deploymentRoot),base=realpathSync(home);
- if(![resolve(base,'bin-harvest'),resolve(base,'.openclaw/leadgen-scripts')].includes(actual))return;
+ if(![resolve(base,'bin-harvest'),resolve(base,'.local/share/zenithjoy/leadgen-scripts'),resolve(base,'.openclaw/leadgen-scripts')].includes(actual))return;
  const marker=resolve(base,'.local/share/zenithjoy/phone-transactions/active.json');
  for(let path=dirname(marker);path!==base;path=dirname(path)){
   try{if(lstatSync(path).isSymbolicLink())throw Error('整包部署状态路径异常');}catch(error){if(error.code!=='ENOENT')throw error;}

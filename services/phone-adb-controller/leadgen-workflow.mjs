@@ -7,7 +7,10 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {runWorkflow} from './activity-commander.mjs';
 import {createPreflightRuntime,attachNativePhoneRuntime} from './preflight-phone-scope.mjs';
-import {runnerCommanderPreparation,runnerCommanderClosureKnown} from './runner-official-commander.mjs';
+import {installationProtocol,V2} from './deployment-protocol.mjs';
+function requireLegacyGateway(frozen){
+ if(installationProtocol(frozen.deployment)===V2)throw Object.assign(Error('WORKFLOW_GATEWAY_RETIRED'),{executionStopped:true});
+}
 import {createControlAcceptanceHandlers,validateControlScope,validateFrozenControlAcceptance} from './control-acceptance-tools.mjs';
 import {createHandlers} from './leadgen-handlers.mjs';
 export {runWorkflow} from './activity-commander.mjs';
@@ -99,6 +102,7 @@ export function createWorkflowExecution({runDir,frozen,binding,env,handlers,rpc,
   if(typeof handlers.createAgentTools!=='function')throw Object.assign(Error('AGENT_PRIMARY_TOOLS_UNAVAILABLE'),{executionStopped:true});
   const execute=createActivitySkillExecutor({runDir,frozen,binding,env,rpc,deadlineFor,beforeRawTurn,
    createOfficialControl:createOfficialControl|| (async options=>{
+    requireLegacyGateway(frozen);
     const {createOfficialAgentControlFactory}=await import('./official-agent-control.mjs');
     return createOfficialAgentControlFactory({runtimeRoot:join(runDir,'runtime'),source:rpcSource(frozen)})(options);
    }),
@@ -153,6 +157,7 @@ export async function readbackActivityChecks({executionMode,activity,root,frozen
 }
 
 export async function prepareWorkflowCommander({runDir,frozen,activities,executeAgent,context,rpc,createObserver,nativePhoneRuntime}){
+ requireLegacyGateway(frozen);
  if(frozen.execution_transport!=='raw-model-v1')return {commander:async receipt=>{if(context.commander_skill_unavailable)throw Error('COMMANDER_SKILL_SOURCE_UNAVAILABLE');return (await rpc({kind:'commander',receipt},{timeoutMs:75000})).decision;},close:async()=>null};
  if(!validateFrozenControlAcceptance(frozen)){
   if(['douyin_video_discovery','douyin_video_processing'].includes(frozen.workflow_version?.payload?.key)){
@@ -174,7 +179,9 @@ export async function prepareWorkflowCommander({runDir,frozen,activities,execute
 }
 
 export async function runWorkflowWithCommander({frozen,prepareCommander=prepareWorkflowCommander,observerSafety,...options}){
+ requireLegacyGateway(frozen);
  const raw=frozen.execution_transport==='raw-model-v1',record=options.record|| (async()=>{});let observer,safetyUnknown=false,preparedAlreadyClosed=false;
+ const {runnerCommanderPreparation,runnerCommanderClosureKnown}=raw?await import('./runner-official-commander.mjs'):{};
  const quarantine=async()=>{try{return options.quarantine?await options.quarantine():{verified:false,reason:'quarantine unavailable'};}catch{return {verified:false,reason:'quarantine failed'};}};
  try{observer=await prepareCommander({...options,frozen});}
  catch(error){

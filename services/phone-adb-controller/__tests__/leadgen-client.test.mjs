@@ -198,3 +198,31 @@ test('未spawn证明只认同次原生调用，不认错误属性或序列化消
  const args=[];let error;try{await execInput('/nonexistent/unified-commander-native-start-fixture',args,{timeoutMs:1000});}catch(e){error=e;}
  assert.ok(error);assert.equal(client.executionDidNotStart(error,'/nonexistent/unified-commander-native-start-fixture',args),true);assert.equal(client.executionDidNotStart(error,'openclaw',args),false);assert.equal(client.executionDidNotStart(error,'/nonexistent/unified-commander-native-start-fixture',[]),false);assert.equal(client.executionDidNotStart(JSON.parse(JSON.stringify(error)),'/nonexistent/unified-commander-native-start-fixture',args),false);
 });
+
+test('旧 M4 订单 RPC 不得加载 Brain 凭据或发出本地及远端请求',()=>{
+ let calls=0;
+ for(const local of [true,false]){
+  assert.throws(()=>createRpc({frozen,local,managedOutreach:true,execute:()=>{calls++}}),/RPC_OUTREACH_RELAY_SCOPE/);
+ }
+ assert.equal(calls,0);
+});
+
+test('获客 RPC 生产按冻结协议选目录，候选固定提交，均不再加载旧依赖',async()=>{
+ const sha=frozen.deployment.source_commit;
+ const {frozenHelpers,V1,V2}=await import('../deployment-protocol.mjs');
+ for(const protocol of [V1,V2])for(const environment of ['production','staging:'+sha]){
+  let command;
+  const rpc=createRpc({frozen:{...frozen,files:{...frozen.files,...Object.fromEntries(Object.entries(frozenHelpers).map(([k,v])=>['runtime/'+k,v]))},deployment:{...frozen.deployment,environment,protocol}},execute:async(cmd,args)=>{
+   assert.equal(cmd,'ssh');command=args.at(-1);return receipt({status:'pending',inserted:true});
+  }});
+  await rpc(discovery,{timeoutMs:1000});
+  const root=environment==='production'?'leadgen-scripts':'phone-candidates/'+sha+'/runtime';
+  if(protocol===V1&&environment==='production')assert.ok(command.endsWith('cd ~/.openclaw/leadgen-scripts && node leadgen-rpc.mjs'));
+  else {
+   assert.ok(command.endsWith('cd ~/.local/share/zenithjoy/'+root+' && node leadgen-rpc.mjs'));
+   assert.doesNotMatch(command,/openclaw/i);
+  }
+  assert.match(command,/unset NODE_PATH/);
+  assert.doesNotMatch(command,/brain\.env/);
+ }
+});

@@ -161,9 +161,11 @@ release_run_lock(){
 }
 # gate_bark 标题 正文: 经 mmv 上的 notify-bark.js 发 Bark(同 outreach-tick.sh notify),失败吞掉
 gate_bark(){
+  local mmv_scripts
+  mmv_scripts="$(/bin/bash "${${(%):-%x}:A:h}/mmv-script-root.sh")" || return 1
   local tb bb
   tb=$(print -rn -- "$1" | base64 | tr -d '\n'); bb=$(print -rn -- "$2" | base64 | tr -d '\n')
-  ssh -o ConnectTimeout=15 -o BatchMode=yes mmv "node /Users/administrator/.openclaw/leadgen-scripts/notify-bark.js $tb $bb timeSensitive" </dev/null >/dev/null 2>&1
+  ssh -o ConnectTimeout=15 -o BatchMode=yes mmv "node ${mmv_scripts}/notify-bark.js $tb $bb timeSensitive" </dev/null >/dev/null 2>&1
   true
 }
 # gate_check 阶段名: 读账本拦截状态(workflow-result.sh gate)。needs_human/fatal 探针不过的新告警 → 升级分身 + Bark(每条只报一次);

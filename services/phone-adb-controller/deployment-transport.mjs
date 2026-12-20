@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {readDeploymentSource} from './deployment-fixed-source.mjs';
 import {digest} from './runtime-definition.mjs';
+import {fixedPackageProtocol,V2} from './deployment-protocol.mjs';
 export const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
 export const TOOLS=['transaction','maintenance','candidate-fence','effects','installed','service','host'].map(n=>'deployment-'+n+'.py').concat([
  'install-phone-recovery.sh','input-runtime-release.py','phone-lock-root.py',
@@ -60,15 +61,20 @@ else:
  assert name=='install-phone-recovery.sh' and sys.argv[1:]==['xian-m4','--render']
  subprocess.run(['/bin/bash',*sys.argv],check=True)
 `;
+function fixedTools(root,sha){
+ const protocol=fixedPackageProtocol(readDeploymentSource(root,sha,'services/phone-adb-controller/deployment-protocol.json'));
+ return protocol===V2?TOOLS.filter(file=>file!=='deployment-effects.py'):TOOLS;
+}
 export function stageTools(root,sha){
- const files=Object.fromEntries(TOOLS.map(name=>{const bytes=readDeploymentSource(root,sha,'services/phone-adb-controller/'+name);return[name,{bytes:bytes.toString('base64'),sha256:digest(bytes)}];}));
+ const files=Object.fromEntries(fixedTools(root,sha).map(name=>{const bytes=readDeploymentSource(root,sha,'services/phone-adb-controller/'+name);return[name,{bytes:bytes.toString('base64'),sha256:digest(bytes)}];}));
  return Object.fromEntries(['xian-m4','mmv'].map(host=>[host,JSON.parse(run(host,INSTALL,[sha],{files}))]));
 }
-export function deploymentTransport(sha){
+export function deploymentTransport(sha,root=fileURLToPath(new URL('../../',import.meta.url))){
  if(!/^[a-f0-9]{40}$/.test(sha))throw Error('invalid deployment transport SHA');
+ const allowed=fixedTools(root,sha);
  return {
   call(host,name,action,transaction,input){
-   if(!['mmv','xian-m4'].includes(host)||!TOOLS.includes(name))throw Error('invalid deployment transport target');
+   if(!['mmv','xian-m4'].includes(host)||!allowed.includes(name))throw Error('invalid deployment transport target');
    return JSON.parse(run(host,EXECUTE,[sha,name,action,...(transaction?[transaction]:[])],input));
   },
   renderService(){return run('xian-m4',EXECUTE,[sha,'install-phone-recovery.sh','xian-m4','--render']);}

@@ -2,6 +2,9 @@
 """Actions与任意调用机共享MMV上的内核部署锁；SSH失联则终止本次部署。"""
 import fcntl,json,os,selectors,shlex,signal,stat,subprocess,sys,time
 from pathlib import Path
+V1='phone-package-transaction-v1'
+V2='phone-package-transaction-v2'
+DEPLOYMENT_PROTOCOL=V1
 ADMISSION_SOURCE = r'''
 import contextlib,datetime,fcntl,hashlib,json,math,os,re,shlex,stat,subprocess,time,urllib.request
 from pathlib import Path
@@ -74,17 +77,58 @@ def installed_runtime(home,original,get):
  observation_id=local.get('observation_id');require(re.fullmatch('[a-f0-9-]{36}',observation_id or ''),'installed observation id')
  gate=get('/api/brain/releases/'+release_id+'/gate')
  require(gate.get('release_id')==release_id and gate.get('deployed') is True and gate.get('actual_matches') is True and gate.get('current_status')=='deployed' and gate.get('current_observation_id')==observation_id and gate.get('gaps')==[],'installed official release gate')
+ verify_measured_manifest(home,release_id,observation_id,manifest_raw,get,local)
+ require(raw(root/'runtime-manifest.json',1048576)==manifest_raw,'installed runtime manifest changed')
+
+def verify_measured_manifest(home,release_id,observation_id,manifest_raw,get,local=None,pin=None):
  obs=get('/api/brain/releases/'+release_id+'/observations/'+observation_id).get('observation',{});payload=obs.get('payload',{})
  require(obs.get('id')==observation_id and obs.get('release_id')==release_id and obs.get('payload_sha256')==digest(payload) and payload.get('target')=='mmv' and payload.get('environment')=='production','installed official observation')
  repos=[x for x in payload.get('components',[]) if x.get('kind')=='repo']
+ if local is None:
+  require(len(repos)==1 and re.fullmatch('[a-f0-9]{40}',repos[0].get('revision','')),'historical repository revision')
+  local={'source_repo':'perfectuser21/zenithjoy-workspace','source_commit':repos[0]['revision']}
  require(repos==[{'kind':'repo','repo':local['source_repo'],'revision':local['source_commit']}],'installed official source revision')
  attempt=payload.get('attempt_key');require(isinstance(attempt,str) and 0<len(attempt)<=200,'installed attempt identity')
  key=digest({'release_id':release_id,'host':'mmv','attempt_key':attempt})
- evidence=json.loads(raw(home/'.config/zenithjoy/deployments'/(key+'.evidence.json'),16777216))
+ evidence_file=home/'.config/zenithjoy/deployments'/(key+'.evidence.json')
+ if pin:pin(evidence_file)
+ evidence=json.loads(raw(evidence_file,16777216))
  require(payload.get('evidence_ref')=='deployment-sha256:'+digest(evidence) and evidence.get('source_repo')==local['source_repo'] and evidence.get('source_commit')==local['source_commit'] and evidence.get('installed_runtime_manifest_sha256')==hashlib.sha256(manifest_raw).hexdigest(),'installed authoritative measured runtime')
- require(raw(root/'runtime-manifest.json',1048576)==manifest_raw,'installed runtime manifest changed')
 
-def failed_proof(home,directory,get):
+def retired_root(home):
+ path=home/'.openclaw/commander'
+ require(not path.parent.is_symlink(),'legacy parent symlink')
+ try:path.lstat()
+ except FileNotFoundError:return path
+ raise ValueError('retired Commander root still present')
+
+def historical_runtime(home,envelope,proof,get,pin):
+ # 只验证已终止失败的历史身份，不能把归档当作当前安装或发布授权。
+ retired_root(home)
+ definition=envelope['definition']
+ rid=definition['release_id'];oid=definition.get('observation_id');review_id=proof.get('verification_task_id')
+ for value in (rid,oid,review_id):
+  require(isinstance(value,str) and re.fullmatch('[a-f0-9-]{36}',value),'historical authority identity')
+ review_task=get('/api/brain/tasks/'+review_id)
+ review=review_task.get('result',{}).get('commander_failure_verification',{})
+ require(review_task.get('id')==review_id and review_task.get('status')=='completed' and
+         review_task.get('payload',{}).get('publication_allowed') is False,'historical cleanup review only')
+ require(review.get('scope')=='cleanup_only' and review.get('verdict')=='PASS' and
+         digest(review)==proof['attestation_sha256'],'historical cleanup attestation')
+ for key in ('task_id','run_id','attempt','owner_epoch','input_sha256','definition_snapshot_sha256','cleanup_sha256','files','effects','retry_safe'):
+  require(canonical(review.get(key))==canonical(proof[key]),'historical review identity')
+ path=home/'.local/share/zenithjoy/retirement-recovery'/rid/'historical-runtime-manifest.json'
+ if pin:pin(path)
+ data=raw(path,1048576);manifest=json.loads(data)
+ require(manifest.get('protocol')=='commander-v2' and manifest.get('files')==proof['runtime_files'] and
+         manifest.get('runtime_snapshot_sha256')==definition['runtime_snapshot_sha256'],'historical file map')
+ releases=manifest.get('releases',{})
+ require(list(releases)==[rid] and releases[rid].get('workflows',{}).get(envelope.get('workflow_key'),{}).get('snapshot_sha256')==definition['snapshot_sha256'],'historical workflow')
+ verify_measured_manifest(home,rid,oid,data,get,pin=pin)
+ require(raw(path,1048576)==data,'historical manifest changed')
+ retired_root(home)
+
+def failed_proof(home,directory,get,pin=None):
  e=read(directory/'envelope.json');require(e.get('protocol')=='commander-v2' and e.get('run_id')==directory.name,'original run envelope')
  require(re.fullmatch(r'[a-f0-9-]{36}',e.get('task_id','')),'task identity')
  require(time.time()>=timestamp(e['cleanup_deadline_at'])>=timestamp(e['deadline_at']),'original cleanup budget still open')
@@ -105,7 +149,9 @@ def failed_proof(home,directory,get):
  require(row.get('run_id')==e['run_id'] and row.get('task_id')==e['task_id'] and row.get('status')=='failed' and row.get('ended_at') and timestamp(row['ended_at'])<=time.time(),'official task run not failed/ended')
  require(canonical(row.get('context',{}).get('commander_envelope'))==canonical(e) and canonical(row.get('result',{}).get('failed_reconciliation'))==canonical(p),'official task run proof/envelope')
  original=p.get('runtime_files');require(isinstance(original,dict) and 0<len(original)<=300 and digest(original)==identity['runtime_snapshot_sha256'],'authoritative original runtime closure')
- installed_runtime(home,original,get)
+ retired=DEPLOYMENT_PROTOCOL=='phone-package-transaction-v2'
+ if retired:historical_runtime(home,e,p,get,pin)
+ else:installed_runtime(home,original,get)
  binding=read(directory/'agent-binding.json');request=read(directory/'agent-request.json');closed=read(directory/'handoff-closed.json');claimed=read(directory/'spawn-claimed.json')
  require(digest(binding)==p['binding_sha256'] and binding.get('run_id')==e['run_id'] and binding.get('task_id')==e['task_id'] and binding.get('parent_session_key')=='agent:work-commander:'+e['run_id'],'original child binding')
  require(isinstance(binding.get('nonce'),str) and binding['nonce'] and all(x.get('nonce')==binding['nonce'] for x in (request,claimed)) and type(closed.get('at')) in (int,float) and math.isfinite(closed['at']) and 0<closed['at']<=time.time(),'original nonce not closed')
@@ -127,9 +173,34 @@ def failed_proof(home,directory,get):
  require(isinstance(cleanup.get('evidence'),list) and cleanup['evidence'] and all(x in seen for x in cleanup['evidence']),'cleanup evidence coverage')
  roots=read(directory/'root-identity.json');current={}
  for name,path in [('run',directory),('evidence',directory/'evidence'),('commander',home/'.openclaw/commander')]:
+  if retired and name=='commander':
+   archived=roots[name]
+   require(archived.get('realpath')==str(retired_root(home)) and set(archived)=={'st_dev','st_ino','realpath'} and
+           all(type(archived[k]) is int and archived[k]>0 for k in ('st_dev','st_ino')),'historical Commander root identity')
+   current[name]=archived
+   continue
   require(path.resolve(strict=True)==path and path.is_dir(),'original root moved/symlinked');info=path.stat();current[name]={'realpath':str(path),'st_dev':info.st_dev,'st_ino':info.st_ino}
  require(canonical(current)==canonical(roots) and str(directory/'root-identity.json') in seen,'original frozen roots mismatch')
  return p['sha256']
+
+def deployment_root(home,create=False):
+ home=Path(home).resolve(strict=True)
+ retired=DEPLOYMENT_PROTOCOL=='phone-package-transaction-v2'
+ legacy=home/'.openclaw/commander'
+ independent=home/'.local/share/zenithjoy/phone-deployment'
+ root,other=(independent,legacy) if retired else (legacy,independent)
+ for endpoint in (root,other):
+  for parent in [endpoint,*endpoint.parents]:
+   require(not parent.is_symlink(),'symlink deployment root')
+ require(not other.exists(),'different deployment protocol root present')
+ if create:
+  current=home
+  for part in root.relative_to(home).parts:
+   current=current/part
+   current.mkdir(mode=0o700,exist_ok=True)
+   require(current.is_dir() and not current.is_symlink(),'invalid deployment root')
+ require(root.is_dir() and root.resolve(strict=True)==root,'deployment root changed')
+ return root
 
 @contextlib.contextmanager
 def commander_admission(home,get=brain_get):
@@ -139,7 +210,7 @@ def commander_admission(home,get=brain_get):
   require(time.monotonic()<deadline,'admission budget exhausted')
   result=brain_get(path,deadline-time.monotonic()) if original_get is brain_get else original_get(path)
   require(time.monotonic()<deadline,'admission budget exhausted');return result
- home=Path(home).resolve();root=home/'.openclaw/commander';root.mkdir(parents=True,exist_ok=True);fds=[];locks=[];fixed=[]
+ home=Path(home).resolve();root=deployment_root(home,True);fds=[];locks=[];fixed=[]
  def hold(path,create=False):
   fd=lock_fd(path,create);fds.append(fd);locks.append((path,os.fstat(fd)))
  def identity(path):
@@ -163,14 +234,14 @@ def commander_admission(home,get=brain_get):
    for name in names:
     file=Path(name) if Path(name).is_absolute() else path.parent/name
     fixed.append((file,identity(file)))
-   failed_proof(home,path.parent,get)
+   failed_proof(home,path.parent,get,lambda file:fixed.append((file,identity(file))))
   marker=root/'.deploying';require(not marker.is_symlink(),'deployment marker symlink')
   fd=os.open(marker,os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
   try:
    info=os.fstat(fd);require(stat.S_ISREG(info.st_mode) and identity(marker)[:2]==(info.st_dev,info.st_ino),'regular deployment marker required');marker_identity=(info.st_dev,info.st_ino)
   finally:os.close(fd)
   def verify(marked=True):
-   require(identity(root)[:2]==root_identity and not root.is_symlink(),'Commander root replaced')
+   require(deployment_root(home)==root and identity(root)[:2]==root_identity and not root.is_symlink(),'Commander root replaced')
    for path,info in locks:
     named=path.lstat();require(stat.S_ISREG(named.st_mode) and (named.st_dev,named.st_ino)==(info.st_dev,info.st_ino),'held lock path replaced')
    for path,expected in fixed:require(identity(path)==expected,'frozen failed-run evidence changed')
@@ -180,15 +251,16 @@ def commander_admission(home,get=brain_get):
   for fd in reversed(fds):os.close(fd)
 '''
 exec(ADMISSION_SOURCE,globals())
-SERVER = ADMISSION_SOURCE + r'''
+SERVER_LOOP = r'''
 import sys,select
-root=Path.home().resolve()/'.openclaw/commander';root.mkdir(parents=True,exist_ok=True)
+root=deployment_root(Path.home(),True)
 fd=lock_fd(root/'.deployment.lock',True);deployment_info=os.fstat(fd)
 try:
  print(json.dumps({'locked':True,'target':'mmv'}),flush=True)
  with contextlib.ExitStack() as stack:
   verify=None;complete=False
   while True:
+   require(deployment_root(Path.home())==root,'deployment root changed')
    named=(root/'.deployment.lock').lstat();require(stat.S_ISREG(named.st_mode) and (named.st_dev,named.st_ino)==(deployment_info.st_dev,deployment_info.st_ino),'deployment lock replaced')
    if verify:verify(not complete)
    if not select.select([sys.stdin],[],[],.2)[0]:continue
@@ -204,6 +276,22 @@ try:
    else:raise ValueError('invalid deployment admission message')
 finally:os.close(fd)
 '''
+
+def server_for(protocol):
+ require(protocol in (V1,V2),'unknown deployment protocol')
+ return 'DEPLOYMENT_PROTOCOL='+repr(protocol)+'\n'+ADMISSION_SOURCE+SERVER_LOOP
+
+SERVER=server_for(V1)
+
+def fixed_protocol():
+ here=Path(__file__).resolve().parent
+ env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
+ env.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL=os.devnull,GIT_NO_REPLACE_OBJECTS='1',GIT_NO_LAZY_FETCH='1')
+ data=subprocess.check_output(['git','-C',str(here),'show','HEAD:services/phone-adb-controller/deployment-protocol.json'],env=env,timeout=10)
+ require(data==raw(here/'deployment-protocol.json',256),'protocol source changed')
+ for protocol in (V1,V2):
+  if data.strip()==canonical({'protocol':protocol}):return protocol
+ raise ValueError('unknown deployment protocol')
 
 def inherited():
  fd=int(os.environ['WF_DEPLOY_LOCK_FD']);info=os.fstat(fd)
@@ -224,8 +312,8 @@ def request_admission(action="admit"):
    data+=block
  if json.loads(data)!={('admitted' if action=='admit' else 'completed'):True,'target':'mmv'}:raise ValueError('Commander部署准入回执不符')
 
-def guarded(argv, transport=None):
- command=transport or ['ssh','-T','-o','BatchMode=yes','-o','ConnectTimeout=10','-o','ServerAliveInterval=5','-o','ServerAliveCountMax=3','mmv','python3 -u -c '+shlex.quote(SERVER)]
+def guarded(argv, transport=None, protocol=V1):
+ command=transport or ['ssh','-T','-o','BatchMode=yes','-o','ConnectTimeout=10','-o','ServerAliveInterval=5','-o','ServerAliveCountMax=3','mmv','python3 -u -c '+shlex.quote(server_for(protocol))]
  lease=None;child=None
  watched=(signal.SIGTERM,signal.SIGHUP,signal.SIGINT)
  previous={sig:signal.getsignal(sig) for sig in watched}
@@ -275,5 +363,5 @@ if __name__=='__main__':
  try:
   if sys.argv[1]=='check':inherited()
   elif sys.argv[1] in ('admit','complete'):request_admission(sys.argv[1])
-  else:sys.exit(guarded(sys.argv[1:]))
+  else:sys.exit(guarded(sys.argv[1:],protocol=fixed_protocol()))
  except (ValueError,OSError,KeyError) as error:print(str(error),file=sys.stderr);sys.exit(2)
