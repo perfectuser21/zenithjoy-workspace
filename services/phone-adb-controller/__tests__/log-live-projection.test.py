@@ -1,4 +1,7 @@
 import hashlib
+import json
+import subprocess
+from types import SimpleNamespace
 import mmap
 import os
 import sys
@@ -8,6 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import log_bridge_push
+import log_bridge_receive
 from log_live_projection import LiveProjection
 from log_chunk_sender import LogChunkSender
 
@@ -227,6 +232,107 @@ class ProjectionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.send(FIRST, 4, b'a\n')
         self.assertEqual(self.live.read_bytes(), b'bad\n')
+
+
+class PushScheduleTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.source = self.home / FIRST
+        self.source.write_bytes(b'x' * 262143 + b'\n')
+        info = self.source.stat()
+        self.target = self.home / 'remote'
+        self.target.mkdir()
+        self.live = self.target / (HOST + '-live.log')
+        observed = dict(host=HOST, source=FIRST, generation='run1', device=info.st_dev,
+                        inode=info.st_ino, size=info.st_size, complete_offset=info.st_size,
+                        prefix_sha256=hashlib.sha256(self.source.read_bytes()).hexdigest())
+        self.cfg = dict(host=HOST, target=str(self.target), target_host='fixture', generation='run1',
+                        starts={FIRST: info.st_size}, observations={FIRST: observed})
+        path = self.home / '.config/zenithjoy/log-bridge-source.json'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(self.cfg))
+        self.now = 0
+        self.calls = []
+        self.append_times = []
+
+    def run_push(self, on_sleep, *, fail_once=False):
+        class Stop(Exception):
+            pass
+
+        def sleep(seconds):
+            self.assertGreater(seconds, 0)
+            self.now += seconds
+            if on_sleep(self.now):
+                raise Stop()
+
+        def request(*args, **kwargs):
+            req = json.loads(kwargs['input'])
+            response = log_bridge_receive.receive(req, self.cfg)
+            if req['op'] == 'append':
+                self.append_times.append(self.now)
+                if fail_once and len(self.append_times) == 1:
+                    raise subprocess.TimeoutExpired('fixture', 1)
+            return SimpleNamespace(stdout=json.dumps(response).encode())
+
+        send = LogChunkSender.send_once
+        def counted(sender):
+            self.calls.append(self.now)
+            return send(sender)
+
+        clock = SimpleNamespace(monotonic=lambda: self.now, sleep=sleep)
+        with patch.object(log_bridge_push, 'time', clock), patch.object(Path, 'home', return_value=self.home), \
+                patch.object(log_bridge_push.subprocess, 'run', request), patch.object(LogChunkSender, 'send_once', counted):
+            try:
+                log_bridge_push.push(HOST, self.home, 'fixture', str(self.target), 1)
+            except Stop:
+                pass
+
+    def test_idle_budget_and_immediate_growth_retry(self):
+        def tick(now):
+            if now == 2.5:
+                with self.source.open('ab') as f:
+                    f.write(b'new\n')
+            return now >= 4.5
+        self.run_push(tick, fail_once=True)
+        self.assertEqual(self.append_times, [2.5, 3.5])
+        self.assertEqual(self.calls, [0, 2, 2.5, 3.5, 4])
+        self.assertEqual(self.live.read_bytes(), b'[xian-m4] new\n')
+
+    def test_idle_state_replacement_forces_verification(self):
+        def tick(now):
+            if now == 0.5:
+                state = next((self.home / '.local/share/zenithjoy/log-bridge-state').glob('*.json'))
+                replacement = state.with_suffix('.replacement')
+                replacement.write_bytes(state.read_bytes())
+                replacement.replace(state)
+            return now >= 1.5
+        self.run_push(tick)
+        self.assertEqual(self.calls, [0, 0.5])
+        self.assertEqual(self.append_times, [])
+
+    def test_idle_mapped_rewrite_detected_by_deadline_or_before_delivery(self):
+        with self.source.open('r+b') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_WRITE) as buf:
+            def tick(now):
+                if now == 0.5:
+                    buf[0] = ord('!')
+                return now > 2
+            with self.assertRaises(ValueError):
+                self.run_push(tick)
+        self.assertLessEqual(self.now, 2)
+        self.assertEqual(self.append_times, [])
+        self.assertEqual(self.live.read_bytes(), b'')
+
+    def test_idle_truncation_not_delayed(self):
+        def tick(now):
+            if now == 0.5:
+                self.source.write_bytes(b'')
+            return now > 2
+        with self.assertRaises(ValueError):
+            self.run_push(tick)
+        self.assertEqual(self.calls, [0, 0.5])
+        self.assertEqual(self.append_times, [])
 
 
 if __name__ == '__main__':
