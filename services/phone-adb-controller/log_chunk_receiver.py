@@ -33,12 +33,7 @@ def _identity(host, source, generation):
     return host, source, generation
 
 
-def _stamp(info):
-    return (os.getpid(), info.st_dev, info.st_ino, info.st_nlink, info.st_uid, info.st_gid,
-            info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-
-
-def _regular(directory, name, maximum, *, checked=None):
+def _regular(directory, name, maximum):
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
     try:
         info = os.fstat(fd)
@@ -64,11 +59,8 @@ def _regular(directory, name, maximum, *, checked=None):
             # 先同步文件和目录；任一同步失败不得返回可确认内容。
             os.fsync(fd)
             os.fsync(directory)
-        # 链接恢复、显式回读、请求中的目标块总是读取实际字节。
-        cached = (info.st_nlink == 1 and info.st_ctime_ns % 1_000_000_000 != 0
-                  and checked is not None and checked.get(name) == _stamp(info))
         data = bytearray()
-        while not cached and len(data) <= maximum:
+        while len(data) <= maximum:
             block = os.read(fd, min(65536, maximum + 1 - len(data)))
             if not block:
                 break
@@ -77,11 +69,10 @@ def _regular(directory, name, maximum, *, checked=None):
             raise ValueError('存储对象超过限制')
         after = os.fstat(fd)
         entry = os.stat(name, dir_fd=directory, follow_symlinks=False)
-        if not stat.S_ISREG(entry.st_mode) or _stamp(info) != _stamp(after) or _stamp(after) != _stamp(entry):
+        stable = lambda s: (s.st_dev, s.st_ino, s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        if not stat.S_ISREG(entry.st_mode) or stable(info) != stable(after) or stable(after) != stable(entry):
             raise ValueError('读取期间存储对象发生变化')
-        if checked is None:
-            return bytes(data)
-        return (None if cached else bytes(data)), _stamp(info)
+        return bytes(data)
     finally:
         os.close(fd)
 
@@ -113,7 +104,6 @@ class LogChunkReceiver:
     """按冻结起点维护不可变分块；调用者负责证明起点及运输身份。"""
 
     def __init__(self, root):
-        self._verified = {}
         self.root = Path(root)
         info = self.root.lstat()
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
@@ -167,7 +157,8 @@ class LogChunkReceiver:
             for fd in reversed(opened):
                 os.close(fd)
 
-    def _scan(self, directory, *, collect=False, expected=None):
+    @staticmethod
+    def _scan(directory, *, collect=False, expected=None):
         try:
             raw = _regular(directory, 'start.json', 1024)
             initial = json.loads(raw)
@@ -187,14 +178,9 @@ class LogChunkReceiver:
             start, end, digest = int(match[1]), int(match[2]), match[3]
             _offset(start)
             _offset(end)
-            if start != cursor or end <= start:
-                raise ValueError('已接收块不连续或摘要不符')
-            fresh = collect or (expected is not None and expected[:3] == (start, end, digest))
-            data, version = _regular(directory, name, _MAX_BYTES, checked={} if fresh else self._verified)
-            if data is None:
-                cursor = end
-                continue
-            if end != start + len(data) or not data or hashlib.sha256(data).hexdigest() != digest:
+            # 共享映射改写可能不改变时间戳，每次确认都读取实际内容。
+            data = _regular(directory, name, _MAX_BYTES)
+            if start != cursor or end != start + len(data) or not data or hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError('已接收块不连续或摘要不符')
             try:
                 data.decode('utf-8')
@@ -202,10 +188,6 @@ class LogChunkReceiver:
                 raise ValueError('已接收块不是有效 UTF-8') from error
             if not data.endswith(b'\n'):
                 raise ValueError('已接收块不含完整行')
-            # 缓存不持久化且不保存原文。只有完整校验通过后才登记版本。
-            # 顺序扫描时固定保留前缀，避免超容量后逐项淘汰导致整轮失效。
-            if name in self._verified or len(self._verified) < 8192:
-                self._verified[name] = version
             if expected == (start, end, digest, data):
                 found = True
             if collect:

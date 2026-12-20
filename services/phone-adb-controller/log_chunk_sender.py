@@ -24,55 +24,27 @@ def _offset(value):
     return value
 
 
-def _update(fd, at, length, h):
+def _prefix_hasher(fd, length):
+    """按内容复核历史，仅供本次校验延展到新块，不跨轮复用。"""
+    h = hashlib.sha256()
+    at = 0
     while at < length:
         data = os.pread(fd, min(65536, length - at), at)
         if not data:
             raise ValueError('日志文件被截断')
         h.update(data)
         at += len(data)
-    return h.hexdigest()
+    return h
 
 
 def _prefix(fd, length):
     """独立核验初始化观察，始终重读。"""
-    return _update(fd, 0, length, hashlib.sha256())
+    return _prefix_hasher(fd, length).hexdigest()
 
 
 def _stamp(info):
     return (os.getpid(), info.st_dev, info.st_ino, info.st_nlink, info.st_uid, info.st_gid,
             info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-
-
-class _PrefixCache:
-    """仅复用同一进程内稳定文件版本的两个哈希状态：已确认点与待确认点。"""
-
-    def __init__(self):
-        self.version = None
-        self.points = {}
-
-    def digest(self, fd, length):
-        info = os.fstat(fd)
-        # 秒级变更时间不能区分紧邻两次写入，不复用该版本。
-        if info.st_ctime_ns % 1_000_000_000 == 0:
-            self.points.clear()
-            return _prefix(fd, length)
-        before = _stamp(info)
-        # 文件增长也可能伴随旧字节改写。版本变化时必须从头校验。
-        if self.version != before:
-            self.points.clear()
-            self.version = before
-        start = max((n for n in self.points if n <= length), default=None)
-        h = self.points[start].copy() if start is not None else hashlib.sha256()
-        result = _update(fd, start or 0, length, h)
-        if before != _stamp(os.fstat(fd)):
-            # 正常写入者可以在读取期间追加。放弃缓存，按原路径完整核验。
-            self.points.clear()
-            return _prefix(fd, length)
-        if length not in self.points and len(self.points) >= 2:
-            del self.points[min(self.points)]
-        self.points[length] = h
-        return result
 
 
 def _read_regular(directory, name, maximum):
@@ -132,7 +104,6 @@ class LogChunkSender:
         name = hashlib.sha256(json.dumps(self.identity, sort_keys=True).encode()).hexdigest()
         self.state_name = name + '.json'
         self.deliver = deliver
-        self._prefixes = _PrefixCache()
 
     @contextmanager
     def _locked(self):
@@ -181,8 +152,18 @@ class LogChunkSender:
         current = os.stat(self.source, follow_symlinks=False)
         if not stat.S_ISREG(current.st_mode) or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino) or (info.st_dev, info.st_ino) != (value['device'], value['inode']):
             raise ValueError('日志源身份变化')
-        if self._prefixes.digest(fd, value['offset']) != value['prefix_sha256']:
+        prefix = _prefix_hasher(fd, value['offset'])
+        if prefix.hexdigest() != value['prefix_sha256']:
             raise ValueError('已确认日志前缀变化')
+        return prefix
+
+    def _verify_block(self, fd, info, value, data, message):
+        prefix = self._verify(fd, info, value)
+        if os.pread(fd, len(data), value['offset']) != data:
+            raise ValueError(message)
+        prefix.update(data)
+        if prefix.hexdigest() != value['pending'].get('end_prefix_sha256'):
+            raise ValueError(message)
 
     def initialize(self, offset):
         offset = _offset(offset)
@@ -280,7 +261,7 @@ class LogChunkSender:
     def send_once(self):
         with self._locked() as root, self._source() as (fd, info):
             value = self._state(root)
-            self._verify(fd, info, value)
+            prefix = self._verify(fd, info, value)
             start = value['offset']
             pending = value.get('pending')
             if pending is None:
@@ -296,8 +277,9 @@ class LogChunkSender:
                 except UnicodeDecodeError as error:
                     raise ValueError('日志块不是有效 UTF-8') from error
                 end = _offset(start + len(data))
+                prefix.update(data)
                 pending = {'start': start, 'end': end, 'sha256': hashlib.sha256(data).hexdigest(),
-                           'bytes': base64.b64encode(data).decode('ascii'), 'end_prefix_sha256': self._prefixes.digest(fd, end)}
+                           'bytes': base64.b64encode(data).decode('ascii'), 'end_prefix_sha256': prefix.hexdigest()}
                 value['pending'] = pending
                 _save(root, self.state_name, value)
             else:
@@ -314,9 +296,7 @@ class LogChunkSender:
                     data.decode('utf-8')
                 except UnicodeDecodeError as error:
                     raise ValueError('待确认块不是有效 UTF-8') from error
-            if self._prefixes.digest(fd, end) != pending.get('end_prefix_sha256') or os.pread(fd, len(data), start) != data:
-                raise ValueError('待确认块的日志源内容变化')
-            self._verify(fd, info, value)
+            self._verify_block(fd, info, value, data, '待确认块的日志源内容变化')
             ack = self.deliver(self.identity['host'], self.identity['source'], self.identity['generation'], start, data, pending['sha256'])
             if (type(ack) is not dict
                     or any(type(ack.get(key)) is not str or ack[key] != self.identity[key]
@@ -326,9 +306,7 @@ class LogChunkSender:
                     or ack['end_offset'] != end or type(ack.get('sha256')) is not str
                     or ack['sha256'] != pending['sha256']):
                 raise ValueError('目标确认身份不符')
-            self._verify(fd, info, value)
-            if self._prefixes.digest(fd, end) != pending['end_prefix_sha256'] or os.pread(fd, len(data), start) != data:
-                raise ValueError('确认前日志源发生变化')
+            self._verify_block(fd, info, value, data, '确认前日志源发生变化')
             value['offset'] = end
             value['prefix_sha256'] = pending['end_prefix_sha256']
             value['pending'] = None

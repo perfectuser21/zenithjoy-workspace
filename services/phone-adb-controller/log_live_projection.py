@@ -7,7 +7,7 @@ import os
 import stat
 
 from log_chunk_receiver import LogChunkReceiver, _identity, _offset, _DIR_FLAGS
-from log_chunk_sender import _PrefixCache, _read_regular, _save, _stamp
+from log_chunk_sender import _prefix, _prefix_hasher, _read_regular, _save, _stamp
 
 
 def _append(fd, data):
@@ -23,7 +23,6 @@ class LiveProjection:
     def __init__(self, root, host, generation):
         _identity(host, 'harvest-cron.log', generation)
         self.receiver = LogChunkReceiver(root)
-        self._prefixes = _PrefixCache()
         self.host = host
         self.generation = generation
         self.name = host + '-live.log'
@@ -60,7 +59,7 @@ class LiveProjection:
         info = os.fstat(fd)
         if (state['generation'] != self.generation or state['host'] != self.host
                 or state['file'] != [info.st_dev, info.st_ino]
-                or self._prefixes.digest(fd, _offset(state['size'])) != state['digest']):
+                or _prefix(fd, _offset(state['size'])) != state['digest']):
             raise ValueError('日志文件或代次变化')
         if state['pending'] is None and info.st_size != state['size']:
             raise ValueError('存在未登记的日志写入')
@@ -83,7 +82,7 @@ class LiveProjection:
                     self.receiver.initialize(self.host, source, self.generation, offset)
                 os.fsync(fd)
                 _save(root, self.state, dict(host=self.host, generation=self.generation,
-                      file=[info.st_dev, info.st_ino], size=info.st_size, digest=self._prefixes.digest(fd, info.st_size),
+                      file=[info.st_dev, info.st_ino], size=info.st_size, digest=_prefix(fd, info.st_size),
                       starts=starts, positions=starts.copy(), pending=None))
             state = self._load(root, fd)
             if starts != state['starts']:
@@ -108,10 +107,12 @@ class LiveProjection:
         _append(fd, output[written:])
         os.fsync(fd)
         info = os.stat(self.name, dir_fd=root, follow_symlinks=False)
+        prefix = _prefix_hasher(fd, size)
         if ([info.st_dev, info.st_ino] != state['file'] or info.st_size != size + len(output)
-                or os.pread(fd, len(output), size) != output or self._prefixes.digest(fd, size) != state['digest']):
+                or os.pread(fd, len(output), size) != output or prefix.hexdigest() != state['digest']):
             raise ValueError('日志写入后校验失败')
-        digest_after = self._prefixes.digest(fd, info.st_size)
+        prefix.update(output)
+        digest_after = prefix.hexdigest()
         if _stamp(info) != _stamp(os.fstat(fd)):
             raise ValueError('日志写入后文件变化')
         state.update(size=info.st_size, digest=digest_after, pending=None)

@@ -55,7 +55,7 @@ class ProjectionTest(unittest.TestCase):
             action()
         return measured
 
-    def test_idle_and_small_append_reuse_verified_history(self):
+    def test_idle_and_small_append_only_reuse_within_content_checks(self):
         self.history()
         idle = self.count_reads(self.sender.send_once)
         with self.source.open('ab') as f:
@@ -63,14 +63,15 @@ class ProjectionTest(unittest.TestCase):
         growth = self.count_reads(self.sender.send_once)
         self.assertEqual(self.sender.position(), self.source.stat().st_size)
         self.assertTrue(self.live.read_bytes().endswith(b'[xian-m4] next\n'))
-        with self.subTest(idle=idle):
-            self.assertEqual(idle['source'], 0)
-        with self.subTest(growth=growth):
-            self.assertEqual(growth['chunk'], 0)
-        for key in ['source', 'live']:
+        # mmap 可在元数据不变时改写内容，空闲也必须核验，禁止跨次使用缓存。
+        self.assertEqual(idle['source'], 262148)
+        # 发送前准备、落盘后、确认后各核验一次；投影写前、写后各一次。
+        # 接收端保留发布前、发布后和补写前对历史分块的完整扫描。
+        self.assertEqual(growth['chunk'], 3 * 262144)
+        for key, passes in [('source', 3), ('live', 2)]:
             with self.subTest(key=key, growth=growth):
-                self.assertLessEqual(growth[key], self.files[key].stat().st_size + 1024)
-                self.assertGreaterEqual(growth[key], 262144)
+                self.assertLessEqual(growth[key], passes * self.files[key].stat().st_size + 1024)
+                self.assertGreaterEqual(growth[key], passes * 262144)
 
     def test_same_size_same_mtime_rewrites_rejected(self):
         self.history()
@@ -174,6 +175,9 @@ class ProjectionTest(unittest.TestCase):
                         self.assertEqual(paths[label].read_bytes()[0], ord('X'))
                         old_live = live.read_bytes()
                         old_state = (root / projection.state).read_bytes()
+                        if label == 'live':
+                            with self.assertRaises(ValueError):
+                                projection.accept(HOST, FIRST, 'run1', 0, b'junk\n', hashlib.sha256(b'junk\n').hexdigest())
                         with self.assertRaises(ValueError):
                             if label == 'source':
                                 sender.send_once()
