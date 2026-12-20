@@ -62,12 +62,12 @@ runpy.run_path(path,run_name='__main__')
   return {dir,root,lock,stamp,marker,guard,tick,claim};
 }
 
-test('仅在剩余不足十分钟刷新原生锁，再次读回不改时间', t=>{
+test('持有十分钟后刷新原生锁，再次读回不改时间', t=>{
   const {tick,stamp,lock}=fixture(t);
-  fs.writeFileSync(stamp,(now-1200)+'\n');
+  fs.writeFileSync(stamp,(now-599)+'\n');
   assert.equal(tick(),'held');
-  assert.equal(fs.readFileSync(stamp,'utf8'),(now-1200)+'\n');
-  fs.writeFileSync(stamp,(now-1201)+'\n');
+  assert.equal(fs.readFileSync(stamp,'utf8'),(now-599)+'\n');
+  fs.writeFileSync(stamp,(now-600)+'\n');
   assert.equal(tick(),'renewed');
   assert.equal(fs.readFileSync(stamp,'utf8'),now+'\n');
   assert.equal(tick(),'held');
@@ -82,7 +82,7 @@ test('输入、授权或互斥异常不写锁', t=>{
   assert.equal(tick(sample,true),'review');
   for(const data of [{...sample,valid_until_ms:now*1000},{...sample,task_id:'abc'},
     {...sample,device_name:'../X1'},{...sample,scope:'unknown'},{...sample,run_id:sample.task_id},
-    line(sample)+line(sample),line(sample).replace('{','{"schema":"bad",'), 'x'.repeat(5000)])
+    line(sample)+line(sample),'{"schema":"bad",'+line(sample).slice(1), 'x'.repeat(5000)])
     assert.equal(tick(data),'review');
   assert.equal(fs.readFileSync(stamp,'utf8'),(now-1500)+'\n');
 });
@@ -120,4 +120,18 @@ test('规范 TCP 设备号可用，非规范格式拒绝', t=>{
   assert.equal(tick(),'renewed');
   for(const serial of ['01.0.0.1:1','1.2.3.4:65536','1.2.3.256:1','1.2.3.4:0'])
     assert.equal(tick({...sample,device_name:serial}),'review');
+});
+
+test('为原生受保护动作保留执行预算，允许错过两次 60 秒心跳', t=>{
+  const {tick,stamp}=fixture(t);
+  const source=fs.readFileSync(new URL('../douyin-phone-adb',import.meta.url),'utf8');
+  const ttl=Number(source.match(/^LOCK_TTL_SECONDS=(\d+)$/m)[1]);
+  const budget=Number(source.match(/_owner_age \+ (\d+) < LOCK_TTL_SECONDS/)[1]);
+  const age=599+3*60;
+  fs.writeFileSync(stamp,(now-age)+'\n');
+  assert.equal(tick(),'renewed');
+  assert.ok(now-Number(fs.readFileSync(stamp,'utf8'))+60+budget<ttl);
+  fs.writeFileSync(stamp,(now-ttl+budget)+'\n');
+  assert.equal(tick(),'renewed');
+  assert.equal(fs.readFileSync(stamp,'utf8'),now+'\n');
 });
