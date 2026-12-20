@@ -48,5 +48,10 @@
       "node18-win-x64"
     ],
     "outputPath": "dist-pkg"
+  },
+  "overrides": {
+    "node-notifier": {
+      "uuid": "11.1.1"
+    }
   }
 }
