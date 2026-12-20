@@ -29,7 +29,16 @@ function indexedAcceptance(key,path,bytes,text,readFile){
   need(names.length===allowed.length&&new Set(names).size===names.length&&names.every(n=>allowed.includes(n)),'未知或重复规范段落');
   need(sections.every(([,name,content])=>{
    if(!content.trim())return false;
-   const headings=[...content.matchAll(/^(#{1,6})(?:[ \t]+(.*))?$/gm)];
+   // 仅在标题扫描时等长遮蔽完整 Python 围栏内的单井号注释，保留验收原文和偏移。
+   let python=false;
+   const outline=content.split('\n').map(line=>{
+    if(!python&&line==='```python')python=true;
+    else if(python&&line==='```')python=false;
+    else if(python&&/^#(?:[ \t]|$)/.test(line))return ' '.repeat(line.length);
+    return line;
+   }).join('\n');
+   if(python)return false;
+   const headings=[...outline.matchAll(/^(#{1,6})(?:[ \t]+(.*))?$/gm)];
    if(!nestedSections.includes(name))return headings.length===0;
    const titles=headings.map(heading=>heading[2]?.trim());
    return new Set(titles).size===headings.length&&headings.every((heading,index)=>

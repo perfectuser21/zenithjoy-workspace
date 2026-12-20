@@ -319,3 +319,18 @@ test('历史合同归档在未安装第三方依赖的发布预检中仍可独�
  assert.match(fixture.historicalContract('douyin_video_processing'),/douyin_video_processing/);
  assert.match(fixture.archivedRecordContract('douyin_comment_scoring'),/record_stores:/);
 });
+
+test('Python 围栏内的注释原样进入验收，围栏外标题和未闭合围栏仍拒绝',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {skillAcceptanceDefinition}=await import('../deployment-skill-acceptance.mjs');
+ const read=path=>readFileSync(new URL('../../../'+path,import.meta.url));
+ const check=snippet=>skillAcceptanceDefinition('douyin_video_processing',path=>{
+  const data=read(path);
+  return path.endsWith('/douyin-leadgen-activity-102-collection/SKILL.md')
+   ?Buffer.from(data.toString().replace('## 现场执行\n','## 现场执行\n'+snippet+'\n')):data;
+ });
+ const code='```python\n# sample comment\nprint(1)\n```';
+ assert.ok(check(code).checks.some(c=>c.text.includes(code)));
+ for(const bad of [code+'\n# 非法标题','# 非法标题\n'+code,code.slice(0,-3),code+'\n## 现场执行\n重复'])
+  assert.throws(()=>check(bad),/规范段落|围栏/);
+});
