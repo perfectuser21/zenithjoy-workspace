@@ -69,9 +69,11 @@ it('canvas workflow compiles selected edits, preserves image numbering and downl
   expect(result.body.remake).toMatchObject(remake);
   const recovery = app(20);
   await request(recovery).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=alice');
-  await vi.waitFor(()=>expect(storage.size()).toBe(1));
-  const completed = await request(recovery).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=alice');
-  expect(completed.body.status).toBe('succeeded');
+  await vi.waitFor(async () => {
+    expect(storage.size()).toBe(1);
+    const completed = await request(recovery).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=alice');
+    expect(completed.body.status).toBe('succeeded');
+  });
   const download = await request(app()).get(`/api/video-tools/jobs/${result.body.id}/download`).set('Cookie', 'user=alice');
   expect(download.status).toBe(200); expect(Buffer.from(download.body)).toEqual(Buffer.from(generatedResult));
   expect((await request(server).get(`/api/video-tools/jobs/${result.body.id}`).set('Cookie', 'user=bob')).status).toBe(404);
