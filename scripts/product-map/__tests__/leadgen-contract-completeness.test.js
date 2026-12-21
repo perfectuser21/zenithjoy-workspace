@@ -465,3 +465,19 @@ test('102 已核子集与未决项分别交付，正式采样不能借普通 API
     assert.match(admission, /不得.*普通 API.*绕过/);
   }
 });
+
+test('103 内部标记可独立交付，待配送不能冒充评论终态，恢复不重评', () => {
+  const mark = handoff('douyin_comment_scoring', 'mark_leads');
+  const terms = mark.postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /内部单.*已标记.*未配送.*held.*不等待/);
+  assert.match(terms, /pending.*待分拣.*不重评/);
+  assert.match(terms, /confirmed.*protected.*已分拣/);
+  assert.match(terms, /protected.*不.*配送成功/);
+});
+
+test('102 冻结授权约束目标覆盖，未发证据不增加可用调用次数', () => {
+  const terms = handoff('douyin_video_processing', 'qualification').postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /180 秒.*自然终点/);
+  assert.match(terms, /qualification_coverage_seconds.*授权不足.*未决.*不提交/);
+  assert.match(terms, /prepare.*connect.*未提交.*剩余.*max_asr_calls/);
+});
