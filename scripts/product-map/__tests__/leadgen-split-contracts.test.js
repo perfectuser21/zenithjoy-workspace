@@ -41,10 +41,10 @@ test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目�
   const workflowSkill=readFileSync(profile.workflow_agent.workflow_skill,'utf8');
   assert.equal(profile.workflow_agent.result_verifier,undefined);
   assert.equal(profile.workflow_agent.resource_provider,undefined);
-  declares(workflowSkill,[/workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
+  declares(workflowSkill,[/workflow-run-input\.json/, /冻结输入|业务入参|冻结的 Workflow Skill、活动索引、合同与运行输入/, /两条绝对截止|业务与清理截止|run\.deadline_ms.*run\.cleanup_deadline_ms/,
    /fork_turns=none/, /(?:Activity (?:的 )?|对应 )Skill 绝对路径/, /前序真实交件|上一步回执/,
-   /子 Agent 直接读回关键业务结果.*交给主 Agent/,
-   /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/]);
+   /子 Agent.*业务写入|业务读写只交获授权的子 Agent/, /独立读回/, /主 Agent.*核/, /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,
+   /workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/]);
   for(const [path,digest] of Object.entries(profile.files)){
    assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(readFileSync(path)),digest,path);
@@ -198,7 +198,7 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
   if(key==='douyin_video_processing'){
    declares(skill,[/Worker 生成的 `workflow-run-input.json`/,/managed-device-assignment\/v1/,
     /主 Agent 按原单读回本轮 Brain Task/,/handoff\.local_acquire/,/handoff\.central_acquire/,
-    /uiautomator dump/,/screencap -p/,/input tap/]);
+    /控件树|当前树/,/截图/,/点击.*观察新页面/,/本人主页.*完整抖音号.*昵称/,/身份不符.*停止/]);
    assert.doesNotMatch(skill,/phone_preflight|host_receipt_dir/);
    const cleanupMethod=readFileSync(profile.skill_runtime.activities.cleanup.skill,'utf8');
    assert.doesNotMatch(cleanupMethod,/^## 已注册旧版$/m);
