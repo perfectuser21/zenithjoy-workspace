@@ -2,6 +2,7 @@ import { existsSync, type ReadStream } from 'node:fs';
 import { dirname } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { describe, expect, it, vi } from 'vitest';
+import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from 'undici';
 import { AliVideoProvider } from '../ali-video-provider';
 
 const cos = 'https://media.cos.ap-shanghai.myqcloud.com/input.mp4';
@@ -22,6 +23,28 @@ function fixture(config: NodeJS.ProcessEnv = {}) {
 }
 
 describe('阿里视频服务的配置及响应边界', () => {
+  it('默认下载使用与代理同版的 undici，保留流内容且拒绝重定向', async () => {
+    const original = getGlobalDispatcher();
+    const agent = new MockAgent();
+    agent.disableNetConnect();
+    const pool = agent.get(new URL(cos).origin);
+    pool.intercept({ path: '/input.mp4' }).reply(200, Buffer.from([0, 255, 17]));
+    pool.intercept({ path: '/input.mp4' }).reply(302, '', { headers: { location: '/other' } });
+    try {
+      setGlobalDispatcher(agent);
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('unexpected global fetch')));
+      const provider = new AliVideoProvider({ env: {} });
+      const response = await provider.downloadResult(cos);
+      expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([0, 255, 17]);
+      await expect(provider.downloadResult(cos)).rejects.toThrow();
+      agent.assertNoPendingInterceptors();
+    } finally {
+      vi.unstubAllGlobals();
+      setGlobalDispatcher(original);
+      await agent.close();
+    }
+  });
+
   it('代理 URL 无法解析时，连下载也不能静默改用直连', async () => {
     const { provider, transport } = fixture({ ALI_VIDEO_HTTPS_PROXY: 'not a URL' });
     await expect(provider.downloadResult(oss)).rejects.toMatchObject({ code: 'PROVIDER_NOT_CONFIGURED', status: 503 });
