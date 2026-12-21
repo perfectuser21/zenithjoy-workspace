@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { ProxyAgent } from 'undici';
+import { fetch, ProxyAgent, type RequestInit, type Response } from 'undici';
 
 export interface WanVideoInput {
   prompt: string;
@@ -228,8 +228,8 @@ export class AliVideoProvider {
       try {
         const uploaded = await this.mediaRequest(url, {
           method: 'PUT', headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(bytes), Date: date, Authorization: `OSS ${accessId}:${signature}`, ...(securityToken ? { 'x-oss-security-token': securityToken } : {}) },
-          body: stream as unknown as RequestInit['body'], duplex: 'half', redirect: 'error', signal: AbortSignal.timeout(120000),
-        } as RequestInit);
+          body: stream, duplex: 'half', redirect: 'error', signal: AbortSignal.timeout(120000),
+        });
         if (!uploaded.ok) throw new AliVideoProviderError('MEDIA_TRANSFER_FAILED', '视频转存到上海 OSS 失败，请稍后重试');
         await uploaded.body?.cancel();
       } catch (error) {
