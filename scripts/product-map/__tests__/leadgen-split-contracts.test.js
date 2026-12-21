@@ -133,7 +133,7 @@ test('评分与标记人按run真实认领ID读回，不借历史batch假扮本�
   /公司政策版本/,/冻结输入与评分摘要/,/同 Task\/run\/Activity\/动作/,/提交与验收均不调用评分模型/]);
  const currentMark=current.activities.find(a=>a.key==='mark_leads');
  assert.ok(currentMark.preconditions.some(p=>/精确ID.*不改变历史harvest_batch/.test(p)));
- assert.ok(currentMark.postconditions.some(p=>["相关对象的Lead实际落"].some(prefix => p.asserts.startsWith(prefix))&&/同事务outbox逐ID可读/.test(p.asserts)));
+ assert.ok(currentMark.postconditions.some(p=>/Lead.*同事务outbox逐ID可读/.test(p.asserts)));
 });
 
 test('103终态排除与异步bridge、104独立资格均有正式合同和读回',()=>{

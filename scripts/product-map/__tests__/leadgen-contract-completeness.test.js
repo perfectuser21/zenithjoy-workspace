@@ -72,6 +72,11 @@ test('101 按原Video字段交接指标结构并核对原始证据', () => {
   assert.match(readback.asserts, /参数化写入的原始回执.*新增或更新.*事务提交结果.*独立读回.*仅已恢复的读回不证明发生了新提交/);
   assert.equal(collect.required_host_tools, undefined);
   assert.deepEqual(doc.implementation.data_policy.activities.collect_videos.operations, ['read', 'insert', 'update']);
+  const {fixed_fields, update} = doc.implementation.data_policy.activities.collect_videos.policy;
+  assert.equal(fixed_fields.harvest_batch.context, 'run_id');
+  assert.ok(update.expected.includes('harvest_batch'));
+  assert.deepEqual([...update.fields].sort(), ['discovery_metrics', 'video_url']);
+  assert.equal(update.set?.harvest_batch, undefined);
   assert.match(collect.side_effects[0].description, /写前 process_status 为“评论已采”/);
   assert.match(collect.side_effects[0].description, /写入表为 zenithjoy\.leadgen_videos/);
   assert.doesNotMatch(collect.side_effects[0].description, /评论行的历史来源/);
@@ -167,8 +172,9 @@ test('103 评分与线索交付分段验收', () => {
   const score = scoring.postconditions.find(condition => ["逐精确 ID 用独立 P"].some(prefix => condition.asserts.startsWith(prefix))).asserts;
   assert.match(score, /独立 PG 读回.*参数化条件更新原回执.*同 Task\/run\/Activity\/动作/);
   assert.match(score, /只作一次业务判断.*不创建 Lead\/outbox/);
-  const marking = markLeads.postconditions.find(condition => ["相关对象的Lead实际落"].some(prefix => condition.asserts.startsWith(prefix))).asserts;
-  assert.match(marking, /Lead实际落地后才推进评论.*不相关对象不得有Lead\/outbox/);
+  const marking = markLeads.postconditions.map(c => c.asserts).join(' ');
+  assert.match(marking, /Lead.*落地.*推进评论/);
+  assert.match(marking, /Lead.*同事务outbox逐ID可读.*不相关对象不得有Lead\/outbox/);
 });
 
 test('102 判定和采集按本轮资源、实际登录与原生视频身份证明验收', () => {
@@ -258,6 +264,9 @@ test('103 恢复已评分评论时保留原评分运行，配送仍绑定本次�
   assert.deepEqual(outbox.metadata.context['payload.run'], ['run_id']);
   assert.equal(outbox.policy.fixed_fields.run_tag.context, 'run_id');
   assert.equal(finalize.policy.update.prerequisite.match.run_tag.context, 'run_id');
+  assert.ok(outbox.policy.read_only_fields.includes('state'));
+  assert.equal(finalize.policy.update.prerequisite.match.line_key.context, 'line');
+  assert.deepEqual(finalize.policy.update.prerequisite.match.comment_id.path, ['selected', 'id']);
   assert.deepEqual(finalize.policy.update.prerequisite.match.state.one_of.map(item => item.value), ['confirmed', 'protected']);
   assert.match(mark.scoring_run_id, /score_sha256/);
 });
@@ -406,7 +415,7 @@ test('101 补池未满仍交付实际新增，重复发现不覆盖历史批次'
   assert.match(terms, /未满|不足|未达目标/);
   assert.match(terms, /新增.*提交.*独立读回.*target_new/);
   assert.match(terms, /明确为零.*不得入库/);
-  assert.doesNotMatch(collect.side_effects[0].description, /其余状态允许更新到本次发现批次/);
+  assert.match(terms, /重复发现.*保留.*harvest_batch.*discovery_metrics[.]run_id/);
   assert.match(collect.steps.find(s => s.key === 'switch_video_tab').check, /综合/);
 });
 
@@ -476,6 +485,7 @@ test('103 内部标记可独立交付，待配送不能冒充评论终态，恢�
   const mark = handoff('douyin_comment_scoring', 'mark_leads');
   const terms = mark.postconditions.map(c => c.asserts).join(' ');
   assert.match(terms, /内部单.*已标记.*未配送.*held.*不等待/);
+  assert.match(terms, /内部单.*标记完成.*held.*待分拣/);
   assert.match(terms, /pending.*待分拣.*不重评/);
   assert.match(terms, /confirmed.*protected.*已分拣/);
   assert.match(terms, /protected.*不.*配送成功/);
@@ -484,6 +494,7 @@ test('103 内部标记可独立交付，待配送不能冒充评论终态，恢�
 test('102 冻结授权约束目标覆盖，未发证据不增加可用调用次数', () => {
   const terms = handoff('douyin_video_processing', 'qualification').postconditions.map(c => c.asserts).join(' ');
   assert.match(terms, /180 秒.*自然终点/);
+  assert.match(terms, /循环.*原生进度.*音轨.*边界.*unknown.*不提交/);
   assert.match(terms, /qualification_coverage_seconds.*授权不足.*未决.*不提交/);
   assert.match(terms, /prepare.*connect.*未提交.*剩余.*max_asr_calls/);
 });
