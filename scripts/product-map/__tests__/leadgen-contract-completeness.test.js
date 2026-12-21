@@ -452,3 +452,16 @@ test('104 无限制提示不能证明成功，结果未知禁止重发', () => {
   assert.match(writeBack.preconditions.join(' '), /tenant_id.*company_id.*line_key.*workspace.platform.*归属不唯一即停止/);
   assert.match(writeBack.postconditions.map(c => c.asserts).join(' '), /notion.*lead_id.*outbox\.id.*feishu_record_id.*不重发/);
 });
+
+test('102 已核子集与未决项分别交付，正式采样不能借普通 API 绕过上游终态', () => {
+  const collection = handoff('douyin_video_processing', 'collection');
+  const terms = collection.postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /提交回执.*独立读回.*身份原件.*正文逐字一致/);
+  assert.match(terms, /已核子集.*未决.*partial/);
+  assert.match(terms, /下一条.*复核.*收尾.*租约/);
+  for (const key of ['scoring', 'mark_leads']) {
+    const admission = handoff('douyin_comment_scoring', key).preconditions.join(' ');
+    assert.match(admission, /正式采样.*source_run.*成功终态.*reconciliation.*spans.*qualification.*collection/);
+    assert.match(admission, /不得.*普通 API.*绕过/);
+  }
+});
