@@ -57,9 +57,9 @@ test('102 retains source and record policies without per-Activity tool lists', (
 test('102 的资格合同允许纯音频，不能再把录屏或专用转写程序设为前置', () => {
   const activity = contractFor('douyin_video_processing').activities.find(item => item.key === 'qualification');
   const checks = activity.postconditions.map(condition => condition.asserts).join('\n');
-  assert.match(checks, /1\.5 倍速/);
-  assert.match(checks, /只录播放音频/);
-  assert.match(checks, /不需要视频轨/);
+  assert.match(checks, /原生 1\.5 倍速纯音频/);
+  assert.match(checks, /不录视频轨/);
+  assert.match(checks, /计费前.*排除首尾跨轮/);
   assert.match(checks, /百炼原始响应/);
   assert.doesNotMatch(JSON.stringify(activity), /transcribe-qwen-audio|witness_audio_original|capture_audio_original/);
 });
@@ -73,9 +73,17 @@ test('103 retains scoped comments and lead records', () => {
 test('104 directs the child Agent to operate the phone after a generic reservation', () => {
   const workflow = contractFor('douyin_lead_outreach');
   const send = workflow.activities.find(activity => activity.key === 'send_dm');
-  assert.match(send.execution.via, /通用原子登记/);
-  assert.match(send.execution.via, /子 Agent.*直接操作/);
-  assert.ok(send.postconditions.some(condition => ["仅实际发送路径保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
+  const read = path => fs.readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
+  const {profile} = JSON.parse(read(workflow.runtime.profile_ref.path));
+  const method = profile.skill_runtime.activities.send_dm.skill;
+  assert.ok(send.execution.via.includes(method));
+  assert.match(read(profile.workflow_agent.workflow_skill), /获授权的子 Agent 执行业务写入/);
+  assert.match(read(method), /原子登记一次尝试.*独立读回.*首次占有唯一尝试.*子 Agent.*直接执行一次/);
+  assert.match(send.preconditions.join(' '), /无通用原子登记.*不点击发送/);
+  const checks = send.postconditions.map(c => c.asserts).join(' ');
+  assert.match(checks, /未授权.*零发送/);
+  assert.match(checks, /仅实际发送路径保留 sender、baseline、draft、recipient、returned.*通用原子登记回执/);
+  assert.match(checks, /结果未知.*不重发/);
 });
 
 test('四条原生 Agent Workflow 的 Activity 不指定工具白名单', () => {
@@ -148,8 +156,8 @@ test('102 认领续期只绑定支持同单续期的判重方法，采集不更�
 test('101 补池须显式启用，旧单仍限首屏且零评论不打开', () => {
   const slot = contractFor('douyin_video_discovery').activities.find(item => item.key === 'collect_videos');
   const scope = slot.preconditions.join(' ');
-  for (const token of ['search_filters.pool', 'max_screens', 'target_new', '不翻屏', '零评论不打开']) {
-    assert.ok(scope.includes(token), token);
-  }
+  assert.match(scope, /未显式启用补池.*首屏.*不翻屏/);
+  assert.match(scope, /显式提供.*search_filters\.pool.*多屏.*target_new.*max_screens/);
+  assert.match(scope, /评论数为零不打开.*仅可靠正数进入详情/);
   assert.ok(slot.postconditions.some(item => item.asserts.includes('综合单列')));
 });

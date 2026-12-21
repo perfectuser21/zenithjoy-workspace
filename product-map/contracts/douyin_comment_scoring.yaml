@@ -335,7 +335,7 @@ activities:
           - promoted
     preconditions:
       - 本合同 business.scope.input_mode 为 committed_partial_ids 时限冻结的单个精确评论ID及对应来源，不要求整个102成功。普通 API 的批量上限不扩大本单范围。company_queue 限 binding_key 绑定的公司、租户和业务线，按 oldest_first、同时间按 ID 升序冻结范围。check_limit 为 1–50，按检查过的唯一 ID 计，含跳过和未决。普通队列只收资格通过且状态为“评论已采”的视频下真实已提交的评论。
-      - &sampling_admission 正式采样须核原 102 source_run、成功终态、合格 reconciliation、完整 spans 和 qualification/collection 精确交接。不得改写失败状态或切换普通 API 绕过正式凭证。
+      - &sampling_admission 正式采样须核原 102 source_run、成功终态、合格 reconciliation、完整 spans 和 qualification/collection 精确交接，全部通过才可向 103 交已核子集。不得改写失败状态或切换普通 API 绕过正式凭证。
       - 逐 ID 将 102 原任务、run、collection 交件与 PG 原行交叉核对，匹配公司、租户、业务线、政策版本、原批次、去重键、原文、原生 UID、主页链接及原件摘要。关联视频须同公司、同租户、资格 matched，标题与转写有持久来源，不能猜测补造。
       - 按本次冻结公司政策执行唯一业务评分；已有评分或不确定动作先只读恢复，不重新评分。
       - 模型/HTTP/证据/输出异常保留未决，不伪造C级、不相关或人工评分。
@@ -566,8 +566,9 @@ activities:
       - 保原line订单锁/owner与幂等边界，未知或活owner不清理，不按TTL抢占。
     postconditions:
       - asserts: 相关对象的Lead实际落地后才推进评论，仅限资格通过项，原 UID、评分和同事务outbox逐ID可读；不相关对象不得有Lead/outbox，合法排除单列完成。按评论 ID 独立核对租户、公司、业务线、资格、线索和配送意图主键、状态及 payload_sha256。未知只查原动作，不重建或重复计数。
-      - asserts: 按 Skill 现场用授权原生客户端，凭本单配送动作的原始请求标识、终态回执、审计记录与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。内部单只交 PG 事实，不冒充投影成功。获授权配送须核对 fields_sha256，飞书路径还须真实 Feishu GET，未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
+      - asserts: 按 Skill 现场用授权原生客户端，凭本单配送动作的原始请求标识、终态回执、审计记录与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。内部单凭同事务提交回执和独立 PG 读回交付已标记的线索，未配送报 held，不等待外部确认，不写工作台。获授权配送须核对 fields_sha256，飞书路径还须真实 Feishu GET，未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
       - asserts: notion 只投影到本公司已核实的线索库，按记录标识 lead_id 与页面 ID 独立读回来源、原生身份及字段，持久快照保留订单标识 outbox.id，不将页面 ID 写入飞书列。feishu 须按 feishu_record_id 真实 GET，原 marker、UID、字段与持久 payload 一致才确认。
+      - asserts: 相关评论的 outbox 为 pending 或结果未知时保留待分拣，恢复沿原评论、原评分和已核线索关联只补授权缺口，不重评、不重复计数。仅同一业务线、评论和本轮 run_tag 的 outbox 独立读回为 confirmed 或 protected 时才可条件更新为已分拣。protected 表示保护已有记录，不代表本次配送成功。
     execution:
       primary_kind: agent
       location: mmv
@@ -653,7 +654,7 @@ activities:
         writes:
           - Comment.process_status
           - Comment.promoted
-        check: 合格项须 Lead 与 outbox 同事务落地且本轮 outbox 独立读回为 confirmed 或 protected 才推进，待投递或未知不推进，事务故障整体回滚；不相关项凭合法排除事实推进。逐 ID 独立读回 PG 与授权范围内的配送结果，未决不报完成。
+        check: 逐 ID 核验内部标记、配送和评论状态。Lead 与 outbox 事务故障整体回滚。仅符合本轮配送状态条件的相关评论或具备合法排除事实的不相关评论可推进，内部标记完成不代替配送确认。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md

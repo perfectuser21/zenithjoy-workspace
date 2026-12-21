@@ -25,10 +25,10 @@
       }
     },
     "douyin_comment_scoring": {
-      "sha256": "7e9f7e05061dfecec89ea199f70327225548622b30251909dca15e20318eacc2",
+      "sha256": "15971adc1364ef72bdc505d1ee39d9f6cb290a6249f3171cd64252b7f07b2ee8",
       "activities": {
-        "scoring": "69a68a36b1c684eb2056a791f9f7d8b271e582572d206f61efea0fe01eed1af2",
-        "mark_leads": "ecc45edc855900e465f3d6c4f0aa1b833e66d51c1325b2a305b977bab4064dde"
+        "scoring": "3ea2df07584b02bf55a284d8fd116a98002803685ab38cc18ba0453edc455a1d",
+        "mark_leads": "72ffddb970d1d4cb90e36a772643e5134703920ae6a6b58d8a764a5d1f5c9922"
       }
     },
     "douyin_lead_outreach": {
@@ -41,20 +41,20 @@
       }
     },
     "douyin_video_discovery": {
-      "sha256": "d4cac84486282d7c1e34f6926fc416a715fcb0cf31ea3b55d5e80d13f7bd35d2",
+      "sha256": "16e6c03a45f71f4022633bdd7e5c3f654c35fd5b97de84ad079a2b66c88fa7f3",
       "activities": {
         "preflight": "641fe3d8c998925030792d8c7f9ae0dc1ea3b382da5dd073daa9364d7b7b6e25",
-        "collect_videos": "a42be2691bb17555be3b440292ee98f5f3aa074fa1619978c831706a1c9bdebf",
+        "collect_videos": "fa12570f902484b9dfe0011098899fd28bdd703e36488f6ed3349ea37e663bfa",
         "cleanup": "9b46dc39ce82aee41dbd3c23f1afead2e706cca28ab9f7ac55de4c7bee4c9e05"
       }
     },
     "douyin_video_processing": {
-      "sha256": "1918dea782e2b3148eeff405e515270db6101139e529007f250a17eb087b83ef",
+      "sha256": "0b16fd7ec585036aad2707bfeccda6870492a3ddeae80d1ce298c74d0f646a0b",
       "activities": {
         "preflight": "641fe3d8c998925030792d8c7f9ae0dc1ea3b382da5dd073daa9364d7b7b6e25",
         "dedup": "950e0e3b9a1fd25433167ddb4ebc13c44927fc5280d69d2e3d71a9b2f923ec78",
-        "qualification": "ce249e64d89ad6ac07ff9c06ed83bfaffc0efbd3ac79bfae7c3b6090d5460716",
-        "collection": "20b7e40833080e71cdc8b3e705c98a59df0661bb05036d18843686a96d33f7e7",
+        "qualification": "0b0f407147305156777d2c71ee6155dea76ce8a83b22239177a263448cc0f50a",
+        "collection": "f315e755e3b31fbded0636baba3f435c8fc0d3d855fab04a018c63f58d7957e1",
         "cleanup": "9b46dc39ce82aee41dbd3c23f1afead2e706cca28ab9f7ac55de4c7bee4c9e05"
       }
     },

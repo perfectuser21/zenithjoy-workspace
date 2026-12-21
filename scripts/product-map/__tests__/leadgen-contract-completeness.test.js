@@ -428,6 +428,12 @@ test('102 恢复仍受原 VID 及录音、转写、判断各一次的额度约�
   }, vid);
   assert.deepEqual(budget({}), {duration: 102, captureMax: 180, asrMax: 120});
   assert.throws(() => budget({}, 'v2'), /COVERAGE_INPUT/);
+  const longClip = {scope: {qualification_input: {video_id: 'v1', coverage: {
+    ...coverage, source_duration_display_seconds: 240, capture_max_seconds: 300,
+  }}}};
+  assert.equal(qualificationBudget({...longClip, qualification_coverage_seconds: 240}, 'v1').duration, 240);
+  assert.throws(() => qualificationBudget({...longClip, qualification_coverage_seconds: 180}, 'v1'),
+    /COVERAGE_DURATION_CONFLICT/);
   for (const limit of ['max_capture_sessions', 'max_asr_calls', 'max_judge_primary_calls']) {
     assert.throws(() => budget({[limit]: 2}), /COVERAGE_INPUT/);
   }

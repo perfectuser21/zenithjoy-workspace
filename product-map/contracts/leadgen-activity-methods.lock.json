@@ -3,7 +3,7 @@
   "activities": {
     "douyin_video_discovery.collect_videos": {
       "activity_version": "5.7.1",
-      "contract_digest": "4e815d6eb0322a7b3bfb91099a9bd6a76dcdf79dd5fa20202357671683e9354c",
+      "contract_digest": "9593c5aa19a6a8a31d64546b9509107ce8637a8160f018946c8cb7b07c7c15a4",
       "method_version": "0.16.1",
       "skill": {
         "name": "douyin-leadgen-activity-101-collect-videos",
@@ -48,7 +48,7 @@
     },
     "douyin_video_processing.qualification": {
       "activity_version": "3.6.17",
-      "contract_digest": "fb0570f0b049658b852fc7ef4289dc00de99d7d96114d05a6c40d30bb67a7972",
+      "contract_digest": "abbde7da24f51ca6c597419044799ac562589754a5227a0537c3ba135cf4b714",
       "method_version": "0.12.0",
       "skill": {
         "name": "douyin-leadgen-activity-102-qualification",
@@ -63,7 +63,7 @@
     },
     "douyin_video_processing.collection": {
       "activity_version": "2.8.18",
-      "contract_digest": "5bace965adfa18b70b8f96177980767975ea17ea3e932e4ca55c13b2e262bcd8",
+      "contract_digest": "a35b4902b1f469267bf867afc55ce00b44dc8781e3b5cb30ee08d3ea95f06731",
       "method_version": "0.12.3",
       "skill": {
         "name": "douyin-leadgen-activity-102-collection",
@@ -93,7 +93,7 @@
     },
     "douyin_comment_scoring.scoring": {
       "activity_version": "2.10.10",
-      "contract_digest": "06e4b0d49dc9970dc011f0106631ddb8b9c8a6df2f387530deaa5bfb3c1630cc",
+      "contract_digest": "fa50b3fdbef9b982b245b59468eee32657d7f448d322a95b20003ff57a150250",
       "method_version": "0.23.1",
       "skill": {
         "name": "douyin-leadgen-activity-103-scoring",
@@ -108,7 +108,7 @@
     },
     "douyin_comment_scoring.mark_leads": {
       "activity_version": "3.11.1",
-      "contract_digest": "81965368900c4f0691cb169e43ddd1163e315a8ed4f123cc50b4e6c4885cd023",
+      "contract_digest": "c44978a002be3d43a0089aa38e07ae6b9b889f2c4eab44eeb84945e41edfd300",
       "method_version": "0.22.1",
       "skill": {
         "name": "douyin-leadgen-activity-103-mark-leads",
