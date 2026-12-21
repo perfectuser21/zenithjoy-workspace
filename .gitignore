@@ -315,3 +315,10 @@ services/phone-adb-controller/commander/.admission.lock
 /services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/references/
 /services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/references/
 /services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/references/
+
+# Local web observer evidence and transient exports
+web-evidence/
+services/web-observer/rows.tmp
+services/web-observer/rows.json
+/rows.tmp
+/rows.json

@@ -1,0 +1,31 @@
+name: Web observer
+on:
+  pull_request:
+    paths:
+      - 'services/web-observer/**'
+      - '.github/workflows/web-observer.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/web-observer/**'
+      - '.github/workflows/web-observer.yml'
+jobs:
+  web-observer:
+    name: Web observer Chromium contract
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/observer" --ignore-scripts --no-audit --no-fund playwright@1.59.1
+          ln -s "$RUNNER_TEMP/observer/node_modules" services/web-observer/tests/node_modules
+          "$RUNNER_TEMP/observer/node_modules/.bin/playwright" install chromium --only-shell
+      - run: node --test services/web-observer/*.test.mjs services/web-observer/tests/*.test.mjs
