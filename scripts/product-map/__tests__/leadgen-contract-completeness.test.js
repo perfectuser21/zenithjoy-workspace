@@ -388,3 +388,42 @@ test('102 仅允许原始链接按同企业、同 VID 核验后认领', () => {
   assert.match(policy.evidence, /同企业持久行的 video_url 原文/);
   assert.match(policy.evidence, /短链.*逐跳核实同一 VID.*无法核实.*不得认领/);
 });
+
+function handoff(workflow, key) {
+  const document = parse(readFileSync(resolve(root, 'product-map/contracts', workflow + '.yaml'), 'utf8'));
+  return document.activities.find(activity => activity.key === key);
+}
+
+test('101 补池未满仍交付实际新增，重复发现不覆盖历史批次', () => {
+  const collect = handoff('douyin_video_discovery', 'collect_videos');
+  const terms = collect.postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /未满|不足|未达目标/);
+  assert.match(terms, /新增.*提交.*独立读回.*target_new/);
+  assert.match(terms, /明确为零.*不得入库/);
+  assert.doesNotMatch(collect.side_effects[0].description, /其余状态允许更新到本次发现批次/);
+  assert.match(collect.steps.find(s => s.key === 'switch_video_tab').check, /综合/);
+});
+
+test('102 计费前排除跨轮，已提交和未知请求不可再次转写', () => {
+  const qualification = handoff('douyin_video_processing', 'qualification');
+  const terms = qualification.postconditions.map(c => c.asserts).join(' ');
+  for (const rule of [/1\.5\s*倍速/, /180\s*秒/, /跨轮/, /计费前|提交前/, /未提交.*恢复/, /未知.*对账/, /不重发/, /阶段/, /已提交.*结果/]) {
+    assert.match(terms, rule);
+  }
+});
+
+test('103 缺证单项隔离，原评论恢复不重复累计线索', () => {
+  const scoring = handoff('douyin_comment_scoring', 'scoring');
+  const terms = scoring.postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /缺证.*(?:其余|其他|其它)/);
+  const marking = handoff('douyin_comment_scoring', 'mark_leads');
+  assert.match(marking.steps[0].check, /首次关联|新评论|同一评论不重复/);
+});
+
+test('104 无限制提示不能证明成功，结果未知禁止重发', () => {
+  const send = handoff('douyin_lead_outreach', 'send_dm');
+  const delivery = send.steps.find(s => s.key === 'verify_delivery');
+  assert.match(delivery.check, /未知/);
+  assert.match(delivery.check, /气泡|送达证据/);
+  assert.match(send.failure.retryable.join(' '), /未知.*不.*重发/);
+});
