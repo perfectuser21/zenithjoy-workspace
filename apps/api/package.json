@@ -35,7 +35,7 @@
     "express-rate-limit": "^8.6.0",
     "multer": "^2.4.0",
     "pg": "^8.11.3",
-    "undici": "^6.29.2",
+    "undici": "^7.30.1",
     "ws": "^8.18.0",
     "y-prosemirror": "^1.2.12",
     "yjs": "^13.6.32",
