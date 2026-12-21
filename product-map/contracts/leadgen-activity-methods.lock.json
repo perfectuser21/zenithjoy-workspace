@@ -48,7 +48,7 @@
     },
     "douyin_video_processing.qualification": {
       "activity_version": "3.6.17",
-      "contract_digest": "abbde7da24f51ca6c597419044799ac562589754a5227a0537c3ba135cf4b714",
+      "contract_digest": "32a1c97f50465f0658f1a5f0b229a058c90710e51f11b05101fd67e16e3d79c0",
       "method_version": "0.12.0",
       "skill": {
         "name": "douyin-leadgen-activity-102-qualification",
@@ -108,7 +108,7 @@
     },
     "douyin_comment_scoring.mark_leads": {
       "activity_version": "3.11.1",
-      "contract_digest": "c44978a002be3d43a0089aa38e07ae6b9b889f2c4eab44eeb84945e41edfd300",
+      "contract_digest": "0a6577dfbb7a83b14534064df6672b97077cae381237fe30160cd3bbb5de3bde",
       "method_version": "0.22.1",
       "skill": {
         "name": "douyin-leadgen-activity-103-mark-leads",

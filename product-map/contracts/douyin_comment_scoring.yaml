@@ -565,8 +565,8 @@ activities:
       - 收件人资格取真实原生主页及本次冻结公司政策；缺证unknown，不修改原评分来迎合资格。
       - 保原line订单锁/owner与幂等边界，未知或活owner不清理，不按TTL抢占。
     postconditions:
-      - asserts: 相关对象的Lead实际落地后才推进评论，仅限资格通过项，原 UID、评分和同事务outbox逐ID可读；不相关对象不得有Lead/outbox，合法排除单列完成。按评论 ID 独立核对租户、公司、业务线、资格、线索和配送意图主键、状态及 payload_sha256。未知只查原动作，不重建或重复计数。
-      - asserts: 按 Skill 现场用授权原生客户端，凭本单配送动作的原始请求标识、终态回执、审计记录与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。内部单凭同事务提交回执和独立 PG 读回交付已标记的线索，未配送报 held，不等待外部确认，不写工作台。获授权配送须核对 fields_sha256，飞书路径还须真实 Feishu GET，未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
+      - asserts: 相关且资格通过的 Lead 实际落地是推进评论的必要条件。原 UID、评分和同事务outbox逐ID可读；不相关对象不得有Lead/outbox，合法排除单列完成。按评论 ID 独立核对租户、公司、业务线、资格、线索和配送意图主键、状态及 payload_sha256。未知只查原动作，不重建或重复计数。
+      - asserts: 按 Skill 现场用授权原生客户端，凭本单配送动作的原始请求标识、终态回执、审计记录与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。内部单凭同事务提交回执和独立 PG 读回交付已标记的线索，至此标记完成。未配送报 held，评论仍待分拣，不等待外部确认，不写工作台。获授权配送须核对 fields_sha256，飞书路径还须真实 Feishu GET，未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
       - asserts: notion 只投影到本公司已核实的线索库，按记录标识 lead_id 与页面 ID 独立读回来源、原生身份及字段，持久快照保留订单标识 outbox.id，不将页面 ID 写入飞书列。feishu 须按 feishu_record_id 真实 GET，原 marker、UID、字段与持久 payload 一致才确认。
       - asserts: 相关评论的 outbox 为 pending 或结果未知时保留待分拣，恢复沿原评论、原评分和已核线索关联只补授权缺口，不重评、不重复计数。仅同一业务线、评论和本轮 run_tag 的 outbox 独立读回为 confirmed 或 protected 时才可条件更新为已分拣。protected 表示保护已有记录，不代表本次配送成功。
     execution:
