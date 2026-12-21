@@ -1025,10 +1025,13 @@ activities:
       - asserts: 每条评论以原生 UID、完整正文、真实主页 URL、recipientEvidence 和返回同一评论页的原件绑定实际 VID，并逐行独立读回 PG。可选 profileLinkEvidence 不等同已有 PG ID。仅在本轮同一设备与有效锁、无切换接管或未知导航，且原生页面与现场动作序列证明当前仍为对应视频详情或评论页时，才可用原路径及原 SHA-256 引用已验收的资格视频身份；复用时不得复制、改名或冒充新动作。连续性未证须重新取得原生身份。复用仅替代入口重复取链。保留点击前的评论行、头像坐标及边界、设备和时间、进入该行主页的现场动作回执，以评论面板、原生主页、重新打开的同一主页、返回同一评论的四份原件引用及摘要绑定本 Task/run、批次和评论 ID。交 103 前主 Agent 须独立读回原件，逐项确认同一 VID 下往返连续。缺口保持未决，不补造历史动作。
       - asserts: 真实身份错位后的重定位次数与实际合格视频数有原始记录，其比率不超过原0.3上限；无合格视频时说明不适用依据，不能编计数。
       - asserts: PG逐精确ID读取实际新提交评论及其完整recipientEvidence，与本次原生证据/主页URL相符；执行提案、计数或命令退出码为零不能替代持久行。 按当前原生作者UID及冻结自有账号清单过滤作者本人和自有账号，不用昵称猜测；已提交集合不得含被排除对象。
-      - asserts: 本次最高限额、目标配额、实际distinct数、真实footer/no_comments及stop_reason分别有证据。未达目标的已提交成果为partial，不报全部完成；确切已提交且独立核验的评论可用committed_partial交103。视频只有真实穷尽才能评论已采，明确采样不伪称穷尽。
+      - asserts: 本次最高限额、目标配额、实际distinct数、真实footer/no_comments及stop_reason分别有证据。仅已核数达到冻结采样目标且未超上限才报采样完成，保留视频状态与实采计数。仅真实穷尽才可标评论已采。
       - asserts: 可选历史集合限定同line/VID/真实URL及本次受信来源，未启用时提供本次未启用事实，不强造历史证据。
       - asserts: 历史消费逐精确ID只读原PG事实并核验完整身份与当前原生证据；只有完整正文与新鲜原生身份一致才能免重复取链，不把未核历史表总数计入本次目标。
       - asserts: 历史读回失败或身份未知保持unknown，不降级为已消费；103只消费已独立确认的精确持久ID。
+      - asserts: 同批次逐 ID 核提交回执、PG 独立读回与身份原件。仅正文逐字一致且身份、账号与 VID 配对已核的评论进入已核子集。提交数、已核数、未决 ID 及其原件分别保留。标点差异不得归一化放行；提交未知只对账，不计新增。未达目标保留已核成果和断点，交 partial，不改写真实失败事件。
+      - asserts: 开始首条或下一条前，须证明采集与全部待核项复核可在业务截止前完成，收尾早于清理截止和最早租约到期。缺少可靠估时或余量非正时停止新增并保留复核和归还资源的时间。
+      - asserts: 正式采样交原 source_run 的已核集合及实际终态，不能授权评分。仅普通 API 显式指定的确切已提交且独立核验的评论可用 committed_partial_ids 交 103，受管精确单仍限单 ID。
     execution:
       primary_kind: agent
       location: phone
@@ -1172,7 +1175,7 @@ activities:
         writes:
           - Video.process_status
           - Video.comment_count
-        check: 仅真实footer/穷尽且评论事务已提交时标评论已采；采样或未达目标保partial和实际停止原因。
+        check: 仅真实footer/穷尽且评论事务已提交时标评论已采；有界采样达标按采样完成交件，未达目标保留 partial 与实际停止原因。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md

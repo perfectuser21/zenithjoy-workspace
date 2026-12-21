@@ -33,7 +33,7 @@ test('102 collection admits verified qualification before creating commenter evi
  assert.match(a.preconditions[0],/PG.*VID.*updated_at.*15 分钟认领期/);
  const binding=a.postconditions.find(c=>c.asserts.startsWith('每条评论以原生 UID、')).asserts;
  assert.match(binding,/原生 UID.*真实主页 URL.*recipientEvidence.*返回同一评论页.*实际 VID.*独立读回 PG/);
- assert.match(text(a.postconditions),/确切已提交且独立核验的评论可用committed_partial交103/);
+ assert.match(text(a.postconditions),/仅普通 API 显式指定.*已提交且独立核验.*committed_partial_ids 交 103.*受管精确单仍限单 ID/);
 });
 test('103 explicitly accepts validated partial IDs without requiring the entire 102 run to pass',()=>{
  for(const key of ['scoring','mark_leads']){

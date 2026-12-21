@@ -335,6 +335,7 @@ activities:
           - promoted
     preconditions:
       - 本合同 business.scope.input_mode 为 committed_partial_ids 时限冻结的单个精确评论ID及对应来源，不要求整个102成功。普通 API 的批量上限不扩大本单范围。company_queue 限 binding_key 绑定的公司、租户和业务线，按 oldest_first、同时间按 ID 升序冻结范围。check_limit 为 1–50，按检查过的唯一 ID 计，含跳过和未决。普通队列只收资格通过且状态为“评论已采”的视频下真实已提交的评论。
+      - &sampling_admission 正式采样须核原 102 source_run、成功终态、合格 reconciliation、完整 spans 和 qualification/collection 精确交接。不得改写失败状态或切换普通 API 绕过正式凭证。
       - 逐 ID 将 102 原任务、run、collection 交件与 PG 原行交叉核对，匹配公司、租户、业务线、政策版本、原批次、去重键、原文、原生 UID、主页链接及原件摘要。关联视频须同公司、同租户、资格 matched，标题与转写有持久来源，不能猜测补造。
       - 按本次冻结公司政策执行唯一业务评分；已有评分或不确定动作先只读恢复，不重新评分。
       - 模型/HTTP/证据/输出异常保留未决，不伪造C级、不相关或人工评分。
@@ -558,6 +559,7 @@ activities:
       - 按冻结 tenant_id、company_id、line_key 和版本核对启用的 tenant_company_profiles.runtime_config.workspace.platform，仅按 notion 或 feishu 路由。未配置时仅兼容已核实的旧飞书绑定。租户、公司或业务线归属不唯一即停止。
       - PG 为订单和发送事实来源。同一租户、公司和业务线内以 leadgen_bridge_outbox.id、lead_id、comment_id 唯一关联原单，核对 payload.qualification 的租户和公司。 仅明确授权配送时执行工作台投影，delivery 的飞书字段及 marker 仅适用 feishu。
       - 仅消费已逐条核实的精确ID，含 committed_partial_ids。原102提交、公司、租户、业务线、政策及原生身份须完整；来源证明不改变历史harvest_batch，整个102失败不否定已独立核实的提交。
+      - *sampling_admission
       - 只消费独立读回的唯一评分，核实原文、原评分响应、执行身份与评分摘要，不重评。单项缺证、技术失败或结果未知保留待分拣，继续其余独立项。
       - 仅待分拣、政策相关且收件人资格通过才建 Lead 和配送意图；不相关和资格排除均不建单，不以空队列冒成功。
       - 收件人资格取真实原生主页及本次冻结公司政策；缺证unknown，不修改原评分来迎合资格。
