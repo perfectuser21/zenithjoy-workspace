@@ -334,7 +334,7 @@ activities:
           - judgment_config
           - promoted
     preconditions:
-      - committed_partial_ids 限冻结的单个精确评论ID，不要求整个102成功。company_queue 限 binding_key 绑定的公司、租户和业务线，按 oldest_first、同时间按 ID 升序冻结范围。check_limit 为 1–50，按检查过的唯一 ID 计，含跳过和未决。仅消费真实已提交的评论。
+      - 本合同 business.scope.input_mode 为 committed_partial_ids 时限冻结的单个精确评论ID及对应来源，不要求整个102成功。普通 API 的批量上限不扩大本单范围。company_queue 限 binding_key 绑定的公司、租户和业务线，按 oldest_first、同时间按 ID 升序冻结范围。check_limit 为 1–50，按检查过的唯一 ID 计，含跳过和未决。普通队列只收资格通过且状态为“评论已采”的视频下真实已提交的评论。
       - 逐 ID 将 102 原任务、run、collection 交件与 PG 原行交叉核对，匹配公司、租户、业务线、政策版本、原批次、去重键、原文、原生 UID、主页链接及原件摘要。关联视频须同公司、同租户、资格 matched，标题与转写有持久来源，不能猜测补造。
       - 按本次冻结公司政策执行唯一业务评分；已有评分或不确定动作先只读恢复，不重新评分。
       - 模型/HTTP/证据/输出异常保留未决，不伪造C级、不相关或人工评分。
@@ -342,7 +342,7 @@ activities:
       - asserts: 逐精确 ID 用独立 PG 读回和参数化条件更新原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份绑定同 Task/run/Activity/动作，保留原始查询、脱敏参数、时间、提交回执、审计、material 原件及 company 政策快照与摘要。仅同公司、租户、业务线的待分拣未评分行可写，事务内逐值匹配全部原字段，只写 relevance、intent_grade、judgment_reason、judgment_config 并刷新 updated_at。恰好一行提交后独立读回，零行核对竞争、多行回滚，未知只读恢复。只作一次业务判断，提交与验收均不调用评分模型，不创建 Lead/outbox。
       - asserts: 不相关保存原政策要求的排除事实且无Lead/outbox，技术失败不写排除；旧行保历史来源，纯排除与空队列分别说明，不冒评分成功。
       - asserts: 单条缺证、身份冲突或画像依据不足保留待分拣，列明 ID、缺口与证据，不评分、不排除、不晋级，继续其余独立合格项。共用租户、政策或来源冲突暂停受影响范围。
-      - asserts: 已核实、未决、未处理 ID 互斥且合计覆盖冻结批次。仅已提交且读回的评分交标记，保留未决缺口，不报整批成功；全部未决报 needs_review，不算空。恢复沿用原批次及已核结果。
+      - asserts: 已核实、未决、未处理 ID 互斥且合计覆盖冻结批次。逐项分流完成且有已提交并读回的评分时，评分活动以 done 仅交已核项供标记。未决缺口随单保留，整单仍缺交件报 needs_review，不报整批成功；全部未决报 needs_review，不算空。恢复沿用原批次及已核结果。
     execution:
       primary_kind: agent
       location: mmv

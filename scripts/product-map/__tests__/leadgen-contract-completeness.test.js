@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parse } from 'yaml';
+import { qualificationBudget } from '../../../services/phone-adb-controller/registered-activity/qualification-budget.mjs';
 import { runProbes } from '../../../services/phone-adb-controller/verify-step.mjs';
 
 const { loadChecks } = createRequire(import.meta.url)('../../../services/phone-adb-controller/checks/probes-lib.js');
@@ -283,6 +284,9 @@ test('103 实际派单校验拒绝半份恢复依据和调用者自报的授权'
     input_mode: 'committed_partial_ids', comment_ids: [comment], sources: {[comment]: task}, ...extra,
   }}});
   assert.equal(accepts({}), true);
+  const other = '10000000-0000-4000-8000-000000000002';
+  assert.equal(accepts({comment_ids: [comment, other]}), false);
+  assert.equal(accepts({sources: {[comment]: task, [other]: task}}), false);
   const refs = {prior_scoring_task_id: task, delivery_decision_id: decision};
   assert.equal(accepts(refs), true);
   assert.equal(accepts({prior_scoring_task_id: task}), false);
@@ -414,6 +418,21 @@ test('102 计费前排除跨轮，已提交和未知请求不可再次转写', (
   }
 });
 
+test('102 恢复仍受原 VID 及录音、转写、判断各一次的额度约束', () => {
+  const coverage = {
+    kind: 'full_video', source_duration_display_seconds: 102, capture_max_seconds: 180,
+    max_capture_sessions: 1, max_asr_calls: 1, max_judge_primary_calls: 1, asr_max_request_seconds: 120,
+  };
+  const budget = (limits, vid = 'v1') => qualificationBudget({
+    scope: {qualification_input: {video_id: 'v1', coverage: {...coverage, ...limits}}},
+  }, vid);
+  assert.deepEqual(budget({}), {duration: 102, captureMax: 180, asrMax: 120});
+  assert.throws(() => budget({}, 'v2'), /COVERAGE_INPUT/);
+  for (const limit of ['max_capture_sessions', 'max_asr_calls', 'max_judge_primary_calls']) {
+    assert.throws(() => budget({[limit]: 2}), /COVERAGE_INPUT/);
+  }
+});
+
 test('103 缺证单项隔离，原评论恢复不重复累计线索', () => {
   const scoring = handoff('douyin_comment_scoring', 'scoring');
   const terms = scoring.postconditions.map(c => c.asserts).join(' ');
@@ -428,4 +447,8 @@ test('104 无限制提示不能证明成功，结果未知禁止重发', () => {
   assert.match(delivery.check, /未知/);
   assert.match(delivery.check, /气泡|送达证据/);
   assert.match(send.failure.retryable.join(' '), /未知.*不.*重发/);
+  assert.match(send.preconditions.join(' '), /本人持有.*未尝试.*无在途.*首次占位/);
+  const writeBack = handoff('douyin_lead_outreach', 'write_back');
+  assert.match(writeBack.preconditions.join(' '), /tenant_id.*company_id.*line_key.*workspace.platform.*归属不唯一即停止/);
+  assert.match(writeBack.postconditions.map(c => c.asserts).join(' '), /notion.*lead_id.*outbox\.id.*feishu_record_id.*不重发/);
 });
