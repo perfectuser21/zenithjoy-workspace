@@ -64,6 +64,10 @@
       "vitefu": {
         "vite": "^7.3.2"
       }
+    },
+    "svgo": {
+      "css-select": "7.0.0",
+      "domutils": "4.1.2"
     }
   },
   "optionalDependencies": {
