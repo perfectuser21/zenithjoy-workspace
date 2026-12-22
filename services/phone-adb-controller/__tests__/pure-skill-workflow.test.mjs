@@ -127,6 +127,11 @@ with tempfile.TemporaryDirectory() as root:
     assert not check_slice(raw, clip, **dict(args, speed=1))
     long_clip = save('long.wav', (cycle * 2)[:3840000])
     assert check_slice(raw, long_clip, duration_ms=225000, start=0, end=1920000, left=0, right=1920000, speed=1.5)
+from urllib.error import URLError
+for error, kind in [(TimeoutError(), 'timeout'), (ConnectionResetError(), 'connection_reset'),
+                    (URLError(TimeoutError()), 'url_timeout'), (URLError('private'), 'url_error'),
+                    (ValueError('private'), 'other')]:
+    assert transport_kind(error) == kind
 for stage in ('prepare', 'connect', 'submit', 'response', 'decode', 'persist', 'readback'):
     assert classify(stage, 'unknown', 'ref', 1) == 'reconcile'
     assert classify(stage, 'sent', 'ref', 0) == ('resume_local' if stage in ('decode', 'persist', 'readback') else 'reconcile')
