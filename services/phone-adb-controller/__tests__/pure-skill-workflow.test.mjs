@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
 import {parse} from 'yaml';
@@ -62,6 +64,76 @@ test('102 的资格合同允许纯音频，不能再把录屏或专用转写程�
   assert.match(checks, /计费前.*排除首尾跨轮/);
   assert.match(checks, /百炼原始响应/);
   assert.doesNotMatch(JSON.stringify(activity), /transcribe-qwen-audio|witness_audio_original|capture_audio_original/);
+});
+
+function replay102(activity, marker, cases) {
+  const read = path => fs.readFileSync(new URL('../../../' + path, import.meta.url));
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+  const ref = contractFor('douyin_video_processing').runtime.profile_ref;
+  const archive = read(ref.path);
+  assert.equal('sha256:' + digest(archive), ref.digest);
+  const {profile} = JSON.parse(archive);
+  const path = profile.skill_runtime.activities[activity].skill;
+  const bytes = read(path);
+  assert.equal(digest(bytes), profile.files[path]);
+  const blocks = [...bytes.toString().matchAll(/^```python\n# ([\w-]+)\n([\s\S]*?)^```$/gm)]
+    .filter(match => match[1] === marker);
+  assert.equal(blocks.length, 1, marker);
+  const output = execFileSync('python3', ['-I', '-'], {
+    input: blocks[0][2] + '\n' + cases + '\nprint("ok")\n',
+    encoding: 'utf8', timeout: 10000, env: {PATH: process.env.PATH},
+  });
+  assert.equal(output.trim(), 'ok');
+}
+
+test('102 冻结采集方法仅交逐字核实的提交，下一条先预留复核和收尾时间', () => {
+  replay102('collection', 'verified-subset-v1', `
+rows = {'1':'甲', '2':'乙，乙，乙', '3':'丙', '4':'丁'}
+originals = {**rows, '2':'乙,乙,乙', '5':'未提交'}
+readback = {**rows, '5':'未提交'}
+assert sorted(verified_subset(rows, readback, originals)) == ['1', '3', '4']
+assert sorted(verified_subset(rows, readback, rows)) == sorted(rows)
+del readback['4']
+assert sorted(verified_subset(rows, readback, originals)) == ['1', '3']
+assert remaining_margin(100, 200, 240, 250, 60, 30, 30) == 10
+assert remaining_margin(110, 200, 240, 250, 60, 30, 30) == 0
+assert remaining_margin(100, 200, 210, 250, 60, 30, 30) == -10
+assert remaining_margin(100, 200, 240, 215, 60, 30, 30) == -5
+assert remaining_margin(100, 200, 240, 215, 60, None, 30) is None
+`);
+});
+
+test('102 冻结资格方法拒绝等长跨轮音频，未知提交只对账', () => {
+  replay102('qualification', 'qualification-guard-v1', String.raw`
+import tempfile, wave
+from pathlib import Path
+with tempfile.TemporaryDirectory() as root:
+    def save(name, data):
+        path = str(Path(root) / name)
+        with wave.open(path, 'wb') as f:
+            f.setparams((1, 2, 16000, 0, 'NONE', ''))
+            f.writeframes(data)
+        return path
+    cycle = b'\x66\x01' * 549000 + b'\x33\x02' * 548920
+    raw = save('raw.wav', cycle * 3)
+    clip = save('clip.wav', cycle)
+    shifted = save('shift.wav', cycle[12000:] + cycle[:12000])
+    args = dict(duration_ms=None, display_seconds=102, loop_periods=[1097920, 1097980, 1098010],
+                start=1097920, end=2195840, left=1097920, right=2195840, speed=1.5)
+    assert check_slice(raw, clip, **args)
+    assert not check_slice(raw, shifted, **dict(args, start=1103920, end=2201840))
+    assert not check_slice(raw, shifted, **args)
+    assert not check_slice(raw, clip, **dict(args, loop_periods=None))
+    assert not check_slice(raw, clip, **dict(args, speed=1))
+    long_clip = save('long.wav', (cycle * 2)[:3840000])
+    assert check_slice(raw, long_clip, duration_ms=225000, start=0, end=1920000, left=0, right=1920000, speed=1.5)
+for stage in ('prepare', 'connect', 'submit', 'response', 'decode', 'persist', 'readback'):
+    assert classify(stage, 'unknown', 'ref', 1) == 'reconcile'
+    assert classify(stage, 'sent', 'ref', 0) == ('resume_local' if stage in ('decode', 'persist', 'readback') else 'reconcile')
+    assert classify(stage, 'not_sent', 'ref', 1) == ('recover' if stage in ('prepare', 'connect') else 'reconcile')
+    assert classify(stage, 'not_sent', '', 1) != 'recover'
+    assert classify(stage, 'not_sent', 'ref', 0) != 'recover'
+`);
 });
 
 test('103 retains scoped comments and lead records', () => {
