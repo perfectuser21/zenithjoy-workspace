@@ -1,0 +1,110 @@
+version: 1
+capability: keyword_acquisition
+contract_key: douyin_inbox_review
+name: 抖音私信只读回访
+workflow: douyin-inbox-review
+brain_workflow_key: douyin_inbox_review
+source_repo: perfectuser21/zenithjoy-workspace
+input_schema:
+  $ref: services/phone-adb-controller/registered-activity/schemas/douyin_inbox_review.json
+implementation:
+  foundation_registration:
+    workflow_agent:
+      workflow_skill: services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md
+      support_files: [services/phone-adb-controller/skills/douyin-leadgen-105/references/activity-methods.json]
+    protocol: commander-foundation-v1
+    profile: services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json
+    input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_inbox_review.json
+    publication: resolve_exact_revision_and_digest_from_clean_candidate
+    model: gpt-6.1-terra
+    goal: 在授权时段和会话内只读统计真实回复、拒收和有效留资，核验设备归还
+    on_status: {done: next, empty: stop, needs_review: pause, failed: stop, partial: stop, retry: pause}
+    resource_identity_fields:
+      host: [host]
+      line: [line]
+      profile: [profile]
+      serial: [serial]
+      adb_serial: [adb_serial]
+      company_id: [company_id]
+      tenant_id: [tenant_id]
+      expected_sender_id: [sender_id, account]
+trigger_inputs: [Device, Account, OutreachOrder]
+activities:
+  - key: review
+    name: 核查已触达会话
+    order: 1
+    version: 0.1.0
+    compatibility: backward
+    owner: {department: line02 智能获客, agent: 回访员}
+    inputs:
+      - {type: Device, source: 受管设备, cardinality: one, fields: [host, serial, lock_holder]}
+      - {type: Account, source: 已绑定账号, cardinality: one, fields: [profile, sender_id]}
+      - {type: OutreachOrder, source: 同企业同发送账号的已发送原单, cardinality: many, fields: [lead_record_id, sender_id, script_id, result]}
+    outputs:
+      - {type: Run, cardinality: one, effect: create, fields: [status, metrics, stop_reason]}
+    preconditions:
+      - 同一企业和账号已核验，持有有效设备租约，订单与会话在明确授权范围内。
+      - from_ms 为授权起点或已确认水位，严格小于采样上界 until_ms，缺来源不得开查。
+    postconditions:
+      - asserts: 按触达时话术版本和稳定客户去重，脱敏交付覆盖区间、未归因、回复、拒收与有效留资，区分成熟的24小时和7天分母。
+      - asserts: 缺来源不能报零，断档不得报完整，不推进正式水位。未取得停联回执不得声明停联生效。
+      - asserts: 租约归还已核实。仅观察，打开会话可能标已读，不发送、不加好友、不改客户数据。
+    implementation_bindings:
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md
+        revision: contract
+        name: douyin-leadgen-activity-105-review
+        version: 0.1.0
+      - kind: code
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json
+        revision: a19e5ad65aab92380aa5db52471f2dbf0f271273
+        digest: sha256:a5d209a0fdc2b1e1c3cec6b5733bc309cbb0ceb9ef5186d43204532db0009f63
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md
+        revision: a19e5ad65aab92380aa5db52471f2dbf0f271273
+        digest: sha256:97e8ca9da87500d027ebba26ee326e97ed81445c77257a858e7b6156dc95138a
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-105/references/activity-methods.json
+        revision: a19e5ad65aab92380aa5db52471f2dbf0f271273
+        digest: sha256:363e46e3cf974be542ecba81facab066c57b60af3a07024b853bf9885a26e27e
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md
+        revision: a19e5ad65aab92380aa5db52471f2dbf0f271273
+        digest: sha256:0f3a432e4e4c349f571238d6b94c882f56595f4ce8678b231ee39a644afe87d5
+        purpose: foundation_host
+    execution: {primary_kind: agent, location: phone, via: 主 Agent 委派回访 Agent 读取本次冻结技能}
+    budget: {max_duration_s: 1200, heartbeat_s: 60}
+    resources: {locks: ['device:<serial>'], limits: []}
+    idempotency: {dedupe_key: 同企业同账号会话与消息稳定标识, on_duplicate: skip}
+    failure:
+      empty_ok: [已核完整覆盖且无新来信]
+      retryable: [设备占用或暂时缺页]
+      needs_human:
+        cases: [身份不符或停联待确认]
+        alert: {channel: brain_alert, object: 报告受影响范围给负责人}
+      fatal: [跨企业或越权]
+    side_effects: []
+    invokers: [agent]
+    model:
+      - provider: codex
+        model: gpt-6.1-terra
+        purpose: 由回访 Agent 只读归因回复、拒收与留资
+    steps:
+      - key: review
+        name: 只读核验来信与覆盖区间
+        order: 1
+        reads: [Device.serial, Account.sender_id, OutreachOrder.result]
+        writes: [Run.status, Run.metrics, Run.stop_reason]
+        check: 仅交脱敏汇总与证据引用，核实授权、拒收优先、断档、设备归还及未发生外发
+        implementation: {status: implemented, ref: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md}
+        uses_llm: true
+        dod: {mode: checkpoint, reason: 主 Agent 核验当轮只读证据，不写客户数据库, readback: {type: none}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json","revision":"a19e5ad65aab92380aa5db52471f2dbf0f271273","digest":"sha256:a5d209a0fdc2b1e1c3cec6b5733bc309cbb0ceb9ef5186d43204532db0009f63"},"timeout_ms":1200000,"cleanup_timeout_ms":300000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["conversation_ids","order_ids","from_ms","until_ms"],"properties":{"conversation_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$"}},"order_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$"}},"from_ms":{"type":"integer","minimum":1,"maximum":8640000000000000},"until_ms":{"type":"integer","minimum":1,"maximum":8640000000000000}}}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}

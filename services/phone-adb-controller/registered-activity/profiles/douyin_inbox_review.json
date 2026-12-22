@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "contract": {
+    "workflow": "douyin_inbox_review",
+    "goal": "在授权时段和会话内只读统计真实回复、拒收和有效留资，核验设备归还",
+    "activities": [
+      {
+        "key": "review",
+        "order": 1,
+        "budget": {
+          "max_duration_s": 1200,
+          "heartbeat_s": 60
+        },
+        "failure": {
+          "empty_ok": [
+            "已核完整覆盖且无新来信"
+          ],
+          "retryable": [
+            "设备占用或暂时缺页"
+          ],
+          "needs_human": {
+            "cases": [
+              "身份不符或停联待确认"
+            ],
+            "alert": {
+              "channel": "brain_alert",
+              "object": "报告受影响范围给负责人"
+            }
+          },
+          "fatal": [
+            "跨企业或越权"
+          ]
+        },
+        "runtime": {
+          "phase": "source",
+          "protocol": "json-stdio-v1",
+          "entry": "host.mjs",
+          "executor_kind": "agent",
+          "on_status": {
+            "done": "next",
+            "empty": "stop",
+            "needs_review": "pause",
+            "failed": "stop",
+            "partial": "stop",
+            "retry": "pause"
+          }
+        }
+      }
+    ]
+  },
+  "profile": {
+    "commander": {
+      "provider": "codex",
+      "model": "gpt-6.1-terra"
+    },
+    "workflow_agent": {
+      "workflow_skill": "services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md",
+      "support_files": [
+        "services/phone-adb-controller/skills/douyin-leadgen-105/references/activity-methods.json"
+      ]
+    },
+    "skill_source": {
+      "repository": "perfectuser21/zenithjoy-skills",
+      "revision": "53d22bc489732ec53fa6c72e8a9c0ee0691885e8"
+    },
+    "skill_runtime": {
+      "activities": {
+        "review": {
+          "skill": "services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md"
+        }
+      }
+    },
+    "files": {
+      "services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md": "97e8ca9da87500d027ebba26ee326e97ed81445c77257a858e7b6156dc95138a",
+      "services/phone-adb-controller/skills/douyin-leadgen-105/references/activity-methods.json": "363e46e3cf974be542ecba81facab066c57b60af3a07024b853bf9885a26e27e",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md": "0f3a432e4e4c349f571238d6b94c882f56595f4ce8678b231ee39a644afe87d5"
+    }
+  }
+}
