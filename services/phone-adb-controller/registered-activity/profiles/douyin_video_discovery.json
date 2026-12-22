@@ -61,7 +61,7 @@
             "lock_busy",
             "WRONG_FOREGROUND",
             "NO_ROOT",
-            "候选落库失败（库/ssh 不可达）：视频留 pending 本批不采，下批再遇到重判"
+            "落库明确未提交时仅在原授权和预算内恢复；结果未知只查原动作和持久行，不重写。"
           ],
           "needs_human": {
             "cases": [
@@ -146,7 +146,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "b2e1434cdea2dbaafc9dc6726ef3f630792b2d8e"
+      "revision": "53d22bc489732ec53fa6c72e8a9c0ee0691885e8"
     },
     "skill_runtime": {
       "activities": {
@@ -162,11 +162,11 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "834a87c2ab09e9d213adf60893bd88726a248e02eb846a0ceeae1300ff8a8cd7",
-      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "372bce9b20fd0726b8d7538cd3968db423c71298342d6a8752770b5399a0e504",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "de6732fafe3921ee5802773ce800fc4ebfe8cad5340f436a2ef3fc349875fa32",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "a933fe02e78c871c9ef931bd11d79bbfe8a3d021a3a7a4e4fa8e6a74849d4875",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "f37ec34b55aeaf483389781b553be6b981844989e41fa679b898ba2e6b73cb5e"
+      "services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md": "c705dfa7cd27de500bb7a6370a2bd94b92c7a412a446018ed9d519c4696921e1",
+      "services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json": "68dc647e5587f0a17460a54cb6c9f31760b26c2d125c357bccb30d519beb86ac",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md": "7166e5e1452120ae69feb6cd5b71df4acb361a9f39ca8a055fc3423e83512c2f",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md": "656a9397fd3aa6f7f146af8d27b99c133aeee9664c88e539e342477f41f0d6c4",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md": "583d0299367aea753e950d4bee0fa645adf66fd68bb8601a517cf05db3d9674b"
     }
   }
 }

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parse } from 'yaml';
+import { qualificationBudget } from '../../../services/phone-adb-controller/registered-activity/qualification-budget.mjs';
 import { runProbes } from '../../../services/phone-adb-controller/verify-step.mjs';
 
 const { loadChecks } = createRequire(import.meta.url)('../../../services/phone-adb-controller/checks/probes-lib.js');
@@ -25,6 +26,11 @@ test('四条获客流程的每个 Activity 都有可展示的业务合同', () =
       if (activity.ref) continue;
       uniqueActivities += 1;
       const label = `${key}.${activity.key}`;
+      const method = activity.implementation_bindings.find(binding => !binding.purpose && binding.kind === 'skill');
+      const header = parse(readFileSync(resolve(root, method.path), 'utf8').split('---\n')[1]);
+      assert.equal(header.metadata.activity_ref, label);
+      assert.equal(header.metadata.activity_version, activity.version, label);
+      assert.equal(header.metadata.version, method.version, method.path);
       assert.ok(activity.promise?.trim().length >= 8, `${label} 缺业务承诺`);
       for (const input of activity.inputs) {
         assert.ok(input.source?.trim(), `${label} ${input.type} 缺输入来源`);
@@ -66,6 +72,11 @@ test('101 按原Video字段交接指标结构并核对原始证据', () => {
   assert.match(readback.asserts, /参数化写入的原始回执.*新增或更新.*事务提交结果.*独立读回.*仅已恢复的读回不证明发生了新提交/);
   assert.equal(collect.required_host_tools, undefined);
   assert.deepEqual(doc.implementation.data_policy.activities.collect_videos.operations, ['read', 'insert', 'update']);
+  const {fixed_fields, update} = doc.implementation.data_policy.activities.collect_videos.policy;
+  assert.equal(fixed_fields.harvest_batch.context, 'run_id');
+  assert.ok(update.expected.includes('harvest_batch'));
+  assert.deepEqual([...update.fields].sort(), ['discovery_metrics', 'video_url']);
+  assert.equal(update.set?.harvest_batch, undefined);
   assert.match(collect.side_effects[0].description, /写前 process_status 为“评论已采”/);
   assert.match(collect.side_effects[0].description, /写入表为 zenithjoy\.leadgen_videos/);
   assert.doesNotMatch(collect.side_effects[0].description, /评论行的历史来源/);
@@ -133,6 +144,10 @@ test('101 与 102 共用收尾契约并按本轮真实资源核验', () => {
   assert.match(lock.asserts, /设备锁和视频租约各自的释放原回执.*独立资源读回核验/);
   assert.match(lock.asserts, /保留 prepared、已发或 unknown/);
   assert.match(lock.asserts, /无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属/);
+  const terms = cleanup.postconditions.map(item => item.asserts).join(' ');
+  assert.match(terms, /standalone_review_required.*续租.*不.*接管/);
+  assert.match(terms, /宿主.*释放.*Task.*run.*设备.*锁类型.*owner/);
+  assert.match(terms, /转写未决.*设备.*归还.*资格/);
   assert.match(cleanup.failure.needs_human.cases.join(' '), /独立可读的工件.*仅凭汇总自检不能证明交件完整/);
 });
 
@@ -140,18 +155,15 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_lead_outreach.yaml'), 'utf8'));
   const activity = Object.fromEntries(doc.activities.filter(a => a.key).map(a => [a.key, a]));
   assert.ok(!activity.preflight.outputs.some(output => output.type === 'OutreachOrder'));
-  assert.equal(activity.preflight.version, '5.3.9');
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.send_dm.version, '6.3.0');
   assert.equal(activity.send_dm.required_host_tools, undefined);
   assert.match(activity.send_dm.postconditions.find(condition => ["仅实际发送路径保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))).asserts,
     /sender、baseline、draft、recipient、returned 五份原生证据.*通用原子登记/);
   assert.ok(activity.send_dm.preconditions.some(condition => /无通用原子登记.*不点击发送/.test(condition)));
   assert.equal(activity.send_dm.compatibility, 'breaking');
   assert.equal(activity.write_back.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
-  assert.equal(activity.write_back.version, '4.2.0');
   assert.equal(activity.write_back.compatibility, 'breaking');
   assert.ok(activity.send_dm.postconditions.some(condition => ["仅实际发送路径保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
   assert.ok(activity.send_dm.postconditions.some(condition => ["实际领取原单与批准公司、"].some(prefix => condition.asserts.startsWith(prefix))));
@@ -164,8 +176,9 @@ test('103 评分与线索交付分段验收', () => {
   const score = scoring.postconditions.find(condition => ["逐精确 ID 用独立 P"].some(prefix => condition.asserts.startsWith(prefix))).asserts;
   assert.match(score, /独立 PG 读回.*参数化条件更新原回执.*同 Task\/run\/Activity\/动作/);
   assert.match(score, /只作一次业务判断.*不创建 Lead\/outbox/);
-  const marking = markLeads.postconditions.find(condition => ["相关对象的Lead实际落"].some(prefix => condition.asserts.startsWith(prefix))).asserts;
-  assert.match(marking, /Lead实际落地后才推进评论.*不相关对象不得有Lead\/outbox/);
+  const marking = markLeads.postconditions.map(c => c.asserts).join(' ');
+  assert.match(marking, /Lead.*落地.*推进评论/);
+  assert.match(marking, /Lead.*同事务outbox逐ID可读.*不相关对象不得有Lead\/outbox/);
 });
 
 test('102 判定和采集按本轮资源、实际登录与原生视频身份证明验收', () => {
@@ -255,6 +268,9 @@ test('103 恢复已评分评论时保留原评分运行，配送仍绑定本次�
   assert.deepEqual(outbox.metadata.context['payload.run'], ['run_id']);
   assert.equal(outbox.policy.fixed_fields.run_tag.context, 'run_id');
   assert.equal(finalize.policy.update.prerequisite.match.run_tag.context, 'run_id');
+  assert.ok(outbox.policy.read_only_fields.includes('state'));
+  assert.equal(finalize.policy.update.prerequisite.match.line_key.context, 'line');
+  assert.deepEqual(finalize.policy.update.prerequisite.match.comment_id.path, ['selected', 'id']);
   assert.deepEqual(finalize.policy.update.prerequisite.match.state.one_of.map(item => item.value), ['confirmed', 'protected']);
   assert.match(mark.scoring_run_id, /score_sha256/);
 });
@@ -281,6 +297,9 @@ test('103 实际派单校验拒绝半份恢复依据和调用者自报的授权'
     input_mode: 'committed_partial_ids', comment_ids: [comment], sources: {[comment]: task}, ...extra,
   }}});
   assert.equal(accepts({}), true);
+  const other = '10000000-0000-4000-8000-000000000002';
+  assert.equal(accepts({comment_ids: [comment, other]}), false);
+  assert.equal(accepts({sources: {[comment]: task, [other]: task}}), false);
   const refs = {prior_scoring_task_id: task, delivery_decision_id: decision};
   assert.equal(accepts(refs), true);
   assert.equal(accepts({prior_scoring_task_id: task}), false);
@@ -387,4 +406,99 @@ test('102 仅允许原始链接按同企业、同 VID 核验后认领', () => {
   assert.deepEqual(policy.activities.dedup.upstream.direct_record.row_url, ['video_url']);
   assert.match(policy.evidence, /同企业持久行的 video_url 原文/);
   assert.match(policy.evidence, /短链.*逐跳核实同一 VID.*无法核实.*不得认领/);
+});
+
+function handoff(workflow, key) {
+  const document = parse(readFileSync(resolve(root, 'product-map/contracts', workflow + '.yaml'), 'utf8'));
+  return document.activities.find(activity => activity.key === key);
+}
+
+test('101 补池未满仍交付实际新增，重复发现不覆盖历史批次', () => {
+  const collect = handoff('douyin_video_discovery', 'collect_videos');
+  const terms = collect.postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /未满|不足|未达目标/);
+  assert.match(terms, /新增.*提交.*独立读回.*target_new/);
+  assert.match(terms, /明确为零.*不得入库/);
+  assert.match(terms, /重复发现.*保留.*harvest_batch.*discovery_metrics[.]run_id/);
+  assert.match(collect.steps.find(s => s.key === 'switch_video_tab').check, /综合/);
+});
+
+test('102 计费前排除跨轮，已提交和未知请求不可再次转写', () => {
+  const qualification = handoff('douyin_video_processing', 'qualification');
+  const terms = qualification.postconditions.map(c => c.asserts).join(' ');
+  for (const rule of [/1\.5\s*倍速/, /180\s*秒/, /跨轮/, /计费前|提交前/, /未提交.*恢复/, /未知.*对账/, /不重发/, /阶段/, /已提交.*结果/]) {
+    assert.match(terms, rule);
+  }
+});
+
+test('102 恢复仍受原 VID 及录音、转写、判断各一次的额度约束', () => {
+  const coverage = {
+    kind: 'full_video', source_duration_display_seconds: 102, capture_max_seconds: 180,
+    max_capture_sessions: 1, max_asr_calls: 1, max_judge_primary_calls: 1, asr_max_request_seconds: 120,
+  };
+  const budget = (limits, vid = 'v1') => qualificationBudget({
+    scope: {qualification_input: {video_id: 'v1', coverage: {...coverage, ...limits}}},
+  }, vid);
+  assert.deepEqual(budget({}), {duration: 102, captureMax: 180, asrMax: 120});
+  assert.throws(() => budget({}, 'v2'), /COVERAGE_INPUT/);
+  const longClip = {scope: {qualification_input: {video_id: 'v1', coverage: {
+    ...coverage, source_duration_display_seconds: 240, capture_max_seconds: 300,
+  }}}};
+  assert.equal(qualificationBudget({...longClip, qualification_coverage_seconds: 240}, 'v1').duration, 240);
+  assert.throws(() => qualificationBudget({...longClip, qualification_coverage_seconds: 180}, 'v1'),
+    /COVERAGE_DURATION_CONFLICT/);
+  for (const limit of ['max_capture_sessions', 'max_asr_calls', 'max_judge_primary_calls']) {
+    assert.throws(() => budget({[limit]: 2}), /COVERAGE_INPUT/);
+  }
+});
+
+test('103 缺证单项隔离，原评论恢复不重复累计线索', () => {
+  const scoring = handoff('douyin_comment_scoring', 'scoring');
+  const terms = scoring.postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /缺证.*(?:其余|其他|其它)/);
+  const marking = handoff('douyin_comment_scoring', 'mark_leads');
+  assert.match(marking.steps[0].check, /首次关联|新评论|同一评论不重复/);
+});
+
+test('104 无限制提示不能证明成功，结果未知禁止重发', () => {
+  const send = handoff('douyin_lead_outreach', 'send_dm');
+  const delivery = send.steps.find(s => s.key === 'verify_delivery');
+  assert.match(delivery.check, /未知/);
+  assert.match(delivery.check, /气泡|送达证据/);
+  assert.match(send.failure.retryable.join(' '), /未知.*不.*重发/);
+  assert.match(send.preconditions.join(' '), /本人持有.*未尝试.*无在途.*首次占位/);
+  const writeBack = handoff('douyin_lead_outreach', 'write_back');
+  assert.match(writeBack.preconditions.join(' '), /tenant_id.*company_id.*line_key.*workspace.platform.*归属不唯一即停止/);
+  assert.match(writeBack.postconditions.map(c => c.asserts).join(' '), /notion.*lead_id.*outbox\.id.*feishu_record_id.*不重发/);
+});
+
+test('102 已核子集与未决项分别交付，正式采样不能借普通 API 绕过上游终态', () => {
+  const collection = handoff('douyin_video_processing', 'collection');
+  const terms = collection.postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /提交回执.*独立读回.*身份原件.*正文逐字一致/);
+  assert.match(terms, /已核子集.*未决.*partial/);
+  assert.match(terms, /下一条.*复核.*收尾.*租约/);
+  for (const key of ['scoring', 'mark_leads']) {
+    const admission = handoff('douyin_comment_scoring', key).preconditions.join(' ');
+    assert.match(admission, /正式采样.*source_run.*成功终态.*reconciliation.*spans.*qualification.*collection/);
+    assert.match(admission, /不得.*普通 API.*绕过/);
+  }
+});
+
+test('103 内部标记可独立交付，待配送不能冒充评论终态，恢复不重评', () => {
+  const mark = handoff('douyin_comment_scoring', 'mark_leads');
+  const terms = mark.postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /内部单.*已标记.*未配送.*held.*不等待/);
+  assert.match(terms, /内部单.*标记完成.*held.*待分拣/);
+  assert.match(terms, /pending.*待分拣.*不重评/);
+  assert.match(terms, /confirmed.*protected.*已分拣/);
+  assert.match(terms, /protected.*不.*配送成功/);
+});
+
+test('102 冻结授权约束目标覆盖，未发证据不增加可用调用次数', () => {
+  const terms = handoff('douyin_video_processing', 'qualification').postconditions.map(c => c.asserts).join(' ');
+  assert.match(terms, /180 秒.*自然终点/);
+  assert.match(terms, /循环.*原生进度.*音轨.*边界.*unknown.*不提交/);
+  assert.match(terms, /qualification_coverage_seconds.*授权不足.*未决.*不提交/);
+  assert.match(terms, /prepare.*connect.*未提交.*剩余.*max_asr_calls/);
 });

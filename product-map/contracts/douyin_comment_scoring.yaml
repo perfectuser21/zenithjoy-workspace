@@ -1,6 +1,6 @@
 # 四流程独立契约：同一智能获客能力，每活动Commander，PG交接。
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"fcf1ba10f0f8886d1a784c040ed40a1daaee565b","digest":"sha256:b872f8c491da791e90a55e6fcd9bb0cf7e07bb15cad7dd23ef2e45f9c24f4cc4"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"oneOf":[{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"prior_scoring_task_id":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$","description":"恢复用原评分任务引用。只读核验同一评论及真实终态。"},"delivery_decision_id":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$","description":"本次配送决定的引用。须从 Brain 独立核对主理人批准的原文、公司、评论、目标、次数和有效状态。编号本身不构成授权。"}},"dependencies":{"prior_scoring_task_id":["delivery_decision_id"],"delivery_decision_id":["prior_scoring_task_id"]}},{"type":"object","additionalProperties":false,"required":["input_mode","company_scope","check_limit","order"],"properties":{"input_mode":{"const":"company_queue"},"company_scope":{"const":"binding_key","description":"仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。"},"check_limit":{"type":"integer","minimum":1,"maximum":50,"description":"本单最多检查的候选数，跳过及未决项均计入。"},"order":{"const":"oldest_first","description":"按入队时间升序，同一时间按候选唯一标识升序。"}}}]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"370e85b91324ce598df728f40fe90e79e6aa69f5","digest":"sha256:f44cd64152a6bfab3b76eaa05659a4accb73e7de2d348b889d20f00bd4281e90"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"oneOf":[{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"prior_scoring_task_id":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$","description":"恢复用原评分任务引用。只读核验同一评论及真实终态。"},"delivery_decision_id":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$","description":"本次配送决定的引用。须从 Brain 独立核对主理人批准的原文、公司、评论、目标、次数和有效状态。编号本身不构成授权。"}},"dependencies":{"prior_scoring_task_id":["delivery_decision_id"],"delivery_decision_id":["prior_scoring_task_id"]}},{"type":"object","additionalProperties":false,"required":["input_mode","company_scope","check_limit","order"],"properties":{"input_mode":{"const":"company_queue"},"company_scope":{"const":"binding_key","description":"仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。"},"check_limit":{"type":"integer","minimum":1,"maximum":50,"description":"本单最多检查的候选数，跳过及未决项均计入。"},"order":{"const":"oldest_first","description":"按入队时间升序，同一时间按候选唯一标识升序。"}}}]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
@@ -265,7 +265,7 @@ capability: keyword_acquisition
 contract_key: douyin_comment_scoring
 commander_skill:
   name: wf-douyin_comment_scoring
-  version: 0.25.0
+  version: 0.25.1
 name: 抖音评论评分
 workflow: douyin-comment-scoring
 brain_workflow_key: douyin_comment_scoring
@@ -286,7 +286,7 @@ trigger_inputs:
 activities:
   - key: scoring
     name: 评分
-    promise: 按冻结公司政策对每条已提交评论评估一次并保存等级、理由与原文依据；不追加模型复核
+    promise: 逐条核实来源，按冻结政策对合格评论评分一次并保存等级、理由与原文依据，未决项单列。
     sample_candidates:
       index: services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json
       workflow_keys:
@@ -295,7 +295,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 1
-    version: 2.10.9
+    version: 2.10.10
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -334,13 +334,16 @@ activities:
           - judgment_config
           - promoted
     preconditions:
-      - 精确评论ID、公司/租户与实际102来源可独立核验；普通committed_partial来源不要求整个102成功，但仅消费真实已提交且来源/资格/原生身份完整的行。
-      - 评分输入包括原评论正文、对应视频标题与转写，来自真实持久来源；缺失不能由标题或猜测补造。
+      - 本合同 business.scope.input_mode 为 committed_partial_ids 时限冻结的单个精确评论ID及对应来源，不要求整个102成功。普通 API 的批量上限不扩大本单范围。company_queue 限 binding_key 绑定的公司、租户和业务线，按 oldest_first、同时间按 ID 升序冻结范围。check_limit 为 1–50，按检查过的唯一 ID 计，含跳过和未决。普通队列只收资格通过且状态为“评论已采”的视频下真实已提交的评论。
+      - &sampling_admission 正式采样须核原 102 source_run、成功终态、合格 reconciliation、完整 spans 和 qualification/collection 精确交接，全部通过才可向 103 交已核子集。不得改写失败状态或切换普通 API 绕过正式凭证。
+      - 逐 ID 将 102 原任务、run、collection 交件与 PG 原行交叉核对，匹配公司、租户、业务线、政策版本、原批次、去重键、原文、原生 UID、主页链接及原件摘要。关联视频须同公司、同租户、资格 matched，标题与转写有持久来源，不能猜测补造。
       - 按本次冻结公司政策执行唯一业务评分；已有评分或不确定动作先只读恢复，不重新评分。
       - 模型/HTTP/证据/输出异常保留未决，不伪造C级、不相关或人工评分。
     postconditions:
-      - asserts: 逐精确 ID 用独立 PG 读回和本轮原生 PG 客户端参数化条件更新原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份须绑定同 Task/run/Activity/动作，保留原始查询结果、脱敏参数、时间、提交结果及可独立核对的审计记录，标题和转写来源可核。按 Skill 现场保留 material 原始读取和 company 政策快照及摘要。仅更新同公司、租户、业务线和精确评论 ID 的待分拣未评分行，事务内逐值比较合同全部原字段，只写 relevance、intent_grade、judgment_reason、judgment_config 并刷新 updated_at。恰好一行提交后再独立 SELECT，零行查竞争、多行回滚，未知只读恢复；评分 Activity Agent 只作一次业务判断，提交与验收均不调用评分模型，本活动不创建 Lead/outbox。
+      - asserts: 逐精确 ID 用独立 PG 读回和参数化条件更新原回执核对 relevance、intent_grade、原文依据、公司政策版本、冻结输入与评分摘要。执行身份绑定同 Task/run/Activity/动作，保留原始查询、脱敏参数、时间、提交回执、审计、material 原件及 company 政策快照与摘要。仅同公司、租户、业务线的待分拣未评分行可写，事务内逐值匹配全部原字段，只写 relevance、intent_grade、judgment_reason、judgment_config 并刷新 updated_at。恰好一行提交后独立读回，零行核对竞争、多行回滚，未知只读恢复。只作一次业务判断，提交与验收均不调用评分模型，不创建 Lead/outbox。
       - asserts: 不相关保存原政策要求的排除事实且无Lead/outbox，技术失败不写排除；旧行保历史来源，纯排除与空队列分别说明，不冒评分成功。
+      - asserts: 单条缺证、身份冲突或画像依据不足保留待分拣，列明 ID、缺口与证据，不评分、不排除、不晋级，继续其余独立合格项。共用租户、政策或来源冲突暂停受影响范围。
+      - asserts: 已核实、未决、未处理 ID 互斥且合计覆盖冻结批次。逐项分流完成且有已提交并读回的评分时，评分活动以 done 仅交已核项供标记。未决缺口随单保留，整单仍缺交件报 needs_review，不报整批成功；全部未决报 needs_review，不算空。恢复沿用原批次及已核结果。
     execution:
       primary_kind: agent
       location: mmv
@@ -358,7 +361,7 @@ activities:
       empty_ok:
         - 本批无待分拣评论
       retryable:
-        - 模型HTTP/网络、鉴权/额度、证据非法或评分输出无效保留待分拣，后续有界重试；不得转成人工评分或误排除
+        - 技术异常保留待分拣。仅已证未执行的动作可在原预算内恢复；已有评分或结果未知只查原动作和持久行，不重复评分或写入。
       needs_human:
         cases: []
         alert:
@@ -382,36 +385,36 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-scoring
-        version: 0.23.0
+        version: 0.23.1
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
-        revision: fcf1ba10f0f8886d1a784c040ed40a1daaee565b
-        digest: sha256:b872f8c491da791e90a55e6fcd9bb0cf7e07bb15cad7dd23ef2e45f9c24f4cc4
+        revision: 370e85b91324ce598df728f40fe90e79e6aa69f5
+        digest: sha256:f44cd64152a6bfab3b76eaa05659a4accb73e7de2d348b889d20f00bd4281e90
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md
-        revision: fcf1ba10f0f8886d1a784c040ed40a1daaee565b
-        digest: sha256:3706a4ea296c81fd11c804dce16d4af7700459ea0378b9ec6d77dfb4c4fded2b
+        revision: 370e85b91324ce598df728f40fe90e79e6aa69f5
+        digest: sha256:d2277708729a5c7db99fd4461e31ae47a097635eaeba46426591527cb597eb86
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json
-        revision: fcf1ba10f0f8886d1a784c040ed40a1daaee565b
-        digest: sha256:f225d3d8cdb481ad709c4cb28c46e08fe72b7d75e527847fd7fc9bf63ffe2322
+        revision: 370e85b91324ce598df728f40fe90e79e6aa69f5
+        digest: sha256:acf6686ba78c081e322f15251ec6ee4fed898f9f37d282d2d146e34f4bfd201c
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
-        revision: fcf1ba10f0f8886d1a784c040ed40a1daaee565b
-        digest: sha256:0259dd92c9ce79a4da56febb036333a077a2af18ed6d0324f7b3264161f0b7c5
+        revision: 370e85b91324ce598df728f40fe90e79e6aa69f5
+        digest: sha256:85caa9877dcf886eb66ae1e6880f2f9ea894d4153e55577a9413ab14f855c0af
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
-        revision: fcf1ba10f0f8886d1a784c040ed40a1daaee565b
-        digest: sha256:ec89d2989e284246079035c9275609aff05d6151db84537bc0886238948b9336
+        revision: 370e85b91324ce598df728f40fe90e79e6aa69f5
+        digest: sha256:325997f251f0b47fe9fa39402677db4b5f7d034ddc30903fdcd150645300082b
         purpose: foundation_host
     model:
       - provider: codex
@@ -419,13 +422,13 @@ activities:
         purpose: 由评分Activity Agent读取冻结政策和原文，单次给出等级、理由及原文依据
     steps:
       - key: scan_pending
-        name: 扫池取待分拣
+        name: 已核待分拣范围
         order: 1
         reads:
           - Comment.process_status
           - Comment.dedup_key
         writes: []
-        check: 按冻结精确ID及真实来源读取待处理行；已有评分或未知动作只读恢复，不重新评分。
+        check: 逐 ID 核实原始 102 来源、原生身份与持久行，未决项单列。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
@@ -476,7 +479,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.11.0
+    version: 3.11.1
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Lead": {"type": "array", "items": {"type": "object"}}, "RecipientQualification": {"type": "array", "items": {"type": "object"}}, "OutreachBridgeIntent": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Lead", "RecipientQualification", "OutreachBridgeIntent"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -555,15 +558,17 @@ activities:
     preconditions:
       - 按冻结 tenant_id、company_id、line_key 和版本核对启用的 tenant_company_profiles.runtime_config.workspace.platform，仅按 notion 或 feishu 路由。未配置时仅兼容已核实的旧飞书绑定。租户、公司或业务线归属不唯一即停止。
       - PG 为订单和发送事实来源。同一租户、公司和业务线内以 leadgen_bridge_outbox.id、lead_id、comment_id 唯一关联原单，核对 payload.qualification 的租户和公司。 仅明确授权配送时执行工作台投影，delivery 的飞书字段及 marker 仅适用 feishu。
-      - 普通committed_partial精确ID及原102来源、公司/租户/政策与原生身份完整；来源证明不改变历史harvest_batch，失败整个102不自动否定已独立核验的提交。
-      - 消费已有唯一评分及原文/模型响应，不再次调用评分模型；技术失败或评分来源未知不能标记为已处理。
-      - 只对政策相关的实际对象创建Lead和配送；不相关合法处理单列，不以空队列冒成功。
+      - 仅消费已逐条核实的精确ID，含 committed_partial_ids。原102提交、公司、租户、业务线、政策及原生身份须完整；来源证明不改变历史harvest_batch，整个102失败不否定已独立核实的提交。
+      - *sampling_admission
+      - 只消费独立读回的唯一评分，核实原文、原评分响应、执行身份与评分摘要，不重评。单项缺证、技术失败或结果未知保留待分拣，继续其余独立项。
+      - 仅待分拣、政策相关且收件人资格通过才建 Lead 和配送意图；不相关和资格排除均不建单，不以空队列冒成功。
       - 收件人资格取真实原生主页及本次冻结公司政策；缺证unknown，不修改原评分来迎合资格。
       - 保原line订单锁/owner与幂等边界，未知或活owner不清理，不按TTL抢占。
     postconditions:
-      - asserts: 相关对象的Lead实际落地后才推进评论，原UID、评分和同事务outbox逐ID可读；不相关对象不得有Lead/outbox，合法排除单列完成。
-      - asserts: 按 Skill 现场用授权原生客户端，凭本单配送动作的原始请求标识、终态回执、审计记录与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。内部单只交 PG 事实，不冒充投影成功。获授权配送须核对 fields_sha256，飞书路径还须真实 Feishu GET，未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
+      - asserts: 相关且资格通过的 Lead 实际落地是推进评论的必要条件。原 UID、评分和同事务outbox逐ID可读；不相关对象不得有Lead/outbox，合法排除单列完成。按评论 ID 独立核对租户、公司、业务线、资格、线索和配送意图主键、状态及 payload_sha256。未知只查原动作，不重建或重复计数。
+      - asserts: 按 Skill 现场用授权原生客户端，凭本单配送动作的原始请求标识、终态回执、审计记录与独立只读事实核对实际 outbox IDs 和 comment 到 lead 的映射。内部单凭同事务提交回执和独立 PG 读回交付已标记的线索，至此标记完成。未配送报 held，评论仍待分拣，不等待外部确认，不写工作台。获授权配送须核对 fields_sha256，飞书路径还须真实 Feishu GET，未知 POST 只查原动作，不重发。缺回执或独立读回报未证。
       - asserts: notion 只投影到本公司已核实的线索库，按记录标识 lead_id 与页面 ID 独立读回来源、原生身份及字段，持久快照保留订单标识 outbox.id，不将页面 ID 写入飞书列。feishu 须按 feishu_record_id 真实 GET，原 marker、UID、字段与持久 payload 一致才确认。
+      - asserts: 相关评论的 outbox 为 pending 或结果未知时保留待分拣，恢复沿原评论、原评分和已核线索关联只补授权缺口，不重评、不重复计数。仅同一业务线、评论和本轮 run_tag 的 outbox 独立读回为 confirmed 或 protected 时才可条件更新为已分拣。protected 表示保护已有记录，不代表本次配送成功。
     execution:
       primary_kind: agent
       location: mmv
@@ -592,7 +597,7 @@ activities:
     side_effects:
       - kind: internal_write
         target: pg zenithjoy.leadgen_leads + leadgen_comments
-        description: 按人身份去重保留人，重复出现计数；线索落地后才推进评论已分拣
+        description: 同租户、公司、业务线内按完整抖音号去重，保留既有触达状态。同一评论恢复不加次数。仅有冻结授权和原子更新凭证时，才可对同人新评论首次关联加一次 repeat_hits；缺更新权或关联证据保留待核，不扩大写入范围。
       - kind: external_visible
         target: 本公司获授权的 Notion 线索库或原 Feishu line-routes 线索表
         description: 本103 mark活动消费durable outbox；复用原订单锁并按平台核对字段与凭据，attempted先持久再单POST，全池UID+nick去重不修改protected/已发；未知仅GET读回
@@ -609,7 +614,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-103-mark-leads
-        version: 0.22.0
+        version: 0.22.1
     steps:
       - key: upsert_lead
         name: 合格行进线索表
@@ -631,7 +636,7 @@ activities:
           - RecipientQualification.status
           - OutreachBridgeIntent.payload_sha256
           - OutreachBridgeIntent.state
-        check: 仅待分拣且已保存合法单次评分的相关(A/B/C级)：新建（状态=待触达）或已有行 repeat_hits+1，按抖音号去重；不相关及已排除均不建Lead/outbox，含C级仍留档；真实lead UID读回防昵称别名，独立recipient资格不改grade；同事务保存outbox再推进，按本公司工作台及配送授权核验投影
+        check: 仅已核实单次评分且资格通过的相关 A/B/C 级可建待触达线索或复用同 UID 线索，新评论首次关联才计数。收件人资格不改等级，不相关或已排除不得创建线索或配送意图。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
@@ -649,7 +654,7 @@ activities:
         writes:
           - Comment.process_status
           - Comment.promoted
-        check: 线索落地之后才推进 已分拣（永远最后一步）；outbox故障整体回滚，独立PG逐ID回读及bridge处置不通过不得报完成
+        check: 逐 ID 核验内部标记、配送和评论状态。Lead 与 outbox 事务故障整体回滚。仅符合本轮配送状态条件的相关评论或具备合法排除事实的不相关评论可推进，内部标记完成不代替配送确认。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md

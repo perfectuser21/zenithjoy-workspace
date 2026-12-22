@@ -16,7 +16,7 @@
             "本批无待分拣评论"
           ],
           "retryable": [
-            "模型HTTP/网络、鉴权/额度、证据非法或评分输出无效保留待分拣，后续有界重试；不得转成人工评分或误排除"
+            "技术异常保留待分拣。仅已证未执行的动作可在原预算内恢复；已有评分或结果未知只查原动作和持久行，不重复评分或写入。"
           ],
           "needs_human": {
             "cases": [],
@@ -97,7 +97,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "b2e1434cdea2dbaafc9dc6726ef3f630792b2d8e"
+      "revision": "53d22bc489732ec53fa6c72e8a9c0ee0691885e8"
     },
     "skill_runtime": {
       "activities": {
@@ -110,10 +110,10 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "3706a4ea296c81fd11c804dce16d4af7700459ea0378b9ec6d77dfb4c4fded2b",
-      "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json": "f225d3d8cdb481ad709c4cb28c46e08fe72b7d75e527847fd7fc9bf63ffe2322",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "0259dd92c9ce79a4da56febb036333a077a2af18ed6d0324f7b3264161f0b7c5",
-      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "ec89d2989e284246079035c9275609aff05d6151db84537bc0886238948b9336"
+      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "d2277708729a5c7db99fd4461e31ae47a097635eaeba46426591527cb597eb86",
+      "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json": "acf6686ba78c081e322f15251ec6ee4fed898f9f37d282d2d146e34f4bfd201c",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "85caa9877dcf886eb66ae1e6880f2f9ea894d4153e55577a9413ab14f855c0af",
+      "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "325997f251f0b47fe9fa39402677db4b5f7d034ddc30903fdcd150645300082b"
     }
   }
 }
