@@ -59,25 +59,25 @@ activities:
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json
-        revision: 744b7017bbd91184eedc430f11a3e8609ac97feb
-        digest: sha256:131362c35c8e9bb5e75b97781e7441ce46f21e7bce095fcba2cf843107fd4a5a
+        revision: a19e5ad65aab92380aa5db52471f2dbf0f271273
+        digest: sha256:a5d209a0fdc2b1e1c3cec6b5733bc309cbb0ceb9ef5186d43204532db0009f63
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md
-        revision: 744b7017bbd91184eedc430f11a3e8609ac97feb
+        revision: a19e5ad65aab92380aa5db52471f2dbf0f271273
         digest: sha256:97e8ca9da87500d027ebba26ee326e97ed81445c77257a858e7b6156dc95138a
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-105/references/activity-methods.json
-        revision: 744b7017bbd91184eedc430f11a3e8609ac97feb
+        revision: a19e5ad65aab92380aa5db52471f2dbf0f271273
         digest: sha256:363e46e3cf974be542ecba81facab066c57b60af3a07024b853bf9885a26e27e
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md
-        revision: 744b7017bbd91184eedc430f11a3e8609ac97feb
+        revision: a19e5ad65aab92380aa5db52471f2dbf0f271273
         digest: sha256:0f3a432e4e4c349f571238d6b94c882f56595f4ce8678b231ee39a644afe87d5
         purpose: foundation_host
     execution: {primary_kind: agent, location: phone, via: 主 Agent 委派回访 Agent 读取本次冻结技能}
@@ -107,4 +107,4 @@ activities:
         implementation: {status: implemented, ref: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md}
         uses_llm: true
         dod: {mode: checkpoint, reason: 主 Agent 核验当轮只读证据，不写客户数据库, readback: {type: none}}
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json","revision":"744b7017bbd91184eedc430f11a3e8609ac97feb","digest":"sha256:131362c35c8e9bb5e75b97781e7441ce46f21e7bce095fcba2cf843107fd4a5a"},"timeout_ms":1200000,"cleanup_timeout_ms":300000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["conversation_ids","order_ids","from_ms","until_ms"],"properties":{"conversation_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$"}},"order_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$"}},"from_ms":{"type":"integer","minimum":1,"maximum":8640000000000000},"until_ms":{"type":"integer","minimum":1,"maximum":8640000000000000}}}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json","revision":"a19e5ad65aab92380aa5db52471f2dbf0f271273","digest":"sha256:a5d209a0fdc2b1e1c3cec6b5733bc309cbb0ceb9ef5186d43204532db0009f63"},"timeout_ms":1200000,"cleanup_timeout_ms":300000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["conversation_ids","order_ids","from_ms","until_ms"],"properties":{"conversation_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$"}},"order_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$"}},"from_ms":{"type":"integer","minimum":1,"maximum":8640000000000000},"until_ms":{"type":"integer","minimum":1,"maximum":8640000000000000}}}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
