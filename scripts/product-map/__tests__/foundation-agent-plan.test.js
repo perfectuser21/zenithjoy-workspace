@@ -1,3 +1,4 @@
+import './inbox-review.test.js';
 import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import{spawnSync}from'node:child_process';import Ajv from'ajv/dist/2020.js';
 import{loadContractsFromDisk}from'../contracts-lib.mjs';import{planFor,foundationPlan}from'../wf-plan.mjs';
 test('agent activity runtime has the existing worker protocol and no legacy script entry',()=>{
@@ -87,7 +88,7 @@ test('主线发布档案必须可达，未合并候选须固定同一祖先的�
  const git=gitAt(new URL('../../../',import.meta.url));
  const ref=process.env.GITHUB_REF||git('symbolic-ref','--quiet','HEAD').stdout.trim();
  const candidate=/^refs\/(?:pull\/\d+\/(?:merge|head)|heads\/(?:cp-|feature\/).+)$/.test(ref);
- for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
+ for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach','douyin_inbox_review']){
   const source=parse(fs.readFileSync(new URL('../../../product-map/contracts/'+key+'.yaml',import.meta.url),'utf8'));
   const {revision}=source.runtime.profile_ref;
   assert.ok(sourceReachable(git,revision,candidate),key+' 的档案缺少可达的固定来源 '+revision);
