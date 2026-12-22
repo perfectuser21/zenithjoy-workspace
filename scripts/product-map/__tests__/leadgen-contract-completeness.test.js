@@ -144,6 +144,10 @@ test('101 与 102 共用收尾契约并按本轮真实资源核验', () => {
   assert.match(lock.asserts, /设备锁和视频租约各自的释放原回执.*独立资源读回核验/);
   assert.match(lock.asserts, /保留 prepared、已发或 unknown/);
   assert.match(lock.asserts, /无认领调用且独立行状态无本轮处理租约，业务 claim 释放不适用；设备仍须核本轮归属/);
+  const terms = cleanup.postconditions.map(item => item.asserts).join(' ');
+  assert.match(terms, /standalone_review_required.*续租.*不.*接管/);
+  assert.match(terms, /宿主.*释放.*Task.*run.*设备.*锁类型.*owner/);
+  assert.match(terms, /转写未决.*设备.*归还.*资格/);
   assert.match(cleanup.failure.needs_human.cases.join(' '), /独立可读的工件.*仅凭汇总自检不能证明交件完整/);
 });
 
