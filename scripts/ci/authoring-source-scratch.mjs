@@ -9,7 +9,7 @@ export async function scratchRegistration({definition,owner,snapshot,skills},{br
  const pg=createRequire(resolve(brainRoot,'packages/brain/package.json'))('pg');
  const {prepareDefinitionFreeze}=await load('packages/brain/src/workflow-authoring/freeze.js');
  const {registerWorkflow,registrationDigest}=await load('packages/brain/src/workflow-authoring/registration.js');
- const {fixedLocalSourceOptions}=await load('scripts/ci/fixed-local-git.mjs');
+ const {fixedLocalSourceOptions,createLocalWorkspaceMainVerifier}=await load('scripts/ci/fixed-local-git.mjs');
  const proof=await prepareDefinitionFreeze(definition,fixedLocalSourceOptions(repoRoot,'perfectuser21/zenithjoy-workspace'));
  const config={database:'cecelia_scratch',host:process.env.DB_HOST||'/tmp',port:Number(process.env.DB_PORT||5432),user:process.env.DB_USER||process.env.USER,password:process.env.DB_PASSWORD||'',max:2};
  const db=new pg.Pool(config),client=await db.connect(),schema=`source_${randomUUID().replaceAll('-','')}`;
@@ -27,7 +27,12 @@ export async function scratchRegistration({definition,owner,snapshot,skills},{br
    const fields=columns.map(x=>'"'+x.replaceAll('"','""')+'"').join(',');
    if(rows.length)await client.query(`INSERT INTO ${schema}.${table}(${fields}) SELECT ${fields} FROM jsonb_populate_recordset(NULL::${schema}.${table},$1::jsonb)`,[JSON.stringify(rows)]);
   }
-  const receipt=await registerWorkflow(client,definition,{operation:'update',workflowId:owner.id,expectedVersion:owner.version,definitionSha256:registrationDigest(definition),registrationProtocol:'definition-freeze-v1',freezeProof:proof,taskId:randomUUID()});
+  const refresh=definition.version===owner.version ? {
+   expectedDefinitionVersionId:owner.current_definition_version_id,
+   expectedSourceCommit:snapshot.revision,
+   verifyWorkspaceMain:createLocalWorkspaceMainVerifier(repoRoot),
+  } : {};
+  const receipt=await registerWorkflow(client,definition,{...refresh,operation:'update',workflowId:owner.id,expectedVersion:owner.version,definitionSha256:registrationDigest(definition),registrationProtocol:'definition-freeze-v1',freezeProof:proof,taskId:randomUUID()});
   const actual=(await client.query('SELECT * FROM workflow_definition_versions WHERE id=$1',[receipt.current_definition_version_id])).rows[0];
   if(!receipt.readback_verified||actual?.source_commit!==definition.source.revision||actual.payload.contract.key!==definition.key
    ||actual.payload.activities.length!==definition.activities.length)throw Error('AUTHORING_SCRATCH_READBACK_FAILED');

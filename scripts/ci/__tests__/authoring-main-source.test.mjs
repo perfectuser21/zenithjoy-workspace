@@ -300,3 +300,30 @@ test('正式main CLI真实Git origin预检接受checkout规范三形态，拒绝
   for(const origin of invalid(brainRepo)){git(brain.root,'remote','set-url','origin',origin);await assert.rejects(run(),/AUTHORING_TOOLING_REPOSITORY_INVALID/);}
  }finally{for(const[k,v]of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v;}rmSync(directory,{recursive:true,force:true});}
 });
+
+test('仅同版跨提交登记绑定上一次冻结版本与来源，普通升版不带刷新凭证',async()=>{
+ const {loadAuthoringScope,submitSourceRegistration}=await import('../authoring-main-source.mjs');
+ for(const refresh of [true,false]){
+  const f=scopeRecoveryFixture(),old=f.versions[1],next=f.args.readDefinition(f.args.files[1]);
+  if(refresh){
+   f.owners[1].version=next.version;
+   old.payload.contract={...next,source:{...next.source,revision:old.source_commit}};
+   f.reseal();
+  }
+  const item=(await loadAuthoringScope(f.args)).documents[1];
+  let init;
+  const api=async(method,path,body)=>{
+   if(method==='POST'&&path.endsWith('/init'))init=body;
+   throw Error('stop at init');
+  };
+  await assert.rejects(submitSourceRegistration(api,{id:'t'},item,{},fixtureDigest),/stop at init/);
+  assert.equal(init.expected_version,item.owner.version);
+  if(refresh){
+   assert.equal(init.expected_definition_version_id,old.id);
+   assert.equal(init.expected_source_commit,old.source_commit);
+  }else{
+   assert.equal(Object.hasOwn(init,'expected_definition_version_id'),false);
+   assert.equal(Object.hasOwn(init,'expected_source_commit'),false);
+  }
+ }
+});
