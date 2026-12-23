@@ -31,7 +31,8 @@ npm run product-map:check
 
 ### 产品验收
 
-- 每个 PR 必须让所声明路径的 `golden-path-N-smoke.sh` 至少多过一关或保持全绿。路径和步骤以产品地图中的 GP id 和步骤定义为准。
+- 产品 PR 用 `GP-Anchor` 声明产品地图中的路径和步骤（`<line_id>/<gp_id>#stepN`），仅保持全绿时用 `<line_id>/<gp_id> keep-green`。
+- 对应的 `golden-path-N-smoke.sh` 必须至少多过一关或保持全绿。验收证据应反映实际测试的角色、设备、操作系统、界面和 smoke 通过的步骤。
 - 新功能默认 thin。升级到 medium 或 thick 时，按所选剧本验证目标并保留验收证据。
 - 真机 bug 修复 PR 必须回流 smoke。
 
@@ -92,7 +93,7 @@ DELETE /api/resources/:id
 
 - 目标覆盖率: 80%
 - 关键业务逻辑: 100%
-- 新功能必须先有 E2E，再有实现
+- 新功能先写 E2E smoke 测试，确认缺少目标行为时测试报红，再写实现让测试通过。
 
 ---
 
