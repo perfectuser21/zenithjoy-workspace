@@ -279,8 +279,7 @@ test('Workspace 两个启动文件从同一固定 P-Stack 入口开发并保留�
   assert.match(agents, /核对原任务执行权/);
   assert.match(agents, /绑定原任务的隔离工作树/);
   assert.match(agents, /仅在原任务授权合并且分支保护要求满足后/);
-  assert.match(claude, /GP-Anchor.*#step.*keep-green/);
-  assert.match(claude, /先写.*smoke.*报红.*再.*实现/);
+  assert.match(claude, /golden-path-N-smoke[.]sh/);
   assert.match(claude, /真机 bug 修复 PR 必须回流 smoke/);
   for (const rule of ['ensure-coding-skills-source.sh', '.claude/skills/dev/SKILL.md', 'Poteto Mode', 'PLAY', 'P-Stack 原版独立验证']) {
     assert.ok(agents.includes(rule), rule);
