@@ -269,11 +269,14 @@ test('Workspace 两个启动文件从同一固定 P-Stack 入口开发并保留�
   const claude = read('.claude/CLAUDE.md');
   for (const entry of [claude, agents]) {
     assert.doesNotMatch(entry, /harness-planner|\/dev\s*路径\s*[ABC]|git (?:checkout -b|switch -c|push origin) (?:feature|hotfix)\//i);
+    assert.doesNotMatch(entry, /prep[-_ ]?prd|六项核验|[6六]问|两段式\s*commit|commit-[12]/i);
     assert.match(entry, /P-Stack/);
     assert.match(entry, /\/dev\b/);
     assert.match(entry, /npm run product-map:check/);
   }
   assert.match(claude, /\(\.\.\/AGENTS\.md(?:#[^)]*)?\)/);
+  assert.match(agents, /绑定原任务的隔离工作树/);
+  assert.match(agents, /仅在原任务授权合并且分支保护要求满足后/);
   assert.match(claude, /真机 bug 修复 PR 必须回流 smoke/);
   for (const rule of ['ensure-coding-skills-source.sh', '.claude/skills/dev/SKILL.md', 'Poteto Mode', 'PLAY', 'P-Stack 原版独立验证']) {
     assert.ok(agents.includes(rule), rule);
