@@ -26,10 +26,31 @@ function declares(text,requirements) {
  for(const requirement of requirements)assert.match(text,requirement);
 }
 function checkWorkflowDelivery(key,text) {
-  declares(text,[/workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
-   /fork_turns=none/, /(?:Activity (?:的 )?|对应 )Skill 绝对路径/, /前序真实交件|上一步回执/,
-   /子 Agent 直接读回关键业务结果.*交给主 Agent/,
-   /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/]);
+ declares(text,[
+  /fork_turns=none`.*(?:Activity (?:的 )?|对应 )Skill 绝对路径.*前序真实交件/,
+  /每个已完成的 Activity 在 `deliveries` 中交一项/,
+  /`outputs` 为该 Activity Skill 实际交回、主 Agent 已核实的对象/,
+  /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,
+  /workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/,
+ ]);
+ if(key==='douyin_video_processing'){
+  declares(text,[
+   /主 Agent 只读本单冻结的 Workflow Skill、活动索引、合同与运行输入/,
+   /由调用者提供真实Task\/run、公司\/租户\/line、冻结公司配置与原政策、处理范围\/数量\/截止/,
+   /workflow-run-input\.json` 绝对路径、`run\.deadline_ms`、`run\.cleanup_deadline_ms`/,
+   /主 Agent 独立核验权限与交件/,/业务读写只交获授权的子 Agent/,
+   /条件提交回执与同租户正本的独立读回/,
+   /主 Agent 逐条核实提交回执、PG 独立读回和身份原件/,
+  ]);
+ }else{
+  declares(text,[
+   /workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
+   /冻结输入文件路径、两条绝对截止、上一步回执|冻结输入路径、业务与清理截止/,
+   /`run\.deadline_ms` 和 `run\.cleanup_deadline_ms` 为限/,
+   /由获授权的子 Agent 执行业务写入/,/要求提交回执与独立读回/,
+   /主 Agent 等待交件事件[^。]*按原件和同租户正本独立核验/,
+  ]);
+ }
 }
 
 test('四条发行缺任一交件证据或截止时均拒绝，其他段落不能代替',()=>{
