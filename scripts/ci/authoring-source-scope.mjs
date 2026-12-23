@@ -18,8 +18,12 @@ export async function loadAuthoringScope({api,scope,files,revision,repo,owners,s
   if(alreadyRegistered){
    if(definition.version!==owner.version)throw Error('AUTHORING_SAME_SOURCE_VERSION_CONFLICT');
    if(!isDeepStrictEqual(current.payload.contract,definition))throw Error('AUTHORING_SAME_SOURCE_DEFINITION_CONFLICT');
+  }else if(!greaterVersion(definition.version,owner.version)){
+   if(definition.version!==owner.version)throw Error('AUTHORING_SOURCE_VERSION_REGRESSION');
+   const previous=current.payload.contract;
+   if(!isDeepStrictEqual(previous.source,{repo,ref:path,revision:current.source_commit}))throw Error('AUTHORING_OWNER_SOURCE_CONFLICT');
+   if(!isDeepStrictEqual({...previous,source:{...previous.source,revision}},definition))throw Error('AUTHORING_SOURCE_VERSION_BUMP_REQUIRED');
   }
-  else if(!greaterVersion(definition.version,owner.version))throw Error('AUTHORING_SOURCE_VERSION_BUMP_REQUIRED');
   if(!snapshots.has(current.source_commit)){
    const {snapshot}=await api('GET',`implementation-ci/snapshot?scope=${scope}&repo=${repo}&revision=${current.source_commit}`);
    validateSnapshot(snapshot);snapshots.set(current.source_commit,snapshot);
