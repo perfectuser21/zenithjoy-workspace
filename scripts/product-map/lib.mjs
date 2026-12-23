@@ -93,7 +93,7 @@ export async function loadAndValidateProductMap(yamlPath = YAML_PATH) {
 /**
  * 校验 GP 条目声明的 smoke_files：存在性 + 非空占位质量判据。
  * 只校验声明了 smoke_files 字段的条目（天然 grandfather 未声明该字段的历史条目）。
- * 质量判据与 lint-feature-has-smoke.sh 同款：非注释非空行 ≥5 且含 ≥1 条真实命令
+ * 质量判据：非注释非空行 ≥5 且含 ≥1 条真实命令
  * （curl/psql/docker/node/npm/npx/python/python3），防止 touch 空文件骗过存在性校验。
  *
  * @returns { ok: boolean, errors: string[] }

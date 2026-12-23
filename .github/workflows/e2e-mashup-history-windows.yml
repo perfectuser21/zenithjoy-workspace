@@ -13,10 +13,6 @@ name: E2E Mashup History + Material Video (Windows)
 #
 # 不带 job 级 if 门：静态形状为真、job 被条件跳过 = 孤儿 spec，UI 面断言全假绿
 # （与 e2e-knowledge-hub-path2.yml 同一条教训）。
-#
-# 引入本文件的 PR 声明的是 `GP-Anchor: line05/batch_mashup keep-green` 而不是
-# `#step2`：补验收不推进业务步骤，也没碰 batch_mashup 已登记的 smoke_files——
-# 声明推进却触碰不到 smoke_files，lint-gp-anchor 会直接拦，那样的声明也不诚实。
 
 on:
   push:

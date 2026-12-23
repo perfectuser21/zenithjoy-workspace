@@ -25,7 +25,7 @@
 #   Step 15 客户桌面浮窗实时看到"正在回复谁+推理摘要+发送中→已送达"（events.jsonl 单写者，PR#1315）
 #   Step 16 浮窗切换显示当前回复客户的画像面板（events 消费循环真调用 switch_customer，已接线）
 #   Step 17 作战窗 Agent Panel 面板可见性（刀1）：line04打点接线+panel-events.jsonl单写者隔离+
-#           看门狗stuck proven-to-fire+客户视图业务语言正向/负向断言（PrepPRD sprints/07280929-agent-panel-knife1）
+#           看门狗stuck proven-to-fire+客户视图业务语言正向/负向断言
 #
 # Step 4/5 是共享前门（注册/装机，Path1/2/4 复用），断言见 golden-path-2-smoke.sh Step1-2，本 smoke 不复测。
 #
@@ -1100,7 +1100,7 @@ print('PASS')
 
 echo ""
 # ───────────────────────────────────────────────────────────────────
-# Step 17：作战窗 Agent Panel 面板可见性（刀1，PrepPRD sprints/07280929-agent-panel-knife1）
+# Step 17：作战窗 Agent Panel 面板可见性
 # 壳进程活+SSE连通+任务事件到达 的等价断言；看门狗 stuck 变异测试 proven-to-fire；
 # 客户视图业务语言正向断言 + 内部代号负向断言。
 # 真机段 TODO：真实 WebView2 原生窗口渲染/热键/WS_EX 标志只能在 windows_cloud 真跑验证，

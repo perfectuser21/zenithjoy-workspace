@@ -88,7 +88,7 @@ assert_version() {
 # ════════════════════════════════════════════════════════════════════════════
 # release 隔离原语（releases/<sha>/ + current 软链）
 #
-# 治根（PrepPRD 2026-06-25）：旧 staging_rollback 用 `git reset --hard 锚点 + 重 build`
+# 旧 staging_rollback 用 `git reset --hard 锚点 + 重 build`
 # 在工作树原地搞——回滚要重新编译、碰整个 repo 工作树、首次部署无锚点就只能祈祷。
 # 改成 Cecelia 原子 mv 纪律的 release 隔离形态（落地用 releases/current 软链，不是 docker）：
 #   · build 进独立 releases/<sha>/（apps/api 产物：dist + node_modules + package.json）

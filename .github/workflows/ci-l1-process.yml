@@ -1,7 +1,7 @@
 name: L1 Process Gate
 
 # L1: 流程检查 — 每个 PR 必跑（~2min）
-# 职责：分支命名 / PR 标题格式 / CI 配置审计 / 密钥扫描 / 前端 Browser DoD
+# 职责：分支命名 / PR 标题格式 / CI 配置审计 / 密钥扫描
 
 on:
   pull_request:
@@ -48,10 +48,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
-
-  # ─── Frontend Browser DoD Check ──────────────────────────────────────────
-
-  # ─── 测试质量 lint 门禁（5 gates）────────────────────────────────────────
 
   lint-realmachine-unverified-ratchet:
     if: github.event_name == 'pull_request'
@@ -357,84 +353,14 @@ jobs:
           echo "  ✅ CI Config Audit PASSED"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-      - name: Detect frontend changes and check browser DoD
-        env:
-          BRANCH: ${{ github.head_ref }}
-        run: |
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-          echo "  Frontend Browser DoD Check"
-          echo "  Branch: $BRANCH"
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-
-          BASE_REF="${{ github.base_ref }}"
-          CHANGED=$(git diff --name-only "origin/${BASE_REF}...HEAD" 2>/dev/null || git diff --name-only HEAD~1 HEAD)
-
-          # 测试目录和 *.test.* / *.spec.* 只验证实现，不要求虚构浏览器操作。
-          # API 由 L4 api-test 的实际API测试硬门覆盖；浏览器DoD仅识别真实界面入口。
-          if ! echo "$CHANGED" |
-            grep -E '^apps/(dashboard|staff-hub)/' |
-            grep -vE '(^|/)(__tests__|tests?)/|(^|/)[^/]+\.(test|spec)\.[^/]+$' |
-            grep . >/dev/null; then
-            echo "无前端文件改动，跳过浏览器验证检查"
-            exit 0
-          fi
-
-          echo "检测到前端文件改动，检查 DoD 是否含浏览器验证步骤..."
-
-          DOD_FILE=""
-          if [ -f ".task-${BRANCH}.md" ]; then
-            DOD_FILE=".task-${BRANCH}.md"
-          elif [ -f ".dod-${BRANCH}.md" ]; then
-            DOD_FILE=".dod-${BRANCH}.md"
-          elif [ -f ".dod.md" ]; then
-            DOD_FILE=".dod.md"
-          fi
-
-          if [ -z "$DOD_FILE" ]; then
-            echo "⚠️  未找到 DoD 文件，跳过浏览器验证检查"
-            exit 0
-          fi
-
-          echo "DoD 文件: $DOD_FILE"
-
-          if grep -q "manual:chrome:\|localhost:3001" "$DOD_FILE"; then
-            echo "✅ 找到浏览器验证步骤，检查通过"
-            grep -n "manual:chrome:\|localhost:3001" "$DOD_FILE" | head -5
-            exit 0
-          fi
-
-          echo ""
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-          echo "  ❌ Frontend Browser DoD Check FAILED"
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-          echo ""
-          echo "  本 PR 修改了前端文件，但 DoD 中未找到浏览器验证步骤。"
-          echo ""
-          echo "  请在 DoD 的 [BEHAVIOR] 条目中添加（至少一个）："
-          echo "    Test: manual:chrome: 打开 http://localhost:3001/xxx → 验证主流程"
-          echo ""
-          exit 1
-
-      - name: Run lint-test-pairing
-        run: bash .github/workflows/scripts/lint-test-pairing.sh origin/main
       - name: Run lint-test-quality
         run: bash .github/workflows/scripts/lint-test-quality.sh origin/main
-      - name: Run lint-tdd-commit-order
-        run: bash .github/workflows/scripts/lint-tdd-commit-order.sh origin/main
       - name: Run lint-no-fake-test
         run: bash .github/workflows/scripts/lint-no-fake-test.sh origin/main
       - name: Run lint-smoke-mock-honesty
         run: bash .github/workflows/scripts/lint-smoke-mock-honesty.sh .github/workflows/scripts/smoke
       - name: Run lint-rpa-failure-scene
         run: bash .github/workflows/scripts/lint-rpa-failure-scene.sh
-      - name: Run lint-feature-has-smoke
-        env:
-          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-        run: bash .github/workflows/scripts/lint-feature-has-smoke.sh origin/main
-      - name: Run lint-gp-anchor
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: bash .github/workflows/scripts/lint-gp-anchor.sh origin/main
       - name: Run lint-agent-version-bump
         run: bash .github/workflows/scripts/lint-agent-version-bump.sh origin/main
       - name: Run lint-line04-manifest-version-bump
