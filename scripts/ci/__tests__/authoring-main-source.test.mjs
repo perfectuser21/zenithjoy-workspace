@@ -93,10 +93,36 @@ test('同一个已登记源码只读校验完整定义，重试不重新登记�
  f.reseal();
  await assert.rejects(loadAuthoringScope(f.args),/SAME_SOURCE_DEFINITION/);
 });
-test('五个既有正式定义升patch且保留Patrol实际固定部署来源',()=>{
- for(const [path,version] of [
- ['commander/contracts/workflow-commander.json','2.0.33'],['commander/contracts/workflow-report.json','1.0.34'],
- ['patrol/contracts/single.json','0.1.25'],['patrol/contracts/batch.json','0.1.25'],['patrol/contracts/maintenance.json','0.1.24']]){
+test('跨提交同版仅允许来源提交变化，仍须验证并重新登记',async()=>{
+ const {loadAuthoringScope}=await import('../authoring-main-source.mjs');
+ const {renewDefinitions}=await import('../authoring-main-source-core.mjs');
+ const f=scopeRecoveryFixture(),old=f.versions[1],path=f.args.files[1];
+ const candidate=f.args.readDefinition(path);
+ f.owners[1].version=candidate.version;
+ old.payload.contract={...candidate,source:{...candidate.source,revision:old.source_commit}};
+ f.reseal();
+ const scope=await loadAuthoringScope(f.args),events=[];
+ await renewDefinitions([scope],{revision:f.args.revision,hash:fixtureDigest,checkMain:async()=>{},task:async()=>({}),
+  verify:async({definition})=>{
+   events.push(['verify',definition]);
+   return {definition_sha256:fixtureDigest(definition),evidence_refs:['proof']};
+  },
+  complete:async()=>{},register:async({definition})=>events.push(['register',definition]),activate:async()=>{}});
+ assert.deepEqual(events,[['verify',candidate],['register',candidate]]);
+ for(const change of [{runtime:{skill_id:'other'}},{source:candidate.source},{source:{...old.payload.contract.source,ref:'other'}}]){
+  old.payload.contract={...candidate,source:{...candidate.source,revision:old.source_commit},...change};
+  f.reseal();
+  await assert.rejects(loadAuthoringScope(f.args),/VERSION_BUMP_REQUIRED|OWNER_SOURCE_CONFLICT/);
+ }
+ old.payload.contract={...candidate,source:{...candidate.source,revision:old.source_commit},version:'1.0.3'};
+ f.owners[1].version='1.0.3';
+ f.reseal();
+ await assert.rejects(loadAuthoringScope(f.args),/VERSION_REGRESSION/);
+});
+test('既有正式定义保留语义版本和Patrol实际固定部署来源',()=>{
+ for(const path of [
+ 'commander/contracts/workflow-commander.json','commander/contracts/workflow-report.json',
+ 'patrol/contracts/single.json','patrol/contracts/batch.json','patrol/contracts/maintenance.json']){
   const d=JSON.parse(readFileSync(new URL(`services/phone-adb-controller/${path}`,root)));
   assert.match(d.version,/^[0-9]+\.[0-9]+\.[0-9]+$/);assert.equal(d.source,undefined);
   if(path.startsWith('patrol'))for(const a of d.activities)assert.match(a.implementation.revision,/^[a-f0-9]{40}$/);
