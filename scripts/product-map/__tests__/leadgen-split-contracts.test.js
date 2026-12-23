@@ -25,6 +25,33 @@ function frozenWorkflow(doc,read=readFileSync) {
 function declares(text,requirements) {
  for(const requirement of requirements)assert.match(text,requirement);
 }
+function checkWorkflowDelivery(key,text) {
+  declares(text,[/workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
+   /fork_turns=none/, /(?:Activity (?:的 )?|对应 )Skill 绝对路径/, /前序真实交件|上一步回执/,
+   /子 Agent 直接读回关键业务结果.*交给主 Agent/,
+   /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/]);
+}
+
+test('四条发行缺任一交件证据或截止时均拒绝，其他段落不能代替',()=>{
+ const {contracts}=loadContractsFromDisk();
+ for(const key of keys){
+  const {profile}=frozenWorkflow(contracts[key]);
+  const text=readFileSync(profile.workflow_agent.workflow_skill,'utf8');
+  checkWorkflowDelivery(key,text);
+  const processing=key==='douyin_video_processing';
+  for(const clause of ['实际交回','主 Agent 已核实的对象','run.deadline_ms','run.cleanup_deadline_ms',
+   processing?'业务读写只交获授权的子 Agent':'由获授权的子 Agent 执行业务写入',
+   processing?'条件提交回执':'要求提交回执',
+   processing?'同租户正本的独立读回':'与独立读回',
+   processing?'主 Agent 独立核验权限与交件':'按原件和同租户正本独立核验',
+   processing?'逐条核实提交回执':'主 Agent 等待交件事件']){
+   const incomplete=text.replace(clause,'');
+   assert.notEqual(incomplete,text,key+' '+clause);
+   assert.throws(()=>checkWorkflowDelivery(key,incomplete),assert.AssertionError,key+' '+clause);
+  }
+ }
+});
+
 test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目录交接给各 Activity Skill',()=>{
  const ctx=loadContractsFromDisk();assert.deepEqual(validateContracts(ctx),[]);
  const expected=new Set(ctx.contracts.keyword_acquisition.activities.flatMap(a=>a.steps.map(s=>s.key)));
@@ -41,10 +68,7 @@ test('四条现行发行保留业务步骤与冻结输入，由主 Agent 按目�
   const workflowSkill=readFileSync(profile.workflow_agent.workflow_skill,'utf8');
   assert.equal(profile.workflow_agent.result_verifier,undefined);
   assert.equal(profile.workflow_agent.resource_provider,undefined);
-  declares(workflowSkill,[/workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
-   /fork_turns=none/, /(?:Activity (?:的 )?|对应 )Skill 绝对路径/, /前序真实交件|上一步回执/,
-   /子 Agent 直接读回关键业务结果.*交给主 Agent/,
-   /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,/workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/]);
+  checkWorkflowDelivery(key,workflowSkill);
   for(const [path,digest] of Object.entries(profile.files)){
    assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(readFileSync(path)),digest,path);
