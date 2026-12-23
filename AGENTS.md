@@ -52,9 +52,9 @@ ZenithJoy 是一个综合性的业务管理和自动化平台。技术栈详见�
 
 ## P-Stack 编程入口
 
-收到自然语言编程请求时，先运行 `bash scripts/ensure-coding-skills-source.sh`，从 `.claude/skills/.skills-source.json` 固定的发行加载团队 `/dev`（`.claude/skills/dev/SKILL.md`）。按入口读取 Poteto Mode 和适用的 PLAY。先核实用户意图、现状和验收条件，再按原稿执行。范围与授权已明确时，写完 PrepPRD 直接继续。
+收到自然语言编程请求时，先运行 `bash scripts/ensure-coding-skills-source.sh`，从 `.claude/skills/.skills-source.json` 固定的发行加载团队 `/dev`（`.claude/skills/dev/SKILL.md`）。原负责人通过 `/dev` 读取固定版本的 Poteto Mode，直接按适用的 P-Stack 原版 PLAY 执行。
 
-使用绑定原任务的隔离工作树和 `cp-MMDDHHNN-任务名` 分支，任务名用小写英文、数字和连字符。原负责人按 Babysit 跟进 PR。
+核对原任务执行权，使用绑定原任务的隔离工作树和 `cp-MMDDHHNN-任务名` 分支，任务名用小写英文、数字和连字符。原负责人按 Babysit 跟进 PR。
 
 ## P-Stack 候选交付
 
