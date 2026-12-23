@@ -7,7 +7,6 @@
  *
  * 输出 JSON（stdout）: { gp_no_smoke_count, gp_no_smoke_ids }
  * Report-only：供 ci-patrol 日报调用展示，不作 CI 硬闸，exit 恒为 0
- * （硬闸职责已由 lint-gp-anchor.sh / lint-smoke-baseline.sh 承担，本脚本只报数）。
  */
 
 import { readFileSync, existsSync } from 'node:fs';

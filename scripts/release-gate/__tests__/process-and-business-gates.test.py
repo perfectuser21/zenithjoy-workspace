@@ -88,56 +88,6 @@ class BusinessGateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
-class FrontendBrowserDodTest(unittest.TestCase):
-    def run_frontend_check(self, paths):
-        jobs = yaml.safe_load((ROOT / ".github/workflows/ci-l1-process.yml").read_text())["jobs"]
-        step = next(step for step in jobs["static-pr-checks"]["steps"]
-                    if step.get("name") == "Detect frontend changes and check browser DoD")
-        script = step["run"].replace("${{ github.base_ref }}", "main")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / ".dod.md").write_text("")
-            binary = root / "bin"
-            binary.mkdir()
-            git = binary / "git"
-            git.write_text('#!/bin/sh\nprintf "%s\\n" "$FRONTEND_CHANGED_FILES"\n')
-            git.chmod(0o755)
-            env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
-                   "BRANCH": "cp-browser-scope", "FRONTEND_CHANGED_FILES": "\n".join(paths)}
-            return subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script],
-                                  cwd=root, env=env, capture_output=True, text=True)
-
-    def test_test_only_changes_do_not_require_browser_dod(self):
-        for app in ("api", "dashboard", "staff-hub"):
-            for relative in ("tests/deploy/release.test.ts", "test/health.ts",
-                             "src/__tests__/health.ts", "src/health.test.ts",
-                             "src/health.spec.tsx", "src/probe.test.mjs"):
-                with self.subTest(app=app, relative=relative):
-                    result = self.run_frontend_check([f"apps/{app}/{relative}"])
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_real_frontend_source_still_requires_browser_dod(self):
-        for app in ("dashboard", "staff-hub"):
-            for relative in ("src/app.ts", "src/TestButton.tsx", "src/styles.css"):
-                with self.subTest(app=app, relative=relative):
-                    result = self.run_frontend_check([f"apps/{app}/{relative}"])
-                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-
-    def test_api_source_uses_api_gate_not_browser_dod(self):
-        result = self.run_frontend_check(["apps/api/src/services/walking-skeleton.service.ts",
-                                          "apps/api/src/routes/agent.ts"])
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_test_changes_cannot_hide_real_source(self):
-        result = self.run_frontend_check(["apps/api/tests/deploy/health.test.ts",
-                                          "apps/staff-hub/src/pages/Home.tsx"])
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-
-    def test_unrelated_changes_do_not_require_browser_dod(self):
-        result = self.run_frontend_check(["scripts/deploy/hk-api-release.sh"])
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-
 class L1AggregateTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -269,7 +219,7 @@ class StaticPrChecksTest(unittest.TestCase):
             self.assertNotIn(old, jobs)
         self.assertIn("static-pr-checks", jobs["l1-passed"]["needs"])
         for name in ("验证分支必须通过 /dev 创建", "Check PR title follows conventional commits",
-                     "Audit CI config changes", "Detect frontend changes and check browser DoD"):
+                     "Audit CI config changes"):
             step = next(s for s in jobs["static-pr-checks"]["steps"] if s.get("name") == name)
             self.assertNotIn("if", step)
             self.assertFalse(step.get("continue-on-error", False))
@@ -302,11 +252,14 @@ class StaticPrChecksTest(unittest.TestCase):
         self.assertEqual(job["if"], "github.event_name == 'pull_request'")
         self.assertEqual(sum(s.get("uses") == "actions/checkout@v4" for s in job["steps"]), 1)
         commands = "\n".join(s.get("run", "") for s in job["steps"])
-        for name in ("test-pairing", "test-quality", "tdd-commit-order", "no-fake-test",
-                     "smoke-mock-honesty", "rpa-failure-scene", "feature-has-smoke",
-                     "gp-anchor", "agent-version-bump", "line04-manifest-version-bump",
+        for name in ("test-quality", "no-fake-test",
+                     "smoke-mock-honesty", "rpa-failure-scene",
+                     "agent-version-bump", "line04-manifest-version-bump",
                      "contract-test-immutability"):
             self.assertEqual(commands.count("scripts/lint-" + name + ".sh"), 1, name)
+        self.assertNotIn("Detect frontend changes and check browser DoD", [s.get("name") for s in job["steps"]])
+        for name in ("test-pairing", "tdd-commit-order", "feature-has-smoke", "gp-anchor"):
+            self.assertNotIn("scripts/lint-" + name + ".sh", commands)
         self.assertNotIn("lint-wechat-rpa-runner.sh", commands)
         self.assertNotIn("lint-nightly-sparse-checkout-deps.sh", commands)
         self.assertFalse(any(s.get("continue-on-error") for s in job["steps"]))

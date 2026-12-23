@@ -1,6 +1,5 @@
 name: RPA Reset Stage (逻辑层单测 + 复位台闸)
 
-# WS-B（sprints/06242347-zenithjoy-staging-promote/prep-prd.md）：
 #   xian-rog 升级为「专用 + 可复位 + 禁手工调试」。复位脚本逻辑层（UI driver 全 mock）必须进 CI，
 #   并设闸门：PR 碰 wechat-rpa 模块但没带逻辑单测 → CI 红。
 #   （UI 驱动半在 xian-rog 真机 smoke，由 rpa-reset-stage-smoke.sh 跑，不在本 CI。）
@@ -82,7 +81,7 @@ jobs:
           if [ -z "$TEST_CHANGED" ]; then
             echo ""
             echo "❌ 闸门红：改了 wechat-rpa 业务逻辑但没带任何逻辑单测（tests/*.py）。"
-            echo "   PrepPRD WS-B：逻辑层单测（UI driver mock）是 RPA 模块改动的强制项。"
+            echo "   逻辑层单测（UI driver mock）是 RPA 模块改动的强制项。"
             exit 1
           fi
 
