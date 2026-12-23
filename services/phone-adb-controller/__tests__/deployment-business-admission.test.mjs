@@ -209,7 +209,7 @@ test('纯音频原件与百炼回执进入验收，拒绝重复、空子节或�
  assert.match(evidence.text,/audio_sha256/);
  assert.match(evidence.text,/绑定 Task\/run、VID、租约/);
  assert.match(evidence.text,/无视频流/);
- assert.ok(captured.some(c=>['百炼','request_id','原始回执','关联 WAV 摘要与任务身份'].every(field=>c.text.includes(field))),'百炼原回执须能通过 WAV 摘要关联本单和本轮音频');
+ assert.ok(captured.some(c=>['百炼','request_id','原始回执','Task/run、VID 与原动作','已核 WAV 摘要','关联音频与动作身份'].every(field=>c.text.includes(field))),'百炼原回执须能通过 WAV 摘要关联本单和本轮音频');
  assert.match(body,/\btranscript\b/);
  const heading='### 影音证据';
  const nested=skill.replace(evidence.text,heading+'\n\n'+evidence.text);
