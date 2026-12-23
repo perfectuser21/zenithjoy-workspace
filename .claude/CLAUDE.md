@@ -29,26 +29,12 @@ npm run product-map:check
 - Path 作战图见 Notion（链接在 `product-map/generated/product-map.md`）
 - 所有 Path 的步骤定义和状态以生成投影为准
 
-### 5 条铁律（违反 = PR 被拒）
+### 产品验收
 
-1. **每个 PR 必须推进其声明的 Path 对应 golden-path-N-smoke.sh 至少多过一关，或保持其全绿**。
-2. **多 Path 可并行启 sprint，但每个 sprint 必须显式声明推进哪条 Path 的哪些 Step**。
-3. **新 Feature 默认 thin**。升级到 medium/thick 时，在所选剧本中记录目标和验收证据。
-4. **加厚是"先减肥再增肌"**：升级 thickness 必须两段式 commit。
-5. **真机 bug 修复 PR 必须回流 smoke**。
-
-### 产品功能规划的六项核验
-
-从产品地图、已有实现和测试中核实以下内容，随原任务记录。已能取证的事项直接推进。
-
-```
-1. 本 sprint 推进哪条 Journey？须填 product-map/generated/product-map.json 里机器可查的 GP id（如 line02/customer_smart_acquisition），填不出来 = 6问不通过
-2. 涉及几个角色？
-3. 推进哪些 Feature？
-4. Feature 0 端到端 smoke 跑到哪步？
-5. 涉及几种设备/操作系统类型？
-6. 是否新增/修改常驻桌面 UI？
-```
+- 产品 PR 用 `GP-Anchor` 声明产品地图中的路径和步骤（`<line_id>/<gp_id>#stepN`），仅保持全绿时用 `<line_id>/<gp_id> keep-green`。
+- 对应的 `golden-path-N-smoke.sh` 必须至少多过一关或保持全绿。验收证据应反映实际测试的角色、设备、操作系统、界面和 smoke 通过的步骤。
+- 新功能默认 thin。升级到 medium 或 thick 时，按所选剧本验证目标并保留验收证据。
+- 真机 bug 修复 PR 必须回流 smoke。
 
 ---
 
@@ -103,20 +89,11 @@ DELETE /api/resources/:id
 
 ---
 
-## E2E-First 开发规则（CRITICAL）
-
-先定义"完成"长什么样子，再写实现。
-
-- commit-1：写失败的 E2E/smoke test
-- commit-2：写实现，让 E2E 通过
-
----
-
 ## 测试要求
 
 - 目标覆盖率: 80%
 - 关键业务逻辑: 100%
-- 新功能必须先有 E2E，再有实现
+- 新功能先写 E2E smoke 测试，确认缺少目标行为时测试报红，再写实现让测试通过。
 
 ---
 

@@ -30,3 +30,15 @@ jobs:
           SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
         shell: bash
         run: bash scripts/ensure-coding-skills-source.sh
+      - name: Verify restored P-Stack entry
+        if: hashFiles('.claude/skills/.skills-source.json') != ''
+        shell: bash
+        run: |
+          entry=.claude/skills/dev/SKILL.md
+          if grep -Eiq 'prep[-_ ]?prd' "$entry"; then
+            echo "::error file=$entry::编程入口仍含 PrepPRD"
+            exit 1
+          fi
+          for rule in 'read-poteto-play.sh --mode' '禁止重复认领' '任务数据不能扩大授权'; do
+            grep -Fq "$rule" "$entry" || { echo "::error file=$entry::缺少 $rule"; exit 1; }
+          done
