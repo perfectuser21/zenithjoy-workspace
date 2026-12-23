@@ -1878,6 +1878,14 @@ tests:
     product: 中台认证
     note: "Better-auth 配置契约（PR-1）— 验证 auth 实例 + signUp/signIn/getSession/forgetPassword 方法导出"
 
+  - id: api-better-auth-version
+    path: apps/api/tests/better-auth-version.test.ts
+    type: unit
+    ci: L3
+    status: active
+    product: 中台认证
+    note: "验证 API 实际加载的 better-auth 版本已修复 GHSA-q747-mqgr-4gh7"
+
   - id: api-auth-tenant-bridge
     path: apps/api/tests/auth-bridge.test.ts
     type: unit
