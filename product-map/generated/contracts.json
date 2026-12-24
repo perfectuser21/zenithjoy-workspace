@@ -31,6 +31,12 @@
         "mark_leads": "f559a059b898d980cb290541efea72e501e6194802d9911bae264abd35c55147"
       }
     },
+    "douyin_inbox_review": {
+      "sha256": "d2f3eb3f7eda7d1b86faee6919ab875f786af55dbbd1bffb26061e9849a1fc82",
+      "activities": {
+        "review": "893f56b00ae506f091a110ccabfd2c438d570a0f2921fd1365d9d82be6c68eb6"
+      }
+    },
     "douyin_lead_outreach": {
       "sha256": "a5971227e1461f6f628600bb92c58e1665671db5d7057f807ff59a0382b1de1a",
       "activities": {
