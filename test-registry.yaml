@@ -13013,6 +13013,15 @@ tests:
     execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
     note: "验证记录操作的来源、租约和实际字段范围"
 
+  - id: douyin-inbox-review
+    path: services/phone-adb-controller/__tests__/douyin-inbox-review.test.mjs
+    type: integration
+    ci: L3
+    status: active
+    product: line02
+    execution: "ci-l3-code.yml / openclaw-scripts-test phone_tests glob"
+    note: "105 只读巡检的已触达范围、输入回执与中央技能绑定"
+
   - id: phone-registered-activity-runtime
     path: services/phone-adb-controller/__tests__/registered-activity-runtime.test.mjs
     type: integration
