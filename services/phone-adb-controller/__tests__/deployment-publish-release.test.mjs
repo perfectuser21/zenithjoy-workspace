@@ -496,3 +496,38 @@ for(const fault of ['clean','receipt','link','lock','write'])test('CLI v2 观察
  const rollback=()=>cli(f,script)(['rollback',f.revision,protocol]);
  if(fault==='clean')assert.equal(rollback().status,'rolled_back');else assert.throws(rollback,/占用/);
 });
+
+test('独立发布包自带 105 固定提交，104 保留主锁字节，拒绝换回旧版 105',async t=>{
+ const f=fixture(t),m=await import(releaseModule(f)),central=join(f.source,'.skills-source');
+ const catalogPath='distribution/catalog.json',catalog=JSON.parse(readFileSync(join(central,catalogPath)));
+ const profile=catalog.profiles.zenithjoy;
+ profile.origin='perfectuser21/zenithjoy-workspace';
+ const inbox='services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md';
+ const outreach='services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md';
+ function release(version){
+  for(const path of [inbox,outreach]){
+   const payload=version+path;
+   f.put(central,path,payload);
+   const entry=profile.files.find(item=>item.path===path);
+   if(entry)entry.sha256=hash(payload);
+   else profile.files.push({path,source:path,sha256:hash(payload),mode:'100644'});
+  }
+  f.put(central,catalogPath,JSON.stringify(catalog));
+  return f.commit(central);
+ }
+ const original=release('原版'),upgraded=release('新版');
+ const lock=JSON.parse(readFileSync(join(f.source,'.skills-source.json')));
+ f.put(f.source,'.skills-source.json',JSON.stringify({...lock,revision:original}));
+ f.put(f.source,'product-map/workflow-skill-sources.json',JSON.stringify({douyin_inbox_review:upgraded}));
+ const revision=f.commit(f.source),result=m.buildPublishRelease(f.source,revision,{home:f.home});
+ rmSync(f.source,{recursive:true,force:true});
+ const report=m.verifyPublishRelease(result.package,revision);
+ assert.equal(report.skills_source.revision,original);
+ assert.equal(readFileSync(join(result.package,outreach),'utf8'),'原版'+outreach);
+ assert.equal(readFileSync(join(result.package,inbox),'utf8'),'新版'+inbox);
+ const entry=report.files.find(item=>item.path===inbox);
+ assert.equal(entry.source_revision,upgraded);
+ assert.equal(entry.sha256,hash('新版'+inbox));
+ writeFileSync(join(result.package,inbox),'原版'+inbox);
+ assert.throws(()=>m.verifyPublishRelease(result.package,revision));
+});
