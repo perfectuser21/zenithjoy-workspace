@@ -45,7 +45,7 @@ activities:
     name: 只读核查已触达会话
     promise: 按发送时锁定的原单版本交还脱敏观察结果与受控证据摘要。
     order: 1
-    version: 0.1.1
+    version: 0.1.0
     delivery:
       schema:
         type: object
