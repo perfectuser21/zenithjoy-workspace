@@ -65,7 +65,10 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
  }
  function skillFile(commit,name){
   const {lock,pins}=sources(commit),pin=pins[skillOwner(name)];
-  if(pin)return {...resolvePinnedSkill(skillsRepo,{...lock,revision:pin},name),resolvedRevision:pin,sourceRepo:SKILLS};
+  if(pin){
+   const resolvedRevision=commit===revision?pin:lock.revision;
+   return {...resolvePinnedSkill(skillsRepo,{...lock,revision:resolvedRevision},name),resolvedRevision,sourceRepo:SKILLS};
+  }
   const catalog=JSON.parse(read(skillsRepo,lock.revision,'distribution/catalog.json'));
   need(catalog.version===1&&Array.isArray(catalog.profiles?.zenithjoy?.files),'BUILD_SKILL_CATALOG');
   const matches=catalog.profiles.zenithjoy.files.filter(x=>x.path===name);
@@ -87,6 +90,17 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
   return {kind:b.kind,repo:REPO,revision:sourceRevision,path:b.path,digest};
  }
  const current=sources(revision);
+ if(!variant)for(const [key,document] of Object.entries(authority)){
+  const ref=document.runtime?.profile_ref;
+  if(ref)need(/^[a-f0-9]{40}$/.test(ref.revision??''),'BUILD_RUNTIME');
+  if(!current.pins[key]&&(!ref||!sources(ref.revision).pins[key]))continue;
+  need(ref?.path===registeredProfilePath(key)&&document.contract_key===key,'BUILD_SKILL_OWNER');
+  partitionFoundationBindings({
+   document,repoRoot,read:name=>read(repoRoot,revision,name),
+   sources:{pins:current.pins,cache:skillsRepo,read:name=>skillFile(revision,name).bytes},
+   resolveDocument:owner=>authority[owner],
+  });
+ }
  for(const [workflow,key]of targets){
   const contractPath=variant?.definitionPath??`product-map/contracts/${key}.yaml`;
   const contract=independent??authority[key],runtime=contract.runtime,ref=runtime?.profile_ref;
@@ -105,18 +119,7 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
   if(singleCheck101)verifySingleCheck101Policy(profile);
   const {lock,pins}=sources(profileRevision);
   const pinned=!variant&&(pins[key]||current.pins[key]);
-  if(pinned){
-   need(registered&&contract.contract_key===key,'BUILD_SKILL_OWNER');
-   partitionFoundationBindings({
-    document:contract,repoRoot,read:name=>read(repoRoot,revision,name),
-    sources:{pins:current.pins,cache:skillsRepo,read:name=>skillFile(revision,name).bytes},
-    resolveActivity:ref=>{
-     const [owner,activity]=ref.split('.');
-     return authority[owner]?.activities.find(a=>a.key===activity);
-    },
-   });
-  }
-  need(method.revision===(pins[key]??lock.revision),'BUILD_METHOD_UNREGISTERED');
+  need(method.revision===lock.revision,'BUILD_METHOD_UNREGISTERED');
   const entries=Object.entries(profile.files);need(entries.length>0&&entries.length<=200,'BUILD_FILE_LIMIT');let size=bytes.length;
   const implementation_bindings=[{kind:'code',repo:REPO,path:profilePath,revision:profileRevision,digest:ref.digest}];
   for(const [name,digest]of entries){

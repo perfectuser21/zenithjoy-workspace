@@ -80,12 +80,24 @@ export function readPinnedSkill(cache,lock,path){
  return resolvePinnedSkill(cache,lock,path).bytes;
 }
 
-function independentSkill(root,revision,path){
- const workflow=skillOwner(path);
- const pin=workflow&&workflowPins(root,revision)[workflow];
+function independentSkill(root,revision,path,{archive=false}={}){
+ const owner=skillOwner(path);
+ if(!owner)return;
+ const pins=workflowPins(root,revision),pin=pins[owner];
  if(!pin)return;
- const {lock,cache}=pinnedCache(root,revision,pin);
- return readPinnedSkill(cache,lock,path);
+ const {lock,cache}=pinnedCache(root,revision,archive?undefined:pin);
+ if(lock.revision===pin)return readPinnedSkill(cache,lock,path);
+ const bytes=readPinnedSkill(cache,{...lock,revision:pin},path);
+ for(const [workflow,source] of Object.entries(pins)){
+  if(source!==lock.revision)continue;
+  const file='services/phone-adb-controller/registered-activity/profiles/'+workflow+'.json';
+  const {profile,contract}=JSON.parse(git(root,'show',revision+':'+file));
+  if(contract.workflow===workflow&&skillOwner(profile.workflow_agent?.workflow_skill)===workflow
+   &&profile.skill_source?.repository===lock.repository&&profile.skill_source.revision===source
+   &&contract.activities.some(({key})=>profile.skill_runtime.activities[key]?.skill===path)
+   &&profile.files[path]===sha256(bytes)&&readPinnedSkill(cache,lock,path).equals(bytes))return bytes;
+ }
+ throw Error('SKILL_ARCHIVE');
 }
 export function hasBilibiliPilotSource(root,revision){
  if(!/^[a-f0-9]{40}$/.test(revision||''))throw Error('BILIBILI_PILOT_SOURCE_SHA');
@@ -110,9 +122,10 @@ export function pinnedSkillSupportVerifier(root){
  const locks=new Map(),profiles=new Map();
  return binding=>{
   const pin=workflowPins(root,binding.revision)[skillOwner(binding.path)];
-  const lockKey=binding.revision+':'+(pin??'');
-  if(!locks.has(lockKey))locks.set(lockKey,pinnedCache(root,binding.revision,pin));
+  const lockKey=binding.revision;
+  if(!locks.has(lockKey))locks.set(lockKey,pinnedCache(root,binding.revision));
   const {lock,cache}=locks.get(lockKey),source=binding.resolved_source;
+  if(pin&&pin!==lock.revision)throw Error('SKILL_ARCHIVE');
   if(pin)readPinnedSkill(cache,lock,binding.path);
   if(source.repo!==lock.repository||source.revision!==lock.revision)throw Error('中央Skill支持文件与固定锁不符');
   const key=lock.revision+':'+lock.profile;
@@ -224,7 +237,7 @@ export function readDeploymentSource(root,revision,path,{materialize=false}={}){
 export function readArchivedDeploymentSource(root,revision,path){
  if(!/^[0-9a-f]{40}$/.test(revision)||typeof path!=='string'||!path||path.includes('\\')
   ||path.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('非法候选归档来源');
- const override=independentSkill(root,revision,path);
+ const override=independentSkill(root,revision,path,{archive:true});
  if(override)return override;
  const [tree]=git(root,'ls-tree',revision,'--',path).toString('utf8').split('\n');
  if(tree){
