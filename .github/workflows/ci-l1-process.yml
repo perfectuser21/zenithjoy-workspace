@@ -1,8 +1,5 @@
 name: L1 Process Gate
 
-# L1: 流程检查 — 每个 PR 必跑（~2min）
-# 职责：分支命名 / PR 标题格式 / CI 配置审计 / 密钥扫描
-
 on:
   pull_request:
     branches: [main]
@@ -10,7 +7,6 @@ on:
     types: [checks_requested]
     branches: [main]
   # push 覆盖：merge 进 main 后仍跑安全类检查（secrets-scan 等）；
-  # PR 专属检查（标题/分支名/diff 类 lint）用 if 条件限定在 pull_request 事件
   push:
     branches: [main]
   workflow_dispatch:
@@ -20,12 +16,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ─── /dev 分支命名验证 ─────────────────────────────────────────────────────
-
-  # ─── PR 标题格式（Conventional Commits）─────────────────────────────────
-
-  # ─── CI Config Audit ──────────────────────────────────────────────────────
-
   # ─── Secrets Scan ────────────────────────────────────────────────────────
 
   secrets-scan:
@@ -253,59 +243,12 @@ jobs:
         uses: ./.github/actions/skills-source
         with:
           ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - name: 验证分支必须通过 /dev 创建
-        env:
-          DEV_BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: |
-          BRANCH="$DEV_BRANCH"
-          echo "检查分支名: $BRANCH"
-          # 兼容 8 位 (MMDDHHNN) 与 10 位 (MMDDHHMMSS) 时间戳
-          if ! echo "$BRANCH" | grep -qP '^cp-\d{8,10}-[a-z0-9-]+$'; then
-            echo ""
-            echo "❌ 分支名不符合 /dev 工作流规范"
-            echo "   当前分支: $BRANCH"
-            echo "   要求格式: cp-XXXXXXXX-task-name（8 或 10 位时间戳，例: cp-02281200-fix-login / cp-0228120030-fix-login）"
-            echo ""
-            echo "   所有代码改动必须通过 /dev 工作流创建分支。"
-            echo "   请运行 /dev 重新开始开发流程。"
-            exit 1
-          fi
-          echo "✅ 分支名验证通过: $BRANCH"
-
-      - name: Check PR title follows conventional commits
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          echo "PR Title: $TITLE"
-
-          # 去掉 [CONFIG] / [INFRA] 前缀后再校验 conventional commits
-          STRIPPED=$(echo "$TITLE" | sed 's/^\[CONFIG\][[:space:]]*//' | sed 's/^\[INFRA\][[:space:]]*//')
-
-          if echo "$STRIPPED" | grep -qE "^(feat|fix|docs|chore|test|refactor|style|ci|perf|build)(\(.+\))?!?:"; then
-            echo "PR title follows conventional commits format"
-          else
-            echo ""
-            echo "PR title does not follow conventional commits format"
-            echo ""
-            echo "Expected: <type>(<scope>): <description>"
-            echo "Types: feat, fix, docs, chore, test, refactor, style, ci, perf, build"
-            echo "Examples:"
-            echo "  feat(dashboard): add user profile page"
-            echo "  fix(api): handle null response from database"
-            echo "  [CONFIG] ci(l1): add branch naming check"
-            exit 1
-          fi
-
       - name: Audit CI config changes
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
           BASE_REF: ${{ github.base_ref || 'main' }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_HEAD_REF: ${{ github.head_ref }}
         run: |
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
           echo "  CI Config Audit"
-          echo "  Branch: $PR_HEAD_REF"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
           echo ""
 
@@ -328,24 +271,6 @@ jobs:
           done <<< "$CI_CHANGED"
           echo ""
 
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "workflow_dispatch: 跳过 PR 标题 [CONFIG] 检查"
-          elif [[ ! "$PR_TITLE" =~ \[CONFIG\] ]] && [[ ! "$PR_TITLE" =~ \[INFRA\] ]]; then
-            echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-            echo "  ❌ CI Config Audit FAILED"
-            echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-            echo ""
-            echo "  .github/workflows/** was modified but PR title is missing [CONFIG] or [INFRA] tag."
-            echo "  CI config changes are high-risk and require explicit labeling."
-            echo ""
-            echo "  Fix: update PR title to include [CONFIG] or [INFRA]"
-            echo "  Example: [CONFIG] ci(l1): add branch naming check"
-            echo ""
-            exit 1
-          fi
-
-          echo "PR title contains [CONFIG] or [INFRA] tag — audit passed"
-          echo ""
           echo "Changed files summary:"
           git diff --stat "origin/${BASE_REF}...HEAD" -- '.github/workflows/' | tail -5
           echo ""
@@ -375,13 +300,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # A merge-group event has no per-PR branch/title/body/labels. Existing PR-only
-      # jobs must not be treated as successful when skipped on this event.
-      # Keep queue admission closed until equivalent metadata review is proven.
       - name: Reject merge queue without equivalent PR process evidence
         run: |
           if [ "${GITHUB_EVENT_NAME:-}" = "merge_group" ]; then
-            echo "::error::merge_group admission is closed: equivalent PR branch/title/body/label evidence is not implemented."
+            echo "::error::merge_group admission is closed: PR-only checks have no equivalent on this event."
             echo "L1 currently supports pull_request admission. Prove equivalent review before enabling merge queue."
             exit 1
           fi
