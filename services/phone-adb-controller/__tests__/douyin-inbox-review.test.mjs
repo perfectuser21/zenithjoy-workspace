@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+import Ajv from 'ajv';
+import {parse} from 'yaml';
+import {freezeRegisteredProfiles} from '../../../scripts/product-map/freeze-registered-profiles.mjs';
+import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const read = name => readFileSync(join(root, name), 'utf8');
+const workflow = 'douyin_inbox_review';
+const document = parse(read('product-map/contracts/douyin_inbox_review.yaml'));
+
+test('105 只接收绑定账号下已成功触达的单会话只读单', () => {
+  const schema = document.runtime.input_schema;
+  assert.deepEqual(schema, JSON.parse(read(document.input_schema.$ref)));
+  const validate = new Ajv().compile(schema);
+  const scope = {
+    company_id: 'company1', sender_id: 'sender1', conversation_id: 'thread1',
+    source_order_id: 'order1', send_status: 'sent', sent_at: '2026-10-01T00:00:00Z',
+    message_version: 'v1', confirmed_watermark: '2026-10-01T01:00:00Z',
+    sample_until: '2026-10-09T00:00:00Z', read_only: true, draft_only: true,
+  };
+  const order = {binding_key: 'fixture', business: {scope}};
+  assert.ok(validate(order), JSON.stringify(validate.errors));
+  for (const field of Object.keys(scope)) {
+    const missing = structuredClone(order);
+    delete missing.business.scope[field];
+    assert.equal(validate(missing), false, field);
+  }
+  for (const change of [{send_status: 'pending'}, {conversation_id: ''}, {read_only: false},
+    {draft_only: false}, {send_dm: true}, {update_watermark: true}]) {
+    assert.equal(validate({...order, business: {scope: {...scope, ...change}}}), false, JSON.stringify(change));
+  }
+});
+
+test('105 冻结档案只绑定中央工作流、方法索引和一次 review', async t => {
+  const outputRoot = mkdtempSync(join(tmpdir(), 'inbox-review-'));
+  t.after(() => rmSync(outputRoot, {recursive: true, force: true}));
+  const [path] = await freezeRegisteredProfiles({root, workflows: [workflow], outputRoot});
+  assert.equal(path, document.runtime.profile_ref.path);
+  assert.equal(readFileSync(join(outputRoot, path), 'utf8'), read(path));
+  const {profile, contract} = JSON.parse(read(path));
+  const prefix = 'services/phone-adb-controller/skills/douyin-leadgen-';
+  const skill = prefix + 'activity-105-review/SKILL.md';
+  const index = prefix + '105/references/activity-methods.json';
+  assert.deepEqual(profile.workflow_agent, {workflow_skill: prefix + '105/SKILL.md', support_files: [index]});
+  assert.deepEqual(profile.skill_runtime, {activities: {review: {skill}}});
+  assert.deepEqual(Object.keys(profile.files).sort(), [profile.workflow_agent.workflow_skill, index, skill].sort());
+  assert.deepEqual(contract.activities.map(a => a.key), ['review']);
+  const methods = partitionFoundationBindings({document, repoRoot: root, read});
+  assert.deepEqual(methods.get('review').map(m => m.path), [skill]);
+  const catalog = JSON.parse(read(index));
+  assert.equal(catalog.workflow_key, workflow);
+  assert.deepEqual(catalog.activities.map(a => [a.activity_ref, a.skill_path, a.skill_version]),
+    [[workflow + '.review', skill, document.activities[0].version]]);
+});
+
+test('105 回执允许脱敏拟答和局部覆盖，拒绝发送、推进水位、拒收后拟答或计留资', () => {
+  const validate = new Ajv().compile(document.activities[0].delivery.schema);
+  const observed = {
+    replied: true, consented_lead: false, refused: false, drafted: false,
+    attributed: true, coverage_complete: true, watermark_advanced: false, sent: false,
+  };
+  const receipt = metrics => ({
+    outputs: {Run: {metrics: {...observed, ...metrics}}},
+    evidence: {review: 'sha256:' + 'a'.repeat(64)},
+  });
+  for (const result of [{consented_lead: true, drafted: true}, {refused: true},
+    {coverage_complete: false}, {attributed: false}, {replied: false}]) {
+    assert.ok(validate(receipt(result)), JSON.stringify(validate.errors));
+  }
+  for (const result of [{sent: true}, {watermark_advanced: true}, {refused: true, drafted: true},
+    {refused: true, consented_lead: true}, {refused: true, replied: false},
+    {attributed: false, consented_lead: true}, {replied: false, drafted: true}, {raw_message: 'fixture'}]) {
+    assert.equal(validate(receipt(result)), false, JSON.stringify(result));
+  }
+  assert.equal(validate({...receipt({}), evidence: {review: 'fixture'}}), false);
+});
