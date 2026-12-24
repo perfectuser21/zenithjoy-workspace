@@ -8,10 +8,11 @@ import {fileURLToPath} from 'node:url';
 import Ajv from 'ajv';
 import {parse} from 'yaml';
 import {freezeRegisteredProfiles} from '../../../scripts/product-map/freeze-registered-profiles.mjs';
-import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
+import {partitionFoundationBindings, workflowSources} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const read = name => readFileSync(join(root, name), 'utf8');
+const sources = workflowSources(root, name => readFileSync(join(root, name)));
+const read = name => sources.read(name).toString('utf8');
 const workflow = 'douyin_inbox_review';
 const document = parse(read('product-map/contracts/douyin_inbox_review.yaml'));
 
@@ -66,7 +67,7 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
 
 test('105 冻结工作流先取中央租约和本机锁再委派，归还顺序相反', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
-  assert.equal(profile.skill_source.revision, '0132992c078466722c5beabb7949f4dd14f1ab1b');
+  assert.equal(profile.skill_source.revision, sources.pins[workflow] ?? '0132992c078466722c5beabb7949f4dd14f1ab1b');
   const path = profile.workflow_agent.workflow_skill;
   const instructions = read(path);
   assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);

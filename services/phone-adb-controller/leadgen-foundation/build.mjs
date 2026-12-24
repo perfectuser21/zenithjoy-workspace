@@ -1,6 +1,8 @@
 // Offline packaging of the profile revisions actually declared by registered workflow sources.
 import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {parse} from 'yaml';
 import {hash,canonical,need} from './context.mjs';import {relative} from './freeze.mjs';
+import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
+import {workflowPins,skillOwner,resolvePinnedSkill} from '../deployment-fixed-source.mjs';
 import {verifyAgentProfile} from './profile-contract.mjs';
 import {registeredProfilePath, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 const PREFIX='services/phone-adb-controller/leadgen-foundation';
@@ -52,6 +54,39 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
  const files=new Map(),origins={},workflows=[],revisions=new Set([revision]);
  const add=(sourceRevision,name,bytes,origin,kind=name.endsWith('/SKILL.md')?'skill':'code')=>{relative(name);need(bytes.length<=1024*1024,'BUILD_FILE_SIZE');const key=sourceRevision+':'+name;
   if(files.has(key))need(files.get(key).bytes.equals(bytes)&&files.get(key).kind===kind,'BUILD_COLLISION');else files.set(key,{revision:sourceRevision,name,bytes,kind});origins[key]=origin;};
+ const locks=new Map(),bindingCache=new Map();
+ function sources(commit){
+  if(!locks.has(commit)){
+   const lock=JSON.parse(read(repoRoot,commit,'.skills-source.json'));
+   need(lock.version===1&&lock.repository===SKILLS&&lock.profile==='zenithjoy'&&typeof lock.revision==='string'&&/^[a-f0-9]{40}$/.test(lock.revision),'BUILD_SKILL_LOCK');
+   locks.set(commit,{lock,pins:workflowPins(repoRoot,commit)});
+  }
+  return locks.get(commit);
+ }
+ function skillFile(commit,name){
+  const {lock,pins}=sources(commit),pin=pins[skillOwner(name)];
+  if(pin)return {...resolvePinnedSkill(skillsRepo,{...lock,revision:pin},name),resolvedRevision:pin,sourceRepo:SKILLS};
+  const catalog=JSON.parse(read(skillsRepo,lock.revision,'distribution/catalog.json'));
+  need(catalog.version===1&&Array.isArray(catalog.profiles?.zenithjoy?.files),'BUILD_SKILL_CATALOG');
+  const matches=catalog.profiles.zenithjoy.files.filter(x=>x.path===name);
+  need(matches.length===1,'BUILD_SKILL_ALIAS');
+  const sourcePath=matches[0].source,bytes=read(skillsRepo,lock.revision,sourcePath);
+  need(hash(bytes)===matches[0].sha256,'BUILD_SOURCE_DRIFT');
+  return {bytes,sourcePath,resolvedRevision:lock.revision,sourceRepo:SKILLS};
+ }
+ function installBinding(b){
+  need(b&&['code','skill'].includes(b.kind)&&b.repo===REPO,'BUILD_BINDING');
+  const sourceRevision=b.revision==='contract'?revision:b.revision;need(/^[a-f0-9]{40}$/.test(sourceRevision??''),'BUILD_BINDING_REVISION');relative(b.path);
+  const id=[b.kind,sourceRevision,b.path].join(':');let item=bindingCache.get(id);
+  if(!item){
+   item=b.kind==='skill'?skillFile(sourceRevision,b.path):{bytes:read(repoRoot,sourceRevision,b.path),sourcePath:b.path,resolvedRevision:sourceRevision,sourceRepo:REPO};
+   bindingCache.set(id,item);
+  }
+  const digest='sha256:'+hash(item.bytes);need((b.digest===undefined||b.digest===digest)&&(b.sha256===undefined||b.sha256===digest.slice(7)),'BUILD_BINDING_DIGEST');
+  revisions.add(sourceRevision);add(sourceRevision,b.path,item.bytes,{repo:item.sourceRepo,revision:item.resolvedRevision,path:item.sourcePath,digest},b.kind);
+  return {kind:b.kind,repo:REPO,revision:sourceRevision,path:b.path,digest};
+ }
+ const current=sources(revision);
  for(const [workflow,key]of targets){
   const contractPath=variant?.definitionPath??`product-map/contracts/${key}.yaml`;
   const contract=independent??authority[key],runtime=contract.runtime,ref=runtime?.profile_ref;
@@ -68,21 +103,33 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
   if(independent)need((lightweight101?profile.leadgen.discovery_variant==='lightweight-host-script-v1':profile.leadgen.checker_policy==='workflow_preflight_once')
     &&canonical(document.contract.activities.map(a=>a.key))===canonical(independent.activities.map(a=>a.key)),'BUILD_LIGHTWEIGHT_PROFILE');
   if(singleCheck101)verifySingleCheck101Policy(profile);
-  const lock=JSON.parse(read(repoRoot,profileRevision,'.skills-source.json'));need(lock.version===1&&lock.repository===SKILLS&&lock.profile==='zenithjoy'&&/^[a-f0-9]{40}$/.test(lock.revision),'BUILD_SKILL_LOCK');
-  const catalog=JSON.parse(read(skillsRepo,lock.revision,'distribution/catalog.json'));need(catalog.version===1&&Array.isArray(catalog.profiles?.zenithjoy?.files),'BUILD_SKILL_CATALOG');
-  need(method.revision===lock.revision,'BUILD_METHOD_UNREGISTERED');
+  const {lock,pins}=sources(profileRevision);
+  const pinned=!variant&&(pins[key]||current.pins[key]);
+  if(pinned){
+   need(registered&&contract.contract_key===key,'BUILD_SKILL_OWNER');
+   partitionFoundationBindings({
+    document:contract,repoRoot,read:name=>read(repoRoot,revision,name),
+    sources:{pins:current.pins,cache:skillsRepo,read:name=>skillFile(revision,name).bytes},
+    resolveActivity:ref=>{
+     const [owner,activity]=ref.split('.');
+     return authority[owner]?.activities.find(a=>a.key===activity);
+    },
+   });
+  }
+  need(method.revision===(pins[key]??lock.revision),'BUILD_METHOD_UNREGISTERED');
   const entries=Object.entries(profile.files);need(entries.length>0&&entries.length<=200,'BUILD_FILE_LIMIT');let size=bytes.length;
+  const implementation_bindings=[{kind:'code',repo:REPO,path:profilePath,revision:profileRevision,digest:ref.digest}];
   for(const [name,digest]of entries){
-   relative(name);const isSkill=name.startsWith(SKILL_PREFIX),matches=catalog.profiles.zenithjoy.files.filter(x=>x.path===name);
-   if(isSkill)need(matches.length===1&&matches[0].sha256===digest,'BUILD_SKILL_ALIAS');
-   const sourcePath=isSkill?matches[0].source:name,sourceRevision=isSkill?lock.revision:profileRevision;
-   const source=read(isSkill?skillsRepo:repoRoot,sourceRevision,sourcePath);need(hash(source)===digest,'BUILD_SOURCE_DRIFT');size+=source.length;
-   add(profileRevision,name,source,{repo:isSkill?SKILLS:REPO,revision:sourceRevision,path:sourcePath,digest:'sha256:'+digest},isSkill?'skill':'code');
+   const kind=name.startsWith(SKILL_PREFIX)?'skill':'code';
+   implementation_bindings.push(installBinding({kind,repo:REPO,path:name,revision:profileRevision,digest:'sha256:'+digest}));
+   size+=files.get(profileRevision+':'+name).bytes.length;
+   const owner=skillOwner(name);
+   if(registered&&!pinned&&owner&&owner!==key&&pins[owner]!==current.pins[owner])
+    need(hash(skillFile(revision,name).bytes)===digest,'BUILD_SHARED_SKILL_DRIFT');
   }
   need(size<=8*1024*1024,'BUILD_BYTES_LIMIT');add(profileRevision,profilePath,bytes,{repo:REPO,revision:profileRevision,path:profilePath,digest:ref.digest});
   const schemaPath=registered?contract.input_schema?.$ref:`${PREFIX}/schemas/${workflow}.json`;
   const input_schema=JSON.parse(read(repoRoot,profileRevision,schemaPath));need(canonical(input_schema)===canonical(runtime.input_schema),'BUILD_INPUT_SCHEMA');
-  const implementation_bindings=[{kind:'code',repo:REPO,path:profilePath,revision:profileRevision,digest:ref.digest},...entries.map(([name,digest])=>({kind:name.startsWith(SKILL_PREFIX)?'skill':'code',repo:REPO,path:name,revision:profileRevision,digest:'sha256:'+digest}))];
   workflows.push({workflow,key:independent?.key??key,implementation_bindings,contract_source:{repo:REPO,path:contractPath,revision},runtime});
  }
  // The existing publisher checks every definition binding, including business files at B.
@@ -93,26 +140,6 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
   need(typeof activity.ref==='string'&&/^[\w-]+\.[\w-]+$/.test(activity.ref)&&!trail.includes(activity.ref),'BUILD_ACTIVITY_REF');
   const [key,slot]=activity.ref.split('.'),matches=(documents.get(key)??authority[key])?.activities?.filter(a=>(a.key??a.ref?.split('.')[1])===slot)??[];
   need(matches.length===1,'BUILD_ACTIVITY_REF');return resolveActivity(key,matches[0],[...trail,activity.ref]);
- };
- const bindingCache=new Map();
- const installBinding=b=>{
-  need(b&&['code','skill'].includes(b.kind)&&b.repo===REPO,'BUILD_BINDING');
-  const sourceRevision=b.revision==='contract'?revision:b.revision;need(/^[a-f0-9]{40}$/.test(sourceRevision??''),'BUILD_BINDING_REVISION');relative(b.path);
-  const id=[b.kind,sourceRevision,b.path].join(':');let item=bindingCache.get(id);
-  if(!item){
-   let sourcePath=b.path,resolvedRevision=sourceRevision,sourceRepo=REPO;
-   if(b.kind==='skill'){
-    const lock=JSON.parse(read(repoRoot,sourceRevision,'.skills-source.json'));need(lock.version===1&&lock.repository===SKILLS&&lock.profile==='zenithjoy'&&/^[a-f0-9]{40}$/.test(lock.revision),'BUILD_SKILL_LOCK');
-    const catalog=JSON.parse(read(skillsRepo,lock.revision,'distribution/catalog.json')),matches=catalog.profiles?.zenithjoy?.files?.filter(x=>x.path===b.path)??[];
-    need(matches.length===1,'BUILD_SKILL_ALIAS');sourcePath=matches[0].source;resolvedRevision=lock.revision;sourceRepo=SKILLS;
-    const bytes=read(skillsRepo,resolvedRevision,sourcePath);need(hash(bytes)===matches[0].sha256,'BUILD_SOURCE_DRIFT');
-    item={bytes,sourcePath,resolvedRevision,sourceRepo};
-   }else item={bytes:read(repoRoot,sourceRevision,sourcePath),sourcePath,resolvedRevision,sourceRepo};
-   bindingCache.set(id,item);
-  }
-  const digest='sha256:'+hash(item.bytes);need((b.digest===undefined||b.digest===digest)&&(b.sha256===undefined||b.sha256===digest.slice(7)),'BUILD_BINDING_DIGEST');
-  revisions.add(sourceRevision);add(sourceRevision,b.path,item.bytes,{repo:item.sourceRepo,revision:item.resolvedRevision,path:item.sourcePath,digest},b.kind);
-  return {kind:b.kind,repo:REPO,revision:sourceRevision,path:b.path,digest};
  };
  const visit=value=>[...(value.implementation_bindings??[]),...(value.runtime?.kind?[value.runtime]:[]),...(value.implementation?.kind?[value.implementation]:[]),...(value.steps??[]).flatMap(visit)];
  for(const w of workflows){

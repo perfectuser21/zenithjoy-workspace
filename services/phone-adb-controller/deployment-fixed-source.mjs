@@ -1,5 +1,6 @@
 // Fixed business Git blobs remain the trust root; generated Skills use its pinned bootstrap/catalog.
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {existsSync,lstatSync,readFileSync,mkdirSync,writeFileSync,renameSync,rmSync,openSync,fstatSync,closeSync,readSync,constants,realpathSync,mkdtempSync} from 'node:fs';
 import {resolve,dirname} from 'node:path';
 import {userInfo,tmpdir} from 'node:os';
@@ -11,6 +12,76 @@ export function fixedSourceEnvironment({network=false}={}){
 }
 const options=()=>({env:fixedSourceEnvironment(),stdio:['ignore','pipe','pipe'],maxBuffer:32*1024*1024,timeout:15000});
 const git=(root,...args)=>execFileSync('git',['-C',root,...args],options());
+const workflows={
+ 101:'douyin_video_discovery',102:'douyin_video_processing',103:'douyin_comment_scoring',
+ 104:'douyin_lead_outreach',105:'douyin_inbox_review',
+};
+const pinsPath='product-map/workflow-skill-sources.json';
+const commit=value=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
+const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
+
+export function skillOwner(path){
+ const match=/^services\/phone-adb-controller\/skills\/douyin-leadgen-(?:(10[1-5])|activity-(10[1-5])-[a-z0-9-]+)\//.exec(path);
+ return match?workflows[match[1]??match[2]]:undefined;
+}
+
+export function workflowPins(root,revision){
+ let bytes;
+ if(revision===undefined){
+  const file=resolve(root,pinsPath);
+  const entry=lstatSync(file,{throwIfNoEntry:false});
+  if(!entry)return {};
+  if(!entry.isFile()||lstatSync(dirname(file)).isSymbolicLink())throw Error('SKILL_PINS_FILE');
+  bytes=readFileSync(file);
+ }else{
+  if(!commit(revision))throw Error('SKILL_PINS_REVISION');
+  const entry=git(root,'ls-tree',revision,'--',pinsPath).toString();
+  if(!entry)return {};
+  if(!/^100644 blob /.test(entry))throw Error('SKILL_PINS_FILE');
+  bytes=git(root,'cat-file','blob',revision+':'+pinsPath);
+ }
+ let pins;
+ try{pins=JSON.parse(bytes);}catch{throw Error('SKILL_PINS_JSON');}
+ if(!pins||typeof pins!=='object'||Array.isArray(pins)||
+    !Object.entries(pins).every(([key,sha])=>Object.values(workflows).includes(key)&&commit(sha)))
+  throw Error('SKILL_PINS_INVALID');
+ return pins;
+}
+
+export function resolvePinnedSkill(cache,lock,path){
+ const {repository,revision,profile,loader_sha256}=lock;
+ if(lock.version!==1||repository!=='perfectuser21/zenithjoy-skills'||profile!=='zenithjoy'||!commit(revision))
+  throw Error('SKILL_SOURCE_LOCK');
+ if(git(cache,'remote').toString().split('\n').includes('origin')){
+  const origin=git(cache,'remote','get-url','origin').toString().trim().replace(/\.git$/,'');
+  if(![`https://github.com/${repository}`,`git@github.com:${repository}`].includes(origin))throw Error('SKILL_SOURCE_REPO');
+ }
+ const blob=name=>git(cache,'cat-file','blob',revision+':'+name);
+ if(git(cache,'cat-file','-t',revision).toString().trim()!=='commit')throw Error('SKILL_SOURCE_COMMIT');
+ if(sha256(blob('distribution/skills_source.py'))!==loader_sha256)throw Error('SKILL_SOURCE_LOADER');
+ const catalog=JSON.parse(blob('distribution/catalog.json')),distribution=catalog.profiles?.[profile];
+ if(catalog.version!==1||distribution?.origin!=='perfectuser21/zenithjoy-workspace'||!Array.isArray(distribution.files))
+  throw Error('SKILL_SOURCE_CATALOG');
+ const matches=distribution.files.filter(file=>file.path===path);
+ const source=matches[0]?.source;
+ if(matches.length!==1||typeof source!=='string'||source.includes('\\')||source.split('/').some(p=>!p||p==='.'||p==='..'))
+  throw Error('SKILL_SOURCE_ENTRY');
+ const bytes=blob(source);
+ if(sha256(bytes)!==matches[0].sha256)throw Error('SKILL_SOURCE_CHECKSUM');
+ return {bytes,sourcePath:source};
+}
+
+export function readPinnedSkill(cache,lock,path){
+ return resolvePinnedSkill(cache,lock,path).bytes;
+}
+
+function independentSkill(root,revision,path){
+ const workflow=skillOwner(path);
+ const pin=workflow&&workflowPins(root,revision)[workflow];
+ if(!pin)return;
+ const {lock,cache}=pinnedCache(root,revision);
+ return readPinnedSkill(cache,{...lock,revision:pin},path);
+}
 export function hasBilibiliPilotSource(root,revision){
  if(!/^[a-f0-9]{40}$/.test(revision||''))throw Error('BILIBILI_PILOT_SOURCE_SHA');
  const entry=git(root,'ls-tree','-z',revision,'--',bilibiliDefinitionPath).toString('utf8');
@@ -33,7 +104,10 @@ export function pinnedSkillSupportVerifier(root){
  const locks=new Map(),profiles=new Map();
  return binding=>{
   if(!locks.has(binding.revision))locks.set(binding.revision,pinnedCache(root,binding.revision));
-  const {lock,cache}=locks.get(binding.revision),source=binding.resolved_source;
+  const {lock:base,cache}=locks.get(binding.revision),source=binding.resolved_source;
+  const pin=workflowPins(root,binding.revision)[skillOwner(binding.path)];
+  const lock=pin?{...base,revision:pin}:base;
+  if(pin)readPinnedSkill(cache,lock,binding.path);
   if(source.repo!==lock.repository||source.revision!==lock.revision)throw Error('中央Skill支持文件与固定锁不符');
   const key=lock.revision+':'+lock.profile;
   if(!profiles.has(key)){
@@ -94,6 +168,9 @@ export function readDeploymentSource(root,revision,path,{materialize=false}={}){
  if(!/^[0-9a-f]{40}$/.test(revision)||typeof path!=='string'||path.startsWith('/')||path.includes('\\')||path.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('非法固定部署路径或版本');
  root=resolve(root);let current=root;
  for(const part of path.split('/')){current=resolve(current,part);try{if(lstatSync(current).isSymbolicLink())throw Error('部署路径不能包含符号链接');}catch(error){if(error.code!=='ENOENT')throw error;}}
+ const override=independentSkill(root,revision,path);
+ const target=resolve(root,path);
+ if(override&&(!existsSync(target)||readFileSync(target).equals(override)))return override;
  let expected,generated=false;
  try{expected=git(root,'show',`${revision}:${path}`);}catch{
   // Execute the bootstrap from the release commit, never the mutable working copy.
@@ -101,19 +178,20 @@ export function readDeploymentSource(root,revision,path,{materialize=false}={}){
   expected=execFileSync('python3',['-I','-c',bootstrapCode(root,revision),'cat','--workspace',root,'--source',cache,'--ref',revision,'--path',path],options());
   generated=true;
  }
- const target=resolve(root,path);
  if(!existsSync(target)&&materialize&&generated){
   mkdirSync(dirname(target),{recursive:true});const temp=target+`.deploy-${process.pid}`;
   try{writeFileSync(temp,expected,{flag:'wx'});renameSync(temp,target);}finally{rmSync(temp,{force:true});}
  }
  const actual=readFileSync(target);if(!actual.equals(expected))throw Error(`部署工作区字节漂移，不属于固定commit: ${path}`);
- return actual;
+ return override??actual;
 }
 
 // 历史固定对象只作为候选附件读出，当前工作树文件不参与也不被覆盖。
 export function readArchivedDeploymentSource(root,revision,path){
  if(!/^[0-9a-f]{40}$/.test(revision)||typeof path!=='string'||!path||path.includes('\\')
   ||path.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('非法候选归档来源');
+ const override=independentSkill(root,revision,path);
+ if(override)return override;
  const [tree]=git(root,'ls-tree',revision,'--',path).toString('utf8').split('\n');
  if(tree){
   const match=/^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$/.exec(tree);

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {parse} from 'yaml';
+import {workflowSources} from './foundation-host-bindings.mjs';
 import {generateAcceptance} from '../../services/phone-adb-controller/leadgen-foundation/contract-acceptance.mjs';
 import {createRegisteredProfile, isNativeSkillRegistration, registeredProfilePath, registeredWorkflowResources, sharedWorkflowFacts, sharedWorkflowTools, workflowResultVerifier, verifyRegisteredProfile} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 
@@ -30,8 +31,8 @@ export async function localDependencies(root, entry) {
 
 export async function freezeRegisteredProfiles({root, workflows, outputRoot = root}) {
   root = realpathSync(root);
-  const read = file => readFileSync(path.join(root, src(file)));
-  const lock = JSON.parse(read('.skills-source.json'));
+  const {read, pins} = workflowSources(root, file => readFileSync(path.join(root, src(file))));
+  const defaults = JSON.parse(read('.skills-source.json'));
   const documents = Object.create(null);
   function load(key) {
     if (Object.hasOwn(documents, key)) return;
@@ -46,6 +47,8 @@ export async function freezeRegisteredProfiles({root, workflows, outputRoot = ro
   const outputs = [];
   for (const workflow of workflows) {
     const document = documents[workflow], registration = document.implementation.foundation_registration;
+    if (pins[workflow] && document.contract_key !== workflow) throw Error('SKILL_WORKFLOW');
+    const lock = {...defaults, revision:pins[workflow] ?? defaults.revision};
     const file = registeredProfilePath(workflow);
     if (isNativeSkillRegistration(registration)) {
       const profile = createRegisteredProfile({documents, workflow, lock, read});

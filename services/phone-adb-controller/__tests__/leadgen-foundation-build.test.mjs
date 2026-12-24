@@ -185,6 +185,7 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
    put(code, file, methods.get(file));
   }
  }
+ put(code, 'scripts/skills-source.py', fs.readFileSync(path.join(repo, 'scripts/skills-source.py')));
  const loader = '固定加载器';
  put(cache, 'distribution/skills_source.py', loader);
  function release() {
@@ -230,6 +231,15 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
  assert.equal(check().get('review')[0].path, review);
  const build = (name, keys = workflowKeys) => buildFoundationBundle({repoRoot:code, skillsRepo:cache,
   workflowKeys:keys, outputRoot:path.join(root, name)});
+ const {readDeploymentSource, readArchivedDeploymentSource, pinnedSkillSupportVerifier} =
+  await import('../deployment-fixed-source.mjs');
+ const head = git(code, 'rev-parse', 'HEAD');
+ assert.equal(readDeploymentSource(code, head, review).toString(), '新版核查');
+ assert.equal(readArchivedDeploymentSource(code, ref.revision, review).toString(), '新版核查');
+ assert.equal(read(review).toString(), '原版 ' + review);
+ put(code, review, '未登记的本地改动');
+ assert.throws(() => readDeploymentSource(code, head, review), /字节漂移/);
+ put(code, review, '原版 ' + review);
  const bundle = build('mixed');
  assert.deepEqual(git(code, 'diff', '--name-only', baseline, 'HEAD').split('\n').sort(),
   [contract(inbox), ref.path, pins].sort());
@@ -242,6 +252,12 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
    assert.equal(binding.digest, 'sha256:' + hash(bytes));
   }
  }
+ const support = Object.keys(JSON.parse(read(ref.path)).profile.files).find(file => file.endsWith('.json'));
+ const origin = bundle.source_origins[ref.revision + ':' + support];
+ const verify = pinnedSkillSupportVerifier(code);
+ const binding = {path:support, revision:ref.revision, repo:bundle.repo, content_sha256:hash(methods.get(support)), resolved_source:origin};
+ verify(binding);
+ assert.throws(() => verify({...binding, resolved_source:{...origin, revision:original}}), /固定锁/);
  pin(original);
  commit(code);
  assert.throws(check);
@@ -252,6 +268,10 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
  put(code, contract(inbox), JSON.stringify(bad));
  commit(code);
  assert.throws(() => build('wrong-digest', [inbox]));
+ put(cache, 'distribution/skills_source.py', '非受信加载器');
+ pin(commit(cache));
+ await assert.rejects(freezeRegisteredProfiles({root:code, workflows:[inbox]}), /SKILL_SOURCE_LOADER/);
+ commit(code);
  git(code, 'checkout', '--detach', baseline);
  const rollback = build('rollback', [inbox]);
  assert.equal(rollback.source_origins[baseline + ':' + review].revision, original);
