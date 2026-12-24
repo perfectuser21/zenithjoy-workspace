@@ -111,6 +111,7 @@ test('split smoke executes every original complete test file once in one ordinar
  assert.equal(new Set(files).size,files.length,'ordinary complete suite repeats a file');
  assert.deepEqual([...files].sort(),[...originalFiles,'services/phone-adb-controller/__tests__/leadgen-sampled-admission.test.mjs',
   'services/phone-adb-controller/__tests__/central-device-lease.test.mjs',
+  'services/phone-adb-controller/__tests__/douyin-inbox-review.test.mjs',
   'services/phone-adb-controller/__tests__/split-smoke-budget-wiring.test.mjs'].sort(),'complete suite file set changed');
  for(const file of originalFiles)assert.ok(files.includes(file),'lost original complete test coverage: '+file);
  assert.ok(files.includes('services/phone-adb-controller/__tests__/split-smoke-budget-wiring.test.mjs'));
@@ -131,6 +132,7 @@ test('two registered smoke groups partition every complete file without repeatin
  assert.equal(complete(workflow.calls).length,1);
  assert.ok(deviceFiles.some(p=>p.endsWith('/current-video-link-leave-scratch.test.mjs')));
  assert.ok(workflowFiles.some(p=>p.endsWith('/continuous-identity.test.mjs')));
+ assert.ok(workflowFiles.some(p=>p.endsWith('/douyin-inbox-review.test.mjs')));
  const prelude=[...phone.calls,...workflow.calls].filter(c=>c.args[0]==='scripts/product-map/leadgen-methods.mjs');
  const homeFree=[...phone.calls,...workflow.calls].filter(c=>c.home===null&&c.args.some(x=>x.startsWith('--test-name-pattern')));
  assert.equal(prelude.length,1);
