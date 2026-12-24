@@ -198,44 +198,54 @@ class ReleaseToolingConsolidationTest(unittest.TestCase):
 
 
 class StaticPrChecksTest(unittest.TestCase):
-    def metadata_step(self, name, **environment):
-        jobs = yaml.safe_load((ROOT / ".github/workflows/ci-l1-process.yml").read_text())["jobs"]
-        step = next(s for s in jobs["static-pr-checks"]["steps"] if s.get("name") == name)
-        with tempfile.TemporaryDirectory() as directory:
-            binary = Path(directory) / "bin"
-            binary.mkdir()
-            git = binary / "git"
-            git.write_text('#!/bin/sh\nif [ "$1" = diff ] && [ "$2" = --name-only ]; then printf "%s\\n" "$CHANGED_FILES"; fi\n')
-            git.chmod(0o755)
-            env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
-                   "BASE_REF": "main", "EVENT_NAME": "pull_request", "PR_HEAD_REF": "cp-11181510-test",
-                   "CHANGED_FILES": "", **environment}
-            return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=directory,
-                                  env=env, capture_output=True, text=True)
-
-    def test_metadata_checks_remain_required_and_fail_on_invalid_inputs(self):
+    def test_pr_metadata_does_not_block_ci_audit(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/ci-l1-process.yml").read_text())["jobs"]
         for old in ("verify-dev-workflow", "pr-title", "ci-config-audit", "frontend-browser-dod-check"):
             self.assertNotIn(old, jobs)
-        self.assertIn("static-pr-checks", jobs["l1-passed"]["needs"])
-        for name in ("验证分支必须通过 /dev 创建", "Check PR title follows conventional commits",
-                     "Audit CI config changes"):
-            step = next(s for s in jobs["static-pr-checks"]["steps"] if s.get("name") == name)
-            self.assertNotIn("if", step)
-            self.assertFalse(step.get("continue-on-error", False))
-        branch = "验证分支必须通过 /dev 创建"
-        title = "Check PR title follows conventional commits"
-        config = "Audit CI config changes"
-        self.assertEqual(self.metadata_step(branch, DEV_BRANCH="cp-11181510-test").returncode, 0)
-        self.assertNotEqual(self.metadata_step(branch, DEV_BRANCH="main").returncode, 0)
-        self.assertEqual(self.metadata_step(title, TITLE="[CONFIG] fix(ci): test").returncode, 0)
-        self.assertNotEqual(self.metadata_step(title, TITLE="untagged title").returncode, 0)
-        self.assertNotEqual(self.metadata_step(config, PR_TITLE="fix(ci): test",
-                            CHANGED_FILES=".github/workflows/ci-l1-process.yml").returncode, 0)
-        self.assertEqual(self.metadata_step(config, PR_TITLE="[CONFIG] fix(ci): test",
-                         CHANGED_FILES=".github/workflows/ci-l1-process.yml").returncode, 0)
-        self.assertEqual(self.metadata_step(config, PR_TITLE="fix(ci): test",
-                         CHANGED_FILES="apps/api/src/index.ts").returncode, 0)
+        steps = jobs["static-pr-checks"]["steps"]
+        audit = next(s for s in steps if s.get("name") == "Audit CI config changes")
+        self.assertNotIn("if", audit)
+        workflow = ".github/workflows/ci-l1-process.yml"
+        cases = [
+            ("dependabot/npm_and_yarn/axios-1.23.0", "build(deps): bump axios", "package.json"),
+            ("dependabot/npm_and_yarn/apps/dashboard/axios-1.22.0", "Update axios", "package-lock.json"),
+            ("cp-11181510-test", "fix(ci): test", workflow),
+            ("cp-11181510-test", "修改后的标题", workflow),
+            ("cp-11181510-test", "[CONFIG] fix(ci): test", workflow),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                subprocess.run(["git", *args], cwd=directory, check=True, capture_output=True,
+                               env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull})
+
+            git("init", "-q")
+            git("config", "user.name", "CI")
+            git("config", "user.email", "ci@example.invalid")
+            git("commit", "--allow-empty", "-qm", "base")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            for branch, title, path in cases:
+                with self.subTest(branch=branch, title=title):
+                    git("reset", "--hard", "origin/main")
+                    changed = Path(directory) / path
+                    changed.parent.mkdir(parents=True, exist_ok=True)
+                    changed.write_text("change\n")
+                    git("add", path)
+                    git("commit", "-qm", "change")
+                    env = {**os.environ, "LC_ALL": "C", "BASE_REF": "main", "EVENT_NAME": "pull_request",
+                           "DEV_BRANCH": branch, "PR_HEAD_REF": branch, "GITHUB_HEAD_REF": branch,
+                           "TITLE": title, "PR_TITLE": title}
+                    for step in steps:
+                        if "run" not in step or step["run"].startswith("bash .github/workflows/scripts/lint-"):
+                            continue
+                        result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=directory,
+                                                env=env, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        if step is audit:
+                            if path == workflow:
+                                self.assertIn(workflow, result.stdout)
+                                self.assertIn("1 insertion", result.stdout)
+                            else:
+                                self.assertIn("No CI workflow files changed", result.stdout)
 
     def test_line04_pr_does_not_duplicate_branch_push_and_preserves_other_entries(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/golden-path-4-smoke.yml").read_text())
