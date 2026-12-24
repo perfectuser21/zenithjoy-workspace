@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -53,10 +54,32 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
   assert.deepEqual(contract.activities.map(a => a.key), ['review']);
   const methods = partitionFoundationBindings({document, repoRoot: root, read});
   assert.deepEqual(methods.get('review').map(m => m.path), [skill]);
+  const [binding] = methods.get('review');
+  const {metadata} = parse(read(skill).split(/^---\s*$/m)[1]);
+  assert.equal(document.activities[0].version, metadata.activity_version);
+  assert.equal(binding.version, metadata.version);
   const catalog = JSON.parse(read(index));
   assert.equal(catalog.workflow_key, workflow);
   assert.deepEqual(catalog.activities.map(a => [a.activity_ref, a.skill_path, a.skill_version]),
-    [[workflow + '.review', skill, document.activities[0].version]]);
+    [[workflow + '.review', skill, binding.version]]);
+});
+
+test('105 冻结工作流先取中央租约和本机锁再委派，归还顺序相反', () => {
+  const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
+  assert.equal(profile.skill_source.revision, '38e9f06cca043e90702a9e9480a9a838c7d11f05');
+  const path = profile.workflow_agent.workflow_skill;
+  const instructions = read(path);
+  assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);
+  const steps = [
+    'POST /api/brain/device-locks/acquire', 'lock-acquire-new', 'lock-status',
+    '召唤子 Agent', 'lock-release-exact', 'lock-status', 'POST /api/brain/device-locks/release',
+  ];
+  let offset = 0;
+  for (const step of steps) {
+    const position = instructions.indexOf(step, step === 'lock-status' ? offset : 0);
+    assert.ok(position >= offset, `指令缺失或顺序错误 ${step}`);
+    offset = position + step.length;
+  }
 });
 
 test('105 回执允许脱敏拟答和局部覆盖，拒绝发送、推进水位、拒收后拟答或计留资', () => {
