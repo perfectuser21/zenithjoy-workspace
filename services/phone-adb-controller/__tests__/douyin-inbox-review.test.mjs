@@ -66,7 +66,7 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
 
 test('105 冻结工作流先取中央租约和本机锁再委派，归还顺序相反', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
-  assert.equal(profile.skill_source.revision, '38e9f06cca043e90702a9e9480a9a838c7d11f05');
+  assert.equal(profile.skill_source.revision, '0132992c078466722c5beabb7949f4dd14f1ab1b');
   const path = profile.workflow_agent.workflow_skill;
   const instructions = read(path);
   assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);
