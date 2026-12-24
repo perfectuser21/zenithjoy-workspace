@@ -66,7 +66,7 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
 
 test('105 冻结工作流先取中央租约和本机锁再委派，归还顺序相反', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
-  assert.equal(profile.skill_source.revision, '38e9f06cca043e90702a9e9480a9a838c7d11f05');
+  assert.equal(profile.skill_source.revision, '0132992c078466722c5beabb7949f4dd14f1ab1b');
   const path = profile.workflow_agent.workflow_skill;
   const instructions = read(path);
   assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);
@@ -79,6 +79,26 @@ test('105 冻结工作流先取中央租约和本机锁再委派，归还顺序�
     const position = instructions.indexOf(step, step === 'lock-status' ? offset : 0);
     assert.ok(position >= offset, `指令缺失或顺序错误 ${step}`);
     offset = position + step.length;
+  }
+});
+
+test('105 工作流为成功、失败、归还未决和覆盖断档提供五字段回执', () => {
+  const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
+  const instructions = read(profile.workflow_agent.workflow_skill);
+  const examples = instructions.match(/```jsonl\n([\s\S]*?)\n```/);
+  assert.ok(examples, '缺少 105 回执样例');
+  const receipts = examples[1].split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(receipts.map(r => r.status), ['completed', 'failed', 'needs_review', 'needs_review']);
+  for (const receipt of receipts) {
+    assert.deepEqual(Object.keys(receipt).sort(), ['evidence', 'run_id', 'status', 'summary', 'task_id']);
+    assert.equal(receipt.task_id, 'T');
+    assert.equal(receipt.run_id, 'R');
+    assert.ok(receipt.summary.trim() && receipt.summary.length <= 2000);
+    assert.ok(Array.isArray(receipt.evidence) && receipt.evidence.length > 0 && receipt.evidence.length <= 24);
+    for (const item of receipt.evidence) {
+      assert.deepEqual(Object.keys(item), ['ref']);
+      assert.ok(item.ref.trim() && item.ref.length <= 500);
+    }
   }
 });
 
