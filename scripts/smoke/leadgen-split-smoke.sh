@@ -57,6 +57,7 @@ run_leadgen_regressions() {
     services/phone-adb-controller/__tests__/deregistered-comment.test.mjs
     services/phone-adb-controller/__tests__/discovery-filter-admission.test.mjs
     services/phone-adb-controller/__tests__/discovery-receipt-recovery.test.mjs
+    services/phone-adb-controller/__tests__/douyin-inbox-review.test.mjs
     services/phone-adb-controller/__tests__/drift-check.test.mjs
     services/phone-adb-controller/__tests__/empty-collection.test.mjs
     services/phone-adb-controller/__tests__/collection-template-policy.test.mjs
