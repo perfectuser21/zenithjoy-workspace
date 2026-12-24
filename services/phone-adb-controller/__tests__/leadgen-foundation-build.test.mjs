@@ -202,13 +202,19 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
   revision:original, profile:'zenithjoy', loader_sha256:hash(loader)}));
  async function freeze(workflows) {
   await freezeRegisteredProfiles({root:code, workflows});
-  const revision = commit(code);
+  const lock = read('.skills-source.json');
+  const declared = fs.existsSync(path.join(code, pins)) ? JSON.parse(read(pins)) : {};
   for (const key of workflows) {
+   if (declared[key]) put(code, '.skills-source.json', JSON.stringify({...JSON.parse(lock), revision:declared[key]}));
+   git(code, 'add', '.');
+   const revision = git(code, 'commit-tree', git(code, 'write-tree'), '-m', 'fixture archive');
+   put(code, '.skills-source.json', lock);
    const document = documents[key], ref = document.runtime.profile_ref;
    const bytes = read(ref.path), {files} = JSON.parse(bytes).profile;
    Object.assign(ref, {revision, digest:'sha256:' + hash(bytes)});
    for (const activity of document.activities) {
     for (const binding of activity.implementation_bindings ?? []) {
+     if (!binding.purpose && binding.kind === 'skill') binding.revision = declared[key] ? revision : 'contract';
      if (binding.purpose !== 'foundation_host') continue;
      binding.revision = revision;
      binding.digest = binding.path === ref.path ? ref.digest : 'sha256:' + files[binding.path];
@@ -273,19 +279,32 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
   .implementation_bindings.find(b => b.kind === 'skill' && !b.purpose).path;
  methods.set(activityPath('dedup'), '只改 102 去重');
  const processingPin = release();
+ put(code, pins, JSON.stringify({[processing]:processingPin}));
+ await freeze([processing]);
+ const stale = structuredClone(documents[processing]);
+ stale.activities.find(a => a.key === 'preflight').implementation_bindings
+  .find(b => b.kind === 'skill' && !b.purpose).revision = 'contract';
+ put(code, contract(processing), JSON.stringify(stale));
+ commit(code);
+ assert.throws(() => build('stale-reference', [discovery]), /EXECUTED_SKILL/);
  put(code, pins, JSON.stringify({[discovery]:original, [processing]:processingPin}));
  await freeze([discovery, processing]);
  const shared = build('shared', [discovery]);
  const preflight = activityPath('preflight');
- const sharedKey = documents[discovery].runtime.profile_ref.revision + ':' + preflight;
- assert.equal(shared.source_origins[sharedKey].revision, processingPin);
+ const sharedRevision = documents[discovery].runtime.profile_ref.revision;
+ const sharedKey = sharedRevision + ':' + preflight;
+ const ownerKey = documents[processing].runtime.profile_ref.revision + ':' + preflight;
+ assert.equal(shared.source_origins[sharedKey].revision, original);
+ assert.equal(shared.source_origins[ownerKey].revision, processingPin);
+ assert.equal(shared.source_origins[sharedKey].digest, shared.source_origins[ownerKey].digest);
+ assert.equal(readArchivedDeploymentSource(code, sharedRevision, preflight).toString(), methods.get(preflight));
  methods.set(preflight, '修改 101 引用的 102 预检');
  put(code, pins, JSON.stringify({[discovery]:original, [processing]:release()}));
  await freeze([processing]);
  assert.throws(() => build('shared-drift', [discovery]), /SKILL_DIGEST/);
  put(code, pins, JSON.stringify({[discovery]:original}));
  await freeze([processing]);
- assert.equal(build('shared-rollback', [discovery]).source_origins[sharedKey].revision, processingPin);
+ assert.equal(build('shared-rollback', [discovery]).source_origins[sharedKey].revision, original);
  put(cache, 'distribution/skills_source.py', '非受信加载器');
  pin(commit(cache));
  await assert.rejects(freezeRegisteredProfiles({root:code, workflows:[inbox]}), /SKILL_SOURCE_LOADER/);

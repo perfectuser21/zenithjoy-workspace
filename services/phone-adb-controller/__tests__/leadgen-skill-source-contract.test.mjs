@@ -14,9 +14,7 @@ const numbers={douyin_video_discovery:'101',douyin_video_processing:'102',douyin
 const sharedOwner='douyin_video_processing';
 function document(key){return parse(readFileSync(root+'product-map/contracts/'+key+'.yaml','utf8'));}
 function businessBindings(contract){
-  return partitionFoundationBindings({document:contract,repoRoot:root,read:path=>readFileSync(root+path),resolveActivity:ref=>{
-    const [owner,key]=ref.split('.');return document(owner).activities.find(a=>a.key===key);
-  }});
+  return partitionFoundationBindings({document:contract,repoRoot:root,read:path=>readFileSync(root+path),resolveDocument:document});
 }
 
 test('四Workflow当前Skill身份精确绑定Agent与Foundation宿主，不回退旧CLI',()=>{

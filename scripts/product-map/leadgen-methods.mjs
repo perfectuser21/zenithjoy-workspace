@@ -44,7 +44,7 @@ export function collectMethods(root,{read:raw=reader(root),historical=false,base
   const docs=Object.fromEntries(owners.map(key=>[key,parse(read('product-map/contracts/'+key+'.yaml').toString())]));
   const activities={},workflows={};
   for(let i=0;i<owners.length;i++){
-    const owner=owners[i],doc=docs[owner],methodBindings=partitionFoundationBindings({document:doc,repoRoot:root,read,sources,historical,resolveActivity:ref=>{const [owner,key]=ref.split('.');return docs[owner]?.activities.find(a=>a.key===key);}});
+    const owner=owners[i],doc=docs[owner],methodBindings=partitionFoundationBindings({document:doc,repoRoot:root,read,sources,historical,resolveDocument:key=>docs[key]});
     if(doc.contract_key!==owner)fail('ACTIVITY_OWNER_INVALID',owner);
     const actual=doc.activities.map(a=>a.ref||owner+'.'+a.key);
     if(!same(actual,slots[i]))fail('ACTIVITY_SLOT_LAYOUT_MISMATCH',owner);
@@ -52,7 +52,8 @@ export function collectMethods(root,{read:raw=reader(root),historical=false,base
       const ref=owner+'.'+a.key,bindings=methodBindings.get(a.key),methods=bindings?.filter(b=>b.kind==='skill');
       if(methods?.length!==1)fail('ACTIVITY_METHOD_BINDING_INVALID',ref);
       const b=methods[0],name='douyin-leadgen-activity-'+(101+i)+'-'+a.key.replaceAll('_','-'),path=prefix+'skills/'+name+'/SKILL.md';
-      if(b.repo!==repository||b.revision!=='contract'||b.name!==name||b.path!==path)fail('ACTIVITY_METHOD_BINDING_INVALID',ref);
+      const revision=sources.pins[owner]?doc.runtime.profile_ref.revision:'contract';
+      if(b.repo!==repository||b.revision!==revision||b.name!==name||b.path!==path)fail('ACTIVITY_METHOD_BINDING_INVALID',ref);
       const s=skill(read,path,name);version(a.version);
       if(s.front.metadata?.activity_ref!==ref||s.front.metadata?.activity_version!==a.version)fail('ACTIVITY_METHOD_CONTRACT_MISMATCH',ref);
       if(b.version!==s.record.version)fail('ACTIVITY_METHOD_VERSION_MISMATCH',ref);

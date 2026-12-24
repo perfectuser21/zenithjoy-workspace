@@ -96,3 +96,43 @@ test('历史工作流声明从明确指定的缓存读取，本地缓存可以�
  assert.throws(() => workflowSources(workspace.root, readBase, base).read(skill));
  assert.equal(workflowSources(workspace.root, readBase, base, source.root).read(skill).toString(), payload);
 });
+
+test('独立工作流的业务和宿主必须共同指向根锁匹配的档案', async t => {
+ const {partitionFoundationBindings} = await import(helper);
+ const f = fixture(t), workflow = 'douyin_inbox_review', pin = 'a'.repeat(40);
+ const skill = 'services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md';
+ const file = 'services/phone-adb-controller/registered-activity/profiles/' + workflow + '.json';
+ const lock = JSON.parse(f.read('.skills-source.json')), pins = {[workflow]:pin};
+ const profile = JSON.stringify({
+  contract:{workflow, activities:[{key:'work'}]},
+  profile:{skill_source:{repository:lock.repository, revision:pin}, files:{[skill]:hash('method')},
+   workflow_agent:{workflow_skill:skill}, skill_runtime:{activities:{work:{skill}}}},
+ });
+ f.put(file, profile);
+ f.put('product-map/workflow-skill-sources.json', JSON.stringify(pins));
+ f.put(skill, 'method');
+ const archive = revision => {
+  f.put('.skills-source.json', JSON.stringify({...lock, revision}));
+  const git = (...args) => execFileSync('git', ['-C',f.root,...args], {encoding:'utf8',stdio:'pipe'}).trim();
+  git('add', '.');
+  git('-c','core.hooksPath=/dev/null','-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','test: archive');
+  return git('rev-parse', 'HEAD');
+ };
+ const wrong = archive(lock.revision), right = archive(pin);
+ f.put('.skills-source.json', JSON.stringify(lock));
+ function check(revision, business = revision) {
+  const repo = f.host[0].repo, ref = {repo, revision, path:file, digest:'sha256:'+hash(profile)};
+  const document = {contract_key:workflow, runtime:{kind:'commander-foundation-v1', profile_ref:ref},
+   activities:[{key:'work', implementation_bindings:[
+    {kind:'skill', repo, path:skill, revision:business},
+    {...ref, kind:'code', purpose:'foundation_host'},
+    {kind:'skill', repo, path:skill, revision, digest:'sha256:'+hash('method'), purpose:'foundation_host'},
+   ]}]};
+  return partitionFoundationBindings({document, repoRoot:f.root, read:f.read, sources:{pins, read:f.read}});
+ }
+ assert.throws(() => check(wrong, 'contract'), /FOUNDATION_HOST_SKILL_ORIGIN/);
+ assert.throws(() => check(wrong), /FOUNDATION_HOST_SKILL_ORIGIN/);
+ assert.throws(() => check(right, 'contract'), /FOUNDATION_HOST_EXECUTED_SKILL/);
+ assert.throws(() => check(right, wrong), /FOUNDATION_HOST_EXECUTED_SKILL/);
+ assert.equal(check(right).get('work')[0].revision, right);
+});

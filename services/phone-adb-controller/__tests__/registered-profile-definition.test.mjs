@@ -155,10 +155,7 @@ test('正式发行器、固定 Git 包和发布绑定均只包含四条 Workflow
     }
 
     const bindings = partitionFoundationBindings({document:source, repoRoot:root, read,
-      resolveActivity: ref => {
-        const [key, activity] = ref.split('.');
-        return documents[key].activities.find(slot => slot.key === activity);
-      }});
+      resolveDocument: key => documents[key]});
     for (const methods of bindings.values()) {
       assert.equal(methods.length, 1);
       assert.equal(methods[0].kind, 'skill');
