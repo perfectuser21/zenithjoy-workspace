@@ -1,3 +1,5 @@
+import {execFileSync} from 'node:child_process';
+import {readPinnedSkill} from '../deployment-fixed-source.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
@@ -133,4 +135,25 @@ test('105 回执允许脱敏拟答和局部覆盖，拒绝发送、推进水位�
     assert.equal(validate(receipt(result)), false, JSON.stringify(result));
   }
   assert.equal(validate({...receipt({}), evidence: {review: 'fixture'}}), false);
+});
+
+test('105 每个绑定都能只凭其 Workspace 提交的根锁解析', () => {
+  const {revision, path, digest} = document.runtime.profile_ref;
+  const archived = file => execFileSync('git', ['--no-replace-objects', 'show', revision + ':' + file], {cwd: root});
+  const lock = JSON.parse(archived('.skills-source.json'));
+  assert.equal(lock.revision, sources.pins[workflow]);
+  assert.equal(JSON.parse(archived('product-map/workflow-skill-sources.json'))[workflow], lock.revision);
+  const sha = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+  assert.equal(sha(archived(path)), digest);
+  for (const binding of document.activities[0].implementation_bindings) {
+    assert.equal(binding.revision, revision);
+    assert.equal(binding.repo, document.source_repo);
+    const bytes = binding.kind === 'skill' ? readPinnedSkill(sources.cache, lock, binding.path) : archived(binding.path);
+    if (binding.purpose === 'foundation_host') assert.equal(sha(bytes), binding.digest);
+    else {
+      const {name, metadata} = parse(bytes.toString().split(/^---\s*$/m)[1]);
+      assert.equal(name, binding.name);
+      assert.equal(metadata.version, binding.version);
+    }
+  }
 });
