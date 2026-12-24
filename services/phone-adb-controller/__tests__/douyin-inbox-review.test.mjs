@@ -56,22 +56,32 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
   const methods = partitionFoundationBindings({document, repoRoot: root, read});
   assert.deepEqual(methods.get('review').map(m => m.path), [skill]);
   const [binding] = methods.get('review');
-  const {metadata} = parse(read(skill).split(/^---\s*$/m)[1]);
+  const review = read(skill);
+  const {metadata} = parse(review.split(/^---\s*$/m)[1]);
+  assert.equal(metadata.activity_version, '0.1.0');
+  assert.equal(metadata.version, '0.2.0');
   assert.equal(document.activities[0].version, metadata.activity_version);
   assert.equal(binding.version, metadata.version);
+  assert.match(review, /独立读回受管发送凭据.*缺证或不符不操作手机/);
+  assert.match(review, /点击前取得本机同一显示面的即时完整截图.*比例不符.*不点/);
+  assert.match(review, /禁止猜坐标或沿用旧落点/);
+  assert.match(review, /结果未知时立即停止.*不重试、不撤销、不继续补读/);
   const catalog = JSON.parse(read(index));
   assert.equal(catalog.workflow_key, workflow);
   assert.deepEqual(catalog.activities.map(a => [a.activity_ref, a.skill_path, a.skill_version]),
     [[workflow + '.review', skill, binding.version]]);
 });
 
-test('105 冻结工作流先取中央租约和本机锁再委派，归还顺序相反', () => {
+test('105 冻结工作流先核验发送凭据，再取中央租约和本机锁后委派，归还顺序相反', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
-  assert.equal(profile.skill_source.revision, sources.pins[workflow] ?? '0132992c078466722c5beabb7949f4dd14f1ab1b');
+  assert.equal(sources.pins[workflow], 'a9aa7ac2486a7355795062caf5d06a78f51af3cc');
+  assert.equal(profile.skill_source.revision, sources.pins[workflow]);
   const path = profile.workflow_agent.workflow_skill;
   const instructions = read(path);
+  assert.equal(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.3.0');
   assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);
   const steps = [
+    '从受管只读来源核对杭州已发送原单', '独立核验回执', '不申请锁、不委派、不操作手机',
     'POST /api/brain/device-locks/acquire', 'lock-acquire-new', 'lock-status',
     '召唤子 Agent', 'lock-release-exact', 'lock-status', 'POST /api/brain/device-locks/release',
   ];
