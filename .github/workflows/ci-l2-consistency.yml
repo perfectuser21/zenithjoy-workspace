@@ -286,7 +286,7 @@ jobs:
 
           FAILED=false
           if [ "${{ needs.authoring-source-version.result }}" != "success" ]; then
-            echo "FAIL: 固定authoring版头预检；在PR分支运行 node scripts/ci/authoring-source-version.mjs --fix --base origin/main，提交五份JSON后重验（CW cifix读取本失败日志自动修复）"
+            echo "FAIL: 合同版本预检失败。仅在正文变化且缺少升版时，在 PR 分支运行 node scripts/ci/authoring-source-version.mjs --fix --base origin/main，核对差异后提交。缺失或降版请先恢复。"
             FAILED=true
           fi
 

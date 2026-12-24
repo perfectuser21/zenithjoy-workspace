@@ -69,7 +69,23 @@ export async function completeSourceTask(api,task,result){
 }
 export async function submitSourceRegistration(api,task,item,validation,hash,checkMain=async()=>{}){
  let state=task.result?.workflow_authoring;
- if(!state){await checkMain();try{state=await api('POST',`workflow-authoring/runs/${task.id}/init`,{operation:'update',workflow_id:item.owner.id,expected_version:item.owner.version,goal:'固定main来源续版；真实冻结与scratch注册回归，不声明手机运行成功',actor:'ci:authoring-main-source',registration_protocol:'definition-freeze-v1'});}catch(error){try{state=await api('GET',`workflow-authoring/runs/${task.id}`);}catch{throw error;}await checkMain();}}
+ if(!state){
+  const refresh=item.definition.version===item.owner.version ? {
+   expected_definition_version_id:item.owner.current_definition_version_id,
+   expected_source_commit:item.snapshot.revision,
+  } : {};
+  await checkMain();
+  try{
+   state=await api('POST',`workflow-authoring/runs/${task.id}/init`,{
+    operation:'update',workflow_id:item.owner.id,expected_version:item.owner.version,...refresh,
+    goal:'固定main来源续版；真实冻结与scratch注册回归，不声明手机运行成功',
+    actor:'ci:authoring-main-source',registration_protocol:'definition-freeze-v1',
+   });
+  }catch(error){
+   try{state=await api('GET',`workflow-authoring/runs/${task.id}`);}catch{throw error;}
+   await checkMain();
+  }
+ }
  if(state.outputs?.compose&&hash(state.outputs.compose.definition)!==hash(item.definition))throw Error('AUTHORING_RESUME_DEFINITION_CHANGED');
  const d=item.definition;
  const outputs={intake:{goal:'固定main来源续版',inputs:['固定Git定义'],outputs:['冻结定义读回'],acceptance:['source SHA、完整绑定、版本和有序活动一致'],capability_id:d.capability_id,workflow_id:item.owner.id},
