@@ -118,3 +118,48 @@ test('cold bootstrap timeout/error object cannot leak output or leave its owned 
  finally{cp.execFileSync=run;syncBuiltinESMExports();}
  assert.ok(temporary&&!existsSync(temporary));
 });
+
+test('仅有主锁的缓存补齐 105 提交，保持原 checkout 且不向公开仓传递密钥', async t => {
+ const {root, git} = fixture(t);
+ const cache = join(root, '.skills-source'), remote = join(root, '..', 'central');
+ const commit = dir => {
+  git(dir, 'add', '.');
+  git(dir, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
+  return git(dir, 'rev-parse', 'HEAD');
+ };
+ const loader = '固定加载器';
+ writeFileSync(join(cache, 'distribution/skills_source.py'), loader);
+ const original = commit(cache);
+ git(root, 'clone', '-q', cache, remote);
+ git(remote, 'config', 'core.hooksPath', '/dev/null');
+ const skill = 'services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md';
+ const bytes = Buffer.from('新版核查');
+ writeFileSync(join(remote, 'manual.md'), bytes);
+ writeFileSync(join(remote, 'distribution/catalog.json'), JSON.stringify({version:1, profiles:{zenithjoy:{
+  origin:'perfectuser21/zenithjoy-workspace', files:[{path:skill, source:'manual.md', sha256:digest(bytes)}]
+ }}}));
+ const upgraded = commit(remote);
+ mkdirSync(join(root, 'product-map'));
+ writeFileSync(join(root, 'product-map/workflow-skill-sources.json'), JSON.stringify({douyin_inbox_review:upgraded}));
+ writeFileSync(join(root, '.skills-source.json'), JSON.stringify({version:1, repository:'perfectuser21/zenithjoy-skills',
+  profile:'zenithjoy', loader_sha256:digest(Buffer.from(loader)), revision:original}));
+ const head = commit(root);
+ const {prepareDeploymentSkillSources, readDeploymentSource} = await import('../deployment-fixed-source.mjs');
+ assert.throws(() => readDeploymentSource(root, head, skill));
+ const run = cp.execFileSync, url = 'https://github.com/perfectuser21/zenithjoy-skills.git';
+ let requests = 0;
+ t.mock.method(cp, 'execFileSync', (cmd, args, opts) => {
+  if (cmd !== 'git' || !args.includes(url)) return run(cmd, args, opts);
+  assert.ok(args.includes(upgraded));
+  assert.equal(opts.env.SKILLS_SOURCE_SSH_KEY, undefined);
+  requests++;
+  return run(cmd, args.map(arg => arg === url ? remote : arg), {...opts, env:{...opts.env, GIT_ALLOW_PROTOCOL:'file'}});
+ });
+ syncBuiltinESMExports();
+ t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+ prepareDeploymentSkillSources(root, head);
+ prepareDeploymentSkillSources(root, head);
+ assert.equal(requests, 1);
+ assert.equal(git(cache, 'rev-parse', 'HEAD'), original);
+ assert.deepEqual(readDeploymentSource(root, head, skill), bytes);
+});

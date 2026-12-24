@@ -38,12 +38,16 @@ test('four archived profiles retain their original frozen Skill revision and sou
   if(id==='103')assert.equal(schema.properties.business.properties.scope.oneOf[0].properties.comment_ids.maxItems,1);
  }
 });
-function fixture({skillResource=false}={}){
+function repositories(){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'leadgen-build-')),code=path.join(root,'code'),skills=path.join(root,'skills');
  const git=(r,...args)=>execFileSync('git',['-C',r,...args],{stdio:'pipe'}).toString().trim();
  const put=(r,n,b)=>{fs.mkdirSync(path.dirname(path.join(r,n)),{recursive:true});fs.writeFileSync(path.join(r,n),b);};
  for(const [r,remote]of [[code,'zenithjoy-workspace'],[skills,'zenithjoy-skills']]){fs.mkdirSync(r);git(r,'init','-q');git(r,'config','user.name','Fixture');git(r,'config','user.email','fixture@example.invalid');git(r,'remote','add','origin','https://github.com/perfectuser21/'+remote+'.git');}
  const commit=r=>{git(r,'add','.');git(r,'-c','core.hooksPath=/dev/null','commit','-qm','test: fixture');return git(r,'rev-parse','HEAD');};
+ return {root,code,skills,git,put,commit,close:()=>fs.rmSync(root,{recursive:true,force:true})};
+}
+function fixture({skillResource=false}={}){
+ const {root,code,skills,git,put,commit,close}=repositories();
  const skillPath='services/phone-adb-controller/skills/method/SKILL.md';
  const resourcePath='services/phone-adb-controller/skills/method/references/activities.json';
  const resources=Object.fromEntries([[skillPath,'documented method'],...(skillResource?[[resourcePath,'{"activities":[]}']]:[])]);
@@ -65,7 +69,7 @@ function fixture({skillResource=false}={}){
  for(const [id,key]of Object.entries(WORKFLOWS)){const profilePath=prefix+'/profiles/'+id+'.json';put(code,'product-map/contracts/'+key+'.yaml',JSON.stringify({activities:[{...structuredClone(activity),implementation_bindings:[{kind:'code',repo:'perfectuser21/zenithjoy-workspace',revision:'contract',path:'business.mjs'},{kind:'skill',repo:'perfectuser21/zenithjoy-workspace',revision:'contract',path:skillPath},...(skillResource?[{kind:'skill',repo:'perfectuser21/zenithjoy-workspace',revision:profileRevision,path:resourcePath}]:[])]}],runtime:{kind:'commander-foundation-v1',profile_ref:{repo:'perfectuser21/zenithjoy-workspace',path:profilePath,revision:profileRevision,digest:'sha256:'+hash(fs.readFileSync(path.join(code,profilePath)))},timeout_ms:2400000,input_schema:{type:'object'}}}));}
  const first='product-map/contracts/'+WORKFLOWS['101']+'.yaml',one=JSON.parse(fs.readFileSync(path.join(code,first)));one.activities=[{ref:WORKFLOWS['102']+'.business'}];put(code,first,JSON.stringify(one));
  const revision=commit(code);
- return {root,code,skills,revision,profileRevision,methodRevision,resourcePath,git,put,commit,close:()=>fs.rmSync(root,{recursive:true,force:true})};
+ return {root,code,skills,revision,profileRevision,methodRevision,resourcePath,git,put,commit,close};
 }
 test('同版本 Skill 资源的 profile 与发布绑定都使用 skill 类型',()=>{
  const f=fixture({skillResource:true});
@@ -154,4 +158,140 @@ test('lightweight 101 source carries an independent key and a fixed closure whil
  for(const [file,digest] of [[ref.path,hash(bytes)],...Object.entries(profile.profile.files)]){
   assert.ok(bindings.some(b=>b.path===file&&b.revision===ref.revision&&b.digest==='sha256:'+digest),file+' is not bound');
  }
+});
+
+test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字节', async t => {
+ const {parse} = await import('yaml');
+ const {freezeRegisteredProfiles} = await import('../../../scripts/product-map/freeze-registered-profiles.mjs');
+ const {partitionFoundationBindings} = await import('../../../scripts/product-map/foundation-host-bindings.mjs');
+ const {root, code, skills, git, put, commit, close} = repositories();
+ t.after(close);
+ const inbox = 'douyin_inbox_review', workflowKeys = [...Object.values(WORKFLOWS), inbox];
+ const pins = 'product-map/workflow-skill-sources.json';
+ const contract = key => 'product-map/contracts/' + key + '.yaml';
+ const read = name => fs.readFileSync(path.join(code, name));
+ const documents = {}, methods = new Map();
+ put(code, '.gitignore', '.skills-source/\nservices/phone-adb-controller/skills/\n');
+ fs.renameSync(skills, path.join(code, '.skills-source'));
+ const cache = path.join(code, '.skills-source');
+ for (const key of workflowKeys) {
+  const document = parse(fs.readFileSync(path.join(repo, contract(key)), 'utf8'));
+  documents[key] = document;
+  put(code, contract(key), JSON.stringify(document));
+  put(code, document.input_schema.$ref, JSON.stringify(document.runtime.input_schema));
+  const profile = JSON.parse(fs.readFileSync(path.join(repo, document.runtime.profile_ref.path)));
+  for (const file of Object.keys(profile.profile.files)) {
+   methods.set(file, '原版 ' + file);
+   put(code, file, methods.get(file));
+  }
+ }
+ put(code, 'scripts/skills-source.py', fs.readFileSync(path.join(repo, 'scripts/skills-source.py')));
+ const loader = '固定加载器';
+ put(cache, 'distribution/skills_source.py', loader);
+ function release() {
+  const files = Array.from(methods, ([file, bytes]) => {
+   const source = 'business-skills/zenithjoy/' + file;
+   put(cache, source, bytes);
+   return {path:file, source, sha256:hash(bytes)};
+  });
+  put(cache, 'distribution/catalog.json', JSON.stringify({version:1, profiles:{zenithjoy:{origin:'perfectuser21/zenithjoy-workspace', files}}}));
+  return commit(cache);
+ }
+ const original = release();
+ put(code, '.skills-source.json', JSON.stringify({version:1, repository:'perfectuser21/zenithjoy-skills',
+  revision:original, profile:'zenithjoy', loader_sha256:hash(loader)}));
+ async function freeze(workflows) {
+  await freezeRegisteredProfiles({root:code, workflows});
+  const revision = commit(code);
+  for (const key of workflows) {
+   const document = documents[key], ref = document.runtime.profile_ref;
+   const bytes = read(ref.path), {files} = JSON.parse(bytes).profile;
+   Object.assign(ref, {revision, digest:'sha256:' + hash(bytes)});
+   for (const activity of document.activities) {
+    for (const binding of activity.implementation_bindings ?? []) {
+     if (binding.purpose !== 'foundation_host') continue;
+     binding.revision = revision;
+     binding.digest = binding.path === ref.path ? ref.digest : 'sha256:' + files[binding.path];
+    }
+   }
+   put(code, contract(key), JSON.stringify(document));
+  }
+  return commit(code);
+ }
+ const baseline = await freeze(workflowKeys);
+ const review = documents[inbox].activities[0].implementation_bindings.find(b => !b.purpose).path;
+ methods.set(review, '新版核查');
+ const upgraded = release();
+ const pin = revision => put(code, pins, JSON.stringify({[inbox]:revision}));
+ pin(upgraded);
+ await freeze([inbox]);
+ const ref = documents[inbox].runtime.profile_ref;
+ assert.equal(JSON.parse(read(ref.path)).profile.skill_source.revision, upgraded);
+ const check = () => partitionFoundationBindings({document:documents[inbox], repoRoot:code, read});
+ assert.equal(check().get('review')[0].path, review);
+ const build = (name, keys = workflowKeys) => buildFoundationBundle({repoRoot:code, skillsRepo:cache,
+  workflowKeys:keys, outputRoot:path.join(root, name)});
+ const {readDeploymentSource, readArchivedDeploymentSource, pinnedSkillSupportVerifier} =
+  await import('../deployment-fixed-source.mjs');
+ const head = git(code, 'rev-parse', 'HEAD');
+ assert.equal(readDeploymentSource(code, head, review).toString(), '新版核查');
+ assert.equal(readArchivedDeploymentSource(code, ref.revision, review).toString(), '新版核查');
+ assert.equal(read(review).toString(), '原版 ' + review);
+ put(code, review, '未登记的本地改动');
+ assert.throws(() => readDeploymentSource(code, head, review), /字节漂移/);
+ put(code, review, '原版 ' + review);
+ const bundle = build('mixed');
+ assert.deepEqual(git(code, 'diff', '--name-only', baseline, 'HEAD').split('\n').sort(),
+  [contract(inbox), ref.path, pins].sort());
+ for (const workflow of bundle.workflows) {
+  for (const binding of workflow.definition_bindings.filter(b => b.kind === 'skill')) {
+   const source = bundle.source_origins[binding.revision + ':' + binding.path];
+   assert.equal(source.revision, workflow.key === inbox ? upgraded : original);
+   const bytes = fs.readFileSync(path.join(root, 'mixed', bundle.repo, binding.revision, binding.path));
+   assert.equal(bytes.toString(), methods.get(binding.path));
+   assert.equal(binding.digest, 'sha256:' + hash(bytes));
+  }
+ }
+ const support = Object.keys(JSON.parse(read(ref.path)).profile.files).find(file => file.endsWith('.json'));
+ const origin = bundle.source_origins[ref.revision + ':' + support];
+ const verify = pinnedSkillSupportVerifier(code);
+ const binding = {path:support, revision:ref.revision, repo:bundle.repo, content_sha256:hash(methods.get(support)), resolved_source:origin};
+ verify(binding);
+ assert.throws(() => verify({...binding, resolved_source:{...origin, revision:original}}), /固定锁/);
+ pin(original);
+ commit(code);
+ assert.throws(check);
+ assert.throws(() => build('wrong-source', [inbox]));
+ pin(upgraded);
+ const bad = structuredClone(documents[inbox]);
+ bad.activities[0].implementation_bindings.find(b => b.purpose && b.path === review).digest = 'sha256:' + '0'.repeat(64);
+ put(code, contract(inbox), JSON.stringify(bad));
+ commit(code);
+ assert.throws(() => build('wrong-digest', [inbox]));
+ const discovery = WORKFLOWS['101'], processing = WORKFLOWS['102'];
+ const activityPath = slot => documents[processing].activities.find(a => a.key === slot)
+  .implementation_bindings.find(b => b.kind === 'skill' && !b.purpose).path;
+ methods.set(activityPath('dedup'), '只改 102 去重');
+ const processingPin = release();
+ put(code, pins, JSON.stringify({[discovery]:original, [processing]:processingPin}));
+ await freeze([discovery, processing]);
+ const shared = build('shared', [discovery]);
+ const preflight = activityPath('preflight');
+ const sharedKey = documents[discovery].runtime.profile_ref.revision + ':' + preflight;
+ assert.equal(shared.source_origins[sharedKey].revision, processingPin);
+ methods.set(preflight, '修改 101 引用的 102 预检');
+ put(code, pins, JSON.stringify({[discovery]:original, [processing]:release()}));
+ await freeze([processing]);
+ assert.throws(() => build('shared-drift', [discovery]), /SKILL_DIGEST/);
+ put(code, pins, JSON.stringify({[discovery]:original}));
+ await freeze([processing]);
+ assert.equal(build('shared-rollback', [discovery]).source_origins[sharedKey].revision, processingPin);
+ put(cache, 'distribution/skills_source.py', '非受信加载器');
+ pin(commit(cache));
+ await assert.rejects(freezeRegisteredProfiles({root:code, workflows:[inbox]}), /SKILL_SOURCE_LOADER/);
+ commit(code);
+ git(code, 'checkout', '--detach', baseline);
+ const rollback = build('rollback', [inbox]);
+ assert.equal(rollback.source_origins[baseline + ':' + review].revision, original);
+ assert.equal(fs.readFileSync(path.join(root, 'rollback', rollback.repo, baseline, review), 'utf8'), '原版 ' + review);
 });

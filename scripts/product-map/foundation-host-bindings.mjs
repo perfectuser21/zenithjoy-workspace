@@ -1,4 +1,7 @@
 import {execFileSync} from 'node:child_process';import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+import {existsSync} from 'node:fs';
+import {workflowPins, skillOwner, readPinnedSkill} from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
 const repo='perfectuser21/zenithjoy-workspace',skillPrefix='services/phone-adb-controller/skills/';
 const deploymentLock='services/phone-adb-controller/preflight-pg-lock.json';
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -9,8 +12,23 @@ function fixed(root,revision,p){
  need(/^[a-f0-9]{40}$/.test(revision??'')&&safe(p),'SOURCE');
  try{return execFileSync('git',['--no-replace-objects','-C',root,'show',revision+':'+p],{encoding:'utf8',maxBuffer:1024*1024,stdio:['ignore','pipe','pipe']});}catch{throw Error('FOUNDATION_HOST_FIXED_SOURCE');}
 }
+export function workflowSources(root, read, revision, skillSource) {
+ const pins = workflowPins(root, revision);
+ const local = join(root, '.skills-source');
+ const cache = skillSource || (existsSync(local) ? local : process.env.SKILLS_SOURCE_DIR || local);
+ const files = new Map();
+ return {pins, cache, read(path) {
+  const pin = pins[skillOwner(path)];
+  if (!pin) return read(path);
+  if (!files.has(path)) {
+   const lock = JSON.parse(read('.skills-source.json'));
+   files.set(path, readPinnedSkill(cache, {...lock, revision:pin}, path));
+  }
+  return files.get(path);
+ }};
+}
 /** Deployment dependencies are independently pinned; they never replace a business method binding. */
-export function partitionFoundationBindings({document,repoRoot,read,resolveActivity,historical=false}){
+export function partitionFoundationBindings({document,repoRoot,read,resolveActivity,historical=false,sources=workflowSources(repoRoot,read)}){
  const own=document.activities.filter(a=>!a.ref),parts=new Map(),host=[],deploymentLocks=[];
  for(const a of own){
   const bindings=a.implementation_bindings??[];
@@ -38,15 +56,36 @@ export function partitionFoundationBindings({document,repoRoot,read,resolveActiv
  for(const b of host)need(Object.keys(b).sort().join(',')==='digest,kind,path,purpose,repo,revision'&&wanted.has(key(b)),'COMPONENT');
  const originalLock=JSON.parse(fixed(repoRoot,archive,'.skills-source.json')),currentLock=JSON.parse(read('.skills-source.json'));
  const method=p.skill_source??{repository:p.leadgen?.method_repository,revision:p.leadgen?.method_revision};
- need(['version','repository','revision','profile','loader_sha256'].every(k=>originalLock[k]===currentLock[k])
-  &&method?.repository===originalLock.repository&&method?.revision===originalLock.revision,'SKILL_ORIGIN');
+ const archived = workflowPins(repoRoot, archive), workflow = document.contract_key;
+ const pin = sources.pins[workflow];
+ need(archived[workflow]===pin && ['version','repository','profile','loader_sha256'].every(k=>originalLock[k]===currentLock[k])
+  &&(pin || originalLock.revision===currentLock.revision)
+  &&method?.repository===originalLock.repository&&method?.revision===(pin ?? originalLock.revision),'SKILL_ORIGIN');
+ if (pin || archived[profile.contract?.workflow] || sources.pins[profile.contract?.workflow]) {
+  need(p.skill_source && profile.contract?.workflow===workflow && ref.path==='services/phone-adb-controller/registered-activity/profiles/'+workflow+'.json'
+   && skillOwner(p.workflow_agent?.workflow_skill)===workflow && Object.hasOwn(p.files,p.workflow_agent.workflow_skill)
+   && [originalLock,currentLock].every(lock=>typeof lock.revision==='string' && /^[a-f0-9]{40}$/.test(lock.revision)),'SKILL_WORKFLOW');
+ }
+ for (const [path, digest] of Object.entries(p.files)) {
+  if (!path.startsWith(skillPrefix)) continue;
+  const owner = skillOwner(path);
+  if (pin) need(owner===workflow || document.activities.some(a=>a.ref && a.ref.split('.')[0]===owner),'SKILL_OWNER');
+  if (pin || archived[owner] || sources.pins[owner]) {
+   need(hash(sources.read(path))===digest,'SKILL_DIGEST');
+   if ((archived[owner] ?? originalLock.revision)!==(sources.pins[owner] ?? currentLock.revision)) {
+    const lock = {...originalLock, revision:archived[owner] ?? originalLock.revision};
+    need(hash(readPinnedSkill(sources.cache, lock, path))===digest,'SKILL_ARCHIVE');
+   }
+  }
+ }
  const slots=document.activities.map(a=>a.key??a.ref.split('.')[1]);
  need(JSON.stringify(profile.contract?.activities?.map(a=>a.key))===JSON.stringify(slots)&&Object.keys(p.skill_runtime.activities).length===slots.length,'ACTIVITY_SET');
  for(const item of document.activities){
   const activity=item.ref?resolveActivity?.(item.ref):item;need(activity,'ACTIVITY');
   const business=(activity.implementation_bindings??[]).filter(b=>b.purpose===undefined),skills=business.filter(b=>b.kind==='skill');
   need(skills.length===1,'BUSINESS_SKILL');const b=skills[0],executed=p.skill_runtime.activities[activity.key]?.skill;
-  need(b.revision==='contract'&&b.repo===repo&&executed===b.path&&p.files[executed]===hash(read(b.path)),'EXECUTED_SKILL');
+  if (pin) need(skillOwner(executed)===(item.ref?.split('.')[0] ?? workflow),'SKILL_OWNER');
+  need(b.revision==='contract'&&b.repo===repo&&executed===b.path&&p.files[executed]===hash(sources.read(b.path)),'EXECUTED_SKILL');
  }
  return parts;
 }

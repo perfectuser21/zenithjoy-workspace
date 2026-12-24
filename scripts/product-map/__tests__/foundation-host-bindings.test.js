@@ -58,3 +58,41 @@ test('OpenClaw fixed profile validation has ancestry available and refuses missi
  assert.throws(check,/FOUNDATION_HOST_FIXED_SOURCE/);
  execFileSync('git',['-C',shallow,'fetch','--quiet','--unshallow'],{stdio:'pipe'});assert.deepEqual(check().get('work'),f.business);assert.equal(execFileSync('git',['-C',shallow,'rev-parse',revision],{encoding:'utf8'}).trim(),revision);
 });
+
+test('105 当前声明不能覆盖未声明独立版本的归档', async t => {
+ const f = fixture(t);
+ const {partitionFoundationBindings} = await import(helper);
+ f.document.contract_key = 'douyin_inbox_review';
+ const check = () => partitionFoundationBindings({document:f.document, repoRoot:f.root, read:f.read});
+ for (const revision of ['e'.repeat(40), 'main', null, {revision:'e'.repeat(40)}]) {
+  f.put('product-map/workflow-skill-sources.json', JSON.stringify({douyin_inbox_review:revision}));
+  assert.throws(check, /SKILL_/);
+ }
+});
+
+test('历史工作流声明从明确指定的缓存读取，本地缓存可以缺少该提交', async t => {
+ const {workflowSources} = await import(helper);
+ const workspace = fixture(t), source = fixture(t);
+ const git = (root, ...args) => execFileSync('git', ['-C',root,...args], {encoding:'utf8',stdio:'pipe'}).trim();
+ function commit(root) {
+  git(root, 'add', '.');
+  git(root, '-c','core.hooksPath=/dev/null','-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','test: historical source');
+  return git(root, 'rev-parse', 'HEAD');
+ }
+ const skill = 'services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md';
+ const loader = '固定加载器', payload = '历史工作流';
+ source.put('distribution/skills_source.py', loader);
+ source.put('method.md', payload);
+ const files = [{path:skill, source:'method.md', sha256:hash(payload)}];
+ source.put('distribution/catalog.json', JSON.stringify({version:1, profiles:{zenithjoy:{origin:workspace.host[0].repo, files}}}));
+ const pin = commit(source.root);
+ const pins = 'product-map/workflow-skill-sources.json';
+ workspace.put(pins, JSON.stringify({douyin_inbox_review:pin}));
+ workspace.put('.skills-source.json', JSON.stringify({...JSON.parse(workspace.read('.skills-source.json')), loader_sha256:hash(loader)}));
+ const base = commit(workspace.root);
+ workspace.put(pins, '{}');
+ const readBase = name => git(workspace.root, 'show', base+':'+name);
+ git(workspace.root, 'init', '-q', '.skills-source');
+ assert.throws(() => workflowSources(workspace.root, readBase, base).read(skill));
+ assert.equal(workflowSources(workspace.root, readBase, base, source.root).read(skill).toString(), payload);
+});
