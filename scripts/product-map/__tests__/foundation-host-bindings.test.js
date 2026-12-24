@@ -58,3 +58,14 @@ test('OpenClaw fixed profile validation has ancestry available and refuses missi
  assert.throws(check,/FOUNDATION_HOST_FIXED_SOURCE/);
  execFileSync('git',['-C',shallow,'fetch','--quiet','--unshallow'],{stdio:'pipe'});assert.deepEqual(check().get('work'),f.business);assert.equal(execFileSync('git',['-C',shallow,'rev-parse',revision],{encoding:'utf8'}).trim(),revision);
 });
+
+test('105 当前声明不能覆盖未声明独立版本的归档', async t => {
+ const f = fixture(t);
+ const {partitionFoundationBindings} = await import(helper);
+ f.document.contract_key = 'douyin_inbox_review';
+ const check = () => partitionFoundationBindings({document:f.document, repoRoot:f.root, read:f.read});
+ for (const revision of ['e'.repeat(40), 'main', null, {revision:'e'.repeat(40)}]) {
+  f.put('product-map/workflow-skill-sources.json', JSON.stringify({douyin_inbox_review:revision}));
+  assert.throws(check, /SKILL_/);
+ }
+});
