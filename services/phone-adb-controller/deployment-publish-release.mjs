@@ -5,7 +5,7 @@ import {resolve,join,dirname,isAbsolute} from 'node:path';
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {fixedSourceEnvironment,readDeploymentSource} from './deployment-fixed-source.mjs';
+import {fixedSourceEnvironment,readDeploymentSource,workflowPins,skillOwner,resolvePinnedSkill} from './deployment-fixed-source.mjs';
 const REPO='perfectuser21/zenithjoy-workspace',ENTRY='.agents/skills/multi-platform-publish';
 const MANIFEST='publish-source-manifest.json';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -14,8 +14,11 @@ function git(root,args,{local=false,input,maxBuffer=32*1024*1024,timeout=30000}=
  return execFileSync('git',['--literal-pathspecs','-C',root,...args],{env:{...env(),GIT_ALLOW_PROTOCOL:local?'file':''},stdio:[input===undefined?'ignore':'pipe','pipe','pipe'],input,timeout,maxBuffer});
 }
 function need(value,message){if(!value)throw Error(message);}
-function regular(root,path){
+function checkPath(path){
  need(typeof path==='string'&&!isAbsolute(path)&&!path.includes('\\')&&!path.split('/').some(p=>!p||p==='.'||p==='..'),'发布文件路径无效');
+}
+function regular(root,path){
+ checkPath(path);
  let current=resolve(root);for(const part of path.split('/')){current=join(current,part);need(!lstatSync(current).isSymbolicLink(),'发布文件不能经软链接');}
  need(lstatSync(current).isFile(),'发布文件不是普通文件');return readFileSync(current);
 }
@@ -47,6 +50,41 @@ function ownGit(source,revision,target,{cacheOnly=false}={}){
  need(offset===objects.length,'Git对象批次多余字节');
  need(!existsSync(join(target,'.git/objects/info/alternates')),'发布Git对象不得共享可变源');
 }
+function skillCatalog(cache,revision,profile){
+ const catalog=JSON.parse(git(cache,['cat-file','blob',revision+':distribution/catalog.json']));
+ return catalog.profiles[profile].files.map(({path,source,sha256,mode})=>{
+  checkPath(path);
+  return {path,source,sha256,mode};
+ });
+}
+export function publishSkillEntries(root,revision,lock){
+ const cache=join(root,'.skills-source'),pins=workflowPins(root,revision);
+ const entries=skillCatalog(cache,lock.revision,lock.profile).filter(entry=>!pins[skillOwner(entry.path)]);
+ for(const [workflow,pin] of Object.entries(pins)){
+  const selected=skillCatalog(cache,pin,lock.profile).filter(entry=>skillOwner(entry.path)===workflow);
+  need(selected.length,'固定工作流没有发布文件');
+  for(const entry of selected){
+   need(['100644','100755'].includes(entry.mode),'固定工作流文件模式无效');
+   const {bytes}=resolvePinnedSkill(cache,{...lock,revision:pin},entry.path);
+   entries.push({...entry,source_revision:pin,bytes});
+  }
+ }
+ return entries;
+}
+function installWorkflowSkills(stage,revision,lock,pins){
+ const cache=join(stage,'.skills-source'),entries=publishSkillEntries(stage,revision,lock);
+ for(const entry of skillCatalog(cache,lock.revision,lock.profile)){
+  if(!pins[skillOwner(entry.path)])continue;
+  need(hash(regular(stage,entry.path))===entry.sha256,'主锁文件摘要不符');
+  rmSync(join(stage,entry.path));
+ }
+ for(const entry of entries){
+  if(!entry.source_revision)continue;
+  const target=join(stage,entry.path);
+  safeDirectory(dirname(target));
+  writeFileSync(target,entry.bytes,{flag:'wx',mode:entry.mode==='100755'?0o755:0o644});
+ }
+}
 function closure(packageRoot,revision){
  need(/^[0-9a-f]{40}$/.test(revision),'发布版本必须为完整SHA');
  need(!lstatSync(packageRoot).isSymbolicLink()&&lstatSync(join(packageRoot,'.git')).isDirectory(),'发布包必须自带真实Git对象');
@@ -62,11 +100,11 @@ function closure(packageRoot,revision){
  need(lock.version===1&&lock.repository==='perfectuser21/zenithjoy-skills'&&/^[0-9a-f]{40}$/.test(lock.revision),'固定Skills锁无效');
  const cache=join(packageRoot,'.skills-source');need(!lstatSync(cache).isSymbolicLink()&&lstatSync(join(cache,'.git')).isDirectory(),'Skills必须自带独立Git对象');
  need(!existsSync(join(cache,'.git/objects/info/alternates')),'Skills对象不能共享');
- const catalog=JSON.parse(git(cache,['show',`${lock.revision}:distribution/catalog.json`]));
- for(const entry of catalog.profiles[lock.profile].files){
+ for(const entry of publishSkillEntries(packageRoot,revision,lock)){
   need(!files.has(entry.path),'Skill生成物不能覆盖业务代码');
-  const bytes=readDeploymentSource(packageRoot,revision,entry.path);need(hash(bytes)===entry.sha256,'Skill依赖摘要不符');
-  files.set(entry.path,{path:entry.path,sha256:entry.sha256,origin:'skills',source_path:entry.source});
+  const bytes=entry.source_revision?regular(packageRoot,entry.path):readDeploymentSource(packageRoot,revision,entry.path);
+  need(hash(bytes)===entry.sha256,'Skill依赖摘要不符');
+  files.set(entry.path,{path:entry.path,sha256:entry.sha256,origin:'skills',source_path:entry.source,...(entry.source_revision?{source_revision:entry.source_revision}:{})});
  }
  const allowed=new Set([...files.keys(),MANIFEST,'.skills-source-state.json']);
  const inspect=(directory,prefix='')=>{for(const entry of readdirSync(directory,{withFileTypes:true})){
@@ -93,6 +131,11 @@ export function buildPublishRelease(source,revision,{home=homedir()}={}){
   // The just-restored Git script and pinned loader are checked by the existing bootstrap.
   execFileSync('python3',['-I',join(stage,'scripts/skills-source.py'),'install','--workspace',stage],{env:env(),stdio:['ignore','pipe','pipe'],timeout:120000,maxBuffer:32*1024*1024});
   execFileSync('python3',['-I',join(stage,'scripts/skills-source.py'),'verify','--workspace',stage],{env:env(),stdio:['ignore','pipe','pipe'],timeout:120000,maxBuffer:32*1024*1024});
+  const pins=workflowPins(stage,revision);
+  for(const pin of new Set(Object.values(pins))){
+   git(join(stage,'.skills-source'),['fetch','--quiet','--no-tags','--depth=1',join(source,'.skills-source'),pin+':refs/workflow-skills/'+pin],{local:true});
+  }
+  if(Object.keys(pins).length)installWorkflowSkills(stage,revision,lock,pins);
   writeFileSync(join(stage,MANIFEST),JSON.stringify(closure(stage,revision)),{mode:0o600});
   verifyPublishRelease(stage,revision);renameSync(stage,destination);return {package:destination,revision};
  }finally{if(existsSync(stage))rmSync(stage,{recursive:true,force:true});}

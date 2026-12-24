@@ -268,6 +268,24 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
  put(code, contract(inbox), JSON.stringify(bad));
  commit(code);
  assert.throws(() => build('wrong-digest', [inbox]));
+ const discovery = WORKFLOWS['101'], processing = WORKFLOWS['102'];
+ const activityPath = slot => documents[processing].activities.find(a => a.key === slot)
+  .implementation_bindings.find(b => b.kind === 'skill' && !b.purpose).path;
+ methods.set(activityPath('dedup'), '只改 102 去重');
+ const processingPin = release();
+ put(code, pins, JSON.stringify({[discovery]:original, [processing]:processingPin}));
+ await freeze([discovery, processing]);
+ const shared = build('shared', [discovery]);
+ const preflight = activityPath('preflight');
+ const sharedKey = documents[discovery].runtime.profile_ref.revision + ':' + preflight;
+ assert.equal(shared.source_origins[sharedKey].revision, processingPin);
+ methods.set(preflight, '修改 101 引用的 102 预检');
+ put(code, pins, JSON.stringify({[discovery]:original, [processing]:release()}));
+ await freeze([processing]);
+ assert.throws(() => build('shared-drift', [discovery]), /SKILL_DIGEST/);
+ put(code, pins, JSON.stringify({[discovery]:original}));
+ await freeze([processing]);
+ assert.equal(build('shared-rollback', [discovery]).source_origins[sharedKey].revision, processingPin);
  put(cache, 'distribution/skills_source.py', '非受信加载器');
  pin(commit(cache));
  await assert.rejects(freezeRegisteredProfiles({root:code, workflows:[inbox]}), /SKILL_SOURCE_LOADER/);

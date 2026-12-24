@@ -48,7 +48,7 @@ export function workflowPins(root,revision){
  return pins;
 }
 
-export function resolvePinnedSkill(cache,lock,path){
+function verifySkillRevision(cache,lock){
  const {repository,revision,profile,loader_sha256}=lock;
  if(lock.version!==1||repository!=='perfectuser21/zenithjoy-skills'||profile!=='zenithjoy'||!commit(revision))
   throw Error('SKILL_SOURCE_LOCK');
@@ -59,7 +59,12 @@ export function resolvePinnedSkill(cache,lock,path){
  const blob=name=>git(cache,'cat-file','blob',revision+':'+name);
  if(git(cache,'cat-file','-t',revision).toString().trim()!=='commit')throw Error('SKILL_SOURCE_COMMIT');
  if(sha256(blob('distribution/skills_source.py'))!==loader_sha256)throw Error('SKILL_SOURCE_LOADER');
- const catalog=JSON.parse(blob('distribution/catalog.json')),distribution=catalog.profiles?.[profile];
+ return blob;
+}
+
+export function resolvePinnedSkill(cache,lock,path){
+ const blob=verifySkillRevision(cache,lock);
+ const catalog=JSON.parse(blob('distribution/catalog.json')),distribution=catalog.profiles?.[lock.profile];
  if(catalog.version!==1||distribution?.origin!=='perfectuser21/zenithjoy-workspace'||!Array.isArray(distribution.files))
   throw Error('SKILL_SOURCE_CATALOG');
  const matches=distribution.files.filter(file=>file.path===path);
@@ -79,8 +84,8 @@ function independentSkill(root,revision,path){
  const workflow=skillOwner(path);
  const pin=workflow&&workflowPins(root,revision)[workflow];
  if(!pin)return;
- const {lock,cache}=pinnedCache(root,revision);
- return readPinnedSkill(cache,{...lock,revision:pin},path);
+ const {lock,cache}=pinnedCache(root,revision,pin);
+ return readPinnedSkill(cache,lock,path);
 }
 export function hasBilibiliPilotSource(root,revision){
  if(!/^[a-f0-9]{40}$/.test(revision||''))throw Error('BILIBILI_PILOT_SOURCE_SHA');
@@ -91,9 +96,10 @@ export function hasBilibiliPilotSource(root,revision){
  return true;
 }
 function bootstrapCode(root,revision){return `__file__ = ${JSON.stringify(resolve(root,'scripts/skills-source.py'))}\n${git(root,'show',`${revision}:scripts/skills-source.py`).toString('utf8')}`;}
-function pinnedCache(root,revision){
+function pinnedCache(root,revision,pin){
  const lock=JSON.parse(git(root,'show',`${revision}:.skills-source.json`));
  if(!/^[0-9a-f]{40}$/.test(lock.revision||'')||lock.repository!=='perfectuser21/zenithjoy-skills')throw Error('Skill固定来源无效');
+ if(pin)lock.revision=pin;
  const cache=resolve(root,'.skills-source');
  if(!existsSync(resolve(cache,'.git')))throw Error('Skill Git缓存不存在；请先安装固定版本');
  try{git(cache,'cat-file','-e',lock.revision+'^{commit}');}catch{throw Error('Skill Git缓存缺少固定版本；请先安装');}
@@ -103,10 +109,10 @@ function pinnedCache(root,revision){
 export function pinnedSkillSupportVerifier(root){
  const locks=new Map(),profiles=new Map();
  return binding=>{
-  if(!locks.has(binding.revision))locks.set(binding.revision,pinnedCache(root,binding.revision));
-  const {lock:base,cache}=locks.get(binding.revision),source=binding.resolved_source;
   const pin=workflowPins(root,binding.revision)[skillOwner(binding.path)];
-  const lock=pin?{...base,revision:pin}:base;
+  const lockKey=binding.revision+':'+(pin??'');
+  if(!locks.has(lockKey))locks.set(lockKey,pinnedCache(root,binding.revision,pin));
+  const {lock,cache}=locks.get(lockKey),source=binding.resolved_source;
   if(pin)readPinnedSkill(cache,lock,binding.path);
   if(source.repo!==lock.repository||source.revision!==lock.revision)throw Error('中央Skill支持文件与固定锁不符');
   const key=lock.revision+':'+lock.profile;
@@ -153,8 +159,7 @@ class _SourcePopen(_source_popen):
 _source_subprocess.Popen = _SourcePopen
 ${bootstrapCode(root,revision)}`;
 }
-export function prepareDeploymentSkillSources(root,revision){
- try{git(root,'cat-file','-e',`${revision}:.skills-source.json`);}catch{return;}
+function prepareDefaultSkillSource(root,revision){
  try{pinnedCache(root,revision);return;}catch{}
  const lock=git(root,'show',`${revision}:.skills-source.json`);
  if(!readFileSync(resolve(root,'.skills-source.json')).equals(lock))throw Error('Skill锁与固定发布不一致');
@@ -163,6 +168,35 @@ export function prepareDeploymentSkillSources(root,revision){
   execFileSync('python3',['-I','-c',code,'install','--workspace',root],{...options(),env:{...fixedSourceEnvironment({network:true}),GIT_ALLOW_PROTOCOL:'ssh',SKILLS_SOURCE_SSH_KEY:key,TMPDIR:temporary},timeout:120000});
  }catch{throw Error('SKILL_SOURCE_BOOTSTRAP_FAILED');}finally{rmSync(temporary,{recursive:true,force:true});}
  pinnedCache(root,revision);
+}
+function fetchWorkflowCommit(cache,pin){
+ const temp=mkdtempSync(resolve(realpathSync(tmpdir()),'workflow-skills-'));
+ try{
+  const env={PATH:process.env.PATH,HOME:temp,CURL_HOME:temp,GIT_NO_REPLACE_OBJECTS:'1',
+   GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0'};
+  const run=(dir,protocol,...args)=>execFileSync('git',['-C',dir,'-c','core.hooksPath=/dev/null',...args],
+   {...options(),timeout:35000,env:{...env,GIT_ALLOW_PROTOCOL:protocol}});
+  const fetch=['fetch','--quiet','--no-tags','--depth=1','--no-recurse-submodules'];
+  run(temp,'','init','--quiet','--template=');
+  run(temp,'https','-c','credential.helper=','-c','http.followRedirects=false',
+   ...fetch,'https://github.com/perfectuser21/zenithjoy-skills.git',pin);
+  run(cache,'file',...fetch,temp,pin);
+ }finally{rmSync(temp,{recursive:true,force:true});}
+}
+export function prepareWorkflowSkillSources(root,revision,cache=resolve(root,'.skills-source')){
+ const pins=new Set(Object.values(workflowPins(root,revision)));
+ if(!pins.size)return;
+ if(!existsSync(resolve(cache,'.git')))throw Error('SKILL_SOURCE_CACHE');
+ const lock=JSON.parse(git(root,'cat-file','blob',revision+':.skills-source.json'));
+ for(const pin of pins){
+  try{git(cache,'cat-file','-e',pin);}catch{fetchWorkflowCommit(cache,pin);}
+  verifySkillRevision(cache,{...lock,revision:pin});
+ }
+}
+export function prepareDeploymentSkillSources(root,revision){
+ try{git(root,'cat-file','-e',`${revision}:.skills-source.json`);}catch{return;}
+ prepareDefaultSkillSource(root,revision);
+ prepareWorkflowSkillSources(root,revision);
 }
 export function readDeploymentSource(root,revision,path,{materialize=false}={}){
  if(!/^[0-9a-f]{40}$/.test(revision)||typeof path!=='string'||path.startsWith('/')||path.includes('\\')||path.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('非法固定部署路径或版本');

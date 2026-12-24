@@ -12,10 +12,10 @@ function fixed(root,revision,p){
  need(/^[a-f0-9]{40}$/.test(revision??'')&&safe(p),'SOURCE');
  try{return execFileSync('git',['--no-replace-objects','-C',root,'show',revision+':'+p],{encoding:'utf8',maxBuffer:1024*1024,stdio:['ignore','pipe','pipe']});}catch{throw Error('FOUNDATION_HOST_FIXED_SOURCE');}
 }
-export function workflowSources(root, read, revision, skillSource = process.env.SKILLS_SOURCE_DIR) {
+export function workflowSources(root, read, revision, skillSource) {
  const pins = workflowPins(root, revision);
  const local = join(root, '.skills-source');
- const cache = existsSync(local) ? local : skillSource || local;
+ const cache = skillSource || (existsSync(local) ? local : process.env.SKILLS_SOURCE_DIR || local);
  const files = new Map();
  return {pins, cache, read(path) {
   const pin = pins[skillOwner(path)];

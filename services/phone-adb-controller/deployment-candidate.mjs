@@ -11,7 +11,7 @@ import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
 import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
 import {commanderMap,verifyPreflightPgBindings} from './deployment-targets.mjs';
 import {V1,V2,frozenHelpers,verifyFrozenHelper,retiredGatewayFiles,fixedPackageProtocol,installationProtocol,verifyRetiredComponents} from './deployment-protocol.mjs';
-import {buildPublishRelease} from './deployment-publish-release.mjs';
+import {buildPublishRelease,publishSkillEntries} from './deployment-publish-release.mjs';
 import {installPreflightPg,preflightPgDeployment,verifyPreflightPgLock} from './preflight-pg-dependencies.mjs';
 const remoteCode=readFileSync(new URL('./deployment-candidate-remote.py',import.meta.url),'utf8');
 const sshOptions=['-C','-o','BatchMode=yes','-o','ControlMaster=no','-o','ControlPath=none'];
@@ -109,10 +109,8 @@ export function materializeCandidate({root,sha,destination,release}){
  const protocol=candidateProtocol(root,sha);
  if(protocol===V2)verifyRetiredComponents({releases:{candidate:release}});
  const paths=new Set(git('ls-tree','-r','--name-only',sha,'--',prefix).trim().split('\n').filter(p=>p.startsWith(prefix)&&!p.includes('/__tests__/')&&!p.includes('/runtime/tests/')));
- // 迁移后的Skill不再受业务仓Git追踪，从固定catalog显式取完整同一分发版本。
  const lock=JSON.parse(readDeploymentSource(root,sha,'.skills-source.json'));
- const catalog=JSON.parse(execFileSync('git',['-C',join(root,'.skills-source'),'show',`${lock.revision}:distribution/catalog.json`],{env:fixedSourceEnvironment(),encoding:'utf8'}));
- for(const entry of catalog.profiles[lock.profile].files)if(entry.path.startsWith(prefix))paths.add(entry.path);
+ for(const entry of publishSkillEntries(root,sha,lock))if(entry.path.startsWith(prefix))paths.add(entry.path);
  if(protocol===V2)for(const path of paths)if(retiredCandidateFile(path))paths.delete(path);
  const archived=new Map();
  for(const c of release.payload.components)if(c.kind!=='repo'){

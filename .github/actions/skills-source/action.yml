@@ -11,6 +11,7 @@ runs:
       env:
         SKILLS_SOURCE_SSH_KEY: ${{ inputs.ssh-key }}
         GIT_TERMINAL_PROMPT: "0"
+        WORKFLOW_SKILL_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
       run: |
         set -eo pipefail
         public_source=
@@ -62,3 +63,12 @@ runs:
         if [[ -n "$public_source" ]]; then
           printf 'SKILLS_SOURCE_DIR=%s\n' "$public_source" >> "$GITHUB_ENV"
         fi
+        unset SKILLS_SOURCE_SSH_KEY
+        for revision in "$(git rev-parse HEAD)" "${WORKFLOW_SKILL_BASE:-}"; do
+          if [[ "$revision" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$revision:product-map/workflow-skill-sources.json" 2>/dev/null; then
+            node --input-type=module - "$revision" <<'NODE'
+        import {prepareWorkflowSkillSources} from './services/phone-adb-controller/deployment-fixed-source.mjs';
+        prepareWorkflowSkillSources(process.env.GITHUB_WORKSPACE, process.argv[2], process.env.SKILLS_SOURCE_DIR || undefined);
+        NODE
+          fi
+        done
