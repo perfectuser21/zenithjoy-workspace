@@ -54,10 +54,14 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
   assert.deepEqual(contract.activities.map(a => a.key), ['review']);
   const methods = partitionFoundationBindings({document, repoRoot: root, read});
   assert.deepEqual(methods.get('review').map(m => m.path), [skill]);
+  const [binding] = methods.get('review');
+  const {metadata} = parse(read(skill).split(/^---\s*$/m)[1]);
+  assert.equal(document.activities[0].version, metadata.activity_version);
+  assert.equal(binding.version, metadata.version);
   const catalog = JSON.parse(read(index));
   assert.equal(catalog.workflow_key, workflow);
   assert.deepEqual(catalog.activities.map(a => [a.activity_ref, a.skill_path, a.skill_version]),
-    [[workflow + '.review', skill, document.activities[0].version]]);
+    [[workflow + '.review', skill, binding.version]]);
 });
 
 test('105 冻结工作流先取中央租约和本机锁再委派，归还顺序相反', () => {
