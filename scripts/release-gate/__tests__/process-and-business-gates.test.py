@@ -213,39 +213,38 @@ class StaticPrChecksTest(unittest.TestCase):
             ("cp-11181510-test", "修改后的标题", workflow),
             ("cp-11181510-test", "[CONFIG] fix(ci): test", workflow),
         ]
-        with tempfile.TemporaryDirectory() as directory:
-            def git(*args):
-                subprocess.run(["git", *args], cwd=directory, check=True, capture_output=True,
-                               env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull})
+        git_env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "GIT_CONFIG_GLOBAL": os.devnull}
+        for branch, title, path in cases:
+            with self.subTest(branch=branch, title=title), tempfile.TemporaryDirectory() as directory:
+                def git(*args):
+                    subprocess.run(["git", *args], cwd=directory, check=True, capture_output=True,
+                                   env=git_env)
 
-            git("init", "-q")
-            git("config", "user.name", "CI")
-            git("config", "user.email", "ci@example.invalid")
-            git("commit", "--allow-empty", "-qm", "base")
-            git("update-ref", "refs/remotes/origin/main", "HEAD")
-            for branch, title, path in cases:
-                with self.subTest(branch=branch, title=title):
-                    git("reset", "--hard", "origin/main")
-                    changed = Path(directory) / path
-                    changed.parent.mkdir(parents=True, exist_ok=True)
-                    changed.write_text("change\n")
-                    git("add", path)
-                    git("commit", "-qm", "change")
-                    env = {**os.environ, "LC_ALL": "C", "BASE_REF": "main", "EVENT_NAME": "pull_request",
-                           "DEV_BRANCH": branch, "PR_HEAD_REF": branch, "GITHUB_HEAD_REF": branch,
-                           "TITLE": title, "PR_TITLE": title}
-                    for step in steps:
-                        if "run" not in step or step["run"].startswith("bash .github/workflows/scripts/lint-"):
-                            continue
-                        result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=directory,
-                                                env=env, capture_output=True, text=True)
-                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                        if step is audit:
-                            if path == workflow:
-                                self.assertIn(workflow, result.stdout)
-                                self.assertIn("1 insertion", result.stdout)
-                            else:
-                                self.assertIn("No CI workflow files changed", result.stdout)
+                git("init", "-q")
+                git("config", "user.name", "CI")
+                git("config", "user.email", "ci@example.invalid")
+                git("commit", "--allow-empty", "-qm", "base")
+                git("update-ref", "refs/remotes/origin/main", "HEAD")
+                changed = Path(directory) / path
+                changed.parent.mkdir(parents=True, exist_ok=True)
+                changed.write_text("change\n")
+                git("add", path)
+                git("commit", "-qm", "change")
+                env = {**git_env, "BASE_REF": "main", "EVENT_NAME": "pull_request",
+                       "DEV_BRANCH": branch, "PR_HEAD_REF": branch, "GITHUB_HEAD_REF": branch,
+                       "TITLE": title, "PR_TITLE": title}
+                for step in steps:
+                    if "run" not in step or step["run"].startswith("bash .github/workflows/scripts/lint-"):
+                        continue
+                    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=directory,
+                                            env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    if step is audit:
+                        if path == workflow:
+                            self.assertIn(workflow, result.stdout)
+                            self.assertIn("1 insertion", result.stdout)
+                        else:
+                            self.assertIn("No CI workflow files changed", result.stdout)
 
     def test_line04_pr_does_not_duplicate_branch_push_and_preserves_other_entries(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/golden-path-4-smoke.yml").read_text())
