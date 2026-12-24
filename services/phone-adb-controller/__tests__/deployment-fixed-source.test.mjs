@@ -144,7 +144,8 @@ test('仅有主锁的缓存补齐 105 提交，保持原 checkout 且不向公�
  writeFileSync(join(root, '.skills-source.json'), JSON.stringify({version:1, repository:'perfectuser21/zenithjoy-skills',
   profile:'zenithjoy', loader_sha256:digest(Buffer.from(loader)), revision:original}));
  const head = commit(root);
- const {prepareDeploymentSkillSources, readDeploymentSource} = await import('../deployment-fixed-source.mjs');
+ const {prepareDeploymentSkillSources, readDeploymentSource, readArchivedDeploymentSource, pinnedSkillSupportVerifier} =
+  await import('../deployment-fixed-source.mjs');
  assert.throws(() => readDeploymentSource(root, head, skill));
  const run = cp.execFileSync, url = 'https://github.com/perfectuser21/zenithjoy-skills.git';
  let requests = 0;
@@ -162,4 +163,14 @@ test('仅有主锁的缓存补齐 105 提交，保持原 checkout 且不向公�
  assert.equal(requests, 1);
  assert.equal(git(cache, 'rev-parse', 'HEAD'), original);
  assert.deepEqual(readDeploymentSource(root, head, skill), bytes);
+ const binding = {repo:'perfectuser21/zenithjoy-workspace', path:skill, content_sha256:digest(bytes),
+  resolved_source:{repo:'perfectuser21/zenithjoy-skills', path:'manual.md', revision:upgraded}};
+ const verify = pinnedSkillSupportVerifier(root);
+ assert.throws(() => readArchivedDeploymentSource(root, head, skill), /SKILL_ARCHIVE/);
+ assert.throws(() => verify({...binding, revision:head}), /SKILL_ARCHIVE/);
+ const lock = JSON.parse(readFileSync(join(root, '.skills-source.json')));
+ writeFileSync(join(root, '.skills-source.json'), JSON.stringify({...lock, revision:upgraded}));
+ const archive = commit(root);
+ assert.deepEqual(readArchivedDeploymentSource(root, archive, skill), bytes);
+ verify({...binding, revision:archive});
 });
