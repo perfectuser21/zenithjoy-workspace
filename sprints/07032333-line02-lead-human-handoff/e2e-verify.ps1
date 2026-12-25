@@ -11,6 +11,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+if ([string]::IsNullOrWhiteSpace($env:E2E_DATABASE_URL)) {
+  throw "FAIL: E2E_DATABASE_URL 未设置"
+}
+
 $VitePort = 5174
 $ApiPort = 3000
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -33,6 +37,10 @@ $pwProc = Start-Process -FilePath "cmd.exe" `
   -WorkingDirectory $repoRoot `
   -Wait -PassThru -NoNewWindow
 if ($pwProc.ExitCode -ne 0) { throw "FAIL: playwright install failed" }
+
+$buildProc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c npm.cmd run build --workspace=apps/api" `
+  -WorkingDirectory $repoRoot -Wait -PassThru -NoNewWindow
+if ($buildProc.ExitCode -ne 0) { throw "FAIL: API build exit=$($buildProc.ExitCode)" }
 
 # 2.5. 启动后端 API server（必须，禁止用 page.route() 代替）
 Write-Host "▶ Starting API server on port $ApiPort..."
@@ -69,24 +77,10 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "✅ DB schema 验证通过"
 
-# 3.5. 多租户隔离 smoke（种 T1 / T2 两个租户，验 leads 隔离）
-Write-Host "▶ Multi-tenant isolation smoke..."
-$T1 = (& psql $env:E2E_DATABASE_URL -t -c `
-  "INSERT INTO zenithjoy.tenants (name, created_at) VALUES ('e2e-t1-$(Get-Random)', now()) RETURNING id" `
-  2>&1).Trim()
-$T2 = (& psql $env:E2E_DATABASE_URL -t -c `
-  "INSERT INTO zenithjoy.tenants (name, created_at) VALUES ('e2e-t2-$(Get-Random)', now()) RETURNING id" `
-  2>&1).Trim()
-if ([string]::IsNullOrEmpty($T1) -or [string]::IsNullOrEmpty($T2)) {
-  throw "FAIL: 租户种入失败 T1=$T1 T2=$T2"
-}
-# 验证 T2 查不到 T1 的 leads（租户隔离）
-$isoCount = (& psql $env:E2E_DATABASE_URL -t -c `
-  "SELECT count(*) FROM zenithjoy.acquisition_leads WHERE tenant_id='$T2' AND tenant_id<>'$T1'" `
-  2>&1).Trim()
-# 清理测试租户
-& psql $env:E2E_DATABASE_URL -c "DELETE FROM zenithjoy.tenants WHERE id IN ('$T1','$T2')" | Out-Null
-Write-Host "✅ 多租户隔离 smoke 通过 T1=$T1 T2=$T2"
+Write-Host "▶ Checking lead tenant filters..."
+& psql -X -v ON_ERROR_STOP=1 -f "$PSScriptRoot/tenant-smoke.sql" -d $env:E2E_DATABASE_URL
+if ($LASTEXITCODE -ne 0) { throw "FAIL: tenant smoke exit=$LASTEXITCODE" }
+Write-Host "✅ 线索租户过滤验证通过"
 
 # 4. Build Dashboard
 Write-Host "▶ Building dashboard..."
@@ -117,7 +111,7 @@ Write-Host "✅ Vite 就绪 port=$VitePort"
 # 6. 跑 Playwright E2E spec（禁止 page.route()，所有请求打真实 API localhost:$ApiPort）
 Write-Host "▶ Running Playwright E2E..."
 $e2eProc = Start-Process -FilePath "cmd.exe" `
-  -ArgumentList "/c npx.cmd playwright test e2e\leads-unified-table.spec.ts --reporter=list" `
+  -ArgumentList "/c npx.cmd playwright test e2e/leads-unified-table.spec.ts --reporter=list" `
   -WorkingDirectory "$repoRoot\apps\dashboard" `
   -Wait -PassThru -NoNewWindow `
   -Environment @{

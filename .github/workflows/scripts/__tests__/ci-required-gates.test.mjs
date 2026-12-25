@@ -132,6 +132,11 @@ for (const p of profiles) {
     ['apps/api/src/a.ts', 'api'], ['package-lock.json', 'api'], ['package.json', 'api'], ['.npmrc', 'api'], ['.skills-source.json', 'api'], ['apps/creator/package.json', 'api'], ['.github/workflows/ci-l4-integration.yml', 'api'], ['scripts/ci/detect-changes.mjs', 'api'],
     ...(p.name !== 'integration' ? [['package-lock.json', 'dashboard'], ['apps/creator/package.json', 'dashboard']] : []),
     ...(p.name === 'code' ? [['apps/geoai/astro.config.mjs', 'geoai'], ['package-lock.json', 'geoai'], ['apps/creator/package.json', 'geoai'], ['services/agent/package-lock.json', 'agent_modules'], ['services/agent/package.json', 'agent_modules'], ['services/agent/tsconfig.build.json', 'agent_modules']] : []),
+    ...(p.name === 'runtime' ? [
+      ['sprints/07032332-line02-account-role-unify/e2e-verify.ps1', 'dashboard'],
+      ['sprints/07032333-line02-lead-human-handoff/e2e-verify.ps1', 'dashboard'],
+      ['sprints/07281207-staff-line-health-dashboard/e2e-verify.ps1', 'dashboard'],
+    ] : []),
     ...(p.name === 'runtime' ? [['apps/staff-hub/src/pages/HomePage.tsx', 'staff_hub'], ['package-lock.json', 'staff_hub'], ['services/agent/package-lock.json', 'agent'], ['apps/api/src/services/walking-skeleton.service.ts', 'agent']] : []),
   ]) {
     for (const eventName of ['push', 'pull_request', 'merge_group']) {

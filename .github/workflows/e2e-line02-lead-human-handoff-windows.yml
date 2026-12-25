@@ -101,6 +101,18 @@ jobs:
             psql -h localhost -U cecelia -d cecelia -v ON_ERROR_STOP=1 -f "$f"
           done
 
+      - name: Check Windows tenant smoke against migrated PostgreSQL
+        env:
+          PGPASSWORD: cecelia
+          PGHOST: localhost
+          PGDATABASE: cecelia
+          PGUSER: cecelia
+        run: |
+          before=$(psql -XAtc 'SELECT count(*) FROM zenithjoy.tenants')
+          psql -X -v ON_ERROR_STOP=1 -f sprints/07032333-line02-lead-human-handoff/tenant-smoke.sql
+          after=$(psql -XAtc 'SELECT count(*) FROM zenithjoy.tenants')
+          test "$before" = "$after"
+
       - name: Build apps/api
         working-directory: apps/api
         run: npm run build

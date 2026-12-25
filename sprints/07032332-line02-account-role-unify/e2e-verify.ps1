@@ -90,7 +90,7 @@ Write-Host "✅ Vite 就绪 port=$VitePort"
 # ── Step 8: Playwright E2E（打真实后端，spec 禁 page.route()）──
 Write-Host "▶ 运行 Playwright E2E..."
 $e2eProc = Start-Process -FilePath "cmd.exe" `
-  -ArgumentList "/c npx.cmd playwright test e2e\line02-account-role-unify.spec.ts --reporter=list" `
+  -ArgumentList "/c npx.cmd playwright test e2e/line02-account-role-unify.spec.ts --reporter=list" `
   -WorkingDirectory "$repoRoot\apps\dashboard" `
   -Wait -PassThru -NoNewWindow `
   -Environment @{
