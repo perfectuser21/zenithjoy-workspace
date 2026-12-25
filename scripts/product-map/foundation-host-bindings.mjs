@@ -27,6 +27,12 @@ export function workflowSources(root, read, revision, skillSource) {
   return files.get(path);
  }};
 }
+export function businessSkillRevision(document, pin, rootRevision) {
+ if (!pin) return 'contract';
+ const ref = document.runtime?.profile_ref;
+ need(ref?.repo===repo && /^[a-f0-9]{40}$/.test(ref.revision??''),'SKILL_ORIGIN');
+ return pin === rootRevision ? 'contract' : ref.revision;
+}
 /** Deployment dependencies are independently pinned; they never replace a business method binding. */
 export function partitionFoundationBindings({document,repoRoot,read,resolveDocument,historical=false,sources=workflowSources(repoRoot,read)}){
  const own=document.activities.filter(a=>!a.ref),parts=new Map(),host=[],deploymentLocks=[];
@@ -91,8 +97,7 @@ export function partitionFoundationBindings({document,repoRoot,read,resolveDocum
   const business=(activity.implementation_bindings??[]).filter(b=>b.purpose===undefined),skills=business.filter(b=>b.kind==='skill');
   need(skills.length===1,'BUSINESS_SKILL');const b=skills[0],executed=p.skill_runtime.activities[activity.key]?.skill;
   if (pin || sources.pins[owner]) need(source.contract_key===owner && skillOwner(executed)===owner,'SKILL_OWNER');
-  const revision=sources.pins[owner]?source.runtime?.profile_ref?.revision:'contract';
-  if (sources.pins[owner]) need(source.runtime?.profile_ref?.repo===repo && /^[a-f0-9]{40}$/.test(revision??''),'SKILL_ORIGIN');
+  const revision=businessSkillRevision(source,sources.pins[owner],currentLock.revision);
   need(b.revision===revision&&b.repo===repo&&executed===b.path&&p.files[executed]===hash(sources.read(b.path)),'EXECUTED_SKILL');
  }
  return parts;

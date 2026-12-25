@@ -214,7 +214,7 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
    Object.assign(ref, {revision, digest:'sha256:' + hash(bytes)});
    for (const activity of document.activities) {
     for (const binding of activity.implementation_bindings ?? []) {
-     if (!binding.purpose && binding.kind === 'skill') binding.revision = declared[key] ? revision : 'contract';
+     if (!binding.purpose && binding.kind === 'skill') binding.revision = declared[key] && declared[key] !== JSON.parse(lock).revision ? revision : 'contract';
      if (binding.purpose !== 'foundation_host') continue;
      binding.revision = revision;
      binding.digest = binding.path === ref.path ? ref.digest : 'sha256:' + files[binding.path];
