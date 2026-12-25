@@ -71,13 +71,19 @@ function companyReadinessFixture(run){
    copyLegacyHostFixture(path.split('/').slice(2).join('/'),target);
   }
   git('add','-f','--',...pin.paths);
+  // a2764bf 归档早于工作流独立来源声明，只从临时归档索引移除声明。
+  const sources='product-map/workflow-skill-sources.json';
+  const candidateSources=git('rev-parse','HEAD:'+sources);
+  git('rm','--cached','--',sources);
   pin.revision=git('commit-tree',git('write-tree'),'-p','HEAD','-m','fixture archived Skill files');
+  assert.equal(git('ls-tree',pin.revision,'--',sources),'');
   git('reset','--mixed','--quiet','HEAD');
   for(const path of pin.paths)rmSync(join(root,path),{force:true});
   execFileSync('python3',['-I',join(root,'scripts/skills-source.py'),'install','--workspace',root],{env,stdio:'pipe',timeout:60000});
   writeFileSync(join(root,descriptor),JSON.stringify(pin)+'\n');
   git('add','--',descriptor);
   git('commit','--quiet','-m','fixture pinned readiness release');
+  assert.equal(git('rev-parse','HEAD:'+sources),candidateSources);
   return run(join(root,'services/phone-adb-controller/deploy.sh'),env);
  });
 }
