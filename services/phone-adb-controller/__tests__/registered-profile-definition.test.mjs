@@ -109,15 +109,17 @@ test('原生主 Agent 发布包只固定 Skill，拒绝夹带旧执行层', () =
 });
 
 
-test('正式发行器、固定 Git 包和发布绑定均只包含四条 Workflow Skill 及 Activity Skills', async t => {
-  const workflows = ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach'];
-  const counts = [3, 5, 2, 4];
+test('正式发行器、固定 Git 包和发布绑定均只包含五条 Workflow Skill 及 Activity Skills', async t => {
+  const workflows = ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach', 'douyin_inbox_review'];
+  const counts = [3, 5, 2, 4, 1];
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   const outputRoot = mkdtempSync(join(tmpdir(), 'native-skill-release-'));
   t.after(() => rmSync(outputRoot, {recursive: true, force: true}));
   const read = path => readFileSync(join(root, path), 'utf8');
   const sha = contents => 'sha256:' + createHash('sha256').update(contents).digest('hex');
   const documents = Object.fromEntries(workflows.map(key => [key, parse(read('product-map/contracts/' + key + '.yaml'))]));
+  const lock = JSON.parse(read('.skills-source.json'));
+  const pins = JSON.parse(read('product-map/workflow-skill-sources.json'));
   const output = await freezeRegisteredProfiles({root, workflows, outputRoot});
   assert.equal(output.length, workflows.length);
 
@@ -130,6 +132,11 @@ test('正式发行器、固定 Git 包和发布绑定均只包含四条 Workflow
     assert.deepEqual(readFileSync(join(outputRoot, ref.path)), frozen, workflow);
 
     const {contract, profile} = JSON.parse(frozen);
+    assert.equal(pins[workflow], lock.revision, workflow);
+    assert.equal(profile.skill_source.revision, lock.revision);
+    const archived = execFileSync('git', ['--no-replace-objects', '-C', root, 'show', ref.revision + ':.skills-source.json']);
+    assert.deepEqual(JSON.parse(archived), lock);
+    assert.match(read(profile.workflow_agent.workflow_skill), /workflow-verification/);
     assert.equal(profile.commander.provider, 'codex');
     assert.deepEqual(Object.keys(profile.workflow_agent).sort(), ['support_files', 'workflow_skill']);
     const hostBindings = source.activities.flatMap(activity => activity.implementation_bindings ?? [])
@@ -159,6 +166,7 @@ test('正式发行器、固定 Git 包和发布绑定均只包含四条 Workflow
     for (const methods of bindings.values()) {
       assert.equal(methods.length, 1);
       assert.equal(methods[0].kind, 'skill');
+      assert.equal(methods[0].revision, 'contract');
     }
   }
 });

@@ -97,7 +97,7 @@ test('历史工作流声明从明确指定的缓存读取，本地缓存可以�
  assert.equal(workflowSources(workspace.root, readBase, base, source.root).read(skill).toString(), payload);
 });
 
-test('独立工作流的业务和宿主必须共同指向根锁匹配的档案', async t => {
+test('独立工作流同根锁时业务随合同，异版时业务与宿主共同固定到匹配档案', async t => {
  const {partitionFoundationBindings} = await import(helper);
  const f = fixture(t), workflow = 'douyin_inbox_review', pin = 'a'.repeat(40);
  const skill = 'services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md';
@@ -135,4 +135,9 @@ test('独立工作流的业务和宿主必须共同指向根锁匹配的档案',
  assert.throws(() => check(right, 'contract'), /FOUNDATION_HOST_EXECUTED_SKILL/);
  assert.throws(() => check(right, wrong), /FOUNDATION_HOST_EXECUTED_SKILL/);
  assert.equal(check(right).get('work')[0].revision, right);
+ f.put('.skills-source.json', JSON.stringify({...lock, revision:pin}));
+ assert.equal(check(right, 'contract').get('work')[0].revision, 'contract');
+ assert.throws(() => check(right), /FOUNDATION_HOST_EXECUTED_SKILL/);
+ assert.throws(() => check(right, wrong), /FOUNDATION_HOST_EXECUTED_SKILL/);
+ assert.throws(() => check(wrong, 'contract'), /FOUNDATION_HOST_SKILL_ORIGIN/);
 });

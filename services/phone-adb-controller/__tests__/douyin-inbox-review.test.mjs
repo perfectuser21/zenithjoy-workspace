@@ -76,11 +76,11 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
 
 test('105 冻结工作流先核验发送凭据，再取中央租约和本机锁后委派，归还顺序相反', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
-  assert.equal(sources.pins[workflow], 'a9aa7ac2486a7355795062caf5d06a78f51af3cc');
+  assert.equal(sources.pins[workflow], '8c373a45331e15dc48824237c42977cf79d226fe');
   assert.equal(profile.skill_source.revision, sources.pins[workflow]);
   const path = profile.workflow_agent.workflow_skill;
   const instructions = read(path);
-  assert.equal(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.3.0');
+  assert.equal(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.3.1');
   assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);
   const steps = [
     '从受管只读来源核对杭州已发送原单', '独立核验回执', '不申请锁、不委派、不操作手机',
@@ -137,16 +137,17 @@ test('105 回执允许脱敏拟答和局部覆盖，拒绝发送、推进水位�
   assert.equal(validate({...receipt({}), evidence: {review: 'fixture'}}), false);
 });
 
-test('105 每个绑定都能只凭其 Workspace 提交的根锁解析', () => {
+test('105 业务随合同，宿主固定，两个提交的根锁一致', () => {
   const {revision, path, digest} = document.runtime.profile_ref;
   const archived = file => execFileSync('git', ['--no-replace-objects', 'show', revision + ':' + file], {cwd: root});
   const lock = JSON.parse(archived('.skills-source.json'));
+  assert.deepEqual(lock, JSON.parse(read('.skills-source.json')));
   assert.equal(lock.revision, sources.pins[workflow]);
   assert.equal(JSON.parse(archived('product-map/workflow-skill-sources.json'))[workflow], lock.revision);
   const sha = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
   assert.equal(sha(archived(path)), digest);
   for (const binding of document.activities[0].implementation_bindings) {
-    assert.equal(binding.revision, revision);
+    assert.equal(binding.revision, binding.purpose === 'foundation_host' ? revision : 'contract');
     assert.equal(binding.repo, document.source_repo);
     const bytes = binding.kind === 'skill' ? readPinnedSkill(sources.cache, lock, binding.path) : archived(binding.path);
     if (binding.purpose === 'foundation_host') assert.equal(sha(bytes), binding.digest);
