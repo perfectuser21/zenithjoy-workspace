@@ -1,4 +1,4 @@
-import {partitionFoundationBindings, workflowSources} from './foundation-host-bindings.mjs';
+import {businessSkillRevision, partitionFoundationBindings, workflowSources} from './foundation-host-bindings.mjs';
 import {readFileSync,writeFileSync,lstatSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -48,11 +48,12 @@ export function collectMethods(root,{read:raw=reader(root),historical=false,base
     if(doc.contract_key!==owner)fail('ACTIVITY_OWNER_INVALID',owner);
     const actual=doc.activities.map(a=>a.ref||owner+'.'+a.key);
     if(!same(actual,slots[i]))fail('ACTIVITY_SLOT_LAYOUT_MISMATCH',owner);
+    const pin=sources.pins[owner];
+    const revision=businessSkillRevision(doc,pin,pin && json(read,'.skills-source.json').revision);
     for(const a of doc.activities.filter(a=>!a.ref)){
       const ref=owner+'.'+a.key,bindings=methodBindings.get(a.key),methods=bindings?.filter(b=>b.kind==='skill');
       if(methods?.length!==1)fail('ACTIVITY_METHOD_BINDING_INVALID',ref);
       const b=methods[0],name='douyin-leadgen-activity-'+(101+i)+'-'+a.key.replaceAll('_','-'),path=prefix+'skills/'+name+'/SKILL.md';
-      const revision=sources.pins[owner]?doc.runtime.profile_ref.revision:'contract';
       if(b.repo!==repository||b.revision!==revision||b.name!==name||b.path!==path)fail('ACTIVITY_METHOD_BINDING_INVALID',ref);
       const s=skill(read,path,name);version(a.version);
       if(s.front.metadata?.activity_ref!==ref||s.front.metadata?.activity_version!==a.version)fail('ACTIVITY_METHOD_CONTRACT_MISMATCH',ref);
