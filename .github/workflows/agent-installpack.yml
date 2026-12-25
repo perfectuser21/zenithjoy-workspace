@@ -12,6 +12,8 @@ on:
     paths:
       - ".skills-source.json"
       - 'services/agent/**'
+      - 'apps/agent-panel/**'
+      - 'apps/agent-panel-host/**'
       - '.github/workflows/agent-installpack.yml'
 
 permissions:

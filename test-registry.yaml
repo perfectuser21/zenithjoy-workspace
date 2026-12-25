@@ -13694,3 +13694,10 @@ tests:
     status: active
     product: 支付
     note: 隔离 HTTP 模拟校验支付网关响应与异常
+  - id: windows-evaluator
+    path: scripts/ci/__tests__/windows-evaluator.test.mjs
+    type: contract
+    ci: L4
+    execution: "e2e-dashboard-operations-windows.yml / operations-ui / node --test scripts/ci/__tests__/windows-evaluator.test.mjs"
+    status: active
+    product: unclassified

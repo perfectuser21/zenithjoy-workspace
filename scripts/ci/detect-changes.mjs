@@ -118,10 +118,13 @@ export function detectChanges(profile, eventName, event) {
   // Its workflow JSON and backend adapter must exercise both service and API contracts.
   const wechatCs = ci || rootDependencies || has(/^(?:services\/wechat-cs-android\/|apps\/api\/)/);
   const apiOrDashboard = has(/^apps\/(?:api|dashboard)\//);
+  const windowsEvaluator = profile === 'runtime' && has(
+    /^sprints\/(?:07032332-line02-account-role-unify|07032333-line02-lead-human-handoff|07281207-staff-line-health-dashboard)\/e2e-verify\.ps1$/,
+  );
   const selected = {
     docs_only: profile === 'code' && eventName === 'pull_request' && isDocsOnlyPr(base, head, paths),
     darwin_unrelated: profile === 'code' && eventName === 'pull_request' && isDarwinUnrelatedPr(base, head, paths),
-    dashboard: ci || rootDependencies || has(/^apps\/dashboard\//),
+    dashboard: ci || rootDependencies || windowsEvaluator || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
     geoai: ci || rootDependencies || has(/^apps\/geoai\//),
     agent: ci || has(/^services\/agent\//) || has(/^apps\/api\/src\/services\/walking-skeleton\.service\.ts$/),
