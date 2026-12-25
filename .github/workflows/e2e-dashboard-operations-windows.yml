@@ -37,7 +37,7 @@ jobs:
           VITE_MOCK_USER_NAME: '测试用户'
         run: |
           npx vite --host 127.0.0.1 --port 5173 --strictPort > /tmp/dashboard-vite.log 2>&1 &
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fs http://127.0.0.1:5173 >/dev/null; then break; fi
             sleep 1
           done
