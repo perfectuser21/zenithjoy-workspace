@@ -77,7 +77,6 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "✅ DB schema 验证通过"
 
-# 3.5. 在回滚事务中验证租户过滤
 Write-Host "▶ Checking lead tenant filters..."
 & psql -X -v ON_ERROR_STOP=1 -f "$PSScriptRoot/tenant-smoke.sql" -d $env:E2E_DATABASE_URL
 if ($LASTEXITCODE -ne 0) { throw "FAIL: tenant smoke exit=$LASTEXITCODE" }
