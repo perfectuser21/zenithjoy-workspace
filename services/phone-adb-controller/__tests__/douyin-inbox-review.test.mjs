@@ -61,7 +61,7 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
   const review = read(skill);
   const {metadata} = parse(review.split(/^---\s*$/m)[1]);
   assert.equal(metadata.activity_version, '0.1.0');
-  assert.equal(metadata.version, '0.2.0');
+  assert.equal(metadata.version, '0.2.1');
   assert.equal(document.activities[0].version, metadata.activity_version);
   assert.equal(binding.version, metadata.version);
   assert.match(review, /独立读回受管发送凭据.*缺证或不符不操作手机/);
@@ -76,11 +76,11 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
 
 test('105 冻结工作流先核验发送凭据，再取中央租约和本机锁后委派，归还顺序相反', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
-  assert.equal(sources.pins[workflow], '01be876a08e7222cb10eea7eeeb6e9018df5b72d');
+  assert.equal(sources.pins[workflow], 'c4e660b2e85df3197713ff032097a1f129258433');
   assert.equal(profile.skill_source.revision, sources.pins[workflow]);
   const path = profile.workflow_agent.workflow_skill;
   const instructions = read(path);
-  assert.equal(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.3.1');
+  assert.equal(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.3.2');
   assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);
   const steps = [
     '从受管只读来源核对杭州已发送原单', '独立核验回执', '不申请锁、不委派、不操作手机',
