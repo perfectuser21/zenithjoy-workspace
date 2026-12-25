@@ -34,6 +34,10 @@ $pwProc = Start-Process -FilePath "cmd.exe" `
   -Wait -PassThru -NoNewWindow
 if ($pwProc.ExitCode -ne 0) { throw "FAIL: playwright install failed" }
 
+$buildProc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c npm.cmd run build --workspace=apps/api" `
+  -WorkingDirectory $repoRoot -Wait -PassThru -NoNewWindow
+if ($buildProc.ExitCode -ne 0) { throw "FAIL: API build exit=$($buildProc.ExitCode)" }
+
 # 2.5. 启动后端 API server（必须，禁止用 page.route() 代替）
 Write-Host "▶ Starting API server on port $ApiPort..."
 $env:DATABASE_URL = $env:E2E_DATABASE_URL
@@ -117,7 +121,7 @@ Write-Host "✅ Vite 就绪 port=$VitePort"
 # 6. 跑 Playwright E2E spec（禁止 page.route()，所有请求打真实 API localhost:$ApiPort）
 Write-Host "▶ Running Playwright E2E..."
 $e2eProc = Start-Process -FilePath "cmd.exe" `
-  -ArgumentList "/c npx.cmd playwright test e2e\leads-unified-table.spec.ts --reporter=list" `
+  -ArgumentList "/c npx.cmd playwright test e2e/leads-unified-table.spec.ts --reporter=list" `
   -WorkingDirectory "$repoRoot\apps\dashboard" `
   -Wait -PassThru -NoNewWindow `
   -Environment @{
