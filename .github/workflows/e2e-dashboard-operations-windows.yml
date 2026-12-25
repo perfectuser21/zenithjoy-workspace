@@ -24,6 +24,8 @@ jobs:
           node-version: '20'
       - name: Install dependencies once
         run: npm ci
+      - name: Check Windows evaluator test selection and API build
+        run: node --test scripts/ci/__tests__/windows-evaluator.test.mjs
       - name: Install Chromium once
         working-directory: apps/dashboard
         run: npx playwright install chromium
