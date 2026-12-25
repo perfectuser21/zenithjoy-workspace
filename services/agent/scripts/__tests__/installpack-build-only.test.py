@@ -15,6 +15,18 @@ DOC = yaml.safe_load(PATH.read_text())
 SHA = '1' * 40
 
 class BuildOnlyTest(unittest.TestCase):
+    def test_main_push_rebuilds_core_for_each_panel_input(self):
+        paths = DOC.get('on', DOC.get(True))['push']['paths']
+        for changed, expected in [
+            ('apps/agent-panel/src/components/AgentPanelApp.tsx', True),
+            ('apps/agent-panel-host/MainWindow.xaml.cs', True),
+            ('apps/dashboard/package.json', False),
+        ]:
+            with self.subTest(changed=changed):
+                parents = pathlib.PurePosixPath(changed).parents
+                matched = changed in paths or any(f'{parent}/**' in paths for parent in parents)
+                self.assertEqual(matched, expected)
+
     def test_guard_rejects_publish_before_all_builds_and_without_network_setup(self):
         guard = DOC['jobs']['candidate-mode']
         self.assertEqual(len(guard['steps']), 1)
