@@ -17,7 +17,7 @@ test('offline cookie inspection cannot assert platform health',async()=>{
  const r=await run(cookies,{skipHttpCheck:true});assert.equal(r.status,'unknown');assert.ok(r.expiresAt);
 });
 test('real decision logic distinguishes valid, unauthorized, login redirect, malformed 200 and unavailable transport',async()=>{
- for(const [response,status] of [[{status:200,body:'{"status_code":0}'},'ok'],[{status:401,body:''},'expired'],[{status:403,body:''},'expired'],[{status:302,body:'',headers:{location:'/passport/login'}},'expired'],[{status:0,body:''},'unknown'],[{status:200,body:'<html>not logged in</html>'},'unknown']]){
+ for(const [response,status] of [[{status:200,body:'{"status_code":0}'},'ok'],[{status:401,body:''},'expired'],[{status:403,body:''},'unknown'],[{status:302,body:'',headers:{location:'/passport/login'}},'expired'],[{status:0,body:''},'unknown'],[{status:200,body:'<html>not logged in</html>'},'unknown']]){
   let calls=0;const r=await run(cookies,{request:async(url,cookie)=>{calls++;assert.equal(url,p.healthUrl);assert.equal(cookie,'sessionid=synthetic');return response;}});assert.equal(r.status,status);assert.equal(calls,1);
  }
 });
