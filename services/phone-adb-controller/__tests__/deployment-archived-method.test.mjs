@@ -52,7 +52,7 @@ function rehash(definitions){
  }
 }
 
-function fixture(t,shared=false){
+function fixture(t,shared=false,registered=false){
  const root=mkdtempSync(join(tmpdir(),'fixed-method-')),cache=join(root,'.skills-source');
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  git(root,'init','-q');put(root,'.gitignore','.skills-source/');
@@ -106,6 +106,11 @@ function fixture(t,shared=false){
   content_sha256:(b.digest??'sha256:'+(b.path===localPath?localHash:hash)).slice(7),digest:b.digest??'sha256:'+(b.path===localPath?localHash:hash),
   ...b.kind==='skill'?{resolved_source:{repo:central,path:'business-skills/zenithjoy/'+b.path,revision:pin}}:{},
   ...b.path===path?{name,version}:b.path===localPath?{name:localName,version}:{}}));
+ if(registered){
+  for(const b of [...raw,...localRaw])if(b.kind==='skill'){
+   b.resolved_source={repo:central,path:'business-skills/zenithjoy/'+b.path,revision:pin};
+  }
+ }
  const bindings=normalize(raw);
  const contract={key:'preflight',implementation_bindings:raw};
  const activity={id:uuid(1),activity_id:uuid(2),payload:{activity_id:uuid(2),definition_key:key+'.preflight',contract,implementation_bindings:bindings}};
@@ -243,5 +248,25 @@ test('归档组件拒绝活动行来源漂移及内容摘要失效',t=>{
   const copy=structuredClone(definitions);
   change(copy.activities[0]);
   assert.throws(()=>bindingComponents(copy,sha,{root,archiveFoundation:true}));
+ }
+});
+
+test('登记回填的中央来源必须逐项匹配固定 Git 原件',t=>{
+ const {root,sha,definitions,bundle,read}=fixture(t,false,true);
+ const options={root,archiveFoundation:true,verifySupport:pinnedSkillSupportVerifier(root)};
+ const {components}=validateDeploymentEvidence(bundle,sha,read,options);
+ assert.deepEqual(bindingComponents(definitions,sha,options),components);
+ assert.throws(()=>validateDeploymentEvidence(bundle,sha,read,{root}));
+ for(const change of [{repo:'other/skills'},{path:'wrong/SKILL.md'},{revision:sha},{extra:true}]){
+  const copy=structuredClone(definitions),a=copy.activities[0].payload;
+  const method=a.implementation_bindings[0];
+  for(const b of [method.raw,a.contract.implementation_bindings[0],copy.workflows[1].payload.contract.activities[0].implementation_bindings[0]]){
+   Object.assign(b.resolved_source,change);
+  }
+  rehash(copy);
+  assert.throws(()=>bindingComponents(copy,sha,options));
+  Object.assign(method.resolved_source,change);
+  rehash(copy);
+  assert.throws(()=>bindingComponents(copy,sha,options));
  }
 });
