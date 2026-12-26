@@ -255,7 +255,7 @@ export async function checkPlatform(p, { env = process.env, skipHttpCheck = SKIP
     return { platform: p.platform, secretEnv: p.secretEnv, status: 'unknown', checkedAt, expiresAt };
   }
 
-  if (resp.status === 401 || resp.status === 403) {
+  if (resp.status === 401) {
     return { platform: p.platform, secretEnv: p.secretEnv, status: 'expired', checkedAt, expiresAt };
   }
 
@@ -422,25 +422,27 @@ export async function main() {
     return;
   }
 
-  let title, body;
+  const names = rows => rows.map(r => r.platform).join('、');
+  const lines = [];
+  let title = '✅ Session已核验账号正常';
   if (expired.length > 0) {
-    title = `⚠️ Session过期 需扫码`;
-    const expiredNames = expired.map(r => r.platform).join('、');
-    body = `${expiredNames} session已过期\n请在xian-rog重新登录后运行:\nbash scripts/sessions/sync-from-xian-rog.sh`;
-  } else if (missing.length > 0) {
-    title = `⚠️ Session缺失`;
-    const missingNames = missing.map(r => r.platform).join('、');
-    body = `${missingNames} 尚未绑定，请完成初始登录`;
-  } else if (uncertain.length > 0) {
-    title = `⚠️ Session状态未确认`;
-    body = `${uncertain.map(r => r.platform).join('、')} 检测失败或配置无效，请检查巡检报告后重试`;
-  } else {
-    title = `✅ Session全部正常`;
-    body = ok.map(r => r.platform).join('、');
+    title = '⚠️ Session过期 需扫码';
+    lines.push(`已过期：${names(expired)}。请仅为过期账号在 xian-rog 重新登录后运行\nbash scripts/sessions/sync-from-xian-rog.sh`);
   }
-  if (uncertain.length > 0 && (expired.length > 0 || missing.length > 0)) {
-    body += `\n状态未确认: ${uncertain.map(r => r.platform).join('、')}`;
+  if (missing.length > 0) {
+    title = '⚠️ Session缺失';
+    lines.push(`必需配置缺失：${names(missing)}。请补齐配置`);
   }
+  if (uncertain.length > 0) {
+    title = '⚠️ Session状态未确认';
+    lines.push(`状态未确认：${names(uncertain)}。请检查巡检报告后重试`);
+  }
+  if (writebackFailed) {
+    title = '⚠️ Session状态回写失败';
+    lines.push('状态回写失败，请检查回写通道');
+  }
+  if (lines.length > 1) title = '⚠️ Session巡检异常';
+  const body = lines.length ? lines.join('\n') : names(verifiedAccounts);
 
   console.log(`[session-health] 发送告警: ${title}`);
   const deliveries = await Promise.all([

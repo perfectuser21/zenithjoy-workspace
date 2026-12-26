@@ -38,7 +38,7 @@ function get(options, callback) {
   const request = new EventEmitter(); request.destroy = () => {};
   process.nextTick(() => {
     if (typeof options === 'string') {
-      appendFileSync('notifications.jsonl', JSON.stringify({ channel: 'bark' }) + '\\n');
+      appendFileSync('notifications.jsonl', JSON.stringify({ channel: 'bark', text: options.split('?')[0].split('/').slice(-2).map(decodeURIComponent).join('\\n') }) + '\\n');
       callback(response(config.barkStatus ?? config.alertStatus ?? 200));
     } else if (config.networkError) request.emit('error', new Error('fixture network error'));
     else callback(response(config.status ?? 200,
@@ -55,7 +55,7 @@ function post(options, callback) {
       appendFileSync('db-updates.jsonl', body + '\\n');
       if (config.dbNetworkError) { request.emit('error', new Error('fixture DB network error')); return; }
     }
-    else appendFileSync('notifications.jsonl', JSON.stringify({ channel: 'feishu' }) + '\\n');
+    else appendFileSync('notifications.jsonl', JSON.stringify({ channel: 'feishu', text: JSON.parse(body).content.text }) + '\\n');
     if (options.hostname === 'fixture-db.invalid') {
       const authorized = options.headers['X-Internal-Token'] === 'fixture' && !options.headers['x-internal-secret'];
       callback(response(authorized ? config.dbStatus ?? 200 : 401,
@@ -78,6 +78,7 @@ http.request = https.request = post;
       FORCE_NOTIFY: String(options.forceNotify ?? false), SKIP_HTTP_CHECK: 'false',
       HEALTH_FIXTURE: JSON.stringify(options) };
     if (options.apiKeysMissing) for (const name of ['FEISHU_API_KEY','NOTION_API_KEY','WECOM_API_KEY']) env[name] = '';
+    if (options.expiredAccount) env[options.expiredAccount] = '[]';
     delete env.SESSION_HEALTH_REQUIRED_ACCOUNTS;
     if (options.required !== undefined) env.SESSION_HEALTH_REQUIRED_ACCOUNTS = options.required;
     if (options.configuredCookies) for (const name of cookieEnvs) if (!options.configuredCookies.includes(name)) env[name] = '';
@@ -418,4 +419,34 @@ test('巡检摘要区分未确认、未执行与成功', () => {
   assert.equal(healthy.status, 0);
   assert.match(healthy.summary, /已核验账号 32/);
   assert.match(healthy.summary, /回写：成功\n- 通知通道：成功 0，失败 0，未执行 2/);
+});
+
+test('403 keeps patrol red without expiry advice or status updates', () => {
+  const result = runHealth({ status: 403, body: 'private-response', feishu: true });
+  assert.equal(result.status, 1);
+  assert.equal(result.report.length, 35);
+  assert.equal(result.report.filter(row => row.status === 'unknown').length, 32);
+  assert.deepEqual(result.updates, []);
+  assert.equal(result.notifications.length, 2);
+  for (const { text } of result.notifications) {
+    assert.match(text, /未确认/);
+    assert.doesNotMatch(text, /过期|扫码|登录|private-response|fixture/);
+  }
+});
+
+test('both alerts distinguish expired, missing and unconfirmed accounts', () => {
+  const result = runHealth({
+    required: 'DOUYIN_COOKIES,WEIBO_COOKIES,ZHIHU_COOKIES',
+    configuredCookies: ['DOUYIN_COOKIES', 'WEIBO_COOKIES'],
+    expiredAccount: 'DOUYIN_COOKIES', status: 403, feishu: true,
+  });
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.updates.map(row => row.status), ['expired']);
+  assert.equal(result.notifications.length, 2);
+  for (const { text } of result.notifications) {
+    assert.match(text, /过期：抖音主号/);
+    assert.match(text, /缺失：知乎主号/);
+    assert.match(text, /未确认：微博主号/);
+    assert.doesNotMatch(text, /fixture|COOKIES|小号/);
+  }
 });
