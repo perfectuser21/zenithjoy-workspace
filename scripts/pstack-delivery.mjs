@@ -9,6 +9,7 @@ import { verifyBusinessAdmission } from '../services/phone-adb-controller/deploy
 import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../services/phone-adb-controller/deployment-preflight.mjs';
 import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../services/phone-adb-controller/deployment-fixed-source.mjs';
 import { BILIBILI_WORKFLOW } from '../services/phone-adb-controller/bilibili-verify-release.mjs';
+import { usesTaskContract, readTask, verifyOrigin, stagingTaskEvidence } from './release-gate/staging-task.mjs';
 import { history } from './release-gate/replay-history.mjs';
 import { REPO, validateAcceptance } from './release-gate/acceptance-record.mjs';
 import { hzApiStagingEvidence } from './release-gate/hz-api-staging-evidence.mjs';
@@ -75,13 +76,16 @@ async function phone(sha, refs, request, evidence, root) {
   need(evidence.business.runs.every(run => run.release_id === evidence.deployments[run.target].id), '运行不属于本次安装');
 }
 
-export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd()) {
+export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), { task, discover = history } = {}) {
   const result = { merge_sha: sha, targets: {}, pending: [] };
   for (const name of names) {
     const evidence = result.targets[name] = { stage: 'merged' };
     try {
       if (name === 'phone') {
         await phone(sha, refs, request, evidence, root);
+      } else if (task) {
+        await stagingTaskEvidence({ task, names, target: name, sha, id: refs.staging_acceptance_task_ids?.[name],
+          request, deploy: staging[name], discover, evidence });
       } else {
         const deployment = evidence.deployment = await staging[name]({ sha });
         evidence.stage = 'deployed';
@@ -147,11 +151,15 @@ function receipt(report, facts) {
   return file;
 }
 
-export function reserve(task, names, facts, candidate) {
-  const reserved = task.result.coding_pathway_selection.acceptance.includes(criterion);
+export function reserve(task, names, facts, mode) {
+  const selection = task.result.coding_pathway_selection;
+  const reserved = selection.acceptance.includes(criterion);
+  const taskContract = usesTaskContract(selection, names);
   need(!names.length || reserved, '缺冻结部署验收项，保留原单，禁止结单');
   need(!Object.hasOwn(facts?.dod_evidence || {}, criterion), '不得自行绑定预发证据');
-  if (candidate) need(!Object.hasOwn(task.result.ship_candidate?.dod_evidence || {}, criterion), '后验项已被提前绑定');
+  if (mode !== 'terminal' || taskContract) need(!Object.hasOwn(task.result.ship_candidate?.dod_evidence || {}, criterion), '后验项已被提前绑定');
+  if (mode === 'replay') need(taskContract, '原单未选择 Brain tasks 合同');
+  else need(!taskContract, '预发任务合同 v1 仅支持 replay 诊断，保留原单');
   return reserved;
 }
 
@@ -165,7 +173,13 @@ async function publicBrain(path) {
   return response.json();
 }
 
-export async function replay(sha, names, refs, { request = publicBrain, discover = history, fetchImpl = fetch } = {}) {
+function readPr(number) {
+  need(/^[1-9]\d*$/.test(number), 'PR 编号无效');
+  return JSON.parse(run('gh', 'pr', 'view', String(number), '--repo', REPO, '--json',
+    'number,state,headRefOid,headRefName,baseRefName,baseRefOid,mergeCommit,isCrossRepository'));
+}
+
+export async function replay(sha, names, refs, { request = publicBrain, discover = history, fetchImpl = fetch, prReader = readPr } = {}) {
   const reads = new Map();
   function read(path) {
     if (!path.startsWith('/api/brain/acceptance/runs/')) return request(path);
@@ -184,7 +198,13 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
       return response;
     } });
   }
-  const report = await inspect(sha, names, refs, read, staging);
+  let task;
+  if (refs.staging_task_id !== undefined || refs.staging_acceptance_task_ids !== undefined) {
+    task = await readTask(refs.staging_task_id, read);
+    reserve(task, names, null, 'replay');
+    verifyOrigin(task, await prReader(task.result.ship_candidate?.pr_number), sha);
+  }
+  const report = await inspect(sha, names, refs, read, staging, process.cwd(), { task, discover });
   for (const [target, evidence] of Object.entries(report.targets)) {
     if (target === 'phone') {
       try {
@@ -201,6 +221,7 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
       const advanced = observed !== sha && spawnSync('git', ['merge-base', '--is-ancestor', sha, observed]).status === 0;
       evidence.live = { sha: observed, version: observed === sha ? 'same' : advanced ? 'advanced' : 'different' };
     }
+    if (task) continue;
     const key = refs[target];
     const valid = typeof key === 'string' && /^[\w.:-]{1,180}$/.test(key) && !/^\.+$/.test(key);
     const formal = evidence.formal = {
@@ -232,8 +253,7 @@ async function main([mode, number, factsPath, refsPath]) {
     return;
   }
   need(['candidate', 'terminal'].includes(mode) && /^[1-9]\d*$/.test(number), '需要 candidate 或 terminal 和 PR 号');
-  const pr = JSON.parse(run('gh', 'pr', 'view', number, '--repo', REPO, '--json',
-    'number,state,headRefOid,baseRefName,baseRefOid,mergeCommit,isCrossRepository'));
+  const pr = readPr(number);
   const head = run('git', 'rev-parse', 'HEAD').trim();
   need(pr.number === Number(number) && pr.headRefOid === head && pr.baseRefName === 'main' &&
     pr.isCrossRepository === false && shaPattern.test(pr.baseRefOid), 'PR 身份不符');
@@ -251,7 +271,7 @@ async function main([mode, number, factsPath, refsPath]) {
   if (pr.state === 'MERGED') run('git', 'merge-base', '--is-ancestor', pr.mergeCommit.oid, 'origin/main');
   let file = factsPath && factsPath !== '-' ? resolve(factsPath) : null;
   const facts = file ? json(file) : null;
-  const reserved = reserve(task, names, facts, candidate);
+  const reserved = reserve(task, names, facts, mode);
   if (pr.state === 'MERGED' && reserved) {
     const saved = task.result.ship_candidate;
     need(saved?.head_sha === head && saved.pr_number === pr.number && saved.task_id === id && saved.repo === REPO, '原候选身份不符');

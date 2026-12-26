@@ -153,10 +153,21 @@ function readonlyBaseline(root,base,readBase,read,skillSource,before){
   const archive=path=>readImplementationSource(root,revision,path,{source:skillSource});
   const contract='product-map/contracts/'+outreach+'.yaml';
   const doc=parse(archive(contract).toString());
-  for(const path of ['.skills-source.json','product-map/workflow-skill-sources.json']){
-    if(!readBase(path).equals(archive(path))||!read(path).equals(archive(path)))fail('READONLY_SOURCE_DRIFT',path);
+  const lock='.skills-source.json',pins='product-map/workflow-skill-sources.json';
+  for(const path of [lock,pins]){
+    if(!read(path).equals(readBase(path)))fail('READONLY_SOURCE_DRIFT',path);
   }
-  for(const path of [contract,doc.runtime.profile_ref.path,doc.input_schema.$ref]){
+  const methodPin=json(readBase,pins)[outreach];
+  if(!methodPin||methodPin!==json(archive,pins)[outreach])fail('READONLY_SOURCE_DRIFT',pins);
+  let expected=archive(contract).toString();
+  if(methodPin===json(readBase,lock).revision){
+    for(const {key} of doc.activities){
+      const name='\n        name: douyin-leadgen-activity-104-'+key;
+      expected=expected.replace('revision: '+doc.runtime.profile_ref.revision+name,'revision: contract'+name);
+    }
+  }
+  if(!read(contract).equals(Buffer.from(expected)))fail('READONLY_SOURCE_DRIFT',contract);
+  for(const path of [doc.runtime.profile_ref.path,doc.input_schema.$ref]){
     if(!read(path).equals(archive(path)))fail('READONLY_SOURCE_DRIFT',path);
   }
   const previous=collectMethods(root,{read:archive,base:revision,skillSource});

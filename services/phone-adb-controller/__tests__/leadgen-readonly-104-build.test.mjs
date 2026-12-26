@@ -65,7 +65,13 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
   assert.equal(current.source.path, queue.source.path);
   assert.deepEqual(current.slots, ['preflight','cleanup']);
   assert.deepEqual(current.validate.schema, queue.validate.schema);
-  assert.deepEqual(current.components.filter(c => c.path), queue.components.filter(c => c.path));
+  const archived = queue.components.filter(c => c.path);
+  const methods = current.slots.map(slot => {
+    const matches = archived.filter(c => c.path.endsWith('/douyin-leadgen-activity-104-' + slot + '/SKILL.md'));
+    assert.equal(matches.length, 1);
+    return {...matches[0], revision: current.source.revision};
+  });
+  assert.deepEqual(current.components.filter(c => c.path), [...archived, ...methods]);
   assert.ok(!current.components.some(item => /activity-104-(send-dm|write-back)/.test(item.path)));
   const {revision: rollback} = read('HEAD:product-map/contracts/variants/douyin_lead_outreach.rollback.json');
   assert.equal(rollback, '34a5b7d94f4ac69860277a54153269c9ce6b4df4');
