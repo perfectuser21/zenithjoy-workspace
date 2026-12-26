@@ -43,10 +43,12 @@ test('早退不上传旧报告，失败报告按运行和重试隔离', t => {
 
   assert.equal(check.run.trim(), 'node scripts/sessions/check-health.js');
   assert.ok(!check['continue-on-error']);
+  assert.ok(!upload['continue-on-error']);
   assert.equal(upload.if, 'always()');
   assert.equal(existsSync(run('21', '1', 'yes')), false, '早退时上传路径仍命中旧报告');
   assert.equal(upload.with['if-no-files-found'], 'error');
   const report = run('22', '1');
+  assert.equal(report, join(root, 'session-health-22-1.json'));
   assert.equal(readFileSync(report, 'utf8'), '[]');
   assert.equal(existsSync(run('22', '2', 'yes')), false);
   assert.equal(existsSync(run('23', '1', 'yes')), false);

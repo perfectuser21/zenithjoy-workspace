@@ -9,7 +9,7 @@
  * 用法：
  *   SKIP_HTTP_CHECK=true node scripts/sessions/check-health.js
  *
- * 输出：session-health-report.json（JSON array，PRD schema）
+ * 输出：SESSION_HEALTH_REPORT_PATH 指定的文件，默认 session-health-report.json（JSON array，PRD schema）
  */
 
 import https from 'https';
@@ -359,7 +359,7 @@ export async function main() {
     results.push(r);
   }
 
-  fs.writeFileSync('session-health-report.json', JSON.stringify(results, null, 2));
+  fs.writeFileSync(process.env.SESSION_HEALTH_REPORT_PATH || 'session-health-report.json', JSON.stringify(results, null, 2));
 
   const expired = results.filter(r => r.status === 'expired');
   const missing = results.filter(r => r.status === 'missing' && (!required || required.has(r.secretEnv)));
