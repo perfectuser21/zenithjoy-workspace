@@ -26,6 +26,7 @@ jobs:
       - name: Run health check
         shell: bash
         env:
+          SESSION_HEALTH_STEP_SUMMARY: 'true'
           SESSION_HEALTH_REPORT_PATH: ${{ runner.temp }}/session-health-${{ github.run_id }}-${{ github.run_attempt }}.json
           # 抖音主号（标准命名）+ 3 小号
           DOUYIN_COOKIES: ${{ secrets.DOUYIN_COOKIES }}

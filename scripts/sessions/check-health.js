@@ -387,7 +387,33 @@ export async function main() {
     process.exitCode = 1;
   }
 
+  function appendSummary(deliveries = [undefined, undefined]) {
+    const path = process.env.GITHUB_STEP_SUMMARY;
+    if (process.env.SESSION_HEALTH_STEP_SUMMARY !== 'true' || !path) return;
+    const isRequired = r => !required || required.has(r.secretEnv);
+    const requiredExpired = expired.filter(isRequired).length;
+    const requiredUncertain = uncertain.filter(isRequired).length;
+    const writeback = writebackStatus === undefined ? '未执行' : writebackFailed ? '失败' : '成功';
+    const attempted = deliveries.filter(status => status !== undefined);
+    const sent = attempted.filter(status => status >= 200 && status < 300).length;
+    const summary = [
+      '### 会话巡检',
+      `- 已核验账号 ${verifiedAccounts.length}`,
+      `- 必需项：缺失 ${missing.length}，过期 ${requiredExpired}，未确认 ${requiredUncertain}`,
+      `- 可选项：缺失 ${optionalMissing.length}，过期 ${expired.length - requiredExpired}，未确认 ${uncertain.length - requiredUncertain}`,
+      `- 回写：${writeback}`,
+      `- 通知通道：成功 ${sent}，失败 ${attempted.length - sent}，未执行 ${deliveries.length - attempted.length}`,
+      '',
+    ].join('\n');
+    try {
+      fs.appendFileSync(path, summary);
+    } catch {
+      console.error('[session-health] 巡检摘要写入失败');
+    }
+  }
+
   if (!needNotify) {
+    appendSummary();
     if (writebackFailed) {
       console.log(`[session-health] Session检测完成（ok=${ok.length}），状态回写失败`);
     } else {
@@ -421,6 +447,7 @@ export async function main() {
     barkNotify(title, body),
     sendFeishuAlert(title, body),
   ]);
+  appendSummary(deliveries);
   if (deliveries.some(status => status !== undefined && !(status >= 200 && status < 300))) {
     console.error('[session-health] 告警发送失败，请检查通知通道');
     process.exitCode = 1;
