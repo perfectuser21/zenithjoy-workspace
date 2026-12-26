@@ -10,14 +10,14 @@ function only(rows){
  return rows[0];
 }
 
-function verifyDeclaration(activity,workflow,binding){
+function verifyDeclaration(activity,workflow,binding,sha){
  const {contract,definition_key}=activity.payload;
  const {index,raw}=binding;
  const declared=only(workflow.contract.activities.filter(a=>a.key===contract.key));
  need(definition_key===workflow.key+'.'+contract.key&&binding.scope==='activity'&&binding.status==='verified'
   &&binding.field==='implementation_bindings'&&Number.isSafeInteger(index)&&index>=0
   &&same(raw,contract.implementation_bindings[index])&&same(raw,declared.implementation_bindings[index])
-  &&Object.entries(raw).every(([k,v])=>binding[k]===v||same(v,binding[k]))
+  &&Object.entries(raw).every(([k,v])=>binding[k]===v||same(v,binding[k])||k==='revision'&&v==='contract'&&binding.revision===sha)
   &&binding.purpose===raw.purpose);
 }
 
@@ -37,7 +37,7 @@ function verifyWorkflow(root,sha,workflow,activities,accepted){
  for(const a of activities){
   if(!a.payload.definition_key.startsWith(key+'.'))continue;
   for(const b of a.payload.implementation_bindings.filter(b=>b.purpose==='foundation_host')){
-   verifyDeclaration(a,workflow,b);
+   verifyDeclaration(a,workflow,b,sha);
    need(b.repo===repo&&b.revision===ref.revision&&b.digest==='sha256:'+b.content_sha256);
    hosts.push(b);
   }
@@ -65,12 +65,10 @@ function verifyWorkflow(root,sha,workflow,activities,accepted){
   const method=only(a.payload.implementation_bindings.filter(b=>b.kind==='skill'&&b.purpose===undefined));
   const owner=skillOwner(method.path);
   need(a.payload.definition_key===owner+'.'+slot);
-  if(owner===key)verifyDeclaration(a,workflow,method);
-  else need(key==='douyin_video_discovery'&&owner==='douyin_video_processing'
-   &&['preflight','cleanup'].includes(slot)&&contract.activities.some(c=>same(c,{ref:a.payload.definition_key})));
+  if(owner===key)verifyDeclaration(a,workflow,method,sha);
   const {path,name,version,content_sha256,resolved_source}=method;
   need(nodes[slot].skill===path&&path.endsWith('/SKILL.md')
-   &&method.repo===repo&&(owner!==key||method.revision===ref.revision)&&profile.files[path]===content_sha256
+   &&method.repo===repo&&(owner!==key||method.revision===ref.revision||method.revision===sha)&&profile.files[path]===content_sha256
    &&method.digest==='sha256:'+content_sha256&&same(method.raw,{kind:'skill',repo,path,name,version,revision:method.revision===sha?'contract':method.revision}));
   const host=only(hosts.filter(h=>h.path===path));
   need(host.kind==='skill'&&host.digest===method.digest&&host.name===name&&host.version===version
@@ -82,8 +80,78 @@ function verifyWorkflow(root,sha,workflow,activities,accepted){
  }
 }
 
+// 仅读取固定合同中生成器使用的单行 runtime 和活动声明格式，未知格式拒绝。
+function fixedSlots(root,sha,row){
+ const {key,contract,activities}=row.payload;
+ need(/^[a-z0-9_]+$/.test(key)&&row.source_repo===repo&&row.source_commit===sha
+  &&row.source_path==='product-map/contracts/'+key+'.yaml');
+ const lines=readArchivedDeploymentSource(root,sha,row.source_path).toString('utf8').split(/\r?\n/);
+ const field=name=>only(lines.filter(line=>line.startsWith(name+':'))).slice(name.length+1).trim();
+ need(field('brain_workflow_key')===key&&same(JSON.parse(field('runtime')).profile_ref,contract.runtime.profile_ref));
+ need(field('activities')==='');
+ const slots=[],bindings=new Map();
+ let current;
+ for(const line of lines.slice(lines.indexOf('activities:')+1)){
+  if(/^\S/.test(line))break;
+  if(line==='    implementation_bindings:'){
+   need(slots.length&&!bindings.has(slots.at(-1)));
+   current=[];
+   bindings.set(slots.at(-1),current);
+   continue;
+  }
+  if(current&&line.startsWith('      ')){
+   const item=/^      - kind: (skill|code)$/.exec(line);
+   if(item)current.push({kind:item[1]});
+   else{
+    const pair=/^        (name|version|repo|path|revision|purpose|digest): ([a-zA-Z0-9_.:/-]+)$/.exec(line);
+    need(pair&&current.length&&!Object.hasOwn(current.at(-1),pair[1]));
+    current.at(-1)[pair[1]]=pair[2];
+   }
+   continue;
+  }
+  current=undefined;
+  if(!line.startsWith('  -'))continue;
+  const match=/^  - (key|ref): ([a-z0-9_]+(?:\.[a-z0-9_]+)?)$/.exec(line);
+  need(match);
+  const [,kind,value]=match;
+  const declaration=contract.activities[slots.length];
+  if(kind==='ref')need(same(declaration,{ref:value})&&value.includes('.'));
+  else need(declaration.key===value&&!value.includes('.')&&!Object.hasOwn(declaration,'ref'));
+  slots.push(kind==='ref'?value:key+'.'+value);
+ }
+ need(slots.length===contract.activities.length&&slots.length===activities.length
+  &&new Set(slots).size===slots.length&&new Set(activities.map(r=>r.slot_key)).size===slots.length);
+ slots.forEach((identity,i)=>{
+  const declaration=contract.activities[i];
+  if(declaration.ref)need(!bindings.has(identity));
+  else need(same(bindings.get(identity),declaration.implementation_bindings));
+ });
+ return slots;
+}
+
 export function archivedMethods(definitions,sha,root=process.cwd()){
  const accepted=new Set(),checked=new Set();
+ function check(row){
+  if(checked.has(row))return;
+  const w=row.payload,slots=fixedSlots(root,sha,row);
+  checked.add(row);
+  const activities=slots.map((identity,index)=>{
+   const [owner,slot]=identity.split('.');
+   need(Boolean(w.contract.activities[index].ref)===(owner!==w.key));
+   const ref=only(w.activities.filter(r=>r.slot_key===slot));
+   const activity=only(definitions.activities.filter(a=>a.id===ref.activity_version_id));
+   need(activity.activity_id===ref.activity_id&&activity.payload.activity_id===ref.activity_id
+    &&activity.payload.definition_key===identity&&activity.payload.contract.key===slot);
+   if(owner!==w.key){
+    const source=only(definitions.workflows.filter(r=>r.payload.key===owner));
+    const original=only(source.payload.activities.filter(r=>r.slot_key===slot));
+    need(original.activity_id===ref.activity_id&&original.activity_version_id===ref.activity_version_id);
+    check(source);
+   }
+   return activity;
+  });
+  verifyWorkflow(root,sha,w,activities,accepted);
+ }
  for(const a of definitions.activities){
   for(const b of a.payload.implementation_bindings||[]){
    if(b.kind!=='skill'||b.revision===sha)continue;
@@ -92,23 +160,9 @@ export function archivedMethods(definitions,sha,root=process.cwd()){
     if(declared)need(declared.purpose===b.purpose&&same(declared,b.raw));
     continue;
    }
-   const users=definitions.workflows.filter(({payload:w})=>w.activities.some(r=>r.activity_version_id===a.id)
-    ||w.contract?.activities?.some(c=>c.ref===a.payload.definition_key));
-   const {payload:w}=only(users.filter(w=>w.payload.key===skillOwner(b.path)));
-   for(const {payload:user} of users){
-    if(user===w)continue;
-    const ref=only(user.activities.filter(r=>r.slot_key===a.payload.contract.key));
-    need(user.key==='douyin_video_discovery'&&w.key==='douyin_video_processing'
-     &&ref.activity_id===a.activity_id&&ref.activity_version_id===a.id
-     &&['preflight','cleanup'].includes(ref.slot_key)
-     &&user.contract.activities.some(c=>same(c,{ref:a.payload.definition_key})));
-   }
-   if(!checked.has(w)){
-    const activities=w.activities.map(r=>only(definitions.activities.filter(row=>row.id===r.activity_version_id
-     &&row.activity_id===r.activity_id&&row.payload.contract.key===r.slot_key)));
-    need(new Set(activities).size===activities.length);
-    verifyWorkflow(root,sha,w,activities,accepted);
-    checked.add(w);
+   for(const row of definitions.workflows){
+    const w=row.payload;
+    if(w.activities.some(r=>r.activity_version_id===a.id)||w.contract?.activities?.some(c=>c.ref===a.payload.definition_key))check(row);
    }
    need(accepted.has(b));
   }

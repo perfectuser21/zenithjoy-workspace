@@ -169,6 +169,14 @@ test('101 显式引用 102 的同一活动版本，不能替换引用或借用�
   change(copy.workflows[0].payload);
   assert.throws(()=>bindingComponents(copy,sha,options));
  }
+ const file='product-map/contracts/'+consumer+'.yaml';
+ const original=git(root,'show',sha+':'+file);
+ put(root,file,original.replace('ref: '+key+'.preflight','ref: unknown.preflight'));
+ const changed=commit(root);
+ const stale=structuredClone(definitions);
+ for(const row of [...stale.workflows,...stale.activities])row.source_commit=changed;
+ assert.throws(()=>bindingComponents(stale,changed,options));
+ assert.equal(bindingComponents(definitions,sha,options).filter(c=>c.path===path).length,1);
  const forged=structuredClone(definitions);
  forged.workflows[0].payload.contract.activities[0].ref='unknown.preflight';
  assert.throws(()=>bindingComponents(forged,sha,options));
