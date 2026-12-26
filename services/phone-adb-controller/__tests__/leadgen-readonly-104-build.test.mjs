@@ -25,7 +25,7 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
   const build = (name, ...args) => {
     const out = join(dir, name);
     execFileSync(process.execPath, [cli, repo, skills, out, ...args], {env});
-    const {workflows, components} = JSON.parse(readFileSync(join(out, 'bundle.json')));
+    const {workflows, components, revision} = JSON.parse(readFileSync(join(out, 'bundle.json')));
     assert.deepEqual(workflows.map(item => item.key), [workflow]);
     const {runtime, contract_source} = workflows[0];
     const ref = runtime.profile_ref;
@@ -41,10 +41,17 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
     }
     for (const activity of contract.activities) assert.ok(Array.isArray(activity.failure.needs_human.cases));
     return {slots:contract.activities.map(a => a.key), validate:new Ajv().compile(runtime.input_schema),
-      source:contract_source.path, components};
+      source:contract_source, components, revision};
   };
   const queue = build('queue', '--readonly-104');
-  assert.equal(queue.source, 'product-map/contracts/variants/douyin_lead_outreach.readonly.json');
+  assert.equal(queue.source.path, 'product-map/contracts/douyin_lead_outreach.yaml');
+  const read = name => JSON.parse(execFileSync('git', ['-C',repo,'show',name], {env}));
+  const pin = read('HEAD:product-map/contracts/variants/douyin_lead_outreach.readonly.json');
+  assert.match(pin.revision, /^[a-f0-9]{40}$/);
+  assert.equal(queue.revision, pin.revision);
+  assert.equal(queue.source.revision, pin.revision);
+  const summary = read(pin.revision + ':product-map/generated/contracts.json').capabilities[workflow];
+  assert.deepEqual(Object.keys(summary.activities), ['preflight','cleanup']);
   assert.deepEqual(queue.slots, ['preflight','cleanup']);
   assert.ok(!queue.components.some(item => /activity-104-(send-dm|write-back)/.test(item.path)));
   const exact = build('exact', '--workflow', workflow);
