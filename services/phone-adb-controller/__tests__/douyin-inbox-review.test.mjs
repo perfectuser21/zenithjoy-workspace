@@ -103,17 +103,15 @@ test('105 完成时交一份真实 review，未决和失败不冒充已完成', 
   const receipts = examples[1].split('\n').map(line => JSON.parse(line));
   assert.deepEqual(receipts.map(r => r.status), ['completed', 'failed', 'needs_review', 'needs_review']);
   const validate = new Ajv().compile(document.activities[0].delivery.schema.properties.outputs);
+  assert.deepEqual(receipts.map(receipt => receipt.deliveries.length), [1, 0, 1, 0]);
   for (const receipt of receipts) {
     assert.deepEqual(Object.keys(receipt).sort(), ['deliveries', 'evidence', 'run_id', 'status', 'summary', 'task_id']);
-    if (receipt.status === 'completed') {
-      assert.equal(receipt.deliveries.length, 1);
+    if (receipt.deliveries.length) {
       const [delivery] = receipt.deliveries;
       assert.deepEqual(Object.keys(delivery).sort(), ['activity_key', 'outputs']);
       assert.equal(delivery.activity_key, 'review');
       assert.ok(validate(delivery.outputs), JSON.stringify(validate.errors));
       assert.equal(delivery.outputs.Run.metrics.coverage_complete, true);
-    } else {
-      assert.deepEqual(receipt.deliveries, []);
     }
     assert.equal(receipt.task_id, 'T');
     assert.equal(receipt.run_id, 'R');

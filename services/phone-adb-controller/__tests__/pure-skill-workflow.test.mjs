@@ -81,6 +81,9 @@ test('102 全部拒绝时只交真实视频判定和独立核销证据，不夹�
   assert.equal(validate({outputs:{...outputs, Comment:[{video_id:rejected.video_id}]}, evidence}), false);
   assert.equal(validate({outputs:{...outputs, Video:[{judgment_status:'rejected'}]}, evidence}), false);
   assert.equal(validate({outputs:{...outputs, Video:[rejected, rejected]}, evidence}), false);
+  for (const Video of [[], [{video_id:rejected.video_id, judgment_status:'unknown'}], [rejected, {...rejected, judgment_status:'matched'}]]) {
+    assert.equal(validate({outputs:{Comment:[], Video}, evidence}), false);
+  }
   const collected = {Video:[{video_id:rejected.video_id, process_status:'partial'}]};
   for (const Comment of [[], [{id:'comment-1'}]]) {
     assert.ok(validate({outputs:{...collected, Comment}, evidence:{run:{coverage:'coverage.json'}}}));
