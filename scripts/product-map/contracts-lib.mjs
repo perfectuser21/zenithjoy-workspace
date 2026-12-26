@@ -178,8 +178,13 @@ function validateCommanderSkill(ctx, capId, doc, errors) {
   try {
     const owner = skillOwner(path);
     const sources = owner && workflowSources(ctx.repoRoot, name => readFileSync(join(ctx.repoRoot, name)));
-    if (sources?.pins[owner] && sources.pins[owner] !== JSON.parse(readFileSync(join(ctx.repoRoot, '.skills-source.json'))).revision) {
-      body = sources.read(path).toString('utf8');
+    if (sources?.pins[owner]) {
+      const pinned = sources.read(path);
+      const installedRevision = JSON.parse(readFileSync(join(ctx.repoRoot, '.skills-source.json'))).revision;
+      if (sources.pins[owner] === installedRevision && existsSync(file) && !pinned.equals(readFileSync(file))) {
+        errors.push(`${capId}: commander_skill ${cs.name} 本地正文与固定源不一致`);
+      }
+      body = pinned.toString('utf8');
     } else if (existsSync(file)) {
       body = readFileSync(file, 'utf8');
     } else {
@@ -187,7 +192,7 @@ function validateCommanderSkill(ctx, capId, doc, errors) {
       body = readImplementationSource(ctx.repoRoot, revision, path, { source: process.env.SKILLS_SOURCE_DIR || join(ctx.repoRoot, '.skills-source'), offline: true }).toString('utf8');
     }
   } catch (error) {
-    errors.push(`${capId}: commander_skill ${cs.name} 不存在且固定源不可读（${error.code || error.message}）`);
+    errors.push(`${capId}: commander_skill ${cs.name} 不存在或固定源不可读（${error.code || error.message}）`);
     return;
   }
   const fm = body.match(/^---\n([\s\S]*?)\n---/);

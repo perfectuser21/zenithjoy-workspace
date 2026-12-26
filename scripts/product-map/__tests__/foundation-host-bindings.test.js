@@ -221,6 +221,26 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  const revision=commitFixture(), output=path.join(temp,'output');
  const run=(sha,...args)=>spawnSync(process.execPath,['scripts/product-map/cli.mjs','skill-candidate',
    '--source',source,'--workflow',key,'--revision',sha,...args],{cwd:workspace,encoding:'utf8'});
+ const rejected=(pattern,...args)=>{
+   const result=run(revision,'--output',output,...args);
+   assert.equal(result.status,1);
+   assert.match(result.stderr,pattern);
+   assert.equal(fs.existsSync(output),false);
+ };
+ git(source,'update-ref','refs/remotes/origin/main',pins[key]);
+ rejected(/origin\/main/);
+ git(source,'update-ref','refs/remotes/origin/main',revision);
+ const marker=path.join(workspace,'untracked-fixture.txt');
+ fs.writeFileSync(marker,'未提交的原件');
+ rejected(/干净的 Workspace/);
+ assert.equal(fs.readFileSync(marker,'utf8'),'未提交的原件');
+ fs.unlinkSync(marker);
+ fs.writeFileSync(output,'保留原文件');
+ const conflict=run(revision,'--output',output);
+ assert.equal(conflict.status,1);
+ assert.match(conflict.stderr,/目标不是目录/);
+ assert.equal(fs.readFileSync(output,'utf8'),'保留原文件');
+ fs.unlinkSync(output);
  const preview=run(revision);
  assert.equal(preview.status,0,preview.stderr);
  const plan=JSON.parse(preview.stdout);
@@ -233,6 +253,8 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  const assessment=plan.required[key+'.collection'];
  for(const field of ['previous_skill_digest','current_skill_digest','contract_digest']) assert.match(assessment[field],/^[a-f0-9]{64}$/);
  Object.assign(assessment,{reviewed_by:'fixture-only',reason:'隔离回归测试中生成的说明，禁止用于正式评审。'});
+ fs.writeFileSync(evidence,JSON.stringify({[key+'.collection']:{...assessment,previous_skill_digest:'0'.repeat(64)}}));
+ rejected(/原摘要不符/,'--method-compatibility',evidence);
  fs.writeFileSync(evidence,JSON.stringify(plan.required));
  const result=run(revision,'--method-compatibility',evidence,'--output',output);
  assert.equal(result.status,0,result.stderr);

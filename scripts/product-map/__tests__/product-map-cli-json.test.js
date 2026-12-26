@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -89,4 +89,21 @@ test('contracts.json 与当前契约哈希不符时 --json 也必须报 drift', 
   const text = run(root, ['check']);
   assert.equal(text.status, 1);
   assert.match(text.stderr, /contracts\.json/);
+}));
+
+test('同根 Commander 不能用同版本的过期正文或缺少 Git 原件的本地文件通过', () => withFixture(root => {
+  const key = 'douyin_video_processing';
+  const path = resolve(root, 'services/phone-adb-controller/commander/skills/wf-' + key + '/SKILL.md');
+  const lock = resolve(root, '.skills-source.json');
+  const pins = JSON.parse(readFileSync(resolve(root, 'product-map/workflow-skill-sources.json')));
+  writeFileSync(lock, JSON.stringify({...JSON.parse(readFileSync(lock)), revision:pins[key]}));
+  const pinned = readFileSync(path, 'utf8');
+  assert.deepEqual(jsonResult(run(root), 0), {ok:true,errors:[]});
+  writeFileSync(path, pinned + '\n同版本但不同正文。\n');
+  assert.ok(jsonResult(run(root), 1).errors.some(error => error.includes(key) && error.includes('与固定源不一致')));
+  writeFileSync(path, pinned);
+  const cache = resolve(root, '.skills-source');
+  unlinkSync(cache);
+  mkdirSync(cache);
+  assert.ok(jsonResult(run(root), 1).errors.some(error => error.includes(key) && error.includes('固定源不可读')));
 }));

@@ -36,7 +36,10 @@ function inspectSource(source, lock, revision, pinned=false) {
   const remote = git(source,'remote','get-url','origin').replace(/\.git$/, '');
   need(['https://github.com/'+lock.repository,'git@github.com:'+lock.repository].includes(remote), '中央仓 origin 不符');
   need(/^[a-f0-9]{40}$/.test(revision) && git(source,'cat-file','-t',revision)==='commit', '需要完整中央提交');
-  if (!pinned) git(source,'merge-base','--is-ancestor',revision,'refs/remotes/origin/main');
+  if (!pinned) {
+    try { git(source,'merge-base','--is-ancestor',revision,'refs/remotes/origin/main'); }
+    catch { throw Error('中央提交不可从 origin/main 追溯，请核对本地中央仓的主线引用'); }
+  }
   const {profiles} = JSON.parse(git(source,'show',revision+':distribution/catalog.json'));
   const rows=profiles[lock.profile].files;
   const files=new Map(rows.map(row=>[row.path,row]));
@@ -318,11 +321,17 @@ export async function runCandidateCli(root,args) {
       workflow:{type:'string',multiple:true},revision:{type:'string'},source:{type:'string'},
       output:{type:'string'},'method-compatibility':{type:'string'},
     }});
+    need(v.workflow?.length && v.workflow.every(key=>key.trim()),'需要 --workflow <工作流>');
+    need(/^[a-f0-9]{40}$/.test(v.revision??''),'需要 --revision <中央主线完整 SHA>');
+    if(v.output!==undefined) {
+      need(v.output.trim(),'输出路径不能为空');
+      const existing=lstatSync(resolve(v.output),{throwIfNoEntry:false});
+      need(!existing || existing.isDirectory(),'目标不是目录');
+    }
     const source=realpathSync(v.source??join(root,'.skills-source'));
     const evidence=v['method-compatibility']?JSON.parse(readFileSync(v['method-compatibility'],'utf8')):{};
     const workflows=[...new Set(v.workflow)].sort();
     need(evidence && !Array.isArray(evidence) && typeof evidence==='object','评审文件格式错误');
-    need(!v.output || v.output.trim(),'输出路径不能为空');
     const report=await plan(root,source,workflows,v.revision,evidence,temp);
     need(git(root,'rev-parse','HEAD')===report.base && !git(root,'status','--porcelain'),'生成期间 Workspace 已改变');
     if(v.output && report.status==='verified') {
