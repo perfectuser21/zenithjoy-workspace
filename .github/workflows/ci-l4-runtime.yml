@@ -28,6 +28,7 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       agent: ${{ steps.filter.outputs.agent }}
       staff_hub: ${{ steps.filter.outputs.staff_hub }}
+      staff_eval: ${{ steps.filter.outputs.staff_eval }}
       ci: ${{ steps.filter.outputs.ci }}
     steps:
       - uses: actions/checkout@v4
@@ -246,7 +247,7 @@ jobs:
 
   staff-skill-eval-ui:
     needs: changes
-    if: needs.changes.outputs.staff_hub == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
+    if: needs.changes.outputs.staff_eval == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/e2e-staff-skill-eval.yml
@@ -282,7 +283,7 @@ jobs:
           const needs = JSON.parse(process.env.GATE_NEEDS);
           const contracts = {
             'dashboard-operations-ui': ['dashboard', 'ci'],
-            'staff-skill-eval-ui': ['staff_hub', 'api', 'ci'],
+            'staff-skill-eval-ui': ['staff_eval'],
             'agent-windows-contracts': ['agent', 'ci'],
           };
           for (const [job, routes] of Object.entries(contracts)) {
