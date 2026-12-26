@@ -141,3 +141,154 @@ test('独立工作流同根锁时业务随合同，异版时业务与宿主共�
  assert.throws(() => check(right, wrong), /FOUNDATION_HOST_EXECUTED_SKILL/);
  assert.throws(() => check(wrong, 'contract'), /FOUNDATION_HOST_SKILL_ORIGIN/);
 });
+
+test('Commander 只随所属工作流的独立来源读取，缺少固定提交时拒绝回退', async t => {
+ const {workflowSources} = await import(helper);
+ const workspace = fixture(t), source = fixture(t);
+ const prefix = 'services/phone-adb-controller/commander/skills/';
+ const commander = prefix+'wf-douyin_video_processing/SKILL.md';
+ const other = prefix+'wf-douyin_comment_scoring/SKILL.md';
+ const unknown = prefix+'wf-douyin_video_processing/other.md';
+ for (const file of [commander, other, unknown]) workspace.put(file, '本地正文');
+ const loader = '固定加载器', payload = '新版 102 Commander';
+ source.put('distribution/skills_source.py', loader);
+ source.put('commander.md', payload);
+ const files = [{path:commander, source:'commander.md', sha256:hash(payload)}];
+ source.put('distribution/catalog.json', JSON.stringify({version:1, profiles:{zenithjoy:{origin:workspace.host[0].repo, files}}}));
+ const git = (...args) => execFileSync('git', ['-C',source.root,...args], {encoding:'utf8',stdio:'pipe'}).trim();
+ git('add', '.');
+ git('-c','core.hooksPath=/dev/null','-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','test: fixed commander');
+ workspace.put('.skills-source.json', JSON.stringify({...JSON.parse(workspace.read('.skills-source.json')), loader_sha256:hash(loader)}));
+ workspace.put('product-map/workflow-skill-sources.json', JSON.stringify({douyin_video_processing:git('rev-parse','HEAD')}));
+ source.put('commander.md', '未提交的修改');
+ const {read} = workflowSources(workspace.root, workspace.read, undefined, source.root);
+ assert.equal(read(commander).toString(), payload);
+ assert.equal(read(other), '本地正文');
+ assert.equal(read(unknown), '本地正文');
+ assert.throws(() => workflowSources(workspace.root, workspace.read, undefined, workspace.root).read(commander));
+});
+
+test('真实候选入口按文件闭包处理独有、跨流程、未绑定和共享方法，恢复到原始树', async t => {
+ const {spawnSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ const repo=fileURLToPath(new URL('../../../',import.meta.url));
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'workflow-candidate-'));
+ t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ const workspace=path.join(temp,'workspace'), source=path.join(temp,'source');
+ const git=(root,...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',stdio:'pipe'}).trim();
+ const read=(root,file)=>JSON.parse(fs.readFileSync(path.join(root,file)));
+ const lock=read(repo,'.skills-source.json');
+ const key='douyin_video_processing', other='douyin_video_discovery';
+ const pins=read(repo,'product-map/workflow-skill-sources.json');
+ const cache=process.env.SKILLS_SOURCE_DIR||path.join(repo,'.skills-source');
+ for(const [from,to,name,revision] of [[repo,workspace,'perfectuser21/zenithjoy-workspace','HEAD'],[cache,source,lock.repository,pins[key]]]){
+   git(repo,'clone','-q','--no-checkout','--shared',from,to);
+   git(to,'remote','set-url','origin','https://github.com/'+name+'.git');
+   git(to,'checkout','-q','--detach',revision);
+ }
+ fs.symlinkSync(path.join(repo,'node_modules'),path.join(workspace,'node_modules'),'dir');
+ const catalog=read(source,'distribution/catalog.json');
+ const edit=(suffix,change)=>{
+   const row=catalog.profiles.zenithjoy.files.find(entry=>entry.path.endsWith(suffix));
+   const file=path.join(source,row.source);
+   const content=change(fs.readFileSync(file,'utf8'));
+   fs.writeFileSync(file,content);
+   row.sha256=hash(content);
+ };
+ function commitFixture(){
+   fs.writeFileSync(path.join(source,'distribution/catalog.json'),JSON.stringify(catalog));
+   git(source,'-c','core.hooksPath=.git/fixture-hooks','-c','user.name=Fixture','-c','user.email=test@example.invalid','commit','-qam','test: isolated skill sample');
+   const revision=git(source,'rev-parse','HEAD');
+   git(source,'update-ref','refs/remotes/origin/main',revision);
+   return revision;
+ }
+ const bump=text=>text.replace(/^(\s*version:\s*["']?\d+\.\d+\.)(\d+)/m,(_,prefix,n)=>prefix+(Number(n)+1));
+ let version;
+ edit('/douyin-leadgen-activity-102-collection/SKILL.md',text=>{
+   const updated=bump(text);
+   version=updated.match(/\bversion:\s*["']?(\d+\.\d+\.\d+)/)[1];
+   return updated.replace('\n## ', '\n隔离方法样本。\n\n## ');
+ });
+ edit('/douyin-leadgen-102/SKILL.md',text=>bump(text).replace(
+   /^(\| `collection` \| .* \| `)\d+\.\d+\.\d+(` \|)$/m,(_,prefix,suffix)=>prefix+version+suffix));
+ edit('/wf-'+key+'/SKILL.md',bump);
+ edit('/douyin-leadgen-102/references/activity-methods.json',text=>{
+   const index=JSON.parse(text);
+   index.activities.find(row=>row.activity_ref===key+'.collection').skill_version=version;
+   return JSON.stringify(index,null,2)+'\n';
+ });
+ edit('/douyin-leadgen-104/SKILL.md',bump);
+ const revision=commitFixture(), output=path.join(temp,'output');
+ const run=(sha,...args)=>spawnSync(process.execPath,['scripts/product-map/cli.mjs','skill-candidate',
+   '--source',source,'--workflow',key,'--revision',sha,...args],{cwd:workspace,encoding:'utf8'});
+ const rejected=(pattern,...args)=>{
+   const result=run(revision,'--output',output,...args);
+   assert.equal(result.status,1);
+   assert.match(result.stderr,pattern);
+   assert.equal(fs.existsSync(output),false);
+ };
+ git(source,'update-ref','refs/remotes/origin/main',pins[key]);
+ rejected(/origin\/main/);
+ git(source,'update-ref','refs/remotes/origin/main',revision);
+ const marker=path.join(workspace,'untracked-fixture.txt');
+ fs.writeFileSync(marker,'未提交的原件');
+ rejected(/干净的 Workspace/);
+ assert.equal(fs.readFileSync(marker,'utf8'),'未提交的原件');
+ fs.unlinkSync(marker);
+ fs.writeFileSync(output,'保留原文件');
+ const conflict=run(revision,'--output',output);
+ assert.equal(conflict.status,1);
+ assert.match(conflict.stderr,/目标不是目录/);
+ assert.equal(fs.readFileSync(output,'utf8'),'保留原文件');
+ fs.unlinkSync(output);
+ const preview=run(revision);
+ assert.equal(preview.status,0,preview.stderr);
+ const plan=JSON.parse(preview.stdout);
+ assert.equal(plan.status,'review_required');
+ assert.deepEqual(plan.missing,[key+'.collection']);
+ assert.equal(plan.files.length,5);
+ assert.deepEqual(plan.derivedReferences,[{workflow:other,activities:['preflight','cleanup']}]);
+ assert.ok(plan.excluded.some(file=>file.endsWith('104/SKILL.md')));
+ const evidence=path.join(temp,'fixture.json');
+ const assessment=plan.required[key+'.collection'];
+ for(const field of ['previous_skill_digest','current_skill_digest','contract_digest']) assert.match(assessment[field],/^[a-f0-9]{64}$/);
+ Object.assign(assessment,{reviewed_by:'fixture-only',reason:'隔离回归测试中生成的说明，禁止用于正式评审。'});
+ fs.writeFileSync(evidence,JSON.stringify({[key+'.collection']:{...assessment,previous_skill_digest:'0'.repeat(64)}}));
+ rejected(/原摘要不符/,'--method-compatibility',evidence);
+ fs.writeFileSync(evidence,JSON.stringify(plan.required));
+ const link=path.join(temp,'workspace-link');
+ fs.symlinkSync(workspace,link,'dir');
+ for(const target of [path.join(workspace,'inside'),path.join(link,'inside'),path.join(source,'inside')]){
+   const denied=spawnSync(process.execPath,['--preserve-symlinks-main',path.join(link,'scripts/product-map/cli.mjs'),
+     'skill-candidate','--source',source,'--workflow',key,'--revision',revision,
+     '--method-compatibility',evidence,'--output',target],{cwd:workspace,encoding:'utf8'});
+   assert.equal(denied.status,1,denied.stderr);
+   assert.match(denied.stderr,/仓外目录/);
+   assert.equal(fs.existsSync(target),false);
+ }
+ const result=run(revision,'--method-compatibility',evidence,'--output',output);
+ assert.equal(result.status,0,result.stderr);
+ const report=read(output,'report.json');
+ assert.equal(report.status,'verified');
+ assert.equal(report.archive,plan.archive);
+ assert.equal(report.restore_tree,git(workspace,'rev-parse','HEAD^{tree}'));
+ assert.equal(git(workspace,'status','--porcelain'),'');
+ assert.equal(git(workspace,'rev-parse','HEAD'),plan.base);
+ assert.equal(read(output,'verification.json').status,'built_not_registered');
+ git(workspace,'fetch','-q',path.join(output,'candidate.bundle'),'refs/heads/'+report.branch);
+ assert.equal(git(workspace,'rev-parse','FETCH_HEAD'),report.candidate);
+ assert.equal(git(workspace,'diff',plan.base,report.candidate,'--','.skills-source.json'),'');
+ const after=JSON.parse(git(workspace,'show',report.candidate+':product-map/workflow-skill-sources.json'));
+ assert.deepEqual(after,{...pins,[key]:revision});
+ git(workspace,'checkout','-q','--detach',report.candidate);
+ const reverse=run(pins[key],'--output',path.join(temp,'older'));
+ assert.equal(reverse.status,1,reverse.stderr);
+ assert.match(reverse.stderr,/必须包含当前固定版本/);
+ assert.equal(fs.existsSync(path.join(temp,'older')),false);
+ assert.equal(git(workspace,'status','--porcelain'),'');
+ git(workspace,'checkout','-q','--detach',plan.base);
+ edit('/douyin-leadgen-activity-102-preflight/SKILL.md',bump);
+ const blocked=run(commitFixture());
+ assert.equal(blocked.status,1);
+ assert.match(blocked.stderr,/共享依赖.*douyin_video_discovery.*douyin_video_processing/);
+});

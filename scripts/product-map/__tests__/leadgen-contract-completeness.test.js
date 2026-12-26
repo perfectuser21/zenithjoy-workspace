@@ -1,3 +1,4 @@
+import {readWorkflow} from './helpers/workflow-sources.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -108,7 +109,7 @@ test('共享预检外层截止保留已测账号读回和独立验收的时间',
 });
 
 test('共享预检由 Agent 现场核对公司账号和设备', () => {
-  const text = readFileSync(resolve(root, 'services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md'), 'utf8');
+  const text = readWorkflow('services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md').toString('utf8');
   assert.match(text, /公司.*账号|账号.*公司/);
   assert.match(text, /本人主页/);
   assert.match(text, /本地锁/);
@@ -207,7 +208,7 @@ test('102 全拒绝保留实际资格交件，核销及采集账号使用同轮�
 });
 
 test('101 Skill 使用本次冻结关键词和筛选', () => {
-  const text = readFileSync(resolve(root, 'services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md'), 'utf8');
+  const text = readWorkflow('services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md').toString('utf8');
   assert.match(text, /从冻结输入读取业务范围/);
   assert.match(text, /关键词/);
   assert.match(text, /筛选/);

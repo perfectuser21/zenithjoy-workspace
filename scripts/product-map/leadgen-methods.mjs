@@ -18,7 +18,7 @@ const digest=x=>createHash('sha256').update(typeof x==='string'||Buffer.isBuffer
 const fail=(code,detail)=>{throw new Error(code+(detail?': '+detail:''));};
 function safePath(path){if(typeof path!=='string'||path.startsWith('/')||path.includes('\\')||path.split('/').some(s=>!s||s==='.'||s==='..'))fail('METHOD_PATH_INVALID',String(path));return path;}
 function version(v){if(typeof v!=='string'||! /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v))fail('METHOD_VERSION_INVALID',String(v));const parts=v.split('.').map(Number);if(!parts.every(Number.isSafeInteger))fail('METHOD_VERSION_INVALID',v);return parts;}
-function advanced(now,old){const a=version(now),b=version(old);for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i];return false;}
+export function advanced(now,old){const a=version(now),b=version(old);for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i];return false;}
 function front(text,path){const m=text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);if(!m)fail('SKILL_FRONTMATTER_MISSING',path);return parse(m[1]);}
 function reader(root){return path=>{safePath(path);let current=root;for(const part of path.split('/')){current=join(current,part);if(lstatSync(current).isSymbolicLink())fail('METHOD_SYMLINK_REJECTED',path);}return readFileSync(current);};}
 function json(read,path){return JSON.parse(read(path).toString());}
