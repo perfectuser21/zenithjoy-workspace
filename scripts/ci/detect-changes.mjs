@@ -11,6 +11,45 @@ const dashboardSource = /^apps\/dashboard\/src\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9
 const dodMetadata = /^\.dod-cp-[a-zA-Z0-9_.-]+\.md$/;
 const versionHeader = /^(  "version": ")([0-9.]+)(",\r?)$/m;
 
+const githubConsumers = new Map([
+  ['.github/pull_request_template.md', []],
+  ['.github/dependabot.yml', []],
+  ['.github/workflows/skills-source-check.yml', []],
+  ['.github/workflows/skill-source-ownership.yml', []],
+  ['.github/workflows/ci-l3-code.yml', ['code']],
+  ['.github/workflows/ci-l4-runtime.yml', ['runtime']],
+  ['.github/workflows/ci-l4-integration.yml', ['integration']],
+  ['.github/workflows/wechat-cs-e2e.yml', ['wechat', 'integration']],
+  ['.github/workflows/android-agent-ci.yml', ['android']],
+  ['.github/workflows/e2e-line02-lead-human-handoff-windows.yml', ['lead']],
+  ['.github/workflows/e2e-orphan-consolidation-windows.yml', ['orphan']],
+  ['.github/workflows/e2e-dashboard-operations-windows.yml', ['runtime.dashboard']],
+  ['.github/workflows/e2e-staff-skill-eval.yml', ['runtime.staff_hub']],
+  ['.github/workflows/agent-qr-windows-verify.yml', ['runtime.agent']],
+  ['.github/workflows/scripts/line02-process-job.cs', ['runtime.agent']],
+  ['.github/workflows/scripts/__tests__/line02-process-job.test.ps1', ['runtime.agent']],
+  ['.github/workflows/scripts/prepare-api-media-tools.sh', ['runtime.api']],
+  ['.github/workflows/scripts/prepare-agent-media-tools.sh', ['runtime.agent']],
+  ['.github/workflows/scripts/line04-package-sync.py', ['runtime.agent']],
+  ['.github/workflows/scripts/android-agent-contracts.sh', ['android']],
+  ['.github/workflows/scripts/smoke/helpers/android-agent-contracts.py', ['android']],
+  ['.github/workflows/scripts/smoke/wechat-cs-hardening-smoke.sh', ['wechat']],
+  ['.github/workflows/scripts/smoke/wechat-cs-android-smoke.sh', ['wechat']],
+  ['.github/workflows/scripts/lint-orphan-gate-alwayson.sh', ['orphan']],
+]);
+
+const skillPin = '.skills-source.json';
+const leadgenMetadata = new Set([
+  'product-map/contracts/leadgen-activity-methods.lock.json',
+  'product-map/generated/contracts.json',
+  'product-map/workflow-skill-sources.json',
+  'services/phone-adb-controller/__tests__/douyin-inbox-review.test.mjs',
+  ...['comment_scoring', 'inbox_review', 'lead_outreach', 'video_discovery', 'video_processing'].flatMap(name => [
+    `product-map/contracts/douyin_${name}.yaml`,
+    `services/phone-adb-controller/registered-activity/profiles/douyin_${name}.json`,
+  ]),
+]);
+
 const zero = '0'.repeat(40);
 function gitBuffer(...args) { return execFileSync('git', args, { maxBuffer: 64 * 1024 * 1024 }); }
 function git(...args) { return gitBuffer(...args).toString('utf8'); }
@@ -47,14 +86,36 @@ function matchesPrCheckout(base, head) {
     git('rev-parse', 'HEAD^{tree}') === git('rev-parse', `${head}^{tree}`);
 }
 
-function prDiff(base, head, paths) {
-  const records = git('diff', '--raw', '--abbrev=40', '-z', '--no-renames', '--ignore-submodules=none', base, head, '--').split('\0');
-  if (records.length !== paths.length * 2 + 1 || records.at(-1) !== '') throw new Error('Invalid raw PR diff');
-  const pattern = /^:(?<oldMode>[0-7]{6}) (?<newMode>[0-7]{6}) (?<oldBlob>[a-f0-9]{40}) (?<newBlob>[a-f0-9]{40}) (?<status>[AMD])$/;
-  return paths.map((path, i) => {
-    if (records[i * 2 + 1] !== path) throw new Error('Inconsistent raw PR diff');
-    return { path, ...pattern.exec(records[i * 2])?.groups };
-  });
+function diffRows(range) {
+  const records = git('diff', '--raw', '--abbrev=40', '-z', '--no-renames', '--ignore-submodules=none', ...range, '--').split('\0');
+  if (records.pop() !== '' || records.length % 2) throw new Error('Invalid raw diff');
+  const pattern = /^:(?<oldMode>[0-7]{6}) (?<newMode>[0-7]{6}) (?<oldBlob>[a-f0-9]{40}) (?<newBlob>[a-f0-9]{40}) (?<status>[AMDT])$/;
+  const rows = [];
+  for (let i = 0; i < records.length; i += 2) {
+    const fields = pattern.exec(records[i])?.groups;
+    if (!fields || !records[i + 1]) throw new Error('Invalid raw diff entry');
+    rows.push({ path: records[i + 1], ...fields });
+  }
+  return rows;
+}
+
+function revisionOnly({ oldMode, newMode, oldBlob, newBlob }) {
+  if (oldMode !== '100644' || newMode !== '100644') return false;
+  const before = git('cat-file', 'blob', oldBlob);
+  const after = git('cat-file', 'blob', newBlob);
+  try {
+    const lock = JSON.parse(before);
+    const next = JSON.parse(after);
+    const validRevision = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value) && value !== zero;
+    return lock?.version === 1 && lock.repository === 'perfectuser21/zenithjoy-skills' &&
+      lock.profile === 'zenithjoy' && typeof lock.loader_sha256 === 'string' && /^[a-f0-9]{64}$/.test(lock.loader_sha256) &&
+      Object.keys(lock).length === 5 && JSON.stringify(lock) === before.replace(/\s/g, '') &&
+      validRevision(lock.revision) && validRevision(next?.revision) && lock.revision !== next.revision &&
+      before.replace(/("revision"\s*:\s*")[a-f0-9]{40}"/, (_, prefix) => prefix + next.revision + '"') === after;
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw error;
+  }
 }
 
 function versionHeadersOnly(rows) {
@@ -65,23 +126,23 @@ function versionHeadersOnly(rows) {
   );
 }
 
-function isDocsOnlyPr(base, head, paths) {
+function isDocsOnlyPr(base, head, paths, rows) {
   if (!paths.some(path => standaloneDocs.has(path)) || paths.some(path => !standaloneDocs.has(path) && !authoring.has(path))) return false;
   if (!matchesPrCheckout(base, head)) return false;
-  const rows = prDiff(base, head, paths);
   return rows.every(({ path, oldMode, newMode, status }) => authoring.has(path) ||
     (oldMode === '100644' && newMode === '100644' && status === 'M')) && versionHeadersOnly(rows);
 }
 
-function isDarwinUnrelatedPr(base, head, paths) {
-  // Darwin's phone/PG suites can read shared dependencies such as API migrations.
-  // Admit only this audited frontend family and its exact companion metadata.
-  if (!paths.some(path => dashboardSource.test(path)) ||
-    paths.some(path => !dashboardSource.test(path) && !dodMetadata.test(path) && !authoring.has(path))) return false;
+function ordinaryFile({ path, oldMode, newMode }) {
+  const modes = path.startsWith('.github/workflows/scripts/') ? ['000000', '100644', '100755'] : ['000000', '100644'];
+  return modes.includes(oldMode) && modes.includes(newMode);
+}
+
+function isEpochUnrelatedPr(base, head, paths, rows) {
+  const audited = path => dashboardSource.test(path) || path === skillPin || leadgenMetadata.has(path) || githubConsumers.has(path);
+  if (!paths.some(audited) || paths.some(path => !audited(path) && !dodMetadata.test(path) && !authoring.has(path))) return false;
   if (!matchesPrCheckout(base, head)) return false;
-  const rows = prDiff(base, head, paths);
-  return rows.every(({ path, status, oldMode, newMode }) => authoring.has(path) ||
-    (status && ['000000', '100644'].includes(oldMode) && ['000000', '100644'].includes(newMode))) && versionHeadersOnly(rows);
+  return rows.every(row => authoring.has(row.path) || ordinaryFile(row)) && versionHeadersOnly(rows);
 }
 
 export function detectChanges(profile, eventName, event) {
@@ -92,7 +153,7 @@ export function detectChanges(profile, eventName, event) {
   if (eventName === 'push') {
     head = commit(event.after, 'push head');
     // A branch creation has no base commit; run every check rather than guess a diff.
-    if (event.before === zero) return Object.fromEntries(contract.routes.map(route => [route, String(route !== 'docs_only' && route !== 'darwin_unrelated')]));
+    if (event.before === zero) return Object.fromEntries(contract.routes.map(route => [route, String(route !== 'docs_only' && route !== 'darwin_unrelated' && route !== 'epoch_unrelated')]));
     base = commit(event.before, 'push base');
     range = [base, head];
   } else if (eventName === 'pull_request') {
@@ -107,9 +168,15 @@ export function detectChanges(profile, eventName, event) {
     throw new Error(`Unsupported change event: ${eventName}`);
   }
   // A missing merge base, unreadable object, or any diff error must fail this job.
-  const paths = git('diff', '--name-only', '-z', '--no-renames', ...range, '--').split('\0').filter(Boolean);
+  const rows = diffRows(range);
+  const paths = rows.map(row => row.path);
   const has = pattern => paths.some(path => pattern.test(path));
-  const ci = has(/^(?:\.github\/|scripts\/ci\/|tsconfig\.base\.json$|package\.json$|\.npmrc$|\.skills-source\.json$)/);
+  const github = rows.filter(row => row.path.startsWith('.github/'));
+  const unknownGithub = github.some(row => !ordinaryFile(row) || !githubConsumers.has(row.path));
+  const consumers = new Set(github.flatMap(row => githubConsumers.get(row.path) ?? []));
+  const ci = unknownGithub || consumers.has(profile) ||
+    rows.some(row => row.path === skillPin && !revisionOnly(row)) ||
+    has(/^(?:scripts\/ci\/|scripts\/(?:skills-source\.py|ensure-(?:coding-)?skills-source\.sh)$|tsconfig\.base\.json$|package\.json$|\.npmrc$)/);
   // Root workspace installs validate the shared lock and workspace manifests.
   const rootDependencies = has(/^(?:package-lock\.json$|apps\/[^/]+\/package\.json$)/);
   // Company freeze SQL lives in phone code but is executed by required API PG.
@@ -121,9 +188,12 @@ export function detectChanges(profile, eventName, event) {
   const windowsEvaluator = profile === 'runtime' && has(
     /^sprints\/(?:07032332-line02-account-role-unify|07032333-line02-lead-human-handoff|07281207-staff-line-health-dashboard)\/e2e-verify\.ps1$/,
   );
+  const skipEpoch = profile === 'code' && eventName === 'pull_request' && !ci && isEpochUnrelatedPr(base, head, paths, rows);
+  const requiresPhoneDarwin = paths.some(path => path === skillPin || leadgenMetadata.has(path));
   const selected = {
-    docs_only: profile === 'code' && eventName === 'pull_request' && isDocsOnlyPr(base, head, paths),
-    darwin_unrelated: profile === 'code' && eventName === 'pull_request' && isDarwinUnrelatedPr(base, head, paths),
+    docs_only: profile === 'code' && eventName === 'pull_request' && isDocsOnlyPr(base, head, paths, rows),
+    darwin_unrelated: skipEpoch && !requiresPhoneDarwin,
+    epoch_unrelated: skipEpoch && requiresPhoneDarwin,
     dashboard: ci || rootDependencies || windowsEvaluator || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
     geoai: ci || rootDependencies || has(/^apps\/geoai\//),
@@ -138,7 +208,7 @@ export function detectChanges(profile, eventName, event) {
     android: ci || has(/^services\/agent-android\//),
     ci,
   };
-  return Object.fromEntries(contract.routes.map(route => [route, String(selected[route])]));
+  return Object.fromEntries(contract.routes.map(route => [route, String(selected[route] || consumers.has(`${profile}.${route}`))]));
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
