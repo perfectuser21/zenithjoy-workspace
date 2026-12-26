@@ -137,7 +137,7 @@ test('CI 按工作流和提交查重，报告运行窗口与失败编号', async
   assert.ok(report.issues.some(i => /异常运行 56/.test(i.reason)));
 });
 
-test('原单交接必须与同一候选及空待验清单对应', async () => {
+test('原单交接必须与同一候选及空待验清单对应', async t => {
   const identity = { actor: 'owner', task_id: task, repo, pr_url: 'https://github.com/' + repo + '/pull/7', pr_number: 7, head_sha: run.head_sha };
   const result = {
     coding_pathway_selection: { actor: identity.actor, acceptance: ['验证'], source_revision: 'b'.repeat(40) },
@@ -153,10 +153,12 @@ test('原单交接必须与同一候选及空待验清单对应', async () => {
   const runs = names.map(name => ({ name, app: { id: 15368 }, head_sha: identity.head_sha,
     conclusion: 'success', completed_at: '2026-12-01T00:59:00Z' }));
   const payload = { repo, branch: 'cp-one' };
+  const path = 'commits/' + identity.head_sha + '/check-runs?per_page=100';
+  const single = { total_count: runs.length, check_runs: runs };
+  const pages = new Map([[path, single]]);
   const check = async (changes = {}) => (await audit(['--only', 'A', '--task', task], () => ({
     brain: async () => ({ id: task, status: 'completed', payload, result }),
-    gh: async path => path === 'pulls/7' ? { ...pr, ...changes } :
-      path === 'commits/' + identity.head_sha + '/check-runs?per_page=100' && { total_count: runs.length, check_runs: runs },
+    gh: async url => url === 'pulls/7' ? { ...pr, ...changes } : pages.get(url),
   }))).checks[0].status;
   assert.equal(await check(), '通过');
   payload.repo = 'other/repo';
@@ -184,6 +186,37 @@ test('原单交接必须与同一候选及空待验清单对应', async () => {
   candidate.dod_evidence['独立验证'] = 'e'.repeat(64);
   result.coding_pathway_selection.acceptance.push('独立验证');
   assert.equal(await check(), '通过');
+  await t.test('候选省略分支时仍须核对原单和 PR', async () => {
+    delete candidate.branch;
+    assert.equal(await check({ head: { ...pr.head, ref: 'other' } }), '缺证');
+    assert.equal(await check(), '通过');
+    for (const branch of ['other', '', null]) {
+      candidate.branch = branch;
+      assert.equal(await check(), '缺证');
+    }
+    candidate.branch = payload.branch;
+  });
+  await t.test('105 条检查须完整读取且跨页门禁唯一', async () => {
+    const all = [...Array(91).fill({ name: 'other' }), ...runs].map((r, i) => ({ ...r, id: i + 1 }));
+    const last = all.slice(100);
+    pages.set(path, { total_count: 105, check_runs: all.slice(0, 100) });
+    const next = path + '&page=2';
+    for (const page of [
+      { total_count: 104, check_runs: last },
+      { total_count: 105, check_runs: last.slice(1) },
+      { total_count: 105, check_runs: [{ ...last[0], id: 1 }, ...last.slice(1)] },
+      { total_count: 105, check_runs: [{ ...last[0], conclusion: 'failure' }, ...last.slice(1)] },
+    ]) {
+      pages.set(next, page);
+      assert.equal(await check(), '缺证');
+    }
+    pages.set(next, { total_count: 105, check_runs: last });
+    assert.equal(await check(), '通过');
+    all[0] = { ...last[0], id: 1 };
+    pages.set(path, { total_count: 105, check_runs: all.slice(0, 100) });
+    assert.equal(await check(), '缺证');
+    pages.set(path, single);
+  });
   candidate.actor = '';
   assert.equal(await check(), '缺证');
   candidate.actor = 'reviewer';

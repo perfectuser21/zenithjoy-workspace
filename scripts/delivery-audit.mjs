@@ -81,10 +81,26 @@ async function verifyMergeReceipt(gh, pr, candidate, criteria) {
     e.verifier.trim() !== candidate.actor.trim() && ['PASS', 'PASS+NOTES'].includes(e.result) &&
     criteria.some(key => key !== mergeCriterion && candidate.dod_evidence[key] === e.sha256));
   if (!independent) return false;
-  const { check_runs, total_count } = await gh('commits/' + pr.head.sha + '/check-runs?per_page=100');
-  if (total_count !== check_runs.length) return false;
+  const path = 'commits/' + pr.head.sha + '/check-runs?per_page=100';
+  const checks = [];
+  const ids = new Set();
+  let total;
+  for (let page = 1; page <= 10; page++) {
+    const { check_runs, total_count } = await gh(page === 1 ? path : path + '&page=' + page);
+    if (page === 1) total = total_count;
+    if (!positive(total) || total > 1000 || total_count !== total ||
+        !Array.isArray(check_runs) || check_runs.length !== Math.min(100, total - checks.length)) return false;
+    if (total > 100) {
+      for (const run of check_runs) {
+        if (!positive(run.id) || ids.has(run.id)) return false;
+        ids.add(run.id);
+      }
+    }
+    checks.push(...check_runs);
+    if (checks.length === total) break;
+  }
   return gates.every(name => {
-    const runs = check_runs.filter(r => r.name === name && r.app?.id === 15368 && r.head_sha === pr.head.sha);
+    const runs = checks.filter(r => r.name === name && r.app?.id === 15368 && r.head_sha === pr.head.sha);
     return runs.length === 1 && runs[0].conclusion === 'success' &&
       Date.parse(runs[0].completed_at) <= Date.parse(pr.merged_at);
   });
@@ -99,16 +115,18 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   if (task.status === 'failed' || h?.verdict === 'FAIL' || t?.pr_state === 'CLOSED') fail('原单或交付失败');
   if (task.status !== 'completed' || h?.task_id !== id || h.verdict !== 'PASS' ||
       !Array.isArray(h.not_done) || h.not_done.length) missing('未读回完成交接');
+  const branch = task.payload?.branch;
   if (![repo, repo.split('/')[1]].includes(task.payload?.repo) || (task.payload.base_repo ?? repo) !== repo ||
       typeof c?.actor !== 'string' || !c.actor.trim() || c.actor !== selection?.actor ||
       c.repo !== repo || !positive(c.pr_number) || c.pr_url !== `https://github.com/${repo}/pull/${c.pr_number}` ||
-      c.task_id !== id || !sha(c.head_sha) || !c.branch || task.payload.branch !== c.branch) {
+      c.task_id !== id || !sha(c.head_sha) || typeof branch !== 'string' || !branch.trim() ||
+      (Object.hasOwn(c, 'branch') && c.branch !== branch)) {
     return missing('缺原单候选');
   }
   note('候选 PR', c.pr_number, c.head_sha);
   const pr = await gh('pulls/' + c.pr_number);
   const merged = pr.number === c.pr_number && pr.html_url === c.pr_url && pr.base?.repo?.full_name === repo &&
-    pr.base.ref === 'main' && pr.head?.repo?.full_name === repo && pr.head.ref === c.branch &&
+    pr.base.ref === 'main' && pr.head?.repo?.full_name === repo && pr.head.ref === branch &&
     pr.head.sha === c.head_sha && pr.merged === true && sha(pr.merge_commit_sha) &&
     t?.repo === repo && t.actor === c.actor && t.pr_number === c.pr_number && t.pr_url === c.pr_url && t.task_id === id &&
     t.head_sha === c.head_sha && t.pr_state === 'MERGED' && t.merge_sha === pr.merge_commit_sha;
