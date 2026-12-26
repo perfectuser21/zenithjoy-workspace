@@ -93,6 +93,11 @@ test('102 全部拒绝时只交真实视频判定和独立核销证据，不夹�
 
 test('102 全历史排除须逐活动核销范围和原件，不伪造本轮拒绝', () => {
   const doc = contractFor('douyin_video_processing');
+  const ids = new Ajv().compile(doc.runtime.input_schema.properties.business.properties.scope.properties.video_ids);
+  const first = '7710934084105148379';
+  assert.ok(ids([first]));
+  assert.equal(ids([]), false);
+  assert.equal(ids([first, '7710934084105148380']), false);
   for (const key of ['dedup', 'qualification', 'collection']) {
     const activity = doc.activities.find(a => a.key === key);
     const validate = new Ajv({strict:true}).compile(activity.delivery.schema);
@@ -102,7 +107,7 @@ test('102 全历史排除须逐活动核销范围和原件，不伪造本轮拒�
     const evidence = {run};
     assert.ok(validate({outputs,evidence}), JSON.stringify(validate.errors));
     assert.equal(validate({outputs:{...outputs,Run:{}},evidence}), false);
-    for (const change of [{excluded_count:0}, {eligible_count:1}]) {
+    for (const change of [{excluded_count:0}, {excluded_count:2}, {eligible_count:1}]) {
       assert.equal(validate({outputs:{...outputs,Run:{metrics:{...metrics,...change}}},evidence}), false);
     }
     for (const field of Object.keys(run)) {
