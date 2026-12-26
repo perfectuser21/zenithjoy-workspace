@@ -84,7 +84,11 @@ test('相同标题需核对工作流来源、工件、部署 SHA、运行号和�
   const api = verify(71, 55);
   const dashboard = verify(72, 56);
   const stage = { sha: run.head_sha, run_id: 55, run_attempt: 3 };
-  const check = async (source = {}, observed = {}, item = {}) => {
+  const apiChecks = { anonymous_denied: true, login: true, outreach_settings_read: true, source_sync_state_read: true,
+    topic_pacing_read: true, draft_write: true, independent_readback: true, stale_version_rejected: true, safe_retry_and_cleanup: true };
+  const dashboardChecks = { login: true, company_profile_navigation: true, draft_write: true,
+    independent_readback: true, cleanup_readback: true };
+  const check = async (source = {}, observed = {}, item = {}, checks = undefined) => {
     const report = await audit(['--only', 'C,E'], () => ({
       history: async name => name === 'staging-business-verification' ? [{ ...api, ...source }, dashboard] :
         [workflow(name, name === 'deploy-staging-hk' ? 55 : 56)],
@@ -93,13 +97,15 @@ test('相同标题需核对工作流来源、工件、部署 SHA、运行号和�
         return { total_count: 1, artifacts: [{ id, expired: false, workflow_run: { id, head_sha: api.head_sha },
           name: (id === 71 ? 'hz-api' : 'dashboard') + '-verification-' + id + '-1', ...item }] };
       },
-      artifact: async ({ id }) => id === 71 ? { schema: 1, checks: { login: true }, target: 'api', staging: { api: { ...stage, ...observed } } } :
-        { schema: 1, checks: { login: true }, target: 'dashboard', staging: { dashboard: { ...stage, run_id: 56 } } },
+      artifact: async ({ id }) => id === 71 ? { schema: 1, checks: checks ?? apiChecks, target: 'api', staging: { api: { ...stage, ...observed } } } :
+        { schema: 1, checks: dashboardChecks, target: 'dashboard', staging: { dashboard: { ...stage, run_id: 56 } } },
     }));
     assert.equal(report.checks[4].status, '缺证');
     return report.checks[2].status;
   };
   assert.equal(await check(), '通过');
+  assert.equal(await check({}, {}, {}, { login: true }), '缺证');
+  assert.equal(await check({}, {}, {}, { ...apiChecks, draft_write: false }), '缺证');
   for (const source of [{ display_title: 'Staging 55/2' }, { head_repository: { full_name: 'other/repo' } },
     { path: '.github/workflows/other.yml' }, { event: 'push' }, { run_attempt: 2 }]) {
     assert.equal(await check(source), '缺证');
@@ -139,12 +145,18 @@ test('原单交接必须与同一候选及空待验清单对应', async () => {
     ship_terminal: { ...identity, pr_state: 'MERGED', merge_sha: 'c'.repeat(40), pending_criteria: [] },
     handoff: { task_id: task, verdict: 'PASS', not_done: [] },
   };
-  const pr = { number: 7, html_url: identity.pr_url, base: { ref: 'main', repo: { full_name: repo } },
+  const pr = { number: 7, html_url: identity.pr_url, merged_at: '2026-12-01T01:00:00Z', base: { sha: 'b'.repeat(40), ref: 'main', repo: { full_name: repo } },
     head: { ref: 'cp-one', repo: { full_name: repo }, sha: identity.head_sha }, merged: true, merge_commit_sha: 'c'.repeat(40) };
+  const names = ['L1 Process', 'L2 Consistency', 'L3 Code', 'L4 E2E', 'L4 Runtime', 'Integration',
+    'Core Regression', 'Android CI', 'Line02 Lead', 'Orphan E2E', 'Smoke Glob', 'WeChat CS']
+    .map(name => name + ' Gate Passed').concat('Skill source ownership', 'Smoke Glob Runner');
+  const runs = names.map(name => ({ name, app: { id: 15368 }, head_sha: identity.head_sha,
+    conclusion: 'success', completed_at: '2026-12-01T00:59:00Z' }));
   const payload = { repo, branch: 'cp-one' };
   const check = async (changes = {}) => (await audit(['--only', 'A', '--task', task], () => ({
     brain: async () => ({ id: task, status: 'completed', payload, result }),
-    gh: async path => path === 'pulls/7' && { ...pr, ...changes },
+    gh: async path => path === 'pulls/7' ? { ...pr, ...changes } :
+      path === 'commits/' + identity.head_sha + '/check-runs?per_page=100' && { total_count: runs.length, check_runs: runs },
   }))).checks[0].status;
   assert.equal(await check(), '通过');
   payload.repo = 'other/repo';
@@ -166,7 +178,18 @@ test('原单交接必须与同一候选及空待验清单对应', async () => {
   result.coding_pathway_selection.acceptance = [criterion];
   const receipt = 'MERGED ' + pr.merge_commit_sha + '，14/14';
   evidence.result = receipt;
+  assert.equal(await check(), '缺证');
+  candidate.evidence.push({ sha256: 'e'.repeat(64), verifier: 'reviewer', result: 'PASS+NOTES',
+    head_sha: identity.head_sha, base_sha: pr.base.sha });
+  candidate.dod_evidence['独立验证'] = 'e'.repeat(64);
+  result.coding_pathway_selection.acceptance.push('独立验证');
   assert.equal(await check(), '通过');
+  runs[0].conclusion = 'failure';
+  assert.equal(await check(), '缺证');
+  runs[0].conclusion = 'success';
+  runs[0].head_sha = pr.base.sha;
+  assert.equal(await check(), '缺证');
+  runs[0].head_sha = identity.head_sha;
   assert.equal(await check({ merged: false }), '缺证');
   for (const invalid of [receipt + ' other', receipt.replace('14/14', '13/14'), receipt.replace(pr.merge_commit_sha, run.head_sha)]) {
     evidence.result = invalid;
@@ -175,7 +198,7 @@ test('原单交接必须与同一候选及空待验清单对应', async () => {
   result.coding_pathway_selection.acceptance = ['验证'];
   evidence.result = receipt;
   assert.equal(await check(), '缺证');
-  candidate.evidence.push({ ...evidence, ...{ head_sha: 'd'.repeat(40) }, result: 'PASS' });
+  candidate.evidence.push({ ...evidence, head_sha: 'd'.repeat(40), result: 'PASS' });
   evidence.result = 'PASS';
   assert.equal(await check(), '缺证');
   candidate.evidence.pop();

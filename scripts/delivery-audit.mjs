@@ -75,6 +75,21 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
 
 const mergeCriterion = '同 HEAD 原生 CI、独立验证、按保护合并后读回 main 和原单交接';
 
+async function verifyMergeReceipt(gh, pr, candidate, criteria) {
+  const independent = candidate.evidence.some(e => e.head_sha === pr.head.sha && sha(e.base_sha) &&
+    e.base_sha === pr.base.sha && typeof e.verifier === 'string' && e.verifier.trim() &&
+    e.verifier.trim() !== candidate.actor && ['PASS', 'PASS+NOTES'].includes(e.result) &&
+    criteria.some(key => key !== mergeCriterion && candidate.dod_evidence[key] === e.sha256));
+  if (!independent) return false;
+  const { check_runs, total_count } = await gh('commits/' + pr.head.sha + '/check-runs?per_page=100');
+  if (total_count !== check_runs.length) return false;
+  return gates.every(name => {
+    const runs = check_runs.filter(r => r.name === name && r.app?.id === 15368 && r.head_sha === pr.head.sha);
+    return runs.length === 1 && runs[0].conclusion === 'success' &&
+      Date.parse(runs[0].completed_at) <= Date.parse(pr.merged_at);
+  });
+}
+
 async function delivery({ id, brain, gh, note, missing, fail }) {
   if (!id) return missing('请用 --task 指定原单');
   const task = await brain('tasks/' + id);
@@ -107,13 +122,16 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   for (const [index, criterion] of criteria.entries()) {
     const digest = c.dod_evidence?.[criterion];
     const entries = c.evidence.filter(e => e.sha256 === digest);
-    const receipt = merged && criterion === mergeCriterion ? `MERGED ${t.merge_sha}，${gates.length}/${gates.length}` : null;
+    const receipt = merged && criterion === mergeCriterion && entries.length === 1 &&
+      entries[0].result === `MERGED ${t.merge_sha}，${gates.length}/${gates.length}`;
     if (entries.some(e => /^\s*(FAIL|FAILED|FAILURE|ERROR)\s*$/i.test(e.result))) {
       fail('验收项证据失败 ' + (index + 1));
     } else if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/i.test(digest) || !entries.length ||
         !entries.every(e => (e.head_sha === undefined || e.head_sha === c.head_sha) &&
-          typeof e.result === 'string' && (/^PASS(?:\+NOTES)?$/i.test(e.result.trim()) || e.result === receipt))) {
+          typeof e.result === 'string' && (receipt || /^PASS(?:\+NOTES)?$/i.test(e.result.trim())))) {
       missing('缺验收项绑定证据 ' + (index + 1));
+    } else if (receipt && !await verifyMergeReceipt(gh, pr, c, criteria)) {
+      missing('合并回执缺同 HEAD 门禁或独立验收');
     }
   }
 }
@@ -160,6 +178,12 @@ function checkRun(run, label, { note, missing, fail }) {
 }
 
 const deploys = { api: 'deploy-staging-hk', dashboard: 'deploy-dashboard-staging' };
+const requiredChecks = {
+  api: ['anonymous_denied', 'login', 'outreach_settings_read', 'source_sync_state_read', 'topic_pacing_read',
+    'draft_write', 'independent_readback', 'stale_version_rejected', 'safe_retry_and_cleanup'],
+  dashboard: ['login', 'company_profile_navigation', 'draft_write', 'independent_readback', 'cleanup_readback'],
+};
+
 function trusted(run, name) {
   return run.repository?.full_name === repo && run.head_repository?.full_name === repo &&
     run.head_branch === 'main' && run.path === '.github/workflows/' + name + '.yml' &&
@@ -191,7 +215,7 @@ async function deployment(ctx) {
     }
     const record = await ctx.artifact(item, prefix + '-business-verification.json');
     const stage = record.staging?.[target];
-    if (record.schema !== 1 || record.target !== target || record.checks?.login !== true ||
+    if (record.schema !== 1 || record.target !== target || !requiredChecks[target].every(key => record.checks?.[key] === true) ||
         !Object.values(record.checks).every(value => value === true) || stage?.sha !== source.head_sha ||
         stage.run_id !== source.id || stage.run_attempt !== source.run_attempt) {
       ctx.missing(target + ' 工件校验、部署版本或尝试不符');
