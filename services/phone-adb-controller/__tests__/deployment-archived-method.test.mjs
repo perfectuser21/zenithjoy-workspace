@@ -136,6 +136,7 @@ test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',
  assert.throws(()=>validateDeploymentEvidence(bundle,sha,read,{root}));
  assert.throws(()=>bindingComponents(definitions,sha,{root}));
  for(const mutate of [
+  b=>b.shift(),b=>b.splice(0,2),b=>{b.shift();delete b[1].raw;},
   b=>b.pop(),b=>b.splice(2,1),b=>b[3].resolved_source.revision=sha,b=>b.splice(1,1),b=>b.push(b[2]),b=>delete b[0].resolved_source,
   b=>b[0].purpose='other',b=>b[0].scope='step',b=>b[0].version='1.0.0',
   b=>b[2].resolved_source.revision=sha,b=>b[0].digest='sha256:'+'1'.repeat(64),
