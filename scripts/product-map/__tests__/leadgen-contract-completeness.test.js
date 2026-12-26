@@ -321,25 +321,31 @@ for (const [workflow, specified, limits] of [
     const validate = new Ajv({strict: true, allErrors: false}).compile(schema);
     const dispatch = scope => ({binding_key: 'fixture', business: {scope}});
     const accepts = scope => validate(dispatch(scope));
-    const queue = {input_mode: 'company_queue', company_scope: 'binding_key', check_limit: 1,
+    const readonly = workflow === 'douyin_lead_outreach';
+    const queue = {input_mode: 'company_queue', company_scope: 'binding_key', check_limit: readonly ? 3 : 1,
       order: 'oldest_first', ...limits};
     assert.equal(accepts(specified), true);
     assert.equal(accepts({...specified, check_limit: 1}), false);
-    assert.equal(accepts(queue), true);
-    assert.equal(accepts({...queue, check_limit: 50}), true);
-    assert.equal(validate({business: {scope: queue}}), false);
+    assert.equal(accepts(queue), !readonly);
+    const queueSchema = readonly ? JSON.parse(readFileSync(resolve(root,
+      'product-map/contracts/variants/douyin_lead_outreach.readonly.json'))).runtime.input_schema : schema;
+    const queueValidator = new Ajv({strict: true}).compile(queueSchema);
+    const acceptsQueue = scope => queueValidator(dispatch(scope));
+    assert.equal(acceptsQueue(queue), true);
+    assert.equal(acceptsQueue({...queue, check_limit: 50}), !readonly);
+    assert.equal(queueValidator({business: {scope: queue}}), false);
     for (const key of Object.keys(queue)) {
       const partial = {...queue};
       delete partial[key];
-      assert.equal(accepts(partial), false, key);
+      assert.equal(acceptsQueue(partial), false, key);
     }
     for (const value of [0, -1, 51, 1.5, '1', null]) {
-      assert.equal(accepts({...queue, check_limit: value}), false, String(value));
+      assert.equal(acceptsQueue({...queue, check_limit: value}), false, String(value));
     }
     for (const override of [{...specified, ...queue}, {company_scope: 'all'}, {company_id: 'other'},
       {order: 'newest_first'}, {send: true}, {read_only: false}, {handoff_limit: 2},
       {approved: true}, {delivery_decision_id: commentId}, {input_mode: 'unknown'}]) {
-      assert.equal(accepts({...queue, ...override}), false, JSON.stringify(override));
+      assert.equal(acceptsQueue({...queue, ...override}), false, JSON.stringify(override));
     }
   });
 }
