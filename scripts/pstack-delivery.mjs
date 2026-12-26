@@ -20,7 +20,7 @@ const routes = {
   dashboard: /^(apps\/dashboard\/|deploy\/(nginx\.staging\.conf|docker-compose\.staging\.yml)$|scripts\/deploy\/hk-dashboard-staging\.sh$)/,
 };
 export function affected(paths) {
-  const runtime = paths.filter(path => path.startsWith('services/phone-adb-controller/skills/') ||
+  const runtime = paths.filter(path => /^services\/phone-adb-controller\/((commander\/)?skills\/|commander\/AGENTS\.md$|config\/native-phone-reviews\/)/.test(path) ||
     !/(^|\/)(__tests__|tests|docs|__fixtures__)\/|\.(test|spec)\.[^/]+$|\.(md|rst)$/i.test(path));
   return Object.keys(routes).filter(name => runtime.some(path => routes[name].test(path)));
 }
