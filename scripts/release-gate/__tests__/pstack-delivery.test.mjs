@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { affected, criterion, inspect, reserve } from '../../pstack-delivery.mjs';
+import { affected, criterion, inspect, replay, reserve } from '../../pstack-delivery.mjs';
 import { REPO, releaseContract } from '../acceptance-record.mjs';
 
 const sha = 'f'.repeat(40);
@@ -69,4 +69,45 @@ test('保留原单后验项，拒绝在候选或补证中直接声明通过', ()
   }
   task.result.ship_candidate = early;
   assert.throws(() => reserve(task, ['phone'], {}, true), /提前绑定/);
+});
+
+test('历史工件不替代正式验收，预发前移后仍分别报告缺键与路由不可用', async () => {
+  const calls = [];
+  const options = {
+    fetchImpl: async () => Response.json({ sha: 'a'.repeat(40) }),
+    request: async path => {
+      calls.push(path);
+      throw Error('Brain 端点不可用 (HTTP 404)');
+    },
+    discover: async () => ({ artifact_id: 123, checks: { login: true } }),
+  };
+  for (const refs of [{}, { api: 'original' }]) {
+    const report = await replay(sha, ['api'], refs, options);
+    const { api } = report.targets;
+    assert.deepEqual(report.pending, ['api']);
+    assert.equal(api.stage, 'merged');
+    assert.equal(api.history.artifact_id, 123);
+    assert.equal(api.live.sha, 'a'.repeat(40));
+    assert.equal(api.formal.verified, false);
+    assert.equal(api.formal.run_key, refs.api ? 'provided' : 'missing');
+    assert.match(api.formal.reason, /端点不可用/);
+  }
+  assert.deepEqual(calls, ['/api/brain/acceptance/runs/_replay_route_probe', '/api/brain/acceptance/runs/original']);
+});
+
+test('缺少历史工件或验收原件时不伪造检查，不将缺键报告为路由失效', async () => {
+  const report = await replay(sha, ['dashboard'], { dashboard: '../bad' }, {
+    fetchImpl: async () => new Response(null, { status: 503 }),
+    request: async path => {
+      assert.equal(path, '/api/brain/acceptance/runs/_replay_route_probe');
+      throw Error('Brain HTTP 404');
+    },
+    discover: async () => { throw Error('缺可信业务工件'); },
+  });
+  const { dashboard } = report.targets;
+  assert.deepEqual(report.pending, ['dashboard']);
+  assert.deepEqual(dashboard.history, { pending: '缺可信业务工件' });
+  assert.equal(dashboard.formal.run_key, 'invalid');
+  assert.equal(dashboard.formal.reason, 'Brain HTTP 404');
+  assert.equal(dashboard.formal.original, 'not_requested');
 });

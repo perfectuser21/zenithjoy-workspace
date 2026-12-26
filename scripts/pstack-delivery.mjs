@@ -9,6 +9,7 @@ import { verifyBusinessAdmission } from '../services/phone-adb-controller/deploy
 import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../services/phone-adb-controller/deployment-preflight.mjs';
 import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../services/phone-adb-controller/deployment-fixed-source.mjs';
 import { BILIBILI_WORKFLOW } from '../services/phone-adb-controller/bilibili-verify-release.mjs';
+import { history } from './release-gate/replay-history.mjs';
 import { REPO, validateAcceptance } from './release-gate/acceptance-record.mjs';
 import { hzApiStagingEvidence } from './release-gate/hz-api-staging-evidence.mjs';
 import { dashboardStagingEvidence } from './release-gate/dashboard-staging-evidence.mjs';
@@ -154,10 +155,78 @@ export function reserve(task, names, facts, candidate) {
   return reserved;
 }
 
+async function publicBrain(path) {
+  need(/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+\/?$/.test(brain), '需要本机 Brain 端口');
+  const response = await fetch(new URL(path, brain), { redirect: 'error', signal: AbortSignal.timeout(20000) });
+  if (response.status === 404 && (await response.text()).includes('Cannot GET ' + path)) {
+    throw Error('Brain 端点不可用 (HTTP 404)');
+  }
+  need(response.ok, 'Brain HTTP ' + response.status);
+  return response.json();
+}
+
+export async function replay(sha, names, refs, { request = publicBrain, discover = history, fetchImpl = fetch } = {}) {
+  const reads = new Map();
+  function read(path) {
+    if (!path.startsWith('/api/brain/acceptance/runs/')) return request(path);
+    if (!reads.has(path)) reads.set(path, request(path));
+    return reads.get(path);
+  }
+  const live = {};
+  const staging = {};
+  for (const [target, verify] of Object.entries({ api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence })) {
+    staging[target] = () => verify({ sha, fetchImpl: async (url, options) => {
+      const response = await fetchImpl(url, options);
+      if (response.ok && url.endsWith(target === 'api' ? '/api/version' : '/release-sha.json')) {
+        const observed = (await response.clone().json()).sha;
+        if (shaPattern.test(observed)) live[target] = observed;
+      }
+      return response;
+    } });
+  }
+  const report = await inspect(sha, names, refs, read, staging);
+  for (const [target, evidence] of Object.entries(report.targets)) {
+    if (target === 'phone') {
+      try {
+        const candidate = json(join(homedir(), '.config/zenithjoy/candidate-observations', sha, 'candidate.json'));
+        if (candidate.source_commit === sha && candidate.environment === 'staging:' + sha &&
+            candidate.business_runtime_status === 'not_evaluated') evidence.pilot_business = 'not_evaluated';
+      } catch {
+        evidence.pilot_business = 'unknown';
+      }
+      continue;
+    }
+    const observed = live[target];
+    if (observed) {
+      const advanced = observed !== sha && spawnSync('git', ['merge-base', '--is-ancestor', sha, observed]).status === 0;
+      evidence.live = { sha: observed, version: observed === sha ? 'same' : advanced ? 'advanced' : 'different' };
+    }
+    const key = refs[target];
+    const valid = typeof key === 'string' && /^[\w.:-]{1,180}$/.test(key) && !/^\.+$/.test(key);
+    const formal = evidence.formal = {
+      run_key: valid ? 'provided' : key == null ? 'missing' : 'invalid',
+      verified: evidence.stage === 'business_verified',
+    };
+    try {
+      await read('/api/brain/acceptance/runs/' + (valid ? key : '_replay_route_probe'));
+      formal.original = valid ? 'received' : 'not_requested';
+    } catch (error) {
+      formal.original = valid ? 'unavailable' : 'not_requested';
+      formal.reason = error.message;
+    }
+    try {
+      evidence.history = await discover(sha, target);
+    } catch (error) {
+      evidence.history = { pending: error.message };
+    }
+  }
+  return report;
+}
+
 async function main([mode, number, factsPath, refsPath]) {
   if (mode === 'replay') {
     const names = changes(number);
-    const report = await inspect(number, names, factsPath ? json(factsPath) : {}, get);
+    const report = await replay(number, names, factsPath ? json(factsPath) : {});
     console.log(JSON.stringify(report));
     process.exitCode = report.pending.length ? 1 : 0;
     return;
