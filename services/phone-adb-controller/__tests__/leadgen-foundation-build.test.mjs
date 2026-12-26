@@ -192,11 +192,13 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
   const files = Array.from(methods, ([file, bytes]) => {
    const source = 'business-skills/zenithjoy/' + file;
    put(cache, source, bytes);
-   return {path:file, source, sha256:hash(bytes)};
+   return {path:file, source, sha256:hash(bytes), mode:'100644'};
   });
   put(cache, 'distribution/catalog.json', JSON.stringify({version:1, profiles:{zenithjoy:{origin:'perfectuser21/zenithjoy-workspace', files}}}));
   return commit(cache);
  }
+ const commander = 'services/phone-adb-controller/commander/skills/wf-douyin_video_processing/SKILL.md';
+ methods.set(commander, '原版 Commander');
  const original = release();
  put(code, '.skills-source.json', JSON.stringify({version:1, repository:'perfectuser21/zenithjoy-skills',
   revision:original, profile:'zenithjoy', loader_sha256:hash(loader)}));
@@ -278,9 +280,19 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
  const activityPath = slot => documents[processing].activities.find(a => a.key === slot)
   .implementation_bindings.find(b => b.kind === 'skill' && !b.purpose).path;
  methods.set(activityPath('dedup'), '只改 102 去重');
+ methods.set(commander, '新版 Commander');
  const processingPin = release();
  put(code, pins, JSON.stringify({[processing]:processingPin}));
- await freeze([processing]);
+ const processingHead = await freeze([processing]);
+ const {publishSkillEntries} = await import('../deployment-publish-release.mjs');
+ const published = publishSkillEntries(code, processingHead, JSON.parse(read('.skills-source.json')));
+ const archive = documents[processing].runtime.profile_ref.revision;
+ assert.equal(published.find(entry => entry.path === commander).sha256, hash('新版 Commander'));
+ assert.equal(readDeploymentSource(code, processingHead, commander).toString(), '新版 Commander');
+ assert.equal(readArchivedDeploymentSource(code, archive, commander).toString(), '新版 Commander');
+ assert.throws(() => readArchivedDeploymentSource(code, processingHead, commander), /SKILL_ARCHIVE/);
+ const single = build('processing', [processing]);
+ assert.equal(single.source_origins[archive + ':' + activityPath('dedup')].revision, processingPin);
  const stale = structuredClone(documents[processing]);
  stale.activities.find(a => a.key === 'preflight').implementation_bindings
   .find(b => b.kind === 'skill' && !b.purpose).revision = 'contract';
