@@ -1,5 +1,6 @@
 // 从候选固定 Skill 原文提取验收要求；不维护第二份业务规则或接受调用方自报 PASS。
 import {digest} from './runtime-definition.mjs';
+import {readArchivedDeploymentSource} from './deployment-fixed-source.mjs';
 const need=(ok,message)=>{if(!ok)throw Error('业务发布准入: 独立验收 Skill '+message);};
 const skills={douyin_video_discovery:'101',douyin_video_processing:'102',douyin_comment_scoring:'103',douyin_lead_outreach:'104'};
 const inputs=['输入与交付','输入与输出'];
@@ -112,7 +113,7 @@ function indexedAcceptance(key,path,bytes,text,readFile,readonly){
  need(checks.length>0&&new Set(checks.map(c=>c.id)).size===checks.length,'断言缺失或重复');
  return {schema_version:1,workflow_key:key,skill:{path,sha256:digest(bytes),manifest:{path:manifestPath,sha256:digest(manifestBytes)},activities},checks};
 }
-function outreachAcceptance(key,contract,readFile){
+function outreachAcceptance(key,contract,readFile,root){
  const slots=contract.activities.map(a=>a.key);
  const readonly=digest(slots)===digest(['preflight','cleanup']);
  need(readonly||digest(slots)===digest(['preflight','send_dm','write_back','cleanup']),'104 活动范围不符');
@@ -120,6 +121,7 @@ function outreachAcceptance(key,contract,readFile){
  need(ref.path==='services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json','104 档案路径不符');
  const data=readFile(ref.path);
  need(ref.digest==='sha256:'+digest(data),'104 档案摘要不符');
+ if(root)need(readArchivedDeploymentSource(root,ref.revision,ref.path).equals(data),'104 归档与发布档案不符');
  const {profile,contract:frozen}=JSON.parse(data);
  const name=readonly?'douyin-leadgen-104-readonly':'douyin-leadgen-104';
  const path='services/phone-adb-controller/skills/'+name+'/SKILL.md';
@@ -127,7 +129,7 @@ function outreachAcceptance(key,contract,readFile){
   &&profile.workflow_agent.workflow_skill===path
   &&digest(Object.keys(profile.skill_runtime.activities))===digest(slots),'104 档案活动不符');
  const read=file=>{
-  const content=readFile(file);
+  const content=root?readArchivedDeploymentSource(root,ref.revision,file):readFile(file);
   need(digest(content)===profile.files[file],'104 原文摘要不符');
   return content;
  };
@@ -140,9 +142,9 @@ function outreachAcceptance(key,contract,readFile){
   row.activity_ref===key+'.'+slots[i]&&row.path===profile.skill_runtime.activities[slots[i]].skill),'104 方法与档案不符');
  return definition;
 }
-export function skillAcceptanceDefinition(key,readFile,contract){
+export function skillAcceptanceDefinition(key,readFile,contract,root){
  need(requiresSkillAcceptance(key)&&typeof readFile==='function','缺固定原文读取器');
- if(key==='douyin_lead_outreach'&&contract)return outreachAcceptance(key,contract,readFile);
+ if(key==='douyin_lead_outreach'&&contract)return outreachAcceptance(key,contract,readFile,root);
  const path=`services/phone-adb-controller/skills/douyin-leadgen-${skills[key]}/SKILL.md`;
  const bytes=readFile(path),text=Buffer.from(bytes).toString('utf8');
  need(text.startsWith('---\n')&&new RegExp(`^name: douyin-leadgen-${skills[key]}$`,'m').test(text),'原文身份/结构未知');
@@ -184,10 +186,10 @@ export function verifyIndependentTask(task,{runId,expected,release,binding}){
   &&Array.isArray(v.evidence)&&v.evidence.length>0,'未完整终态通过或身份不符');
  return v;
 }
-export async function verifyFullSkillTask({task,runId,sha,expected,release,binding,readFile,request}){
+export async function verifyFullSkillTask({root,task,runId,sha,expected,release,binding,readFile,request}){
  need(/^[a-f0-9]{64}$/.test(binding.runtime_snapshot_sha256||''),'缺真实运行字节身份');
  const v=verifyIndependentTask(task,{runId,expected,release,binding});
- const definition=skillAcceptanceDefinition(expected.payload.key,readFile,expected.payload.contract);
+ const definition=skillAcceptanceDefinition(expected.payload.key,readFile,expected.payload.contract,root);
  need(v.scope==='full_skill'&&Array.isArray(v.missing)&&v.missing.length===0&&v.overreach==='无'&&v.source_commit===sha&&v.run_binding_id===binding.id
   &&v.workflow_definition_version_id===expected.id&&digest(v.skill)===digest(definition.skill)
   &&v.acceptance_definition_sha256===digest(definition),'范围/源码/冻结定义摘要不符');
