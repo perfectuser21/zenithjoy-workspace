@@ -31,7 +31,7 @@ function need(ok, message) {
   if (!ok) throw Error(message);
 }
 
-async function phone(sha, refs, request, evidence) {
+async function phone(sha, refs, request, evidence, root) {
   const candidate = refs.release_ids ? refs : json(join(homedir(), '.config/zenithjoy/candidate-observations', sha, 'candidate.json'));
   if (candidate.source_commit || candidate.environment) {
     need(candidate.source_commit === sha && candidate.environment === 'staging:' + sha, '候选版本或环境不符');
@@ -44,11 +44,11 @@ async function phone(sha, refs, request, evidence) {
     const path = '/api/brain/releases/' + id;
     const { release } = await request(path);
     need(release?.id === id, 'release 身份不符');
-    verifyTargetRelease(release, host, sha, null, 'staging:' + sha);
+    verifyTargetRelease(release, host, sha, null, 'staging:' + sha, root);
     const rows = release.payload.workflows;
     need(WORKFLOWS.every(w => rows.filter(row => row.workflow_id === w).length === 1), '流程覆盖不全');
     if (host === 'xian-m4') {
-      need(rows.some(w => w.payload.key === BILIBILI_WORKFLOW) === hasBilibiliPilotSource(process.cwd(), sha), 'B站闭包不符');
+      need(rows.some(w => w.payload.key === BILIBILI_WORKFLOW) === hasBilibiliPilotSource(root, sha), 'B站闭包不符');
     }
     evidence.stage = 'candidate';
     const gate = await request(path + '/gate');
@@ -59,7 +59,7 @@ async function phone(sha, refs, request, evidence) {
   }
   evidence.stage = 'deployed';
   evidence.business = await verifyBusinessAdmission({
-    sha, targets,
+    root, sha, targets,
     request: async path => {
       const data = await request(path);
       if (path.endsWith('/gate')) {
@@ -69,18 +69,18 @@ async function phone(sha, refs, request, evidence) {
       return data;
     },
     runIds: refs.business_run_ids, acceptanceTaskIds: refs.business_acceptance_task_ids,
-    readFile: path => readArchivedDeploymentSource(process.cwd(), sha, path),
+    readFile: path => readArchivedDeploymentSource(root, sha, path),
   });
   need(evidence.business.runs.every(run => run.release_id === evidence.deployments[run.target].id), '运行不属于本次安装');
 }
 
-export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }) {
+export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd()) {
   const result = { merge_sha: sha, targets: {}, pending: [] };
   for (const name of names) {
     const evidence = result.targets[name] = { stage: 'merged' };
     try {
       if (name === 'phone') {
-        await phone(sha, refs, request, evidence);
+        await phone(sha, refs, request, evidence, root);
       } else {
         const deployment = evidence.deployment = await staging[name]({ sha });
         evidence.stage = 'deployed';

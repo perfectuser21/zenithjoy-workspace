@@ -15,13 +15,13 @@ function verifySharedCommander(release,expectedDefinitions,binding,spans){
  need(/^[a-f0-9]{64}$/.test(binding.runtime_snapshot_sha256||''),'缺真实Commander运行字节身份');
  need(Array.isArray(spans)&&spans.length>0&&spans.every(s=>s.run_binding_id===binding.id&&s.evidence?.runtime_snapshot_sha256===binding.runtime_snapshot_sha256),'共享Commander未由同一运行字节的实际span证明');
 }
-export async function verifyBusinessAdmission({sha,targets,runIds,acceptanceTaskIds={},readFile,request}){
+export async function verifyBusinessAdmission({root,sha,targets,runIds,acceptanceTaskIds={},readFile,request}){
  need(/^[a-f0-9]{40}$/.test(sha),'缺固定SHA');
  need(Array.isArray(runIds)&&runIds.length>0&&runIds.length<=32&&new Set(runIds).size===runIds.length&&runIds.every(id=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(id)),'必须提供真实候选run ID清单');
  const required=new Map(),frozen=new Map();
  for(const [target,value]of Object.entries(targets)){
   const {definitions}=value;
-  const components=bindingComponents(definitions,sha,{archiveFoundation:true});
+  const components=bindingComponents(definitions,sha,{root,archiveFoundation:true});
   for(const supplied of [value.components,definitions.components]){
    if(supplied!==undefined)need(digest(supplied)===digest(components),'固定目标组件与绑定不符');
   }
@@ -42,7 +42,7 @@ export async function verifyBusinessAdmission({sha,targets,runIds,acceptanceTask
   need(release?.id===b.release_id&&release.environment===`staging:${sha}`&&targets[release.target],'运行不属于候选环境/目标');
   const key=`${release.target}:${b.workflow_definition_version_id}`,expected=required.get(key);
   need(expected&&b.workflow_id===expected.workflow_id&&b.snapshot_sha256===expected.payload_sha256,'运行不覆盖本次固定workflow');
-  verifyTargetRelease(release,release.target,sha,frozen.get(release.target),`staging:${sha}`);
+  verifyTargetRelease(release,release.target,sha,frozen.get(release.target),`staging:${sha}`,root);
   const prior=deployments.get(release.target);
   need(!prior||(prior.release_id===release.id&&prior.observation_id===b.observation_id),'同一目标不能混用不同发布或观测');
   deployments.set(release.target,b);

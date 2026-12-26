@@ -122,7 +122,7 @@ export async function prepareTargetReleases({bundle,sha,protocol=V1,attemptKey,r
  need(/^github:\d+:[\w:.-]+$/.test(attemptKey),'固定attempt无效');need((environment==='production'||environment===`staging:${sha}`),'发布环境无效');const targets=targetDefinitions(bundle,sha,readFile,{root,preflightPgLock,archiveFoundation:environment===`staging:${sha}`,bilibiliRequired,verifySupport}),releases={};
  installationProtocol({protocol});
  if(protocol===V2)verifyRetiredComponents({releases:Object.fromEntries(Object.entries(targets).map(([host,t])=>[host,{payload:{components:t.components}}]))});
- const admission=environment==='production'?await verifyBusinessAdmission({sha,targets,runIds:businessRunIds,acceptanceTaskIds,readFile,request}):null;
+ const admission=environment==='production'?await verifyBusinessAdmission({root,sha,targets,runIds:businessRunIds,acceptanceTaskIds,readFile,request}):null;
  for(const target of ['xian-m4','mmv']){
   const {definitions,components}=targets[target],evidence=[bundle];
   if(target==='mmv')evidence.push(bundle.commander);
@@ -150,7 +150,7 @@ if(process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(i
   need(installationProtocol(plan)===protocol,'版本协议与固定源码不同');
   if(protocol===V2)need(!Object.hasOwn(process.env,'WF_COMMANDER_RELEASES_FILE'),'新版禁止外部 Commander 映射');
   const request=brainRequest(process.env.BRAIN_URL,process.env.BRAIN_INTERNAL_TOKEN);await verifyDeploymentPlan(plan,request);
-  await verifyBusinessAdmission({sha:plan.source_commit,targets:Object.fromEntries(Object.entries(plan.releases).map(([k,r])=>[k,{definitions:r.payload}])),runIds:JSON.parse(process.env.WF_BUSINESS_RUN_IDS||'[]'),acceptanceTaskIds:JSON.parse(process.env.WF_BUSINESS_ACCEPTANCE_TASK_IDS||'{}'),readFile:path=>readDeploymentSource(root,plan.source_commit,path,{materialize:true}),request});
+  await verifyBusinessAdmission({root,sha:plan.source_commit,targets:Object.fromEntries(Object.entries(plan.releases).map(([k,r])=>[k,{definitions:r.payload}])),runIds:JSON.parse(process.env.WF_BUSINESS_RUN_IDS||'[]'),acceptanceTaskIds:JSON.parse(process.env.WF_BUSINESS_ACCEPTANCE_TASK_IDS||'{}'),readFile:path=>readDeploymentSource(root,plan.source_commit,path,{materialize:true}),request});
   if(protocol===V1)need(same(JSON.parse(readFileSync(process.env.WF_COMMANDER_RELEASES_FILE)),plan.commander_releases),'实际map文件与计划不同');}
  catch(e){console.error(e.message);process.exitCode=1;}
 }
