@@ -26,7 +26,7 @@ export const gates = {
     always: ['security', 'api-scripts-test', ...codeFullJobs],
   },
   runtime: {
-    routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub'],
+    routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub', 'staff_eval'],
     conditional: { 'dashboard-test': 'dashboard', 'api-test': 'api', 'agent-test': 'agent', 'windows-process-cleanup': 'agent', 'staff-hub-test': 'staff_hub' },
     always: [],
   },
@@ -44,6 +44,10 @@ export function checkGate(profile, needs, eventName = process.env.GITHUB_EVENT_N
   const outputs = needs.changes.outputs;
   for (const route of contract.routes) {
     if (outputs?.[route] !== 'true' && outputs?.[route] !== 'false') throw new Error(`Invalid or missing change output: ${route}`);
+  }
+  if (profile === 'runtime' && outputs.staff_eval === 'false' &&
+    (outputs.staff_hub === 'true' || outputs.ci === 'true' || (outputs.api === 'true' && eventName !== 'pull_request'))) {
+    throw new Error('Invalid Staff Skill Evaluation selection');
   }
   const docsOnly = profile === 'code' && outputs.docs_only === 'true';
   if (docsOnly && (eventName !== 'pull_request' || contract.routes.some(route => route !== 'docs_only' && outputs[route] === 'true'))) {

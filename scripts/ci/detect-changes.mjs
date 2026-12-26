@@ -6,6 +6,18 @@ import { AUTHORING_FILES, greaterVersion } from './authoring-source-version.mjs'
 
 // This document is linked from the controller README and has no runtime readers.
 const standaloneDocs = new Set(['docs/android-rpa-execution-modes.md']);
+const deliveryAudit = new Set([
+  'scripts/delivery-audit.mjs',
+  'scripts/delivery-audit.test.mjs',
+  'scripts/delivery-checks.md',
+]);
+const videoOnly = new Set([
+  'apps/api/src/services/ali-video-provider.ts',
+  'apps/api/src/services/wan-remake-workflow.ts',
+  'apps/api/src/services/__tests__/ali-video-provider.test.ts',
+  'apps/api/src/services/__tests__/ali-video-provider-boundaries.test.ts',
+  'apps/api/src/services/__tests__/wan-remake-workflow.test.ts',
+]);
 const authoring = new Set(AUTHORING_FILES);
 const dashboardSource = /^apps\/dashboard\/src\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+\.(?:css|ts|tsx)$/;
 const dodMetadata = /^\.dod-cp-[a-zA-Z0-9_.-]+\.md$/;
@@ -188,11 +200,13 @@ export function detectChanges(profile, eventName, event) {
   const windowsEvaluator = profile === 'runtime' && has(
     /^sprints\/(?:07032332-line02-account-role-unify|07032333-line02-lead-human-handoff|07281207-staff-line-health-dashboard)\/e2e-verify\.ps1$/,
   );
+  const onlyChanged = files => eventName === 'pull_request' && rows.length > 0 &&
+    rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesPrCheckout(base, head);
   const skipEpoch = profile === 'code' && eventName === 'pull_request' && !ci && isEpochUnrelatedPr(base, head, paths, rows);
   const requiresPhoneDarwin = paths.some(path => path === skillPin || leadgenMetadata.has(path));
   const selected = {
     docs_only: profile === 'code' && eventName === 'pull_request' && isDocsOnlyPr(base, head, paths, rows),
-    darwin_unrelated: skipEpoch && !requiresPhoneDarwin,
+    darwin_unrelated: (skipEpoch && !requiresPhoneDarwin) || (profile === 'code' && onlyChanged(deliveryAudit)),
     epoch_unrelated: skipEpoch && requiresPhoneDarwin,
     dashboard: ci || rootDependencies || windowsEvaluator || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
@@ -208,7 +222,11 @@ export function detectChanges(profile, eventName, event) {
     android: ci || has(/^services\/agent-android\//),
     ci,
   };
-  return Object.fromEntries(contract.routes.map(route => [route, String(selected[route] || consumers.has(`${profile}.${route}`))]));
+  const enabled = route => selected[route] || consumers.has(`${profile}.${route}`);
+  if (profile === 'runtime') {
+    selected.staff_eval = enabled('staff_hub') || (enabled('api') && !onlyChanged(videoOnly));
+  }
+  return Object.fromEntries(contract.routes.map(route => [route, String(enabled(route))]));
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
