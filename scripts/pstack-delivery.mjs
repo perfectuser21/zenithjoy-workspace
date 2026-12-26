@@ -1,0 +1,208 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { verifyTargetRelease } from '../services/phone-adb-controller/deployment-targets.mjs';
+import { verifyBusinessAdmission } from '../services/phone-adb-controller/deployment-business-admission.mjs';
+import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../services/phone-adb-controller/deployment-preflight.mjs';
+import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../services/phone-adb-controller/deployment-fixed-source.mjs';
+import { BILIBILI_WORKFLOW } from '../services/phone-adb-controller/bilibili-verify-release.mjs';
+import { REPO, validateAcceptance } from './release-gate/acceptance-record.mjs';
+import { hzApiStagingEvidence } from './release-gate/hz-api-staging-evidence.mjs';
+import { dashboardStagingEvidence } from './release-gate/dashboard-staging-evidence.mjs';
+
+export const criterion = '读回本次 main 合并版本的预发部署与真实业务验收';
+const routes = {
+  phone: /^(services\/phone-adb-controller\/|product-map\/workflow-skill-sources\.json$|\.skills-source\.json$)/,
+  api: /^(apps\/api\/|deploy\/docker-compose\.staging-api\.yml$|scripts\/deploy\/(hk-api-staging\.sh|staging-cos-delivery\.py|hz-api-candidate\.py)$)/,
+  dashboard: /^(apps\/dashboard\/|deploy\/(nginx\.staging\.conf|docker-compose\.staging\.yml)$|scripts\/deploy\/hk-dashboard-staging\.sh$)/,
+};
+export function affected(paths) {
+  const runtime = paths.filter(path => /^services\/phone-adb-controller\/((commander\/)?skills\/|commander\/AGENTS\.md$|config\/native-phone-reviews\/)/.test(path) ||
+    !/(^|\/)(__tests__|tests|docs|__fixtures__)\/|\.(test|spec)\.[^/]+$|\.(md|rst)$/i.test(path));
+  return Object.keys(routes).filter(name => runtime.some(path => routes[name].test(path)));
+}
+
+function need(ok, message) {
+  if (!ok) throw Error(message);
+}
+
+async function phone(sha, refs, request, evidence) {
+  const candidate = refs.release_ids ? refs : json(join(homedir(), '.config/zenithjoy/candidate-observations', sha, 'candidate.json'));
+  if (candidate.source_commit || candidate.environment) {
+    need(candidate.source_commit === sha && candidate.environment === 'staging:' + sha, '候选版本或环境不符');
+  }
+  const targets = {};
+  evidence.deployments = {};
+  for (const host of DEPLOY_HOSTS) {
+    const id = candidate.release_ids?.[host];
+    need(/^[a-f0-9-]{36}$/.test(id), host + ' 缺候选 release ID');
+    const path = '/api/brain/releases/' + id;
+    const { release } = await request(path);
+    need(release?.id === id, 'release 身份不符');
+    verifyTargetRelease(release, host, sha, null, 'staging:' + sha);
+    const rows = release.payload.workflows;
+    need(WORKFLOWS.every(w => rows.filter(row => row.workflow_id === w).length === 1), '流程覆盖不全');
+    if (host === 'xian-m4') {
+      need(rows.some(w => w.payload.key === BILIBILI_WORKFLOW) === hasBilibiliPilotSource(process.cwd(), sha), 'B站闭包不符');
+    }
+    evidence.stage = 'candidate';
+    const gate = await request(path + '/gate');
+    need(gate.release_id === id && gate.manifest_sha256 === release.manifest_sha256 && gate.deployed === true && gate.actual_matches === true &&
+      gate.current_observation_id && gate.current_observation_id === candidate.observation_ids?.[host], host + ' 部署观测不符');
+    evidence.deployments[host] = { id, observation: gate.current_observation_id };
+    targets[host] = { definitions: release.payload };
+  }
+  evidence.stage = 'deployed';
+  evidence.business = await verifyBusinessAdmission({
+    sha, targets,
+    request: async path => {
+      const data = await request(path);
+      if (path.endsWith('/gate')) {
+        need(Object.values(evidence.deployments).some(d => d.id === data.release_id && d.observation === data.current_observation_id),
+          '业务验收期间部署观测发生变化');
+      }
+      return data;
+    },
+    runIds: refs.business_run_ids, acceptanceTaskIds: refs.business_acceptance_task_ids,
+    readFile: path => readArchivedDeploymentSource(process.cwd(), sha, path),
+  });
+  need(evidence.business.runs.every(run => run.release_id === evidence.deployments[run.target].id), '运行不属于本次安装');
+}
+
+export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }) {
+  const result = { merge_sha: sha, targets: {}, pending: [] };
+  for (const name of names) {
+    const evidence = result.targets[name] = { stage: 'merged' };
+    try {
+      if (name === 'phone') {
+        await phone(sha, refs, request, evidence);
+      } else {
+        const deployment = evidence.deployment = await staging[name]({ sha });
+        evidence.stage = 'deployed';
+        const key = refs[name];
+        need(typeof key === 'string' && /^[\w.:-]{1,180}$/.test(key) && !/^\.+$/.test(key), '缺 Brain 验收 run_key');
+        const record = await request('/api/brain/acceptance/runs/' + key);
+        evidence.business = validateAcceptance(record, {
+          sha, targets: [name], runKey: key,
+          apiStaging: name === 'api' ? { runId: deployment.run_id, attempt: deployment.run_attempt } : undefined,
+        });
+        if (name === 'dashboard') {
+          const observed = record.run.detail.version_sources;
+          const frontend = observed?.frontends?.find(item => item.target === name)?.deployment;
+          for (const item of [frontend, observed?.backend]) {
+            const live = deployment[item?.target];
+            need(live && item.sha === live.sha && item.run_id === live.run_id && item.run_attempt === live.run_attempt, 'Dashboard 验收部署不符');
+          }
+          need(frontend.target === name && observed.backend.target === 'api', 'Dashboard 目标不符');
+        }
+      }
+      evidence.stage = 'business_verified';
+    } catch (error) {
+      result.pending.push(name);
+      evidence.pending = error.message;
+    }
+  }
+  return result;
+}
+
+const run = (program, ...args) => execFileSync(program, args, { encoding: 'utf8', timeout: 30000, maxBuffer: 16 << 20 });
+const shaPattern = /^[a-f0-9]{40}$/;
+const json = path => JSON.parse(readFileSync(path, 'utf8'));
+const brain = process.env.BRAIN_API_URL || 'http://localhost:5221';
+
+async function get(path) {
+  need(/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+\/?$/.test(brain), '需要本机 Brain 端口');
+  if (new URL(brain).port === '5221' && !path.startsWith('/api/brain/tasks/')) {
+    const token = readDeploymentToken(join(homedir(), '.credentials/cecelia-internal.env'));
+    return brainRequest(brain, token)(path);
+  }
+  const response = await fetch(new URL(path, brain), { redirect: 'error', signal: AbortSignal.timeout(20000) });
+  need(response.ok, 'Brain HTTP ' + response.status);
+  return response.json();
+}
+
+function changes(sha, base) {
+  need(shaPattern.test(sha), '缺完整 SHA');
+  return affected(run('git', 'diff', '--no-renames', '--name-only', '-z', ...(base ? [base + '...' + sha] : [sha + '^1', sha]), '--').split('\0'));
+}
+
+function receipt(report, facts) {
+  const directory = mkdtempSync(join(homedir(), '.pstack-delivery-'));
+  const path = join(directory, 'readback.json');
+  const bytes = JSON.stringify(report) + '\n';
+  writeFileSync(path, bytes);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const file = join(directory, 'facts.json');
+  writeFileSync(file, JSON.stringify({
+    facts: [...(facts?.facts || []), criterion + ' ' + report.merge_sha],
+    evidence: [...(facts?.evidence || []), { path, sha256, command: process.argv.slice(1).join(' '), result: 'PASS' }],
+    dod_evidence: { ...facts?.dod_evidence, [criterion]: sha256 },
+  }));
+  return file;
+}
+
+export function reserve(task, names, facts, candidate) {
+  const reserved = task.result.coding_pathway_selection.acceptance.includes(criterion);
+  need(!names.length || reserved, '缺冻结部署验收项，保留原单，禁止结单');
+  need(!Object.hasOwn(facts?.dod_evidence || {}, criterion), '不得自行绑定预发证据');
+  if (candidate) need(!Object.hasOwn(task.result.ship_candidate?.dod_evidence || {}, criterion), '后验项已被提前绑定');
+  return reserved;
+}
+
+async function main([mode, number, factsPath, refsPath]) {
+  if (mode === 'replay') {
+    const names = changes(number);
+    const report = await inspect(number, names, factsPath ? json(factsPath) : {}, get);
+    console.log(JSON.stringify(report));
+    process.exitCode = report.pending.length ? 1 : 0;
+    return;
+  }
+  need(['candidate', 'terminal'].includes(mode) && /^[1-9]\d*$/.test(number), '需要 candidate 或 terminal 和 PR 号');
+  const pr = JSON.parse(run('gh', 'pr', 'view', number, '--repo', REPO, '--json',
+    'number,state,headRefOid,baseRefName,baseRefOid,mergeCommit,isCrossRepository'));
+  const head = run('git', 'rev-parse', 'HEAD').trim();
+  need(pr.number === Number(number) && pr.headRefOid === head && pr.baseRefName === 'main' &&
+    pr.isCrossRepository === false && shaPattern.test(pr.baseRefOid), 'PR 身份不符');
+  const candidate = mode === 'candidate';
+  need(candidate ? pr.state === 'OPEN' : ['MERGED', 'CLOSED'].includes(pr.state), 'PR 阶段不符');
+  const branch = run('git', 'branch', '--show-current').trim();
+  const marker = resolve(process.env.DEV_MODE_FILE || '.dev-mode.' + branch);
+  const id = readFileSync(marker, 'utf8').match(/^task_id:[ \t]*([a-f0-9-]{36})[ \t]*$/m)?.[1];
+  need(id, '缺任务标记');
+  const task = await get('/api/brain/tasks/' + id);
+  need(task.id === id && task.payload.branch === branch, '原单身份不符');
+  const selection = task.result.coding_pathway_selection;
+  const names = candidate ? changes(head, pr.baseRefOid) :
+    pr.state === 'MERGED' ? changes(pr.mergeCommit.oid) : [];
+  if (pr.state === 'MERGED') run('git', 'merge-base', '--is-ancestor', pr.mergeCommit.oid, 'origin/main');
+  let file = factsPath && factsPath !== '-' ? resolve(factsPath) : null;
+  const facts = file ? json(file) : null;
+  const reserved = reserve(task, names, facts, candidate);
+  if (pr.state === 'MERGED' && reserved) {
+    const saved = task.result.ship_candidate;
+    need(saved?.head_sha === head && saved.pr_number === pr.number && saved.task_id === id && saved.repo === REPO, '原候选身份不符');
+    const report = await inspect(pr.mergeCommit.oid, names, refsPath ? json(refsPath) : {}, get);
+    Object.assign(report, { task: id, pr: pr.number, head });
+    console.error(JSON.stringify(report));
+    const prior = saved.dod_evidence[criterion];
+    if (!report.pending.length) {
+      if (prior) need(prior === createHash('sha256').update(JSON.stringify(report) + '\n').digest('hex'), '已有部署证据不符');
+      else file = receipt(report, facts);
+    } else need(!prior, '已绑定证据当前无法核实，保留原单');
+  }
+  const skill = resolve('.claude/skills', candidate ? 'engine-ship' : 'engine-pr-watchdog');
+  const args = candidate ? ['--task-id', id, '--head', head, '--actor', selection.actor] :
+    ['--worktree', process.cwd(), '--expected-head', head];
+  if (file) args.push('--facts-file', file);
+  const child = spawnSync('python3', [join(skill, 'scripts', 'record-' + mode + '.py'),
+    '--loaded-skill', join(skill, 'SKILL.md'), '--repo', REPO, '--pr', number,
+    '--brain-url', brain, '--dev-mode', marker, ...args], { stdio: 'inherit' });
+  process.exitCode = child.status ?? 12;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 12; });
+}

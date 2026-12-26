@@ -13701,3 +13701,9 @@ tests:
     execution: "e2e-dashboard-operations-windows.yml / operations-ui / node --test scripts/ci/__tests__/windows-evaluator.test.mjs"
     status: active
     product: unclassified
+  - id: pstack-delivery
+    path: scripts/release-gate/__tests__/pstack-delivery.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
