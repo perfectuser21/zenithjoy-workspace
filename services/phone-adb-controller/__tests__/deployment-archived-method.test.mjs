@@ -7,11 +7,13 @@ import {join,dirname} from 'node:path';
 import {digest} from '../runtime-definition.mjs';
 import {bindingComponents,verifyTargetRelease} from '../deployment-targets.mjs';
 import {DEPLOY_REPO as repo,WORKFLOWS,validateDeploymentEvidence} from '../deployment-preflight.mjs';
-import {readArchivedDeploymentSource} from '../deployment-fixed-source.mjs';
+import {readArchivedDeploymentSource,pinnedSkillSupportVerifier} from '../deployment-fixed-source.mjs';
 
 const central='perfectuser21/zenithjoy-skills',key='douyin_video_processing';
 const name='douyin-leadgen-activity-102-preflight',version='0.14.2';
 const path='services/phone-adb-controller/skills/'+name+'/SKILL.md',source='business-skills/zenithjoy/'+path;
+const support='services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json';
+const supportHash=digest(Buffer.from('{}'));
 const profilePath='services/phone-adb-controller/registered-activity/profiles/'+key+'.json';
 const uuid=i=>'11111111-1111-4111-8111-'+String(i).padStart(12,'0');
 function put(dir,file,value){
@@ -35,13 +37,14 @@ function fixture(t){
  const hash=digest(Buffer.from(text));
  put(cache,'distribution/skills_source.py','loader');
  put(cache,source,text);
- put(cache,'distribution/catalog.json',{version:1,profiles:{zenithjoy:{origin:repo,files:[{path,source,sha256:hash}]}}});
+ put(cache,'business-skills/zenithjoy/'+support,'{}');
+ put(cache,'distribution/catalog.json',{version:1,profiles:{zenithjoy:{origin:repo,files:[{path,source,sha256:hash},{path:support,source:'business-skills/zenithjoy/'+support,sha256:supportHash}]}}});
  const pin=commit(cache);
  const lock={version:1,profile:'zenithjoy',repository:central,revision:pin,loader_sha256:digest(Buffer.from('loader'))};
  put(root,'.skills-source.json',lock);
  put(root,'product-map/workflow-skill-sources.json',{[key]:pin});
  const profile={schema_version:1,contract:{workflow:key,activities:[{key:'preflight'}]},profile:{
-  files:{[path]:hash},skill_source:{repository:central,revision:pin},skill_runtime:{activities:{preflight:{skill:path}}}}};
+  files:{[path]:hash,[support]:supportHash},workflow_agent:{support_files:[support]},skill_source:{repository:central,revision:pin},skill_runtime:{activities:{preflight:{skill:path}}}}};
  put(root,profilePath,profile);
  const revision=commit(root);
  put(cache,source,'different root bytes');
@@ -50,10 +53,11 @@ function fixture(t){
  const ref={repo,path:profilePath,revision,digest:'sha256:'+digest(Buffer.from(JSON.stringify(profile)))};
  const method={kind:'skill',repo,path,name,version,revision};
  const host={kind:'skill',repo,path,revision,purpose:'foundation_host',digest:'sha256:'+hash};
- const raw=[method,{kind:'code',...ref,purpose:'foundation_host'},host];
+ const raw=[method,{kind:'code',...ref,purpose:'foundation_host'},host,{...host,path:support,digest:'sha256:'+supportHash}];
  const bindings=raw.map((b,index)=>({...b,index,raw:structuredClone(b),field:'implementation_bindings',scope:'activity',status:'verified',
   content_sha256:(b.digest??'sha256:'+hash).slice(7),digest:b.digest??'sha256:'+hash,
-  ...b.kind==='skill'?{name,version,resolved_source:{repo:central,path:source,revision:pin}}:{}}));
+  ...b.kind==='skill'?{resolved_source:{repo:central,path:'business-skills/zenithjoy/'+b.path,revision:pin}}:{},
+  ...b.path===path?{name,version}:{}}));
  const contract={key:'preflight',implementation_bindings:raw};
  const activity={id:uuid(1),activity_id:uuid(2),payload:{activity_id:uuid(2),definition_key:key+'.preflight',contract,implementation_bindings:bindings}};
  const workflows=WORKFLOWS.map((workflow_id,i)=>({id:uuid(10+i),workflow_id,payload:{workflow_id,key:i===1?key:'other'+i,activities:i===1?[{activity_id:uuid(2),activity_version_id:uuid(1),slot_key:'preflight'}]:[]}}));
@@ -73,7 +77,7 @@ function fixture(t){
 
 test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',t=>{
  const {root,sha,definitions,bundle,read}=fixture(t);
- const options={archiveFoundation:true,root};
+ const options={archiveFoundation:true,root,verifySupport:pinnedSkillSupportVerifier(root)};
  const {components}=validateDeploymentEvidence(bundle,sha,read,options);
  assert.equal(components.filter(c=>c.path===path).length,1);
  assert.deepEqual(bindingComponents(definitions,sha,options),components);
@@ -84,7 +88,7 @@ test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',
  assert.throws(()=>validateDeploymentEvidence(bundle,sha,read,{root}));
  assert.throws(()=>bindingComponents(definitions,sha,{root}));
  for(const mutate of [
-  (b)=>b.pop(),b=>b.splice(1,1),b=>b.push(b[2]),b=>delete b[0].resolved_source,
+  b=>b.pop(),b=>b.splice(2,1),b=>b[3].resolved_source.revision=sha,b=>b.splice(1,1),b=>b.push(b[2]),b=>delete b[0].resolved_source,
   b=>b[0].purpose='other',b=>b[0].scope='step',b=>b[0].version='1.0.0',
   b=>b[2].resolved_source.revision=sha,b=>b[0].digest='sha256:'+'1'.repeat(64),
   (b,w)=>w.contract.runtime.profile_ref.revision=sha,(b,w)=>w.activities[0].slot_key='dedup',
