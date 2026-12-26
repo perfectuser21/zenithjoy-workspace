@@ -57,7 +57,7 @@ export async function prepareAndDeploy({root,sha,bundlePath,attemptKey,brainUrl,
  const preflightPgLock=git('ls-tree','--name-only',sha,'--',dependencyPath)===dependencyPath?
   verifyPreflightPgLock(readDeploymentSource(root,sha,'package-lock.json')):undefined;
  if(preflightPgLock){readDeploymentSource(root,sha,dependencyPath);readDeploymentSource(root,sha,'services/phone-adb-controller/preflight-pg-dependencies.mjs');}
- const plan=await prepareTargetReleases({bundle,sha,protocol,verifySupport:pinnedSkillSupportVerifier(root),environment:mode==='promote'?'production':`staging:${sha}`,businessRunIds,acceptanceTaskIds,attemptKey,request,preflightPgLock,bilibiliRequired:hasBilibiliPilotSource(root,sha),readFile:(path,revision=sha)=>{
+ const plan=await prepareTargetReleases({root,bundle,sha,protocol,verifySupport:pinnedSkillSupportVerifier(root),environment:mode==='promote'?'production':`staging:${sha}`,businessRunIds,acceptanceTaskIds,attemptKey,request,preflightPgLock,bilibiliRequired:hasBilibiliPilotSource(root,sha),readFile:(path,revision=sha)=>{
   return revision===sha?readDeploymentSource(root,sha,path,{materialize:true}):readArchivedDeploymentSource(root,revision,path);
  }});
  if(git('rev-parse','HEAD')!==sha||git('status','--porcelain=v1','--untracked-files=no'))throw Error('部署预检期间工作区变化');

@@ -1,8 +1,8 @@
 // 只读消费Brain冻结运行与实际Activity/Step对账；安装观测/Pilot绿不等于业务绿。
+import {bindingComponents,verifyTargetRelease} from './deployment-targets.mjs';
 import {digest} from './runtime-definition.mjs';
 import {requiresSkillAcceptance,verifyFullSkillTask,verifyIndependentTask} from './deployment-skill-acceptance.mjs';
 const need=(ok,message)=>{if(!ok)throw Error('业务发布准入: '+message);};
-const repo='perfectuser21/zenithjoy-workspace';
 const executionTarget=key=>key==='douyin_comment_scoring'||['workflow_report.internal','workflow_commander.internal','douyin_video_publish.android'].includes(key)?'mmv':'xian-m4';
 function verifySharedCommander(release,expectedDefinitions,binding,spans){
  const shared=expectedDefinitions.workflows.find(w=>w.payload.key==='workflow_commander.internal');
@@ -18,14 +18,22 @@ function verifySharedCommander(release,expectedDefinitions,binding,spans){
 export async function verifyBusinessAdmission({sha,targets,runIds,acceptanceTaskIds={},readFile,request}){
  need(/^[a-f0-9]{40}$/.test(sha),'缺固定SHA');
  need(Array.isArray(runIds)&&runIds.length>0&&runIds.length<=32&&new Set(runIds).size===runIds.length&&runIds.every(id=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(id)),'必须提供真实候选run ID清单');
- const required=new Map();
- for(const [target,value]of Object.entries(targets))for(const w of value.definitions.workflows){
-  // 共享协议由使用它的真实report/publish运行覆盖；它不是可独立派发的业务run。
-  if(w.payload.key==='workflow_commander.internal')continue;
-  if(executionTarget(w.payload.key)===target)required.set(`${target}:${w.id}`,w);
+ const required=new Map(),frozen=new Map();
+ for(const [target,value]of Object.entries(targets)){
+  const {definitions}=value;
+  const components=bindingComponents(definitions,sha,{archiveFoundation:true});
+  for(const supplied of [value.components,definitions.components]){
+   if(supplied!==undefined)need(digest(supplied)===digest(components),'固定目标组件与绑定不符');
+  }
+  frozen.set(target,{definitions,components});
+  for(const w of definitions.workflows){
+   // 共享协议由使用它的真实report/publish运行覆盖；它不是可独立派发的业务run。
+   if(w.payload.key==='workflow_commander.internal')continue;
+   if(executionTarget(w.payload.key)===target)required.set(`${target}:${w.id}`,w);
+  }
  }
  need(required.size>0,'没有明确的业务验收范围');
- const covered=new Set(),runs=[];
+ const covered=new Set(),deployments=new Map(),runs=[];
  for(const runId of runIds){
   const context=await request(`/api/brain/runs/${encodeURIComponent(runId)}/definition`);
   const b=context?.binding;
@@ -34,12 +42,12 @@ export async function verifyBusinessAdmission({sha,targets,runIds,acceptanceTask
   need(release?.id===b.release_id&&release.environment===`staging:${sha}`&&targets[release.target],'运行不属于候选环境/目标');
   const key=`${release.target}:${b.workflow_definition_version_id}`,expected=required.get(key);
   need(expected&&b.workflow_id===expected.workflow_id&&b.snapshot_sha256===expected.payload_sha256,'运行不覆盖本次固定workflow');
-  need(release.payload?.components?.some(c=>c.kind==='repo'&&c.repo===repo&&c.revision===sha)
-   &&release.payload.components.every(c=>c.repo===repo&&c.revision===sha),'候选组件版本不符');
-  const actual=release.payload.workflows?.find(w=>w.id===expected.id);
-  need(actual&&actual.source_repo===repo&&actual.source_commit===sha&&actual.payload_sha256===expected.payload_sha256,'候选冻结版本不符');
+  verifyTargetRelease(release,release.target,sha,frozen.get(release.target),`staging:${sha}`);
+  const prior=deployments.get(release.target);
+  need(!prior||(prior.release_id===release.id&&prior.observation_id===b.observation_id),'同一目标不能混用不同发布或观测');
+  deployments.set(release.target,b);
   const gate=await request(`/api/brain/releases/${encodeURIComponent(release.id)}/gate`);
-  need(gate.release_id===release.id&&gate.deployed===true&&gate.actual_matches===true&&gate.current_observation_id===b.observation_id,'候选安装已漂移或观测不符');
+  need(gate.release_id===release.id&&gate.manifest_sha256===release.manifest_sha256&&gate.deployed===true&&gate.actual_matches===true&&gate.current_observation_id===b.observation_id,'候选安装已漂移或观测不符');
   const rec=await request(`/api/brain/runs/${encodeURIComponent(runId)}/reconciliation`);
   need(rec?.run_id===runId&&rec.run_binding_id===b.id&&rec.release_id===release.id,'业务对账身份不符');
   need(rec.business_outcome==='pass'&&rec.evidence_status==='verified'
