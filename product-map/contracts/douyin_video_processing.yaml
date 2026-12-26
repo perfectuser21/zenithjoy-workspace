@@ -574,7 +574,7 @@ activities:
                           additionalProperties: false
                           required: [excluded_count, eligible_count]
                           properties:
-                            excluded_count: {type: integer, minimum: 1}
+                            excluded_count: {const: 1}
                             eligible_count: {const: 0}
                 evidence:
                   type: object
@@ -822,7 +822,7 @@ activities:
     postconditions:
       - asserts: 只有持久行与本轮资格原回执均证明合法 matched 的 VID 才能交采集。技术捕获或 ASR 失败报 unknown；真实 no_speech 单列，未有冻结政策明确授权时不作内容拒绝。历史缓存仅使用独立证实的原判断，不重新评分。
       - asserts: 新判断由本次资格子 Agent 在同一 VID 上核对任务、租户、认领、政策与播放进度。默认原生 1.5 倍速，只录播放音频。保留实际倍速、起止与覆盖证据、原音频和 WAV 的摘要、百炼原始响应及请求标识、逐字引文和判定理由。不需要视频轨。不能仅按录音时长推定覆盖，断音、跳播或换片未排除时保留 unknown。凭原件和持久化读回核对同一 VID、run、政策、转写和结论，核实唯一一次转写与写入，未知写入先查原记录。缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份，保留原判断 run。缺证或相冲突保持 unknown，不重跑主判补证。
-      - asserts: 冻结范围非空且全部按冻结政策判为 rejected 时，逐 VID 核本轮原始依据与同租户持久读回，以 done 交真实 Video 判定，再由 collection 只读核销。存在 unknown、漏项或冲突时不得判定全拒绝或继续采集。
+      - asserts: 将有独立原件的历史排除与本轮真实判定分开，两组互斥且并集等于冻结范围。仅本轮判定组非空且全部按冻结政策判为 rejected 时，逐 VID 核本轮原始依据与同租户持久读回，以 done 交真实 Video 判定，再由 collection 只读核销。存在 unknown、漏项或冲突时不得判定全拒绝或继续采集。
       - asserts: 历史全排除时先独立读回原范围、逐项排除事实与认领账。无应判对象才以 done 交 Video 空数组及实际 Run.metrics 排除计数和零合格数，独立提供 evidence.run.scope、exclusions、readback。仅核销，不录音、不转写、不写判定、不构造 rejected。
     execution:
       primary_kind: agent
@@ -1030,7 +1030,7 @@ activities:
                 Video:
                   type: array
                   minItems: 1
-                  uniqueItems: true
+                  maxItems: 1
                   items:
                     type: object
                     additionalProperties: false
@@ -1129,7 +1129,7 @@ activities:
           - judgment_status
     preconditions:
       - 判重确认历史全排除时仅只读核销，不触机、不采集、不写入；无稳定原件、范围为空、冲突或未决均停交。以下操作条件仅用于有实际处理对象的路径。
-      - 按冻结范围逐 VID 对照本轮资格交件和同租户 PG 独立读回。仅非空范围内全部明确 rejected 且逐项相符时，只核销拒绝结果，不触机、不采集、不写入、不交 103，直接交还收尾。缺证、未知或冲突均保留未决。其余有合格视频时按下列采集条件和步骤处理。
+      - 按冻结范围逐 VID 对照本轮资格交件和同租户 PG 独立读回。扣除有独立依据的历史排除后，仅本轮判定集合非空、全部明确 rejected 且逐项相符时，只核销拒绝结果，不触机、不采集、不写入、不交 103，直接交还收尾。缺证、未知或冲突均保留未决。其余有合格视频时按下列采集条件和步骤处理。
       - 采集只接收本轮已独立验收的 matched 视频。核 本轮进度 中资格活动的通过验收与交接先于采集，再对照 PG 的同业务线、VID、规范链接、原判断 run、批次及 updated_at。按数据库快照核 15 分钟认领期并读本轮资格原回执；缓存须能追溯原判断。
       - 从本轮资源分配信息与 Brain 任务核同一运行及首个动作前冻结的公司、租户、业务线、设备和预期账号。核本轮预检的本人页原件与本单动作的实际执行身份，按原生实际账号、本地设备锁原件及中央租约交叉核对；评论原件不授予设备权限。
       - 读取 Brain 本轮 Task、运行身份、冻结输入和截止。用同一回执及冻结 Activity 预算和剩余截止核验本轮采样目标、真实来源、数量上限与剩余窗口。普通 persisted_run 的 source_run 可以为 null，目标上游按 scope.upstream 对照。可选 HistoricalComment 只在本轮真实提供该对象或冻结输入显式启用历史消耗时要求输入条目；无历史输入不读取全库，采集后发现的历史命中仍须验收。不得增加配额或延长任何截止。
@@ -1142,7 +1142,7 @@ activities:
       - asserts: 可选历史集合限定同line/VID/真实URL及本次受信来源，未启用时提供本次未启用事实，不强造历史证据。
       - asserts: 历史消费逐精确ID只读原PG事实并核验完整身份与当前原生证据；只有完整正文与新鲜原生身份一致才能免重复取链，不把未核历史表总数计入本次目标。
       - asserts: 历史读回失败或身份未知保持unknown，不降级为已消费；103只消费已独立确认的精确持久ID。
-      - asserts: 全拒绝核销时 Comment 为空，Video 逐项交 video_id 和 rejected 判定，与冻结集合完全一致。evidence.run 的 scope、qualification、readback 分别引用原范围、资格交件和独立读回，核实同单同批且本活动无采集和写入。不得计为评论已采或零评论。上述条件仅适用于实际采集，混合批次只在 Video 交合格视频，拒绝依据另存证据。
+      - asserts: 全拒绝核销时 Comment 为空，Video 只交本轮真实 video_id 和 rejected 判定。历史排除单列 evidence.run.exclusions，须与本轮判定互斥且并集等于冻结集合，禁止把排除计作本轮拒绝。evidence.run 的 scope、qualification、readback 分别引用原范围、资格交件和独立读回，核实同单同批且本活动无采集和写入。不得计为评论已采或零评论。上述条件仅适用于实际采集，混合批次只在 Video 交合格视频，拒绝依据另存证据。
       - asserts: 历史全排除时再次独立读回冻结非空范围、排除与资格核销、无争议认领和无采集写入证据。无应采对象才交 Comment 和 Video 空数组及实际 Run.metrics 排除计数和零合格数，附 evidence.run.scope、exclusions、readback 原件。不得伪造 rejected，不送 103。
     execution:
       primary_kind: agent
