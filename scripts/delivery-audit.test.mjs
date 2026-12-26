@@ -138,9 +138,9 @@ test('CI 按工作流和提交查重，报告运行窗口与失败编号', async
 });
 
 test('原单交接必须与同一候选及空待验清单对应', async () => {
-  const identity = { task_id: task, repo, pr_url: 'https://github.com/' + repo + '/pull/7', pr_number: 7, head_sha: run.head_sha };
+  const identity = { actor: 'owner', task_id: task, repo, pr_url: 'https://github.com/' + repo + '/pull/7', pr_number: 7, head_sha: run.head_sha };
   const result = {
-    coding_pathway_selection: { acceptance: ['验证'], source_revision: 'b'.repeat(40) },
+    coding_pathway_selection: { actor: identity.actor, acceptance: ['验证'], source_revision: 'b'.repeat(40) },
     ship_candidate: { ...identity, branch: 'cp-one', evidence: [{ sha256: 'a'.repeat(64), result: 'PASS' }], dod_evidence: { 验证: 'a'.repeat(64) } },
     ship_terminal: { ...identity, pr_state: 'MERGED', merge_sha: 'c'.repeat(40), pending_criteria: [] },
     handoff: { task_id: task, verdict: 'PASS', not_done: [] },
@@ -184,9 +184,18 @@ test('原单交接必须与同一候选及空待验清单对应', async () => {
   candidate.dod_evidence['独立验证'] = 'e'.repeat(64);
   result.coding_pathway_selection.acceptance.push('独立验证');
   assert.equal(await check(), '通过');
+  candidate.actor = '';
+  assert.equal(await check(), '缺证');
+  candidate.actor = 'reviewer';
+  assert.equal(await check(), '缺证');
+  candidate.actor = identity.actor;
   runs[0].conclusion = 'failure';
   assert.equal(await check(), '缺证');
+  evidence.result = 'PASS';
+  assert.equal(await check(), '缺证');
   runs[0].conclusion = 'success';
+  assert.equal(await check(), '通过');
+  evidence.result = receipt;
   runs[0].head_sha = pr.base.sha;
   assert.equal(await check(), '缺证');
   runs[0].head_sha = identity.head_sha;

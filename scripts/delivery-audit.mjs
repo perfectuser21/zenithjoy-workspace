@@ -44,7 +44,7 @@ function sources(signal) {
   }
   async function artifact({ id, digest }, file) {
     const { stdout } = await execute('gh', ['api', 'repos/' + repo + '/actions/artifacts/' + id + '/zip'],
-      { signal, encoding: 'buffer', maxBuffer: 65536 });
+      { signal, encoding: 'buffer', maxBuffer: 1_000_000 });
     if (digest !== 'sha256:' + createHash('sha256').update(stdout).digest('hex')) throw Error();
     const read = execute('python3', ['-I', '-c', `
 import io, sys, zipfile
@@ -78,7 +78,7 @@ const mergeCriterion = '同 HEAD 原生 CI、独立验证、按保护合并后�
 async function verifyMergeReceipt(gh, pr, candidate, criteria) {
   const independent = candidate.evidence.some(e => e.head_sha === pr.head.sha && sha(e.base_sha) &&
     e.base_sha === pr.base.sha && typeof e.verifier === 'string' && e.verifier.trim() &&
-    e.verifier.trim() !== candidate.actor && ['PASS', 'PASS+NOTES'].includes(e.result) &&
+    e.verifier.trim() !== candidate.actor.trim() && ['PASS', 'PASS+NOTES'].includes(e.result) &&
     criteria.some(key => key !== mergeCriterion && candidate.dod_evidence[key] === e.sha256));
   if (!independent) return false;
   const { check_runs, total_count } = await gh('commits/' + pr.head.sha + '/check-runs?per_page=100');
@@ -100,7 +100,8 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   if (task.status !== 'completed' || h?.task_id !== id || h.verdict !== 'PASS' ||
       !Array.isArray(h.not_done) || h.not_done.length) missing('未读回完成交接');
   if (![repo, repo.split('/')[1]].includes(task.payload?.repo) || (task.payload.base_repo ?? repo) !== repo ||
-      c?.repo !== repo || !positive(c.pr_number) || c.pr_url !== `https://github.com/${repo}/pull/${c.pr_number}` ||
+      typeof c?.actor !== 'string' || !c.actor.trim() || c.actor !== selection?.actor ||
+      c.repo !== repo || !positive(c.pr_number) || c.pr_url !== `https://github.com/${repo}/pull/${c.pr_number}` ||
       c.task_id !== id || !sha(c.head_sha) || !c.branch || task.payload.branch !== c.branch) {
     return missing('缺原单候选');
   }
@@ -109,7 +110,7 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   const merged = pr.number === c.pr_number && pr.html_url === c.pr_url && pr.base?.repo?.full_name === repo &&
     pr.base.ref === 'main' && pr.head?.repo?.full_name === repo && pr.head.ref === c.branch &&
     pr.head.sha === c.head_sha && pr.merged === true && sha(pr.merge_commit_sha) &&
-    t?.repo === repo && t.pr_number === c.pr_number && t.pr_url === c.pr_url && t.task_id === id &&
+    t?.repo === repo && t.actor === c.actor && t.pr_number === c.pr_number && t.pr_url === c.pr_url && t.task_id === id &&
     t.head_sha === c.head_sha && t.pr_state === 'MERGED' && t.merge_sha === pr.merge_commit_sha;
   if (merged) note('GitHub 已合并', t.merge_sha);
   else missing('GitHub PR 身份、HEAD 或合并未确认');
@@ -130,7 +131,7 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
         !entries.every(e => (e.head_sha === undefined || e.head_sha === c.head_sha) &&
           typeof e.result === 'string' && (receipt || /^PASS(?:\+NOTES)?$/i.test(e.result.trim())))) {
       missing('缺验收项绑定证据 ' + (index + 1));
-    } else if (receipt && !await verifyMergeReceipt(gh, pr, c, criteria)) {
+    } else if (merged && criterion.trim() === mergeCriterion && !await verifyMergeReceipt(gh, pr, c, criteria)) {
       missing('合并回执缺同 HEAD 门禁或独立验收');
     }
   }
