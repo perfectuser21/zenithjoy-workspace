@@ -34,6 +34,7 @@ jobs:
     concurrency:
       group: zenithjoy-hk-dashboard-business-verification
       cancel-in-progress: false
+      queue: max
     outputs:
       sha: ${{ steps.stage.outputs.dashboard_sha }}
     steps:
@@ -53,6 +54,11 @@ jobs:
           set -euo pipefail
           node scripts/release-gate/dashboard-staging-evidence.mjs "$SHA" > "$RUNNER_TEMP/dashboard-staging-before.json"
           cat "$RUNNER_TEMP/dashboard-staging-before.json"
+      - name: Match the completed deployment after acquiring the tenant lock
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-gate/staging-trigger.mjs dashboard "$RUNNER_TEMP/dashboard-staging-before.json"
       - name: Install the browser for the protected verifier
         run: |
           npm ci --workspace=apps/dashboard

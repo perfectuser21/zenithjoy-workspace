@@ -13715,3 +13715,9 @@ tests:
     ci: L1
     status: active
     product: CI治理
+  - id: staging-trigger
+    path: scripts/release-gate/__tests__/staging-trigger.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
