@@ -45,6 +45,13 @@ function writeContract(root,workflow,profile_ref,activities){
  }
  put(root,'product-map/contracts/'+workflow+'.yaml',lines.join('\n')+'\n');
 }
+function rehash(definitions){
+ for(const row of [...definitions.activities,...definitions.workflows]){
+  const source={repo:row.source_repo,path:row.source_path,commit:row.source_commit};
+  row.payload_sha256=digest({source,payload:row.payload});
+ }
+}
+
 function fixture(t,shared=false){
  const root=mkdtempSync(join(tmpdir(),'fixed-method-')),cache=join(root,'.skills-source');
  t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -146,6 +153,7 @@ test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',
  ]){
   const copy=structuredClone(definitions),a=copy.activities[0].payload;
   mutate(a.implementation_bindings,copy.workflows[1].payload,a);
+  rehash(copy);
   assert.throws(()=>bindingComponents(copy,sha,options),String(mutate));
  }
  rmSync(join(root,'.skills-source'),{recursive:true});
@@ -168,6 +176,7 @@ test('101 显式引用 102 的同一活动版本，不能替换引用或借用�
  ]){
   const copy=structuredClone(definitions);
   change(copy.workflows[0].payload);
+  rehash(copy);
   assert.throws(()=>bindingComponents(copy,sha,options));
  }
  const file='product-map/contracts/'+consumer+'.yaml';
@@ -176,15 +185,18 @@ test('101 显式引用 102 的同一活动版本，不能替换引用或借用�
  const changed=commit(root);
  const stale=structuredClone(definitions);
  for(const row of [...stale.workflows,...stale.activities])row.source_commit=changed;
+ rehash(stale);
  assert.throws(()=>bindingComponents(stale,changed,options));
  assert.equal(bindingComponents(definitions,sha,options).filter(c=>c.path===path).length,1);
  const forged=structuredClone(definitions);
  forged.workflows[0].payload.contract.activities[0].ref='unknown.preflight';
+ rehash(forged);
  assert.throws(()=>bindingComponents(forged,sha,options));
  const foreign=structuredClone(definitions.activities[0]);
  foreign.id=uuid(7);
  foreign.payload.implementation_bindings=definitions.activities[0].payload.implementation_bindings.splice(1);
  definitions.activities.push(foreign);
+ rehash(definitions);
  assert.throws(()=>bindingComponents(definitions,sha,options));
 });
 

@@ -82,10 +82,16 @@ function verifyWorkflow(root,sha,workflow,activities,accepted){
 }
 
 // 仅读取固定合同中生成器使用的单行 runtime 和活动声明格式，未知格式拒绝。
+function verifyRow(row,sha,key){
+ const source={repo,path:'product-map/contracts/'+key+'.yaml',commit:sha};
+ need(row.source_repo===repo&&row.source_commit===sha&&row.source_path===source.path
+  &&row.payload_sha256===digest({source,payload:row.payload}));
+}
+
 function fixedSlots(root,sha,row){
  const {key,contract,activities}=row.payload;
- need(/^[a-z0-9_]+$/.test(key)&&row.source_repo===repo&&row.source_commit===sha
-  &&row.source_path==='product-map/contracts/'+key+'.yaml');
+ need(/^[a-z0-9_]+$/.test(key));
+ verifyRow(row,sha,key);
  const lines=readArchivedDeploymentSource(root,sha,row.source_path).toString('utf8').split(/\r?\n/);
  const field=name=>only(lines.filter(line=>line.startsWith(name+':'))).slice(name.length+1).trim();
  need(field('brain_workflow_key')===key&&same(JSON.parse(field('runtime')).profile_ref,contract.runtime.profile_ref));
@@ -145,6 +151,7 @@ export function archivedMethods(definitions,sha,root=process.cwd()){
    need(Boolean(w.contract.activities[index].ref)===(owner!==w.key));
    const ref=only(w.activities.filter(r=>r.slot_key===slot));
    const activity=only(definitions.activities.filter(a=>a.id===ref.activity_version_id));
+   verifyRow(activity,sha,owner);
    need(activity.activity_id===ref.activity_id&&activity.payload.activity_id===ref.activity_id
     &&activity.payload.definition_key===identity&&activity.payload.contract.key===slot);
    if(owner!==w.key){
