@@ -44,6 +44,7 @@ function verifyWorkflow(root,sha,workflow,activities,accepted){
  }
  const descriptor=only(hosts.filter(b=>b.path===path));
  need(descriptor.kind==='code'&&descriptor.digest===ref.digest);
+ accepted.add(descriptor);
  const nodes=profile.skill_runtime.activities;
  const paths=[...Object.values(nodes).map(node=>node.skill),profile.workflow_agent.workflow_skill,
   ...profile.workflow_agent.support_files].filter(Boolean);
@@ -124,7 +125,11 @@ function fixedSlots(root,sha,row){
  slots.forEach((identity,i)=>{
   const declaration=contract.activities[i];
   if(declaration.ref)need(!bindings.has(identity));
-  else need(same(bindings.get(identity),declaration.implementation_bindings));
+  else need(same(bindings.get(identity),declaration.implementation_bindings.map(binding=>{
+   if(binding.kind!=='skill'||binding.purpose!=='foundation_host')return binding;
+   const {resolved_source,...raw}=binding;
+   return raw;
+  })));
  });
  return slots;
 }
@@ -154,12 +159,8 @@ export function archivedMethods(definitions,sha,root=process.cwd()){
  }
  for(const a of definitions.activities){
   for(const b of a.payload.implementation_bindings||[]){
-   if(b.kind!=='skill'||b.revision===sha)continue;
-   if(b.purpose==='foundation_host'&&(!b.raw||b.raw.purpose==='foundation_host')){
-    const declared=a.payload.contract?.implementation_bindings?.[b.index];
-    if(declared)need(declared.purpose===b.purpose&&same(declared,b.raw));
-    continue;
-   }
+   if(b.revision===sha)continue;
+   if(b.kind!=='skill'&&!(b.kind==='code'&&b.path?.startsWith('services/phone-adb-controller/registered-activity/profiles/')))continue;
    for(const row of definitions.workflows){
     const w=row.payload;
     if(w.activities.some(r=>r.activity_version_id===a.id)||w.contract?.activities?.some(c=>c.ref===a.payload.definition_key))check(row);
