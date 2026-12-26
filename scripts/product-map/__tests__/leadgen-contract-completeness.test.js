@@ -195,7 +195,7 @@ test('102 全拒绝保留实际资格交件，核销及采集账号使用同轮�
   const qualification = doc.activities.find(activity => activity.key === 'qualification');
   const collection = doc.activities.find(activity => activity.key === 'collection');
   const account = collection.inputs.find(input => input.type === 'Account');
-  assert.deepEqual(qualification.failure.empty_ok, ['本批无 pending 视频']);
+  assert.deepEqual(qualification.failure.empty_ok, []);
   const rejected = qualification.postconditions.find(({asserts}) => asserts.includes('全部按冻结政策判为 rejected'));
   assert.match(rejected?.asserts ?? '', /done.*Video.*collection.*只读核销/);
   assert.match(rejected.asserts, /unknown.*不得/);
