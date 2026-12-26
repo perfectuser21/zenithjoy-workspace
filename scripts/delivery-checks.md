@@ -1,18 +1,21 @@
 # 并行检查交付
 
-在仓库根目录运行，需要 Node.js 22、Git 和已登录且能读取 Actions 与分支保护的 gh。Brain 从 localhost:5221 只读查询。不会触发工作流或发送通知。
+在仓库根目录运行，需要 Node.js 22、Git 和已登录且能读取 Actions 与分支保护的 gh。C 另需 Python 3 在内存中读取 ZIP 工件。Brain 从 localhost:5221 只读查询。不会触发工作流或发送通知。
 
 ```sh
-node scripts/delivery-audit.mjs --task 22691dbb-2664-4836-b1e4-3381c4a52341
+node scripts/delivery-audit.mjs --help
+node scripts/delivery-audit.mjs --task db01bd79-3c76-4be6-adc5-c885b3b2ae0d --task 08c7e018-f939-49f5-995b-f713eb1ebfea --task 21af9d98-22a2-4b49-b9df-c33ec6698bbf
 node scripts/delivery-audit.mjs --only C,E --concurrency 2 --timeout-ms 30000 --json
 node --test scripts/delivery-audit.test.mjs
 ```
 
+重复传入 `--task UUID` 时按首次出现顺序去重，忽略大小写。每张原单独占一行 A，JSON 的 `task` 标识原单，批量问题用 `A/UUID` 定位。B 至 E 各执行一次，与 A 共享并发上限。
+
 默认全部运行，最多同时三项，每项总限时 20000 毫秒。可选 1–5 项并发，限时 1–300000 毫秒。退出码 0 表示所选检查通过，1 表示失败或缺证，2 表示参数无效。未选项显示未运行。数据源不可用或超时仅影响所在项。
 
-- A 用 --task 指定原单 UUID，核对冻结验收、候选、合并、待验项及交接。未指定即缺证。
+- A 用 --task 指定原单 UUID，核对冻结验收、候选、合并、待验项及交接。未指定、判据空白或重复均计缺证。通过 GitHub 核实仓库、分支、PR 编号和链接、HEAD 与合并 SHA。仅“同 HEAD 原生 CI、独立验证、按保护合并后读回 main 和原单交接”可用 `MERGED <合并 SHA>，14/14` 回执。其他判据只接受绑定的 PASS 或 PASS+NOTES。
 - B 对照 main 的 14 项已知门禁。最近 100 条 PR 运行中按工作流取最长三例，秒数从开始到末次更新，仅估算耗时。进行中、跳过或未知结论计缺证。同工作流同 SHA 多个运行 ID 提示复核，可能包含合法重复。
-- C 核对 main 最新 API 和 Dashboard 预发运行的提交及验收触发记录。按 Staging 运行号/尝试号匹配最近 30 条记录，验收触发自身的提交可能随主干前进。
+- C 核对 main 最新 API 和 Dashboard 预发运行的提交及验收触发记录。按 Staging 运行号/尝试号匹配最近 30 条记录，验收触发自身的提交可能随主干前进。核对同仓 main 工作流来源、验收工件归属和 SHA-256 摘要，从工件 JSON 核对目标、部署 SHA、运行号与尝试号。工件过期、缺失或不匹配计缺证。
 - D 读取两个 Staff Hub 退役流程状态，列出本地 HEAD 的 API、Dashboard 和 services 代码引用线索。需另核实实际流量。
 - E 按流程查看 main 最近 30 条预发验收、手机巡检、Pilot 与会话健康记录，样本内至少两次失败或超时即报反复失败。用 --api-run 和 --dashboard-run 分别传入 Brain 预发验收 run_key，与最新部署版本核对。工作流成功不能替代业务原件。
 
