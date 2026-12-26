@@ -856,26 +856,87 @@ jobs:
           path: /tmp/apps-api*.log
           retention-days: 3
 
-  # ─── Job: Installer Env Reset Smoke (windows-latest) ──────────────
+  installer-impact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      required: ${{ steps.impact.outputs.required }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          sparse-checkout: /.gitattributes
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: impact
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          required=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            parents=$(git show -s --format=%P HEAD)
+            if [[ "$parents" != "$BASE_SHA $HEAD_SHA" ]]; then
+              echo "::error::Unexpected PR merge parents"
+              exit 1
+            fi
+            if git diff --quiet --no-renames HEAD^1 HEAD -- \
+              services/agent/install-pack \
+              services/agent/scripts/__tests__/installpack-build-only.test.py \
+              .github/workflows/scripts/smoke/installer-env-reset-smoke.sh \
+              .github/workflows/ci-l4-e2e-smoke.yml .github/workflows/agent-installpack.yml \
+              .gitattributes .skills-source.json .github/actions/skills-source \
+              scripts/ensure-skills-source.sh scripts/skills-source.py \
+              product-map/workflow-skill-sources.json services/phone-adb-controller/deployment-fixed-source.mjs; then
+              required=false
+            elif [[ $? != 1 ]]; then
+              echo "::error::Cannot compare PR installer inputs"
+              exit 1
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   installer-env-reset-smoke:
-    name: Installer Env Reset Smoke (windows-latest)
-    runs-on: windows-latest
+    name: Installer Env Reset Smoke
+    needs: installer-impact
+    runs-on: ${{ needs.installer-impact.outputs.required == 'false' && 'ubuntu-latest' || 'windows-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        if: runner.os == 'Windows'
       - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
+        if: runner.os == 'Windows' && hashFiles('.skills-source.json') != ''
         uses: ./.github/actions/skills-source
         with:
           ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - name: Run installer-env-reset smoke
+        id: smoke
+        if: runner.os == 'Windows'
         shell: bash
         env:
           INSTALLPACK_DIR: ${{ github.workspace }}/services/agent/install-pack
         run: |
           bash .github/workflows/scripts/smoke/installer-env-reset-smoke.sh
+      - name: Verify installer smoke outcome
+        shell: bash
+        env:
+          INSTALLER_REQUIRED: ${{ needs.installer-impact.outputs.required }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          case "$INSTALLER_REQUIRED:$RUNNER_OS:$SMOKE_OUTCOME" in
+            true:Windows:success) echo "Windows installer smoke passed" ;;
+            false:Linux:skipped)
+              [[ "$GITHUB_EVENT_NAME" == pull_request ]] || exit 1
+              echo "No installer inputs changed in this PR" ;;
+            *) echo "::error::Unexpected installer smoke outcome"; exit 1 ;;
+          esac
 
   # ─── L4 Gate ─────────────────────────────────────────────────────
   l4-e2e-passed:
