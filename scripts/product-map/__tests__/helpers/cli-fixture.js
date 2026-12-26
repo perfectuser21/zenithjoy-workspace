@@ -43,6 +43,9 @@ export function createProductMapFixture() {
   // CLI imports this module even when the fixture's skill files are materialized.
   mkdirSync(resolve(root, 'scripts/ci'), { recursive: true });
   cpSync(resolve(repoRoot, 'scripts/ci/implementation-skill-source.mjs'), resolve(root, 'scripts/ci/implementation-skill-source.mjs'));
+  const fixedSource = 'services/phone-adb-controller/deployment-fixed-source.mjs';
+  mkdirSync(dirname(resolve(root, fixedSource)), { recursive: true });
+  cpSync(resolve(repoRoot, fixedSource), resolve(root, fixedSource));
   // Resolve the real checked-in lock through the production reader. Temporary
   // fixtures have no Git history, so give them the exact pinned skill bytes.
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();

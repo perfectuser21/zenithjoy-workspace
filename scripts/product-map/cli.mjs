@@ -220,6 +220,11 @@ async function cmdCheck() {
 }
 
 switch (command) {
+  case 'skill-candidate': {
+    const { runCandidateCli } = await import('./workflow-skill-candidate.mjs');
+    await runCandidateCli(REPO_ROOT, options);
+    break;
+  }
   case 'validate':
     await cmdValidate();
     break;
@@ -235,6 +240,6 @@ switch (command) {
     break;
   default:
     console.error(`Unknown command: ${command}`);
-    console.error('Usage: node scripts/product-map/cli.mjs [validate|generate|check]');
+    console.error('Usage: node scripts/product-map/cli.mjs [validate|generate|check|skill-candidate]');
     process.exit(1);
 }

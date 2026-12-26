@@ -19,6 +19,8 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { parse as parseYaml } from 'yaml';
+import { workflowSources } from './foundation-host-bindings.mjs';
+import { skillOwner } from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
 import { readImplementationSource } from '../ci/implementation-skill-source.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -173,16 +175,20 @@ function validateCommanderSkill(ctx, capId, doc, errors) {
   const path = `${COMMANDER_SKILLS_DIR}/${cs.name}/SKILL.md`;
   const file = join(ctx.repoRoot, path);
   let body;
-  if (existsSync(file)) {
-    body = readFileSync(file, 'utf8');
-  } else {
-    try {
+  try {
+    const owner = skillOwner(path);
+    const sources = owner && workflowSources(ctx.repoRoot, name => readFileSync(join(ctx.repoRoot, name)));
+    if (sources?.pins[owner] && sources.pins[owner] !== JSON.parse(readFileSync(join(ctx.repoRoot, '.skills-source.json'))).revision) {
+      body = sources.read(path).toString('utf8');
+    } else if (existsSync(file)) {
+      body = readFileSync(file, 'utf8');
+    } else {
       const revision = execFileSync('git', ['-C', ctx.repoRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
       body = readImplementationSource(ctx.repoRoot, revision, path, { source: process.env.SKILLS_SOURCE_DIR || join(ctx.repoRoot, '.skills-source'), offline: true }).toString('utf8');
-    } catch (error) {
-      errors.push(`${capId}: commander_skill ${cs.name} 不存在且固定源不可读（${error.code || error.message}）`);
-      return;
     }
+  } catch (error) {
+    errors.push(`${capId}: commander_skill ${cs.name} 不存在且固定源不可读（${error.code || error.message}）`);
+    return;
   }
   const fm = body.match(/^---\n([\s\S]*?)\n---/);
   const version = fm && (fm[1].match(/^version:\s*["']?([^"'\s]+)["']?\s*$/m) || [])[1];
