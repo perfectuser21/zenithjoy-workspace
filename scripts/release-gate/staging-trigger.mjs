@@ -2,11 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { affected } from '../pstack-delivery.mjs';
 import { REPO } from './acceptance-record.mjs';
 import { validateStagingRun, verifyStaging } from './staging-evidence.mjs';
 
 const sources = { api: 'deploy-staging-hk.yml', dashboard: 'deploy-dashboard-staging.yml' };
-const api = path => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', timeout: 30_000 }));
+function api(path) {
+  const args = ['api', path];
+  if (path.includes('/commits/')) args.push('--jq', '{files: [.files[] | {filename, previous_filename}]}');
+  return JSON.parse(execFileSync('gh', args, { encoding: 'utf8', timeout: 30_000 }));
+}
 const actions = `repos/${REPO}/actions`;
 
 export function sourceTarget({ action, repository, workflow_run: run }) {
@@ -30,16 +35,32 @@ function pairedApi(sha, request) {
   return workflow_runs.sort((a, b) => b.id - a.id)[0];
 }
 
+function expectsApi(run, request) {
+  if (run.event !== 'push') return false;
+  for (let page = 1; page <= 30; page++) {
+    const { files } = request(`repos/${REPO}/commits/${run.head_sha}?per_page=100&page=${page}`);
+    const paths = files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean));
+    if (affected(paths).includes('api') || paths.some(path =>
+      path.startsWith('apps/api/') || path.startsWith('product-map/generated/') ||
+      path === '.github/workflows/deploy-staging-hk.yml' ||
+      path === '.github/workflows/scripts/payment-public-check.mjs' ||
+      path === '.github/workflows/scripts/smoke/payment-smoke.sh')) return true;
+    if (files.length < 100) return false;
+  }
+  throw new Error('Cannot exclude an API deployment beyond the GitHub commit file limit');
+}
+
 export async function route(run, target, request = api, sleep = wait) {
   const [source] = verifyStaging({ sha: run.head_sha, targets: target, api: request });
   requireAttempt(run, source);
   if (target === 'dashboard') {
     let peer = pairedApi(run.head_sha, request);
-    while (peer && peer.status !== 'completed') {
+    if (!peer && !expectsApi(run, request)) return;
+    while (peer?.status !== 'completed') {
       await sleep(30_000);
       peer = pairedApi(run.head_sha, request);
     }
-    if (peer) validateStagingRun(peer, { sha: run.head_sha, workflow: sources.api });
+    validateStagingRun(peer, { sha: run.head_sha, workflow: sources.api });
   }
 }
 
@@ -47,6 +68,7 @@ export function matchEvidence(run, target, evidence, runId, request = api) {
   requireAttempt(run, target === 'api' ? evidence : evidence.dashboard);
   if (target === 'dashboard') {
     const peer = pairedApi(run.head_sha, request);
+    if (!peer && expectsApi(run, request)) throw new Error('Missing paired API deployment');
     if (peer) {
       validateStagingRun(peer, { sha: run.head_sha, workflow: sources.api });
       requireAttempt(peer, evidence.api);

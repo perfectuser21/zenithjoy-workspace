@@ -54,8 +54,35 @@ test('Dashboard waits outside the lock for a paired API deploy and rejects drift
   }, 51900000000, history()), /changed/);
   await assert.rejects(route(dashboard, 'dashboard', path => path.includes('deploy-staging-hk')
     ? { workflow_runs: [{ ...api, conclusion: 'failure' }] } : history()(path)), /未通过/);
-  matchEvidence(dashboard, 'dashboard', { ...evidence, api: { sha: 'a'.repeat(40) } },
-    51900000000, path => path.includes('deploy-staging-hk') ? { workflow_runs: [] } : history()(path));
+});
+
+test('a delayed API listing cannot downgrade a shared push to Dashboard-only', async () => {
+  let waits = 0;
+  const missing = path => {
+    if (path.includes('deploy-staging-hk')) return { workflow_runs: [] };
+    if (path.includes('/commits/')) return { files: path.endsWith('page=1')
+      ? Array(100).fill({ filename: 'apps/dashboard/index.ts' })
+      : [{ filename: 'other.json', previous_filename: 'package-lock.json' }] };
+    return history()(path);
+  };
+  await route(dashboard, 'dashboard', path => waits ? history()(path) : missing(path), async () => { waits++; });
+  assert.equal(waits, 1);
+  assert.throws(() => matchEvidence(dashboard, 'dashboard', evidence, 51900000000, missing), /Missing paired/);
+  const workflowChange = path => path.includes('/commits/') ? { files: [{ filename: api.path }] } : missing(path);
+  assert.throws(() => matchEvidence(dashboard, 'dashboard', evidence, 51900000000, workflowChange), /Missing paired/);
+});
+
+test('independent Dashboard pushes and dispatches can use the live API', async () => {
+  for (const event of ['push', 'workflow_dispatch']) {
+    const run = { ...dashboard, event };
+    const lookup = path => {
+      if (path.includes('deploy-staging-hk')) return { workflow_runs: [] };
+      if (event === 'push' && path.includes('/commits/')) return { files: [{ filename: 'apps/dashboard/index.ts' }] };
+      return history()(path);
+    };
+    await route(run, 'dashboard', lookup, () => assert.fail('unexpected wait'));
+    matchEvidence(run, 'dashboard', { ...evidence, api: { sha: 'a'.repeat(40) } }, 51900000000, lookup);
+  }
 });
 
 test('the first automatic run owns the attempt, including when the duplicate obtains the lock first', () => {
