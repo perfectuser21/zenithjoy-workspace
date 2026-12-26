@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import Ajv from 'ajv';
+import {parse} from 'yaml';
+import {readArchivedDeploymentSource} from '../deployment-fixed-source.mjs';
+import {skillAcceptanceDefinition} from '../deployment-skill-acceptance.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const cli = fileURLToPath(new URL('../leadgen-foundation/build.mjs', import.meta.url));
@@ -83,4 +86,11 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
     source_102_run:'f',source_103_run:'g'};
   assert.equal(queue.validate(input(order)), false);
   assert.equal(exact.validate(input(order)), true);
+  symlinkSync(skills,join(repo,'.skills-source'),'dir');
+  for (const variant of [current, exact]) {
+    const readSource = path => readArchivedDeploymentSource(repo,variant.revision,path);
+    const contract = parse(readSource(variant.source.path).toString());
+    const {skill} = skillAcceptanceDefinition(workflow,readSource,contract,repo);
+    assert.deepEqual(skill.activities.map(a => a.activity_ref),variant.slots.map(slot => workflow+'.'+slot));
+  }
 });
