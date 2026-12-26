@@ -81,12 +81,37 @@ test('102 全部拒绝时只交真实视频判定和独立核销证据，不夹�
   assert.equal(validate({outputs:{...outputs, Comment:[{video_id:rejected.video_id}]}, evidence}), false);
   assert.equal(validate({outputs:{...outputs, Video:[{judgment_status:'rejected'}]}, evidence}), false);
   assert.equal(validate({outputs:{...outputs, Video:[rejected, rejected]}, evidence}), false);
-  for (const Video of [[], [{video_id:rejected.video_id, judgment_status:'unknown'}], [rejected, {...rejected, judgment_status:'matched'}]]) {
+  for (const Video of [[], [{...rejected, video_id:'fake'}], [{...rejected, judgment_status:'unknown'}],
+    [{...rejected, judgment_status:'pending'}], [rejected, {...rejected, judgment_status:'matched'}]]) {
     assert.equal(validate({outputs:{Comment:[], Video}, evidence}), false);
   }
   const collected = {Video:[{video_id:rejected.video_id, process_status:'partial'}]};
   for (const Comment of [[], [{id:'comment-1'}]]) {
     assert.ok(validate({outputs:{...collected, Comment}, evidence:{run:{coverage:'coverage.json'}}}));
+  }
+});
+
+test('102 全历史排除须逐活动核销范围和原件，不伪造本轮拒绝', () => {
+  const doc = contractFor('douyin_video_processing');
+  for (const key of ['dedup', 'qualification', 'collection']) {
+    const activity = doc.activities.find(a => a.key === key);
+    const validate = new Ajv({strict:true}).compile(activity.delivery.schema);
+    const metrics = {excluded_count:1, eligible_count:0};
+    const outputs = {Video:[], Run:{metrics}, ...(key === 'collection' ? {Comment:[]} : {})};
+    const run = {scope:'scope.json', exclusions:'exclusions.json', readback:'readback.json'};
+    const evidence = {run};
+    assert.ok(validate({outputs,evidence}), JSON.stringify(validate.errors));
+    assert.equal(validate({outputs:{...outputs,Run:{}},evidence}), false);
+    for (const change of [{excluded_count:0}, {eligible_count:1}]) {
+      assert.equal(validate({outputs:{...outputs,Run:{metrics:{...metrics,...change}}},evidence}), false);
+    }
+    for (const field of Object.keys(run)) {
+      const incomplete = {...run};
+      delete incomplete[field];
+      assert.equal(validate({outputs,evidence:{run:incomplete}}), false);
+    }
+    assert.equal(validate({outputs:{...outputs,Video:[{video_id:'7710934084105148379',judgment_status:'rejected'}]},evidence}), false);
+    if (key === 'collection') assert.equal(validate({outputs:{...outputs,Comment:[{}]},evidence}), false);
   }
 });
 
