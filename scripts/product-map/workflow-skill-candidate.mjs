@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {dirname, join, resolve, sep} from 'node:path';
+import {basename, dirname, join, resolve, sep} from 'node:path';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {parse, parseDocument} from 'yaml';
 import {freezeRegisteredProfiles} from './freeze-registered-profiles.mjs';
@@ -53,6 +53,12 @@ function inputs(root, source, workflows, revision) {
   const lock = json(root,lockFile);
   const previous = Object.fromEntries(workflows.map(key=>[key,pins[key]]));
   const after = inspectSource(source,lock,revision);
+  // Only selected pins must advance. Other workflows may have unrelated histories.
+  for(const [key,prior] of Object.entries(previous)) {
+    if(prior===revision) continue;
+    try { git(source,'merge-base','--is-ancestor',prior,revision); }
+    catch { throw Error(key+' 的目标提交必须包含当前固定版本，请核对中央仓历史'); }
+  }
   const uses = new Map();
   for (const key of Object.keys(pins)) {
     const path=registeredProfilePath(key);
@@ -308,6 +314,17 @@ async function plan(root, source, workflows, revision, evidence, temp) {
       .map(file=>[file,sha256(readFileSync(join(output,file)))]))};
 }
 
+function externalOutput(value, root, source) {
+  need(value.trim(),'输出路径不能为空');
+  const target=resolve(value);
+  const parent=realpathSync.native(dirname(target));
+  need([root,source].every(path=>parent!==path && !parent.startsWith(path+sep)),'请指定仓外目录');
+  const output=join(parent,basename(target));
+  const existing=lstatSync(output,{throwIfNoEntry:false});
+  need(!existing || existing.isDirectory(),'目标不是目录');
+  return output;
+}
+
 export async function runCandidateCli(root,args) {
   if(args.length===1 && args[0]==='--help') {
     process.stdout.write('skill-candidate --workflow <key> [--workflow <key>] --revision <中央主线完整 SHA> [--source <中央仓>] [--method-compatibility <评审 JSON>] [--output <仓外新目录>]\n'+
@@ -323,22 +340,16 @@ export async function runCandidateCli(root,args) {
     }});
     need(v.workflow?.length && v.workflow.every(key=>key.trim()),'需要 --workflow <工作流>');
     need(/^[a-f0-9]{40}$/.test(v.revision??''),'需要 --revision <中央主线完整 SHA>');
-    if(v.output!==undefined) {
-      need(v.output.trim(),'输出路径不能为空');
-      const existing=lstatSync(resolve(v.output),{throwIfNoEntry:false});
-      need(!existing || existing.isDirectory(),'目标不是目录');
-    }
-    const source=realpathSync(v.source??join(root,'.skills-source'));
+    root=realpathSync.native(root);
+    const source=realpathSync.native(v.source??join(root,'.skills-source'));
+    const output=v.output===undefined?null:externalOutput(v.output,root,source);
     const evidence=v['method-compatibility']?JSON.parse(readFileSync(v['method-compatibility'],'utf8')):{};
     const workflows=[...new Set(v.workflow)].sort();
     need(evidence && !Array.isArray(evidence) && typeof evidence==='object','评审文件格式错误');
     const report=await plan(root,source,workflows,v.revision,evidence,temp);
     need(git(root,'rev-parse','HEAD')===report.base && !git(root,'status','--porcelain'),'生成期间 Workspace 已改变');
-    if(v.output && report.status==='verified') {
-      const output=resolve(v.output);
-      const parent=realpathSync(dirname(output));
-      need([root,source].every(path=>parent!==path && !parent.startsWith(path+sep)),'请指定仓外目录');
-
+    if(output && report.status==='verified') {
+      need(externalOutput(v.output,root,source)===output,'生成期间目标目录已改变');
       const artifacts=join(temp,'artifacts');
       writeFileSync(join(artifacts,'report.json'),encode(report));
       const existing=lstatSync(output,{throwIfNoEntry:false});

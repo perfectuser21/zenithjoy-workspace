@@ -256,6 +256,16 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  fs.writeFileSync(evidence,JSON.stringify({[key+'.collection']:{...assessment,previous_skill_digest:'0'.repeat(64)}}));
  rejected(/原摘要不符/,'--method-compatibility',evidence);
  fs.writeFileSync(evidence,JSON.stringify(plan.required));
+ const link=path.join(temp,'workspace-link');
+ fs.symlinkSync(workspace,link,'dir');
+ for(const target of [path.join(workspace,'inside'),path.join(link,'inside'),path.join(source,'inside')]){
+   const denied=spawnSync(process.execPath,['--preserve-symlinks-main',path.join(link,'scripts/product-map/cli.mjs'),
+     'skill-candidate','--source',source,'--workflow',key,'--revision',revision,
+     '--method-compatibility',evidence,'--output',target],{cwd:workspace,encoding:'utf8'});
+   assert.equal(denied.status,1,denied.stderr);
+   assert.match(denied.stderr,/仓外目录/);
+   assert.equal(fs.existsSync(target),false);
+ }
  const result=run(revision,'--method-compatibility',evidence,'--output',output);
  assert.equal(result.status,0,result.stderr);
  const report=read(output,'report.json');
@@ -270,6 +280,13 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  assert.equal(git(workspace,'diff',plan.base,report.candidate,'--','.skills-source.json'),'');
  const after=JSON.parse(git(workspace,'show',report.candidate+':product-map/workflow-skill-sources.json'));
  assert.deepEqual(after,{...pins,[key]:revision});
+ git(workspace,'checkout','-q','--detach',report.candidate);
+ const reverse=run(pins[key],'--output',path.join(temp,'older'));
+ assert.equal(reverse.status,1,reverse.stderr);
+ assert.match(reverse.stderr,/必须包含当前固定版本/);
+ assert.equal(fs.existsSync(path.join(temp,'older')),false);
+ assert.equal(git(workspace,'status','--porcelain'),'');
+ git(workspace,'checkout','-q','--detach',plan.base);
  edit('/douyin-leadgen-activity-102-preflight/SKILL.md',bump);
  const blocked=run(commitFixture());
  assert.equal(blocked.status,1);
