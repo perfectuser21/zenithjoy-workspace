@@ -1,8 +1,10 @@
 """运行发布闸与 L1 汇总原文，防止失败检查被漏掉或当作业务成功。"""
+from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -246,12 +248,37 @@ class StaticPrChecksTest(unittest.TestCase):
                         else:
                             self.assertIn("No CI workflow files changed", result.stdout)
 
-    def test_line04_pr_does_not_duplicate_branch_push_and_preserves_other_entries(self):
-        workflow = yaml.safe_load((ROOT / ".github/workflows/golden-path-4-smoke.yml").read_text())
+    def test_line04_only_runs_for_dedicated_inputs_or_manual_dispatch(self):
+        workflow_path = ".github/workflows/golden-path-4-smoke.yml"
+        workflow = yaml.safe_load((ROOT / workflow_path).read_text())
         triggers = workflow.get("on", workflow.get(True))
-        self.assertEqual(triggers["push"]["branches"], ["main"])
-        self.assertEqual(triggers["pull_request"]["branches"], ["main"])
         self.assertIn("workflow_dispatch", triggers)
+        scripts = {f"ws{i}": f"path4-sprint-1-ws{i}-smoke.sh" for i in range(1, 6)}
+        scripts["agent-real-script"] = "wechat-rpa-real-agent-smoke.sh"
+        scripts["golden-path-4-smoke"] = "golden-path-4-smoke.sh"
+        smoke = ".github/workflows/scripts/smoke/"
+        for event in ("push", "pull_request"):
+            self.assertEqual(triggers[event]["branches"], ["main"])
+            paths = triggers[event].get("paths", ["**"])
+            for path in (".skills-source.json", "product-map/generated/contracts.json",
+                         smoke + "golden-path-2-smoke.sh", "README.md"):
+                self.assertFalse(any(fnmatchcase(path, p) for p in paths), (event, path))
+            for path in (workflow_path, "apps/api/db/migrations/new.sql",
+                         "services/agent/wechat-rpa/qr_bind.py", "scripts/wechat_rpa_dryrun.py",
+                         *(smoke + name for name in scripts.values())):
+                self.assertTrue(any(fnmatchcase(path, p) for p in paths), (event, path))
+
+        directory = ROOT / ".github/workflows/scripts"
+        inventory = runpy.run_path(str(directory / "smoke-selection.py"))["select"](ROOT)["inventory"]
+        baseline = (directory / "smoke-baseline.txt").read_text().splitlines()
+        for job_id, name in scripts.items():
+            self.assertIn(name, inventory)
+            self.assertIn(name, baseline)
+            job = workflow["jobs"][job_id]
+            self.assertFalse(job.get("continue-on-error"))
+            steps = [s for s in job["steps"] if s.get("run") == "bash " + smoke + name]
+            self.assertEqual(len(steps), 1, name)
+            self.assertFalse(steps[0].get("continue-on-error"))
         self.assertEqual(set(workflow["jobs"]["golden-path-4-smoke"]["needs"]),
                          {"ws1", "ws2", "ws3", "ws4", "ws5"})
 
