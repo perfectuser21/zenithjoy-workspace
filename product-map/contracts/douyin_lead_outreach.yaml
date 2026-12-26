@@ -171,7 +171,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
-        revision: 086463bc55b384dc199c71d111fdc08624ed09c7
+        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
         name: douyin-leadgen-activity-104-preflight
         version: 1.10.1
       - kind: code
@@ -329,7 +329,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
-        revision: 086463bc55b384dc199c71d111fdc08624ed09c7
+        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
         name: douyin-leadgen-activity-104-cleanup
         version: 0.11.0
     steps:
