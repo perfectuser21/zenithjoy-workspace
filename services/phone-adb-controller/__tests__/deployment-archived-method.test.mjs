@@ -102,3 +102,29 @@ test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',
  rmSync(join(root,'.skills-source'),{recursive:true});
  assert.throws(()=>bindingComponents(definitions,sha,options));
 });
+
+test('101 显式引用 102 的同一活动版本，不能替换引用或借用宿主',t=>{
+ const {root,sha,definitions}=fixture(t);
+ const [discovery,processing]=definitions.workflows.map(w=>w.payload);
+ discovery.key='douyin_video_discovery';
+ discovery.activities=structuredClone(processing.activities);
+ discovery.contract={activities:[{ref:'douyin_video_processing.preflight'}]};
+ const options={archiveFoundation:true,root};
+ assert.equal(bindingComponents(definitions,sha,options).filter(c=>c.path===path).length,1);
+ for(const change of [
+  w=>w.contract.activities[0].ref='douyin_video_processing.cleanup',
+  w=>w.activities[0].activity_id=uuid(5),
+  w=>w.activities[0].activity_version_id=uuid(6),
+  w=>w.activities[0].slot_key='cleanup',
+  w=>w.key='douyin_lead_outreach',
+ ]){
+  const copy=structuredClone(definitions);
+  change(copy.workflows[0].payload);
+  assert.throws(()=>bindingComponents(copy,sha,options));
+ }
+ const foreign=structuredClone(definitions.activities[0]);
+ foreign.id=uuid(7);
+ foreign.payload.implementation_bindings=definitions.activities[0].payload.implementation_bindings.splice(1);
+ definitions.activities.push(foreign);
+ assert.throws(()=>bindingComponents(definitions,sha,options));
+});

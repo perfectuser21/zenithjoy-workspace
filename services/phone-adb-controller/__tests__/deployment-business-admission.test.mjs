@@ -42,7 +42,7 @@ function fullSkillFixture({target='xian-m4',revision=sha}={}){
   let task,execution;
   if(i<4){
    acceptanceTaskIds[run_id]=taskId;
-   [execution,task]=fixtureSkillTasks({n:101+i,taskId,proof,sha});
+   [execution,task]=fixtureSkillTasks({n:101+i,taskId,proof:structuredClone(proof),sha});
    responses.set('/api/brain/tasks/'+execution.id,execution);
   }else{
    reconciliation.links={task_id:taskId};reconciliation.task_run={status:'success'};
@@ -69,13 +69,28 @@ test('同机不同运行不能拼接历史发布与观测',async()=>{
  const b=f.runs[1].binding;
  b.release_id=old.id;b.observation_id='old-obs';
  f.runs[1].reconciliation.release_id=old.id;
+ f.runs[1].task.result.workflow_control.envelope.definition={...b};
  const read=f.args.request;
  f.args.request=async path=>{
   if(path==='/api/brain/releases/old')return {release:old};
   if(path==='/api/brain/releases/old/gate')return {...f.gate,release_id:old.id,current_observation_id:b.observation_id};
   return read(path);
  };
- await assert.rejects(verifyBusinessAdmission(f.args));
+ await assert.rejects(verifyBusinessAdmission(f.args),/混用/);
+});
+test('目标以已部署 payload 提供时，合法历史档案必须与冻结组件一致',async()=>{
+ const f=fullSkillFixture({revision:'b'.repeat(40)});
+ const target=f.args.targets['xian-m4'];
+ target.definitions=structuredClone(f.release.payload);
+ assert.equal((await verifyBusinessAdmission(f.args)).runs.length,3);
+ target.definitions.components.pop();
+ await assert.rejects(verifyBusinessAdmission(f.args),/组件/);
+});
+test('另一合法归档即使自带完整一致的定义和清单也不能覆盖本次固定目标',async()=>{
+ const f=fullSkillFixture({revision:'b'.repeat(40)});
+ f.release.payload=fullSkillFixture({revision:'c'.repeat(40)}).release.payload;
+ sign(f.release);f.gate.manifest_sha256=f.release.manifest_sha256;
+ await assert.rejects(verifyBusinessAdmission(f.args),/组件/);
 });
 for(const [label,change]of [
  ['额外组件',f=>f.release.payload.components.push({...f.release.payload.components[0],path:'extra'})],
@@ -87,6 +102,8 @@ for(const [label,change]of [
  ['部署摘要错误',f=>f.gate.manifest_sha256='f'.repeat(64)],
  ['缺部署摘要',f=>delete f.gate.manifest_sha256],
  ['缺部署',f=>f.gate.deployed=false],
+ ['缺观测',f=>delete f.gate.current_observation_id],
+ ['观测未匹配',f=>f.gate.actual_matches=false],
  ['错观测',f=>f.gate.current_observation_id='old'],
  ['目标机器不符',f=>f.release.target='mmv'],
  ['跨运行混用观测',f=>f.runs[1].binding.observation_id='old'],
