@@ -1,3 +1,4 @@
+import {readWorkflow} from './helpers/workflow-sources.js';
 import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import{spawnSync}from'node:child_process';import Ajv from'ajv/dist/2020.js';
 import{loadContractsFromDisk}from'../contracts-lib.mjs';import{planFor,foundationPlan}from'../wf-plan.mjs';
 test('agent activity runtime has the existing worker protocol and no legacy script entry',()=>{
@@ -18,7 +19,7 @@ test('Foundation cannot execute through wf-run, while legacy sh planning remains
 test('四条发布合同由主 Agent 读取 Workflow，全部 Activity 仅绑定对应 Skill',async()=>{
  const {parse}=await import('yaml');
  const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
- const read=path=>fs.readFileSync(new URL('../../../'+path,import.meta.url));
+ const read=readWorkflow;
  for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
   const {skill}=skillAcceptanceDefinition(key,read);
   const source=parse(read('product-map/contracts/'+key+'.yaml').toString());

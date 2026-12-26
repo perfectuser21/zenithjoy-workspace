@@ -237,7 +237,8 @@ async function plan(root, source, workflows, revision, evidence, temp) {
   checkMethods(stage);
   productMap(stage,'check');
   build('baseline',Object.keys(pins));
-  const report={base,workflows,previous,revision,changed,excluded,files:[]};
+  const report={scope:'offline_build_only',registration:'not_requested',deployment:'not_evaluated',
+    base,workflows,previous,revision,changed,excluded,files:[]};
   if (!changed.length) {
     need(!Object.keys(evidence).length,'没有可评审的变动');
     return {...report,status:'unchanged'};
@@ -307,7 +308,7 @@ async function plan(root, source, workflows, revision, evidence, temp) {
 export async function runCandidateCli(root,args) {
   if(args.length===1 && args[0]==='--help') {
     process.stdout.write('skill-candidate --workflow <key> [--workflow <key>] --revision <中央主线完整 SHA> [--source <中央仓>] [--method-compatibility <评审 JSON>] [--output <仓外新目录>]\n'+
-      '默认只预览。required 中每项补真实 reviewed_by、reason 后交给 --method-compatibility。\n'+
+      '仅离线构建，不登记、不验证部署、不发布。默认只预览。required 中每项补真实 reviewed_by、reason 后交给 --method-compatibility。\n'+
       '生成的 candidate.bundle 含候选分支和归档标签，按原流程保留两者及提交祖先。restore.patch 从候选精确还原基线。\n');
     return;
   }

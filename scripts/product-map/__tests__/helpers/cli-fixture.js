@@ -1,3 +1,5 @@
+import {readWorkflow} from './workflow-sources.js';
+import {skillOwner} from '../../../../services/phone-adb-controller/deployment-fixed-source.mjs';
 // Shared fixture only: importing this module must never register tests.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,6 +45,8 @@ export function createProductMapFixture() {
   // CLI imports this module even when the fixture's skill files are materialized.
   mkdirSync(resolve(root, 'scripts/ci'), { recursive: true });
   cpSync(resolve(repoRoot, 'scripts/ci/implementation-skill-source.mjs'), resolve(root, 'scripts/ci/implementation-skill-source.mjs'));
+  cpSync(resolve(repoRoot, '.skills-source.json'), resolve(root, '.skills-source.json'));
+  symlinkSync(process.env.SKILLS_SOURCE_DIR || resolve(repoRoot,'.skills-source'),resolve(root,'.skills-source'),'dir');
   const fixedSource = 'services/phone-adb-controller/deployment-fixed-source.mjs';
   mkdirSync(dirname(resolve(root, fixedSource)), { recursive: true });
   cpSync(resolve(repoRoot, fixedSource), resolve(root, fixedSource));
@@ -53,7 +57,7 @@ export function createProductMapFixture() {
     const contract = parseYaml(readFileSync(resolve(repoRoot, `product-map/contracts/${cap}.yaml`), 'utf8'));
     if (!contract.commander_skill) continue;
     const path = `services/phone-adb-controller/commander/skills/${contract.commander_skill.name}/SKILL.md`;
-    const bytes = readImplementationSource(repoRoot, revision, path, { source: process.env.SKILLS_SOURCE_DIR || resolve(repoRoot, '.skills-source'), offline: true });
+    const bytes = skillOwner(path) ? readWorkflow(path) : readImplementationSource(repoRoot, revision, path, { source: process.env.SKILLS_SOURCE_DIR || resolve(repoRoot, '.skills-source'), offline: true });
     mkdirSync(dirname(resolve(root, path)), { recursive: true });
     writeFileSync(resolve(root, path), bytes);
   }

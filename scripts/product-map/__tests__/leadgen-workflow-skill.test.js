@@ -1,3 +1,4 @@
+import {readWorkflow} from './helpers/workflow-sources.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,7 +26,7 @@ test('四个Foundation合同绑定当前Commander Skill与唯一profile，拒绝
       assert.equal(runtime.executor_kind,'agent');
       assert.match(profile.skill_runtime.activities[activity].skill,/^services\/phone-adb-controller\/skills\/douyin-leadgen-activity-.*\/SKILL\.md$/);
     }
-    const text = readFileSync(join(ctx.repoRoot, COMMANDER_SKILLS_DIR, doc.commander_skill.name, 'SKILL.md'), 'utf8');
+    const text = readWorkflow(join(COMMANDER_SKILLS_DIR, doc.commander_skill.name, 'SKILL.md')).toString('utf8');
     const frontmatter = parse(text.match(/^---\n([\s\S]*?)\n---/)[1]);
     assert.equal(frontmatter.name, doc.commander_skill.name);
     assert.equal(frontmatter.version, doc.commander_skill.version);
