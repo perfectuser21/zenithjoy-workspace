@@ -2,15 +2,13 @@ import { releaseContract, REPO } from './acceptance-record.mjs';
 
 const prefix = 'workspace-staging-tasks/';
 const web = names => ['api', 'dashboard'].filter(name => names.includes(name));
-export function taskContract(names) {
-  return prefix + 'v1 ' + releaseContract(web(names)).spec_sha;
-}
 
 export function usesTaskContract(selection, names) {
-  const markers = (selection.intent ?? '').split(/\r?\n/).filter(line => line.trimStart().startsWith(prefix));
+  const markers = (selection.intent ?? '').split(/[\r\n\u2028\u2029]/).filter(line => line.trimStart().startsWith(prefix));
   if (!markers.length) return false;
-  need(markers.length === 1 && web(names).length && markers[0] === taskContract(names),
-    '冻结预发合同与实际目标或规程不符');
+  const targets = web(names);
+  need(markers.length === 1 && targets.length && markers[0] === prefix + 'v1 ' + releaseContract(targets).spec_sha,
+    '冻结预发合同与实际目标或规程不符，仅支持 replay 诊断');
   return true;
 }
 

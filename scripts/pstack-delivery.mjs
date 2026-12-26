@@ -151,13 +151,15 @@ function receipt(report, facts) {
   return file;
 }
 
-export function reserve(task, names, facts, candidate) {
+export function reserve(task, names, facts, mode) {
   const selection = task.result.coding_pathway_selection;
   const reserved = selection.acceptance.includes(criterion);
-  const taskContract = (candidate || names.length > 0) && usesTaskContract(selection, names);
+  const taskContract = usesTaskContract(selection, names);
   need(!names.length || reserved, '缺冻结部署验收项，保留原单，禁止结单');
   need(!Object.hasOwn(facts?.dod_evidence || {}, criterion), '不得自行绑定预发证据');
-  if (candidate || taskContract) need(!Object.hasOwn(task.result.ship_candidate?.dod_evidence || {}, criterion), '后验项已被提前绑定');
+  if (mode !== 'terminal' || taskContract) need(!Object.hasOwn(task.result.ship_candidate?.dod_evidence || {}, criterion), '后验项已被提前绑定');
+  if (mode === 'replay') need(taskContract, '原单未选择 Brain tasks 合同');
+  else need(!taskContract, '预发任务合同 v1 仅支持 replay 诊断，保留原单');
   return reserved;
 }
 
@@ -199,8 +201,7 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
   let task;
   if (refs.staging_task_id !== undefined || refs.staging_acceptance_task_ids !== undefined) {
     task = await readTask(refs.staging_task_id, read);
-    reserve(task, names, null, false);
-    need(usesTaskContract(task.result.coding_pathway_selection, names), '原单未选择 Brain tasks 合同');
+    reserve(task, names, null, 'replay');
     verifyOrigin(task, await prReader(task.result.ship_candidate?.pr_number), sha);
   }
   const report = await inspect(sha, names, refs, read, staging, process.cwd(), { task, discover });
@@ -270,14 +271,11 @@ async function main([mode, number, factsPath, refsPath]) {
   if (pr.state === 'MERGED') run('git', 'merge-base', '--is-ancestor', pr.mergeCommit.oid, 'origin/main');
   let file = factsPath && factsPath !== '-' ? resolve(factsPath) : null;
   const facts = file ? json(file) : null;
-  const reserved = reserve(task, names, facts, candidate);
+  const reserved = reserve(task, names, facts, mode);
   if (pr.state === 'MERGED' && reserved) {
     const saved = task.result.ship_candidate;
     need(saved?.head_sha === head && saved.pr_number === pr.number && saved.task_id === id && saved.repo === REPO, '原候选身份不符');
-    const taskContract = usesTaskContract(selection, names);
-    if (taskContract) verifyOrigin(task, pr, pr.mergeCommit.oid);
-    const report = await inspect(pr.mergeCommit.oid, names, refsPath ? json(refsPath) : {}, get,
-      undefined, process.cwd(), { task: taskContract ? task : undefined });
+    const report = await inspect(pr.mergeCommit.oid, names, refsPath ? json(refsPath) : {}, get);
     Object.assign(report, { task: id, pr: pr.number, head });
     console.error(JSON.stringify(report));
     const prior = saved.dod_evidence[criterion];

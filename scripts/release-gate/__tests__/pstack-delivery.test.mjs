@@ -1,4 +1,4 @@
-import { taskContract } from '../staging-task.mjs';
+import * as stagingTask from '../staging-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { affected, criterion, inspect, replay, reserve } from '../../pstack-delivery.mjs';
@@ -60,16 +60,16 @@ test('预发与验收必须都通过并与同一次部署绑定', async () => {
 test('保留原单后验项，拒绝在候选或补证中直接声明通过', () => {
   const acceptance = [];
   const task = { result: { coding_pathway_selection: { acceptance } } };
-  assert.equal(reserve(task, [], {}, true), false);
-  assert.throws(() => reserve(task, ['phone'], {}, true), /缺冻结/);
+  assert.equal(reserve(task, [], {}, 'candidate'), false);
+  assert.throws(() => reserve(task, ['phone'], {}, 'candidate'), /缺冻结/);
   acceptance.push(criterion);
-  assert.equal(reserve(task, ['phone'], {}, true), true);
+  assert.equal(reserve(task, ['phone'], {}, 'candidate'), true);
   const early = { dod_evidence: { [criterion]: sha } };
-  for (const candidate of [true, false]) {
-    assert.throws(() => reserve(task, ['phone'], early, candidate), /自行绑定/);
+  for (const mode of ['candidate', 'terminal']) {
+    assert.throws(() => reserve(task, ['phone'], early, mode), /自行绑定/);
   }
   task.result.ship_candidate = early;
-  assert.throws(() => reserve(task, ['phone'], {}, true), /提前绑定/);
+  assert.throws(() => reserve(task, ['phone'], {}, 'candidate'), /提前绑定/);
 });
 
 test('历史工件不替代正式验收，预发前移后仍分别报告缺键与路由不可用', async () => {
@@ -115,11 +115,12 @@ test('缺少历史工件或验收原件时不伪造检查，不将缺键报告�
 
 const owner = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const reviewer = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const legacyMarker = names => 'workspace-staging-tasks/v1 ' + releaseContract(names).spec_sha;
 function setup(names) {
   const task = {
     id: owner, tenant_id: 'default', claimed_by: 'dev', payload: { branch: 'cp-example' },
     result: {
-      coding_pathway_selection: { acceptance: [criterion], intent: '验证预发\n' + taskContract(names), actor: 'dev' },
+      coding_pathway_selection: { acceptance: [criterion], intent: '验证预发\n' + legacyMarker(names), actor: 'dev' },
       ship_candidate: { task_id: owner, repo: REPO, actor: 'dev', pr_number: 42, head_sha: 'c'.repeat(40) },
     },
   };
@@ -142,14 +143,42 @@ function setup(names) {
   return { task, child, refs, request, pr, check, record, discover };
 }
 
-test('新预发合同冻结目标与规程，不能重复选择或自行补证', () => {
+test('历史预发合同只允许诊断，不能登记候选、补证或结单', () => {
   const { task } = setup(['api']);
-  assert.ok(reserve(task, ['api'], null, true));
-  assert.throws(() => reserve(task, ['dashboard'], null, false), /冻结预发合同/);
+  assert.equal(Object.hasOwn(stagingTask, 'taskContract'), false);
+  assert.ok(reserve(task, ['api'], null, 'replay'));
+  for (const mode of ['candidate', 'terminal']) {
+    for (const names of [['api'], ['phone', 'api'], [], ['phone']]) {
+      assert.throws(() => reserve(task, names, null, mode), /replay/);
+    }
+  }
+  assert.throws(() => reserve(task, ['dashboard'], null, 'terminal'), /冻结预发合同/);
   const facts = { dod_evidence: { [criterion]: sha } };
-  assert.throws(() => reserve(task, ['api'], facts, false), /自行绑定/);
-  task.result.coding_pathway_selection.intent += '\n' + taskContract(['api']);
-  assert.throws(() => reserve(task, ['api'], null, true), /冻结预发合同/);
+  assert.throws(() => reserve(task, ['api'], facts, 'terminal'), /自行绑定/);
+  task.result.coding_pathway_selection.intent += '\n' + legacyMarker(['api']);
+  assert.throws(() => reserve(task, ['api'], null, 'candidate'), /冻结预发合同/);
+});
+
+test('自动检查全绿与自填独立报告不能补足缺格或未覆盖的业务', async () => {
+  const names = ['api', 'dashboard'];
+  const { task, child, check, record, refs } = setup(names);
+  const { checks } = releaseContract(names);
+  record.checks = { login: true, draft_write: true, independent_readback: true, safe_retry_and_cleanup: true,
+    anonymous_denied: true, stale_version_rejected: true, outreach_settings_read: true, source_sync_state_read: true,
+    topic_pacing_read: true, company_profile_navigation: true, cleanup_readback: true };
+  const candidate = task.result.ship_candidate;
+  for (const rows of [checks.slice(1), checks]) {
+    const report = { verifier: reviewer, result: 'PASS', head_sha: candidate.head_sha, base_sha: 'a'.repeat(40),
+      digest: record.digest, artifact_id: record.artifact_id, uncovered: ['跨租户写入'],
+      checks: rows.map(row => ({ ...row, result: '通过', note: 'PASS' })) };
+    refs.report = child.result.report = report;
+    candidate.evidence = [report];
+    const result = await check();
+    assert.deepEqual(result.pending, names);
+    for (const target of names) {
+      assert.deepEqual(result.targets[target].formal.missing_checks, releaseContract([target]).checks);
+    }
+  }
 });
 
 test('同一业务工件仍缺独立逐格裁定，完成任务及自报 PASS 无效', async () => {
@@ -183,7 +212,7 @@ test('同一业务工件仍缺独立逐格裁定，完成任务及自报 PASS �
   assert.match((await check()).targets.api.pending, /UUID/);
 });
 
-test('按原单回放只查任务，拒绝错版或改用新合同回放旧单', async () => {
+test('按原单回放只查任务，拒绝错版或给未选择该合同的任务回放', async () => {
   const { task, refs, request, pr, discover } = setup(['api']);
   const check = () => replay(sha, ['api'], refs, { request, discover, prReader: () => pr,
     fetchImpl: async () => new Response(null, { status: 503 }) });
@@ -197,12 +226,12 @@ test('按原单回放只查任务，拒绝错版或改用新合同回放旧单',
   await assert.rejects(check, /原单未选择/);
 });
 
-test('新合同不允许缺原单回退旧路由，不允许提前绑定部署验收', async () => {
+test('历史合同不允许缺原单回退旧路由，不允许提前绑定部署验收', async () => {
   const { task, refs, request } = setup(['api']);
   delete refs.staging_task_id;
   await assert.rejects(replay(sha, ['api'], refs, { request }), /UUID/);
   task.result.ship_candidate.dod_evidence = { [criterion]: 'a'.repeat(64) };
-  assert.throws(() => reserve(task, ['api'], null, false), /提前绑定/);
+  assert.throws(() => reserve(task, ['api'], null, 'terminal'), /提前绑定/);
   task.result.coding_pathway_selection.acceptance = [];
-  assert.throws(() => reserve(task, ['api'], null, true), /缺冻结部署/);
+  assert.throws(() => reserve(task, ['api'], null, 'candidate'), /缺冻结部署/);
 });
