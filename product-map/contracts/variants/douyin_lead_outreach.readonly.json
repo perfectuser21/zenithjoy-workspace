@@ -5,8 +5,8 @@
     "profile_ref": {
       "repo": "perfectuser21/zenithjoy-workspace",
       "path": "services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json",
-      "revision": "afd45c73125ab5e2b71ab73f2fb4620badc7063c",
-      "digest": "sha256:4676359259034772f4227ca5cd1d6c84e73d16908d3dcddbf992a90740496a7e"
+      "revision": "71ae9bace0f73781c6d57fd57a26d5497a3ac268",
+      "digest": "sha256:fbff10adb43d8b7c4255360b4a0d7148344a6f6353ed6c0e6ce822777ccee941"
     },
     "timeout_ms": 2400000,
     "cleanup_timeout_ms": 600000,
@@ -142,6 +142,11 @@
       "failure": {
         "empty_ok": [],
         "retryable": [],
+        "needs_human": {
+          "cases": [
+            "历史尝试或本轮动作未决"
+          ]
+        },
         "fatal": [
           "绑定、范围或证据不符时停止并保留未决"
         ]
@@ -165,15 +170,15 @@
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json",
-          "revision": "afd45c73125ab5e2b71ab73f2fb4620badc7063c",
-          "digest": "sha256:4676359259034772f4227ca5cd1d6c84e73d16908d3dcddbf992a90740496a7e",
+          "revision": "71ae9bace0f73781c6d57fd57a26d5497a3ac268",
+          "digest": "sha256:fbff10adb43d8b7c4255360b4a0d7148344a6f6353ed6c0e6ce822777ccee941",
           "purpose": "foundation_host"
         },
         {
           "kind": "skill",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md",
-          "revision": "afd45c73125ab5e2b71ab73f2fb4620badc7063c",
+          "revision": "71ae9bace0f73781c6d57fd57a26d5497a3ac268",
           "digest": "sha256:a8cf490eb94a70890dd3832b9234d756764b29656497c75fb08b2622acf41b5c",
           "purpose": "foundation_host"
         },
@@ -181,7 +186,7 @@
           "kind": "skill",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json",
-          "revision": "afd45c73125ab5e2b71ab73f2fb4620badc7063c",
+          "revision": "71ae9bace0f73781c6d57fd57a26d5497a3ac268",
           "digest": "sha256:2048e5a35777b689913dfacaf604b6c8583d4d02b153a7de3849d7faec1b5759",
           "purpose": "foundation_host"
         },
@@ -189,7 +194,7 @@
           "kind": "skill",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md",
-          "revision": "afd45c73125ab5e2b71ab73f2fb4620badc7063c",
+          "revision": "71ae9bace0f73781c6d57fd57a26d5497a3ac268",
           "digest": "sha256:a22f9485758af5cd9f9e24b54295cbe2c52716f752b4ff3615eee713a4328f2d",
           "purpose": "foundation_host"
         },
@@ -197,7 +202,7 @@
           "kind": "skill",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md",
-          "revision": "afd45c73125ab5e2b71ab73f2fb4620badc7063c",
+          "revision": "71ae9bace0f73781c6d57fd57a26d5497a3ac268",
           "digest": "sha256:5fa22ec82aa944c7f4c2563b250fb4c7a618e301a721f911cc087b972c29b5d9",
           "purpose": "foundation_host"
         }
@@ -219,6 +224,11 @@
       "failure": {
         "empty_ok": [],
         "retryable": [],
+        "needs_human": {
+          "cases": [
+            "历史尝试或本轮动作未决"
+          ]
+        },
         "fatal": [
           "绑定、范围或证据不符时停止并保留未决"
         ]

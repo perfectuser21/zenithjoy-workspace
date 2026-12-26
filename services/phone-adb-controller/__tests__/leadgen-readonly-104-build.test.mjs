@@ -31,6 +31,7 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
     const ref = runtime.profile_ref;
     const {contract, profile} = JSON.parse(readFileSync(join(out,ref.repo,ref.revision,ref.path)));
     assert.deepEqual(contract.activities.map(a => a.key), Object.keys(profile.skill_runtime.activities));
+    for (const activity of contract.activities) assert.ok(Array.isArray(activity.failure.needs_human.cases));
     return {slots:contract.activities.map(a => a.key), validate:new Ajv().compile(runtime.input_schema),
       source:contract_source.path, components};
   };
