@@ -635,7 +635,8 @@ activities:
       dedupe_key: Video.line_key+Video.video_id
       on_duplicate: skip
     failure:
-      empty_ok: []
+      empty_ok:
+        - 仅候选集合可为空。每个冻结 VID 必须有同租户历史终态或同片自有作者的独立排除原件，范围非空且无有效或争议认领。按 done 交实际核销，不得以 empty 中止后续核验。
       retryable:
         - lock_busy
         - WRONG_FOREGROUND
