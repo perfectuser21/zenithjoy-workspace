@@ -15,10 +15,18 @@ name: Line04 — Shared Binding and Reception Smoke
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths: &line04-paths
+      - '.github/workflows/golden-path-4-smoke.yml'
+      - '.github/workflows/scripts/smoke/golden-path-4-smoke.sh'
+      - '.github/workflows/scripts/smoke/path4-sprint-1-ws[1-5]-smoke.sh'
+      - '.github/workflows/scripts/smoke/wechat-rpa-real-agent-smoke.sh'
+      - 'apps/api/db/migrations/*.sql'
+      - 'scripts/wechat_rpa_dryrun.py'
+      - 'services/agent/wechat-rpa/**'
   pull_request:
     branches: [main]
+    paths: *line04-paths
   workflow_dispatch:
 
 concurrency:
