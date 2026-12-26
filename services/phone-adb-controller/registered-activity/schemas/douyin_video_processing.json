@@ -59,7 +59,8 @@
             "video_url": {
               "type": "string",
               "pattern": "^https://(?:www\\.douyin\\.com/video/[0-9]{16,24}|www\\.iesdouyin\\.com/share/video/[0-9]{16,24}/?|v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?)(?![\\s\\S])"
-            }
+            },
+            "link_check": false
           }
         },
         "comment_limit": {
@@ -93,6 +94,21 @@
           "enum": [
             "tenant_record"
           ]
+        },
+        "link_check": {
+          "description": "仅声明本次独立单现场复制短链的核验范围。须另核本 Task/run 的原始派单授权、独立决策及同归属同 VID 原件，参数本身不授予访问权。",
+          "const": {
+            "method": "HEAD",
+            "entry_hosts": [
+              "v.douyin.com"
+            ],
+            "redirect_hosts": [
+              "v.douyin.com",
+              "www.douyin.com",
+              "www.iesdouyin.com"
+            ],
+            "max_hops": 2
+          }
         }
       },
       "oneOf": [
@@ -172,7 +188,26 @@
             ]
           }
         }
-      ]
+      ],
+      "if": {
+        "required": [
+          "link_check"
+        ],
+        "properties": {
+          "link_check": {}
+        }
+      },
+      "then": {
+        "required": [
+          "source_mode"
+        ],
+        "properties": {
+          "comment_limit": {
+            "const": 1
+          },
+          "source_mode": {}
+        }
+      }
     },
     "device_binding": {
       "type": "object",
