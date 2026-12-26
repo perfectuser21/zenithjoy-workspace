@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { matchesGlob } from 'node:path';
 import test from 'node:test';
+import { affected } from '../../pstack-delivery.mjs';
 
 const workflows = ['deploy-staging-hk', 'deploy-dashboard-staging'].map(name => {
   const file = `.github/workflows/${name}.yml`;
@@ -21,31 +22,46 @@ const packages = 'scripts/security/picomatch-remediation/packages';
 const cases = [
   [['deploy-staging-hk', 'deploy-dashboard-staging'], [
     'package-lock.json', 'package.json', 'tsconfig.base.json',
-    'apps/api/package.json', 'apps/dashboard/package.json', 'apps/geoai/package.json',
+    'apps/api/package.json', 'apps/dashboard/package.json', 'apps/geoai/package.json', 'apps/docs/package.json',
     `${packages}/picomatch-4.0.7.patched.tgz`,
   ]],
   [['deploy-staging-hk'], [
     'apps/api/Dockerfile', 'product-map/generated/product-map.json',
+    'scripts/deploy/staging-cos-delivery.py', 'scripts/deploy/hz-api-candidate.py',
     'scripts/deploy/staging-ci-migration-proof.sh', 'scripts/deploy/staging-image-identity.py',
     'scripts/deploy/staging-measure-archive.py', 'scripts/deploy/video-tools-release.mjs',
     'deploy/docker-compose.staging-api.yml', 'scripts/deploy/hk-api-staging.sh',
+    '.github/workflows/deploy-staging-hk.yml', '.github/workflows/scripts/payment-public-check.mjs',
     '.github/workflows/scripts/smoke/payment-smoke.sh',
   ]],
   [['deploy-dashboard-staging'], [
+    '.github/workflows/deploy-dashboard-staging.yml', 'deploy/docker-compose.staging.yml',
     'apps/dashboard/src/App.tsx', 'deploy/nginx.staging.conf',
     'scripts/deploy/hk-dashboard-staging.sh', '.github/workflows/scripts/smoke/staging-smoke.sh',
   ]],
   [[], [
-    'apps/geoai/src/components/Comments.astro', 'README.md',
+    'apps/geoai/src/components/Comments.astro', 'README.md', 'apps/geoai/nested/package.json', 'scripts/pstack-delivery.mjs',
     `${packages}/picomatch-4.0.7.upstream.tgz`, 'product-map/product-map.yaml',
   ]],
 ];
+
+const targets = { 'deploy-staging-hk': 'api', 'deploy-dashboard-staging': 'dashboard' };
+
+for (const { name, paths } of workflows) {
+  test(`${name} 每条预发路径都有验收对照用例`, () => {
+    const samples = cases.flatMap(([, files]) => files);
+    for (const pattern of paths) {
+      assert.ok(samples.some(file => matchesGlob(file, pattern)), pattern);
+    }
+  });
+}
 
 for (const [expected, files] of cases) {
   for (const file of files) {
     test(`main push changing only ${file}`, () => {
       const selected = workflows.filter(({ paths }) => paths.some(pattern => matchesGlob(file, pattern)));
       assert.deepEqual(selected.map(({ name }) => name), expected);
+      assert.deepEqual(affected([file]), file.startsWith('.github/') ? [] : expected.map(name => targets[name]));
     });
   }
 }

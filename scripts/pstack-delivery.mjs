@@ -14,15 +14,17 @@ import { hzApiStagingEvidence } from './release-gate/hz-api-staging-evidence.mjs
 import { dashboardStagingEvidence } from './release-gate/dashboard-staging-evidence.mjs';
 
 export const criterion = '读回本次 main 合并版本的预发部署与真实业务验收';
+const sharedBuildInput = /^(package(-lock)?\.json|tsconfig\.base\.json|apps\/[^/]+\/package\.json|scripts\/security\/picomatch-remediation\/packages\/[^/]*\.patched\.tgz)$/;
 const routes = {
   phone: /^(services\/phone-adb-controller\/|product-map\/workflow-skill-sources\.json$|\.skills-source\.json$)/,
-  api: /^(apps\/api\/|deploy\/docker-compose\.staging-api\.yml$|scripts\/deploy\/(hk-api-staging\.sh|staging-cos-delivery\.py|hz-api-candidate\.py)$)/,
+  api: /^(apps\/api\/|product-map\/generated\/|deploy\/docker-compose\.staging-api\.yml$|scripts\/deploy\/(hk-api-staging\.sh|staging-ci-migration-proof\.sh|staging-image-identity\.py|staging-measure-archive\.py|video-tools-release\.mjs|staging-cos-delivery\.py|hz-api-candidate\.py)$)/,
   dashboard: /^(apps\/dashboard\/|deploy\/(nginx\.staging\.conf|docker-compose\.staging\.yml)$|scripts\/deploy\/hk-dashboard-staging\.sh$)/,
 };
 export function affected(paths) {
+  const shared = paths.some(path => sharedBuildInput.test(path));
   const runtime = paths.filter(path => /^services\/phone-adb-controller\/((commander\/)?skills\/|commander\/AGENTS\.md$|config\/native-phone-reviews\/)/.test(path) ||
     !/(^|\/)(__tests__|tests|docs|__fixtures__)\/|\.(test|spec)\.[^/]+$|\.(md|rst)$/i.test(path));
-  return Object.keys(routes).filter(name => runtime.some(path => routes[name].test(path)));
+  return Object.keys(routes).filter(name => (shared && name !== 'phone') || runtime.some(path => routes[name].test(path)));
 }
 
 function need(ok, message) {
