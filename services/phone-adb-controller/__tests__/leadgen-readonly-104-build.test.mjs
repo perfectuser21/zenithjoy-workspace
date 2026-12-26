@@ -57,7 +57,16 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
   assert.deepEqual(Object.keys(summary.activities), ['preflight','cleanup']);
   assert.deepEqual(queue.slots, ['preflight','cleanup']);
   assert.ok(!queue.components.some(item => /activity-104-(send-dm|write-back)/.test(item.path)));
+  const current = build('current', '--workflow', workflow);
+  assert.equal(current.source.revision, execFileSync('git', ['-C',repo,'rev-parse','HEAD'], {env,encoding:'utf8'}).trim());
+  assert.equal(current.source.path, queue.source.path);
+  assert.deepEqual(current.slots, ['preflight','cleanup']);
+  assert.deepEqual(current.validate.schema, queue.validate.schema);
+  assert.ok(!current.components.some(item => /activity-104-(send-dm|write-back)/.test(item.path)));
+  const rollback = '34a5b7d94f4ac69860277a54153269c9ce6b4df4';
+  execFileSync('git', ['-C',repo,'checkout','--quiet','--detach',rollback], {env});
   const exact = build('exact', '--workflow', workflow);
+  assert.equal(exact.source.revision, rollback);
   assert.deepEqual(exact.slots, ['preflight','send_dm','write_back','cleanup']);
   const scope = {input_mode:'company_queue',company_scope:'binding_key',check_limit:3,
     order:'oldest_first',handoff_limit:1,read_only:true};
