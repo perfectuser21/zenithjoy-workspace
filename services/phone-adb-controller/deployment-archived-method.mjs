@@ -21,14 +21,13 @@ function verifyDeclaration(activity,workflow,binding,sha){
   &&binding.purpose===raw.purpose);
 }
 
-function verifyWorkflow(root,sha,workflow,activities,accepted){
+function verifyWorkflow(root,sha,workflow,activities,accepted,pin){
  const {key,contract}=workflow,ref=contract.runtime.profile_ref;
  const path='services/phone-adb-controller/registered-activity/profiles/'+key+'.json';
  need(ref.repo===repo&&ref.path===path&&/^[a-f0-9]{40}$/.test(ref.revision)&&ref.revision!==sha);
  const bytes=readArchivedDeploymentSource(root,ref.revision,path);
  need(ref.digest==='sha256:'+digest(bytes)&&readArchivedDeploymentSource(root,sha,path).equals(bytes));
  const doc=JSON.parse(bytes),{profile}=doc;
- const pin=workflowPins(root,sha)[key];
  const lock=JSON.parse(readArchivedDeploymentSource(root,ref.revision,'.skills-source.json'));
  need(doc.schema_version===1&&doc.contract.workflow===key&&pin&&pin===lock.revision
   &&workflowPins(root,ref.revision)[key]===pin&&profile.skill_source.repository===lock.repository
@@ -68,9 +67,11 @@ function verifyWorkflow(root,sha,workflow,activities,accepted){
   need(a.payload.definition_key===owner+'.'+slot);
   if(owner===key)verifyDeclaration(a,workflow,method,sha);
   const {path,name,version,content_sha256,resolved_source}=method;
+  const expected={kind:'skill',repo,path,name,version,revision:method.revision===sha?'contract':method.revision};
+  if(Object.hasOwn(method.raw,'resolved_source'))expected.resolved_source=resolved_source;
   need(nodes[slot].skill===path&&path.endsWith('/SKILL.md')
    &&method.repo===repo&&(owner!==key||method.revision===ref.revision||method.revision===sha)&&profile.files[path]===content_sha256
-   &&method.digest==='sha256:'+content_sha256&&same(method.raw,{kind:'skill',repo,path,name,version,revision:method.revision===sha?'contract':method.revision}));
+   &&method.digest==='sha256:'+content_sha256&&same(method.raw,expected));
   const host=only(hosts.filter(h=>h.path===path));
   need(host.kind==='skill'&&host.digest===method.digest&&host.name===name&&host.version===version
    &&(owner!==key||same(host.resolved_source,resolved_source)));
@@ -88,7 +89,7 @@ function verifyRow(row,sha,key){
   &&row.payload_sha256===digest({source,payload:row.payload}));
 }
 
-function fixedSlots(root,sha,row){
+function fixedSlots(root,sha,row,pin){
  const {key,contract,activities}=row.payload;
  need(/^[a-z0-9_]+$/.test(key));
  verifyRow(row,sha,key);
@@ -131,11 +132,17 @@ function fixedSlots(root,sha,row){
  slots.forEach((identity,i)=>{
   const declaration=contract.activities[i];
   if(declaration.ref)need(!bindings.has(identity));
-  else need(same(bindings.get(identity),declaration.implementation_bindings.map(binding=>{
-   if(binding.kind!=='skill'||binding.purpose!=='foundation_host')return binding;
-   const {resolved_source,...raw}=binding;
-   return raw;
-  })));
+  else{
+   const fixed=bindings.get(identity);
+   need(fixed?.length===declaration.implementation_bindings.length);
+   fixed.forEach((binding,index)=>{
+    const registered=declaration.implementation_bindings[index];
+    if(binding.kind==='skill'&&binding.revision!=='contract'&&Object.hasOwn(registered,'resolved_source')){
+     binding.resolved_source={repo:'perfectuser21/zenithjoy-skills',path:'business-skills/zenithjoy/'+binding.path,revision:pin};
+    }
+    need(same(binding,registered));
+   });
+  }
  });
  return slots;
 }
@@ -144,7 +151,7 @@ export function archivedMethods(definitions,sha,root=process.cwd()){
  const accepted=new Set(),checked=new Set();
  function check(row){
   if(checked.has(row))return;
-  const w=row.payload,slots=fixedSlots(root,sha,row);
+  const w=row.payload,pin=workflowPins(root,sha)[w.key],slots=fixedSlots(root,sha,row,pin);
   checked.add(row);
   const activities=slots.map((identity,index)=>{
    const [owner,slot]=identity.split('.');
@@ -162,7 +169,7 @@ export function archivedMethods(definitions,sha,root=process.cwd()){
    }
    return activity;
   });
-  verifyWorkflow(root,sha,w,activities,accepted);
+  verifyWorkflow(root,sha,w,activities,accepted,pin);
  }
  for(const a of definitions.activities){
   for(const b of a.payload.implementation_bindings||[]){
