@@ -30,7 +30,22 @@ function commit(dir){
  git(dir,'commit','-qm','fixture');
  return git(dir,'rev-parse','HEAD');
 }
-function fixture(t){
+const consumer='douyin_video_discovery';
+function writeContract(root,workflow,profile_ref,activities){
+ const lines=['brain_workflow_key: '+workflow,'runtime: '+JSON.stringify({profile_ref}),'activities:'];
+ for(const activity of activities){
+  if(activity.ref)lines.push('  - ref: '+activity.ref);
+  else{
+   lines.push('  - key: '+activity.key,'    implementation_bindings:');
+   for(const b of activity.implementation_bindings){
+    lines.push('      - kind: '+b.kind);
+    for(const [k,v] of Object.entries(b))if(k!=='kind')lines.push('        '+k+': '+v);
+   }
+  }
+ }
+ put(root,'product-map/contracts/'+workflow+'.yaml',lines.join('\n')+'\n');
+}
+function fixture(t,shared=false){
  const root=mkdtempSync(join(tmpdir(),'fixed-method-')),cache=join(root,'.skills-source');
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  git(root,'init','-q');put(root,'.gitignore','.skills-source/');
@@ -41,32 +56,63 @@ function fixture(t){
  put(cache,source,text);
  put(cache,'business-skills/zenithjoy/'+support,'{}');
  put(cache,'distribution/catalog.json',{version:1,profiles:{zenithjoy:{origin:repo,files:[{path,source,sha256:hash},{path:support,source:'business-skills/zenithjoy/'+support,sha256:supportHash}]}}});
+ const localName='douyin-leadgen-activity-101-collect-videos',localPath=path.replace(name,localName);
+ const localText=text.replace(name,localName).replace(key+'.preflight',consumer+'.collect_videos');
+ const localHash=digest(Buffer.from(localText));
+ if(shared){
+  const file='business-skills/zenithjoy/'+localPath;
+  put(cache,file,localText);
+  put(cache,'distribution/catalog.json',{version:1,profiles:{zenithjoy:{origin:repo,files:[
+   {path,source,sha256:hash},{path:support,source:'business-skills/zenithjoy/'+support,sha256:supportHash},
+   {path:localPath,source:file,sha256:localHash}]}}});
+ }
  const pin=commit(cache);
  const lock={version:1,profile:'zenithjoy',repository:central,revision:pin,loader_sha256:digest(Buffer.from('loader'))};
  put(root,'.skills-source.json',lock);
- put(root,'product-map/workflow-skill-sources.json',{[key]:pin});
+ put(root,'product-map/workflow-skill-sources.json',{[key]:pin,[consumer]:pin});
  const profile={schema_version:1,contract:{workflow:key,activities:[{key:'preflight'}]},profile:{
   files:{[path]:hash,[support]:supportHash},workflow_agent:{support_files:[support]},skill_source:{repository:central,revision:pin},skill_runtime:{activities:{preflight:{skill:path}}}}};
  put(root,profilePath,profile);
+ const localProfile=structuredClone(profile);
+ localProfile.contract={workflow:consumer,activities:[{key:'preflight'},{key:'collect_videos'}]};
+ localProfile.profile.files[localPath]=localHash;
+ localProfile.profile.skill_runtime.activities.collect_videos={skill:localPath};
+ const localProfilePath=profilePath.replace(key,consumer);
+ if(shared)put(root,localProfilePath,localProfile);
  const revision=commit(root);
  put(cache,source,'different root bytes');
  put(root,'.skills-source.json',{...lock,revision:commit(cache)});
- const sha=commit(root);
+
  const ref={repo,path:profilePath,revision,digest:'sha256:'+digest(Buffer.from(JSON.stringify(profile)))};
  const method={kind:'skill',repo,path,name,version,revision};
  const host={kind:'skill',repo,path,revision,purpose:'foundation_host',digest:'sha256:'+hash};
  const raw=[method,{kind:'code',...ref,purpose:'foundation_host'},host,{...host,path:support,digest:'sha256:'+supportHash}];
- const bindings=raw.map((b,index)=>({...b,index,raw:structuredClone(b),field:'implementation_bindings',scope:'activity',status:'verified',
-  content_sha256:(b.digest??'sha256:'+hash).slice(7),digest:b.digest??'sha256:'+hash,
+ const localRef={...ref,path:localProfilePath,digest:'sha256:'+digest(Buffer.from(JSON.stringify(localProfile)))};
+ const localRaw=[{...method,name:localName,path:localPath},{kind:'code',...localRef,purpose:'foundation_host'},
+  {...host,path:localPath,digest:'sha256:'+localHash},host,raw[3]];
+ const localContract={key:'collect_videos',implementation_bindings:localRaw};
+ const refs=[{ref:key+'.preflight'},localContract];
+ writeContract(root,key,ref,[{key:'preflight',implementation_bindings:raw}]);
+ if(shared)writeContract(root,consumer,localRef,refs);
+ const sha=commit(root);
+ const normalize=rows=>rows.map((b,index)=>({...b,index,raw:structuredClone(b),field:'implementation_bindings',scope:'activity',status:'verified',
+  content_sha256:(b.digest??'sha256:'+(b.path===localPath?localHash:hash)).slice(7),digest:b.digest??'sha256:'+(b.path===localPath?localHash:hash),
   ...b.kind==='skill'?{resolved_source:{repo:central,path:'business-skills/zenithjoy/'+b.path,revision:pin}}:{},
-  ...b.path===path?{name,version}:{}}));
+  ...b.path===path?{name,version}:b.path===localPath?{name:localName,version}:{}}));
+ const bindings=normalize(raw);
  const contract={key:'preflight',implementation_bindings:raw};
  const activity={id:uuid(1),activity_id:uuid(2),payload:{activity_id:uuid(2),definition_key:key+'.preflight',contract,implementation_bindings:bindings}};
  const workflows=WORKFLOWS.map((workflow_id,i)=>({id:uuid(10+i),workflow_id,payload:{workflow_id,key:i===1?key:'other'+i,activities:i===1?[{activity_id:uuid(2),activity_version_id:uuid(1),slot_key:'preflight'}]:[]}}));
  workflows[1].payload.contract={runtime:{profile_ref:ref},activities:[structuredClone(contract)]};
  const definitions={workflows,activities:[activity]};
- for(const row of [...workflows,activity]){
-  const source={repo,path:'product-map/contracts/'+key+'.yaml',commit:sha};
+ if(shared){
+  Object.assign(workflows[0].payload,{key:consumer,contract:{runtime:{profile_ref:localRef},activities:refs},
+   activities:[...structuredClone(workflows[1].payload.activities),{activity_id:uuid(4),activity_version_id:uuid(3),slot_key:'collect_videos'}]});
+  definitions.activities.push({id:uuid(3),activity_id:uuid(4),payload:{activity_id:uuid(4),definition_key:consumer+'.collect_videos',
+   contract:localContract,implementation_bindings:normalize(localRaw)}});
+ }
+ for(const row of [...workflows,...definitions.activities]){
+  const source={repo,path:'product-map/contracts/'+(row.payload.key??row.payload.definition_key.split('.')[0])+'.yaml',commit:sha};
   Object.assign(row,{source_path:source.path,source_commit:sha,source_repo:repo,payload_sha256:digest({source,payload:row.payload})});
  }
  const snapshot={schema_version:1,scope:'zenithjoy',repo,revision:sha,status:'verified',gaps:[],definitions};
@@ -106,14 +152,13 @@ test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',
 });
 
 test('101 显式引用 102 的同一活动版本，不能替换引用或借用宿主',t=>{
- const {root,sha,definitions}=fixture(t);
- const [discovery,processing]=definitions.workflows.map(w=>w.payload);
- discovery.key='douyin_video_discovery';
- discovery.activities=structuredClone(processing.activities);
- discovery.contract={activities:[{ref:'douyin_video_processing.preflight'}]};
+ const {root,sha,definitions}=fixture(t,true);
  const options={archiveFoundation:true,root};
  assert.equal(bindingComponents(definitions,sha,options).filter(c=>c.path===path).length,1);
  for(const change of [
+  w=>w.contract.activities.push(w.contract.activities[0]),
+  w=>w.contract.activities.push({ref:'unknown.other'}),
+  w=>w.activities.push(w.activities[0]),
   w=>w.contract.activities[0].ref='douyin_video_processing.cleanup',
   w=>w.activities[0].activity_id=uuid(5),
   w=>w.activities[0].activity_version_id=uuid(6),
@@ -124,6 +169,9 @@ test('101 显式引用 102 的同一活动版本，不能替换引用或借用�
   change(copy.workflows[0].payload);
   assert.throws(()=>bindingComponents(copy,sha,options));
  }
+ const forged=structuredClone(definitions);
+ forged.workflows[0].payload.contract.activities[0].ref='unknown.preflight';
+ assert.throws(()=>bindingComponents(forged,sha,options));
  const foreign=structuredClone(definitions.activities[0]);
  foreign.id=uuid(7);
  foreign.payload.implementation_bindings=definitions.activities[0].payload.implementation_bindings.splice(1);
