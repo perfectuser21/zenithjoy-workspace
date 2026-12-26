@@ -16,7 +16,14 @@ const dashboard = { ...api, id: 51890992840, path: '.github/workflows/deploy-das
 const completion = workflow_run => ({ action: 'completed', repository, workflow_run });
 const coordinates = run => ({ sha, run_id: run.id, run_attempt: run.run_attempt });
 const evidence = { api: coordinates(api), dashboard: coordinates(dashboard) };
+const before = 'b'.repeat(40);
+const impact = (kind = 'api', run = dashboard) => ({
+  name: `staging-impact-${run.id}-${run.run_attempt}-${before}-${sha}-${kind}`,
+  expired: false, workflow_run: { id: run.id, head_sha: sha },
+});
+const artifacts = (...items) => ({ total_count: items.length, artifacts: items });
 const history = (runs = []) => path => {
+  if (path.endsWith(`/runs/${dashboard.id}/artifacts?per_page=100`)) return artifacts(impact());
   if (path.includes('/compare/')) return { status: 'ahead' };
   if (path.includes('deploy-dashboard-staging')) return { workflow_runs: [dashboard] };
   if (path.includes('deploy-staging-hk')) return { workflow_runs: [api] };
@@ -60,16 +67,15 @@ test('a delayed API listing cannot downgrade a shared push to Dashboard-only', a
   let waits = 0;
   const missing = path => {
     if (path.includes('deploy-staging-hk')) return { workflow_runs: [] };
-    if (path.includes('/commits/')) return { files: path.endsWith('page=1')
-      ? Array(100).fill({ filename: 'apps/dashboard/index.ts' })
-      : [{ filename: 'other.json', previous_filename: 'package-lock.json' }] };
+    if (path.includes('/commits/')) return { files: [{ filename: 'apps/dashboard/index.ts' }] };
     return history()(path);
   };
   await route(dashboard, 'dashboard', path => waits ? history()(path) : missing(path), async () => { waits++; });
   assert.equal(waits, 1);
   assert.throws(() => matchEvidence(dashboard, 'dashboard', evidence, 51900000000, missing), /Missing paired/);
-  const workflowChange = path => path.includes('/commits/') ? { files: [{ filename: api.path }] } : missing(path);
-  assert.throws(() => matchEvidence(dashboard, 'dashboard', evidence, 51900000000, workflowChange), /Missing paired/);
+  await assert.rejects(route(dashboard, 'dashboard', missing, async () => {
+    assert.ok(++waits < 100, 'unbounded polling');
+  }), /timed out/i);
 });
 
 test('independent Dashboard pushes and dispatches can use the live API', async () => {
@@ -77,7 +83,10 @@ test('independent Dashboard pushes and dispatches can use the live API', async (
     const run = { ...dashboard, event };
     const lookup = path => {
       if (path.includes('deploy-staging-hk')) return { workflow_runs: [] };
-      if (event === 'push' && path.includes('/commits/')) return { files: [{ filename: 'apps/dashboard/index.ts' }] };
+      if (path.includes('/artifacts')) {
+        assert.equal(event, 'push');
+        return artifacts(impact('solo'));
+      }
       return history()(path);
     };
     await route(run, 'dashboard', lookup, () => assert.fail('unexpected wait'));
