@@ -10,6 +10,17 @@ import {execFileSync} from 'node:child_process';
 import {digest} from '../runtime-definition.mjs';
 import {deploymentManifest} from '../deployment-manifest.mjs';
 const file='services/phone-adb-controller/commander/skills/workflow-commander/SKILL.md';
+test('只认领 101 至 104 各自的 Commander 技能正文',async()=>{
+ const {skillOwner}=await import('../deployment-fixed-source.mjs');
+ const base='services/phone-adb-controller/commander/skills/wf-';
+ for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
+  assert.equal(skillOwner(base+key+'/SKILL.md'),key);
+ }
+ for(const path of [file,base+'douyin_inbox_review/SKILL.md',base+'douyin_video_publish/SKILL.md',
+  base+'douyin_video_processing/references/SKILL.md',base+'douyin_video_processing/SKILL.md.bak']){
+  assert.equal(skillOwner(path),undefined,path);
+ }
+});
 function fixture(t){
  const temp=mkdtempSync(join(tmpdir(),'deployment-fixed-source-'));t.after(()=>rmSync(temp,{recursive:true,force:true}));
  const root=join(temp,'workspace'),source=join(root,'.skills-source');mkdirSync(source,{recursive:true});

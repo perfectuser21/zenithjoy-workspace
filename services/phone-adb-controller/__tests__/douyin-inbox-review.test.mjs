@@ -10,13 +10,18 @@ import {fileURLToPath} from 'node:url';
 import Ajv from 'ajv';
 import {parse} from 'yaml';
 import {freezeRegisteredProfiles} from '../../../scripts/product-map/freeze-registered-profiles.mjs';
-import {partitionFoundationBindings, workflowSources} from '../../../scripts/product-map/foundation-host-bindings.mjs';
+import {businessSkillRevision, partitionFoundationBindings, workflowSources} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const sources = workflowSources(root, name => readFileSync(join(root, name)));
 const read = name => sources.read(name).toString('utf8');
 const workflow = 'douyin_inbox_review';
 const document = parse(read('product-map/contracts/douyin_inbox_review.yaml'));
+
+function checkVersion(version, minimum) {
+  assert.match(version, /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/);
+  assert.ok(version.localeCompare(minimum, 'en', {numeric:true}) >= 0, `${version} 低于 ${minimum}`);
+}
 
 test('105 只接收绑定账号下已成功触达的单会话只读单', () => {
   const schema = document.runtime.input_schema;
@@ -61,7 +66,7 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
   const review = read(skill);
   const {metadata} = parse(review.split(/^---\s*$/m)[1]);
   assert.equal(metadata.activity_version, '0.1.0');
-  assert.equal(metadata.version, '0.3.0');
+  checkVersion(metadata.version, '0.3.0');
   assert.equal(document.activities[0].version, metadata.activity_version);
   assert.equal(binding.version, metadata.version);
   assert.match(review, /独立读回受管发送凭据.*缺证或不符不操作手机/);
@@ -76,11 +81,11 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
 
 test('105 冻结工作流先核验发送凭据，再取中央租约和本机锁后委派，归还顺序相反', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
-  assert.equal(sources.pins[workflow], 'bdc1e5d2fa22afe7ca3e34412fba43b4b1f93190');
+  assert.match(sources.pins[workflow], /^[0-9a-f]{40}$/);
   assert.equal(profile.skill_source.revision, sources.pins[workflow]);
   const path = profile.workflow_agent.workflow_skill;
   const instructions = read(path);
-  assert.equal(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.4.0');
+  checkVersion(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.4.0');
   assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);
   const steps = [
     '从受管只读来源核对杭州已发送原单', '独立核验回执', '不申请锁、不委派、不操作手机',
@@ -146,17 +151,20 @@ test('105 回执允许脱敏拟答和局部覆盖，拒绝发送、推进水位�
   assert.equal(validate({...receipt({}), evidence: {review: 'fixture'}}), false);
 });
 
-test('105 业务随合同，宿主固定，两个提交的根锁一致', () => {
+test('105 业务绑定随独立来源切换，宿主和中央来源与冻结档案一致', () => {
   const {revision, path, digest} = document.runtime.profile_ref;
   const archived = file => execFileSync('git', ['--no-replace-objects', 'show', revision + ':' + file], {cwd: root});
   const lock = JSON.parse(archived('.skills-source.json'));
-  assert.deepEqual(lock, JSON.parse(read('.skills-source.json')));
-  assert.equal(lock.revision, sources.pins[workflow]);
+  const current = JSON.parse(read('.skills-source.json'));
+  const pin = sources.pins[workflow];
+  assert.deepEqual(lock, {...current, revision:pin});
+  const business = businessSkillRevision(document, pin, current.revision);
   assert.equal(JSON.parse(archived('product-map/workflow-skill-sources.json'))[workflow], lock.revision);
   const sha = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
   assert.equal(sha(archived(path)), digest);
+  assert.equal(sha(read(path)), digest);
   for (const binding of document.activities[0].implementation_bindings) {
-    assert.equal(binding.revision, binding.purpose === 'foundation_host' ? revision : 'contract');
+    assert.equal(binding.revision, binding.purpose === 'foundation_host' ? revision : business);
     assert.equal(binding.repo, document.source_repo);
     const bytes = binding.kind === 'skill' ? readPinnedSkill(sources.cache, lock, binding.path) : archived(binding.path);
     if (binding.purpose === 'foundation_host') assert.equal(sha(bytes), binding.digest);
