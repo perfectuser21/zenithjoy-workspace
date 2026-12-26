@@ -112,7 +112,7 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
  const current=sources(revision);
  if(!variant)for(const [key,document] of Object.entries(authority)){
   const ref=document.runtime?.profile_ref;
-  if(ref)need(/^[a-f0-9]{40}$/.test(ref.revision??''),'BUILD_RUNTIME');
+  if(ref||readonly104)need(/^[a-f0-9]{40}$/.test(ref?.revision??''),'BUILD_RUNTIME');
   if(readonly104)git(repoRoot,['merge-base','--is-ancestor',ref.revision,revision]);
   if(!readonly104&&!current.pins[key]&&(!ref||!sources(ref.revision).pins[key]))continue;
   need(ref?.path===registeredProfilePath(key)&&document.contract_key===key,'BUILD_SKILL_OWNER');
