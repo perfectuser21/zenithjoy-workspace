@@ -408,7 +408,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        revision: contract
         name: douyin-leadgen-activity-102-preflight
         version: 0.14.2
     steps:
@@ -666,7 +666,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
-        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        revision: contract
         name: douyin-leadgen-activity-102-dedup
         version: 0.11.1
       - kind: code
@@ -976,7 +976,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
-        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        revision: contract
         name: douyin-leadgen-activity-102-qualification
         version: 0.12.6
   - key: collection
@@ -1196,7 +1196,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
-        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        revision: contract
         name: douyin-leadgen-activity-102-collection
         version: 0.13.1
     model:
@@ -1432,7 +1432,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        revision: contract
         name: douyin-leadgen-activity-102-cleanup
         version: 0.13.3
     steps:

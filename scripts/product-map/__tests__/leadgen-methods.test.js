@@ -20,6 +20,39 @@ function put(root,path,value){mkdirSync(dirname(join(root,path)),{recursive:true
 function json(root,path){return JSON.parse(readFileSync(join(root,path),'utf8'));}
 // A disposable fixture repository must not inherit workstation production hooks.
 function git(root,...args){return execFileSync('git',['-c','core.hooksPath=.git/fixture-hooks',...args],{cwd:root,encoding:'utf8'}).trim();}
+
+test('Pilot 101–105 每个自有活动都有同仓同版业务 Skill',()=>{
+  const missing=[];
+  for(const flow of [...flows,'douyin_inbox_review']){
+    const doc=parse(readFileSync(join(source,'product-map/contracts',flow+'.yaml'),'utf8'));
+    for(const activity of doc.activities.filter(a=>!a.ref)){
+      const current=activity.implementation_bindings.some(b=>!b.purpose && b.kind==='skill'
+        && b.repo===doc.source_repo && b.revision==='contract');
+      if(!current) missing.push(flow+'.'+activity.key);
+    }
+  }
+  assert.deepEqual(missing,[]);
+});
+
+test('Commander 仅凭默认锁的浅缓存即可离线通过合同回归',t=>{
+  const root=mkdtempSync(join(tmpdir(),'leadgen-commander-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  git(root,'clone','--quiet','--shared','--no-checkout',source,'.');
+  git(root,'remote','set-url','origin','https://github.com/perfectuser21/zenithjoy-workspace.git');
+  git(root,'checkout','HEAD','--','.skills-source.json','package.json','product-map','scripts','services/phone-adb-controller');
+  symlinkSync(join(source,'node_modules'),join(root,'node_modules'),'dir');
+  const cache=join(root,'.skills-source');
+  git(root,'init','--quiet',cache);
+  git(cache,'-c','protocol.allow=never','-c','protocol.file.allow=always','fetch','--quiet','--no-tags','--depth=1',
+    process.env.SKILLS_SOURCE_DIR||join(source,'.skills-source'),json(root,'.skills-source.json').revision);
+  const env={...process.env,SKILLS_SOURCE_DIR:cache,GIT_ALLOW_PROTOCOL:'file'};
+  delete env.SKILLS_SOURCE_SSH_KEY;
+  delete env.NODE_TEST_CONTEXT;
+  const result=spawnSync(process.execPath,['--test','scripts/product-map/__tests__/commander-skill-contracts.test.js'],
+    {cwd:root,env,encoding:'utf8'});
+  assert.equal(result.status,0,result.stdout+result.stderr);
+});
+
 const archivedFiles=new Map();
 function archived(revision,file){
  const key=revision+':'+file;
