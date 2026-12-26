@@ -24,6 +24,7 @@ const commit=value=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 export function skillOwner(path){
+ if(/^services\/phone-adb-controller\/skills\/douyin-leadgen-104-readonly\/(?:SKILL\.md|references\/activity-methods\.json)$/.test(path))return workflows[104];
  const match=/^services\/phone-adb-controller\/skills\/douyin-leadgen-(?:(10[1-5])|activity-(10[1-5])-[a-z0-9-]+)\//.exec(path);
  return match?workflows[match[1]??match[2]]:commanderOwners.get(path);
 }

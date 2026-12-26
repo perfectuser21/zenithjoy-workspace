@@ -18,90 +18,47 @@
       ],
       "properties": {
         "scope": {
-          "oneOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "record_id",
-                "comment_id",
-                "lead_id",
-                "target_douyin_id",
-                "profile_url",
-                "source_102_run",
-                "source_103_run"
-              ],
-              "properties": {
-                "record_id": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "comment_id": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "lead_id": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "target_douyin_id": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "profile_url": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "source_102_run": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "source_103_run": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_id",
+            "comment_id",
+            "lead_id",
+            "target_douyin_id",
+            "profile_url",
+            "source_102_run",
+            "source_103_run"
+          ],
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "minLength": 1
             },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "input_mode",
-                "company_scope",
-                "check_limit",
-                "order",
-                "handoff_limit",
-                "read_only"
-              ],
-              "properties": {
-                "input_mode": {
-                  "const": "company_queue"
-                },
-                "company_scope": {
-                  "const": "binding_key",
-                  "description": "仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。"
-                },
-                "check_limit": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 50,
-                  "description": "本单最多检查的候选数，跳过及未决项均计入。"
-                },
-                "order": {
-                  "const": "oldest_first",
-                  "description": "按入队时间升序，同一时间按候选唯一标识升序。"
-                },
-                "handoff_limit": {
-                  "const": 1,
-                  "description": "最多交接一张候选单。"
-                },
-                "read_only": {
-                  "const": true,
-                  "description": "仅只读筛选，不可实发私信或写回发送状态。"
-                }
-              }
+            "comment_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lead_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "target_douyin_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "profile_url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source_102_run": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source_103_run": {
+              "type": "string",
+              "minLength": 1
             }
-          ]
+          }
         },
         "observation_mode": {
           "type": "string",

@@ -44,7 +44,9 @@ test('真实Commander来源用例可消费外部无HEAD对象缓存且不依赖�
  const lock=JSON.parse(readFileSync(join(root,'.skills-source.json')));
  git(['clone','--quiet','--no-hardlinks','--no-checkout',root,workspace]);git(['checkout','--quiet','--detach','HEAD'],workspace);
  assert.equal(existsSync(join(workspace,'.skills-source')),false,'fresh源码不应有默认Skill缓存');
- git(['init','--quiet',cache]);git(['fetch','--quiet','--no-tags','--depth=1',resolve(process.env.SKILLS_SOURCE_DIR||join(root,'.skills-source')),lock.revision],cache);
+ const pins=JSON.parse(readFileSync(join(root,'product-map/workflow-skill-sources.json')));
+ const revisions=new Set([lock.revision,...Object.values(pins)]);
+ git(['init','--quiet',cache]);git(['fetch','--quiet','--no-tags','--depth=1',resolve(process.env.SKILLS_SOURCE_DIR||join(root,'.skills-source')),...revisions],cache);
  const head=spawnSync('git',['-C',cache,'rev-parse','--verify','HEAD'],{env,encoding:'utf8'});assert.notEqual(head.status,0,'复现正式无HEAD缓存');
  symlinkSync(resolve(root,'node_modules'),join(workspace,'node_modules'),'dir');
  const target='scripts/product-map/__tests__/commander-skill-contracts.test.js';copyFileSync(join(root,target),join(workspace,target));

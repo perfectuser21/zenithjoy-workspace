@@ -184,6 +184,10 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  for(const [from,to,name,revision] of [[repo,workspace,'perfectuser21/zenithjoy-workspace','HEAD'],[cache,source,lock.repository,pins[key]]]){
    git(repo,'clone','-q','--no-checkout','--shared',from,to);
    git(to,'remote','set-url','origin','https://github.com/'+name+'.git');
+   if(to===source && git(from,'rev-parse','--is-shallow-repository')==='true'){
+     const commits=new Set([lock.revision,...Object.values(pins)]);
+     git(to,'fetch','-q','--no-tags','--depth=1',from,...[...commits].map(sha=>sha+':refs/heads/pinned-'+sha));
+   }
    git(to,'checkout','-q','--detach',revision);
  }
  fs.symlinkSync(path.join(repo,'node_modules'),path.join(workspace,'node_modules'),'dir');

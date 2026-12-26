@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parse} from 'yaml';
-import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
+import {partitionFoundationBindings,workflowSources} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 import {freezeRegisteredProfiles} from '../../../scripts/product-map/freeze-registered-profiles.mjs';
 import {createRegisteredProfile, verifyRegisteredProfile, registeredAdapter} from '../registered-activity/profile-definition.mjs';
 
@@ -120,6 +120,7 @@ test('正式发行器、固定 Git 包和发布绑定均只包含五条 Workflow
   const documents = Object.fromEntries(workflows.map(key => [key, parse(read('product-map/contracts/' + key + '.yaml'))]));
   const lock = JSON.parse(read('.skills-source.json'));
   const pins = JSON.parse(read('product-map/workflow-skill-sources.json'));
+  const {read: readPinned} = workflowSources(root, file => readFileSync(join(root, file)));
   const output = await freezeRegisteredProfiles({root, workflows, outputRoot});
   assert.equal(output.length, workflows.length);
 
@@ -132,11 +133,11 @@ test('正式发行器、固定 Git 包和发布绑定均只包含五条 Workflow
     assert.deepEqual(readFileSync(join(outputRoot, ref.path)), frozen, workflow);
 
     const {contract, profile} = JSON.parse(frozen);
-    assert.equal(pins[workflow], lock.revision, workflow);
-    assert.equal(profile.skill_source.revision, lock.revision);
+    assert.match(pins[workflow], /^[a-f0-9]{40}$/, workflow);
+    assert.equal(profile.skill_source.revision, pins[workflow]);
     const archived = execFileSync('git', ['--no-replace-objects', '-C', root, 'show', ref.revision + ':.skills-source.json']);
-    assert.deepEqual(JSON.parse(archived), lock);
-    assert.match(read(profile.workflow_agent.workflow_skill), /workflow-verification/);
+    assert.deepEqual(JSON.parse(archived), {...lock,revision:pins[workflow]});
+    assert.match(readPinned(profile.workflow_agent.workflow_skill).toString(), /workflow-verification/);
     assert.equal(profile.commander.provider, 'codex');
     assert.deepEqual(Object.keys(profile.workflow_agent).sort(), ['support_files', 'workflow_skill']);
     const hostBindings = source.activities.flatMap(activity => activity.implementation_bindings ?? [])
@@ -158,7 +159,7 @@ test('正式发行器、固定 Git 包和发布绑定均只包含五条 Workflow
     }
     for (const [path, digest] of Object.entries(profile.files)) {
       assert.match(path, /^services\/phone-adb-controller\/skills\/.*\.(md|json)$/);
-      assert.equal(sha(readFileSync(join(root, path))), 'sha256:' + digest);
+      assert.equal(sha(readPinned(path)), 'sha256:' + digest);
     }
 
     const bindings = partitionFoundationBindings({document:source, repoRoot:root, read,
@@ -166,7 +167,7 @@ test('正式发行器、固定 Git 包和发布绑定均只包含五条 Workflow
     for (const methods of bindings.values()) {
       assert.equal(methods.length, 1);
       assert.equal(methods[0].kind, 'skill');
-      assert.equal(methods[0].revision, 'contract');
+      assert.equal(methods[0].revision, pins[workflow] === lock.revision ? 'contract' : ref.revision);
     }
   }
 });

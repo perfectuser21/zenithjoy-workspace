@@ -1,6 +1,7 @@
 // Offline packaging of the profile revisions actually declared by registered workflow sources.
 import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {parse} from 'yaml';
 import {hash,canonical,need} from './context.mjs';import {relative} from './freeze.mjs';
+import {contractsDigest} from '../../../scripts/product-map/contracts-lib.mjs';
 import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 import {workflowPins,skillOwner,resolvePinnedSkill} from '../deployment-fixed-source.mjs';
 import {verifyAgentProfile} from './profile-contract.mjs';
@@ -29,23 +30,42 @@ export function verifySingleCheck101Policy(profile){
  const phases=Object.fromEntries(Object.entries(profile.skill_runtime.activities).map(([key,activity])=>[key,activity.checker?.phase_policy??null]));
  need(canonical(phases)===canonical({preflight:null,collect_videos:'completion_with_inputs',cleanup:'completion_with_inputs'}),'BUILD_SINGLE_CHECK_PROFILE');
 }
-export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweight101=false,singleCheck101=false,workflowKeys}){
+function readonly104Revision(repoRoot,head){
+ const pin=JSON.parse(read(repoRoot,head,'product-map/contracts/variants/douyin_lead_outreach.readonly.json'));
+ const revision=pin?.revision,key=WORKFLOWS['104'];
+ need(typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision)&&Object.keys(pin).length===1,'BUILD_READONLY_REVISION');
+ git(repoRoot,['merge-base','--is-ancestor',revision,head]);
+ const current=workflowPins(repoRoot,head)[key];
+ need(current&&workflowPins(repoRoot,revision)[key]===current,'BUILD_READONLY_SOURCE');
+ return revision;
+}
+export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweight101=false,singleCheck101=false,readonly104=false,workflowKeys}){
  repoIdentity(repoRoot,REPO);repoIdentity(skillsRepo,SKILLS);
  need(git(repoRoot,['status','--porcelain','--untracked-files=normal']).length===0,'BUILD_DIRTY');
- const revision=git(repoRoot,['rev-parse','HEAD']).toString().trim();need(/^[a-f0-9]{40}$/.test(revision),'BUILD_REVISION');
+ const head=git(repoRoot,['rev-parse','HEAD']).toString().trim();need(/^[a-f0-9]{40}$/.test(head),'BUILD_REVISION');
  need(path.isAbsolute(outputRoot)&&!fs.existsSync(outputRoot),'BUILD_TARGET');
- const selected=workflowKeys??Object.values(WORKFLOWS);
+ need(!readonly104||(!workflowKeys&&!lightweight101&&!singleCheck101),'BUILD_READONLY_VARIANT');
+ const revision=readonly104?readonly104Revision(repoRoot,head):head;
+ const selected=readonly104?[WORKFLOWS['104']]:workflowKeys??Object.values(WORKFLOWS);
+ const contractPathFor=key=>`product-map/contracts/${key}.yaml`;
  need(Array.isArray(selected)&&selected.length>0&&selected.length<=100&&new Set(selected).size===selected.length&&selected.every(key=>typeof key==='string'&&/^[a-z][a-z0-9_]{0,99}$/.test(key)),'BUILD_WORKFLOW_KEYS');
  need(!workflowKeys||!lightweight101&&!singleCheck101,'BUILD_DISCOVERY_VARIANT');
  const authority=Object.create(null);
  function loadAuthority(key){
   if(Object.hasOwn(authority,key))return;
   need(/^[a-z][a-z0-9_]{0,99}$/.test(key)&&Object.keys(authority).length<100,'BUILD_ACTIVITY_REF');
-  const doc=parse(read(repoRoot,revision,'product-map/contracts/'+key+'.yaml').toString());
+  const doc=parse(read(repoRoot,revision,contractPathFor(key)).toString());
+  if(readonly104)need(doc.contract_key===key&&canonical(doc.activities.map(a=>a.key))===canonical(['preflight','cleanup']),'BUILD_READONLY_STEPS');
   authority[key]=doc;
   for(const slot of doc.activities)if(slot.ref)loadAuthority(slot.ref.split('.')[0]);
  }
  selected.forEach(loadAuthority);
+ if(readonly104){
+  const key=WORKFLOWS['104'];
+  const generated=JSON.parse(read(repoRoot,revision,'product-map/generated/contracts.json'));
+  const expected=contractsDigest({contracts:authority,objectTypes:{}});
+  need(canonical(generated.capabilities[key])===canonical(expected.capabilities[key]),'BUILD_READONLY_DIGEST');
+ }
  need(!(lightweight101&&singleCheck101),'BUILD_DISCOVERY_VARIANT');
  const variant=lightweight101?LIGHTWEIGHT_101:singleCheck101?SINGLE_CHECK_101:null;
  const independent=variant?JSON.parse(read(repoRoot,revision,variant.definitionPath).toString()):null;
@@ -92,8 +112,9 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
  const current=sources(revision);
  if(!variant)for(const [key,document] of Object.entries(authority)){
   const ref=document.runtime?.profile_ref;
-  if(ref)need(/^[a-f0-9]{40}$/.test(ref.revision??''),'BUILD_RUNTIME');
-  if(!current.pins[key]&&(!ref||!sources(ref.revision).pins[key]))continue;
+  if(ref||readonly104)need(/^[a-f0-9]{40}$/.test(ref?.revision??''),'BUILD_RUNTIME');
+  if(readonly104)git(repoRoot,['merge-base','--is-ancestor',ref.revision,revision]);
+  if(!readonly104&&!current.pins[key]&&(!ref||!sources(ref.revision).pins[key]))continue;
   need(ref?.path===registeredProfilePath(key)&&document.contract_key===key,'BUILD_SKILL_OWNER');
   partitionFoundationBindings({
    document,repoRoot,read:name=>read(repoRoot,revision,name),
@@ -102,7 +123,7 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
   });
  }
  for(const [workflow,key]of targets){
-  const contractPath=variant?.definitionPath??`product-map/contracts/${key}.yaml`;
+  const contractPath=variant?.definitionPath??contractPathFor(key);
   const contract=independent??authority[key],runtime=contract.runtime,ref=runtime?.profile_ref;
   const registered=!variant&&ref?.path===registeredProfilePath(key);
   const profilePath=registered?registeredProfilePath(key):variant?.profilePath??`${PREFIX}/profiles/${workflow}.json`;
@@ -163,7 +184,7 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [repoRoot,skillsRepo,outputRoot,...rest]=process.argv.slice(2);
  const keys=rest[0]==='--workflow'?rest.slice(1):undefined;
- need(repoRoot&&skillsRepo&&outputRoot&&(keys?.length||rest.length===0||rest.length===1&&['--lightweight-101','--single-check-101'].includes(rest[0])),'BUILD_USAGE');
- const result=buildFoundationBundle({repoRoot:path.resolve(repoRoot),skillsRepo:path.resolve(skillsRepo),outputRoot:path.resolve(outputRoot),lightweight101:rest[0]==='--lightweight-101',singleCheck101:rest[0]==='--single-check-101',workflowKeys:keys});
+ need(repoRoot&&skillsRepo&&outputRoot&&(keys?.length||rest.length===0||rest.length===1&&['--lightweight-101','--single-check-101','--readonly-104'].includes(rest[0])),'BUILD_USAGE');
+ const result=buildFoundationBundle({repoRoot:path.resolve(repoRoot),skillsRepo:path.resolve(skillsRepo),outputRoot:path.resolve(outputRoot),lightweight101:rest[0]==='--lightweight-101',singleCheck101:rest[0]==='--single-check-101',readonly104:rest[0]==='--readonly-104',workflowKeys:keys});
  console.log(JSON.stringify({status:result.status,revision:result.revision,workflows:result.workflows.map(w=>w.key),components:result.components.length}));
 }
