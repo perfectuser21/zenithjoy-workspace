@@ -10,7 +10,7 @@ import { AUTHORING_FILES } from '../../../../scripts/ci/authoring-source-version
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const profiles = [
-  { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'geoai', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated'], always: ['security', 'openclaw-scripts-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
+  { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'geoai', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'], always: ['security', 'openclaw-scripts-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
   { name: 'runtime', file: 'ci-l4-runtime.yml', gate: 'l4-passed', routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub'], always: [] },
   { name: 'integration', file: 'ci-l4-integration.yml', gate: 'integration-gate', routes: ['api'], always: [] },
 ];
@@ -102,7 +102,7 @@ for (const p of profiles) {
       });
     }
   }
-  for (const route of p.routes.filter(route => !['docs_only', 'darwin_unrelated'].includes(route))) {
+  for (const route of p.routes.filter(route => !['docs_only', 'darwin_unrelated', 'epoch_unrelated'].includes(route))) {
     test(`${p.name}: ${route} selection agrees with real workflow job conditions`, () => {
       const w = workflow(p);
       const outputs = Object.fromEntries(p.routes.map(k => [k, k === route ? 'true' : 'false']));
@@ -121,7 +121,7 @@ for (const p of profiles) {
   }
   test(`${p.name}: selected jobs must all succeed`, () => {
     const w = workflow(p);
-    const outputs = Object.fromEntries(p.routes.map(k => [k, String(!['docs_only', 'darwin_unrelated'].includes(k))]));
+    const outputs = Object.fromEntries(p.routes.map(k => [k, String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated'].includes(k))]));
     const jobs = Object.fromEntries(w.jobs[p.gate].needs.filter(k => k !== 'changes').map(k => [k, 'success']));
     assert.equal(gate(p, { outputs, jobs }).status, 0);
     for (const job of Object.keys(jobs)) for (const result of ['failure', 'cancelled', 'skipped', '']) {
@@ -129,7 +129,7 @@ for (const p of profiles) {
     }
   });
   for (const [path, route] of [
-    ['apps/api/src/a.ts', 'api'], ['package-lock.json', 'api'], ['package.json', 'api'], ['.npmrc', 'api'], ['.skills-source.json', 'api'], ['apps/creator/package.json', 'api'], ['.github/workflows/ci-l4-integration.yml', 'api'], ['scripts/ci/detect-changes.mjs', 'api'],
+    ['apps/api/src/a.ts', 'api'], ['package-lock.json', 'api'], ['package.json', 'api'], ['.npmrc', 'api'], ['.skills-source.json', 'api'], ['apps/creator/package.json', 'api'], ['.github/workflows/' + p.file, 'api'], ['scripts/ci/detect-changes.mjs', 'api'],
     ...(p.name !== 'integration' ? [['package-lock.json', 'dashboard'], ['apps/creator/package.json', 'dashboard']] : []),
     ...(p.name === 'code' ? [['apps/geoai/astro.config.mjs', 'geoai'], ['package-lock.json', 'geoai'], ['apps/creator/package.json', 'geoai'], ['services/agent/package-lock.json', 'agent_modules'], ['services/agent/package.json', 'agent_modules'], ['services/agent/tsconfig.build.json', 'agent_modules']] : []),
     ...(p.name === 'runtime' ? [
@@ -186,7 +186,7 @@ for (const p of profiles) {
     const { head } = fixture(dir, 'apps/api/src/a.ts');
     const result = detect(p, dir, 'push', { before: '0'.repeat(40), after: head });
     assert.equal(result.status, 0, result.stderr);
-    for (const route of p.routes) assert.equal(result.outputs[route], String(!['docs_only', 'darwin_unrelated'].includes(route)));
+    for (const route of p.routes) assert.equal(result.outputs[route], String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated'].includes(route)));
   }));
   test(`${p.name}: neighboring paths do not select API`, () => temp(dir => {
     const { base, head } = fixture(dir, 'apps/api-old/src/a.ts');
@@ -442,7 +442,7 @@ test('code routing: Dashboard source skips only the Darwin jobs with exact PR ev
     assert.equal(detect(code, dir, eventName, event, eventName === 'merge_group' ? '' : 'main').outputs.darwin_unrelated, 'false');
     assert.notEqual(gate(code, { outputs, jobs, eventName }).status, 0);
   }
-  for (const invalid of [{ dashboard: 'false' }, { api: 'true' }, { ci: 'true' }, { docs_only: 'true' }]) {
+  for (const invalid of [{ geoai: 'true' }, { agent_modules: 'true' }, { api: 'true' }, { ci: 'true' }, { docs_only: 'true' }]) {
     assert.notEqual(gate(code, { outputs: { ...outputs, ...invalid }, jobs }).status, 0);
   }
   const advancedBase = git(dir, ['commit-tree', git(dir, ['rev-parse', base + '^{tree}']), '-p', base, '-m', 'Main advanced']);
@@ -532,3 +532,114 @@ test('code routing: workflow admission and independent security/patrol checks st
     assert.equal(step['continue-on-error'], undefined);
   }
 });
+
+const pin = '.skills-source.json';
+const lock = JSON.parse(readFileSync(join(root, pin), 'utf8'));
+function pinChange(dir, extra = () => {}) {
+  return fixture(dir, pin, () => write(dir, pin, JSON.stringify({ ...lock, revision: 'a'.repeat(40) })), () => {
+    write(dir, pin, JSON.stringify({ ...lock, revision: 'b'.repeat(40) }));
+    extra();
+  });
+}
+function routeDiff(dir, { base, head }, eventName, profile) {
+  const event = { before: base, after: head, pull_request: { base: { sha: base }, head: { sha: head } }, merge_group: { base_sha: base, head_sha: head } };
+  const result = detect(profile, dir, eventName, event);
+  assert.equal(result.status, 0, result.stderr);
+  return result.outputs;
+}
+
+for (const eventName of ['pull_request', 'push', 'merge_group']) {
+  test('skill revision selects only its consumers on ' + eventName, () => temp(dir => {
+    const diff = pinChange(dir);
+    for (const p of profiles) {
+      const outputs = routeDiff(dir, diff, eventName, p);
+      const skipEpoch = p === code && eventName === 'pull_request';
+      assert.deepEqual(outputs, Object.fromEntries(p.routes.map(k => [k, String(skipEpoch && k === 'epoch_unrelated')])));
+      const jobs = skipEpoch ? Object.fromEntries(code.always.filter(k => k.startsWith('epoch-')).map(k => [k, 'skipped'])) : {};
+      assert.equal(gate(p, { outputs, jobs, eventName }).status, 0);
+      if (skipEpoch) for (const job of code.always) {
+        if (!jobs[job]) assert.notEqual(gate(p, { outputs, jobs: { ...jobs, [job]: 'skipped' } }).status, 0);
+        assert.notEqual(gate(p, { outputs, jobs, absentJobs: [job] }).status, 0);
+      }
+    }
+  }));
+}
+
+for (const [path, expected] of [
+  ['ci-l4-integration.yml', [[], [], ['api']]],
+  ['wechat-cs-e2e.yml', [[], [], ['api']]],
+  ['agent-qr-windows-verify.yml', [[], ['agent'], []]],
+  ['scripts/line02-process-job.cs', [[], ['agent'], []]],
+  ['e2e-dashboard-operations-windows.yml', [[], ['dashboard'], []]],
+  ['e2e-staff-skill-eval.yml', [[], ['staff_hub'], []]],
+  ['skills-source-check.yml', [[], [], []]],
+]) {
+  test('workflow consumers for ' + path, () => temp(dir => {
+    const diff = fixture(dir, '.github/workflows/' + path);
+    profiles.forEach((p, i) => {
+      const outputs = routeDiff(dir, diff, 'push', p);
+      assert.deepEqual(p.routes.filter(key => outputs[key] === 'true'), expected[i], p.name);
+    });
+  }));
+}
+
+for (const [path, content] of [
+  ['.github/workflows/unknown.yml', 'new'],
+  ['.github/actions/skills-source/action.yml', 'changed'],
+  [pin, JSON.stringify({ ...lock, loader_sha256: '0'.repeat(64) })],
+  [pin, '{broken'],
+]) {
+  test('shared or uncertain change keeps full coverage for ' + path + ' ' + content.slice(0, 3), () => temp(dir => {
+    const diff = pinChange(dir, () => write(dir, path, content));
+    for (const p of profiles) {
+      const outputs = routeDiff(dir, diff, 'pull_request', p);
+      for (const key of p.routes) assert.equal(outputs[key], String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated'].includes(key)), key);
+    }
+  }));
+}
+
+test('a pin cannot mask native and service changes', () => temp(dir => {
+  const diff = pinChange(dir, () => {
+    write(dir, 'services/phone-adb-controller/phone-lock-root.py', 'changed');
+    write(dir, 'services/agent/src/index.ts', 'changed');
+  });
+  const outputs = routeDiff(dir, diff, 'pull_request', code);
+  assert.equal(outputs.darwin_unrelated, 'false');
+  assert.equal(outputs.epoch_unrelated, 'false');
+  assert.equal(outputs.agent_modules, 'true');
+  assert.equal(outputs.geoai, 'false');
+  const runtime = profiles.find(p => p.name === 'runtime');
+  const selected = routeDiff(dir, diff, 'pull_request', runtime);
+  assert.equal(selected.agent, 'true');
+  assert.equal(selected.staff_hub, 'false');
+}));
+
+test('leadgen contract and profile updates keep Linux and native phone coverage', () => temp(dir => {
+  const diff = pinChange(dir, () => {
+    write(dir, 'product-map/contracts/douyin_inbox_review.yaml', 'updated');
+    write(dir, 'services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json', '{}');
+    write(dir, 'services/phone-adb-controller/__tests__/douyin-inbox-review.test.mjs', 'updated');
+  });
+  assert.equal(routeDiff(dir, diff, 'pull_request', code).epoch_unrelated, 'true');
+  git(dir, ['update-ref', 'refs/heads/change', diff.base]);
+  assert.equal(routeDiff(dir, diff, 'pull_request', code).epoch_unrelated, 'false');
+}));
+
+test('each business workflow selects its own checks and ignores a standalone revision bump', () => temp(dir => {
+  const business = [
+    { name: 'wechat', file: 'wechat-cs-e2e.yml', selected: ['cs_backend', 'android_cs'] },
+    { name: 'lead', file: 'e2e-line02-lead-human-handoff-windows.yml', selected: ['lead'] },
+    { name: 'orphan', file: 'e2e-orphan-consolidation-windows.yml', selected: ['orphan'] },
+    { name: 'android', file: 'android-agent-ci.yml', selected: ['android'] },
+  ];
+  const pinDiff = pinChange(dir);
+  for (const p of business) {
+    const outputs = routeDiff(dir, pinDiff, 'pull_request', p);
+    assert.ok(Object.values(outputs).every(value => value === 'false'));
+    temp(work => {
+      const diff = fixture(work, '.github/workflows/' + p.file);
+      const selected = routeDiff(work, diff, 'pull_request', p);
+      assert.deepEqual(Object.keys(selected).filter(k => selected[k] === 'true'), p.selected);
+    });
+  }
+}));

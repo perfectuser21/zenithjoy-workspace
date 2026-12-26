@@ -30,6 +30,7 @@ jobs:
       ci: ${{ steps.filter.outputs.ci }}
       agent_modules: ${{ steps.filter.outputs.agent_modules }}
       docs_only: ${{ steps.filter.outputs.docs_only }}
+      epoch_unrelated: ${{ steps.filter.outputs.epoch_unrelated }}
       darwin_unrelated: ${{ steps.filter.outputs.darwin_unrelated }}
     steps:
       - uses: actions/checkout@v4
@@ -419,7 +420,7 @@ jobs:
   epoch-resume-darwin-test:
     name: Epoch Resume Darwin Test
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true' && needs.changes.outputs.epoch_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:
@@ -456,7 +457,7 @@ jobs:
   epoch-continuation-darwin-test:
     name: Epoch Stop Continuation Darwin Test
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true' && needs.changes.outputs.epoch_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:
@@ -493,7 +494,7 @@ jobs:
   epoch-private-recovery-darwin-test:
     name: Epoch Private Session Recovery Darwin Test
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true' && needs.changes.outputs.epoch_unrelated != 'true'
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:
