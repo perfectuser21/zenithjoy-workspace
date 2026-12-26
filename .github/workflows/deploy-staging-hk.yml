@@ -16,8 +16,18 @@ on:
     branches: [main]
     paths:
       - 'apps/api/**'
+      - 'apps/*/package.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.base.json'
+      - 'scripts/security/picomatch-remediation/packages/*.patched.tgz'
+      - 'product-map/generated/**'
       - 'deploy/docker-compose.staging-api.yml'
       - 'scripts/deploy/hk-api-staging.sh'
+      - 'scripts/deploy/staging-ci-migration-proof.sh'
+      - 'scripts/deploy/staging-image-identity.py'
+      - 'scripts/deploy/staging-measure-archive.py'
+      - 'scripts/deploy/video-tools-release.mjs'
       - 'scripts/deploy/staging-cos-delivery.py'
       - 'scripts/deploy/hz-api-candidate.py'
       - '.github/workflows/deploy-staging-hk.yml'
