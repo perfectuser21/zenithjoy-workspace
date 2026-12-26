@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -136,4 +139,63 @@ test('a new deployment attempt needs its own evidence even when the SHA is uncha
   await route(rerun, 'api', current);
   assert.throws(() => matchEvidence(rerun, 'api', evidence.api, 51900000000, current), /changed/);
   matchEvidence(rerun, 'api', coordinates(rerun), 51900000000, current);
+});
+
+test('both guards require unique live impact evidence for this deployment attempt', async () => {
+  const rerun = { ...dashboard, run_attempt: 2 };
+  const solo = impact('solo', rerun);
+  for (const page of [
+    artifacts(), artifacts(impact()), artifacts({ ...solo, expired: true }),
+    artifacts({ ...solo, workflow_run: { id: dashboard.id, head_sha: before } }),
+    artifacts({ ...solo, name: solo.name.replace(before, '0'.repeat(40)) }),
+    artifacts(solo, impact('api', rerun)), { ...artifacts(solo), total_count: 2 },
+  ]) {
+    const lookup = path => {
+      if (path.includes('/artifacts')) return page;
+      if (path.includes('deploy-dashboard')) return { workflow_runs: [rerun] };
+      return history()(path);
+    };
+    await assert.rejects(route(rerun, 'dashboard', lookup), /impact/i);
+    assert.throws(() => matchEvidence(rerun, 'dashboard',
+      { ...evidence, dashboard: coordinates(rerun) }, 51900000000, lookup), /impact/i);
+  }
+});
+
+test('deployment records the whole push even when the last commit only touches Dashboard', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'staging-impact-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'cp-01010000-push-fixture');
+  function commit(path) {
+    mkdirSync(join(cwd, path, '..'), { recursive: true });
+    writeFileSync(join(cwd, path), path);
+    git('add', path);
+    git('-c', 'user.email=test@example.org', '-c', 'user.name=test', 'commit', '-qm', path);
+    return git('rev-parse', 'HEAD');
+  }
+  const start = commit('README.md');
+  const middle = commit('apps/api/main.ts');
+  const after = commit('apps/dashboard/index.ts');
+  const event = join(cwd, 'event.json');
+  const output = join(cwd, 'output');
+  for (const [base, kind] of [[start, 'api'], [middle, 'solo']]) {
+    writeFileSync(event, JSON.stringify({ before: base, after, ref: 'refs/heads/main' }));
+    writeFileSync(output, '');
+    execFileSync(process.execPath, [fileURLToPath(new URL('../staging-trigger.mjs', import.meta.url)), 'impact'], {
+      cwd, env: { PATH: process.env.PATH, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output,
+        GITHUB_EVENT_NAME: 'push', GITHUB_SHA: after, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2' },
+    });
+    assert.equal(readFileSync(output, 'utf8').trim(), `name=staging-impact-123-2-${base}-${after}-${kind}`);
+  }
+});
+
+test('Dashboard publishes only the impact marker for push attempts', () => {
+  const { steps } = workflow('deploy-dashboard-staging').jobs['deploy-staging-dashboard'];
+  assert.equal(steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'], 0);
+  const record = steps.find(step => step.id === 'impact');
+  const upload = steps.find(step => step.with?.name === '${{ steps.impact.outputs.name }}');
+  assert.match(record.run, /staging-trigger\.mjs impact/);
+  assert.equal(record.if, "github.event_name == 'push'");
+  assert.equal(upload.if, record.if);
+  assert.equal(upload.with.path, '${{ runner.temp }}/staging-impact.txt');
 });
