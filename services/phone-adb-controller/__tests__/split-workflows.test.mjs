@@ -11,7 +11,7 @@ const workflows = {
   douyin_video_discovery: ['preflight', 'collect_videos', 'cleanup'],
   douyin_video_processing: ['preflight', 'dedup', 'qualification', 'collection', 'cleanup'],
   douyin_comment_scoring: ['scoring', 'mark_leads'],
-  douyin_lead_outreach: ['preflight', 'send_dm', 'write_back', 'cleanup'],
+  douyin_lead_outreach: ['preflight', 'cleanup'],
 };
 
 test('正式入口加载凭据后保留显式Brain地址，并核新旧MMV精确主机与独立评分身份', async t => {

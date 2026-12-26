@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {outreachRollback} from './fixtures/outreach-rollback.mjs';
 
 const manifestPath = new URL('./fixtures/leadgen-historical-evidence-index.json', import.meta.url);
 const expected = {
@@ -69,13 +70,21 @@ test('仅关联现存离线测试文件，不把模拟测试描述为真机样�
   }
 });
 
-test('索引活动顺序与仓库当前合同一致，合同变动时不能静默沿用旧映射', async () => {
+test('历史索引按对应合同核对，104 四步证据不得沿用到当前只读两步', async () => {
   const {parse} = await import('yaml');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   for (const [workflow, entry] of Object.entries(manifest.workflows)) {
     const contract = parse(readFileSync(`product-map/contracts/${workflow}.yaml`, 'utf8'));
     assert.equal(contract.brain_workflow_key, workflow);
     const actual = contract.activities.map(activity => activity.key ?? activity.ref.split('.').at(-1));
-    assert.deepEqual(actual, Object.keys(entry.activities));
+    const historical = Object.keys(entry.activities);
+    if (workflow === 'douyin_lead_outreach') {
+      assert.deepEqual(actual, ['preflight', 'cleanup']);
+      const rollback = outreachRollback();
+      assert.equal(rollback.brain_workflow_key, workflow);
+      assert.deepEqual(rollback.activities.map(activity => activity.key), historical);
+    } else {
+      assert.deepEqual(actual, historical);
+    }
   }
 });
