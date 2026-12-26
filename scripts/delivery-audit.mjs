@@ -60,7 +60,7 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
   }
   async function brain(path) {
     const response = await fetch('http://localhost:5221/api/brain/' + path, { signal, redirect: 'error' });
-    if (!response.ok) throw Error();
+    if (!response.ok) throw Object.assign(Error(), { status: response.status });
     return response.json();
   }
   async function history(name) {
@@ -242,6 +242,12 @@ async function deployment(ctx) {
   }
 }
 
+const staticReferences = new Map([
+  ['HEAD:apps/api/src/env-registry.ts', "{ name: 'GH_TOKEN', reason: 'GitHub API 读取 token，缺则 staff-hub path health 走匿名请求，可能遇到 rate limit' },"],
+  ['HEAD:apps/api/src/routes/knowledge.ts', "VALUES ($1, 'knowledge_hub', $2, $3::jsonb, 'staff-hub', 'user')"],
+  ['HEAD:apps/api/src/services/staff-health.ts', "'User-Agent': 'zenithjoy-staff-hub',"],
+]);
+
 async function legacy({ gh, run, note, missing, fail }) {
   const { workflows } = await gh('actions/workflows?per_page=100');
   for (const name of ['deploy-staff-hub-staging', 'promote-staff-hub-prod-hk']) {
@@ -250,36 +256,79 @@ async function legacy({ gh, run, note, missing, fail }) {
     else if (state === 'disabled_manually') note(name, state);
     else missing(name + ' 状态不明');
   }
+  let files;
   try {
-    const files = await run('git', ['grep', '-IlzE', 'staff-hub|:9444', 'HEAD', '--', 'apps/api/src', 'apps/dashboard/src', 'services']);
-    const hits = files.split('\0').filter(path => path && !/(?:\/__tests__\/|\/tests?\/|\.(?:test|spec)\.)/.test(path));
-    const paths = hits.filter(path => /^HEAD:[a-zA-Z0-9_/.-]+$/.test(path));
-    note('消费者线索', hits.length, ...paths.slice(0, 5));
-    if (hits.length) missing('核实 Staff Hub 引用是否仍有流量');
+    files = await run('git', ['grep', '-IlzE', 'staff-hub|:9444', 'HEAD', '--', 'apps/api/src', 'apps/dashboard/src', 'services']);
   } catch (error) {
     if (error.code !== 1) throw error;
-    note('指定目录无引用');
+    files = '';
   }
+  const known = [], hits = [];
+  for (const path of files.split('\0')) {
+    if (!path || /(?:\/__tests__\/|\/tests?\/|\.(?:test|spec)\.)/.test(path)) continue;
+    if (staticReferences.has(path)) {
+      const content = await run('git', ['show', path]);
+      const lines = content.split('\n').filter(line => /staff-hub|:9444/.test(line));
+      if (lines.length === 1 && lines[0].trim() === staticReferences.get(path)) {
+        known.push(path);
+        continue;
+      }
+    }
+    hits.push(path);
+  }
+  note('静态说明', known.length, ...known, '静态扫描不能证明无流量');
+  const paths = hits.filter(path => /^HEAD:[a-zA-Z0-9_/.-]+$/.test(path));
+  note('消费者线索', hits.length, ...paths.slice(0, 5));
+  if (hits.length) missing('核实 Staff Hub 引用是否仍有流量');
 }
 
 async function business(ctx) {
-  const { history, note, fail, missing, opt, brain } = ctx;
-  for (const name of ['staging-business-verification', 'phone-account-patrol', 'pilot-release-verification', 'session-health-check']) {
-    const rows = await history(name);
+  const { note, fail, missing, opt, connect, signal } = ctx;
+  const workflows = ['staging-business-verification', 'phone-account-patrol', 'pilot-release-verification', 'session-health-check'];
+  const targets = Object.keys(deploys).filter(target => opt[target + '-run']);
+  const deployments = targets.includes('dashboard') ? Object.keys(deploys) : targets;
+  let remaining = workflows.length + deployments.length + targets.length;
+  const deadline = performance.now() + opt.timeout;
+  async function read(label, kind, path) {
+    const budget = Math.max(1, Math.floor((deadline - performance.now()) / remaining--));
+    const slice = AbortSignal.any([signal, AbortSignal.timeout(budget)]);
+    try {
+      slice.throwIfAborted();
+      const value = await connect(slice)[kind](path);
+      if (value === undefined || (kind === 'history' && (!Array.isArray(value) || value.some(row => !row)))) throw Error();
+      slice.throwIfAborted();
+      return value;
+    } catch (error) {
+      const reason = slice.aborted ? '查询超时' : error?.status === 404 ? 'HTTP 404 未找到原件' : '数据源不可用或格式异常';
+      missing(label + ' ' + reason);
+    }
+  }
+  note('phone-account-patrol 仅合同测试，不能证明手机在线');
+  for (const name of workflows) {
+    const rows = await read(name, 'history', name);
+    if (!rows) continue;
     const failures = rows.filter(r => ['failure', 'timed_out'].includes(r.conclusion));
     const streak = rows.findIndex(r => !failures.includes(r));
     note(name, '失败/样本', failures.length + '/' + rows.length, '连续失败', streak < 0 ? rows.length : streak);
     if (failures.length >= 2) fail(name + ' 反复失败 ' + failures.slice(0, 3).map(r => r.id).join(','));
     if (failures.length < 2 || !failures.includes(rows[0])) checkRun(rows[0], name, ctx);
   }
-  for (const [target, name] of Object.entries(deploys)) {
+  const latest = {};
+  for (const target of deployments) {
+    const name = deploys[target];
+    const rows = await read(name, 'history', name);
+    if (rows && checkRun(rows[0], target, ctx)) latest[target] = rows[0];
+  }
+  for (const target of Object.keys(deploys)) {
     const runKey = opt[target + '-run'];
-    if (!runKey) { missing('缺 ' + target + ' Brain 业务验收原件'); continue; }
-    const [source] = await history(name);
-    if (!checkRun(source, target, ctx)) continue;
-    const [backend] = target === 'dashboard' ? await history(deploys.api) : [];
-    if (target === 'dashboard' && !checkRun(backend, 'dashboard 后端', ctx)) continue;
-    const record = await brain('acceptance/runs/' + encodeURIComponent(runKey));
+    if (!runKey) { missing('缺 ' + target + ' Brain 业务验收原件 run_key'); continue; }
+    const record = await read(target + ' Brain', 'brain', 'acceptance/runs/' + encodeURIComponent(runKey));
+    const source = latest[target], backend = latest.api;
+    if (record === undefined) continue;
+    if (!source || (target === 'dashboard' && !backend)) {
+      missing(target + ' Brain 原件无法核对部署版本');
+      continue;
+    }
     const { validateAcceptance } = await import('./release-gate/acceptance-record.mjs');
     try {
       const result = validateAcceptance(record, { sha: source.head_sha, targets: [target], runKey,
@@ -322,7 +371,7 @@ export async function audit(args, connect = sources) {
       const missing = reason => issue('缺证', reason);
       const fail = reason => issue('失败', reason);
       try {
-        await registry[row.id][1]({ opt, id: row.task, note, missing, fail, ...connect(signal) });
+        await registry[row.id][1]({ opt, id: row.task, note, missing, fail, signal, connect, ...connect(signal) });
         if (row.status === '未运行') {
           if (row.evidence.length) row.status = '通过';
           else missing('未返回可验证证据');
