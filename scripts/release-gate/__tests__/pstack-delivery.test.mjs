@@ -1,3 +1,4 @@
+import { taskContract } from '../staging-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { affected, criterion, inspect, replay, reserve } from '../../pstack-delivery.mjs';
@@ -110,4 +111,98 @@ test('缺少历史工件或验收原件时不伪造检查，不将缺键报告�
   assert.equal(dashboard.formal.run_key, 'invalid');
   assert.equal(dashboard.formal.reason, 'Brain HTTP 404');
   assert.equal(dashboard.formal.original, 'not_requested');
+});
+
+const owner = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const reviewer = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+function setup(names) {
+  const task = {
+    id: owner, tenant_id: 'default', claimed_by: 'dev', payload: { branch: 'cp-example' },
+    result: {
+      coding_pathway_selection: { acceptance: [criterion], intent: '验证预发\n' + taskContract(names), actor: 'dev' },
+      ship_candidate: { task_id: owner, repo: REPO, actor: 'dev', pr_number: 42, head_sha: 'c'.repeat(40) },
+    },
+  };
+  const child = { id: reviewer, parent_task_id: owner, tenant_id: 'default',
+    claimed_by: 'verifier', status: 'completed', result: { verdict: 'PASS', independent_e2e: { verdict: 'PASS' } } };
+  const pr = { number: 42, headRefOid: task.result.ship_candidate.head_sha, state: 'MERGED', isCrossRepository: false,
+    headRefName: task.payload.branch, baseRefName: 'main', mergeCommit: { oid: sha } };
+  const refs = { staging_task_id: owner, staging_acceptance_task_ids: { api: reviewer, dashboard: reviewer }, api: 'legacy' };
+  const request = async path => {
+    if (path === '/api/brain/tasks/' + owner) return task;
+    assert.equal(path, '/api/brain/tasks/' + reviewer);
+    return child;
+  };
+  const api = { target: 'api', sha, run_id: 11, run_attempt: 2 };
+  const dashboard = { target: 'dashboard', sha, run_id: 12, run_attempt: 3 };
+  const record = { staging: structuredClone({ api, dashboard }), artifact_id: 34, digest: 'sha256:' + 'c'.repeat(64) };
+  const discover = async () => record;
+  const staging = { api: async () => api, dashboard: async () => ({ api, dashboard }) };
+  const check = () => inspect(sha, names, refs, request, staging, process.cwd(), { task, discover });
+  return { task, child, refs, request, pr, check, record, discover };
+}
+
+test('新预发合同冻结目标与规程，不能重复选择或自行补证', () => {
+  const { task } = setup(['api']);
+  assert.ok(reserve(task, ['api'], null, true));
+  assert.throws(() => reserve(task, ['dashboard'], null, false), /冻结预发合同/);
+  const facts = { dod_evidence: { [criterion]: sha } };
+  assert.throws(() => reserve(task, ['api'], facts, false), /自行绑定/);
+  task.result.coding_pathway_selection.intent += '\n' + taskContract(['api']);
+  assert.throws(() => reserve(task, ['api'], null, true), /冻结预发合同/);
+});
+
+test('同一业务工件仍缺独立逐格裁定，完成任务及自报 PASS 无效', async () => {
+  const names = ['api', 'dashboard'];
+  const { child, check, record, refs } = setup(names);
+  const result = await check();
+  assert.deepEqual(result.pending, names);
+  for (const target of names) {
+    const e = result.targets[target];
+    assert.equal(e.history.artifact_id, record.artifact_id);
+    assert.equal(e.formal.verified, false);
+    assert.equal(e.formal.spec_sha, releaseContract(names).spec_sha);
+    assert.deepEqual(e.formal.missing_checks, releaseContract([target]).checks);
+    assert.match(e.pending, /缺可信签发者/);
+  }
+  record.staging.api.run_attempt++;
+  for (const e of Object.values((await check()).targets)) assert.match(e.pending, /业务工件/);
+  record.staging.api.run_attempt--;
+  record.staging.dashboard.sha = 'a'.repeat(40);
+  assert.match((await check()).targets.dashboard.pending, /业务工件/);
+  child.tenant_id = 'other';
+  assert.match((await check()).targets.api.pending, /租户/);
+  child.tenant_id = 'default';
+  child.claimed_by = 'dev';
+  assert.match((await check()).targets.api.pending, /不独立/);
+  child.parent_task_id = reviewer;
+  assert.match((await check()).targets.api.pending, /不属于/);
+  refs.staging_acceptance_task_ids.api = owner;
+  assert.match((await check()).targets.api.pending, /相同/);
+  refs.staging_acceptance_task_ids.api = { verdict: 'PASS' };
+  assert.match((await check()).targets.api.pending, /UUID/);
+});
+
+test('按原单回放只查任务，拒绝错版或改用新合同回放旧单', async () => {
+  const { task, refs, request, pr, discover } = setup(['api']);
+  const check = () => replay(sha, ['api'], refs, { request, discover, prReader: () => pr,
+    fetchImpl: async () => new Response(null, { status: 503 }) });
+  const report = await check();
+  assert.deepEqual(report.pending, ['api']);
+  assert.equal(report.targets.api.formal.acceptance_task_id, reviewer);
+  assert.equal(report.targets.api.history.artifact_id, 34);
+  pr.mergeCommit.oid = 'd'.repeat(40);
+  await assert.rejects(check, /合并版本/);
+  task.result.coding_pathway_selection.intent = '旧任务';
+  await assert.rejects(check, /原单未选择/);
+});
+
+test('新合同不允许缺原单回退旧路由，不允许提前绑定部署验收', async () => {
+  const { task, refs, request } = setup(['api']);
+  delete refs.staging_task_id;
+  await assert.rejects(replay(sha, ['api'], refs, { request }), /UUID/);
+  task.result.ship_candidate.dod_evidence = { [criterion]: 'a'.repeat(64) };
+  assert.throws(() => reserve(task, ['api'], null, false), /提前绑定/);
+  task.result.coding_pathway_selection.acceptance = [];
+  assert.throws(() => reserve(task, ['api'], null, true), /缺冻结部署/);
 });
