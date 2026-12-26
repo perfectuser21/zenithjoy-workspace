@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import Ajv from 'ajv';
 import {parse} from 'yaml';
 import { archivedRecordContract } from './fixtures/historical-leadgen-contract.mjs';
 
@@ -62,6 +63,28 @@ test('102 的资格合同允许纯音频，不能再把录屏或专用转写程�
   assert.match(checks, /不需要视频轨/);
   assert.match(checks, /百炼原始响应/);
   assert.doesNotMatch(JSON.stringify(activity), /transcribe-qwen-audio|witness_audio_original|capture_audio_original/);
+});
+
+test('102 全部拒绝时只交真实视频判定和独立核销证据，不夹带评论', () => {
+  const activity = contractFor('douyin_video_processing').activities.find(item => item.key === 'collection');
+  const validate = new Ajv({strict:true}).compile(activity.delivery.schema);
+  const rejected = {video_id:'7710934084105148379', judgment_status:'rejected'};
+  const outputs = {Comment:[], Video:[rejected]};
+  const run = {scope:'scope.json', qualification:'qualification.json', readback:'readback.json'};
+  const evidence = {run};
+  assert.ok(validate({outputs, evidence}), JSON.stringify(validate.errors));
+  for (const key of Object.keys(run)) {
+    const incomplete = {...run};
+    delete incomplete[key];
+    assert.equal(validate({outputs, evidence:{run:incomplete}}), false, '缺少 ' + key);
+  }
+  assert.equal(validate({outputs:{...outputs, Comment:[{video_id:rejected.video_id}]}, evidence}), false);
+  assert.equal(validate({outputs:{...outputs, Video:[{judgment_status:'rejected'}]}, evidence}), false);
+  assert.equal(validate({outputs:{...outputs, Video:[rejected, rejected]}, evidence}), false);
+  const collected = {Video:[{video_id:rejected.video_id, process_status:'partial'}]};
+  for (const Comment of [[], [{id:'comment-1'}]]) {
+    assert.ok(validate({outputs:{...collected, Comment}, evidence:{run:{coverage:'coverage.json'}}}));
+  }
 });
 
 test('103 retains scoped comments and lead records', () => {

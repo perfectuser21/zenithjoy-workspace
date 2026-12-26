@@ -95,15 +95,26 @@ test('105 冻结工作流先核验发送凭据，再取中央租约和本机锁�
   }
 });
 
-test('105 工作流为成功、失败、归还未决和覆盖断档提供五字段回执', () => {
+test('105 完成时交一份真实 review，未决和失败不冒充已完成', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
   const instructions = read(profile.workflow_agent.workflow_skill);
   const examples = instructions.match(/```jsonl\n([\s\S]*?)\n```/);
   assert.ok(examples, '缺少 105 回执样例');
   const receipts = examples[1].split('\n').map(line => JSON.parse(line));
   assert.deepEqual(receipts.map(r => r.status), ['completed', 'failed', 'needs_review', 'needs_review']);
+  const validate = new Ajv().compile(document.activities[0].delivery.schema.properties.outputs);
   for (const receipt of receipts) {
-    assert.deepEqual(Object.keys(receipt).sort(), ['evidence', 'run_id', 'status', 'summary', 'task_id']);
+    assert.deepEqual(Object.keys(receipt).sort(), ['deliveries', 'evidence', 'run_id', 'status', 'summary', 'task_id']);
+    if (receipt.status === 'completed') {
+      assert.equal(receipt.deliveries.length, 1);
+      const [delivery] = receipt.deliveries;
+      assert.deepEqual(Object.keys(delivery).sort(), ['activity_key', 'outputs']);
+      assert.equal(delivery.activity_key, 'review');
+      assert.ok(validate(delivery.outputs), JSON.stringify(validate.errors));
+      assert.equal(delivery.outputs.Run.metrics.coverage_complete, true);
+    } else {
+      assert.deepEqual(receipt.deliveries, []);
+    }
     assert.equal(receipt.task_id, 'T');
     assert.equal(receipt.run_id, 'R');
     assert.ok(receipt.summary.trim() && receipt.summary.length <= 2000);
