@@ -226,6 +226,7 @@ services/phone-adb-controller/commander/.admission.lock
 /.agents/skills/multi-platform-publish/references/android-additional-modes.md
 /.agents/skills/multi-platform-publish/references/catalog.json
 /.agents/skills/multi-platform-publish/references/publishing-matrix.md
+/.claude/skills/commerce-operations/SKILL.md
 /.claude/skills/douyin-account-search/SKILL.md
 /.claude/skills/douyin-video-search/SKILL.md
 /docs/pipeline-ops-skills/pipeline-copy-review/SKILL.md

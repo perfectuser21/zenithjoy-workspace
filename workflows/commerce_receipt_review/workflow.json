@@ -1,0 +1,147 @@
+{
+  "key": "commerce_receipt_review",
+  "name": "电商冻结汇总变化核验",
+  "capability_id": "17e1d582-76da-4cb9-8670-913139414819",
+  "channel": "internal",
+  "form": "code",
+  "version": "1.0.0",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "label": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "label"
+    ],
+    "additionalProperties": false
+  },
+  "runtime": {
+    "kind": "commander-foundation-v1",
+    "profile_ref": {
+      "repo": "perfectuser21/zenithjoy-workspace",
+      "path": "workflows/commerce_receipt_review/profile.json",
+      "revision": "34fa5619266ce9c434c69c386f14f4a9d9de3d7f",
+      "digest": "sha256:8fa14cdd7ac611d22808ac56c69f8d5695e7ac0b63d7f2d3caaa6470d3299c5a"
+    },
+    "timeout_ms": 480000,
+    "commander_timeout_ms": 480000,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "activities": [
+    {
+      "key": "scope",
+      "name": "核对冻结汇总范围",
+      "order": 1,
+      "executor_kind": "agent",
+      "acceptance": [
+        "读回主管原单、账户和计划，核对两份冻结汇总字段完整、同日且时间递增。"
+      ],
+      "implementation": {
+        "kind": "skill",
+        "repo": "perfectuser21/zenithjoy-workspace",
+        "path": ".claude/skills/commerce-operations/SKILL.md",
+        "revision": "contract",
+        "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+        "ref": ".claude/skills/commerce-operations/SKILL.md",
+        "version": "1.11.1",
+        "skill_id": "008ed6b0-5e33-41c5-9068-5ab06eef3188"
+      },
+      "implementation_bindings": [
+        {
+          "kind": "code",
+          "repo": "perfectuser21/zenithjoy-workspace",
+          "path": "workflows/commerce_receipt_review/profile.json",
+          "revision": "34fa5619266ce9c434c69c386f14f4a9d9de3d7f",
+          "digest": "sha256:8fa14cdd7ac611d22808ac56c69f8d5695e7ac0b63d7f2d3caaa6470d3299c5a",
+          "purpose": "foundation_host"
+        },
+        {
+          "kind": "code",
+          "repo": "perfectuser21/zenithjoy-workspace",
+          "path": "workflows/commerce_receipt_review/verify-native.mjs",
+          "revision": "34fa5619266ce9c434c69c386f14f4a9d9de3d7f",
+          "digest": "sha256:2721a11f47db83a8d09519878b041d26af5d320881fa7b756e5d49696bd687a6",
+          "purpose": "foundation_host"
+        },
+        {
+          "kind": "skill",
+          "repo": "perfectuser21/zenithjoy-workspace",
+          "path": ".claude/skills/commerce-operations/SKILL.md",
+          "revision": "34fa5619266ce9c434c69c386f14f4a9d9de3d7f",
+          "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+          "purpose": "foundation_host"
+        }
+      ]
+    },
+    {
+      "key": "compare",
+      "name": "计算五项汇总变化",
+      "order": 2,
+      "executor_kind": "agent",
+      "acceptance": [
+        "逐项核对页数、总数、去重数、待核数和驳回数的后值减前值，保留负变化。"
+      ],
+      "implementation": {
+        "kind": "skill",
+        "repo": "perfectuser21/zenithjoy-workspace",
+        "path": ".claude/skills/commerce-operations/SKILL.md",
+        "revision": "contract",
+        "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+        "ref": ".claude/skills/commerce-operations/SKILL.md",
+        "version": "1.11.1",
+        "skill_id": "008ed6b0-5e33-41c5-9068-5ab06eef3188"
+      }
+    },
+    {
+      "key": "verification",
+      "name": "复核差值与证据边界",
+      "order": 3,
+      "executor_kind": "agent",
+      "acceptance": [
+        "从冻结输入重算并核对前两件，列明仍待核数量及汇总无法证明的改审、删除、补片和空位。"
+      ],
+      "implementation": {
+        "kind": "skill",
+        "repo": "perfectuser21/zenithjoy-workspace",
+        "path": ".claude/skills/commerce-operations/SKILL.md",
+        "revision": "contract",
+        "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+        "ref": ".claude/skills/commerce-operations/SKILL.md",
+        "version": "1.11.1",
+        "skill_id": "008ed6b0-5e33-41c5-9068-5ab06eef3188"
+      }
+    },
+    {
+      "key": "handoff",
+      "name": "交回主管收件",
+      "order": 4,
+      "executor_kind": "agent",
+      "acceptance": [
+        "读回只读主管收件 inbox.json，核对主管原单、两份汇总及差值，交回引用该收件的 handoff.json，不外发。"
+      ],
+      "implementation": {
+        "kind": "skill",
+        "repo": "perfectuser21/zenithjoy-workspace",
+        "path": ".claude/skills/commerce-operations/SKILL.md",
+        "revision": "contract",
+        "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+        "ref": ".claude/skills/commerce-operations/SKILL.md",
+        "version": "1.11.1",
+        "skill_id": "008ed6b0-5e33-41c5-9068-5ab06eef3188"
+      }
+    }
+  ]
+}

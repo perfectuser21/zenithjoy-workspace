@@ -13721,3 +13721,10 @@ tests:
     ci: L1
     status: active
     product: CI治理
+  - id: commerce-receipt-review-profile
+    path: workflows/commerce_receipt_review/profile.test.mjs
+    type: contract
+    ci: manual
+    status: active
+    product: 电商运营
+    execution: "bash scripts/ensure-skills-source.sh && node --test workflows/commerce_receipt_review/profile.test.mjs"
