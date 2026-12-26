@@ -76,9 +76,9 @@ function indexedAcceptance(key,path,bytes,text,readFile,readonly){
     &&['douyin_video_processing.preflight','douyin_video_processing.cleanup'].includes(row.activity_ref),'Activity所属Workflow不符');
   const data=readFile(row.skill_path),body=Buffer.from(data).toString('utf8'),header=body.match(/^---\n([\s\S]*?)\n---\n/)?.[1];
   need(header&&new RegExp('^name: '+row.skill_name+'$','m').test(header)
-   &&header.match(/^  version: (\S+)$/m)?.[1]===row.skill_version
-   &&header.match(/^  activity_ref: (\S+)$/m)?.[1]===row.activity_ref
-   &&/^  method_role: single-activity$/m.test(header),'Activity方法身份或版本不符');
+   &&header.match(/^ {2}version: (\S+)$/m)?.[1]===row.skill_version
+   &&header.match(/^ {2}activity_ref: (\S+)$/m)?.[1]===row.activity_ref
+   &&/^ {2}method_role: single-activity$/m.test(header),'Activity方法身份或版本不符');
   if(readonly)add(row.activity_ref+'/只读范围',body.replace(/^---\n[\s\S]*?\n---\n/,'').split(/^## /m)[0]);
   const activitySections=[];
   if(/^## 现场执行$/m.test(body)){
@@ -135,7 +135,7 @@ function outreachAcceptance(key,contract,readFile,root){
  };
  const bytes=read(path),text=Buffer.from(bytes).toString('utf8');
  const header=text.match(/^---\n([\s\S]*?)\n---\n/)?.[1];
- need(header&&header.match(/^name: (\S+)$/m)?.[1]===name&&/^  document_role: workflow-index$/m.test(header)
+ need(header&&header.match(/^name: (\S+)$/m)?.[1]===name&&/^ {2}document_role: workflow-index$/m.test(header)
   &&text.includes('references/activity-methods.json'),'104 索引身份不符');
  const definition=indexedAcceptance(key,path,bytes,text,read,readonly?contract.activities:undefined);
  need(definition.skill.activities.length===slots.length&&definition.skill.activities.every((row,i)=>
@@ -148,7 +148,7 @@ export function skillAcceptanceDefinition(key,readFile,contract,root){
  const path=`services/phone-adb-controller/skills/douyin-leadgen-${skills[key]}/SKILL.md`;
  const bytes=readFile(path),text=Buffer.from(bytes).toString('utf8');
  need(text.startsWith('---\n')&&new RegExp(`^name: douyin-leadgen-${skills[key]}$`,'m').test(text),'原文身份/结构未知');
- if(/^  document_role: workflow-index$/m.test(text.match(/^---\n([\s\S]*?)\n---\n/)?.[1]||''))return indexedAcceptance(key,path,bytes,text,readFile);
+ if(/^ {2}document_role: workflow-index$/m.test(text.match(/^---\n([\s\S]*?)\n---\n/)?.[1]||''))return indexedAcceptance(key,path,bytes,text,readFile);
  const body=text.replace(/^---\n[\s\S]*?\n---\n/,'');
  const sections=[...body.matchAll(/^## ([^\n]+)\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm)];
  const names=sections.map(x=>x[1]);

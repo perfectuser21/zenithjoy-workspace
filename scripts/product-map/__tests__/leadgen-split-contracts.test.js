@@ -7,12 +7,9 @@ import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {parse} from 'yaml';
 import {historicalContract} from '../../../services/phone-adb-controller/__tests__/fixtures/historical-leadgen-contract.mjs';
-import {createRequire} from 'node:module';
 import {loadContractsFromDisk,validateContracts,assemble} from '../contracts-lib.mjs';
 import {workflowSources} from '../foundation-host-bindings.mjs';
 import {planFor} from '../wf-plan.mjs';
-const require=createRequire(import.meta.url);
-const {loadChecks}=require('../../../services/phone-adb-controller/checks/probes-lib.js');
 const keys=['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'];
 const {revision:rollbackRevision}=JSON.parse(readFileSync('product-map/contracts/variants/douyin_lead_outreach.rollback.json'));
 const rollback=workflowSources(process.cwd(),path=>execFileSync('git',['--no-replace-objects','show',rollbackRevision+':'+path]),rollbackRevision);
@@ -270,7 +267,7 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
  for(const key of ['douyin_video_processing','douyin_lead_outreach']){
   const {activities}=ctx.contracts[key];
   const preflight=activities.find(a=>a.key==='preflight'), cleanup=activities.find(a=>a.key==='cleanup');
-  const runHandoff=preflight.outputs.find(o=>o.type==='Run'), closeReceipt=cleanup.outputs.find(o=>o.type==='Run');
+  const runHandoff=preflight.outputs.find(o=>o.type==='Run');
   assert.equal(runHandoff.effect,'update');
   assert.match(runHandoff.destination,/同一Run.*交接/);
   assert.ok(preflight.preconditions.some(p=>p.includes('本轮任务身份')));

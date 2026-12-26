@@ -7,9 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parse } from 'yaml';
-import { runProbes } from '../../../services/phone-adb-controller/verify-step.mjs';
-
-const { loadChecks } = createRequire(import.meta.url)('../../../services/phone-adb-controller/checks/probes-lib.js');
 
 const root = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const current = path => readFileSync(resolve(root, path), 'utf8');
