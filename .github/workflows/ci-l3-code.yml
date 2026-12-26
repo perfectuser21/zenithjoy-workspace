@@ -300,7 +300,7 @@ jobs:
             [[ "$path" =~ /official-(child-capture\.integration|cli-closure|cli-quarantine|recording-producer)\.test\.mjs$|/adb-private-(auth|supervisor)\.test\.mjs$|/device-epoch-fence-(resume|continuation)-native\.integration\.test\.mjs$|/device-epoch-fence-stop-continuation-native\.test\.mjs$|/(private-session-native|resume-delayed-authority-native|diagnostic-recovery-native\.integration)\.test\.mjs$ ]] && continue
             phone_tests+=("$path")
           done
-          node --test --test-shard=${{ matrix.shard }}/3 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs
+          node --test --test-shard=${{ matrix.shard }}/3 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs scripts/delivery-audit.test.mjs scripts/sessions/report-path.test.mjs
       - name: Agent 主执行与 Commander 无设备 smoke
         if: matrix.shard == 1
         run: bash .github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh
