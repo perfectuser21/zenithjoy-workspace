@@ -1,4 +1,5 @@
 import {parse} from 'yaml';
+import {readFileSync} from 'node:fs';
 import {archivedRecordContract} from './fixtures/historical-leadgen-contract.mjs';
 const configuredRecordStores = key => parse(archivedRecordContract(key)).implementation.foundation_registration.record_stores;
 import {test} from 'node:test';
@@ -323,6 +324,21 @@ for(const native of [false,true])test('103 评分读取已验收的 102 原评�
   assert.equal(writeCount,0);
   return;
  }
+ const scoring=parse(readFileSync(new URL('../../../product-map/contracts/douyin_comment_scoring.yaml',import.meta.url),'utf8'));
+ const declaration=scoring.implementation.data_policy.activities.scoring.upstream;
+ const verify=()=>verifyUpstreamRecord({binding,row,recordKey:{id},declaration,readTask:async()=>f.task});
+ const collected=result.receipts[0].outputs;
+ for(const outputs of [
+  {Comment:[],Video:[],Run:{metrics:{excluded_count:1,eligible_count:0}}},
+  {Comment:[],Video:[{video_id:video,judgment_status:'rejected'}]},
+ ]){
+  result.receipts[0].outputs=outputs;
+  reconciliation.result_sha256=digest(result);
+  await assert.rejects(verify(),/upstream_output/);
+ }
+ result.receipts[0].outputs=collected;
+ reconciliation.result_sha256=digest(result);
+ assert.deepEqual(await verify(),{task_id:task,run_id:source});
  assert.deepEqual(await intake(req),{row,related});
  const expected=Object.fromEntries(binding.record_stores.scoring.policy.update.expected.map(field=>[field,row[field]]));
  const submit={key:{id},expected,changes:{relevance:'不相关',intent_grade:'A',judgment_reason:'样例',

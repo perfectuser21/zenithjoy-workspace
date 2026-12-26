@@ -85,9 +85,14 @@ test('102 全部拒绝时只交真实视频判定和独立核销证据，不夹�
     [{...rejected, judgment_status:'pending'}], [rejected, {...rejected, judgment_status:'matched'}]]) {
     assert.equal(validate({outputs:{Comment:[], Video}, evidence}), false);
   }
-  const collected = {Video:[{video_id:rejected.video_id, process_status:'partial'}]};
-  for (const Comment of [[], [{id:'comment-1'}]]) {
-    assert.ok(validate({outputs:{...collected, Comment}, evidence:{run:{coverage:'coverage.json'}}}));
+  const matched = {...rejected, judgment_status:'matched', process_status:'partial'};
+  for (const Comment of [[], [{id:'comment-1', video_id:matched.video_id}]]) {
+    const collect = Video => validate({outputs:{Video, Comment}, evidence:{run:{coverage:'coverage.json'}}});
+    assert.ok(collect([matched]), '明确合格时允许已核零新增评论或实际采集结果');
+    assert.equal(collect([{video_id:matched.video_id, process_status:'partial'}]), false, '缺判定不能交采集结果');
+    assert.equal(collect([{judgment_status:'matched'}]), false, '缺 VID 不能交采集结果');
+    assert.equal(collect([{...matched, video_id:'fake'}]), false);
+    assert.equal(collect([matched, {...matched, video_id:'7710934084105148380'}]), false, '单 VID 不能扩批');
   }
 });
 
@@ -99,6 +104,7 @@ test('102 全历史排除须逐活动核销范围和原件，不伪造本轮拒�
   assert.equal(ids([]), false);
   assert.equal(ids([first, '7710934084105148380']), false);
   for (const key of ['dedup', 'qualification', 'collection']) {
+    assert.equal(doc.activities.find(item => item.key === key).compatibility, 'breaking');
     const activity = doc.activities.find(a => a.key === key);
     const validate = new Ajv({strict:true}).compile(activity.delivery.schema);
     const metrics = {excluded_count:1, eligible_count:0};

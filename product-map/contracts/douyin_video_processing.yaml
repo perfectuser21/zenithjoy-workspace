@@ -589,7 +589,7 @@ activities:
                         readback: {type: string, pattern: '\S'}
     agent_recovery:
       max_additional_turns: 1
-    compatibility: backward
+    compatibility: breaking
     owner:
       department: line02 智能获客
       agent: 获客采收员
@@ -785,7 +785,7 @@ activities:
       schema: *videoDelivery
     agent_recovery:
       max_additional_turns: 1
-    compatibility: backward
+    compatibility: breaking
     owner:
       department: line02 智能获客
       agent: 视频判定员
@@ -1003,9 +1003,12 @@ activities:
               Comment: {type: array, items: {type: object}}
               Video:
                 type: array
+                maxItems: 1
                 items:
                   type: object
+                  required: [video_id, judgment_status]
                   properties:
+                    video_id: {type: string, pattern: '^[0-9]{16,24}$'}
                     judgment_status: {enum: [matched, rejected]}
           evidence: *activityEvidence
         allOf:
@@ -1031,7 +1034,6 @@ activities:
                 Video:
                   type: array
                   minItems: 1
-                  maxItems: 1
                   items:
                     type: object
                     additionalProperties: false
@@ -1052,7 +1054,7 @@ activities:
                     readback: {type: string, pattern: '\S'}
     agent_recovery:
       max_additional_turns: 1
-    compatibility: backward
+    compatibility: breaking
     owner:
       department: line02 智能获客
       agent: 获客采收员
