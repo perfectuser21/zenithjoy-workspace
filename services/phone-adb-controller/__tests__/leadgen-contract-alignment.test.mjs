@@ -142,3 +142,10 @@ test('101 and 102 use the shared preflight lock check with original tool receipt
  assert.match(lock.asserts,/独立 Brain 中央租约原件核硬件.*Task owner.*租约版本及有效期/);
  assert.match(lock.asserts,/任一来源缺失.*身份不符或锁到期均不得通过/);
 });
+
+test('104 四步回退保留发送动作的执行约束与交件条件', () => {
+  const send = rollbackActivity('send_dm');
+  assert.match(send.execution.via, /通用原子登记/);
+  assert.match(send.execution.via, /子 Agent.*直接操作/);
+  assert.ok(send.postconditions.some(condition => ["仅实际发送路径保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
+});
