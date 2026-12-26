@@ -1,5 +1,6 @@
 import {readWorkflow} from './helpers/workflow-sources.js';
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -327,8 +328,13 @@ for (const [workflow, specified, limits] of [
     assert.equal(accepts(specified), true);
     assert.equal(accepts({...specified, check_limit: 1}), false);
     assert.equal(accepts(queue), !readonly);
-    const queueSchema = readonly ? JSON.parse(readFileSync(resolve(root,
-      'product-map/contracts/variants/douyin_lead_outreach.readonly.json'))).runtime.input_schema : schema;
+    let queueSchema = schema;
+    if (readonly) {
+      const {revision} = JSON.parse(readFileSync(resolve(root, 'product-map/contracts/variants/douyin_lead_outreach.readonly.json')));
+      assert.match(revision, /^[a-f0-9]{40}$/);
+      queueSchema = parse(execFileSync('git', ['show', revision + ':product-map/contracts/douyin_lead_outreach.yaml'],
+        {cwd: root, encoding: 'utf8'})).runtime.input_schema;
+    }
     const queueValidator = new Ajv({strict: true}).compile(queueSchema);
     const acceptsQueue = scope => queueValidator(dispatch(scope));
     assert.equal(acceptsQueue(queue), true);

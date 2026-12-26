@@ -1,19 +1,16 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3","digest":"sha256:7a187fc8cc9335acccf1a8f00c2faf5b5581ba862fa758f957e7aaff7038785f"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["input_mode","company_scope","check_limit","order","handoff_limit","read_only"],"properties":{"input_mode":{"const":"company_queue"},"company_scope":{"const":"binding_key","description":"仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。"},"check_limit":{"const":3},"order":{"const":"oldest_first","description":"按入队时间升序，同一时间按候选唯一标识升序。"},"handoff_limit":{"const":1,"description":"最多交接一张候选单。"},"read_only":{"const":true,"description":"仅只读筛选，不可实发私信或写回发送状态。"}}}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"f1e961395b324eb40ce6cb18139444e0d0ad0429","digest":"sha256:07fa285be7e0a1cc8cb6dd0fe35d31e2074c44c8081a7378e793a96153e5a125"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["record_id","comment_id","lead_id","target_douyin_id","profile_url","source_102_run","source_103_run"],"properties":{"record_id":{"type":"string","minLength":1},"comment_id":{"type":"string","minLength":1},"lead_id":{"type":"string","minLength":1},"target_douyin_id":{"type":"string","minLength":1},"profile_url":{"type":"string","minLength":1},"source_102_run":{"type":"string","minLength":1},"source_103_run":{"type":"string","minLength":1}}},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
 implementation:
   foundation_registration:
-    workflow_agent:
-      workflow_skill: services/phone-adb-controller/skills/douyin-leadgen-104-readonly/SKILL.md
-      support_files:
-        - services/phone-adb-controller/skills/douyin-leadgen-104-readonly/references/activity-methods.json
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json"]}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
     publication: resolve_exact_revision_and_digest_from_clean_candidate
     model: gpt-6.1-terra
-    goal: 仅读绑定公司最早三单。历史不明保留未决，不触机、不认领、不发送、不写回。
+    goal: 核验原订单范围并执行单次批准触达
     on_status:
       done: next
       empty: stop
@@ -21,12 +18,30 @@ implementation:
       failed: stop
       partial: stop
       retry: pause
+    resource_identity_fields:
+      host:
+      - host
+      line:
+      - line
+      profile:
+      - profile
+      serial:
+      - serial
+      adb_serial:
+      - adb_serial
+      company_id:
+      - company_id
+      tenant_id:
+      - tenant_id
+      expected_sender_id:
+      - sender_id
+      - account
 capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
   version: 0.15.1
-name: 抖音线索只读选单
+name: 抖音线索触达
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach
 source_repo: perfectuser21/zenithjoy-workspace
@@ -34,82 +49,34 @@ dod_promotion:
   min_consecutive_pass: 20
 on_status:
   done: next
-  empty: stop
-  needs_review: pause
+  retry: retry
   failed: stop
+  empty: next
   partial: stop
-  retry: pause
-always_run:
-  - cleanup
+  needs_review: pause
+always_run: [ cleanup ]
 trigger_inputs:
-  - Run
+  - Lead
+  - Account
+  - Device
+  - RecipientQualification
+  - OutreachOrder
+  - OutreachScope
 activities:
   - key: preflight
-    name: 只读筛选候选
-    promise: 仅核对绑定公司最早三单，未决与排除均占名额，不补位。历史只读订单编号、尝试时间、状态和回执有无，不读正文。历史未知不作未发送，最多交一张候选。
+    name: 预检
+    promise: 核对本轮触达授权、公司账号、设备、原政策及批准话术；本段不领取或创建订单
+    sample_candidates:
+      index: services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json
+      workflow_keys:
+        - douyin_lead_outreach
+      activity_key: preflight
+      owner_labeled: false
+      current_skill_verified: false
     order: 1
     version: 5.3.11
     delivery:
-      schema:
-        type: object
-        additionalProperties: false
-        required:
-          - outputs
-          - evidence
-        properties:
-          outputs:
-            type: object
-            additionalProperties: false
-            required:
-              - Run
-            properties:
-              Run:
-                type: object
-                additionalProperties: false
-                required:
-                  - metrics
-                properties:
-                  metrics:
-                    type: object
-                    additionalProperties: false
-                    required:
-                      - checked
-                      - excluded
-                      - unresolved
-                      - unchecked
-                      - candidate_count
-                      - stop_reason
-                    properties:
-                      checked:
-                        type: integer
-                        minimum: 0
-                        maximum: 3
-                      excluded:
-                        type: integer
-                        minimum: 0
-                        maximum: 3
-                      unresolved:
-                        const: 0
-                      unchecked:
-                        type: integer
-                        minimum: 0
-                        maximum: 3
-                      candidate_count:
-                        type: integer
-                        minimum: 0
-                        maximum: 1
-                      stop_reason:
-                        type: string
-                        minLength: 1
-          evidence:
-            type: object
-            minProperties: 1
-            additionalProperties:
-              type: object
-              minProperties: 1
-              additionalProperties:
-                type: string
-                minLength: 1
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Account": {"type": "object"}, "Run": {"type": "object"}}, "required": ["Device", "Account", "Run"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
       max_additional_turns: 1
     compatibility: breaking
@@ -117,53 +84,87 @@ activities:
       department: line02 智能获客
       agent: 获客采收员
     inputs:
-      - type: Run
-        source: 本单冻结输入和同一运行的受控审计原件
+      - type: Device
+        source: 本轮冻结设备台账与授权设备标识；本轮锁在预检执行时取得
         cardinality: one
         fields:
-          - run_tag
+          - serial
+          - host
+      - type: Account
+        source: 该公司已启用的发送账号配置
+        cardinality: one
+        fields:
+          - platform
+          - profile
+          - sender_id
+          - dm_paused
+          - daily_cap
     outputs:
-      - type: Run
-        destination: 仅本轮脱敏回执，不写业务记录
+      - type: Device
+        destination: 本轮触达设备锁及运行上下文
         cardinality: one
         effect: update
         fields:
-          - metrics
+          - online
+          - call_state
+          - lock_holder
+      - type: Account
+        destination: 本轮已核发送账号上下文
+        cardinality: one
+        effect: update
+        fields:
+          - logged_in
+      - type: Run
+        destination: 底座已分配并持久化的同一Run身份，供后续Activity交接
+        cardinality: one
+        effect: update
+        fields:
+          - run_tag
+          - profile
+          - serial
     preconditions:
-      - 仅在原始授权内查同一绑定企业和业务线的只读队列，按入队时间和唯一键升序核最早三单。只读编号、入队时间、队列与资格状态。历史先复用原件，另获授权才从只读视图核同批编号、尝试时间、状态和回执有无。禁止读底表、正文或配置。缺证、查无尝试或状态未知保留未决，不补位。
-      - 绑定企业、租户、账号与本轮 Task/run 有权只读核查。禁止触机、领取、占额、发送、写回或解除他人持有的资源。
+      - 用本轮任务身份、Brain 本轮 Task 和资源分配中的脱敏证明交叉核对原 Task/run、公司、租户、业务线、设备及预期账号；账号还须匹配公司登记启用记录。不读含凭据的机器配置，不另建业务 Run。
+      - 核 本轮资源分配信息 与原单的公司、发送账号及目标，再核原批准正文摘要和现行政策。本轮与每日上限以批准资产和实际额度读回为准，缺项不领取或发送。
+      - 开工前从公司配置确认发送账号的风险、暂停状态和原额度配置；设备上的当前登录、实际风险与剩余额度由预检执行后取证，不符合时禁止取单发送。
+      - 只核本次上下文与政策；原订单与目标资格在领取时验证，不修改protected/已发或unknown订单。
     postconditions:
-      - asserts: 按唯一原单从旧到新，排除和未决计入上限。第一张合格即停，最多一张候选。独立读回覆盖、排除依据和停止原因，未决不放行。
-      - asserts: 已查与未查总数须等于当批唯一订单数，已查等于排除、未决与候选之和。历史未决只交 needs_review，不宣称未发或可发。
+      - asserts: 设备原生在线且真实硬件/路由与授权设备一致。
+      - asserts: 原生登录发送账号、公司/租户、批准正文和当前政策版本一致；资产授权及每日/本轮剩余额度有独立来源。
+      - asserts: 手机当前不在通话中，未知不当idle。
+      - asserts: 用本轮本地锁取得回执和独立读取的 Brain 中央租约原件证明同一硬件的本地 owner、中央租约及有效期。既有同轮精确双锁只读回；预检无旁单领取或发送。
     execution:
       primary_kind: agent
-      location: mmv
+      location: phone
       via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
     budget:
       max_duration_s: 2400
       heartbeat_s: 60
     resources:
-      locks: []
+      locks:
+        - device:<serial>
       limits: []
     idempotency:
       dedupe_key: Run.run_tag
       on_duplicate: skip
     failure:
       empty_ok: []
-      retryable: []
+      retryable:
+        - lock_busy 设备锁被占
       needs_human:
         cases:
-          - 原件缺失、归属冲突或副作用未决
+          - device_offline 设备离线
+          - account_mismatch 手机登录号不符
+          - call_busy 设备通话中（未挂断的电话）
         alert:
-          channel: brain_alert
-          object: 主 Agent 收到脱敏待核范围
+          channel: bark
+          object: 主 Agent 将设备离线事件升级至 Bark
       fatal:
-        - 授权不符或额外操作
+        - 冻结Task、Run和真实归属存在身份冲突；同一身份恢复只读回已有动作和结果
     side_effects: []
     invokers:
-      - agent
+      - code
     runtime:
-      phase: source
+      phase: setup
       entry: host.mjs
       executor_kind: agent
       protocol: json-stdio-v1
@@ -171,155 +172,626 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
-        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
         name: douyin-leadgen-activity-104-preflight
         version: 1.10.1
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
-        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
-        digest: sha256:7a187fc8cc9335acccf1a8f00c2faf5b5581ba862fa758f957e7aaff7038785f
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        digest: sha256:07fa285be7e0a1cc8cb6dd0fe35d31e2074c44c8081a7378e793a96153e5a125
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/skills/douyin-leadgen-104-readonly/SKILL.md
-        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
-        digest: sha256:590e76ec5cdd7487d0bbee65cbc8a6e575e714eea9b2d84017278e99ad29e55a
+        path: services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        digest: sha256:ee8a4c656e3c1473b135bde6b9d85b95fdd317fdc8f577d17b29b03c8375965c
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
-        path: services/phone-adb-controller/skills/douyin-leadgen-104-readonly/references/activity-methods.json
-        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
-        digest: sha256:15cd501e84cd03222611db7eb79d51f5a5be5722f0f10519ea3f7700e6c10922
+        path: services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        digest: sha256:c931a6e86a6c0b27632a86e45762ab53504421894e6c754274a346a42695ba0f
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
-        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
         digest: sha256:a22f9485758af5cd9f9e24b54295cbe2c52716f752b4ff3615eee713a4328f2d
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
-        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
         digest: sha256:c448e96b74aac1b5d080acaa56d806742947e87c70e23d5ddc0dea3c7e3677de
         purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        digest: sha256:59aa5aed5d0438ab9fce9d2da7849d1be5db87575e517b31289d5771df59871f
+        purpose: foundation_host
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        digest: sha256:79e058d499f8f64f6e82ef57472a4e7bf598ff37cf88d024b9caa98d4a020177
+        purpose: foundation_host
     steps:
-      - key: screen_queue
-        name: 只读筛选候选
+      - key: acquire_device_lock
+        name: 拿设备锁
         order: 1
         reads:
-          - Run.run_tag
+          - Device.serial
         writes:
-          - Run.metrics
-        check: 按唯一原单从旧到新，排除和未决计入上限。第一张合格即停，最多一张候选。独立读回覆盖、排除依据和停止原因，未决不放行。
+          - Device.lock_holder
+        check: 取得本run精确双锁，租约按本次冻结配置，不能覆盖他人。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
-          reason: 按 /postconditions/0 对照本轮原件。
+          reason: 本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。
           readback:
             type: none
-  - key: cleanup
-    name: 核销只读操作
-    promise: 仅按本轮独立回执核实无持锁、无发送、无写回。缺证保留未决，不虚构结果。
+      - key: refresh_lock_heartbeat
+        name: 锁心跳续期
+        order: 2
+        reads:
+          - Device.lock_holder
+        writes:
+          - Device.lock_holder
+        check: lock-refresh 后锁文件 mtime 更新
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。
+          readback:
+            type: none
+      - key: verify_device_identity
+        name: 验设备身份
+        order: 3
+        reads:
+          - Device.serial
+        writes:
+          - Device.online
+        check: adb get-state == device 且 serial 与声明一致
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
+          readback:
+            type: none
+      - key: verify_call_idle
+        name: 验通话空闲
+        order: 4
+        reads:
+          - Device.serial
+        writes:
+          - Device.call_state
+        check: telephony call_state == IDLE
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
+          readback:
+            type: none
+      - key: read_account_mark
+        name: 读账号标记(我页)
+        order: 5
+        reads:
+          - Account.sender_id
+        writes:
+          - Account.logged_in
+        check: 我页抖音号 in profile 的注册账号列表(account-current + account_registered)
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
+          readback:
+            type: none
+      - key: open_run_ledger
+        name: 开账本
+        order: 6
+        reads:
+          - Account.profile
+          - Device.serial
+        writes:
+          - Run.run_tag
+          - Run.profile
+          - Run.serial
+        check: 保存真实本次设备、账号、通话、锁及批准资产原件，不以旧cron日志或固定指标代替。
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/3及原始证据验收。
+          readback:
+            type: none
+      - key: check_breaker_and_cap
+        name: 熔断与日限额闸
+        order: 7
+        reads:
+          - Account.dm_paused
+          - Account.daily_cap
+        writes: []
+        check: 按真实批准资产/现行政策读取风险与额度，不使用旧60/10固定上限。
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
+          readback:
+            type: none
+      - key: verify_sender_account
+        name: 验发送账号
+        order: 8
+        reads:
+          - Account.sender_id
+        writes: []
+        check: 我页抖音号 == sender_id，不符一次即熔断
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
+          readback:
+            type: none
+  - key: send_dm
+    name: 发私信
+    promise: 仅对已授权合格目标发送该公司批准话术，交出一次可核验的发送或未发送结果
+    sample_candidates:
+      index: services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json
+      workflow_keys:
+        - douyin_lead_outreach
+      activity_key: send_dm
+      owner_labeled: false
+      current_skill_verified: false
     order: 2
-    version: 3.5.11
+    version: 6.3.1
     delivery:
-      schema:
-        type: object
-        additionalProperties: false
-        required:
-          - outputs
-          - evidence
-        properties:
-          outputs:
-            type: object
-            additionalProperties: false
-            required:
-              - Run
-            properties:
-              Run:
-                type: object
-                additionalProperties: false
-                required:
-                  - metrics
-                properties:
-                  metrics:
-                    type: object
-                    additionalProperties: false
-                    required:
-                      - held
-                      - sent
-                      - written
-                    properties:
-                      held:
-                        const: false
-                      sent:
-                        const: false
-                      written:
-                        const: false
-          evidence:
-            type: object
-            minProperties: 1
-            additionalProperties:
-              type: object
-              minProperties: 1
-              additionalProperties:
-                type: string
-                minLength: 1
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}}, "anyOf": [{"properties": {"OutreachOrder": true}, "required": ["OutreachOrder"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
       max_additional_turns: 1
     compatibility: breaking
     owner:
       department: line02 智能获客
+      agent: 私信触达员
+    inputs:
+      - type: Lead
+        source: 该公司已交付且资格合格的待触达线索
+        cardinality: many
+        fields:
+          - douyin_id
+          - profile_url
+          - intent_grade
+          - repeat_hits
+          - status
+      - type: Account
+        source: 预检通过的发送账号及限额
+        cardinality: one
+        fields:
+          - profile
+          - sender_id
+          - dm_paused
+          - daily_cap
+      - type: Device
+        source: 触达预检取得的本轮设备锁
+        cardinality: one
+        fields:
+          - serial
+          - lock_holder
+      - type: OutreachOrder
+        source: 该公司 PG 中已存在的合格未发送订单，按冻结范围核对原单
+        cardinality: one
+        fields:
+          - lead_record_id
+          - douyin_id
+          - sender_id
+          - script_id
+          - message
+          - result
+      - type: OutreachScope
+        source: 仅exact模式输入，本run从私有0600文件冻结的唯一 PG 原单及飞书路径的原记录及原评论、公司、102/103来源和执行设备身份
+        cardinality: one
+        fields:
+          - record_id
+          - comment_id
+          - company_id
+          - source_run
+          - mark_run
+          - target_douyin_id
+          - line_key
+          - run_tag
+          - profile
+          - serial
+      - type: RecipientQualification
+        source: 原订单关联的公司资格、103 评分存档与已核实的原生身份
+        cardinality: one
+        fields:
+          - company_id
+          - policy_id
+          - native_profile_sha256
+    outputs:
+      - type: OutreachOrder
+        destination: 仅授权发送时交该公司 PG 原订单永久预留及真实结果，缺证不造订单
+        cardinality: one
+        effect: update
+        fields:
+          - lead_record_id
+          - douyin_id
+          - sender_id
+          - script_id
+          - message
+          - result
+    preconditions:
+      - 按冻结 tenant_id、company_id、line_key 和版本核对启用的 tenant_company_profiles.runtime_config.workspace.platform，仅按 notion 或 feishu 路由。未配置时仅兼容已核实的旧飞书绑定。租户、公司或业务线归属不唯一即停止。
+      - PG 为订单和发送事实来源。同一租户、公司和业务线内以 leadgen_bridge_outbox.id、lead_id、comment_id 唯一关联原单，核对 payload.qualification 的租户和公司。 仅凭投影不能证明授权或未发送。
+      - 发送账号风险与暂停状态允许，本run批准资产/intent的每日和本轮上限仍有余额；公司数值不写死在通用Contract。
+      - 冻结政策允许目标等级且真实原单收件人资格有效，原UID与HTTPS主页链接一致。领取前由宿主读回同一原评论、原订单及当前冻结政策，可验证历史 provider 原始响应标识或宿主绑定的 Agent scoring 身份与输入、答案摘要。证据缺失、不符或未知时阻断并保留原单。
+      - 批准正文、发送账号、目标、公司及原订单/102/103来源与冻结范围完全一致。
+      - company_queue 仅只读筛选，不进入发送和写回。exact 只认冻结原单，notion 的 record_id 和 lead_record_id 均取 PG outbox.id，须有业务库认领授权。feishu 兼容旧 exact，按原 feishu_record_id 唯一核对已确认配送的飞书原记录。失败不回退旁单，先永久预留，再执行唯一获准发送。
+      - 已发或结果未知的原动作只读原订单及首次动作证据，不能重发或重新认领。尚未消费的 prepared 仅能在通用原子登记核验同一原单、额度并确认本轮首次占位后，由子 Agent 操作。
+      - 无通用原子登记或无法核实原生证据时不点击发送，交出已取得的原单和实际缺口。核实后由子 Agent 通过 ADB 现场操作。
+    postconditions:
+      - asserts: company_queue 只交只读筛选证据，零认领、零发送、零写回，不伪造发送结果。暂停/未授权/额度不足阶段零发送；未发送如实标记，不造成功。
+      - asserts: 实际领取原单与批准公司、目标及102/103来源一致，旁单零领取；发送不超过本轮与每日批准上限。
+      - asserts: 仅实际发送路径保留 sender、baseline、draft、recipient、returned 五份原生证据，并按同一 Task/run、Activity 和实际执行身份与通用原子登记回执关联。分别核对发送账号、空草稿、批准正文、收件人稳定身份、回到同会话后的最终草稿和唯一发送键。保留真实发送前后原件及限制提示。结果未知不报成功且不重发；出现气泡不宣称对方已送达。
+    execution:
+      primary_kind: agent
+      location: phone
+      via: 主 Agent 加载 Workflow Skill，子 Agent 读取本 Activity Skill 并现场使用 ADB 观察和导航。发送前通过通用原子登记核对原单与额度，随后由子 Agent 根据实际页面直接操作。主 Agent 交接并核对真实持久回执。
+    budget:
+      max_duration_s: 2400
+      heartbeat_s: 60
+    resources:
+      locks:
+        - device:<serial>
+        - outreach-tick mkdir 锁（35 分钟尸锁）
+      limits:
+        - name: daily_cap
+          value: 批准资产/intent与现行公司政策给定，每日真实发送数不得超过
+        - name: run_cap
+          value: 本次批准资产/intent给定，单动作状态机及未知不重发保持
+    idempotency:
+      dedupe_key: OutreachOrder.lead_record_id
+      on_duplicate: reject
+    failure:
+      empty_ok:
+        - NO_PENDING 无待触达单
+        - restricted 对方仅互关（不计成功）
+      retryable:
+        - lock_busy等仅在已证未prepared且未发送的本人原单，按本run冻结runtime授权有界重试；不得另行扩次数。
+        - rate_limited按现行政策停发；prepared、已发或未知只读原动作，不回队列重发。
+      needs_human:
+        cases:
+          - account_mismatch账号身份不符停止
+          - 原动作结果未知，保留原订单与证据，不重发
+          - TARGET_ABSENT
+          - NO_SCRIPT批准正文缺失
+        alert:
+          channel: bark
+          object: 熔断即通过现有渠道上报 Bark，去重 24h
+      fatal: []
+    side_effects:
+      - kind: external_visible
+        target: 抖音私信
+        description: 仅获授权的精确原单向潜在客户发送私信（douyin-phone-adb:2372）
+    invokers:
+      - code
+    runtime:
+      phase: batch_end
+      entry: host.mjs
+      executor_kind: agent
+      protocol: json-stdio-v1
+    implementation_bindings:
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        name: douyin-leadgen-activity-104-send-dm
+        version: 1.9.2
+    steps:
+      - key: pick_order
+        name: 取单预写触达中
+        order: 1
+        reads:
+          - Lead.status
+          - Lead.repeat_hits
+          - Lead.intent_grade
+        writes:
+          - OutreachOrder.lead_record_id
+          - OutreachOrder.douyin_id
+          - OutreachOrder.script_id
+        check: 只读队列不认领。获准发送时预写触达中后回读，状态/分发号/话术ID 三项一致，否则 CLAIM_FAILED 不发
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
+          readback:
+            type: none
+      - key: send_private_message
+        name: 发私信
+        order: 2
+        reads:
+          - OutreachOrder.lead_record_id
+          - Lead.profile_url
+        writes:
+          - OutreachOrder.message
+        check: 核准正文、同目标会话与五份原件后，通用原子登记占用同一原单额度，再由子 Agent 根据现场页面点击一次。发送后核对新气泡和原订单读回。
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
+          readback:
+            type: none
+      - key: verify_delivery
+        name: 核验发送UI及限制提示
+        order: 3
+        reads:
+          - OutreachOrder.message
+        writes:
+          - OutreachOrder.result
+        check: 现场无「暂无法给对方发送消息」「发送消息过于频繁」
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-send-dm/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
+          readback:
+            type: none
+  - key: write_back
+    name: 回填
+    promise: 按真实发送结果回写原订单与线索并独立读回，未知发送结果保留待决
+    sample_candidates:
+      index: services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json
+      workflow_keys:
+        - douyin_lead_outreach
+      activity_key: write_back
+      owner_labeled: false
+      current_skill_verified: false
+    order: 3
+    version: 4.2.1
+    delivery:
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"OutreachOrder": {"type": "object"}, "Lead": {"type": "object"}}, "required": ["OutreachOrder", "Lead"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+    agent_recovery:
+      max_additional_turns: 1
+    compatibility: breaking
+    owner:
+      department: line02 智能获客
+      agent: 私信触达员
+    inputs:
+      - type: Lead
+        source: 本轮触达所认领的线索
+        cardinality: many
+        fields:
+          - douyin_id
+          - profile_url
+          - intent_grade
+          - repeat_hits
+          - status
+      - type: Account
+        source: 本轮已核发送账号
+        cardinality: one
+        fields:
+          - profile
+          - sender_id
+          - dm_paused
+          - daily_cap
+      - type: Device
+        source: 本轮触达设备及锁
+        cardinality: one
+        fields:
+          - serial
+          - lock_holder
+      - type: OutreachOrder
+        source: 本轮原订单及发私信 Activity 的真实结果
+        cardinality: one
+        fields:
+          - lead_record_id
+          - result
+    outputs:
+      - type: OutreachOrder
+        destination: 该公司 canonical 触达订单终态及读回
+        cardinality: one
+        effect: update
+        fields:
+          - lead_record_id
+          - douyin_id
+          - sender_id
+          - script_id
+          - message
+          - result
+      - type: Lead
+        destination: 该公司原 PostgreSQL 线索触达状态
+        cardinality: one
+        effect: update
+        fields:
+          - status
+          - send_status
+          - script_version
+          - reached_at
+    preconditions:
+      - 按冻结 tenant_id、company_id、line_key 和版本核对启用的 tenant_company_profiles.runtime_config.workspace.platform，仅按 notion 或 feishu 路由。未配置时仅兼容已核实的旧飞书绑定。租户、公司或业务线归属不唯一即停止。
+      - PG 为订单和发送事实来源。同一租户、公司和业务线内以 leadgen_bridge_outbox.id、lead_id、comment_id 唯一关联原单，核对 payload.qualification 的租户和公司。 company_queue 不执行本步，不造写回交件。
+      - 已有本run原订单永久预留及实际发送/受阻/未知原件；不重新执行发送准入或再发一次消息。
+      - PG线索、PG原订单、发送账号、话术版本及原收件人关联可从真实持久来源核对。
+    postconditions:
+      - asserts: 按 Skill 现场用授权原生客户端精确定位PG 原订单和线索，参数化条件写回触达状态，保留本单动作原回执及审计记录，并独立读取真实一致结果，含状态/send_status/reached_at及原单与话术版本关联；sender_id/script_id从真实原订单关联核验，不虚构PG列。未知保留prepared/发送待核实、不重新发送；未发送不得造成功或送达。
+      - asserts: 仅按授权同步本公司工作台并独立读回。notion 线索记录标识为 lead_id，触达记录标识和订单标识为 outbox.id。feishu 另按 feishu_record_id 核对旧原单。投影失败单列，保留 PG 发送事实，不重发。
+    execution:
+      primary_kind: agent
+      location: phone
+      via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
+    budget:
+      max_duration_s: 2400
+      heartbeat_s: 60
+    resources:
+      locks:
+        - device:<serial>
+        - outreach-tick mkdir 锁（35 分钟尸锁）
+      limits: []
+    idempotency:
+      dedupe_key: OutreachOrder.lead_record_id
+      on_duplicate: reject
+    failure:
+      empty_ok: []
+      retryable:
+        - 只允许原订单和PG的幂等读回/写回；prepared或结果未知保留原动作，绝不回到发送队列。
+      needs_human:
+        cases:
+          - 原发送事实或订单关联未知，保留prepared并报告
+        alert:
+          channel: bark
+          object: 原动作写回未确认留痕
+      fatal: []
+    side_effects:
+      - kind: internal_write
+        target: 该公司 PG 原单、线索及获授权的工作台投影
+        description: 依据原发送事实写回状态与关联，未知保留prepared且不重新发送
+    invokers:
+      - code
+    runtime:
+      phase: batch_end
+      entry: host.mjs
+      executor_kind: agent
+      protocol: json-stdio-v1
+    implementation_bindings:
+      - kind: skill
+        repo: perfectuser21/zenithjoy-workspace
+        path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        name: douyin-leadgen-activity-104-write-back
+        version: 1.5.2
+    steps:
+      - key: write_back_result
+        name: 结果回写
+        order: 1
+        reads:
+          - OutreachOrder.result
+        writes:
+          - Lead.status
+          - Lead.send_status
+          - Lead.reached_at
+          - Lead.sender_id
+          - Lead.script_id
+        check: 按原发送证据写回并独立读取PG 原订单和线索状态/时间/话术版本及原单关联；未知保留不重发。
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-write-back/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
+          readback:
+            type: none
+  - key: cleanup
+    name: 收尾
+    promise: 触达后归位设备及订单锁，保护未决发送并记录收尾状态
+    sample_candidates:
+      index: services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json
+      workflow_keys:
+        - douyin_lead_outreach
+      activity_key: cleanup
+      owner_labeled: false
+      current_skill_verified: false
+    order: 4
+    version: 3.5.11
+    delivery:
+      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Device": {"type": "object"}, "Run": {"type": "object"}}, "anyOf": [{"properties": {"Device": true, "Run": true}, "required": ["Device", "Run"]}, {"maxProperties": 0}]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+    agent_recovery:
+      max_additional_turns: 1
+    compatibility: backward
+    owner:
+      department: line02 智能获客
       agent: 获客采收员
     inputs:
+      - type: Device
+        source: 本 run 的冻结设备标识；实际锁归属从台账和本地原件查，不以已取锁作为开始条件
+        cardinality: one
+        fields:
+          - serial
       - type: Run
-        source: 本单冻结输入和同一运行的受控审计原件
+        source: 本轮触达运行账本及发送结果
         cardinality: one
         fields:
           - run_tag
     outputs:
-      - type: Run
-        destination: 仅本轮脱敏回执，不写业务记录
+      - type: Device
+        destination: 设备锁台账与原生释放回执
         cardinality: one
         effect: update
         fields:
-          - metrics
+          - lock_holder
+      - type: Run
+        destination: 交付本轮收尾Activity状态及可读回证据，由宿主验收后计算Workflow终态
+        cardinality: one
+        effect: update
+        fields:
+          - status
     preconditions:
-      - 绑定企业、租户、账号与本轮 Task/run 有权只读核查。禁止触机、领取、占额、发送、写回或解除他人持有的资源。
+      - 用本轮任务身份和本轮进度 核对本轮身份与前序是否启动。核本轮按 Skill 现场执行的原始动作回执与审计记录、原生操作、当前双锁及相关业务资源；是否开工与是否有待归还资源逐项独立证明。
+      - 用本轮任务身份和 Brain 本轮运行记录核对原收尾窗口。以前序进度及实际设备与业务原证据核对待归还资源；未启动的阶段无需交付。归属或停稳未知时，仅只读确认并保留保护。
     postconditions:
-      - asserts: 独立读回原审计确认无占用、无外发、无写入。无预检交件也须核查，缺证或未决保留保护并报待核。
+      - asserts: 如果 App 由本轮打开，须真实关闭并保存动作及前台原件。独立证据证实未开工且无本轮动作时，不操作 App，不把日志标记当关闭事实。
+      - asserts: 只释放本run确实持有且已安全终止的设备/业务资源，精确owner与回执一致；prepared/已发/unknown副作用及其必要保护保留，不释放他人。未prepared且明确本人可释放的claim按原授权和 owner 条件释放，保留实际回执并独立读回。 若本轮切换或尝试切换输入法，须在释放设备前交同一 Task/run 与输入会话的原输入法、恢复动作及独立读回。原输入法与恢复读回一致方可确认归还，未知保留设备及原回执。
+      - asserts: 本轮确曾操作 App 时，用原生证据核对归位；独立证据确认未开工且无本轮动作时无需回桌面。未知资源状态需报告，不因没有业务成果阻断收尾。
     execution:
       primary_kind: agent
-      location: mmv
+      location: phone
       via: Foundation独立执行Agent按固定Activity Skill services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md 执行；主 Agent 接收子 Agent 的实际业务结果并核对交件。
     budget:
       max_duration_s: 480
       heartbeat_s: 30
     resources:
-      locks: []
+      locks:
+        - device:<serial>
       limits: []
     idempotency:
       dedupe_key: Run.run_tag
       on_duplicate: skip
     failure:
-      empty_ok: []
-      retryable: []
+      empty_ok:
+        - 独立回执可证未开工或未发生副作用，且确认无本轮动作、设备锁或业务租约需处理；不操作设备、不释放其他 owner 的资源。
+      retryable:
+        - 工件 scp 到 mmv 失败（本地保留）
       needs_human:
         cases:
-          - 原件缺失、归属冲突或副作用未决
+          - finalize 自检 artifact_count_mismatch
         alert:
           channel: brain_alert
-          object: 主 Agent 收到脱敏待核范围
-      fatal:
-        - 授权不符或额外操作
+          object: Brain 终态 failed 回执
+      fatal: []
     side_effects: []
     invokers:
-      - agent
+      - code
     runtime:
       phase: finalize
       entry: host.mjs
@@ -329,24 +801,73 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
-        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
+        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
         name: douyin-leadgen-activity-104-cleanup
         version: 0.11.0
     steps:
-      - key: audit_read_only
-        name: 核销只读操作
+      - key: close_app
+        name: 关App
         order: 1
         reads:
-          - Run.run_tag
-        writes:
-          - Run.metrics
-        check: 独立读回原审计确认无占用、无外发、无写入。无预检交件也须核查，缺证或未决保留保护并报待核。
+          - Device.serial
+        writes: []
+        check: 前台不再是 com.ss.android.ugc.aweme
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
         uses_llm: false
         dod:
           mode: checkpoint
-          reason: 按 /postconditions/0 对照本轮原件。
+          reason: 本步骤按本 Activity 后置条款 /postconditions/0及原始证据验收。
+          readback:
+            type: none
+      - key: release_lock
+        name: 放锁
+        order: 2
+        reads:
+          - Device.lock_holder
+        writes:
+          - Device.lock_holder
+        check: 仅精确释放本人已确认可释放的资源；未知保留并报告，不宽杀、不按TTL抢占。
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/1及原始证据验收。
+          readback:
+            type: none
+      - key: return_safe_desktop
+        name: 回安全桌面
+        order: 3
+        reads:
+          - Device.serial
+        writes: []
+        check: 本轮执行过设备动作时，以设备原生证据确认前台为该设备的真实默认桌面；未启动且无本轮动作时，以独立证据说明不适用。
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
+          readback:
+            type: none
+      - key: finalize_run
+        name: 收尾回执
+        order: 4
+        reads:
+          - Run.run_tag
+        writes:
+          - Run.status
+        check: 记录本收尾Activity的真实状态、资源和实际成果数；未开工无本轮动作和资源可以交empty。Workflow终态由宿主验收后产生，本活动不将其作为前提。
+        implementation:
+          status: implemented
+          ref: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
+        uses_llm: false
+        dod:
+          mode: checkpoint
+          reason: 本步骤按本 Activity 后置条款 /postconditions/2及原始证据验收。
           readback:
             type: none

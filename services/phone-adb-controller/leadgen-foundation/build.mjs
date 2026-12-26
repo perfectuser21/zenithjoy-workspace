@@ -1,6 +1,7 @@
 // Offline packaging of the profile revisions actually declared by registered workflow sources.
 import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {parse} from 'yaml';
 import {hash,canonical,need} from './context.mjs';import {relative} from './freeze.mjs';
+import {contractsDigest} from '../../../scripts/product-map/contracts-lib.mjs';
 import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 import {workflowPins,skillOwner,resolvePinnedSkill} from '../deployment-fixed-source.mjs';
 import {verifyAgentProfile} from './profile-contract.mjs';
@@ -29,15 +30,24 @@ export function verifySingleCheck101Policy(profile){
  const phases=Object.fromEntries(Object.entries(profile.skill_runtime.activities).map(([key,activity])=>[key,activity.checker?.phase_policy??null]));
  need(canonical(phases)===canonical({preflight:null,collect_videos:'completion_with_inputs',cleanup:'completion_with_inputs'}),'BUILD_SINGLE_CHECK_PROFILE');
 }
+function readonly104Revision(repoRoot,head){
+ const pin=JSON.parse(read(repoRoot,head,'product-map/contracts/variants/douyin_lead_outreach.readonly.json'));
+ const revision=pin?.revision,key=WORKFLOWS['104'];
+ need(typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision)&&Object.keys(pin).length===1,'BUILD_READONLY_REVISION');
+ git(repoRoot,['merge-base','--is-ancestor',revision,head]);
+ const current=workflowPins(repoRoot,head)[key];
+ need(current&&workflowPins(repoRoot,revision)[key]===current,'BUILD_READONLY_SOURCE');
+ return revision;
+}
 export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweight101=false,singleCheck101=false,readonly104=false,workflowKeys}){
  repoIdentity(repoRoot,REPO);repoIdentity(skillsRepo,SKILLS);
  need(git(repoRoot,['status','--porcelain','--untracked-files=normal']).length===0,'BUILD_DIRTY');
- const revision=git(repoRoot,['rev-parse','HEAD']).toString().trim();need(/^[a-f0-9]{40}$/.test(revision),'BUILD_REVISION');
+ const head=git(repoRoot,['rev-parse','HEAD']).toString().trim();need(/^[a-f0-9]{40}$/.test(head),'BUILD_REVISION');
  need(path.isAbsolute(outputRoot)&&!fs.existsSync(outputRoot),'BUILD_TARGET');
  need(!readonly104||(!workflowKeys&&!lightweight101&&!singleCheck101),'BUILD_READONLY_VARIANT');
+ const revision=readonly104?readonly104Revision(repoRoot,head):head;
  const selected=readonly104?[WORKFLOWS['104']]:workflowKeys??Object.values(WORKFLOWS);
- const contractPathFor=key=>readonly104&&key===WORKFLOWS['104']
-  ?'product-map/contracts/variants/douyin_lead_outreach.readonly.json':`product-map/contracts/${key}.yaml`;
+ const contractPathFor=key=>`product-map/contracts/${key}.yaml`;
  need(Array.isArray(selected)&&selected.length>0&&selected.length<=100&&new Set(selected).size===selected.length&&selected.every(key=>typeof key==='string'&&/^[a-z][a-z0-9_]{0,99}$/.test(key)),'BUILD_WORKFLOW_KEYS');
  need(!workflowKeys||!lightweight101&&!singleCheck101,'BUILD_DISCOVERY_VARIANT');
  const authority=Object.create(null);
@@ -50,6 +60,12 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
   for(const slot of doc.activities)if(slot.ref)loadAuthority(slot.ref.split('.')[0]);
  }
  selected.forEach(loadAuthority);
+ if(readonly104){
+  const key=WORKFLOWS['104'];
+  const generated=JSON.parse(read(repoRoot,revision,'product-map/generated/contracts.json'));
+  const expected=contractsDigest({contracts:authority,objectTypes:{}});
+  need(canonical(generated.capabilities[key])===canonical(expected.capabilities[key]),'BUILD_READONLY_DIGEST');
+ }
  need(!(lightweight101&&singleCheck101),'BUILD_DISCOVERY_VARIANT');
  const variant=lightweight101?LIGHTWEIGHT_101:singleCheck101?SINGLE_CHECK_101:null;
  const independent=variant?JSON.parse(read(repoRoot,revision,variant.definitionPath).toString()):null;
@@ -97,6 +113,7 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
  if(!variant)for(const [key,document] of Object.entries(authority)){
   const ref=document.runtime?.profile_ref;
   if(ref)need(/^[a-f0-9]{40}$/.test(ref.revision??''),'BUILD_RUNTIME');
+  if(readonly104)git(repoRoot,['merge-base','--is-ancestor',ref.revision,revision]);
   if(!readonly104&&!current.pins[key]&&(!ref||!sources(ref.revision).pins[key]))continue;
   need(ref?.path===registeredProfilePath(key)&&document.contract_key===key,'BUILD_SKILL_OWNER');
   partitionFoundationBindings({
