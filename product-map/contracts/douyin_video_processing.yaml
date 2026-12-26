@@ -4,6 +4,7 @@ input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
 implementation:
   data_policy:
+    link_check: 独立单核本轮现场复制的新短链前，须将冻结的 business.link_check 与本 Task/run 的受信原始派单授权、独立决策及同公司同租户唯一 VID 原件交叉核对。该字段只限定范围，不能自授权，嵌套输入和历史单不能替代。缺证不发请求，无法确认同片不认领。 只核原生 HTTPS HEAD，最多两跳，不自动跟跳，不携带凭据。
     scope: 仅声明本单数据范围、原子条件及证据来源，不授予额外权限。按 Skill 核对本单授权后用原生客户端现场操作。
     evidence: 保留实际动作、脱敏参数、原始结果与独立读回。摘要取对应原件，字段映射不要求特定工具或回包格式。 独立接单的规范链接指同一 VID 的可核验抖音地址。scope.video_url 必须沿用同企业持久行的 video_url 原文，不重写为标准长链。标准页和分享页核对路径中的完整 VID；短链按判重 Skill 逐跳核实同一 VID。链接、公司、证据或视频身份不一致，或无法核实，均不得认领。
     activities:
@@ -614,11 +615,10 @@ activities:
           - keyword
     preconditions:
       - 本 run 的公司政策及自家号名单可读取，精确 VID 的持久行业务线、公司、租户和政策版本与本次冻结资源一致。
-      - 独立单核本轮现场复制的新短链前，须将冻结的 business.link_check 与本 Task/run 的受信原始派单授权、独立决策及同公司同租户唯一 VID 原件交叉核对。该字段只限定范围，不能自授权，嵌套输入和历史单不能替代。缺证不发请求，无法确认同片不认领。
       - 只读取和认领本次 scope.video_ids 冻结的 VID，独立接单使用 source_mode=tenant_record 和冻结的规范视频链接；交付来源模式以 producer_key 和 scope.upstream 的同 VID run 固定上游。将当前 Activity 对该 VID 的原生 PG 参数化查询的成功终态原件归档为 upstream；独立接单模式核本单规范链接、同公司同租户持久行、来源记录摘要与原件摘要。交付来源模式核原交付或宿主已批准的来源别名。子 Agent 按 Skill 现场使用授权原生客户端。主 Agent 用本轮任务身份验冻结输入，以本轮审计记录核该原件的本 Task、Run、Activity、执行身份、动作、时间、脱敏绑定参数、终态和摘要，再与独立 PG 读回的同 VID、归属、规范链接、来源 run、发现及原证据摘要交叉核验。本单真实终态回执与持久行一致时可作为来源证据；任一必需证据缺失或不一致保持未决。
     postconditions:
       - asserts: PG 按业务线和 VID 核实历史处理状态，不合并同标题的不同视频。outputs.Video 的 keyword 与 comment_count 逐条取同 VID 的持久行参数化查询原值；主 Agent 用独立 PG 快照交叉核对。持久行明确给出空关键词或零评论时保留原值；字段缺失保持未决。discovery_metrics、搜索词、标题和原生页面评论总数均不能填补持久值。
-      - asserts: 已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链按 Skill 在冻结授权域内用原生 HTTPS 客户端逐跳 HEAD，最多两跳，禁自动跟跳和携带凭据，核实际 Location 并保留完整跳转原件读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。
+      - asserts: 已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链按 Skill 在冻结授权域内用原生 HTTPS 客户端逐跳 HEAD，禁自动跟跳，核实际 Location 并保留完整跳转原件读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。
       - asserts: 本批 VID 不重复。子 Agent 按 Skill 在授权原生 PG 客户端中现场执行参数化 SELECT，按冻结公司、租户、业务线和精确 VID 取得原行。核对来源、原生作者与排除名单，逐值比较原行 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，空值也须相等。在同一事务内以原值、行归属、可认领状态和有效租约为原子条件执行一次参数化 UPDATE。仅原状态为待判定或待采评论且资格为 pending 或 matched 的合法候选可新领，已有本轮同一有效 owner 先读回恢复，其他 owner 的有效租约不可覆盖。仅写 process_status 为“处理中:<run_id>”（冒号后为本轮真实 run_id）、harvest_batch 为同一 run_id，updated_at 由数据库刷新。保留本单脱敏参数、完整原行、执行身份、动作时间、终态更新原件及事务提交结果，按 Task/run/Activity、冻结范围及来源模式关联审计。恰好一行生效且提交成功后，按同一 VID 再次独立 SELECT，并由主 Agent 独立 PG 快照核同一业务线、公司、租户、VID、状态、批次、updated_at 和 15 分钟有效期，以数据库 snapshot_at 为准。零行只交竞争读回，不能当成新认领，多行须回滚。超时或提交结果未知先查原动作及同一行归属，不重发，未核清保持未决。保留原 101 发现证据和合法缓存的原判断 run。
       - asserts: 仅冻结 VID 非空、同租户逐项读回可核实历史状态或同片自有作者证据、无本轮有效认领且无争议时，全排除以 done 交 Video 空数组、Run.metrics 的 excluded_count 等于范围数、eligible_count 为零。evidence.run 逐项交 scope、exclusions、readback 原件引用。零评论、未知、抢占或写入失败不得冒充排除。
     execution:
