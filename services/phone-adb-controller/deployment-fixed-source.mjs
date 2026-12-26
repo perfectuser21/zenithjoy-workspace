@@ -16,13 +16,16 @@ const workflows={
  101:'douyin_video_discovery',102:'douyin_video_processing',103:'douyin_comment_scoring',
  104:'douyin_lead_outreach',105:'douyin_inbox_review',
 };
+const commanderOwners=new Map([101,102,103,104].map(id=>[
+ `services/phone-adb-controller/commander/skills/wf-${workflows[id]}/SKILL.md`,workflows[id],
+]));
 const pinsPath='product-map/workflow-skill-sources.json';
 const commit=value=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 export function skillOwner(path){
  const match=/^services\/phone-adb-controller\/skills\/douyin-leadgen-(?:(10[1-5])|activity-(10[1-5])-[a-z0-9-]+)\//.exec(path);
- return match?workflows[match[1]??match[2]]:undefined;
+ return match?workflows[match[1]??match[2]]:commanderOwners.get(path);
 }
 
 export function workflowPins(root,revision){
