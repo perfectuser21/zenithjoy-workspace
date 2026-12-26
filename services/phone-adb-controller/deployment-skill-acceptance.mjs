@@ -53,8 +53,6 @@ function indexedAcceptance(key,path,bytes,text,readFile,readonly){
  const contractSections=raw=>/^## 合同、执行提案与独立验收$/m.test(raw)?['合同、执行提案与独立验收']:[];
  const foundationSections=(raw,title)=>raw.split('\n').includes('## '+title)?[title]:[];
  if(readonly){
-  need(/^name: douyin-leadgen-104-readonly$/m.test(text)&&/^  document_role: workflow-index$/m.test(text)
-   &&text.includes('references/activity-methods.json'),'只读索引身份不符');
   add('Workflow/只读核验',text.replace(/^---\n[\s\S]*?\n---\n/,''));
  }else for(const [,name,body]of parseSections(text,[...foundationSections(text,'通用底座 1.0'),...contractSections(text),'活动组织','输入与交接',...(/^## 工作流之间的异步交接$/m.test(text)?['工作流之间的异步交接']:[]),'实现与状态',contractSections(text).length?'宿主恢复能力声明':'历史宿主兼容声明']))add('Workflow/'+name,body);
  const base=path.slice(0,path.lastIndexOf('/')),manifestPath=base+'/references/activity-methods.json',manifestBytes=readFile(manifestPath);
@@ -114,37 +112,37 @@ function indexedAcceptance(key,path,bytes,text,readFile,readonly){
  need(checks.length>0&&new Set(checks.map(c=>c.id)).size===checks.length,'断言缺失或重复');
  return {schema_version:1,workflow_key:key,skill:{path,sha256:digest(bytes),manifest:{path:manifestPath,sha256:digest(manifestBytes)},activities},checks};
 }
-function readonlyOutreach(contract,readFile){
+function outreachAcceptance(key,contract,readFile){
  const slots=contract.activities.map(a=>a.key);
- if(digest(slots)===digest(['preflight','send_dm','write_back','cleanup']))return;
- need(digest(slots)===digest(['preflight','cleanup']),'104 活动范围不符');
+ const readonly=digest(slots)===digest(['preflight','cleanup']);
+ need(readonly||digest(slots)===digest(['preflight','send_dm','write_back','cleanup']),'104 活动范围不符');
  const ref=contract.runtime.profile_ref;
- need(ref.path==='services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json','只读档案路径不符');
- const bytes=readFile(ref.path);
- need(ref.digest==='sha256:'+digest(bytes),'只读档案摘要不符');
- const {profile,contract:frozen}=JSON.parse(bytes);
- need(frozen.workflow==='douyin_lead_outreach'&&digest(frozen.activities.map(a=>a.key))===digest(slots)
-  &&profile.workflow_agent.workflow_skill==='services/phone-adb-controller/skills/douyin-leadgen-104-readonly/SKILL.md'
-  &&digest(Object.keys(profile.skill_runtime.activities))===digest(slots),'只读档案活动不符');
- return profile;
+ need(ref.path==='services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json','104 档案路径不符');
+ const data=readFile(ref.path);
+ need(ref.digest==='sha256:'+digest(data),'104 档案摘要不符');
+ const {profile,contract:frozen}=JSON.parse(data);
+ const name=readonly?'douyin-leadgen-104-readonly':'douyin-leadgen-104';
+ const path='services/phone-adb-controller/skills/'+name+'/SKILL.md';
+ need(frozen.workflow===key&&digest(frozen.activities.map(a=>a.key))===digest(slots)
+  &&profile.workflow_agent.workflow_skill===path
+  &&digest(Object.keys(profile.skill_runtime.activities))===digest(slots),'104 档案活动不符');
+ const read=file=>{
+  const content=readFile(file);
+  need(digest(content)===profile.files[file],'104 原文摘要不符');
+  return content;
+ };
+ const bytes=read(path),text=Buffer.from(bytes).toString('utf8');
+ const header=text.match(/^---\n([\s\S]*?)\n---\n/)?.[1];
+ need(header&&header.match(/^name: (\S+)$/m)?.[1]===name&&/^  document_role: workflow-index$/m.test(header)
+  &&text.includes('references/activity-methods.json'),'104 索引身份不符');
+ const definition=indexedAcceptance(key,path,bytes,text,read,readonly?contract.activities:undefined);
+ need(definition.skill.activities.length===slots.length&&definition.skill.activities.every((row,i)=>
+  row.activity_ref===key+'.'+slots[i]&&row.path===profile.skill_runtime.activities[slots[i]].skill),'104 方法与档案不符');
+ return definition;
 }
 export function skillAcceptanceDefinition(key,readFile,contract){
  need(requiresSkillAcceptance(key)&&typeof readFile==='function','缺固定原文读取器');
- const profile=key==='douyin_lead_outreach'&&contract&&readonlyOutreach(contract,readFile);
- if(profile){
-  const read=path=>{
-   const data=readFile(path);
-   need(digest(data)===profile.files[path],'只读原文摘要不符');
-   return data;
-  };
-  const path=profile.workflow_agent.workflow_skill,bytes=read(path);
-  const definition=indexedAcceptance(key,path,bytes,Buffer.from(bytes).toString('utf8'),read,contract.activities);
-  need(definition.skill.activities.every((row,i)=>{
-   const slot=contract.activities[i].key;
-   return row.activity_ref===key+'.'+slot&&row.path===profile.skill_runtime.activities[slot].skill;
-  }),'只读方法与档案不符');
-  return definition;
- }
+ if(key==='douyin_lead_outreach'&&contract)return outreachAcceptance(key,contract,readFile);
  const path=`services/phone-adb-controller/skills/douyin-leadgen-${skills[key]}/SKILL.md`;
  const bytes=readFile(path),text=Buffer.from(bytes).toString('utf8');
  need(text.startsWith('---\n')&&new RegExp(`^name: douyin-leadgen-${skills[key]}$`,'m').test(text),'原文身份/结构未知');

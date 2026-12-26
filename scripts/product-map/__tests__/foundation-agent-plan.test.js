@@ -145,3 +145,19 @@ test('104 验收核对冻结档案、两项原文和只读范围，拒绝错版�
   assert.throws(()=>skillAcceptanceDefinition(key,readWorkflow,{...source,activities}),/活动范围不符/);
  }
 });
+
+test('104 原四步验收只接受同版档案，不能与两步混用',async()=>{
+ const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
+ const {parse}=await import('yaml');
+ const {execFileSync}=await import('node:child_process');
+ const {workflowSources}=await import('../foundation-host-bindings.mjs');
+ const {revision}=JSON.parse(readWorkflow('product-map/contracts/variants/douyin_lead_outreach.rollback.json'));
+ const {read}=workflowSources(process.cwd(),path=>execFileSync('git',['--no-replace-objects','show',revision+':'+path]),revision);
+ const key='douyin_lead_outreach';
+ const original=parse(read('product-map/contracts/'+key+'.yaml').toString());
+ const current=loadContractsFromDisk().contracts[key];
+ const old=skillAcceptanceDefinition(key,read,original);
+ assert.deepEqual(old.skill.activities.map(a=>a.activity_ref),['preflight','send_dm','write_back','cleanup'].map(s=>key+'.'+s));
+ assert.throws(()=>skillAcceptanceDefinition(key,read,current),/档案摘要不符/);
+ assert.throws(()=>skillAcceptanceDefinition(key,readWorkflow,original),/档案摘要不符/);
+});
