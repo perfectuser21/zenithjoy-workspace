@@ -1,3 +1,4 @@
+import {outreachRollback} from './fixtures/outreach-rollback.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -134,8 +135,11 @@ test('103 retains scoped comments and lead records', () => {
   assert.ok(policy.mark_leads.operations.includes('insert'));
 });
 
-test('104 directs the child Agent to operate the phone after a generic reservation', () => {
-  const workflow = contractFor('douyin_lead_outreach');
+test('104 默认只读无设备占用，仅原四步回退包含发送动作', () => {
+  const current = contractFor('douyin_lead_outreach');
+  assert.deepEqual(current.activities.map(a => a.key), ['preflight', 'cleanup']);
+  for (const activity of current.activities) assert.deepEqual(activity.resources.locks, []);
+  const workflow = outreachRollback();
   const send = workflow.activities.find(activity => activity.key === 'send_dm');
   assert.match(send.execution.via, /通用原子登记/);
   assert.match(send.execution.via, /子 Agent.*直接操作/);

@@ -1,7 +1,9 @@
+import {outreachRollback} from './fixtures/outreach-rollback.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {fileURLToPath}from'node:url';import {parse}from'yaml';
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const load=flow=>parse(fs.readFileSync(root+'product-map/contracts/'+flow+'.yaml','utf8'));
 const activity=(flow,key)=>load(flow).activities.find(a=>a.key===key);
+const rollbackActivity=key=>outreachRollback().activities.find(a=>a.key===key);
 const text=x=>JSON.stringify(x);
 test('qualification keeps technical/no-speech unknown distinct from a policy rejection',()=>{
  const a=activity('douyin_video_processing','qualification');
@@ -46,13 +48,13 @@ test('103 explicitly accepts validated partial IDs without requiring the entire 
   assert.doesNotMatch(text(a.preconditions),/金诺102[gd]|失败102不得推进|104云profile仍未获授权/);
  }
 });
-test('104 write-back retains PG facts and company-specific Notion or Feishu verification, never reuses send-admission conditions',()=>{
- const a=activity('douyin_lead_outreach','write_back');assert.match(text(a.postconditions),/PG/);assert.match(text(a.postconditions),/feishu 另按 feishu_record_id/);assert.match(text(a.postconditions),/notion .*lead_id.*outbox\.id/);assert.match(text(a.postconditions),/投影失败单列，保留 PG 发送事实，不重发/);
+test('104 回退版写回保留 PG 事实，按企业核对 Notion 或飞书，禁止复用发送准入条件',()=>{
+ const a=rollbackActivity('write_back');assert.match(text(a.postconditions),/PG/);assert.match(text(a.postconditions),/feishu 另按 feishu_record_id/);assert.match(text(a.postconditions),/notion .*lead_id.*outbox\.id/);assert.match(text(a.postconditions),/投影失败单列，保留 PG 发送事实，不重发/);
  assert.doesNotMatch(text(a.preconditions),/发送账号可用|话术库有可用话术/);
 });
 test('cleanup permits legitimate empty work and protects unresolved prepared side effects',()=>{
- for(const flow of ['douyin_video_processing','douyin_lead_outreach']){
-  const a=activity(flow,'cleanup');assert.doesNotMatch(text(a.steps),/n_items>0/);assert.match(text(a.postconditions),/unknown|未知/);
+ for(const a of [activity('douyin_video_processing','cleanup'),rollbackActivity('cleanup')]){
+  assert.doesNotMatch(text(a.steps),/n_items>0/);assert.match(text(a.postconditions),/unknown|未知/);
  }
 });
 test('102 dedup claim scope binds the original producer and exact video', () => {
@@ -122,9 +124,9 @@ test('102 dedup verifies the CAS receipt with independent row readback within it
 test('scoring deduplicates exact comment IDs rather than merging people into Leads',()=>{
  const a=activity('douyin_comment_scoring','scoring');assert.equal(a.idempotency.dedupe_key,'Comment.line_key+Comment.id');assert.notEqual(a.idempotency.on_duplicate,'merge');
 });
-test('104 failures never implicitly requeue a prepared or unknown send',()=>{
- for(const key of ['send_dm','write_back']){const a=activity('douyin_lead_outreach',key);assert.doesNotMatch(text(a.failure),/两轮后|连续3次|软熔断2小时/);assert.match(text(a.failure),/prepared/);assert.match(text(a.failure),/未知/);}
- assert.doesNotMatch(text(activity('douyin_lead_outreach','write_back').failure),/device_ui|NO_SCRIPT/);
+test('104 回退版禁止自动重排已准备或发送状态未知的订单',()=>{
+ for(const key of ['send_dm','write_back']){const a=rollbackActivity(key);assert.doesNotMatch(text(a.failure),/两轮后|连续3次|软熔断2小时/);assert.match(text(a.failure),/prepared/);assert.match(text(a.failure),/未知/);}
+ assert.doesNotMatch(text(rollbackActivity('write_back').failure),/device_ui|NO_SCRIPT/);
 });
 test('collection acceptance retains author and own-account filtering independently of legacy step checks',()=>{
  const a=activity('douyin_video_processing','collection');assert.match(text(a.postconditions),/作者UID/);assert.match(text(a.postconditions),/自有账号/);

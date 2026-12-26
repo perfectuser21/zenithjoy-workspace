@@ -1,3 +1,4 @@
+import {outreachRollback} from './fixtures/outreach-rollback.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,9 +46,22 @@ test('an output or preserved side-effect obligation has its own result criterion
  assert.ok(a.criteria.some(x=>x.source_pointer==='/idempotency'));assert.ok(a.criteria.some(x=>x.source_pointer==='/failure'));
 });
 
+test('104 默认仅为只读预检和清理生成验收要求，无法生成外发或写回验收',()=>{
+ const docs=documents();
+ for(const activity of ['preflight','cleanup']){
+  const {document,criteria}=generateAcceptance(args(docs,owners[3],activity));
+  assert.deepEqual(document.side_effects,[]);
+  assert.ok(criteria.some(c=>c.phase==='end'&&c.requirement.asserts?.includes('未决')));
+ }
+ for(const activity of ['send_dm','write_back']){
+  assert.throws(()=>generateAcceptance(args(docs,owners[3],activity)),/CONTRACT_REFERENCE_UNIQUE/);
+ }
+});
+
 for (const [workflow,activity] of [[owners[2],'mark_leads'],[owners[3],'send_dm'],[owners[3],'write_back']]) {
   test(`${activity} 按企业工作台核对 PG 原订单，飞书标识仅限飞书分支`,()=>{
-    const {criteria}=generateAcceptance(args(documents(),workflow,activity));
+    const docs=workflow===owners[3]?{[workflow]:outreachRollback()}:documents();
+    const {criteria}=generateAcceptance(args(docs,workflow,activity));
     const requirements=prefix=>criteria.filter(c=>c.source_pointer.startsWith('/'+prefix+'/')).map(c=>c.requirement);
     for(const output of requirements('outputs')) assert.ok(!output.fields.includes('feishu_record_id'),output.type);
     const start=requirements('preconditions').join('\n');
