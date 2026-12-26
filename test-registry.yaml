@@ -8940,6 +8940,14 @@ tests:
     product: CI治理
     note: 流式验证 Docker 镜像配置摘要与层身份，拒绝篡改。
 
+  - id: staging-build-input-paths
+    path: scripts/deploy/__tests__/staging-paths.test.mjs
+    type: integration
+    ci: L1
+    status: active
+    product: CI治理
+    note: 验证 API 与 Dashboard 预发对共享输入、专属脚本和无关文件的选择及主干与环境限制。
+
   - id: hk-dashboard-staging-atomic-release
     path: scripts/deploy/__tests__/hk-dashboard-staging.test.mjs
     type: integration

@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { matchesGlob } from 'node:path';
+import test from 'node:test';
+
+const workflows = ['deploy-staging-hk', 'deploy-dashboard-staging'].map(name => {
+  const file = `.github/workflows/${name}.yml`;
+  const workflow = JSON.parse(execFileSync('python3', ['-c', `
+import json, sys, yaml
+print(json.dumps(yaml.load(open(sys.argv[1]), Loader=yaml.BaseLoader)))
+`, file]));
+  test(`${name} keeps staging restricted to main`, () => {
+    assert.deepEqual(workflow.on.push.branches, ['main']);
+    assert.equal(Object.values(workflow.jobs)[0].if, "github.ref == 'refs/heads/main'");
+    assert.equal(Object.values(workflow.jobs)[0].environment, 'creative-canvas-staging');
+  });
+  return { name, paths: workflow.on.push.paths };
+});
+
+const packages = 'scripts/security/picomatch-remediation/packages';
+const cases = [
+  [['deploy-staging-hk', 'deploy-dashboard-staging'], [
+    'package-lock.json', 'package.json', 'tsconfig.base.json',
+    'apps/api/package.json', 'apps/dashboard/package.json', 'apps/geoai/package.json',
+    `${packages}/picomatch-4.0.7.patched.tgz`,
+  ]],
+  [['deploy-staging-hk'], [
+    'apps/api/Dockerfile', 'product-map/generated/product-map.json',
+    'scripts/deploy/staging-ci-migration-proof.sh', 'scripts/deploy/staging-image-identity.py',
+    'scripts/deploy/staging-measure-archive.py', 'scripts/deploy/video-tools-release.mjs',
+    'deploy/docker-compose.staging-api.yml', 'scripts/deploy/hk-api-staging.sh',
+    '.github/workflows/scripts/smoke/payment-smoke.sh',
+  ]],
+  [['deploy-dashboard-staging'], [
+    'apps/dashboard/src/App.tsx', 'deploy/nginx.staging.conf',
+    'scripts/deploy/hk-dashboard-staging.sh', '.github/workflows/scripts/smoke/staging-smoke.sh',
+  ]],
+  [[], [
+    'apps/geoai/src/components/Comments.astro', 'README.md',
+    `${packages}/picomatch-4.0.7.upstream.tgz`, 'product-map/product-map.yaml',
+  ]],
+];
+
+for (const [expected, files] of cases) {
+  for (const file of files) {
+    test(`main push changing only ${file}`, () => {
+      const selected = workflows.filter(({ paths }) => paths.some(pattern => matchesGlob(file, pattern)));
+      assert.deepEqual(selected.map(({ name }) => name), expected);
+    });
+  }
+}
