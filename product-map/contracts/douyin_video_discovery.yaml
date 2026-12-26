@@ -432,7 +432,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        revision: contract
         name: douyin-leadgen-activity-101-collect-videos
         version: 0.16.5
       - kind: code

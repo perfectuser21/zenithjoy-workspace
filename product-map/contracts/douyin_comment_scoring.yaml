@@ -380,7 +380,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
-        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        revision: contract
         name: douyin-leadgen-activity-103-scoring
         version: 0.23.4
       - kind: code
@@ -607,7 +607,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
-        revision: f1e961395b324eb40ce6cb18139444e0d0ad0429
+        revision: contract
         name: douyin-leadgen-activity-103-mark-leads
         version: 0.22.3
     steps:
