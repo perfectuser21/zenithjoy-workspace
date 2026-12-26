@@ -58,7 +58,11 @@ async function fixture(t,{migrated=false,protocol=true,recovery=false}={}){
  const releases=new Map(),requests=[];let releaseAckDropped=false;let mode='valid';
  const proofs=new Map([...workflows,...commanderWorkflows].filter(w=>w.payload.key!=='workflow_commander.internal').map((w,i)=>{
   const target=['douyin_comment_scoring','workflow_report.internal','workflow_commander.internal','douyin_video_publish.android'].includes(w.payload.key)?'mmv':'xian-m4',id=target==='mmv'?uuid(8):uuid(9),run_id=`candidate-${i}`;
-  const release={id,environment:`staging:${sha}`,target,payload:{workflows:[...workflows,...commanderWorkflows],components:[{kind:'repo',repo,revision:sha},...activities[0].payload.implementation_bindings.filter(b=>b.kind==='code').map(({scope,status,...c})=>c)]}};
+  const release={id,environment:`staging:${sha}`,target,payload:{
+   workflows:target==='mmv'?[...workflows,...commanderWorkflows]:workflows.slice(0,4),activities,verification:{status:'verified'},
+   components:[...activities[0].payload.implementation_bindings.filter(b=>b.kind==='code').map(({scope,status,...c})=>c),{kind:'repo',repo,revision:sha}]
+  }};
+  release.manifest_sha256=digest({environment:release.environment,target,payload:release.payload});
   releases.set(id,release);
   return [run_id,{binding:{id:`binding-${i}`,run_id,release_id:id,observation_id:`observation-${target}`,workflow_id:w.workflow_id,workflow_definition_version_id:w.id,snapshot_sha256:w.payload_sha256,runtime_snapshot_sha256:'e'.repeat(64)},release,workflow:w}];
  }));
@@ -78,7 +82,7 @@ async function fixture(t,{migrated=false,protocol=true,recovery=false}={}){
   }
   if(req.method==='GET'&&req.url.endsWith('/gate')){
    const release=releases.get(req.url.split('/')[4]);
-   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({release_id:release.id,deployed:true,actual_matches:true,current_observation_id:`observation-${release.target}`}));return;
+   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({release_id:release.id,manifest_sha256:release.manifest_sha256,deployed:true,actual_matches:true,current_observation_id:`observation-${release.target}`}));return;
   }
   if (mode === 'release_read_cutover' && req.method === 'GET' &&
       req.url === '/api/brain/releases/' + uuid(5) && !releaseReadDropped) {

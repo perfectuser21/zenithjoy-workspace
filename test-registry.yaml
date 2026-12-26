@@ -9602,6 +9602,7 @@ tests:
   - {"id":"inventory-d21620529b80426b","path":"services/phone-adb-controller/__tests__/decoded-recording.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-7d8e4cde45354273","path":"services/phone-adb-controller/__tests__/deploy-kickstart-disabled.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-64952e87d6cce7b2","path":"services/phone-adb-controller/__tests__/deploy-runtime-files.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"controller-deployment-archived-method","path":"services/phone-adb-controller/__tests__/deployment-archived-method.test.mjs","type":"integration","ci":"L1","status":"active","product":"keyword_acquisition"}
   - {"id":"inventory-2dbaad658c252e0f","path":"services/phone-adb-controller/__tests__/deployment-business-admission.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-0738fb296acd6ae3","path":"services/phone-adb-controller/__tests__/deployment-candidate-rpc.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-dc66ca5c67133efa","path":"services/phone-adb-controller/__tests__/deployment-candidate-transport.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}

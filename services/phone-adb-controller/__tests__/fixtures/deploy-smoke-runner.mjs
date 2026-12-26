@@ -29,7 +29,7 @@ for(const production of Object.values(releases)){
  release.manifest_sha256=digest({environment:release.environment,target:release.target,payload:release.payload});
  const observation='fixture-observation-'+release.target;
  responses.set('/api/brain/releases/'+release.id,{release});
- responses.set('/api/brain/releases/'+release.id+'/gate',{release_id:release.id,deployed:true,actual_matches:true,current_observation_id:observation});
+ responses.set('/api/brain/releases/'+release.id+'/gate',{release_id:release.id,manifest_sha256:release.manifest_sha256,deployed:true,actual_matches:true,current_observation_id:observation});
  for(const workflow of release.payload.workflows){
   const key=workflow.payload.key;
   if(key==='workflow_commander.internal')continue;
