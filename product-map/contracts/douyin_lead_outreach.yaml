@@ -1,57 +1,5 @@
 version: 1
-runtime:
-  kind: commander-foundation-v1
-  profile_ref:
-    repo: perfectuser21/zenithjoy-workspace
-    path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
-    revision: 086463bc55b384dc199c71d111fdc08624ed09c7
-    digest: sha256:14d995757a9eb92186f2e128df36c5256c457918380d5cd79a07a4e90d6de300
-  timeout_ms: 2400000
-  cleanup_timeout_ms: 600000
-  commander_timeout_ms: 60000
-  input_schema:
-    type: object
-    additionalProperties: false
-    required:
-      - binding_key
-      - business
-    properties:
-      binding_key:
-        type: string
-        pattern: ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$
-      business:
-        type: object
-        additionalProperties: false
-        required:
-          - scope
-        properties:
-          scope:
-            type: object
-            additionalProperties: false
-            required:
-              - input_mode
-              - company_scope
-              - check_limit
-              - order
-              - handoff_limit
-              - read_only
-            properties:
-              input_mode:
-                const: company_queue
-              company_scope:
-                const: binding_key
-                description: 仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。
-              check_limit:
-                const: 3
-              order:
-                const: oldest_first
-                description: 按入队时间升序，同一时间按候选唯一标识升序。
-              handoff_limit:
-                const: 1
-                description: 最多交接一张候选单。
-              read_only:
-                const: true
-                description: 仅只读筛选，不可实发私信或写回发送状态。
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json","revision":"9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3","digest":"sha256:7a187fc8cc9335acccf1a8f00c2faf5b5581ba862fa758f957e7aaff7038785f"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["input_mode","company_scope","check_limit","order","handoff_limit","read_only"],"properties":{"input_mode":{"const":"company_queue"},"company_scope":{"const":"binding_key","description":"仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。"},"check_limit":{"const":3},"order":{"const":"oldest_first","description":"按入队时间升序，同一时间按候选唯一标识升序。"},"handoff_limit":{"const":1,"description":"最多交接一张候选单。"},"read_only":{"const":true,"description":"仅只读筛选，不可实发私信或写回发送状态。"}}}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_lead_outreach.json
 implementation:
@@ -229,31 +177,31 @@ activities:
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
-        revision: 086463bc55b384dc199c71d111fdc08624ed09c7
-        digest: sha256:14d995757a9eb92186f2e128df36c5256c457918380d5cd79a07a4e90d6de300
+        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
+        digest: sha256:7a187fc8cc9335acccf1a8f00c2faf5b5581ba862fa758f957e7aaff7038785f
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-104-readonly/SKILL.md
-        revision: 086463bc55b384dc199c71d111fdc08624ed09c7
+        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
         digest: sha256:590e76ec5cdd7487d0bbee65cbc8a6e575e714eea9b2d84017278e99ad29e55a
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-104-readonly/references/activity-methods.json
-        revision: 086463bc55b384dc199c71d111fdc08624ed09c7
+        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
         digest: sha256:15cd501e84cd03222611db7eb79d51f5a5be5722f0f10519ea3f7700e6c10922
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
-        revision: 086463bc55b384dc199c71d111fdc08624ed09c7
+        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
         digest: sha256:a22f9485758af5cd9f9e24b54295cbe2c52716f752b4ff3615eee713a4328f2d
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
-        revision: 086463bc55b384dc199c71d111fdc08624ed09c7
+        revision: 9fe18ea3ef5dd6e8e1a209ec70e1ad2d9c46e7d3
         digest: sha256:c448e96b74aac1b5d080acaa56d806742947e87c70e23d5ddc0dea3c7e3677de
         purpose: foundation_host
     steps:

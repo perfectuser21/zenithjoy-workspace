@@ -38,9 +38,9 @@
       }
     },
     "douyin_lead_outreach": {
-      "sha256": "a43d0920af4d83009d893e36e09c066e90599b82e72287dcd55eb65c8ff63594",
+      "sha256": "a4fbe1a223c4fb8b7317cf4c1473316910e79c21482cd4d582b9353b4cc53468",
       "activities": {
-        "preflight": "11ddcc755230ed497ac89c9e9711dfe8e24a7848f1b9e190f190751afa3228b7",
+        "preflight": "bb1c90ce8e51eaad801e5bfbb6a6aabce65e7045eea9d48d92c187be43d38a3b",
         "cleanup": "f603a36330f2b16de997ae5c2d14f975349d7e7a91ac58ea855ce2de4bd68cb9"
       }
     },
