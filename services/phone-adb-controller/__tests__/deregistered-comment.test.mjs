@@ -14,12 +14,15 @@ const panel=xml(node('4条评论')+node('','放大评论区')+node('','关闭'))
 // 真实 person6 的最小脱敏结构：注销文案/无OID/昵称节点/前后评论面板。
 // 原证据 SHA 与路径保存在本 sprint PRD；ADB/PG 均不参与此测试。
 function fixture(change={}){
- const started=Math.floor(Date.now()/1000); // 与真实控制器一致：拍证据前记录起点，不能拍完跨秒后才记。
+ const started=1_700_000_000;
  const d=mkdtempSync(path.join(tmpdir(),'deregistered-proof-')), root=path.join(d,'evidence','legacy'),eid='run-person6-t1';mkdirSync(root,{recursive:true});
  const files=['comments','profile','returned'].map(s=>path.join(root,eid+'-'+s+'.xml'));
  const content=[panel,xml(profileNick(nick)+node('账号已经注销')+node('暂无作品')),panel].map((v,i)=>change[i]??v);
- files.forEach((f,i)=>writeFileSync(f,content[i]));
- if(change.stale)utimesSync(files[1],new Date(0),new Date(0));
+ files.forEach((f,i)=>{
+  writeFileSync(f,content[i]);
+  const mtime=change.stale&&i===1 ? started-1 : started;
+  utimesSync(f,mtime,mtime);
+ });
  try{return helper.unavailable(root,eid,nick,...files,started);}finally{rmSync(d,{recursive:true,force:true});}
 }
 test('真实注销结构可独立核验，明确缺OID不伪造身份',()=>{const r=fixture();assert.equal(r.verified,true);assert.equal(r.reason,'account_deregistered');assert.equal(r.identity_eid,'run-person6-t1');assert.match(r.profile_sha256,/^[a-f0-9]{64}$/);});
