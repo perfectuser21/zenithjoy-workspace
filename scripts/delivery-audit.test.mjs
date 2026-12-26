@@ -35,7 +35,8 @@ test('查询并行且最多两项，异常隔离、去重、脱敏', async () =>
   };
   const report = await audit(['--task', task, '--concurrency', '2'], () => ({ gh: query, brain: query, history: query }));
   assert.equal(peak, 2);
-  assert.deepEqual(report.issues.map(i => i.ids), [['A', 'B', 'C', 'D', 'E']]);
+  assert.ok(report.issues.some(i => i.ids.join() === 'A,B,C,D'));
+  assert.ok(report.issues.some(i => i.ids.join() === 'E' && i.reason.includes('phone-account-patrol')));
   assert.doesNotMatch(JSON.stringify(report), /secret/);
 });
 
@@ -68,7 +69,7 @@ test('多单共享并发上限，去重、隔离故障并只执行一轮 B-E', a
       },
     }));
   assert.equal(peak, 2);
-  assert.equal(shared, 4);
+  assert.equal(shared, 7);
   assert.deepEqual(seen, tasks.map(id => 'tasks/' + id));
   assert.deepEqual(checks.map(row => row.task ?? row.id), [...tasks, 'B', 'C', 'D', 'E']);
   assert.deepEqual(checks.slice(0, 3).map(row => row.status), ['失败', '缺证', '失败']);
@@ -290,4 +291,68 @@ test('文件名含 test 或无法安全展示时仍统计消费者线索', async
   }));
   assert.equal(report.checks[3].status, '缺证');
   assert.match(report.checks[3].evidence.join(' '), /消费者线索 2/);
+});
+
+test('静态说明仅匹配已核实的行，同文件新增调用仍缺证', async () => {
+  const paths = ['env-registry.ts', 'routes/knowledge.ts', 'services/staff-health.ts'].map(p => 'HEAD:apps/api/src/' + p);
+  const check = extra => audit(['--only', 'D'], () => ({
+    gh: async () => ({ workflows: ['deploy-staff-hub-staging', 'promote-staff-hub-prod-hk'].map(name => ({
+      path: '.github/workflows/' + name + '.yml', state: 'disabled_manually',
+    })) }),
+    run: async (file, args) => {
+      if (args[0] === 'grep') return paths.join('\0') + '\0';
+      const output = spawnSync(file, args, { encoding: 'utf8' });
+      assert.equal(output.status, 0);
+      return output.stdout + extra;
+    },
+  }));
+  const row = (await check('')).checks[3];
+  assert.equal(row.status, '通过');
+  assert.match(row.evidence.join(' '), /静态说明 3/);
+  assert.match(row.evidence.join(' '), /消费者线索 0/);
+  const changed = await check('\nfetch("http://staff-hub:9444/private")');
+  assert.equal(changed.checks[3].status, '缺证');
+  assert.doesNotMatch(JSON.stringify(changed), /private/);
+});
+
+test('历史查询超时后仍保留巡检范围、真实失败与缺失的 run_key', async () => {
+  const report = await audit(['--only', 'E', '--timeout-ms', '800', '--concurrency', '1'], signal => ({
+    history: async name => {
+      if (name === 'staging-business-verification') return delay(5000, [], { signal });
+      if (name === 'session-health-check') return [{ ...run, conclusion: 'failure' }];
+      return [run];
+    },
+  }));
+  const row = report.checks[4];
+  assert.equal(row.status, '失败');
+  assert.match(row.evidence.join(' '), /phone-account-patrol.*合同测试.*在线/);
+  assert.ok(report.issues.some(i => /staging-business-verification.*超时/.test(i.reason)));
+  assert.equal(report.issues.filter(i => i.reason.includes('run_key')).length, 2);
+});
+
+test('API 原件 404 不遮挡 Dashboard，查询共享并发上限且不泄露原件', async () => {
+  const calls = [];
+  let active = 0, peak = 0;
+  async function query(value) {
+    peak = Math.max(peak, ++active);
+    await delay(5);
+    active--;
+    return value;
+  }
+  const report = await audit(['--only', 'E', '--api-run', 'private-api', '--dashboard-run', 'private-ui',
+    '--concurrency', '1'], () => ({
+    history: () => query([run]),
+    brain: async path => {
+      calls.push(path);
+      await query();
+      if (path.endsWith('private-api')) throw Object.assign(Error(path), { status: 404 });
+      return {};
+    },
+  }));
+  assert.equal(peak, 1);
+  assert.equal(calls.length, 2);
+  assert.ok(report.issues.some(i => /api.*404/.test(i.reason)));
+  assert.ok(report.issues.some(i => /dashboard.*失败/.test(i.reason)));
+  assert.equal(report.checks[4].status, '失败');
+  assert.doesNotMatch(JSON.stringify(report), /private-/);
 });
