@@ -50,19 +50,36 @@ function trusted(run) {
     run.head_repository?.full_name === REPO && positive(run.repository.id) && run.repository.id === run.head_repository.id;
 }
 
-function runs(api, workflow, sha) {
-  const page = api(`actions/workflows/${workflow}/runs?branch=main&head_sha=${sha}&per_page=100`);
-  if (!Array.isArray(page.workflow_runs) || page.total_count !== page.workflow_runs.length) throw Error('运行清单不完整');
-  return page.workflow_runs;
+function runs(api, workflow, filter) {
+  const rows = [];
+  const ids = new Set();
+  let total;
+  for (let page = 1; ; page++) {
+    const result = api(`actions/workflows/${workflow}/runs?branch=main&${filter}&per_page=100&page=${page}`);
+    total ??= result.total_count;
+    const batch = result.workflow_runs;
+    if (!Number.isSafeInteger(total) || total > 1000 || total !== result.total_count ||
+        !Array.isArray(batch) || batch.length !== Math.min(100, total - rows.length)) throw Error('运行清单不完整');
+    for (const run of batch) {
+      if (ids.has(run.id)) throw Error('运行清单重复');
+      ids.add(run.id);
+      rows.push(run);
+    }
+    if (rows.length === total) return rows;
+  }
+}
+
+function coordinates(run) {
+  return { sha: run.head_sha, run_id: run.id, run_attempt: run.run_attempt };
 }
 
 function deployment(api, target, sha) {
   if (!fullSha(sha) || !['ahead', 'identical'].includes(api(`compare/${sha}...main`).status)) throw Error('版本不在 main');
   const { workflow } = targets[target];
-  const [run] = runs(api, workflow, sha).sort((a, b) => b.id - a.id);
+  const [run] = runs(api, workflow, 'head_sha=' + sha).sort((a, b) => b.id - a.id);
   if (!trusted(run)) throw Error('缺可信预发运行');
   validateStagingRun(run, { sha, workflow });
-  return { sha, run_id: run.id, run_attempt: run.run_attempt };
+  return run;
 }
 
 function matches(observed, expected) {
@@ -71,20 +88,26 @@ function matches(observed, expected) {
 
 export async function history(sha, target, api = github) {
   const { prefix, checks } = targets[target];
-  const source = deployment(api, target, sha);
+  const deployed = deployment(api, target, sha);
+  const source = coordinates(deployed);
+  if (!Number.isFinite(Date.parse(deployed.created_at))) throw Error('预发运行缺创建时间');
+  const filter = 'event=workflow_run&created=' + encodeURIComponent('>=' + deployed.created_at);
   const title = `Staging ${source.run_id}/${source.run_attempt}`;
-  const triggers = runs(api, verification, sha).filter(r => r.display_title === title);
+  const triggers = runs(api, verification, filter).filter(r => r.display_title === title);
   const [run] = triggers;
-  if (triggers.length !== 1 || !trusted(run) || run.head_branch !== 'main' || run.head_sha !== sha ||
+  if (triggers.length !== 1 || !trusted(run) || run.head_branch !== 'main' || !fullSha(run.head_sha) ||
       run.path !== '.github/workflows/' + verification || run.event !== 'workflow_run' ||
       run.run_attempt !== 1 || run.status !== 'completed' || run.conclusion !== 'success') throw Error('缺可信自动验收运行');
+
+  if (run.head_sha !== sha && (api(`compare/${sha}...${run.head_sha}`).status !== 'ahead' ||
+      !['ahead', 'identical'].includes(api(`compare/${run.head_sha}...main`).status))) throw Error('验收执行版本不在 main 后继历史');
 
   const { artifacts, total_count } = api(`actions/runs/${run.id}/artifacts?per_page=100`);
   const items = artifacts.filter(a => a.name === `${prefix}-verification-${run.id}-${run.run_attempt}`);
   const [item] = items;
   const owner = item?.workflow_run;
   if (total_count !== artifacts.length || items.length !== 1 || !positive(item.id) || item.expired !== false ||
-      owner?.id !== run.id || owner.head_sha !== sha || owner.head_branch !== 'main' ||
+      owner?.id !== run.id || owner.head_sha !== run.head_sha || owner.head_branch !== 'main' ||
       owner.repository_id !== run.repository.id || owner.head_repository_id !== run.repository.id) throw Error('缺可信业务工件');
   const bytes = api(`actions/artifacts/${item.id}/zip`);
   if (item.digest !== 'sha256:' + createHash('sha256').update(bytes).digest('hex')) throw Error('工件摘要不符');
@@ -96,11 +119,11 @@ export async function history(sha, target, api = github) {
   const staging = { [target]: source };
   if (target === 'dashboard') {
     const backend = record.staging.api;
-    if (backend?.sha !== sha && runs(api, targets.api.workflow, sha).length) throw Error('Dashboard 未使用配套 API');
-    staging.api = deployment(api, 'api', backend?.sha);
+    if (backend?.sha !== sha && runs(api, targets.api.workflow, 'head_sha=' + sha).length) throw Error('Dashboard 未使用配套 API');
+    staging.api = coordinates(deployment(api, 'api', backend?.sha));
     if (backend.sha !== sha && api(`compare/${backend.sha}...${sha}`).status !== 'ahead') throw Error('Dashboard 后端不是合并版本的祖先');
     if (!matches(backend, staging.api)) throw Error('Dashboard 后端部署不符');
   }
-  return { staging, verification: { run_id: run.id, run_attempt: run.run_attempt },
+  return { staging, verification: coordinates(run),
     artifact_id: item.id, digest: item.digest, checks: record.checks };
 }
