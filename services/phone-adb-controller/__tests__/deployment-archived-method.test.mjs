@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {copyFileSync,readFileSync,mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {verifyBusinessAdmission} from '../deployment-business-admission.mjs';
@@ -206,4 +206,30 @@ test('回放与业务准入使用传入的固定仓库，读到部署后仍要�
  assert.deepEqual(report.targets.phone.deployments[target],{id,observation:'obs'});
  assert.deepEqual(report.pending,['phone']);
  await assert.rejects(verifyBusinessAdmission({root,sha,targets:{[target]:{definitions}},runIds:['run'],request}),/业务对账身份不符/);
+});
+
+test('设备发布文件能独立加载维护候选和云端观测入口',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'runtime-import-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const script=readFileSync(new URL('../deploy.sh',import.meta.url),'utf8');
+ for(const [,list] of script.matchAll(/^(?:DEVICE_NODE_FILES|MMV_JS_FILES)=\(([^)]+)\)/gm)){
+  for(const file of list.split(/\s+/).filter(f=>/^[a-zA-Z0-9_./-]+\.(m?js|json)$/.test(f))){
+   mkdirSync(dirname(join(dir,file)),{recursive:true});
+   copyFileSync(new URL('../'+file,import.meta.url),join(dir,file));
+  }
+ }
+ execFileSync(process.execPath,['--input-type=module','-e',
+  "import './qualification-maintenance-candidate.mjs';import './device-epoch-fence-cloud-host-reads.mjs'"],{cwd:dir});
+});
+
+test('归档组件拒绝活动行来源漂移及内容摘要失效',t=>{
+ const {root,sha,definitions}=fixture(t);
+ for(const change of [
+  a=>a.source_commit='0'.repeat(40),a=>a.source_path='wrong.yaml',a=>a.source_repo='wrong',
+  a=>a.payload_sha256='0'.repeat(64),a=>a.payload.contract.extra=true,
+ ]){
+  const copy=structuredClone(definitions);
+  change(copy.activities[0]);
+  assert.throws(()=>bindingComponents(copy,sha,{root,archiveFoundation:true}));
+ }
 });
