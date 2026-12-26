@@ -13767,3 +13767,10 @@ tests:
     ci: L1
     status: active
     product: CI治理
+  - id: pstack-batch-refresh
+    path: scripts/ci/batch-refresh.test.mjs
+    type: unit
+    ci: L3
+    execution: ci-l3-code.yml / openclaw-scripts-test (three shards) / scripts/ci/batch-refresh.test.mjs
+    status: active
+    product: CI治理

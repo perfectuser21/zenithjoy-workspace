@@ -10,14 +10,14 @@ import {openclawStep,captureNodeArgs} from './helpers/openclaw-selection.mjs';
 import {isPhoneDarwinTest} from '../../../../scripts/ci/native-phone-ci-selection.mjs';
 
 const workflow = YAML.parse(readFileSync(new URL('../../ci-l3-code.yml', import.meta.url), 'utf8'));
-const auditAndReportTests = ['scripts/delivery-audit.test.mjs', 'scripts/sessions/report-path.test.mjs'];
+const standaloneTests = ['scripts/delivery-audit.test.mjs', 'scripts/sessions/report-path.test.mjs', 'scripts/ci/batch-refresh.test.mjs'];
 const globs = [
   'scripts/openclaw/**/*.test.js',
   'services/phone-adb-controller/__tests__/*.test.mjs',
   '.github/workflows/scripts/__tests__/*.test.mjs',
   'scripts/product-map/__tests__/leadgen-workflow-skill.test.js',
   'scripts/ci/__tests__/native-103-ci-contract.test.mjs',
-  ...auditAndReportTests,
+  ...standaloneTests,
 ];
 const original = 'node --test ' + globs.join(' ');
 const epochKey='epoch-resume-darwin-test';
@@ -77,7 +77,7 @@ function fixture(t) {
     '.github/workflows/scripts/__tests__/two.test.mjs',
     'scripts/product-map/__tests__/leadgen-workflow-skill.test.js',
     'scripts/ci/__tests__/native-103-ci-contract.test.mjs',
-    ...auditAndReportTests,
+    ...standaloneTests,
   ];
   for (const file of files) {
     mkdirSync(dirname(join(root, file)), {recursive: true});
@@ -144,7 +144,7 @@ test('actual matrix commands execute the original file union exactly once across
 });
 test('a real fixture failure fails exactly one native shard and the unchanged L3 aggregate rejects it', t => {
   const f = fixture(t);
-  for (const [index, failed] of [f.files[0], ...auditAndReportTests].entries()) {
+  for (const [index, failed] of [f.files[0], ...standaloneTests].entries()) {
     const results = [1, 2, 3].map(i => run(f, shardCommand(i), `failed-${index}-${i}`, failed));
     assert.deepEqual(results.map(r => r.status).sort(), [0, 0, 1], failed);
   }
