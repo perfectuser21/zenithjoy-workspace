@@ -1870,6 +1870,14 @@ tests:
     status: active
     product: 新媒体运营
     note: "飞书 Bitable 写入服务单元测试（axios mock）"
+  - id: api-axios-version
+    path: apps/api/tests/axios-version.test.ts
+    type: unit
+    ci: L4
+    status: active
+    product: 中台
+    note: "API 实际加载的 axios 必须包含 GHSA-26pv-57r2-4g6r 修复"
+
   - id: api-better-auth-config
     path: apps/api/tests/auth.test.ts
     type: unit
