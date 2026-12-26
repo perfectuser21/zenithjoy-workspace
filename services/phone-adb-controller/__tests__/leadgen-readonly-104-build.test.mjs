@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import Ajv from 'ajv';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const cli = fileURLToPath(new URL('../leadgen-foundation/build.mjs', import.meta.url));
+const workflow = 'douyin_lead_outreach';
+
+test('104 只读包沿用原工作流，只收最早三单并仅交预检和清场', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'readonly-104-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const env = {...process.env, GIT_ALLOW_PROTOCOL:'file', GIT_NO_LAZY_FETCH:'1'};
+  const repo = join(dir, 'workspace');
+  const skills = process.env.SKILLS_SOURCE_DIR || join(root, '.skills-source');
+  execFileSync('git', ['clone','--quiet','--shared','--sparse',root,repo], {env});
+  execFileSync('git', ['-C',repo,'remote','set-url','origin','https://github.com/perfectuser21/zenithjoy-workspace.git']);
+  const build = (name, ...args) => {
+    const out = join(dir, name);
+    execFileSync(process.execPath, [cli, repo, skills, out, ...args], {env});
+    const {workflows, components} = JSON.parse(readFileSync(join(out, 'bundle.json')));
+    assert.deepEqual(workflows.map(item => item.key), [workflow]);
+    const {runtime, contract_source} = workflows[0];
+    const ref = runtime.profile_ref;
+    const {contract, profile} = JSON.parse(readFileSync(join(out,ref.repo,ref.revision,ref.path)));
+    assert.deepEqual(contract.activities.map(a => a.key), Object.keys(profile.skill_runtime.activities));
+    return {slots:contract.activities.map(a => a.key), validate:new Ajv().compile(runtime.input_schema),
+      source:contract_source.path, components};
+  };
+  const queue = build('queue', '--readonly-104');
+  assert.equal(queue.source, 'product-map/contracts/variants/douyin_lead_outreach.readonly.json');
+  assert.deepEqual(queue.slots, ['preflight','cleanup']);
+  assert.ok(!queue.components.some(item => /activity-104-(send-dm|write-back)/.test(item.path)));
+  const exact = build('exact', '--workflow', workflow);
+  assert.deepEqual(exact.slots, ['preflight','send_dm','write_back','cleanup']);
+  const scope = {input_mode:'company_queue',company_scope:'binding_key',check_limit:3,
+    order:'oldest_first',handoff_limit:1,read_only:true};
+  const input = scope => ({binding_key:'demo',business:{scope}});
+  assert.equal(queue.validate(input(scope)), true);
+  assert.equal(exact.validate(input(scope)), false);
+  for (const change of [{read_only:false},{check_limit:4},{check_limit:2},{order:'newest_first'},{send:true}]) {
+    assert.equal(queue.validate(input({...scope,...change})), false);
+  }
+  const order = {record_id:'a',comment_id:'b',lead_id:'c',target_douyin_id:'d',profile_url:'e',
+    source_102_run:'f',source_103_run:'g'};
+  assert.equal(queue.validate(input(order)), false);
+  assert.equal(exact.validate(input(order)), true);
+});
