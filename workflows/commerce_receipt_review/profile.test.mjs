@@ -12,9 +12,9 @@ const verifier = 'workflows/commerce_receipt_review/verify-native.mjs';
 test('中心固定版本的技能和核验器均与宿主加载的字节一致', () => {
   const lock = JSON.parse(read('.skills-source.json'));
   assert.equal(lock.repository, 'perfectuser21/zenithjoy-skills');
-  assert.equal(lock.revision, 'bdc1e5d2fa22afe7ca3e34412fba43b4b1f93190');
+  assert.equal(lock.revision, 'b83f17d1dee29c985f48452e8d3232bea737dfd5');
   assert.deepEqual(profile.files, {
-    [skill]: 'e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7',
+    [skill]: '73dc4cc92e089f4d46a87be1c11437d6649cc699544987009212c2b801016d4e',
     [verifier]: '2721a11f47db83a8d09519878b041d26af5d320881fa7b756e5d49696bd687a6',
   });
   for (const [path, digest] of Object.entries(profile.files)) {

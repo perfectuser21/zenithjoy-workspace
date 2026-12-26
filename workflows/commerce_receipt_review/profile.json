@@ -132,7 +132,7 @@
       "result_verifier": "workflows/commerce_receipt_review/verify-native.mjs"
     },
     "files": {
-      ".claude/skills/commerce-operations/SKILL.md": "e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+      ".claude/skills/commerce-operations/SKILL.md": "73dc4cc92e089f4d46a87be1c11437d6649cc699544987009212c2b801016d4e",
       "workflows/commerce_receipt_review/verify-native.mjs": "2721a11f47db83a8d09519878b041d26af5d320881fa7b756e5d49696bd687a6"
     }
   }
