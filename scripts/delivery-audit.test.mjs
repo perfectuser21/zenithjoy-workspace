@@ -7,10 +7,15 @@ import { audit } from './delivery-audit.mjs';
 
 const script = fileURLToPath(new URL('./delivery-audit.mjs', import.meta.url));
 const task = '12345678-1111-2222-3333-444444444444';
+const repo = 'perfectuser21/zenithjoy-workspace';
 const run = { id: 55, run_attempt: 3, head_sha: 'a'.repeat(40), status: 'completed', conclusion: 'success' };
 const cli = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 
 test('子集保留未运行项，缺证与参数错误给出不同退出码', () => {
+  const help = cli('--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--task UUID/);
+  assert.equal(cli('--task', 'invalid', '--task', task).status, 2);
   const out = cli('--only', 'A', '--json');
   assert.equal(out.status, 1);
   assert.deepEqual(JSON.parse(out.stdout).checks.map(r => r.status), ['缺证', ...Array(4).fill('未运行')]);
@@ -44,14 +49,72 @@ test('超时释放槽位，下一项仍保留已知失败', async () => {
   assert.equal(report.checks[3].status, '失败');
 });
 
-test('部署运行和尝试号须精确匹配，工作流绿不能证明业务成功', async () => {
-  for (const attempt of [2, 3]) {
-    const report = await audit(['--only', 'C,E'], () => ({
-      history: async () => [{ ...run, event: 'workflow_run', display_title: 'Staging 55/' + attempt }],
+test('多单共享并发上限，去重、隔离故障并只执行一轮 B-E', async () => {
+  const tasks = ['a','b','c'].map(letter => letter + task.slice(1));
+  const seen = [];
+  let active = 0, peak = 0, shared = 0;
+  const extra = tasks[0].toUpperCase();
+  const sharedQuery = async () => { shared++; throw Error(); };
+  const { checks, issues } = await audit(['--concurrency', '2', ...[...tasks, extra].flatMap(id => ['--task', id])],
+    () => ({
+      gh: sharedQuery, history: sharedQuery,
+      brain: async path => {
+        seen.push(path);
+        peak = Math.max(peak, ++active);
+        await delay(10);
+        active--;
+        if (path.endsWith(tasks[1])) throw Error('secret');
+        return { id: path.split('/').at(-1), status: 'failed' };
+      },
     }));
-    assert.equal(report.checks[2].status, attempt === 3 ? '通过' : '缺证');
+  assert.equal(peak, 2);
+  assert.equal(shared, 4);
+  assert.deepEqual(seen, tasks.map(id => 'tasks/' + id));
+  assert.deepEqual(checks.map(row => row.task ?? row.id), [...tasks, 'B', 'C', 'D', 'E']);
+  assert.deepEqual(checks.slice(0, 3).map(row => row.status), ['失败', '缺证', '失败']);
+  assert.ok(issues.some(i => i.ids.includes('A/' + tasks[1])));
+});
+
+test('相同标题需核对工作流来源、工件、部署 SHA、运行号和尝试，不能替代业务原件', async () => {
+  const repository = { full_name: repo };
+  const workflow = (name, id) => ({ ...run, id, repository, head_repository: repository,
+    path: '.github/workflows/' + name + '.yml', head_branch: 'main', event: 'push' });
+  const verify = (id, source) => ({ ...workflow('staging-business-verification', id), run_attempt: 1,
+    event: 'workflow_run', display_title: 'Staging ' + source + '/3', head_sha: 'b'.repeat(40) });
+  const api = verify(71, 55);
+  const dashboard = verify(72, 56);
+  const stage = { sha: run.head_sha, run_id: 55, run_attempt: 3 };
+  const apiChecks = { anonymous_denied: true, login: true, outreach_settings_read: true, source_sync_state_read: true,
+    topic_pacing_read: true, draft_write: true, independent_readback: true, stale_version_rejected: true, safe_retry_and_cleanup: true };
+  const dashboardChecks = { login: true, company_profile_navigation: true, draft_write: true,
+    independent_readback: true, cleanup_readback: true };
+  const check = async (source = {}, observed = {}, item = {}, checks = undefined) => {
+    const report = await audit(['--only', 'C,E'], () => ({
+      history: async name => name === 'staging-business-verification' ? [{ ...api, ...source }, dashboard] :
+        [workflow(name, name === 'deploy-staging-hk' ? 55 : 56)],
+      gh: async path => {
+        const id = Number(path.split('/')[2]);
+        return { total_count: 1, artifacts: [{ id, expired: false, workflow_run: { id, head_sha: api.head_sha },
+          name: (id === 71 ? 'hz-api' : 'dashboard') + '-verification-' + id + '-1', ...item }] };
+      },
+      artifact: async ({ id }) => id === 71 ? { schema: 1, checks: checks ?? apiChecks, target: 'api', staging: { api: { ...stage, ...observed } } } :
+        { schema: 1, checks: dashboardChecks, target: 'dashboard', staging: { dashboard: { ...stage, run_id: 56 } } },
+    }));
     assert.equal(report.checks[4].status, '缺证');
+    return report.checks[2].status;
+  };
+  assert.equal(await check(), '通过');
+  assert.equal(await check({}, {}, {}, { login: true }), '缺证');
+  assert.equal(await check({}, {}, {}, { ...apiChecks, draft_write: false }), '缺证');
+  for (const source of [{ display_title: 'Staging 55/2' }, { head_repository: { full_name: 'other/repo' } },
+    { path: '.github/workflows/other.yml' }, { event: 'push' }, { run_attempt: 2 }]) {
+    assert.equal(await check(source), '缺证');
   }
+  for (const observed of [{ sha: api.head_sha }, { run_id: 56 }, { run_attempt: 2 }]) {
+    assert.equal(await check({}, observed), '缺证');
+  }
+  assert.equal(await check({}, {}, { expired: true }), '缺证');
+  assert.equal(await check({}, {}, { workflow_run: { id: 71, head_sha: run.head_sha } }), '缺证');
 });
 
 test('历史持续失败不能被最近一次成功遮挡', async () => {
@@ -75,19 +138,79 @@ test('CI 按工作流和提交查重，报告运行窗口与失败编号', async
 });
 
 test('原单交接必须与同一候选及空待验清单对应', async () => {
-  const repo = 'perfectuser21/zenithjoy-workspace';
-  const identity = { task_id: task, repo, pr_url: 'https://github.com/' + repo + '/pull/7', pr_number: 7, head_sha: run.head_sha };
+  const identity = { actor: 'owner', task_id: task, repo, pr_url: 'https://github.com/' + repo + '/pull/7', pr_number: 7, head_sha: run.head_sha };
   const result = {
-    coding_pathway_selection: { acceptance: ['验证'], source_revision: 'b'.repeat(40) },
-    ship_candidate: { ...identity, evidence: [{ sha256: 'a'.repeat(64), result: 'PASS' }], dod_evidence: { 验证: 'a'.repeat(64) } },
+    coding_pathway_selection: { actor: identity.actor, acceptance: ['验证'], source_revision: 'b'.repeat(40) },
+    ship_candidate: { ...identity, branch: 'cp-one', evidence: [{ sha256: 'a'.repeat(64), result: 'PASS' }], dod_evidence: { 验证: 'a'.repeat(64) } },
     ship_terminal: { ...identity, pr_state: 'MERGED', merge_sha: 'c'.repeat(40), pending_criteria: [] },
     handoff: { task_id: task, verdict: 'PASS', not_done: [] },
   };
-  const check = async () => (await audit(['--only', 'A', '--task', task], () => ({
-    brain: async () => ({ id: task, status: 'completed', result }),
+  const pr = { number: 7, html_url: identity.pr_url, merged_at: '2026-12-01T01:00:00Z', base: { sha: 'b'.repeat(40), ref: 'main', repo: { full_name: repo } },
+    head: { ref: 'cp-one', repo: { full_name: repo }, sha: identity.head_sha }, merged: true, merge_commit_sha: 'c'.repeat(40) };
+  const names = ['L1 Process', 'L2 Consistency', 'L3 Code', 'L4 E2E', 'L4 Runtime', 'Integration',
+    'Core Regression', 'Android CI', 'Line02 Lead', 'Orphan E2E', 'Smoke Glob', 'WeChat CS']
+    .map(name => name + ' Gate Passed').concat('Skill source ownership', 'Smoke Glob Runner');
+  const runs = names.map(name => ({ name, app: { id: 15368 }, head_sha: identity.head_sha,
+    conclusion: 'success', completed_at: '2026-12-01T00:59:00Z' }));
+  const payload = { repo, branch: 'cp-one' };
+  const check = async (changes = {}) => (await audit(['--only', 'A', '--task', task], () => ({
+    brain: async () => ({ id: task, status: 'completed', payload, result }),
+    gh: async path => path === 'pulls/7' ? { ...pr, ...changes } :
+      path === 'commits/' + identity.head_sha + '/check-runs?per_page=100' && { total_count: runs.length, check_runs: runs },
   }))).checks[0].status;
   assert.equal(await check(), '通过');
+  payload.repo = 'other/repo';
+  assert.equal(await check(), '缺证');
+  payload.repo = repo;
   const evidence = result.ship_candidate.evidence[0];
+  for (const changes of [{ number: 8 }, { html_url: 'other' }, { merged: false }, { merge_commit_sha: run.head_sha },
+    { head: { ...pr.head, sha: 'd'.repeat(40) } }, { base: { ...pr.base, ref: 'dev' } }]) {
+    assert.equal(await check(changes), '缺证');
+  }
+  const criterion = '同 HEAD 原生 CI、独立验证、按保护合并后读回 main 和原单交接';
+  const candidate = result.ship_candidate;
+  candidate.dod_evidence[criterion] = evidence.sha256;
+  candidate.dod_evidence['  '] = evidence.sha256;
+  for (const invalid of [['  '], ['验证', '验证'], ['验证', ' 验证 ']]) {
+    result.coding_pathway_selection.acceptance = invalid;
+    assert.equal(await check(), '缺证');
+  }
+  result.coding_pathway_selection.acceptance = [criterion];
+  const receipt = 'MERGED ' + pr.merge_commit_sha + '，14/14';
+  evidence.result = receipt;
+  assert.equal(await check(), '缺证');
+  candidate.evidence.push({ sha256: 'e'.repeat(64), verifier: 'reviewer', result: 'PASS+NOTES',
+    head_sha: identity.head_sha, base_sha: pr.base.sha });
+  candidate.dod_evidence['独立验证'] = 'e'.repeat(64);
+  result.coding_pathway_selection.acceptance.push('独立验证');
+  assert.equal(await check(), '通过');
+  candidate.actor = '';
+  assert.equal(await check(), '缺证');
+  candidate.actor = 'reviewer';
+  assert.equal(await check(), '缺证');
+  candidate.actor = identity.actor;
+  runs[0].conclusion = 'failure';
+  assert.equal(await check(), '缺证');
+  evidence.result = 'PASS';
+  assert.equal(await check(), '缺证');
+  runs[0].conclusion = 'success';
+  assert.equal(await check(), '通过');
+  evidence.result = receipt;
+  runs[0].head_sha = pr.base.sha;
+  assert.equal(await check(), '缺证');
+  runs[0].head_sha = identity.head_sha;
+  assert.equal(await check({ merged: false }), '缺证');
+  for (const invalid of [receipt + ' other', receipt.replace('14/14', '13/14'), receipt.replace(pr.merge_commit_sha, run.head_sha)]) {
+    evidence.result = invalid;
+    assert.equal(await check(), '缺证');
+  }
+  result.coding_pathway_selection.acceptance = ['验证'];
+  evidence.result = receipt;
+  assert.equal(await check(), '缺证');
+  candidate.evidence.push({ ...evidence, head_sha: 'd'.repeat(40), result: 'PASS' });
+  evidence.result = 'PASS';
+  assert.equal(await check(), '缺证');
+  candidate.evidence.pop();
   evidence.result = 'UNKNOWN';
   assert.equal(await check(), '缺证');
   evidence.result = ' FAIL ';
