@@ -12,10 +12,12 @@ test('qualification keeps technical/no-speech unknown distinct from a policy rej
 test('102 qualification verifies capture and current media identity after its executor runs',()=>{
  const a=activity('douyin_video_processing','qualification');
  const capture=a.postconditions.map(c=>c.asserts).join(' ');
- assert.match(a.preconditions[0],/Brain Task.*qualification_input.*VID.*覆盖/);
- assert.match(a.preconditions[0],/预检本人页原件.*实际登录账号.*本地设备锁.*Brain 设备锁/);
- assert.match(a.preconditions[1],/原生 PG 客户端参数化 SELECT.*VID.*updated_at.*数据库快照时间.*15 分钟/);
- assert.match(a.preconditions[1],/原生视频身份.*本轮条件更新原回执/);
+ const [excluded,task,lease]=a.preconditions;
+ assert.match(excluded,/历史全排除.*仅只读核销.*不触机、不采集、不写入.*未决均停交/);
+ assert.match(task,/Brain Task.*qualification_input.*VID.*覆盖/);
+ assert.match(task,/预检本人页原件.*实际登录账号.*本地设备锁.*Brain 设备锁/);
+ assert.match(lease,/原生 PG 客户端参数化 SELECT.*VID.*updated_at.*数据库快照时间.*15 分钟/);
+ assert.match(lease,/原生视频身份.*本轮条件更新原回执/);
  assert.match(capture,/持久化读回核对同一 VID、run、政策、转写和结论.*唯一一次转写与写入/);
  assert.match(capture,/同一 VID.*租户.*播放进度.*起止与覆盖证据.*原音频和 WAV 的摘要.*百炼原始响应/);
  assert.match(capture,/缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份.*保留原判断 run/);
@@ -29,8 +31,11 @@ test('shared phone cleanup leaves time for device actions and the independent ac
 });
 test('102 collection admits verified qualification before creating commenter evidence',()=>{
  const a=activity('douyin_video_processing','collection');
- assert.match(a.preconditions[0],/本轮已独立验收的 matched.*本轮进度.*通过验收与交接先于采集/);
- assert.match(a.preconditions[0],/PG.*VID.*updated_at.*15 分钟认领期/);
+ const [excluded,rejected,matched]=a.preconditions;
+ assert.match(excluded,/历史全排除.*仅只读核销.*不触机、不采集、不写入.*未决均停交/);
+ assert.match(rejected,/冻结范围逐 VID.*独立读回.*非空、全部明确 rejected.*不触机、不采集、不写入、不交 103.*未决/);
+ assert.match(matched,/本轮已独立验收的 matched.*本轮进度.*通过验收与交接先于采集/);
+ assert.match(matched,/PG.*VID.*updated_at.*15 分钟认领期/);
  const binding=a.postconditions.find(c=>c.asserts.startsWith('每条评论以原生 UID、')).asserts;
  assert.match(binding,/原生 UID.*真实主页 URL.*recipientEvidence.*返回同一评论页.*实际 VID.*独立读回 PG/);
  assert.match(text(a.postconditions),/确切已提交且独立核验的评论可用committed_partial交103/);
