@@ -59,6 +59,33 @@ function archived(revision,file){
  if(!archivedFiles.has(key))archivedFiles.set(key,execFileSync('git',['-C',source,'show',key],{maxBuffer:4*1024*1024}));
  return archivedFiles.get(key);
 }
+test('104 仅能原样采用基线已归档的两步方法，重写锁不能掩盖来源漂移',t=>{
+ const base='34a5b7d94f4ac69860277a54153269c9ce6b4df4';
+ const pin='product-map/contracts/variants/douyin_lead_outreach.readonly.json';
+ const {revision}=JSON.parse(archived(base,pin));
+ const root=mkdtempSync(join(tmpdir(),'leadgen-104-methods-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ git(source,'clone','-q','--shared','--no-checkout',source,root);
+ const cache=process.env.SKILLS_SOURCE_DIR||join(source,'.skills-source');
+ symlinkSync(cache,join(root,'.skills-source'),'dir');
+ for(const path of [pin,lockPath,'.skills-source.json','product-map/workflow-skill-sources.json',
+   ...flows.map(key=>'product-map/contracts/'+key+'.yaml')])put(root,path,archived(base,path));
+ const contract='product-map/contracts/douyin_lead_outreach.yaml';
+ const doc=parse(archived(revision,contract).toString());
+ for(const path of [contract,doc.runtime.profile_ref.path,doc.input_schema.$ref])put(root,path,archived(revision,path));
+ refresh(root);
+ const result=check(root,base);
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(json(root,lockPath).workflows.douyin_lead_outreach.activities.map(a=>a.activity_ref),
+   ['douyin_lead_outreach.preflight','douyin_lead_outreach.cleanup']);
+ put(root,pin,{revision:base});
+ assert.match(check(root,base).stderr,/READONLY_SOURCE_DRIFT/);
+ put(root,pin,archived(base,pin));
+ put(root,contract,archived(revision,contract).toString().replace('抖音线索只读选单','已变更'));
+ refresh(root);
+ assert.match(check(root,base).stderr,/READONLY_SOURCE_DRIFT/);
+});
+
 function fixture(t,{legacy=false}={}){
   const revision=legacy?'c3de2aca5e4dc8a7846863f55510005f1e57f57e':'1f81fb41840018c7ef5fcc1f78c793b082c52601';
   const root=mkdtempSync(join(tmpdir(),'leadgen-method-fixture-'));t.after(()=>rmSync(root,{recursive:true,force:true}));

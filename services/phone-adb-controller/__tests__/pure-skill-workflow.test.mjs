@@ -134,12 +134,10 @@ test('103 retains scoped comments and lead records', () => {
   assert.ok(policy.mark_leads.operations.includes('insert'));
 });
 
-test('104 directs the child Agent to operate the phone after a generic reservation', () => {
-  const workflow = contractFor('douyin_lead_outreach');
-  const send = workflow.activities.find(activity => activity.key === 'send_dm');
-  assert.match(send.execution.via, /通用原子登记/);
-  assert.match(send.execution.via, /子 Agent.*直接操作/);
-  assert.ok(send.postconditions.some(condition => ["仅实际发送路径保留 sender、"].some(prefix => condition.asserts.startsWith(prefix))));
+test('104 默认仅预检和清理且无设备占用', () => {
+  const current = contractFor('douyin_lead_outreach');
+  assert.deepEqual(current.activities.map(a => a.key), ['preflight', 'cleanup']);
+  for (const activity of current.activities) assert.deepEqual(activity.resources.locks, []);
 });
 
 test('四条原生 Agent Workflow 的 Activity 不指定工具白名单', () => {

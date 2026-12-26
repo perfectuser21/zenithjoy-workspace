@@ -111,7 +111,7 @@ test('原生主 Agent 发布包只固定 Skill，拒绝夹带旧执行层', () =
 
 test('正式发行器、固定 Git 包和发布绑定均只包含五条 Workflow Skill 及 Activity Skills', async t => {
   const workflows = ['douyin_video_discovery', 'douyin_video_processing', 'douyin_comment_scoring', 'douyin_lead_outreach', 'douyin_inbox_review'];
-  const counts = [3, 5, 2, 4, 1];
+  const counts = [3, 5, 2, 2, 1];
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   const outputRoot = mkdtempSync(join(tmpdir(), 'native-skill-release-'));
   t.after(() => rmSync(outputRoot, {recursive: true, force: true}));

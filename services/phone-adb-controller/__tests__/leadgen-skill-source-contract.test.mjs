@@ -13,6 +13,7 @@ const {read: readPinned,pins}=workflowSources(root,path=>readFileSync(root+path)
 const rootRevision=JSON.parse(readFileSync(root+'.skills-source.json')).revision;
 const flows=['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'];
 const numbers={douyin_video_discovery:'101',douyin_video_processing:'102',douyin_comment_scoring:'103',douyin_lead_outreach:'104'};
+const workflowName=flow=>'douyin-leadgen-'+(flow==='douyin_lead_outreach'?'104-readonly':numbers[flow]);
 const sharedOwner='douyin_video_processing';
 function document(key){return parse(readFileSync(root+'product-map/contracts/'+key+'.yaml','utf8'));}
 function businessBindings(contract){
@@ -22,8 +23,9 @@ function businessBindings(contract){
 test('四Workflow当前Skill身份精确绑定Agent与Foundation宿主，不回退旧CLI',()=>{
   for(const flow of flows){
     const current=document(flow),methods=businessBindings(current);
-    const entry='services/phone-adb-controller/skills/douyin-leadgen-'+numbers[flow]+'/SKILL.md';
-    assert.ok(readPinned(entry).toString().includes('name: douyin-leadgen-'+numbers[flow]));
+    const entry='services/phone-adb-controller/skills/'+workflowName(flow)+'/SKILL.md';
+    assert.equal(current.implementation.foundation_registration.workflow_agent.workflow_skill,entry);
+    assert.equal(parse(readPinned(entry).toString().split('---\n')[1]).name,workflowName(flow));
     for(const activity of current.activities.filter(a=>!a.ref)){
       const code=methods.get(activity.key).filter(b=>b.kind==='code');
       assert.deepEqual(code,[],'Activity 方法仅绑定一个 Skill');
@@ -49,7 +51,7 @@ test('101共享102预检/收尾，接手文档明确Activity范围与原部署�
   assert.equal(discovery.activities[0].ref,sharedOwner+'.preflight');
   assert.equal(discovery.activities.at(-1).ref,sharedOwner+'.cleanup');
   for(const flow of flows){
-    const text=readPinned('services/phone-adb-controller/skills/douyin-leadgen-'+numbers[flow]+'/SKILL.md').toString();
+    const text=readPinned('services/phone-adb-controller/skills/'+workflowName(flow)+'/SKILL.md').toString();
     const header=parse(text.match(/^---\n([\s\S]*?)\n---/)[1]);
     assert.equal(header.metadata.document_role,'workflow-index','Workflow目录组织Activity，不替代独立方法');
     const map=JSON.parse(readLegacyHostFixture('skills/douyin-leadgen-'+numbers[flow]+'/references/runtime-calls.json','utf8'));
@@ -95,9 +97,9 @@ test('每个独立Activity有独立方法Skill，四Workflow消费完整且精�
       assert.equal(binding?.name,expected,'原整流程Skill不能冒作独立Activity方法：'+flow+'.'+activity.key);
       unique.add(binding.name);
     }
-    const dependency=JSON.parse(readPinned('services/phone-adb-controller/skills/douyin-leadgen-'+numbers[flow]+'/references/activity-methods.json').toString());
+    const dependency=JSON.parse(readPinned('services/phone-adb-controller/skills/'+workflowName(flow)+'/references/activity-methods.json').toString());
     assert.equal(dependency.workflow_key,flow);
     assert.deepEqual(dependency.activities.map(a=>a.activity_ref),contract.activities.map(a=>a.ref||flow+'.'+a.key));
   }
-  assert.equal(references,14);assert.equal(unique.size,12);
+  assert.equal(references,12);assert.equal(unique.size,10);
 });

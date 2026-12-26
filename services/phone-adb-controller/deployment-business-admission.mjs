@@ -57,7 +57,7 @@ export async function verifyBusinessAdmission({root,sha,targets,runIds,acceptanc
   if(requiresSkillAcceptance(expected.payload.key)){
    const id=acceptanceTaskIds?.[runId];need(typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id),'缺独立Skill验收task映射');
    const task=await request('/api/brain/tasks/'+encodeURIComponent(id));need(task?.id===id,'独立验收task读回身份不符');
-   skillAdmission=await verifyFullSkillTask({task,runId,sha,expected,release,binding:b,readFile,request});
+   skillAdmission=await verifyFullSkillTask({root,task,runId,sha,expected,release,binding:b,readFile,request});
   }
   if(['workflow_report.internal','douyin_video_publish.android'].includes(expected.payload.key)){
    need(rec.links?.task_id&&rec.task_run?.status==='success','Commander尚未完成独立核验');

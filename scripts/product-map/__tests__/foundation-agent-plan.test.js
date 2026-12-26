@@ -21,8 +21,8 @@ test('四条发布合同由主 Agent 读取 Workflow，全部 Activity 仅绑定
  const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
  const read=readWorkflow;
  for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
-  const {skill}=skillAcceptanceDefinition(key,read);
   const source=parse(read('product-map/contracts/'+key+'.yaml').toString());
+  const {skill}=skillAcceptanceDefinition(key,read,source);
   const registration=source.implementation.foundation_registration;
   assert.equal(registration.profile,'services/phone-adb-controller/registered-activity/profiles/'+key+'.json');
   const {contract,profile}=JSON.parse(read(registration.profile));
@@ -127,4 +127,37 @@ test('无标签、标签错指、错误后缀或孤立提交不能作为候选�
  assert.ok(!sourceReachable(git,candidate,false));
  run('update-ref','refs/remotes/origin/main',candidate);
  assert.ok(sourceReachable(git,candidate,false));
+});
+
+test('104 验收核对冻结档案、两项原文和只读范围，拒绝错版与缺项',async()=>{
+ const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
+ const key='douyin_lead_outreach';
+ const source=loadContractsFromDisk().contracts[key];
+ const {skill,checks}=skillAcceptanceDefinition(key,readWorkflow,source);
+ assert.deepEqual(skill.activities.map(a=>a.activity_ref),[key+'.preflight',key+'.cleanup']);
+ assert.ok(checks.some(c=>c.section==='Workflow/只读核验'&&c.text.includes('不触机')));
+ assert.ok(checks.some(c=>c.section===key+'.preflight/只读范围'&&c.text.includes('最早三张')));
+ for(const path of [source.runtime.profile_ref.path,skill.path,skill.manifest.path,...skill.activities.map(a=>a.path)]){
+  const drift=p=>p===path?Buffer.concat([readWorkflow(p),Buffer.from(' ')]):readWorkflow(p);
+  assert.throws(()=>skillAcceptanceDefinition(key,drift,source),/摘要不符/);
+ }
+ for(const activities of [source.activities.slice(1),source.activities.toReversed()]){
+  assert.throws(()=>skillAcceptanceDefinition(key,readWorkflow,{...source,activities}),/活动范围不符/);
+ }
+});
+
+test('104 原四步验收只接受同版档案，不能与两步混用',async()=>{
+ const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
+ const {parse}=await import('yaml');
+ const {execFileSync}=await import('node:child_process');
+ const {workflowSources}=await import('../foundation-host-bindings.mjs');
+ const {revision}=JSON.parse(readWorkflow('product-map/contracts/variants/douyin_lead_outreach.rollback.json'));
+ const {read}=workflowSources(process.cwd(),path=>execFileSync('git',['--no-replace-objects','show',revision+':'+path]),revision);
+ const key='douyin_lead_outreach';
+ const original=parse(read('product-map/contracts/'+key+'.yaml').toString());
+ const current=loadContractsFromDisk().contracts[key];
+ const old=skillAcceptanceDefinition(key,read,original);
+ assert.deepEqual(old.skill.activities.map(a=>a.activity_ref),['preflight','send_dm','write_back','cleanup'].map(s=>key+'.'+s));
+ assert.throws(()=>skillAcceptanceDefinition(key,read,current),/档案摘要不符/);
+ assert.throws(()=>skillAcceptanceDefinition(key,readWorkflow,original),/档案摘要不符/);
 });
