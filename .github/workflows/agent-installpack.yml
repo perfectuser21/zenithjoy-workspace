@@ -7,14 +7,6 @@ on:
         type: boolean
         default: false
         required: true
-  push:
-    branches: [main]
-    paths:
-      - ".skills-source.json"
-      - 'services/agent/**'
-      - 'apps/agent-panel/**'
-      - 'apps/agent-panel-host/**'
-      - '.github/workflows/agent-installpack.yml'
 
 permissions:
   contents: read
@@ -30,14 +22,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REQUESTED_PUBLISH: ${{ inputs.publish }}
         run: |
-          if [[ "$REQUESTED_PUBLISH" != "" && "$REQUESTED_PUBLISH" != "false" ]]; then
-            echo "::error::publish=true is disabled; this workflow only builds candidates" >&2
+          if [[ "$EVENT_NAME" != "workflow_dispatch" || "$REQUESTED_PUBLISH" != "false" ]]; then
+            echo "::error::Only workflow_dispatch with publish=false is supported; publish=true is disabled" >&2
             exit 1
           fi
-          case "$EVENT_NAME" in
-            push|workflow_dispatch) echo "candidate only: no production publication" ;;
-            *) echo "::error::unsupported event: $EVENT_NAME" >&2; exit 1 ;;
-          esac
+          echo "candidate only: no production publication"
 
   build:
     # windows-latest: pkg 在 Windows 上原生编译 win-x64 exe。

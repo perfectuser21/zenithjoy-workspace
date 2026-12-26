@@ -15,17 +15,13 @@ DOC = yaml.safe_load(PATH.read_text())
 SHA = '1' * 40
 
 class BuildOnlyTest(unittest.TestCase):
-    def test_main_push_rebuilds_core_for_each_panel_input(self):
-        paths = DOC.get('on', DOC.get(True))['push']['paths']
-        for changed, expected in [
-            ('apps/agent-panel/src/components/AgentPanelApp.tsx', True),
-            ('apps/agent-panel-host/MainWindow.xaml.cs', True),
-            ('apps/dashboard/package.json', False),
-        ]:
-            with self.subTest(changed=changed):
-                parents = pathlib.PurePosixPath(changed).parents
-                matched = changed in paths or any(f'{parent}/**' in paths for parent in parents)
-                self.assertEqual(matched, expected)
+    def test_only_manual_dispatch_can_request_candidates(self):
+        triggers = DOC.get('on', DOC.get(True))
+        self.assertEqual(set(triggers), {'workflow_dispatch'})
+        publish = triggers['workflow_dispatch']['inputs']['publish']
+        self.assertEqual(publish['type'], 'boolean')
+        self.assertIs(publish['default'], False)
+        self.assertIs(publish['required'], True)
 
     def test_guard_rejects_publish_before_all_builds_and_without_network_setup(self):
         guard = DOC['jobs']['candidate-mode']
@@ -33,20 +29,25 @@ class BuildOnlyTest(unittest.TestCase):
         step = guard['steps'][0]
         self.assertEqual(step['shell'], 'bash')
         self.assertNotIn('uses', step)
-        for event, requested, success in [('push', '', True), ('workflow_dispatch', 'false', True), ('workflow_dispatch', 'true', False)]:
+        self.assertEqual(step['env']['EVENT_NAME'], '${{ github.event_name }}')
+        self.assertEqual(step['env']['REQUESTED_PUBLISH'], '${{ inputs.publish }}')
+        for event, requested, success in [
+            ('push', '', False),
+            ('push', 'false', False),
+            ('workflow_dispatch', 'false', True),
+            ('workflow_dispatch', 'true', False),
+            ('workflow_dispatch', '', False),
+        ]:
             with self.subTest(event=event, requested=requested):
                 result = subprocess.run(['bash', '-euo', 'pipefail', '-c', step['run']], env={**os.environ, 'EVENT_NAME': event, 'REQUESTED_PUBLISH': requested}, capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
                 if success: self.assertIn('candidate only', result.stdout)
-                else: self.assertIn('publish=true is disabled', result.stderr)
+                elif requested == 'true': self.assertIn('publish=true is disabled', result.stderr)
         for name in ['build', 'build-line-modules']:
             self.assertEqual(DOC['jobs'][name]['needs'], ['candidate-mode'])
         self.assertEqual(set(DOC['jobs']), {'candidate-mode', 'build', 'build-line-modules'})
 
-    def test_main_and_false_dispatch_retain_every_candidate_package_and_manifest(self):
-        triggers = DOC.get('on', DOC.get(True))
-        self.assertEqual(triggers['push']['branches'], ['main'])
-        self.assertIs(triggers['workflow_dispatch']['inputs']['publish']['default'], False)
+    def test_false_dispatch_retains_every_candidate_package_and_manifest(self):
         self.assertEqual(DOC['jobs']['build-line-modules']['strategy']['matrix']['lineId'], ['line04', 'line01', 'line02', 'line05'])
         for job_id, component, directory in [('build', 'core', 'dist-installpack'), ('build-line-modules', '${{ matrix.lineId }}', 'dist-modules')]:
             steps = DOC['jobs'][job_id]['steps']
@@ -124,5 +125,100 @@ class BuildOnlyTest(unittest.TestCase):
                 if component == 'core': self.assertNotEqual(run().returncode, 0, 'core hash mismatch must fail')
                 env['CANDIDATE_SOURCE_SHA'] = 'branch-name'
                 self.assertNotEqual(run().returncode, 0, 'non-immutable source ref must fail')
+
+class InstallerImpactTest(unittest.TestCase):
+    jobs = yaml.safe_load((PATH.parent / 'ci-l4-e2e-smoke.yml').read_text())['jobs']
+
+    def test_impact_on_pr_merge_and_other_events(self):
+        selector = self.jobs['installer-impact']
+        step = next(s for s in selector['steps'] if s.get('id') == 'impact')
+        self.assertEqual(selector['outputs']['required'], '${{ steps.impact.outputs.required }}')
+        with tempfile.TemporaryDirectory() as tmp:
+            output = pathlib.Path(tmp) / 'output'
+            env = {'HOME': tmp, 'PATH': os.environ['PATH'], 'GITHUB_OUTPUT': str(output)}
+
+            def git(*args):
+                return subprocess.check_output(['git', '-c', 'user.name=test', '-c', 'user.email=test@example.org',
+                    *args], cwd=tmp, env=env, text=True).strip()
+
+            git('init', '-q', '-b', 'fixture')
+            git('commit', '-qm', 'base', '--allow-empty')
+
+            def select(event, expected, setup=''):
+                output.write_text('')
+                result = subprocess.run(['bash', '-eo', 'pipefail', '-c', setup + step['run']], cwd=tmp,
+                    env={**env, 'GITHUB_EVENT_NAME': event}, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, expected is not None, result.stderr)
+                if expected is not None:
+                    self.assertEqual(output.read_text().strip(), f'required={expected}')
+
+            for event in ['push', 'schedule', 'merge_group', 'workflow_dispatch']:
+                select(event, 'true')
+            for path, delete, expected in [
+                ('apps/dashboard/package.json', False, 'false'),
+                ('services/agent/install-pack/start.bat', False, 'true'),
+                ('services/agent/install-pack/start.bat', True, 'true'),
+                ('.github/workflows/scripts/smoke/installer-env-reset-smoke.sh', False, 'true'),
+                ('.github/workflows/ci-l4-e2e-smoke.yml', False, 'true'),
+                ('.skills-source.json', False, 'true'),
+            ]:
+                with self.subTest(path=path, delete=delete):
+                    base = git('rev-parse', 'HEAD')
+                    fixture = pathlib.Path(tmp) / path
+                    fixture.parent.mkdir(parents=True, exist_ok=True)
+                    if delete:
+                        fixture.unlink()
+                    else:
+                        fixture.write_text('fixture')
+                    git('add', '--', path)
+                    git('commit', '-qm', 'change')
+                    head = git('rev-parse', 'HEAD')
+                    git('checkout', '-q', '--detach', base)
+                    git('merge', '-q', '--no-ff', '-m', 'merge', head)
+                    env.update(BASE_SHA=base, HEAD_SHA=head)
+                    select('pull_request', expected)
+            select('pull_request', None, 'git() { [[ "$1" != diff ]] || return 128; command git "$@"; }\n')
+            env['HEAD_SHA'] = SHA
+            select('pull_request', None)
+
+    def test_windows_smoke_required_except_for_unaffected_pr(self):
+        job = self.jobs['installer-env-reset-smoke']
+        self.assertEqual(job['runs-on'],
+            "${{ needs.installer-impact.outputs.required == 'false' && 'ubuntu-latest' || 'windows-latest' }}")
+        smoke = next(s for s in job['steps'] if s.get('id') == 'smoke')
+        self.assertEqual(smoke['if'], "runner.os == 'Windows'")
+        self.assertIn('installer-env-reset-smoke.sh', smoke['run'])
+        guard = job['steps'][-1]
+        self.assertEqual(guard['env']['SMOKE_OUTCOME'], '${{ steps.smoke.outcome }}')
+        self.assertEqual(guard['env']['INSTALLER_REQUIRED'], '${{ needs.installer-impact.outputs.required }}')
+        for event, required, runner, outcome, success in [
+            ('pull_request', 'true', 'Windows', 'success', True),
+            ('push', 'true', 'Windows', 'success', True),
+            ('pull_request', 'false', 'Linux', 'skipped', True),
+            ('push', 'false', 'Linux', 'skipped', False),
+            ('pull_request', 'true', 'Linux', 'skipped', False),
+            ('pull_request', 'true', 'Windows', 'skipped', False),
+            ('pull_request', 'true', 'Windows', 'failure', False),
+            ('pull_request', '', 'Windows', 'success', False),
+        ]:
+            with self.subTest(event=event, required=required, runner=runner, outcome=outcome):
+                env = dict(os.environ, GITHUB_EVENT_NAME=event, INSTALLER_REQUIRED=required,
+                           RUNNER_OS=runner, SMOKE_OUTCOME=outcome)
+                result = subprocess.run(['bash', '-e', '-c', guard['run']], env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+
+    def test_aggregate_rejects_incomplete_jobs(self):
+        gate = self.jobs['l4-e2e-passed']
+        self.assertEqual(gate['if'], 'always()')
+        self.assertIn('installer-env-reset-smoke', gate['needs'])
+        for job, status in [(None, 'success'), ('installer-env-reset-smoke', 'skipped'),
+                            ('installer-env-reset-smoke', 'failure'), ('installer-env-reset-smoke', 'cancelled'),
+                            ('smoke-api-contract', 'failure')]:
+            with self.subTest(job=job, status=status):
+                script = gate['steps'][0]['run']
+                for name in gate['needs']:
+                    script = script.replace('${{ needs.' + name + '.result }}', status if name == job else 'success')
+                result = subprocess.run(['bash', '-e', '-c', script], capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, job is None, result.stdout + result.stderr)
 
 if __name__ == '__main__': unittest.main()
