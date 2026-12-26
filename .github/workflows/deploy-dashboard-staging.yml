@@ -5,9 +5,15 @@ on:
     branches: [main]
     paths:
       - 'apps/dashboard/**'
+      - 'apps/*/package.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.base.json'
+      - 'scripts/security/picomatch-remediation/packages/*.patched.tgz'
       - 'deploy/nginx.staging.conf'
       - 'deploy/docker-compose.staging.yml'
       - 'scripts/deploy/hk-dashboard-staging.sh'
+      - '.github/workflows/scripts/smoke/staging-smoke.sh'
       - '.github/workflows/deploy-dashboard-staging.yml'
   workflow_dispatch: {}
 permissions:
