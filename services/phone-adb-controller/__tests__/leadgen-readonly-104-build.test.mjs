@@ -16,9 +16,12 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
   t.after(() => rmSync(dir, {recursive:true, force:true}));
   const env = {...process.env, GIT_ALLOW_PROTOCOL:'file', GIT_NO_LAZY_FETCH:'1'};
   const repo = join(dir, 'workspace');
-  const skills = process.env.SKILLS_SOURCE_DIR || join(root, '.skills-source');
-  execFileSync('git', ['clone','--quiet','--shared','--sparse',root,repo], {env});
-  execFileSync('git', ['-C',repo,'remote','set-url','origin','https://github.com/perfectuser21/zenithjoy-workspace.git']);
+  const skills = join(dir, 'skills');
+  const cache = process.env.SKILLS_SOURCE_DIR || join(root, '.skills-source');
+  for (const [from,to,name] of [[root,repo,'zenithjoy-workspace'],[cache,skills,'zenithjoy-skills']]) {
+    execFileSync('git', ['clone','--quiet','--shared','--sparse',from,to], {env});
+    execFileSync('git', ['-C',to,'remote','set-url','origin','https://github.com/perfectuser21/'+name+'.git']);
+  }
   const build = (name, ...args) => {
     const out = join(dir, name);
     execFileSync(process.execPath, [cli, repo, skills, out, ...args], {env});
