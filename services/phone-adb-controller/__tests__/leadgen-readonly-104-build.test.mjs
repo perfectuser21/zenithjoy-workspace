@@ -34,7 +34,7 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
     const ref = runtime.profile_ref;
     const {contract, profile} = JSON.parse(readFileSync(join(out,ref.repo,ref.revision,ref.path)));
     assert.deepEqual(contract.activities.map(a => a.key), Object.keys(profile.skill_runtime.activities));
-    if (name === 'queue') {
+    if (name !== 'exact') {
       const method = 'services/phone-adb-controller/skills/douyin-leadgen-104-readonly/';
       assert.equal(profile.workflow_agent.workflow_skill, method + 'SKILL.md');
       const index = method + 'references/activity-methods.json';
@@ -62,8 +62,11 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
   assert.equal(current.source.path, queue.source.path);
   assert.deepEqual(current.slots, ['preflight','cleanup']);
   assert.deepEqual(current.validate.schema, queue.validate.schema);
+  assert.deepEqual(current.components.filter(c => c.path), queue.components.filter(c => c.path));
   assert.ok(!current.components.some(item => /activity-104-(send-dm|write-back)/.test(item.path)));
-  const rollback = '34a5b7d94f4ac69860277a54153269c9ce6b4df4';
+  const {revision: rollback} = read('HEAD:product-map/contracts/variants/douyin_lead_outreach.rollback.json');
+  assert.equal(rollback, '34a5b7d94f4ac69860277a54153269c9ce6b4df4');
+  execFileSync('git', ['-C',repo,'merge-base','--is-ancestor',rollback,'HEAD'], {env});
   execFileSync('git', ['-C',repo,'checkout','--quiet','--detach',rollback], {env});
   const exact = build('exact', '--workflow', workflow);
   assert.equal(exact.source.revision, rollback);

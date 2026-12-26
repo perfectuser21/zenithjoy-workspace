@@ -21,7 +21,7 @@ function hasStandaloneRecovery(raw){
  }catch{return false;}
 }
 // Workflow目录的验收真身是该固定索引和它逐项点名的Activity方法，不能只验目录。
-function indexedAcceptance(key,path,bytes,text,readFile){
+function indexedAcceptance(key,path,bytes,text,readFile,readonly){
  const parseSections=(raw,allowed,nestedSections=[])=>{
   const body=raw.replace(/^---\n[\s\S]*?\n---\n/,'');
   const sections=[...body.matchAll(/^## ([^\n]+)\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm)];
@@ -52,11 +52,19 @@ function indexedAcceptance(key,path,bytes,text,readFile){
  };
  const contractSections=raw=>/^## 合同、执行提案与独立验收$/m.test(raw)?['合同、执行提案与独立验收']:[];
  const foundationSections=(raw,title)=>raw.split('\n').includes('## '+title)?[title]:[];
- for(const [,name,body]of parseSections(text,[...foundationSections(text,'通用底座 1.0'),...contractSections(text),'活动组织','输入与交接',...(/^## 工作流之间的异步交接$/m.test(text)?['工作流之间的异步交接']:[]),'实现与状态',contractSections(text).length?'宿主恢复能力声明':'历史宿主兼容声明']))add('Workflow/'+name,body);
+ if(readonly){
+  need(/^name: douyin-leadgen-104-readonly$/m.test(text)&&/^  document_role: workflow-index$/m.test(text)
+   &&text.includes('references/activity-methods.json'),'只读索引身份不符');
+  add('Workflow/只读核验',text.replace(/^---\n[\s\S]*?\n---\n/,''));
+ }else for(const [,name,body]of parseSections(text,[...foundationSections(text,'通用底座 1.0'),...contractSections(text),'活动组织','输入与交接',...(/^## 工作流之间的异步交接$/m.test(text)?['工作流之间的异步交接']:[]),'实现与状态',contractSections(text).length?'宿主恢复能力声明':'历史宿主兼容声明']))add('Workflow/'+name,body);
  const base=path.slice(0,path.lastIndexOf('/')),manifestPath=base+'/references/activity-methods.json',manifestBytes=readFile(manifestPath);
  let manifest;try{manifest=JSON.parse(Buffer.from(manifestBytes).toString('utf8'));}catch{need(false,'Activity清单无效');}
  need(manifest.workflow_key===key&&Array.isArray(manifest.activities)&&manifest.activities.length>0,'Activity清单身份无效');
- const declared=[...text.matchAll(/^\| `([a-z_]+)` \| \[(douyin-leadgen-activity-[a-z0-9-]+)\]\(\.\.\/\2\/SKILL\.md\) \| `(\d+\.\d+\.\d+)` \|$/gm)].map(m=>({activity:m[1],name:m[2],version:m[3]}));
+ const declared=readonly?readonly.map(a=>{
+  const methods=a.implementation_bindings.filter(b=>b.kind==='skill'&&!b.purpose);
+  need(methods.length===1,'只读活动方法不唯一');
+  return {activity:a.key,name:methods[0].name,version:methods[0].version};
+ }):[...text.matchAll(/^\| `([a-z_]+)` \| \[(douyin-leadgen-activity-[a-z0-9-]+)\]\(\.\.\/\2\/SKILL\.md\) \| `(\d+\.\d+\.\d+)` \|$/gm)].map(m=>({activity:m[1],name:m[2],version:m[3]}));
  need(declared.length===manifest.activities.length&&new Set(declared.map(r=>r.name)).size===declared.length
    &&manifest.activities.every(row=>declared.some(d=>d.name===row.skill_name&&d.version===row.skill_version
      &&row.activity_ref?.split('.').at(-1)===d.activity)),'Activity清单与Workflow索引范围不一致');
@@ -72,6 +80,7 @@ function indexedAcceptance(key,path,bytes,text,readFile){
    &&header.match(/^  version: (\S+)$/m)?.[1]===row.skill_version
    &&header.match(/^  activity_ref: (\S+)$/m)?.[1]===row.activity_ref
    &&/^  method_role: single-activity$/m.test(header),'Activity方法身份或版本不符');
+  if(readonly)add(row.activity_ref+'/只读范围',body.replace(/^---\n[\s\S]*?\n---\n/,'').split(/^## /m)[0]);
   const activitySections=[];
   if(/^## 现场执行$/m.test(body)){
    activitySections.push('现场执行');
@@ -105,8 +114,37 @@ function indexedAcceptance(key,path,bytes,text,readFile){
  need(checks.length>0&&new Set(checks.map(c=>c.id)).size===checks.length,'断言缺失或重复');
  return {schema_version:1,workflow_key:key,skill:{path,sha256:digest(bytes),manifest:{path:manifestPath,sha256:digest(manifestBytes)},activities},checks};
 }
-export function skillAcceptanceDefinition(key,readFile){
+function readonlyOutreach(contract,readFile){
+ const slots=contract.activities.map(a=>a.key);
+ if(digest(slots)===digest(['preflight','send_dm','write_back','cleanup']))return;
+ need(digest(slots)===digest(['preflight','cleanup']),'104 活动范围不符');
+ const ref=contract.runtime.profile_ref;
+ need(ref.path==='services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json','只读档案路径不符');
+ const bytes=readFile(ref.path);
+ need(ref.digest==='sha256:'+digest(bytes),'只读档案摘要不符');
+ const {profile,contract:frozen}=JSON.parse(bytes);
+ need(frozen.workflow==='douyin_lead_outreach'&&digest(frozen.activities.map(a=>a.key))===digest(slots)
+  &&profile.workflow_agent.workflow_skill==='services/phone-adb-controller/skills/douyin-leadgen-104-readonly/SKILL.md'
+  &&digest(Object.keys(profile.skill_runtime.activities))===digest(slots),'只读档案活动不符');
+ return profile;
+}
+export function skillAcceptanceDefinition(key,readFile,contract){
  need(requiresSkillAcceptance(key)&&typeof readFile==='function','缺固定原文读取器');
+ const profile=key==='douyin_lead_outreach'&&contract&&readonlyOutreach(contract,readFile);
+ if(profile){
+  const read=path=>{
+   const data=readFile(path);
+   need(digest(data)===profile.files[path],'只读原文摘要不符');
+   return data;
+  };
+  const path=profile.workflow_agent.workflow_skill,bytes=read(path);
+  const definition=indexedAcceptance(key,path,bytes,Buffer.from(bytes).toString('utf8'),read,contract.activities);
+  need(definition.skill.activities.every((row,i)=>{
+   const slot=contract.activities[i].key;
+   return row.activity_ref===key+'.'+slot&&row.path===profile.skill_runtime.activities[slot].skill;
+  }),'只读方法与档案不符');
+  return definition;
+ }
  const path=`services/phone-adb-controller/skills/douyin-leadgen-${skills[key]}/SKILL.md`;
  const bytes=readFile(path),text=Buffer.from(bytes).toString('utf8');
  need(text.startsWith('---\n')&&new RegExp(`^name: douyin-leadgen-${skills[key]}$`,'m').test(text),'原文身份/结构未知');
@@ -151,7 +189,7 @@ export function verifyIndependentTask(task,{runId,expected,release,binding}){
 export async function verifyFullSkillTask({task,runId,sha,expected,release,binding,readFile,request}){
  need(/^[a-f0-9]{64}$/.test(binding.runtime_snapshot_sha256||''),'缺真实运行字节身份');
  const v=verifyIndependentTask(task,{runId,expected,release,binding});
- const definition=skillAcceptanceDefinition(expected.payload.key,readFile);
+ const definition=skillAcceptanceDefinition(expected.payload.key,readFile,expected.payload.contract);
  need(v.scope==='full_skill'&&Array.isArray(v.missing)&&v.missing.length===0&&v.overreach==='无'&&v.source_commit===sha&&v.run_binding_id===binding.id
   &&v.workflow_definition_version_id===expected.id&&digest(v.skill)===digest(definition.skill)
   &&v.acceptance_definition_sha256===digest(definition),'范围/源码/冻结定义摘要不符');

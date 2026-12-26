@@ -12,20 +12,27 @@ import { runProbes } from '../../../services/phone-adb-controller/verify-step.mj
 const { loadChecks } = createRequire(import.meta.url)('../../../services/phone-adb-controller/checks/probes-lib.js');
 
 const root = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+const current = path => readFileSync(resolve(root, path), 'utf8');
+const archived = (revision, path) => execFileSync('git', ['--no-replace-objects', 'show', revision + ':' + path],
+  {cwd: root, encoding: 'utf8'});
+const {revision: rollbackRevision} = JSON.parse(current('product-map/contracts/variants/douyin_lead_outreach.rollback.json'));
+const rollback = path => archived(rollbackRevision, path);
+const outreachPath = 'product-map/contracts/douyin_lead_outreach.yaml';
 const workflows = [
-  'douyin_video_discovery',
-  'douyin_video_processing',
-  'douyin_comment_scoring',
-  'douyin_lead_outreach',
+  ['douyin_video_discovery', current],
+  ['douyin_video_processing', current],
+  ['douyin_comment_scoring', current],
+  ['douyin_lead_outreach', current],
+  ['douyin_lead_outreach', rollback],
 ];
 
 test('四条获客流程的每个 Activity 都有可展示的业务合同', () => {
-  let uniqueActivities = 0;
-  for (const key of workflows) {
-    const doc = parse(readFileSync(resolve(root, `product-map/contracts/${key}.yaml`), 'utf8'));
+  let checkedActivities = 0;
+  for (const [key, read] of workflows) {
+    const doc = parse(read(`product-map/contracts/${key}.yaml`));
     for (const activity of doc.activities) {
       if (activity.ref) continue;
-      uniqueActivities += 1;
+      checkedActivities += 1;
       const label = `${key}.${activity.key}`;
       assert.ok(activity.promise?.trim().length >= 8, `${label} 缺业务承诺`);
       for (const input of activity.inputs) {
@@ -34,21 +41,25 @@ test('四条获客流程的每个 Activity 都有可展示的业务合同', () =
       for (const output of activity.outputs) {
         assert.ok(output.destination?.trim(), `${label} ${output.type} 缺输出去向`);
       }
+      for (const condition of activity.postconditions) {
+        assert.doesNotMatch(condition.asserts, /保留原后置条件/, `${label} ${condition.probe} 验收条件是占位文本`);
+      }
       const candidates = activity.sample_candidates;
+      if (key === 'douyin_lead_outreach' && read === current) {
+        assert.equal(candidates, undefined, '两步只读合同不得引用原四步的历史样本');
+        continue;
+      }
       assert.equal(candidates?.owner_labeled, false, `${label} 不得把历史候选冒充业务已确认样本`);
       assert.equal(candidates?.current_skill_verified, false, `${label} 不得把历史代码运行冒充当前 Skill 实机验收`);
       assert.equal(candidates?.activity_key, activity.key, `${label} 候选索引的 Activity 身份不一致`);
       assert.equal(candidates?.index, 'services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json');
-      const index = JSON.parse(readFileSync(resolve(root, candidates.index), 'utf8'));
+      const index = JSON.parse(read(candidates.index));
       for (const workflowKey of candidates.workflow_keys) {
         assert.ok(index.workflows?.[workflowKey]?.activities?.[activity.key], `${label} 的 ${workflowKey} 候选证据不存在`);
       }
-      for (const condition of activity.postconditions) {
-        assert.doesNotMatch(condition.asserts, /保留原后置条件/, `${label} ${condition.probe} 验收条件是占位文本`);
-      }
     }
   }
-  assert.equal(uniqueActivities, 12);
+  assert.equal(checkedActivities, 14);
 });
 
 test('101 按原Video字段交接指标结构并核对原始证据', () => {
@@ -138,8 +149,44 @@ test('101 与 102 共用收尾契约并按本轮真实资源核验', () => {
   assert.match(cleanup.failure.needs_human.cases.join(' '), /独立可读的工件.*仅凭汇总自检不能证明交件完整/);
 });
 
-test('104 订单生命周期与发送结果由完整合同规定', () => {
-  const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_lead_outreach.yaml'), 'utf8'));
+test('104 默认沿用归档两步，只交本轮核验结果，未决或存在副作用不能通过', () => {
+  const {revision} = JSON.parse(rollback('product-map/contracts/variants/douyin_lead_outreach.readonly.json'));
+  assert.match(revision, /^[a-f0-9]{40}$/);
+  assert.equal(current(outreachPath), archived(revision, outreachPath));
+  const doc = parse(current(outreachPath));
+  assert.deepEqual(doc.trigger_inputs, ['Run']);
+  assert.deepEqual(doc.always_run, ['cleanup']);
+  assert.deepEqual(doc.activities.map(a => a.key), ['preflight', 'cleanup']);
+  for (const activity of doc.activities) {
+    assert.deepEqual(activity.inputs.map(i => i.type), ['Run']);
+    assert.deepEqual(activity.outputs.map(o => [o.type, o.fields]), [['Run', ['metrics']]]);
+    assert.deepEqual(activity.side_effects, []);
+    assert.deepEqual(activity.resources.locks, []);
+  }
+  const Ajv = createRequire(import.meta.url)('ajv');
+  const [preflight, cleanup] = doc.activities.map(a => new Ajv({strict: true}).compile(a.delivery.schema));
+  const receipt = metrics => ({outputs: {Run: {metrics}}, evidence: {audit: {ref: 'fixture'}}});
+  const checked = {checked: 3, excluded: 2, unresolved: 0, unchecked: 0, candidate_count: 1, stop_reason: '首张候选'};
+  assert.ok(preflight(receipt(checked)));
+  for (const change of [{checked: 4}, {candidate_count: 2}, {unresolved: 1}]) {
+    assert.equal(preflight(receipt({...checked, ...change})), false);
+  }
+  const clean = {held: false, sent: false, written: false};
+  assert.ok(cleanup(receipt(clean)));
+  for (const key of Object.keys(clean)) assert.equal(cleanup(receipt({...clean, [key]: true})), false);
+});
+
+test('104 回退版订单生命周期与发送结果由完整四步合同规定', () => {
+  const doc = parse(rollback(outreachPath));
+  assert.deepEqual(doc.activities.map(a => a.key), ['preflight', 'send_dm', 'write_back', 'cleanup']);
+  assert.deepEqual(doc.runtime.input_schema, JSON.parse(rollback(doc.input_schema.$ref)));
+  const Ajv = createRequire(import.meta.url)('ajv');
+  const validate = new Ajv({strict: true}).compile(doc.runtime.input_schema);
+  const accepts = scope => validate({binding_key: 'fixture', business: {scope}});
+  assert.ok(accepts(outreach));
+  assert.equal(accepts({...outreach, check_limit: 1}), false);
+  assert.equal(accepts({input_mode:'company_queue',company_scope:'binding_key',check_limit:3,
+    order:'oldest_first',handoff_limit:1,read_only:true}), false);
   const activity = Object.fromEntries(doc.activities.filter(a => a.key).map(a => [a.key, a]));
   assert.ok(!activity.preflight.outputs.some(output => output.type === 'OutreachOrder'));
   assert.equal(activity.preflight.version, '5.3.11');
@@ -216,8 +263,8 @@ test('101 Skill 使用本次冻结关键词和筛选', () => {
 });
 
 test('四条流程发行仅加载 Workflow 和 Activity Skill', () => {
-  for (const workflow of workflows) {
-    const {profile, contract} = JSON.parse(readFileSync(resolve(root, `services/phone-adb-controller/registered-activity/profiles/${workflow}.json`), 'utf8'));
+  for (const [workflow, read] of workflows) {
+    const {profile, contract} = JSON.parse(read(`services/phone-adb-controller/registered-activity/profiles/${workflow}.json`));
     assert.equal(profile.workflow_agent.resource_provider, undefined);
     assert.equal(profile.workflow_agent.result_verifier, undefined);
     for (const activity of contract.activities) {
@@ -229,8 +276,8 @@ test('四条流程发行仅加载 Workflow 和 Activity Skill', () => {
 });
 
 test('正式交件按现场原始证据验收，不强制预制业务调用、回包格式或脚本', () => {
-  for (const flow of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']) {
-    const raw = readFileSync(resolve(root,'product-map/contracts/'+flow+'.yaml'),'utf8');
+  for (const [flow, read] of workflows) {
+    const raw = read('product-map/contracts/'+flow+'.yaml');
     const legacy = raw.match(/\b(?:record_stores|record_read|record_update|record_insert|asr_transcribe|company_snapshot|phone_tree|phone_screenshot|phone_artifact|phone_close_app|phone_foreground|phone_return_safe_desktop|phone_release|video_release|pg\.rows|link_resolve|outbox_deliver)\b|key、expected、changes|登记工具|[\w-]+\.(?:sh|js)\b/);
     assert.equal(legacy?.[0],undefined,flow+' 强制旧执行路径 '+legacy?.[0]);
   }
@@ -294,9 +341,9 @@ test('103 实际派单校验拒绝半份恢复依据和调用者自报的授权'
 });
 
 test('业务步骤共享整单剩余窗口，收尾预留独立读回时间', () => {
-  for (const key of workflows) {
-    const { runtime } = parse(readFileSync(resolve(root, `product-map/contracts/${key}.yaml`), 'utf8'));
-    const profile = JSON.parse(readFileSync(resolve(root, runtime.profile_ref.path), 'utf8'));
+  for (const [key, read] of workflows) {
+    const { runtime } = parse(read(`product-map/contracts/${key}.yaml`));
+    const profile = JSON.parse(read(runtime.profile_ref.path));
     for (const item of profile.contract.activities) {
       const limit = item.runtime.phase === 'finalize' ? runtime.cleanup_timeout_ms - 120_000 : runtime.timeout_ms;
       assert.equal(item.budget.max_duration_s * 1000, limit, `${key}.${item.key}`);
@@ -314,29 +361,23 @@ for (const [workflow, specified, limits] of [
   ['douyin_comment_scoring', scoring, {}],
   ['douyin_lead_outreach', outreach, {handoff_limit: 1, read_only: true}],
 ]) {
-  test(workflow + ' 保留指定单，队列单限绑定公司、最早优先、逐单有界且不授权外发', () => {
+  const mode = workflow === 'douyin_lead_outreach' ? '回退版保留指定单，默认拒绝指定单' : '保留指定单';
+  test(workflow + ' ' + mode + '，队列单限绑定公司、最早优先、逐单有界且不授权外发', () => {
     const Ajv = createRequire(import.meta.url)('ajv');
     const doc = parse(readFileSync(resolve(root, 'product-map/contracts/' + workflow + '.yaml'), 'utf8'));
     const schema = JSON.parse(readFileSync(resolve(root, doc.input_schema.$ref)));
     assert.deepEqual(doc.runtime.input_schema, schema);
-    const validate = new Ajv({strict: true, allErrors: false}).compile(schema);
     const dispatch = scope => ({binding_key: 'fixture', business: {scope}});
-    const accepts = scope => validate(dispatch(scope));
     const readonly = workflow === 'douyin_lead_outreach';
     const queue = {input_mode: 'company_queue', company_scope: 'binding_key', check_limit: readonly ? 3 : 1,
       order: 'oldest_first', ...limits};
-    assert.equal(accepts(specified), true);
-    assert.equal(accepts({...specified, check_limit: 1}), false);
-    assert.equal(accepts(queue), !readonly);
-    let queueSchema = schema;
-    if (readonly) {
-      const {revision} = JSON.parse(readFileSync(resolve(root, 'product-map/contracts/variants/douyin_lead_outreach.readonly.json')));
-      assert.match(revision, /^[a-f0-9]{40}$/);
-      queueSchema = parse(execFileSync('git', ['show', revision + ':product-map/contracts/douyin_lead_outreach.yaml'],
-        {cwd: root, encoding: 'utf8'})).runtime.input_schema;
-    }
-    const queueValidator = new Ajv({strict: true}).compile(queueSchema);
+    const queueValidator = new Ajv({strict: true}).compile(schema);
     const acceptsQueue = scope => queueValidator(dispatch(scope));
+    assert.equal(acceptsQueue(specified), !readonly);
+    assert.equal(acceptsQueue({...specified, check_limit: 1}), false);
+    if (readonly) {
+      for (const check_limit of [1, 2, 4]) assert.equal(acceptsQueue({...queue, check_limit}), false);
+    }
     assert.equal(acceptsQueue(queue), true);
     assert.equal(acceptsQueue({...queue, check_limit: 50}), !readonly);
     assert.equal(queueValidator({business: {scope: queue}}), false);

@@ -12,6 +12,8 @@ const prefix='services/phone-adb-controller/';
 export const LOCK_PATH='product-map/contracts/leadgen-activity-methods.lock.json';
 const owners=['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach'];
 const slots=[['douyin_video_processing.preflight','douyin_video_discovery.collect_videos','douyin_video_processing.cleanup'],['preflight','dedup','qualification','collection','cleanup'].map(k=>owners[1]+'.'+k),['scoring','mark_leads'].map(k=>owners[2]+'.'+k),['preflight','send_dm','write_back','cleanup'].map(k=>owners[3]+'.'+k)];
+const outreach=owners[3],readonlySkill='douyin-leadgen-104-readonly';
+const readonlySlots=['preflight','cleanup'].map(k=>outreach+'.'+k);
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const digest=x=>createHash('sha256').update(typeof x==='string'||Buffer.isBuffer(x)?x:JSON.stringify(canonical(x))).digest('hex');
@@ -42,12 +44,14 @@ export function collectMethods(root,{read:raw=reader(root),historical=false,base
   const sources=workflowSources(root,raw,base,skillSource);
   const {read}=sources;
   const docs=Object.fromEntries(owners.map(key=>[key,parse(read('product-map/contracts/'+key+'.yaml').toString())]));
+  const readonly=docs[outreach].implementation?.foundation_registration?.workflow_agent?.workflow_skill===prefix+'skills/'+readonlySkill+'/SKILL.md';
+  const layout=readonly?slots.with(3,readonlySlots):slots;
   const activities={},workflows={};
   for(let i=0;i<owners.length;i++){
     const owner=owners[i],doc=docs[owner],methodBindings=partitionFoundationBindings({document:doc,repoRoot:root,read,sources,historical,resolveDocument:key=>docs[key]});
     if(doc.contract_key!==owner)fail('ACTIVITY_OWNER_INVALID',owner);
     const actual=doc.activities.map(a=>a.ref||owner+'.'+a.key);
-    if(!same(actual,slots[i]))fail('ACTIVITY_SLOT_LAYOUT_MISMATCH',owner);
+    if(!same(actual,layout[i]))fail('ACTIVITY_SLOT_LAYOUT_MISMATCH',owner);
     const pin=sources.pins[owner];
     const revision=businessSkillRevision(doc,pin,pin && json(read,'.skills-source.json').revision);
     for(const a of doc.activities.filter(a=>!a.ref)){
@@ -71,11 +75,12 @@ export function collectMethods(root,{read:raw=reader(root),historical=false,base
     }
   }
   for(let i=0;i<owners.length;i++){
-    const owner=owners[i],doc=docs[owner],path=prefix+'skills/douyin-leadgen-'+(101+i)+'/SKILL.md';
-    const business=skill(read,path,'douyin-leadgen-'+(101+i)),commanderPath=prefix+'commander/skills/wf-'+owner+'/SKILL.md',commander=skill(read,commanderPath,'wf-'+owner);
+    const owner=owners[i],doc=docs[owner],name=owner===outreach&&readonly?readonlySkill:'douyin-leadgen-'+(101+i);
+    const dir=prefix+'skills/'+name+'/';
+    const business=skill(read,dir+'SKILL.md',name),commanderPath=prefix+'commander/skills/wf-'+owner+'/SKILL.md',commander=skill(read,commanderPath,'wf-'+owner);
     if(doc.commander_skill?.name!==commander.record.name||doc.commander_skill?.version!==commander.record.version)fail('COMMANDER_BINDING_MISMATCH',owner);
-    const dependencyPath=prefix+'skills/douyin-leadgen-'+(101+i)+'/references/activity-methods.json',dependency=json(read,dependencyPath);
-    const expected=slots[i].map(ref=>{const a=activities[ref];return {activity_ref:ref,skill_name:a.skill.name,skill_version:a.method_version,skill_path:a.skill.path};});
+    const dependencyPath=dir+'references/activity-methods.json',dependency=json(read,dependencyPath);
+    const expected=layout[i].map(ref=>{const a=activities[ref];return {activity_ref:ref,skill_name:a.skill.name,skill_version:a.method_version,skill_path:a.skill.path};});
     if(!same(dependency,{workflow_key:owner,activities:expected}))fail('WORKFLOW_METHOD_DEPENDENCY_MISMATCH',owner);
     if(!business.text.includes('references/activity-methods.json')||!commander.text.includes('references/activity-methods.json'))fail('WORKFLOW_METHOD_DEPENDENCY_UNREFERENCED',owner);
     workflows[owner]={workflow_skill:business.record,commander_skill:commander.record,dependency_file:{path:dependencyPath,sha256:digest(read(dependencyPath))},activities:expected};
@@ -140,6 +145,31 @@ export function writeMethodsLock(root,{compatibility={},methodCompatibility={}}=
   }
   writeFileSync(join(root,LOCK_PATH),JSON.stringify(current,null,2)+'\n');return current;
 }
+function readonlyBaseline(root,base,readBase,read,skillSource,before){
+  const pin='product-map/contracts/variants/douyin_lead_outreach.readonly.json';
+  const bytes=readBase(pin),source=JSON.parse(bytes),{revision}=source;
+  if(typeof revision!=='string'||!/^[a-f0-9]{40}$/.test(revision)||Object.keys(source).length!==1||!read(pin).equals(bytes))fail('READONLY_SOURCE_DRIFT',pin);
+  execFileSync('git',['--no-replace-objects','merge-base','--is-ancestor',revision,base],{cwd:root});
+  const archive=path=>readImplementationSource(root,revision,path,{source:skillSource});
+  const contract='product-map/contracts/'+outreach+'.yaml';
+  const doc=parse(archive(contract).toString());
+  for(const path of ['.skills-source.json','product-map/workflow-skill-sources.json']){
+    if(!readBase(path).equals(archive(path))||!read(path).equals(archive(path)))fail('READONLY_SOURCE_DRIFT',path);
+  }
+  for(const path of [contract,doc.runtime.profile_ref.path,doc.input_schema.$ref]){
+    if(!read(path).equals(archive(path)))fail('READONLY_SOURCE_DRIFT',path);
+  }
+  const previous=collectMethods(root,{read:archive,base:revision,skillSource});
+  if(previous.workflows[outreach].workflow_skill.name!==readonlySkill)fail('READONLY_SOURCE_DRIFT',contract);
+  for(const owner of owners.slice(0,3)){
+    if(!same(previous.workflows[owner],before.workflows[owner]))fail('READONLY_BASE_DRIFT',owner);
+    for(const {activity_ref:ref} of before.workflows[owner].activities){
+      if(!same(previous.activities[ref],before.activities[ref]))fail('READONLY_BASE_DRIFT',ref);
+    }
+  }
+  return previous;
+}
+
 export function checkMethods(root,{base=null,skillSource}={}){
   const read=reader(root),actual=collectMethods(root,{skillSource}),lock=json(read,LOCK_PATH),stripped=structuredClone(lock);
   for(const a of Object.values(stripped.activities??{})){delete a.code_compatibility;delete a.method_compatibility;}
@@ -157,7 +187,15 @@ export function checkMethods(root,{base=null,skillSource}={}){
       return readImplementationSource(root,base,path,{source:skillSource});
     };
     const bytes=optional(readBase,LOCK_PATH);let before=null;
-    if(bytes){before=JSON.parse(bytes);const baseActual=collectMethods(root,{read:readBase,historical:true,base,skillSource}),strippedBase=structuredClone(before);for(const a of Object.values(strippedBase.activities??{})){delete a.code_compatibility;delete a.method_compatibility;}if(!same(baseActual,strippedBase))fail('BASE_METHOD_LOCK_DRIFT');}
+    if(bytes){
+      before=JSON.parse(bytes);
+      const baseActual=collectMethods(root,{read:readBase,historical:true,base,skillSource}),strippedBase=structuredClone(before);
+      for(const a of Object.values(strippedBase.activities??{})){delete a.code_compatibility;delete a.method_compatibility;}
+      if(!same(baseActual,strippedBase))fail('BASE_METHOD_LOCK_DRIFT');
+      if(before.workflows[outreach].workflow_skill.name!==readonlySkill&&actual.workflows[outreach].workflow_skill.name===readonlySkill){
+        before=readonlyBaseline(root,base,readBase,read,skillSource,baseActual);
+      }
+    }
     evolution(lock,before,readBase);
   }
   return {status:'PASS',activities:Object.keys(actual.activities).length,workflow_slots:Object.values(actual.workflows).reduce((n,w)=>n+w.activities.length,0),base,execution_verified:false};

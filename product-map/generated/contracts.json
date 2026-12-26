@@ -38,12 +38,10 @@
       }
     },
     "douyin_lead_outreach": {
-      "sha256": "ae2fcc8f000841afd7495e8f1cf17e38c3c675f92e0da383ad0b180d5e5107cb",
+      "sha256": "a0412479c068899ed476f702b20a7649ee50ee6186a5446ca32537b703e777ca",
       "activities": {
-        "preflight": "39bac434d59c1d98698c5eabbc807628e4e29a627b73e66774da8344a0e44b7c",
-        "send_dm": "86f7efac1fadbcc940ab8031d8c9b54424aee62012dc532f3ed80be93a7f5e89",
-        "write_back": "65c03af5744631b65aeb5f4598c1fda5584c7f57a39546666e83e46e15dde43a",
-        "cleanup": "ae3569b19d6a0a29d398ba2065c949a895b1b826bf4277315cf69457c0d8d1e6"
+        "preflight": "bfbf35d2c984130dabbbf99c5c9e9b4466771a1f4aea44b0aeb4dd305c8586b1",
+        "cleanup": "2e62a19520c1d9e714def322f86e145718718e0b19afed904e6863845e7cd180"
       }
     },
     "douyin_video_discovery": {

@@ -19,7 +19,8 @@ test('四个Foundation合同绑定当前Commander Skill与唯一profile，拒绝
     assert.notEqual(doc.execution_profile, 'codex_agent');
     const {profile,contract} = JSON.parse(readFileSync(join(ctx.repoRoot,doc.runtime.profile_ref.path),'utf8'));
     assert.equal(profile.commander.provider,'codex');
-    assert.equal(profile.workflow_agent.workflow_skill,`services/phone-adb-controller/skills/douyin-leadgen-${101 + index}/SKILL.md`);
+    const active = key === 'douyin_lead_outreach' ? '104-readonly' : 101 + index;
+    assert.equal(profile.workflow_agent.workflow_skill,`services/phone-adb-controller/skills/douyin-leadgen-${active}/SKILL.md`);
     assert.ok(contract.activities.length);
     for(const {key: activity,runtime} of contract.activities) {
       assert.equal(runtime.entry,'host.mjs');
@@ -30,6 +31,7 @@ test('四个Foundation合同绑定当前Commander Skill与唯一profile，拒绝
     const frontmatter = parse(text.match(/^---\n([\s\S]*?)\n---/)[1]);
     assert.equal(frontmatter.name, doc.commander_skill.name);
     assert.equal(frontmatter.version, doc.commander_skill.version);
+    assert.ok(text.includes(`runtime/skills/douyin-leadgen-${active}/SKILL.md`));
     const business = `douyin-leadgen-${101 + index}`;
     assert.ok(text.includes(`services/phone-adb-controller/skills/${business}/SKILL.md`));
     assert.ok(text.includes(`runtime/skills/${business}/SKILL.md`));
