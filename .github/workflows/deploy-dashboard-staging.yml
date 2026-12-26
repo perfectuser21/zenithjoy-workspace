@@ -33,11 +33,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: npm
+      - name: Determine API impact of the full Dashboard push
+        id: impact
+        if: github.event_name == 'push'
+        run: |
+          node scripts/release-gate/staging-trigger.mjs impact
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/staging-impact.txt"
+      - name: Record push impact for automatic verification
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.impact.outputs.name }}
+          path: ${{ runner.temp }}/staging-impact.txt
+          if-no-files-found: error
       - name: Build exact candidate on runner
         env:
           VITE_FEISHU_APP_ID: cli_a937a808ca395bd6
