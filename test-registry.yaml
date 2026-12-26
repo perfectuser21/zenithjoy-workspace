@@ -13729,3 +13729,10 @@ tests:
     status: active
     product: 电商运营
     execution: "bash scripts/ensure-skills-source.sh && node --test workflows/commerce_receipt_review/profile.test.mjs"
+  - id: delivery-audit
+    path: scripts/delivery-audit.test.mjs
+    type: contract
+    ci: manual
+    execution: node --test scripts/delivery-audit.test.mjs
+    status: active
+    product: CI治理
