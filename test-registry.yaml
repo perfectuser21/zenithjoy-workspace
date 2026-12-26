@@ -13736,3 +13736,9 @@ tests:
     execution: node --test scripts/delivery-audit.test.mjs
     status: active
     product: CI治理
+  - id: session-health-report-path
+    path: scripts/sessions/report-path.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: 基础设施

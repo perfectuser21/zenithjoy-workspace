@@ -26,6 +26,7 @@ jobs:
       - name: Run health check
         shell: bash
         env:
+          SESSION_HEALTH_REPORT_PATH: ${{ runner.temp }}/session-health-${{ github.run_id }}-${{ github.run_attempt }}.json
           # 抖音主号（标准命名）+ 3 小号
           DOUYIN_COOKIES: ${{ secrets.DOUYIN_COOKIES }}
           DOUYIN_SUB_1: ${{ secrets.DOUYIN_SUB_1 }}
@@ -85,6 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: session-health-${{ github.run_number }}
-          path: session-health-report.json
+          name: session-health-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/session-health-${{ github.run_id }}-${{ github.run_attempt }}.json
+          if-no-files-found: error
           retention-days: 30
