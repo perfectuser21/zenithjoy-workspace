@@ -17,11 +17,13 @@ const nativeWorkflowKeys = [
 
 test('the four workflows freeze only central Skill files and data contracts', () => {
   const lock = JSON.parse(fs.readFileSync(new URL('../../../.skills-source.json', import.meta.url)));
+  const pins = JSON.parse(fs.readFileSync(new URL('../../../product-map/workflow-skill-sources.json', import.meta.url)));
   for (const key of nativeWorkflowKeys) {
     const profileUrl = new URL('../registered-activity/profiles/' + key + '.json', import.meta.url);
     const { profile } = JSON.parse(fs.readFileSync(profileUrl, 'utf8'));
     assert.equal(profile.skill_source.repository, lock.repository, key);
-    assert.equal(profile.skill_source.revision, lock.revision, key);
+    assert.match(pins[key], /^[a-f0-9]{40}$/);
+    assert.equal(profile.skill_source.revision, pins[key], key);
     assert.equal(profile.workflow_agent.result_verifier, undefined, key);
     assert.equal(profile.workflow_agent.resource_provider, undefined, key);
     assert.equal(profile.registered_activity, undefined, key);

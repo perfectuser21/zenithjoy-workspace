@@ -18,10 +18,13 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
   const repo = join(dir, 'workspace');
   const skills = join(dir, 'skills');
   const cache = process.env.SKILLS_SOURCE_DIR || join(root, '.skills-source');
-  for (const [from,to,name] of [[root,repo,'zenithjoy-workspace'],[cache,skills,'zenithjoy-skills']]) {
-    execFileSync('git', ['clone','--quiet','--shared','--sparse',from,to], {env});
-    execFileSync('git', ['-C',to,'remote','set-url','origin','https://github.com/perfectuser21/'+name+'.git']);
-  }
+  execFileSync('git', ['clone','--quiet','--shared','--sparse',root,repo], {env});
+  execFileSync('git', ['-C',repo,'remote','set-url','origin','https://github.com/perfectuser21/zenithjoy-workspace.git']);
+  const pins = JSON.parse(readFileSync(join(root,'product-map/workflow-skill-sources.json')));
+  const lock = JSON.parse(readFileSync(join(root,'.skills-source.json')));
+  execFileSync('git', ['init','--quiet',skills], {env});
+  execFileSync('git', ['-C',skills,'remote','add','origin','https://github.com/perfectuser21/zenithjoy-skills.git']);
+  execFileSync('git', ['-C',skills,'fetch','--quiet','--no-tags','--depth=1',cache,...new Set([lock.revision,pins[workflow]])], {env});
   const build = (name, ...args) => {
     const out = join(dir, name);
     execFileSync(process.execPath, [cli, repo, skills, out, ...args], {env});
