@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import Ajv from 'ajv';
 import {parse} from 'yaml';
 import { archivedRecordContract } from './fixtures/historical-leadgen-contract.mjs';
 
@@ -62,6 +63,67 @@ test('102 的资格合同允许纯音频，不能再把录屏或专用转写程�
   assert.match(checks, /不需要视频轨/);
   assert.match(checks, /百炼原始响应/);
   assert.doesNotMatch(JSON.stringify(activity), /transcribe-qwen-audio|witness_audio_original|capture_audio_original/);
+});
+
+test('102 全部拒绝时只交真实视频判定和独立核销证据，不夹带评论', () => {
+  const activity = contractFor('douyin_video_processing').activities.find(item => item.key === 'collection');
+  const validate = new Ajv({strict:true}).compile(activity.delivery.schema);
+  const rejected = {video_id:'7710934084105148379', judgment_status:'rejected'};
+  const outputs = {Comment:[], Video:[rejected]};
+  const run = {scope:'scope.json', qualification:'qualification.json', readback:'readback.json'};
+  const evidence = {run};
+  assert.ok(validate({outputs, evidence}), JSON.stringify(validate.errors));
+  for (const key of Object.keys(run)) {
+    const incomplete = {...run};
+    delete incomplete[key];
+    assert.equal(validate({outputs, evidence:{run:incomplete}}), false, '缺少 ' + key);
+  }
+  assert.equal(validate({outputs:{...outputs, Comment:[{video_id:rejected.video_id}]}, evidence}), false);
+  assert.equal(validate({outputs:{...outputs, Video:[{judgment_status:'rejected'}]}, evidence}), false);
+  assert.equal(validate({outputs:{...outputs, Video:[rejected, rejected]}, evidence}), false);
+  for (const Video of [[], [{...rejected, video_id:'fake'}], [{...rejected, judgment_status:'unknown'}],
+    [{...rejected, judgment_status:'pending'}], [rejected, {...rejected, judgment_status:'matched'}]]) {
+    assert.equal(validate({outputs:{Comment:[], Video}, evidence}), false);
+  }
+  const matched = {...rejected, judgment_status:'matched', process_status:'partial'};
+  for (const Comment of [[], [{id:'comment-1', video_id:matched.video_id}]]) {
+    const collect = Video => validate({outputs:{Video, Comment}, evidence:{run:{coverage:'coverage.json'}}});
+    assert.ok(collect([matched]), '明确合格时允许已核零新增评论或实际采集结果');
+    assert.equal(collect([{video_id:matched.video_id, process_status:'partial'}]), false, '缺判定不能交采集结果');
+    assert.equal(collect([{judgment_status:'matched'}]), false, '缺 VID 不能交采集结果');
+    assert.equal(collect([{...matched, video_id:'fake'}]), false);
+    assert.equal(collect([matched, {...matched, video_id:'7710934084105148380'}]), false, '单 VID 不能扩批');
+  }
+});
+
+test('102 全历史排除须逐活动核销范围和原件，不伪造本轮拒绝', () => {
+  const doc = contractFor('douyin_video_processing');
+  const ids = new Ajv().compile(doc.runtime.input_schema.properties.business.properties.scope.properties.video_ids);
+  const first = '7710934084105148379';
+  assert.ok(ids([first]));
+  assert.equal(ids([]), false);
+  assert.equal(ids([first, '7710934084105148380']), false);
+  for (const key of ['dedup', 'qualification', 'collection']) {
+    assert.equal(doc.activities.find(item => item.key === key).compatibility, 'breaking');
+    const activity = doc.activities.find(a => a.key === key);
+    const validate = new Ajv({strict:true}).compile(activity.delivery.schema);
+    const metrics = {excluded_count:1, eligible_count:0};
+    const outputs = {Video:[], Run:{metrics}, ...(key === 'collection' ? {Comment:[]} : {})};
+    const run = {scope:'scope.json', exclusions:'exclusions.json', readback:'readback.json'};
+    const evidence = {run};
+    assert.ok(validate({outputs,evidence}), JSON.stringify(validate.errors));
+    assert.equal(validate({outputs:{...outputs,Run:{}},evidence}), false);
+    for (const change of [{excluded_count:0}, {excluded_count:2}, {eligible_count:1}]) {
+      assert.equal(validate({outputs:{...outputs,Run:{metrics:{...metrics,...change}}},evidence}), false);
+    }
+    for (const field of Object.keys(run)) {
+      const incomplete = {...run};
+      delete incomplete[field];
+      assert.equal(validate({outputs,evidence:{run:incomplete}}), false);
+    }
+    assert.equal(validate({outputs:{...outputs,Video:[{video_id:'7710934084105148379',judgment_status:'rejected'}]},evidence}), false);
+    if (key === 'collection') assert.equal(validate({outputs:{...outputs,Comment:[{}]},evidence}), false);
+  }
 });
 
 test('103 retains scoped comments and lead records', () => {

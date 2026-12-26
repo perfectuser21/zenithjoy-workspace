@@ -61,7 +61,7 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
   const review = read(skill);
   const {metadata} = parse(review.split(/^---\s*$/m)[1]);
   assert.equal(metadata.activity_version, '0.1.0');
-  assert.equal(metadata.version, '0.2.1');
+  assert.equal(metadata.version, '0.3.0');
   assert.equal(document.activities[0].version, metadata.activity_version);
   assert.equal(binding.version, metadata.version);
   assert.match(review, /独立读回受管发送凭据.*缺证或不符不操作手机/);
@@ -76,11 +76,11 @@ test('105 冻结档案只绑定中央工作流、方法索引和一次 review', 
 
 test('105 冻结工作流先核验发送凭据，再取中央租约和本机锁后委派，归还顺序相反', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
-  assert.equal(sources.pins[workflow], 'c4e660b2e85df3197713ff032097a1f129258433');
+  assert.equal(sources.pins[workflow], '89eda0f572bc526eae24410583492b2a196c16d5');
   assert.equal(profile.skill_source.revision, sources.pins[workflow]);
   const path = profile.workflow_agent.workflow_skill;
   const instructions = read(path);
-  assert.equal(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.3.2');
+  assert.equal(parse(instructions.split(/^---\s*$/m)[1]).metadata.version, '0.4.0');
   assert.equal(createHash('sha256').update(instructions).digest('hex'), profile.files[path]);
   const steps = [
     '从受管只读来源核对杭州已发送原单', '独立核验回执', '不申请锁、不委派、不操作手机',
@@ -95,15 +95,24 @@ test('105 冻结工作流先核验发送凭据，再取中央租约和本机锁�
   }
 });
 
-test('105 工作流为成功、失败、归还未决和覆盖断档提供五字段回执', () => {
+test('105 完成时交一份真实 review，未决和失败不冒充已完成', () => {
   const {profile} = JSON.parse(read(document.runtime.profile_ref.path));
   const instructions = read(profile.workflow_agent.workflow_skill);
   const examples = instructions.match(/```jsonl\n([\s\S]*?)\n```/);
   assert.ok(examples, '缺少 105 回执样例');
   const receipts = examples[1].split('\n').map(line => JSON.parse(line));
   assert.deepEqual(receipts.map(r => r.status), ['completed', 'failed', 'needs_review', 'needs_review']);
+  const validate = new Ajv().compile(document.activities[0].delivery.schema.properties.outputs);
+  assert.deepEqual(receipts.map(receipt => receipt.deliveries.length), [1, 0, 1, 0]);
   for (const receipt of receipts) {
-    assert.deepEqual(Object.keys(receipt).sort(), ['evidence', 'run_id', 'status', 'summary', 'task_id']);
+    assert.deepEqual(Object.keys(receipt).sort(), ['deliveries', 'evidence', 'run_id', 'status', 'summary', 'task_id']);
+    if (receipt.deliveries.length) {
+      const [delivery] = receipt.deliveries;
+      assert.deepEqual(Object.keys(delivery).sort(), ['activity_key', 'outputs']);
+      assert.equal(delivery.activity_key, 'review');
+      assert.ok(validate(delivery.outputs), JSON.stringify(validate.errors));
+      assert.equal(delivery.outputs.Run.metrics.coverage_complete, true);
+    }
     assert.equal(receipt.task_id, 'T');
     assert.equal(receipt.run_id, 'R');
     assert.ok(receipt.summary.trim() && receipt.summary.length <= 2000);

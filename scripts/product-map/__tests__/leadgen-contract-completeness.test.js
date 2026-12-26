@@ -140,7 +140,7 @@ test('104 订单生命周期与发送结果由完整合同规定', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_lead_outreach.yaml'), 'utf8'));
   const activity = Object.fromEntries(doc.activities.filter(a => a.key).map(a => [a.key, a]));
   assert.ok(!activity.preflight.outputs.some(output => output.type === 'OutreachOrder'));
-  assert.equal(activity.preflight.version, '5.3.10');
+  assert.equal(activity.preflight.version, '5.3.11');
   assert.equal(activity.preflight.compatibility, 'breaking');
   assert.ok(activity.send_dm.inputs.some(input => input.type === 'OutreachOrder'));
   assert.equal(activity.send_dm.outputs.find(output => output.type === 'OutreachOrder').effect, 'update');
@@ -190,18 +190,20 @@ test('102 判定和采集按本轮资源、实际登录与原生视频身份证�
 });
 
 
-test('102 合法空结果收尾及采集账号使用同轮原件', () => {
+test('102 全拒绝保留实际资格交件，核销及采集账号使用同轮原件', () => {
   const doc = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_processing.yaml'), 'utf8'));
   const qualification = doc.activities.find(activity => activity.key === 'qualification');
   const collection = doc.activities.find(activity => activity.key === 'collection');
   const account = collection.inputs.find(input => input.type === 'Account');
-  const empty = qualification.failure.empty_ok.find(reason => reason.includes('全部按冻结政策判为 rejected'));
-  assert.match(empty ?? '', /全部条款通过后必须以 empty .*进入 cleanup/);
-  assert.match(empty, /存在 unknown .*不能判 empty/);
+  assert.deepEqual(qualification.failure.empty_ok, []);
+  const rejected = qualification.postconditions.find(({asserts}) => asserts.includes('全部按冻结政策判为 rejected'));
+  assert.match(rejected?.asserts ?? '', /done.*Video.*collection.*只读核销/);
+  assert.match(rejected.asserts, /unknown.*不得/);
+  assert.equal(doc.implementation.foundation_registration.on_status.done, 'next');
   assert.deepEqual(account.fields, ['sender_id', 'nickname']);
   assert.match(account.source, /Account\.sender_id.*真实本人主页原件.*冻结的公司设备账号绑定/);
   assert.match(account.source, /同一任务、运行和设备.*按本人页可见资料取得昵称.*缺失或含糊时保留未知/);
-  assert.match(collection.preconditions[0], /只接收.*matched/);
+  assert.match(collection.preconditions.join(' '), /采集只接收.*matched/);
 });
 
 test('101 Skill 使用本次冻结关键词和筛选', () => {

@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"48ad97c2736f74775e744395afccd6fb1dc01d5d","digest":"sha256:93b1e139e39154f080985e51e61b64ed8099e5f541c528095c6d19bf5e9148f4"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope","comment_limit"],"properties":{"scope":{"type":"object","required":["video_ids","qualification_input"],"properties":{"video_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[0-9]{16,24}$"}},"upstream":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","minLength":1}},"description":"填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}},"qualification_input":{"type":"object"},"video_url":{"type":"string","pattern":"^https://(?:www\\.douyin\\.com/video/[0-9]{16,24}|www\\.iesdouyin\\.com/share/video/[0-9]{16,24}/?|v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?)(?![\\s\\S])"}}},"comment_limit":{"type":"integer","minimum":1,"maximum":100},"qualification_coverage_seconds":{"type":"integer","minimum":1,"maximum":300},"input_provenance":{"type":"object"},"producer_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$","description":"填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"},"source_mode":{"type":"string","enum":["tenant_record"]}},"oneOf":[{"type":"object","properties":{"producer_key":{},"source_mode":{},"scope":{"type":"object","properties":{"upstream":{},"video_url":{}},"required":["upstream"],"not":{"type":"object","properties":{"video_url":{}},"required":["video_url"]}}},"required":["producer_key"],"not":{"type":"object","properties":{"source_mode":{}},"required":["source_mode"]}},{"type":"object","properties":{"source_mode":{},"producer_key":{},"scope":{"type":"object","properties":{"video_url":{},"upstream":{}},"required":["video_url"],"not":{"type":"object","properties":{"upstream":{}},"required":["upstream"]}}},"required":["source_mode"],"not":{"type":"object","properties":{"producer_key":{}},"required":["producer_key"]}}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"d67521a1a84409d414c0415b6b590b2c2df2694f","digest":"sha256:37ab118ff98c2adab8898072d88bb4effb67364ee3ccf67b843fcc4742e6818d"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope","comment_limit"],"properties":{"scope":{"type":"object","required":["video_ids","qualification_input"],"properties":{"video_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[0-9]{16,24}$"}},"upstream":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","minLength":1}},"description":"填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}},"qualification_input":{"type":"object"},"video_url":{"type":"string","pattern":"^https://(?:www\\.douyin\\.com/video/[0-9]{16,24}|www\\.iesdouyin\\.com/share/video/[0-9]{16,24}/?|v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?)(?![\\s\\S])"}}},"comment_limit":{"type":"integer","minimum":1,"maximum":100},"qualification_coverage_seconds":{"type":"integer","minimum":1,"maximum":300},"input_provenance":{"type":"object"},"producer_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$","description":"填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"},"source_mode":{"type":"string","enum":["tenant_record"]}},"oneOf":[{"type":"object","properties":{"producer_key":{},"source_mode":{},"scope":{"type":"object","properties":{"upstream":{},"video_url":{}},"required":["upstream"],"not":{"type":"object","properties":{"video_url":{}},"required":["video_url"]}}},"required":["producer_key"],"not":{"type":"object","properties":{"source_mode":{}},"required":["source_mode"]}},{"type":"object","properties":{"source_mode":{},"producer_key":{},"scope":{"type":"object","properties":{"video_url":{},"upstream":{}},"required":["video_url"],"not":{"type":"object","properties":{"upstream":{}},"required":["upstream"]}}},"required":["source_mode"],"not":{"type":"object","properties":{"producer_key":{}},"required":["producer_key"]}}]},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
 implementation:
@@ -210,7 +210,7 @@ implementation:
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
     publication: resolve_exact_revision_and_digest_from_clean_candidate
     model: gpt-6.1-terra
-    goal: 独立核验视频资格并交出持久评论
+    goal: 独立核验冻结视频范围与资格，按实际结果交评论或无采集对象的核销依据
     link_policies:
       dedup:
         entry_hosts: [v.douyin.com]
@@ -266,7 +266,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.14.13
+  version: 0.15.1
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -527,12 +527,69 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 3.3.19
+    version: 3.3.20
     delivery:
-      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+      schema: &videoDelivery
+        type: object
+        additionalProperties: false
+        required: [outputs, evidence]
+        properties:
+          outputs:
+            type: object
+            required: [Video]
+            properties:
+              Video: {type: array, items: {type: object}}
+          evidence: &activityEvidence
+            type: object
+            minProperties: 1
+            additionalProperties:
+              type: object
+              minProperties: 1
+              additionalProperties: {type: string, minLength: 1}
+        allOf:
+          - &historicalExclusions
+            if:
+              properties:
+                outputs:
+                  type: object
+                  anyOf:
+                    - required: [Run]
+                      properties: {Run: true}
+                    - properties: {Video: {type: array, maxItems: 0}}
+            then:
+              properties:
+                outputs:
+                  type: object
+                  required: [Run]
+                  properties:
+                    Video: {type: array, maxItems: 0}
+                    Comment: {type: array, maxItems: 0}
+                    Run:
+                      type: object
+                      additionalProperties: false
+                      required: [metrics]
+                      properties:
+                        metrics:
+                          type: object
+                          additionalProperties: false
+                          required: [excluded_count, eligible_count]
+                          properties:
+                            excluded_count: {const: 1}
+                            eligible_count: {const: 0}
+                evidence:
+                  type: object
+                  required: [run]
+                  properties:
+                    run:
+                      type: object
+                      required: [scope, exclusions, readback]
+                      properties:
+                        scope: {type: string, pattern: '\S'}
+                        exclusions: {type: string, pattern: '\S'}
+                        readback: {type: string, pattern: '\S'}
     agent_recovery:
       max_additional_turns: 1
-    compatibility: backward
+    compatibility: breaking
     owner:
       department: line02 智能获客
       agent: 获客采收员
@@ -562,6 +619,7 @@ activities:
       - asserts: PG 按业务线和 VID 核实历史处理状态，不合并同标题的不同视频。outputs.Video 的 keyword 与 comment_count 逐条取同 VID 的持久行参数化查询原值；主 Agent 用独立 PG 快照交叉核对。持久行明确给出空关键词或零评论时保留原值；字段缺失保持未决。discovery_metrics、搜索词、标题和原生页面评论总数均不能填补持久值。
       - asserts: 已实际取得并独立核验的 101 同 VID 原生作者原件可以复用。需要现场补证时，用本轮原生详情、作者入口导航及作者主页上明确标作抖音号的原件核实际作者。回到同一详情后取分享面板与同次自复制确认，再从不提交搜索的空且聚焦的输入框读回实际粘贴的唯一 HTTPS 作品链接。短链按 Skill 在冻结授权域内用原生 HTTPS 客户端逐跳 HEAD，禁自动跟跳，核实际 Location 并保留完整跳转原件读取 VID，直接读到规范长链时使用粘贴原件；实际 VID 与冻结 VID 不一致、跳转或链接不完整、详情与作者连续性缺证，均保持未决。打开请求传入的 URL、缩略 Intent、标题、昵称和未经映射的 sec_uid 不能单独证明身份。和本轮冻结的同公司已启用且已核验抖音号比较后，outputs.Video 的 author 交付同 VID、经原生证据核实的展示作者。
       - asserts: 本批 VID 不重复。子 Agent 按 Skill 在授权原生 PG 客户端中现场执行参数化 SELECT，按冻结公司、租户、业务线和精确 VID 取得原行。核对来源、原生作者与排除名单，逐值比较原行 video_url、discovery_metrics、process_status、harvest_batch、judgment_status，空值也须相等。在同一事务内以原值、行归属、可认领状态和有效租约为原子条件执行一次参数化 UPDATE。仅原状态为待判定或待采评论且资格为 pending 或 matched 的合法候选可新领，已有本轮同一有效 owner 先读回恢复，其他 owner 的有效租约不可覆盖。仅写 process_status 为“处理中:<run_id>”（冒号后为本轮真实 run_id）、harvest_batch 为同一 run_id，updated_at 由数据库刷新。保留本单脱敏参数、完整原行、执行身份、动作时间、终态更新原件及事务提交结果，按 Task/run/Activity、冻结范围及来源模式关联审计。恰好一行生效且提交成功后，按同一 VID 再次独立 SELECT，并由主 Agent 独立 PG 快照核同一业务线、公司、租户、VID、状态、批次、updated_at 和 15 分钟有效期，以数据库 snapshot_at 为准。零行只交竞争读回，不能当成新认领，多行须回滚。超时或提交结果未知先查原动作及同一行归属，不重发，未核清保持未决。保留原 101 发现证据和合法缓存的原判断 run。
+      - asserts: 仅冻结 VID 非空、同租户逐项读回可核实历史状态或同片自有作者证据、无本轮有效认领且无争议时，全排除以 done 交 Video 空数组、Run.metrics 的 excluded_count 等于范围数、eligible_count 为零。evidence.run 逐项交 scope、exclusions、readback 原件引用。零评论、未知、抢占或写入失败不得冒充排除。
     execution:
       primary_kind: agent
       location: phone
@@ -578,7 +636,7 @@ activities:
       on_duplicate: skip
     failure:
       empty_ok:
-        - 本轮冻结的每个 VID 均已被可核实的历史状态或同 VID 原生作者与公司已核账号比对排除，且没有本轮有效认领，按实际逐项原件交付空集。证据无法读取、认领竞争未决或更新失败不能判为空。
+        - 仅候选集合可为空。每个冻结 VID 必须有同租户历史终态或同片自有作者的独立排除原件，范围非空且无有效或争议认领。按 done 交实际核销，不得以 empty 中止后续核验。
       retryable:
         - lock_busy
         - WRONG_FOREGROUND
@@ -609,54 +667,54 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-dedup
-        version: 0.10.3
+        version: 0.11.0
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
-        revision: 48ad97c2736f74775e744395afccd6fb1dc01d5d
-        digest: sha256:93b1e139e39154f080985e51e61b64ed8099e5f541c528095c6d19bf5e9148f4
+        revision: d67521a1a84409d414c0415b6b590b2c2df2694f
+        digest: sha256:37ab118ff98c2adab8898072d88bb4effb67364ee3ccf67b843fcc4742e6818d
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md
-        revision: 48ad97c2736f74775e744395afccd6fb1dc01d5d
-        digest: sha256:ed75a87321051be512c9bc200837b5c25f02698b432bed75492ea1d375ed1412
+        revision: d67521a1a84409d414c0415b6b590b2c2df2694f
+        digest: sha256:90c7d364adad480815a0bb0023019d6a80696232cb2963c017684c8f42f82dad
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json
-        revision: 48ad97c2736f74775e744395afccd6fb1dc01d5d
-        digest: sha256:942479bda0c9299c07734a08368ed121e51012145cb079629f4b4ea7e82f470d
+        revision: d67521a1a84409d414c0415b6b590b2c2df2694f
+        digest: sha256:5d1fe2589d69786717694219667bee12b2ecf45d3d587a442360341356413db9
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 48ad97c2736f74775e744395afccd6fb1dc01d5d
+        revision: d67521a1a84409d414c0415b6b590b2c2df2694f
         digest: sha256:a6d5477c96011ca8a2f731ec9e24f7d59e970e710f02ba410a99e9a33a80fb4f
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
-        revision: 48ad97c2736f74775e744395afccd6fb1dc01d5d
-        digest: sha256:279421de5c33497e9534d4d756a4a55092ec949ec3a3c194f8f534dffa027914
+        revision: d67521a1a84409d414c0415b6b590b2c2df2694f
+        digest: sha256:24260389a3fe5d73b8513468da9e42d55b1847fac65916d649da4ea0ffbda509
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
-        revision: 48ad97c2736f74775e744395afccd6fb1dc01d5d
-        digest: sha256:e9790c835bd0c5b0b66ad04e2b5fcf409e57a177b48b90af3c7754e5f7747225
+        revision: d67521a1a84409d414c0415b6b590b2c2df2694f
+        digest: sha256:bded121c6b3c6d01fdf0afdc669d0b659ae11a22922693e4ea9ff13cd49fbd68
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 48ad97c2736f74775e744395afccd6fb1dc01d5d
+        revision: d67521a1a84409d414c0415b6b590b2c2df2694f
         digest: sha256:563b0342917c2b0110d996f2d2864988ded6d7f00d9de014f1df9c1477e72874
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
-        revision: 48ad97c2736f74775e744395afccd6fb1dc01d5d
-        digest: sha256:35e32af05882164ce46ef2af191e85019d2bc23b0f38fb7622d27aa9fa022f1e
+        revision: d67521a1a84409d414c0415b6b590b2c2df2694f
+        digest: sha256:3a9d1a4cd03c658d8f6d2dc5af847c794c9f6b65678dfd82b703cda5dc997e7e
         purpose: foundation_host
     model:
       - provider: openrouter
@@ -722,12 +780,12 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 3
-    version: 3.6.21
+    version: 3.6.22
     delivery:
-      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+      schema: *videoDelivery
     agent_recovery:
       max_additional_turns: 1
-    compatibility: backward
+    compatibility: breaking
     owner:
       department: line02 智能获客
       agent: 视频判定员
@@ -758,12 +816,15 @@ activities:
           - judgment_reason
           - transcript
     preconditions:
+      - 判重确认历史全排除时仅只读核销，不触机、不采集、不写入；无稳定原件、范围为空、冲突或未决均停交。以下操作条件仅用于有实际处理对象的路径。
       - 用 Brain Task 的冻结 qualification_input 核对本 VID、捕获覆盖和次数，用本轮预检本人页原件核出实际登录账号并和本轮资源分配信息核对。以本轮预检原件、本地设备锁原件和 Brain 设备锁读回核同硬件、同本轮的有效双锁；单独的预期账号或设备在线不能代替真实登录。
       - 用原生 PG 客户端参数化 SELECT 按冻结 VID 独立核视频行、业务线、规范链接、处理状态、批次和 updated_at，以数据库快照时间和 15 分钟普通认领有效期核同本轮租约。交叉读判重的原生视频身份与本轮条件更新原回执；每份原件只取一次，缺项报 unknown。
       - 用授权原生客户端参数化读取本单冻结政策的 company_id、tenant_id、version、run_id、snapshot.policy_id，保留原件和审计记录。核本 run 冻结的公司、租户和版本，复用已取视频状态；仅 matched 缓存候选才需要核原判据材料。
     postconditions:
       - asserts: 只有持久行与本轮资格原回执均证明合法 matched 的 VID 才能交采集。技术捕获或 ASR 失败报 unknown；真实 no_speech 单列，未有冻结政策明确授权时不作内容拒绝。历史缓存仅使用独立证实的原判断，不重新评分。
       - asserts: 新判断由本次资格子 Agent 在同一 VID 上核对任务、租户、认领、政策与播放进度。默认原生 1.5 倍速，只录播放音频。保留实际倍速、起止与覆盖证据、原音频和 WAV 的摘要、百炼原始响应及请求标识、逐字引文和判定理由。不需要视频轨。不能仅按录音时长推定覆盖，断音、跳播或换片未排除时保留 unknown。凭原件和持久化读回核对同一 VID、run、政策、转写和结论，核实唯一一次转写与写入，未知写入先查原记录。缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份，保留原判断 run。缺证或相冲突保持 unknown，不重跑主判补证。
+      - asserts: 将有独立原件的历史排除与本轮真实判定分开，两组互斥且并集等于冻结范围。仅本轮判定组非空且全部按冻结政策判为 rejected 时，逐 VID 核本轮原始依据与同租户持久读回，以 done 交真实 Video 判定，再由 collection 只读核销。存在 unknown、漏项或冲突时不得判定全拒绝或继续采集。
+      - asserts: 历史全排除时先独立读回原范围、逐项排除事实与认领账。无应判对象才以 done 交 Video 空数组及实际 Run.metrics 排除计数和零合格数，独立提供 evidence.run.scope、exclusions、readback。仅核销，不录音、不转写、不写判定、不构造 rejected。
     execution:
       primary_kind: agent
       location: phone
@@ -781,9 +842,7 @@ activities:
       dedupe_key: Video.line_key+Video.video_id
       on_duplicate: skip
     failure:
-      empty_ok:
-        - 本批无 pending 视频
-        - 本轮已认领目标逐一具备真实持久读回和原始证据，全部按冻结政策判为 rejected 时，保留逐项真实结果。主 Agent 在 qualification/end 全部条款通过后必须以 empty 交付并保留 Video 证据，进入 cleanup；有 matched 则正常推进，存在 unknown 或其它未决项不能判 empty。
+      empty_ok: []
       retryable:
         - 录音或转写证据不完整时保留真实回执与 pending，仅沿原动作恢复可确认的步骤。
         - 提交材料不符合契约时按主 Agent 给出的具体原因补交；提交结果不明时按原动作读回并保留 pending。
@@ -918,10 +977,10 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-qualification
-        version: 0.12.5
+        version: 0.12.6
   - key: collection
     name: 采集评论
-    promise: 从合格视频采集并持久化身份可验证的评论，更新视频处理状态
+    promise: 先核销本单视频资格。全部拒绝时只交独立读回的判定，否则仅采集合格视频的评论并按实际覆盖交付。
     sample_candidates:
       index: services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json
       workflow_keys:
@@ -930,12 +989,72 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 2.8.19
+    version: 2.8.21
     delivery:
-      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+      schema:
+        type: object
+        additionalProperties: false
+        required: [outputs, evidence]
+        properties:
+          outputs:
+            type: object
+            required: [Comment, Video]
+            properties:
+              Comment: {type: array, items: {type: object}}
+              Video:
+                type: array
+                maxItems: 1
+                items:
+                  type: object
+                  required: [video_id, judgment_status]
+                  properties:
+                    video_id: {type: string, pattern: '^[0-9]{16,24}$'}
+                    judgment_status: {enum: [matched, rejected]}
+          evidence: *activityEvidence
+        allOf:
+          - *historicalExclusions
+        if:
+          properties:
+            outputs:
+              type: object
+              properties:
+                Video:
+                  type: array
+                  contains:
+                    type: object
+                    required: [judgment_status]
+                    properties:
+                      judgment_status: {const: rejected}
+        then:
+          properties:
+            outputs:
+              type: object
+              properties:
+                Comment: {type: array, maxItems: 0}
+                Video:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [video_id, judgment_status]
+                    properties:
+                      video_id: {type: string, pattern: '^[0-9]{16,24}$'}
+                      judgment_status: {const: rejected}
+            evidence:
+              type: object
+              required: [run]
+              properties:
+                run:
+                  type: object
+                  required: [scope, qualification, readback]
+                  properties:
+                    scope: {type: string, pattern: '\S'}
+                    qualification: {type: string, pattern: '\S'}
+                    readback: {type: string, pattern: '\S'}
     agent_recovery:
       max_additional_turns: 1
-    compatibility: backward
+    compatibility: breaking
     owner:
       department: line02 智能获客
       agent: 获客采收员
@@ -1004,13 +1123,17 @@ activities:
           - harvest_batch
           - recipient_evidence
       - type: Video
-        destination: zenithjoy.leadgen_videos 的处理状态
+        destination: zenithjoy.leadgen_videos 的处理状态；全拒绝时仅返回原判定，不写处理状态
         cardinality: many
         effect: update
         fields:
           - process_status
+          - video_id
+          - judgment_status
     preconditions:
-      - 只接收本轮已独立验收的 matched 视频。核 本轮进度 中资格活动的通过验收与交接先于采集，再对照 PG 的同业务线、VID、规范链接、原判断 run、批次及 updated_at。按数据库快照核 15 分钟认领期并读本轮资格原回执；缓存须能追溯原判断。
+      - 判重确认历史全排除时仅只读核销，不触机、不采集、不写入；无稳定原件、范围为空、冲突或未决均停交。以下操作条件仅用于有实际处理对象的路径。
+      - 按冻结范围逐 VID 对照本轮资格交件和同租户 PG 独立读回。扣除有独立依据的历史排除后，仅本轮判定集合非空、全部明确 rejected 且逐项相符时，只核销拒绝结果，不触机、不采集、不写入、不交 103，直接交还收尾。缺证、未知或冲突均保留未决。其余有合格视频时按下列采集条件和步骤处理。
+      - 采集只接收本轮已独立验收的 matched 视频。核 本轮进度 中资格活动的通过验收与交接先于采集，再对照 PG 的同业务线、VID、规范链接、原判断 run、批次及 updated_at。按数据库快照核 15 分钟认领期并读本轮资格原回执；缓存须能追溯原判断。
       - 从本轮资源分配信息与 Brain 任务核同一运行及首个动作前冻结的公司、租户、业务线、设备和预期账号。核本轮预检的本人页原件与本单动作的实际执行身份，按原生实际账号、本地设备锁原件及中央租约交叉核对；评论原件不授予设备权限。
       - 读取 Brain 本轮 Task、运行身份、冻结输入和截止。用同一回执及冻结 Activity 预算和剩余截止核验本轮采样目标、真实来源、数量上限与剩余窗口。普通 persisted_run 的 source_run 可以为 null，目标上游按 scope.upstream 对照。可选 HistoricalComment 只在本轮真实提供该对象或冻结输入显式启用历史消耗时要求输入条目；无历史输入不读取全库，采集后发现的历史命中仍须验收。不得增加配额或延长任何截止。
     postconditions:
@@ -1022,6 +1145,8 @@ activities:
       - asserts: 可选历史集合限定同line/VID/真实URL及本次受信来源，未启用时提供本次未启用事实，不强造历史证据。
       - asserts: 历史消费逐精确ID只读原PG事实并核验完整身份与当前原生证据；只有完整正文与新鲜原生身份一致才能免重复取链，不把未核历史表总数计入本次目标。
       - asserts: 历史读回失败或身份未知保持unknown，不降级为已消费；103只消费已独立确认的精确持久ID。
+      - asserts: 全拒绝核销时 Comment 为空，Video 只交本轮真实 video_id 和 rejected 判定。历史排除单列 evidence.run.exclusions，须与本轮判定互斥且并集等于冻结集合，禁止把排除计作本轮拒绝。evidence.run 的 scope、qualification、readback 分别引用原范围、资格交件和独立读回，核实同单同批且本活动无采集和写入。不得计为评论已采或零评论。上述条件仅适用于实际采集，混合批次只在 Video 交合格视频，拒绝依据另存证据。
+      - asserts: 历史全排除时再次独立读回冻结非空范围、排除与资格核销、无争议认领和无采集写入证据。无应采对象才交 Comment 和 Video 空数组及实际 Run.metrics 排除计数和零合格数，附 evidence.run.scope、exclusions、readback 原件。不得伪造 rejected，不送 103。
     execution:
       primary_kind: agent
       location: phone
@@ -1072,7 +1197,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-collection
-        version: 0.12.7
+        version: 0.13.1
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b

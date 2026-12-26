@@ -276,6 +276,8 @@ services/phone-adb-controller/commander/.admission.lock
 /services/phone-adb-controller/skills/douyin-leadgen-103/references/foundation-managed-resources.md
 /services/phone-adb-controller/skills/douyin-leadgen-103/references/reuse-map.json
 /services/phone-adb-controller/skills/douyin-leadgen-103/references/runtime-calls.json
+/services/phone-adb-controller/skills/douyin-leadgen-104-readonly/SKILL.md
+/services/phone-adb-controller/skills/douyin-leadgen-104-readonly/references/activity-methods.json
 /services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md
 /services/phone-adb-controller/skills/douyin-leadgen-104/references/activity-methods.json
 /services/phone-adb-controller/skills/douyin-leadgen-104/references/foundation-managed-resources.md
