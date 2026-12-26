@@ -4,6 +4,8 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
+import {verifyBusinessAdmission} from '../deployment-business-admission.mjs';
+import {inspect} from '../../../scripts/pstack-delivery.mjs';
 import {digest} from '../runtime-definition.mjs';
 import {bindingComponents,verifyTargetRelease} from '../deployment-targets.mjs';
 import {DEPLOY_REPO as repo,WORKFLOWS,validateDeploymentEvidence} from '../deployment-preflight.mjs';
@@ -127,4 +129,24 @@ test('101 显式引用 102 的同一活动版本，不能替换引用或借用�
  foreign.payload.implementation_bindings=definitions.activities[0].payload.implementation_bindings.splice(1);
  definitions.activities.push(foreign);
  assert.throws(()=>bindingComponents(definitions,sha,options));
+});
+
+test('回放与业务准入使用传入的固定仓库，读到部署后仍要求真实业务证据',async t=>{
+ const {root,sha,definitions}=fixture(t);
+ const components=bindingComponents(definitions,sha,{archiveFoundation:true,root});
+ const payload={...definitions,components,verification:{status:'verified'}};
+ const target='xian-m4',environment='staging:'+sha,id=uuid(99);
+ const release={id,target,environment,payload,manifest_sha256:digest({target,environment,payload})};
+ const request=async path=>{
+  if(path.endsWith('/gate'))return {release_id:id,manifest_sha256:release.manifest_sha256,deployed:true,actual_matches:true,current_observation_id:'obs'};
+  if(path.endsWith('/definition'))return {binding:{run_id:'run',id:'binding',release_id:id,observation_id:'obs',
+   workflow_definition_version_id:uuid(11),workflow_id:WORKFLOWS[1],snapshot_sha256:definitions.workflows[1].payload_sha256}};
+  if(path.endsWith('/reconciliation'))return {};
+  return {release};
+ };
+ const refs={release_ids:{[target]:id},observation_ids:{[target]:'obs'}};
+ const report=await inspect(sha,['phone'],refs,request,undefined,root);
+ assert.deepEqual(report.targets.phone.deployments[target],{id,observation:'obs'});
+ assert.deepEqual(report.pending,['phone']);
+ await assert.rejects(verifyBusinessAdmission({root,sha,targets:{[target]:{definitions}},runIds:['run'],request}),/业务对账身份不符/);
 });
