@@ -13742,3 +13742,9 @@ tests:
     ci: L3
     status: active
     product: 基础设施
+  - id: replay-history
+    path: scripts/release-gate/__tests__/replay-history.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
