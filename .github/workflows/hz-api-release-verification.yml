@@ -38,6 +38,7 @@ jobs:
     concurrency:
       group: zenithjoy-hk-dashboard-business-verification
       cancel-in-progress: false
+      queue: max
     outputs:
       sha: ${{ steps.stage.outputs.sha }}
       api_run_id: ${{ steps.stage.outputs.api_run_id }}
@@ -58,6 +59,11 @@ jobs:
           set -euo pipefail
           node scripts/release-gate/hz-api-staging-evidence.mjs "$SHA" > "$RUNNER_TEMP/hz-api-staging-before.json"
           cat "$RUNNER_TEMP/hz-api-staging-before.json"
+      - name: Match the completed deployment after acquiring the tenant lock
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-gate/staging-trigger.mjs api "$RUNNER_TEMP/hz-api-staging-before.json"
       - name: Verify real API authentication, draft and retry in Hong Kong staging
         env:
           EXPECTED_API_SHA: ${{ steps.stage.outputs.sha }}
