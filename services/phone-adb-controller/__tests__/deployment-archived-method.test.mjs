@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,dirname} from 'node:path';
+import {digest} from '../runtime-definition.mjs';
+import {bindingComponents,verifyTargetRelease} from '../deployment-targets.mjs';
+import {DEPLOY_REPO as repo,WORKFLOWS,validateDeploymentEvidence} from '../deployment-preflight.mjs';
+import {readArchivedDeploymentSource} from '../deployment-fixed-source.mjs';
+
+const central='perfectuser21/zenithjoy-skills',key='douyin_video_processing';
+const name='douyin-leadgen-activity-102-preflight',version='0.14.2';
+const path='services/phone-adb-controller/skills/'+name+'/SKILL.md',source='business-skills/zenithjoy/'+path;
+const profilePath='services/phone-adb-controller/registered-activity/profiles/'+key+'.json';
+const uuid=i=>'11111111-1111-4111-8111-'+String(i).padStart(12,'0');
+function put(dir,file,value){
+ mkdirSync(dirname(join(dir,file)),{recursive:true});
+ writeFileSync(join(dir,file),typeof value==='string'?value:JSON.stringify(value));
+}
+function git(dir,...args){
+ return execFileSync('git',['-C',dir,'-c','core.hooksPath=/dev/null','-c','user.name=test','-c','user.email=test@example.invalid',...args],{encoding:'utf8'}).trim();
+}
+function commit(dir){
+ git(dir,'add','.');
+ git(dir,'commit','-qm','fixture');
+ return git(dir,'rev-parse','HEAD');
+}
+function fixture(t){
+ const root=mkdtempSync(join(tmpdir(),'fixed-method-')),cache=join(root,'.skills-source');
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ git(root,'init','-q');put(root,'.gitignore','.skills-source/');
+ mkdirSync(cache);git(cache,'init','-q');
+ const text=['---','name: '+name,'metadata:','  version: '+version,'  activity_ref: '+key+'.preflight','---',''].join('\n');
+ const hash=digest(Buffer.from(text));
+ put(cache,'distribution/skills_source.py','loader');
+ put(cache,source,text);
+ put(cache,'distribution/catalog.json',{version:1,profiles:{zenithjoy:{origin:repo,files:[{path,source,sha256:hash}]}}});
+ const pin=commit(cache);
+ const lock={version:1,profile:'zenithjoy',repository:central,revision:pin,loader_sha256:digest(Buffer.from('loader'))};
+ put(root,'.skills-source.json',lock);
+ put(root,'product-map/workflow-skill-sources.json',{[key]:pin});
+ const profile={schema_version:1,contract:{workflow:key,activities:[{key:'preflight'}]},profile:{
+  files:{[path]:hash},skill_source:{repository:central,revision:pin},skill_runtime:{activities:{preflight:{skill:path}}}}};
+ put(root,profilePath,profile);
+ const revision=commit(root);
+ put(cache,source,'different root bytes');
+ put(root,'.skills-source.json',{...lock,revision:commit(cache)});
+ const sha=commit(root);
+ const ref={repo,path:profilePath,revision,digest:'sha256:'+digest(Buffer.from(JSON.stringify(profile)))};
+ const method={kind:'skill',repo,path,name,version,revision};
+ const host={kind:'skill',repo,path,revision,purpose:'foundation_host',digest:'sha256:'+hash};
+ const raw=[method,{kind:'code',...ref,purpose:'foundation_host'},host];
+ const bindings=raw.map((b,index)=>({...b,index,raw:structuredClone(b),field:'implementation_bindings',scope:'activity',status:'verified',
+  content_sha256:(b.digest??'sha256:'+hash).slice(7),digest:b.digest??'sha256:'+hash,
+  ...b.kind==='skill'?{name,version,resolved_source:{repo:central,path:source,revision:pin}}:{}}));
+ const contract={key:'preflight',implementation_bindings:raw};
+ const activity={id:uuid(1),activity_id:uuid(2),payload:{activity_id:uuid(2),definition_key:key+'.preflight',contract,implementation_bindings:bindings}};
+ const workflows=WORKFLOWS.map((workflow_id,i)=>({id:uuid(10+i),workflow_id,payload:{workflow_id,key:i===1?key:'other'+i,activities:i===1?[{activity_id:uuid(2),activity_version_id:uuid(1),slot_key:'preflight'}]:[]}}));
+ workflows[1].payload.contract={runtime:{profile_ref:ref},activities:[structuredClone(contract)]};
+ const definitions={workflows,activities:[activity]};
+ for(const row of [...workflows,activity]){
+  const source={repo,path:'product-map/contracts/'+key+'.yaml',commit:sha};
+  Object.assign(row,{source_path:source.path,source_commit:sha,source_repo:repo,payload_sha256:digest({source,payload:row.payload})});
+ }
+ const snapshot={schema_version:1,scope:'zenithjoy',repo,revision:sha,status:'verified',gaps:[],definitions};
+ snapshot.snapshot_sha256=digest(snapshot);
+ const plan={scope:'zenithjoy',source:{repo,head_revision:sha},definition_versions:definitions,expected_usages:[key],required_assertions:[{}],assertion_source:'current_registration'};
+ const report={...plan,protocol:'pilot_release_verification_v1',purpose:'release_verification',verification_status:'verified',gaps:[],snapshot_sha256:snapshot.snapshot_sha256,assertion_plan_sha256:digest(plan)};
+ const receipt={purpose:report.purpose,actor:'pilot_release_verification',scope:'declared_pilot_regressions',business_runtime_status:'not_evaluated',verdict:'PASS',source:plan.source,snapshot_sha256:snapshot.snapshot_sha256,assertion_plan_sha256:digest(plan),report_sha256:digest(Buffer.from(JSON.stringify(report))),assertions:[{source_repo:repo,source_revision:sha,exit_code:0,test_sha256:hash}]};
+ return {root,sha,definitions,bundle:{snapshot,report,receipt},read:(p,r)=>readArchivedDeploymentSource(root,r,p)};
+}
+
+test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',t=>{
+ const {root,sha,definitions,bundle,read}=fixture(t);
+ const options={archiveFoundation:true,root};
+ const {components}=validateDeploymentEvidence(bundle,sha,read,options);
+ assert.equal(components.filter(c=>c.path===path).length,1);
+ assert.deepEqual(bindingComponents(definitions,sha,options),components);
+ const payload={...definitions,components,verification:{status:'verified'}};
+ const release={target:'xian-m4',environment:'staging:'+sha,payload};
+ release.manifest_sha256=digest(release);
+ verifyTargetRelease(release,release.target,sha,{definitions,components},release.environment,root);
+ assert.throws(()=>validateDeploymentEvidence(bundle,sha,read,{root}));
+ assert.throws(()=>bindingComponents(definitions,sha,{root}));
+ for(const mutate of [
+  (b)=>b.pop(),b=>b.splice(1,1),b=>b.push(b[2]),b=>delete b[0].resolved_source,
+  b=>b[0].purpose='other',b=>b[0].scope='step',b=>b[0].version='1.0.0',
+  b=>b[2].resolved_source.revision=sha,b=>b[0].digest='sha256:'+'1'.repeat(64),
+  (b,w)=>w.contract.runtime.profile_ref.revision=sha,(b,w)=>w.activities[0].slot_key='dedup',
+  (b,w)=>w.contract.activities[0].implementation_bindings[0].name='other',
+  (b,w,a)=>a.contract.implementation_bindings[0].revision=sha,
+ ]){
+  const copy=structuredClone(definitions),a=copy.activities[0].payload;
+  mutate(a.implementation_bindings,copy.workflows[1].payload,a);
+  assert.throws(()=>bindingComponents(copy,sha,options),String(mutate));
+ }
+ rmSync(join(root,'.skills-source'),{recursive:true});
+ assert.throws(()=>bindingComponents(definitions,sha,options));
+});
