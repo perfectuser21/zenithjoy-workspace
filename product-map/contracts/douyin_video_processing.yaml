@@ -210,7 +210,7 @@ implementation:
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
     publication: resolve_exact_revision_and_digest_from_clean_candidate
     model: gpt-6.1-terra
-    goal: 独立核验视频资格并交出持久评论
+    goal: 独立核验冻结视频范围与资格，按实际结果交评论或无采集对象的核销依据
     link_policies:
       dedup:
         entry_hosts: [v.douyin.com]
@@ -266,7 +266,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.14.13
+  version: 0.15.0
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -666,7 +666,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-dedup
-        version: 0.10.3
+        version: 0.11.0
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
@@ -976,7 +976,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-qualification
-        version: 0.12.5
+        version: 0.12.6
   - key: collection
     name: 采集评论
     promise: 先核销本单视频资格。全部拒绝时只交独立读回的判定，否则仅采集合格视频的评论并按实际覆盖交付。
@@ -1194,7 +1194,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
         revision: contract
         name: douyin-leadgen-activity-102-collection
-        version: 0.12.7
+        version: 0.13.0
     model:
       - provider: openrouter
         model: bytedance/ui-tars-1.5-7b
