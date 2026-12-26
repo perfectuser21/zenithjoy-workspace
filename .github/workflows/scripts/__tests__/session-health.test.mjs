@@ -68,7 +68,10 @@ http.get = https.get = get;
 http.request = https.request = post;
 `);
     const cookies = options.cookieJson ?? JSON.stringify([{ name: 'sessionid', value: 'fixture', expires: Math.floor(Date.now() / 1000) + 86400 }]);
-    const env = { ...process.env, ...Object.fromEntries(cookieEnvs.map(name => [name, cookies])),
+    const summaryPath = join(root, 'summary.md');
+    writeFileSync(summaryPath, '');
+    const env = { SESSION_HEALTH_STEP_SUMMARY: 'true', GITHUB_STEP_SUMMARY: summaryPath,
+      ...Object.fromEntries(cookieEnvs.map(name => [name, cookies])),
       FEISHU_API_KEY: 'fixture', NOTION_API_KEY: 'fixture', WECOM_API_KEY: 'fixture',
       BARK_URL: options.noAlerts ? '' : 'https://fixture-alert.invalid/bark', FEISHU_BOT_WEBHOOK: options.feishu ? 'https://fixture-feishu.invalid/webhook' : '',
       OPERATOR_API_URL: options.missingApiUrl ? '' : 'http://fixture-db.invalid', ZENITHJOY_INTERNAL_TOKEN: options.missingInternalAuth ? '' : 'fixture',
@@ -89,7 +92,7 @@ http.request = https.request = post;
     let report;
     try { report = JSON.parse(readFileSync(join(root, 'session-health-report.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; report = null; }
-    return { ...result, report,
+    return { ...result, report, summary: readFileSync(summaryPath, 'utf8'),
       updates: readJsonl('db-updates.jsonl').flatMap(row => row.updates),
       notifications: readJsonl('notifications.jsonl') };
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -385,3 +388,34 @@ for (const account of ['WEIBO_COOKIES', 'ZHIHU_COOKIES']) {
     });
   }
 }
+
+test('巡检摘要并列展示多因失败且只输出固定标签和计数', () => {
+  const result = runHealth({
+    required: requiredAccounts.join(','), configuredCookies: ['DOUYIN_COOKIES', 'WEIBO_COOKIES'],
+    status: 401, apiKeysMissing: true, dbBody: '{"user":"private-response"}',
+    feishu: true, feishuStatus: 503,
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.updates.length, 2);
+  assert.equal(result.notifications.length, 2);
+  assert.equal(result.summary, [
+    '### 会话巡检',
+    '- 已核验账号 0',
+    '- 必需项：缺失 3，过期 1，未确认 0',
+    '- 可选项：缺失 30，过期 1，未确认 0',
+    '- 回写：失败',
+    '- 通知通道：成功 1，失败 1，未执行 0',
+    '',
+  ].join('\n'));
+});
+
+test('巡检摘要区分未确认、未执行与成功', () => {
+  const unknown = runHealth({ status: 500, noAlerts: true });
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.summary, /已核验账号 0\n- 必需项：缺失 0，过期 0，未确认 32/);
+  assert.match(unknown.summary, /回写：未执行\n- 通知通道：成功 0，失败 0，未执行 2/);
+  const healthy = runHealth();
+  assert.equal(healthy.status, 0);
+  assert.match(healthy.summary, /已核验账号 32/);
+  assert.match(healthy.summary, /回写：成功\n- 通知通道：成功 0，失败 0，未执行 2/);
+});
