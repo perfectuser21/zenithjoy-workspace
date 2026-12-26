@@ -722,7 +722,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 3
-    version: 3.6.21
+    version: 3.6.22
     delivery:
       schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
     agent_recovery:
@@ -764,6 +764,7 @@ activities:
     postconditions:
       - asserts: 只有持久行与本轮资格原回执均证明合法 matched 的 VID 才能交采集。技术捕获或 ASR 失败报 unknown；真实 no_speech 单列，未有冻结政策明确授权时不作内容拒绝。历史缓存仅使用独立证实的原判断，不重新评分。
       - asserts: 新判断由本次资格子 Agent 在同一 VID 上核对任务、租户、认领、政策与播放进度。默认原生 1.5 倍速，只录播放音频。保留实际倍速、起止与覆盖证据、原音频和 WAV 的摘要、百炼原始响应及请求标识、逐字引文和判定理由。不需要视频轨。不能仅按录音时长推定覆盖，断音、跳播或换片未排除时保留 unknown。凭原件和持久化读回核对同一 VID、run、政策、转写和结论，核实唯一一次转写与写入，未知写入先查原记录。缓存须核对同公司同租户的原判断运行及原音频、转写、政策、本轮身份，保留原判断 run。缺证或相冲突保持 unknown，不重跑主判补证。
+      - asserts: 冻结范围非空且全部按冻结政策判为 rejected 时，逐 VID 核本轮原始依据与同租户持久读回，以 done 交真实 Video 判定，再由 collection 只读核销。存在 unknown、漏项或冲突时不得判定全拒绝或继续采集。
     execution:
       primary_kind: agent
       location: phone
@@ -783,7 +784,6 @@ activities:
     failure:
       empty_ok:
         - 本批无 pending 视频
-        - 本轮已认领目标逐一具备真实持久读回和原始证据，全部按冻结政策判为 rejected 时，保留逐项真实结果。主 Agent 在 qualification/end 全部条款通过后必须以 empty 交付并保留 Video 证据，进入 cleanup；有 matched 则正常推进，存在 unknown 或其它未决项不能判 empty。
       retryable:
         - 录音或转写证据不完整时保留真实回执与 pending，仅沿原动作恢复可确认的步骤。
         - 提交材料不符合契约时按主 Agent 给出的具体原因补交；提交结果不明时按原动作读回并保留 pending。
@@ -921,7 +921,7 @@ activities:
         version: 0.12.5
   - key: collection
     name: 采集评论
-    promise: 从合格视频采集并持久化身份可验证的评论，更新视频处理状态
+    promise: 先核销本单视频资格。全部拒绝时只交独立读回的判定，否则仅采集合格视频的评论并按实际覆盖交付。
     sample_candidates:
       index: services/phone-adb-controller/__tests__/fixtures/leadgen-historical-evidence-index.json
       workflow_keys:
@@ -930,9 +930,72 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 4
-    version: 2.8.19
+    version: 2.8.20
     delivery:
-      schema: {"type": "object", "additionalProperties": false, "required": ["outputs", "evidence"], "properties": {"outputs": {"type": "object", "properties": {"Comment": {"type": "array", "items": {"type": "object"}}, "Video": {"type": "array", "items": {"type": "object"}}}, "required": ["Comment", "Video"]}, "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}}}}}
+      schema:
+        type: object
+        additionalProperties: false
+        required: [outputs, evidence]
+        properties:
+          outputs:
+            type: object
+            required: [Comment, Video]
+            properties:
+              Comment: {type: array, items: {type: object}}
+              Video:
+                type: array
+                minItems: 1
+                items:
+                  type: object
+                  properties:
+                    judgment_status: {enum: [matched, rejected]}
+          evidence:
+            type: object
+            minProperties: 1
+            additionalProperties:
+              type: object
+              minProperties: 1
+              additionalProperties: {type: string, minLength: 1}
+        if:
+          properties:
+            outputs:
+              type: object
+              properties:
+                Video:
+                  type: array
+                  contains:
+                    type: object
+                    required: [judgment_status]
+                    properties:
+                      judgment_status: {const: rejected}
+        then:
+          properties:
+            outputs:
+              type: object
+              properties:
+                Comment: {type: array, maxItems: 0}
+                Video:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [video_id, judgment_status]
+                    properties:
+                      video_id: {type: string, pattern: '^\S+$'}
+                      judgment_status: {const: rejected}
+            evidence:
+              type: object
+              required: [run]
+              properties:
+                run:
+                  type: object
+                  required: [scope, qualification, readback]
+                  properties:
+                    scope: {type: string, pattern: '\S'}
+                    qualification: {type: string, pattern: '\S'}
+                    readback: {type: string, pattern: '\S'}
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -1004,13 +1067,16 @@ activities:
           - harvest_batch
           - recipient_evidence
       - type: Video
-        destination: zenithjoy.leadgen_videos 的处理状态
+        destination: zenithjoy.leadgen_videos 的处理状态；全拒绝时仅返回原判定，不写处理状态
         cardinality: many
         effect: update
         fields:
           - process_status
+          - video_id
+          - judgment_status
     preconditions:
-      - 只接收本轮已独立验收的 matched 视频。核 本轮进度 中资格活动的通过验收与交接先于采集，再对照 PG 的同业务线、VID、规范链接、原判断 run、批次及 updated_at。按数据库快照核 15 分钟认领期并读本轮资格原回执；缓存须能追溯原判断。
+      - 按冻结范围逐 VID 对照本轮资格交件和同租户 PG 独立读回。仅非空范围内全部明确 rejected 且逐项相符时，只核销拒绝结果，不触机、不采集、不写入、不交 103，直接交还收尾。缺证、未知或冲突均保留未决。其余有合格视频时按下列采集条件和步骤处理。
+      - 采集只接收本轮已独立验收的 matched 视频。核 本轮进度 中资格活动的通过验收与交接先于采集，再对照 PG 的同业务线、VID、规范链接、原判断 run、批次及 updated_at。按数据库快照核 15 分钟认领期并读本轮资格原回执；缓存须能追溯原判断。
       - 从本轮资源分配信息与 Brain 任务核同一运行及首个动作前冻结的公司、租户、业务线、设备和预期账号。核本轮预检的本人页原件与本单动作的实际执行身份，按原生实际账号、本地设备锁原件及中央租约交叉核对；评论原件不授予设备权限。
       - 读取 Brain 本轮 Task、运行身份、冻结输入和截止。用同一回执及冻结 Activity 预算和剩余截止核验本轮采样目标、真实来源、数量上限与剩余窗口。普通 persisted_run 的 source_run 可以为 null，目标上游按 scope.upstream 对照。可选 HistoricalComment 只在本轮真实提供该对象或冻结输入显式启用历史消耗时要求输入条目；无历史输入不读取全库，采集后发现的历史命中仍须验收。不得增加配额或延长任何截止。
     postconditions:
@@ -1022,6 +1088,7 @@ activities:
       - asserts: 可选历史集合限定同line/VID/真实URL及本次受信来源，未启用时提供本次未启用事实，不强造历史证据。
       - asserts: 历史消费逐精确ID只读原PG事实并核验完整身份与当前原生证据；只有完整正文与新鲜原生身份一致才能免重复取链，不把未核历史表总数计入本次目标。
       - asserts: 历史读回失败或身份未知保持unknown，不降级为已消费；103只消费已独立确认的精确持久ID。
+      - asserts: 全拒绝核销时 Comment 为空，Video 逐项交 video_id 和 rejected 判定，与冻结集合完全一致。evidence.run 的 scope、qualification、readback 分别引用原范围、资格交件和独立读回，核实同单同批且本活动无采集和写入。不得计为评论已采或零评论。上述条件仅适用于实际采集，混合批次只在 Video 交合格视频，拒绝依据另存证据。
     execution:
       primary_kind: agent
       location: phone
