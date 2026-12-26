@@ -23,7 +23,10 @@ function fixture(change={}){
  try{return helper.unavailable(root,eid,nick,...files,started);}finally{rmSync(d,{recursive:true,force:true});}
 }
 test('真实注销结构可独立核验，明确缺OID不伪造身份',()=>{const r=fixture();assert.equal(r.verified,true);assert.equal(r.reason,'account_deregistered');assert.equal(r.identity_eid,'run-person6-t1');assert.match(r.profile_sha256,/^[a-f0-9]{64}$/);});
-for(const [name,change] of Object.entries({commentImpersonatesProfile:{1:xml(node(nick)+node('账号已经注销')+node('暂无作品'))},missingWorks:{1:xml(profileNick(nick)+node('账号已经注销'))},wrongPackage:{1:xml(node(nick)+node('账号已经注销')).replaceAll(pkg,'bad.pkg')},partial:{1:'<hierarchy>'+node(nick)+node('账号已经注销')},wrongNick:{1:xml(node('别人')+node('账号已经注销'))},unknown:{1:xml(node(nick)+node('暂无作品'))},genericReturned:{2:xml(node('评论'))},wrongBefore:{0:xml(node('4条评论'))},stale:{stale:true},actualOID:{1:xml(node(nick)+node('账号已经注销')+node('抖音号：real123'))}}))test('拒绝不可信注销证明 '+name,()=>assert.throws(()=>fixture(change)));
+test('拒绝不可信注销证明 stale',()=>{
+ assert.throws(()=>fixture({stale:true}),{message:'UNAVAILABLE_FRESH_PROOF_INVALID'});
+});
+for(const [name,change] of Object.entries({commentImpersonatesProfile:{1:xml(node(nick)+node('账号已经注销')+node('暂无作品'))},missingWorks:{1:xml(profileNick(nick)+node('账号已经注销'))},wrongPackage:{1:xml(node(nick)+node('账号已经注销')).replaceAll(pkg,'bad.pkg')},partial:{1:'<hierarchy>'+node(nick)+node('账号已经注销')},wrongNick:{1:xml(node('别人')+node('账号已经注销'))},unknown:{1:xml(node(nick)+node('暂无作品'))},genericReturned:{2:xml(node('评论'))},wrongBefore:{0:xml(node('4条评论'))},actualOID:{1:xml(node(nick)+node('账号已经注销')+node('抖音号：real123'))}}))test('拒绝不可信注销证明 '+name,()=>assert.throws(()=>fixture(change)));
 
 function controllerIdentity({profile=xml(profileNick(nick)+node('账号已经注销')+node('暂无作品')),returned=panel,stale=false,base64Bin='/usr/bin/base64'}={}){
  const d=mkdtempSync(path.join(tmpdir(),'deregistered-controller-'));
