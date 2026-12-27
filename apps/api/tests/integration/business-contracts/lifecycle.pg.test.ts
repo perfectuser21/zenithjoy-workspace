@@ -1,16 +1,7 @@
 import './setup-env';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-const {model,provider,childCalls}=vi.hoisted(()=>({model:vi.fn(),provider:vi.fn(),childCalls:[] as Array<{command:string,args:string[],options:unknown,closed:Promise<unknown>}>}));
-// The actual route invokes its process boundary, but this fixture only launches a
-// disposable local Node process. It cannot SSH, invoke Claude or use an account.
-vi.mock('child_process',async()=>{
- const real=await vi.importActual<typeof import('child_process')>('child_process');
- return {...real,spawn:(command:string,args:string[],options:unknown)=>{
-  if(command!=='ssh'||args[0]!=='mmv')throw new Error('unexpected process boundary');
-  const child=real.spawn(process.execPath,['-e','process.exit(0)'],{detached:true,stdio:'ignore'});
-  const closed=new Promise(resolve=>child.once('exit',resolve));childCalls.push({command,args,options,closed});return child;
- }};
-});
+const {model,provider,spawn}=vi.hoisted(()=>({model:vi.fn(),provider:vi.fn(),spawn:vi.fn()}));
+vi.mock('child_process',async()=>({...await vi.importActual<typeof import('child_process')>('child_process'),spawn}));
 vi.mock('axios',()=>({default:{post:provider,get:provider,isAxiosError:()=>false}}));
 vi.mock('../../../src/services/comment-grading',()=>({gradeComments:vi.fn(async(_profile,_title,_transcript,comments)=>comments.map(()=> '精准'))}));
 vi.mock('../../../src/llm/openrouter',()=>({callOpenRouter:model}));
@@ -338,29 +329,48 @@ it('shared friend-scan API persists exact detail fields and all twelve contacts 
  const roster=await request(app).get(`/api/crm/customers?cs_wechat_id=${cs}`).set('Cookie',d.cookie);expect(roster.status).toBe(200);expect(roster.body.customers).toHaveLength(12);expect(roster.body.customers.find((r:any)=>r.contact===contacts[0].name)).toMatchObject({wechat_id:'wx-detail-0',add_friend_time:'2026-03-12T00:00:00.000Z'});
 });
 
-it('legacy skill draft lifecycle persists running/pause/token rotation/done with an isolated local child process',async()=>{
- vi.stubEnv('STAFF_EMAILS','fixture-staff@example.test');
- const staff={'X-User-Email':'fixture-staff@example.test'};
- try{
-  expect((await request(app).post('/api/staff/skill-drafts').send({})).status).toBe(403);
-  const created=await request(app).post('/api/staff/skill-drafts').set(staff).send({});expect(created.status).toBe(201);const id=created.body.data.id;
-  await vi.waitFor(async()=>expect((await pool.query('SELECT status FROM zenithjoy.skill_drafts WHERE id=$1',[id])).rows).toEqual([{status:'chatting'}]));
-  const start=await request(app).post(`/api/staff/skill-drafts/${id}/generate`).set(staff).send({});expect(start.status).toBe(200);expect(start.body.data.status).toBe('running');
-  expect((await request(app).post(`/api/staff/skill-drafts/${id}/generate`).set(staff).send({})).status).toBe(409);
-  let token:string='';await vi.waitFor(async()=>{const r=(await pool.query('SELECT status,callback_token FROM zenithjoy.skill_drafts WHERE id=$1',[id])).rows[0];expect(r.status).toBe('running');expect(r.callback_token).toMatch(/^[a-f0-9-]{36}$/);token=r.callback_token;});
-  const callback=(body:object)=>request(app).post(`/internal/skill-drafts/${id}/callback`).send(body);
-  expect((await callback({token:randomUUID(),event:'done',zip_path:'/tmp/fixture.zip'})).status).toBe(400);
-  expect((await callback({token,event:'invalid_fixture_event'})).status).toBe(400);
-  const paused=await callback({token,event:'needs_input',question:'fixture question'});expect(paused.status).toBe(200);
-  await vi.waitFor(async()=>expect((await pool.query('SELECT status,pending_question,callback_token FROM zenithjoy.skill_drafts WHERE id=$1',[id])).rows).toEqual([{status:'needs_input',pending_question:'fixture question',callback_token:null}]));
-  expect((await callback({token,event:'done'})).status).toBe(400);
-  const answer=await request(app).post(`/api/staff/skill-drafts/${id}/answer`).set(staff).send({answer:'fixture answer'});expect(answer.status).toBe(200);
-  let nextToken='';await vi.waitFor(async()=>{const r=(await pool.query('SELECT status,callback_token,messages_json FROM zenithjoy.skill_drafts WHERE id=$1',[id])).rows[0];expect(r.status).toBe('running');expect(r.callback_token).not.toBe(token);nextToken=r.callback_token;expect(r.messages_json).toEqual([{role:'user',content:'fixture answer'}]);});
-  const done=await callback({token:nextToken,event:'done',zip_path:'/tmp/fixture-only.zip'});expect(done.status).toBe(200);
-  await vi.waitFor(async()=>expect((await pool.query('SELECT status,callback_token,result_json FROM zenithjoy.skill_drafts WHERE id=$1',[id])).rows).toEqual([{status:'done',callback_token:null,result_json:{zip_path:'/tmp/fixture-only.zip'}}]));
-  expect((await request(app).post(`/api/staff/skill-drafts/${id}/generate`).set(staff).send({})).status).toBe(409);
-  expect(childCalls).toHaveLength(2);for(const call of childCalls)expect(call.options).toMatchObject({detached:true});await Promise.all(childCalls.map(c=>c.closed));
- }finally{vi.unstubAllEnvs();}
+it('legacy skill drafts reject new work but persist in-flight callbacks and archived results', async () => {
+  vi.stubEnv('STAFF_EMAILS', 'fixture-staff@example.test');
+  const staff = { 'X-User-Email': 'fixture-staff@example.test' };
+  const root = '/api/staff/skill-drafts';
+  const id = randomUUID(), token = randomUUID(), completed = randomUUID(), finalToken = randomUUID();
+  try {
+    await pool.query(
+      "INSERT INTO zenithjoy.skill_drafts(id,status,callback_token) VALUES($1,'running',$2),($3,'running',$4)",
+      [id, token, completed, finalToken],
+    );
+    const snapshot = async () => (await pool.query('SELECT * FROM zenithjoy.skill_drafts ORDER BY id')).rows;
+    const before = await snapshot();
+    await request(app).post(root).send({}).expect(403);
+    for (const suffix of ['', '/' + id + '/chat', '/' + id + '/generate']) {
+      await request(app).post(root + suffix).set(staff).send({ message: '开始' }).expect(410);
+    }
+    expect(await snapshot()).toEqual(before);
+
+    const callback = (body: object) => request(app).post('/internal/skill-drafts/' + id + '/callback').send(body);
+    await callback({ token: randomUUID(), event: 'done' }).expect(400);
+    await callback({ token, event: 'invalid_fixture_event' }).expect(400);
+    await callback({ token, event: 'needs_input', question: 'fixture question' }).expect(200);
+    await vi.waitFor(async () => expect(await snapshot()).toContainEqual(expect.objectContaining({
+      id, status: 'needs_input', pending_question: 'fixture question', callback_token: null,
+    })));
+    await callback({ token, event: 'done' }).expect(400);
+    const paused = await snapshot();
+    await request(app).post(root + '/' + id + '/answer').set(staff).send({ answer: '继续' }).expect(410);
+    expect(await snapshot()).toEqual(paused);
+    expect(spawn).not.toHaveBeenCalled();
+
+    const zip_path = '/tmp/fixture-only.zip';
+    await request(app).post('/internal/skill-drafts/' + completed + '/callback')
+      .send({ token: finalToken, event: 'done', zip_path }).expect(200);
+    await vi.waitFor(async () => expect(await snapshot()).toContainEqual(expect.objectContaining({
+      id: completed, status: 'done', callback_token: null, result_json: { zip_path },
+    })));
+    const result = await request(app).get(root + '/' + completed).set(staff).expect(200);
+    expect(result.body.data.result_json).toEqual({ zip_path });
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it('license register plus current WebSocket hello resolver reuses the exact existing UUID',async()=>{
