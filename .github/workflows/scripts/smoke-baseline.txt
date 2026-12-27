@@ -79,3 +79,6 @@ fde-pilot-smoke.sh
 ci-ffmpeg-fetch-smoke.sh
 devalue-security-smoke.sh
 org-context-switch-smoke.sh
+historical-dm-receipts-smoke.sh
+publish-dryrun-receipt-smoke.sh
+step6-dispatch-chain-smoke.sh

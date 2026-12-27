@@ -1,35 +1,12 @@
 #!/usr/bin/env bash
-# golden-path-1-douyin-smoke.sh
-# Walking Skeleton #1 — 客户首次成功路径（抖音版）
-#
-# Notion Journey: https://www.notion.so/358c40c2ba6381b2a6eacd288cf82f29
-# Contract:        /tmp/walking-skeleton-1-contract.md（4 teammate 共同对接）
-#
-# 目标：
-#   maturity not_started → skeleton 的最终判据
-#   注册 → Agent 握手 → 抖音 session 绑定（CI 用 SQL mock）→ 文件夹绑定
-#   → 创建 publish task → Agent 完成 dryrun 回执（CI 用 mock 上报）→ 验证状态
-#
-# CI vs 人工：
-#   - CI：本脚本 6 步全 curl + 2 处 mock（session bind 用 SQL，receipt 用 curl 模拟）
-#         **绝不**真启动 Playwright/Chrome，也**绝不**真发到抖音公网
-#   - 人工每周：单跑 manual-verify-douyin.sh（MANUAL_VERIFY=1）
-#
-# 退出码：
-#   0  端到端全过
-#   1  Step 1 register 失败
-#   2  Step 2 heartbeat 失败
-#   3  Step 3 session mock bind 失败
-#   4  Step 4 folder bind 失败
-#   5  Step 5 create publish task 失败
-#   6  Step 5.5 mock receipt 失败
-#   7  Step 6 verify status 失败
-#
-# 依赖：API_BASE 默认 http://localhost:5200，PG* 默认 cecelia/cecelia/cecelia/localhost
-
 set -uo pipefail
 
-API_BASE="${API_BASE:-http://localhost:5200}"
+[[ "${SMOKE_SCRATCH_API:-}" == 1 && "${API_BASE:-}" == http://localhost:5200 ]] || {
+  echo "Expected the isolated CI API" >&2
+  exit 99
+}
+[[ "${PGHOST:-localhost}" == localhost && "${PGPORT:-5432}" == 5432 &&
+   "${PGDATABASE:-cecelia}" == cecelia ]] || exit 99
 PSQL_USER="${PGUSER:-cecelia}"
 PSQL_DB="${PGDATABASE:-cecelia}"
 PSQL_HOST="${PGHOST:-localhost}"
@@ -48,7 +25,7 @@ run_psql() {
 }
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  Walking Skeleton #1 — Golden Path 1 抖音 (CI smoke)"
+echo "  Publish dry-run receipt (simulated Agent)"
 echo "  email=${EMAIL}"
 echo "  API_BASE=${API_BASE}"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -147,7 +124,7 @@ RESP_4=$(curl -fsS -X POST \
   cat /tmp/ws1-step4.err
   exit 4
 }
-echo "$RESP_4" | grep -q '"ok":true' || {
+jq -e '.ok == true' <<< "$RESP_4" >/dev/null || {
   echo "  FAIL: folder/bind 响应缺 ok:true"
   echo "  body=$RESP_4"
   exit 4
@@ -199,7 +176,7 @@ RESP_55=$(curl -fsS -X POST \
   cat /tmp/ws1-step55.err
   exit 6
 }
-echo "$RESP_55" | grep -q '"ok":true' || {
+jq -e '.ok == true' <<< "$RESP_55" >/dev/null || {
   echo "  FAIL: publish/receipt 响应缺 ok:true"
   echo "  body=$RESP_55"
   exit 6
@@ -217,24 +194,12 @@ RESP_6=$(curl -fsS \
   cat /tmp/ws1-step6.err
   exit 7
 }
-STATUS=$(echo "$RESP_6" | python3 -c "import sys,json;print(json.load(sys.stdin).get('status',''))" 2>/dev/null || true)
-if [ "$STATUS" != "success" ]; then
-  echo "  FAIL: 期望 status=success，实际 status='${STATUS}'"
-  echo "  body=$RESP_6"
-  exit 7
-fi
-# 二次断言：result 里能读回 dryrun_evidence（证明 receipt 真存盘了）
-EVID=$(echo "$RESP_6" | python3 -c "import sys,json;d=json.load(sys.stdin);print((d.get('result') or {}).get('dryrun_evidence',''))" 2>/dev/null || true)
-[ "$EVID" = "mocked-by-smoke" ] || {
-  echo "  FAIL: result.dryrun_evidence 期望 'mocked-by-smoke'，实际 '${EVID}'"
-  echo "  body=$RESP_6"
+jq -e --arg task "$TASK_ID" '
+  .id == $task and .status == "success" and
+  .result.dryrun_evidence == "mocked-by-smoke" and
+  .result.url == ("https://creator.douyin.com/dryrun-mock/" + $task)
+' <<< "$RESP_6" >/dev/null || {
+  echo "FAIL: missing or mismatched dry-run receipt"
   exit 7
 }
-echo "  OK: task=success，dryrun_evidence 已回写"
-
-echo ""
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  ✅ Walking Skeleton #1 Golden Path PASS"
-echo "  Journey 可升 maturity → skeleton"
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-exit 0
+echo "Dry-run receipt persisted for the requested task"

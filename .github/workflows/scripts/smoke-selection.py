@@ -8,6 +8,9 @@ from pathlib import Path, PurePosixPath
 
 
 REQUIRED_DUPLICATES = {
+    'golden-path-2-smoke.sh': 'Smoke — retained acquisition API and shared safety contracts',
+    'golden-path-2-b1-smoke.sh': 'Smoke — historical burner bind and crawl receipts',
+    'step6-dispatch-ws2-smoke.sh': 'Smoke — Step 6 Dispatch Chain WS2 (dispatchPublishTask + ackPublishTask)',
     'dashboard-license-smoke.sh': 'Smoke — Dashboard License (Sprint A)',
     'line04-crm-view-prefs-smoke.sh': 'Line04 CRM view-prefs smoke（列偏好服务端持久化 GET/PUT）',
 }
@@ -50,7 +53,7 @@ def required_duplicates(root, inventory, baseline):
         raise ValueError('invalid required duplicate manifest')
     records = data['duplicates']
     if len(records) != len(REQUIRED_DUPLICATES) or {r.get('name') for r in records} != set(REQUIRED_DUPLICATES):
-        raise ValueError('only the two reviewed required duplicate exclusions are permitted')
+        raise ValueError('only the reviewed required duplicate exclusions are permitted')
     source = (root / '.github/workflows/ci-l4-e2e-smoke.yml').read_text()
     for record in records:
         name = record['name']
