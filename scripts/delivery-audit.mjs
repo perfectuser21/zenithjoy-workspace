@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify, parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { deploymentJobSucceeded } from './release-gate/staging-evidence.mjs';
 import { bindingIssue, gates, mergeCriterion } from './delivery-evidence.mjs';
 
 const repo = 'perfectuser21/zenithjoy-workspace';
@@ -295,12 +296,38 @@ function trusted(run, name) {
     positive(run.id) && positive(run.run_attempt) && sha(run.head_sha);
 }
 
+async function latestDeployment(target, rows, ctx) {
+  let previous = Infinity;
+  for (const source of rows) {
+    if (!checkRun(source, target + ' 预发部署', ctx)) return;
+    if (!trusted(source, deploys[target]) || !['push', 'workflow_dispatch'].includes(source.event) ||
+        source.id >= previous) return ctx.missing(target + ' 预发部署来源或顺序未确认');
+    const label = source.id + '/' + source.run_attempt;
+    try {
+      const page = await ctx.gh(`actions/runs/${source.id}/attempts/${source.run_attempt}/jobs?per_page=100`);
+      const deployed = deploymentJobSucceeded(source, target, () => page);
+      const impact = page.jobs.find(job => job.name === 'staging-impact');
+      if (page.jobs.length === 1 && deployed) return source;
+      if (page.jobs.length !== 2 || !impact || impact.status !== 'completed' || impact.conclusion !== 'success' ||
+          impact.run_id !== source.id || impact.run_attempt !== source.run_attempt || impact.head_branch !== 'main' ||
+          impact.head_sha !== source.head_sha || !page.jobs.every(job => positive(job.id)) ||
+          page.jobs[0].id === page.jobs[1].id) throw Error();
+      if (deployed) return source;
+    } catch {
+      return ctx.missing(target + ' 预发作业未确认 ' + label);
+    }
+    ctx.note(target, '分流跳过', label);
+    previous = source.id;
+  }
+  ctx.missing(target + ' 样本中无实际预发部署');
+}
+
 async function deployment(ctx) {
   const workflow = 'staging-business-verification';
   const verifies = await ctx.history(workflow);
   for (const [target, name] of Object.entries(deploys)) {
-    const [source] = await ctx.history(name);
-    if (!checkRun(source, target, ctx)) continue;
+    const source = await latestDeployment(target, await ctx.history(name), ctx);
+    if (!source) continue;
     await verifyArtifact(ctx, target, source, verifies);
   }
 }
@@ -537,10 +564,12 @@ async function business(ctx) {
   for (const target of deployments) {
     const name = deploys[target];
     const rows = await read(name, 'history', name);
-    if (rows && checkRun(rows[0], target + ' 预发部署', channel)) {
-      if (trusted(rows[0], name) && ['push', 'workflow_dispatch'].includes(rows[0].event)) latest[target] = rows[0];
-      else missing(target + ' 预发部署来源未确认');
-    }
+    if (rows) latest[target] = await latestDeployment(target, rows, {
+      ...channel, gh: path => {
+        remaining++;
+        return read(target + ' 预发作业', 'gh', path);
+      },
+    });
   }
   for (const target of deployments) {
     const reserved = remaining - 2;
