@@ -8,7 +8,7 @@
       "job": "smoke-api-contract",
       "step": "Smoke — Dashboard License (Sprint A)",
       "required_context": "L4 E2E Gate Passed",
-      "consumer_contract_sha256": "09f4ca52b4b81d10777c39f7b9eb2dcb9a8f8b20e887f61261266726e17c4736"
+      "consumer_contract_sha256": "f7b85102ecc37649265eda00f90db2bb2610b8ec0c21b9565e9010d7515b4269"
     },
     {
       "name": "line04-crm-view-prefs-smoke.sh",
@@ -17,7 +17,34 @@
       "job": "smoke-api-contract",
       "step": "Line04 CRM view-prefs smoke（列偏好服务端持久化 GET/PUT）",
       "required_context": "L4 E2E Gate Passed",
-      "consumer_contract_sha256": "d9f4d52393428a3ffc85e79540a46ce203d1457d7766e9f5d19005232adeb7af"
+      "consumer_contract_sha256": "4215567fb3d50f21686850cd1a43a47718ff981204248b5815d4da809fb57b5f"
+    },
+    {
+      "name": "golden-path-2-smoke.sh",
+      "reason": "Required API Contract Smoke runs the contract against job-owned fixtures.",
+      "workflow": ".github/workflows/ci-l4-e2e-smoke.yml",
+      "job": "smoke-api-contract",
+      "step": "Smoke — retained acquisition API and shared safety contracts",
+      "required_context": "L4 E2E Gate Passed",
+      "consumer_contract_sha256": "08d9dba321c49decedff45d7a8c0e81a7e5da3b796afaccac8ef13b78850555e"
+    },
+    {
+      "name": "golden-path-2-b1-smoke.sh",
+      "reason": "Required API Contract Smoke runs the contract against job-owned fixtures.",
+      "workflow": ".github/workflows/ci-l4-e2e-smoke.yml",
+      "job": "smoke-api-contract",
+      "step": "Smoke — historical burner bind and crawl receipts",
+      "required_context": "L4 E2E Gate Passed",
+      "consumer_contract_sha256": "98893c7776421f09e73ffbbe9059e49b1a60020b4214400a21ef2664e207ec25"
+    },
+    {
+      "name": "step6-dispatch-ws2-smoke.sh",
+      "reason": "Required API Contract Smoke runs the contract against job-owned fixtures.",
+      "workflow": ".github/workflows/ci-l4-e2e-smoke.yml",
+      "job": "smoke-api-contract",
+      "step": "Smoke — Step 6 Dispatch Chain WS2 (dispatchPublishTask + ackPublishTask)",
+      "required_context": "L4 E2E Gate Passed",
+      "consumer_contract_sha256": "a521f7abd3ebaac6da1e1b62ebf00448203455956a65742c75015ba244ca0490"
     }
   ]
 }

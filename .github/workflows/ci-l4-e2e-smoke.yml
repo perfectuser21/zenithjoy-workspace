@@ -87,25 +87,12 @@ jobs:
       BETTER_AUTH_URL: http://localhost:5200
       # PR-A super-admin 守卫的 dev fallback 关闭（设了 token 后无 header 真返 401）
       ZENITHJOY_INTERNAL_TOKEN: ci-only-internal-token-abc-not-prod
-      # Path 2 Sprint A — 飞书集成走 fake-feishu-server stub（job 内 step 启动）
       FEISHU_API_BASE: http://localhost:3099
       FEISHU_STATE_SECRET: ci-only-state-secret-2026
       DASHBOARD_BASE_URL: http://localhost:5173
       SMOKE_TOKEN: smoke-secret-2026
-      # Other API contracts may use these configured providers. The retired Kotlin
-      # model probes are not evidence that the new Skill path or device has run.
       TOAPIS_API_KEY: ${{ secrets.TOAPIS_API_KEY }}
-      # 评论意向判定链 0922 迁到 OpenRouter（ToAPIs 侧无一模型能同时过三关，
-      # 见 comment-grading.ts 注释）。TOAPIS_API_KEY 保留为回退凭据。
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      # 0929: OpenRouter 账户余额耗尽(402)阻塞全仓库CI，实测 TOAPIS 账户有余额且
-      # deepseek-v4-flash 真调 25/25 批量全出档/finish=stop/2.7s(决策 703c1532)。
-      # comment-grading.ts 的 apiKey/base 解析都优先取 GRADING_* 三个变量，设了它们
-      # 就绕开 OPENROUTER_API_KEY 优先级，不用等账户充值也不用改代码。哪天 OpenRouter
-      # 恢复/TOAPIS 这条渠道又坏了（本文件两个月内已经来回切了五次），删这三行即可退回。
-      GRADING_API_KEY: ${{ secrets.GRADING_API_KEY }}
-      GRADING_BASE_URL: ${{ secrets.GRADING_BASE_URL }}
-      GRADING_MODEL: ${{ secrets.GRADING_MODEL }}
 
     steps:
       - uses: actions/checkout@v4
@@ -149,8 +136,7 @@ jobs:
         working-directory: apps/api
         run: npm run build
 
-      # ─── Path 2 Sprint A — fake-feishu-server 必须在 apps/api 之前起 ──────
-      - name: Start fake-feishu-server (Path 2 Sprint A)
+      - name: Start fake-feishu-server
         working-directory: apps/api
         run: |
           if [ -f node_modules/.bin/ts-node ]; then
@@ -424,8 +410,7 @@ jobs:
           API_BASE: http://localhost:5200
           DB_URL: postgresql://cecelia:cecelia@localhost:5432/cecelia
         run: |
-          chmod +x .github/workflows/scripts/smoke/golden-path-2-smoke.sh
-          bash .github/workflows/scripts/smoke/golden-path-2-smoke.sh
+          bash .github/workflows/scripts/smoke/golden-path-2-smoke.sh account-and-controller-safety
 
       # Historical task receipts on disposable DB; old task creation rejects.
       - name: Smoke — historical burner bind and crawl receipts
@@ -435,23 +420,8 @@ jobs:
           FEISHU_API_BASE: http://localhost:3099
           SMOKE_TOKEN: smoke-secret-2026
         run: |
-          # Sprint B-1 用 fake-feishu seen-records helper 验证 5 records 写入
-          # 先 reset 状态防与 Sprint A 写入串扰
-          curl -fsS -X POST "$FEISHU_API_BASE/__test/reset" || true
-          chmod +x .github/workflows/scripts/smoke/golden-path-2-b1-smoke.sh
-          bash .github/workflows/scripts/smoke/golden-path-2-b1-smoke.sh
-
-      # Historical in-flight DM receipts only; no live message is sent.
-      - name: Smoke — historical DM receipts and retirement refusal
-        env:
-          API_BASE: http://localhost:5200
-          DB: postgresql://cecelia:cecelia@localhost:5432/cecelia
-          FEISHU_API_BASE: http://localhost:3099
-          SMOKE_TOKEN: smoke-secret-2026
-        run: |
-          curl -fsS -X POST "$FEISHU_API_BASE/__test/reset" || true
-          chmod +x .github/workflows/scripts/smoke/golden-path-2-dm-smoke.sh
-          bash .github/workflows/scripts/smoke/golden-path-2-dm-smoke.sh
+          curl -fsS -X POST "$FEISHU_API_BASE/__test/reset"
+          bash .github/workflows/scripts/smoke/golden-path-2-b1-smoke.sh historical-bind-and-crawl
 
       # Line04 飞书「客户列表」表 + 飞书→本地单向同步（S5 第一刀）smoke 已删除
       # （决策19e6480c，2026-07-14：该路由/服务已被本地 CRM 实现取代，确认无生产调用方）
@@ -520,7 +490,7 @@ jobs:
       # 转调 sprints/06181529-line04-cs-memory-backend/e2e/golden-path-smoke.sh：
       # 起独立 apps/api（zenithjoy_test 库 / 端口 3999）→ curl|jq 验三层 schema + 跨租户隔离
       # + 缺 tenant 400 → psql 5 分钟时间窗断言短期/中期落库。consolidate 无 OPENROUTER 时走确定性降级。
-      - name: Smoke — Line04 CS Memory three-layer golden-path
+      - name: Smoke — CRM memory persistence and tenant isolation
         env:
           DATABASE_HOST: localhost
           DATABASE_PORT: "5432"

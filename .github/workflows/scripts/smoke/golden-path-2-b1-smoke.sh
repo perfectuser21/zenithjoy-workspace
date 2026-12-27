@@ -11,6 +11,13 @@ set -euo pipefail
 [ -z "${FEISHU_API_BASE:-}" ] && { echo "FAIL: 未设置 FEISHU_API_BASE，CI 模式必须指向 fake server"; exit 99; }
 [ -z "${SMOKE_TOKEN:-}" ] && { echo "FAIL: SMOKE_TOKEN 未设置（_smoke helper 必需）"; exit 99; }
 
+[[ "${SMOKE_SCRATCH_API:-}" == 1 && "${API_BASE:-}" == http://localhost:5200 ]] || {
+  echo "Expected the isolated CI API" >&2
+  exit 99
+}
+[[ "${1:-}" == historical-bind-and-crawl && "${DB:-}" == postgresql://cecelia:cecelia@localhost:5432/cecelia &&
+   "${FEISHU_API_BASE:-}" == http://localhost:3099 ]] || exit 99
+
 echo "=== Step 1: 建 tenant + 飞书 binding seed ==="
 TENANT_ID=$(psql "$DB" -At -c "INSERT INTO zenithjoy.tenants (name, license_key, plan) VALUES ('smoke-b1-${RANDOM}', 'smoke-b1-key-${RANDOM}', 'free') RETURNING id" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
 STAFF_SESSION=$(node apps/api/test-utils/smoke-session.cjs "$API_BASE" "ou_burner_smoke_$$" "$TENANT_ID")
@@ -50,7 +57,7 @@ STATUS=$(psql "$DB" -t -A -c "SELECT status FROM zenithjoy.publish_tasks WHERE i
 
 # 验证 cookie 路径含 /burner/ 子目录
 COOKIE_PATH=$(psql "$DB" -t -A -c "SELECT response->>'cookie_local_path' FROM zenithjoy.publish_tasks WHERE id='$TASK_ID_NEW'")
-echo "$COOKIE_PATH" | grep -q "/burner/" || { echo "FAIL Step 4: cookie path 未含 /burner/: $COOKIE_PATH"; exit 1; }
+grep -q "/burner/" <<< "$COOKIE_PATH" || { echo "FAIL Step 4: cookie path 未含 /burner/: $COOKIE_PATH"; exit 1; }
 
 echo "=== Step 4b: fake-agent 首次扫描上报，归一 pending 占位为真实昵称 ==="
 # 2026-07-22 account_label 语义统一 sprint 之后，qr-bind-result 只落

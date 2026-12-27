@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # manual-verify-douyin.sh
-# Walking Skeleton #1 — 真 Agent + Playwright + Chrome dryrun 验证
+# 真 Agent + Playwright + Chrome dryrun 验证
 #
 # **CI 不跑**：设了 MANUAL_VERIFY=1 才放行。
 # 用途：每周人工跑一次，证明真 Agent 链路也通（不只是 mock smoke 通）。
 #
-# 真链路（vs golden-path-1-douyin-smoke.sh 的 mock）：
+# 真链路（vs publish-dryrun-receipt-smoke.sh 的 mock）：
 #   - Step 3：不 INSERT DB，而是真启动 Agent → 弹 Playwright Chrome 19222
 #             → 由人工扫码 → storageState 落盘 ~/.zenithjoy-agent/sessions/douyin/default.json
 #             → Agent 上报 → API 写表 status=active
@@ -22,13 +22,14 @@
 #   4. 抖音账号备好（要扫码）
 #
 # 用法：
-#   MANUAL_VERIFY=1 bash .github/workflows/scripts/smoke/manual-verify-douyin.sh
+#   MANUAL_VERIFY=1 bash .github/workflows/scripts/manual/manual-verify-douyin.sh
 
 set -uo pipefail
 
+if [ "${CI:-}" = true ]; then exit 99; fi
 if [ "${MANUAL_VERIFY:-0}" != "1" ]; then
   echo "⏭  跳过：manual-verify-douyin.sh 仅在 MANUAL_VERIFY=1 时运行"
-  echo "    （CI 默认不跑此脚本；CI 走 golden-path-1-douyin-smoke.sh）"
+  echo "    （CI 默认不跑此脚本；CI 走 publish-dryrun-receipt-smoke.sh）"
   exit 0
 fi
 
@@ -42,7 +43,7 @@ TIMEOUT_QR="${TIMEOUT_QR:-180}"      # 给人 3 分钟扫码
 TIMEOUT_PUB="${TIMEOUT_PUB:-180}"    # dryrun 跑 3 分钟
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  Walking Skeleton #1 — Manual Verify (REAL Agent + Playwright)"
+echo "  Manual Verify (REAL Agent + Playwright)"
 echo "  绝不真发布。全程 dryrun。"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
