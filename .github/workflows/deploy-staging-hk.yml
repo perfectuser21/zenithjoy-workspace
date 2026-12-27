@@ -40,9 +40,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  staging-impact:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: node scripts/release-gate/staging-trigger.mjs plan api
   deploy-staging-hk:
     name: 部署候选到 HK 常驻 staging :5201（不碰生产 :5200）
-    if: github.ref == 'refs/heads/main'
+    needs: staging-impact
+    if: github.ref == 'refs/heads/main' && needs.staging-impact.outputs.deploy != 'false'
     environment: creative-canvas-staging
     runs-on: ubuntu-latest
     timeout-minutes: 45

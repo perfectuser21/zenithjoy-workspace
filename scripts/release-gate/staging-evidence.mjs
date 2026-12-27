@@ -11,7 +11,24 @@ export function validateStagingRun(run, {sha, workflow}) {
   need(run.status === 'completed' && run.conclusion === 'success', 'staging部署未通过');
   return run.id;
 }
-export function verifyStaging({sha, targets, api = path => JSON.parse(execFileSync('gh',['api',path],{encoding:'utf8',stdio:['ignore','pipe','pipe']}))}) {
+const jobs = { api: '部署候选到 HK 常驻 staging :5201（不碰生产 :5200）', dashboard: 'deploy-staging-dashboard' };
+
+export function deploymentJobSucceeded(run, target, request) {
+  need([run.id, run.run_attempt].every(n => Number.isSafeInteger(n) && n > 0), 'Missing exact GitHub run and attempt');
+  const page = request(`repos/${REPO}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+  const matches = page.jobs.filter(job => job.name === jobs[target]);
+  const [job] = matches;
+  if (page.total_count !== page.jobs.length || matches.length !== 1 || job.run_id !== run.id ||
+      job.run_attempt !== run.run_attempt || job.head_sha !== run.head_sha || job.head_branch !== 'main' ||
+      job.status !== 'completed') throw new Error('Missing, ambiguous or mismatched deployment job');
+  if (job.conclusion === 'skipped' && run.event === 'push') return false;
+  if (job.conclusion !== 'success') throw new Error('Unsuccessful deployment job');
+  return true;
+}
+
+const github = path => JSON.parse(execFileSync('gh',['api',path],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
+
+export function latestStagingRuns({sha, targets, api}) {
   need(/^[a-f0-9]{40}$/.test(sha), '必须指定完整候选SHA');
   targets = parseTargets(targets);
   const comparison = api(`repos/${REPO}/compare/${sha}...main`);
@@ -22,6 +39,13 @@ export function verifyStaging({sha, targets, api = path => JSON.parse(execFileSy
     // 最近同SHA的运行必须通过；旧绿不能掩盖其后的失败/进行中运行。
     const run = [...(page.workflow_runs || [])].sort((a,b) => b.id-a.id)[0];
     validateStagingRun(run,{sha,workflow});
+    return {target,run};
+  });
+}
+
+export function verifyStaging({sha, targets, api = github}) {
+  return latestStagingRuns({sha, targets, api}).map(({target, run}) => {
+    if (Object.hasOwn(jobs, target)) need(deploymentJobSucceeded(run, target, api), 'Skipped staging deployment');
     return {target,run_id:run.id,run_attempt:run.run_attempt,sha};
   });
 }
