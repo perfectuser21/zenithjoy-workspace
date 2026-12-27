@@ -36,7 +36,7 @@ const cases = [
     `${packages}/picomatch-4.0.7.patched.tgz`,
   ]],
   [['deploy-staging-hk'], [
-    'apps/api/Dockerfile', 'product-map/generated/product-map.json',
+    'apps/api/Dockerfile',
     'scripts/deploy/staging-cos-delivery.py', 'scripts/deploy/hz-api-candidate.py',
     'scripts/deploy/staging-ci-migration-proof.sh', 'scripts/deploy/staging-image-identity.py',
     'scripts/deploy/staging-measure-archive.py', 'scripts/deploy/video-tools-release.mjs',
@@ -52,6 +52,7 @@ const cases = [
   [[], [
     'apps/geoai/src/components/Comments.astro', 'README.md', 'apps/geoai/nested/package.json', 'scripts/pstack-delivery.mjs',
     `${packages}/picomatch-4.0.7.upstream.tgz`, 'product-map/product-map.yaml',
+    'product-map/generated/product-map.json', 'product-map/generated/contracts.json', 'product-map/generated/product-map.md',
   ]],
 ];
 
@@ -72,6 +73,7 @@ for (const [expected, files] of cases) {
       const selected = workflows.filter(({ paths }) => paths.some(pattern => matchesGlob(file, pattern)));
       assert.deepEqual(selected.map(({ name }) => name), expected);
       assert.deepEqual(affected([file]), expected.map(name => targets[name]));
+      assert.deepEqual(affected([file], { push: true }), expected.map(name => targets[name]));
     });
   }
 }
