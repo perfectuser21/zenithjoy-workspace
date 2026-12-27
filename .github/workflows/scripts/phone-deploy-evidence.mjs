@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {digest} from '../../../services/phone-adb-controller/runtime-definition.mjs';
 import {deploymentAssertionPlan} from '../../../services/phone-adb-controller/deployment-preflight.mjs';
-import {BILIBILI_PILOT_SCOPE} from '../../../services/phone-adb-controller/bilibili-verify-release.mjs';
+import {BILIBILI_COMPONENT_PATHS,BILIBILI_PILOT_SCOPE} from '../../../services/phone-adb-controller/bilibili-verify-release.mjs';
 const REPO='perfectuser21/zenithjoy-workspace',WORKFLOW='.github/workflows/pilot-release-verification.yml';
 const SCOPES=['zenithjoy','commander-generic','cecelia-device-patrol-definitions'];
 const ensure=(ok,why)=>{if(!ok)throw Error(`部署CI来源拒绝: ${why}`);};
@@ -145,6 +145,7 @@ export async function automaticCandidate(runId,github,expectedAttempt,root=proce
  const unchanged=(from,to)=>{
   git('merge-base','--is-ancestor',from,to);
   return git('diff','--no-renames','--name-only','-z',from,to,'--','services/phone-adb-controller',
+   ...BILIBILI_COMPONENT_PATHS,'product-map/contracts/douyin_*.yaml',
    '.skills-source.json','product-map/workflow-skill-sources.json','scripts/skills-source.py').length===0;
  };
  let base=null,unrelated=false;

@@ -284,7 +284,7 @@ test('自动候选按成功 SSH 的实际版本跨提交判断，跳过和非同
  await assert.rejects(check({pilot,main:later}));
  await assert.rejects(check({pilot:mixed,main:later}));
  let before=later;
- for(const path of ['.skills-source.json','product-map/workflow-skill-sources.json','scripts/skills-source.py']){
+ for(const path of ['scripts/phone-account-patrol/ocr.swift','product-map/contracts/douyin_video_discovery.yaml','.skills-source.json','product-map/workflow-skill-sources.json','scripts/skills-source.py']){
   const next=commit(path);
   assert.equal((await check({base:before,pilot:next})).decision,'deploy');
   before=next;
