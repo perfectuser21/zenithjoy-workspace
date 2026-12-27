@@ -158,3 +158,12 @@ test('自动候选把触发它的 Pilot attempt 传给证据下载器',()=>{
  assert.ok(text.includes('IMPLEMENTATION_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}'));
  assert.match(text,/phone-deploy-evidence\.mjs.*"\$IMPLEMENTATION_RUN_ATTEMPT"/);
 });
+
+test("只有明确部署才接入 Tailnet、诊断或执行双机 SSH", () => {
+  const steps = fs.readFileSync(WORKFLOW_PATH, "utf8").split("\n  notify-connect-failure:")[0].split(/^      - /m);
+  for (const entry of ["uses: tailscale/github-action@", "sudo tailscale status", "| ssh -o"]) {
+    const remote = steps.filter(step => step.includes(entry));
+    assert.equal(remote.length, 1);
+    assert.match(remote[0], /^        if: steps\.evidence\.outputs\.decision == 'deploy'$/m);
+  }
+});
