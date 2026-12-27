@@ -21,7 +21,6 @@ on:
       - 'package-lock.json'
       - 'tsconfig.base.json'
       - 'scripts/security/picomatch-remediation/packages/*.patched.tgz'
-      - 'product-map/generated/**'
       - 'deploy/docker-compose.staging-api.yml'
       - 'scripts/deploy/hk-api-staging.sh'
       - 'scripts/deploy/staging-ci-migration-proof.sh'
