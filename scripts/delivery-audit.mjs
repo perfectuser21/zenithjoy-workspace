@@ -329,7 +329,7 @@ const pilot = 'pilot-release-verification';
 async function pilotJobs(run, read) {
   const data = await read(pilot + ' 任务 ' + run.id, 'gh',
     `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
-  if (!Array.isArray(data?.jobs) || data.total_count !== data.jobs.length || !data.total_count) return;
+  if (!Array.isArray(data?.jobs) || data.total_count !== data.jobs.length || !data.total_count || data.total_count > 100) return;
   const jobs = new Map();
   const ids = new Set();
   for (const job of data.jobs) {
@@ -345,6 +345,11 @@ async function pilotJobs(run, read) {
 async function checkPilot(latest, failures, read, { note, fail, missing }) {
   const valid = run => trusted(run, pilot) && ['push', 'workflow_dispatch'].includes(run.event) &&
     run.status === 'completed' && positive(run.workflow_id) && positive(run.run_number);
+  const branch = await read(pilot + ' 当前 main', 'gh', 'branches/main');
+  if (branch?.name !== 'main' || !sha(branch.commit?.sha) || branch.commit.sha !== latest.head_sha) {
+    missing(pilot + ' 未核实最新成功运行对应当前 main');
+    return fail(pilot + ' 未确认恢复 ' + failures.map(r => r.id).join(','));
+  }
   const current = valid(latest) && await pilotJobs(latest, read);
   if (!current || [...current.values()].some(value => value !== 'success' && value !== 'skipped')) {
     missing(pilot + ' 最新任务证据不完整');
@@ -395,7 +400,7 @@ async function business(ctx) {
       note(name, '历史失败记录', failures.map(r => r.id).join(','));
       if (checkRun(rows[0], name, ctx)) {
         const reserved = remaining;
-        remaining += 1 + failures.length;
+        remaining += 2 + failures.length;
         await checkPilot(rows[0], failures, read, ctx);
         remaining = reserved;
       } else fail(name + ' 未确认恢复 ' + failures.map(r => r.id).join(','));

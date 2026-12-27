@@ -480,10 +480,12 @@ test('Pilot 只在更新的 main 成功运行覆盖全部失败任务时报告�
   })) });
   async function report(change = () => {}) {
     const latest = jobs(current), history = jobs(previous), old = { ...previous };
-    change(latest, history, old);
+    const branch = { name: 'main', commit: { sha: current.head_sha } };
+    change(latest, history, old, branch);
     const result = await audit(['--only', 'E'], () => ({
       history: async name => name === pilot ? [current, old] : [run],
       gh: async path => ({
+        'branches/main': branch,
         'actions/runs/55/attempts/3/jobs?per_page=100': latest,
         'actions/runs/42/attempts/1/jobs?per_page=100': history,
       })[path],
@@ -495,6 +497,13 @@ test('Pilot 只在更新的 main 成功运行覆盖全部失败任务时报告�
   assert.equal(recovered.status, '缺证');
   assert.match(recovered.evidence.join(' '), /历史失败 42\/1.*当前 main 同目标已恢复 55\/3.*旧版本/);
   for (const change of [
+    (_latest, _history, _old, branch) => { branch.commit.sha = 'c'.repeat(40); },
+    (_latest, _history, _old, branch) => { delete branch.commit; },
+    (_latest, _history, _old, branch) => { branch.name = 'other'; },
+    latest => {
+      latest.total_count = 101;
+      for (let id = 3; id <= 101; id++) latest.jobs.push({ ...latest.jobs[0], id, name: 'job-' + id });
+    },
     latest => { latest.jobs[0].name = 'other'; },
     latest => { latest.jobs[0].conclusion = 'skipped'; },
     latest => { latest.jobs[0].conclusion = 'unknown'; },
