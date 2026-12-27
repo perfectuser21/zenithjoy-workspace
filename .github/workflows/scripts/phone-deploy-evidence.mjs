@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {digest} from '../../../services/phone-adb-controller/runtime-definition.mjs';
 import {deploymentAssertionPlan} from '../../../services/phone-adb-controller/deployment-preflight.mjs';
+import {hasBilibiliPilotSource} from '../../../services/phone-adb-controller/deployment-fixed-source.mjs';
 import {BILIBILI_COMPONENT_PATHS,BILIBILI_PILOT_SCOPE} from '../../../services/phone-adb-controller/bilibili-verify-release.mjs';
 const REPO='perfectuser21/zenithjoy-workspace',WORKFLOW='.github/workflows/pilot-release-verification.yml';
 const SCOPES=['zenithjoy','commander-generic','cecelia-device-patrol-definitions'];
@@ -144,7 +145,7 @@ export async function automaticCandidate(runId,github,expectedAttempt,root=proce
  const git=(...args)=>execFileSync('git',args,{cwd:root,stdio:['ignore','pipe','pipe']});
  const unchanged=(from,to)=>{
   git('merge-base','--is-ancestor',from,to);
-  return git('diff','--no-renames','--name-only','-z',from,to,'--','services/phone-adb-controller',
+  return git('rev-list','--full-history','-1',from+'..'+to,'--','services/phone-adb-controller','package-lock.json',
    ...BILIBILI_COMPONENT_PATHS,'product-map/contracts/douyin_*.yaml',
    '.skills-source.json','product-map/workflow-skill-sources.json','scripts/skills-source.py').length===0;
  };
@@ -157,6 +158,7 @@ export async function automaticCandidate(runId,github,expectedAttempt,root=proce
  }
  const main=(await github(`repos/${REPO}/git/ref/heads/main`)).object.sha;
  ensure(/^[a-f0-9]{40}$/.test(main),'主线SHA');
+ if(unrelated)ensure(hasBilibiliPilotSource(root,sha)===Boolean(bundle.bilibili),'B站独立Pilot证据与源码不符');
  if(sha!==main){
   ensure(unrelated&&unchanged(sha,main),'过时 Pilot 缺少无关变更证明');
   return {decision:'superseded',sha,base,main};
