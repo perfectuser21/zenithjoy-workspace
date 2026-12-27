@@ -29,7 +29,7 @@ function verifyBackendSource(root,sha){
  // 包含传递import、动态Python采集器与实际子进程；必须在guard/SSH之前核验。
  for(const file of ['deployment-backend.mjs','deployment-drift.mjs','deployment-protocol.mjs','deployment-transport.mjs',
   'deployment-coordinator.mjs','deployment-write-set.mjs','deployment-unified-observe.mjs','deployment-fixed-source.mjs',
-  'deployment-preflight.mjs','deployment-targets.mjs','bilibili-verify-release.mjs','deployment-release.mjs',
+  'deployment-preflight.mjs','deployment-archived-method.mjs','deployment-targets.mjs','bilibili-verify-release.mjs','deployment-release.mjs',
   'deployment-manifest.mjs','deployment-legacy-host-skills.mjs','legacy-host-skill-archive.json','deployment-m4-payload.sh','deployment-business-admission.mjs','deployment-skill-acceptance.mjs',
   'deployment-candidate-fence.py','phone-lock-root.py','preflight-pg-dependencies.mjs','preflight-pg-lock.json',
   'company-config-readiness.mjs','company-config-lib.js','line-routes.js','runtime-definition.mjs','runtime-host.mjs',
@@ -211,7 +211,7 @@ export async function runPackageTransaction({root,sha,planFile,xianFile,mmvFile,
  if(action==='deploy'){
   need(!descriptor,'已有事务必须显式recover或rollback');
   const plan=JSON.parse(readFileSync(planFile)),xian=JSON.parse(readFileSync(xianFile)),mmv=JSON.parse(readFileSync(mmvFile));
-  need(plan.source_commit===sha&&installationProtocol(plan)===protocol,'部署计划版本不同');await verifyDeploymentPlan(plan,request);
+  need(plan.source_commit===sha&&installationProtocol(plan)===protocol,'部署计划版本不同');await verifyDeploymentPlan(plan,request,root);
   const previous={},releases={};
   for(const host of HOSTS){
    previous[host]=hostCall(host,'current',{target:host});
@@ -220,7 +220,7 @@ export async function runPackageTransaction({root,sha,planFile,xianFile,mmvFile,
   }
   const oldPlan=restorationPlan(releases,Object.fromEntries(HOSTS.map(h=>[h,previous[h].manifest])));
   need(installationProtocol(oldPlan)===protocol,'跨协议首次切换需要经过实测的迁移基线');
-  await verifyDeploymentPlan(oldPlan,request);
+  await verifyDeploymentPlan(oldPlan,request,root);
   const oldMmv=previous.mmv.manifest,oldXian=previous['xian-m4'].manifest;
   await collectMmv(oldPlan,oldMmv,aggregateManifest(oldPlan,oldMmv),oldXian,request,protocol===V1?previous.mmv.commander_manifest.files:undefined,protocol);
   let commanderFiles,commanderManifest;
@@ -246,7 +246,7 @@ export async function runPackageTransaction({root,sha,planFile,xianFile,mmvFile,
   writeRecord('coordinator',descriptor,null);
  }else{
   verifyRecoveryDescriptor(descriptor,sha,transaction,protocol);
-  await verifyDeploymentPlan(descriptor.plan,request);await verifyDeploymentPlan(descriptor.previous_plan,request);
+  await verifyDeploymentPlan(descriptor.plan,request,root);await verifyDeploymentPlan(descriptor.previous_plan,request,root);
  }
  let observation=null;
  const barrier=host=>host==='xian-m4'?tool(host,'maintenance','acquire'):null;

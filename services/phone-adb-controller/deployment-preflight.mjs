@@ -3,7 +3,7 @@ import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import {checkDeploymentCompanyReadiness} from './company-config-readiness.mjs';
-import {archivedMethods} from './deployment-archived-method.mjs';
+import {archivedMethods,verifiedRevision} from './deployment-archived-method.mjs';
 import {digest} from './runtime-definition.mjs';
 export const DEPLOY_REPO='perfectuser21/zenithjoy-workspace';
 export const DEPLOY_HOSTS=['xian-m4','mmv'];
@@ -68,7 +68,7 @@ function componentsFor(definitions,sha,{archiveFoundation,methods}={}){
    // raw是规范化保留的来源描述，不是可执行组件，不能被伪标为已核验。
    if(b.kind==='raw'&&b.status==='unresolved')continue;
    requireThat(['code','skill'].includes(b.kind)&&b.status==='verified'&&b.repo===DEPLOY_REPO
-     &&(b.revision===sha||archiveFoundation&&(b.purpose==='foundation_host'||methods.has(b))&&SHA.test(b.revision||''))&&/^sha256:[0-9a-f]{64}$/.test(b.digest||''),'实现绑定未核验');
+     &&verifiedRevision(b,sha,methods,archiveFoundation)&&/^sha256:[0-9a-f]{64}$/.test(b.digest||''),'实现绑定未核验');
    requireThat(typeof b.path==='string'&&!b.path.startsWith('/')&&!b.path.includes('\\')&&!b.path.split('/').some(p=>['.','..',''].includes(p)),'组件路径无效');
    if(b.revision!==sha)add({kind:'repo',repo:b.repo,revision:b.revision});
    add({kind:b.kind,repo:b.repo,path:b.path,revision:b.revision,digest:b.digest});
@@ -79,7 +79,9 @@ function componentsFor(definitions,sha,{archiveFoundation,methods}={}){
 }
 // 与官方pilotPlanBody/release-proof同形；来源集合必须由本快照完整绑定重建，不能只信报告自证。
 export function deploymentAssertionPlan(report,snapshot,{archiveFoundation=false,verifySupport,root}={}){
- const methods=archiveFoundation?archivedMethods(snapshot.definitions,snapshot.revision,root):null;
+ return assertionPlan(report,snapshot,archivedMethods(snapshot.definitions,snapshot.revision,root),archiveFoundation,verifySupport);
+}
+function assertionPlan(report,snapshot,methods,archiveFoundation,verifySupport){
  const keys=['scope','source','definition_versions','expected_usages','required_assertions','assertion_source'];
  if(Object.hasOwn(report,'implementation_source_set')){
   const supplied=report.implementation_source_set,activities=snapshot?.definitions?.activities;
@@ -103,8 +105,7 @@ export function deploymentAssertionPlan(report,snapshot,{archiveFoundation=false
   requireThat(snapshot?.definitions?.activities?.every(a=>
    a.payload?.registration_protocol!=='definition-freeze-v1'&&(a.payload?.implementation_bindings||[]).every(b=>{
     validateResolvedSource(b,verifySupport,methods);
-    return !['code','skill'].includes(b.kind)||(b.repo===snapshot.repo&&(b.revision===snapshot.revision
-     ||archiveFoundation&&(b.purpose==='foundation_host'||methods.has(b))&&b.status==='verified'&&SHA.test(b.revision||'')));
+    return !['code','skill'].includes(b.kind)||(b.repo===snapshot.repo&&verifiedRevision(b,snapshot.revision,methods,archiveFoundation));
    })),'作者协议或跨版本实现缺完整来源集合');
  }
  return Object.fromEntries(keys.map(k=>[k,report[k]]));
@@ -116,10 +117,11 @@ export function validateDeploymentEvidence(bundle,sha,readFile,{archiveFoundatio
  requireThat(snapshot?.schema_version===1&&snapshot.scope==='zenithjoy'&&snapshot.repo===DEPLOY_REPO&&snapshot.revision===sha&&snapshot.status==='verified'&&Array.isArray(snapshot.gaps)&&snapshot.gaps.length===0,'快照来源/状态不符');
  const {snapshot_sha256,...body}=snapshot;requireThat(snapshot_sha256===digest(body),'快照摘要不符');
  const definitions=deploymentDefinitions(snapshot.definitions,sha);
- const components=componentsFor(definitions,sha,{archiveFoundation,methods:archiveFoundation?archivedMethods(definitions,sha,root):null});
+ const methods=archivedMethods(snapshot.definitions,sha,root);
+ const components=componentsFor(definitions,sha,{archiveFoundation,methods});
  requireThat(report?.protocol==='pilot_release_verification_v1'&&report.purpose==='release_verification'&&report.scope==='zenithjoy'&&report.source?.repo===DEPLOY_REPO&&report.source.head_revision===sha&&report.verification_status==='verified'&&Array.isArray(report.gaps)&&report.gaps.length===0,'CI来源或状态未核验');
  requireThat(equal(Object.keys(report.source).sort(),['head_revision','repo'])&&report.snapshot_sha256===snapshot_sha256&&report.assertion_source==='current_registration','CI不是本次完整试点发布证据');
- const plan=deploymentAssertionPlan(report,snapshot,{archiveFoundation,verifySupport,root});
+ const plan=assertionPlan(report,snapshot,methods,archiveFoundation,verifySupport);
  requireThat(Array.isArray(report.expected_usages)&&report.expected_usages.length>0&&report.assertion_plan_sha256===digest(plan),'完整回归计划摘要不符');
  requireThat(receipt?.purpose==='release_verification'&&receipt.actor==='pilot_release_verification'&&receipt.verdict==='PASS'&&receipt.scope==='declared_pilot_regressions'&&receipt.business_runtime_status==='not_evaluated'&&receipt.snapshot_sha256===snapshot_sha256&&receipt.assertion_plan_sha256===report.assertion_plan_sha256&&equal(receipt.source,report.source)&&receipt.report_sha256===digest(Buffer.from(JSON.stringify(report))),'CI回执未核验');
  requireThat(Array.isArray(report.required_assertions)&&report.required_assertions.length>0&&Array.isArray(receipt.assertions)&&receipt.assertions.length>0,'缺真实回归断言');
@@ -156,6 +158,7 @@ export async function preflightDeploymentReleases({manifest,environment,releaseI
 }
 export async function prepareDeploymentReleases({bundle,sha,environment,attemptKey,readFile,request,companyReadiness=checkDeploymentCompanyReadiness}){
  const {definitions,components}=validateDeploymentEvidence(bundle,sha,readFile);
+ requireThat(components.every(c=>c.revision===sha),'旧版平铺发布不支持归档组件');
  requireThat(environment==='production'&&typeof attemptKey==='string'&&/^github:\d+:[\w:.-]+$/.test(attemptKey),'部署环境/attempt无效');
  const releaseIds={};
  const manifest={source_repo:DEPLOY_REPO,source_commit:sha,files:components.filter(c=>c.kind!=='repo').map(c=>({path:c.path,content_sha256:c.digest.slice(7)}))};

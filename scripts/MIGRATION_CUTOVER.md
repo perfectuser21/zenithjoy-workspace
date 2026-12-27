@@ -164,13 +164,7 @@ launchctl load ~/Library/LaunchAgents/com.zenithjoy.topic-worker.plist
 
 ### 完整回滚（代码层一并 revert）
 
-若 PR-b/c 也需要 revert 回 SQLite 读路径：
-
-```bash
-git revert <pr-d-commit> <pr-c-commit> <pr-b-commit>
-git push origin main
-# 按 04-migration-steps.md § 回滚 重启 apps/api + creator-api + workers
-```
+需要恢复 SQLite 读路径时，通过团队 `/dev` 发起 P-Stack 回滚任务。在隔离分支按 PR-d、PR-c、PR-b 的顺序核对并撤销相关提交，验证 SQLite 备份可读及应用读写一致。独立验证和必需 CI 通过后按分支保护合并。按 04-migration-steps.md 的回滚步骤重启 apps/api、creator-api 和 workers，读回部署版本和业务结果再结单。
 
 **RTO**：方法 A ≈ 5min；方法 B ≈ 10min；完整回滚 ≈ 20min。
 

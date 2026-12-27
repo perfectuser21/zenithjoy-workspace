@@ -1,3 +1,5 @@
+import {workflowPins} from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
+import {registeredProfilePath} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 import {businessSkillRevision, partitionFoundationBindings, workflowSources} from './foundation-host-bindings.mjs';
 import {readFileSync,writeFileSync,lstatSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -98,18 +100,52 @@ function validateMethodAssessment(a,old,ref){
   if(!c||c.kind!=='contract_preserving'||typeof c.reason!=='string'||c.reason.trim().length<12||typeof c.reviewed_by!=='string'||!c.reviewed_by.trim()||!/^[a-f0-9]{64}$/.test(c.previous_skill_digest)||old&&c.previous_skill_digest!==old.skill.content_digest||c.current_skill_digest!==a.skill.content_digest||c.contract_digest!==a.contract_digest)fail('METHOD_COMPATIBILITY_REQUIRED',ref);
   if(!same(Object.keys(c).sort(),['kind','reason','reviewed_by','previous_skill_digest','current_skill_digest','contract_digest'].sort()))fail('METHOD_COMPATIBILITY_INVALID',ref);
 }
-function evolution(now,before,readBase){
+export function verifyRollbackSource(root,rollback,pin,base){
+  const {workflow,workspace}=rollback;
+  if(!same(Object.keys(rollback).sort(),['workflow','workspace'])||typeof workflow!=='string'
+    ||typeof workspace!=='string'||!/^[a-f0-9]{40}$/.test(workspace)||!pin)fail('ROLLBACK_TARGET_INVALID');
+  const git=(...args)=>execFileSync('git',['--no-replace-objects','-C',root,...args],{stdio:'pipe'});
+  git('merge-base','--is-ancestor',workspace,base);
+  if(workflowPins(root,base)[workflow]===pin)fail('ROLLBACK_UNCHANGED',workflow);
+  const pins=workflowPins(root,workspace);
+  if(!Object.hasOwn(pins,workflow)||pins[workflow]!==pin)fail('ROLLBACK_PIN_MISMATCH',workflow);
+  const path=registeredProfilePath(workflow),bytes=git('show',workspace+':'+path);
+  const ref=parse(git('show',workspace+':product-map/contracts/'+workflow+'.yaml').toString()).runtime.profile_ref;
+  const {profile,contract}=JSON.parse(bytes);
+  if(contract.workflow!==workflow||profile.skill_source?.revision!==pin||ref.repo!==repository||
+    profile.skill_source.repository!=='perfectuser21/zenithjoy-skills'||ref.path!==path||!/^[a-f0-9]{40}$/.test(ref.revision)||
+    ref.digest!=='sha256:'+digest(bytes)||!git('show',ref.revision+':'+path).equals(bytes))fail('ROLLBACK_PROFILE_MISMATCH',workflow);
+  return JSON.parse(git('show',workspace+':'+LOCK_PATH));
+}
+
+export function canReuseRollbackAssessment(previous,current){
+  return previous.method_compatibility?.previous_skill_digest===current.skill.content_digest;
+}
+
+function evolution(now,before,readBase,restored){
   for(const [ref,a] of Object.entries(now.activities)){
     const old=before?.activities?.[ref];if(!old)continue;
     const contractChanged=a.contract_digest!==old.contract_digest;
     if(contractChanged&&!advanced(a.activity_version,old.activity_version))fail('ACTIVITY_CONTRACT_VERSION_NOT_ADVANCED',ref);
     const methodChanged=a.skill.content_digest!==old.skill.content_digest||a.method_version!==old.method_version||a.activity_version!==old.activity_version||contractChanged;
+    const restoredMethod=restored && ref.startsWith(now.rollback.workflow+'.') && restored.activities[ref];
+    if(restoredMethod){
+      if(contractChanged||a.code_digest!==old.code_digest||!same(a.skill,restoredMethod.skill)||
+        (methodChanged&&!advanced(old.method_version,a.method_version))||
+        a.contract_digest!==restoredMethod.contract_digest)fail('ROLLBACK_METHOD_MISMATCH',ref);
+      continue;
+    }
     if(methodChanged&&!advanced(a.method_version,old.method_version))fail('SKILL_VERSION_NOT_ADVANCED',ref);
     if(!methodChanged&&a.code_digest!==old.code_digest)validateAssessment(a,old,ref);
     if(a.method_version!==old.method_version&&!advanced(a.method_version,old.method_version))fail('SKILL_VERSION_NOT_ADVANCED',ref);
   }
   for(const [key,w] of Object.entries(now.workflows)){
     const old=before?.workflows?.[key],changed=old&&!same(w.activities,old.activities);
+    if(restored && key===now.rollback.workflow){
+      if(!same(w,restored.workflows[key])||['workflow_skill','commander_skill'].some(field=>
+        !same(w[field],old[field])&&!advanced(old[field].version,w[field].version)))fail('ROLLBACK_WORKFLOW_MISMATCH',key);
+      continue;
+    }
     for(const [field,code] of [['workflow_skill','WORKFLOW_SKILL_VERSION_NOT_ADVANCED'],['commander_skill','COMMANDER_SKILL_VERSION_NOT_ADVANCED']]){
       const s=w[field],prior=old?.[field];
       // Initial adoption still checks the actual old Workflow/Commander Skill,
@@ -123,11 +159,15 @@ function evolution(now,before,readBase){
   // Version/hash checks cannot establish semantic compatibility of natural-language methods.
   for(const [ref,a]of Object.entries(now.activities)){
     const old=before?.activities?.[ref];
-    if(old&&a.contract_digest===old.contract_digest&&a.skill.content_digest!==old.skill.content_digest)validateMethodAssessment(a,old,ref);
+    if(old&&a.contract_digest===old.contract_digest&&a.skill.content_digest!==old.skill.content_digest){
+      if(restored && ref.startsWith(now.rollback.workflow+'.') && !a.method_compatibility &&
+        canReuseRollbackAssessment(old,a))validateMethodAssessment(old,a,ref);
+      else validateMethodAssessment(a,old,ref);
+    }
   }
 }
 
-export function writeMethodsLock(root,{compatibility={},methodCompatibility={}}={}){
+export function writeMethodsLock(root,{compatibility={},methodCompatibility={},rollback}={}){
   if(!compatibility||Array.isArray(compatibility)||typeof compatibility!=='object')fail('CODE_COMPATIBILITY_INVALID');
   if(!methodCompatibility||Array.isArray(methodCompatibility)||typeof methodCompatibility!=='object')fail('METHOD_COMPATIBILITY_INVALID');
   const current=collectMethods(root),read=reader(root),oldBytes=optional(read,LOCK_PATH),old=oldBytes?JSON.parse(oldBytes):null;
@@ -143,6 +183,7 @@ export function writeMethodsLock(root,{compatibility={},methodCompatibility={}}=
     const methodAssessment=methodCompatibility[ref]??(unchanged?prior.method_compatibility:undefined);
     if(methodAssessment){a.method_compatibility=methodAssessment;validateMethodAssessment(a,null,ref);}
   }
+  if(rollback)current.rollback=rollback;
   writeFileSync(join(root,LOCK_PATH),JSON.stringify(current,null,2)+'\n');return current;
 }
 function readonlyBaseline(root,base,readBase,read,skillSource,before){
@@ -184,6 +225,8 @@ function readonlyBaseline(root,base,readBase,read,skillSource,before){
 export function checkMethods(root,{base=null,skillSource}={}){
   const read=reader(root),actual=collectMethods(root,{skillSource}),lock=json(read,LOCK_PATH),stripped=structuredClone(lock);
   for(const a of Object.values(stripped.activities??{})){delete a.code_compatibility;delete a.method_compatibility;}
+  const rollback=lock.rollback;
+  if(rollback)delete stripped.rollback;
   if(!same(actual,stripped))fail('METHOD_LOCK_DRIFT','run explicit lock generation and review source changes');
   for(const [ref,a] of Object.entries(lock.activities))if(a.code_compatibility)validateAssessment(a,null,ref);
   for(const [ref,a] of Object.entries(lock.activities))if(a.method_compatibility)validateMethodAssessment(a,null,ref);
@@ -202,12 +245,15 @@ export function checkMethods(root,{base=null,skillSource}={}){
       before=JSON.parse(bytes);
       const baseActual=collectMethods(root,{read:readBase,historical:true,base,skillSource}),strippedBase=structuredClone(before);
       for(const a of Object.values(strippedBase.activities??{})){delete a.code_compatibility;delete a.method_compatibility;}
+      delete strippedBase.rollback;
       if(!same(baseActual,strippedBase))fail('BASE_METHOD_LOCK_DRIFT');
       if(before.workflows[outreach].workflow_skill.name!==readonlySkill&&actual.workflows[outreach].workflow_skill.name===readonlySkill){
         before=readonlyBaseline(root,base,readBase,read,skillSource,baseActual);
       }
     }
-    evolution(lock,before,readBase);
+    const restored=rollback && !same(rollback,before?.rollback)
+      ? verifyRollbackSource(root,rollback,workflowPins(root)[rollback.workflow],base) : null;
+    evolution(lock,before,readBase,restored);
   }
   return {status:'PASS',activities:Object.keys(actual.activities).length,workflow_slots:Object.values(actual.workflows).reduce((n,w)=>n+w.activities.length,0),base,execution_verified:false};
 }
