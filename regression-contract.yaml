@@ -1,19 +1,7 @@
-# Core code regressions run actual implementations in isolated local fixtures.
-# Real API/DB/LLM golden-path smokes remain in L4 and Smoke Glob; this gate does
-# not issue deployment or device acceptance from syntax checks.
-version: "1.1.0"
-updated: "2026-11-03"
-verification_scope: offline_business_regression
-golden_paths:
+regressions:
   - id: CORE-RELEASE-ADMISSION
     trigger: [PR, Release]
-    method: auto
-    must_never_break: true
-    priority: P0
     test_command: "node --test scripts/release-gate/__tests__/release-admission.test.mjs"
   - id: CORE-PUBLISH-RECOVERY
     trigger: [PR, Release]
-    method: auto
-    must_never_break: true
-    priority: P0
     test_command: "node --test services/listing-workflow/__tests__/coordinator.test.mjs"

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { verifyStaging } from '../staging-evidence.mjs';
 import { REPO } from '../acceptance-record.mjs';
 import { sourceTarget, route, matchEvidence } from '../staging-trigger.mjs';
 
@@ -25,7 +26,15 @@ const impact = (kind = 'api', run = dashboard) => ({
   expired: false, workflow_run: { id: run.id, head_sha: sha },
 });
 const artifacts = (...items) => ({ total_count: items.length, artifacts: items });
+const job = (run, patch = {}) => ({
+  name: run.id === api.id ? '部署候选到 HK 常驻 staging :5201（不碰生产 :5200）' : 'deploy-staging-dashboard',
+  head_sha: sha, head_branch: 'main', run_id: run.id, run_attempt: run.run_attempt,
+  status: 'completed', conclusion: 'success', ...patch,
+});
+const jobs = (...items) => ({ total_count: items.length, jobs: items });
 const history = (runs = []) => path => {
+  const match = path.match(/\/runs\/(\d+)\/attempts\/(\d+)\/jobs\?per_page=100$/);
+  if (match) return jobs(job({ id: Number(match[1]), run_attempt: Number(match[2]) }));
   if (path.endsWith(`/runs/${dashboard.id}/artifacts?per_page=100`)) return artifacts(impact());
   if (path.includes('/compare/')) return { status: 'ahead' };
   if (path.includes('deploy-dashboard-staging')) return { workflow_runs: [dashboard] };
@@ -43,6 +52,41 @@ test('both staging completions choose the intended verifier and require their ex
     assert.throws(() => matchEvidence({ ...run, id: run.id - 1 }, target,
       target === 'api' ? evidence.api : evidence, 51900000000, history()), /changed/);
   }
+});
+
+test('a green run with a skipped deployment dispatches no verification and supplies no evidence', async () => {
+  for (const [target, run] of Object.entries({ api, dashboard })) {
+    const lookup = path => path.includes('/jobs?') ? jobs(job(run, { conclusion: 'skipped' })) : history()(path);
+    assert.equal(await route(run, target, lookup), false);
+    assert.throws(() => verifyStaging({ sha, targets: target, api: lookup }), /Skipped/);
+    assert.throws(() => matchEvidence(run, target, target === 'api' ? evidence.api : evidence, 51900000000, lookup), /Skipped/);
+    await assert.rejects(route({ ...run, event: 'workflow_dispatch' }, target, lookup), /changed/);
+  }
+});
+
+test('job readback rejects missing, ambiguous, failed, mismatched and stale jobs', async () => {
+  for (const page of [
+    jobs(), jobs(job(api), job(api)), { ...jobs(job(api)), total_count: 2 },
+    ...[{ name: 'staging-impact' }, { conclusion: 'failure' }, { run_id: dashboard.id }, { run_attempt: 2 },
+      { head_sha: before }, { head_branch: 'other' }, { status: 'queued' }].map(patch => jobs(job(api, patch))),
+  ]) {
+    const lookup = path => path.includes('/jobs?') ? page : history()(path);
+    await assert.rejects(route(api, 'api', lookup), /deployment job/);
+    assert.throws(() => matchEvidence(api, 'api', evidence.api, 51900000000, lookup), /deployment job/);
+  }
+});
+
+test('skipped API is harmless for a solo Dashboard push but cannot satisfy a shared deployment', async () => {
+  const lookup = kind => path => {
+    if (path.includes(`/runs/${api.id}/attempts/`)) return jobs(job(api, { conclusion: 'skipped' }));
+    if (path.includes('/artifacts')) return artifacts(impact(kind));
+    return history()(path);
+  };
+  assert.equal(await route(dashboard, 'dashboard', lookup('solo')), true);
+  matchEvidence(dashboard, 'dashboard', { ...evidence, api: { sha: before, run_id: 42 } }, 51900000000, lookup('solo'));
+  assert.throws(() => matchEvidence(dashboard, 'dashboard', evidence, 51900000000, lookup('solo')), /Skipped API/);
+  await assert.rejects(route(dashboard, 'dashboard', lookup('api')), /Missing paired/);
+  assert.throws(() => matchEvidence(dashboard, 'dashboard', evidence, 51900000000, lookup('api')), /Missing paired/);
 });
 
 test('foreign, incomplete, failed and unrelated deployments cannot enter protected jobs', () => {
@@ -85,6 +129,7 @@ test('independent Dashboard pushes and dispatches can use the live API', async (
   for (const event of ['push', 'workflow_dispatch']) {
     const run = { ...dashboard, event };
     const lookup = path => {
+      if (path.includes('deploy-dashboard-staging')) return { workflow_runs: [run] };
       if (path.includes('deploy-staging-hk')) return { workflow_runs: [] };
       if (path.includes('/artifacts')) {
         assert.equal(event, 'push');
@@ -161,32 +206,72 @@ test('both guards require unique live impact evidence for this deployment attemp
   }
 });
 
-test('deployment records the whole push even when the last commit only touches Dashboard', t => {
+function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'staging-impact-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'cp-01010000-push-fixture');
-  function commit(path) {
+  function commit(path, content = path) {
     mkdirSync(join(cwd, path, '..'), { recursive: true });
-    writeFileSync(join(cwd, path), path);
+    writeFileSync(join(cwd, path), content);
     git('add', path);
     git('-c', 'user.email=test@example.org', '-c', 'user.name=test', 'commit', '-qm', path);
     return git('rev-parse', 'HEAD');
   }
+  function invoke(target, before, after, { payload, env, mode = 'plan' } = {}) {
+    const event = join(cwd, 'event.json');
+    const output = join(cwd, 'output');
+    const ref = 'refs/heads/main';
+    const run = target === 'api' ? api : dashboard;
+    writeFileSync(event, JSON.stringify({ before, after, ref, repository, ...payload }));
+    writeFileSync(output, '');
+    const args = mode === 'plan' ? ['plan', target] : ['impact'];
+    execFileSync(process.execPath, [fileURLToPath(new URL('../staging-trigger.mjs', import.meta.url)), ...args], {
+      cwd, stdio: 'pipe', env: { PATH: process.env.PATH, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output,
+        GITHUB_EVENT_NAME: 'push', GITHUB_SHA: after, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2',
+        GITHUB_REF: ref, GITHUB_REPOSITORY: REPO, GITHUB_WORKFLOW_REF: `${REPO}/${run.path}@${ref}`,
+        GITHUB_WORKFLOW_SHA: after, ...env },
+    });
+    return readFileSync(output, 'utf8').trim();
+  }
+  return { commit, invoke };
+}
+
+test('deployment records the whole push even when the last commit only touches Dashboard', t => {
+  const { commit, invoke } = fixture(t);
   const start = commit('README.md');
   const middle = commit('apps/api/main.ts');
   const after = commit('apps/dashboard/index.ts');
-  const event = join(cwd, 'event.json');
-  const output = join(cwd, 'output');
   for (const [base, kind] of [[start, 'api'], [middle, 'solo']]) {
-    writeFileSync(event, JSON.stringify({ before: base, after, ref: 'refs/heads/main' }));
-    writeFileSync(output, '');
-    execFileSync(process.execPath, [fileURLToPath(new URL('../staging-trigger.mjs', import.meta.url)), 'impact'], {
-      cwd, env: { PATH: process.env.PATH, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output,
-        GITHUB_EVENT_NAME: 'push', GITHUB_SHA: after, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2' },
-    });
-    assert.equal(readFileSync(output, 'utf8').trim(), `name=staging-impact-123-2-${base}-${after}-${kind}`);
+    assert.equal(invoke('dashboard', base, after, { mode: 'impact' }), `name=staging-impact-123-2-${base}-${after}-${kind}`);
   }
+});
+
+test('only a verified push of offline commands avoids both deploys, and mixed inputs keep the right targets', t => {
+  const { commit, invoke } = fixture(t);
+  const start = commit('package.json', JSON.stringify({ scripts: { 'product-map:check': 'node scripts/product-map/cli.mjs check' } }));
+  const offline = commit('package.json', '{"scripts":{}}');
+  for (const target of ['api', 'dashboard']) {
+    assert.equal(invoke(target, start, offline), 'deploy=false');
+    assert.equal(invoke(target, start, offline, { env: { GITHUB_EVENT_NAME: 'workflow_dispatch' } }), 'deploy=true');
+  }
+  for (const patch of [
+    { env: { GITHUB_WORKFLOW_SHA: start } }, { env: { GITHUB_REPOSITORY: 'a/fork' } },
+    { env: { GITHUB_WORKFLOW_REF: `${REPO}/${api.path}@refs/heads/main` } },
+    { env: { GITHUB_REF: 'refs/heads/other' } }, { payload: { repository: { full_name: 'a/fork' } } },
+    { payload: { before: '0'.repeat(40) } }, { payload: { before: sha } }, { payload: { before: start.slice(0, 7) } },
+    { payload: { after: start } }, { payload: { forced: true } },
+  ]) assert.equal(invoke('dashboard', start, offline, patch), 'deploy=true');
+  assert.equal(invoke('dashboard', start, offline, { mode: 'impact', env: { GITHUB_WORKFLOW_SHA: start } }),
+    'name=staging-impact-123-2-unknown');
+  const mixed = commit('apps/dashboard/src/main.ts');
+  assert.equal(invoke('dashboard', start, offline), 'deploy=true');
+  assert.equal(invoke('dashboard', start, mixed), 'deploy=true');
+  assert.equal(invoke('api', start, mixed), 'deploy=false');
+  assert.equal(invoke('dashboard', start, mixed, { mode: 'impact' }), `name=staging-impact-123-2-${start}-${mixed}-solo`);
+  const locked = commit('package-lock.json');
+  for (const target of ['api', 'dashboard']) assert.equal(invoke(target, start, locked), 'deploy=true');
+  assert.equal(invoke('dashboard', start, locked, { mode: 'impact' }), `name=staging-impact-123-2-${start}-${locked}-api`);
 });
 
 test('Dashboard publishes only the impact marker for push attempts', () => {

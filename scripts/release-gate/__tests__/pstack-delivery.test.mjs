@@ -64,7 +64,7 @@ test('仅合并后对应验收项可用唯一、同版本且门禁齐全的 MERG
 });
 
 test('文档、CI、测试不要求部署；混合改动覆盖所有目标', () => {
-  assert.deepEqual(affected(['docs/a.md', 'scripts/ci/build.mjs', '.github/workflows/deploy-dashboard-staging.yml',
+  assert.deepEqual(affected(['docs/a.md', 'scripts/ci/build.mjs', '.github/workflows/ci.yml',
     'apps/api/README.md', 'services/phone-adb-controller/__tests__/fixture.mjs', 'apps/dashboard/ui.test.ts']), []);
   assert.deepEqual(affected(['apps/dashboard/ui.ts', 'apps/api/src/user.ts', 'services/phone-adb-controller/a.mjs']), ['phone', 'api', 'dashboard']);
   for (const path of ['skills/example/SKILL.md', 'commander/AGENTS.md', 'commander/skills/workflow-commander/SKILL.md',

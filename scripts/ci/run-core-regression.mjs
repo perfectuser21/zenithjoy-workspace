@@ -12,17 +12,17 @@ try {
     const value=args.shift();if(option==='--tier')tier=value;else path=value;
   }
   if(!['pr','release'].includes(tier))throw Error(`Invalid tier: ${tier}`);
-  const contract=YAML.parse(readFileSync(path,'utf8'));
-  if(!Array.isArray(contract?.golden_paths))throw Error('golden_paths must be an array');
+  const regressions = YAML.parse(readFileSync(path, 'utf8'))?.regressions;
+  if (!Array.isArray(regressions)) throw Error('regressions must be an array');
   const ids=new Set();
-  for(const entry of contract.golden_paths){
+  for(const entry of regressions){
     if(typeof entry?.id!=='string'||!entry.id.trim()||ids.has(entry.id))throw Error('Missing or duplicate regression id');
     ids.add(entry.id);
     if(!Array.isArray(entry.trigger)||!entry.trigger.length||entry.trigger.some(t=>!['PR','Release'].includes(t)))throw Error(`Invalid trigger: ${entry.id}`);
     if(typeof entry.test_command!=='string'||!entry.test_command.trim())throw Error(`Missing executable command: ${entry.id}`);
   }
   const gate=tier==='pr'?'PR':'Release';
-  const selected=contract.golden_paths.filter(entry=>entry.trigger.includes(gate));
+  const selected=regressions.filter(entry=>entry.trigger.includes(gate));
   if(!selected.length)throw Error(`No regression selected for ${gate}`);
   let failed=false;
   for(const entry of selected){

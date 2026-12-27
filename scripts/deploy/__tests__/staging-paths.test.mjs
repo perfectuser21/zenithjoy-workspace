@@ -12,8 +12,18 @@ print(json.dumps(yaml.load(open(sys.argv[1]), Loader=yaml.BaseLoader)))
 `, file]));
   test(`${name} keeps staging restricted to main`, () => {
     assert.deepEqual(workflow.on.push.branches, ['main']);
-    assert.equal(Object.values(workflow.jobs)[0].if, "github.ref == 'refs/heads/main'");
-    assert.equal(Object.values(workflow.jobs)[0].environment, 'creative-canvas-staging');
+    assert.deepEqual(workflow.concurrency, { group: name, 'cancel-in-progress': 'false', queue: 'max' });
+    const plan = workflow.jobs['staging-impact'];
+    assert.equal(plan.if, "github.ref == 'refs/heads/main'");
+    assert.deepEqual(plan.permissions, { contents: 'read' });
+    assert.equal(plan.steps[0].with['fetch-depth'], '0');
+    assert.equal(plan.steps[0].with.ref, '${{ github.sha }}');
+    assert.equal(plan.steps[1].run, 'node scripts/release-gate/staging-trigger.mjs plan ' +
+      (name === 'deploy-staging-hk' ? 'api' : 'dashboard'));
+    const job = workflow.jobs[name === 'deploy-staging-hk' ? name : 'deploy-staging-dashboard'];
+    assert.equal(job.needs, 'staging-impact');
+    assert.equal(job.if, "github.ref == 'refs/heads/main' && needs.staging-impact.outputs.deploy != 'false'");
+    assert.equal(job.environment, 'creative-canvas-staging');
   });
   return { name, paths: workflow.on.push.paths };
 });
@@ -61,7 +71,7 @@ for (const [expected, files] of cases) {
     test(`main push changing only ${file}`, () => {
       const selected = workflows.filter(({ paths }) => paths.some(pattern => matchesGlob(file, pattern)));
       assert.deepEqual(selected.map(({ name }) => name), expected);
-      assert.deepEqual(affected([file]), file.startsWith('.github/') ? [] : expected.map(name => targets[name]));
+      assert.deepEqual(affected([file]), expected.map(name => targets[name]));
     });
   }
 }
