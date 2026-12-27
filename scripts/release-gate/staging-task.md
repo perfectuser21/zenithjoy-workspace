@@ -6,6 +6,8 @@
 
 按原流程使用仓外 REFS 中的 api、dashboard 提供 Brain 验收 run_key。没有可读的正式原件就保留待验。不要为补证创建子单、填入本地 PASS 或改写原单。手机验收和生产发布各自沿用原保护。
 
+普通原单可用 `node scripts/pstack-delivery.mjs replay "$MERGE_SHA"` 只读回放。读到实时部署时，回放逐项核对历史工件的提交、运行编号和尝试次数。Dashboard 同时核对配套 API。若有差异，`history.pending` 只显示原因，隐藏错次观测。未读到实时部署时仍可查看历史工件。正式验收结果见 `formal.verified`。
+
 ## 只读诊断历史 v1
 
 保留原单的冻结目标、规程摘要和独立验收项。在仓外 REFS 顶层填写 staging_task_id 原单 UUID。已有验收任务可在 staging_acceptance_task_ids 中按 api、dashboard 填写 UUID。用实际 main 合并 SHA 回放。
