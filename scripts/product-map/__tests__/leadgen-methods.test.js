@@ -21,20 +21,35 @@ function json(root,path){return JSON.parse(readFileSync(join(root,path),'utf8'))
 // A disposable fixture repository must not inherit workstation production hooks.
 function git(root,...args){return execFileSync('git',['-c','core.hooksPath=.git/fixture-hooks',...args],{cwd:root,encoding:'utf8'}).trim();}
 
-test('Pilot 101–105 每个自有活动都有同仓同版业务 Skill',()=>{
-  const missing=[];
+test('Pilot 101–105 每个自有活动的业务 Skill 与工作流锁定来源一致',()=>{
+  const pins=json(source,'product-map/workflow-skill-sources.json');
+  const current=json(source,'.skills-source.json').revision;
   for(const flow of [...flows,'douyin_inbox_review']){
     const doc=parse(readFileSync(join(source,'product-map/contracts',flow+'.yaml'),'utf8'));
+    const profile=doc.runtime.profile_ref;
+    assert.match(pins[flow],/^[a-f0-9]{40}$/,flow);
+    assert.equal(doc.source_repo,'perfectuser21/zenithjoy-workspace');
+    assert.equal(profile.repo,doc.source_repo);
+    assert.match(profile.revision,/^[a-f0-9]{40}$/,flow);
+    assert.equal(JSON.parse(archived(profile.revision,'.skills-source.json')).revision,pins[flow],flow);
+    const expected=pins[flow]===current?'contract':profile.revision;
     for(const activity of doc.activities.filter(a=>!a.ref)){
-      const current=activity.implementation_bindings.some(b=>!b.purpose && b.kind==='skill'
-        && b.repo===doc.source_repo && b.revision==='contract');
-      if(!current) missing.push(flow+'.'+activity.key);
+      const skills=activity.implementation_bindings.filter(b=>b.purpose===undefined && b.kind==='skill');
+      const ref=flow+'.'+activity.key;
+      assert.equal(skills.length,1,ref);
+      assert.equal(skills[0].repo,doc.source_repo,ref);
+      assert.equal(skills[0].revision,expected,ref);
     }
   }
-  assert.deepEqual(missing,[]);
+  const path='product-map/contracts/'+flows[0]+'.yaml';
+  const doc=parse(readFileSync(join(source,path),'utf8'));
+  const skill=doc.activities.find(a=>!a.ref).implementation_bindings.find(b=>b.purpose===undefined && b.kind==='skill');
+  skill.revision='0'.repeat(40);
+  assert.throws(()=>collectMethods(source,{read:p=>p===path?Buffer.from(stringify(doc)):readFileSync(join(source,p))}),
+    /FOUNDATION_HOST_EXECUTED_SKILL/);
 });
 
-test('Commander 仅凭默认锁的浅缓存即可离线通过合同回归',t=>{
+test('Commander 仅凭默认锁和工作流锁的浅缓存即可离线通过合同回归',t=>{
   const root=mkdtempSync(join(tmpdir(),'leadgen-commander-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   git(root,'clone','--quiet','--shared','--no-checkout',source,'.');
@@ -43,11 +58,26 @@ test('Commander 仅凭默认锁的浅缓存即可离线通过合同回归',t=>{
   symlinkSync(join(source,'node_modules'),join(root,'node_modules'),'dir');
   const cache=join(root,'.skills-source');
   git(root,'init','--quiet',cache);
-  git(cache,'-c','protocol.allow=never','-c','protocol.file.allow=always','fetch','--quiet','--no-tags','--depth=1',
-    process.env.SKILLS_SOURCE_DIR||join(source,'.skills-source'),json(root,'.skills-source.json').revision);
+  const current=json(root,'.skills-source.json').revision;
+  const pins=json(root,'product-map/workflow-skill-sources.json');
+  const extra=[...new Set(Object.values(pins))].filter(pin=>pin!==current);
+  const fetch=(...revisions)=>git(cache,'-c','protocol.allow=never','-c','protocol.file.allow=always','fetch','--quiet','--no-tags','--depth=1',
+    process.env.SKILLS_SOURCE_DIR||join(source,'.skills-source'),...revisions);
   const env={...process.env,SKILLS_SOURCE_DIR:cache,GIT_ALLOW_PROTOCOL:'file'};
   delete env.SKILLS_SOURCE_SSH_KEY;
   delete env.NODE_TEST_CONTEXT;
+  fetch(current);
+  if(extra.length){
+    const probe=spawnSync(process.execPath,['--input-type=module','-e',`
+      import {loadContractsFromDisk,validateContracts} from './scripts/product-map/contracts-lib.mjs';
+      process.stdout.write(JSON.stringify(validateContracts(loadContractsFromDisk())));
+    `],{cwd:root,env,encoding:'utf8'});
+    assert.equal(probe.status,0,probe.stderr);
+    const errors=JSON.parse(probe.stdout);
+    for(const [flow,pin] of Object.entries(pins))if(pin!==current)
+      assert.ok(errors.some(e=>e.startsWith(flow+': commander_skill ')&&e.includes('固定源不可读')),flow);
+    fetch(...extra);
+  }
   const result=spawnSync(process.execPath,['--test','scripts/product-map/__tests__/commander-skill-contracts.test.js'],
     {cwd:root,env,encoding:'utf8'});
   assert.equal(result.status,0,result.stdout+result.stderr);

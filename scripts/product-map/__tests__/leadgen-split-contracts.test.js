@@ -25,6 +25,13 @@ function withFourStepOutreach(){
  assert.deepEqual(ctx.contracts.douyin_lead_outreach.activities.map(a=>a.key),['preflight','send_dm','write_back','cleanup']);
  return ctx;
 }
+function deliverySources(){
+ const {contracts}=loadContractsFromDisk();
+ const original=withFourStepOutreach();
+ return key=>key===keys[3]
+  ?{doc:original.contracts[key],read:rollback.read}
+  :{doc:contracts[key],read:current.read};
+}
 const historical=key=>parse(historicalContract(key));
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 const registeredAdapter='services/phone-adb-controller/registered-activity/adapter.mjs';
@@ -68,10 +75,10 @@ function checkWorkflowDelivery(key,text) {
 }
 
 test('四条发行缺任一交件证据或截止时均拒绝，其他段落不能代替',()=>{
- const {contracts}=withFourStepOutreach();
+ const source=deliverySources();
  for(const key of keys){
-  const {read}=key===keys[3]?rollback:current;
-  const {profile}=frozenWorkflow(contracts[key],read);
+  const {doc,read}=source(key);
+  const {profile}=frozenWorkflow(doc,read);
   const text=read(profile.workflow_agent.workflow_skill).toString();
   checkWorkflowDelivery(key,text);
   const processing=key==='douyin_video_processing';
@@ -263,9 +270,10 @@ test('预检未开工时，无本轮资源可收尾；已有副作用仍要按�
 });
 
 test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
- const ctx=withFourStepOutreach();
+ const source=deliverySources();
  for(const key of ['douyin_video_processing','douyin_lead_outreach']){
-  const {activities}=ctx.contracts[key];
+  const {doc,read}=source(key);
+  const {activities}=doc;
   const preflight=activities.find(a=>a.key==='preflight'), cleanup=activities.find(a=>a.key==='cleanup');
   const runHandoff=preflight.outputs.find(o=>o.type==='Run');
   assert.equal(runHandoff.effect,'update');
@@ -275,8 +283,7 @@ test('预检交接已分配Run，收尾只交自己的Activity状态',()=>{
   declares(acquisition,[/本轮/,/预检原件|本地锁取得回执/,/本地.*锁/]);
   assert.equal(preflight.delivery.report,undefined,key);
   assert.deepEqual(runHandoff.fields,['run_tag','profile','serial']);
-  const {read}=key===keys[3]?rollback:current;
-  const {profile}=frozenWorkflow(ctx.contracts[key],read);
+  const {profile}=frozenWorkflow(doc,read);
   const skill=read(profile.skill_runtime.activities.preflight.skill).toString();
   if(key==='douyin_video_processing'){
    declares(skill,[/Worker 生成的 `workflow-run-input.json`/,/managed-device-assignment\/v1/,
