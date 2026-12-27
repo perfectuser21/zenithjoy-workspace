@@ -4,14 +4,12 @@ import { execFile } from 'node:child_process';
 import { promisify, parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { bindingIssue, gates, mergeCriterion } from './delivery-evidence.mjs';
 
 const repo = 'perfectuser21/zenithjoy-workspace';
 const execute = promisify(execFile);
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const positive = value => Number.isSafeInteger(value) && value > 0;
-const gates = ['L1 Process', 'L2 Consistency', 'L3 Code', 'L4 E2E', 'L4 Runtime', 'Integration',
-  'Core Regression', 'Android CI', 'Line02 Lead', 'Orphan E2E', 'Smoke Glob', 'WeChat CS']
-  .map(name => name + ' Gate Passed').concat('Skill source ownership', 'Smoke Glob Runner');
 const registry = {
   A: ['原单交付', delivery], B: ['CI 门禁与耗时', ci], C: ['部署绑定', deployment],
   D: ['历史服务', legacy], E: ['业务与持续失败', business],
@@ -105,8 +103,6 @@ function readSources(connect, signal) {
   return { run, gh: retry(gh), brain: retry(brain), history: retry(history), artifact: retry(artifact) };
 }
 
-const mergeCriterion = '同 HEAD 原生 CI、独立验证、按保护合并后读回 main 和原单交接';
-
 async function verifyMergeReceipt(gh, pr, candidate, criteria) {
   const independent = candidate.evidence.some(e => e.head_sha === pr.head.sha && sha(e.base_sha) &&
     e.base_sha === pr.base.sha && typeof e.verifier === 'string' && e.verifier.trim() &&
@@ -172,15 +168,9 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   if (!Array.isArray(c.evidence)) return missing('缺候选证据');
   for (const [index, criterion] of criteria.entries()) {
     const digest = c.dod_evidence?.[criterion];
-    const entries = c.evidence.filter(e => e.sha256 === digest);
-    const receipt = merged && criterion === mergeCriterion && entries.length === 1 &&
-      entries[0].result === `MERGED ${t.merge_sha}，${gates.length}/${gates.length}`;
-    if (entries.some(e => /^\s*(FAIL|FAILED|FAILURE|ERROR)\s*$/i.test(e.result))) {
-      fail('验收项证据失败 ' + (index + 1));
-    } else if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/i.test(digest) || !entries.length ||
-        !entries.every(e => (e.head_sha === undefined || e.head_sha === c.head_sha) &&
-          typeof e.result === 'string' && (receipt || /^PASS(?:\+NOTES)?$/i.test(e.result.trim())))) {
-      missing('缺验收项绑定证据 ' + (index + 1));
+    const issue = bindingIssue(criterion, digest, c.evidence, c.head_sha, merged ? t.merge_sha : undefined);
+    if (issue) {
+      (issue.failed ? fail : missing)(issue.reason + ' ' + (index + 1) + (issue.hint || ''));
     } else if (merged && criterion.trim() === mergeCriterion && !await verifyMergeReceipt(gh, pr, c, criteria)) {
       missing('合并回执缺同 HEAD 门禁或独立验收');
     }
