@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify, parseArgs } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const repo = 'perfectuser21/zenithjoy-workspace';
@@ -60,7 +61,10 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
   }
   async function brain(path) {
     const response = await fetch('http://localhost:5221/api/brain/' + path, { signal, redirect: 'error' });
-    if (!response.ok) throw Object.assign(Error(), { status: response.status });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw Object.assign(Error(), { status: response.status });
+    }
     return response.json();
   }
   async function history(name) {
@@ -71,6 +75,34 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
     return rows;
   }
   return { run, gh, brain, history, artifact };
+}
+
+function transient(error) {
+  if (error?.cmd && !error.cmd.startsWith('gh api ')) return false;
+  const stderr = error?.stderr?.toString() ?? '';
+  const status = error?.status ?? /\bHTTP (\d{3})\b/.exec(stderr)?.[1];
+  if (status != null) return [408, 429, 500, 502, 503, 504].includes(Number(status));
+  return ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_SOCKET',
+    'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(error?.cause?.code ?? error?.code) ||
+    /error connecting to api\.github\.com|i\/o timeout|TLS handshake timeout|connection reset by peer|unexpected EOF|temporary failure in name resolution/i.test(stderr);
+}
+
+function readSources(connect, signal) {
+  const { run, gh, brain, history, artifact } = connect(signal);
+  const retry = read => async (...args) => {
+    for (let attempt = 1; ; attempt++) {
+      signal.throwIfAborted();
+      try {
+        const value = await read(...args);
+        signal.throwIfAborted();
+        return value;
+      } catch (error) {
+        if (signal.aborted || attempt >= 3 || !transient(error)) throw error;
+        await delay(100 * attempt, undefined, { signal });
+      }
+    }
+  };
+  return { run, gh: retry(gh), brain: retry(brain), history: retry(history), artifact: retry(artifact) };
 }
 
 const mergeCriterion = '同 HEAD 原生 CI、独立验证、按保护合并后读回 main 和原单交接';
@@ -294,7 +326,7 @@ async function business(ctx) {
     const slice = AbortSignal.any([signal, AbortSignal.timeout(budget)]);
     try {
       slice.throwIfAborted();
-      const value = await connect(slice)[kind](path);
+      const value = await readSources(connect, slice)[kind](path);
       if (value === undefined || (kind === 'history' && (!Array.isArray(value) || value.some(row => !row)))) throw Error();
       slice.throwIfAborted();
       return value;
@@ -371,7 +403,7 @@ export async function audit(args, connect = sources) {
       const missing = reason => issue('缺证', reason);
       const fail = reason => issue('失败', reason);
       try {
-        await registry[row.id][1]({ opt, id: row.task, note, missing, fail, signal, connect, ...connect(signal) });
+        await registry[row.id][1]({ opt, id: row.task, note, missing, fail, signal, connect, ...readSources(connect, signal) });
         if (row.status === '未运行') {
           if (row.evidence.length) row.status = '通过';
           else missing('未返回可验证证据');
@@ -390,7 +422,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     if (process.argv.length === 3 && process.argv[2] === '--help') {
       console.log(`node scripts/delivery-audit.mjs [--task UUID]... [--only A,B,C,D,E] [--json]
   --task UUID 可重复，去重后并行核对原单 A，B 至 E 各运行一次
-  --concurrency 1..5 默认 3，--timeout-ms 1..300000 默认 20000
+  --concurrency 1..5 默认 3，--timeout-ms 1..300000 默认每项 20000，含短暂读取故障的两次退避重试
   --api-run KEY 和 --dashboard-run KEY 指定 E 的 Brain 预发验收原件`);
       process.exit(0);
     }
