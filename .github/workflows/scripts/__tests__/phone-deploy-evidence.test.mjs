@@ -306,3 +306,47 @@ test('过时事件仍逐项核验触发来源、attempt 和未过期的 Pilot �
   await assert.rejects(automaticCandidate('42',automaticGithub({base,pilot,main,...change}),'1',root));
  }
 });
+
+test('基线只重读瞬断请求，权限失败与旧日志歧义不得误跳过或泄露响应',async t=>{
+ const {automaticCandidate}=await implementation();
+ const {root,base,commit}=history(t),pilot=commit('docs/unrelated');
+ const github=automaticGithub({base,pilot,legacy:true});
+ const probe=async(handler,opts={})=>{
+  let calls=0;
+  const source=automaticGithub({base,pilot,legacy:true,...opts});
+  const result=await automaticCandidate('42',(path,binary)=>path.endsWith('/logs')?handler(++calls):source(path,binary),'1',root);
+  return [result.decision,result.reason,calls];
+ };
+ const line=`2026-12-26T18:04:22.123Z    DEPLOY_SHA:   ${base}\r\n`;
+ assert.deepEqual(await probe(n=>{if(n===1)throw Error('HTTP 502 confidential');return Buffer.from(line);}),['unrelated','legacy-log',2]);
+ assert.deepEqual(await probe(()=>{throw Error('HTTP 403 confidential');}),['deploy','legacy-denied',1]);
+ assert.deepEqual(await probe(()=>{throw Error('ECONNRESET confidential');}),['deploy','legacy-unavailable',3]);
+ assert.deepEqual(await probe(()=>Buffer.from(line+line)),['deploy','legacy-ambiguous',1]);
+ assert.deepEqual(await probe(()=>Buffer.from('bad confidential')),['deploy','legacy-invalid',1]);
+ assert.deepEqual(await probe(()=>assert.fail(),{legacy:false}),['unrelated','candidate-title',0]);
+ assert.deepEqual(await probe(()=>Buffer.from(line),{pilot:commit('services/phone-adb-controller/new.mjs')}),['deploy','phone-change',1]);
+ assert.equal((await automaticCandidate('42',github,'1',join(root,'missing'))).reason,'git-unavailable');
+});
+
+test('最近的 SSH 明确跳过才可向前查找，任务暂缺重读，证据不全不得越过',async t=>{
+ const {automaticCandidate}=await implementation();
+ const {root,base,commit}=history(t),pilot=commit('docs/only.md');
+ const source=automaticGithub({base,pilot});
+ const check=async(incomplete)=>{
+  let attempts=0,older=0;
+  const result=await automaticCandidate('42',async(path,binary)=>{
+   if(path.endsWith('/runs/124/attempts/1/jobs')){
+    if(++attempts===1)return {jobs:[]};
+    const {jobs:[job]}=await source(path.replace('/124/','/123/'));
+    return {total_count:incomplete?2:1,jobs:[{...job,run_id:124,steps:[{...job.steps[0],conclusion:'skipped'}]}]};
+   }
+   if(path.endsWith('/runs/123/attempts/1/jobs'))older++;
+   const data=await source(path,binary);
+   if(data.workflow_runs)data.workflow_runs.unshift({...data.workflow_runs[0],id:124});
+   return data;
+  },'1',root);
+  return [result.decision,result.reason,attempts,older];
+ };
+ assert.deepEqual(await check(false),['unrelated','candidate-title',2,1]);
+ assert.deepEqual(await check(true),['deploy','jobs-incomplete',2,0]);
+});
