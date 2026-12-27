@@ -134,7 +134,7 @@ export default function LineHealthDetailPage() {
               </div>
             ) : (
               <>
-                <h3>部署版本（apps/api 真实 /version，两条线共享同一次部署）</h3>
+                <h3>各业务线共享的 API 部署版本</h3>
                 <div className="feature-list" data-testid="deployment-environments">
                   {(['staging', 'production'] as const).map((name) => {
                     const env = deployment[name];
@@ -215,7 +215,7 @@ export default function LineHealthDetailPage() {
               </div>
             ) : (
               <p className="muted" data-testid="abilities-empty">
-                数据暂不可达：{abilities.message ?? '该业务线当前没有登记的能力条目'}
+                {abilities.message ? `数据暂不可达：${abilities.message}` : '该业务线当前没有登记的能力条目'}
               </p>
             )}
           </section>
