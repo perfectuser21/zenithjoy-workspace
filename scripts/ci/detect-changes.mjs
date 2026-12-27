@@ -24,6 +24,9 @@ const qrNotification = new Set([
   'scripts/sessions/qr-notification.test.mjs',
 ]);
 const stagingTools = new Set([
+  'scripts/pstack-delivery.mjs',
+  'scripts/release-gate/__tests__/pstack-delivery.test.mjs',
+  'scripts/release-gate/staging-task.mjs',
   'scripts/release-gate/staging-task.md',
   ...['business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke', 'replay-history'].flatMap(name => [
     `scripts/release-gate/${name}.mjs`,
