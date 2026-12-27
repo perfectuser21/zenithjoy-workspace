@@ -5506,7 +5506,7 @@ tests:
     ci: L3
     status: active
     product: 员工工具
-    note: "sprint(07091721): 对话式创建Skill——skill_drafts 路由集成测试（创建/读取/SSE转发/生成提交/状态机/staffGuard）"
+    note: "员工 Skill 草稿旧写入口返回 410，保持员工校验和历史读取"
 
   - id: skill-create-state-machine-unit
     path: apps/api/src/services/__tests__/skillDraftStateMachine.test.ts
@@ -5514,7 +5514,7 @@ tests:
     ci: L3
     status: active
     product: 员工工具
-    note: "sprint(07091721): 对话式创建Skill——skillDraftStateMachine 纯函数单测（idle/chatting/generating/done/error 全路径转移）"
+    note: "历史状态兼容、保留在途回调，禁止重新启动生成"
 
   - id: skill-create-tab-frontend-unit
     path: apps/dashboard/src/pages/__tests__/SkillCreateTab.test.tsx
@@ -5542,7 +5542,7 @@ tests:
     ci: L3
     status: active
     product: 员工工具
-    note: "sprint(07101942): 后台长跑生成改造——B-01~B-16 状态机/互斥锁/callback token/软超时/answer 端点单测（TDD Red 基线 4cc400a0）"
+    note: "退役前启动的草稿回调、单次令牌、终态保护及软超时"
 
   - id: skill-create-longrun-e2e
     path: apps/dashboard/e2e/skill-create-longrun.spec.ts
