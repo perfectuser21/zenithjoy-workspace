@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync, spawnSync} from 'node:child_process';
 import YAML from 'yaml';
+import {workflowSources} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 import {fileURLToPath} from 'node:url';
 
 const root=new URL('../../../',import.meta.url);
@@ -15,13 +16,15 @@ const contract=YAML.parse(source('product-map/contracts/douyin_video_processing.
 const profileBytes=source(contract.runtime.profile_ref.path);
 const {profile,contract:frozen}=JSON.parse(profileBytes);
 const binding=profile.skill_runtime.activities.collection;
-const methodBytes=source(binding.skill);
+const methods=workflowSources(fileURLToPath(root),source);
+const methodBytes=methods.read(binding.skill);
 const skill=methodBytes.toString();
 const collection=contract.activities.find(a=>a.key==='collection');
 const policy=collection.postconditions.find(p=>p.asserts.startsWith('每条评论以原生 UID、')).asserts;
 
 test('正式采集绑定本轮已验收的资格移交，为当前视频保留原位置和摘要',()=>{
  assert.equal('sha256:'+digest(profileBytes),contract.runtime.profile_ref.digest);
+ assert.equal(methods.pins.douyin_video_processing,profile.skill_source.revision);
  assert.equal(digest(methodBytes),profile.files[binding.skill]);
  assert.deepEqual(Object.keys(binding),['skill']);
  assert.equal(frozen.activities.find(a=>a.key==='collection').acceptance, undefined);
