@@ -97,6 +97,47 @@ test('历史工件不替代正式验收，预发前移后仍分别报告缺键�
   assert.deepEqual(calls, ['/api/brain/acceptance/runs/_replay_route_probe', '/api/brain/acceptance/runs/original']);
 });
 
+test('普通回放只展示同次 API、Dashboard 及配套后端的业务工件', async () => {
+  const api = { sha, run_id: 11, run_attempt: 2 };
+  const dashboard = { sha, run_id: 12, run_attempt: 3 };
+  const stagingApi = path => {
+    if (path.includes('/compare/')) return { status: 'identical' };
+    if (path.includes('/artifacts?')) return { artifacts: [{
+      id: 1, name: 'hk-api-candidate-11-2', expired: false, workflow_run: { id: 11, head_sha: sha },
+    }] };
+    const frontend = path.includes('deploy-dashboard-staging.yml') || path.includes('/runs/12/');
+    const { run_id, run_attempt } = frontend ? dashboard : api;
+    const run = { run_attempt, head_sha: sha, head_branch: 'main', status: 'completed', conclusion: 'success' };
+    if (path.includes('/jobs?')) return { total_count: 1, jobs: [{
+      ...run, run_id, name: frontend ? 'deploy-staging-dashboard' : '部署候选到 HK 常驻 staging :5201（不碰生产 :5200）',
+    }] };
+    return { workflow_runs: [{ ...run, id: run_id, repository: { full_name: REPO }, event: 'push',
+      path: '.github/workflows/' + (frontend ? 'deploy-dashboard-staging.yml' : 'deploy-staging-hk.yml') }] };
+  };
+  for (const target of ['api', 'dashboard']) {
+    const staging = target === 'api' ? { api } : { api, dashboard };
+    const check = async saved => {
+      const report = await replay(sha, [target], {}, {
+        stagingApi, fetchImpl: async () => Response.json({ sha }),
+        request: async () => { throw Error('Brain HTTP 404'); },
+        discover: async () => ({ staging: saved, artifact_id: 34, observations: { topics: { total: 2 } } }),
+      });
+      const evidence = report.targets[target];
+      assert.deepEqual(report.pending, [target]);
+      assert.equal(evidence.stage, 'deployed');
+      assert.equal(evidence.formal.verified, false);
+      return evidence.history;
+    };
+    assert.equal((await check(staging)).observations.topics.total, 2);
+    for (const name of Object.keys(staging)) {
+      for (const change of [{ run_attempt: 1 }, { run_id: 33 }, { sha: 'b'.repeat(40) }]) {
+        const rejected = await check({ ...staging, [name]: { ...staging[name], ...change } });
+        assert.deepEqual(rejected, { pending: '业务工件与预发版本、运行或尝试不符' });
+      }
+    }
+  }
+});
+
 test('缺少历史工件或验收原件时不伪造检查，不将缺键报告为路由失效', async () => {
   const report = await replay(sha, ['dashboard'], { dashboard: '../bad' }, {
     fetchImpl: async () => new Response(null, { status: 503 }),
