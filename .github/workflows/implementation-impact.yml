@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: perfectuser21/cecelia
-          ref: 5d2909f0c009b4d3e4600ad0add1f1fcc90ff607
+          ref: a55849c6edb0e9dc082bfd67471918d0b64030e8
           path: .ci-brain-tooling
           persist-credentials: false
       - run: npm ci --ignore-scripts --workspace packages/brain

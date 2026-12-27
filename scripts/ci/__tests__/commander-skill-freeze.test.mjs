@@ -9,7 +9,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 const sourceRoot=fileURLToPath(new URL('../../../',import.meta.url));
 const brainRoot=process.env.COMMANDER_BRAIN_ROOT;
 assert.ok(brainRoot,'必须显式提供固定Brain checkout，不得跳过跨仓校验');
-const brainRevision='5d2909f0c009b4d3e4600ad0add1f1fcc90ff607';
+const brainRevision='a55849c6edb0e9dc082bfd67471918d0b64030e8';
 const git=(root,args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
 assert.equal(git(brainRoot,['rev-parse','HEAD']),brainRevision,'只使用已合并固定Brain校验器');
 const {prepareDefinitionFreeze}=await import(pathToFileURL(resolve(brainRoot,'packages/brain/src/workflow-authoring/freeze.js')));

@@ -9,7 +9,7 @@ import YAML from 'yaml';
 import {validatePatrolCaller} from '../implementation-patrol-scope.mjs';
 const file=new URL('../../../.github/workflows/pilot-release-verification.yml',import.meta.url);
 // 固定已独立验真的工具来源；消费者合并前核实该提交可达 Cecelia main。
-const revision='5d2909f0c009b4d3e4600ad0add1f1fcc90ff607';
+const revision='a55849c6edb0e9dc082bfd67471918d0b64030e8';
 const otherScopeRevision='6751773f51408f28b2cc0f03ff4436ef39fd1c7a';
 function config(){assert.ok(existsSync(file),'独立完整发布验证caller必须存在');return YAML.parse(readFileSync(file,'utf8'));}
 test('完整发布caller名称与路径固定，仅main push/手动触发，不借PR影响结果',()=>{
