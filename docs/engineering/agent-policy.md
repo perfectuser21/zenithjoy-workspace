@@ -16,4 +16,6 @@ bash scripts/ci/run-core-regression.sh --tier pr
 bash scripts/ci/run-core-regression.sh --tier release
 ```
 
+使用 `--contract` 指定自定义清单时，将旧清单的用例移到顶层 `regressions` 数组。每项保留唯一的 `id`、触发阶段 `trigger` 和命令 `test_command`。缺少该数组时，入口会报错退出。
+
 两档都要验证发布准入和上架流程恢复。没有选中用例或任一命令失败时，检查失败。离线回归只能证明本地业务行为。部署与真实业务验收按[原单部署验收](../../AGENTS.md#原单部署验收)单独读回。

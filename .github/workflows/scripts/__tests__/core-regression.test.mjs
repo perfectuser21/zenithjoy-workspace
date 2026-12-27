@@ -14,6 +14,7 @@ function contract(dir,body){writeFileSync(join(dir,'regression-contract.yaml'),b
 function standaloneEnv(extra={}){const env={...process.env,...extra};delete env.NODE_TEST_CONTEXT;return env;}
 for(const [name,body] of [
  ['empty','regressions: []'],
+ ['legacy contract','golden_paths:\n- {id: retired, trigger: [PR], test_command: "true"}'],
  ['duplicate','regressions:\n- {id: same, trigger: [PR], test_command: "true"}\n- {id: same, trigger: [PR], test_command: "true"}'],
  ['missing command','regressions:\n- {id: missing, trigger: [PR]}'],
  ['non-string command','regressions:\n- {id: bad, trigger: [PR], test_command: true}'],
