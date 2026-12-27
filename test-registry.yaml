@@ -5811,9 +5811,9 @@ tests:
     path: scripts/devgate/__tests__/detect-review-issues.test.js
     type: unit
     ci: L2
-    status: active
+    status: deprecated
+    retirement: Terra 自动评审及其专属差异处理、结果解析已退役。
     product: 研发基础设施
-    note: "PR#1527真实事故：DeepSeek V3审查'#### 🔴 严重问题\\n- **无**'标题+下一行bullet格式(标题bullet间无冒号)被现有12条正则漏判，误拦纯CSS修复PR。回归锁定新增第13条按行匹配规则+2条既有格式不回归断言"
 
   - id: product-map-activity-contracts
     path: scripts/product-map/__tests__/contracts.test.js
@@ -6239,9 +6239,9 @@ tests:
     path: scripts/devgate/detect-review-issues.test.js
     type: unit
     ci: L2
-    status: active
+    status: deprecated
+    retirement: Terra 自动评审及其专属差异处理、结果解析已退役。
     product: dev_pipeline
-    note: "PR #1528 真机复现：detect-review-issues.js 对 DeepSeek V3「#### 🔴 严重问题\\n- **无**」这种无括号无冒号+独立bullet的输出格式误判为有严重问题，阻塞了实际无问题的PR。补regex分支+node --test 4个场景（含原格式回归）。"
 
   - id: staff-workbench-service-unit
     path: apps/api/src/services/__tests__/workbench.test.ts
@@ -9106,7 +9106,7 @@ tests:
   - {"id":"inventory-320f3dfa3e3ffa90","path":"scripts/ci/__tests__/orphan-cache-filter.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-0f9dc7b05042b956","path":"scripts/ci/__tests__/orphan-test-workflow.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-f57815dbb5419678","path":"scripts/ci/__tests__/pilot-release-workflow.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-acd978164fce1778","path":"scripts/ci/__tests__/pr-review-thinking.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-acd978164fce1778","path":"scripts/ci/__tests__/pr-review-thinking.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"Terra 自动评审及其专属差异处理、结果解析已退役。"}
   - {"id":"inventory-26d0f25a8dea879a","path":"scripts/ci/__tests__/run-core-regression.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-c428a3258767ebe7","path":"scripts/ci/__tests__/wechat-agent-scope.test.mjs","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"Windows CS-only classifier retired; restore b9746d8adea210cca015721949b11624ba2f4d03:scripts/ci/__tests__/wechat-agent-scope.test.mjs; Android routes and generic source ownership tests replace unique current obligations; docs/ci/wechat-cs-android-gate-migration.json."}
   - {"id":"inventory-3e168cfe02791d3e","path":"scripts/common-runner/sync.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -10093,19 +10093,17 @@ tests:
     path: scripts/ci/__tests__/pr-review-diff.test.mjs
     type: unit
     ci: L1
-    status: active
+    status: deprecated
+    retirement: Terra 自动评审及其专属差异处理、结果解析已退役。
     product: unclassified
-    execution: pr-review-terra.yml / candidate-tests / node --test scripts/ci/__tests__/pr-review-thinking.test.mjs scripts/ci/__tests__/pr-review-diff.test.mjs; real Git fixtures, no model calls
-    note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
   - id: ci-review-diff-chunk-coverage
     path: scripts/ci/__tests__/pr-review-chunks.test.mjs
     type: unit
     ci: L1
-    status: active
+    status: deprecated
+    retirement: Terra 自动评审及其专属差异处理、结果解析已退役。
     product: unclassified
-    execution: pr-review-terra.yml / candidate-tests / node --test scripts/ci/__tests__/pr-review-chunks.test.mjs
-    note: Complete diff coverage, UTF-8, per-chunk failure and result preservation without model calls.
 
   - id: company-freeze-node-child-admission
     path: apps/api/tests/pg-contracts/run-company-freeze.test.ts
@@ -13771,8 +13769,8 @@ tests:
     path: scripts/ci/batch-refresh.test.mjs
     type: unit
     ci: L3
-    execution: ci-l3-code.yml / openclaw-scripts-test (three shards) / scripts/ci/batch-refresh.test.mjs
-    status: active
+    status: deprecated
+    retirement: 批次排队已退役，原负责人按 P-Stack 跟进各自的 PR。
     product: CI治理
   - id: release-business-observations
     path: scripts/release-gate/__tests__/business-observations.test.mjs
