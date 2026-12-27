@@ -9624,7 +9624,7 @@ tests:
   - {"id":"inventory-4a3d42254ced0555","path":"services/phone-adb-controller/__tests__/deployment-preflight.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-a314ac7ac71df46b","path":"services/phone-adb-controller/__tests__/deployment-prepare.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-2b49a2a543d0d092","path":"services/phone-adb-controller/__tests__/deployment-protocol.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-6aec929c31478477","path":"services/phone-adb-controller/__tests__/deployment-publish-release.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-6aec929c31478477","path":"services/phone-adb-controller/__tests__/deployment-publish-release.test.mjs","type":"integration","ci":"L3","status":"active","product":"keyword_acquisition"}
   - {"id":"inventory-e8183379caaa54ea","path":"services/phone-adb-controller/__tests__/deployment-rehearsal.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-607cd67e26fd4db8","path":"services/phone-adb-controller/__tests__/deployment-release-cli.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-50c60f1c69ea4305","path":"services/phone-adb-controller/__tests__/deployment-release-evidence.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}

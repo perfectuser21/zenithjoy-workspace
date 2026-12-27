@@ -1,7 +1,7 @@
 // 同一目标只有一个完整release；不同安装根是同一个ACK的本机视图。
 import {readFileSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {archivedMethods} from './deployment-archived-method.mjs';
+import {archivedMethods,verifiedRevision} from './deployment-archived-method.mjs';
 import {digest} from './runtime-definition.mjs';
 import {assertBilibiliFrozenWorkflow,BILIBILI_PILOT_SCOPE,BILIBILI_WORKFLOW} from './bilibili-verify-release.mjs';
 import {DEPLOY_REPO,WORKFLOWS,validateDeploymentEvidence,missingSkillCatalog,deploymentAssertionPlan,brainRequest,unifiedReleaseKey} from './deployment-preflight.mjs';
@@ -42,14 +42,14 @@ export function verifyPreflightPgBindings(activities,components,sha,lock,{archiv
  }
 }
 export function bindingComponents(definitions,sha,{preflightPgLock,archiveFoundation=false,hostDescriptorSha256,root}={}){
- const methods=archiveFoundation?archivedMethods(definitions,sha,root):null;
+ const methods=archivedMethods(definitions,sha,root);
  const entries=new Map([[`repo:${sha}`,{kind:'repo',repo:DEPLOY_REPO,revision:sha}]]);
  for(const a of definitions.activities){
   need(a.payload.implementation_bindings?.some(b=>b.scope==='activity'&&['code','skill'].includes(b.kind)&&b.status==='verified'),'缺Activity固定入口');
   for(const b of a.payload.implementation_bindings){
    if(b.kind==='raw'&&b.status==='unresolved')continue;
    need(['code','skill'].includes(b.kind)&&b.status==='verified'&&b.repo===DEPLOY_REPO
-    &&(b.revision===sha||archiveFoundation&&(b.purpose==='foundation_host'||methods.has(b))&&/^[a-f0-9]{40}$/.test(b.revision||''))
+    &&verifiedRevision(b,sha,methods,archiveFoundation)
     &&/^sha256:[0-9a-f]{64}$/.test(b.digest||'')&&typeof b.path==='string'&&!b.path.startsWith('/')&&!b.path.includes('\\')&&!b.path.split('/').some(x=>['.','..',''].includes(x)),'固定binding无效');
    if(b.revision!==sha)entries.set('repo:'+b.revision,{kind:'repo',repo:b.repo,revision:b.revision});
    const value={kind:b.kind,repo:b.repo,path:b.path,revision:b.revision,digest:b.digest},key=`${b.kind}:${b.path}:${b.revision}`;
@@ -137,9 +137,9 @@ export function localManifestView(local,ack){
  need(local.source_repo===ack.source_repo&&local.source_commit===ack.source_commit&&ack.release_id&&ack.observation_id,'安装视图与唯一ACK来源不符');
  return{...local,release_id:ack.release_id,observation_id:ack.observation_id,environment:ack.environment,target:ack.target};
 }
-export async function verifyDeploymentPlan(plan,request){
+export async function verifyDeploymentPlan(plan,request,root){
  need(/^[0-9a-f]{40}$/.test(plan?.source_commit||'')&&plan.source_repo===DEPLOY_REPO&&same(Object.keys(plan.release_ids||{}).sort(),['mmv','xian-m4']),'部署计划身份无效');
- for(const target of ['xian-m4','mmv']){const row=(await request('/api/brain/releases/'+plan.release_ids[target])).release;verifyTargetRelease(row,target,plan.source_commit);need(same(row,plan.releases[target]),'部署计划不是正式release原件');}
+ for(const target of ['xian-m4','mmv']){const row=(await request('/api/brain/releases/'+plan.release_ids[target])).release;verifyTargetRelease(row,target,plan.source_commit,undefined,'production',root);need(same(row,plan.releases[target]),'部署计划不是正式release原件');}
  const snapshots=commanderMap(plan.releases.mmv);
  if(installationProtocol(plan)===V2)verifyRetiredComponents(plan);
  else need(same(plan.commander_releases,snapshots),'Commander map不是完整MMV release');
@@ -149,7 +149,7 @@ if(process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(i
  try{const root=execFileSync('git',['-C',process.cwd(),'rev-parse','--show-toplevel'],{encoding:'utf8',env:fixedSourceEnvironment(),stdio:['ignore','pipe','pipe'],timeout:15000}).trim();const plan=JSON.parse(readFileSync(process.argv[2]));need(process.argv[3]===plan.source_commit,'部署源码HEAD与计划不同');const protocol=fixedPackageProtocol(readDeploymentSource(root,plan.source_commit,'services/phone-adb-controller/deployment-protocol.json'));
   need(installationProtocol(plan)===protocol,'版本协议与固定源码不同');
   if(protocol===V2)need(!Object.hasOwn(process.env,'WF_COMMANDER_RELEASES_FILE'),'新版禁止外部 Commander 映射');
-  const request=brainRequest(process.env.BRAIN_URL,process.env.BRAIN_INTERNAL_TOKEN);await verifyDeploymentPlan(plan,request);
+  const request=brainRequest(process.env.BRAIN_URL,process.env.BRAIN_INTERNAL_TOKEN);await verifyDeploymentPlan(plan,request,root);
   await verifyBusinessAdmission({root,sha:plan.source_commit,targets:Object.fromEntries(Object.entries(plan.releases).map(([k,r])=>[k,{definitions:r.payload}])),runIds:JSON.parse(process.env.WF_BUSINESS_RUN_IDS||'[]'),acceptanceTaskIds:JSON.parse(process.env.WF_BUSINESS_ACCEPTANCE_TASK_IDS||'{}'),readFile:path=>readDeploymentSource(root,plan.source_commit,path,{materialize:true}),request});
   if(protocol===V1)need(same(JSON.parse(readFileSync(process.env.WF_COMMANDER_RELEASES_FILE)),plan.commander_releases),'实际map文件与计划不同');}
  catch(e){console.error(e.message);process.exitCode=1;}
