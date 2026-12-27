@@ -9,14 +9,6 @@ node scripts/delivery-audit.mjs --only C,E --concurrency 2 --timeout-ms 30000 --
 node --test scripts/delivery-audit.test.mjs
 ```
 
-## 登记部署验收证据
-
-`node scripts/pstack-delivery.mjs candidate` 和合并后的 `terminal` 会在写入前检查同一 HEAD 已有及本次新增的绑定。按提示的序号查原单 `acceptance`（从 1 开始）。尚未验收的项暂不写入 `dod_evidence`，验收后再追加。
-
-- 缺绑定时，核对判据原文、对应本地文件的 SHA256 和 `evidence` 中的摘要。
-- 结果不规范时，核对原始工件。验收通过才填 `result` 为 `PASS` 或 `PASS+NOTES`，过程说明写入 `facts`。合并回执仅适用于下文 A 的指定判据。
-- 同摘要的所有记录都要核对。发现失败或版本不符时，先处理失败原因并在当前 HEAD 重新验证。已登记的绑定不可替换。
-
 ## 巡检参数与判据
 
 重复传入 `--task UUID` 时按首次出现顺序去重，忽略大小写。每张原单独占一行 A，JSON 的 `task` 标识原单，批量问题用 `A/UUID` 定位。B 至 E 各执行一次，与 A 共享并发上限。
