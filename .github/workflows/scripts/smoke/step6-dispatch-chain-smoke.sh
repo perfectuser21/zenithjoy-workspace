@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# step6-dispatch-chain-smoke.sh
-# Step 6 dispatch chain standalone CI smoke
-# POST /api/works/:id/publish → publish_tasks queued → heartbeat → task-ack → publish_status=success
-#
-# 独立脚本：不依赖 Steps 1-5，CI 可直接跑（无需 install-pack）。
-# golden-path-1-smoke.sh 的 Step 6 提取版，用于 ubuntu CI 快速验证链路。
-#
-# 退出码：0=全通，6=Step 6 某步失败
-#
-# 用法：
-#   API_BASE=http://localhost:5200 bash step6-dispatch-chain-smoke.sh
-
 set -uo pipefail
 
-API_BASE="${API_BASE:-http://localhost:5200}"
+[[ "${SMOKE_SCRATCH_API:-}" == 1 && "${API_BASE:-}" == http://localhost:5200 ]] || {
+  echo "Expected the isolated CI API" >&2
+  exit 99
+}
 TEST_PASSWORD="${TEST_PASSWORD:-Smoke!Test2026}"
 
 ok()   { echo "✅ $1"; }
@@ -28,12 +19,14 @@ echo ""
 echo "▶ Step 6: 中台派任务 + Agent 路由 + dryrun 发布"
 
 # 6.1 注册 + 拿 license_key（独立新用户）
+S6_TMP=$(mktemp) || exit 6
+trap 'rm -f "$S6_TMP" "$S6_TMP.cookies"' EXIT
 SK_EMAIL="smoke-s6-$(date +%s)@zenithjoy.test"
-SIGNUP=$(curl -fsS -c /tmp/sk-step6.cookies -X POST "$API_BASE/api/auth/sign-up/email" \
+SIGNUP=$(curl -fsS -c "$S6_TMP.cookies" -X POST "$API_BASE/api/auth/sign-up/email" \
   -H 'content-type: application/json' \
   -d "{\"email\":\"$SK_EMAIL\",\"password\":\"$TEST_PASSWORD\",\"name\":\"smoke\"}" 2>/dev/null) \
   || fail "Step 6.1 sign-up failed"
-ME=$(curl -fsS -b /tmp/sk-step6.cookies "$API_BASE/api/account/me" 2>/dev/null) \
+ME=$(curl -fsS -b "$S6_TMP.cookies" "$API_BASE/api/account/me" 2>/dev/null) \
   || fail "Step 6.1 /api/account/me failed"
 LICENSE_KEY=$(echo "$ME" | python3 -c "import json,sys;print(json.load(sys.stdin)['license']['license_key'])" 2>/dev/null) \
   || fail "Step 6.1 license_key extract failed"
@@ -50,10 +43,8 @@ AGENT_ID=$(echo "$HB" | python3 -c "import json,sys;print(json.load(sys.stdin)['
 ok "Step 6.2 heartbeat → agent_id=$AGENT_ID ✓"
 
 # 6.3 创建 work
-S6_TMP=$(mktemp)
-trap 'rm -f "$S6_TMP" /tmp/sk-step6.cookies' EXIT
 S6_WORK_HTTP=$(curl -s -o "$S6_TMP" -w "%{http_code}" --max-time 15 \
-  -b /tmp/sk-step6.cookies \
+  -b "$S6_TMP.cookies" \
   -X POST "$API_BASE/api/works" \
   -H 'content-type: application/json' \
   -d '{"title":"smoke-step6-dispatch","content_type":"video","body":"smoke body"}')
@@ -64,7 +55,7 @@ ok "Step 6.3 POST /api/works → work_id=$WORK_ID ✓"
 
 # 6.4 派发 publish 任务
 S6_PUBLISH_HTTP=$(curl -s -o "$S6_TMP" -w "%{http_code}" --max-time 15 \
-  -b /tmp/sk-step6.cookies \
+  -b "$S6_TMP.cookies" \
   -X POST "$API_BASE/api/works/$WORK_ID/publish" \
   -H 'content-type: application/json')
 [ "$S6_PUBLISH_HTTP" = "201" ] || { cat "$S6_TMP"; fail "Step 6.4 POST /api/works/:id/publish expected 201, got $S6_PUBLISH_HTTP"; }
@@ -76,7 +67,7 @@ ok "Step 6.4 POST /api/works/:id/publish → task_id=$TASK_ID status=queued ✓"
 
 # 6.5 验证 works.publish_status = queued
 S6_GET_HTTP=$(curl -s -o "$S6_TMP" -w "%{http_code}" --max-time 15 \
-  -b /tmp/sk-step6.cookies \
+  -b "$S6_TMP.cookies" \
   "$API_BASE/api/works/$WORK_ID")
 [ "$S6_GET_HTTP" = "200" ] || fail "Step 6.5 GET /api/works/:id expected 200, got $S6_GET_HTTP"
 PUBLISH_STATUS=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['publish_status'])" "$S6_TMP" 2>/dev/null)
@@ -89,8 +80,8 @@ HB2=$(curl -fsS -X POST "$API_BASE/api/agent/heartbeat" \
   -H "x-license-key: $LICENSE_KEY" \
   -d "{\"hostname\":\"smoke-step6-ci\"}" 2>/dev/null) \
   || fail "Step 6.6 heartbeat 2 failed"
-QUEUED_IDS=$(echo "$HB2" | python3 -c "import json,sys;d=json.load(sys.stdin);print(' '.join(t['task_id'] for t in d.get('queued_tasks',[])))" 2>/dev/null)
-echo "$QUEUED_IDS" | grep -qF "$TASK_ID" || fail "Step 6.6 heartbeat queued_tasks 未含 task_id=$TASK_ID (got: $QUEUED_IDS)"
+jq -e --arg task "$TASK_ID" 'any(.queued_tasks[]; .task_id == $task)' <<< "$HB2" >/dev/null \
+  || fail "Step 6.6 missing task in heartbeat: $TASK_ID"
 ok "Step 6.6 heartbeat queued_tasks 含 task_id=$TASK_ID ✓"
 
 # 6.7 task-ack 确认执行（dryrun）
@@ -100,13 +91,12 @@ S6_ACK_HTTP=$(curl -s -o "$S6_TMP" -w "%{http_code}" --max-time 15 \
   -H "x-license-key: $LICENSE_KEY" \
   -d "{\"task_id\":\"$TASK_ID\",\"result\":\"dryrun ok\"}")
 [ "$S6_ACK_HTTP" = "200" ] || { cat "$S6_TMP"; fail "Step 6.7 POST /api/agent/task-ack expected 200, got $S6_ACK_HTTP"; }
-S6_ACK_OK=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['ok'])" "$S6_TMP" 2>/dev/null)
-[ "$S6_ACK_OK" = "True" ] || fail "Step 6.7 task-ack ok='$S6_ACK_OK' expected True"
+jq -e '.ok == true' "$S6_TMP" >/dev/null || fail "Step 6.7 expected ok=true"
 ok "Step 6.7 POST /api/agent/task-ack → ok=true ✓"
 
 # 6.8 验证 works.publish_status = success
 S6_FINAL_HTTP=$(curl -s -o "$S6_TMP" -w "%{http_code}" --max-time 15 \
-  -b /tmp/sk-step6.cookies \
+  -b "$S6_TMP.cookies" \
   "$API_BASE/api/works/$WORK_ID")
 [ "$S6_FINAL_HTTP" = "200" ] || fail "Step 6.8 GET /api/works/:id expected 200, got $S6_FINAL_HTTP"
 PUBLISH_FINAL=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['publish_status'])" "$S6_TMP" 2>/dev/null)

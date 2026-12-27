@@ -19,17 +19,11 @@ deploy-version-selfcheck-smoke.sh
 device-readiness-smoke.sh
 fleet-wechat-status-col-smoke.sh
 geoai-legal-pages-smoke.sh
-golden-path-1-douyin-smoke.sh
-golden-path-1-smoke.sh
-golden-path-2-b1-smoke.sh
-golden-path-2-smoke.sh
-golden-path-4-smoke.sh
 installer-env-reset-smoke.sh
 knowledge-hub-path1-smoke.sh
 license-smoke.sh
 line02-keyword-comment-smoke.sh
 line04-ai-overlay-smoke.sh
-manual-verify-douyin.sh
 multi-tenant-smoke.sh
 p2-b1-arch-agent-context-smoke.sh
 path-2-arch-bind-smoke.sh
@@ -43,5 +37,4 @@ rpa-reset-stage-smoke.sh
 scan-fail-diagnostic-capture-smoke.sh
 skill-registry-smoke.sh
 sprint-2-1a-type-route-smoke.sh
-step6-dispatch-chain-smoke.sh
 work-performance-smoke.sh

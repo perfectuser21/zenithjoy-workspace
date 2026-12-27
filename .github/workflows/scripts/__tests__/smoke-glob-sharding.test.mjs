@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import {parse} from 'yaml';
 
-const requiredDuplicates=['dashboard-license-smoke.sh','line04-crm-view-prefs-smoke.sh'];
+const requiredDuplicates=['dashboard-license-smoke.sh','line04-crm-view-prefs-smoke.sh','golden-path-2-smoke.sh','golden-path-2-b1-smoke.sh','step6-dispatch-ws2-smoke.sh'];
 const helpers = ['remote-adb.sh','line02-android-accessibility-ui.sh','line02-android-cancel-candidate-setup.sh','remote-android-install.sh','line02-android-cancel-candidate-cleanup.sh'];
 const workflow = readFileSync(new URL('../../ci-smoke-glob-runner.yml', import.meta.url), 'utf8');
 function step(name) {
@@ -296,7 +296,7 @@ for(const name of requiredDuplicates)test(`required duplicate baseline overlap i
  const {root}=fixture(t);const baseline=join(root,'.github/workflows/scripts/smoke-baseline.txt');writeFileSync(baseline,readFileSync(baseline,'utf8')+name+'\n');
  const r=run(root,0);assert.notEqual(r.status,0);assert.match(r.stdout+r.stderr,/baseline/);assert.equal(existsSync(join(r.output,'trace')),false);
 });
-test('only two proven required duplicates excluded; both worker manifests and aggregate preserve proof',t=>{
+test('only proven required duplicates excluded; both worker manifests and aggregate preserve proof',t=>{
  const {root,names}=fixture(t),workers=[run(root,0),run(root,1)];for(const r of workers)assert.equal(r.status,0,r.stdout+r.stderr);
  assert.deepEqual(workers.flatMap((r,i)=>rows(r.output,i)).map(r=>r[0]).sort(),names.sort());assert.equal(verify(root).status,0);
  for(const [i,r]of workers.entries())assert.deepEqual(JSON.parse(readFileSync(join(r.output,`smoke-glob-shard-${i}/manifest.json`),'utf8')).excluded_required,requiredDuplicates.slice().sort());
@@ -378,4 +378,34 @@ exec /usr/bin/seq "$@"
 test('Darwin gate executes preflight lifecycle regressions with its own PostgreSQL17 binary and no shared service start',()=>{
  const doc=parse(readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8')),job=doc.jobs['collection-phone-darwin-test'];assert.equal(job['runs-on'],'macos-latest');assert.equal(job['timeout-minutes'],10);
  const run=job.steps.filter(s=>s.run).map(s=>s.run).join('\n');assert.match(run,/brew install postgresql@17/);assert.match(run,/PREFLIGHT_TEST_PG_BIN/);assert.match(run,/services\/phone-adb-controller\/__tests__\/preflight-\*\.test\.mjs/);assert.doesNotMatch(run,/brew services start|pg_ctl.*start/);
+});
+
+test('publish and historical receipts run once in blocking Smoke Glob inventory', () => {
+  const baseline = readFileSync(new URL('../smoke-baseline.txt', import.meta.url), 'utf8').split('\n');
+  const api = readFileSync(new URL('../../ci-l4-e2e-smoke.yml', import.meta.url), 'utf8');
+  const lint = parse(workflow).jobs['baseline-lint'];
+  assert.equal(lint.uses, './.github/workflows/ci-walking-skeleton-1.yml');
+  const reusable = parse(readFileSync(new URL('../../ci-walking-skeleton-1.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(Object.keys(reusable.on), ['workflow_call']);
+  assert.deepEqual(Object.keys(reusable.jobs), ['baseline']);
+  assert.ok(reusable.jobs.baseline.steps.some(step => step.run === 'bash .github/workflows/scripts/lint-smoke-baseline.sh origin/main'));
+  assert.equal(existsSync(new URL('../smoke/manual-verify-douyin.sh', import.meta.url)), false);
+  for (const name of ['publish-dryrun-receipt-smoke.sh', 'step6-dispatch-chain-smoke.sh', 'historical-dm-receipts-smoke.sh']) {
+    assert.equal(baseline.filter(entry => entry === name).length, 1);
+    assert.ok(!api.includes(name) && !requiredDuplicates.includes(name));
+    assert.ok(existsSync(new URL('../smoke/' + name, import.meta.url)));
+  }
+});
+
+test('dry-run readback rejects stale, failed and mismatched receipts', () => {
+  const script = readFileSync(new URL('../smoke/publish-dryrun-receipt-smoke.sh', import.meta.url), 'utf8');
+  const readback = script.slice(script.indexOf('jq -e --arg task'));
+  const receipt = {id: '42', status: 'success', result: {dryrun_evidence: 'mocked-by-smoke', url: 'https://creator.douyin.com/dryrun-mock/42'}};
+  function check(body) {
+    return spawnSync('bash', ['-c', readback], {env: {PATH: process.env.PATH, TASK_ID: '42', RESP_6: JSON.stringify(body)}}).status;
+  }
+  assert.equal(check(receipt), 0);
+  for (const bad of [{id: '420'}, {status: 'failed'}, {result: null}, {result: {...receipt.result, url: 'wrong'}}]) {
+    assert.equal(check({...receipt, ...bad}), 7);
+  }
 });

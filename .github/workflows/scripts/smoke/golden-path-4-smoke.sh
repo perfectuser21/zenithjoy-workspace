@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# golden-path-4-smoke.sh
-# ZenithJoy Walking Skeleton — Path 4 客户私域 AI 接管（Line04 微信客服，16 步权威版）
-# 权威文档：https://docs.zenjoymedia.media/line04-blueprint/（2026-07-15 三次修正版）
-#
-# 16 步与断言层级：
 #   Step 1  客户扫码绑定个人微信号 → Agent 建立后台 UIA 监听（不弹前台窗口）
 #   Step 2  客户装客户端 → Agent 注册连中台（Step 2c：config.json 的 apiUrl 缓存跟随 live env 刷新，2026-07-17 真机根治）
 #   Step 3  Agent 检测到微信已登录、找到主窗口 → 开始后台静默监听（服务端等价断言：dryrun + overlay 存在；
@@ -21,13 +16,11 @@
 #   Step 11 判断这条消息该不该回——白名单 wxid 优先匹配（纯函数等价断言，判定点：显示名匹配隐患已修）
 #   Step 12 调取该联系人历史对话记忆（真链路：memory/message → memory/context，租户隔离）
 #   Step 13 生成回复草稿，判断是否转人工（真链路：POST /api/wechat/draft-generate）
-#   Step 14 后台把回复真实发送出去，气泡刷新确认才算成功（真链路：cs/outbound → receipt → DB 翻状态）
+#   Step 14 模拟 Agent 回执，检查任务状态（真链路：cs/outbound → receipt → DB 翻状态）
 #   Step 15 客户桌面浮窗实时看到"正在回复谁+推理摘要+发送中→已送达"（events.jsonl 单写者，PR#1315）
 #   Step 16 浮窗切换显示当前回复客户的画像面板（events 消费循环真调用 switch_customer，已接线）
 #   Step 17 作战窗 Agent Panel 面板可见性（刀1）：line04打点接线+panel-events.jsonl单写者隔离+
 #           看门狗stuck proven-to-fire+客户视图业务语言正向/负向断言
-#
-# Step 4/5 是共享前门（注册/装机，Path1/2/4 复用），断言见 golden-path-2-smoke.sh Step1-2，本 smoke 不复测。
 #
 # ⚠️ 真机段等价断言说明：
 #   Step 1/3 的真机执行段（Windows 客户机真装 Agent、真登录微信）、Step 14 的真机气泡确认段
@@ -65,7 +58,7 @@ psq() { psql "$DB_URL" -Atq -c "$1"; }
 DB_REACHABLE=0
 if psql "$DB_URL" -c '\q' 2>/dev/null; then DB_REACHABLE=1; fi
 API_REACHABLE=0
-if curl -s --max-time 2 -o /dev/null "$API_BASE/health" 2>/dev/null; then API_REACHABLE=1; fi
+if curl -fs --max-time 2 -o /dev/null "$API_BASE/health" 2>/dev/null; then API_REACHABLE=1; fi
 
 # 2026-08-04 修复（假绿灯审计）：CI 环境下 DB/API 不可达绝不允许静默 SKIP——
 # 之前专属 workflow 不起 DB/API，关键步骤(1/7/8/9/12/13/14)整段 SKIP 仍报 PASS。
@@ -79,7 +72,7 @@ if [ "${CI:-}" = "true" ]; then
 fi
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  ZenithJoy Path 4 Walking Skeleton — Line04 客户私域 AI 接管（16 步权威版）"
+echo "  微信客服与面板事件"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 # ───────────────────────────────────────────────────────────────────
@@ -238,11 +231,11 @@ grep -qE 'powershell.*-File.*setup-reset\.ps1' "$START_BAT_3M" \
 # 每次启动都跑的 install-autostart.ps1 块里（setup-reset.ps1 会杀掉所有 zenithjoy-agent
 # 进程，每次启动都跑会打断正在启动的自己）。
 FIRST_RUN_BLOCK=$(awk '/REM Step 1: Verify \.env exists/,/REM Step 1\.5:/' "$START_BAT_3M")
-echo "$FIRST_RUN_BLOCK" | grep -qE 'powershell.*-File.*setup-reset\.ps1' \
+grep -qE 'powershell.*-File.*setup-reset\.ps1' <<< "$FIRST_RUN_BLOCK" \
   || fail "Step 3m setup-reset.ps1 调用点不在 Step 1 首跑块内" 3
 
 EVERY_RUN_BLOCK=$(awk '/Step 6\.92: Register boot autostart/,/REM Step 6\.93:/' "$START_BAT_3M")
-echo "$EVERY_RUN_BLOCK" | grep -qE 'setup-reset\.ps1' \
+grep -qE 'setup-reset\.ps1' <<< "$EVERY_RUN_BLOCK" \
   && fail "Step 3m setup-reset.ps1 被接到了 Step 6.92 每次启动都跑的块里（会race-kill自己）" 3
 
 ok "Step 3m ✅ setup-reset.ps1 已进打包产物两处清单，且仅在首跑块调用（非每次启动）"
@@ -599,10 +592,9 @@ else
 fi
 
 # ───────────────────────────────────────────────────────────────────
-# Step 14：后台把回复真实发送出去，气泡刷新确认才算成功（防假成功）
 # fixture：直接造一条 approved 状态的 outbound 任务（真机气泡确认段见 xian-rog 真机通道）
 # ───────────────────────────────────────────────────────────────────
-echo "▶ Step 14: 真实发送 + 回执翻状态（防假成功）"
+echo "▶ Step 14: 模拟回执与任务状态"
 
 if [ "$DB_REACHABLE" -eq 1 ] && [ "$API_REACHABLE" -eq 1 ]; then
   S14_AGENT=$(psq "SELECT id FROM zenithjoy.agents ORDER BY created_at DESC LIMIT 1")
@@ -638,12 +630,13 @@ if [ "$DB_REACHABLE" -eq 1 ] && [ "$API_REACHABLE" -eq 1 ]; then
       -X POST "$API_BASE/api/wechat/cs/outbound/$S14_TASK/receipt" \
       -H "Content-Type: application/json" -d '{"ok":true}')
     [ "$S14_HTTP" = "200" ] || fail "Step 14b receipt expected 200, got $S14_HTTP: $(cat "$S14_TMP")" 14
+    jq -e '.ok == true and .updated == true' "$S14_TMP" >/dev/null || fail "Step 14b 回执未更新任务" 14
     rm -f "$S14_TMP"
 
     S14_STATUS=$(psq "SELECT status FROM zenithjoy.wechat_publish_task WHERE id='$S14_TASK'")
-    [ "$S14_STATUS" = "auto_sent" ] || fail "Step 14b 回执后状态='$S14_STATUS' 期望 auto_sent（防假成功：气泡未刷新不得判成功）" 14
+    [ "$S14_STATUS" = "auto_sent" ] || fail "Step 14b 回执后状态='$S14_STATUS' 期望 auto_sent" 14
     ok "Step 14b ✅ 回执真翻状态 auto_sent（真机气泡确认段见 xian-rog 真机通道）"
-    ok "Step 14 ✅ 真实发送链路通"
+    ok "Step 14 ✅ 模拟回执落库成功"
   fi
 else
   echo "  SKIP: DB/API 不可达"
@@ -862,7 +855,7 @@ else
   fail "Step 15d overlay 心跳短路回归——画像卡可能永远显示不出内容" 15
 fi
 
-ok "Step 15 ✅ AI 思考浮窗动态流通（golden path 当前终点）"
+ok "Step 15 ✅ AI 思考浮窗动态流通"
 
 # ───────────────────────────────────────────────────────────────────
 # Step 16：浮窗切换显示当前回复客户的画像面板（已接线）
@@ -1234,7 +1227,7 @@ else
 fi
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  ✅ Path 4 17 步 golden path smoke 服务端段全通"
+echo "  ✅ 微信客服服务端与面板合同通过，未验证真机发送"
 echo "  真机段：xian-rog 真机验收证据见 sprints/07150800-line04-overlay-continuation/evidence/"
 echo "  作战窗刀1真机段(WebView2原生窗口/热键/WS_EX)：windows_cloud CI 独立验证，见 sprints/07280929-agent-panel-knife1/"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

@@ -6,8 +6,11 @@
 
 set -uo pipefail
 
-API_BASE="${API_BASE:-http://localhost:5200}"
-DB_URL="${DB_URL:-${DATABASE_URL:-postgresql://cecelia:cecelia@localhost:5432/cecelia}}"
+[[ "${SMOKE_SCRATCH_API:-}" == 1 && "${API_BASE:-}" == http://localhost:5200 ]] || {
+  echo "Expected the isolated CI API" >&2
+  exit 99
+}
+[[ "${1:-}" == account-and-controller-safety && "${DB_URL:-}" == postgresql://cecelia:cecelia@localhost:5432/cecelia ]] || exit 99
 
 _UNIQ_N=0
 uniq_token() { _UNIQ_N=$((_UNIQ_N+1)); echo "$(date +%s)-$$-${RANDOM}-${_UNIQ_N}"; }
@@ -187,7 +190,7 @@ S11_HTTP=$(curl -s -o "$S11_TMP" -w "%{http_code}" --max-time 15 \
 [ "$S11_HTTP" = "200" ] || fail "Step 11a heartbeat os_type=android expected 200, got $S11_HTTP: $(cat "$S11_TMP")" 11
 
 S11_CAPS=$(psq "SELECT capabilities::text FROM zenithjoy.agents WHERE id='$AGENT_PK'")
-echo "$S11_CAPS" | grep -q "android" || fail "Step 11b capabilities='$S11_CAPS' 不含 'android'（心跳未把 os_type 同步进 capabilities，resolveDevicePlatform 会恒定判 windows）" 11
+grep -q "android" <<< "$S11_CAPS" || fail "Step 11b capabilities='$S11_CAPS' 不含 'android'（心跳未把 os_type 同步进 capabilities，resolveDevicePlatform 会恒定判 windows）" 11
 ok "Step 11b ✅ capabilities=$S11_CAPS 含 android（Seg4 根因已修）"
 ok "Step 11 ✅ capabilities 随 os_type 心跳同步回归通过"
 
@@ -454,7 +457,7 @@ S31B_HTTP=$(curl -s -o "$S31B_TMP" -w "%{http_code}" --max-time 15 \
   -d "{\"agent_id\":\"$AGENT_PK\",\"event\":\"step\",\"task_id\":\"$S31_TID\",\"line\":\"line02\",\"device\":\"RMX3478-b6ee\",\"title\":\"📱 RMX3478-b6ee 第2/3步\",\"progress\":[2,3]}")
 [ "$S31B_HTTP" = "200" ] || fail "Step 31b panel-event(step) expected 200, got $S31B_HTTP: $(cat "$S31B_TMP")" 31
 S31B_PROG=$(psq "SELECT progress FROM zenithjoy.panel_events WHERE task_id='$S31_TID' AND event='step' AND created_at > NOW() - interval '5 minutes'")
-echo "$S31B_PROG" | grep -qE '\[2,[ ]?3\]' || fail "Step 31b progress 期望 [2,3]，实得 '$S31B_PROG'" 31
+grep -qE '\[2,[ ]?3\]' <<< "$S31B_PROG" || fail "Step 31b progress 期望 [2,3]，实得 '$S31B_PROG'" 31
 ok "Step 31b ✅ step 事件 progress=[2,3] 正确写入"
 
 # 31c：3分钟无新事件（时间窗口回填模拟）→ 中台看门狗计算 state=stuck，且 title/progress 透传
@@ -902,10 +905,6 @@ ok "Step 38 ✅ 词的赛马数据按目标列类型真写得进去，有效线�
 # 7f842d12: harvest-cron.sh 已退成 exec wf-run.sh 的薄壳,调用链实现在 wf-run.sh
 _GP2_HC="services/phone-adb-controller/wf-run.sh"
 [[ -s "$_GP2_HC" ]] || fail "Step 39 harvest-cron.sh 缺失" 39
-# 不在这里做语法检查：harvest-cron.sh 是 zsh 脚本，而跑本 smoke 的 ubuntu runner
-# **没装 zsh**（实测 `zsh: command not found`，Step 39 当场 exit 39）。
-# bash -n 对它的 zsh 写法又会误报 syntax error near 'else'。
-# 语法检查留给装了 zsh 的 openclaw-scripts-test（ci-l3-code.yml）；这一步只守传参。
 # pattern 整体放单引号里：写成双引号的话 ${BIZ} 会被本脚本就地展开成空串，
 # 守卫就变成在找 `...js ''`，永远匹配不上（写完就中了一次）。
 grep -qE 'update-keyword-stats\.js .\$\{BIZ\}.' "$_GP2_HC" \
@@ -956,7 +955,7 @@ if command -v zsh >/dev/null 2>&1; then
   [[ "$_GP2_NICK" == "小辣椒🌶" ]] \
     || fail "Step 40 真机脚本的 normalize_nickname 没生效: 实得[$_GP2_NICK] 期望[小辣椒🌶]" 40
 else
-  echo "  ⏭ 跳过 zsh 侧真跑（runner 无 zsh，由 openclaw-scripts-test 覆盖）"
+  fail "Step 40 requires zsh" 40
 fi
 ok "Step 40 ✅ 认人不被名字写法绊倒（实体/已解码算同一人，不同的人仍判不同）"
 
