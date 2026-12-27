@@ -1,16 +1,3 @@
-/**
- * line-health 聚合层单测（业务线健康看板 GP3 / line_health）
- *
- * 覆盖：LINE_DEFS 查找 / product-map.json 真读与兜底 / staging+production 真实 /version
- *      版本读取（含不可达降级）/ recent_commit（main 上按路径过滤的最近提交，与部署状态无关）
- *      / related_prs 独立降级 / 部署摘要单槽缓存 / abilities 的 not_connected 与 Brain 故障两条分支
- *      / 待发布变更清单按 lineKey 独立缓存。
- * HTTP 层（staffGuard / 404 / JSON 包壳）由 routes/__tests__/staff.test.ts 覆盖。
- *
- * 2026-07-29 二次修正：不再用 git 分支（develop/release-cs-stable/main）猜三环境状态——
- * 那套推断本身就是错的（develop 从未被部署、release/cs-stable 与真实 staging 部署无关、
- * production 也不等于 main HEAD）。改为直接 mock apps/api 自己的 /version 端点。
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const axiosGetMock = vi.hoisted(() => vi.fn());
@@ -28,11 +15,9 @@ import {
   buildLineHealthOverview,
   clearLineHealthCache,
   findLineDef,
-  loadCustomerLines,
   resolveVersionUrl,
 } from '../line-health';
 
-const LINE01 = LINE_DEFS[0];
 const LINE04 = LINE_DEFS[2];
 
 const STAGING_VERSION_URL = 'http://zenithjoy-api-staging:5200/version';
@@ -42,13 +27,9 @@ const STAGING_SHA = 'a'.repeat(40);
 const PROD_SHA = 'b'.repeat(40);
 const RECENT_SHA = 'c'.repeat(40);
 
-// 合成一个"未接入 Brain"的 LineDef 夹具，独立于 LINE_DEFS 真实数据。
-// line01/02/04 现在都已接入真实 journey（原 Path 健康映射合并进本页面后），
-// LINE_DEFS 里已经没有天然的 not_connected 样本了——但 not_connected 分支本身仍是
-// 真实代码路径（product-map 未来新增无归属线时会命中），必须继续测。
 const NOT_CONNECTED_LINE = {
   lineKey: 'line01' as const,
-  label: 'Line 01 客户首次成功',
+  label: '未接入业务线',
   journeyId: null,
   journeyName: null,
   relatedPaths: [],
@@ -139,7 +120,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   clearLineHealthCache();
 });
 
@@ -195,31 +175,19 @@ describe('LINE_DEFS / findLineDef', () => {
   });
 });
 
-describe('loadCustomerLines — product-map.json 权威清单', () => {
-  it('真读仓库内 product-map.json，拿到 customer_app 的六条业务线', () => {
-    // 候选line08纳入权威清单不代表已验收或新增上线健康探针；LINE_DEFS仍单独断言。
-    const { lines, error } = loadCustomerLines();
-    expect(error).toBeNull();
-    expect(lines?.map((l) => l.id).sort()).toEqual(['line01', 'line02', 'line04', 'line05', 'line07', 'line08']);
-  });
-
-  it('文件路径不存在时返回 error 而非抛异常（供上层兜底）', () => {
-    vi.stubEnv('PRODUCT_MAP_PATH', '/definitely/not/here/product-map.json');
-    const { lines, error } = loadCustomerLines();
-    expect(lines).toBeNull();
-    expect(error).toContain('product-map.json 读取或解析失败');
-  });
-});
-
 describe('buildLineHealthOverview', () => {
   // 回归守卫：line01/02/04 三条线必须都带真实 journeyId（原 Path 健康 PATH_DEFS 的
   // path1/path2/path4 映射，合并进本页面时曾一度被漏写成 journeyId:null，导致业务线
   // 健康看板显示"未接入"而实际上 Brain 里有数据——不允许静默回退）。
-  it('三条线均已接入真实 journey，source=product_map，无一条落回 not_connected', async () => {
+  it('三条线均已接入真实 journey，使用业务名称，无一条落回 not_connected', async () => {
     const overview = await buildLineHealthOverview();
-    expect(overview.source).toBe('product_map');
+    expect(overview.source).toBe('line_defs');
     expect(overview.fallback_reason).toBeNull();
-    expect(overview.data).toHaveLength(3);
+    expect(overview.data.map((item) => item.label)).toEqual([
+      'Line 01 智能发布',
+      'Line 02 智能获客',
+      'Line 04 智能客服',
+    ]);
 
     for (const item of overview.data) {
       expect(item.journey_id).not.toBeNull();
@@ -230,15 +198,6 @@ describe('buildLineHealthOverview', () => {
     expect(line01.journey_id).toBe('c019cdeb-d90b-4f8b-a658-ae333663ac35');
     expect(line02.journey_id).toBe('afa6abca-53c0-4815-8594-b7fb81ca547f');
     expect(line04.journey_id).toBe('e675da0f-1117-4301-a801-cd4753beb8c8');
-  });
-
-  it('product-map 不可读时 source=fallback，但仍用内置 LINE_DEFS 返回 3 条线', async () => {
-    vi.stubEnv('PRODUCT_MAP_PATH', '/definitely/not/here/product-map.json');
-    const overview = await buildLineHealthOverview();
-    expect(overview.source).toBe('fallback');
-    expect(typeof overview.fallback_reason).toBe('string');
-    expect(overview.data).toHaveLength(3);
-    expect(overview.data[0].label).toBe(LINE01.label);
   });
 });
 

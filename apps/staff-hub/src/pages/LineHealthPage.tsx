@@ -99,8 +99,6 @@ export default function LineHealthPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<LineHealthItem[]>([]);
   const [deployment, setDeployment] = useState<LineHealthDeploymentSummary | null>(null);
-  const [source, setSource] = useState<string>('product_map');
-  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -117,8 +115,6 @@ export default function LineHealthPage() {
       const json = await res.json();
       setItems(json.data ?? []);
       setDeployment(json.deployment ?? null);
-      setSource(json.source ?? 'product_map');
-      setFallbackReason(json.fallback_reason ?? null);
     } catch {
       setError('数据暂不可达');
     } finally {
@@ -137,7 +133,7 @@ export default function LineHealthPage() {
           <div>
             <h2>业务线健康</h2>
             <p className="muted">
-              对外三条业务线（line01 / line02 / line04）的接入状态、能力完成度与待发布变更。
+              选择业务线，查看预发与生产版本、待发布变更和能力完成情况。
             </p>
           </div>
           <button className="button secondary" onClick={() => void load()}>
@@ -146,12 +142,6 @@ export default function LineHealthPage() {
         </div>
 
         {renderDeploymentSummary(deployment)}
-
-        {source === 'fallback' ? (
-          <div className="error" data-testid="fallback-banner">
-            业务线清单降级：product-map.json 不可用，当前展示的是内置兜底清单。{fallbackReason}
-          </div>
-        ) : null}
 
         {loading ? <p>加载中...</p> : null}
         {error ? <div className="error">{error}</div> : null}

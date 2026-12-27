@@ -400,7 +400,6 @@ describe('staff routes — feishu-login 真实限流行为（不走上面的pass
   });
 });
 
-// ─── 业务线健康看板（GP3 / line_health）────────────────────────────────────
 // Sprint 07281207-staff-line-health-dashboard 合同：三个新端点的聚合/降级/鉴权行为。
 // 本文件顶部已整体 mock axios（Brain + GitHub 全打桩），真实链路由
 // .github/workflows/scripts/smoke/staff-line-health-smoke.sh 与 sprint 合同测试承担。
@@ -494,7 +493,7 @@ describe('staff routes — line health 业务线健康看板', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(3);
     expect(res.body.data.map((d: { line_key: string }) => d.line_key)).toEqual(['line01', 'line02', 'line04']);
-    expect(res.body.source).toBe('product_map');
+    expect(res.body.source).toBe('line_defs');
     expect(res.body.fallback_reason).toBeNull();
     // 2026-07-29 二次修正：staging/production 版本是三条线共享的部署摘要，只在顶层出现一次
     expect(res.body.deployment.staging.sha).toBe(STAGING_SHA);
@@ -530,29 +529,29 @@ describe('staff routes — line health 业务线健康看板', () => {
     expect(line04.feature_counts).toEqual({ total: 2, done: 1, working: 0, planned: 1 });
   });
 
-  it('[BEHAVIOR] Brain 查询失败时三条线均 degraded（HTTP 仍 200）——三条线现在都真实接入 Brain，故障是全局性的', async () => {
+  it('[BEHAVIOR] 无本地清单时仍返回业务名称和真实的 Brain 错误，不尝试读盘', async () => {
     routeLineHealthMocks({ brain: () => Promise.reject(new Error('brain down')) });
-    const res = await request(app).get('/api/staff/line-health').set('X-User-Email', 'staff@test.com');
-
-    expect(res.status).toBe(200);
-    for (const item of res.body.data) {
-      expect(item.availability).toBe('degraded');
-      expect(item.message).toContain('Brain:');
-    }
-  });
-
-  it('[BEHAVIOR] product-map.json 读取失败时降级为兜底清单，source=fallback 且仍返回 3 条线', async () => {
-    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
-      throw new Error('ENOENT: no such file or directory');
+    const read = vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
+      throw new Error('ENOENT');
     });
-    const res = await request(app).get('/api/staff/line-health').set('X-User-Email', 'staff@test.com');
-    spy.mockRestore();
-
-    expect(res.status).toBe(200);
-    expect(res.body.source).toBe('fallback');
-    expect(typeof res.body.fallback_reason).toBe('string');
-    expect(res.body.fallback_reason.length).toBeGreaterThan(0);
-    expect(res.body.data).toHaveLength(3);
+    try {
+      const res = await request(app).get('/api/staff/line-health').set('X-User-Email', 'staff@test.com');
+      expect(read).not.toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      expect(res.body.source).toBe('line_defs');
+      expect(res.body.fallback_reason).toBeNull();
+      expect(res.body.data.map((item: { label: string }) => item.label)).toEqual([
+        'Line 01 智能发布',
+        'Line 02 智能获客',
+        'Line 04 智能客服',
+      ]);
+      for (const item of res.body.data) {
+        expect(item.availability).toBe('degraded');
+        expect(item.message).toContain('Brain: brain down');
+      }
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('[BEHAVIOR] deployment 返回 staging/production 真实 /version + recent_commit（main 上按路径过滤的最近提交）+ related_prs 恒为数组', async () => {

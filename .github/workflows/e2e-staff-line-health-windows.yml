@@ -1,11 +1,9 @@
 name: E2E — Staff Hub 业务线健康看板
 
-# Sprint 07281207-staff-line-health-dashboard（GP3 / line_health）
 # 双 job：
 #   - e2e（ubuntu-latest）：PR 快反馈，起真实 apps/api + staff-hub Vite dev server，跑 Playwright
 #   - e2e-windows（windows-latest）：workflow_dispatch 深验，复用 sprint 目录 e2e-verify.ps1
 # 变体C 死规则：spec 打真实后端，禁 page.route()（脚本内二次校验）。
-# 本 sprint 三个端点只读聚合 product-map.json + Brain + GitHub，不查 Postgres，因此不需要 DB secrets。
 
 on:
   pull_request:
@@ -18,7 +16,6 @@ on:
       - 'apps/staff-hub/src/pages/LineHealthDetailPage.tsx'
       - 'apps/staff-hub/e2e/line-health.spec.ts'
       - 'apps/staff-hub/playwright.config.ts'
-      - 'product-map/generated/product-map.json'
       - '.github/workflows/e2e-staff-line-health-windows.yml'
       - 'sprints/07281207-staff-line-health-dashboard/**'
   workflow_dispatch:
