@@ -165,8 +165,8 @@ function offlineOnly(before, sha) {
     if (!isDeepStrictEqual(previous, current)) return false;
     if (Object.values(current.scripts).some(command => changed.some(name => command.includes(name)))) return false;
     const references = spawnSync('git', ['grep', '-F', '-q', ...changed.flatMap(name => ['-e', name]), before, sha, '--',
-      'apps/*/package.json', 'apps/api/Dockerfile', '.github/workflows/deploy-staging-hk.yml',
-      '.github/workflows/deploy-dashboard-staging.yml', 'scripts/deploy/*.sh', 'scripts/deploy/*.mjs'], { timeout: 30000 });
+      'apps/*/package.json', 'apps/api/', 'apps/dashboard/', 'scripts/deploy/', 'deploy/',
+      ...stagingWorkflows.keys(), '.github/workflows/scripts/smoke/', '.github/workflows/scripts/payment-public-check.mjs'], { timeout: 30000 });
     return references.status === 1;
   } catch {
     return false;

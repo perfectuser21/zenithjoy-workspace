@@ -107,3 +107,15 @@ for (const [target, name] of [['api', 'deploy-staging-hk'], ['dashboard', 'deplo
     }
   });
 }
+
+test('构建脚本间接引用的命令不属于离线变更', t => {
+  const commit = fixture(t);
+  const before = commit({
+    'package.json': manifest(tools),
+    'apps/api/package.json': manifest({ build: 'tsc && bash scripts/write-build-info.sh' }),
+    'apps/api/scripts/write-build-info.sh': 'npm --prefix ../.. run product-map:check',
+  });
+  const after = commit({ 'package.json': manifest({}) });
+  assert.deepEqual(changes(after, before), both);
+  assert.deepEqual(changes(after, before, { push: true }), both);
+});
