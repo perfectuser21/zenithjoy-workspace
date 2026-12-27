@@ -107,7 +107,7 @@ jobs:
       source_repo: perfectuser21/zenithjoy-workspace
       scope: zenithjoy
       head_revision: ${{ github.sha }}
-      tooling_revision: dc19c8987046ef7289fe4ad6049e9008c85ef71e
+      tooling_revision: 5d2909f0c009b4d3e4600ad0add1f1fcc90ff607
     secrets:
       TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
       CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
@@ -123,7 +123,7 @@ jobs:
       source_repo: perfectuser21/zenithjoy-workspace
       scope: commander-generic
       head_revision: ${{ github.sha }}
-      tooling_revision: 6751773f51408f28b2cc0f03ff4436ef39fd1c7a
+      tooling_revision: 5d2909f0c009b4d3e4600ad0add1f1fcc90ff607
     secrets:
       TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
       CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
