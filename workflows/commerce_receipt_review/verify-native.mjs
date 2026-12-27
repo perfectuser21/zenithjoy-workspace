@@ -96,19 +96,27 @@ async function checkThread(root, ids) {
   deepStrictEqual(binding,{...ids,thread_id});
   const log = await read(join(root,'native.jsonl'),32*1024*1024);
   const events = log.trim().split('\n').map(line => JSON.parse(line));
-  ok(events[0].type === 'thread.started' && events.at(-1).type === 'turn.completed');
+  let phase = 'before';
   const calls = new Set();
   for (const event of events) {
     ok(event.thread_id === thread_id);
+    if (event.type === 'session.snapshot') continue;
+    if (phase === 'before') {
+      ok(event.type === 'thread.started');
+      phase = 'running';
+      continue;
+    }
+    ok(phase === 'running' && event.type !== 'thread.started');
+    if (event.type === 'turn.completed') phase = 'done';
     if (event.type !== 'item.completed') continue;
     const {type,id} = event.item;
     ok(!['collab_tool_call','collabAgentToolCall','subAgentActivity','webSearch'].includes(type));
     if (type === 'mcpToolCall') {
-      ok(typeof id === 'string' && id.length > 0);
+      ok(typeof id === 'string' && id.length > 0 && !calls.has(id));
       calls.add(id);
     }
   }
-  ok(calls.size === 8);
+  ok(phase === 'done' && calls.size === 8);
 }
 
 export async function verifyWorkflowDelivery({run,runDir,result}) {
