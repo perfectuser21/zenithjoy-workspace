@@ -72,7 +72,7 @@ test('多单共享并发上限，去重、隔离故障并只执行一轮 B-E', a
       },
     }));
   assert.equal(peak, 2);
-  assert.equal(shared, 7);
+  assert.equal(shared, 9);
   assert.deepEqual(seen, tasks.map(id => 'tasks/' + id));
   assert.deepEqual(checks.map(row => row.task ?? row.id), [...tasks, 'B', 'C', 'D', 'E']);
   assert.deepEqual(checks.slice(0, 3).map(row => row.status), ['失败', '缺证', '失败']);
@@ -94,7 +94,7 @@ test('相同标题需核对工作流来源、工件、部署 SHA、运行号和�
     independent_readback: true, cleanup_readback: true };
   let downloads = 0;
   const check = async (source = {}, observed = {}, item = {}, checks = undefined) => {
-    const report = await audit(['--only', 'C,E'], () => ({
+    const report = await audit(['--only', 'C,E', '--concurrency', '1'], () => ({
       history: async name => name === 'staging-business-verification' ? [{ ...api, ...source }, dashboard] :
         [workflow(name, name === 'deploy-staging-hk' ? 55 : 56)],
       gh: async path => {
@@ -290,11 +290,11 @@ test('业务原件与 API、Dashboard 部署尝试逐一核对', async () => {
   const { releaseContract, REPO } = await import('./release-gate/acceptance-record.mjs');
   for (const stale of ['none', 'api', 'dashboard']) {
     const report = await audit(['--only', 'E', '--api-run', 'api', '--dashboard-run', 'dashboard'], () => ({
-      history: async () => [run],
+      ...observedSources(),
       brain: async path => {
         const target = path.split('/').at(-1);
         const contract = releaseContract([target]);
-        const deployment = name => ({ target: name, sha: run.head_sha, run_id: run.id,
+        const deployment = name => ({ target: name, sha: run.head_sha, run_id: name === 'dashboard' ? 56 : run.id,
           run_attempt: target === stale && name === target ? 2 : 3 });
         const detail = { source_repo: REPO, environment: 'staging', release_targets: [target],
           spec_sha: contract.spec_sha, gate_verdict: '绿', backend_sha: run.head_sha, backend_sha_src2: run.head_sha,
@@ -325,9 +325,7 @@ test('文件名含 test 或无法安全展示时仍统计消费者线索', async
 test('静态说明仅匹配已核实的行，同文件新增调用仍缺证', async () => {
   const paths = ['env-registry.ts', 'routes/knowledge.ts', 'services/staff-health.ts'].map(p => 'HEAD:apps/api/src/' + p);
   const check = extra => audit(['--only', 'D'], () => ({
-    gh: async () => ({ workflows: ['deploy-staff-hub-staging', 'promote-staff-hub-prod-hk'].map(name => ({
-      path: '.github/workflows/' + name + '.yml', state: 'disabled_manually',
-    })) }),
+    gh: serviceSource(),
     run: async (file, args) => {
       if (args[0] === 'grep') return paths.join('\0') + '\0';
       const output = spawnSync(file, args, { encoding: 'utf8' });
@@ -408,7 +406,7 @@ test('A-E 短暂故障只重试当前读取，恢复后仍核对真实结果且�
   assert.equal(peak, 2);
   assert.deepEqual(report.checks.map(row => row.status), Array(5).fill('失败'));
   assert.equal(attempts.size, 10);
-  for (const [key, count] of attempts) assert.equal(count, key === 'staging-business-verification' ? 3 : 2, key);
+  for (const [key, count] of attempts) assert.equal(count, ['staging-business-verification', 'deploy-staging-hk', 'deploy-dashboard-staging'].includes(key) ? 3 : 2, key);
   assert.doesNotMatch(JSON.stringify(report), /private/);
 });
 
@@ -519,5 +517,124 @@ test('Pilot 只在更新的 main 成功运行覆盖全部失败任务时报告�
     const unresolved = await report(change);
     assert.equal(unresolved.status, '失败');
     assert.doesNotMatch(unresolved.evidence.join(' '), /已恢复/);
+  }
+});
+
+function serviceSource(override, activate) {
+  const disabled = ['deploy-staff-hub-staging', 'promote-staff-hub-prod-hk', 'agent-line-module-build-pr',
+    'ci-line-modules-build', 'lint-feature-has-smoke', 'ci-l4-playwright', 'e2e-line04-cs-work-stats',
+    'e2e-acquisition-config-validation', 'cleanup-merged-artifacts', 'pilot-ubuntu-diagnostic'];
+  const workflows = [...disabled, 'hangzhou-api-release', 'zenithjoy-dashboard-production', 'e2e-windows',
+    'agent-installpack', 'phone-review-reopen', 'deploy-staging-hk', 'deploy-dashboard-staging', 'e2e-staff-acceptance-windows',
+    'e2e-staff-line-health-windows'].map(name => ({ path: '.github/workflows/' + name + '.yml',
+    state: disabled.includes(name) && name !== activate ? 'disabled_manually' : 'active' }));
+  return async query => {
+    if (query.startsWith('actions/')) return { workflows, total_count: workflows.length };
+    const path = query.slice('contents/'.length).split('?')[0];
+    const event = path.includes('deploy-') ? '{ push: { branches: [main] } }' : path.includes('e2e-staff') ? 'pull_request' : 'workflow_dispatch';
+    const text = path.includes('hangzhou-api-release') && override ? override : 'on: ' + event;
+    return { path, encoding: 'base64', content: Buffer.from(text).toString('base64') };
+  };
+}
+
+test('工作流停用、仅手动和仍活动分开核验，复启或增加自动事件告警', async () => {
+  const inspect = async (...args) => (await audit(['--only','D'], () => ({
+    gh: serviceSource(...args), run: async () => '',
+  }))).checks[3];
+  assert.match((await inspect()).evidence.join(' '), /停用.*仅手动.*仍活动/);
+  for (const name of ['deploy-staff-hub-staging', 'cleanup-merged-artifacts', 'pilot-ubuntu-diagnostic']) {
+    assert.equal((await inspect(null, name)).status, '失败');
+  }
+  for (const file of ['on: [workflow_dispatch, push]', 'on:\n  workflow_dispatch:\n  schedule: [{ cron: "* * * * *" }]']) {
+    assert.equal((await inspect(file)).status, '失败');
+  }
+  assert.equal((await inspect('name: missing')).status, '缺证');
+});
+
+test('仅由唯一同仓同 PR 的最终 HEAD 同工作流成功解除旧阻塞，保留追溯', async () => {
+  const repository = { full_name: repo };
+  const sample = { ...run, event: 'pull_request', workflow_id: 10, path: '.github/workflows/code.yml',
+    repository, head_repository: repository, head_branch: 'feature', pull_requests: [], run_number: 100,
+    created_at: '2026-12-26T00:01:00Z', run_started_at: '2026-12-26T00:02:00Z', updated_at: '2026-12-26T00:03:00Z' };
+  const current = { ...sample, id: 56, run_number: 101, head_sha: 'b'.repeat(40),
+    created_at: '2026-12-26T00:04:00Z', run_started_at: '2026-12-26T00:05:00Z', updated_at: '2026-12-26T00:06:00Z' };
+  const pr = { number: 2930, head: { ref: 'feature', sha: current.head_sha, repo: repository },
+    base: { ref: 'main', repo: repository }, state: 'closed', created_at: '2026-12-26T00:00:00Z',
+    merged_at: '2026-12-26T00:07:00Z' };
+  const check = async (old = {}, next = {}, rows = [pr]) => (await audit(['--only','B'], () => ({
+    gh: async path => path.endsWith('protection') ? { required_status_checks: { contexts: gateNames } } :
+      path.startsWith('pulls?') ? rows : { workflow_runs: [{ ...current, ...next }, { ...sample, conclusion: 'failure', ...old }] },
+  }))).checks[1];
+  for (const conclusion of ['failure','cancelled','timed_out']) {
+    const row = await check({ conclusion });
+    assert.equal(row.status, '通过');
+    assert.match(row.evidence.join(' '), /#2930.*55\/3.*已恢复.*56\/3/);
+  }
+  for (const args of [[{}, {}, []], [{}, {}, [pr, pr]], [{ pull_requests: [{ number: 2929 }] }],
+    [{}, { head_sha: 'c'.repeat(40) }], [{}, { workflow_id: 20 }], [{}, { path: '.github/workflows/other.yml' }],
+    [{}, { head_repository: { full_name: 'fork/repo' } }], [{}, { updated_at: '2026-12-26T01:00:00Z' }],
+    [{}, { created_at: sample.created_at }], [{}, { conclusion: 'skipped' }], [{}, { run_number: 99 }], [{}, { head_branch: 'other' }]]) {
+    const row = await check(...args);
+    assert.equal(row.status, '失败');
+    assert.doesNotMatch(row.evidence.join(' '), /已恢复/);
+  }
+});
+
+function observedSources(change = () => {}) {
+  const repository = { full_name: repo };
+  const workflow = (name, id) => ({ ...run, id, repository, head_repository: repository, head_branch: 'main',
+    event: 'push', path: '.github/workflows/' + name + '.yml' });
+  const api = workflow('deploy-staging-hk', 55);
+  const dashboard = workflow('deploy-dashboard-staging', 56);
+  const verifies = [api, dashboard].map(source => ({ ...workflow('staging-business-verification', source.id + 10),
+    run_attempt: 1, event: 'workflow_run', display_title: 'Staging ' + source.id + '/3' }));
+  return {
+    history: async name => name === 'staging-business-verification' ? verifies :
+      [name === 'deploy-staging-hk' ? api : name === 'deploy-dashboard-staging' ? dashboard : run],
+    gh: async path => {
+      const id = Number(path.split('/')[2]);
+      return { total_count: 1, artifacts: [{ id, expired: false, workflow_run: { id, head_sha: run.head_sha },
+        name: (id === 65 ? 'hz-api' : 'dashboard') + '-verification-' + id + '-1' }] };
+    },
+    artifact: async ({ id }) => {
+      const isApi = id === 65;
+      const before = isApi ? { api: run.head_sha } : { api: run.head_sha, dashboard: run.head_sha };
+      const baseline = { version: 1, subject: 'a'.repeat(64), owner: 'b'.repeat(64) };
+      const saved = { ...baseline, version: 2, owner: 'c'.repeat(64) };
+      const draft = { baseline, saved, restored: { ...baseline, version: 3 }, ...(isApi && { after_conflict: saved }) };
+      const stage = { sha: run.head_sha, run_id: api.id, run_attempt: 3 };
+      const record = { schema: 2, origin: 'https://staging-autopilot.zenjoymedia.media', target: isApi ? 'api' : 'dashboard',
+        staging: { api: stage, ...(!isApi && { dashboard: { ...stage, run_id: dashboard.id } }) },
+        checks: { login: true, draft_write: true, independent_readback: true, ...(isApi ?
+          { anonymous_denied: true, outreach_settings_read: true, source_sync_state_read: true, topic_pacing_read: true,
+            stale_version_rejected: true, safe_retry_and_cleanup: true } : { company_profile_navigation: true, cleanup_readback: true }) },
+        observations: { before, after: before, anonymous_status: 401, session_status: 200, draft,
+          topics: { total: 1, list: baseline.owner, detail: baseline.owner },
+          ...(isApi ? { conflict_status: 409, daily_limit: 2, source_count: 0, outreach: null } :
+            { ui: { version: 2, summary_owner: saved.owner, detail_owner: saved.owner } }) } };
+      change(record);
+      return record;
+    },
+  };
+}
+
+test('缺正式裁定仍查部署与实测，账号健康故障单列且不推算账号数', async () => {
+  const sources = observedSources(record => { record.observations.topics = { total: 0 }; });
+  const report = await audit(['--only', 'E'], () => ({ ...sources,
+    history: name => name === 'session-health-check' ? [{ ...run, conclusion: 'failure' }] : sources.history(name),
+  }));
+  assert.equal(report.checks[4].status, '失败');
+  assert.match(report.checks[4].evidence.join(' '), /api 预发部署.*实测已核对.*账号巡检 失败 代码交付 缺证/);
+  assert.match(JSON.stringify(report.issues), /topic_list_detail.*--api-run.*--dashboard-run/);
+  const invalid = await audit(['--only', 'E'], () => observedSources(r => { r.observations.draft.saved.version++; }));
+  assert.equal(invalid.checks[4].status, '失败');
+});
+
+test('旧工件和配套 API 尝试不符时不能认定实测通过', async () => {
+  for (const change of [r => { r.schema = 1; }, r => { r.staging.api.run_attempt++; }]) {
+    const report = await audit(['--only', 'E'], () => observedSources(change));
+    assert.equal(report.checks[4].status, '缺证');
+    assert.doesNotMatch(report.checks[4].evidence.join(' '), /实测已核对|正式裁定通过/);
+    assert.ok(report.issues.some(i => /dashboard.*(business_observations|配套 API)/.test(i.reason)));
   }
 });
