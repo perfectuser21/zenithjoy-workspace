@@ -1,6 +1,6 @@
 # GitHub 原单检查
 
-Workspace 的 main 要求 `P-Stack original task` 成功。新建、重开、更新 PR 或将草稿转为待审时，GitHub 仅从 main 加载核验脚本。检查结果写到 PR 的当前提交。
+Workspace 的 main 要求 `P-Stack original task` 成功。新建、重开或更新 PR 启动 L1 Process Gate 后，GitHub 仅从 main 加载核验脚本。检查结果写到 PR 的当前提交。
 
 原负责人按团队 `/dev` 在 Brain 原单登记当前候选及独立验收报告。报告写明当前主干和候选的完整提交号，并绑定到实际验证的验收项。合并后才能验证的部署和业务结果留在原单待验。
 
