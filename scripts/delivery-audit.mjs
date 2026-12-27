@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify, parseArgs } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const repo = 'perfectuser21/zenithjoy-workspace';
@@ -60,7 +61,10 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
   }
   async function brain(path) {
     const response = await fetch('http://localhost:5221/api/brain/' + path, { signal, redirect: 'error' });
-    if (!response.ok) throw Object.assign(Error(), { status: response.status });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw Object.assign(Error(), { status: response.status });
+    }
     return response.json();
   }
   async function history(name) {
@@ -71,6 +75,34 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
     return rows;
   }
   return { run, gh, brain, history, artifact };
+}
+
+function transient(error) {
+  if (error?.cmd && !error.cmd.startsWith('gh api ')) return false;
+  const stderr = error?.stderr?.toString() ?? '';
+  const status = error?.status ?? /\bHTTP (\d{3})\b/.exec(stderr)?.[1];
+  if (status != null) return [408, 429, 500, 502, 503, 504].includes(Number(status));
+  return ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_SOCKET',
+    'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(error?.cause?.code ?? error?.code) ||
+    /error connecting to api\.github\.com|i\/o timeout|TLS handshake timeout|connection reset by peer|unexpected EOF|temporary failure in name resolution/i.test(stderr);
+}
+
+function readSources(connect, signal) {
+  const { run, gh, brain, history, artifact } = connect(signal);
+  const retry = read => async (...args) => {
+    for (let attempt = 1; ; attempt++) {
+      signal.throwIfAborted();
+      try {
+        const value = await read(...args);
+        signal.throwIfAborted();
+        return value;
+      } catch (error) {
+        if (signal.aborted || attempt >= 3 || !transient(error)) throw error;
+        await delay(100 * attempt, undefined, { signal });
+      }
+    }
+  };
+  return { run, gh: retry(gh), brain: retry(brain), history: retry(history), artifact: retry(artifact) };
 }
 
 const mergeCriterion = '同 HEAD 原生 CI、独立验证、按保护合并后读回 main 和原单交接';
@@ -155,6 +187,15 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   }
 }
 
+function sampleIssue(run, elapsed) {
+  if (['queued', 'in_progress', 'waiting', 'pending', 'requested'].includes(run.status)) return '进行中';
+  if (run.status !== 'completed') return '状态未知';
+  if (run.conclusion === 'cancelled') return '已取消';
+  if (run.conclusion === 'skipped') return '已跳过';
+  if (!['success', 'failure', 'timed_out'].includes(run.conclusion)) return '结果未知或不可用';
+  if (!(elapsed >= 0)) return '耗时无效';
+}
+
 async function ci({ gh, note, missing, fail }) {
   const protection = await gh('branches/main/protection');
   const contexts = protection.required_status_checks?.contexts;
@@ -176,8 +217,9 @@ async function ci({ gh, note, missing, fail }) {
     else repeated.set(key, r.id);
     const elapsed = (Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 1000;
     if (['failure', 'timed_out', 'startup_failure', 'action_required'].includes(r.conclusion)) fail('CI 异常运行 ' + r.id);
-    if (r.status !== 'completed' || !(elapsed >= 0) || !['success','failure','timed_out'].includes(r.conclusion)) {
-      missing('PR 样本存在未完成、跳过或未知结果');
+    const issue = sampleIssue(r, elapsed);
+    if (issue) {
+      missing('PR 工作流运行 ' + r.id + ' ' + issue);
       continue;
     }
     if (elapsed > (times.get(r.workflow_id)?.elapsed ?? -1)) times.set(r.workflow_id, { elapsed, id: r.id });
@@ -282,9 +324,53 @@ async function legacy({ gh, run, note, missing, fail }) {
   if (hits.length) missing('核实 Staff Hub 引用是否仍有流量');
 }
 
+const pilot = 'pilot-release-verification';
+
+async function pilotJobs(run, read) {
+  const data = await read(pilot + ' 任务 ' + run.id, 'gh',
+    `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+  if (!Array.isArray(data?.jobs) || data.total_count !== data.jobs.length || !data.total_count || data.total_count > 100) return;
+  const jobs = new Map();
+  const ids = new Set();
+  for (const job of data.jobs) {
+    if (!positive(job?.id) || ids.has(job.id) || job.run_id !== run.id || job.run_attempt !== run.run_attempt ||
+        job.head_sha !== run.head_sha || job.status !== 'completed' || typeof job.name !== 'string' ||
+        !job.name.trim() || jobs.has(job.name) || !['success', 'skipped', 'failure', 'timed_out'].includes(job.conclusion)) return;
+    ids.add(job.id);
+    jobs.set(job.name, job.conclusion);
+  }
+  return jobs;
+}
+
+async function checkPilot(latest, failures, read, { note, fail, missing }) {
+  const valid = run => trusted(run, pilot) && ['push', 'workflow_dispatch'].includes(run.event) &&
+    run.status === 'completed' && positive(run.workflow_id) && positive(run.run_number);
+  const branch = await read(pilot + ' 当前 main', 'gh', 'branches/main');
+  if (branch?.name !== 'main' || !sha(branch.commit?.sha) || branch.commit.sha !== latest.head_sha) {
+    missing(pilot + ' 未核实最新成功运行对应当前 main');
+    return fail(pilot + ' 未确认恢复 ' + failures.map(r => r.id).join(','));
+  }
+  const current = valid(latest) && await pilotJobs(latest, read);
+  if (!current || [...current.values()].some(value => value !== 'success' && value !== 'skipped')) {
+    missing(pilot + ' 最新任务证据不完整');
+    return fail(pilot + ' 未确认恢复 ' + failures.map(r => r.id).join(','));
+  }
+  for (const previous of failures) {
+    const older = valid(previous) && previous.workflow_id === latest.workflow_id && previous.id !== latest.id &&
+      previous.run_number < latest.run_number && Date.parse(previous.updated_at) < Date.parse(latest.run_started_at);
+    const jobs = older && await pilotJobs(previous, read);
+    const failed = jobs && [...jobs].filter(([, value]) => value === 'failure' || value === 'timed_out');
+    if (!failed?.length) missing(pilot + ' 历史任务证据不完整 ' + previous.id);
+    if (failed?.length && failed.every(([name]) => current.get(name) === 'success')) {
+      note(pilot, '历史失败', previous.id + '/' + previous.run_attempt, previous.head_sha,
+        '当前 main 同目标已恢复', latest.id + '/' + latest.run_attempt, '不代表旧版本复验');
+    } else fail(pilot + ' 未确认恢复 ' + previous.id);
+  }
+}
+
 async function business(ctx) {
   const { note, fail, missing, opt, connect, signal } = ctx;
-  const workflows = ['staging-business-verification', 'phone-account-patrol', 'pilot-release-verification', 'session-health-check'];
+  const workflows = ['staging-business-verification', 'phone-account-patrol', pilot, 'session-health-check'];
   const targets = Object.keys(deploys).filter(target => opt[target + '-run']);
   const deployments = targets.includes('dashboard') ? Object.keys(deploys) : targets;
   let remaining = workflows.length + deployments.length + targets.length;
@@ -294,7 +380,7 @@ async function business(ctx) {
     const slice = AbortSignal.any([signal, AbortSignal.timeout(budget)]);
     try {
       slice.throwIfAborted();
-      const value = await connect(slice)[kind](path);
+      const value = await readSources(connect, slice)[kind](path);
       if (value === undefined || (kind === 'history' && (!Array.isArray(value) || value.some(row => !row)))) throw Error();
       slice.throwIfAborted();
       return value;
@@ -310,6 +396,16 @@ async function business(ctx) {
     const failures = rows.filter(r => ['failure', 'timed_out'].includes(r.conclusion));
     const streak = rows.findIndex(r => !failures.includes(r));
     note(name, '失败/样本', failures.length + '/' + rows.length, '连续失败', streak < 0 ? rows.length : streak);
+    if (name === pilot && failures.length) {
+      note(name, '历史失败记录', failures.map(r => r.id).join(','));
+      if (checkRun(rows[0], name, ctx)) {
+        const reserved = remaining;
+        remaining += 2 + failures.length;
+        await checkPilot(rows[0], failures, read, ctx);
+        remaining = reserved;
+      } else fail(name + ' 未确认恢复 ' + failures.map(r => r.id).join(','));
+      continue;
+    }
     if (failures.length >= 2) fail(name + ' 反复失败 ' + failures.slice(0, 3).map(r => r.id).join(','));
     if (failures.length < 2 || !failures.includes(rows[0])) checkRun(rows[0], name, ctx);
   }
@@ -371,7 +467,7 @@ export async function audit(args, connect = sources) {
       const missing = reason => issue('缺证', reason);
       const fail = reason => issue('失败', reason);
       try {
-        await registry[row.id][1]({ opt, id: row.task, note, missing, fail, signal, connect, ...connect(signal) });
+        await registry[row.id][1]({ opt, id: row.task, note, missing, fail, signal, connect, ...readSources(connect, signal) });
         if (row.status === '未运行') {
           if (row.evidence.length) row.status = '通过';
           else missing('未返回可验证证据');
@@ -390,7 +486,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     if (process.argv.length === 3 && process.argv[2] === '--help') {
       console.log(`node scripts/delivery-audit.mjs [--task UUID]... [--only A,B,C,D,E] [--json]
   --task UUID 可重复，去重后并行核对原单 A，B 至 E 各运行一次
-  --concurrency 1..5 默认 3，--timeout-ms 1..300000 默认 20000
+  --concurrency 1..5 默认 3，--timeout-ms 1..300000 默认每项 20000，含短暂读取故障的两次退避重试
   --api-run KEY 和 --dashboard-run KEY 指定 E 的 Brain 预发验收原件`);
       process.exit(0);
     }

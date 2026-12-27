@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { audit } from './delivery-audit.mjs';
@@ -89,6 +92,7 @@ test('相同标题需核对工作流来源、工件、部署 SHA、运行号和�
     topic_pacing_read: true, draft_write: true, independent_readback: true, stale_version_rejected: true, safe_retry_and_cleanup: true };
   const dashboardChecks = { login: true, company_profile_navigation: true, draft_write: true,
     independent_readback: true, cleanup_readback: true };
+  let downloads = 0;
   const check = async (source = {}, observed = {}, item = {}, checks = undefined) => {
     const report = await audit(['--only', 'C,E'], () => ({
       history: async name => name === 'staging-business-verification' ? [{ ...api, ...source }, dashboard] :
@@ -98,13 +102,17 @@ test('相同标题需核对工作流来源、工件、部署 SHA、运行号和�
         return { total_count: 1, artifacts: [{ id, expired: false, workflow_run: { id, head_sha: api.head_sha },
           name: (id === 71 ? 'hz-api' : 'dashboard') + '-verification-' + id + '-1', ...item }] };
       },
-      artifact: async ({ id }) => id === 71 ? { schema: 1, checks: checks ?? apiChecks, target: 'api', staging: { api: { ...stage, ...observed } } } :
-        { schema: 1, checks: dashboardChecks, target: 'dashboard', staging: { dashboard: { ...stage, run_id: 56 } } },
+      artifact: async ({ id }) => {
+        if (++downloads === 1) throw Object.assign(Error(), { status: 502 });
+        return id === 71 ? { schema: 1, checks: checks ?? apiChecks, target: 'api', staging: { api: { ...stage, ...observed } } } :
+          { schema: 1, checks: dashboardChecks, target: 'dashboard', staging: { dashboard: { ...stage, run_id: 56 } } };
+      },
     }));
     assert.equal(report.checks[4].status, '缺证');
     return report.checks[2].status;
   };
   assert.equal(await check(), '通过');
+  assert.equal(downloads, 3);
   assert.equal(await check({}, {}, {}, { login: true }), '缺证');
   assert.equal(await check({}, {}, {}, { ...apiChecks, draft_write: false }), '缺证');
   for (const source of [{ display_title: 'Staging 55/2' }, { head_repository: { full_name: 'other/repo' } },
@@ -124,6 +132,30 @@ test('历史持续失败不能被最近一次成功遮挡', async () => {
   }));
   assert.equal(report.checks[4].status, '失败');
   assert.match(report.issues[0].reason, /1,2/);
+});
+
+const gateNames = ['L1 Process', 'L2 Consistency', 'L3 Code', 'L4 E2E', 'L4 Runtime', 'Integration',
+  'Core Regression', 'Android CI', 'Line02 Lead', 'Orphan E2E', 'Smoke Glob', 'WeChat CS']
+  .map(name => name + ' Gate Passed').concat('Skill source ownership', 'Smoke Glob Runner');
+
+test('CI 区分工作流缺证原因，成功工作流中条件跳过的作业不算跳过整次运行', async () => {
+  const sample = { ...run, workflow_id: 12, event: 'pull_request', jobs: [{ conclusion: 'skipped' }],
+    run_started_at: '2026-12-01T01:02:03Z', updated_at: '2026-12-01T01:02:11Z' };
+  const check = rows => audit(['--only', 'B'], () => ({
+    gh: async path => path.endsWith('protection') ? { required_status_checks: { contexts: gateNames } } :
+      { workflow_runs: [sample, ...rows.map((row, i) => ({ ...sample, id: 61 + i, workflow_id: 21 + i, ...row }))] },
+  }));
+  assert.equal((await check([])).checks[1].status, '通过');
+  const report = await check([
+    { conclusion: 'cancelled' }, { conclusion: 'skipped' }, { status: 'in_progress', conclusion: null },
+    { status: 'private-status' }, { conclusion: 'private-result' }, { updated_at: 'private-date' },
+  ]);
+  assert.equal(report.checks[1].status, '缺证');
+  assert.deepEqual(report.issues.map(i => i.reason), [
+    'PR 工作流运行 61 已取消', 'PR 工作流运行 62 已跳过', 'PR 工作流运行 63 进行中',
+    'PR 工作流运行 64 状态未知', 'PR 工作流运行 65 结果未知或不可用', 'PR 工作流运行 66 耗时无效',
+  ]);
+  assert.doesNotMatch(JSON.stringify(report), /private-/);
 });
 
 test('CI 按工作流和提交查重，报告运行窗口与失败编号', async () => {
@@ -148,10 +180,7 @@ test('原单交接必须与同一候选及空待验清单对应', async t => {
   };
   const pr = { number: 7, html_url: identity.pr_url, merged_at: '2026-12-01T01:00:00Z', base: { sha: 'b'.repeat(40), ref: 'main', repo: { full_name: repo } },
     head: { ref: 'cp-one', repo: { full_name: repo }, sha: identity.head_sha }, merged: true, merge_commit_sha: 'c'.repeat(40) };
-  const names = ['L1 Process', 'L2 Consistency', 'L3 Code', 'L4 E2E', 'L4 Runtime', 'Integration',
-    'Core Regression', 'Android CI', 'Line02 Lead', 'Orphan E2E', 'Smoke Glob', 'WeChat CS']
-    .map(name => name + ' Gate Passed').concat('Skill source ownership', 'Smoke Glob Runner');
-  const runs = names.map(name => ({ name, app: { id: 15368 }, head_sha: identity.head_sha,
+  const runs = gateNames.map(name => ({ name, app: { id: 15368 }, head_sha: identity.head_sha,
     conclusion: 'success', completed_at: '2026-12-01T00:59:00Z' }));
   const payload = { repo, branch: 'cp-one' };
   const path = 'commits/' + identity.head_sha + '/check-runs?per_page=100';
@@ -355,4 +384,140 @@ test('API 原件 404 不遮挡 Dashboard，查询共享并发上限且不泄露�
   assert.ok(report.issues.some(i => /dashboard.*失败/.test(i.reason)));
   assert.equal(report.checks[4].status, '失败');
   assert.doesNotMatch(JSON.stringify(report), /private-/);
+});
+
+test('A-E 短暂故障只重试当前读取，恢复后仍核对真实结果且不超过槽位', async () => {
+  const attempts = new Map();
+  let active = 0, peak = 0;
+  async function read(key, value) {
+    const attempt = (attempts.get(key) ?? 0) + 1;
+    attempts.set(key, attempt);
+    peak = Math.max(++active, peak);
+    await delay(5);
+    active--;
+    if (attempt === 1) throw Object.assign(Error('private'), { cause: { code: 'ECONNRESET' } });
+    return value;
+  }
+  const report = await audit(['--task', task, '--concurrency', '2'], () => ({
+    brain: path => read(path, { id: task, status: 'failed' }),
+    gh: path => read(path, { required_status_checks: { contexts: [] }, workflow_runs: [],
+      workflows: [{ path: '.github/workflows/deploy-staff-hub-staging.yml', state: 'active' }] }),
+    history: name => read(name, [{ ...run, conclusion: 'failure' }]),
+    run: async () => '',
+  }));
+  assert.equal(peak, 2);
+  assert.deepEqual(report.checks.map(row => row.status), Array(5).fill('失败'));
+  assert.equal(attempts.size, 10);
+  for (const [key, count] of attempts) assert.equal(count, key === 'staging-business-verification' ? 3 : 2, key);
+  assert.doesNotMatch(JSON.stringify(report), /private/);
+});
+
+test('持续故障最多三次，权限、原件缺失、格式和本地命令错误均不重试', async () => {
+  for (const status of [503, 401, 403, 404, 0]) {
+    let attempts = 0;
+    const report = await audit(['--only', 'A', '--task', task], () => ({
+      brain: async () => {
+        attempts++;
+        throw status ? Object.assign(Error('private'), { status }) : new SyntaxError('private');
+      },
+    }));
+    assert.equal(attempts, status === 503 ? 3 : 1);
+    assert.equal(report.checks[0].status, '缺证');
+    assert.doesNotMatch(JSON.stringify(report), /private/);
+  }
+  let local = 0;
+  await audit(['--only', 'D'], () => ({
+    gh: async () => ({ workflows: [] }),
+    run: async () => { local++; throw Object.assign(Error(), { code: 'ETIMEDOUT' }); },
+  }));
+  assert.equal(local, 1);
+});
+
+test('退避计入每项总超时和 E 分时，耗尽后不重放，下一来源照常核对', async () => {
+  let attempts = 0;
+  const temporary = async () => { attempts++; throw Object.assign(Error(), { status: 429 }); };
+  const report = await audit(['--only', 'A,E', '--task', task, '--timeout-ms', '50'], () => ({
+    brain: temporary,
+    history: async name => name === 'staging-business-verification' ? temporary() : [{ ...run, conclusion: 'failure' }],
+  }));
+  assert.equal(attempts, 2);
+  assert.equal(report.issues.filter(i => i.reason.includes('超时')).length, 2);
+  assert.equal(report.checks[4].status, '失败');
+});
+
+test('gh api 识别 HTTP 瞬断，权限拒绝立即停，错误内容不外泄', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'audit-gh-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh
+echo "$1 $2" >> "$LOG"
+if [ "$(wc -l < "$LOG")" -eq 1 ]; then
+  echo 'gh: private (HTTP 502)' >&2
+else
+  echo 'gh: private (HTTP 403)' >&2
+fi
+exit 1
+`, { mode: 0o700 });
+  const log = join(dir, 'calls');
+  const out = spawnSync(process.execPath, [script, '--only', 'D', '--json'], {
+    encoding: 'utf8', env: { PATH: dir + ':/usr/bin:/bin', LOG: log },
+  });
+  assert.equal(out.status, 1);
+  assert.equal(JSON.parse(out.stdout).checks[3].status, '缺证');
+  assert.doesNotMatch(out.stdout + out.stderr, /private/);
+  assert.equal(readFileSync(log, 'utf8'), ('api repos/' + repo + '/actions/workflows?per_page=100\n').repeat(2));
+});
+
+test('Pilot 只在更新的 main 成功运行覆盖全部失败任务时报告当前恢复', async () => {
+  const pilot = 'pilot-release-verification';
+  const current = { ...run, run_number: 8, workflow_id: 12, repository: { full_name: repo },
+    head_repository: { full_name: repo }, path: '.github/workflows/' + pilot + '.yml',
+    event: 'push', head_branch: 'main', run_started_at: '2026-12-02T01:02:03Z' };
+  const previous = { ...current, head_sha: 'b'.repeat(40), id: 42, run_number: 7, run_attempt: 1,
+    conclusion: 'failure', updated_at: '2026-12-01T01:02:03Z' };
+  const jobs = r => ({ total_count: 2, jobs: ['commander','pilot'].map((name, id) => ({
+    id: id + 1, run_id: r.id, run_attempt: r.run_attempt, head_sha: r.head_sha, name,
+    status: 'completed', conclusion: r.conclusion,
+  })) });
+  async function report(change = () => {}) {
+    const latest = jobs(current), history = jobs(previous), old = { ...previous };
+    const branch = { name: 'main', commit: { sha: current.head_sha } };
+    change(latest, history, old, branch);
+    const result = await audit(['--only', 'E'], () => ({
+      history: async name => name === pilot ? [current, old] : [run],
+      gh: async path => ({
+        'branches/main': branch,
+        'actions/runs/55/attempts/3/jobs?per_page=100': latest,
+        'actions/runs/42/attempts/1/jobs?per_page=100': history,
+      })[path],
+    }));
+    assert.match(result.checks[4].evidence.join(' '), /session-health-check/);
+    return result.checks[4];
+  }
+  const recovered = await report();
+  assert.equal(recovered.status, '缺证');
+  assert.match(recovered.evidence.join(' '), /历史失败 42\/1.*当前 main 同目标已恢复 55\/3.*旧版本/);
+  for (const change of [
+    (_latest, _history, _old, branch) => { branch.commit.sha = 'c'.repeat(40); },
+    (_latest, _history, _old, branch) => { delete branch.commit; },
+    (_latest, _history, _old, branch) => { branch.name = 'other'; },
+    latest => {
+      latest.total_count = 101;
+      for (let id = 3; id <= 101; id++) latest.jobs.push({ ...latest.jobs[0], id, name: 'job-' + id });
+    },
+    latest => { latest.jobs[0].name = 'other'; },
+    latest => { latest.jobs[0].conclusion = 'skipped'; },
+    latest => { latest.jobs[0].conclusion = 'unknown'; },
+    latest => { latest.jobs[0].run_attempt = 2; },
+    latest => { latest.jobs[0].head_sha = previous.head_sha; },
+    latest => { latest.jobs[0].run_id = 42; },
+    (_, history) => { history.jobs[0].name = 'pilot'; },
+    (_, history) => { history.total_count++; },
+    (_, history, old) => { old.updated_at = current.run_started_at; },
+    (_, history, old) => { old.workflow_id++; },
+    (_, history, old) => { old.head_branch = 'other'; },
+  ]) {
+    const unresolved = await report(change);
+    assert.equal(unresolved.status, '失败');
+    assert.doesNotMatch(unresolved.evidence.join(' '), /已恢复/);
+  }
 });
