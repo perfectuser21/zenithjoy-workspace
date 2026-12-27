@@ -497,15 +497,18 @@ for(const fault of ['clean','receipt','link','lock','write'])test('CLI v2 观察
  if(fault==='clean')assert.equal(rollback().status,'rolled_back');else assert.throws(rollback,/占用/);
 });
 
-test('独立发布包自带 105 固定提交，104 保留主锁字节，拒绝换回旧版 105',async t=>{
+test('101–105 独立发布包只升级和回退 102，104 保留主锁字节，拒绝换回旧版 105',async t=>{
  const f=fixture(t),m=await import(releaseModule(f)),central=join(f.source,'.skills-source');
  const catalogPath='distribution/catalog.json',catalog=JSON.parse(readFileSync(join(central,catalogPath)));
  const profile=catalog.profiles.zenithjoy;
  profile.origin='perfectuser21/zenithjoy-workspace';
- const inbox='services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md';
- const outreach='services/phone-adb-controller/skills/douyin-leadgen-104/SKILL.md';
+ const paths={
+  douyin_video_discovery:'activity-101-collect-videos',douyin_video_processing:'activity-102-preflight',
+  douyin_comment_scoring:'activity-103-scoring',douyin_lead_outreach:'104',douyin_inbox_review:'activity-105-review',
+ };
+ for(const key in paths)paths[key]='services/phone-adb-controller/skills/douyin-leadgen-'+paths[key]+'/SKILL.md';
  function release(version){
-  for(const path of [inbox,outreach]){
+  for(const path of Object.values(paths)){
    const payload=version+path;
    f.put(central,path,payload);
    const entry=profile.files.find(item=>item.path===path);
@@ -515,19 +518,45 @@ test('独立发布包自带 105 固定提交，104 保留主锁字节，拒绝�
   f.put(central,catalogPath,JSON.stringify(catalog));
   return f.commit(central);
  }
- const original=release('原版'),upgraded=release('新版');
+ const original=release('原版'),upgraded=release('新版'),next=release('升级版');
  const lock=JSON.parse(readFileSync(join(f.source,'.skills-source.json')));
  f.put(f.source,'.skills-source.json',JSON.stringify({...lock,revision:original}));
- f.put(f.source,'product-map/workflow-skill-sources.json',JSON.stringify({douyin_inbox_review:upgraded}));
- const revision=f.commit(f.source),result=m.buildPublishRelease(f.source,revision,{home:f.home});
+ const pins={douyin_video_discovery:upgraded,douyin_video_processing:original,douyin_comment_scoring:original,
+  douyin_lead_outreach:original,douyin_inbox_review:upgraded};
+ const options={home:f.home,protocol:'phone-package-transaction-v2'};
+ function build(selected){
+  f.put(f.source,'product-map/workflow-skill-sources.json',JSON.stringify(selected));
+  return m.buildPublishRelease(f.source,f.commit(f.source),options);
+ }
+ const changed={...pins,douyin_video_processing:next};
+ const legacy=build({douyin_inbox_review:upgraded});
+ const first=build(pins),second=build(changed);
  rmSync(f.source,{recursive:true,force:true});
- const report=m.verifyPublishRelease(result.package,revision);
- assert.equal(report.skills_source.revision,original);
- assert.equal(readFileSync(join(result.package,outreach),'utf8'),'原版'+outreach);
- assert.equal(readFileSync(join(result.package,inbox),'utf8'),'新版'+inbox);
- const entry=report.files.find(item=>item.path===inbox);
- assert.equal(entry.source_revision,upgraded);
- assert.equal(entry.sha256,hash('新版'+inbox));
- writeFileSync(join(result.package,inbox),'原版'+inbox);
- assert.throws(()=>m.verifyPublishRelease(result.package,revision));
+ const fallback=m.verifyPublishRelease(legacy.package,legacy.revision);
+ const outreach=paths.douyin_lead_outreach;
+ assert.equal(fallback.skills_source.revision,original);
+ assert.equal(fallback.files.find(item=>item.path===outreach).source_revision,undefined);
+ assert.equal(readFileSync(join(legacy.package,outreach),'utf8'),'原版'+outreach);
+ function checkActive(pkg,expected){
+  const link=join(f.home,'.codex-team1/skills/multi-platform-publish');
+  assert.equal(readlinkSync(link),join(pkg.package,dirname(f.skill)));
+  const report=m.verifyPublishRelease(pkg.package,pkg.revision);
+  assert.equal(report.skills_source.revision,original);
+  for(const [key,path] of Object.entries(paths)){
+   const revision=expected[key],payload=({[original]:'原版',[upgraded]:'新版',[next]:'升级版'})[revision]+path;
+   const entry=report.files.find(item=>item.path===path);
+   assert.equal(entry.source_revision,revision);
+   assert.equal(entry.sha256,hash(payload));
+   assert.equal(readFileSync(join(pkg.package,path),'utf8'),payload);
+  }
+ }
+ m.activatePublishRelease(first.package,options);
+ checkActive(first,pins);
+ const receipt=m.activatePublishRelease(second.package,options);
+ checkActive(second,changed);
+ m.rollbackPublishRelease(receipt,options);
+ checkActive(first,pins);
+ const inbox=paths.douyin_inbox_review;
+ writeFileSync(join(second.package,inbox),'原版'+inbox);
+ assert.throws(()=>m.verifyPublishRelease(second.package,second.revision),/Skill依赖摘要不符/);
 });
