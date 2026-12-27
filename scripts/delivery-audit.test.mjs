@@ -99,6 +99,7 @@ test('相同标题需核对工作流来源、工件、部署 SHA、运行号和�
         [workflow(name, name === 'deploy-staging-hk' ? 55 : 56)],
       gh: async path => {
         const id = Number(path.split('/')[2]);
+        if (path.includes('/jobs?')) return deployedJobs(id);
         return { total_count: 1, artifacts: [{ id, expired: false, workflow_run: { id, head_sha: api.head_sha },
           name: (id === 71 ? 'hz-api' : 'dashboard') + '-verification-' + id + '-1', ...item }] };
       },
@@ -600,6 +601,7 @@ function observedSources(change = () => {}) {
       [name === 'deploy-staging-hk' ? api : name === 'deploy-dashboard-staging' ? dashboard : run],
     gh: async path => {
       const id = Number(path.split('/')[2]);
+      if (path.includes('/jobs?')) return deployedJobs(id);
       return { total_count: 1, artifacts: [{ id, expired: false, workflow_run: { id, head_sha: run.head_sha },
         name: (id === 65 ? 'hz-api' : 'dashboard') + '-verification-' + id + '-1' }] };
     },
@@ -643,5 +645,46 @@ test('旧工件和配套 API 尝试不符时不能认定实测通过', async () 
     assert.equal(report.checks[4].status, '缺证');
     assert.doesNotMatch(report.checks[4].evidence.join(' '), /实测已核对|正式裁定通过/);
     assert.ok(report.issues.some(i => /dashboard.*(business_observations|配套 API)/.test(i.reason)));
+  }
+});
+
+function deployedJobs(id) {
+  return { total_count: 1, jobs: [{
+    id: id * 10, run_id: id, run_attempt: 3, head_sha: run.head_sha, head_branch: 'main',
+    status: 'completed', conclusion: 'success',
+    name: id === 55 ? '部署候选到 HK 常驻 staging :5201（不碰生产 :5200）' : 'deploy-staging-dashboard',
+  }] };
+}
+
+test('C 和 E 只越过同版同轮次、分流明确且未执行部署的 push', async () => {
+  const inspect = async (change = () => {}) => {
+    const src = observedSources();
+    const [old] = await src.history('deploy-staging-hk');
+    const next = { ...old, id: 70, head_sha: 'c'.repeat(40) };
+    const job = { ...deployedJobs(55).jobs[0], run_id: next.id, head_sha: next.head_sha, conclusion: 'skipped' };
+    const page = { total_count: 2, jobs: [job, { ...job, id: 999, name: 'staging-impact', conclusion: 'success' }] };
+    change(next, page);
+    const result = await audit(['--only', 'C,E'], () => ({
+      ...src, history: name => name === 'deploy-staging-hk' ? [next, old] : src.history(name),
+      gh: path => path === 'actions/runs/70/attempts/3/jobs?per_page=100' ? page : src.gh(path),
+    }));
+    return [result.checks[2], result.checks[4]];
+  };
+  const [c, e] = await inspect();
+  assert.equal(c.status, '通过');
+  assert.equal(e.status, '缺证');
+  for (const row of [c, e]) assert.match(row.evidence.join(' '), /分流跳过.*70\/3.*55\/3/);
+  for (const mutate of [
+    r => { r.event = 'workflow_dispatch'; }, r => { r.status = 'in_progress'; },
+    r => { r.conclusion = 'failure'; }, r => { r.head_branch = 'other'; },
+    (_, p) => { p.total_count++; }, (_, p) => { p.jobs[1].conclusion = 'failure'; },
+    (_, p) => { p.jobs[1].name = 'other'; }, (_, p) => { p.jobs[0].head_sha = run.head_sha; },
+    (_, p) => { p.jobs[0].run_attempt++; }, (_, p) => { p.jobs[1].run_id++; },
+    (_, p) => { p.jobs[1].head_branch = 'wrong'; }, (_, p) => { p.jobs[0].conclusion = 'success'; },
+  ]) {
+    for (const row of await inspect(mutate)) {
+      assert.notEqual(row.status, '通过');
+      assert.doesNotMatch(row.evidence.join(' '), /api 验收工件/);
+    }
   }
 });
