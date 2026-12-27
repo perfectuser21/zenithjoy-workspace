@@ -9,7 +9,7 @@ node scripts/delivery-audit.mjs --only C,E --concurrency 2 --timeout-ms 30000 --
 node --test scripts/delivery-audit.test.mjs
 ```
 
-## 登记验收证据
+## 登记部署验收证据
 
 `node scripts/pstack-delivery.mjs candidate` 和合并后的 `terminal` 会在写入前检查同一 HEAD 已有及本次新增的绑定。按提示的序号查原单 `acceptance`（从 1 开始）。尚未验收的项暂不写入 `dod_evidence`，验收后再追加。
 
