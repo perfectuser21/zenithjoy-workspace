@@ -192,7 +192,7 @@ jobs:
       - name: Run registry sync check
         run: node scripts/sync-registry.cjs
 
-  product-map-contract:
+  workflow-contracts:
     name: Workflow Contracts
     runs-on: ubuntu-latest
     # npm ci 冷缓存实测 >5min（2026-09-04 两连超时 cancel），5 分钟窗口对含 npm ci 的 job 不够
@@ -215,10 +215,10 @@ jobs:
         run: npm ci
 
       - name: Run workflow contract tests
-        run: npm run test:workflow-contracts
+        run: node --test scripts/product-map/__tests__/*.test.js .github/workflows/scripts/__tests__/product-map-drift.test.mjs
 
       - name: Check workflow contract drift
-        run: npm run workflow-contracts:check
+        run: node scripts/product-map/cli.mjs check
 
       # 7f842d12 契约组装执行: 执行机 wf-run.sh 读的 plans/*.plan 必须与契约一致(改契约不重生成 = 红)
       - name: Check wf-plan execution plans drift
@@ -273,7 +273,7 @@ jobs:
   # ─── L2 Gate ──────────────────────────────────────────────────────────
   l2-passed:
     name: L2 Consistency Gate Passed
-    needs: [authoring-source-version, tsconfig-inheritance, orphan-test-check, registry-sync-check, product-map-contract, acceptance-spec-contract]
+    needs: [authoring-source-version, tsconfig-inheritance, orphan-test-check, registry-sync-check, workflow-contracts, acceptance-spec-contract]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -305,8 +305,8 @@ jobs:
             FAILED=true
           fi
 
-          if [ "${{ needs.product-map-contract.result }}" != "success" ]; then
-            echo "FAIL: Workflow Contracts (${{ needs.product-map-contract.result }})"
+          if [ "${{ needs.workflow-contracts.result }}" != "success" ]; then
+            echo "FAIL: Workflow Contracts (${{ needs.workflow-contracts.result }})"
             FAILED=true
           fi
 

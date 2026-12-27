@@ -7,7 +7,7 @@ import YAML from 'yaml';
 import {createContractsFixture} from '../../../../scripts/product-map/__tests__/helpers/cli-fixture.js';
 
 const workflow = YAML.parse(readFileSync(new URL('../../ci-l2-consistency.yml', import.meta.url), 'utf8'));
-const command = workflow.jobs['product-map-contract'].steps.find(step => step.name === 'Check workflow contract drift').run;
+const command = workflow.jobs['workflow-contracts'].steps.find(step => step.name === 'Check workflow contract drift').run;
 function run(t, mutate) {
   const root = createContractsFixture();
   t.after(() => rmSync(root, {recursive: true, force: true}));

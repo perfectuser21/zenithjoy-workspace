@@ -12,7 +12,7 @@ test('workflow npm commands leave historical API snapshots untouched', t => {
   const bytes = 'unreadable historical snapshot';
   writeFileSync(snapshot, bytes);
   for (const command of ['validate', 'generate', 'check']) {
-    const result = spawnSync('npm', ['run', 'workflow-contracts:' + command], { cwd: root, encoding: 'utf8' });
+    const result = spawnSync('npm', ['run', 'product-map:' + command], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(readFileSync(snapshot, 'utf8'), bytes);
   }

@@ -17,7 +17,7 @@ function runContracts(command) {
     mkdirSync(dirname(CONTRACTS_OUT), { recursive: true });
     writeFileSync(CONTRACTS_OUT, expected);
   } else if (!existsSync(CONTRACTS_OUT) || readFileSync(CONTRACTS_OUT, 'utf8') !== expected) {
-    errors.push('drift: product-map/generated/contracts.json 缺失或与当前合同不符。请运行 npm run workflow-contracts:generate。');
+    errors.push('drift: product-map/generated/contracts.json 缺失或与当前合同不符。请运行 node scripts/product-map/cli.mjs generate。');
   }
   return errors;
 }

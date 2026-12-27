@@ -8,7 +8,7 @@ const workflow = new URL('../../../.github/workflows/ci-l2-consistency.yml', imp
 const gate = parse(readFileSync(workflow, 'utf8')).jobs['l2-passed'];
 
 test('L2 requires successful workflow contracts even if the job was skipped', () => {
-  const job = 'product-map-contract';
+  const job = 'workflow-contracts';
   assert.ok(gate.needs.includes(job));
   assert.equal(gate.if, 'always()');
   for (const result of ['success', 'failure', 'cancelled', 'skipped']) {

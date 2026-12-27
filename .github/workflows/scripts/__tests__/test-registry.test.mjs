@@ -56,9 +56,13 @@ test('inventory records must admit unverified execution and classification', () 
   const result = run(['probe.test.mjs'], { tests: [{ ...entry('probe.test.mjs'), type: 'unclassified', ci: 'unverified', status: 'pending-ci', product: 'unclassified' }] });
   assert.equal(result.status, 0, output(result));
 });
-test('L2 product and acceptance commands collect their previously orphaned regressions', () => {
+test('L2 workflow and acceptance commands collect their previously orphaned regressions', () => {
   const scripts = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).scripts;
-  assert.ok(scripts['test:workflow-contracts'].split(/\s+/).includes('scripts/product-map/__tests__/product-map-cli-json.test.js'));
+  const run = workflow.jobs['workflow-contracts'].steps.find(step => step.name === 'Run workflow contract tests').run;
+  const [node, flag, ...paths] = run.split(/\s+/);
+  assert.deepEqual([node, flag], ['node', '--test']);
+  assert.ok(paths.includes('scripts/product-map/__tests__/*.test.js'));
+  assert.ok(paths.includes('.github/workflows/scripts/__tests__/product-map-drift.test.mjs'));
   assert.ok(scripts['test:acceptance-spec'].split(/\s+/).includes('scripts/acceptance-spec/ai-run/__tests__/capture-invariants.test.js'));
 });
 test('existing contract and smoke records preserve their named CI declarations', () => {
