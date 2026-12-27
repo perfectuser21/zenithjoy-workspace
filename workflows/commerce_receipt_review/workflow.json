@@ -4,7 +4,7 @@
   "capability_id": "17e1d582-76da-4cb9-8670-913139414819",
   "channel": "internal",
   "form": "code",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "input_schema": {
     "type": "object",
     "properties": {
@@ -22,8 +22,8 @@
     "profile_ref": {
       "repo": "perfectuser21/zenithjoy-workspace",
       "path": "workflows/commerce_receipt_review/profile.json",
-      "revision": "34fa5619266ce9c434c69c386f14f4a9d9de3d7f",
-      "digest": "sha256:8fa14cdd7ac611d22808ac56c69f8d5695e7ac0b63d7f2d3caaa6470d3299c5a"
+      "revision": "18ddfda43684bed9ffc845aabab8de1b70cd4b46",
+      "digest": "sha256:89b51266fdc82ec548f0086042bad9635e0ad85e17f78060f30c27f906374e14"
     },
     "timeout_ms": 480000,
     "commander_timeout_ms": 480000,
@@ -54,9 +54,9 @@
         "repo": "perfectuser21/zenithjoy-workspace",
         "path": ".claude/skills/commerce-operations/SKILL.md",
         "revision": "contract",
-        "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+        "digest": "sha256:73dc4cc92e089f4d46a87be1c11437d6649cc699544987009212c2b801016d4e",
         "ref": ".claude/skills/commerce-operations/SKILL.md",
-        "version": "1.11.1",
+        "version": "1.12.0",
         "skill_id": "008ed6b0-5e33-41c5-9068-5ab06eef3188"
       },
       "implementation_bindings": [
@@ -64,24 +64,24 @@
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "workflows/commerce_receipt_review/profile.json",
-          "revision": "34fa5619266ce9c434c69c386f14f4a9d9de3d7f",
-          "digest": "sha256:8fa14cdd7ac611d22808ac56c69f8d5695e7ac0b63d7f2d3caaa6470d3299c5a",
+          "revision": "18ddfda43684bed9ffc845aabab8de1b70cd4b46",
+          "digest": "sha256:89b51266fdc82ec548f0086042bad9635e0ad85e17f78060f30c27f906374e14",
           "purpose": "foundation_host"
         },
         {
           "kind": "code",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": "workflows/commerce_receipt_review/verify-native.mjs",
-          "revision": "34fa5619266ce9c434c69c386f14f4a9d9de3d7f",
-          "digest": "sha256:2721a11f47db83a8d09519878b041d26af5d320881fa7b756e5d49696bd687a6",
+          "revision": "18ddfda43684bed9ffc845aabab8de1b70cd4b46",
+          "digest": "sha256:f49494d2660b92a9029459f116f0368cc31549716331804ce3ab7e8ded53bc0c",
           "purpose": "foundation_host"
         },
         {
           "kind": "skill",
           "repo": "perfectuser21/zenithjoy-workspace",
           "path": ".claude/skills/commerce-operations/SKILL.md",
-          "revision": "34fa5619266ce9c434c69c386f14f4a9d9de3d7f",
-          "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+          "revision": "18ddfda43684bed9ffc845aabab8de1b70cd4b46",
+          "digest": "sha256:73dc4cc92e089f4d46a87be1c11437d6649cc699544987009212c2b801016d4e",
           "purpose": "foundation_host"
         }
       ]
@@ -99,9 +99,9 @@
         "repo": "perfectuser21/zenithjoy-workspace",
         "path": ".claude/skills/commerce-operations/SKILL.md",
         "revision": "contract",
-        "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+        "digest": "sha256:73dc4cc92e089f4d46a87be1c11437d6649cc699544987009212c2b801016d4e",
         "ref": ".claude/skills/commerce-operations/SKILL.md",
-        "version": "1.11.1",
+        "version": "1.12.0",
         "skill_id": "008ed6b0-5e33-41c5-9068-5ab06eef3188"
       }
     },
@@ -118,9 +118,9 @@
         "repo": "perfectuser21/zenithjoy-workspace",
         "path": ".claude/skills/commerce-operations/SKILL.md",
         "revision": "contract",
-        "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+        "digest": "sha256:73dc4cc92e089f4d46a87be1c11437d6649cc699544987009212c2b801016d4e",
         "ref": ".claude/skills/commerce-operations/SKILL.md",
-        "version": "1.11.1",
+        "version": "1.12.0",
         "skill_id": "008ed6b0-5e33-41c5-9068-5ab06eef3188"
       }
     },
@@ -137,9 +137,9 @@
         "repo": "perfectuser21/zenithjoy-workspace",
         "path": ".claude/skills/commerce-operations/SKILL.md",
         "revision": "contract",
-        "digest": "sha256:e91841cb7e23111e927ffa4aabee8649fe222836ba041025eb59055954b3a0e7",
+        "digest": "sha256:73dc4cc92e089f4d46a87be1c11437d6649cc699544987009212c2b801016d4e",
         "ref": ".claude/skills/commerce-operations/SKILL.md",
-        "version": "1.11.1",
+        "version": "1.12.0",
         "skill_id": "008ed6b0-5e33-41c5-9068-5ab06eef3188"
       }
     }
