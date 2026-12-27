@@ -15,7 +15,7 @@ test('中心固定版本的技能和核验器均与宿主加载的字节一致',
   assert.equal(lock.revision, 'b83f17d1dee29c985f48452e8d3232bea737dfd5');
   assert.deepEqual(profile.files, {
     [skill]: '73dc4cc92e089f4d46a87be1c11437d6649cc699544987009212c2b801016d4e',
-    [verifier]: '2721a11f47db83a8d09519878b041d26af5d320881fa7b756e5d49696bd687a6',
+    [verifier]: 'f49494d2660b92a9029459f116f0368cc31549716331804ce3ab7e8ded53bc0c',
   });
   for (const [path, digest] of Object.entries(profile.files)) {
     assert.equal(createHash('sha256').update(read(path)).digest('hex'), digest, path);
@@ -48,4 +48,28 @@ test('四项活动只由同一个 Codex 工作流主入口执行', () => {
     });
     assert.match(activity.acceptance.description, /\S/);
   }
+});
+
+test('四项活动和宿主引用同一版电商技能、档案和核验器', () => {
+  const { runtime, activities } = JSON.parse(read('workflows/commerce_receipt_review/workflow.json'));
+  const ref = runtime.profile_ref;
+  const version = read(skill).toString().match(/^  version: "([^"]+)"$/m)?.[1];
+  assert.equal(version, '1.12.0');
+  assert.deepEqual(activities.map(a => a.key), contract.activities.map(a => a.key));
+  for (const { implementation } of activities) {
+    assert.equal(implementation.version, version);
+    assert.equal(implementation.path, skill);
+    assert.equal(implementation.digest, 'sha256:' + profile.files[skill]);
+  }
+  assert.equal(ref.path, 'workflows/commerce_receipt_review/profile.json');
+  assert.match(ref.revision, /^[0-9a-f]{40}$/);
+  assert.equal(ref.digest, 'sha256:' + createHash('sha256').update(read(ref.path)).digest('hex'));
+  const bindings = activities.flatMap(a => a.implementation_bindings ?? []);
+  assert.equal(bindings.length, 3);
+  assert.deepEqual(Object.fromEntries(bindings.map(b => [b.path, b.digest])), {
+    [ref.path]: ref.digest,
+    [skill]: 'sha256:' + profile.files[skill],
+    [verifier]: 'sha256:' + profile.files[verifier],
+  });
+  for (const binding of bindings) assert.equal(binding.revision, ref.revision);
 });
