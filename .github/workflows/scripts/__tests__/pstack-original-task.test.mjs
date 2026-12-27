@@ -143,19 +143,27 @@ test('工作流只运行主干核验脚本，权限限定为读仓、读 PR 和�
   const file = new URL('../../pstack-original-task.yml', import.meta.url);
   const workflow = parse(readFileSync(file, 'utf8'));
   assert.deepEqual(workflow.permissions, { contents: 'read', 'pull-requests': 'read', statuses: 'write' });
-  assert.deepEqual(workflow.on.pull_request_target.branches, ['main']);
-  assert.ok(workflow.on.pull_request_target.types.includes('synchronize'));
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['workflow_dispatch', 'workflow_run']);
+  const source = parse(readFileSync(new URL('../../ci-l1-process.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(workflow.on.workflow_run, { workflows: [source.name], types: ['in_progress'] });
   assert.equal(workflow.on.workflow_dispatch.inputs.pr.required, true);
   const job = workflow.jobs.verify;
   assert.equal(job.permissions, undefined);
-  assert.match(job.if, /github.ref == 'refs\/heads\/main'/);
-  assert.match(job.if, /github.event_name == 'workflow_dispatch'/);
-  assert.match(job.if, /github.event.pull_request.head.repo.full_name == github.repository/);
+  assert.equal(job.if.replace(/\s+/g, ' '), [
+    "github.repository == 'perfectuser21/zenithjoy-workspace' &&",
+    "github.ref == 'refs/heads/main' &&",
+    "(github.event_name == 'workflow_dispatch' ||",
+    "(github.event.workflow_run.event == 'pull_request' &&",
+    "github.event.workflow_run.path == '.github/workflows/ci-l1-process.yml' &&",
+    "github.event.workflow_run.head_repository.full_name == github.repository &&",
+    "github.event.workflow_run.pull_requests[0].base.ref == 'main'))",
+  ].join(' '));
   const [checkout, , run] = job.steps;
   assert.match(checkout.uses, /^actions\/checkout@/);
   assert.equal(checkout.with.ref, 'refs/heads/main');
   assert.equal(checkout.with['persist-credentials'], false);
   assert.equal(job.steps.filter(s => s.uses?.startsWith('actions/checkout@')).length, 1);
   assert.deepEqual(job.steps.filter(s => s.run).map(s => s.run), ['node .github/workflows/scripts/pstack-original-task.mjs']);
-  assert.equal(run.env.PR_NUMBER, '${{ github.event.pull_request.number || inputs.pr }}');
+  assert.equal(workflow.concurrency.group, 'pstack-origin-' + run.env.PR_NUMBER);
+  assert.equal(run.env.PR_NUMBER, '${{ github.event.workflow_run.pull_requests[0].number || inputs.pr }}');
 });

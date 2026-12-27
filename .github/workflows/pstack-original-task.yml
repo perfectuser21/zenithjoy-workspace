@@ -1,9 +1,9 @@
 name: Verify P-Stack original task
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: ['L1 Process Gate']
+    types: [in_progress]
   workflow_dispatch:
     inputs:
       pr:
@@ -17,7 +17,7 @@ permissions:
   statuses: write
 
 concurrency:
-  group: pstack-origin-${{ github.event.pull_request.number || inputs.pr }}
+  group: pstack-origin-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -26,7 +26,10 @@ jobs:
       github.repository == 'perfectuser21/zenithjoy-workspace' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-        github.event.pull_request.head.repo.full_name == github.repository)
+        (github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.path == '.github/workflows/ci-l1-process.yml' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.pull_requests[0].base.ref == 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -41,7 +44,7 @@ jobs:
       - name: 核对原单与独立验证，向 PR 的完整提交写入状态
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr }}
           BRAIN_URL: ${{ secrets.BRAIN_DEPLOY_URL || 'http://100.79.41.61:5221' }}
           CECELIA_INTERNAL_TOKEN: ${{ secrets.CECELIA_INTERNAL_TOKEN }}
         run: node .github/workflows/scripts/pstack-original-task.mjs
