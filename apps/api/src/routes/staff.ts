@@ -304,6 +304,12 @@ router.get('/skill-eval/report/:jobId', async (req, res): Promise<void> => {
   }
 });
 
+// ─── 业务线健康看板（GP3 / line_health）────────────────────────────────────
+// 原「Path 健康」页面（/path-health，PATH_DEFS）与本页面是同一件事——业务线清单更权威
+// （product-map.json SSOT）、详情页多了部署/能力两个 tab，Path 健康已下线并入本页面。
+// 聚合逻辑在 services/line-health.ts，本处只做路由注册 + HTTP 语义（404 / 200 降级）。
+// 三个端点都在 router.use(staffGuard) 之后注册，因此都受员工白名单保护。
+
 function lineNotFound(res: Response): void {
   res.status(404).json({
     success: false,
