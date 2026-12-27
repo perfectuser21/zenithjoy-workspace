@@ -317,11 +317,27 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  assert.equal(git(workspace,'diff',plan.base,report.candidate,'--','.skills-source.json'),'');
  const after=JSON.parse(git(workspace,'show',report.candidate+':product-map/workflow-skill-sources.json'));
  assert.deepEqual(after,{...pins,[key]:revision});
- git(workspace,'checkout','-q','--detach',report.candidate);
+ git(workspace,'merge','--ff-only','--quiet',report.candidate);
  const reverse=run(pins[key]);
  assert.equal(reverse.status,1,reverse.stderr);
  assert.match(reverse.stderr,/必须包含当前固定版本/);
  assert.equal(fs.existsSync(path.join(temp,'older')),false);
+ const rollbackDir=path.join(temp,'rollback');
+ const wrong=run(pins[key],'--rollback-to',report.candidate);
+ assert.equal(wrong.status,1);
+ assert.match(wrong.stderr,/ROLLBACK_(PIN_MISMATCH|UNCHANGED)/);
+ const rolled=run(pins[key],'--rollback-to',plan.base,'--output',rollbackDir);
+ assert.equal(rolled.status,0,rolled.stderr);
+ const back=JSON.parse(rolled.stdout);
+ assert.equal(back.status,'verified');
+ assert.deepEqual(back.missing,[]);
+ assert.deepEqual(back.rollback,{workflow:key,workspace:plan.base});
+ git(workspace,'fetch','-q',path.join(rollbackDir,'candidate.bundle'),back.branch);
+ assert.deepEqual(JSON.parse(git(workspace,'show',back.candidate+':product-map/workflow-skill-sources.json')),pins);
+ assert.equal(git(workspace,'diff',plan.base,back.candidate,'--','.skills-source.json',
+   ...Object.keys(pins).filter(k=>k!==key).flatMap(k=>['product-map/contracts/'+k+'.yaml',
+    'services/phone-adb-controller/registered-activity/profiles/'+k+'.json'])), '');
+ assert.equal(read(rollbackDir,'verification.json').status,'built_not_registered');
  assert.equal(git(workspace,'status','--porcelain'),'');
  git(workspace,'checkout','-q','--detach',plan.base);
  edit('/douyin-leadgen-activity-102-preflight/SKILL.md',bump);

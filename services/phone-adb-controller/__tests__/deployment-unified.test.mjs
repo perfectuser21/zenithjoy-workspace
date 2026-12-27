@@ -26,6 +26,13 @@ test('双scope唯一MMV七流程/xian四流程，完整receipt不能偷减且同
  const result=targetDefinitions(bundle,sha,()=>bytes);assert.equal(result.mmv.definitions.workflows.length,7);assert.equal(result['xian-m4'].definitions.workflows.length,4);
  for(const mutate of [b=>delete b.commander,b=>b.commander.receipt.assertions=[],b=>b.commander.report.scope='zenithjoy',b=>b.receipt.assertions[0].exit_code=1]){const copy=structuredClone(bundle);mutate(copy);assert.throws(()=>targetDefinitions(copy,sha,()=>bytes));}
 });
+test('正式发布缺业务运行授权时不创建任何 release',async()=>{
+ const {prepareTargetReleases}=await import('../deployment-targets.mjs');
+ const requests=[];
+ await assert.rejects(prepareTargetReleases({bundle:fixture(),sha,attemptKey:'github:123:1',readFile:()=>bytes,
+  environment:'production',businessRunIds:[],request:async path=>requests.push(path)}),/真实候选run/);
+ assert.deepEqual(requests,[]);
+});
 test('旧本机manifest保留本机files视图，与Commander共享同一MMV release/ACK',async()=>{
  const {localManifestView}=await import('../deployment-targets.mjs');const local={source_repo:repo,source_commit:sha,files:[{path:'services/phone-adb-controller/a.sh',deployed_path:'a.sh',content_sha256:digest(bytes)}]};
  const ack={...local,files:[...local.files,{path:'remote/phone',deployed_path:'xian-m4:~/phone',content_sha256:digest(bytes)}],release_id:uuid(10),observation_id:uuid(11),environment:'production',target:'mmv'};

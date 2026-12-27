@@ -3,7 +3,7 @@ import {skillOwner,workflowPins,readArchivedDeploymentSource,resolvePinnedSkill}
 import {join} from 'node:path';
 
 const repo='perfectuser21/zenithjoy-workspace';
-const need=value=>{if(!value)throw Error('预发方法与固定档案不符');};
+const need=value=>{if(!value)throw Error('发布方法与固定档案不符');};
 const same=(a,b)=>a&&b&&digest(a)===digest(b);
 function only(rows){
  need(rows.length===1);
@@ -145,6 +145,11 @@ function fixedSlots(root,sha,row,pin){
   }
  });
  return slots;
+}
+
+export function verifiedRevision(binding,sha,methods,archiveFoundation){
+ return binding.revision===sha||(binding.status==='verified'&&/^[a-f0-9]{40}$/.test(binding.revision||'')
+  &&(methods?.has(binding)||archiveFoundation&&binding.purpose==='foundation_host'));
 }
 
 export function archivedMethods(definitions,sha,root=process.cwd()){

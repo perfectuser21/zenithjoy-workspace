@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {resolve} from 'node:path';
+import {dirname,resolve} from 'node:path';
+import {rmSync} from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const sourceRoot=fileURLToPath(new URL('../../../',import.meta.url));
 const brainRoot=process.env.COMMANDER_BRAIN_ROOT;
 assert.ok(brainRoot,'必须显式提供固定Brain checkout，不得跳过跨仓校验');
-const brainRevision='095d81687079f975c65f14babc27364b4da3e374';
+const brainRevision='a55849c6edb0e9dc082bfd67471918d0b64030e8';
 const git=(root,args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
 assert.equal(git(brainRoot,['rev-parse','HEAD']),brainRevision,'只使用已合并固定Brain校验器');
 const {prepareDefinitionFreeze}=await import(pathToFileURL(resolve(brainRoot,'packages/brain/src/workflow-authoring/freeze.js')));
@@ -81,4 +82,30 @@ test('注入reader按原始中央repo/commit/path读目录与Skill，拒绝伪�
  assert.throws(()=>readFile({...location,revision:'0'.repeat(40)}));
  assert.equal(readFile({repo,revision,path:'.absent-skill-source-lock.json'},{allowMissing:true}),null);
  assert.throws(()=>readFile({repo,revision,path:'.absent-skill-source-lock.json'}));
+});
+
+test('真实Brain预发与发布离线缓存包含主锁和各工作流固定提交',async t=>{
+ const {prepareImplementationSkillCache}=await import(pathToFileURL(resolve(brainRoot,'scripts/ci/implementation-skill-source.mjs')));
+ const pins=JSON.parse(readFixedLocalGitBlob(sourceRoot,{revision,path:'product-map/workflow-skill-sources.json'}));
+ const local=resolve(process.env.SKILLS_SOURCE_DIR||resolve(sourceRoot,'.skills-source'));
+ const fetched=new Set();
+ function fetchSource(dir,sha){
+  git(dir,['init','-q']);
+  execFileSync('git',['-C',dir,'fetch','--quiet','--no-tags','--depth=1',local,sha],
+   {env:{PATH:process.env.PATH,GIT_ALLOW_PROTOCOL:'file',GIT_NO_LAZY_FETCH:'1'}});
+  fetched.add(sha);
+ }
+ const previous=process.env.SKILLS_SOURCE_SSH_KEY;
+ process.env.SKILLS_SOURCE_SSH_KEY='local-fixture';
+ let cache;
+ try{cache=prepareImplementationSkillCache(sourceRoot,repo,[revision],{fetchSource});}
+ finally{
+  if(previous===undefined)delete process.env.SKILLS_SOURCE_SSH_KEY;
+  else process.env.SKILLS_SOURCE_SSH_KEY=previous;
+ }
+ t.after(()=>rmSync(dirname(cache),{recursive:true,force:true}));
+ for(const [workflow,sha] of Object.entries({root:skillsLock.revision,...pins})){
+  assert.ok(fetched.has(sha),`${workflow} 缺少固定提交 ${sha}`);
+  assert.equal(git(cache,['rev-parse','--verify',sha+'^{commit}']),sha);
+ }
 });
