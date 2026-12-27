@@ -5,7 +5,7 @@
  * 扫描 golden-path-*-smoke.sh（默认 .github/workflows/scripts/smoke 目录下全部 *.sh）里的
  * `[CI-MOCK: real-device-only | nightly_ref: X]` 标记，检查 nightly_ref 指向的脚本名是否
  * 在 nightly-real-machine-staging.yml 中被引用；未被引用（或标记缺 nightly_ref）计入
- * realmachine_unverified_count。跟进 gp-smoke-ratchet.mjs 的 report-only CLI 模式。
+ * realmachine_unverified_count。
  *
  * 用法:
  *   node scripts/product-map/realmachine-unverified-ratchet.mjs
@@ -21,9 +21,6 @@
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, basename, join } from 'node:path';
-// 零依赖引入（同 gp-smoke-ratchet.mjs 教训）：不从 lib.mjs 取，避免其顶层 ajv/yaml
-// import 在无 node_modules 的 CI 硬闸 job（lint-realmachine-unverified-ratchet.sh）
-// 里 ERR_MODULE_NOT_FOUND 崩掉。
 import { computeRealmachineUnverifiedRatchet } from './realmachine-unverified-ratchet-lib.mjs';
 
 const CWD = process.cwd();

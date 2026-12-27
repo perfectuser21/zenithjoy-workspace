@@ -17,7 +17,7 @@ const current=workflowSources(process.cwd(),readFileSync);
 const rollbackRoot=mkdtempSync(join(tmpdir(),'outreach-rollback-'));
 test.after(()=>rmSync(rollbackRoot,{recursive:true,force:true}));
 const tree=execFileSync('git',['--no-replace-objects','archive',rollbackRevision,'product-map/contracts',
- 'product-map/product-map.yaml','services/phone-adb-controller/checks','services/phone-adb-controller/workflow-result.sh'],
+ 'services/phone-adb-controller/checks','services/phone-adb-controller/workflow-result.sh'],
  {maxBuffer:16*1024*1024});
 execFileSync('tar',['-xf','-','-C',rollbackRoot],{input:tree});
 function withFourStepOutreach(){
