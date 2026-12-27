@@ -9,7 +9,7 @@ import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {parse, parseDocument} from 'yaml';
 import {freezeRegisteredProfiles} from './freeze-registered-profiles.mjs';
 import {pinRegisteredProfiles} from './pin-registered-profiles.mjs';
-import {advanced, checkMethods, LOCK_PATH, writeMethodsLock} from './leadgen-methods.mjs';
+import {advanced, canReuseRollbackAssessment, checkMethods, LOCK_PATH, verifyRollbackSource, writeMethodsLock} from './leadgen-methods.mjs';
 import {COMMANDER_SKILLS_DIR} from './contracts-lib.mjs';
 import {businessSkillRevision} from './foundation-host-bindings.mjs';
 import {requiresSkillAcceptance, skillAcceptanceDefinition} from '../../services/phone-adb-controller/deployment-skill-acceptance.mjs';
@@ -47,15 +47,19 @@ function inspectSource(source, lock, revision, pinned=false) {
   return files;
 }
 
-function inputs(root, source, workflows, revision) {
+function inputs(root, source, workflows, revision, rollback) {
   const pins = workflowPins(root);
   need(workflows.length && workflows.every(key=>Object.hasOwn(pins,key)), '未知或未独立固定的工作流');
   const lock = json(root,lockFile);
   const previous = Object.fromEntries(workflows.map(key=>[key,pins[key]]));
   const after = inspectSource(source,lock,revision);
-  // Only selected pins must advance. Other workflows may have unrelated histories.
+  if (rollback) verifyRollbackSource(root, rollback, revision, git(root,'rev-parse','HEAD'));
   for(const [key,prior] of Object.entries(previous)) {
     if(prior===revision) continue;
+    if (rollback) {
+      git(source,'merge-base','--is-ancestor',revision,prior);
+      continue;
+    }
     try { git(source,'merge-base','--is-ancestor',prior,revision); }
     catch { throw Error(key+' 的目标提交必须包含当前固定版本，请核对中央仓历史'); }
   }
@@ -106,7 +110,7 @@ function inputs(root, source, workflows, revision) {
   return {lock, pins, changed, excluded, previous};
 }
 
-function bindMethods(root, source, workflow, lock, revision, archive) {
+function bindMethods(root, source, workflow, lock, revision, archive, rollback) {
   const file = join(root,contractFile(workflow));
   const original = readFileSync(file,'utf8');
   const yaml = parseDocument(original);
@@ -129,7 +133,7 @@ function bindMethods(root, source, workflow, lock, revision, archive) {
       if(file!==agent.workflow_skill && old===method(file)) continue;
       const prior=parse(old.match(/^---\r?\n([\s\S]*?)\r?\n---/)[1]);
       const current=front(file);
-      need(current.name===prior.name && advanced(current.metadata.version,prior.metadata.version),
+      need(current.name===prior.name && (rollback ? advanced(prior.metadata.version,current.metadata.version) : advanced(current.metadata.version,prior.metadata.version)),
         '方法或工作流版本未前进 '+file);
     }
   }
@@ -182,8 +186,8 @@ function commit(root, message, allowed) {
   return git(root,'rev-parse','HEAD');
 }
 
-function inspectMethods(root, prior, workflows, evidence) {
-  const actual = writeMethodsLock(root,{methodCompatibility:evidence});
+function inspectMethods(root, prior, workflows, evidence, rollback) {
+  const actual = writeMethodsLock(root,{methodCompatibility:evidence,rollback});
   const required = Object.create(null);
   for (const section of ['activities','workflows']) {
     for(const [key,value] of Object.entries(prior[section])) {
@@ -192,6 +196,7 @@ function inspectMethods(root, prior, workflows, evidence) {
         need(isDeepStrictEqual(next,value),'方法锁越界 '+key);
       } else if(section==='activities' && next.skill.content_digest!==value.skill.content_digest) {
         need(next.contract_digest===value.contract_digest,'需另审合同 '+key);
+        if(rollback && !evidence[key] && canReuseRollbackAssessment(value,next)) continue;
         required[key]={kind:'contract_preserving',previous_skill_digest:value.skill.content_digest,
           current_skill_digest:next.skill.content_digest,contract_digest:next.contract_digest};
       }
@@ -231,10 +236,10 @@ function verifyDerived(root, baseline, workflows) {
   return references;
 }
 
-async function plan(root, source, workflows, revision, evidence, temp) {
+async function plan(root, source, workflows, revision, evidence, temp, rollback) {
   const base=git(root,'rev-parse','HEAD');
   need(!git(root,'status','--porcelain','--untracked-files=normal'),'需要干净的 Workspace');
-  const {lock,pins,changed,excluded,previous}=inputs(root,source,workflows,revision);
+  const {lock,pins,changed,excluded,previous}=inputs(root,source,workflows,revision,rollback);
   const stage=join(temp,'workspace'), cache=join(stage,'.skills-source');
   isolatedClone(root,stage);
   git(stage,'checkout','-q','--detach',base);
@@ -247,7 +252,7 @@ async function plan(root, source, workflows, revision, evidence, temp) {
   productMap(stage,'check');
   build('baseline',Object.keys(pins));
   const report={scope:'offline_build_only',registration:'not_requested',deployment:'not_evaluated',
-    base,workflows,previous,revision,changed,excluded,files:[]};
+    base,workflows,previous,revision,changed,excluded,files:[],...(rollback && {rollback})};
   if (!changed.length) {
     need(!Object.keys(evidence).length,'没有可评审的变动');
     return {...report,status:'unchanged'};
@@ -263,7 +268,7 @@ async function plan(root, source, workflows, revision, evidence, temp) {
   const rootBytes=read(stage,lockFile);
   for(const key of selected) {
     pins[key]=revision;
-    bindMethods(stage,cache,key,lock,revision);
+    bindMethods(stage,cache,key,lock,revision,undefined,rollback);
   }
   writeFileSync(join(stage,pinsFile),encode(pins));
   writeFileSync(join(stage,lockFile),encode({...lock,revision}));
@@ -275,7 +280,7 @@ async function plan(root, source, workflows, revision, evidence, temp) {
   writeFileSync(join(stage,lockFile),rootBytes);
   pinRegisteredProfiles(stage,archive,selected);
   for(const key of selected) bindMethods(stage,cache,key,lock,revision,archive);
-  const required=inspectMethods(stage,prior,selected,evidence);
+  const required=inspectMethods(stage,prior,selected,evidence,rollback);
   productMap(stage,'generate');
   report.derivedReferences=verifyDerived(stage,baseline,selected);
   const files=git(stage,'diff','--name-only',base).split('\n');
@@ -327,7 +332,7 @@ function externalOutput(value, root, source) {
 
 export async function runCandidateCli(root,args) {
   if(args.length===1 && args[0]==='--help') {
-    process.stdout.write('skill-candidate --workflow <key> [--workflow <key>] --revision <中央主线完整 SHA> [--source <中央仓>] [--method-compatibility <评审 JSON>] [--output <仓外新目录>]\n'+
+    process.stdout.write('skill-candidate --workflow <key> [--workflow <key>] --revision <中央主线完整 SHA> [--rollback-to <曾固定该版本的 Workspace 提交>] [--source <中央仓>] [--method-compatibility <评审 JSON>] [--output <仓外新目录>]\n'+
       '仅离线构建，不登记、不验证部署、不发布。默认只预览。required 中每项补真实 reviewed_by、reason 后交给 --method-compatibility。\n'+
       '生成的 candidate.bundle 含候选分支和归档标签，按原流程保留两者及提交祖先。restore.patch 从候选精确还原基线。\n');
     return;
@@ -336,7 +341,7 @@ export async function runCandidateCli(root,args) {
   try {
     const {values:v}=parseArgs({args,options:{
       workflow:{type:'string',multiple:true},revision:{type:'string'},source:{type:'string'},
-      output:{type:'string'},'method-compatibility':{type:'string'},
+      output:{type:'string'},'rollback-to':{type:'string'},'method-compatibility':{type:'string'},
     }});
     need(v.workflow?.length && v.workflow.every(key=>key.trim()),'需要 --workflow <工作流>');
     need(/^[a-f0-9]{40}$/.test(v.revision??''),'需要 --revision <中央主线完整 SHA>');
@@ -346,7 +351,10 @@ export async function runCandidateCli(root,args) {
     const evidence=v['method-compatibility']?JSON.parse(readFileSync(v['method-compatibility'],'utf8')):{};
     const workflows=[...new Set(v.workflow)].sort();
     need(evidence && !Array.isArray(evidence) && typeof evidence==='object','评审文件格式错误');
-    const report=await plan(root,source,workflows,v.revision,evidence,temp);
+    const target=v['rollback-to'];
+    if (target!==undefined) need(workflows.length===1 && /^[a-f0-9]{40}$/.test(target),'回退须指定一个工作流和完整 Workspace 提交');
+    const rollback=target && {workflow:workflows[0],workspace:target};
+    const report=await plan(root,source,workflows,v.revision,evidence,temp,rollback);
     need(git(root,'rev-parse','HEAD')===report.base && !git(root,'status','--porcelain'),'生成期间 Workspace 已改变');
     if(output && report.status==='verified') {
       need(externalOutput(v.output,root,source)===output,'生成期间目标目录已改变');
