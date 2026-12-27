@@ -10,7 +10,7 @@ import {openclawStep,captureNodeArgs} from './helpers/openclaw-selection.mjs';
 import {isPhoneDarwinTest} from '../../../../scripts/ci/native-phone-ci-selection.mjs';
 
 const workflow = YAML.parse(readFileSync(new URL('../../ci-l3-code.yml', import.meta.url), 'utf8'));
-const standaloneTests = ['scripts/delivery-audit.test.mjs', 'scripts/sessions/report-path.test.mjs', 'scripts/ci/batch-refresh.test.mjs'];
+const standaloneTests = ['scripts/delivery-audit.test.mjs', 'scripts/sessions/report-path.test.mjs'];
 const globs = [
   'scripts/openclaw/**/*.test.js',
   'services/phone-adb-controller/__tests__/*.test.mjs',

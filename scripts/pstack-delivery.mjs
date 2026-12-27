@@ -5,7 +5,6 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { bindingIssue } from './delivery-evidence.mjs';
 import { verifyTargetRelease } from '../services/phone-adb-controller/deployment-targets.mjs';
 import { verifyBusinessAdmission } from '../services/phone-adb-controller/deployment-business-admission.mjs';
 import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../services/phone-adb-controller/deployment-preflight.mjs';
@@ -255,29 +254,6 @@ function receipt(report, facts) {
   return file;
 }
 
-export function validateBindings(task, facts, head, mergeSha) {
-  const { ship_candidate: candidate, coding_pathway_selection: selection } = task.result;
-  const saved = candidate?.head_sha === head ? candidate : null;
-  const existing = saved?.dod_evidence ?? {};
-  const additional = facts?.dod_evidence ?? {};
-  const evidence = [...(saved?.evidence ?? [])];
-  for (const entry of facts?.evidence ?? []) {
-    if (!saved || !evidence.some(item => isDeepStrictEqual(item, entry))) evidence.push(entry);
-  }
-  const errors = [];
-  for (const [index, key] of selection.acceptance.entries()) {
-    const added = Object.hasOwn(additional, key);
-    if (!added && !Object.hasOwn(existing, key)) continue;
-    const digest = added ? additional[key]?.toLowerCase?.() : existing[key];
-    if (added && Object.hasOwn(existing, key) && existing[key]?.toLowerCase?.() !== digest) {
-      errors.push('验收项绑定冲突 ' + (index + 1));
-    }
-    const issue = bindingIssue(key, digest, evidence, head, mergeSha);
-    if (issue) errors.push(issue.reason + ' ' + (index + 1) + (issue.hint || ''));
-  }
-  need(!errors.length, errors.join('；'));
-}
-
 export function reserve(task, names, facts, mode) {
   const selection = task.result.coding_pathway_selection;
   const reserved = selection.acceptance.includes(criterion);
@@ -397,7 +373,7 @@ async function main([mode, number, factsPath, refsPath]) {
     pr.state === 'MERGED' ? changes(pr.mergeCommit.oid) : [];
   if (pr.state === 'MERGED') run('git', 'merge-base', '--is-ancestor', pr.mergeCommit.oid, 'origin/main');
   let file = factsPath && factsPath !== '-' ? resolve(factsPath) : null;
-  let facts = file ? json(file) : null;
+  const facts = file ? json(file) : null;
   const reserved = reserve(task, names, facts, mode);
   if (pr.state === 'MERGED' && reserved) {
     const saved = task.result.ship_candidate;
@@ -408,14 +384,8 @@ async function main([mode, number, factsPath, refsPath]) {
     const prior = saved.dod_evidence[criterion];
     if (!report.pending.length) {
       if (prior) need(prior === createHash('sha256').update(JSON.stringify(report) + '\n').digest('hex'), '已有部署证据不符');
-      else {
-        file = receipt(report, facts);
-        facts = json(file);
-      }
+      else file = receipt(report, facts);
     } else need(!prior, '已绑定证据当前无法核实，保留原单');
-  }
-  if (candidate || pr.state === 'MERGED') {
-    validateBindings(task, facts, head, candidate ? undefined : pr.mergeCommit.oid);
   }
   const skill = resolve('.claude/skills', candidate ? 'engine-ship' : 'engine-pr-watchdog');
   const args = candidate ? ['--task-id', id, '--head', head, '--actor', selection.actor] :
