@@ -423,6 +423,40 @@ test('delivery-audit PRs (#2912, #2914) skip only the eight macOS runs', () => t
   }
 }));
 
+const healthWorkflow = '.github/workflows/session-health-check.yml';
+const healthTest = '.github/workflows/scripts/__tests__/session-health.test.mjs';
+const healthScript = 'scripts/sessions/check-health.js';
+for (const [label, paths] of [
+  ['#2907', [healthWorkflow, healthScript, 'scripts/sessions/report-path.test.mjs', 'test-registry.yaml']],
+  ['#2916', [healthWorkflow, healthScript, healthTest]],
+  ['#2920', [healthTest, healthScript, 'scripts/sessions/check-health.test.mjs']],
+  ['QR', ['.github/workflows/qr-feishu-notify-verify.yml', 'scripts/sessions/validate-qr-notification.mjs', 'scripts/sessions/qr-notification.test.mjs']],
+]) {
+  test('isolated session PR ' + label + ' retains the Linux gates', () => temp(dir => {
+    const diff = fixture(dir, paths[0], undefined, () => {
+      for (const path of paths.slice(1)) write(dir, path, 'changed');
+    });
+    for (const p of profiles) {
+      const outputs = routeDiff(dir, diff, 'pull_request', p);
+      assert.deepEqual(p.routes.filter(route => outputs[route] === 'true'), p === code ? ['darwin_unrelated'] : []);
+      const jobs = selectedJobs(p, outputs);
+      assert.equal(gate(p, { outputs, jobs }).status, 0);
+      for (const job of p.always.filter(job => workflow(p).jobs[job]['runs-on'] !== 'macos-latest')) {
+        assert.equal(jobs[job], 'success', job);
+        assert.notEqual(gate(p, { outputs, jobs: { ...jobs, [job]: 'skipped' } }).status, 0, job);
+      }
+    }
+    for (const event of ['push', 'merge_group']) {
+      assert.equal(routeDiff(dir, diff, event, code).ci, 'true');
+    }
+  }));
+}
+
+test('test registry alone still runs Darwin', () => temp(dir => {
+  const diff = fixture(dir, 'test-registry.yaml');
+  assert.equal(routeDiff(dir, diff, 'pull_request', code).darwin_unrelated, 'false');
+}));
+
 const videoProvider = 'apps/api/src/services/ali-video-provider.ts';
 test('video API PR keeps API tests while Staff UI still runs on push and merge group', () => temp(dir => {
   const diff = fixture(dir, videoProvider, undefined, () =>
@@ -440,6 +474,8 @@ test('video API PR keeps API tests while Staff UI still runs on push and merge g
 }));
 
 for (const [profile, path, route, expected, extras] of [
+  [code, healthWorkflow, 'darwin_unrelated', 'true',
+    ['scripts/sessions/unknown.js', 'scripts/ci/required-gate.mjs', '.github/workflows/unknown.yml', 'services/agent/package.json']],
   [code, 'scripts/delivery-audit.test.mjs', 'darwin_unrelated', 'true',
     ['scripts/unknown.mjs', 'services/phone-adb-controller/index.js', 'apps/dashboard/src/page.tsx']],
   [runtime, videoProvider, 'staff_eval', 'false',
@@ -460,6 +496,11 @@ for (const [profile, path, route, expected, extras] of [
       const diff = fixture(dir, path, undefined, () => write(dir, extra, 'mixed'));
       const outputs = routeDiff(dir, diff, 'pull_request', profile);
       assert.notEqual(outputs[route], expected);
+      if (path === healthWorkflow) {
+        assert.equal(outputs.ci, 'true');
+        const jobs = { ...selectedJobs(code, outputs), 'geoai-build': 'skipped' };
+        assert.notEqual(gate(code, { outputs, jobs }).status, 0);
+      }
       if (profile === runtime) assert.equal(selectedJobs(runtime, outputs)['staff-skill-eval-ui'], 'success');
     }));
   }
