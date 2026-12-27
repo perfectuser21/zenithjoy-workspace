@@ -13784,3 +13784,9 @@ tests:
     ci: L1
     status: active
     product: CI治理
+  - id: pstack-original-task
+    path: .github/workflows/scripts/__tests__/pstack-original-task.test.mjs
+    type: contract
+    ci: L3
+    status: active
+    product: CI治理
