@@ -17,13 +17,24 @@ const sessionHealth = new Set([
   'scripts/sessions/check-health.js',
   'scripts/sessions/check-health.test.mjs',
   'scripts/sessions/report-path.test.mjs',
-  'test-registry.yaml',
 ]);
 const qrNotification = new Set([
   '.github/workflows/qr-feishu-notify-verify.yml',
   'scripts/sessions/validate-qr-notification.mjs',
   'scripts/sessions/qr-notification.test.mjs',
 ]);
+const stagingTools = new Set([
+  'scripts/release-gate/staging-task.md',
+  ...['business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke', 'replay-history'].flatMap(name => [
+    `scripts/release-gate/${name}.mjs`,
+    `scripts/release-gate/__tests__/${name}.test.mjs`,
+  ]),
+]);
+const operations = [stagingTools, deliveryAudit, sessionHealth, qrNotification];
+const registrations = [
+  ['release-business-observations', 'scripts/release-gate/__tests__/business-observations.test.mjs', 'contract', 'L1', 'CI治理'],
+  ['session-health-report-path', 'scripts/sessions/report-path.test.mjs', 'unit', 'L3', '基础设施'],
+];
 const videoOnly = new Set([
   'apps/api/src/services/ali-video-provider.ts',
   'apps/api/src/services/wan-remake-workflow.ts',
@@ -105,7 +116,7 @@ function isVersionHeaderBump(oldBlob, newBlob) {
   }
 }
 
-function matchesPrCheckout(base, head) {
+function matchesCheckout(base, head) {
   // L2 compares against the current PR base and tests run on the checkout tree.
   return git('merge-base', base, head).trim() === base &&
     git('rev-parse', 'HEAD^{tree}') === git('rev-parse', `${head}^{tree}`);
@@ -153,7 +164,7 @@ function versionHeadersOnly(rows) {
 
 function isDocsOnlyPr(base, head, paths, rows) {
   if (!paths.some(path => standaloneDocs.has(path)) || paths.some(path => !standaloneDocs.has(path) && !authoring.has(path))) return false;
-  if (!matchesPrCheckout(base, head)) return false;
+  if (!matchesCheckout(base, head)) return false;
   return rows.every(({ path, oldMode, newMode, status }) => authoring.has(path) ||
     (oldMode === '100644' && newMode === '100644' && status === 'M')) && versionHeadersOnly(rows);
 }
@@ -163,10 +174,39 @@ function ordinaryFile({ path, oldMode, newMode }) {
   return modes.includes(oldMode) && modes.includes(newMode);
 }
 
+function registrationOnly({ oldBlob, newBlob, status }, files) {
+  if (status !== 'M') return false;
+  const before = gitBuffer('cat-file', 'blob', oldBlob);
+  if (before.at(-1) !== 10) return false;
+  const after = gitBuffer('cat-file', 'blob', newBlob);
+  return registrations.some(([id, path, type, ci, product]) => {
+    if (!files.some(file => file.path === path && file.status === 'A') || before.includes(id) || before.includes(path)) return false;
+    const entry = `  - id: ${id}
+    path: ${path}
+    type: ${type}
+    ci: ${ci}
+    status: active
+    product: ${product}
+`;
+    return after.equals(Buffer.concat([before, Buffer.from(entry)]));
+  });
+}
+
+function isolatedOperations(eventName, event, base, head, rows) {
+  const files = rows.filter(row => row.path !== 'test-registry.yaml');
+  if (!files.length || !operations.some(group => files.every(row => group.has(row.path)))) return false;
+  if (rows.some(row => row.newMode !== '100644' || !['000000', '100644'].includes(row.oldMode))) return false;
+  if (eventName === 'push') {
+    if (event.ref !== 'refs/heads/main' || event.forced || git('rev-parse', 'HEAD').trim() !== head) return false;
+  } else if (eventName !== 'pull_request') return false;
+  const registry = rows.find(row => row.path === 'test-registry.yaml');
+  return matchesCheckout(base, head) && (!registry || registrationOnly(registry, files));
+}
+
 function isEpochUnrelatedPr(base, head, paths, rows) {
   const audited = path => dashboardSource.test(path) || path === skillPin || leadgenMetadata.has(path) || githubConsumers.has(path);
   if (!paths.some(audited) || paths.some(path => !audited(path) && !dodMetadata.test(path) && !authoring.has(path))) return false;
-  if (!matchesPrCheckout(base, head)) return false;
+  if (!matchesCheckout(base, head)) return false;
   return rows.every(row => authoring.has(row.path) || ordinaryFile(row)) && versionHeadersOnly(rows);
 }
 
@@ -197,11 +237,10 @@ export function detectChanges(profile, eventName, event) {
   const paths = rows.map(row => row.path);
   const has = pattern => paths.some(path => pattern.test(path));
   const onlyChanged = files => eventName === 'pull_request' && rows.length > 0 &&
-    rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesPrCheckout(base, head);
-  const isolatedSessionPr = (paths.some(path => path !== 'test-registry.yaml') && onlyChanged(sessionHealth)) ||
-    onlyChanged(qrNotification);
+    rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesCheckout(base, head);
+  const isolatedOps = isolatedOperations(eventName, event, base, head, rows);
   const github = rows.filter(row => row.path.startsWith('.github/'));
-  const unknownGithub = !isolatedSessionPr && github.some(row => !ordinaryFile(row) || !githubConsumers.has(row.path));
+  const unknownGithub = !isolatedOps && github.some(row => !ordinaryFile(row) || !githubConsumers.has(row.path));
   const consumers = new Set(github.flatMap(row => githubConsumers.get(row.path) ?? []));
   const ci = unknownGithub || consumers.has(profile) ||
     rows.some(row => row.path === skillPin && !revisionOnly(row)) ||
@@ -221,7 +260,7 @@ export function detectChanges(profile, eventName, event) {
   const requiresPhoneDarwin = paths.some(path => path === skillPin || leadgenMetadata.has(path));
   const selected = {
     docs_only: profile === 'code' && eventName === 'pull_request' && isDocsOnlyPr(base, head, paths, rows),
-    darwin_unrelated: (skipEpoch && !requiresPhoneDarwin) || (profile === 'code' && (isolatedSessionPr || onlyChanged(deliveryAudit))),
+    darwin_unrelated: (skipEpoch && !requiresPhoneDarwin) || (profile === 'code' && isolatedOps),
     epoch_unrelated: skipEpoch && requiresPhoneDarwin,
     dashboard: ci || rootDependencies || windowsEvaluator || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
