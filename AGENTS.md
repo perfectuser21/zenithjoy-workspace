@@ -29,9 +29,9 @@ Workspace 在根目录使用下列入口调用本仓固定发行的 engine-ship 
 3. 手机控制器默认从 `~/.config/zenithjoy/candidate-observations/<合并SHA>/candidate.json` 读取双机部署标识。跨机时在 REFS 文件提供该记录的 `release_ids` 和 `observation_ids`。在同一文件提供 `business_run_ids` 数组和 `business_acceptance_task_ids` 映射。API、Dashboard 在 api、dashboard 字段分别提供 Brain 预发验收 run_key。入口按实际合并差异读取同版本预发、目标观测和业务结果。用 `node scripts/pstack-delivery.mjs replay "$MERGE_SHA" "$REFS"` 只读回放，不写任务。
 4. 预发验收不授权生产。保留手机控制器手动 promote、hangzhou-api-business-review、hangzhou-api-production 及 zenithjoy-dashboard-production 保护。禁止自行发布、触发外发或代签。
 
-## 产品验收
+## 产品分类与验收
 
-按用户授权和 Brain 原单冻结的 `result.coding_pathway_selection.acceptance` 逐项验证。将受影响的业务行为、实际结果和证据绑定到当前候选的完整提交 SHA。
+涉及 App、Line 或 Golden Path 分类时，查阅 `product-map/generated/product-map.md`。只在 `product-map/product-map.yaml` 修改分类，修改后运行 `npm run product-map:generate`。涉及分类或生成文件的改动用 `npm run product-map:check` 校验漂移。
 
 按改动范围执行[产品验收、真机取证与安全要求](.claude/CLAUDE.md#产品验收)。
 
