@@ -12,9 +12,14 @@ function fixture({ frontend = dashboardSha, backend = apiSha, apiAttempt = 3, co
     fetchImpl: async url => new Response(JSON.stringify({ sha: url.endsWith('/api/version') ? backend : frontend })),
     api(path) {
       if (path.includes('/compare/')) return { status: 'ahead' };
-      const dashboard = path.includes('/deploy-dashboard-staging.yml/');
+      const dashboard = path.includes('/deploy-dashboard-staging.yml/') || path.includes('/runs/100/');
       const workflow = dashboard ? 'deploy-dashboard-staging.yml' : 'deploy-staging-hk.yml';
       const sha = dashboard ? dashboardSha : apiSha;
+      if (path.includes('/jobs?')) return { total_count: 1, jobs: [{
+        name: dashboard ? 'deploy-staging-dashboard' : '部署候选到 HK 常驻 staging :5201（不碰生产 :5200）',
+        run_id: dashboard ? 100 : 200, run_attempt: dashboard ? 1 : apiAttempt,
+        head_sha: sha, head_branch: 'main', status: 'completed', conclusion: 'success',
+      }] };
       assert.match(path, new RegExp(`head_sha=${sha}`));
       return {
         workflow_runs: [{
@@ -38,6 +43,6 @@ test('binds the candidate and the live companion API to their successful deploym
 test('rejects a stale candidate, an invalid API version and missing deployment attempts', async () => {
   await assert.rejects(dashboardStagingEvidence(fixture({ frontend: apiSha })), /expected/);
   await assert.rejects(dashboardStagingEvidence(fixture({ backend: 'unknown' })), /full SHA/);
-  await assert.rejects(dashboardStagingEvidence(fixture({ apiAttempt: null })), /missing an exact attempt/);
+  await assert.rejects(dashboardStagingEvidence(fixture({ apiAttempt: null })), /exact GitHub run and attempt/);
   await assert.rejects(dashboardStagingEvidence(fixture({ conclusion: 'failure' })), /未通过/);
 });

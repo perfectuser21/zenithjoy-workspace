@@ -20,6 +20,10 @@ function fixture({ version = sha, artifacts, runAttempt = 2, conclusion = 'succe
     },
     api(path) {
       if (path.includes('/compare/')) return { status: 'ahead' };
+      if (path.includes('/jobs?')) return { total_count: 1, jobs: [{
+        name: '部署候选到 HK 常驻 staging :5201（不碰生产 :5200）', run_id: 500, run_attempt: runAttempt,
+        head_sha: sha, head_branch: 'main', status: 'completed', conclusion,
+      }] };
       if (path.includes('/artifacts')) {
         assert.equal(path, `repos/${repository}/actions/runs/500/artifacts?name=hk-api-candidate-500-${runAttempt}&per_page=100`);
         return { artifacts: artifacts?.(exact) ?? [exact] };

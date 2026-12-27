@@ -35,11 +35,15 @@ function sources({backend=sha,dashboard=sha,staff=sha,githubFailure=false}={}) {
   assert.equal(options.redirect,'error');
   return Response.json(urls[key]);
  };
+ let job;
  const api=path=>{
   if(path.includes('/compare/'))return {status:'ahead'};
+  if(path.includes('/jobs?'))return {total_count:1,jobs:[job]};
   const url=new URL(path,'https://api.github.com/');
   const workflow=url.pathname.split('/').at(-2), version=url.searchParams.get('head_sha');
-  return {workflow_runs:[{id:71,head_sha:version,head_branch:'main',event:'push',path:'.github/workflows/'+workflow,status:'completed',conclusion:githubFailure?'failure':'success',repository:{full_name:'perfectuser21/zenithjoy-workspace'}}]};
+  job={name:workflow.includes('dashboard')?'deploy-staging-dashboard':'部署候选到 HK 常驻 staging :5201（不碰生产 :5200）',
+   run_id:71,run_attempt:1,head_sha:version,head_branch:'main',status:'completed',conclusion:'success'};
+  return {workflow_runs:[{id:71,run_attempt:1,head_sha:version,head_branch:'main',event:'push',path:'.github/workflows/'+workflow,status:'completed',conclusion:githubFailure?'failure':'success',repository:{full_name:'perfectuser21/zenithjoy-workspace'}}]};
  };
  return {reads,writes,fetchImpl,api};
 }
