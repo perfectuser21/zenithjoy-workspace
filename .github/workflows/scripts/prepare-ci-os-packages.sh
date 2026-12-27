@@ -23,8 +23,8 @@ stage() {
 }
 echo 'PREFLIGHT_APT_CONFIG original-public-sources'
 /bin/cat "$source_file" "$mirror_file"
-work=$(/usr/bin/mktemp -d "$temp_root/openclaw-apt.XXXXXX")
-[[ "$work" == "$temp_root"/openclaw-apt.* ]] || exit 1
+work=$(/usr/bin/mktemp -d "$temp_root/ci-apt.XXXXXX")
+[[ "$work" == "$temp_root"/ci-apt.* ]] || exit 1
 trap 'status=$?; sudo /bin/rm -rf -- "$work" || { echo APT_TEMP_CLEANUP_FAILED >&2; [ "$status" -ne 0 ] || status=1; }; exit "$status"' EXIT
 /bin/mkdir -p "$work/lists/partial" "$work/original-lists/partial"
 /bin/chmod 0755 "$work" "$work/lists" "$work/original-lists"

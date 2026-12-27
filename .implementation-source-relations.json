@@ -179,7 +179,7 @@
     },
     {
       "owner_path": ".github/workflows/ci-l3-code.yml",
-      "path": ".github/workflows/scripts/__tests__/openclaw-ci-dependency-preflight.test.mjs",
+      "path": ".github/workflows/scripts/__tests__/phone-workflow-ci-dependency-preflight.test.mjs",
       "role": "verification"
     }
   ]

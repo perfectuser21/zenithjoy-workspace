@@ -217,9 +217,9 @@ test('Staff验收API启动失败必须带原始诊断，不进入业务断言', 
   assert.doesNotMatch(run.stdout,/三个验收端点无认证头/);
 });
 
-test('OpenClaw三片完整覆盖原两片文件集合，失败片不能报通过',t=>{
+test('Phone and Workflow三片完整覆盖原两片文件集合，失败片不能报通过',t=>{
  const source=readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8');
- const job=source.split('  openclaw-scripts-test:')[1].split('  api-scripts-test:')[0];
+ const job=source.split('  phone-workflow-test:')[1].split('  api-scripts-test:')[0];
  assert.match(job,/shard: \[1, 2, 3\]/);assert.match(job,/fail-fast: false/);
  assert.match(job,/--test-shard=\$\{\{ matrix.shard \}\}\/3/);
  assert.match(job,/timeout-minutes: 10/);

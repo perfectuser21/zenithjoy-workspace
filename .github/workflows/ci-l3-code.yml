@@ -200,10 +200,10 @@ jobs:
             /tmp/picomatch-remediation-audit-*/snapshot.json
             /tmp/picomatch-remediation-audit-*/*.stderr
 
-  # ─── OpenClaw scripts ────────────────────────────────────────────────
+  # ─── Phone and workflow contracts ────────────────────────────────────────────────
   # 仅经 Git 差异核验的独立文档 PR 可跳过。
-  openclaw-scripts-test:
-    name: OpenClaw Scripts Test (${{ matrix.shard }}/3)
+  phone-workflow-test:
+    name: Phone and Workflow Tests (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
@@ -252,7 +252,7 @@ jobs:
       # （0916 自查：279 个 smoke 里 55 个是 pipefail 假绿，同一个病）。
       # libxml2-utils 提供 /usr/bin/xmllint：account-current-nickname 守卫要跑真实的抖音号/昵称提取。
       - name: 安装 zsh、xmllint 和 ffmpeg（有界诊断）
-        id: openclaw-os-packages
+        id: ci-os-packages
         timeout-minutes: 6
         run: |
           echo "PREFLIGHT_START os-packages"
@@ -268,7 +268,7 @@ jobs:
           done
           if ((${#missing[@]})); then
             # APT's _apt sandbox needs to traverse the path to its mirror cache.
-            timeout 300s bash .github/workflows/scripts/prepare-openclaw-os-packages.sh --runner-sources /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt "${missing[@]}"
+            timeout 300s bash .github/workflows/scripts/prepare-ci-os-packages.sh --runner-sources /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt "${missing[@]}"
           fi
           for tool in zsh xmllint ffmpeg; do
             echo "PREFLIGHT_TOOL $tool path=$(command -v "$tool")"
@@ -278,14 +278,14 @@ jobs:
           ffmpeg -version
           echo "PREFLIGHT_DONE os-packages"
       - name: 安装并核验 Pillow（有界诊断）
-        id: openclaw-pillow
+        id: ci-pillow
         timeout-minutes: 2
         run: |
           echo "PREFLIGHT_START pillow"
           timeout 60s python3 -m pip install --disable-pip-version-check --no-input --timeout 20 --retries 0 Pillow
           python3 -c 'from PIL import Image; print(Image.__version__)'
           echo "PREFLIGHT_DONE pillow"
-      - name: node --test scripts/openclaw + services/phone-adb-controller + deploy-phone-adb-controller workflow 契约测试
+      - name: Run phone and workflow contract tests
         # 正式Pilot会校验陪跑Skill固定版本；合并前同样执行，避免旧正例只在发布时暴露。
         run: |
           phone_tests=()
@@ -296,12 +296,12 @@ jobs:
             [[ "$path" =~ /official-(child-capture\.integration|cli-closure|cli-quarantine|recording-producer)\.test\.mjs$|/adb-private-(auth|supervisor)\.test\.mjs$|/device-epoch-fence-(resume|continuation)-native\.integration\.test\.mjs$|/device-epoch-fence-stop-continuation-native\.test\.mjs$|/(private-session-native|resume-delayed-authority-native|diagnostic-recovery-native\.integration)\.test\.mjs$ ]] && continue
             phone_tests+=("$path")
           done
-          node --test --test-shard=${{ matrix.shard }}/3 scripts/openclaw/**/*.test.js "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs scripts/delivery-audit.test.mjs scripts/sessions/report-path.test.mjs
+          node --test --test-shard=${{ matrix.shard }}/3 "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs scripts/delivery-audit.test.mjs scripts/sessions/report-path.test.mjs
       - name: Agent 主执行与 Commander 无设备 smoke
         if: matrix.shard == 1
         run: bash .github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh
       # Independent full recovery suite: one matrix leg is sufficient; its failure
-      # still fails openclaw-scripts-test and the required L3 aggregate.
+      # still fails phone-workflow-test and the required L3 aggregate.
       - name: Durable publish recovery core
         if: matrix.shard == 1
         run: node --test services/listing-workflow/__tests__/*.test.mjs
@@ -636,7 +636,7 @@ jobs:
 
   # ─── apps/api/scripts ────────────────────────────────────────────────
   # apps/api/scripts/ 下的独立 Python 脚本（如 wechat-mp-freepublish.py）不属于任何
-  # npm workspace，不会被 apps/api 的 vitest 捡到——同 openclaw-scripts-test 的教训
+  # npm workspace，不会被 apps/api 的 vitest 捡到——同 phone-workflow-test 的教训
   # （PR#1769：孤儿回归测试写了半年从未跑过，同一类误判复发 4 次）。无条件跑（纯
   # stdlib unittest，无需装依赖，几秒钟），不按变更路径过滤。
   api-scripts-test:
@@ -701,7 +701,7 @@ jobs:
       - api-lint
       - geoai-build
       - security
-      - openclaw-scripts-test
+      - phone-workflow-test
       - collection-phone-darwin-test
       - public-code-phone-darwin-test
       - epoch-resume-darwin-test

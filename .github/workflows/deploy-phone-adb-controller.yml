@@ -148,7 +148,7 @@ jobs:
           printf '%s' "$CI_BUNDLE_B64" | node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],Buffer.from(fs.readFileSync(0,"utf8"),"base64"),{mode:0o600})' "$CI_BUNDLE"
           unset CI_BUNDLE_B64
           REPO="$HOME/perfect21/zenithjoy-workspace"
-          BARK="$HOME/.openclaw/leadgen-scripts/notify-bark.js"
+          BARK="$HOME/.local/share/zenithjoy/leadgen-scripts/notify-bark.js"
 
           b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
           notify() {
@@ -254,5 +254,5 @@ jobs:
           BODY_B64=$(printf '%s' "deploy job本身失败(可能是tailnet/SSH连不上),见GitHub Actions run日志" | base64 | tr -d '\n')
           ssh -o StrictHostKeyChecking=no -o ConnectTimeout=15 -i "$KEY_FILE" \
               "${SSH_USER}@${SSH_HOST}" \
-              "node \$HOME/.openclaw/leadgen-scripts/notify-bark.js '$TITLE_B64' '$BODY_B64'" || true
+              "node \$HOME/.local/share/zenithjoy/leadgen-scripts/notify-bark.js '$TITLE_B64' '$BODY_B64'" || true
           rm -f "$KEY_FILE"

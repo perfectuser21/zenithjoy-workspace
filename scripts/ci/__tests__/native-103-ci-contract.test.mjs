@@ -21,7 +21,7 @@ test('native 103 PG and Darwin tests have a required owned-fixture CI path',()=>
  assert.doesNotThrow(()=>checkGate('code',needs));
  needs['native-103-darwin-test']={result:'skipped'};
  assert.throws(()=>checkGate('code',needs),/native-103-darwin-test=skipped/);
- const linux=doc.jobs['openclaw-scripts-test'].steps.find(s=>s.name?.startsWith('node --test scripts/openclaw')).run;
+ const linux=doc.jobs['phone-workflow-test'].steps.find(s=>s.name?.startsWith('Run phone and workflow contract tests')).run;
  const selection=linux.replace(/^node --test.*$/m,'printf "%s\\n" "${phone_tests[@]}"');
  const result=spawnSync('/bin/bash',['-c',selection],{cwd:fileURLToPath(new URL('../../../',import.meta.url)),encoding:'utf8'});
  assert.equal(result.status,0,result.stderr);
@@ -48,7 +48,7 @@ test('native phone 101 runs in the same required Darwin PG owner with pinned Pil
  assert.ok(job.steps.some(s=>s.uses==='actions/upload-artifact@v4'&&s.if==='failure()'),'CI debug must remain available after a failed phone scenario');
  const scenario=readFileSync(new URL('../../../services/phone-adb-controller/__tests__/fixtures/native-phone-public-scenario.mjs',import.meta.url),'utf8');
  assert.doesNotMatch(scenario,/\/Users\/administrator\//,'hosted fixtures cannot write the developer home');
- const linux=workflow.jobs['openclaw-scripts-test'].steps.find(s=>s.name?.startsWith('node --test scripts/openclaw')).run;
+ const linux=workflow.jobs['phone-workflow-test'].steps.find(s=>s.name?.startsWith('Run phone and workflow contract tests')).run;
  const selection=linux.replace(/^node --test.*$/m,'printf "%s\\n" "${phone_tests[@]}"');
  const selected=spawnSync('/bin/bash',['-c',selection],{cwd:fileURLToPath(new URL('../../../',import.meta.url)),encoding:'utf8'});
  assert.equal(selected.status,0,selected.stderr);

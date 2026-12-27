@@ -20,7 +20,7 @@ function invoke(t,{present=[],failed='',broken='',missing=''}={}){
  done`;
  put('sudo','exec "$@"');put('head','exec /usr/bin/head "$@"');
  put('apt-get','printf "apt %s\\n" "$*" >> "$TEST_TRACE"\ncase "$*" in *update*) [ "$TEST_FAILED" != original-index ] || exit 43;; *install*) '+install+';; esac');
- put('bash',`case "$1" in *prepare-openclaw-os-packages.sh)
+ put('bash',`case "$1" in *prepare-ci-os-packages.sh)
  printf "helper %s\\n" "$*" >> "$TEST_TRACE"
  [ "$TEST_FAILED" != helper ] || exit 43
  shift 4

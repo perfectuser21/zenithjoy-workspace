@@ -6,7 +6,7 @@ const darwinJobs = [
   ...epochJobs,
   'native-103-darwin-test',
 ];
-const codeFullJobs = ['openclaw-scripts-test', ...darwinJobs];
+const codeFullJobs = ['phone-workflow-test', ...darwinJobs];
 
 export const gates = {
   wechat: {

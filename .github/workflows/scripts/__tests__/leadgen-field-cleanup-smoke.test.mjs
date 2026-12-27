@@ -7,7 +7,7 @@ import {join,basename} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {parse} from 'yaml';
 import {runCodeGate} from './helpers/run-code-gate.mjs';
-import {openclawStep,captureNodeArgs} from './helpers/openclaw-selection.mjs';
+import {phoneWorkflowStep,captureNodeArgs} from './helpers/phone-workflow-selection.mjs';
 
 const script=new URL('../smoke/leadgen-field-cleanup-smoke.sh',import.meta.url).pathname;
 const expected=['own-accounts-lib','lead-fields-lib','next-outreach-lib','account-current-nickname','video-link-restore'].map(s=>s+'.test.mjs');
@@ -34,13 +34,13 @@ test('实际API映射测试失败同样传播且不输出PASS',t=>{
 });
 const workflow=parse(readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8'));
 function fullSuiteRequired(w){
- const job=w.jobs['openclaw-scripts-test'];assert.equal(job.if,"needs.changes.outputs.docs_only != 'true'");assert.equal(job.needs,'changes');
- const step=openclawStep(w);
+ const job=w.jobs['phone-workflow-test'];assert.equal(job.if,"needs.changes.outputs.docs_only != 'true'");assert.equal(job.needs,'changes');
+ const step=phoneWorkflowStep(w);
  assert.ok(step&&!step.if);assert.match(step.run,/services\/phone-adb-controller\/__tests__\/\*\.test\.mjs/);
  assert.doesNotMatch(step.run,/--test-name-pattern|--test-skip-pattern|\|\|\s*true/);
  const selected=captureNodeArgs(step.run);
  for(const name of expected){const file='services/phone-adb-controller/__tests__/'+name;assert.equal(selected.filter(arg=>arg===file).length,1,file);}
- assert.ok(w.jobs['l3-passed'].needs.includes('openclaw-scripts-test'));
+ assert.ok(w.jobs['l3-passed'].needs.includes('phone-workflow-test'));
 }
 function aggregate(w,result){return runCodeGate(w,result);}
 test('完整L3路由执行phone通配套且聚合器拒绝其失败/取消/跳过',()=>{
@@ -49,9 +49,9 @@ test('完整L3路由执行phone通配套且聚合器拒绝其失败/取消/跳�
 });
 test('全套门禁缺通配/变条件/脱离required/聚合吞错的四类变异均被发现',()=>{
  for(const mutate of [
-  w=>{openclawStep(w).run='node --test only-one.test.mjs';},
-  w=>{w.jobs['openclaw-scripts-test'].if='false';},
-  w=>{w.jobs['l3-passed'].needs=w.jobs['l3-passed'].needs.filter(s=>s!=='openclaw-scripts-test');}
+  w=>{phoneWorkflowStep(w).run='node --test only-one.test.mjs';},
+  w=>{w.jobs['phone-workflow-test'].if='false';},
+  w=>{w.jobs['l3-passed'].needs=w.jobs['l3-passed'].needs.filter(s=>s!=='phone-workflow-test');}
  ]){const w=structuredClone(workflow);mutate(w);assert.throws(()=>fullSuiteRequired(w));}
  const w=structuredClone(workflow);w.jobs['l3-passed'].steps.find(step=>step.run).run='node -e \"process.exit(0)\"';
  assert.equal(aggregate(w,'failure').status,0,'本变异必须真的会吞失败，正常聚合测试能揭露它');

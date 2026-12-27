@@ -38,7 +38,7 @@ function invoke(t,{present=[],failed='',broken='',absent='',slow=''}={}){
  put('apt-get',`printf 'apt %s\\n' "$*" >> "$MEDIA_TRACE"
  [ "$MEDIA_FAILED" != index ] || { echo "packages.microsoft.com InRelease: 403 Forbidden" >&2; exit 43; }
 `);
- put('bash',`case "$1" in *prepare-openclaw-os-packages.sh)
+ put('bash',`case "$1" in *prepare-ci-os-packages.sh)
  printf 'helper %s\\n' "$*" >> "$MEDIA_TRACE"
  [ "$MEDIA_FAILED" != helper ] || exit 43
  [ "$MEDIA_SLOW" != helper ] || /bin/sleep 10
@@ -61,7 +61,7 @@ test('actual YAML invokes the existing signed-plan helper for exact ffmpeg witho
  const r=invoke(t);assert.equal(r.status,0,r.output);
  assert.match(r.trace,/^timeout --signal=KILL 420s bash .github\/workflows\/scripts\/prepare-agent-media-tools.sh/m);
  assert.doesNotMatch(r.trace,/^apt /m);
- assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-openclaw-os-packages.sh --independent-regional \/tmp \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg$/m);
+ assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-ci-os-packages.sh --independent-regional \/tmp \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg$/m);
  for(const name of ['ffmpeg','ffprobe'])assert.match(r.trace,new RegExp('version '+name+' -version'));
  assert.match(r.output,/PREFLIGHT_DONE agent-media-tools/);
 });

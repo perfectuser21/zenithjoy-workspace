@@ -47,12 +47,12 @@ function capabilityDependency(workflow, wrapper, installer) {
  const packages=wrapper.match(/^packages=\(([^)]*)\)$/m)?.[1].split(/\s+/);assert.ok(packages,'显式安装包数组必须存在');
  for(const required of ['zsh','python3','jq','libxml2-utils'])assert.ok(packages.includes(required),'missing required package: '+required);
  assert.match(wrapper,/if ! command -v ffmpeg[^\n]*packages\+=\(ffmpeg\)/);
- assert.match(wrapper,/^bash \.github\/workflows\/scripts\/prepare-openclaw-os-packages\.sh[^\n]*"\$\{packages\[@\]\}"$/m);
+ assert.match(wrapper,/^bash \.github\/workflows\/scripts\/prepare-ci-os-packages\.sh[^\n]*"\$\{packages\[@\]\}"$/m);
  for(const tool of ['zsh','python3','jq','xmllint'])assert.match(wrapper,new RegExp('^'+tool+' --version$','m'));
  assert.match(installer,/stage official-install sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get "\$\{isolated\[@\]\}" "\$\{opts\[@\]\}" install -y "\$@"/);
 }
 const smokeWrapper=readFileSync(new URL('../../../.github/workflows/scripts/prepare-smoke-os-packages.sh',import.meta.url),'utf8');
-const signedInstaller=readFileSync(new URL('../../../.github/workflows/scripts/prepare-openclaw-os-packages.sh',import.meta.url),'utf8');
+const signedInstaller=readFileSync(new URL('../../../.github/workflows/scripts/prepare-ci-os-packages.sh',import.meta.url),'utf8');
 test('完整动态回归进入必绿基线，Glob runner显式安装所选套的真实依赖',()=>{
  const baseline=readFileSync(new URL('../../../.github/workflows/scripts/smoke-baseline.txt',import.meta.url),'utf8').split('\n');
  assert.ok(baseline.includes('capability-phone-regression-smoke.sh'),'新动态回归必须纳入必绿棘轮');
@@ -65,13 +65,13 @@ test('capability依赖守卫拒绝包缺失、准备入口或helper断链及漏�
  const workflow=readFileSync(new URL('../../../.github/workflows/ci-smoke-glob-runner.yml',import.meta.url),'utf8');
  for(const pkg of ['zsh','python3','jq','libxml2-utils'])assert.throws(()=>capabilityDependency(workflow,smokeWrapper.replace(/^packages=\(([^)]*)\)$/m,(_all,packages)=>'packages=('+packages.split(/\s+/).filter(p=>p!==pkg).join(' ')+')'),signedInstaller));
  for(const tool of ['zsh','python3','jq','xmllint'])assert.throws(()=>capabilityDependency(workflow,smokeWrapper.replace('\n'+tool+' --version\n','\ntrue\n'),signedInstaller));
- for(const wrapper of [smokeWrapper.replace('prepare-openclaw-os-packages.sh','unrelated.sh'),smokeWrapper.replace('"${packages[@]}"','"zsh"')])assert.throws(()=>capabilityDependency(workflow,wrapper,signedInstaller));
+ for(const wrapper of [smokeWrapper.replace('prepare-ci-os-packages.sh','unrelated.sh'),smokeWrapper.replace('"${packages[@]}"','"zsh"')])assert.throws(()=>capabilityDependency(workflow,wrapper,signedInstaller));
  assert.throws(()=>capabilityDependency(workflow.replace('prepare-smoke-os-packages.sh','unrelated.sh'),smokeWrapper,signedInstaller));
  assert.throws(()=>capabilityDependency(workflow,smokeWrapper,signedInstaller.replaceAll('install -y "$@"','install -y zsh')));
 });
 test('OpenClaw全套执行真实YAML契约前安装已锁定根依赖，不靠全局包或跳过',()=>{
  const workflow=readFileSync(new URL('../../../.github/workflows/ci-l3-code.yml',import.meta.url),'utf8');
- const job=workflow.split('  openclaw-scripts-test:')[1].split('  api-scripts-test:')[0];
+ const job=workflow.split('  phone-workflow-test:')[1].split('  api-scripts-test:')[0];
  assert.match(job,/run: npm ci --ignore-scripts --workspaces=false/);
  assert.ok(job.indexOf('npm ci --ignore-scripts --workspaces=false')<job.indexOf('run: node --test'));
 });

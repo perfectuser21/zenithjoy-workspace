@@ -1,5 +1,5 @@
 // 与现役准备程序使用同一套隔离 APT 和工具故障夹具。
-import '../__tests__/openclaw-ci-official-apt.test.mjs';
+import '../__tests__/phone-workflow-ci-official-apt.test.mjs';
 import '../__tests__/smoke-ci-os-preparation.test.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
