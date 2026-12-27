@@ -6,7 +6,7 @@
 //   - 全部 severity=error（决策 f18f56b8：每个活动后置条件一律拦截，不设 warn）
 //   - expect.ref 只能引 workflow-result.sh req_keys()/COMMON 的闭集键（运行时从脚本抽，不抄）
 //   - op / severity 枚举、key 唯一、journey_cell 与 stage 一致
-// CI openclaw-scripts-test 是"纯 node --test 不装依赖"，所以解析器/校验器都是仓内零依赖实现。
+// CI phone-workflow-test 是"纯 node --test 不装依赖"，所以解析器/校验器都是仓内零依赖实现。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

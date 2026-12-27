@@ -39,7 +39,7 @@ function invoke(t,{present=[],failed='',broken='',absent='',slow='',font='ready'
  put('apt-get',`printf 'apt %s\\n' "$*" >> "$MEDIA_TRACE"`);
  const createTools=['ffmpeg','ffprobe','fc-match'].map(name=>`if [ "$MEDIA_ABSENT" != '${name}' ]; then /bin/cp "$MEDIA_BIN/template-${name}" "$MEDIA_BIN/${name}"; fi`).join('\n');
  for(const name of ['ffmpeg','ffprobe','fc-match'])put('template-'+name,toolScript(name));
- put('bash',`case "$1" in *prepare-openclaw-os-packages.sh)
+ put('bash',`case "$1" in *prepare-ci-os-packages.sh)
  printf 'helper %s\\n' "$*" >> "$MEDIA_TRACE"
  [ "$MEDIA_FAILED" != helper ] || exit 43
  [ "$MEDIA_SLOW" != helper ] || /bin/sleep 10
@@ -66,7 +66,7 @@ test('required API preparation rejects deadline, bypass and continuation mutatio
 test('actual YAML calls the bounded signed-plan helper directly with all three original packages',t=>{
  const r=invoke(t);assert.equal(r.status,0,r.output);
  assert.match(r.trace,/^timeout --signal=KILL 420s bash .github\/workflows\/scripts\/prepare-api-media-tools.sh/m);
- assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-openclaw-os-packages.sh --independent-regional \/tmp \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg fontconfig fonts-noto-cjk$/m);
+ assert.match(r.trace,/^helper .github\/workflows\/scripts\/prepare-ci-os-packages.sh --independent-regional \/tmp \/etc\/apt\/sources.list.d\/ubuntu.sources \/etc\/apt\/apt-mirrors.txt ffmpeg fontconfig fonts-noto-cjk$/m);
  assert.doesNotMatch(r.trace,/^apt /m);
  for(const name of ['ffmpeg','ffprobe'])assert.match(r.trace,new RegExp('version '+name+' -version'));
  assert.match(r.trace,/font-check .*family/);assert.match(r.trace,/font-check .*file/);

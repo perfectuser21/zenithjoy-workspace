@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import YAML from 'yaml';
 import {gates} from '../../../scripts/ci/required-gate.mjs';
-import {openclawStep,captureNodeArgs} from '../../../.github/workflows/scripts/__tests__/helpers/openclaw-selection.mjs';
+import {phoneWorkflowStep,captureNodeArgs} from '../../../.github/workflows/scripts/__tests__/helpers/phone-workflow-selection.mjs';
 const path='.github/workflows/scripts/smoke/commander-codex-agent-smoke.sh';
 function run(fail){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'commander-bootstrap-')));
@@ -59,10 +59,10 @@ test('真实Commander来源用例可消费外部无HEAD对象缓存且不依赖�
 // about L3 ownership as evidence that the behavior suites are still selected.
 test('实际required L3命令仍选择完整Commander执行与部署回归且每套只选择一次', ()=>{
  const workflow=YAML.parse(readFileSync(new URL('../../../.github/workflows/ci-l3-code.yml',import.meta.url),'utf8'));
- const job=workflow.jobs['openclaw-scripts-test'];assert.ok(job);assert.ok(!job['continue-on-error']);
- assert.ok(workflow.jobs['l3-passed'].needs.includes('openclaw-scripts-test'));
- assert.ok(gates.code.always.includes('openclaw-scripts-test'));
- const step=openclawStep(workflow);assert.ok(!step['continue-on-error']);
+ const job=workflow.jobs['phone-workflow-test'];assert.ok(job);assert.ok(!job['continue-on-error']);
+ assert.ok(workflow.jobs['l3-passed'].needs.includes('phone-workflow-test'));
+ assert.ok(gates.code.always.includes('phone-workflow-test'));
+ const step=phoneWorkflowStep(workflow);assert.ok(!step['continue-on-error']);
  const selected=captureNodeArgs(step.run);
  for(const name of ['commander-report','commander-v2','commander-codex-agent','commander-handoff','deployment-unified','deployment-prepare']){
   const file='services/phone-adb-controller/__tests__/'+name+'.test.mjs';assert.equal(selected.filter(arg=>arg===file).length,1,file);

@@ -34,7 +34,7 @@ const PKG = 'com.ss.android.ugc.aweme';
 
 // douyin-phone-adb 是 zsh 脚本。缺 zsh 时**报红而不是 skip**——
 // 一个在 CI 里永远跳过的守卫等于没有守卫，而它恰恰是这里最不能出的事
-// （CI 装 zsh 的步骤在 .github/workflows/ci-l3-code.yml 的 openclaw-scripts-test）。
+// （CI 装 zsh 的步骤在 .github/workflows/ci-l3-code.yml 的 phone-workflow-test）。
 test('前置：zsh 可用（缺了就报红，绝不静默跳过）', () => {
   const r = spawnSync('zsh', ['-c', 'exit 0']);
   assert.equal(r.error, undefined,

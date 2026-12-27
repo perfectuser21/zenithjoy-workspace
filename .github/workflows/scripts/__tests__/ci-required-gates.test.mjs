@@ -10,7 +10,7 @@ import { AUTHORING_FILES } from '../../../../scripts/ci/authoring-source-version
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const profiles = [
-  { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'geoai', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'], always: ['security', 'openclaw-scripts-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
+  { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'geoai', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'], always: ['security', 'phone-workflow-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
   { name: 'runtime', file: 'ci-l4-runtime.yml', gate: 'l4-passed', routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub', 'staff_eval'], always: [] },
   { name: 'integration', file: 'ci-l4-integration.yml', gate: 'integration-gate', routes: ['api'], always: [] },
 ];
@@ -367,7 +367,7 @@ for (const [scenario, change, eligible = false, omitDoc] of [...docsEligible, ..
       const incompatible = { ...output.outputs, ci: 'true' };
       assert.notEqual(gate(code, { outputs: incompatible, jobs }).status, 0);
     } else {
-      const heavy = 'openclaw-scripts-test';
+      const heavy = 'phone-workflow-test';
       assert.equal(gate(code, { outputs: output.outputs, jobs: { [heavy]: 'skipped' } }).status, 1);
     }
   }));
@@ -616,7 +616,7 @@ test('code routing: Dashboard source skips only the Darwin jobs with exact PR ev
   assert.equal(macJobs.length, 6);
   for (const job of macJobs) assert.equal(jobs[job], 'skipped', job);
   assert.equal(gate(code, { outputs, jobs }).status, 0);
-  for (const job of ['dashboard-build', 'openclaw-scripts-test', 'api-scripts-test', 'security']) {
+  for (const job of ['dashboard-build', 'phone-workflow-test', 'api-scripts-test', 'security']) {
     assert.equal(jobs[job], 'success', job);
     assert.notEqual(gate(code, { outputs, jobs: { ...jobs, [job]: 'skipped' } }).status, 0);
   }

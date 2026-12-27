@@ -17,7 +17,7 @@ npm test \
 # No duplicate default-Vitest invocation or separate scratch-db bootstrap here.
 
 # Paired deployment's real capture/install/readiness/receipt contracts remain in
-# required L3 openclaw-scripts-test: services/phone-adb-controller/__tests__/*.test.mjs
+# required L3 phone-workflow-test: services/phone-adb-controller/__tests__/*.test.mjs
 # The complete paired-deploy-smoke.test.mjs suite runs there once, rather than
 # duplicating its 22 cases in this separate 90-second company configuration smoke.
 

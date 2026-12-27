@@ -6,13 +6,12 @@ import {join, dirname} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import YAML from 'yaml';
 import {runCodeGate} from './helpers/run-code-gate.mjs';
-import {openclawStep,captureNodeArgs} from './helpers/openclaw-selection.mjs';
+import {phoneWorkflowStep,captureNodeArgs} from './helpers/phone-workflow-selection.mjs';
 import {isPhoneDarwinTest} from '../../../../scripts/ci/native-phone-ci-selection.mjs';
 
 const workflow = YAML.parse(readFileSync(new URL('../../ci-l3-code.yml', import.meta.url), 'utf8'));
 const standaloneTests = ['scripts/delivery-audit.test.mjs', 'scripts/sessions/report-path.test.mjs'];
 const globs = [
-  'scripts/openclaw/**/*.test.js',
   'services/phone-adb-controller/__tests__/*.test.mjs',
   '.github/workflows/scripts/__tests__/*.test.mjs',
   'scripts/product-map/__tests__/leadgen-workflow-skill.test.js',
@@ -25,16 +24,17 @@ const privateNative=['private-session-native.test.mjs','resume-delayed-authority
 const continuationNative=['device-epoch-fence-stop-continuation-native.test.mjs','device-epoch-fence-continuation-native.integration.test.mjs'];
 const epochNative=['adb-private-auth.test.mjs','adb-private-supervisor.test.mjs','device-epoch-fence-resume-native.integration.test.mjs'];
 function command(w = workflow) {
-  return openclawStep(w).run;
+  return phoneWorkflowStep(w).run;
 }
 function validate(w) {
-  const job = w.jobs['openclaw-scripts-test'];
+  const job = w.jobs['phone-workflow-test'];
   assert.equal(job.if, "needs.changes.outputs.docs_only != 'true'");assert.equal(job.needs, 'changes');
   assert.equal(job['continue-on-error'], undefined);
   assert.equal(job['timeout-minutes'], 10);
   assert.deepEqual(job.strategy, {'fail-fast': false, matrix: {shard: [1, 2, 3]}});
-  const step=openclawStep(w);assert.equal(step.if,undefined);assert.equal(step['continue-on-error'],undefined);
+  const step=phoneWorkflowStep(w);assert.equal(step.if,undefined);assert.equal(step['continue-on-error'],undefined);
   const actual=captureNodeArgs(command(w));
+  assert.ok(!actual.some(arg => arg.startsWith('scripts/openclaw/')));
   assert.deepEqual(actual.filter(arg=>arg.startsWith('--')),['--test','--test-shard=1/3']);
   const baseline=captureNodeArgs('node --test --test-shard=1/3 '+globs.join(' '));
   const darwinOnly=/\/native-103-(transaction|public-executor|producers)\.test\.mjs$/;
@@ -60,17 +60,16 @@ function validate(w) {
   assert.deepEqual(actual.filter(arg=>!arg.startsWith('--')).sort(),baseline.filter(arg=>!arg.startsWith('--')&&!darwinOnly.test(arg)&&!isPhoneDarwinTest(arg)&&![...officialNative,...epochNative,...continuationNative,...privateNative].includes(arg.split('/').at(-1))).sort(),'actual shell argv must preserve the complete original selector union and the new CI contract, with true Darwin tests kept in the required owned-PG job');
   const continuation=w.jobs['epoch-continuation-darwin-test'];assert.equal(continuation['runs-on'],'macos-latest');assert.equal(continuation['timeout-minutes'],10);assert.equal(continuation.if, "needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true' && needs.changes.outputs.epoch_unrelated != 'true'");assert.equal(continuation.needs, 'changes');assert.equal(continuation['continue-on-error'],undefined);assert.deepEqual(continuation.steps.slice(0,-1),epochJob.steps.slice(0,-1));assert.deepEqual(captureNodeArgs(continuation.steps.at(-1).run),['--test','--test-concurrency=1',...continuationNative.map(name=>'services/phone-adb-controller/__tests__/'+name)]);assert.ok(w.jobs['l3-passed'].needs.includes('epoch-continuation-darwin-test'));
   const recoveryJob=w.jobs['epoch-private-recovery-darwin-test'];assert.equal(recoveryJob['runs-on'],'macos-latest');assert.equal(recoveryJob['timeout-minutes'],10);assert.equal(recoveryJob.if, "needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true' && needs.changes.outputs.epoch_unrelated != 'true'");assert.equal(recoveryJob.needs, 'changes');assert.equal(recoveryJob['continue-on-error'],undefined);assert.deepEqual(recoveryJob.steps.slice(0,-1),epochJob.steps.slice(0,-1));assert.deepEqual(captureNodeArgs(recoveryJob.steps.at(-1).run),['--test','--test-concurrency=1',...privateNative.map(n=>'services/phone-adb-controller/__tests__/'+n)]);assert.ok(w.jobs['l3-passed'].needs.includes('epoch-private-recovery-darwin-test'));
-  assert.ok(w.jobs['l3-passed'].needs.includes('openclaw-scripts-test'));
+  assert.ok(w.jobs['l3-passed'].needs.includes('phone-workflow-test'));
   const recovery=job.steps.find(s=>s.name==='Durable publish recovery core');
   assert.equal(recovery.run,'node --test services/listing-workflow/__tests__/*.test.mjs');
   assert.equal(recovery.if,'matrix.shard == 1');assert.equal(recovery['continue-on-error'],undefined);
 }
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'openclaw-ci-shards-'));
+  const root = mkdtempSync(join(tmpdir(), 'phone-workflow-ci-shards-'));
   t.after(() => rmSync(root, {recursive: true, force: true}));
   writeFileSync(join(root, 'package.json'), '{"type":"module"}');
   const files = [
-    'scripts/openclaw/a/one.test.js', 'scripts/openclaw/b/two.test.js',
     'services/phone-adb-controller/__tests__/one.test.mjs',
     'services/phone-adb-controller/__tests__/two.test.mjs',
     '.github/workflows/scripts/__tests__/one.test.mjs',
@@ -108,7 +107,7 @@ function shardCommand(index) {
 }
 function aggregate(result) { return runCodeGate(workflow,result); }
 
-test('OpenClaw keeps all required selectors in three independent ten-minute native shards', () => {
+test('Phone and workflow CI keeps all required selectors in three independent ten-minute native shards', () => {
   validate(workflow);
 });
 test('resume/auth suites leave the actual Linux selector and remain required on Darwin',t=>{
@@ -158,37 +157,37 @@ test('missing or duplicate shards, filters, larger timeout and detached aggregat
     j => {j.strategy['fail-fast'] = true;},
     j => {j['timeout-minutes'] = 11;},
     j => {j.if = 'false';},
-    j => {j.steps.find(s => s.name===openclawStep(workflow).name).run = original;},
-    j => {j.steps.find(s => s.name===openclawStep(workflow).name).run += ' --test-name-pattern=one';},
-    j => {j.steps.find(s => s.name===openclawStep(workflow).name).run += ' --test-skip-pattern=two';},
+    j => {j.steps.find(s => s.name===phoneWorkflowStep(workflow).name).run = original;},
+    j => {j.steps.find(s => s.name===phoneWorkflowStep(workflow).name).run += ' --test-name-pattern=one';},
+    j => {j.steps.find(s => s.name===phoneWorkflowStep(workflow).name).run += ' --test-skip-pattern=two';},
   ]) {
     const w = structuredClone(workflow);
     // Shape mutations also remain meaningful before the RED implementation.
-    w.jobs['openclaw-scripts-test'].strategy ??= {'fail-fast': false, matrix: {shard: [1, 2, 3]}};
-    mutate(w.jobs['openclaw-scripts-test']);
+    w.jobs['phone-workflow-test'].strategy ??= {'fail-fast': false, matrix: {shard: [1, 2, 3]}};
+    mutate(w.jobs['phone-workflow-test']);
     assert.throws(() => validate(w));
   }
   const w = structuredClone(workflow);
-  w.jobs['l3-passed'].needs = w.jobs['l3-passed'].needs.filter(n => n !== 'openclaw-scripts-test');
+  w.jobs['l3-passed'].needs = w.jobs['l3-passed'].needs.filter(n => n !== 'phone-workflow-test');
   assert.throws(() => validate(w));
 });
 
-// Listing recovery is independent of OpenClaw's file sharding. Run its full
+// Listing recovery is independent of Phone and Workflow's file sharding. Run its full
 // failure semantics once, inside the already required matrix aggregate.
 function validateRecovery(w) {
-  const steps = w.jobs['openclaw-scripts-test'].steps.filter(s => s.run?.includes('services/listing-workflow/__tests__/*.test.mjs'));
+  const steps = w.jobs['phone-workflow-test'].steps.filter(s => s.run?.includes('services/listing-workflow/__tests__/*.test.mjs'));
   assert.equal(steps.length, 1);
   assert.equal(steps[0].run, 'node --test services/listing-workflow/__tests__/*.test.mjs');
   assert.equal(steps[0].if, 'matrix.shard == 1');
   assert.equal(steps[0]['continue-on-error'], undefined);
-  assert.ok(w.jobs['l3-passed'].needs.includes('openclaw-scripts-test'));
+  assert.ok(w.jobs['l3-passed'].needs.includes('phone-workflow-test'));
 }
 test('durable recovery runs its complete suite once and remains required', () => {
   validateRecovery(workflow);
   for (const mutate of [
-    w => {delete w.jobs['openclaw-scripts-test'].steps.find(s => s.name === 'Durable publish recovery core').if;},
-    w => {w.jobs['openclaw-scripts-test'].steps.find(s => s.name === 'Durable publish recovery core')['continue-on-error'] = true;},
-    w => {w.jobs['l3-passed'].needs = w.jobs['l3-passed'].needs.filter(n => n !== 'openclaw-scripts-test');},
+    w => {delete w.jobs['phone-workflow-test'].steps.find(s => s.name === 'Durable publish recovery core').if;},
+    w => {w.jobs['phone-workflow-test'].steps.find(s => s.name === 'Durable publish recovery core')['continue-on-error'] = true;},
+    w => {w.jobs['l3-passed'].needs = w.jobs['l3-passed'].needs.filter(n => n !== 'phone-workflow-test');},
   ]) {
     const w = structuredClone(workflow); mutate(w); assert.throws(() => validateRecovery(w));
   }
@@ -213,10 +212,10 @@ function recoveryFixture(t) {
   return f;
 }
 function matrixExecutions(f, w, name, failed = '') {
-  const job = w.jobs['openclaw-scripts-test'];
+  const job = w.jobs['phone-workflow-test'];
   return job.strategy.matrix.shard.map(shard => {
     const scripts = job.steps
-      .filter(step => step===openclawStep(w)||step.run?.startsWith('node --test'))
+      .filter(step => step===phoneWorkflowStep(w)||step.run?.startsWith('node --test'))
       .filter(step => step.if === undefined ||
         Function('matrix', 'return (' + step.if + ')')({shard}))
       .map(step => step.run.replaceAll('$' + '{{ matrix.shard }}', String(shard)));
@@ -253,10 +252,21 @@ for (const [name, mutate] of [
 ]) {
   test('real matrix traces reject ' + name, t => {
     const f = recoveryFixture(t), w = structuredClone(workflow);
-    mutate(w.jobs['openclaw-scripts-test']);
+    mutate(w.jobs['phone-workflow-test']);
     assert.throws(() => validateRecovery(w));
     const parts = matrixExecutions(f, w, name.replaceAll(' ', '-'));
     for (const p of parts) assert.equal(p.status, 0, p.stdout + p.stderr);
     assert.throws(() => assertRecoveryExecution(f, parts));
   });
 }
+
+test('media smoke retains the three active Node groups and refuses the retired bridge', () => {
+  const smoke = readFileSync(new URL('../smoke/media-extra-contracts-smoke.sh', import.meta.url), 'utf8');
+  const groups = [...smoke.matchAll(/media-extra-node-contracts\.mjs" (\S+)/g)].map(match => match[1]);
+  assert.deepEqual(groups, ['prototype', 'ime', 'locator-operator']);
+  const run = spawnSync(process.execPath, ['.github/workflows/scripts/smoke/helpers/media-extra-node-contracts.mjs', 'bridge'], {
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /Unknown media contract/);
+});

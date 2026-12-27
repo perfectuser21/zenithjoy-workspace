@@ -92,7 +92,7 @@ jobs:
           retention-days: 7
 
       # job 默认 working-directory 是 services/agent-android，这里回 repo root 跑 smoke
-      - name: Agent command executor smoke（OpenClaw 信号桥·件1）
+      - name: Android command and content judgment contracts
         working-directory: ${{ github.workspace }}
         run: bash .github/workflows/scripts/android-agent-contracts.sh --verify-results
 

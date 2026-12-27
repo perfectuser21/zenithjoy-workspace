@@ -6,10 +6,10 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 export const repository=resolve(fileURLToPath(new URL('../../../../..',import.meta.url)));
-const name='node --test scripts/openclaw + services/phone-adb-controller + deploy-phone-adb-controller workflow 契约测试';
-export function openclawStep(workflow){
- const steps=workflow.jobs['openclaw-scripts-test'].steps.filter(step=>step.name===name);
- assert.equal(steps.length,1,'the required OpenClaw selector must have one actual YAML step');return steps[0];
+const name='Run phone and workflow contract tests';
+export function phoneWorkflowStep(workflow){
+ const steps=workflow.jobs['phone-workflow-test'].steps.filter(step=>step.name===name);
+ assert.equal(steps.length,1,'the required Phone and Workflow selector must have one actual YAML step');return steps[0];
 }
 export function captureNodeArgs(command,{cwd=repository,shard=1}={}){
  const dir=mkdtempSync(join(tmpdir(),'actual-node-selector-'));

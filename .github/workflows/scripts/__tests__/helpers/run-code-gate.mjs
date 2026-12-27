@@ -2,14 +2,14 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 // Execute the real aggregate step, including its GitHub-provided JSON environment.
-export function runCodeGate(workflow, openclawResult, overrides = {}) {
+export function runCodeGate(workflow, phoneWorkflowResult, overrides = {}) {
   const needs = { changes: { result: 'success', outputs: Object.fromEntries(Object.keys(workflow.jobs.changes.outputs).map(key => [key, 'false'])) } };
   for (const job of workflow.jobs['l3-passed'].needs.filter(job => job !== 'changes')) {
     const condition = workflow.jobs[job].if;
     const selected = !condition || Function('needs', 'return (' + condition + ')')(needs);
     needs[job] = { result: selected ? 'success' : 'skipped' };
   }
-  needs['openclaw-scripts-test']={result:openclawResult};
+  needs['phone-workflow-test']={result:phoneWorkflowResult};
   for(const [job,result] of Object.entries(overrides)) {
     if(result === null) delete needs[job]; else needs[job]={result};
   }

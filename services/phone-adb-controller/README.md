@@ -194,7 +194,7 @@ harvest-keyword.sh 出口码契约（账本 stage 映射依赖，勿改）：`3`
 `checks/social-keyword-leadgen.yaml` 是"写完读回"断言的唯一真身(同 dbt tests / Dagster asset checks)。batch2.sh delivery 段里 `readback_verified:0` 的硬编码由它替代:每条探针声明 `stage / journey_cell / probe(sql|http) / expect / severity / note`,SQL 与飞书取法按真实写入方写(视频双写 PG `leadgen_videos`,评论只落飞书原始评论池),占位 `$RUN_TAG`(=harvest-cron.sh 的 TAG)/`$LINE_KEY`/`$WORD`。
 
 - 形状由 `checks/schema.json` 守:stage 只能是 workflow-result.sh 的 7 个阶段,op ∈ `>= == <= not_null_all`,severity ∈ `warn|error`,`expect.ref` 只能引 workflow-result.sh `req_keys()` 的闭集 metrics 键(单测从脚本实时抽取,不抄副本)。
-- 加载/校验层 `checks/probes-lib.js` 零依赖(CI openclaw-scripts-test 不装依赖),守卫 `__tests__/checks-social-keyword-leadgen.test.mjs`,坏 stage/op/severity/ref 都 proven-to-fire 报红。
+- 加载/校验层 `checks/probes-lib.js` 零依赖(CI phone-workflow-test 不装依赖),守卫 `__tests__/checks-social-keyword-leadgen.test.mjs`,坏 stage/op/severity/ref 都 proven-to-fire 报红。
 - Brain 侧:cecelia 仓 `scripts/sync-step-probes.mjs` 读本文件登记 sha256 到 `step_probes`,并把 journey cell 的 `assertion_ref` 写成 `probe:<key>`。**改探针 = 改 YAML 发 PR**,不在 Brain 里手改;哈希漂移由同步脚本发现。
 - 运行时接线的四条(全 `error`):delivery `videos_readback` / `comments_readback` / `line_key_not_null`,scoring `pool_advanced`。`effective_count` 已删(评分是批级的,`$WORD` 无意义,回写在批次收工后才跑)。
 - 业务线无关:http 探针 url 用 `$BASE/$POOL/$KEYWORD/$LEAD` 占位,`verify-step.mjs` 按 `routeOf(--line-key)` 展开;blocked 占位工件(init 的 scoring/qualification、PUSH=0 的 delivery)不读回、不判。

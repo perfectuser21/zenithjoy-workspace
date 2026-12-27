@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKFLOW_PATH = path.join(__dirname, "..", "..", "deploy-phone-adb-controller.yml");
 
 // 注意：这份测试故意不依赖 `yaml` 包（不做结构化解析），只对文件原始文本做正则/字符串匹配。
-// 原因：本文件由 ci-l3-code.yml 的 openclaw-scripts-test job 直接 node --test，
+// 原因：本文件由 ci-l3-code.yml 的 phone-workflow-test job 直接 node --test，
 // 那个 job 的设计原则是"无需装依赖，几秒钟跑完"（不跑 npm ci）。引入 `import YAML from "yaml"`
 // 会让这个 job 在 import 阶段就失败——修法是把测试改成不依赖 yaml，而不是给这个 job 加 npm ci。
 
@@ -72,7 +72,8 @@ test("远程执行块 source 固定SHA lib并使用独立checkout，原仓不res
 
 test("成功和失败都调用 notify-bark.js 通知", () => {
   const yamlText = fs.readFileSync(WORKFLOW_PATH, "utf8");
-  const matches = yamlText.match(/notify-bark\.js/g) || [];
+  const matches = yamlText.match(/\.local\/share\/zenithjoy\/leadgen-scripts\/notify-bark\.js/g) || [];
+  assert.doesNotMatch(yamlText, /\.openclaw\//);
   assert.ok(matches.length >= 2, `notify-bark.js 至少要出现2次(成功路径+失败路径)，实际: ${matches.length}`);
 });
 

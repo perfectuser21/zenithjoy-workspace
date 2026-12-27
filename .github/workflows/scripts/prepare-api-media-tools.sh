@@ -17,7 +17,7 @@ for tool in ffmpeg ffprobe fc-match; do
 done
 if ! command -v fc-match >/dev/null 2>&1 || ! cjk_font_ready; then missing=1; fi
 if [[ "$missing" == 1 ]]; then
-  bash .github/workflows/scripts/prepare-openclaw-os-packages.sh --independent-regional /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt ffmpeg fontconfig fonts-noto-cjk
+  bash .github/workflows/scripts/prepare-ci-os-packages.sh --independent-regional /tmp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt ffmpeg fontconfig fonts-noto-cjk
 fi
 for tool in ffmpeg ffprobe fc-match; do
   echo "PREFLIGHT_TOOL $tool path=$(command -v "$tool")"
