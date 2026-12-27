@@ -1,10 +1,68 @@
 import * as stagingTask from '../staging-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { affected, criterion, inspect, replay, reserve } from '../../pstack-delivery.mjs';
+import { affected, criterion, inspect, replay, reserve, validateBindings } from '../../pstack-delivery.mjs';
 import { REPO, releaseContract } from '../acceptance-record.mjs';
 
 const sha = 'f'.repeat(40);
+const mergeCriterion = '同 HEAD 原生 CI、独立验证、按保护合并后读回 main 和原单交接';
+const acceptance = ['回放', '门禁', mergeCriterion];
+const taskWith = ship_candidate => ({ result: { coding_pathway_selection: { acceptance }, ship_candidate } });
+const digest = 'a'.repeat(64);
+
+test('#2932 三项已绑定的文字结论均可定位，独立报告不能代替它们', () => {
+  const facts = {
+    dod_evidence: { 回放: digest, 门禁: 'b'.repeat(64), [mergeCriterion]: 'c'.repeat(64) },
+    evidence: [
+      { sha256: digest, result: '回放三个真实 PR 和 main 合并差异' },
+      { sha256: 'b'.repeat(64), result: '七个门禁测试文件全部通过' },
+      { sha256: 'c'.repeat(64), result: '已核实同 HEAD 保护检查、独立验收和 main 合并提交' },
+      { sha256: 'd'.repeat(64), result: 'PASS', verifier: 'reviewer', head_sha: sha, base_sha: 'b'.repeat(40) },
+    ],
+  };
+  const original = structuredClone(facts);
+  assert.throws(() => validateBindings(taskWith(), facts, sha, 'c'.repeat(40)), error => {
+    for (const index of [1, 2, 3]) assert.match(error.message, new RegExp('result 非标准 ' + index));
+    return true;
+  });
+  assert.deepEqual(facts, original);
+});
+
+test('候选允许待验，追加时逐条核对同 HEAD 的既有绑定和同摘要结果', () => {
+  const saved = { head_sha: sha, dod_evidence: { 回放: digest }, evidence: [{ sha256: digest, result: 'PASS' }] };
+  validateBindings(taskWith(), saved, sha);
+  const task = taskWith(saved);
+  validateBindings(task, { dod_evidence: { 门禁: 'b'.repeat(64) },
+    evidence: [{ sha256: 'b'.repeat(64), result: 'PASS+NOTES' }] }, sha);
+  assert.throws(() => validateBindings(task, { dod_evidence: { 门禁: 'b'.repeat(64) }, evidence: [] }, sha), /缺验收项绑定证据 2/);
+  assert.throws(() => validateBindings(task, { dod_evidence: { 回放: 'b'.repeat(64) },
+    evidence: [{ sha256: 'b'.repeat(64), result: 'PASS' }] }, sha), /绑定冲突 1/);
+  for (const [extra, reason] of [
+    [{ result: ' error ' }, /证据失败 1/],
+    [{ result: '通过' }, /result 非标准 1/],
+    [{ result: 'PASS', head_sha: 'b'.repeat(40) }, /HEAD 不符 1/],
+  ]) {
+    assert.throws(() => validateBindings(task, { dod_evidence: {}, evidence: [{ sha256: digest, ...extra }] }, sha), reason);
+  }
+});
+
+test('仅合并后对应验收项可用唯一、同版本且门禁齐全的 MERGED 回执', () => {
+  const merge = 'c'.repeat(40);
+  const receipt = { sha256: digest, result: 'MERGED ' + merge + '，14/14' };
+  const facts = { dod_evidence: { [mergeCriterion]: digest }, evidence: [receipt] };
+  const check = (value, version) => validateBindings(taskWith(), value, sha, version);
+  check(facts, merge);
+  assert.throws(() => check(facts), /result 非标准 3/);
+  assert.throws(() => check(facts, sha), /result 非标准 3/);
+  assert.throws(() => check({ ...facts, dod_evidence: { 门禁: digest } }, merge), /result 非标准 2/);
+  const duplicate = { ...facts, evidence: [receipt, { ...receipt, command: 'other' }] };
+  assert.throws(() => check(duplicate, merge), /result 非标准 3/);
+  const saved = { head_sha: sha, dod_evidence: { 回放: 'b'.repeat(64) }, evidence: [{ sha256: 'b'.repeat(64), result: 'PASS' }] };
+  assert.throws(() => validateBindings(taskWith(saved), duplicate, sha, merge), /result 非标准 3/);
+  validateBindings(taskWith({ ...facts, head_sha: sha }), facts, sha, merge);
+  assert.throws(() => check({ ...facts, evidence: [{ ...receipt, result: 'MERGED ' + merge + '，13/14' }] }, merge), /result 非标准 3/);
+});
+
 test('文档、CI、测试不要求部署；混合改动覆盖所有目标', () => {
   assert.deepEqual(affected(['docs/a.md', 'scripts/ci/build.mjs', '.github/workflows/deploy-dashboard-staging.yml',
     'apps/api/README.md', 'services/phone-adb-controller/__tests__/fixture.mjs', 'apps/dashboard/ui.test.ts']), []);

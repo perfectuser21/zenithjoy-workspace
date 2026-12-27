@@ -186,10 +186,11 @@ test('原单交接必须与同一候选及空待验清单对应', async t => {
   const path = 'commits/' + identity.head_sha + '/check-runs?per_page=100';
   const single = { total_count: runs.length, check_runs: runs };
   const pages = new Map([[path, single]]);
-  const check = async (changes = {}) => (await audit(['--only', 'A', '--task', task], () => ({
+  const inspect = (changes = {}) => audit(['--only', 'A', '--task', task], () => ({
     brain: async () => ({ id: task, status: 'completed', payload, result }),
     gh: async url => url === 'pulls/7' ? { ...pr, ...changes } : pages.get(url),
-  }))).checks[0].status;
+  }));
+  const check = async changes => (await inspect(changes)).checks[0].status;
   assert.equal(await check(), '通过');
   payload.repo = 'other/repo';
   assert.equal(await check(), '缺证');
@@ -273,9 +274,15 @@ test('原单交接必须与同一候选及空待验清单对应', async t => {
   candidate.evidence.push({ ...evidence, head_sha: 'd'.repeat(40), result: 'PASS' });
   evidence.result = 'PASS';
   assert.equal(await check(), '缺证');
+  assert.match((await inspect()).issues[0].reason, /HEAD 不符 1/);
   candidate.evidence.pop();
-  evidence.result = 'UNKNOWN';
-  assert.equal(await check(), '缺证');
+  evidence.result = '七个门禁测试文件全部通过';
+  result.coding_pathway_selection.acceptance.push('未绑定');
+  const report = await inspect();
+  assert.equal(report.checks[0].status, '缺证');
+  assert.match(report.issues[0].reason, /result 非标准 1/);
+  assert.match(report.issues[1].reason, /缺验收项绑定证据 2/);
+  result.coding_pathway_selection.acceptance.pop();
   evidence.result = ' FAIL ';
   assert.equal(await check(), '失败');
   evidence.result = 'PASS';
