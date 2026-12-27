@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { validateObservations } from './business-observations.mjs';
 import { REPO } from './acceptance-record.mjs';
 import { validateStagingRun } from './staging-evidence.mjs';
 
@@ -112,9 +113,9 @@ export async function history(sha, target, api = github) {
   const bytes = api(`actions/artifacts/${item.id}/zip`);
   if (item.digest !== 'sha256:' + createHash('sha256').update(bytes).digest('hex')) throw Error('工件摘要不符');
   const record = readRecord(bytes, prefix + '-business-verification.json');
-  if (record?.schema !== 1 || record.target !== target || record.origin !== 'https://staging-autopilot.zenjoymedia.media' ||
+  if (![1, 2].includes(record?.schema) || record.target !== target || record.origin !== 'https://staging-autopilot.zenjoymedia.media' ||
       !matches(record.staging?.[target], source) || !checks.every(key => record.checks?.[key] === true) ||
-      !Object.values(record.checks).every(value => value === true)) throw Error('业务工件版本、尝试或检查不符');
+      Object.keys(record.checks).length !== checks.length) throw Error('业务工件版本、尝试或检查不符');
 
   const staging = { [target]: source };
   if (target === 'dashboard') {
@@ -124,6 +125,9 @@ export async function history(sha, target, api = github) {
     if (backend.sha !== sha && api(`compare/${backend.sha}...${sha}`).status !== 'ahead') throw Error('Dashboard 后端不是合并版本的祖先');
     if (!matches(backend, staging.api)) throw Error('Dashboard 后端部署不符');
   }
-  return { staging, verification: coordinates(run),
+  const report = { schema: record.schema, staging, verification: coordinates(run),
     artifact_id: item.id, digest: item.digest, checks: record.checks };
+  if (record.schema === 1) return { ...report, missing_observations: ['business_observations'] };
+  const observations = validateObservations(record);
+  return { ...report, observations, missing_observations: observations.topics.total ? [] : ['topic_list_detail'] };
 }

@@ -31,8 +31,8 @@ function fixture(change = () => {}) {
   const zip = execFileSync('python3', ['-I', '-c', `
 import sys, zipfile
 with zipfile.ZipFile(sys.stdout.buffer, 'w') as archive:
-    archive.writestr('dashboard-business-verification.json', sys.stdin.buffer.read())
-`], { input: JSON.stringify(record) });
+    archive.writestr(sys.argv[1], sys.stdin.buffer.read())
+`, (record.target === 'api' ? 'hz-api' : 'dashboard') + '-business-verification.json'], { input: JSON.stringify(record) });
   item.digest ??= 'sha256:' + createHash('sha256').update(zip).digest('hex');
   return path => {
     if (path === `compare/${sha}...${wrong}`) return { status: 'diverged' };
@@ -58,6 +58,8 @@ test('只读回放核对 Dashboard 和后端部署、自动验收与原始工件
   assert.equal(report.verification.run_id, 3);
   assert.equal(report.artifact_id, 4);
   assert.equal(report.checks.cleanup_readback, true);
+  assert.deepEqual(report.missing_observations, ['business_observations']);
+  assert.equal(report.observations, undefined);
 });
 
 test('main 前移后按标题跨页发现验收，工件归属执行版本，业务仍绑定原部署', async () => {
@@ -98,4 +100,73 @@ test('拒绝跨版本、错误尝试、非可信来源、过期、摘要或检�
     [({ record }) => record.staging.api.sha = wrong, /配套 API/],
     [({ api }) => api.run_attempt++, /后端部署/],
   ]) await assert.rejects(history(sha, 'dashboard', fixture(change)), reason);
+});
+
+function measured(target, change = () => {}) {
+  return fixture(({ trigger, item, record }) => {
+    const baseline = { version: 0, subject: 'a'.repeat(64), owner: 'b'.repeat(64) };
+    const saved = { ...baseline, version: 1, owner: 'c'.repeat(64) };
+    const draft = { baseline, saved, restored: { ...baseline, version: 2 } };
+    const versions = { api: sha };
+    const observations = {
+      draft, anonymous_status: 401, session_status: 200,
+      topics: { total: 3, list: 'd'.repeat(64), detail: 'd'.repeat(64) },
+    };
+    if (target === 'api') {
+      trigger.display_title = 'Staging 2/1';
+      item.name = 'hz-api-verification-3-1';
+      delete record.staging.dashboard;
+      record.checks = { anonymous_denied: true, login: true, outreach_settings_read: true, source_sync_state_read: true,
+        topic_pacing_read: true, draft_write: true, independent_readback: true, stale_version_rejected: true, safe_retry_and_cleanup: true };
+      Object.assign(observations, { conflict_status: 409, daily_limit: 0, source_count: 0, outreach: null });
+      draft.after_conflict = { ...saved };
+    } else {
+      versions.dashboard = sha;
+      observations.ui = { version: 1, summary_owner: saved.owner, detail_owner: saved.owner };
+    }
+    Object.assign(observations, { before: versions, after: { ...versions } });
+    Object.assign(record, { schema: 2, target, observations });
+    change(observations, record);
+  });
+}
+
+test('按实际工件回放实测值，选题空列表单独报告缺证', async () => {
+  for (const target of ['api', 'dashboard']) {
+    const report = await history(sha, target, measured(target));
+    assert.equal(report.observations.draft.saved.version, 1);
+    assert.deepEqual(report.missing_observations, []);
+    const empty = await history(sha, target, measured(target, o => o.topics = { total: 0 }));
+    assert.deepEqual(empty.missing_observations, ['topic_list_detail']);
+  }
+});
+
+test('所有 checks 为真也拒绝缺项、轮次不符、观测矛盾或夹带明文', async () => {
+  for (const change of [
+    (_, r) => delete r.observations,
+    (_, r) => r.staging.api.run_attempt++,
+    (_, r) => r.checks.additional = true,
+    o => o.before.api = wrong,
+    o => o.after.dashboard = wrong,
+    o => o.session_status = true,
+    o => o.anonymous_status = 200,
+    o => o.draft.saved.subject = 'e'.repeat(64),
+    o => o.draft.saved.owner = o.draft.baseline.owner,
+    o => o.draft.restored.owner = o.draft.saved.owner,
+    o => o.draft.restored.version++,
+    o => o.draft.saved.raw = 'private',
+    o => o.ui.summary_owner = o.draft.baseline.owner,
+    o => o.ui.detail_owner = true,
+    o => o.ui.version++,
+    o => o.topics.detail = 'e'.repeat(64),
+    o => o.topics = { total: 1, list: true, detail: true },
+    o => o.topics.total = 0,
+    o => delete o.topics.detail,
+  ]) await assert.rejects(history(sha, 'dashboard', measured('dashboard', change)), /业务工件|后端部署|观测|读回/);
+  for (const change of [
+    o => o.draft.after_conflict.version++,
+    o => o.conflict_status = 200,
+    o => o.daily_limit = true,
+    o => o.source_count++,
+    o => delete o.outreach,
+  ]) await assert.rejects(history(sha, 'api', measured('api', change)), /观测/);
 });
