@@ -55,7 +55,9 @@ export function checkGate(profile, needs, eventName = process.env.GITHUB_EVENT_N
   }
   const darwinUnrelated = profile === 'code' && outputs.darwin_unrelated === 'true';
   const epochUnrelated = profile === 'code' && outputs.epoch_unrelated === 'true';
-  if ((darwinUnrelated || epochUnrelated) && (eventName !== 'pull_request' || (darwinUnrelated && epochUnrelated) ||
+  const operationsPush = eventName === 'push' && process.env.GITHUB_REF === 'refs/heads/main' &&
+    darwinUnrelated && outputs.dashboard === 'false';
+  if ((darwinUnrelated || epochUnrelated) && ((eventName !== 'pull_request' && !operationsPush) || (darwinUnrelated && epochUnrelated) ||
     ['api', 'geoai', 'ci', 'agent_modules', 'docs_only'].some(route => outputs[route] === 'true'))) {
     throw new Error('Invalid Darwin-unrelated change selection');
   }

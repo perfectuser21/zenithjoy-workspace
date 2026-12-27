@@ -31,14 +31,14 @@ function runStep(step, context, cwd, extraEnv = {}) {
   for (const [key, value] of Object.entries(step.env ?? {})) env[key] = render(String(value), context);
   return spawnSync('bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', render(step.run, context)], { cwd, env, encoding: 'utf8' });
 }
-function gate(p, { result = 'success', outputs = Object.fromEntries(p.routes.map(k => [k, 'false'])), jobs = {}, absentJobs = [], workflowOverride, eventName = 'pull_request' } = {}) {
+function gate(p, { result = 'success', outputs = Object.fromEntries(p.routes.map(k => [k, 'false'])), jobs = {}, absentJobs = [], workflowOverride, eventName = 'pull_request', ref = 'refs/heads/main' } = {}) {
   const w = workflowOverride ?? workflow(p);
   const needs = Object.fromEntries(w.jobs[p.gate].needs.map(k => [k, { result: p.always.includes(k) ? 'success' : 'skipped' }]));
   needs.changes = { result, outputs };
   for (const [key, value] of Object.entries(jobs)) needs[key] = { result: value };
   for (const key of absentJobs) delete needs[key];
   const step = w.jobs[p.gate].steps.find(s => s.run);
-  return runStep(step, { needs }, root, { GITHUB_EVENT_NAME: eventName });
+  return runStep(step, { needs }, root, { GITHUB_EVENT_NAME: eventName, GITHUB_REF: ref });
 }
 function git(cwd, args, input) {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8', input, env: { ...process.env, GIT_AUTHOR_NAME: 'CI fixture', GIT_AUTHOR_EMAIL: 'ci@example.test', GIT_COMMITTER_NAME: 'CI fixture', GIT_COMMITTER_EMAIL: 'ci@example.test' } });
@@ -401,7 +401,7 @@ test('code routing: other event types and PR checkout drift retain full coverage
 }));
 
 
-test('delivery-audit PRs (#2912, #2914) skip only the eight macOS runs', () => temp(dir => {
+test('delivery-audit PRs and main pushes skip only the eight macOS runs', () => temp(dir => {
   const diff = fixture(dir, 'scripts/delivery-audit.mjs', undefined, () => {
     write(dir, 'scripts/delivery-audit.test.mjs', 'test');
     write(dir, 'scripts/delivery-checks.md', 'docs');
@@ -413,12 +413,12 @@ test('delivery-audit PRs (#2912, #2914) skip only the eight macOS runs', () => t
     let skipped = 0;
     for (const job of code.always) {
       const config = w.jobs[job];
-      const skip = eventName === 'pull_request' && config['runs-on'] === 'macos-latest';
+      const skip = eventName !== 'merge_group' && config['runs-on'] === 'macos-latest';
       assert.equal(jobs[job], skip ? 'skipped' : 'success', job);
       const matrix = config.strategy?.matrix;
       if (skip) skipped += matrix?.shard?.length ?? matrix?.include?.length ?? 1;
     }
-    assert.equal(skipped, eventName === 'pull_request' ? 8 : 0);
+    assert.equal(skipped, eventName === 'merge_group' ? 0 : 8);
     assert.equal(gate(code, { outputs, jobs, eventName }).status, 0);
   }
 }));
@@ -426,28 +426,108 @@ test('delivery-audit PRs (#2912, #2914) skip only the eight macOS runs', () => t
 const healthWorkflow = '.github/workflows/session-health-check.yml';
 const healthTest = '.github/workflows/scripts/__tests__/session-health.test.mjs';
 const healthScript = 'scripts/sessions/check-health.js';
-for (const [label, paths] of [
-  ['#2907', [healthWorkflow, healthScript, 'scripts/sessions/report-path.test.mjs', 'test-registry.yaml']],
+const registry = 'test-registry.yaml';
+const registryBefore = 'tests:\n';
+const stagingTest = 'scripts/release-gate/__tests__/business-observations.test.mjs';
+const stagingEntry = `  - id: release-business-observations
+    path: ${stagingTest}
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+`;
+const healthEntry = `  - id: session-health-report-path
+    path: scripts/sessions/report-path.test.mjs
+    type: unit
+    ci: L3
+    status: active
+    product: 基础设施
+`;
+const stagingPaths = [
+  'scripts/release-gate/staging-task.md',
+  ...['business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke', 'replay-history'].flatMap(name => [
+    `scripts/release-gate/${name}.mjs`, `scripts/release-gate/__tests__/${name}.test.mjs`,
+  ]),
+];
+for (const [label, paths, entry] of [
+  ['#2930', stagingPaths, stagingEntry],
+  ['#2907', [healthWorkflow, healthScript, 'scripts/sessions/report-path.test.mjs'], healthEntry],
   ['#2916', [healthWorkflow, healthScript, healthTest]],
   ['#2920', [healthTest, healthScript, 'scripts/sessions/check-health.test.mjs']],
   ['QR', ['.github/workflows/qr-feishu-notify-verify.yml', 'scripts/sessions/validate-qr-notification.mjs', 'scripts/sessions/qr-notification.test.mjs']],
 ]) {
-  test('isolated session PR ' + label + ' retains the Linux gates', () => temp(dir => {
-    const diff = fixture(dir, paths[0], undefined, () => {
+  test('isolated operations ' + label + ' retain the Linux gates', () => temp(dir => {
+    const diff = fixture(dir, paths[0], () => write(dir, registry, registryBefore), () => {
       for (const path of paths.slice(1)) write(dir, path, 'changed');
+      if (entry) write(dir, registry, registryBefore + entry);
     });
-    for (const p of profiles) {
-      const outputs = routeDiff(dir, diff, 'pull_request', p);
+    for (const eventName of ['pull_request', 'push']) for (const p of profiles) {
+      const outputs = routeDiff(dir, diff, eventName, p);
       assert.deepEqual(p.routes.filter(route => outputs[route] === 'true'), p === code ? ['darwin_unrelated'] : []);
       const jobs = selectedJobs(p, outputs);
-      assert.equal(gate(p, { outputs, jobs }).status, 0);
+      assert.equal(gate(p, { outputs, jobs, eventName }).status, 0);
       for (const job of p.always.filter(job => workflow(p).jobs[job]['runs-on'] !== 'macos-latest')) {
         assert.equal(jobs[job], 'success', job);
-        assert.notEqual(gate(p, { outputs, jobs: { ...jobs, [job]: 'skipped' } }).status, 0, job);
+        assert.notEqual(gate(p, { outputs, jobs: { ...jobs, [job]: 'skipped' }, eventName }).status, 0, job);
       }
     }
-    for (const event of ['push', 'merge_group']) {
-      assert.equal(routeDiff(dir, diff, event, code).ci, 'true');
+    const group = routeDiff(dir, diff, 'merge_group', code);
+    assert.equal(group.darwin_unrelated, 'false');
+    assert.equal(group.ci, String(paths.some(path => path.startsWith('.github/'))));
+  }));
+}
+
+test('main push rejects invalid selections, missing jobs and mismatched checkout', () => temp(dir => {
+  const diff = fixture(dir, stagingTest);
+  const outputs = routeDiff(dir, diff, 'push', code);
+  assert.equal(outputs.darwin_unrelated, 'true');
+  const jobs = selectedJobs(code, outputs);
+  const options = { eventName: 'push', outputs, jobs };
+  for (const job of code.always) {
+    assert.notEqual(gate(code, { ...options, absentJobs: [job] }).status, 0, job);
+    for (const result of ['failure', 'cancelled']) {
+      assert.notEqual(gate(code, { ...options, jobs: { ...jobs, [job]: result } }).status, 0, job);
+    }
+  }
+  for (const route of code.routes.filter(route => route !== 'darwin_unrelated')) {
+    assert.notEqual(gate(code, { ...options, outputs: { ...outputs, [route]: 'true' } }).status, 0);
+  }
+  assert.notEqual(gate(code, { ...options, ref: 'refs/heads/other' }).status, 0);
+  assert.notEqual(gate(code, { ...options, eventName: 'merge_group' }).status, 0);
+  const event = { before: diff.base, after: diff.head, ref: 'refs/heads/main' };
+  for (const invalid of [{ ref: 'refs/heads/other' }, { ref: undefined }, { forced: true }]) {
+    assert.equal(detect(code, dir, 'push', { ...event, ...invalid }).outputs.darwin_unrelated, 'false');
+  }
+  const other = git(dir, ['commit-tree', git(dir, ['rev-parse', diff.base + '^{tree}']), '-p', diff.base, '-m', 'other']);
+  assert.equal(routeDiff(dir, { ...diff, base: other }, 'push', code).darwin_unrelated, 'false');
+  git(dir, ['update-ref', 'refs/heads/change', diff.base]);
+  assert.equal(routeDiff(dir, diff, 'push', code).darwin_unrelated, 'false');
+}));
+
+for (const [label, content] of [
+  ['unrelated registration', registryBefore + healthEntry],
+  ['extra registration', registryBefore + stagingEntry + healthEntry],
+  ['changed prefix', '# rewritten\n' + registryBefore + stagingEntry],
+  ['edited status', registryBefore + stagingEntry.replace('active', 'disabled')],
+]) {
+  test('staging keeps Darwin for ' + label, () => temp(dir => {
+    const diff = fixture(dir, stagingTest, () => write(dir, registry, registryBefore), () => write(dir, registry, content));
+    for (const event of ['pull_request', 'push']) assert.equal(routeDiff(dir, diff, event, code).darwin_unrelated, 'false');
+  }));
+}
+
+for (const path of ['scripts/ci/detect-changes.mjs', 'services/phone-adb-controller/index.js', 'scripts/release-gate/unknown.mjs']) {
+  test('operations inspect earlier commits for ' + path, () => temp(dir => {
+    const { base, head: first } = fixture(dir, path);
+    write(dir, stagingTest, 'new test');
+    git(dir, ['add', stagingTest]);
+    const head = git(dir, ['commit-tree', git(dir, ['write-tree']), '-p', first, '-m', 'second']);
+    git(dir, ['update-ref', 'refs/heads/change', head]);
+    assert.equal(routeDiff(dir, { base: first, head }, 'push', code).darwin_unrelated, 'true');
+    for (const event of ['pull_request', 'push']) {
+      const outputs = routeDiff(dir, { base, head }, event, code);
+      assert.equal(outputs.darwin_unrelated, 'false');
+      if (path.startsWith('scripts/ci/')) assert.equal(outputs.ci, 'true');
     }
   }));
 }
@@ -641,7 +721,7 @@ function pinChange(dir, extra = () => {}) {
   });
 }
 function routeDiff(dir, { base, head }, eventName, profile) {
-  const event = { before: base, after: head, pull_request: { base: { sha: base }, head: { sha: head } }, merge_group: { base_sha: base, head_sha: head } };
+  const event = { ref: 'refs/heads/main', before: base, after: head, pull_request: { base: { sha: base }, head: { sha: head } }, merge_group: { base_sha: base, head_sha: head } };
   const result = detect(profile, dir, eventName, event);
   assert.equal(result.status, 0, result.stderr);
   return result.outputs;
