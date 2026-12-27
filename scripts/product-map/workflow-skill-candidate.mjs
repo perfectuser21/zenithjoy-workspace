@@ -7,6 +7,8 @@ import {tmpdir} from 'node:os';
 import {basename, dirname, join, resolve, sep} from 'node:path';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {parse, parseDocument} from 'yaml';
+import {readTask} from '../release-gate/staging-task.mjs';
+import {REPO} from '../release-gate/acceptance-record.mjs';
 import {freezeRegisteredProfiles} from './freeze-registered-profiles.mjs';
 import {pinRegisteredProfiles} from './pin-registered-profiles.mjs';
 import {advanced, canReuseRollbackAssessment, checkMethods, LOCK_PATH, verifyRollbackSource, writeMethodsLock} from './leadgen-methods.mjs';
@@ -330,14 +332,51 @@ function externalOutput(value, root, source) {
   return output;
 }
 
+async function exportOwner(root) {
+  const branch=git(root,'branch','--show-current');
+  need(/^cp-[a-z0-9][a-z0-9._-]*$/.test(branch),'需要 cp- 任务分支');
+  const origin=git(root,'remote','get-url','origin').replace(/\.git$/,'');
+  need(['https://github.com/','git@github.com:','ssh://git@github.com/'].some(prefix=>origin===prefix+REPO),'Workspace origin 不符');
+  const specific=join(root,'.dev-mode.'+branch), legacy=join(root,'.dev-mode');
+  const marker=process.env.DEV_MODE_FILE ? resolve(process.env.DEV_MODE_FILE) :
+    lstatSync(specific,{throwIfNoEntry:false}) ? specific : legacy;
+  need([specific,legacy].includes(marker) && lstatSync(marker,{throwIfNoEntry:false})?.isFile(),'缺仓内原单标记');
+  const fields=parse(readFileSync(marker,'utf8'));
+  need(fields?.branch===branch,'原单标记分支不符');
+  const brain=process.env.BRAIN_API_URL || 'http://localhost:5221';
+  need(/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+\/?$/.test(brain),'需要本机 Brain 端口');
+  const task=await readTask(fields.task_id,async path=>{
+    const response=await fetch(new URL(path,brain),{redirect:'error',signal:AbortSignal.timeout(20000)});
+    need(response.ok,'Brain HTTP '+response.status);
+    return response.json();
+  });
+  const {payload,result,claimed_by,claimed_at,execution_attempts}=task;
+  const selection=result?.coding_pathway_selection;
+  const text=value=>typeof value==='string' && value.trim();
+  const sha=value=>typeof value==='string' && /^[0-9a-f]{40}$/.test(value);
+  need(task.status==='in_progress' && ['dev','codex_dev'].includes(task.task_type) &&
+    text(claimed_by) && Number.isFinite(Date.parse(claimed_at)) && selection?.actor===claimed_by,'原单执行权不符');
+  need(payload?.branch===branch && [REPO,REPO.split('/')[1]].includes(payload.repo) &&
+    (payload.base_repo===undefined || payload.base_repo===REPO) && sha(payload.base_sha),'原单仓库、分支或基线不符');
+  need(text(selection.playbook) && sha(selection.source_revision) && text(selection.intent) &&
+    Array.isArray(selection.acceptance) && selection.acceptance.length && selection.acceptance.every(text),'缺冻结的 P-Stack 剧本或验收项');
+  for(const until of [task.lease_until,payload.lease_until]) {
+    if(until!=null) need(Date.parse(until)>Date.now(),'原单执行租约已过期');
+  }
+  git(root,'merge-base','--is-ancestor',payload.base_sha,'HEAD');
+  return {id:task.id,type:task.task_type,branch,base:payload.base_sha,claimed_by,claimed_at,execution_attempts,
+    run:payload.current_run_id,selection};
+}
+
 export async function runCandidateCli(root,args) {
   if(args.length===1 && args[0]==='--help') {
     process.stdout.write('skill-candidate --workflow <key> [--workflow <key>] --revision <中央主线完整 SHA> [--rollback-to <曾固定该版本的 Workspace 提交>] [--source <中央仓>] [--method-compatibility <评审 JSON>] [--output <仓外新目录>]\n'+
-      '仅离线构建，不登记、不验证部署、不发布。默认只预览。required 中每项补真实 reviewed_by、reason 后交给 --method-compatibility。\n'+
+      '默认离线预览。导出前向 Brain 核对 P-Stack /dev 原单执行权，不登记、不验证部署、不发布。required 中每项补真实 reviewed_by、reason 后交给 --method-compatibility。\n'+
       '生成的 candidate.bundle 含候选分支和归档标签，按原流程保留两者及提交祖先。restore.patch 从候选精确还原基线。\n');
     return;
   }
   const temp=mkdtempSync(join(tmpdir(),'workflow-skill-'));
+  const exporting=args.some(arg=>arg==='--output'||arg.startsWith('--output='));
   try {
     const {values:v}=parseArgs({args,options:{
       workflow:{type:'string',multiple:true},revision:{type:'string'},source:{type:'string'},
@@ -348,6 +387,7 @@ export async function runCandidateCli(root,args) {
     root=realpathSync.native(root);
     const source=realpathSync.native(v.source??join(root,'.skills-source'));
     const output=v.output===undefined?null:externalOutput(v.output,root,source);
+    const owner=output ? await exportOwner(root) : null;
     const evidence=v['method-compatibility']?JSON.parse(readFileSync(v['method-compatibility'],'utf8')):{};
     const workflows=[...new Set(v.workflow)].sort();
     need(evidence && !Array.isArray(evidence) && typeof evidence==='object','评审文件格式错误');
@@ -357,6 +397,8 @@ export async function runCandidateCli(root,args) {
     const report=await plan(root,source,workflows,v.revision,evidence,temp,rollback);
     need(git(root,'rev-parse','HEAD')===report.base && !git(root,'status','--porcelain'),'生成期间 Workspace 已改变');
     if(output && report.status==='verified') {
+      need(isDeepStrictEqual(owner,await exportOwner(root)),'生成期间原单执行权或冻结选择已改变');
+      need(git(root,'rev-parse','HEAD')===report.base && !git(root,'status','--porcelain'),'导出前 Workspace 已改变');
       need(externalOutput(v.output,root,source)===output,'生成期间目标目录已改变');
       const artifacts=join(temp,'artifacts');
       writeFileSync(join(artifacts,'report.json'),encode(report));
@@ -377,6 +419,7 @@ export async function runCandidateCli(root,args) {
     if (report.status==='review_required' && v.output) process.exitCode=1;
   } catch(error) {
     console.error(error.message);
+    if(exporting) console.error('请通过 P-Stack /dev 在原单工作树导出候选。');
     process.exitCode=1;
   } finally {
     rmSync(temp,{recursive:true,force:true});
