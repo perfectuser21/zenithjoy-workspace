@@ -1,47 +1,19 @@
-# Agent Policy — Provider-Neutral Guidelines
+# Agent 开发与验收
 
-## 概述
+所有 Agent 按 [仓库编程入口](../../AGENTS.md#p-stack-编程入口) 使用团队 `/dev`。接续任务时，先核对用户授权、原单执行权和冻结的验收项。
 
-本文档定义 ZenithJoy 系统中 AI Agent（包括 Claude Code、AGENTS.md 描述的自动化 Agent）在处理产品分类相关任务时的行为规范。
+## 核对业务行为
 
-## 产品分类访问策略
+对照基线和当前候选，逐项运行受影响的业务入口。记录实际命令、结果和完整提交 SHA。涉及真机时，遵守[产品验收与取证要求](../../.claude/CLAUDE.md#产品验收)。
 
-### 唯一来源原则
+## 复现 Core Regression
 
-任何需要引用产品 App / Line / Golden Path 的 Agent 操作，必须从机器生成的投影读取，不得从内存、上下文或手写文档中提取分类 ID。
+在仓库根目录按 CI 使用锁定依赖，分别运行 PR 和主干回归。
 
-**正确做法**：
 ```bash
-# 读取最新分类
-cat product-map/generated/product-map.md
-
-# 或以程序方式
-node --input-type=module -e "
-import { loadAndValidateProductMap } from './scripts/product-map/lib.mjs';
-const { map } = await loadAndValidateProductMap();
-console.log(JSON.stringify(map, null, 2));
-"
+npm ci --ignore-scripts --workspaces=false
+bash scripts/ci/run-core-regression.sh --tier pr
+bash scripts/ci/run-core-regression.sh --tier release
 ```
 
-**禁止做法**：在 prompt、配置或代码中硬编码分类 ID 字面量（如 App ID、Line ID、GP ID）。
-
-### 漂移检测
-
-Agent 在执行依赖分类的任务前，应先执行漂移检测：
-```bash
-npm run product-map:check
-```
-
-若退出码非 0，说明生成文件与 YAML 不一致，应先运行 `npm run product-map:generate`。
-
-## 分类变更流程
-
-见 `product-map/README.md` 的"变更工作流（7 步）"章节。
-
-## Provider 中立性
-
-本系统的 Agent 策略不绑定任何特定 AI Provider。分类结构、验收规则、CI 门禁均以 YAML/JSON 表达，可被任意符合 MCP 或标准工具调用协议的 Agent 消费。
-
----
-
-最后更新: 2026-07-28
+两档都要验证发布准入和上架流程恢复。没有选中用例或任一命令失败时，检查失败。离线回归只能证明本地业务行为。部署与真实业务验收按[原单部署验收](../../AGENTS.md#原单部署验收)单独读回。

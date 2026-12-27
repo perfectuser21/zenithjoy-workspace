@@ -30,7 +30,7 @@
 5. **验证**：
    - `curl -s localhost:5200/health` 200 + `/version` 命中当前 sha
    - 发布回执冒烟：跑一条 dryrun content_publish，确认 `zenithjoy` 库 `publish_logs` 新增行、`cecelia` 库旧 schema **无**新增行
-   - `bash .github/workflows/scripts/smoke/golden-path-1-smoke.sh`（若适用）
+   - 按 P-Stack 原单验收项运行适用的业务冒烟测试，记录切库前后的实际结果。
 6. **冻结旧 schema**（观察一周，期间任何进程再写旧库会立刻报错暴露漏网者）：
    ```bash
    psql -U postgres -d cecelia -c "ALTER SCHEMA zenithjoy RENAME TO zenithjoy_frozen_20260710"
