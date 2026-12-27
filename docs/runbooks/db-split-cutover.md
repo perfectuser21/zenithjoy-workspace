@@ -30,7 +30,19 @@
 5. **验证**：
    - `curl -s localhost:5200/health` 200 + `/version` 命中当前 sha
    - 发布回执冒烟：跑一条 dryrun content_publish，确认 `zenithjoy` 库 `publish_logs` 新增行、`cecelia` 库旧 schema **无**新增行
-   - `bash .github/workflows/scripts/smoke/golden-path-1-smoke.sh`（若适用）
+   - 将本次 dryrun 新增的 `publish_logs.id` 赋给 `LOG_ID`，在冻结旧库前只读核对。按原单记录查询结果。新库应返回 1，旧库应返回 0。查询失败或结果不符时停止切换。
+     ```bash
+     (
+       for db in zenithjoy cecelia; do
+         expected=0
+         if [ "$db" = zenithjoy ]; then expected=1; fi
+         count=$(echo "SELECT count(*) FROM zenithjoy.publish_logs WHERE id = :'log_id'::uuid;" |
+           psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d "$db" -v log_id="${LOG_ID:?}") || exit 1
+         printf '%s %s\n' "$db" "$count"
+         [ "$count" = "$expected" ] || exit 1
+       done
+     )
+     ```
 6. **冻结旧 schema**（观察一周，期间任何进程再写旧库会立刻报错暴露漏网者）：
    ```bash
    psql -U postgres -d cecelia -c "ALTER SCHEMA zenithjoy RENAME TO zenithjoy_frozen_20260710"
