@@ -201,8 +201,9 @@ function deploymentSource(sha, path, target) {
 `;
   const main = "    if: github.ref == 'refs/heads/main'";
   const conditional = "    needs: staging-impact\n" + main + " && needs.staging-impact.outputs.deploy != 'false'";
-  if (!source.includes('jobs:\n' + plan) || !source.includes(conditional)) return source;
-  return source.replace('jobs:\n' + plan, 'jobs:\n').replace(conditional, main);
+  const queue = '  cancel-in-progress: false\n  queue: max\n';
+  if (!source.includes(queue) || !source.includes('jobs:\n' + plan) || !source.includes(conditional)) return source;
+  return source.replace(queue, '  cancel-in-progress: false\n').replace('jobs:\n' + plan, 'jobs:\n').replace(conditional, main);
 }
 
 function workflowInput(path, before, sha) {

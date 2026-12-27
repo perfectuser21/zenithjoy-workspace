@@ -12,6 +12,7 @@ print(json.dumps(yaml.load(open(sys.argv[1]), Loader=yaml.BaseLoader)))
 `, file]));
   test(`${name} keeps staging restricted to main`, () => {
     assert.deepEqual(workflow.on.push.branches, ['main']);
+    assert.deepEqual(workflow.concurrency, { group: name, 'cancel-in-progress': 'false', queue: 'max' });
     const plan = workflow.jobs['staging-impact'];
     assert.equal(plan.if, "github.ref == 'refs/heads/main'");
     assert.deepEqual(plan.permissions, { contents: 'read' });

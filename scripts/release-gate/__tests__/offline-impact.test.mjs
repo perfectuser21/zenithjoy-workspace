@@ -87,7 +87,7 @@ for (const [target, name] of [['api', 'deploy-staging-hk'], ['dashboard', 'deplo
   test(target + ' 只有新增只读预检且部署内容未变时才排除工作流', t => {
     const path = '.github/workflows/' + name + '.yml';
     const routed = readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
-    const original = routed.replace(/  staging-impact:\n[\s\S]*?(?=  deploy-staging-)/, '')
+    const original = routed.replace('  queue: max\n', '').replace(/  staging-impact:\n[\s\S]*?(?=  deploy-staging-)/, '')
       .replace('    needs: staging-impact\n', '').replace(" && needs.staging-impact.outputs.deploy != 'false'", '');
     const commit = fixture(t);
     const before = commit({ [path]: original });
@@ -95,6 +95,7 @@ for (const [target, name] of [['api', 'deploy-staging-hk'], ['dashboard', 'deplo
     assert.deepEqual(changes(head, before), []);
     assert.deepEqual(changes(head, before, { push: true }), []);
     for (const source of [
+      routed.replace('queue: max', 'queue: single'),
       routed.replace('creative-canvas-staging', 'another-environment'),
       routed.replace('fetch-depth: 0', 'fetch-depth: 1'),
       routed.replace('contents: read', 'contents: write'),

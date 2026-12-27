@@ -38,6 +38,7 @@ on:
 concurrency:
   group: deploy-staging-hk
   cancel-in-progress: false
+  queue: max
 
 jobs:
   staging-impact:
