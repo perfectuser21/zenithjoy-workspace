@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { draftPoint, fingerprint, readTopics, validateObservations } from './business-observations.mjs';
 
 const origin = 'https://staging-autopilot.zenjoymedia.media';
 const acceptanceEmail = 'ai-acceptance@zenithjoy.test';
@@ -63,10 +64,17 @@ export async function runDraftProbe(profile, tenantId, marker) {
     return observed.company_id === original.company_id && observed.config_version === original.config_version + 1
       && observed.config_owner === marker;
   };
-  let failure;
+  const salt = randomUUID();
+  let failure, saved, restored, ui;
   try {
     await profile.save(original, marker);
-    need(afterMutation(await profile.read()), 'saved draft did not match independent readback');
+    saved = await profile.read();
+    need(afterMutation(saved), 'saved draft did not match independent readback');
+    const { summary, detail, company } = await profile.readUi();
+    const match = /^版本 (\d+) · 草稿 · 负责人：(.+)$/.exec(summary);
+    need(company === '公司ID：' + saved.company_id && match && Number(match[1]) === saved.config_version
+      && match[2] === saved.config_owner && detail === saved.config_owner, 'refreshed company summary or detail did not match saved draft');
+    ui = { version: Number(match[1]), summary_owner: fingerprint([salt, match[2]]), detail_owner: fingerprint([salt, detail]) };
   } catch (error) {
     failure = error;
   }
@@ -80,13 +88,17 @@ export async function runDraftProbe(profile, tenantId, marker) {
       if (error instanceof SmokeFailure) throw new SmokeFailure('draft cleanup failed: ' + error.message);
       throw new SmokeFailure('draft cleanup write did not return successfully');
     });
-    const restored = await profile.read();
+    restored = await profile.read();
     assertSafeDraft(restored, tenantId);
     need(restored.company_id === original.company_id && restored.config_owner === original.config_owner
       && restored.config_version === current.config_version + 1, 'draft cleanup did not match independent readback');
   }
   if (failure) throw failure;
   need(!neverChanged, 'draft unexpectedly returned to its original state before cleanup');
+  return {
+    draft: { baseline: draftPoint(original, salt), saved: draftPoint(saved, salt), restored: draftPoint(restored, salt) },
+    ui,
+  };
 }
 
 async function observedSha(resource) {
@@ -100,6 +112,7 @@ async function observedSha(resource) {
 async function readVersions(staging) {
   const [frontend, backend] = await Promise.all([observedSha('/release-sha.json'), observedSha('/api/version')]);
   need(frontend === staging.dashboard.sha && backend === staging.api.sha, 'live staging versions do not match the candidate deployment runs');
+  return { dashboard: frontend, api: backend };
 }
 
 async function runBrowser(browser, inputs) {
@@ -140,15 +153,30 @@ async function runBrowser(browser, inputs) {
   const session = await context.request.get(origin + '/api/auth/get-session', { maxRedirects: 0, timeout: 10_000 });
   need(session.ok() && (await session.json())?.user?.email === acceptanceEmail, 'dedicated staging user session not verified');
 
+  const getData = async path => {
+    const url = new URL(origin + path);
+    url.searchParams.set('release_probe', randomUUID());
+    const response = await context.request.get(url.href,
+      { maxRedirects: 0, timeout: 10_000, headers: {'cache-control': 'no-cache'} });
+    need(response.ok(), 'authenticated read failed: HTTP ' + response.status());
+    const payload = await response.json();
+    need(payload?.success === true, 'authenticated read did not return success');
+    return payload.data;
+  };
+  const topics = await readTopics(getData);
   const marker = 'release-acceptance-' + randomUUID();
-  await runDraftProbe({
-    async read() {
-      const response = await context.request.get(origin + profilePath + '?release_probe=' + randomUUID(),
-        { maxRedirects: 0, timeout: 10_000, headers: {'cache-control': 'no-cache'} });
-      need(response.ok(), 'authenticated company profile read failed: HTTP ' + response.status());
-      const payload = await response.json();
-      need(payload?.success === true, 'authenticated company profile did not return success');
-      return payload.data;
+  const configTab = page.getByRole('tab', { name: '公司Wiki与配置', exact: true });
+  const ownerInput = page.getByRole('textbox', { name: '配置负责人', exact: true });
+  const probe = await runDraftProbe({
+    read: () => getData(profilePath),
+    async readUi() {
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 25_000 });
+      await configTab.click({ timeout: 10_000 });
+      return {
+        summary: await page.getByText(/^版本 \d+ · 草稿 · 负责人：/).innerText({ timeout: 10_000 }),
+        company: await page.getByText(/^公司ID：/).innerText({ timeout: 10_000 }),
+        detail: await ownerInput.inputValue({ timeout: 10_000 }),
+      };
     },
     async restore(baseline, owner) {
       need(await observedSha('/api/version') === inputs.staging.api.sha, 'staging API changed before draft restoration');
@@ -162,8 +190,7 @@ async function runBrowser(browser, inputs) {
     async save(baseline, owner) {
       await readVersions(inputs.staging);
       await page.goto(origin + '/company-profile', { waitUntil: 'domcontentloaded', timeout: 25_000 });
-      await page.getByRole('tab', { name: '公司Wiki与配置', exact: true }).click({ timeout: 10_000 });
-      const ownerInput = page.getByRole('textbox', { name: '配置负责人', exact: true });
+      await configTab.click({ timeout: 10_000 });
       need(await ownerInput.inputValue({ timeout: 10_000 }) === baseline.config_owner, 'browser draft field and authenticated readback do not match');
       await ownerInput.fill(owner);
       allowedSave = { baseline, owner };
@@ -178,11 +205,12 @@ async function runBrowser(browser, inputs) {
       }
     },
   }, inputs.tenantId, marker);
+  return { anonymous_status: anonymous.status(), session_status: session.status(), topics, ...probe };
 }
 
 async function main(env) {
   const inputs = smokeInputs(env);
-  await readVersions(inputs.staging);
+  const before = await readVersions(inputs.staging);
   const { chromium } = await import('playwright');
   const localExecutable = env.DASHBOARD_ACCEPTANCE_CHROMIUM_EXECUTABLE;
   if (localExecutable) {
@@ -190,12 +218,14 @@ async function main(env) {
   }
   const browser = await chromium.launch(localExecutable ? { executablePath: localExecutable } : {});
   try {
-    await runBrowser(browser, inputs);
-    await readVersions(inputs.staging);
+    const observations = await runBrowser(browser, inputs);
+    const after = await readVersions(inputs.staging);
     const receipt = {
-      schema: 1, target: 'dashboard', origin, staging: inputs.staging,
+      schema: 2, target: 'dashboard', origin, staging: inputs.staging,
+      observations: { before, after, ...observations },
       checks: { login: true, company_profile_navigation: true, draft_write: true, independent_readback: true, cleanup_readback: true },
     };
+    validateObservations(receipt);
     await writeFile(inputs.output, JSON.stringify(receipt) + '\n', { mode: 0o600, flag: 'wx' });
   } finally {
     await browser.close();

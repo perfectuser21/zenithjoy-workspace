@@ -16,6 +16,8 @@ const env = {
 };
 const profilePath = '/api/company-profile';
 const origin = 'https://staging-autopilot.zenjoymedia.media';
+const topics = '/api/content-factory/topics';
+const topic = { id: '645714fc-cb5a-40ab-ab12-5a2dc41db9d0', title: 'private title', status: '待研究' };
 
 function fixture(opts = {}) {
   const draft = {
@@ -58,7 +60,14 @@ function fixture(opts = {}) {
       case profilePath + '/source-sync':
         return success({ sources: opts.sources ?? [], state: {} });
       case '/api/content-factory/topics/pacing/config':
-        return success({ daily_limit: 1 });
+        return success({ daily_limit: opts.dailyLimit ?? 1 });
+      case topics:
+        assert.equal(method, 'GET');
+        assert.equal(url.searchParams.get('limit'), '1');
+        return success(opts.empty ? { items: [], total: 0 } : { items: [topic], total: 4 });
+      case topics + '/' + topic.id:
+        assert.equal(method, 'GET');
+        return success({ ...topic, ...opts.detail });
       default:
         assert.equal(pathname, profilePath);
         if (method === 'GET') return success(draft);
@@ -100,6 +109,43 @@ test('uses the exact candidate, real API contract, independent reads and one saf
   assert.equal(f.requests.at(-1).pathname, '/api/version');
 });
 
+test('records versioned draft and topic readbacks without disclosing identifiers or content', async () => {
+  const f = fixture({ dailyLimit: 12 });
+  const receipt = await runApiBusinessSmoke(env, f);
+  assert.equal(receipt.schema, 2);
+  const { draft, topics: observed, ...other } = receipt.observations;
+  assert.deepEqual(other, {
+    before: { api: candidate }, after: { api: candidate },
+    anonymous_status: 401, session_status: 200, conflict_status: 409,
+    daily_limit: 12, source_count: 0, outreach: null,
+  });
+  assert.equal(draft.baseline.version, 7);
+  assert.equal(draft.saved.version, 8);
+  assert.equal(draft.saved.subject, draft.baseline.subject);
+  assert.notEqual(draft.saved.owner, draft.baseline.owner);
+  assert.deepEqual(draft.after_conflict, draft.saved);
+  assert.deepEqual(draft.restored, { ...draft.baseline, version: 9 });
+  assert.equal(observed.total, 4);
+  assert.match(observed.list, /^[a-f0-9]{64}$/);
+  assert.equal(observed.list, observed.detail);
+  for (const secret of [email, tenant, token, env.STAGING_ACCEPTANCE_PASSWORD, f.draft.company_id,
+    f.draft.config_owner, f.writes[0].config_owner, topic.id, topic.title, topic.status]) {
+    assert.equal(JSON.stringify(receipt).includes(secret), false);
+  }
+  const next = await runApiBusinessSmoke(env, fixture());
+  assert.notEqual(next.observations.draft.baseline.subject, draft.baseline.subject);
+  assert.notEqual(next.observations.draft.baseline.owner, draft.baseline.owner);
+  assert.notEqual(next.observations.topics.list, observed.list);
+});
+
+test('distinguishes an empty topic pool from a mismatched detail before any draft write', async () => {
+  const empty = fixture({ empty: true });
+  assert.deepEqual((await runApiBusinessSmoke(env, empty)).observations.topics, { total: 0 });
+  const mismatch = fixture({ detail: { title: 'changed' } });
+  await assert.rejects(runApiBusinessSmoke(env, mismatch), /选题列表与详情不一致/);
+  assert.deepEqual(mismatch.writes, []);
+});
+
 test('cleans an observed committed marker after a network failure without replaying the unknown write', async () => {
   const f = fixture({ unknownAfterCommit: true });
   await assert.rejects(runApiBusinessSmoke(env, f), /network lost/);
@@ -128,6 +174,9 @@ test('blocks the wrong live API before login and refuses cleanup on version drif
   const drift = fixture({ resolveSha: writes => writes >= 1 ? 'b'.repeat(40) : candidate });
   await assert.rejects(runApiBusinessSmoke(env, drift), /staging API SHA/);
   assert.equal(drift.writes.length, 1);
+  const afterCleanup = fixture({ resolveSha: writes => writes === 3 ? 'b'.repeat(40) : candidate });
+  await assert.rejects(runApiBusinessSmoke(env, afterCleanup), /staging API SHA/);
+  assert.equal(afterCleanup.draft.config_owner, 'fixture-operator');
 });
 
 test('refuses auth and fixture mismatches before writing', async () => {

@@ -4,6 +4,7 @@ import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { assertSafeDraft } from './dashboard-business-smoke.mjs';
+import { draftPoint, readTopics, validateObservations } from './business-observations.mjs';
 
 const origin = 'https://staging-autopilot.zenjoymedia.media';
 const email = 'ai-acceptance@zenithjoy.test';
@@ -74,7 +75,7 @@ async function signIn(request, password) {
   const [cookie] = tokens;
   const session = await request('/api/auth/get-session', { cookie });
   need(session.ok && (await session.json())?.user?.email === email, 'dedicated account session readback did not match');
-  return cookie;
+  return { cookie, sessionStatus: session.status };
 }
 
 function matchesDraft(draft, baseline, owner, version) {
@@ -88,13 +89,15 @@ export async function runApiBusinessSmoke(env, { fetchImpl = fetch } = {}) {
   const request = requestClient(fetchImpl);
   const checkVersion = async () => {
     const response = await request('/api/version');
-    need(response.ok && (await response.json())?.sha === staging.sha, 'live staging API SHA does not match the candidate');
+    const sha = response.ok && (await response.json())?.sha;
+    need(sha === staging.sha, 'live staging API SHA does not match the candidate');
+    return { api: sha };
   };
-  await checkVersion();
+  const before = await checkVersion();
   const anonymous = await request(profilePath);
   need(anonymous.status === 401 && (await anonymous.json())?.error?.code === 'UNAUTHORIZED',
     'anonymous company profile request did not return UNAUTHORIZED');
-  const cookie = await signIn(request, password);
+  const { cookie, sessionStatus } = await signIn(request, password);
   const read = async () => {
     const draft = await successData(await request(profilePath, { cookie }), 'company draft read');
     assertSafeDraft(draft, tenantId);
@@ -118,17 +121,25 @@ export async function runApiBusinessSmoke(env, { fetchImpl = fetch } = {}) {
   need(outreach === null, 'dedicated fixture must have no outreach settings');
   need(isDeepStrictEqual(sourceSync, { sources: [], state: {} }), 'dedicated fixture must have no configured source workspaces or sync state');
   need(Number.isSafeInteger(pacing?.daily_limit) && pacing.daily_limit >= 0, 'employee topic pacing returned an invalid limit');
+  const topics = await readTopics(async path => successData(await request(path, { cookie }), 'topic read'));
+  const salt = randomUUID();
+  const draft = { baseline: draftPoint(baseline, salt) };
   const marker = markerPrefix + randomUUID();
   const version = baseline.config_version;
   const owner = baseline.config_owner;
-  let failure;
+  let failure, conflictStatus;
   try {
     await successData(await put(version, marker), 'company draft save');
-    need(matchesDraft(await read(), baseline, marker, version + 1), 'saved draft did not match independent readback');
+    const saved = await read();
+    need(matchesDraft(saved, baseline, marker, version + 1), 'saved draft did not match independent readback');
+    draft.saved = draftPoint(saved, salt);
     const stale = await put(version, owner);
     need(stale.status === 409 && (await stale.json())?.error?.code === 'VERSION_CONFLICT',
       'stale draft retry did not return VERSION_CONFLICT');
-    need(matchesDraft(await read(), baseline, marker, version + 1), 'stale retry changed the saved draft');
+    conflictStatus = stale.status;
+    const afterConflict = await read();
+    need(matchesDraft(afterConflict, baseline, marker, version + 1), 'stale retry changed the saved draft');
+    draft.after_conflict = draftPoint(afterConflict, salt);
   } catch (error) {
     failure = error;
   }
@@ -136,20 +147,28 @@ export async function runApiBusinessSmoke(env, { fetchImpl = fetch } = {}) {
   const current = await read();
   if (matchesDraft(current, baseline, marker, version + 1)) {
     await successData(await put(current.config_version, owner), 'company draft restoration');
-    need(matchesDraft(await read(), baseline, owner, version + 2), 'restored draft did not match independent readback');
+    const restored = await read();
+    need(matchesDraft(restored, baseline, owner, version + 2), 'restored draft did not match independent readback');
+    draft.restored = draftPoint(restored, salt);
   } else {
     need(failure && matchesDraft(current, baseline, owner, version), 'draft cleanup refused because the fixture changed concurrently');
   }
   if (failure) throw failure;
-  await checkVersion();
-  return {
-    schema: 1, target: 'api', origin, staging: { api: staging },
+  const receipt = {
+    schema: 2, target: 'api', origin, staging: { api: staging },
+    observations: {
+      before, after: await checkVersion(), draft, topics,
+      anonymous_status: anonymous.status, session_status: sessionStatus, conflict_status: conflictStatus,
+      daily_limit: pacing.daily_limit, source_count: sourceSync.sources.length, outreach,
+    },
     checks: {
       anonymous_denied: true, login: true, outreach_settings_read: true, source_sync_state_read: true,
       topic_pacing_read: true, draft_write: true, independent_readback: true, stale_version_rejected: true,
       safe_retry_and_cleanup: true,
     },
   };
+  validateObservations(receipt);
+  return receipt;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
