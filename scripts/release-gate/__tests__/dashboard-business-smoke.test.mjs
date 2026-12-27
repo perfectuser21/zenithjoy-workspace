@@ -59,6 +59,13 @@ function fakeDraft({loseReceipt = false, concurrent = false, readbackFailure = f
       if (readbackFailure && reads === 2) throw new Error('independent read unavailable');
       return {...current};
     },
+    async readUi() {
+      return {
+        summary: `版本 ${current.config_version} · 草稿 · 负责人：${current.config_owner}`,
+        detail: current.config_owner,
+        company: '公司ID：' + current.company_id,
+      };
+    },
     async restore(before, owner) {
       if (apiDrift) throw new Error('API version changed');
       await this.save(before, owner);
@@ -75,9 +82,35 @@ function fakeDraft({loseReceipt = false, concurrent = false, readbackFailure = f
 
 test('writes a marker, reads it independently, restores the owner and verifies the cleanup', async () => {
   const profile = fakeDraft();
-  await runDraftProbe(profile, tenantId, marker);
+  const {draft: observed, ui} = await runDraftProbe(profile, tenantId, marker);
   assert.deepEqual(profile.writes, [marker, draft.config_owner]);
   assert.equal((await profile.read()).config_owner, draft.config_owner);
+  assert.deepEqual([observed.baseline.version, observed.saved.version, observed.restored.version], [3, 4, 5]);
+  assert.deepEqual(ui, {version: 4, summary_owner: observed.saved.owner, detail_owner: observed.saved.owner});
+  assert.match(ui.summary_owner, /^[a-f0-9]{64}$/);
+  assert.notEqual(observed.baseline.owner, observed.saved.owner);
+  assert.equal(observed.baseline.owner, observed.restored.owner);
+  assert.equal(observed.saved.subject, observed.restored.subject);
+  for (const secret of [tenantId, draft.company_id, marker, draft.config_owner]) {
+    assert.equal(JSON.stringify({observed, ui}).includes(secret), false);
+  }
+  const second = await runDraftProbe(fakeDraft(), tenantId, marker);
+  assert.notEqual(second.draft.baseline.subject, observed.baseline.subject);
+  assert.notEqual(second.ui.detail_owner, ui.detail_owner);
+});
+
+test('rejects a stale summary, unrelated company or mismatching detail after refresh and still restores', async () => {
+  for (const replacement of [
+    {summary: '版本 3 · 草稿 · 负责人：' + marker},
+    {summary: '版本 4 · 草稿 · 负责人：another owner'},
+    {company: '公司ID：another company'}, {detail: draft.config_owner},
+  ]) {
+    const profile = fakeDraft();
+    const read = profile.readUi;
+    profile.readUi = async () => ({...await read(), ...replacement});
+    await assert.rejects(runDraftProbe(profile, tenantId, marker), /refreshed/);
+    assert.deepEqual(profile.writes, [marker, draft.config_owner]);
+  }
 });
 
 test('cleans up a lost receipt but does not certify it as passed', async () => {

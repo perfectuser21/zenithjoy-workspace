@@ -16,8 +16,18 @@ node scripts/pstack-delivery.mjs replay "$MERGE_SHA" "$REFS"
 
 回放不写任务。待验时退出码为 1。查看 targets 下各目标的 history（GitHub 运行、工件归属、摘要与自动检查）、deployment（当前预发版本及尝试）和 formal（规程、缺失格及任务关联问题）。Dashboard 同时核对配套 API。保留原单和工作树，不要切换合同重试。
 
+## 复核自动观测
+
+工件格式与原单冻结合同分别编号。回放先核对 GitHub 工作流、部署 SHA、运行及尝试、工件归属和摘要，再读取 history。旧工件 schema 1 只有 checks，missing_observations 会列出 business_observations。无法用这些布尔值推算实测值。
+
+schema 2 的 observations 提供以下读回值。
+
+- before、after 记录业务操作前后的在线版本。anonymous_status、session_status 分别记录匿名请求与登录后会话的 HTTP 状态。
+- draft 记录同一租户和公司的草稿版本与负责人指纹。保存、恢复各增加一个版本，负责人先改变再复原。API 还核对旧版本写入返回 409 且冲突后的草稿与保存结果相同。Dashboard 重新加载页面，核对摘要版本及摘要、详情中的负责人。
+- topics 记录选题总数和首条选题的列表、详情指纹。两次 GET 的编号、标题、状态必须一致。空列表会在 missing_observations 列出 topic_list_detail。指纹只在本次观测内可比较，工件不保存随机盐或业务原文。
+
 ## 证据缺口
 
-API 冒烟工件记录草稿读写、旧版本冲突和恢复等布尔结果，缺少对其他租户写入的独立观测。Dashboard 工件没有本次受影响业务的列表和详情逐项观测。两者都不能证明覆盖了本次变更的全部业务。
+missing_observations 只描述自动采集范围。选题来自员工共享工作区，只读关联无法证明界面提交的草稿在列表中显示。草稿读回也不能证明其他租户未发生写入。独立验收仍需核对本次变更的影响范围和逐格结果，缺证时保留 formal 待验。
 
 Cecelia `7cf081c74184295230c760fda9baac78d4b52d66` 的 `packages/brain/src/lib/shipping-evidence.js` 校验独立报告的验证者、候选版本和验收项摘要绑定。仅靠这些字段无法核实独立 Codex 线程在同一次预发部署上实际观测了哪些结果。PR 文字、子单自报和工作流成功都不能填补这些缺口。只有能直接取得独立执行来源、同版工件及逐格业务观测后，才可考虑开放新合同。
