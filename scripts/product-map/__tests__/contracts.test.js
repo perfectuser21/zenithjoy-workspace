@@ -1,7 +1,7 @@
 /**
  * contracts.test.js — 主干活动契约（决策 3240824c / f18f56b8，任务 5b4605eb）
  *
- * 契约 = 接口：product-map/contracts/<能力>.yaml 按 15 字段描述每个主干活动。
+ * 契约 = 接口：product-map/contracts/<合同键>.yaml 按 15 字段描述每个主干活动。
  * 这里钉三件事：①格式（schema + 对象类型表 + 探针交叉引用）②组装闸（输入类型必须由
  * 前序活动交出；账本/探针里出现的阶段必须有契约）③验收：对标链接获客只换「发现」即组装成功。
  * 运行: node --test scripts/product-map/__tests__/contracts.test.js
@@ -16,11 +16,12 @@ import {
   contractsDigest,
 } from '../contracts-lib.mjs';
 import { stepDodSpec } from '../contracts-lib.mjs';
-import { readFileSync as readFileSyncCt } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync as readFileSyncCt, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const DESIGN_ORDER = ['preflight', 'discovery', 'qualification', 'collection', 'scoring', 'delivery', 'outreach', 'cleanup'];
-const clone = (x) => JSON.parse(JSON.stringify(x));
 const fresh = () => loadContractsFromDisk();
 const act = (ctx, cap, key) => ctx.contracts[cap].activities.find((a) => a.key === key);
 const expectError = (ctx, re) => {
@@ -210,10 +211,16 @@ test('步骤读了本活动没拿到的类型 → 报错', () => {
   expectError(ctx, /preflight\..*Lead/);
 });
 
-test('能力不在 product-map.yaml → 报错', () => {
-  const ctx = fresh();
-  ctx.contracts.no_such_cap = { ...clone(ctx.contracts.keyword_acquisition), capability: 'no_such_cap' };
-  expectError(ctx, /no_such_cap.*product-map/);
+test('文件名必须匹配 contract_key，未声明时匹配 capability', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'contract-key-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'product-map/contracts');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'workflow.yaml');
+  for (const doc of [{ capability: 'other' }, { contract_key: 'other', capability: 'workflow' }]) {
+    writeFileSync(file, JSON.stringify(doc));
+    assert.throws(() => loadContractsFromDisk(root), /契约文件身份不符: workflow\.yaml/);
+  }
 });
 
 test('ref 指向不存在的活动 → 报错', () => {

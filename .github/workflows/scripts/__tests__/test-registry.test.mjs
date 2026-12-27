@@ -58,7 +58,7 @@ test('inventory records must admit unverified execution and classification', () 
 });
 test('L2 product and acceptance commands collect their previously orphaned regressions', () => {
   const scripts = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).scripts;
-  assert.ok(scripts['test:product-map'].split(/\s+/).includes('scripts/product-map/__tests__/product-map-cli-json.test.js'));
+  assert.ok(scripts['test:workflow-contracts'].split(/\s+/).includes('scripts/product-map/__tests__/product-map-cli-json.test.js'));
   assert.ok(scripts['test:acceptance-spec'].split(/\s+/).includes('scripts/acceptance-spec/ai-run/__tests__/capture-invariants.test.js'));
 });
 test('existing contract and smoke records preserve their named CI declarations', () => {

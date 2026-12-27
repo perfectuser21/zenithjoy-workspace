@@ -11,22 +11,17 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
-export function createProductMapFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'product-map-cli-json-'));
+export function createContractsFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'workflow-contracts-'));
   cpSync(resolve(repoRoot, 'scripts/product-map'), resolve(root, 'scripts/product-map'), { recursive: true });
-  cpSync(resolve(repoRoot, 'product-map'), resolve(root, 'product-map'), { recursive: true });
+  for (const path of ['product-map/contracts', 'product-map/workflow-skill-sources.json', 'product-map/generated/contracts.json']) {
+    cpSync(resolve(repoRoot, path), resolve(root, path), { recursive: true });
+  }
   cpSync(resolve(repoRoot, 'package.json'), resolve(root, 'package.json'));
   mkdirSync(resolve(root, 'node_modules'));
   const require = createRequire(import.meta.url);
-  for (const dependency of ['ajv', 'ajv-formats', 'yaml']) {
+  for (const dependency of ['ajv', 'yaml']) {
     symlinkSync(dirname(require.resolve(`${dependency}/package.json`)), resolve(root, 'node_modules', dependency), 'dir');
-  }
-  const generated = JSON.parse(readFileSync(resolve(root, 'product-map/generated/product-map.json'), 'utf8'));
-  for (const gp of generated.golden_paths ?? []) {
-    for (const path of gp.smoke_files ?? []) {
-      mkdirSync(dirname(resolve(root, path)), { recursive: true });
-      cpSync(resolve(repoRoot, path), resolve(root, path));
-    }
   }
   // 主干活动契约（决策 3240824c）引用的探针文件与账本脚本，check 会一并校验
   const contracts = JSON.parse(readFileSync(resolve(root, 'product-map/generated/contracts.json'), 'utf8'));
