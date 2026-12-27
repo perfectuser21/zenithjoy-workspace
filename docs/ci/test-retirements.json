@@ -896,7 +896,7 @@
       },
       "replacement_test_paths": [],
       "evidence_paths": [
-        "product-map/generated/product-map.md",
+        "docs/ci/retired-workflows/kuaishou-windows-retirement.md",
         "test-registry.yaml"
       ],
       "historical_obligation_evidence": "This contract asserts the structure of a PC workflow the user explicitly retired. Git retains its exact contents; no unique current Android obligation follows from the retired workflow structure."
