@@ -11,6 +11,19 @@ const deliveryAudit = new Set([
   'scripts/delivery-audit.test.mjs',
   'scripts/delivery-checks.md',
 ]);
+const sessionHealth = new Set([
+  '.github/workflows/session-health-check.yml',
+  '.github/workflows/scripts/__tests__/session-health.test.mjs',
+  'scripts/sessions/check-health.js',
+  'scripts/sessions/check-health.test.mjs',
+  'scripts/sessions/report-path.test.mjs',
+  'test-registry.yaml',
+]);
+const qrNotification = new Set([
+  '.github/workflows/qr-feishu-notify-verify.yml',
+  'scripts/sessions/validate-qr-notification.mjs',
+  'scripts/sessions/qr-notification.test.mjs',
+]);
 const videoOnly = new Set([
   'apps/api/src/services/ali-video-provider.ts',
   'apps/api/src/services/wan-remake-workflow.ts',
@@ -183,8 +196,12 @@ export function detectChanges(profile, eventName, event) {
   const rows = diffRows(range);
   const paths = rows.map(row => row.path);
   const has = pattern => paths.some(path => pattern.test(path));
+  const onlyChanged = files => eventName === 'pull_request' && rows.length > 0 &&
+    rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesPrCheckout(base, head);
+  const isolatedSessionPr = (paths.some(path => path !== 'test-registry.yaml') && onlyChanged(sessionHealth)) ||
+    onlyChanged(qrNotification);
   const github = rows.filter(row => row.path.startsWith('.github/'));
-  const unknownGithub = github.some(row => !ordinaryFile(row) || !githubConsumers.has(row.path));
+  const unknownGithub = !isolatedSessionPr && github.some(row => !ordinaryFile(row) || !githubConsumers.has(row.path));
   const consumers = new Set(github.flatMap(row => githubConsumers.get(row.path) ?? []));
   const ci = unknownGithub || consumers.has(profile) ||
     rows.some(row => row.path === skillPin && !revisionOnly(row)) ||
@@ -200,13 +217,11 @@ export function detectChanges(profile, eventName, event) {
   const windowsEvaluator = profile === 'runtime' && has(
     /^sprints\/(?:07032332-line02-account-role-unify|07032333-line02-lead-human-handoff|07281207-staff-line-health-dashboard)\/e2e-verify\.ps1$/,
   );
-  const onlyChanged = files => eventName === 'pull_request' && rows.length > 0 &&
-    rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesPrCheckout(base, head);
   const skipEpoch = profile === 'code' && eventName === 'pull_request' && !ci && isEpochUnrelatedPr(base, head, paths, rows);
   const requiresPhoneDarwin = paths.some(path => path === skillPin || leadgenMetadata.has(path));
   const selected = {
     docs_only: profile === 'code' && eventName === 'pull_request' && isDocsOnlyPr(base, head, paths, rows),
-    darwin_unrelated: (skipEpoch && !requiresPhoneDarwin) || (profile === 'code' && onlyChanged(deliveryAudit)),
+    darwin_unrelated: (skipEpoch && !requiresPhoneDarwin) || (profile === 'code' && (isolatedSessionPr || onlyChanged(deliveryAudit))),
     epoch_unrelated: skipEpoch && requiresPhoneDarwin,
     dashboard: ci || rootDependencies || windowsEvaluator || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
