@@ -120,3 +120,24 @@ test('构建脚本间接引用的命令不属于离线变更', t => {
   assert.deepEqual(changes(after, before), both);
   assert.deepEqual(changes(after, before, { push: true }), both);
 });
+
+test('按目标提交回放旧 API 触发范围，移除后只计算实际构建输入', t => {
+  const commit = fixture(t);
+  const workflow = '.github/workflows/deploy-staging-hk.yml';
+  const map = 'product-map/generated/product-map.json';
+  const docs = 'product-map/generated/product-map.md';
+  const current = readFileSync(new URL('../../../' + workflow, import.meta.url), 'utf8');
+  const previous = current.replace('    paths:\n', "    paths:\n      - 'product-map/generated/**'\n");
+  commit({ [workflow]: previous });
+  const archived = commit({ [map]: '{}', [docs]: 'old' });
+  const switched = commit({ [workflow]: current });
+  const next = commit({ [map]: '[]', [docs]: 'new' });
+  const mixed = commit({ 'apps/dashboard/src/App.tsx': 'app', [docs]: 'edited' });
+  assert.deepEqual(changes(archived), ['api']);
+  assert.deepEqual(changes(switched), ['api']);
+  assert.deepEqual(changes(next), []);
+  assert.deepEqual(changes(next, switched, { push: true }), []);
+  assert.deepEqual(changes(mixed, switched, { push: true }), ['dashboard']);
+  assert.deepEqual(changes(commit({ 'apps/api/src/index.ts': 'api' }), switched, { push: true }), both);
+  assert.deepEqual(affected([map, 'product-map/workflow-skill-sources.json']), ['phone']);
+});

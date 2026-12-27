@@ -20,15 +20,15 @@ export const criterion = '读回本次 main 合并版本的预发部署与真实
 const sharedBuildInput = /^(package(-lock)?\.json|tsconfig\.base\.json|apps\/[^/]+\/package\.json|scripts\/security\/picomatch-remediation\/packages\/[^/]*\.patched\.tgz)$/;
 const routes = {
   phone: /^(services\/phone-adb-controller\/|product-map\/workflow-skill-sources\.json$|\.skills-source\.json$)/,
-  api: /^(\.github\/workflows\/(deploy-staging-hk\.yml|scripts\/(payment-public-check\.mjs|smoke\/payment-smoke\.sh))$|apps\/api\/|product-map\/generated\/|deploy\/docker-compose\.staging-api\.yml$|scripts\/deploy\/(hk-api-staging\.sh|staging-ci-migration-proof\.sh|staging-image-identity\.py|staging-measure-archive\.py|video-tools-release\.mjs|staging-cos-delivery\.py|hz-api-candidate\.py)$)/,
+  api: /^(\.github\/workflows\/(deploy-staging-hk\.yml|scripts\/(payment-public-check\.mjs|smoke\/payment-smoke\.sh))$|apps\/api\/|deploy\/docker-compose\.staging-api\.yml$|scripts\/deploy\/(hk-api-staging\.sh|staging-ci-migration-proof\.sh|staging-image-identity\.py|staging-measure-archive\.py|video-tools-release\.mjs|staging-cos-delivery\.py|hz-api-candidate\.py)$)/,
   dashboard: /^(\.github\/workflows\/(deploy-dashboard-staging\.yml|scripts\/smoke\/staging-smoke\.sh)$|apps\/dashboard\/|deploy\/(nginx\.staging\.conf|docker-compose\.staging\.yml)$|scripts\/deploy\/hk-dashboard-staging\.sh$)/,
 };
-export function affected(paths, { push = false } = {}) {
+export function affected(paths, { push = false, legacyApi = false } = {}) {
   const shared = paths.some(path => sharedBuildInput.test(path));
-  const runtime = paths.filter(path => (push && /^(apps\/(api|dashboard)|product-map\/generated)\//.test(path)) ||
+  const runtime = paths.filter(path => (push && /^apps\/(api|dashboard)\//.test(path)) ||
     /^services\/phone-adb-controller\/((commander\/)?skills\/|commander\/AGENTS\.md$|config\/native-phone-reviews\/)/.test(path) ||
     !/(^|\/)(__tests__|tests|docs|__fixtures__)\/|\.(test|spec)\.[^/]+$|\.(md|rst)$/i.test(path));
-  return Object.keys(routes).filter(name => (shared && name !== 'phone') || runtime.some(path => routes[name].test(path)));
+  return Object.keys(routes).filter(name => (legacyApi && name === 'api') || (shared && name !== 'phone') || runtime.some(path => routes[name].test(path)));
 }
 
 function need(ok, message) {
@@ -232,8 +232,11 @@ export function changes(sha, base, { push = false } = {}) {
   need(before !== sha, '空提交范围');
   run('git', 'merge-base', '--is-ancestor', before, sha);
   const paths = run('git', 'diff', '--no-renames', '--name-only', '-z', before, sha, '--').split('\0');
+  // 旧版预发按生成目录触发。回放时只读该提交的工作流，保留当时的验收范围。
+  const legacyApi = paths.some(path => path.startsWith('product-map/generated/')) &&
+    deploymentSource(sha, '.github/workflows/deploy-staging-hk.yml').split('\n').includes("      - 'product-map/generated/**'");
   return affected(paths.filter(path => path !== 'package.json' || !offlineOnly(before, sha))
-    .filter(path => workflowInput(path, before, sha)), { push });
+    .filter(path => workflowInput(path, before, sha)), { push, legacyApi });
 }
 
 function receipt(report, facts) {
