@@ -4,14 +4,12 @@ import { execFile } from 'node:child_process';
 import { promisify, parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { bindingIssue, gates, mergeCriterion } from './delivery-evidence.mjs';
 
 const repo = 'perfectuser21/zenithjoy-workspace';
 const execute = promisify(execFile);
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const positive = value => Number.isSafeInteger(value) && value > 0;
-const gates = ['L1 Process', 'L2 Consistency', 'L3 Code', 'L4 E2E', 'L4 Runtime', 'Integration',
-  'Core Regression', 'Android CI', 'Line02 Lead', 'Orphan E2E', 'Smoke Glob', 'WeChat CS']
-  .map(name => name + ' Gate Passed').concat('Skill source ownership', 'Smoke Glob Runner');
 const registry = {
   A: ['原单交付', delivery], B: ['CI 门禁与耗时', ci], C: ['部署绑定', deployment],
   D: ['历史服务', legacy], E: ['业务与持续失败', business],
@@ -105,8 +103,6 @@ function readSources(connect, signal) {
   return { run, gh: retry(gh), brain: retry(brain), history: retry(history), artifact: retry(artifact) };
 }
 
-const mergeCriterion = '同 HEAD 原生 CI、独立验证、按保护合并后读回 main 和原单交接';
-
 async function verifyMergeReceipt(gh, pr, candidate, criteria) {
   const independent = candidate.evidence.some(e => e.head_sha === pr.head.sha && sha(e.base_sha) &&
     e.base_sha === pr.base.sha && typeof e.verifier === 'string' && e.verifier.trim() &&
@@ -172,15 +168,9 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   if (!Array.isArray(c.evidence)) return missing('缺候选证据');
   for (const [index, criterion] of criteria.entries()) {
     const digest = c.dod_evidence?.[criterion];
-    const entries = c.evidence.filter(e => e.sha256 === digest);
-    const receipt = merged && criterion === mergeCriterion && entries.length === 1 &&
-      entries[0].result === `MERGED ${t.merge_sha}，${gates.length}/${gates.length}`;
-    if (entries.some(e => /^\s*(FAIL|FAILED|FAILURE|ERROR)\s*$/i.test(e.result))) {
-      fail('验收项证据失败 ' + (index + 1));
-    } else if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/i.test(digest) || !entries.length ||
-        !entries.every(e => (e.head_sha === undefined || e.head_sha === c.head_sha) &&
-          typeof e.result === 'string' && (receipt || /^PASS(?:\+NOTES)?$/i.test(e.result.trim())))) {
-      missing('缺验收项绑定证据 ' + (index + 1));
+    const issue = bindingIssue(criterion, digest, c.evidence, c.head_sha, merged ? t.merge_sha : undefined);
+    if (issue) {
+      (issue.failed ? fail : missing)(issue.reason + ' ' + (index + 1) + (issue.hint || ''));
     } else if (merged && criterion.trim() === mergeCriterion && !await verifyMergeReceipt(gh, pr, c, criteria)) {
       missing('合并回执缺同 HEAD 门禁或独立验收');
     }
@@ -196,6 +186,53 @@ function sampleIssue(run, elapsed) {
   if (!(elapsed >= 0)) return '耗时无效';
 }
 
+function trustedSample(r) {
+  return r.event === 'pull_request' && r.status === 'completed' && positive(r.id) && positive(r.workflow_id) &&
+    positive(r.run_attempt) && positive(r.run_number) && sha(r.head_sha) &&
+    r.repository?.full_name === repo && r.head_repository?.full_name === repo &&
+    typeof r.head_branch === 'string' && r.head_branch.trim() && /^\.github\/workflows\/[\w.-]+\.ya?ml$/.test(r.path) &&
+    Date.parse(r.created_at) <= Date.parse(r.run_started_at) && Date.parse(r.run_started_at) <= Date.parse(r.updated_at);
+}
+
+function belongsTo(r, pr) {
+  const refs = r.pull_requests;
+  return Date.parse(pr.created_at) <= Date.parse(r.created_at) &&
+    (pr.state === 'open' || Date.parse(r.updated_at) <= Date.parse(pr.merged_at)) &&
+    Array.isArray(refs) && (!refs.length || (refs.length === 1 && refs[0]?.number === pr.number &&
+      refs[0].head?.sha === r.head_sha && refs[0].head.ref === pr.head.ref && refs[0].base?.ref === 'main'));
+}
+
+async function recoveries(runs, gh) {
+  const branches = new Map(), latest = new Map(), recovered = new Map();
+  for (const r of runs) {
+    if (!trustedSample(r) || !['failure', 'cancelled', 'timed_out'].includes(r.conclusion) ||
+        branches.has(r.head_branch)) continue;
+    branches.set(r.head_branch, null);
+    try {
+      const rows = await gh('pulls?state=all&head=' + encodeURIComponent(repo.split('/')[0] + ':' + r.head_branch) + '&per_page=2');
+      const [pr] = rows;
+      if (Array.isArray(rows) && rows.length === 1 && positive(pr?.number) && pr.head?.ref === r.head_branch && sha(pr.head.sha) &&
+          pr.head.repo?.full_name === repo && pr.base?.repo?.full_name === repo && pr.base.ref === 'main' &&
+          (pr.state === 'open' || (pr.state === 'closed' && pr.merged_at))) branches.set(r.head_branch, pr);
+    } catch { continue; }
+  }
+  for (const r of runs) {
+    const pr = branches.get(r.head_branch);
+    if (!pr || r.head_sha !== pr.head.sha) continue;
+    const key = pr.number + '/' + r.workflow_id;
+    latest.set(key, latest.has(key) ? null : r);
+  }
+  for (const old of runs) {
+    const pr = branches.get(old.head_branch);
+    if (!pr || !trustedSample(old) || !['failure', 'cancelled', 'timed_out'].includes(old.conclusion)) continue;
+    const next = latest.get(pr.number + '/' + old.workflow_id);
+    if (next && trustedSample(next) && next.conclusion === 'success' && next.path === old.path &&
+        next.id > old.id && next.run_number > old.run_number && Date.parse(old.updated_at) < Date.parse(next.created_at) &&
+        belongsTo(old, pr) && belongsTo(next, pr)) recovered.set(old, { pr, next });
+  }
+  return recovered;
+}
+
 async function ci({ gh, note, missing, fail }) {
   const protection = await gh('branches/main/protection');
   const contexts = protection.required_status_checks?.contexts;
@@ -206,6 +243,7 @@ async function ci({ gh, note, missing, fail }) {
     if (absent.length) fail('缺门禁 ' + absent.join(', '));
   }
   const { workflow_runs: runs } = await gh('actions/runs?event=pull_request&per_page=100');
+  const resolved = await recoveries(runs, gh);
   const times = new Map(), repeated = new Map();
   for (const r of runs) {
     if (!positive(r.workflow_id) || !positive(r.id) || !sha(r.head_sha) || r.event !== 'pull_request') {
@@ -215,6 +253,12 @@ async function ci({ gh, note, missing, fail }) {
     const key = r.workflow_id + '/' + r.head_sha;
     if (repeated.has(key)) missing('同工作流同版本重复，核查运行 ' + repeated.get(key) + '/' + r.id);
     else repeated.set(key, r.id);
+    if (resolved.has(r)) {
+      const { pr, next } = resolved.get(r);
+      note('PR #' + pr.number, '工作流', r.workflow_id, '历史', r.conclusion, r.id + '/' + r.run_attempt, r.head_sha,
+        '当前 HEAD 已恢复', next.id + '/' + next.run_attempt, next.head_sha);
+      continue;
+    }
     const elapsed = (Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 1000;
     if (['failure', 'timed_out', 'startup_failure', 'action_required'].includes(r.conclusion)) fail('CI 异常运行 ' + r.id);
     const issue = sampleIssue(r, elapsed);
@@ -257,30 +301,55 @@ async function deployment(ctx) {
   for (const [target, name] of Object.entries(deploys)) {
     const [source] = await ctx.history(name);
     if (!checkRun(source, target, ctx)) continue;
-    const verify = verifies.find(r => r.event === 'workflow_run' &&
-      r.display_title === 'Staging ' + source.id + '/' + source.run_attempt);
-    if (!checkRun(verify, target + ' 验收触发', ctx)) continue;
-    if (!trusted(source, name) || !['push', 'workflow_dispatch'].includes(source.event) ||
-        !trusted(verify, workflow) || verify.run_attempt !== 1) {
-      ctx.missing(target + ' 工作流来源不符');
-      continue;
-    }
-    const prefix = target === 'api' ? 'hz-api' : 'dashboard';
-    const { artifacts, total_count } = await ctx.gh('actions/runs/' + verify.id + '/artifacts?per_page=100');
-    const matches = artifacts.filter(a => a.name === `${prefix}-verification-${verify.id}-${verify.run_attempt}`);
-    const [item] = matches;
-    if (total_count !== artifacts.length || matches.length !== 1 || !positive(item.id) || item.expired !== false ||
-        item.workflow_run?.id !== verify.id || item.workflow_run.head_sha !== verify.head_sha) {
-      ctx.missing(target + ' 缺可信验收工件');
-      continue;
-    }
-    const record = await ctx.artifact(item, prefix + '-business-verification.json');
-    const stage = record.staging?.[target];
-    if (record.schema !== 1 || record.target !== target || !requiredChecks[target].every(key => record.checks?.[key] === true) ||
-        !Object.values(record.checks).every(value => value === true) || stage?.sha !== source.head_sha ||
-        stage.run_id !== source.id || stage.run_attempt !== source.run_attempt) {
-      ctx.missing(target + ' 工件校验、部署版本或尝试不符');
-    } else ctx.note(target, '验收工件', item.id, stage.sha, stage.run_id + '/' + stage.run_attempt);
+    await verifyArtifact(ctx, target, source, verifies);
+  }
+}
+
+async function verifyArtifact(ctx, target, source, verifies, latest) {
+  const workflow = 'staging-business-verification';
+  const matches = verifies.filter(r => r.event === 'workflow_run' &&
+    r.display_title === 'Staging ' + source.id + '/' + source.run_attempt);
+  const [verify] = matches;
+  if (matches.length !== 1 || !trusted(source, deploys[target]) || !['push', 'workflow_dispatch'].includes(source.event) ||
+      !trusted(verify, workflow) || verify.run_attempt !== 1) {
+    return ctx.missing(target + ' 缺同次预发的唯一可信验收触发，请核对 Staging ' + source.id + '/' + source.run_attempt);
+  }
+  if (!checkRun(verify, target + ' 验收触发', ctx)) return;
+  const prefix = target === 'api' ? 'hz-api' : 'dashboard';
+  const { artifacts, total_count } = await ctx.gh('actions/runs/' + verify.id + '/artifacts?per_page=100');
+  const items = artifacts.filter(a => a.name === `${prefix}-verification-${verify.id}-${verify.run_attempt}`);
+  const [item] = items;
+  if (total_count !== artifacts.length || items.length !== 1 || !positive(item.id) || item.expired !== false ||
+      item.workflow_run?.id !== verify.id || item.workflow_run.head_sha !== verify.head_sha) {
+    return ctx.missing(target + ' 缺可信验收工件，核查运行 ' + verify.id);
+  }
+  const key = [item.id, item.digest, verify.id, prefix].join('/');
+  const record = ctx.records.get(key) ?? await ctx.artifact(item, prefix + '-business-verification.json');
+  if (record) ctx.records.set(key, record);
+  const stage = record.staging?.[target];
+  if (![1, 2].includes(record.schema) || record.target !== target || !requiredChecks[target].every(key => record.checks?.[key] === true) ||
+      !Object.values(record.checks).every(value => value === true) || stage?.sha !== source.head_sha ||
+      stage.run_id !== source.id || stage.run_attempt !== source.run_attempt) {
+    return ctx.missing(target + ' 工件校验、部署版本或尝试不符');
+  }
+  ctx.note(target, '验收工件', item.id, stage.sha, stage.run_id + '/' + stage.run_attempt);
+  if (record.schema === 1) {
+    if (latest) ctx.missing(target + ' 缺 business_observations，请提供同版 schema 2 实测工件');
+    return;
+  }
+  const { validateObservations } = await import('./release-gate/business-observations.mjs');
+  const backend = record.staging.api;
+  if (record.origin !== 'https://staging-autopilot.zenjoymedia.media' ||
+      (latest && target === 'dashboard' && (!latest.api || backend?.sha !== latest.api.head_sha ||
+        backend.run_id !== latest.api.id || backend.run_attempt !== latest.api.run_attempt))) {
+    return ctx.missing(target + ' 实测来源或配套 API 版本与尝试不符');
+  }
+  try {
+    const observed = validateObservations(record);
+    ctx.note(target, '实测已核对登录、草稿保存和恢复，非正式裁定');
+    if (!observed.topics.total) ctx.missing(target + ' 缺 topic_list_detail，请补充选题列表与详情实测');
+  } catch {
+    ctx.fail(target + ' 实测校验失败，核查工件 ' + item.id + ' 的版本、权限和草稿读回');
   }
 }
 
@@ -290,13 +359,56 @@ const staticReferences = new Map([
   ['HEAD:apps/api/src/services/staff-health.ts', "'User-Agent': 'zenithjoy-staff-hub',"],
 ]);
 
+const servicePolicies = {
+  停用: ['deploy-staff-hub-staging', 'promote-staff-hub-prod-hk', 'agent-line-module-build-pr',
+    'ci-line-modules-build', 'lint-feature-has-smoke', 'ci-l4-playwright', 'e2e-line04-cs-work-stats',
+    'e2e-acquisition-config-validation', 'cleanup-merged-artifacts', 'pilot-ubuntu-diagnostic'],
+  已移除: ['ai-acceptance-capture', 'agent-preflight-e2e', 'deploy', 'deploy-us-vps', 'promote-prod', 'promote-all-prod', 'promote-prod-hk', 'rollback-prod',
+    'promote-dashboard-prod', 'rollback-dashboard-prod', 'deploy-creative-canvas-staging', 'video-tools-live-acceptance'],
+  仅手动: ['hangzhou-api-release', 'zenithjoy-dashboard-production', 'e2e-windows', 'agent-installpack', 'phone-review-reopen'],
+  仍活动: [...Object.values(deploys), 'e2e-staff-acceptance-windows', 'e2e-staff-line-health-windows'],
+};
+
 async function legacy({ gh, run, note, missing, fail }) {
-  const { workflows } = await gh('actions/workflows?per_page=100');
-  for (const name of ['deploy-staff-hub-staging', 'promote-staff-hub-prod-hk']) {
-    const state = workflows.find(w => w.path === '.github/workflows/' + name + '.yml')?.state;
-    if (state === 'active') fail(name + ' 已启用');
-    else if (state === 'disabled_manually') note(name, state);
-    else missing(name + ' 状态不明');
+  const { workflows, total_count } = await gh('actions/workflows?per_page=100');
+  if (total_count !== workflows.length) missing('工作流列表不完整');
+  for (const [policy, names] of Object.entries(servicePolicies)) for (const name of names) {
+    const path = '.github/workflows/' + name;
+    const entries = workflows.filter(w => w.path === path + '.yml' || w.path === path + '.yaml');
+    const state = entries[0]?.state;
+    if (policy === '已移除') {
+      if (entries.length) fail(name + ' 已退役入口重新出现');
+      continue;
+    }
+    if (entries.length !== 1) {
+      if (entries.some(w => w.state === 'active')) fail(name + ' 重复入口已启用');
+      else missing(name + ' 缺唯一工作流');
+      continue;
+    }
+    if (policy === '停用') {
+      if (state === 'active') fail(name + ' 已启用');
+      else if (state === 'disabled_manually') note(name, policy, state);
+      else missing(name + ' 状态不明');
+      continue;
+    }
+    if (state !== 'active') { missing(name + ' 未确认启用'); continue; }
+    try {
+      const yaml = await import('yaml');
+      const file = await gh('contents/' + entries[0].path + '?ref=main');
+      if (file.path !== entries[0].path || file.encoding !== 'base64') throw Error();
+      const trigger = yaml.parse(Buffer.from(file.content, 'base64').toString()).on;
+      const events = typeof trigger === 'string' ? [trigger] : Array.isArray(trigger) ? trigger : Object.keys(trigger);
+      if (!events.length || !events.every(e => typeof e === 'string' && /^[a-z_]+$/.test(e))) throw Error();
+      if (policy === '仅手动' && (events.length !== 1 || events[0] !== 'workflow_dispatch')) {
+        fail(name + ' 仅手动入口出现自动触发 ' + events.join(','));
+      } else if (policy === '仍活动' && (name.startsWith('deploy-')
+        ? !Array.isArray(trigger.push?.branches) || !trigger.push.branches.includes('main')
+        : !events.includes('pull_request'))) {
+        missing(name + ' 缺预期自动触发');
+      } else note(name, policy, events.join(','));
+    } catch {
+      missing(name + ' 无法核对 main 触发条件，请检查源文件和 yaml 依赖');
+    }
   }
   let files;
   try {
@@ -369,18 +481,27 @@ async function checkPilot(latest, failures, read, { note, fail, missing }) {
 }
 
 async function business(ctx) {
-  const { note, fail, missing, opt, connect, signal } = ctx;
+  const { note, opt, connect, signal } = ctx;
+  const statuses = { 账号巡检: '通过', 代码交付: '通过' };
+  let scope = '代码交付';
+  const fail = reason => { statuses[scope] = '失败'; ctx.fail(reason); };
+  const missing = reason => {
+    if (statuses[scope] !== '失败') statuses[scope] = '缺证';
+    ctx.missing(reason);
+  };
+  const channel = { note, fail, missing };
   const workflows = ['staging-business-verification', 'phone-account-patrol', pilot, 'session-health-check'];
   const targets = Object.keys(deploys).filter(target => opt[target + '-run']);
-  const deployments = targets.includes('dashboard') ? Object.keys(deploys) : targets;
-  let remaining = workflows.length + deployments.length + targets.length;
+  const deployments = Object.keys(deploys);
+  let verifies;
+  let remaining = workflows.length + 3 * deployments.length + targets.length;
   const deadline = performance.now() + opt.timeout;
-  async function read(label, kind, path) {
+  async function read(label, kind, ...args) {
     const budget = Math.max(1, Math.floor((deadline - performance.now()) / remaining--));
     const slice = AbortSignal.any([signal, AbortSignal.timeout(budget)]);
     try {
       slice.throwIfAborted();
-      const value = await readSources(connect, slice)[kind](path);
+      const value = await readSources(connect, slice)[kind](...args);
       if (value === undefined || (kind === 'history' && (!Array.isArray(value) || value.some(row => !row)))) throw Error();
       slice.throwIfAborted();
       return value;
@@ -389,38 +510,65 @@ async function business(ctx) {
       missing(label + ' ' + reason);
     }
   }
-  note('phone-account-patrol 仅合同测试，不能证明手机在线');
+  note('账号巡检与代码交付分列，失败次数不代表账号数。phone-account-patrol 仅合同测试，不能证明手机在线');
   for (const name of workflows) {
+    scope = ['phone-account-patrol', 'session-health-check'].includes(name) ? '账号巡检' : '代码交付';
     const rows = await read(name, 'history', name);
+    if (name === 'staging-business-verification') verifies = rows;
     if (!rows) continue;
     const failures = rows.filter(r => ['failure', 'timed_out'].includes(r.conclusion));
     const streak = rows.findIndex(r => !failures.includes(r));
-    note(name, '失败/样本', failures.length + '/' + rows.length, '连续失败', streak < 0 ? rows.length : streak);
+    note(scope, name, '失败/样本', failures.length + '/' + rows.length, '连续失败', streak < 0 ? rows.length : streak);
     if (name === pilot && failures.length) {
       note(name, '历史失败记录', failures.map(r => r.id).join(','));
-      if (checkRun(rows[0], name, ctx)) {
+      if (checkRun(rows[0], name, channel)) {
         const reserved = remaining;
         remaining += 2 + failures.length;
-        await checkPilot(rows[0], failures, read, ctx);
+        await checkPilot(rows[0], failures, read, channel);
         remaining = reserved;
       } else fail(name + ' 未确认恢复 ' + failures.map(r => r.id).join(','));
       continue;
     }
     if (failures.length >= 2) fail(name + ' 反复失败 ' + failures.slice(0, 3).map(r => r.id).join(','));
-    if (failures.length < 2 || !failures.includes(rows[0])) checkRun(rows[0], name, ctx);
+    if (failures.length < 2 || !failures.includes(rows[0])) checkRun(rows[0], name, channel);
   }
+  scope = '代码交付';
   const latest = {};
   for (const target of deployments) {
     const name = deploys[target];
     const rows = await read(name, 'history', name);
-    if (rows && checkRun(rows[0], target, ctx)) latest[target] = rows[0];
+    if (rows && checkRun(rows[0], target + ' 预发部署', channel)) {
+      if (trusted(rows[0], name) && ['push', 'workflow_dispatch'].includes(rows[0].event)) latest[target] = rows[0];
+      else missing(target + ' 预发部署来源未确认');
+    }
   }
-  for (const target of Object.keys(deploys)) {
+  for (const target of deployments) {
+    const reserved = remaining - 2;
+    if (!verifies || !latest[target]) {
+      remaining = reserved;
+      missing(target + ' 实测待核对，请补齐预发部署与验收触发记录');
+      continue;
+    }
+    try {
+      await verifyArtifact({ ...channel, records: ctx.records,
+        gh: path => read(target + ' 工件清单', 'gh', path),
+        artifact: (...args) => read(target + ' 实测工件', 'artifact', ...args),
+      }, target, latest[target], verifies, latest);
+    } catch {
+      missing(target + ' 实测工件不可读，请核对工件来源与摘要');
+    }
+    remaining = reserved;
+  }
+  for (const target of deployments) {
     const runKey = opt[target + '-run'];
-    if (!runKey) { missing('缺 ' + target + ' Brain 业务验收原件 run_key'); continue; }
+    if (!runKey) { missing(target + ' 正式裁定待验，请用 --' + target + '-run 提供 Brain 业务验收原件 run_key'); continue; }
     const record = await read(target + ' Brain', 'brain', 'acceptance/runs/' + encodeURIComponent(runKey));
     const source = latest[target], backend = latest.api;
     if (record === undefined) continue;
+    if (!record?.run || !Array.isArray(record.checks)) {
+      fail(target + ' 正式裁定原件结构校验失败');
+      continue;
+    }
     if (!source || (target === 'dashboard' && !backend)) {
       missing(target + ' Brain 原件无法核对部署版本');
       continue;
@@ -437,11 +585,12 @@ async function business(ctx) {
               observed.run_id !== live.id || observed.run_attempt !== live.run_attempt) throw Error();
         }
       }
-      note(target, '验收格', result.check_count);
+      note(target, '正式裁定通过，验收格', result.check_count);
     } catch {
-      fail(target + ' 业务验收或版本校验失败');
+      fail(target + ' 正式裁定或版本校验失败，请核对冻结规程、逐格证据和同版部署尝试');
     }
   }
+  note('账号巡检', statuses.账号巡检, '代码交付', statuses.代码交付);
 }
 
 /** @param {string[]} args
@@ -454,6 +603,7 @@ export async function audit(args, connect = sources) {
   });
   const queue = checks.filter(row => opt.only.has(row.id));
   const issues = new Map();
+  const records = new Map();
   async function worker() {
     while (queue.length) {
       const row = queue.shift();
@@ -467,7 +617,7 @@ export async function audit(args, connect = sources) {
       const missing = reason => issue('缺证', reason);
       const fail = reason => issue('失败', reason);
       try {
-        await registry[row.id][1]({ opt, id: row.task, note, missing, fail, signal, connect, ...readSources(connect, signal) });
+        await registry[row.id][1]({ opt, records, id: row.task, note, missing, fail, signal, connect, ...readSources(connect, signal) });
         if (row.status === '未运行') {
           if (row.evidence.length) row.status = '通过';
           else missing('未返回可验证证据');

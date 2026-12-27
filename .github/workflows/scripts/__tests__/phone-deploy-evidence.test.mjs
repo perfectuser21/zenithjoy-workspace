@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync,mkdtempSync,writeFileSync,readFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,writeFileSync,readFileSync,mkdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -11,7 +11,7 @@ const url=new URL('../phone-deploy-evidence.mjs',import.meta.url),sha='a'.repeat
 async function implementation(){assert.ok(existsSync(url),'必须验证实际GitHub run/artifact来源');return import(url);}
 function run(){return {id:42,run_attempt:1,status:'completed',conclusion:'success',event:'push',head_branch:'main',head_sha:sha,path:'.github/workflows/pilot-release-verification.yml',repository:{id:1,full_name:repo},head_repository:{id:1,full_name:repo}};}
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
-function evidence(scope){
+function evidence(scope,sha=run().head_sha){
  if(['cecelia-device-patrol-definitions','android-bilibili-readonly'].includes(scope)){
   const source={repo,path:'fixture.json',commit:sha};
   const row=(id,payload)=>({id,source_repo:repo,source_path:source.path,source_commit:sha,payload,payload_sha256:deploymentDigest({source,payload})});
@@ -202,7 +202,7 @@ test('缺任一scope或重复均拒绝下载，不回退旧名或另一scope',as
 });
 test('artifact名正确仍拒绝scope串用、错误来源SHA或交叉回执',async()=>{
  const {downloadDeploymentEvidence}=await implementation();
- for(const scope of ['zenithjoy','commander-generic'])for(const mutate of [d=>d.snapshot.scope='wrong',d=>d.report.scope='wrong',d=>d.snapshot.repo='fork/repo',d=>d.report.source={repo,head_revision:'f'.repeat(40)},d=>d.receipt.scope='admission_only',d=>d.receipt.source={repo,head_revision:'f'.repeat(40)},d=>d.receipt=evidence(scope==='zenithjoy'?'commander-generic':'zenithjoy').receipt]){
+ for(const scope of ['zenithjoy','commander-generic'])for(const mutate of [d=>d.snapshot.scope='wrong',d=>d.report.scope='wrong',d=>d.snapshot.repo='fork/repo',d=>d.report.source={repo,head_revision:'f'.repeat(40)},d=>d.receipt.verdict='FAIL',d=>d.receipt.scope='admission_only',d=>d.receipt.source={repo,head_revision:'f'.repeat(40)},d=>d.receipt=evidence(scope==='zenithjoy'?'commander-generic':'zenithjoy').receipt]){
   const data=evidence(scope);mutate(data);const {github}=githubFixture(undefined,{[scope]:data});await assert.rejects(downloadDeploymentEvidence('42',github),/scope|回执/);
  }
 });
@@ -216,4 +216,137 @@ test('恢复来源只核main祖先，不依赖会过期的Pilot artifact，也�
  assert.equal(value.run,undefined);assert.equal(value.receipt,undefined);
  for(const input of ['', 'main', 'c'.repeat(39)])await assert.rejects(recoverySource(input,async()=>{throw Error('must reject first');}));
  for(const status of ['ahead','diverged'])await assert.rejects(recoverySource(sha,async p=>p.includes('/compare/')?{status,merge_base_commit:{sha}}:{object:{sha:'b'.repeat(40)}}));
+});
+
+function history(t) {
+ const root=mkdtempSync(join(tmpdir(),'phone-history-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
+ git('init','-q');
+ git('config','user.name','fixture');
+ git('config','user.email','fixture@example.org');
+ let parent;
+ const commit=(...files)=>{
+  for(const file of files){
+   mkdirSync(join(root,file,'..'),{recursive:true});
+   if(existsSync(join(root,file)))rmSync(join(root,file));
+   else writeFileSync(join(root,file),file);
+  }
+  git('add','.');
+  parent=git('commit-tree',git('write-tree'),...(parent?['-p',parent]:[]),'-m',files.join(','));
+  return parent;
+ };
+ return {root,commit,base:commit('initial')};
+}
+
+function automaticGithub({base,pilot,main=pilot,legacy=false,skipped=false,source={},artifact={},previous={}}){
+ const prior={...run(),id:123,head_sha:pilot,path:'.github/workflows/deploy-phone-adb-controller.yml',
+  event:'workflow_run',display_title:legacy?'Deploy phone-adb-controller to mmv+xian-m4':'phone-candidate '+base,...previous};
+ const job={id:456,run_id:123,run_attempt:1,status:'completed',conclusion:'success',
+  steps:[{name:'SSH 到 mmv 部署两机 + drift-check + Bark 通知',conclusion:skipped?'skipped':'success'}]};
+ const artifacts=pilotScopes.map((scope,i)=>({id:55+i,name:`pilot-release-verification-${scope}-${pilot}-attempt-1`,
+  expired:false,workflow_run:{id:42,head_branch:'main',head_sha:pilot,repository_id:1,head_repository_id:1},...artifact}));
+ return async(path,binary)=>{
+  if(path.endsWith('/git/ref/heads/main'))return {object:{sha:main}};
+  if(path.endsWith('/runs/42/attempts/1'))return {...run(),head_sha:pilot,...source};
+  if(path.includes('/artifacts?'))return {total_count:artifacts.length,artifacts};
+  if(path.endsWith('/zip'))return zip(evidence(pilotScopes[Number(path.split('/').at(-2))-55],pilot));
+  if(path.includes('/workflows/deploy-phone-adb-controller.yml/runs?'))return {workflow_runs:base?[prior]:[]};
+  if(path.endsWith('/runs/123/attempts/1/jobs'))return {jobs:[job]};
+  if(path.endsWith('/jobs/456/logs')&&binary)return Buffer.from(`2026-12-26T18:04:22.9071981Z   DEPLOY_SHA: ${base}\n`);
+  assert.fail(path);
+ };
+}
+
+test('自动候选按成功 SSH 的实际版本跨提交判断，跳过和非同仓历史不能充当部署基线',async t=>{
+ const {automaticCandidate}=await implementation();
+ const {root,commit,base}=history(t);
+ const check=options=>automaticCandidate('42',automaticGithub({base,...options}),'1',root);
+ const pilot=commit('scripts/delivery-audit.mjs');
+ const main=commit('scripts/release-gate/staging-task.md');
+ for(const legacy of [true,false]){
+  const stale=await check({pilot,main,legacy});
+  assert.equal(stale.decision,'superseded');
+  assert.equal(stale.base,base);
+  assert.equal(stale.sha,pilot);
+  assert.equal((await check({pilot:main,legacy})).decision,'unrelated');
+ }
+ for(const change of [{base:null},{skipped:true},{previous:{event:'workflow_dispatch'}},{previous:{head_repository:{id:2,full_name:repo}}}]){
+  assert.equal((await check({pilot:main,...change})).decision,'deploy');
+  await assert.rejects(check({pilot,main,...change}));
+ }
+ const mixed=commit('services/phone-adb-controller/skills/sample/SKILL.md','docs/other.md');
+ const later=commit('scripts/ci/unrelated.mjs');
+ for(const sha of [mixed,later]){
+  const result=await check({pilot:sha});
+  assert.equal(result.decision,'deploy');
+  assert.equal(result.bundle.run.sha,sha);
+ }
+ await assert.rejects(check({pilot,main:later}));
+ await assert.rejects(check({pilot:mixed,main:later}));
+ let before=later;
+ for(const path of ['scripts/phone-account-patrol/ocr.swift','product-map/contracts/douyin_video_discovery.yaml','.skills-source.json','product-map/workflow-skill-sources.json','scripts/skills-source.py','package-lock.json']){
+  const next=commit(path);
+  assert.equal((await check({base:before,pilot:next})).decision,'deploy');
+  before=next;
+ }
+ const changed=commit('services/phone-adb-controller/example.mjs');
+ const reverted=commit('services/phone-adb-controller/example.mjs');
+ for(const start of [before,changed])assert.equal((await check({base:start,pilot:reverted})).decision,'deploy');
+ const bili=commit('services/phone-adb-controller/commander/contracts/bilibili-verify-existing.json');
+ await assert.rejects(check({base:bili,pilot:commit('docs/only.md')}),/B站/);
+});
+
+test('过时事件仍逐项核验触发来源、attempt 和未过期的 Pilot 产物',async t=>{
+ const {automaticCandidate}=await implementation();
+ const {root,commit,base}=history(t);
+ const pilot=commit('one'),main=commit('two');
+ for(const change of [{source:{id:43}},{source:{path:'other'}},{source:{run_attempt:2}},
+  {source:{head_repository:{id:2,full_name:repo}}},{artifact:{expired:true}},{artifact:{name:'missing'}}]){
+  await assert.rejects(automaticCandidate('42',automaticGithub({base,pilot,main,...change}),'1',root));
+ }
+});
+
+test('基线只重读瞬断请求，权限失败与旧日志歧义不得误跳过或泄露响应',async t=>{
+ const {automaticCandidate}=await implementation();
+ const {root,base,commit}=history(t),pilot=commit('docs/unrelated');
+ const github=automaticGithub({base,pilot,legacy:true});
+ const probe=async(handler,opts={})=>{
+  let calls=0;
+  const source=automaticGithub({base,pilot,legacy:true,...opts});
+  const result=await automaticCandidate('42',(path,binary)=>path.endsWith('/logs')?handler(++calls):source(path,binary),'1',root);
+  return [result.decision,result.reason,calls];
+ };
+ const line=`2026-12-26T18:04:22.123Z    DEPLOY_SHA:   ${base}\r\n`;
+ assert.deepEqual(await probe(n=>{if(n===1)throw Error('HTTP 502 confidential');return Buffer.from(line);}),['unrelated','legacy-log',2]);
+ assert.deepEqual(await probe(()=>{throw Error('HTTP 403 confidential');}),['deploy','legacy-denied',1]);
+ assert.deepEqual(await probe(()=>{throw Error('ECONNRESET confidential');}),['deploy','legacy-unavailable',3]);
+ assert.deepEqual(await probe(()=>Buffer.from(line+line)),['deploy','legacy-ambiguous',1]);
+ assert.deepEqual(await probe(()=>Buffer.from('bad confidential')),['deploy','legacy-invalid',1]);
+ assert.deepEqual(await probe(()=>assert.fail(),{legacy:false}),['unrelated','candidate-title',0]);
+ assert.deepEqual(await probe(()=>Buffer.from(line),{pilot:commit('services/phone-adb-controller/new.mjs')}),['deploy','phone-change',1]);
+ assert.equal((await automaticCandidate('42',github,'1',join(root,'missing'))).reason,'git-unavailable');
+});
+
+test('最近的 SSH 明确跳过才可向前查找，任务暂缺重读，证据不全不得越过',async t=>{
+ const {automaticCandidate}=await implementation();
+ const {root,base,commit}=history(t),pilot=commit('docs/only.md');
+ const source=automaticGithub({base,pilot});
+ const check=async(incomplete)=>{
+  let attempts=0,older=0;
+  const result=await automaticCandidate('42',async(path,binary)=>{
+   if(path.endsWith('/runs/124/attempts/1/jobs')){
+    if(++attempts===1)return {jobs:[]};
+    const {jobs:[job]}=await source(path.replace('/124/','/123/'));
+    return {total_count:incomplete?2:1,jobs:[{...job,run_id:124,steps:[{...job.steps[0],conclusion:'skipped'}]}]};
+   }
+   if(path.endsWith('/runs/123/attempts/1/jobs'))older++;
+   const data=await source(path,binary);
+   if(data.workflow_runs)data.workflow_runs.unshift({...data.workflow_runs[0],id:124});
+   return data;
+  },'1',root);
+  return [result.decision,result.reason,attempts,older];
+ };
+ assert.deepEqual(await check(false),['unrelated','candidate-title',2,1]);
+ assert.deepEqual(await check(true),['deploy','jobs-incomplete',2,0]);
 });

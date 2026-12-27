@@ -11,6 +11,11 @@ set -euo pipefail
 [ -z "${FEISHU_API_BASE:-}" ] && { echo "FAIL: 未设置 FEISHU_API_BASE，CI 模式必须指向 fake server"; exit 99; }
 [ -z "${SMOKE_TOKEN:-}" ] && { echo "FAIL: SMOKE_TOKEN 未设置"; exit 99; }
 
+[[ "${SMOKE_SCRATCH_API:-}" == 1 && "${API_BASE:-}" == http://localhost:5200 ]] || {
+  echo "Expected the isolated CI API" >&2
+  exit 99
+}
+[[ "$DB" == postgres://cecelia:cecelia@localhost:5432/cecelia && "$FEISHU_API_BASE" == http://localhost:3099 ]] || exit 99
 RESET_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "${FEISHU_API_BASE}/__test/reset")
 [ "$RESET_CODE" = "200" ] || { echo "FAIL: fake-feishu reset 失败 code=$RESET_CODE"; exit 1; }
 

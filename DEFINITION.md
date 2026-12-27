@@ -2,21 +2,9 @@
 
 内容业务归位：内容工厂使用本地真实能力与现有选题Notebook配置；Brain只负责外部任务挂号、有限租约认领和终态回执。内容运行不得在未认领、失约或回执未知时自行重执行业务，重跑保留旧记录并使用独立产物目录。退出对Brain旧内容流水线和动态内容配置API的依赖。此次源码合并不代表生产部署或真实内容生成验收。
 
-## 产品分类 SSOT
+## 开发与验收
 
-**App / Line / Golden Path 的分类事实存放在 `product-map/product-map.yaml`，不在本文件中。**
-
-查阅当前分类：
-```
-product-map/generated/product-map.md
-```
-
-校验分类是否漂移：
-```bash
-npm run product-map:check
-```
-
----
+按 [P-Stack 编程入口](AGENTS.md#p-stack-编程入口) 接续原单。根据用户授权和原单验收项确定受影响的业务行为。
 
 ## 系统架构
 
@@ -73,8 +61,3 @@ ZenithJoy 是一个综合性的业务管理和自动化平台，旨在通过 AI 
 - ESLint + Prettier for 代码格式
 - Conventional Commits for 提交信息
 - GitHub Flow for 分支管理
-
----
-
-最后更新: 2026-07-28
-版本: 2.0.0（thin 指针 — 分类事实已迁移至 product-map/product-map.yaml）

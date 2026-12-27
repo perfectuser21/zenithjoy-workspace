@@ -5837,15 +5837,15 @@ tests:
     ci: L2
     status: active
     product: Line02 智能获客
-    note: "task 651eb174：真实合同隔离Git基线与CLI，覆盖12方法/14引用、同版方法和支持文件漂移、Workflow双消费者升版、精确Code兼容评估及失败关闭；由test:product-map和获客smoke实际执行。"
+    note: "task 651eb174：真实合同隔离Git基线与CLI，覆盖12方法/14引用、同版方法和支持文件漂移、Workflow双消费者升版、精确Code兼容评估及失败关闭；由 L2 工作流合同与获客 smoke 实际执行。"
 
-  - id: product-map-contract
+  - id: workflow-contract-cli-compatibility
     path: scripts/product-map/__tests__/product-map.test.js
     type: unit
     ci: L2
     status: active
     product: 产品基础设施
-    note: "sprint(07280933): Product Map SSOT — 7 个 node:test 测试，覆盖 BEHAVIOR-01~12，loadAndValidateProductMap/validateRelations/productMapDigest/assertBootstrapParity"
+    note: "校验、生成与漂移检查只读取工作流合同，保留历史快照不变"
 
   - id: product-map-cli-json
     path: scripts/product-map/__tests__/product-map-cli-json.test.js
@@ -5856,16 +5856,16 @@ tests:
     note: "sprint(08061215): 真实文件系统副本与 Node 子进程验证 product-map check --json 输出、错误聚合及退出码"
     execution:
       workflow: .github/workflows/ci-l2-consistency.yml
-      job: product-map-contract
-      command: npm run test:product-map
+      job: workflow-contracts
+      command: node --test scripts/product-map/__tests__/*.test.js .github/workflows/scripts/__tests__/product-map-drift.test.mjs
 
-  - id: gp-anchor-smoke-ratchet
-    path: scripts/product-map/__tests__/gp-smoke-ratchet.test.js
+  - id: workflow-contract-gate
+    path: scripts/product-map/__tests__/workflow-contract-gate.test.js
     type: unit
     ci: L2
     status: active
     product: 产品基础设施
-    note: "GP锚定闭环刀5 — computeGpSmokeRatchet 5个node:test测试，覆盖smoke_files为null/缺失/空数组/全覆盖/golden_paths为空5种场景"
+    note: "L2 必须拦截工作流合同失败、取消和跳过"
 
   - id: line02-ai-run-login-mode
     path: scripts/acceptance-spec/ai-run/__tests__/login-mode.test.js
@@ -9839,7 +9839,7 @@ tests:
   - {"id":"inventory-70b757cde76a042a","path":".github/workflows/scripts/__tests__/adjacent-required-gates.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-64ca8ddc94839747","path":".github/workflows/scripts/__tests__/core-regression.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-5e54a0010584fd45","path":".github/workflows/scripts/__tests__/process-smoke-events.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-94f1b0a04d96e48b","path":".github/workflows/scripts/__tests__/product-map-drift.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-94f1b0a04d96e48b","path":".github/workflows/scripts/__tests__/product-map-drift.test.mjs","type":"integration","ci":"L2","status":"active","product":"研发基础设施"}
   - {"id":"inventory-ceb72eb649593329","path":"docs/database/migrations/test_002_migration.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-f47e8db3e7adad5d","path":"scripts/__tests__/test_publish_by_content_id.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-07e2861a581802c5","path":"scripts/__tests__/test_sync_scraper_to_works.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -12830,7 +12830,7 @@ tests:
     ci: L2
     status: active
     product: line02
-    execution: "ci-l2-consistency.yml / npm run test:product-map"
+    execution: "ci-l2-consistency.yml / workflow-contracts"
     note: "固定Git宿主依赖清册与原业务唯一Skill分层；内容/中央源不一致、吞业务绑定及来源漂移拒绝"
 
   - id: recording-media-progress
@@ -12901,7 +12901,7 @@ tests:
     ci: L2
     status: active
     product: line02
-    execution: "ci-l2-consistency.yml / npm run test:product-map"
+    execution: "ci-l2-consistency.yml / workflow-contracts"
     note: "Foundation Agent声明与旧wf-run明确拒绝；旧sh保持；隔离回归不冒生产验收"
 
   - id: activity-native-facts
@@ -13776,6 +13776,12 @@ tests:
     product: CI治理
   - id: release-business-observations
     path: scripts/release-gate/__tests__/business-observations.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+  - id: release-offline-impact
+    path: scripts/release-gate/__tests__/offline-impact.test.mjs
     type: contract
     ci: L1
     status: active

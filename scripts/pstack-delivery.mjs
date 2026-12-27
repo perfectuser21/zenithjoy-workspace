@@ -4,6 +4,8 @@ import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { bindingIssue } from './delivery-evidence.mjs';
 import { verifyTargetRelease } from '../services/phone-adb-controller/deployment-targets.mjs';
 import { verifyBusinessAdmission } from '../services/phone-adb-controller/deployment-business-admission.mjs';
 import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../services/phone-adb-controller/deployment-preflight.mjs';
@@ -19,12 +21,13 @@ export const criterion = '读回本次 main 合并版本的预发部署与真实
 const sharedBuildInput = /^(package(-lock)?\.json|tsconfig\.base\.json|apps\/[^/]+\/package\.json|scripts\/security\/picomatch-remediation\/packages\/[^/]*\.patched\.tgz)$/;
 const routes = {
   phone: /^(services\/phone-adb-controller\/|product-map\/workflow-skill-sources\.json$|\.skills-source\.json$)/,
-  api: /^(apps\/api\/|product-map\/generated\/|deploy\/docker-compose\.staging-api\.yml$|scripts\/deploy\/(hk-api-staging\.sh|staging-ci-migration-proof\.sh|staging-image-identity\.py|staging-measure-archive\.py|video-tools-release\.mjs|staging-cos-delivery\.py|hz-api-candidate\.py)$)/,
-  dashboard: /^(apps\/dashboard\/|deploy\/(nginx\.staging\.conf|docker-compose\.staging\.yml)$|scripts\/deploy\/hk-dashboard-staging\.sh$)/,
+  api: /^(\.github\/workflows\/(deploy-staging-hk\.yml|scripts\/(payment-public-check\.mjs|smoke\/payment-smoke\.sh))$|apps\/api\/|product-map\/generated\/|deploy\/docker-compose\.staging-api\.yml$|scripts\/deploy\/(hk-api-staging\.sh|staging-ci-migration-proof\.sh|staging-image-identity\.py|staging-measure-archive\.py|video-tools-release\.mjs|staging-cos-delivery\.py|hz-api-candidate\.py)$)/,
+  dashboard: /^(\.github\/workflows\/(deploy-dashboard-staging\.yml|scripts\/smoke\/staging-smoke\.sh)$|apps\/dashboard\/|deploy\/(nginx\.staging\.conf|docker-compose\.staging\.yml)$|scripts\/deploy\/hk-dashboard-staging\.sh$)/,
 };
-export function affected(paths) {
+export function affected(paths, { push = false } = {}) {
   const shared = paths.some(path => sharedBuildInput.test(path));
-  const runtime = paths.filter(path => /^services\/phone-adb-controller\/((commander\/)?skills\/|commander\/AGENTS\.md$|config\/native-phone-reviews\/)/.test(path) ||
+  const runtime = paths.filter(path => (push && /^(apps\/(api|dashboard)|product-map\/generated)\//.test(path)) ||
+    /^services\/phone-adb-controller\/((commander\/)?skills\/|commander\/AGENTS\.md$|config\/native-phone-reviews\/)/.test(path) ||
     !/(^|\/)(__tests__|tests|docs|__fixtures__)\/|\.(test|spec)\.[^/]+$|\.(md|rst)$/i.test(path));
   return Object.keys(routes).filter(name => (shared && name !== 'phone') || runtime.some(path => routes[name].test(path)));
 }
@@ -131,9 +134,107 @@ async function get(path) {
   return response.json();
 }
 
-function changes(sha, base) {
-  need(shaPattern.test(sha), '缺完整 SHA');
-  return affected(run('git', 'diff', '--no-renames', '--name-only', '-z', ...(base ? [base + '...' + sha] : [sha + '^1', sha]), '--').split('\0'));
+const offlineCommands = [
+  'product-map:validate', 'product-map:generate', 'product-map:check', 'product-map:gp-smoke-ratchet',
+  'leadgen:methods:check', 'leadgen:methods:write', 'test:product-map',
+  'acceptance-spec:validate', 'acceptance-spec:generate', 'test:acceptance-spec',
+];
+
+function manifest(sha) {
+  const entry = run('git', 'ls-tree', sha, '--', 'package.json');
+  need(entry.startsWith('100644 blob '), '缺普通 package.json');
+  const raw = run('git', 'cat-file', 'blob', sha + ':package.json');
+  const value = JSON.parse(raw);
+  const compact = raw.replace(/"(?:[^"\\]|\\.)*"|\s+/g, token => token.startsWith('"') ? token : '');
+  need(!raw.includes('\uFFFD') && JSON.stringify(value) === compact, '清单不能无损往返');
+  need(value?.scripts && typeof value.scripts === 'object' && !Array.isArray(value.scripts) &&
+    Object.values(value.scripts).every(command => typeof command === 'string'), '无效 scripts');
+  return value;
+}
+
+function offlineOnly(before, sha) {
+  try {
+    const previous = manifest(before);
+    const current = manifest(sha);
+    const changed = offlineCommands.filter(name => previous.scripts[name] !== current.scripts[name]);
+    if (!changed.length) return false;
+    for (const name of changed) {
+      delete previous.scripts[name];
+      delete current.scripts[name];
+    }
+    if (!isDeepStrictEqual(previous, current)) return false;
+    if (Object.values(current.scripts).some(command => changed.some(name => command.includes(name)))) return false;
+    const references = spawnSync('git', ['grep', '-F', '-q', ...changed.flatMap(name => ['-e', name]), before, sha, '--',
+      'apps/*/package.json', 'apps/api/', 'apps/dashboard/', 'scripts/deploy/', 'deploy/',
+      ...stagingWorkflows.keys(), '.github/workflows/scripts/smoke/', '.github/workflows/scripts/payment-public-check.mjs'], { timeout: 30000 });
+    return references.status === 1;
+  } catch {
+    return false;
+  }
+}
+
+const stagingWorkflows = new Map([
+  ['.github/workflows/deploy-staging-hk.yml', 'api'],
+  ['.github/workflows/deploy-dashboard-staging.yml', 'dashboard'],
+]);
+
+function deploymentSource(sha, path, target) {
+  need(run('git', 'ls-tree', sha, '--', path).startsWith('100644 blob '), '预发工作流不是普通文件');
+  const source = run('git', 'cat-file', 'blob', sha + ':' + path);
+  need(!source.includes('\uFFFD'), '预发工作流编码不明');
+  if (!target) return source;
+  const plan = `  staging-impact:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: \${{ steps.plan.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: node scripts/release-gate/staging-trigger.mjs plan ${target}
+`;
+  const main = "    if: github.ref == 'refs/heads/main'";
+  const conditional = "    needs: staging-impact\n" + main + " && needs.staging-impact.outputs.deploy != 'false'";
+  const queue = '  cancel-in-progress: false\n  queue: max\n';
+  if (!source.includes(queue) || !source.includes('jobs:\n' + plan) || !source.includes(conditional)) return source;
+  return source.replace(queue, '  cancel-in-progress: false\n').replace('jobs:\n' + plan, 'jobs:\n').replace(conditional, main);
+}
+
+function workflowInput(path, before, sha) {
+  const target = stagingWorkflows.get(path);
+  if (!target) return true;
+  try {
+    return deploymentSource(before, path) !== deploymentSource(sha, path, target);
+  } catch {
+    return true;
+  }
+}
+
+function checkCommit(sha) {
+  need(typeof sha === 'string' && shaPattern.test(sha) && run('git', 'cat-file', '-t', sha).trim() === 'commit', '缺完整提交 SHA');
+}
+
+function candidateBase(base, sha) {
+  checkCommit(base);
+  checkCommit(sha);
+  return run('git', 'merge-base', '--all', base, sha).trim();
+}
+
+export function changes(sha, base, { push = false } = {}) {
+  checkCommit(sha);
+  const before = base === undefined ? run('git', 'rev-parse', sha + '^1').trim() : base;
+  checkCommit(before);
+  need(before !== sha, '空提交范围');
+  run('git', 'merge-base', '--is-ancestor', before, sha);
+  const paths = run('git', 'diff', '--no-renames', '--name-only', '-z', before, sha, '--').split('\0');
+  return affected(paths.filter(path => path !== 'package.json' || !offlineOnly(before, sha))
+    .filter(path => workflowInput(path, before, sha)), { push });
 }
 
 function receipt(report, facts) {
@@ -149,6 +250,29 @@ function receipt(report, facts) {
     dod_evidence: { ...facts?.dod_evidence, [criterion]: sha256 },
   }));
   return file;
+}
+
+export function validateBindings(task, facts, head, mergeSha) {
+  const { ship_candidate: candidate, coding_pathway_selection: selection } = task.result;
+  const saved = candidate?.head_sha === head ? candidate : null;
+  const existing = saved?.dod_evidence ?? {};
+  const additional = facts?.dod_evidence ?? {};
+  const evidence = [...(saved?.evidence ?? [])];
+  for (const entry of facts?.evidence ?? []) {
+    if (!saved || !evidence.some(item => isDeepStrictEqual(item, entry))) evidence.push(entry);
+  }
+  const errors = [];
+  for (const [index, key] of selection.acceptance.entries()) {
+    const added = Object.hasOwn(additional, key);
+    if (!added && !Object.hasOwn(existing, key)) continue;
+    const digest = added ? additional[key]?.toLowerCase?.() : existing[key];
+    if (added && Object.hasOwn(existing, key) && existing[key]?.toLowerCase?.() !== digest) {
+      errors.push('验收项绑定冲突 ' + (index + 1));
+    }
+    const issue = bindingIssue(key, digest, evidence, head, mergeSha);
+    if (issue) errors.push(issue.reason + ' ' + (index + 1) + (issue.hint || ''));
+  }
+  need(!errors.length, errors.join('；'));
 }
 
 export function reserve(task, names, facts, mode) {
@@ -266,11 +390,11 @@ async function main([mode, number, factsPath, refsPath]) {
   const task = await get('/api/brain/tasks/' + id);
   need(task.id === id && task.payload.branch === branch, '原单身份不符');
   const selection = task.result.coding_pathway_selection;
-  const names = candidate ? changes(head, pr.baseRefOid) :
+  const names = candidate ? changes(head, candidateBase(pr.baseRefOid, head)) :
     pr.state === 'MERGED' ? changes(pr.mergeCommit.oid) : [];
   if (pr.state === 'MERGED') run('git', 'merge-base', '--is-ancestor', pr.mergeCommit.oid, 'origin/main');
   let file = factsPath && factsPath !== '-' ? resolve(factsPath) : null;
-  const facts = file ? json(file) : null;
+  let facts = file ? json(file) : null;
   const reserved = reserve(task, names, facts, mode);
   if (pr.state === 'MERGED' && reserved) {
     const saved = task.result.ship_candidate;
@@ -281,8 +405,14 @@ async function main([mode, number, factsPath, refsPath]) {
     const prior = saved.dod_evidence[criterion];
     if (!report.pending.length) {
       if (prior) need(prior === createHash('sha256').update(JSON.stringify(report) + '\n').digest('hex'), '已有部署证据不符');
-      else file = receipt(report, facts);
+      else {
+        file = receipt(report, facts);
+        facts = json(file);
+      }
     } else need(!prior, '已绑定证据当前无法核实，保留原单');
+  }
+  if (candidate || pr.state === 'MERGED') {
+    validateBindings(task, facts, head, candidate ? undefined : pr.mergeCommit.oid);
   }
   const skill = resolve('.claude/skills', candidate ? 'engine-ship' : 'engine-pr-watchdog');
   const args = candidate ? ['--task-id', id, '--head', head, '--actor', selection.actor] :

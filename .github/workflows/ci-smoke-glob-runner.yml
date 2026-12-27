@@ -90,19 +90,8 @@ jobs:
       # fake executor base：本 repo 在 apps/api 里挂了 _smoke-fake-* 路由，指回自身
       FAKE_LLM_BASE: http://localhost:5200
       FAKE_AGENT_BASE: http://localhost:5200
-      # golden-path-2-smoke.sh Step 8c/23b 真调判定依赖（同 ci-l4-e2e-smoke.yml 第90行）
       TOAPIS_API_KEY: ${{ secrets.TOAPIS_API_KEY }}
-      # 评论意向判定链 0922 迁到 OpenRouter（ToAPIs 侧无一模型能同时过三关，
-      # 见 comment-grading.ts 注释）。TOAPIS_API_KEY 保留为回退凭据。
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      # 0929: OpenRouter 账户余额耗尽(402)阻塞全仓库CI，实测 TOAPIS 账户有余额且
-      # deepseek-v4-flash 真调 25/25 批量全出档/finish=stop/2.7s(决策 703c1532)。
-      # comment-grading.ts 的 apiKey/base 解析都优先取 GRADING_* 三个变量，设了它们
-      # 就绕开 OPENROUTER_API_KEY 优先级，不用等账户充值也不用改代码。哪天 OpenRouter
-      # 恢复/TOAPIS 这条渠道又坏了（本文件两个月内已经来回切了五次），删这三行即可退回。
-      GRADING_API_KEY: ${{ secrets.GRADING_API_KEY }}
-      GRADING_BASE_URL: ${{ secrets.GRADING_BASE_URL }}
-      GRADING_MODEL: ${{ secrets.GRADING_MODEL }}
 
     steps:
       - uses: actions/checkout@v4
@@ -118,17 +107,6 @@ jobs:
           cache: 'npm'
           cache-dependency-path: package-lock.json
 
-      # 2026-08-04 修复（假绿灯审计 Fix 3，含实测修正）：golden-path-4-smoke.sh Step 17d 需要
-      # apps/agent-panel/node_modules 存在才能真跑 vitest 业务语言渲染单测。此前 Step 17d
-      # 依赖缺失时的 else 分支用 `ok`（绿）静默吞掉，且文案声称"CI 独立 job 已跑"——但这条
-      # Smoke Glob Gate 本身就是那个"CI 独立 job"，它自己从未装过这个依赖，从未真跑过。
-      # 显式装上，配合脚本侧把 else 分支改成 CI=true 下 fail，让这个判定点不再假绿。
-      # ⚠️ 实测发现：原计划里"apps/api 和 apps/agent-panel 各一条独立 npm ci --workspace= 步骤"
-      # 仍会互相冲刷——`npm ci` 每次都会先清空根 node_modules，即使两条都带 --workspace=，
-      # 分两次独立调用时第二条一样会把第一条装好的依赖树清掉（本地实测复现：先
-      # `npm ci --workspace=apps/api` 装出 express，再单独 `npm ci --workspace=apps/agent-panel`
-      # 后 express 消失）。必须像 golden-path-4-smoke.yml Fix 1 一样合并成一条命令、
-      # 同时声明两个 workspace。
       # media-contracts-smoke executes API/provider and Dashboard interaction suites once.
       # Staff's environment-badge smoke builds the current editor, including its
       # collaboration dependencies. Install all four together: a later workspace
@@ -136,12 +114,7 @@ jobs:
       - name: Install API, Agent Panel, Dashboard and Staff Hub deps together
         run: npm ci --workspace=apps/api --workspace=apps/agent-panel --include-workspace-root --workspace=apps/dashboard --workspace=apps/staff-hub
 
-      # golden-path-4-smoke.sh 的 Step 17c/17e 需要 services/agent/node_modules 存在才能用
-      # npx tsx 真跑 panel-event-bus proven-to-fire。此前这条 workflow 从不显式装它，全靠字母序
-      # 排在前面的兄弟脚本（如 agent-core-self-upgrade-smoke.sh）顺手装上——那些脚本一改名/
-      # 一挪走/一改安装逻辑，gp4 的 Step 17c/17e 就会红。显式装，去掉这层隐式耦合。
-      # services/agent 是独立 npm 项目、有自己的 lockfile，working-directory 安装不影响根 workspace。
-      - name: Install services/agent deps (golden-path-4-smoke Step 17 depends on this)
+      - name: Install Agent event bus and watchdog dependencies
         run: npm ci --no-audit --no-fund
         working-directory: services/agent
 
@@ -240,8 +213,6 @@ jobs:
               # 全量部署运输桩逐文件执行；原成功84秒，新增嵌套目录后两次触发90秒上限。
               phone-adb-controller-smoke.sh) echo 180 ;;
               wechat-rpa-real-agent-smoke.sh) echo 240 ;;
-              golden-path-2-smoke.sh) echo 300 ;;  # 23步含Step8c/23b真实LLM调用
-              golden-path-f1-anchor-smoke.sh) echo 180 ;;  # 现场npm ci根依赖(ajv/yaml)，冷cache偶发慢
               # 路③ 全跑要真起一次 apps/api 再跑十几段真库判定；90s 光等就绪就烧掉大半
               structured-workbench-smoke.sh) echo 180 ;;
               # 全目录 phone-adb-controller 回归由独立必需L3执行；本脚本验证五个字段合同文件及API映射。
@@ -493,21 +464,9 @@ jobs:
   baseline-lint:
     name: Smoke Baseline Lint
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      PR_BODY: ${{ github.event.pull_request.body }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - name: Run lint-smoke-baseline
-        run: bash .github/workflows/scripts/lint-smoke-baseline.sh origin/main
+    uses: ./.github/workflows/ci-walking-skeleton-1.yml
+    secrets:
+      SKILLS_SOURCE_SSH_KEY: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
 
   # PR 正常验收；merge_group 缺逐 PR 的 BASELINE-REMOVE 理由证明，明确拒绝。
   # push/schedule/dispatch 保留原事件行为，不把跳过 baseline-lint 当作审批通过。

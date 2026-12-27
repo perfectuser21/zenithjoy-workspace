@@ -1,9 +1,9 @@
 /**
  * contracts-lib.mjs — 主干活动契约：加载 / 校验 / 组装 / 哈希（决策 3240824c / f18f56b8）
  *
- * 契约与能力地图同处同校验：product-map/contracts/<能力>.yaml，能力 id 必须在 product-map.yaml。
+ * 契约文件名使用 contract_key，未声明时使用 capability。
  * 导出：
- *   loadContractsFromDisk(repoRoot?) → ctx {objectTypes, contracts, checks, ledgerStages, productMapIds}
+ *   loadContractsFromDisk(repoRoot?) → ctx {objectTypes, contracts, checks, ledgerStages}
  *   validateContracts(ctx)           → string[]（空 = 通过）
  *   assemble(ctx, capId)             → {ok, errors, activities:[{key, order, from, ...契约}]}
  *   contractsDigest(ctx)             → {object_types, capabilities:{id:{sha256, activities:{key:sha256}}}}
@@ -64,14 +64,12 @@ export function loadContractsFromDisk(repoRoot = REPO_ROOT) {
       if (doc.lifecycle !== 'retired' || existsSync(path)) ledgerStages[doc.ledger] = ledgerStagesOf(readFileSync(path, 'utf8'));
     }
   }
-  const pm = readYaml(join(repoRoot, 'product-map/product-map.yaml'));
   return {
     repoRoot,
     objectTypes: readYaml(join(dir, OBJECT_TYPES)).types,
     contracts,
     checks,
     ledgerStages,
-    productMapIds: new Set((pm.golden_paths || []).map((g) => g.id)),
   };
 }
 
@@ -216,7 +214,6 @@ export function validateContracts(ctx) {
       for (const e of validate.errors) errors.push(`${capId}: schema ${e.instancePath || '/'} ${e.message} ${JSON.stringify(e.params)}`);
       continue;
     }
-    if (!ctx.productMapIds.has(doc.capability)) errors.push(`${capId}: 能力不在 product-map.yaml golden_paths`);
     validateCommanderSkill(ctx, capId, doc, errors);
     const checksDoc = ctx.checks[doc.checks];
     if (doc.checks && !checksDoc && doc.lifecycle !== 'retired') { errors.push(`${capId}: 探针文件 ${doc.checks} 未加载`); continue; }

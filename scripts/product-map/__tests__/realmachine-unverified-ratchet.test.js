@@ -1,18 +1,6 @@
-/**
- * realmachine-unverified-ratchet.test.js — TDD Red 阶段
- *
- * 真机验证车道三层防假绿守卫 · 第3层 ci-patrol 棘轮指标单元测试。
- * 跟进 scripts/product-map/__tests__/gp-smoke-ratchet.test.js 的 node:test 原生模式
- * （非 vitest —— package.json test:product-map 脚本固定用 node --test 显式文件列表）。
- *
- * 迁移自 sprints/07292330-realmachine-verify-lane/tests/realmachine-unverified-ratchet.test.js
- *
- * 运行: node --test scripts/product-map/__tests__/realmachine-unverified-ratchet.test.js
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeRealmachineUnverifiedRatchet } from '../lib.mjs';
+import { computeRealmachineUnverifiedRatchet } from '../realmachine-unverified-ratchet-lib.mjs';
 
 test('T1: nightly_ref 指向的脚本在 nightly yml 中被引用 → 计入已覆盖，不计数', () => {
   const markers = [
