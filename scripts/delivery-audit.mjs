@@ -187,6 +187,15 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   }
 }
 
+function sampleIssue(run, elapsed) {
+  if (['queued', 'in_progress', 'waiting', 'pending', 'requested'].includes(run.status)) return '进行中';
+  if (run.status !== 'completed') return '状态未知';
+  if (run.conclusion === 'cancelled') return '已取消';
+  if (run.conclusion === 'skipped') return '已跳过';
+  if (!['success', 'failure', 'timed_out'].includes(run.conclusion)) return '结果未知或不可用';
+  if (!(elapsed >= 0)) return '耗时无效';
+}
+
 async function ci({ gh, note, missing, fail }) {
   const protection = await gh('branches/main/protection');
   const contexts = protection.required_status_checks?.contexts;
@@ -208,8 +217,9 @@ async function ci({ gh, note, missing, fail }) {
     else repeated.set(key, r.id);
     const elapsed = (Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 1000;
     if (['failure', 'timed_out', 'startup_failure', 'action_required'].includes(r.conclusion)) fail('CI 异常运行 ' + r.id);
-    if (r.status !== 'completed' || !(elapsed >= 0) || !['success','failure','timed_out'].includes(r.conclusion)) {
-      missing('PR 样本存在未完成、跳过或未知结果');
+    const issue = sampleIssue(r, elapsed);
+    if (issue) {
+      missing('PR 工作流运行 ' + r.id + ' ' + issue);
       continue;
     }
     if (elapsed > (times.get(r.workflow_id)?.elapsed ?? -1)) times.set(r.workflow_id, { elapsed, id: r.id });

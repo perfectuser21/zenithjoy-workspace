@@ -134,6 +134,30 @@ test('历史持续失败不能被最近一次成功遮挡', async () => {
   assert.match(report.issues[0].reason, /1,2/);
 });
 
+const gateNames = ['L1 Process', 'L2 Consistency', 'L3 Code', 'L4 E2E', 'L4 Runtime', 'Integration',
+  'Core Regression', 'Android CI', 'Line02 Lead', 'Orphan E2E', 'Smoke Glob', 'WeChat CS']
+  .map(name => name + ' Gate Passed').concat('Skill source ownership', 'Smoke Glob Runner');
+
+test('CI 区分工作流缺证原因，成功工作流中条件跳过的作业不算跳过整次运行', async () => {
+  const sample = { ...run, workflow_id: 12, event: 'pull_request', jobs: [{ conclusion: 'skipped' }],
+    run_started_at: '2026-12-01T01:02:03Z', updated_at: '2026-12-01T01:02:11Z' };
+  const check = rows => audit(['--only', 'B'], () => ({
+    gh: async path => path.endsWith('protection') ? { required_status_checks: { contexts: gateNames } } :
+      { workflow_runs: [sample, ...rows.map((row, i) => ({ ...sample, id: 61 + i, workflow_id: 21 + i, ...row }))] },
+  }));
+  assert.equal((await check([])).checks[1].status, '通过');
+  const report = await check([
+    { conclusion: 'cancelled' }, { conclusion: 'skipped' }, { status: 'in_progress', conclusion: null },
+    { status: 'private-status' }, { conclusion: 'private-result' }, { updated_at: 'private-date' },
+  ]);
+  assert.equal(report.checks[1].status, '缺证');
+  assert.deepEqual(report.issues.map(i => i.reason), [
+    'PR 工作流运行 61 已取消', 'PR 工作流运行 62 已跳过', 'PR 工作流运行 63 进行中',
+    'PR 工作流运行 64 状态未知', 'PR 工作流运行 65 结果未知或不可用', 'PR 工作流运行 66 耗时无效',
+  ]);
+  assert.doesNotMatch(JSON.stringify(report), /private-/);
+});
+
 test('CI 按工作流和提交查重，报告运行窗口与失败编号', async () => {
   const sample = { ...run, workflow_id: 12, event: 'pull_request',
     run_started_at: '2026-12-01T01:02:03Z', updated_at: '2026-12-01T01:02:11Z' };
@@ -156,10 +180,7 @@ test('原单交接必须与同一候选及空待验清单对应', async t => {
   };
   const pr = { number: 7, html_url: identity.pr_url, merged_at: '2026-12-01T01:00:00Z', base: { sha: 'b'.repeat(40), ref: 'main', repo: { full_name: repo } },
     head: { ref: 'cp-one', repo: { full_name: repo }, sha: identity.head_sha }, merged: true, merge_commit_sha: 'c'.repeat(40) };
-  const names = ['L1 Process', 'L2 Consistency', 'L3 Code', 'L4 E2E', 'L4 Runtime', 'Integration',
-    'Core Regression', 'Android CI', 'Line02 Lead', 'Orphan E2E', 'Smoke Glob', 'WeChat CS']
-    .map(name => name + ' Gate Passed').concat('Skill source ownership', 'Smoke Glob Runner');
-  const runs = names.map(name => ({ name, app: { id: 15368 }, head_sha: identity.head_sha,
+  const runs = gateNames.map(name => ({ name, app: { id: 15368 }, head_sha: identity.head_sha,
     conclusion: 'success', completed_at: '2026-12-01T00:59:00Z' }));
   const payload = { repo, branch: 'cp-one' };
   const path = 'commits/' + identity.head_sha + '/check-runs?per_page=100';
