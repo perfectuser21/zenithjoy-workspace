@@ -466,3 +466,49 @@ exit 1
   assert.doesNotMatch(out.stdout + out.stderr, /private/);
   assert.equal(readFileSync(log, 'utf8'), ('api repos/' + repo + '/actions/workflows?per_page=100\n').repeat(2));
 });
+
+test('Pilot 只在更新的 main 成功运行覆盖全部失败任务时报告当前恢复', async () => {
+  const pilot = 'pilot-release-verification';
+  const current = { ...run, run_number: 8, workflow_id: 12, repository: { full_name: repo },
+    head_repository: { full_name: repo }, path: '.github/workflows/' + pilot + '.yml',
+    event: 'push', head_branch: 'main', run_started_at: '2026-12-02T01:02:03Z' };
+  const previous = { ...current, head_sha: 'b'.repeat(40), id: 42, run_number: 7, run_attempt: 1,
+    conclusion: 'failure', updated_at: '2026-12-01T01:02:03Z' };
+  const jobs = r => ({ total_count: 2, jobs: ['commander','pilot'].map((name, id) => ({
+    id: id + 1, run_id: r.id, run_attempt: r.run_attempt, head_sha: r.head_sha, name,
+    status: 'completed', conclusion: r.conclusion,
+  })) });
+  async function report(change = () => {}) {
+    const latest = jobs(current), history = jobs(previous), old = { ...previous };
+    change(latest, history, old);
+    const result = await audit(['--only', 'E'], () => ({
+      history: async name => name === pilot ? [current, old] : [run],
+      gh: async path => ({
+        'actions/runs/55/attempts/3/jobs?per_page=100': latest,
+        'actions/runs/42/attempts/1/jobs?per_page=100': history,
+      })[path],
+    }));
+    assert.match(result.checks[4].evidence.join(' '), /session-health-check/);
+    return result.checks[4];
+  }
+  const recovered = await report();
+  assert.equal(recovered.status, '缺证');
+  assert.match(recovered.evidence.join(' '), /历史失败 42\/1.*当前 main 同目标已恢复 55\/3.*旧版本/);
+  for (const change of [
+    latest => { latest.jobs[0].name = 'other'; },
+    latest => { latest.jobs[0].conclusion = 'skipped'; },
+    latest => { latest.jobs[0].conclusion = 'unknown'; },
+    latest => { latest.jobs[0].run_attempt = 2; },
+    latest => { latest.jobs[0].head_sha = previous.head_sha; },
+    latest => { latest.jobs[0].run_id = 42; },
+    (_, history) => { history.jobs[0].name = 'pilot'; },
+    (_, history) => { history.total_count++; },
+    (_, history, old) => { old.updated_at = current.run_started_at; },
+    (_, history, old) => { old.workflow_id++; },
+    (_, history, old) => { old.head_branch = 'other'; },
+  ]) {
+    const unresolved = await report(change);
+    assert.equal(unresolved.status, '失败');
+    assert.doesNotMatch(unresolved.evidence.join(' '), /已恢复/);
+  }
+});

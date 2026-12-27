@@ -324,9 +324,48 @@ async function legacy({ gh, run, note, missing, fail }) {
   if (hits.length) missing('核实 Staff Hub 引用是否仍有流量');
 }
 
+const pilot = 'pilot-release-verification';
+
+async function pilotJobs(run, read) {
+  const data = await read(pilot + ' 任务 ' + run.id, 'gh',
+    `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+  if (!Array.isArray(data?.jobs) || data.total_count !== data.jobs.length || !data.total_count) return;
+  const jobs = new Map();
+  const ids = new Set();
+  for (const job of data.jobs) {
+    if (!positive(job?.id) || ids.has(job.id) || job.run_id !== run.id || job.run_attempt !== run.run_attempt ||
+        job.head_sha !== run.head_sha || job.status !== 'completed' || typeof job.name !== 'string' ||
+        !job.name.trim() || jobs.has(job.name) || !['success', 'skipped', 'failure', 'timed_out'].includes(job.conclusion)) return;
+    ids.add(job.id);
+    jobs.set(job.name, job.conclusion);
+  }
+  return jobs;
+}
+
+async function checkPilot(latest, failures, read, { note, fail, missing }) {
+  const valid = run => trusted(run, pilot) && ['push', 'workflow_dispatch'].includes(run.event) &&
+    run.status === 'completed' && positive(run.workflow_id) && positive(run.run_number);
+  const current = valid(latest) && await pilotJobs(latest, read);
+  if (!current || [...current.values()].some(value => value !== 'success' && value !== 'skipped')) {
+    missing(pilot + ' 最新任务证据不完整');
+    return fail(pilot + ' 未确认恢复 ' + failures.map(r => r.id).join(','));
+  }
+  for (const previous of failures) {
+    const older = valid(previous) && previous.workflow_id === latest.workflow_id && previous.id !== latest.id &&
+      previous.run_number < latest.run_number && Date.parse(previous.updated_at) < Date.parse(latest.run_started_at);
+    const jobs = older && await pilotJobs(previous, read);
+    const failed = jobs && [...jobs].filter(([, value]) => value === 'failure' || value === 'timed_out');
+    if (!failed?.length) missing(pilot + ' 历史任务证据不完整 ' + previous.id);
+    if (failed?.length && failed.every(([name]) => current.get(name) === 'success')) {
+      note(pilot, '历史失败', previous.id + '/' + previous.run_attempt, previous.head_sha,
+        '当前 main 同目标已恢复', latest.id + '/' + latest.run_attempt, '不代表旧版本复验');
+    } else fail(pilot + ' 未确认恢复 ' + previous.id);
+  }
+}
+
 async function business(ctx) {
   const { note, fail, missing, opt, connect, signal } = ctx;
-  const workflows = ['staging-business-verification', 'phone-account-patrol', 'pilot-release-verification', 'session-health-check'];
+  const workflows = ['staging-business-verification', 'phone-account-patrol', pilot, 'session-health-check'];
   const targets = Object.keys(deploys).filter(target => opt[target + '-run']);
   const deployments = targets.includes('dashboard') ? Object.keys(deploys) : targets;
   let remaining = workflows.length + deployments.length + targets.length;
@@ -352,6 +391,16 @@ async function business(ctx) {
     const failures = rows.filter(r => ['failure', 'timed_out'].includes(r.conclusion));
     const streak = rows.findIndex(r => !failures.includes(r));
     note(name, '失败/样本', failures.length + '/' + rows.length, '连续失败', streak < 0 ? rows.length : streak);
+    if (name === pilot && failures.length) {
+      note(name, '历史失败记录', failures.map(r => r.id).join(','));
+      if (checkRun(rows[0], name, ctx)) {
+        const reserved = remaining;
+        remaining += 1 + failures.length;
+        await checkPilot(rows[0], failures, read, ctx);
+        remaining = reserved;
+      } else fail(name + ' 未确认恢复 ' + failures.map(r => r.id).join(','));
+      continue;
+    }
     if (failures.length >= 2) fail(name + ' 反复失败 ' + failures.slice(0, 3).map(r => r.id).join(','));
     if (failures.length < 2 || !failures.includes(rows[0])) checkRun(rows[0], name, ctx);
   }
