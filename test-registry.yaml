@@ -5860,7 +5860,7 @@ tests:
       command: node --test scripts/product-map/__tests__/*.test.js .github/workflows/scripts/__tests__/product-map-drift.test.mjs
 
   - id: workflow-contract-gate
-    path: scripts/product-map/__tests__/gp-smoke-ratchet.test.js
+    path: scripts/product-map/__tests__/workflow-contract-gate.test.js
     type: unit
     ci: L2
     status: active
