@@ -13774,3 +13774,9 @@ tests:
     execution: ci-l3-code.yml / openclaw-scripts-test (three shards) / scripts/ci/batch-refresh.test.mjs
     status: active
     product: CI治理
+  - id: release-business-observations
+    path: scripts/release-gate/__tests__/business-observations.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
