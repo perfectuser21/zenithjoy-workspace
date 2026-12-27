@@ -56,7 +56,8 @@ test('Commander冻结回归固定真实Brain源码且CI不可缺席',()=>{
  const source=steps.find(s=>s.uses==='actions/checkout@v4'&&!s.with?.repository);
  assert.equal(source.with.ref,'${{ github.event.pull_request.head.sha || github.sha }}');
  const tooling=steps.find(s=>s.with?.repository==='perfectuser21/cecelia');
- assert.equal(tooling?.with.ref,'095d81687079f975c65f14babc27364b4da3e374');
+ const pilot=YAML.parse(readFileSync(new URL('pilot-release-verification.yml',path),'utf8'));
+ assert.equal(tooling?.with.ref,pilot.jobs.verify.with.tooling_revision);
  assert.equal(tooling.with.path,'.ci-brain-tooling');assert.equal(tooling.with['persist-credentials'],false);
  const run=steps.find(s=>s.run==='node --test scripts/ci/__tests__/commander-skill-freeze.test.mjs');
  assert.equal(run?.env.COMMANDER_BRAIN_ROOT,'${{ github.workspace }}/.ci-brain-tooling');

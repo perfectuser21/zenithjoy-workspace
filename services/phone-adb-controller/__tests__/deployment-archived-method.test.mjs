@@ -135,7 +135,7 @@ function fixture(t,shared=false,registered=false){
  return {root,sha,definitions,bundle:{snapshot,report,receipt},read:(p,r)=>readArchivedDeploymentSource(root,r,p)};
 }
 
-test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',t=>{
+test('预发与生产只接受独立固定档案核对过的方法和宿主',t=>{
  const {root,sha,definitions,bundle,read}=fixture(t);
  const options={archiveFoundation:true,root,verifySupport:pinnedSkillSupportVerifier(root)};
  const {components}=validateDeploymentEvidence(bundle,sha,read,options);
@@ -145,8 +145,30 @@ test('预发从独立固定档案核对方法和中央原件，生产仍拒绝',
  const release={target:'xian-m4',environment:'staging:'+sha,payload};
  release.manifest_sha256=digest(release);
  verifyTargetRelease(release,release.target,sha,{definitions,components},release.environment,root);
- assert.throws(()=>validateDeploymentEvidence(bundle,sha,read,{root}));
- assert.throws(()=>bindingComponents(definitions,sha,{root}));
+ const production={root,verifySupport:options.verifySupport};
+ assert.deepEqual(validateDeploymentEvidence(bundle,sha,read,production).components,components);
+ assert.deepEqual(bindingComponents(definitions,sha,{root}),components);
+ const verify=copy=>{
+  const row={target:release.target,environment:'production',payload:{...payload,...copy}};
+  row.manifest_sha256=digest(row);
+  return verifyTargetRelease(row,row.target,sha,undefined,row.environment,root);
+ };
+ assert.equal(verify(definitions).environment,'production');
+ assert.throws(()=>verifyTargetRelease(release,release.target,sha,undefined,'production',root),/目标/);
+ for(const mutate of [
+  b=>b[0].version='1.0.0',b=>b[0].resolved_source.repo='unknown/repo',
+  b=>b[0].digest='sha256:'+'0'.repeat(64),b=>b[1].revision='a'.repeat(40),
+  b=>b.push({...b[1],path:'services/phone-adb-controller/other.mjs'}),
+ ]){
+  const copy=structuredClone(definitions);
+  mutate(copy.activities[0].payload.implementation_bindings);
+  rehash(copy);
+  assert.throws(()=>verify(copy),/固定档案|固定binding/);
+ }
+ const extra=structuredClone(definitions);
+ const host=extra.activities[0].payload.implementation_bindings[1];
+ extra.activities.push({id:uuid(8),payload:{definition_key:'other2.extra',implementation_bindings:[{...host,path:'extra.mjs'}]}});
+ assert.throws(()=>bindingComponents(extra,sha,{root}),/固定binding/);
  for(const mutate of [
   b=>b.shift(),b=>b.splice(0,2),b=>{b.shift();delete b[1].raw;},
   b=>b.pop(),b=>b.splice(2,1),b=>b[3].resolved_source.revision=sha,b=>b.splice(1,1),b=>b.push(b[2]),b=>delete b[0].resolved_source,
@@ -208,6 +230,7 @@ test('101 显式引用 102 的同一活动版本，不能替换引用或借用�
 test('回放与业务准入使用传入的固定仓库，读到部署后仍要求真实业务证据',async t=>{
  const {root,sha,definitions}=fixture(t);
  const components=bindingComponents(definitions,sha,{archiveFoundation:true,root});
+ await assert.rejects(verifyBusinessAdmission({root,sha,targets:{'xian-m4':{definitions,components}},runIds:[]}),/真实候选run/);
  const payload={...definitions,components,verification:{status:'verified'}};
  const target='xian-m4',environment='staging:'+sha,id=uuid(99);
  const release={id,target,environment,payload,manifest_sha256:digest({target,environment,payload})};

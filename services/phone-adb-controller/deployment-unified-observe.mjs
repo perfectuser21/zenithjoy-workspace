@@ -145,7 +145,7 @@ if(process.argv[1]&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(i
    need(env.WF_PHONE_TRANSACTION&&env.WF_PHONE_PG_STAGE&&plan.protocol===V2,'缺新版部署事务或依赖暂存');
    bindPrivatePg([xian,mmv],env.WF_PHONE_PG_STAGE,plan.source_commit);
   }
-  const request=brainRequest(env.BRAIN_URL,env.BRAIN_INTERNAL_TOKEN);await verifyDeploymentPlan(plan,request);
+  const request=brainRequest(env.BRAIN_URL,env.BRAIN_INTERNAL_TOKEN);await verifyDeploymentPlan(plan,request,join(HERE,'../..'));
   const previous=new Map();for(const [host,path]of observationPaths(plan,protocol))previous.set(host+':'+path,manifestHash(host,path));
   // observeDeployment传绝对URL，既有Brain request同时接受同origin绝对路径。
   const options={environment:'production',collector:env.WF_DEPLOY_COLLECTOR,attemptKey:env.WF_DEPLOY_ATTEMPT_KEY,brainUrl:env.BRAIN_URL,stateDir:env.WF_DEPLOY_STATE_DIR||join(homedir(),'.config/zenithjoy/deployments'),request};
