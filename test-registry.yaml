@@ -13780,3 +13780,9 @@ tests:
     ci: L1
     status: active
     product: CI治理
+  - id: release-offline-impact
+    path: scripts/release-gate/__tests__/offline-impact.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
