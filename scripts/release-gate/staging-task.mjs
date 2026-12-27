@@ -46,7 +46,7 @@ async function verifyChild(task, id, request) {
   return child.id;
 }
 
-function matchDeployment(target, sha, deployment, history) {
+export function matchDeployment(target, sha, deployment, history) {
   const live = target === 'api' ? { api: deployment } : deployment;
   need(live?.[target]?.sha === sha, '预发目标版本不符');
   for (const name of target === 'api' ? ['api'] : ['api', 'dashboard']) {

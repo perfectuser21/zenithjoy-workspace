@@ -451,6 +451,12 @@ const stagingPaths = [
 ];
 for (const [label, paths, entry] of [
   ['#2930', stagingPaths, stagingEntry],
+  ['#2946', [
+    'scripts/pstack-delivery.mjs',
+    'scripts/release-gate/staging-task.md',
+    'scripts/release-gate/staging-task.mjs',
+    'scripts/release-gate/__tests__/pstack-delivery.test.mjs',
+  ]],
   ['#2907', [healthWorkflow, healthScript, 'scripts/sessions/report-path.test.mjs'], healthEntry],
   ['#2916', [healthWorkflow, healthScript, healthTest]],
   ['#2920', [healthTest, healthScript, 'scripts/sessions/check-health.test.mjs']],
@@ -556,6 +562,8 @@ test('video API PR keeps API tests while Staff UI still runs on push and merge g
 for (const [profile, path, route, expected, extras] of [
   [code, healthWorkflow, 'darwin_unrelated', 'true',
     ['scripts/sessions/unknown.js', 'scripts/ci/required-gate.mjs', '.github/workflows/unknown.yml', 'services/agent/package.json']],
+  [code, 'scripts/pstack-delivery.mjs', 'darwin_unrelated', 'true',
+    ['services/phone-adb-controller/index.js', 'scripts/release-gate/unknown.mjs', 'package.json']],
   [code, 'scripts/delivery-audit.test.mjs', 'darwin_unrelated', 'true',
     ['scripts/unknown.mjs', 'services/phone-adb-controller/index.js', 'apps/dashboard/src/page.tsx']],
   [runtime, videoProvider, 'staff_eval', 'false',

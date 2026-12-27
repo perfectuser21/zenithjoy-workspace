@@ -1,3 +1,6 @@
+import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
+import {parse} from 'yaml';
 import {readWorkflow} from './helpers/workflow-sources.js';
 import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import{spawnSync}from'node:child_process';import Ajv from'ajv/dist/2020.js';
 import{loadContractsFromDisk}from'../contracts-lib.mjs';import{planFor,foundationPlan}from'../wf-plan.mjs';
@@ -17,7 +20,6 @@ test('Foundation cannot execute through wf-run, while legacy sh planning remains
 });
 
 test('四条发布合同由主 Agent 读取 Workflow，全部 Activity 仅绑定对应 Skill',async()=>{
- const {parse}=await import('yaml');
  const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
  const read=readWorkflow;
  for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
@@ -64,15 +66,38 @@ function gitAt(cwd) {
   cwd, encoding:'utf8', env:{...env,GIT_NO_LAZY_FETCH:'1',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'},
  });
 }
-function sourceReachable(git,revision,candidate) {
+function squashedSource(git,main,revision,{key,ref}) {
+ const tag='refs/tags/foundation-source-workflow-'+revision.slice(0,8);
+ const target=git('rev-parse','--verify',tag+'^{commit}');
+ if(target.status!==0||target.stdout.trim()!==revision)return false;
+ const parent=git('show','-s','--format=%P',revision).stdout.trim();
+ if(!/^[a-f0-9]{40}$/.test(parent)||git('merge-base','--is-ancestor',parent,main).status!==0)return false;
+
+ const read=(commit,path)=>{
+  const result=git('cat-file','blob',commit+':'+path);
+  return result.status===0?result.stdout:null;
+ };
+ const pinned=parse(read(main,'product-map/contracts/'+key+'.yaml')??'')?.runtime?.profile_ref;
+ if(!isDeepStrictEqual(pinned,ref)||ref.revision!==revision||ref.repo!=='perfectuser21/zenithjoy-workspace'||
+    ref.path!=='services/phone-adb-controller/registered-activity/profiles/'+key+'.json')return false;
+ const profile=read(revision,ref.path);
+ if(!profile||git('diff','--quiet',main,revision,'--',ref.path).status!==0||
+    ref.digest!=='sha256:'+createHash('sha256').update(profile).digest('hex'))return false;
+ const pin=commit=>JSON.parse(read(commit,'product-map/workflow-skill-sources.json'))?.[key];
+ const lock=JSON.parse(read(revision,'.skills-source.json'));
+ return lock?.repository==='perfectuser21/zenithjoy-skills'&&/^[a-f0-9]{40}$/.test(lock.revision)&&
+  pin(main)===lock.revision&&pin(revision)===lock.revision;
+}
+
+function sourceReachable(git,revision,candidate,workflow) {
  if(!/^[a-f0-9]{40}$/.test(revision))return false;
  const ancestor=ref=>git('merge-base','--is-ancestor',revision,ref).status===0;
  const main=['refs/remotes/origin/main','refs/heads/main'].find(ref=>
   git('rev-parse','--verify',ref+'^{commit}').status===0);
  if(!main)return !candidate&&ancestor('HEAD');
  if(ancestor(main))return true;
+ if(workflow&&main==='refs/remotes/origin/main'&&squashedSource(git,main,revision,workflow))return true;
  if(!candidate||!ancestor('HEAD'))return false;
- // 只有尚未合并的候选可用持久标签。后缀用于发现，完整提交身份仍须逐字核实。
  const suffix=revision.slice(0,8);
  const refs=git('for-each-ref','--format=%(refname)','refs/tags/foundation-source-*-'+suffix);
  if(refs.status!==0)return false;
@@ -84,18 +109,18 @@ function sourceReachable(git,revision,candidate) {
 }
 
 test('主线发布档案必须可达，未合并候选须固定同一祖先的持久标签',async()=>{
- const {parse}=await import('yaml');
  const git=gitAt(new URL('../../../',import.meta.url));
- const ref=process.env.GITHUB_REF||git('symbolic-ref','--quiet','HEAD').stdout.trim();
- const candidate=/^refs\/(?:pull\/\d+\/(?:merge|head)|heads\/(?:cp-|feature\/).+)$/.test(ref);
+ const gitRef=process.env.GITHUB_REF||git('symbolic-ref','--quiet','HEAD').stdout.trim();
+ const candidate=/^refs\/(?:pull\/\d+\/(?:merge|head)|heads\/(?:cp-|feature\/).+)$/.test(gitRef);
  for(const key of ['douyin_video_discovery','douyin_video_processing','douyin_comment_scoring','douyin_lead_outreach']){
   const source=parse(fs.readFileSync(new URL('../../../product-map/contracts/'+key+'.yaml',import.meta.url),'utf8'));
-  const {revision}=source.runtime.profile_ref;
-  assert.ok(sourceReachable(git,revision,candidate),key+' 的档案缺少可达的固定来源 '+revision);
+  const {profile_ref:ref}=source.runtime;
+  const {revision}=ref;
+  assert.ok(sourceReachable(git,revision,candidate,{key,ref}),key+' 的档案缺少可达的固定来源 '+revision);
  }
 });
 
-test('无标签、标签错指、错误后缀或孤立提交不能作为候选来源，主线不能借用候选标签',async t=>{
+async function sourceFixture(t){
  const {tmpdir}=await import('node:os');
  const {join}=await import('node:path');
  const root=fs.mkdtempSync(join(tmpdir(),'profile-pin-'));
@@ -106,6 +131,11 @@ test('无标签、标签错指、错误后缀或孤立提交不能作为候选�
   assert.equal(r.status,0,r.stderr);
   return r.stdout.trim();
  };
+ return {root,git,run};
+}
+
+test('无标签、标签错指、错误后缀或孤立提交不能作为候选来源，主线不能借用候选标签',async t=>{
+ const {git,run}=await sourceFixture(t);
  run('init','--bare','-q');
  const tree=run('mktree');
  const main=run('commit-tree',tree,'-m','baseline');
@@ -129,6 +159,64 @@ test('无标签、标签错指、错误后缀或孤立提交不能作为候选�
  assert.ok(sourceReachable(git,candidate,false));
 });
 
+test('squash 归档须与主干已发布的档案、来源和固定标签一致',async t=>{
+ const {join,dirname}=await import('node:path');
+ const {root,git,run}=await sourceFixture(t);
+ const write=(path,value)=>{
+  fs.mkdirSync(dirname(join(root,path)),{recursive:true});
+  fs.writeFileSync(join(root,path),JSON.stringify(value));
+  run('add',path);
+ };
+ run('init','-q');
+ const base=run('commit-tree',run('write-tree'),'-m','base');
+ const key='sample', path='services/phone-adb-controller/registered-activity/profiles/sample.json';
+ const pins='product-map/workflow-skill-sources.json', skill='a'.repeat(40);
+ write(path,{workflow:key});
+ write(pins,{[key]:skill});
+ write('.skills-source.json',{repository:'perfectuser21/zenithjoy-skills',revision:skill});
+ const tree=run('write-tree');
+ const revision=run('commit-tree',tree,'-p',base,'-m','archive');
+ const orphan=run('commit-tree',tree,'-m','unrelated');
+ const unrelated=run('commit-tree',tree,'-p',orphan,'-m','foreign archive');
+ const ref={revision,path,repo:'perfectuser21/zenithjoy-workspace',
+  digest:'sha256:'+createHash('sha256').update(fs.readFileSync(join(root,path))).digest('hex')};
+ const main='refs/remotes/origin/main';
+ const tag=id=>'refs/tags/foundation-source-workflow-'+id.slice(0,8);
+ const publish=profile_ref=>{
+  write('product-map/contracts/sample.yaml',{runtime:{profile_ref}});
+  run('update-ref',main,run('commit-tree',run('write-tree'),'-p',base,'-m','squash'));
+ };
+ const check=(profile=ref,candidate=false)=>sourceReachable(git,profile.revision,candidate,{key,ref:profile});
+ run('update-ref',main,base);
+ run('update-ref','HEAD',base);
+ run('update-ref',tag(revision),revision);
+ assert.equal(check(ref,true),false);
+ publish(ref);
+ assert.ok(check());
+ assert.ok(check(ref,true));
+ assert.equal(check({...ref,digest:'sha256:'+'0'.repeat(64)}),false);
+ run('update-ref',tag(revision),base);
+ assert.equal(check(),false);
+ run('update-ref','-d',tag(revision));
+ assert.equal(check(),false);
+ run('update-ref',tag(revision),revision);
+ for(const id of [orphan,unrelated]){
+  run('update-ref',tag(id),id);
+  publish({...ref,revision:id});
+  assert.equal(check({...ref,revision:id}),false);
+ }
+ const bad={...ref,digest:'sha256:'+'0'.repeat(64)};
+ publish(bad);
+ assert.equal(check(bad),false);
+ write(pins,{[key]:'b'.repeat(40)});
+ publish(ref);
+ assert.equal(check(),false);
+ write(pins,{[key]:skill});
+ write(path,{workflow:'different'});
+ publish(ref);
+ assert.equal(check(),false);
+});
+
 test('104 验收核对冻结档案、两项原文和只读范围，拒绝错版与缺项',async()=>{
  const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
  const key='douyin_lead_outreach';
@@ -148,7 +236,6 @@ test('104 验收核对冻结档案、两项原文和只读范围，拒绝错版�
 
 test('104 原四步验收只接受同版档案，不能与两步混用',async()=>{
  const {skillAcceptanceDefinition}=await import('../../../services/phone-adb-controller/deployment-skill-acceptance.mjs');
- const {parse}=await import('yaml');
  const {execFileSync}=await import('node:child_process');
  const {workflowSources}=await import('../foundation-host-bindings.mjs');
  const {revision}=JSON.parse(readWorkflow('product-map/contracts/variants/douyin_lead_outreach.rollback.json'));

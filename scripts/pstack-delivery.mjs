@@ -10,7 +10,7 @@ import { verifyBusinessAdmission } from '../services/phone-adb-controller/deploy
 import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../services/phone-adb-controller/deployment-preflight.mjs';
 import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../services/phone-adb-controller/deployment-fixed-source.mjs';
 import { BILIBILI_WORKFLOW } from '../services/phone-adb-controller/bilibili-verify-release.mjs';
-import { usesTaskContract, readTask, verifyOrigin, stagingTaskEvidence } from './release-gate/staging-task.mjs';
+import { usesTaskContract, readTask, verifyOrigin, matchDeployment, stagingTaskEvidence } from './release-gate/staging-task.mjs';
 import { history } from './release-gate/replay-history.mjs';
 import { REPO, validateAcceptance } from './release-gate/acceptance-record.mjs';
 import { hzApiStagingEvidence } from './release-gate/hz-api-staging-evidence.mjs';
@@ -282,7 +282,7 @@ function readPr(number) {
     'number,state,headRefOid,headRefName,baseRefName,baseRefOid,mergeCommit,isCrossRepository'));
 }
 
-export async function replay(sha, names, refs, { request = publicBrain, discover = history, fetchImpl = fetch, prReader = readPr } = {}) {
+export async function replay(sha, names, refs, { request = publicBrain, discover = history, fetchImpl = fetch, prReader = readPr, stagingApi } = {}) {
   const reads = new Map();
   function read(path) {
     if (!path.startsWith('/api/brain/acceptance/runs/')) return request(path);
@@ -292,7 +292,7 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
   const live = {};
   const staging = {};
   for (const [target, verify] of Object.entries({ api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence })) {
-    staging[target] = () => verify({ sha, fetchImpl: async (url, options) => {
+    staging[target] = () => verify({ sha, api: stagingApi, fetchImpl: async (url, options) => {
       const response = await fetchImpl(url, options);
       if (response.ok && url.endsWith(target === 'api' ? '/api/version' : '/release-sha.json')) {
         const observed = (await response.clone().json()).sha;
@@ -339,7 +339,9 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
       formal.reason = error.message;
     }
     try {
-      evidence.history = await discover(sha, target);
+      const record = await discover(sha, target);
+      if (evidence.deployment) matchDeployment(target, sha, evidence.deployment, record);
+      evidence.history = record;
     } catch (error) {
       evidence.history = { pending: error.message };
     }
