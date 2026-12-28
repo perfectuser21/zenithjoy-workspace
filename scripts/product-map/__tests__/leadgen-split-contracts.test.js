@@ -49,11 +49,18 @@ function declares(text,requirements) {
 function checkWorkflowDelivery(key,text) {
  declares(text,[
   /fork_turns=none`.*(?:Activity (?:的 )?|对应 )Skill 绝对路径.*前序真实交件/,
-  /每个已完成的 Activity 在 `deliveries` 中交一项/,
   /`outputs` 为该 Activity Skill 实际交回、主 Agent 已核实的对象/,
   /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,
   /workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/,
  ]);
+ if(key==='douyin_lead_outreach'){
+  assert.match(text,/每个已完成的 Activity 在 `deliveries` 中交一项/);
+ }else{
+  declares(text,[
+   /每个已完成且有非空输出的 Activity 在 `deliveries` 中交一项/,
+   /空 `outputs` 不进入 `deliveries`/,
+  ]);
+ }
  if(key==='douyin_video_processing'){
   declares(text,[
    /主 Agent 只读本单冻结的 Workflow Skill、活动索引、合同与运行输入/,
@@ -82,7 +89,10 @@ test('四条发行缺任一交件证据或截止时均拒绝，其他段落不�
   const text=read(profile.workflow_agent.workflow_skill).toString();
   checkWorkflowDelivery(key,text);
   const processing=key==='douyin_video_processing';
-  for(const clause of ['实际交回','主 Agent 已核实的对象','run.deadline_ms','run.cleanup_deadline_ms',
+  const deliveryClauses=key==='douyin_lead_outreach'
+   ?['每个已完成的 Activity']
+   :['且有非空输出','空 `outputs` 不进入 `deliveries`'];
+  for(const clause of [...deliveryClauses,'实际交回','主 Agent 已核实的对象','run.deadline_ms','run.cleanup_deadline_ms',
    processing?'业务读写只交获授权的子 Agent':'由获授权的子 Agent 执行业务写入',
    processing?'条件提交回执':'要求提交回执',
    processing?'同租户正本的独立读回':'与独立读回',
