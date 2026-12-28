@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { gates } from './required-gate.mjs';
 import { AUTHORING_FILES, greaterVersion } from './authoring-source-version.mjs';
 
-// This document is linked from the controller README and has no runtime readers.
-const standaloneDocs = new Set(['docs/android-rpa-execution-modes.md']);
+const androidDoc = 'docs/android-rpa-execution-modes.md';
+const standaloneDocs = new Set([androidDoc, 'AGENTS.md', 'scripts/release-gate/staging-task.md']);
 const deliveryAudit = new Set([
   'scripts/delivery-audit.mjs',
   'scripts/delivery-audit.test.mjs',
@@ -183,11 +183,20 @@ function versionHeadersOnly(rows) {
   );
 }
 
-function isDocsOnlyPr(base, head, paths, rows) {
-  if (!paths.some(path => standaloneDocs.has(path)) || paths.some(path => !standaloneDocs.has(path) && !authoring.has(path))) return false;
-  if (!matchesCheckout(base, head)) return false;
-  return rows.every(({ path, oldMode, newMode, status }) => authoring.has(path) ||
-    (oldMode === '100644' && newMode === '100644' && status === 'M')) && versionHeadersOnly(rows);
+function matchesReviewEvent(eventName, event, base, head) {
+  if (eventName === 'push') {
+    if (event.ref !== 'refs/heads/main' || event.forced || git('rev-parse', 'HEAD').trim() !== head) return false;
+  } else if (eventName !== 'pull_request') return false;
+  return matchesCheckout(base, head);
+}
+
+function isDocsOnly(eventName, event, base, head, rows) {
+  const docs = rows.filter(row => standaloneDocs.has(row.path));
+  if (!docs.length || !docs.every(row => row.status === 'M' && row.oldMode === '100644' && row.newMode === '100644')) return false;
+  // Only the Android guide may accompany a complete PR authoring version bump.
+  if (docs.length !== rows.length && !(eventName === 'pull_request' && docs.length === 1 && docs[0].path === androidDoc &&
+    rows.every(row => row.path === androidDoc || authoring.has(row.path)) && versionHeadersOnly(rows))) return false;
+  return matchesReviewEvent(eventName, event, base, head);
 }
 
 function ordinaryFile({ path, oldMode, newMode }) {
@@ -217,11 +226,8 @@ function isolatedOperations(eventName, event, base, head, rows, groups = operati
   const files = rows.filter(row => row.path !== 'test-registry.yaml');
   if (!files.length || !groups.some(group => files.every(row => group.has(row.path)))) return false;
   if (rows.some(row => row.newMode !== '100644' || !['000000', '100644'].includes(row.oldMode))) return false;
-  if (eventName === 'push') {
-    if (event.ref !== 'refs/heads/main' || event.forced || git('rev-parse', 'HEAD').trim() !== head) return false;
-  } else if (eventName !== 'pull_request') return false;
   const registry = rows.find(row => row.path === 'test-registry.yaml');
-  return matchesCheckout(base, head) && (!registry || registrationOnly(registry, files));
+  return matchesReviewEvent(eventName, event, base, head) && (!registry || registrationOnly(registry, files));
 }
 
 function isEpochUnrelatedPr(base, head, paths, rows) {
@@ -259,7 +265,8 @@ export function detectChanges(profile, eventName, event) {
   const has = pattern => paths.some(path => pattern.test(path));
   const onlyChanged = files => eventName === 'pull_request' && rows.length > 0 &&
     rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesCheckout(base, head);
-  const isolatedOps = isolatedOperations(eventName, event, base, head, rows);
+  const docsOnly = profile === 'code' && isDocsOnly(eventName, event, base, head, rows);
+  const isolatedOps = !docsOnly && isolatedOperations(eventName, event, base, head, rows);
   const github = rows.filter(row => row.path.startsWith('.github/'));
   const unknownGithub = !isolatedOps && github.some(row => !ordinaryFile(row) || !githubConsumers.has(row.path));
   const consumers = new Set(github.flatMap(row => githubConsumers.get(row.path) ?? []));
@@ -282,7 +289,7 @@ export function detectChanges(profile, eventName, event) {
   const skipEpoch = profile === 'code' && eventName === 'pull_request' && !ci && isEpochUnrelatedPr(base, head, paths, rows);
   const requiresPhoneDarwin = paths.some(path => path === skillPin || leadgenMetadata.has(path));
   const selected = {
-    docs_only: profile === 'code' && eventName === 'pull_request' && isDocsOnlyPr(base, head, paths, rows),
+    docs_only: docsOnly,
     darwin_unrelated: (skipEpoch && !requiresPhoneDarwin) || (profile === 'code' && isolatedOps),
     staging_only: profile === 'code' && isolatedOps && paths.every(path => stagingEvidence.has(path)),
     epoch_unrelated: skipEpoch && requiresPhoneDarwin,
