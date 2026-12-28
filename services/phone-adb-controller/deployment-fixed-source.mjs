@@ -187,18 +187,26 @@ function prepareDefaultSkillSource(root,revision){
  pinnedCache(root,revision);
 }
 function fetchWorkflowCommit(cache,pin){
- const temp=mkdtempSync(resolve(realpathSync(tmpdir()),'workflow-skills-'));
- try{
-  const env={PATH:process.env.PATH,HOME:temp,CURL_HOME:temp,GIT_NO_REPLACE_OBJECTS:'1',
-   GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0'};
-  const run=(dir,protocol,...args)=>execFileSync('git',['-C',dir,'-c','core.hooksPath=/dev/null',...args],
-   {...options(),timeout:35000,env:{...env,GIT_ALLOW_PROTOCOL:protocol}});
-  const fetch=['fetch','--quiet','--no-tags','--depth=1','--no-recurse-submodules'];
-  run(temp,'','init','--quiet','--template=');
-  run(temp,'https','-c','credential.helper=','-c','http.followRedirects=false',
-   ...fetch,'https://github.com/perfectuser21/zenithjoy-skills.git',pin);
-  run(cache,'file',...fetch,temp,pin);
- }finally{rmSync(temp,{recursive:true,force:true});}
+ for(let attempt=0;attempt<2;attempt++){
+  const temp=mkdtempSync(resolve(realpathSync(tmpdir()),'workflow-skills-'));
+  try{
+   const env={PATH:process.env.PATH,HOME:temp,CURL_HOME:temp,GIT_NO_REPLACE_OBJECTS:'1',
+    GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0'};
+   const run=(dir,protocol,...args)=>execFileSync('git',['-C',dir,'-c','core.hooksPath=/dev/null',...args],
+    {...options(),timeout:35000,env:{...env,GIT_ALLOW_PROTOCOL:protocol}});
+   const fetch=['fetch','--quiet','--no-tags','--depth=1','--no-recurse-submodules'];
+   run(temp,'','init','--quiet','--template=');
+   try{
+    run(temp,'https','-c','credential.helper=','-c','http.followRedirects=false',
+     ...fetch,'https://github.com/perfectuser21/zenithjoy-skills.git',pin);
+   }catch(error){
+    if(attempt===0&&error.code==='ETIMEDOUT')continue;
+    throw error;
+   }
+   run(cache,'file',...fetch,temp,pin);
+   return;
+  }finally{rmSync(temp,{recursive:true,force:true});}
+ }
 }
 export function prepareWorkflowSkillSources(root,revision,cache=resolve(root,'.skills-source')){
  const pins=new Set(Object.values(workflowPins(root,revision)));

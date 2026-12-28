@@ -159,19 +159,33 @@ test('仅有主锁的缓存补齐 105 提交，保持原 checkout 且不向公�
   await import('../deployment-fixed-source.mjs');
  assert.throws(() => readDeploymentSource(root, head, skill));
  const run = cp.execFileSync, url = 'https://github.com/perfectuser21/zenithjoy-skills.git';
- let requests = 0;
+ const attempts = [];
+ const errors = ['ETIMEDOUT', 'ETIMEDOUT', 'EACCES', 'ETIMEDOUT'];
  t.mock.method(cp, 'execFileSync', (cmd, args, opts) => {
   if (cmd !== 'git' || !args.includes(url)) return run(cmd, args, opts);
   assert.ok(args.includes(upgraded));
   assert.equal(opts.env.SKILLS_SOURCE_SSH_KEY, undefined);
-  requests++;
+  const scratch = args[args.indexOf('-C') + 1];
+  attempts.push(scratch);
+  const code = errors.shift();
+  if (code) {
+   writeFileSync(join(scratch, '.git/shallow.lock'), '', {flag:'wx'});
+   throw Object.assign(new Error(code), {code});
+  }
   return run(cmd, args.map(arg => arg === url ? remote : arg), {...opts, env:{...opts.env, GIT_ALLOW_PROTOCOL:'file'}});
  });
  syncBuiltinESMExports();
  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
- prepareDeploymentSkillSources(root, head);
- prepareDeploymentSkillSources(root, head);
- assert.equal(requests, 1);
+ const prepare = () => prepareDeploymentSkillSources(root, head);
+ assert.throws(prepare, {code:'ETIMEDOUT'});
+ assert.equal(attempts.length, 2, '连续超时只重试一次');
+ assert.throws(prepare, {code:'EACCES'});
+ assert.equal(attempts.length, 3, '权限失败不重试');
+ prepare();
+ prepare();
+ assert.equal(attempts.length, 5, '单次超时后拉取成功，随后命中缓存');
+ assert.equal(new Set(attempts).size, 5);
+ for (const scratch of attempts) assert.equal(existsSync(scratch), false);
  assert.equal(git(cache, 'rev-parse', 'HEAD'), original);
  assert.deepEqual(readDeploymentSource(root, head, skill), bytes);
  const binding = {repo:'perfectuser21/zenithjoy-workspace', path:skill, content_sha256:digest(bytes),
