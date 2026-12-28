@@ -28,7 +28,7 @@ function command(w = workflow) {
 }
 function validate(w) {
   const job = w.jobs['phone-workflow-test'];
-  assert.equal(job.if, "needs.changes.outputs.docs_only != 'true'");assert.equal(job.needs, 'changes');
+  assert.equal(job.if, "needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.staging_only != 'true'");assert.equal(job.needs, 'changes');
   assert.equal(job['continue-on-error'], undefined);
   assert.equal(job['timeout-minutes'], 10);
   assert.deepEqual(job.strategy, {'fail-fast': false, matrix: {shard: [1, 2, 3]}});

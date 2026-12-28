@@ -23,16 +23,21 @@ const qrNotification = new Set([
   'scripts/sessions/validate-qr-notification.mjs',
   'scripts/sessions/qr-notification.test.mjs',
 ]);
+// Release Admission Regression runs the evidence tests and their deployment consumers.
+const stagingEvidence = new Set([
+  'scripts/release-gate/staging-task.mjs',
+  'scripts/release-gate/staging-evidence.mjs',
+  ...['replay-history', 'dashboard-staging-evidence', 'hz-api-staging-evidence', 'phone-evidence', 'staging-trigger'].flatMap(name => [
+    `scripts/release-gate/${name}.mjs`,
+    `scripts/release-gate/__tests__/${name}.test.mjs`,
+  ]),
+]);
 const stagingTools = new Set([
+  ...stagingEvidence,
   'scripts/pstack-delivery.mjs',
   'scripts/release-gate/__tests__/pstack-delivery.test.mjs',
-  'scripts/release-gate/staging-task.mjs',
   'scripts/release-gate/staging-task.md',
-  'scripts/release-gate/staging-evidence.mjs',
-  ...[
-    'business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke', 'replay-history',
-    'dashboard-staging-evidence', 'hz-api-staging-evidence', 'phone-evidence', 'staging-trigger',
-  ].flatMap(name => [
+  ...['business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke'].flatMap(name => [
     `scripts/release-gate/${name}.mjs`,
     `scripts/release-gate/__tests__/${name}.test.mjs`,
   ]),
@@ -248,7 +253,7 @@ export function detectChanges(profile, eventName, event) {
   if (eventName === 'push') {
     head = commit(event.after, 'push head');
     // A branch creation has no base commit; run every check rather than guess a diff.
-    if (event.before === zero) return Object.fromEntries(contract.routes.map(route => [route, String(route !== 'docs_only' && route !== 'darwin_unrelated' && route !== 'epoch_unrelated')]));
+    if (event.before === zero) return Object.fromEntries(contract.routes.map(route => [route, String(route !== 'docs_only' && route !== 'darwin_unrelated' && route !== 'epoch_unrelated' && route !== 'staging_only')]));
     base = commit(event.before, 'push base');
     range = [base, head];
   } else if (eventName === 'pull_request') {
@@ -293,6 +298,7 @@ export function detectChanges(profile, eventName, event) {
   const selected = {
     docs_only: profile === 'code' && eventName === 'pull_request' && isDocsOnlyPr(base, head, paths, rows),
     darwin_unrelated: (skipEpoch && !requiresPhoneDarwin) || (profile === 'code' && isolatedOps),
+    staging_only: profile === 'code' && isolatedOps && paths.every(path => stagingEvidence.has(path)),
     epoch_unrelated: skipEpoch && requiresPhoneDarwin,
     dashboard: ci || rootDependencies || windowsEvaluator || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
