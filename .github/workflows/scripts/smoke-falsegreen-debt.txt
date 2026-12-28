@@ -3,7 +3,6 @@
 # 详情见 smoke-selfcheck-smoke.sh 头部说明与 memory escort_first_night_0915_*.md ⑱
 agent-download-smoke.sh
 agent-fleet-smoke.sh
-agent-form-smoke.sh
 agent-hardening-h1-smoke.sh
 agent-identity-dedup-smoke.sh
 agent-installpack-url-burn-smoke.sh
@@ -18,7 +17,6 @@ dashboard-license-smoke.sh
 deploy-version-selfcheck-smoke.sh
 device-readiness-smoke.sh
 fleet-wechat-status-col-smoke.sh
-installer-env-reset-smoke.sh
 knowledge-hub-path1-smoke.sh
 license-smoke.sh
 line02-keyword-comment-smoke.sh
