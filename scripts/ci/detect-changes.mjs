@@ -267,7 +267,6 @@ export function detectChanges(profile, eventName, event) {
     epoch_unrelated: skipEpoch && requiresPhoneDarwin,
     dashboard: ci || rootDependencies || windowsEvaluator || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
-    geoai: ci || rootDependencies || has(/^apps\/geoai\//),
     agent: ci || has(/^services\/agent\//) || has(/^apps\/api\/src\/services\/walking-skeleton\.service\.ts$/),
     agent_modules: ci || has(/^services\/agent\//),
     staff_hub: ci || rootDependencies || has(/^apps\/staff-hub\//),

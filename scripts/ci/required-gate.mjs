@@ -18,10 +18,10 @@ export const gates = {
   orphan: { routes: ['orphan'], conditional: { 'playwright-orphan-consolidation': 'orphan' }, always: [], manual: true },
   android: { routes: ['android'], conditional: { 'test-and-build': 'android' }, always: [] },
   code: {
-    routes: ['dashboard', 'api', 'geoai', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'],
+    routes: ['dashboard', 'api', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'],
     conditional: {
       'dashboard-build': 'dashboard',
-      'api-lint': 'api', 'geoai-build': 'geoai', 'line-module-build': 'agent_modules',
+      'api-lint': 'api', 'line-module-build': 'agent_modules',
     },
     always: ['security', 'api-scripts-test', ...codeFullJobs],
   },
@@ -58,7 +58,7 @@ export function checkGate(profile, needs, eventName = process.env.GITHUB_EVENT_N
   const operationsPush = eventName === 'push' && process.env.GITHUB_REF === 'refs/heads/main' &&
     darwinUnrelated && outputs.dashboard === 'false';
   if ((darwinUnrelated || epochUnrelated) && ((eventName !== 'pull_request' && !operationsPush) || (darwinUnrelated && epochUnrelated) ||
-    ['api', 'geoai', 'ci', 'agent_modules', 'docs_only'].some(route => outputs[route] === 'true'))) {
+    ['api', 'ci', 'agent_modules', 'docs_only'].some(route => outputs[route] === 'true'))) {
     throw new Error('Invalid Darwin-unrelated change selection');
   }
   const required = [...contract.always, ...Object.entries(contract.conditional)

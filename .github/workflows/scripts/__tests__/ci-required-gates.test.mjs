@@ -10,7 +10,7 @@ import { AUTHORING_FILES } from '../../../../scripts/ci/authoring-source-version
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const profiles = [
-  { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'geoai', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'], always: ['security', 'phone-workflow-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
+  { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'], always: ['security', 'phone-workflow-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
   { name: 'runtime', file: 'ci-l4-runtime.yml', gate: 'l4-passed', routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub', 'staff_eval'], always: [] },
   { name: 'integration', file: 'ci-l4-integration.yml', gate: 'integration-gate', routes: ['api'], always: [] },
 ];
@@ -125,7 +125,7 @@ for (const p of profiles) {
   for (const [path, route] of [
     ['apps/api/src/a.ts', 'api'], ['package-lock.json', 'api'], ['package.json', 'api'], ['.npmrc', 'api'], ['.skills-source.json', 'api'], ['apps/creator/package.json', 'api'], ['.github/workflows/' + p.file, 'api'], ['scripts/ci/detect-changes.mjs', 'api'],
     ...(p.name !== 'integration' ? [['package-lock.json', 'dashboard'], ['apps/creator/package.json', 'dashboard']] : []),
-    ...(p.name === 'code' ? [['apps/geoai/astro.config.mjs', 'geoai'], ['package-lock.json', 'geoai'], ['apps/creator/package.json', 'geoai'], ['services/agent/package-lock.json', 'agent_modules'], ['services/agent/package.json', 'agent_modules'], ['services/agent/tsconfig.build.json', 'agent_modules']] : []),
+    ...(p.name === 'code' ? [['services/agent/package-lock.json', 'agent_modules'], ['services/agent/package.json', 'agent_modules'], ['services/agent/tsconfig.build.json', 'agent_modules']] : []),
     ...(p.name === 'runtime' ? [
       ['sprints/07032332-line02-account-role-unify/e2e-verify.ps1', 'dashboard'],
       ['sprints/07032333-line02-lead-human-handoff/e2e-verify.ps1', 'dashboard'],
@@ -586,13 +586,31 @@ for (const [profile, path, route, expected, extras] of [
       assert.notEqual(outputs[route], expected);
       if (path === healthWorkflow) {
         assert.equal(outputs.ci, 'true');
-        const jobs = { ...selectedJobs(code, outputs), 'geoai-build': 'skipped' };
+        const jobs = { ...selectedJobs(code, outputs), 'api-lint': 'skipped' };
         assert.notEqual(gate(code, { outputs, jobs }).status, 0);
       }
       if (profile === runtime) assert.equal(selectedJobs(runtime, outputs)['staff-skill-eval-ui'], 'success');
     }));
   }
 }
+
+test('GeoAI has no automatic build or online smoke, shared checks still run', () => {
+  const { jobs } = workflow(code);
+  assert.ok(!('geoai-build' in jobs));
+  assert.ok(!('geoai' in jobs.changes.outputs));
+  assert.ok(!existsSync(join(root, '.github/workflows/scripts/smoke/geoai-legal-pages-smoke.sh')));
+  assert.ok(existsSync(join(root, 'scripts/manual/check-geoai-legal-pages.sh')));
+  for (const path of ['apps/geoai/astro.config.mjs', 'package-lock.json', '.github/workflows/ci-l3-code.yml']) {
+    temp(dir => {
+      const outputs = routeDiff(dir, fixture(dir, path), 'pull_request', code);
+      assert.ok(!('geoai' in outputs));
+      const selected = selectedJobs(code, outputs);
+      assert.equal(selected.security, 'success');
+      assert.equal(gate(code, { outputs, jobs: selected }).status, 0);
+      assert.notEqual(gate(code, { outputs, jobs: { ...selected, security: 'skipped' } }).status, 0);
+    });
+  }
+});
 
 test('code routing: Dashboard source skips only the Darwin jobs with exact PR evidence', () => temp(dir => {
   const dashboardPath = 'apps/dashboard/src/pages/Example.tsx';
@@ -629,7 +647,7 @@ test('code routing: Dashboard source skips only the Darwin jobs with exact PR ev
     assert.equal(detect(code, dir, eventName, event, eventName === 'merge_group' ? '' : 'main').outputs.darwin_unrelated, 'false');
     assert.notEqual(gate(code, { outputs, jobs, eventName }).status, 0);
   }
-  for (const invalid of [{ geoai: 'true' }, { agent_modules: 'true' }, { api: 'true' }, { ci: 'true' }, { docs_only: 'true' }]) {
+  for (const invalid of [{ agent_modules: 'true' }, { api: 'true' }, { ci: 'true' }, { docs_only: 'true' }]) {
     assert.notEqual(gate(code, { outputs: { ...outputs, ...invalid }, jobs }).status, 0);
   }
   const advancedBase = git(dir, ['commit-tree', git(dir, ['rev-parse', base + '^{tree}']), '-p', base, '-m', 'Main advanced']);
@@ -794,7 +812,6 @@ test('a pin cannot mask native and service changes', () => temp(dir => {
   assert.equal(outputs.darwin_unrelated, 'false');
   assert.equal(outputs.epoch_unrelated, 'false');
   assert.equal(outputs.agent_modules, 'true');
-  assert.equal(outputs.geoai, 'false');
   const runtime = profiles.find(p => p.name === 'runtime');
   const selected = routeDiff(dir, diff, 'pull_request', runtime);
   assert.equal(selected.agent, 'true');
