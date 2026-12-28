@@ -1,7 +1,7 @@
 import * as stagingTask from '../staging-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { affected, criterion, inspect, isPhoneReadPath, replay, reserve } from '../../pstack-delivery.mjs';
+import { affected, criterion, inspect, replay, reserve } from '../../pstack-delivery.mjs';
 import { REPO, releaseContract } from '../acceptance-record.mjs';
 
 const sha = 'f'.repeat(40);
@@ -73,7 +73,7 @@ test('保留原单后验项，拒绝在候选或补证中直接声明通过', ()
   assert.throws(() => reserve(task, ['phone'], {}, 'candidate'), /提前绑定/);
 });
 
-test('历史工件不替代正式验收，只在显式提供有效原件编号时查询', async () => {
+test('历史工件不替代正式验收，预发前移后仍分别报告缺键与路由不可用', async () => {
   const calls = [];
   const options = {
     fetchImpl: async () => Response.json({ sha: 'a'.repeat(40) }),
@@ -92,7 +92,7 @@ test('历史工件不替代正式验收，只在显式提供有效原件编号�
     assert.equal(api.live.sha, 'a'.repeat(40));
     assert.equal(api.formal.verified, false);
     assert.equal(api.formal.run_key, refs.api ? 'provided' : 'missing');
-    assert.match(api.formal.reason, refs.api ? /端点不可用/ : /独立/);
+    assert.match(api.formal.reason, refs.api ? /端点不可用/ : /缺 Brain 验收 run_key/);
   }
   assert.deepEqual(calls, ['/api/brain/acceptance/runs/original']);
 });
@@ -139,16 +139,21 @@ test('普通回放只展示同次 API、Dashboard 及配套后端的业务工件
 });
 
 test('缺少历史工件或验收原件时不伪造检查，不将缺键报告为路由失效', async () => {
+  const calls = [];
   const report = await replay(sha, ['dashboard'], { dashboard: '../bad' }, {
     fetchImpl: async () => new Response(null, { status: 503 }),
-    request: assert.fail,
+    request: async path => {
+      calls.push(path);
+      throw Error('Brain HTTP 404');
+    },
     discover: async () => { throw Error('缺可信业务工件'); },
   });
   const { dashboard } = report.targets;
   assert.deepEqual(report.pending, ['dashboard']);
   assert.deepEqual(dashboard.history, { pending: '缺可信业务工件' });
   assert.equal(dashboard.formal.run_key, 'invalid');
-  assert.match(dashboard.formal.reason, /独立/);
+  assert.deepEqual(calls, []);
+  assert.match(dashboard.formal.reason, /run_key 无效/);
   assert.equal(dashboard.formal.original, 'not_requested');
 });
 
@@ -273,117 +278,4 @@ test('历史合同不允许缺原单回退旧路由，不允许提前绑定部�
   assert.throws(() => reserve(task, ['api'], null, 'terminal'), /提前绑定/);
   task.result.coding_pathway_selection.acceptance = [];
   assert.throws(() => reserve(task, ['api'], null, 'candidate'), /缺冻结部署/);
-});
-
-test('手机回放显式选择本机授权，公开回放、异机和错版不使用凭据', async t => {
-  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { execFileSync } = await import('node:child_process');
-  const home = mkdtempSync(join(tmpdir(), 'phone-replay-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  mkdirSync(join(home, '.credentials'));
-  writeFileSync(join(home, '.credentials/cecelia-internal.env'), 'CECELIA_INTERNAL_TOKEN=test-only-value', { mode: 0o600 });
-  const probe = (base, localPhone, source = sha) => {
-    const output = execFileSync(process.execPath, ['--input-type=module', '-e', `
-      import { replay } from ${JSON.stringify(new URL('../../pstack-delivery.mjs', import.meta.url).href)};
-      const calls = [];
-      globalThis.fetch = async (url, options) => {
-        const headers = new Headers(options.headers);
-        calls.push([url.href, options.method || 'GET', options.redirect, headers.get('authorization') === 'Bearer test-only-value']);
-        return new Response('', { status: 401 });
-      };
-      const report = await replay('${sha}', ['phone'], {
-        source_commit: '${source}', environment: 'staging:${sha}', release_ids: { mmv: 'a'.repeat(36), 'xian-m4': 'a'.repeat(36) },
-      }, { localPhone: ${localPhone} });
-      console.log(JSON.stringify({ calls, report }));
-    `], { env: { ...process.env, HOME: home, BRAIN_API_URL: base }, encoding: 'utf8' });
-    assert.doesNotMatch(output, /test-only-value/);
-    const { calls, report } = JSON.parse(output);
-    assert.deepEqual(report.pending, ['phone']);
-    return calls;
-  };
-  const base = 'http://127.0.0.1:5221';
-  const get = [base + '/api/brain/releases/' + 'a'.repeat(36), 'GET', 'error'];
-  assert.deepEqual(probe(base, false), [[...get, false]]);
-  assert.deepEqual(probe(base, true), [[...get, true]]);
-  assert.deepEqual(probe(base, true, '0'.repeat(40)), []);
-  for (const host of ['http://localhost:5222', 'http://example.org:5221', 'http://localhost:5221@evil.test']) {
-    assert.deepEqual(probe(host, true), []);
-  }
-});
-
-test('手机回放精确接受已编码的候选运行 ID 和准入核验用到的读取路径', () => {
-  const prefix = '/api/brain/runs/';
-  for (const part of ['/definition', '/reconciliation', '?include=spans']) {
-    assert.equal(isPhoneReadPath(prefix + encodeURIComponent('session:run-1') + part), true);
-    for (const id of ['..', 'a/b', 'a%2Fb', 'a%253Ab', 'a?b', 'x'.repeat(201)]) {
-      assert.equal(isPhoneReadPath(prefix + id + part), false);
-    }
-  }
-  assert.equal(isPhoneReadPath(prefix + 'a/definition?extra=1'), false);
-  assert.equal(isPhoneReadPath('/api/brain/acceptance/runs/a'), false);
-});
-
-test('普通原单只读回放核对 PR 和执行权，无键不探测旧门户', async () => {
-  const { task, request, pr, discover } = setup(['api']);
-  task.result.coding_pathway_selection.intent = '修复业务';
-  const calls = [];
-  const check = () => replay(sha, ['api'], { origin_task_id: owner }, {
-    request: path => { calls.push(path); return request(path); }, discover, prReader: () => pr,
-    fetchImpl: async () => new Response(null, { status: 503 }),
-  });
-  const { targets: { api } } = await check();
-  assert.deepEqual(calls, ['/api/brain/tasks/' + owner]);
-  assert.equal(api.formal.task_id, owner);
-  assert.equal(api.formal.verified, false);
-  assert.equal(api.history.artifact_id, 34);
-  assert.deepEqual(api.formal.missing_checks, releaseContract(['api']).checks);
-  task.claimed_by = 'other';
-  await assert.rejects(check, /合并版本/);
-  task.claimed_by = 'dev';
-  task.payload.current_run_id = reviewer;
-  await assert.rejects(check, /运行/);
-  delete task.payload.current_run_id;
-  pr.mergeCommit.oid = 'b'.repeat(40);
-  await assert.rejects(check, /合并版本/);
-});
-
-test('普通原单交付只关联同次工件，独立代码报告与自填 PASS 不能替代预发业务验收', async () => {
-  const names = ['api', 'dashboard'];
-  const { task, record, discover } = setup(names);
-  task.result.coding_pathway_selection.intent = '修复业务';
-  const candidate = task.result.ship_candidate;
-  const base = 'b'.repeat(40);
-  const report = { verifier: 'qa', head_sha: candidate.head_sha, base_sha: base, sha256: 'a'.repeat(64), result: 'PASS' };
-  task.result.coding_pathway_selection.acceptance.unshift('业务回归');
-  candidate.dod_evidence = { 业务回归: report.sha256 };
-  candidate.evidence = [report];
-  const live = structuredClone(record.staging);
-  const check = async () => inspect(sha, names, { verified: true, business: 'PASS' }, assert.fail,
-    { api: async () => live.api, dashboard: async () => live }, process.cwd(), { origin: task, discover });
-  const result = await check();
-  assert.deepEqual(result.pending, names);
-  for (const name of names) {
-    const item = result.targets[name];
-    assert.equal(item.stage, 'deployed');
-    assert.equal(item.formal.verified, false);
-    assert.equal(item.formal.task_id, owner);
-    assert.equal(item.formal.spec_sha, releaseContract(names).spec_sha);
-    assert.deepEqual(item.formal.missing_checks, releaseContract([name]).checks);
-    assert.equal(item.formal.candidate_reports[0].sha256, report.sha256);
-    assert.equal(item.history.artifact_id, 34);
-    assert.match(item.pending, /独立/);
-  }
-  report.verifier = 'dev';
-  assert.deepEqual((await check()).targets.api.formal.candidate_reports, []);
-  report.verifier = 'qa';
-  report.head_sha = base;
-  assert.deepEqual((await check()).targets.api.formal.candidate_reports, []);
-  record.staging.api.run_attempt++;
-  for (const item of Object.values((await check()).targets)) {
-    assert.match(item.history.pending, /尝试不符/);
-    assert.equal(item.history.artifact_id, undefined);
-    assert.equal(item.formal.verified, false);
-  }
 });

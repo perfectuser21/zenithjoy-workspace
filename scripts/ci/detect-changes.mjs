@@ -27,7 +27,7 @@ const qrNotification = new Set([
 const stagingEvidence = new Set([
   'scripts/release-gate/staging-task.mjs',
   'scripts/release-gate/staging-evidence.mjs',
-  ...['replay-history', 'dashboard-staging-evidence', 'hz-api-staging-evidence', 'phone-evidence', 'staging-trigger'].flatMap(name => [
+  ...['replay-history', 'dashboard-staging-evidence', 'hz-api-staging-evidence', 'staging-trigger'].flatMap(name => [
     `scripts/release-gate/${name}.mjs`,
     `scripts/release-gate/__tests__/${name}.test.mjs`,
   ]),
@@ -43,26 +43,12 @@ const stagingTools = new Set([
   ]),
 ]);
 const operations = [stagingTools, deliveryAudit, sessionHealth, qrNotification];
-// The Linux workflow shard exercises the original-task contract.
-const originalTask = new Set([
-  '.github/workflows/pstack-original-task.yml',
-  '.github/workflows/scripts/pstack-original-task.mjs',
-  '.github/workflows/scripts/__tests__/pstack-original-task.test.mjs',
-  'scripts/ci/pstack-original-task.md',
+const phoneSharding = new Set([
+  '.github/workflows/ci-l3-code.yml',
+  '.github/workflows/scripts/__tests__/phone-workflow-ci-sharding.test.mjs',
 ]);
-const codeOperations = [...operations, originalTask];
-// Neither group supplies the Dashboard, API or PostgreSQL fixtures used by Orphan.
-const orphanUnrelated = [
-  originalTask,
-  new Set([
-    '.github/workflows/ci-l3-code.yml',
-    '.github/workflows/scripts/__tests__/phone-workflow-ci-sharding.test.mjs',
-  ]),
-];
 const registrations = [
-  ['pstack-original-task', '.github/workflows/scripts/__tests__/pstack-original-task.test.mjs', 'contract', 'L3', 'CI治理'],
   ['release-business-observations', 'scripts/release-gate/__tests__/business-observations.test.mjs', 'contract', 'L1', 'CI治理'],
-  ['phone-origin-evidence', 'scripts/release-gate/__tests__/phone-evidence.test.mjs', 'contract', 'L1', 'CI治理'],
   ['session-health-report-path', 'scripts/sessions/report-path.test.mjs', 'unit', 'L3', '基础设施'],
 ];
 const videoOnly = new Set([
@@ -227,7 +213,7 @@ function registrationOnly({ oldBlob, newBlob, status }, files) {
   });
 }
 
-function isolatedOperations(eventName, event, base, head, rows, groups) {
+function isolatedOperations(eventName, event, base, head, rows, groups = operations) {
   // Only the root delivery instructions can accompany a P-Stack CLI change.
   const delivery = rows.some(row => row.path === 'scripts/pstack-delivery.mjs');
   const files = rows.filter(row => row.path !== 'test-registry.yaml' &&
@@ -276,14 +262,13 @@ export function detectChanges(profile, eventName, event) {
   const has = pattern => paths.some(path => pattern.test(path));
   const onlyChanged = files => eventName === 'pull_request' && rows.length > 0 &&
     rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesCheckout(base, head);
-  const isolatedOps = isolatedOperations(eventName, event, base, head, rows, profile === 'code' ? codeOperations : operations);
+  const isolatedOps = isolatedOperations(eventName, event, base, head, rows);
   const github = rows.filter(row => row.path.startsWith('.github/'));
   const unknownGithub = !isolatedOps && github.some(row => !ordinaryFile(row) || !githubConsumers.has(row.path));
   const consumers = new Set(github.flatMap(row => githubConsumers.get(row.path) ?? []));
   const ci = unknownGithub || consumers.has(profile) ||
     rows.some(row => row.path === skillPin && !revisionOnly(row)) ||
-    (!isolatedOps && has(/^scripts\/ci\//)) ||
-    has(/^(?:scripts\/(?:skills-source\.py|ensure-(?:coding-)?skills-source\.sh)$|tsconfig\.base\.json$|package\.json$|\.npmrc$)/);
+    has(/^(?:scripts\/ci\/|scripts\/(?:skills-source\.py|ensure-(?:coding-)?skills-source\.sh)$|tsconfig\.base\.json$|package\.json$|\.npmrc$)/);
   // Root workspace installs validate the shared lock and workspace manifests.
   const rootDependencies = has(/^(?:package-lock\.json$|apps\/[^/]+\/package\.json$)/);
   // Company freeze SQL lives in phone code but is executed by required API PG.
@@ -292,7 +277,7 @@ export function detectChanges(profile, eventName, event) {
   // Its workflow JSON and backend adapter must exercise both service and API contracts.
   const wechatCs = ci || rootDependencies || has(/^(?:services\/wechat-cs-android\/|apps\/api\/)/);
   const skipOrphan = profile === 'orphan' && ci &&
-    isolatedOperations(eventName, event, base, head, rows, orphanUnrelated);
+    isolatedOperations(eventName, event, base, head, rows, [phoneSharding]);
   const apiOrDashboard = has(/^apps\/(?:api|dashboard)\//);
   const windowsEvaluator = profile === 'runtime' && has(
     /^sprints\/(?:07032332-line02-account-role-unify|07032333-line02-lead-human-handoff|07281207-staff-line-health-dashboard)\/e2e-verify\.ps1$/,
