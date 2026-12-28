@@ -25,7 +25,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.15.1
+  version: 0.15.2
 name: 抖音线索只读选单
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach

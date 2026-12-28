@@ -97,7 +97,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "b83f17d1dee29c985f48452e8d3232bea737dfd5"
+      "revision": "688680da76e36059977866a05d049b3cfa3479c7"
     },
     "skill_runtime": {
       "activities": {
@@ -110,8 +110,8 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "fa4226ca6c95872250878bd567b7af89862af69c6225d9b64fa6f0a3e5abf01b",
-      "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json": "15b607ba083c8b332ac9615d8eef3d93776a59831f58a08dca56d05027a15a4d",
+      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "e4694f798203632a14d99d9c1beea4960a6110ccd17dc1ac5ecc2ec71aed1c7b",
+      "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json": "1035034f68c1ca2a590140f4b64d5bb6fc8e09ea8e9f09432e30038181a80385",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md": "e91eb367c7ec79425ab98aae1839a6a8f6e4a4d30bda3ff192fbd23818a5363b",
       "services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md": "239bb1825ee54e7599e48861ecabf938473626ec74225eed9a4a04dc8ee845fc"
     }
