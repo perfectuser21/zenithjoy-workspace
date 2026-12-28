@@ -1,18 +1,66 @@
-name: Agent Windows handler/session contracts + candidate files
+name: Windows Agent and installer checks (manual)
 
 # Windows 源码合同：真实 handler + 临时文件，浏览器/子进程/HTTP 使用测试依赖。
 # 不证明生产扫码子进程、登录状态、publisher 浏览器行为或真实发布成功。
 # 人工入口另查显式候选版本的发布包文件，不执行包内代码。
 on:
-  workflow_call:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Explicit numeric MAJOR.MINOR.PATCH candidate installpack version (files only)'
+        description: 'Optional numeric MAJOR.MINOR.PATCH candidate installpack version (files only)'
         type: string
-        required: true
+        required: false
+
+permissions:
+  contents: read
 
 jobs:
+  windows-process-cleanup:
+    name: Windows Candidate Process Cleanup
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify real job process tree cleanup and cancellation
+        shell: powershell
+        run: .\.github\workflows\scripts\__tests__\line02-process-job.test.ps1
+
+  installer-env-reset-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run installer reset on Windows
+        shell: bash
+        env:
+          INSTALLPACK_DIR: ${{ github.workspace }}/services/agent/install-pack
+        run: bash .github/workflows/scripts/manual/installer-env-reset-smoke.sh
+
+  desktop-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: shellcheck install-pack-ascii test
+        run: shellcheck services/agent/install-pack/__tests__/install-pack-ascii.test.sh
+      - name: Run install-pack-ascii guard (start.bat 含中文必报红)
+        timeout-minutes: 5
+        run: bash services/agent/install-pack/__tests__/install-pack-ascii.test.sh
+      - run: python3 services/agent/scripts/__tests__/embedded-pip-bootstrap.test.py
+      - run: npm ci
+        working-directory: services/agent
+      - name: Check Windows client startup, upgrade and tray
+        run: |
+          bash .github/workflows/scripts/manual/agent-client-encapsulation-smoke.sh
+          bash .github/workflows/scripts/manual/agent-core-self-upgrade-smoke.sh
+          bash .github/workflows/scripts/manual/agent-form-smoke.sh
+
   unit-tests-windows:
     name: Windows handler/session contracts (mocked external boundaries)
     runs-on: windows-latest

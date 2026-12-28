@@ -984,12 +984,13 @@ tests:
     note: "Sprint 06222100 — 心跳响应下发 required_agent_version(version/sha256/size)，核心自升级单一信号；单一来源 getRequiredAgentVersion=install pack manifest.version，回退 DEFAULT_REQUIRED_AGENT_VERSION。"
 
   - id: agent-core-self-upgrade-smoke
-    path: .github/workflows/scripts/smoke/agent-core-self-upgrade-smoke.sh
+    path: .github/workflows/scripts/manual/agent-core-self-upgrade-smoke.sh
     type: e2e
-    ci: L4
+    ci: manual
     status: active
     product: AI员工
-    note: "Sprint 06222100 (#824) — 客户机 Agent 核心自升级端到端 smoke：A 真编译 install-pack-manifest 读取器(单一来源 version/sha256/size)+ service/route 源码接线断言(required_agent_version 真挂心跳响应) / B 真编译 core-upgrader 跑 upgradeIfNeeded(semver 触发→sha 不符回滚不切换→sha 一致写 .active-core 指针+解压 extracted/zenithjoy-agent-v<ver>+优雅退出) / C start.bat 读 .active-core 指针选最新核心+回退本地核心。接进 ci-l4-runtime agent-test job。"
+    note: "Sprint 06222100 (#824) — 客户机 Agent 核心自升级端到端 smoke：A 真编译 install-pack-manifest 读取器(单一来源 version/sha256/size)+ service/route 源码接线断言(required_agent_version 真挂心跳响应) / B 真编译 core-upgrader 跑 upgradeIfNeeded(semver 触发→sha 不符回滚不切换→sha 一致写 .active-core 指针+解压 extracted/zenithjoy-agent-v<ver>+优雅退出) / C start.bat 读 .active-core 指针选最新核心+回退本地核心。按需执行。"
+    execution: "agent-qr-windows-verify.yml / desktop-contracts (workflow_dispatch)"
 
   - id: agent-identity-dedup-smoke
     path: .github/workflows/scripts/smoke/agent-identity-dedup-smoke.sh
@@ -1459,7 +1460,7 @@ tests:
     ci: L4
     status: active
     product: AI员工
-    execution: "agent-qr-windows-verify.yml / unit-tests-windows / npm test (Windows); shared source suites also run in agent CI"
+    execution: "ci-l4-runtime.yml / agent-test / npm test (Linux), optional Windows run via agent-qr-windows-verify.yml"
     note: "真实 getSessionPath 与注入浏览器依赖路径的 storageState 存盘合同；不证明生产外部扫码进程、真人登录或发布成功。"
 
   - id: agent-qr-bind-operator-spa-wait
@@ -1485,7 +1486,7 @@ tests:
     ci: L4
     status: active
     product: AI员工
-    execution: "agent-qr-windows-verify.yml / unit-tests-windows / npm test (Windows); shared source suites also run in agent CI"
+    execution: "ci-l4-runtime.yml / agent-test / npm test (Linux), optional Windows run via agent-qr-windows-verify.yml"
     note: "真实 publish handler 的 session 文件读取、子进程环境注入、旧错误路径拒读及发布回执合同；外部子进程/HTTP 为隔离边界，不证明 publisher 登录或真实发布。"
 
   - id: agent-ws1-wechat-image-dryrun
@@ -4294,10 +4295,11 @@ tests:
   - id: wechat-cs-install-pack-ascii
     path: services/agent/install-pack/__tests__/install-pack-ascii.test.sh
     type: unit
-    ci: L1
+    ci: manual
     status: active
     product: 客户私域AI接管
     note: "防打包坑：install-pack 无非ASCII文件名(中文名致Windows tar解压中断) + start.bat 纯ASCII无BOM(BOM破坏@echo off)"
+    execution: "agent-qr-windows-verify.yml / desktop-contracts (workflow_dispatch)"
 
   - id: wechat-cs-process-guardian
     path: services/agent/install-pack/__tests__/process-guardian.test.sh
@@ -9054,7 +9056,7 @@ tests:
   - {"id":"inventory-457545ac1e0b6ff5","path":".github/workflows/scripts/__tests__/line02-candidate-gate.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-6af223734c6b32a1","path":".github/workflows/scripts/__tests__/line02-interactive-contract.test.mjs","type":"contract","ci":"L3","status":"active","product":"unclassified","execution":"ci-l3-code.yml / phone-workflow-test / .github/workflows/scripts/__tests__/*.test.mjs","note":"Retired Windows and Kotlin workflows absent; remaining interactive process safety tested with isolated fixtures."}
   - {"id":"inventory-0709ac11b1cbb0ec","path":".github/workflows/scripts/__tests__/line02-keyword-comment-smoke.diagnostics.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-c1435ddec957616b","path":".github/workflows/scripts/__tests__/line02-process-job.test.ps1","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-c1435ddec957616b","path":".github/workflows/scripts/__tests__/line02-process-job.test.ps1","type":"contract","ci":"manual","status":"active","execution":"agent-qr-windows-verify.yml / windows-process-cleanup (workflow_dispatch)","product":"unclassified"}
   - {"id":"inventory-6cda68e9cc513b96","path":".github/workflows/scripts/__tests__/lint-line04-manifest-version-bump.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-09906a6fcb4ddea6","path":".github/workflows/scripts/__tests__/lint-nightly-sparse-checkout-deps.test.sh","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"Retired sole old Windows CS wechat-bubble sparse dependency guard; no current Android obligation. Source4dce62432 and hashes/consumers: docs/ci/retired-workflows/windows-cs-nightly-retirement.json; shared broker/Line02 tests and mandatory frozen Brain S2/S3 retained."}
   - {"id":"inventory-f987896598b31b8b","path":".github/workflows/scripts/__tests__/lint-no-fake-test.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9852,7 +9854,7 @@ tests:
     ci: L1
     status: active
     product: unclassified
-    execution: "ci-l1-process.yml / release-admission-regression / explicit Python 3.12 + PyYAML 6.0.3, isolated package/bootstrap/build-only contracts"
+    execution: "ci-l1-process.yml / release-admission-regression / explicit Python 3.12 + PyYAML 6.0.3, isolated Line04 package sync"
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
   - id: ci-collection-darwin-dedup
@@ -9903,11 +9905,11 @@ tests:
   - id: ci-review-services-agent-scripts-tests-embedded-pip-bootstrap-test-py
     path: services/agent/scripts/__tests__/embedded-pip-bootstrap.test.py
     type: unit
-    ci: L1
+    ci: manual
     status: active
     product: unclassified
-    execution: "ci-l1-process.yml / release-admission-regression / explicit Python 3.12 + PyYAML 6.0.3, isolated package/bootstrap/build-only contracts"
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
+    execution: "agent-qr-windows-verify.yml / desktop-contracts (workflow_dispatch)"
 
   - id: ci-review-services-agent-scripts-tests-installpack-build-only-test-py
     path: services/agent/scripts/__tests__/installpack-build-only.test.py
@@ -9915,7 +9917,7 @@ tests:
     ci: L1
     status: active
     product: unclassified
-    execution: "ci-l1-process.yml / release-admission-regression / explicit Python 3.12 + PyYAML 6.0.3, isolated package/bootstrap/build-only contracts"
+    execution: "ci-l1-process.yml / release-admission-regression / explicit Python 3.12 + PyYAML 6.0.3, candidate-only release policy and E2E gate contracts"
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
   - id: ci-review--github-workflows-scripts-tests-current-api-smoke-assertions-test-mjs

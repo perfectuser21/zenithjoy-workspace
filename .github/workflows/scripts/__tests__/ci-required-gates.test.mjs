@@ -196,7 +196,6 @@ const runtime = profiles.find(p => p.name === 'runtime');
 const runtimeContracts = {
   'dashboard-operations-ui': ['dashboard', 'ci'],
   'staff-skill-eval-ui': ['staff_eval'],
-  'agent-windows-contracts': ['agent', 'ci'],
 };
 function selectedJobs(profile, outputs) {
   const w = workflow(profile), needs = { changes: { outputs } };
@@ -231,7 +230,6 @@ test('runtime consumers have reusable workflows and required needs edges, retain
   const files={
     'dashboard-operations-ui':'e2e-dashboard-operations-windows.yml',
     'staff-skill-eval-ui':'e2e-staff-skill-eval.yml',
-    'agent-windows-contracts':'agent-qr-windows-verify.yml',
   };
   for(const [job,file] of Object.entries(files)){
     assert.ok(w.jobs[runtime.gate].needs.includes(job),job);
@@ -257,22 +255,36 @@ for (const [job,routes] of Object.entries(runtimeContracts)) {
 }
 
 
-test('Windows handler reusable call runs contracts while candidate files require standalone manual version', () => {
+test('Windows agent verification is manual and candidate downloads need a version', () => {
   const called=parse(readFileSync(join(root,'.github/workflows/agent-qr-windows-verify.yml'),'utf8'));
-  assert.ok(Object.hasOwn(called.on,'workflow_call'));
+  assert.deepEqual(Object.keys(called.on),['workflow_dispatch']);
   assert.equal(called.jobs['unit-tests-windows'].if,undefined);
-  assert.equal(called.on.workflow_dispatch.inputs.version.required,true);
+  assert.equal(called.on.workflow_dispatch.inputs.version.required,false);
   assert.equal(called.on.workflow_dispatch.inputs.version.type,'string');
-  assert.equal(called.on.workflow_call?.inputs?.version,undefined);
   const condition=called.jobs['sandbox-install'].if;
   const selected=(event,inputs={})=>Boolean(Function('github','inputs','return ('+condition+')')({event_name:event},inputs));
   for(const event of ['pull_request','push','merge_group','workflow_call']){
     assert.equal(selected(event),false,event+' must not download candidate files');
     assert.equal(selected(event,{version:'1.2.3'}),false,event+' must stay files-only manual');
   }
-  assert.equal(selected('workflow_dispatch'),false,'a reusable caller with no version must not download');
+  assert.equal(selected('workflow_dispatch'),false,'manual checks without a version must not download');
   assert.equal(selected('workflow_dispatch',{version:'1.2.3'}),true);
-  assert.equal(workflow(runtime).jobs['agent-windows-contracts'].with,undefined);
+  const jobs = workflow(runtime).jobs;
+  for(const job of ['agent-windows-contracts','windows-process-cleanup']){
+    assert.ok(!(job in jobs));
+    assert.ok(!jobs[runtime.gate].needs.includes(job));
+  }
+  const cleanup = called.jobs['windows-process-cleanup'];
+  assert.equal(cleanup['runs-on'],'windows-latest');
+  assert.ok(cleanup.steps.some(step=>step.run?.includes('line02-process-job.test.ps1')));
+  const desktop = called.jobs['desktop-contracts'].steps.map(step=>step.run).join('\n');
+  for(const name of ['agent-client-encapsulation','agent-core-self-upgrade','agent-form']){
+    const file = name+'-smoke.sh';
+    assert.ok(desktop.includes('scripts/manual/'+file));
+    assert.ok(existsSync(join(root,'.github/workflows/scripts/manual',file)));
+    assert.ok(!existsSync(join(root,'.github/workflows/scripts/smoke',file)));
+    assert.ok(!JSON.stringify(jobs).includes(file));
+  }
 });
 
 test('epoch native Darwin required gate拒绝missing/skipped/failure/cancelled，成功才可准入',async()=>{const {checkGate,gates}=await import('../../../../scripts/ci/required-gate.mjs');const needs={changes:{result:'success',outputs:Object.fromEntries(gates.code.routes.map(k=>[k,'false']))},...Object.fromEntries(gates.code.always.map(k=>[k,{result:'success'}])),'epoch-resume-darwin-test':{result:'success'}};assert.doesNotThrow(()=>checkGate('code',needs));for(const state of [undefined,'skipped','failure','cancelled']){const bad=structuredClone(needs);if(state===undefined)delete bad['epoch-resume-darwin-test'];else bad['epoch-resume-darwin-test'].result=state;assert.throws(()=>checkGate('code',bad),/epoch-resume-darwin-test/);}});
@@ -773,8 +785,10 @@ for (const eventName of ['pull_request', 'push', 'merge_group']) {
 for (const [path, expected] of [
   ['ci-l4-integration.yml', [[], [], ['api']]],
   ['wechat-cs-e2e.yml', [[], [], ['api']]],
-  ['agent-qr-windows-verify.yml', [[], ['agent'], []]],
-  ['scripts/line02-process-job.cs', [[], ['agent'], []]],
+  ['agent-installpack.yml', [[], [], []]],
+  ['agent-qr-windows-verify.yml', [[], [], []]],
+  ['scripts/manual/installer-env-reset-smoke.sh', [[], [], []]],
+  ['scripts/line02-process-job.cs', [[], [], []]],
   ['e2e-dashboard-operations-windows.yml', [[], ['dashboard'], []]],
   ['e2e-staff-skill-eval.yml', [[], ['staff_hub', 'staff_eval'], []]],
   ['skills-source-check.yml', [[], [], []]],

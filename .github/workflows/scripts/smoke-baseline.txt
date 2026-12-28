@@ -1,8 +1,5 @@
 acquisition-config-validation-smoke.sh
-agent-client-encapsulation-smoke.sh
-agent-core-self-upgrade-smoke.sh
 agent-first-leadgen-smoke.sh
-agent-form-smoke.sh
 agent-self-heal-smoke.sh
 brain-tasks-page-smoke.sh
 business-contracts-smoke.sh
@@ -26,7 +23,6 @@ golden-path-4-smoke.sh
 gp-anchor-contracts-smoke.sh
 gpa-voice-outreach-smoke.sh
 gpa-voice-rtc-smoke.sh
-installer-env-reset-smoke.sh
 job-catalog-smoke.sh
 keyword-return-route-smoke.sh
 knowledge-hub-path1-smoke.sh
