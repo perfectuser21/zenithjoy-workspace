@@ -37,7 +37,7 @@ function gate(p, { result = 'success', outputs = Object.fromEntries(p.routes.map
   needs.changes = { result, outputs };
   for (const [key, value] of Object.entries(jobs)) needs[key] = { result: value };
   for (const key of absentJobs) delete needs[key];
-  const step = w.jobs[p.gate].steps.find(s => s.run);
+  const step = w.jobs[p.gate].steps.find(s => s.env?.GATE_NEEDS);
   return runStep(step, { needs }, root, { GITHUB_EVENT_NAME: eventName, GITHUB_REF: ref });
 }
 function git(cwd, args, input) {
@@ -880,11 +880,66 @@ test('leadgen contract and profile updates keep Linux and native phone coverage'
   assert.equal(routeDiff(dir, diff, 'pull_request', code).epoch_unrelated, 'false');
 }));
 
+const orphan = { name: 'orphan', file: 'e2e-orphan-consolidation-windows.yml', gate: 'orphan-e2e-gate', always: [], routes: ['orphan'] };
+const windowsJob = 'playwright-orphan-consolidation';
+const originTest = '.github/workflows/scripts/__tests__/pstack-original-task.test.mjs';
+const originEntry = `  - id: pstack-original-task
+    path: ${originTest}
+    type: contract
+    ci: L3
+    status: active
+    product: CI治理
+`;
+const phoneShardTest = '.github/workflows/scripts/__tests__/phone-workflow-ci-sharding.test.mjs';
+for (const [label, files, entry] of [
+  ['#2954', [originTest, '.github/workflows/pstack-original-task.yml', '.github/workflows/scripts/pstack-original-task.mjs', 'scripts/ci/pstack-original-task.md'], originEntry],
+  ['#2957', [originTest, '.github/workflows/pstack-original-task.yml', 'scripts/ci/pstack-original-task.md']],
+  ['#2964', [phoneShardTest, '.github/workflows/ci-l3-code.yml']],
+]) {
+  test('orphan skips Windows only for verified ' + label + ' changes', () => temp(dir => {
+    const diff = fixture(dir, files[0], () => write(dir, registry, registryBefore), () => {
+      for (const path of files.slice(1)) write(dir, path, 'changed');
+      if (entry) write(dir, registry, registryBefore + entry);
+    });
+    for (const eventName of ['pull_request', 'push']) {
+      const outputs = routeDiff(dir, diff, eventName, orphan);
+      assert.equal(outputs.orphan, 'false');
+      const jobs = selectedJobs(orphan, outputs);
+      assert.equal(jobs[windowsJob], 'skipped');
+      assert.equal(gate(orphan, { outputs, jobs, eventName }).status, 0);
+      assert.equal(routeDiff(dir, diff, eventName, code).ci, 'true');
+    }
+    assert.equal(routeDiff(dir, diff, 'merge_group', orphan).orphan, 'true');
+    assert.equal(detect(orphan, dir, 'push', { before: diff.base, after: diff.head, ref: 'refs/heads/main', forced: true }).outputs.orphan, 'true');
+    git(dir, ['update-ref', 'refs/heads/change', diff.base]);
+    assert.equal(routeDiff(dir, diff, 'pull_request', orphan).orphan, 'true');
+  }));
+}
+
+test('orphan still runs for mixed changes and rejects skipped, missing and failed checks', () => {
+  for (const path of ['apps/api/src/app.ts', 'apps/dashboard/e2e/module-health.spec.ts', 'package-lock.json',
+    'scripts/ci/detect-changes.mjs', '.github/workflows/' + orphan.file, '.github/workflows/unknown.yml', registry, phoneShardTest]) {
+    temp(dir => {
+      const diff = fixture(dir, originTest, () => write(dir, registry, registryBefore), () =>
+        write(dir, path, path === registry ? registryBefore + originEntry + healthEntry : 'changed'));
+      for (const event of ['pull_request', 'push']) assert.equal(routeDiff(dir, diff, event, orphan).orphan, 'true', path);
+    });
+  }
+  const outputs = { orphan: 'true' };
+  assert.equal(selectedJobs(orphan, outputs)[windowsJob], 'success');
+  assert.equal(gate(orphan, { outputs, jobs: { [windowsJob]: 'success' } }).status, 0);
+  for (const result of ['skipped', 'failure', 'cancelled']) {
+    assert.notEqual(gate(orphan, { outputs, jobs: { [windowsJob]: result } }).status, 0);
+    assert.notEqual(gate(orphan, { result }).status, 0);
+  }
+  assert.notEqual(gate(orphan, { outputs, absentJobs: [windowsJob] }).status, 0);
+});
+
 test('each business workflow selects its own checks and ignores a standalone revision bump', () => temp(dir => {
   const business = [
     { name: 'wechat', file: 'wechat-cs-e2e.yml', selected: ['cs_backend', 'android_cs'] },
     { name: 'lead', file: 'e2e-line02-lead-human-handoff-windows.yml', selected: ['lead'] },
-    { name: 'orphan', file: 'e2e-orphan-consolidation-windows.yml', selected: ['orphan'] },
+    { ...orphan, selected: ['orphan'] },
     { name: 'android', file: 'android-agent-ci.yml', selected: ['android'] },
   ];
   const pinDiff = pinChange(dir);

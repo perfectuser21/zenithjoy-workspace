@@ -38,7 +38,21 @@ const stagingTools = new Set([
   ]),
 ]);
 const operations = [stagingTools, deliveryAudit, sessionHealth, qrNotification];
+// Neither group supplies the Dashboard, API or PostgreSQL fixtures used by Orphan.
+const orphanUnrelated = [
+  new Set([
+    '.github/workflows/pstack-original-task.yml',
+    '.github/workflows/scripts/pstack-original-task.mjs',
+    '.github/workflows/scripts/__tests__/pstack-original-task.test.mjs',
+    'scripts/ci/pstack-original-task.md',
+  ]),
+  new Set([
+    '.github/workflows/ci-l3-code.yml',
+    '.github/workflows/scripts/__tests__/phone-workflow-ci-sharding.test.mjs',
+  ]),
+];
 const registrations = [
+  ['pstack-original-task', '.github/workflows/scripts/__tests__/pstack-original-task.test.mjs', 'contract', 'L3', 'CI治理'],
   ['release-business-observations', 'scripts/release-gate/__tests__/business-observations.test.mjs', 'contract', 'L1', 'CI治理'],
   ['phone-origin-evidence', 'scripts/release-gate/__tests__/phone-evidence.test.mjs', 'contract', 'L1', 'CI治理'],
   ['session-health-report-path', 'scripts/sessions/report-path.test.mjs', 'unit', 'L3', '基础设施'],
@@ -205,12 +219,12 @@ function registrationOnly({ oldBlob, newBlob, status }, files) {
   });
 }
 
-function isolatedOperations(eventName, event, base, head, rows) {
+function isolatedOperations(eventName, event, base, head, rows, groups = operations) {
   // Only the root delivery instructions can accompany a P-Stack CLI change.
   const delivery = rows.some(row => row.path === 'scripts/pstack-delivery.mjs');
   const files = rows.filter(row => row.path !== 'test-registry.yaml' &&
     !(delivery && row.path === 'AGENTS.md' && row.status === 'M'));
-  if (!files.length || !operations.some(group => files.every(row => group.has(row.path)))) return false;
+  if (!files.length || !groups.some(group => files.every(row => group.has(row.path)))) return false;
   if (rows.some(row => row.newMode !== '100644' || !['000000', '100644'].includes(row.oldMode))) return false;
   if (eventName === 'push') {
     if (event.ref !== 'refs/heads/main' || event.forced || git('rev-parse', 'HEAD').trim() !== head) return false;
@@ -268,6 +282,8 @@ export function detectChanges(profile, eventName, event) {
   // Current customer-service producer is the standalone Android RPA service.
   // Its workflow JSON and backend adapter must exercise both service and API contracts.
   const wechatCs = ci || rootDependencies || has(/^(?:services\/wechat-cs-android\/|apps\/api\/)/);
+  const skipOrphan = profile === 'orphan' && ci &&
+    isolatedOperations(eventName, event, base, head, rows, orphanUnrelated);
   const apiOrDashboard = has(/^apps\/(?:api|dashboard)\//);
   const windowsEvaluator = profile === 'runtime' && has(
     /^sprints\/(?:07032332-line02-account-role-unify|07032333-line02-lead-human-handoff|07281207-staff-line-health-dashboard)\/e2e-verify\.ps1$/,
@@ -287,7 +303,7 @@ export function detectChanges(profile, eventName, event) {
     android_cs: wechatCs,
     lead: ci || rootDependencies || apiOrDashboard || has(/^services\/agent\/src\/line02\/reply-poller\.ts$/) || has(/^sprints\/07032333-line02-lead-human-handoff\//),
     lead_windows: false, // The existing Windows evaluator is dispatch-only.
-    orphan: ci || rootDependencies || apiOrDashboard,
+    orphan: (ci && !skipOrphan) || rootDependencies || apiOrDashboard,
     android: ci || has(/^services\/agent-android\//),
     ci,
   };
