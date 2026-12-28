@@ -11,6 +11,7 @@ import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../s
 import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../services/phone-adb-controller/deployment-fixed-source.mjs';
 import { BILIBILI_WORKFLOW } from '../services/phone-adb-controller/bilibili-verify-release.mjs';
 import { usesTaskContract, readTask, verifyOrigin, stagingTaskEvidence, readStagingHistory, missingAdjudication, verifyStagingOrigin } from './release-gate/staging-task.mjs';
+import { collectPhoneEvidence } from './release-gate/phone-evidence.mjs';
 import { history } from './release-gate/replay-history.mjs';
 import { REPO, validateAcceptance } from './release-gate/acceptance-record.mjs';
 import { hzApiStagingEvidence } from './release-gate/hz-api-staging-evidence.mjs';
@@ -35,7 +36,7 @@ function need(ok, message) {
   if (!ok) throw Error(message);
 }
 
-async function phone(sha, refs, request, evidence, root) {
+async function phone(sha, refs, request, evidence, root, origin) {
   const candidate = refs.release_ids ? refs : json(join(homedir(), '.config/zenithjoy/candidate-observations', sha, 'candidate.json'));
   if (candidate.source_commit || candidate.environment) {
     need(candidate.source_commit === sha && candidate.environment === 'staging:' + sha, '候选版本或环境不符');
@@ -62,29 +63,42 @@ async function phone(sha, refs, request, evidence, root) {
     targets[host] = { definitions: release.payload };
   }
   evidence.stage = 'deployed';
+  let runIds = refs.business_run_ids, acceptanceTaskIds = refs.business_acceptance_task_ids;
+  const collected = new Map();
+  if (origin && runIds === undefined && acceptanceTaskIds === undefined) {
+    evidence.collection = {};
+    ({ runIds, acceptanceTaskIds } = await collectPhoneEvidence({
+      task: origin, sha, deployments: evidence.deployments, targets, collection: evidence.collection,
+      request(path) {
+        if (!collected.has(path)) collected.set(path, request(path));
+        return collected.get(path);
+      },
+    }));
+  }
   evidence.business = await verifyBusinessAdmission({
     root, sha, targets,
     request: async path => {
-      const data = await request(path);
+      // 归集和准入使用同一份任务、运行与对账原件。部署 gate 仍实时复查。
+      const data = await (collected.get(path) ?? request(path));
       if (path.endsWith('/gate')) {
         need(Object.values(evidence.deployments).some(d => d.id === data.release_id && d.observation === data.current_observation_id),
           '业务验收期间部署观测发生变化');
       }
       return data;
     },
-    runIds: refs.business_run_ids, acceptanceTaskIds: refs.business_acceptance_task_ids,
+    runIds, acceptanceTaskIds,
     readFile: path => readArchivedDeploymentSource(root, sha, path),
   });
   need(evidence.business.runs.every(run => run.release_id === evidence.deployments[run.target].id), '运行不属于本次安装');
 }
 
-export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), { task, origin, discover = history, phoneRequest = request } = {}) {
+export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), { task, origin, discover = history, phoneRequest = request, phoneOrigin } = {}) {
   const result = { merge_sha: sha, targets: {}, pending: [] };
   for (const name of names) {
     const evidence = result.targets[name] = { stage: 'merged' };
     try {
       if (name === 'phone') {
-        await phone(sha, refs, phoneRequest, evidence, root);
+        await phone(sha, refs, phoneRequest, evidence, root, phoneOrigin);
       } else if (task) {
         await stagingTaskEvidence({ task, names, target: name, sha, id: refs.staging_acceptance_task_ids?.[name],
           request, deploy: staging[name], discover, evidence });
@@ -278,7 +292,7 @@ export function reserve(task, names, facts, mode) {
 export function isPhoneReadPath(path) {
   const release = /^\/api\/brain\/releases\/[a-f0-9-]{36}(\/gate)?$/;
   const run = /^\/api\/brain\/runs\/[A-Za-z0-9](?:[A-Za-z0-9_.-]|%3A){0,199}(\/definition|\/reconciliation|\?include=spans)$/;
-  const task = /^\/api\/brain\/tasks\/[a-f0-9-]{36}$/;
+  const task = /^\/api\/brain\/tasks\/[a-f0-9-]{36}(\/chain)?$/;
   return release.test(path) || run.test(path) || task.test(path);
 }
 
@@ -335,7 +349,7 @@ export async function replay(sha, names, refs, { request = publicBrain, localPho
     verifyOrigin(task, await prReader(task.result.ship_candidate?.pr_number), sha);
   }
   const report = await inspect(sha, names, refs, read, staging, process.cwd(), {
-    task, origin, discover, phoneRequest: localPhone ? localPhoneRead : read,
+    task, origin, discover, phoneRequest: localPhone ? localPhoneRead : read, phoneOrigin: localPhone ? origin : undefined,
   });
   for (const [target, evidence] of Object.entries(report.targets)) {
     if (target === 'phone') {
@@ -401,11 +415,11 @@ async function main([mode, number, factsPath, refsPath]) {
     const saved = task.result.ship_candidate;
     need(saved?.head_sha === head && saved.pr_number === pr.number && saved.task_id === id && saved.repo === REPO, '原候选身份不符');
     const refs = refsPath ? json(refsPath) : {};
-    if (names.some(name => name === 'api' || name === 'dashboard')) {
+    if (names.some(name => name === 'api' || name === 'dashboard' || name === 'phone')) {
       need(refs.origin_task_id === undefined || refs.origin_task_id === id, '预发原单 UUID 不符');
       verifyStagingOrigin(task, pr, pr.mergeCommit.oid);
     }
-    const report = await inspect(pr.mergeCommit.oid, names, refs, get, undefined, process.cwd(), { origin: task });
+    const report = await inspect(pr.mergeCommit.oid, names, refs, get, undefined, process.cwd(), { origin: task, phoneOrigin: task });
     Object.assign(report, { task: id, pr: pr.number, head });
     console.error(JSON.stringify(report));
     const prior = saved.dod_evidence[criterion];
