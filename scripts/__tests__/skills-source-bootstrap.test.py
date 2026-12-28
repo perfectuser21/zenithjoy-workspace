@@ -39,6 +39,10 @@ class BootstrapFetchTests(unittest.TestCase):
         wrapper.write_text('''#!'''+sys.executable+'''
 import hashlib,json,os,pathlib,shlex,stat,subprocess,sys,time
 args=sys.argv[1:]
+if 'index-pack' in args and os.environ.get('FIXTURE_INDEX_FAILURE'):
+ print('cache import failed', file=sys.stderr);sys.exit(1)
+if os.environ.get('FIXTURE_ONLY_SSH') and os.environ.get('GIT_ALLOW_PROTOCOL') != 'ssh':
+ print('fixture requires unchanged SSH-only policy', file=sys.stderr);sys.exit(1)
 if 'fetch' not in args or pathlib.Path(args[-2]).is_absolute(): os.execv(os.environ['FIXTURE_REAL_GIT'],['git',*args])
 log=pathlib.Path(os.environ['FIXTURE_FETCH_LOG']);previous=log.read_text().splitlines() if log.exists() else []
 ssh=os.environ.get('GIT_SSH_COMMAND','');parts=shlex.split(ssh);identity=os.environ.get('SKILLS_SOURCE_IDENTITY_PATH') or (parts[parts.index('-i')+1] if '-i' in parts else None)
@@ -51,7 +55,8 @@ time.sleep(float(os.environ.get('FIXTURE_FETCH_SLEEP','0')))
 if os.environ.get('FIXTURE_EXECUTE_SSH'):subprocess.run(ssh,shell=True,check=True,stdin=subprocess.DEVNULL)
 if len(previous)<int(os.environ['FIXTURE_FETCH_FAILURES']):
  print(os.environ['FIXTURE_FETCH_ERROR'],file=sys.stderr);sys.exit(128)
-index=args.index('fetch');args[index+3]=os.environ['FIXTURE_SOURCE']
+if not os.environ.get('FIXTURE_ONLY_SSH'):
+ index=args.index('fetch');args[index+3]=os.environ['FIXTURE_SOURCE']
 os.execv(os.environ['FIXTURE_REAL_GIT'],['git',*args])
 ''')
         wrapper.chmod(0o755)
@@ -174,6 +179,56 @@ os.execv(os.environ['FIXTURE_REAL_GIT'],['git',*args])
         verify = self.run_bootstrap('verify')
         self.assertEqual(verify.returncode, 0, verify.stderr)
         self.assertEqual(self.attempts(), attempts)
+
+    def test_process_deadline_with_ssh_only_cold_and_existing_shallow_cache(self):
+        # Match the deployment caller. Local upload-pack impersonates the remote
+        # so Git itself enforces the protocol policy without external traffic.
+        ssh = self.bin / 'ssh'
+        ssh.write_text('#!' + sys.executable + """
+import os,sys
+assert os.environ['GIT_ALLOW_PROTOCOL'] == 'ssh'
+assert 'git@github.com' in sys.argv
+os.execv(os.environ['FIXTURE_REAL_GIT'], ['git', 'upload-pack', os.environ['FIXTURE_SOURCE']])
+""")
+        ssh.chmod(0o755)
+        self.env.update(GIT_ALLOW_PROTOCOL='ssh', FIXTURE_ONLY_SSH='1', FIXTURE_STALE_LOCK='1')
+        cache = self.workspace / '.skills-source'
+        revisions = []
+        for n in range(2):
+            subprocess.run([self.git, '-C', str(self.origin), '-c', 'user.name=Fixture',
+                            '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null',
+                            '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', str(n)], check=True)
+            revision = subprocess.check_output([self.git, '-C', str(self.origin), 'rev-parse', 'HEAD'], text=True).strip()
+            revisions.append(revision)
+            self.lock['revision'] = revision
+            self.write_lock()
+            self.log.unlink(missing_ok=True)
+            result = self.run_short_deadline()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('transport_timeout', result.stderr)
+            self.assertEqual([a['args'][-1] for a in self.attempts()], [revision, revision])
+            git = [self.git, '-C', str(cache)]
+            self.assertEqual(subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip(), revision)
+            subprocess.run([*git, 'fsck', '--full', *revisions], check=True, capture_output=True)
+        self.env.pop('SKILLS_SOURCE_SSH_KEY')
+        self.log.unlink()
+        verify = self.run_bootstrap('verify')
+        self.assertEqual(verify.returncode, 0, verify.stderr)
+        self.assertEqual(self.attempts(), [])
+
+    def test_existing_cache_lock_cleanup_after_local_import_failure(self):
+        self.env['FIXTURE_INDEX_FAILURE'] = '1'
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cache import failed', result.stderr)
+        self.assertEqual(len(self.attempts()), 1)
+        self.assertFalse((self.workspace / 'loader-called').exists())
+        cache = self.workspace / '.skills-source' / '.git'
+        self.assertFalse((cache / 'shallow.lock').exists())
+        self.assertFalse((cache / 'shallow').exists())
+        self.env.pop('FIXTURE_INDEX_FAILURE')
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_existing_cache_lock_is_never_removed(self):
         cache = self.workspace / '.skills-source'
