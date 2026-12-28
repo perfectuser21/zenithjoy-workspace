@@ -181,7 +181,7 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
   put(code, document.input_schema.$ref, JSON.stringify(document.runtime.input_schema));
   const profile = JSON.parse(fs.readFileSync(path.join(repo, document.runtime.profile_ref.path)));
   for (const file of Object.keys(profile.profile.files)) {
-   methods.set(file, '原版 ' + file);
+   methods.set(file, file.endsWith('/activity-methods.json') ? '{}' : '原版 ' + file);
    put(code, file, methods.get(file));
   }
  }
@@ -229,7 +229,22 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
  const baseline = await freeze(workflowKeys);
  const review = documents[inbox].activities[0].implementation_bindings.find(b => !b.purpose).path;
  methods.set(review, '新版核查');
+ const index = documents[inbox].implementation.foundation_registration.workflow_agent.support_files[0];
+ const entry = 'workflow-verification/scripts/local.mjs';
+ const scripts = {
+  [entry]: "export {runActivity} from './originals.mjs';",
+  'workflow-verification/scripts/originals.mjs': "export {runActivity} from '../../activity-authoring/scripts/definition.mjs';",
+  'activity-authoring/scripts/definition.mjs': "export {runActivity} from './activity.mjs';",
+  'activity-authoring/scripts/activity.mjs': "export const runActivity = () => '固定来源';",
+ };
+ for(const [name,source] of Object.entries(scripts)) put(cache,name,source);
+ methods.set(index, JSON.stringify({workflow_key:inbox, activities:[{activity_ref:inbox+'.review'}],
+  verification:{key:'verification',skill:'workflow-verification',entry:entry+'#runActivity',instances:[{
+   key:'verify_final',activity_key:'verification',after:'review',scope:['review'],criteria:'窗口',evidence:'原单',
+   input_mapping:Object.fromEntries(['order','delivery','readback','review'].map(k=>[k,'$input.verify_final_'+k])),
+  }]}}));
  const upgraded = release();
+ put(cache,entry,"export const runActivity = () => '未固定来源';");
  const pin = revision => put(code, pins, JSON.stringify({[inbox]:revision}));
  pin(upgraded);
  await freeze([inbox]);
@@ -249,6 +264,18 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
  assert.throws(() => readDeploymentSource(code, head, review), /字节漂移/);
  put(code, review, '原版 ' + review);
  const bundle = build('mixed');
+ const packageRoot = path.join(root,'mixed',bundle.repo,ref.revision);
+ for(const [name,source] of Object.entries(scripts)){
+  assert.ok(bundle.components.some(c=>c.kind==='code' && c.path===name && c.revision===ref.revision &&
+   c.digest==='sha256:'+hash(source)), '核验组件未按固定版本打包 '+name);
+ }
+ const verifier = await import(path.join(packageRoot,entry));
+ assert.equal(verifier.runActivity(),'固定来源');
+ for(const [name,source] of Object.entries(scripts)){
+  assert.deepEqual(bundle.source_origins[ref.revision+':'+name],{
+   repo:'perfectuser21/zenithjoy-skills',revision:upgraded,path:name,digest:'sha256:'+hash(source),
+  });
+ }
  assert.deepEqual(git(code, 'diff', '--name-only', baseline, 'HEAD').split('\n').sort(),
   [contract(inbox), ref.path, pins].sort());
  for (const workflow of bundle.workflows) {
@@ -323,6 +350,7 @@ test('105 单独固定 Skill 来源，101–104 仍使用原档案和业务字�
  commit(code);
  git(code, 'checkout', '--detach', baseline);
  const rollback = build('rollback', [inbox]);
+ assert.equal(fs.existsSync(path.join(root,'rollback',rollback.repo,rollback.workflows[0].runtime.profile_ref.revision,entry)),false);
  assert.equal(rollback.source_origins[baseline + ':' + review].revision, original);
  assert.equal(fs.readFileSync(path.join(root, 'rollback', rollback.repo, baseline, review), 'utf8'), '原版 ' + review);
 });
