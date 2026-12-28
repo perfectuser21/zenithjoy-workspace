@@ -1,17 +1,12 @@
 // Offline packaging of the profile revisions actually declared by registered workflow sources.
 import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {parse} from 'yaml';
 import {hash,canonical,need} from './context.mjs';import {relative} from './freeze.mjs';
-import {validateLeadgenVerification} from '../../../scripts/product-map/leadgen-verification.mjs';
+import {validateLeadgenVerification,verificationFiles} from '../../../scripts/product-map/leadgen-verification.mjs';
 import {contractsDigest} from '../../../scripts/product-map/contracts-lib.mjs';
 import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 import {workflowPins,skillOwner,resolvePinnedSkill} from '../deployment-fixed-source.mjs';
 import {verifyAgentProfile} from './profile-contract.mjs';
 import {registeredProfilePath, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
-// definition.mjs 计算自身校验值时还会读取 activity.mjs。
-const verificationFiles=[
- 'workflow-verification/scripts/local.mjs','workflow-verification/scripts/originals.mjs',
- 'activity-authoring/scripts/definition.mjs','activity-authoring/scripts/activity.mjs',
-];
 const PREFIX='services/phone-adb-controller/leadgen-foundation';
 const REPO='perfectuser21/zenithjoy-workspace',SKILLS='perfectuser21/zenithjoy-skills',SKILL_PREFIX='services/phone-adb-controller/skills/';
 export const WORKFLOWS={'101':'douyin_video_discovery','102':'douyin_video_processing','103':'douyin_comment_scoring','104':'douyin_lead_outreach'};
