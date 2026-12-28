@@ -61,9 +61,7 @@ function validate(w) {
   const continuation=w.jobs['epoch-continuation-darwin-test'];assert.equal(continuation['runs-on'],'macos-latest');assert.equal(continuation['timeout-minutes'],10);assert.equal(continuation.if, "needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true' && needs.changes.outputs.epoch_unrelated != 'true'");assert.equal(continuation.needs, 'changes');assert.equal(continuation['continue-on-error'],undefined);assert.deepEqual(continuation.steps.slice(0,-1),epochJob.steps.slice(0,-1));assert.deepEqual(captureNodeArgs(continuation.steps.at(-1).run),['--test','--test-concurrency=1',...continuationNative.map(name=>'services/phone-adb-controller/__tests__/'+name)]);assert.ok(w.jobs['l3-passed'].needs.includes('epoch-continuation-darwin-test'));
   const recoveryJob=w.jobs['epoch-private-recovery-darwin-test'];assert.equal(recoveryJob['runs-on'],'macos-latest');assert.equal(recoveryJob['timeout-minutes'],10);assert.equal(recoveryJob.if, "needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.darwin_unrelated != 'true' && needs.changes.outputs.epoch_unrelated != 'true'");assert.equal(recoveryJob.needs, 'changes');assert.equal(recoveryJob['continue-on-error'],undefined);assert.deepEqual(recoveryJob.steps.slice(0,-1),epochJob.steps.slice(0,-1));assert.deepEqual(captureNodeArgs(recoveryJob.steps.at(-1).run),['--test','--test-concurrency=1',...privateNative.map(n=>'services/phone-adb-controller/__tests__/'+n)]);assert.ok(w.jobs['l3-passed'].needs.includes('epoch-private-recovery-darwin-test'));
   assert.ok(w.jobs['l3-passed'].needs.includes('phone-workflow-test'));
-  const recovery=job.steps.find(s=>s.name==='Durable publish recovery core');
-  assert.equal(recovery.run,'node --test services/listing-workflow/__tests__/*.test.mjs');
-  assert.equal(recovery.if,'matrix.shard == 1');assert.equal(recovery['continue-on-error'],undefined);
+  validateExtras(w);
 }
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'phone-workflow-ci-shards-'));
@@ -172,31 +170,27 @@ test('missing or duplicate shards, filters, larger timeout and detached aggregat
   assert.throws(() => validate(w));
 });
 
-// Listing recovery is independent of Phone and Workflow's file sharding. Run its full
-// failure semantics once, inside the already required matrix aggregate.
-function validateRecovery(w) {
-  const steps = w.jobs['phone-workflow-test'].steps.filter(s => s.run?.includes('services/listing-workflow/__tests__/*.test.mjs'));
-  assert.equal(steps.length, 1);
-  assert.equal(steps[0].run, 'node --test services/listing-workflow/__tests__/*.test.mjs');
-  assert.equal(steps[0].if, 'matrix.shard == 1');
-  assert.equal(steps[0]['continue-on-error'], undefined);
+const agentFile = '.github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh';
+const extras = [
+  {name: 'recovery', selector: 'services/listing-workflow/__tests__/*.test.mjs', command: 'node --test services/listing-workflow/__tests__/*.test.mjs', shard: 2},
+  {name: 'agent', selector: agentFile, command: 'bash ' + agentFile, shard: 3},
+];
+function validateExtras(w) {
+  const job = w.jobs['phone-workflow-test'];
+  for (const {selector, command, shard} of extras) {
+    const steps = job.steps.filter(s => s.run?.includes(selector));
+    assert.equal(steps.length, 1);
+    assert.equal(steps[0].run, command);
+    assert.equal(steps[0].if, 'matrix.shard == ' + shard);
+    assert.equal(steps[0]['continue-on-error'], undefined);
+  }
   assert.ok(w.jobs['l3-passed'].needs.includes('phone-workflow-test'));
 }
-test('durable recovery runs its complete suite once and remains required', () => {
-  validateRecovery(workflow);
-  for (const mutate of [
-    w => {delete w.jobs['phone-workflow-test'].steps.find(s => s.name === 'Durable publish recovery core').if;},
-    w => {w.jobs['phone-workflow-test'].steps.find(s => s.name === 'Durable publish recovery core')['continue-on-error'] = true;},
-    w => {w.jobs['l3-passed'].needs = w.jobs['l3-passed'].needs.filter(n => n !== 'phone-workflow-test');},
-  ]) {
-    const w = structuredClone(workflow); mutate(w); assert.throws(() => validateRecovery(w));
-  }
-});
 
-// Execute the actual matrix's two Node steps against independent local suites.
-// Trace individual recovery cases, not just a declaration or a job name.
-function recoveryFixture(t) {
+function matrixFixture(t) {
   const f = fixture(t);
+  mkdirSync(dirname(join(f.root, agentFile)), {recursive: true});
+  writeFileSync(join(f.root, agentFile), 'echo agent >> "$SHARD_TRACE"\n[[ "$SHARD_FAIL" != agent ]]\n');
   f.recoveryCases = [];
   for (const name of ['coordinator', 'reconcile', 'cleanup']) {
     const file = 'services/listing-workflow/__tests__/' + name + '.test.mjs';
@@ -215,49 +209,51 @@ function matrixExecutions(f, w, name, failed = '') {
   const job = w.jobs['phone-workflow-test'];
   return job.strategy.matrix.shard.map(shard => {
     const scripts = job.steps
-      .filter(step => step===phoneWorkflowStep(w)||step.run?.startsWith('node --test'))
+      .filter(step => step === phoneWorkflowStep(w) || extras.some(({selector}) => step.run?.includes(selector)))
       .filter(step => step.if === undefined ||
         Function('matrix', 'return (' + step.if + ')')({shard}))
       .map(step => step.run.replaceAll('$' + '{{ matrix.shard }}', String(shard)));
     return {...run(f, scripts.join('\n'), name + '-' + shard, failed), shard};
   });
 }
-function assertRecoveryExecution(f, parts) {
+function assertExtraExecution(f, parts) {
   assert.deepEqual(parts.map(p => p.shard), [1, 2, 3]);
-  const recovered = parts.map(p => p.rows.filter(row => row.startsWith('services/listing-workflow/')));
-  assert.deepEqual(recovered[0].slice().sort(), f.recoveryCases.slice().sort(),
-    'shard 1 must execute every recovery case exactly once');
-  assert.deepEqual(recovered[1], [], 'shard 2 must not repeat recovery');
-  assert.deepEqual(recovered[2], [], 'shard 3 must not repeat recovery');
-  const all = recovered.flat();
-  assert.equal(new Set(all).size, all.length, 'recovery cases must never repeat');
-  assert.deepEqual(all.slice().sort(), f.recoveryCases.slice().sort(), 'no recovery case may disappear');
+  const traces = parts.map(p => p.rows.filter(row => !f.files.includes(row)).sort());
+  assert.deepEqual(traces, [[], f.recoveryCases.slice().sort(), ['agent']]);
 }
-test('actual three-leg workflow executes the complete recovery suite only on shard 1', t => {
-  const f = recoveryFixture(t), parts = matrixExecutions(f, workflow, 'recovery-once');
+test('each extra suite runs exactly once on its assigned shard', t => {
+  const f = matrixFixture(t), parts = matrixExecutions(f, workflow, 'once');
   for (const p of parts) assert.equal(p.status, 0, p.stdout + p.stderr);
-  assertRecoveryExecution(f, parts);
+  assertExtraExecution(f, parts);
 });
-test('a real recovery failure fails shard 1 and the required YAML aggregate', t => {
-  const f = recoveryFixture(t), parts = matrixExecutions(f, workflow, 'recovery-failure', f.recoveryCases[0]);
-  assert.deepEqual(parts.map(p => p.status), [1, 0, 0]);
-  assertRecoveryExecution(f, parts);
-  assert.equal(aggregate(parts.some(p => p.status !== 0) ? 'failure' : 'success').status, 1);
-});
-for (const [name, mutate] of [
-  ['missing recovery step', job => {job.steps = job.steps.filter(step => step.name !== 'Durable publish recovery core');}],
-  ['wrong recovery shard', job => {job.steps.find(step => step.name === 'Durable publish recovery core').if = 'matrix.shard == 2';}],
-  ['duplicate recovery step', job => {job.steps.push(structuredClone(job.steps.find(step => step.name === 'Durable publish recovery core')));}],
-  ['unconditional repeated recovery', job => {delete job.steps.find(step => step.name === 'Durable publish recovery core').if;}],
-]) {
-  test('real matrix traces reject ' + name, t => {
-    const f = recoveryFixture(t), w = structuredClone(workflow);
-    mutate(w.jobs['phone-workflow-test']);
-    assert.throws(() => validateRecovery(w));
-    const parts = matrixExecutions(f, w, name.replaceAll(' ', '-'));
-    for (const p of parts) assert.equal(p.status, 0, p.stdout + p.stderr);
-    assert.throws(() => assertRecoveryExecution(f, parts));
+for (const {name, command, shard} of extras) {
+  test(name + ' failure rejects its shard and the required aggregate', t => {
+    const f = matrixFixture(t);
+    const failed = name === 'agent' ? 'agent' : f.recoveryCases[0];
+    const parts = matrixExecutions(f, workflow, name + '-failure', failed);
+    assert.deepEqual(parts.map(p => p.status), [1, 2, 3].map(i => Number(i === shard)));
+    assertExtraExecution(f, parts);
+    assert.equal(aggregate(parts.some(p => p.status !== 0) ? 'failure' : 'success').status, 1);
   });
+  for (const [fault, change] of [
+    ['missing', (steps, step) => steps.splice(steps.indexOf(step), 1)],
+    ['wrong shard', (_, step) => {step.if = 'matrix.shard == 1';}],
+    ['duplicate', (steps, step) => steps.push(structuredClone(step))],
+    ['unconditional', (_, step) => {delete step.if;}],
+    ['ignored failure', (_, step) => {step['continue-on-error'] = true;}],
+  ]) {
+    test(name + ' rejects ' + fault, t => {
+      const w = structuredClone(workflow);
+      const steps = w.jobs['phone-workflow-test'].steps;
+      change(steps, steps.find(step => step.run === command));
+      assert.throws(() => validateExtras(w));
+      if (fault === 'ignored failure') return;
+      const f = matrixFixture(t);
+      const parts = matrixExecutions(f, w, name + '-mutant');
+      for (const p of parts) assert.equal(p.status, 0, p.stdout + p.stderr);
+      assert.throws(() => assertExtraExecution(f, parts));
+    });
+  }
 }
 
 test('media smoke retains the three active Node groups and refuses the retired bridge', () => {
