@@ -14,6 +14,8 @@ import time
 
 
 # Every retry retains the same pinned object, private identity and host-key check.
+DEFAULT_LOCK = ".skills-source.json"
+PRODUCT_LOCK = "skillsSource.json"
 FETCH_ATTEMPTS = 3
 FETCH_TIMEOUT_SECONDS = 35
 FETCH_RETRY_DELAYS = (1, 2)
@@ -44,22 +46,62 @@ def classify_fetch_error(stderr):
     return 'permanent', False
 
 
-def fetch_pinned_revision(source, remote, revision, env, key):
-    command = ['git', '-C', str(source), 'fetch', '--quiet', '--depth=1', remote, revision]
-    for attempt in range(1, FETCH_ATTEMPTS + 1):
+def import_pinned_revision(source, scratch, revision, env):
+    # Deployment permits SSH only. Transfer Git objects through a pack stream,
+    # without asking Git to open another transport or changing its policy.
+    target = ['git', '-C', str(source)]
+    shallow = Path(subprocess.check_output(
+        [*target, 'rev-parse', '--path-format=absolute', '--git-path', 'shallow'],
+        env=env, text=True).rstrip('\n'))
+    pin = (revision + '\n').encode('ascii')
+    if (Path(scratch) / '.git' / 'shallow').read_bytes() != pin:
+        raise ValueError('unexpected shallow boundary in pinned source')
+    with tempfile.TemporaryFile() as pack:
+        subprocess.run(['git', '-C', scratch, 'pack-objects', '--stdout', '--revs'],
+                       input=pin, stdout=pack, env=env, check=True, timeout=FETCH_TIMEOUT_SECONDS)
+        pack.seek(0)
+        # Follow Git's exclusive lock convention. Preserve earlier pins and
+        # never remove another writer's lock if exclusive creation failed.
+        lock = shallow.with_name('shallow.lock')
+        handle = lock.open('xb')
         try:
-            result = subprocess.run(command, env=env, capture_output=True, text=True,
-                                    timeout=FETCH_TIMEOUT_SECONDS)
-            if result.returncode == 0:
-                return
-            original_error = result.stderr.strip() or f'git fetch exit {result.returncode}'
-            category, retryable = classify_fetch_error(original_error)
-        except subprocess.TimeoutExpired as error:
-            partial = error.stderr or ''
-            if isinstance(partial, bytes):
-                partial = partial.decode('utf-8', errors='replace')
-            original_error = partial.strip() or f'git fetch timed out after {FETCH_TIMEOUT_SECONDS}s'
-            category, retryable = 'transport_timeout', True
+            with handle:
+                previous = shallow.read_bytes() if shallow.exists() else b''
+                if previous and not previous.endswith(b'\n'):
+                    raise ValueError('invalid shallow cache')
+                handle.write(previous)
+                if pin not in previous.splitlines(keepends=True):
+                    handle.write(pin)
+                subprocess.run([*target, 'index-pack', '--stdin'], stdin=pack, stdout=subprocess.DEVNULL,
+                               env=env, check=True, timeout=FETCH_TIMEOUT_SECONDS)
+            lock.replace(shallow)
+        except BaseException:
+            lock.unlink(missing_ok=True)
+            raise
+
+
+def fetch_pinned_revision(source, remote, revision, env, key):
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        # A killed shallow fetch can leave shallow.lock behind. Never discard a
+        # lock in the shared cache or reuse an interrupted transport directory.
+        with tempfile.TemporaryDirectory(prefix='skill-source-fetch-') as scratch:
+            subprocess.run(['git', 'init', '-q', scratch], env=env, check=True)
+            command = ['git', '-C', scratch, 'fetch', '--quiet', '--depth=1', remote, revision]
+            try:
+                result = subprocess.run(command, env=env, capture_output=True, text=True,
+                                        timeout=FETCH_TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired as error:
+                partial = error.stderr or ''
+                if isinstance(partial, bytes):
+                    partial = partial.decode('utf-8', errors='replace')
+                original_error = partial.strip() or f'git fetch timed out after {FETCH_TIMEOUT_SECONDS}s'
+                category, retryable = 'transport_timeout', True
+            else:
+                if result.returncode == 0:
+                    import_pinned_revision(source, scratch, revision, env)
+                    return
+                original_error = result.stderr.strip() or f'git fetch exit {result.returncode}'
+                category, retryable = classify_fetch_error(original_error)
         if retryable and attempt < FETCH_ATTEMPTS:
             delay = FETCH_RETRY_DELAYS[attempt - 1]
             print(f'skill source fetch attempt {attempt}/{FETCH_ATTEMPTS} failed '
@@ -102,12 +144,17 @@ def report_identity(keyfile, env):
         print('skill source identity diagnostic unavailable', file=sys.stderr)
 
 
-def bootstrap(workspace, source, command, ref="HEAD", read_path=None):
+def bootstrap(workspace, source, command, ref="HEAD", read_path=None, lock_name=DEFAULT_LOCK):
     if command == "cat":
+        commit = subprocess.check_output(
+            ["git", "-C", str(workspace), "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+            text=True).strip()
+        if not re.fullmatch(r"[a-f0-9]{40}", commit):
+            raise ValueError("invalid product revision")
         lock = json.loads(subprocess.check_output(["git", "-C", str(workspace), "show",
-                                                  f"{ref}:.skills-source.json"]))
+                                                  f"{commit}:./{lock_name}"]))
     else:
-        lock = json.loads((workspace / ".skills-source.json").read_text())
+        lock = json.loads((workspace / lock_name).read_text())
     if lock.get("repository") != "perfectuser21/zenithjoy-skills":
         raise ValueError("unexpected skill source repository")
     revision = lock.get("revision", "")
@@ -126,6 +173,8 @@ def bootstrap(workspace, source, command, ref="HEAD", read_path=None):
         ["git", "-C", str(source), "cat-file", "-e", revision + "^{commit}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     if not object_present:
+        if lock_name == PRODUCT_LOCK:
+            raise ValueError("product cat requires the pinned commit in an existing source checkout")
         with tempfile.TemporaryDirectory(prefix="skill-source-auth-") as private:
             env = os.environ.copy()
             # Keep a read-only deploy key in a private temporary file, never in arguments/logs.
@@ -182,11 +231,16 @@ def main():
     parser.add_argument("--source", type=Path)
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--path")
+    parser.add_argument("--lock-name", choices=[DEFAULT_LOCK, PRODUCT_LOCK], default=DEFAULT_LOCK)
     args = parser.parse_args()
     workspace = args.workspace.resolve()
     source = args.source.resolve() if args.source else workspace / ".skills-source"
     try:
-        bootstrap(workspace, source, args.command, args.ref, args.path)
+        if args.command == "cat" and not args.path:
+            raise ValueError("cat requires a catalog output path")
+        if args.lock_name == PRODUCT_LOCK and (args.command != "cat" or args.source is None):
+            raise ValueError("product bootstrap supports read-only cat with an explicit source")
+        bootstrap(workspace, source, args.command, args.ref, args.path, args.lock_name)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, str(error) + "\n")
 
