@@ -1,5 +1,11 @@
 import {isDeepStrictEqual} from 'node:util';
 
+// definition.mjs 计算自身校验值时还会读取 activity.mjs。
+export const verificationFiles=Object.freeze([
+ 'workflow-verification/scripts/local.mjs','workflow-verification/scripts/originals.mjs',
+ 'activity-authoring/scripts/definition.mjs','activity-authoring/scripts/activity.mjs',
+]);
+
 const roles=['order','delivery','readback','review'];
 const nonempty=value=>typeof value==='string'&&value.trim().length>0;
 

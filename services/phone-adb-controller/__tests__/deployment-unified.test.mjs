@@ -212,3 +212,40 @@ test('历史观测与新版目录不得混用，冲突必须在发布前拒绝',
  assert.throws(()=>atomicManifest('mmv',old,{},null,undefined,v2),/协议/);
  assert.throws(()=>atomicManifest('xian-m4',current,{},null,undefined,v2),/协议/);
 });
+
+test('双机预发覆盖已登记的回访和对应 Activity，生产保留原范围',async()=>{
+ const {targetDefinitions,verifyTargetRelease,prepareTargetReleases}=await import('../deployment-targets.mjs');
+ const inbox='douyin_inbox_review',id='e74c953e-9f91-4a79-862d-05ae48f435b5';
+ const bundle=fixture(),rows=bundle.snapshot.definitions;
+ const activity=row(890,{...rows.activities[0].payload,activity_id:uuid(590)},'activity_id');
+ const workflow=row(990,{key:inbox,workflow_id:id,activities:[{activity_version_id:activity.id,activity_id:activity.activity_id}]},'workflow_id');
+ rows.activities.push(activity);rows.workflows.push(workflow);
+ bundle.report.expected_usages.push({workflow_id:id});resealSnapshot(bundle);sealPlan(bundle);
+ const candidate=targetDefinitions(bundle,sha,()=>bytes,{archiveFoundation:true});
+ const production=targetDefinitions(bundle,sha,()=>bytes);
+ const releases=new Map();
+ const request=async(path,input)=>{
+  if(!input)return {release:releases.get(path)};
+  assert.equal(path,'/api/brain/releases');
+  assert.deepEqual(input.workflows.filter(w=>w.workflow_definition_version_id===workflow.id),
+   [{workflow_definition_version_id:workflow.id,payload_sha256:workflow.payload_sha256}]);
+  const {target,environment,components}=input;
+  const release={target,environment,payload:{...candidate[target].definitions,components,verification:{status:'verified'}}};
+  release.manifest_sha256=digest(release);
+  release.id=uuid(300+releases.size);
+  releases.set(path+'/'+release.id,release);
+  return {release};
+ };
+ const plan=await prepareTargetReleases({bundle,sha,readFile:()=>bytes,request,attemptKey:'github:123:1',environment:'staging:'+sha});
+ assert.equal(releases.size,2);
+ for(const target of ['mmv','xian-m4']){
+  const {definitions}=candidate[target];
+  assert.deepEqual(definitions.workflows.filter(w=>w.workflow_id===id),[workflow]);
+  assert.ok(definitions.activities.includes(activity));
+  assert.ok(!production[target].definitions.workflows.some(w=>w.workflow_id===id));
+  assert.throws(()=>verifyTargetRelease(plan.releases[target],target,sha,production[target],plan.environment));
+ }
+ workflow.workflow_id=uuid(123);
+ resealSnapshot(bundle);sealPlan(bundle);
+ assert.throws(()=>targetDefinitions(bundle,sha,()=>bytes,{archiveFoundation:true}),/固定预发工作流/);
+});
