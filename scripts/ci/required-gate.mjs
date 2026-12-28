@@ -18,7 +18,7 @@ export const gates = {
   orphan: { routes: ['orphan'], conditional: { 'playwright-orphan-consolidation': 'orphan' }, always: [], manual: true },
   android: { routes: ['android'], conditional: { 'test-and-build': 'android' }, always: [] },
   code: {
-    routes: ['dashboard', 'api', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'],
+    routes: ['dashboard', 'api', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'],
     conditional: {
       'dashboard-build': 'dashboard',
       'api-lint': 'api', 'line-module-build': 'agent_modules',
@@ -61,12 +61,17 @@ export function checkGate(profile, needs, eventName = process.env.GITHUB_EVENT_N
     ['api', 'ci', 'agent_modules', 'docs_only'].some(route => outputs[route] === 'true'))) {
     throw new Error('Invalid Darwin-unrelated change selection');
   }
+  const stagingOnly = profile === 'code' && outputs.staging_only === 'true';
+  if (stagingOnly && (!darwinUnrelated || outputs.dashboard !== 'false')) {
+    throw new Error('Invalid staging-only change selection');
+  }
   const required = [...contract.always, ...Object.entries(contract.conditional)
     .filter(([, route]) => outputs[route] === 'true' || outputs.ci === 'true')
     .map(([job]) => job)];
   const failed = required.filter(job => {
     const result = needs[job]?.result;
-    const maySkip = (docsOnly && codeFullJobs.includes(job)) ||
+    const maySkip = (stagingOnly && job === 'phone-workflow-test') ||
+      (docsOnly && codeFullJobs.includes(job)) ||
       (darwinUnrelated && darwinJobs.includes(job)) || (epochUnrelated && epochJobs.includes(job));
     return result !== 'success' && !(maySkip && result === 'skipped');
   });

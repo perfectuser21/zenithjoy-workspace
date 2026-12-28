@@ -10,7 +10,7 @@ import { AUTHORING_FILES } from '../../../../scripts/ci/authoring-source-version
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const profiles = [
-  { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated'], always: ['security', 'phone-workflow-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
+  { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'], always: ['security', 'phone-workflow-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
   { name: 'runtime', file: 'ci-l4-runtime.yml', gate: 'l4-passed', routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub', 'staff_eval'], always: [] },
   { name: 'integration', file: 'ci-l4-integration.yml', gate: 'integration-gate', routes: ['api'], always: [] },
 ];
@@ -102,7 +102,7 @@ for (const p of profiles) {
       });
     }
   }
-  for (const route of p.routes.filter(route => !['docs_only', 'darwin_unrelated', 'epoch_unrelated'].includes(route))) {
+  for (const route of p.routes.filter(route => !['docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'].includes(route))) {
     test(`${p.name}: ${route} selection agrees with real workflow job conditions`, () => {
       const outputs = Object.fromEntries(p.routes.map(k => [k, k === route ? 'true' : 'false']));
       if (p.name === 'runtime' && ['ci', 'staff_hub'].includes(route)) outputs.staff_eval = 'true';
@@ -115,7 +115,7 @@ for (const p of profiles) {
   }
   test(`${p.name}: selected jobs must all succeed`, () => {
     const w = workflow(p);
-    const outputs = Object.fromEntries(p.routes.map(k => [k, String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated'].includes(k))]));
+    const outputs = Object.fromEntries(p.routes.map(k => [k, String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'].includes(k))]));
     const jobs = Object.fromEntries(w.jobs[p.gate].needs.filter(k => k !== 'changes').map(k => [k, 'success']));
     assert.equal(gate(p, { outputs, jobs }).status, 0);
     for (const job of Object.keys(jobs)) for (const result of ['failure', 'cancelled', 'skipped', '']) {
@@ -181,7 +181,7 @@ for (const p of profiles) {
     const { head } = fixture(dir, 'apps/api/src/a.ts');
     const result = detect(p, dir, 'push', { before: '0'.repeat(40), after: head });
     assert.equal(result.status, 0, result.stderr);
-    for (const route of p.routes) assert.equal(result.outputs[route], String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated'].includes(route)));
+    for (const route of p.routes) assert.equal(result.outputs[route], String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'].includes(route)));
   }));
   test(`${p.name}: neighboring paths do not select API`, () => temp(dir => {
     const { base, head } = fixture(dir, 'apps/api-old/src/a.ts');
@@ -485,12 +485,13 @@ for (const [label, paths, entry] of [
     'scripts/release-gate/staging-evidence.mjs',
     'scripts/release-gate/staging-trigger.mjs',
   ]],
+  ['#2967', ['scripts/release-gate/staging-task.mjs', 'scripts/release-gate/phone-evidence.mjs', phoneEvidence]],
   ['#2907', [healthWorkflow, healthScript, 'scripts/sessions/report-path.test.mjs'], healthEntry],
   ['#2916', [healthWorkflow, healthScript, healthTest]],
   ['#2920', [healthTest, healthScript, 'scripts/sessions/check-health.test.mjs']],
   ['QR', ['.github/workflows/qr-feishu-notify-verify.yml', 'scripts/sessions/validate-qr-notification.mjs', 'scripts/sessions/qr-notification.test.mjs']],
 ]) {
-  test('isolated operations ' + label + ' retain the Linux gates', () => temp(dir => {
+  test('isolated operations ' + label + ' retain required Linux checks', () => temp(dir => {
     const diff = fixture(dir, paths[0], () => {
       write(dir, registry, registryBefore);
       if (paths.includes('AGENTS.md')) write(dir, 'AGENTS.md', 'before');
@@ -500,10 +501,21 @@ for (const [label, paths, entry] of [
     });
     for (const eventName of ['pull_request', 'push']) for (const p of profiles) {
       const outputs = routeDiff(dir, diff, eventName, p);
-      assert.deepEqual(p.routes.filter(route => outputs[route] === 'true'), p === code ? ['darwin_unrelated'] : []);
+      const evidenceOnly = ['#2963', '#2967'].includes(label);
+      const expected = p === code ? ['darwin_unrelated'] : [];
+      if (p === code && evidenceOnly) expected.push('staging_only');
+      assert.deepEqual(p.routes.filter(route => outputs[route] === 'true'), expected);
       const jobs = selectedJobs(p, outputs);
       assert.equal(gate(p, { outputs, jobs, eventName }).status, 0);
       for (const job of p.always.filter(job => workflow(p).jobs[job]['runs-on'] !== 'macos-latest')) {
+        if (evidenceOnly && job === 'phone-workflow-test') {
+          assert.equal(jobs[job], 'skipped');
+          assert.notEqual(gate(p, { outputs, jobs, eventName, absentJobs: [job] }).status, 0);
+          for (const result of ['failure', 'cancelled']) {
+            assert.notEqual(gate(p, { outputs, jobs: { ...jobs, [job]: result }, eventName }).status, 0);
+          }
+          continue;
+        }
         assert.equal(jobs[job], 'success', job);
         assert.notEqual(gate(p, { outputs, jobs: { ...jobs, [job]: 'skipped' }, eventName }).status, 0, job);
       }
@@ -513,6 +525,43 @@ for (const [label, paths, entry] of [
     assert.equal(group.ci, String(paths.some(path => path.startsWith('.github/'))));
   }));
 }
+
+test('staging evidence keeps release admission and rejects conflicting skip signals', () => temp(dir => {
+  const { jobs } = workflow({ file: 'ci-l1-process.yml' });
+  const release = jobs['release-admission-regression'];
+  const processGate = jobs['l1-passed'];
+  assert.ok(processGate.needs.includes('release-admission-regression'));
+  const check = processGate.steps.find(step => step.run?.includes('needs.release-admission-regression.result'));
+  const needs = Object.fromEntries(processGate.needs.map(name => [name, { result: 'success' }]));
+  assert.equal(runStep(check, { needs }, root).status, 0);
+  for (const result of ['skipped', 'failure', 'cancelled']) {
+    needs['release-admission-regression'].result = result;
+    assert.notEqual(runStep(check, { needs }, root).status, 0);
+  }
+  assert.equal(release.if, undefined);
+  assert.equal(release['continue-on-error'], undefined);
+  const step = release.steps.find(step => step.run?.includes('node --test scripts/release-gate/__tests__/*.test.mjs'));
+  assert.equal(step.if, undefined);
+  assert.equal(step['continue-on-error'], undefined);
+  for (const file of ['deployment-archived-method.test.mjs', 'phone-deploy-evidence.test.mjs']) {
+    assert.ok(step.run.includes(file));
+  }
+  const diff = fixture(dir, phoneEvidence);
+  for (const eventName of ['pull_request', 'push']) {
+    const outputs = routeDiff(dir, diff, eventName, code);
+    assert.equal(outputs.staging_only, 'true');
+    const jobs = selectedJobs(code, outputs);
+    for (const route of code.routes) {
+      const changed = { ...outputs, [route]: String(outputs[route] !== 'true') };
+      assert.notEqual(gate(code, { outputs: changed, jobs, eventName }).status, 0, route);
+    }
+  }
+  assert.equal(routeDiff(dir, diff, 'merge_group', code).staging_only, 'false');
+  const push = { before: diff.base, after: diff.head, ref: 'refs/heads/main', forced: true };
+  assert.equal(detect(code, dir, 'push', push).outputs.staging_only, 'false');
+  git(dir, ['update-ref', 'refs/heads/change', diff.base]);
+  assert.equal(routeDiff(dir, diff, 'pull_request', code).staging_only, 'false');
+}));
 
 for (const [label, path, extra] of [
   ['only repository instructions', 'AGENTS.md'],
@@ -528,7 +577,12 @@ for (const [label, path, extra] of [
     }, () => {
       if (extra) write(dir, extra, extra === registry ? registryBefore + phoneEntry + healthEntry : 'mixed');
     });
-    for (const event of ['pull_request', 'push']) assert.equal(routeDiff(dir, diff, event, code).darwin_unrelated, 'false');
+    for (const event of ['pull_request', 'push']) {
+      const outputs = routeDiff(dir, diff, event, code);
+      assert.equal(outputs.darwin_unrelated, 'false');
+      assert.equal(outputs.staging_only, 'false');
+      assert.equal(selectedJobs(code, outputs)['phone-workflow-test'], 'success');
+    }
   }));
 }
 
@@ -544,7 +598,7 @@ test('main push rejects invalid selections, missing jobs and mismatched checkout
       assert.notEqual(gate(code, { ...options, jobs: { ...jobs, [job]: result } }).status, 0, job);
     }
   }
-  for (const route of code.routes.filter(route => route !== 'darwin_unrelated')) {
+  for (const route of code.routes.filter(route => !['darwin_unrelated', 'staging_only'].includes(route))) {
     assert.notEqual(gate(code, { ...options, outputs: { ...outputs, [route]: 'true' } }).status, 0);
   }
   assert.notEqual(gate(code, { ...options, ref: 'refs/heads/other' }).status, 0);
@@ -849,7 +903,7 @@ for (const [path, content] of [
     const diff = pinChange(dir, () => write(dir, path, content));
     for (const p of profiles) {
       const outputs = routeDiff(dir, diff, 'pull_request', p);
-      for (const key of p.routes) assert.equal(outputs[key], String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated'].includes(key)), key);
+      for (const key of p.routes) assert.equal(outputs[key], String(!['docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'].includes(key)), key);
     }
   }));
 }

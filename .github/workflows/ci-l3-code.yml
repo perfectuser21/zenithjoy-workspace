@@ -28,6 +28,7 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       ci: ${{ steps.filter.outputs.ci }}
       agent_modules: ${{ steps.filter.outputs.agent_modules }}
+      staging_only: ${{ steps.filter.outputs.staging_only }}
       docs_only: ${{ steps.filter.outputs.docs_only }}
       epoch_unrelated: ${{ steps.filter.outputs.epoch_unrelated }}
       darwin_unrelated: ${{ steps.filter.outputs.darwin_unrelated }}
@@ -171,11 +172,11 @@ jobs:
             /tmp/picomatch-remediation-audit-*/*.stderr
 
   # ─── Phone and workflow contracts ────────────────────────────────────────────────
-  # 仅经 Git 差异核验的独立文档 PR 可跳过。
+  # 仅经 Git 核验的独立文档 PR 或由发布准入回归覆盖的纯预发证据改动可跳过。
   phone-workflow-test:
     name: Phone and Workflow Tests (${{ matrix.shard }}/3)
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.staging_only != 'true'
     runs-on: ubuntu-24.04
     # 两片主集合实测494秒，加准备79秒及Durable core36秒已超10分钟。
     # 三片覆盖完整同一文件集合，不筛用例、不延长job或生产deadline。
