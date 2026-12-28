@@ -1,7 +1,7 @@
 import * as stagingTask from '../staging-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { affected, criterion, inspect, replay, reserve } from '../../pstack-delivery.mjs';
+import { affected, criterion, inspect, isPhoneReadPath, replay, reserve } from '../../pstack-delivery.mjs';
 import { REPO, releaseContract } from '../acceptance-record.mjs';
 
 const sha = 'f'.repeat(40);
@@ -314,4 +314,16 @@ test('手机回放显式选择本机授权，公开回放、异机和错版不�
   for (const host of ['http://localhost:5222', 'http://example.org:5221', 'http://localhost:5221@evil.test']) {
     assert.deepEqual(probe(host, true), []);
   }
+});
+
+test('手机回放精确接受已编码的候选运行 ID 和准入核验用到的读取路径', () => {
+  const prefix = '/api/brain/runs/';
+  for (const part of ['/definition', '/reconciliation', '?include=spans']) {
+    assert.equal(isPhoneReadPath(prefix + encodeURIComponent('session:run-1') + part), true);
+    for (const id of ['..', 'a/b', 'a%2Fb', 'a%253Ab', 'a?b', 'x'.repeat(201)]) {
+      assert.equal(isPhoneReadPath(prefix + id + part), false);
+    }
+  }
+  assert.equal(isPhoneReadPath(prefix + 'a/definition?extra=1'), false);
+  assert.equal(isPhoneReadPath('/api/brain/acceptance/runs/a'), false);
 });

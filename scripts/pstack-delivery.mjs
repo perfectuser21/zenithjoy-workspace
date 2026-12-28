@@ -266,12 +266,16 @@ export function reserve(task, names, facts, mode) {
   return reserved;
 }
 
+export function isPhoneReadPath(path) {
+  const release = /^\/api\/brain\/releases\/[a-f0-9-]{36}(\/gate)?$/;
+  const run = /^\/api\/brain\/runs\/[A-Za-z0-9](?:[A-Za-z0-9_.-]|%3A){0,199}(\/definition|\/reconciliation|\?include=spans)$/;
+  const task = /^\/api\/brain\/tasks\/[a-f0-9-]{36}$/;
+  return release.test(path) || run.test(path) || task.test(path);
+}
+
 function localPhoneRead(path) {
   need(/^http:\/\/(localhost|127\.0\.0\.1):5221\/?$/.test(brain), '手机回放仅支持本机 Brain 5221');
-  const release = /^\/api\/brain\/releases\/[a-f0-9-]{36}(\/gate)?$/;
-  const run = /^\/api\/brain\/runs\/[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}(\/definition|\/reconciliation|\?include=spans)$/;
-  const task = /^\/api\/brain\/tasks\/[a-f0-9-]{36}$/;
-  need(release.test(path) || run.test(path) || task.test(path), '超出手机回放读取范围');
+  need(isPhoneReadPath(path), '超出手机回放读取范围');
   return get(path);
 }
 
