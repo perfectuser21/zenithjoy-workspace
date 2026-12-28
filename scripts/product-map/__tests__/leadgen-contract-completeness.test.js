@@ -147,14 +147,13 @@ test('101 与 102 共用收尾契约并按本轮真实资源核验', () => {
 });
 
 test('104 默认沿用归档两步，只交本轮核验结果，未决或存在副作用不能通过', () => {
-  const {revision} = JSON.parse(rollback('product-map/contracts/variants/douyin_lead_outreach.readonly.json'));
+  const {revision} = JSON.parse(current('product-map/contracts/variants/douyin_lead_outreach.readonly.json'));
   assert.match(revision, /^[a-f0-9]{40}$/);
   const expected = parse(archived(revision, outreachPath));
   for (const activity of expected.activities) {
     const methods = activity.implementation_bindings.filter(binding => binding.kind === 'skill' && !binding.purpose);
     assert.equal(methods.length, 1);
     assert.equal(methods[0].revision, expected.runtime.profile_ref.revision);
-    methods[0].revision = 'contract';
   }
   const doc = parse(current(outreachPath));
   assert.deepEqual(doc, expected);
