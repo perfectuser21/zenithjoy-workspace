@@ -948,9 +948,11 @@ const phoneShardTest = '.github/workflows/scripts/__tests__/phone-workflow-ci-sh
 for (const [label, files, entry] of [
   ['#2954', [originTest, '.github/workflows/pstack-original-task.yml', '.github/workflows/scripts/pstack-original-task.mjs', 'scripts/ci/pstack-original-task.md'], originEntry],
   ['#2957', [originTest, '.github/workflows/pstack-original-task.yml', 'scripts/ci/pstack-original-task.md']],
+  ['original-task checker only', ['.github/workflows/scripts/pstack-original-task.mjs']],
+  ['original-task guide only', ['scripts/ci/pstack-original-task.md']],
   ['#2964', [phoneShardTest, '.github/workflows/ci-l3-code.yml']],
 ]) {
-  test('orphan skips Windows only for verified ' + label + ' changes', () => temp(dir => {
+  test('orphan and code routes for verified ' + label + ' changes', () => temp(dir => {
     const diff = fixture(dir, files[0], () => write(dir, registry, registryBefore), () => {
       for (const path of files.slice(1)) write(dir, path, 'changed');
       if (entry) write(dir, registry, registryBefore + entry);
@@ -961,22 +963,56 @@ for (const [label, files, entry] of [
       const jobs = selectedJobs(orphan, outputs);
       assert.equal(jobs[windowsJob], 'skipped');
       assert.equal(gate(orphan, { outputs, jobs, eventName }).status, 0);
-      assert.equal(routeDiff(dir, diff, eventName, code).ci, 'true');
+      const flags = routeDiff(dir, diff, eventName, code);
+      if (files.includes(phoneShardTest)) {
+        assert.equal(flags.ci, 'true');
+        assert.equal(flags.darwin_unrelated, 'false');
+        continue;
+      }
+      assert.deepEqual(code.routes.filter(route => flags[route] === 'true'), ['darwin_unrelated']);
+      const codeJobs = selectedJobs(code, flags);
+      const required = ['api-scripts-test', 'phone-workflow-test', 'security'];
+      assert.deepEqual(Object.keys(codeJobs).filter(job => codeJobs[job] === 'success').sort(), required);
+      const options = { outputs: flags, jobs: codeJobs, eventName };
+      assert.equal(gate(code, options).status, 0);
+      for (const job of required) {
+        assert.notEqual(gate(code, { ...options, jobs: { ...codeJobs, [job]: 'skipped' } }).status, 0);
+      }
+      assert.equal(routeDiff(dir, diff, eventName, runtime).ci, 'true');
     }
+    assert.equal(routeDiff(dir, diff, 'merge_group', code).ci, 'true');
+    assert.equal(detect(code, dir, 'push', { before: diff.base, after: diff.head, ref: 'refs/heads/main', forced: true }).outputs.ci, 'true');
     assert.equal(routeDiff(dir, diff, 'merge_group', orphan).orphan, 'true');
     assert.equal(detect(orphan, dir, 'push', { before: diff.base, after: diff.head, ref: 'refs/heads/main', forced: true }).outputs.orphan, 'true');
     git(dir, ['update-ref', 'refs/heads/change', diff.base]);
     assert.equal(routeDiff(dir, diff, 'pull_request', orphan).orphan, 'true');
+    assert.equal(routeDiff(dir, diff, 'pull_request', code).ci, 'true');
   }));
 }
 
+test('original-task guide cannot hide unrelated changes under scripts/ci', () => temp(dir => {
+  const diff = fixture(dir, 'scripts/ci/pstack-original-task.md', () => {}, () =>
+    write(dir, 'scripts/ci/unrelated.mjs', 'change'));
+  for (const event of ['pull_request', 'push']) {
+    const flags = routeDiff(dir, diff, event, code);
+    assert.equal(flags.ci, 'true');
+    assert.equal(flags.darwin_unrelated, 'false');
+  }
+}));
+
 test('orphan still runs for mixed changes and rejects skipped, missing and failed checks', () => {
   for (const path of ['apps/api/src/app.ts', 'apps/dashboard/e2e/module-health.spec.ts', 'package-lock.json',
+    'services/phone-adb-controller/index.js', '.github/workflows/ci-l3-code.yml', 'scripts/ci/required-gate.mjs',
     'scripts/ci/detect-changes.mjs', '.github/workflows/' + orphan.file, '.github/workflows/unknown.yml', registry, phoneShardTest]) {
     temp(dir => {
       const diff = fixture(dir, originTest, () => write(dir, registry, registryBefore), () =>
         write(dir, path, path === registry ? registryBefore + originEntry + healthEntry : 'changed'));
-      for (const event of ['pull_request', 'push']) assert.equal(routeDiff(dir, diff, event, orphan).orphan, 'true', path);
+      for (const event of ['pull_request', 'push']) {
+        assert.equal(routeDiff(dir, diff, event, orphan).orphan, 'true', path);
+        const flags = routeDiff(dir, diff, event, code);
+        assert.equal(flags.ci, 'true', path);
+        assert.equal(flags.darwin_unrelated, 'false', path);
+      }
     });
   }
   const outputs = { orphan: 'true' };
