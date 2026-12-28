@@ -782,18 +782,18 @@
       "reason": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。",
       "dimensions": {
         "current_value": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。",
-        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：.github/workflows/scripts/smoke/installer-env-reset-smoke.sh；不把登记当实际执行。",
+        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：.github/workflows/scripts/manual/installer-env-reset-smoke.sh；不把登记当实际执行。",
         "real_effect": "原具体场景：安装器HKCU/reset/start与API smoke旧合同。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "只删除历史副本/失效断言，当前规范测试和required父闸不降为无条件绿。替代当前测试：.github/workflows/scripts/smoke/installer-env-reset-smoke.sh。",
+        "test_and_blocking": "Windows 重置通过 agent-qr-windows-verify.yml 按需执行 .github/workflows/scripts/manual/installer-env-reset-smoke.sh。隔离 API 成功与失败断言仍由 current-api-smoke-assertions.test.mjs 自动执行。",
         "duplication_and_obsolescence": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件13897字节/331行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：.github/workflows/scripts/smoke/installer-env-reset-smoke.sh。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
+        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：.github/workflows/scripts/manual/installer-env-reset-smoke.sh。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
       },
       "replacement_test_paths": [
-        ".github/workflows/scripts/smoke/installer-env-reset-smoke.sh"
+        ".github/workflows/scripts/manual/installer-env-reset-smoke.sh"
       ],
       "evidence_paths": [
-        ".github/workflows/scripts/smoke/installer-env-reset-smoke.sh"
+        ".github/workflows/scripts/manual/installer-env-reset-smoke.sh"
       ],
       "historical_obligation_evidence": null
     },

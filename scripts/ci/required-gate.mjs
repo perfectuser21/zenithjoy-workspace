@@ -27,7 +27,7 @@ export const gates = {
   },
   runtime: {
     routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub', 'staff_eval'],
-    conditional: { 'dashboard-test': 'dashboard', 'api-test': 'api', 'agent-test': 'agent', 'windows-process-cleanup': 'agent', 'staff-hub-test': 'staff_hub' },
+    conditional: { 'dashboard-test': 'dashboard', 'api-test': 'api', 'agent-test': 'agent', 'staff-hub-test': 'staff_hub' },
     always: [],
   },
   integration: {

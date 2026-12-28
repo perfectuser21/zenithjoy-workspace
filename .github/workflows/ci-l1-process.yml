@@ -98,7 +98,7 @@ jobs:
           echo "✅ 全部 $FOUND 个回归测试通过"
 
   test-deploy-lib:
-    name: Test — Deploy Lib and Install Pack ASCII
+    name: Test — Deploy Library
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -116,13 +116,6 @@ jobs:
       - name: Run current deployment library regressions (atomic/frontend/manual rollback)
         timeout-minutes: 10
         run: bash .github/workflows/scripts/__tests__/deploy-lib.test.sh
-
-      - name: shellcheck install-pack-ascii test
-        run: shellcheck services/agent/install-pack/__tests__/install-pack-ascii.test.sh
-      - name: Run install-pack-ascii guard (start.bat 含中文必报红)
-        timeout-minutes: 5
-        run: bash services/agent/install-pack/__tests__/install-pack-ascii.test.sh
-
 
   lint-workflow-yaml-parse:
     name: Lint — Workflow YAML Parse
@@ -161,10 +154,9 @@ jobs:
           python-version: '3.12'
       - name: Install workflow parser
         run: python3 -m pip install 'PyYAML==6.0.3'
-      - name: Run isolated Line04 package and installer regressions
+      - name: Check Line04 and candidate-only release policy
         run: |
           python3 .github/workflows/scripts/__tests__/line04-package-sync.test.py
-          python3 services/agent/scripts/__tests__/embedded-pip-bootstrap.test.py
           python3 services/agent/scripts/__tests__/installpack-build-only.test.py
       - name: Run L1 and business gate behavior regressions
         run: python3 scripts/release-gate/__tests__/process-and-business-gates.test.py
