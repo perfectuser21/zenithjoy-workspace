@@ -7,6 +7,7 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parse,stringify} from 'yaml';
 import {createHash} from 'node:crypto';
+import {workflowSources} from '../foundation-host-bindings.mjs';
 import {checkMethods,collectMethods} from '../leadgen-methods.mjs';
 
 const source=fileURLToPath(new URL('../../../',import.meta.url));
@@ -66,7 +67,13 @@ test('Commander 仅凭默认锁和工作流锁的浅缓存即可离线通过合�
   const env={...process.env,SKILLS_SOURCE_DIR:cache,GIT_ALLOW_PROTOCOL:'file'};
   delete env.SKILLS_SOURCE_SSH_KEY;
   delete env.NODE_TEST_CONTEXT;
+  // 105 没有 commander_skill，按注册配置核验工作流正文。
+  const {profile}=json(root,'services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json');
+  const inboxSkill=profile.workflow_agent.workflow_skill;
+  const sources=workflowSources(root,path=>readFileSync(join(root,path)));
   fetch(current);
+  if(pins.douyin_inbox_review!==current)
+    assert.throws(()=>sources.read(inboxSkill),err=>err.message.includes('cat-file -t '+pins.douyin_inbox_review));
   if(extra.length){
     const probe=spawnSync(process.execPath,['--input-type=module','-e',`
       import {loadContractsFromDisk,validateContracts} from './scripts/product-map/contracts-lib.mjs';
@@ -74,10 +81,11 @@ test('Commander 仅凭默认锁和工作流锁的浅缓存即可离线通过合�
     `],{cwd:root,env,encoding:'utf8'});
     assert.equal(probe.status,0,probe.stderr);
     const errors=JSON.parse(probe.stdout);
-    for(const [flow,pin] of Object.entries(pins))if(pin!==current)
+    for(const flow of flows)if(pins[flow]!==current)
       assert.ok(errors.some(e=>e.startsWith(flow+': commander_skill ')&&e.includes('固定源不可读')),flow);
     fetch(...extra);
   }
+  assert.equal(createHash('sha256').update(sources.read(inboxSkill)).digest('hex'),profile.files[inboxSkill]);
   const result=spawnSync(process.execPath,['--test','scripts/product-map/__tests__/commander-skill-contracts.test.js'],
     {cwd:root,env,encoding:'utf8'});
   assert.equal(result.status,0,result.stdout+result.stderr);
