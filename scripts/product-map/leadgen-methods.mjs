@@ -1,3 +1,4 @@
+import {validateLeadgenVerification} from './leadgen-verification.mjs';
 import {workflowPins} from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
 import {registeredProfilePath} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
 import {businessSkillRevision, partitionFoundationBindings, workflowSources} from './foundation-host-bindings.mjs';
@@ -83,7 +84,10 @@ export function collectMethods(root,{read:raw=reader(root),historical=false,base
     if(doc.commander_skill?.name!==commander.record.name||doc.commander_skill?.version!==commander.record.version)fail('COMMANDER_BINDING_MISMATCH',owner);
     const dependencyPath=dir+'references/activity-methods.json',dependency=json(read,dependencyPath);
     const expected=layout[i].map(ref=>{const a=activities[ref];return {activity_ref:ref,skill_name:a.skill.name,skill_version:a.method_version,skill_path:a.skill.path};});
-    if(!same(dependency,{workflow_key:owner,activities:expected}))fail('WORKFLOW_METHOD_DEPENDENCY_MISMATCH',owner);
+    const businessDependency={...dependency};
+    delete businessDependency.verification;
+    if(!same(businessDependency,{workflow_key:owner,activities:expected}))fail('WORKFLOW_METHOD_DEPENDENCY_MISMATCH',owner);
+    validateLeadgenVerification(dependency);
     if(!business.text.includes('references/activity-methods.json')||!commander.text.includes('references/activity-methods.json'))fail('WORKFLOW_METHOD_DEPENDENCY_UNREFERENCED',owner);
     workflows[owner]={workflow_skill:business.record,commander_skill:commander.record,dependency_file:{path:dependencyPath,sha256:digest(read(dependencyPath))},activities:expected};
   }
