@@ -2,18 +2,18 @@
 
 ## 新任务
 
-首次冻结时按仓库 AGENTS.md 单列「读回本次 main 合并版本的预发部署与真实业务验收」。不要在 intent 中添加 `workspace-staging-tasks/` 标记。Workspace 已停用该标记的生成和交付入口。Brain 冻结发生在候选登记之前，消费端无法撤销已冻结的选择。
+用 `node scripts/release-gate/replay.mjs "$MERGE_SHA" "$REFS"` 只读核对实际合并版本。REFS 是仓外 JSON，可省略。API 和 Dashboard 分别在 api、dashboard 字段提供 Brain 验收 run_key。缺少正式原件时保留待验，禁止用本地 PASS 代替。
 
-按原流程使用仓外 REFS 中的 api、dashboard 提供 Brain 验收 run_key。没有可读的正式原件就保留待验。不要为补证创建子单、填入本地 PASS 或改写原单。手机验收和生产发布各自沿用原保护。
+手机控制器从 `~/.config/zenithjoy/candidate-observations/<合并SHA>/candidate.json` 读取双机部署标识。跨机时在 REFS 提供该记录的 release_ids 和 observation_ids，并提供 business_run_ids 数组与 business_acceptance_task_ids 映射。无法读回受保护原件时保留待验。
 
-普通原单可用 `node scripts/pstack-delivery.mjs replay "$MERGE_SHA"` 只读回放。读到实时部署时，回放逐项核对历史工件的提交、运行编号和尝试次数。Dashboard 同时核对配套 API。若有差异，`history.pending` 只显示原因，隐藏错次观测。未读到实时部署时仍可查看历史工件。正式验收结果见 `formal.verified`。
+读到实时部署时，回放逐项核对历史工件的提交、运行编号和尝试次数。Dashboard 同时核对配套 API。若有差异，`history.pending` 只显示原因，隐藏错次观测。未读到实时部署时仍可查看历史工件。正式验收结果见 `formal.verified`。
 
 ## 只读诊断历史 v1
 
 保留原单的冻结目标、规程摘要和独立验收项。在仓外 REFS 顶层填写 staging_task_id 原单 UUID。已有验收任务可在 staging_acceptance_task_ids 中按 api、dashboard 填写 UUID。用实际 main 合并 SHA 回放。
 
 ```sh
-node scripts/pstack-delivery.mjs replay "$MERGE_SHA" "$REFS"
+node scripts/release-gate/replay.mjs "$MERGE_SHA" "$REFS"
 ```
 
 回放不写任务。待验时退出码为 1。查看 targets 下各目标的 history（GitHub 运行、工件归属、摘要与自动检查）、deployment（当前预发版本及尝试）和 formal（规程、缺失格及任务关联问题）。Dashboard 同时核对配套 API。保留原单和工作树，不要切换合同重试。

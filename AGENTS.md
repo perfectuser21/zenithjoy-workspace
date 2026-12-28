@@ -12,12 +12,9 @@
 
 ### 原单部署验收
 
-仅涉及手机控制器、API、Dashboard 部署的任务按以下步骤核对预发结果，使用原单的 DEV_MODE_FILE（默认 .dev-mode.<分支>）。其他任务直接按 `/dev` 交付。
+原负责人按团队 `/dev` 直接使用同发行的 `engine-ship` 登记候选，由 `engine-pr-watchdog` 记录终态。涉及手机控制器、API 或 Dashboard 部署时，在原单验收项中列明预发版本与真实业务结果。合并后按[预发验收读回](scripts/release-gate/staging-task.md)核对同一版本的证据。缺证时保留原单待验，不得用安装成功或 CI 通过代替业务结果。
 
-1. 首次冻结 acceptance 时独立列出「读回本次 main 合并版本的预发部署与真实业务验收」。不把这项预先绑定到 PR、Pilot、安装或人工 PASS。
-2. 用 `node scripts/pstack-delivery.mjs candidate "$PR_NUMBER" "$FACTS_FILE"` 登记原单。合并后执行 `git fetch origin main` 获取 main 合并对象，运行 `node scripts/pstack-delivery.mjs terminal "$PR_NUMBER" "${WATCHDOG_FACTS_FILE:--}" "$REFS"`。REFS 可为空，或指向仓外 JSON。缺证保留 MERGED_PENDING，补齐后沿原任务复查。旧单若缺必需冻结项，保留现场，不跳过检查。
-3. 手机控制器默认从 `~/.config/zenithjoy/candidate-observations/<合并SHA>/candidate.json` 读取双机部署标识。跨机时在 REFS 文件提供该记录的 `release_ids` 和 `observation_ids`。在同一文件提供 `business_run_ids` 数组和 `business_acceptance_task_ids` 映射。API、Dashboard 在 api、dashboard 字段分别提供 Brain 预发验收 run_key。入口按实际合并差异读取同版本预发、目标观测和业务结果。用 `node scripts/pstack-delivery.mjs replay "$MERGE_SHA" "$REFS"` 只读回放，不写任务。
-4. 预发验收不授权生产。保留手机控制器手动 promote、hangzhou-api-business-review、hangzhou-api-production 及 zenithjoy-dashboard-production 保护。禁止自行发布、触发外发或代签。
+预发验收不授权生产。保留手机控制器手动 promote、hangzhou-api-business-review、hangzhou-api-production 及 zenithjoy-dashboard-production 保护。禁止自行发布、触发外发或代签。
 
 ## 产品验收
 

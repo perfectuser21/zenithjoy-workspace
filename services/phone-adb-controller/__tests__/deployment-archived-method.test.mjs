@@ -5,7 +5,7 @@ import {copyFileSync,readFileSync,mkdtempSync,mkdirSync,rmSync,writeFileSync} fr
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {verifyBusinessAdmission} from '../deployment-business-admission.mjs';
-import {inspect} from '../../../scripts/pstack-delivery.mjs';
+import {inspect} from '../../../scripts/release-gate/replay.mjs';
 import {digest} from '../runtime-definition.mjs';
 import {bindingComponents,verifyTargetRelease} from '../deployment-targets.mjs';
 import {DEPLOY_REPO as repo,WORKFLOWS,validateDeploymentEvidence} from '../deployment-preflight.mjs';

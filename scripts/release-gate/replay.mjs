@@ -1,22 +1,21 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { verifyTargetRelease } from '../services/phone-adb-controller/deployment-targets.mjs';
-import { verifyBusinessAdmission } from '../services/phone-adb-controller/deployment-business-admission.mjs';
-import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../services/phone-adb-controller/deployment-preflight.mjs';
-import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../services/phone-adb-controller/deployment-fixed-source.mjs';
-import { BILIBILI_WORKFLOW } from '../services/phone-adb-controller/bilibili-verify-release.mjs';
-import { usesTaskContract, readTask, verifyOrigin, matchDeployment, stagingTaskEvidence } from './release-gate/staging-task.mjs';
-import { history } from './release-gate/replay-history.mjs';
-import { REPO, validateAcceptance } from './release-gate/acceptance-record.mjs';
-import { hzApiStagingEvidence } from './release-gate/hz-api-staging-evidence.mjs';
-import { dashboardStagingEvidence } from './release-gate/dashboard-staging-evidence.mjs';
+import { verifyTargetRelease } from '../../services/phone-adb-controller/deployment-targets.mjs';
+import { verifyBusinessAdmission } from '../../services/phone-adb-controller/deployment-business-admission.mjs';
+import { DEPLOY_HOSTS, WORKFLOWS } from '../../services/phone-adb-controller/deployment-preflight.mjs';
+import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
+import { BILIBILI_WORKFLOW } from '../../services/phone-adb-controller/bilibili-verify-release.mjs';
+import { usesTaskContract, readTask, verifyOrigin, matchDeployment, stagingTaskEvidence } from './staging-task.mjs';
+import { history } from './replay-history.mjs';
+import { REPO, validateAcceptance } from './acceptance-record.mjs';
+import { hzApiStagingEvidence } from './hz-api-staging-evidence.mjs';
+import { dashboardStagingEvidence } from './dashboard-staging-evidence.mjs';
 
-export const criterion = '读回本次 main 合并版本的预发部署与真实业务验收';
+const criterion = '读回本次 main 合并版本的预发部署与真实业务验收';
 const sharedBuildInput = /^(package(-lock)?\.json|tsconfig\.base\.json|apps\/[^/]+\/package\.json|scripts\/security\/picomatch-remediation\/packages\/[^/]*\.patched\.tgz)$/;
 const routes = {
   phone: /^(services\/phone-adb-controller\/|product-map\/workflow-skill-sources\.json$|\.skills-source\.json$)/,
@@ -122,17 +121,6 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const brain = process.env.BRAIN_API_URL || 'http://localhost:5221';
 
-async function get(path) {
-  need(/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+\/?$/.test(brain), '需要本机 Brain 端口');
-  if (new URL(brain).port === '5221' && !path.startsWith('/api/brain/tasks/')) {
-    const token = readDeploymentToken(join(homedir(), '.credentials/cecelia-internal.env'));
-    return brainRequest(brain, token)(path);
-  }
-  const response = await fetch(new URL(path, brain), { redirect: 'error', signal: AbortSignal.timeout(20000) });
-  need(response.ok, 'Brain HTTP ' + response.status);
-  return response.json();
-}
-
 const offlineCommands = [
   'product-map:validate', 'product-map:generate', 'product-map:check', 'product-map:gp-smoke-ratchet',
   'leadgen:methods:check', 'leadgen:methods:write', 'test:product-map',
@@ -219,12 +207,6 @@ function checkCommit(sha) {
   need(typeof sha === 'string' && shaPattern.test(sha) && run('git', 'cat-file', '-t', sha).trim() === 'commit', '缺完整提交 SHA');
 }
 
-function candidateBase(base, sha) {
-  checkCommit(base);
-  checkCommit(sha);
-  return run('git', 'merge-base', '--all', base, sha).trim();
-}
-
 export function changes(sha, base, { push = false } = {}) {
   checkCommit(sha);
   const before = base === undefined ? run('git', 'rev-parse', sha + '^1').trim() : base;
@@ -237,33 +219,6 @@ export function changes(sha, base, { push = false } = {}) {
     deploymentSource(sha, '.github/workflows/deploy-staging-hk.yml').split('\n').includes("      - 'product-map/generated/**'");
   return affected(paths.filter(path => path !== 'package.json' || !offlineOnly(before, sha))
     .filter(path => workflowInput(path, before, sha)), { push, legacyApi });
-}
-
-function receipt(report, facts) {
-  const directory = mkdtempSync(join(homedir(), '.pstack-delivery-'));
-  const path = join(directory, 'readback.json');
-  const bytes = JSON.stringify(report) + '\n';
-  writeFileSync(path, bytes);
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const file = join(directory, 'facts.json');
-  writeFileSync(file, JSON.stringify({
-    facts: [...(facts?.facts || []), criterion + ' ' + report.merge_sha],
-    evidence: [...(facts?.evidence || []), { path, sha256, command: process.argv.slice(1).join(' '), result: 'PASS' }],
-    dod_evidence: { ...facts?.dod_evidence, [criterion]: sha256 },
-  }));
-  return file;
-}
-
-export function reserve(task, names, facts, mode) {
-  const selection = task.result.coding_pathway_selection;
-  const reserved = selection.acceptance.includes(criterion);
-  const taskContract = usesTaskContract(selection, names);
-  need(!names.length || reserved, '缺冻结部署验收项，保留原单，禁止结单');
-  need(!Object.hasOwn(facts?.dod_evidence || {}, criterion), '不得自行绑定预发证据');
-  if (mode !== 'terminal' || taskContract) need(!Object.hasOwn(task.result.ship_candidate?.dod_evidence || {}, criterion), '后验项已被提前绑定');
-  if (mode === 'replay') need(taskContract, '原单未选择 Brain tasks 合同');
-  else need(!taskContract, '预发任务合同 v1 仅支持 replay 诊断，保留原单');
-  return reserved;
 }
 
 async function publicBrain(path) {
@@ -304,7 +259,10 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
   let task;
   if (refs.staging_task_id !== undefined || refs.staging_acceptance_task_ids !== undefined) {
     task = await readTask(refs.staging_task_id, read);
-    reserve(task, names, null, 'replay');
+    const selection = task.result.coding_pathway_selection;
+    need(usesTaskContract(selection, names), '原单未选择 Brain tasks 合同');
+    need(selection.acceptance.includes(criterion), '缺冻结部署验收项');
+    need(!Object.hasOwn(task.result.ship_candidate?.dod_evidence || {}, criterion), '后验项已被提前绑定');
     verifyOrigin(task, await prReader(task.result.ship_candidate?.pr_number), sha);
   }
   const report = await inspect(sha, names, refs, read, staging, process.cwd(), { task, discover });
@@ -354,54 +312,11 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
   return report;
 }
 
-async function main([mode, number, factsPath, refsPath]) {
-  if (mode === 'replay') {
-    const names = changes(number);
-    const report = await replay(number, names, factsPath ? json(factsPath) : {});
-    console.log(JSON.stringify(report));
-    process.exitCode = report.pending.length ? 1 : 0;
-    return;
-  }
-  need(['candidate', 'terminal'].includes(mode) && /^[1-9]\d*$/.test(number), '需要 candidate 或 terminal 和 PR 号');
-  const pr = readPr(number);
-  const head = run('git', 'rev-parse', 'HEAD').trim();
-  need(pr.number === Number(number) && pr.headRefOid === head && pr.baseRefName === 'main' &&
-    pr.isCrossRepository === false && shaPattern.test(pr.baseRefOid), 'PR 身份不符');
-  const candidate = mode === 'candidate';
-  need(candidate ? pr.state === 'OPEN' : ['MERGED', 'CLOSED'].includes(pr.state), 'PR 阶段不符');
-  const branch = run('git', 'branch', '--show-current').trim();
-  const marker = resolve(process.env.DEV_MODE_FILE || '.dev-mode.' + branch);
-  const id = readFileSync(marker, 'utf8').match(/^task_id:[ \t]*([a-f0-9-]{36})[ \t]*$/m)?.[1];
-  need(id, '缺任务标记');
-  const task = await get('/api/brain/tasks/' + id);
-  need(task.id === id && task.payload.branch === branch, '原单身份不符');
-  const selection = task.result.coding_pathway_selection;
-  const names = candidate ? changes(head, candidateBase(pr.baseRefOid, head)) :
-    pr.state === 'MERGED' ? changes(pr.mergeCommit.oid) : [];
-  if (pr.state === 'MERGED') run('git', 'merge-base', '--is-ancestor', pr.mergeCommit.oid, 'origin/main');
-  let file = factsPath && factsPath !== '-' ? resolve(factsPath) : null;
-  const facts = file ? json(file) : null;
-  const reserved = reserve(task, names, facts, mode);
-  if (pr.state === 'MERGED' && reserved) {
-    const saved = task.result.ship_candidate;
-    need(saved?.head_sha === head && saved.pr_number === pr.number && saved.task_id === id && saved.repo === REPO, '原候选身份不符');
-    const report = await inspect(pr.mergeCommit.oid, names, refsPath ? json(refsPath) : {}, get);
-    Object.assign(report, { task: id, pr: pr.number, head });
-    console.error(JSON.stringify(report));
-    const prior = saved.dod_evidence[criterion];
-    if (!report.pending.length) {
-      if (prior) need(prior === createHash('sha256').update(JSON.stringify(report) + '\n').digest('hex'), '已有部署证据不符');
-      else file = receipt(report, facts);
-    } else need(!prior, '已绑定证据当前无法核实，保留原单');
-  }
-  const skill = resolve('.claude/skills', candidate ? 'engine-ship' : 'engine-pr-watchdog');
-  const args = candidate ? ['--task-id', id, '--head', head, '--actor', selection.actor] :
-    ['--worktree', process.cwd(), '--expected-head', head];
-  if (file) args.push('--facts-file', file);
-  const child = spawnSync('python3', [join(skill, 'scripts', 'record-' + mode + '.py'),
-    '--loaded-skill', join(skill, 'SKILL.md'), '--repo', REPO, '--pr', number,
-    '--brain-url', brain, '--dev-mode', marker, ...args], { stdio: 'inherit' });
-  process.exitCode = child.status ?? 12;
+async function main([sha, refsPath, ...extra]) {
+  need(!extra.length, '用法：replay.mjs MERGE_SHA [REFS]');
+  const report = await replay(sha, changes(sha), refsPath ? json(refsPath) : {});
+  console.log(JSON.stringify(report));
+  process.exitCode = report.pending.length ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

@@ -465,12 +465,11 @@ const stagingPaths = [
 for (const [label, paths, entry] of [
   ['#2930', stagingPaths, stagingEntry],
   ['#2946', [
-    'scripts/pstack-delivery.mjs',
+    'scripts/release-gate/replay.mjs',
     'scripts/release-gate/staging-task.md',
     'scripts/release-gate/staging-task.mjs',
-    'scripts/release-gate/__tests__/pstack-delivery.test.mjs',
+    'scripts/release-gate/__tests__/replay.test.mjs',
   ]],
-  ['delivery guide', ['scripts/pstack-delivery.mjs', 'AGENTS.md', stagingTest], stagingEntry],
   ['#2963', [
     dashboardEvidence,
     'scripts/release-gate/hz-api-staging-evidence.mjs',
@@ -558,6 +557,7 @@ test('staging evidence keeps release admission and rejects conflicting skip sign
 
 for (const [label, path, extra] of [
   ['only repository instructions', 'AGENTS.md'],
+  ['replay and repository instructions', 'scripts/release-gate/replay.mjs', 'AGENTS.md'],
   ['controller instructions', dashboardEvidence, 'services/phone-adb-controller/commander/AGENTS.md'],
   ['Darwin code', dashboardEvidence, 'services/phone-adb-controller/runtime-definition.mjs'],
   ['CI routing', dashboardEvidence, 'scripts/ci/detect-changes.mjs'],
@@ -658,7 +658,7 @@ test('video API PR keeps API tests while Staff UI still runs on push and merge g
 for (const [profile, path, route, expected, extras] of [
   [code, healthWorkflow, 'darwin_unrelated', 'true',
     ['scripts/sessions/unknown.js', 'scripts/ci/required-gate.mjs', '.github/workflows/unknown.yml', 'services/agent/package.json']],
-  [code, 'scripts/pstack-delivery.mjs', 'darwin_unrelated', 'true',
+  [code, 'scripts/release-gate/replay.mjs', 'darwin_unrelated', 'true',
     ['services/phone-adb-controller/index.js', 'scripts/release-gate/unknown.mjs', 'package.json']],
   [code, 'scripts/delivery-audit.test.mjs', 'darwin_unrelated', 'true',
     ['scripts/unknown.mjs', 'services/phone-adb-controller/index.js', 'apps/dashboard/src/page.tsx']],
