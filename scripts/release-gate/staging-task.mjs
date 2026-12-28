@@ -81,3 +81,43 @@ export async function stagingTaskEvidence({ task, names, target, sha, id, reques
   matchDeployment(target, sha, evidence.deployment, evidence.history);
   throw Error(formal.task_error || formal.reason);
 }
+
+export function verifyStagingOrigin(task, pr, sha) {
+  verifyOrigin(task, pr, sha);
+  const candidate = task.result.ship_candidate;
+  need((candidate.current_run_id ?? null) === (task.payload.current_run_id ?? null), '原单执行运行不符');
+}
+
+function candidateReports(task) {
+  const { ship_candidate: candidate, coding_pathway_selection: selection } = task.result;
+  const reports = [];
+  for (const report of candidate.evidence ?? []) {
+    const { verifier, result, head_sha, base_sha, sha256 } = report;
+    if (typeof verifier !== 'string' || !verifier.trim() || verifier.trim() === candidate.actor.trim() ||
+        !['PASS', 'PASS+NOTES'].includes(result) || !/^[a-f0-9]{64}$/.test(sha256) ||
+        head_sha !== candidate.head_sha || !/^[a-f0-9]{40}$/.test(base_sha) || head_sha === base_sha) continue;
+    const criteria = selection.acceptance.filter(key => candidate.dod_evidence?.[key] === sha256);
+    if (criteria.length) reports.push({ verifier, result, head_sha, base_sha, sha256, criteria });
+  }
+  return reports;
+}
+
+export async function readStagingHistory(evidence, sha, target, discover) {
+  try {
+    const record = await discover(sha, target);
+    if (evidence.deployment) matchDeployment(target, sha, evidence.deployment, record);
+    evidence.history = record;
+  } catch (error) {
+    evidence.history = { pending: error.message };
+  }
+}
+
+export function missingAdjudication(origin, names, target, key) {
+  return {
+    verified: false, run_key: key == null ? 'missing' : 'invalid', original: 'not_requested',
+    ...(origin && { task_id: origin.id, candidate_reports: candidateReports(origin) }),
+    spec_sha: releaseContract(web(names)).spec_sha,
+    missing_checks: releaseContract([target]).checks,
+    reason: '缺独立验收者对本次预发部署及业务工件的逐项裁定',
+  };
+}

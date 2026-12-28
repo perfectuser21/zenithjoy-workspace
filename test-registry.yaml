@@ -13776,3 +13776,9 @@ tests:
     ci: L3
     status: active
     product: CI治理
+  - id: phone-origin-evidence
+    path: scripts/release-gate/__tests__/phone-evidence.test.mjs
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
