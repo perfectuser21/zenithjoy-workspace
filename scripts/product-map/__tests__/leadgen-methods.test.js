@@ -385,3 +385,40 @@ test('固定1f81代码方法闭包精确覆盖四个历史profile的非Skill源�
   put(root,path,original);
  }
 });
+
+function verificationInstance(key,scope){
+  const roles=['order','delivery','readback','review'];
+  return {key,activity_key:'verification',after:scope.at(-1),scope,
+    criteria:'逐项比对本单结果',evidence:'独立读取原单及回执',
+    input_mapping:Object.fromEntries(roles.map(role=>[role,'$input.'+key+'_'+role]))};
+}
+
+test('显式核验实例进入依赖摘要，业务活动顺序、版本和数量保持独立',t=>{
+  const {root}=fixture(t),before=collectMethods(root);
+  const path=skillRoot+'douyin-leadgen-102/references/activity-methods.json',manifest=json(root,path);
+  const scope=['preflight','dedup','qualification','collection','cleanup'];
+  manifest.verification={key:'verification',skill:'workflow-verification',
+    entry:'workflow-verification/scripts/local.mjs#runActivity',
+    instances:[verificationInstance('verify_stage',scope.slice(0,3)),verificationInstance('verify_final',scope)]};
+  put(root,path,manifest);
+  const actual=collectMethods(root);
+  assert.deepEqual(actual.activities,before.activities);
+  assert.deepEqual(actual.workflows[flows[1]].activities,manifest.activities);
+  assert.notEqual(actual.workflows[flows[1]].dependency_file.sha256,before.workflows[flows[1]].dependency_file.sha256);
+  for(const edit of [
+    m=>m.activities.reverse(),m=>m.activities[1].skill_version='9.9.9',m=>m.extra=true,
+    m=>m.verification=null,m=>m.verification.entry='other#runActivity',
+    m=>m.verification.steps=[],m=>m.verification.instances=[],
+    m=>m.verification.instances.reverse(),m=>m.verification.instances.pop(),
+    m=>m.verification.instances[0].after='other',m=>m.verification.instances[0].scope.shift(),
+    m=>m.verification.instances[1].scope.pop(),m=>m.verification.instances[0].key='verify_final',
+    m=>m.verification.instances[0].criteria=' ',m=>m.verification.instances[1].evidence=false,
+    m=>m.verification.instances[1].input_mapping.order='$input.verify_stage_order',
+    m=>m.verification.instances[1].activity_key='collection'
+  ]){
+    const invalid=structuredClone(manifest);
+    edit(invalid);
+    put(root,path,invalid);
+    assert.throws(()=>collectMethods(root),/WORKFLOW_METHOD_DEPENDENCY_MISMATCH|WORKFLOW_VERIFICATION_INVALID/,String(edit));
+  }
+});
