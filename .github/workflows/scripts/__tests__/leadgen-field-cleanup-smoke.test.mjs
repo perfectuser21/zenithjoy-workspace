@@ -34,7 +34,7 @@ test('实际API映射测试失败同样传播且不输出PASS',t=>{
 });
 const workflow=parse(readFileSync(new URL('../../ci-l3-code.yml',import.meta.url),'utf8'));
 function fullSuiteRequired(w){
- const job=w.jobs['phone-workflow-test'];assert.equal(job.if,"needs.changes.outputs.docs_only != 'true'");assert.equal(job.needs,'changes');
+ const job=w.jobs['phone-workflow-test'];assert.equal(job.if,"needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.staging_only != 'true'");assert.equal(job.needs,'changes');
  const step=phoneWorkflowStep(w);
  assert.ok(step&&!step.if);assert.match(step.run,/services\/phone-adb-controller\/__tests__\/\*\.test\.mjs/);
  assert.doesNotMatch(step.run,/--test-name-pattern|--test-skip-pattern|\|\|\s*true/);
