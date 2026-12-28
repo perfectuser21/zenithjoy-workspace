@@ -1,12 +1,17 @@
-# API 和 Dashboard 预发验收读回
+# 手机、API 和 Dashboard 预发验收读回
 
-## 新任务
+## 按原单验收
 
-用 `node scripts/release-gate/replay.mjs "$MERGE_SHA" "$REFS"` 只读核对实际合并版本。REFS 是仓外 JSON，可省略。API 和 Dashboard 分别在 api、dashboard 字段提供 Brain 验收 run_key。缺少正式原件时保留待验，禁止用本地 PASS 代替。
+原负责人按[原单部署验收](../../AGENTS.md#原单部署验收)确定新任务的验收范围。逐项核对原单要求的同版部署、真实业务结果和独立验收证据。已冻结的验收项仍然有效。缺证、版本不符或读取返回 HTTP 401 时，对应项保留待验。
 
-手机控制器从 `~/.config/zenithjoy/candidate-observations/<合并SHA>/candidate.json` 读取双机部署标识。跨机时在 REFS 提供该记录的 release_ids 和 observation_ids，并提供 business_run_ids 数组与 business_acceptance_task_ids 映射。无法读回受保护原件时保留待验。
+`node scripts/release-gate/replay.mjs "$MERGE_SHA" "$REFS"` 按 main 合并差异只读回放，不写原单。REFS 是可省略的仓外 JSON。回放的检查范围不改变原单验收范围。
 
-读到实时部署时，回放逐项核对历史工件的提交、运行编号和尝试次数。Dashboard 同时核对配套 API。若有差异，`history.pending` 只显示原因，隐藏错次观测。未读到实时部署时仍可查看历史工件。正式验收结果见 `formal.verified`。
+- 手机控制器从 `~/.config/zenithjoy/candidate-observations/<合并SHA>/candidate.json` 读取双机部署标识。跨机时在 REFS 提供 `release_ids` 和 `observation_ids`。`deployed` 只证明同版双机部署观测匹配。回放还会用 `business_run_ids` 数组和 `business_acceptance_task_ids` 映射核对整包业务准入。局部改动按受影响路径核对真实运行和独立验收，整包准入仅在原单要求或生产晋级时适用。
+- API 和 Dashboard 分别在 REFS 的 `api`、`dashboard` 字段提供 Brain 验收 `run_key`。本地 PASS 不能替代正式原件。
+
+API 和 Dashboard 读到实时部署时，回放逐项核对历史工件的提交、运行编号和尝试次数。Dashboard 同时核对配套 API。若有差异，`history.pending` 只显示原因，隐藏错次观测。未读到实时部署时仍可查看历史工件。正式验收结果见 `formal.verified`。
+
+例如，仅修复固定版本拉取超时时，在对应预发版本上实测冷拉取、缓存命中和版本一致性，并核对隔离环境中的超时与恢复证据。若回放因缺少无关流程的运行记录显示待验，只能引用已核实的部署观测和本次实测结果。不得据此宣称整包通过，也不得取消原单已要求的业务验收。
 
 ## 只读诊断历史 v1
 

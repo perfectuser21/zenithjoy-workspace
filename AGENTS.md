@@ -12,9 +12,13 @@
 
 ### 原单部署验收
 
-原负责人按团队 `/dev` 直接使用同发行的 `engine-ship` 登记候选，由 `engine-pr-watchdog` 记录终态。涉及手机控制器、API 或 Dashboard 部署时，在原单验收项中列明预发版本与真实业务结果。合并后按[预发验收读回](scripts/release-gate/staging-task.md)核对同一版本的证据。缺证时保留原单待验，不得用安装成功或 CI 通过代替业务结果。
+原负责人直接用团队 `/dev` 同发行的 `engine-ship` 登记候选，用 `engine-pr-watchdog` 记录终态。冻结新原单时，按实际改动和调用方列出受影响的行为、预期结果与证据。目录名和自动部署范围不能单独决定验收范围。
 
-预发验收不授权生产。保留手机控制器手动 promote、hangzhou-api-business-review、hangzhou-api-production 及 zenithjoy-dashboard-production 保护。禁止自行发布、触发外发或代签。
+- 仅改构建、依赖拉取等基础设施时，在实际运行环境验证改动。例如修复固定版本拉取超时，核对冷拉取、超时恢复、失败上限、缓存命中和版本一致性，无需触发无关的发布或客户触达。
+- 改动业务行为时，逐条验证受影响的真实流程。共享依赖或混合改动覆盖所有受影响的调用方。无法确定影响时先查清依赖，不能按纯基础设施结单。
+- 涉及部署时，合并后按[预发验收读回](scripts/release-gate/staging-task.md)核对目标、合并 SHA 和同版实测结果。CI 或安装成功不能替代行为证据。已冻结的原单沿用原验收项，缺证保持待验。
+
+手机控制器生产晋级仍须通过整包业务准入，单项修复验收不能替代。预发验收不授权生产。保留手机控制器手动 promote、hangzhou-api-business-review、hangzhou-api-production 及 zenithjoy-dashboard-production 保护。禁止自行发布、触发外发或代签。
 
 ## 产品验收
 
