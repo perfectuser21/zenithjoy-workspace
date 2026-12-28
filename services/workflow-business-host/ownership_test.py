@@ -207,9 +207,9 @@ class PhaseEvidenceContract(unittest.TestCase):
                    completion_mode='skill-deliveries-v1', execution_mode='native-parent',
                    release=dict(target='unit/'+wf), deadline_ms=run['deadline_ms'],
                    runtime=dict(profile_ref=dict(revision='a'*40)))
-        self.task = dict(id=self.owner.task_id, started_at='2026-01-01T00:00:00Z', status='in_progress',
+        self.task = dict(id=self.owner.task_id, tenant_id=self.owner.tenant_id, started_at='2026-01-01T00:00:00Z', status='in_progress',
                          claimed_by='foundation:unit', result=dict(foundation_runner=job),
-                         payload=dict(tenant_id=self.owner.tenant_id, source='notion_foundation',
+                         payload=dict(tenant_id=self.owner.tenant_id, managed_binding_key=binding['binding_key'], source='notion_foundation',
                                       requires_native_agent=True, workflow_key=wf, workflow_input=binding,
                                       foundation_request=dict(machine_id='unit')))
         checks = [str(i)*64 for i in range(3)]
@@ -243,6 +243,12 @@ class PhaseEvidenceContract(unittest.TestCase):
             setattr(self.owner,key,value)
             self.assertIsNone(self.packet())
             setattr(self.owner,key,saved)
+        for obj,key,value in [(self.task,'tenant_id',uid()),(self.task['payload'],'managed_binding_key','other'),
+                              (self.task['result']['foundation_runner']['run'],'definition_sha256','')]:
+            saved = obj[key]
+            obj[key] = value
+            self.assertIsNone(self.packet())
+            obj[key] = saved
         self.task['status']='completed'
         self.assertIsNone(self.packet())
 

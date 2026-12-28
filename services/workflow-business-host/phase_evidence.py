@@ -48,8 +48,9 @@ def original(task, owner):
             and not result.get('foundation_agent_process') and not result.get('foundation_reconciliation')
             and payload['source'] == 'notion_foundation' and payload['requires_native_agent'] is True
             and owner.machine_id == job['machine_id'] == payload['foundation_request']['machine_id']
-            and owner.tenant_id == payload['tenant_id'] == job['tenant_id'] == binding['tenant_id']
-            and binding['key'] == run['input']['binding_key'] == 'yuesheng_cloud_5045'
+            and owner.tenant_id == task['tenant_id'] == payload['tenant_id'] == job['tenant_id'] == binding['tenant_id']
+            and SHA.fullmatch(run['definition_sha256'])
+            and payload['managed_binding_key'] == binding['key'] == run['input']['binding_key'] == 'yuesheng_cloud_5045'
             and owner.run_id == job['run_id'] == run['run_id'] == run['input']['run_tag']
             and run['input'] == job['input'] and run['input']['business'] == payload['workflow_input']['business']
             and payload['workflow_input']['binding_key'] == binding['key']
