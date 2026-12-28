@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# geoai-legal-pages-smoke.sh
+# 按需运行 bash scripts/manual/check-geoai-legal-pages.sh
 # zenithjoyai.com 法律页与 TikTok 域名验证文件的线上冒烟
 #
 # 为什么需要这个脚本：
@@ -29,6 +29,8 @@ set -uo pipefail
 SITE="${SITE:-https://www.zenithjoyai.com}"
 MIN_BODY_CHARS="${MIN_BODY_CHARS:-600}"
 FAIL=0
+BODY=$(mktemp) || exit 1
+trap 'rm -f "$BODY"' EXIT
 
 _body_text() {
   # 去掉 script/style 与标签，压空白，输出纯文本
@@ -38,15 +40,15 @@ _body_text() {
 
 echo "== Step 1: 法律页 =="
 for P in /zh/privacy-policy/ /zh/terms-of-service/ /en/privacy-policy/ /en/terms-of-service/; do
-  CODE=$(curl -s -o /tmp/lp.html -w '%{http_code}' --max-time 20 "${SITE}${P}")
-  TXT=$(_body_text < /tmp/lp.html)
+  CODE=$(curl -sS -o "$BODY" -w '%{http_code}' --max-time 20 "${SITE}${P}") || CODE=000
+  TXT=$(_body_text < "$BODY")
   LEN=${#TXT}
 
   if [ "$CODE" != "200" ]; then
     echo "  FAIL $P  HTTP=$CODE"; FAIL=1; continue
   fi
   # 关键断言：兜底跳转页会包含 "Redirecting"，真实政策页不会
-  if echo "$TXT" | grep -qi "Redirecting to:"; then
+  if grep -qi "Redirecting to:" <<< "$TXT"; then
     echo "  FAIL $P  命中 Astro i18n 兜底跳转页（假 200）"; FAIL=1; continue
   fi
   if [ "$LEN" -lt "$MIN_BODY_CHARS" ]; then
@@ -59,8 +61,8 @@ echo "== Step 2: TikTok 域名验证文件 =="
 check_verify_file() {
   local path="$1" expect_token="$2"
   local code body token
-  code=$(curl -s -o /tmp/vf.txt -w '%{http_code}' --max-time 20 "${SITE}${path}")
-  body=$(tr -d '\r\n' < /tmp/vf.txt)
+  code=$(curl -sS -o "$BODY" -w '%{http_code}' --max-time 20 "${SITE}${path}") || code=000
+  body=$(tr -d '\r\n' < "$BODY")
   token="${body#*=}"
   if [ "$code" != "200" ]; then
     echo "  FAIL $path  HTTP=$code"; return 1
@@ -80,7 +82,6 @@ check_verify_file "/zh/${PREFIX_FILE}" "$PREFIX_TOKEN" || FAIL=2
 # 根域验证：令牌为 DNS 验证串（与上面那个不同，勿混用）
 check_verify_file "/tiktok-developers-site-verification.txt" "IcnU6eTXwXb7klJcWqDyAFA4GxvDJmPe" || FAIL=2
 
-rm -f /tmp/lp.html /tmp/vf.txt
 if [ "$FAIL" -ne 0 ]; then
   echo "geoai-legal-pages-smoke FAIL (code=$FAIL)"; exit "$FAIL"
 fi

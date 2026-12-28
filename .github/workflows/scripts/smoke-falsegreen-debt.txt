@@ -18,7 +18,6 @@ dashboard-license-smoke.sh
 deploy-version-selfcheck-smoke.sh
 device-readiness-smoke.sh
 fleet-wechat-status-col-smoke.sh
-geoai-legal-pages-smoke.sh
 installer-env-reset-smoke.sh
 knowledge-hub-path1-smoke.sh
 license-smoke.sh

@@ -22,7 +22,6 @@ device-type-ui-gate-smoke.sh
 ding-workbench-smoke.sh
 fields-smoke.sh
 find-adb-lib-smoke.sh
-geoai-legal-pages-smoke.sh
 golden-path-4-smoke.sh
 gp-anchor-contracts-smoke.sh
 gpa-voice-outreach-smoke.sh
