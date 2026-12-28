@@ -67,7 +67,7 @@ def original(task, owner):
 def read_phase(owner, phase, observations, *, fetch=brain_task, clock=time.time):
     """取回不同线程独立核对的交件摘要。具体对象及外部查询结论由只读复核者负责。"""
     try:
-        require(set(observations) == {'delivery', 'readback'})
+        require(set(observations) == {'delivery', 'readback', 'definition_sha256'})
         sent, checked = observations['delivery'], observations['readback']
         require(set(sent) == {'thread', 'at', 'checks'} and set(checked) == set(sent) | {'proof', 'query'})
         for observation in (sent, checked):
@@ -78,6 +78,7 @@ def read_phase(owner, phase, observations, *, fetch=brain_task, clock=time.time)
         hashes = sent['checks'] + [checked['proof'], checked['query']]
         require(all(SHA.fullmatch(v) for v in hashes) and len(set(hashes)) == len(hashes))
         job, workflow, revision, start = original(fetch(owner.task_id), owner)
+        require(observations['definition_sha256'] == job['run']['definition_sha256'])
         now = int(clock() * 1000)
         require(start <= sent['at'] <= checked['at'] <= now < job['deadline_ms']
                 and now - checked['at'] <= MAX_AGE_MS)

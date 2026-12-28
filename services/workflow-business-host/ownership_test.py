@@ -213,7 +213,7 @@ class PhaseEvidenceContract(unittest.TestCase):
                                       requires_native_agent=True, workflow_key=wf, workflow_input=binding,
                                       foundation_request=dict(machine_id='unit')))
         checks = [str(i)*64 for i in range(3)]
-        self.observed = dict(delivery=dict(thread=uid(),at=self.now-10,checks=checks),
+        self.observed = dict(definition_sha256='b'*64, delivery=dict(thread=uid(),at=self.now-10,checks=checks),
                              readback=dict(thread=uid(),at=self.now-5,checks=checks.copy(),query='c'*64,proof='d'*64))
 
     def packet(self, phase='verify_stage'):
@@ -226,7 +226,7 @@ class PhaseEvidenceContract(unittest.TestCase):
         self.assertEqual(packet['object']['refs']['delivery'],packet['delivery']['ref'])
         self.assertEqual(self.packet(), packet)
         self.assertIsNone(self.packet('verify_final'))
-        for row in self.observed.values():
+        for row in (self.observed['delivery'], self.observed['readback']):
             row['checks'].extend(['3'*64,'4'*64])
         self.assertIsNone(self.packet())
         self.assertNotEqual(self.packet('verify_final')['object']['object_id'],packet['object']['object_id'])
@@ -244,6 +244,7 @@ class PhaseEvidenceContract(unittest.TestCase):
             self.assertIsNone(self.packet())
             setattr(self.owner,key,saved)
         for obj,key,value in [(self.task,'tenant_id',uid()),(self.task['payload'],'managed_binding_key','other'),
+                              (self.task['result']['foundation_runner']['run'],'definition_sha256','a'*64),
                               (self.task['result']['foundation_runner']['run'],'definition_sha256','')]:
             saved = obj[key]
             obj[key] = value
