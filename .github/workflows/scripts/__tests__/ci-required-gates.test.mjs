@@ -448,6 +448,14 @@ const stagingEntry = `  - id: release-business-observations
     status: active
     product: CI治理
 `;
+const phoneEvidence = 'scripts/release-gate/__tests__/phone-evidence.test.mjs';
+const phoneEntry = `  - id: phone-origin-evidence
+    path: ${phoneEvidence}
+    type: contract
+    ci: L1
+    status: active
+    product: CI治理
+`;
 const healthEntry = `  - id: session-health-report-path
     path: scripts/sessions/report-path.test.mjs
     type: unit
@@ -469,13 +477,24 @@ for (const [label, paths, entry] of [
     'scripts/release-gate/staging-task.mjs',
     'scripts/release-gate/__tests__/pstack-delivery.test.mjs',
   ]],
+  ['#2961', ['scripts/pstack-delivery.mjs', 'AGENTS.md', 'scripts/release-gate/phone-evidence.mjs', phoneEvidence], phoneEntry],
+  ['#2963', [
+    'scripts/release-gate/__tests__/dashboard-staging-evidence.test.mjs',
+    'scripts/release-gate/hz-api-staging-evidence.mjs',
+    'scripts/release-gate/replay-history.mjs',
+    'scripts/release-gate/staging-evidence.mjs',
+    'scripts/release-gate/staging-trigger.mjs',
+  ]],
   ['#2907', [healthWorkflow, healthScript, 'scripts/sessions/report-path.test.mjs'], healthEntry],
   ['#2916', [healthWorkflow, healthScript, healthTest]],
   ['#2920', [healthTest, healthScript, 'scripts/sessions/check-health.test.mjs']],
   ['QR', ['.github/workflows/qr-feishu-notify-verify.yml', 'scripts/sessions/validate-qr-notification.mjs', 'scripts/sessions/qr-notification.test.mjs']],
 ]) {
   test('isolated operations ' + label + ' retain the Linux gates', () => temp(dir => {
-    const diff = fixture(dir, paths[0], () => write(dir, registry, registryBefore), () => {
+    const diff = fixture(dir, paths[0], () => {
+      write(dir, registry, registryBefore);
+      if (paths.includes('AGENTS.md')) write(dir, 'AGENTS.md', 'before');
+    }, () => {
       for (const path of paths.slice(1)) write(dir, path, 'changed');
       if (entry) write(dir, registry, registryBefore + entry);
     });
@@ -492,6 +511,24 @@ for (const [label, paths, entry] of [
     const group = routeDiff(dir, diff, 'merge_group', code);
     assert.equal(group.darwin_unrelated, 'false');
     assert.equal(group.ci, String(paths.some(path => path.startsWith('.github/'))));
+  }));
+}
+
+for (const [label, path, extra] of [
+  ['only repository instructions', 'AGENTS.md'],
+  ['controller instructions', phoneEvidence, 'services/phone-adb-controller/commander/AGENTS.md'],
+  ['Darwin code', phoneEvidence, 'services/phone-adb-controller/runtime-definition.mjs'],
+  ['CI routing', phoneEvidence, 'scripts/ci/detect-changes.mjs'],
+  ['test registry drift', phoneEvidence, registry],
+]) {
+  test('staging evidence retains Darwin with ' + label, () => temp(dir => {
+    const diff = fixture(dir, path, () => {
+      write(dir, 'AGENTS.md', 'before');
+      write(dir, registry, registryBefore);
+    }, () => {
+      if (extra) write(dir, extra, extra === registry ? registryBefore + phoneEntry + healthEntry : 'mixed');
+    });
+    for (const event of ['pull_request', 'push']) assert.equal(routeDiff(dir, diff, event, code).darwin_unrelated, 'false');
   }));
 }
 
