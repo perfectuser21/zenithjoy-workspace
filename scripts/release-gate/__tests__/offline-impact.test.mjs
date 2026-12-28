@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { affected, changes } from '../../pstack-delivery.mjs';
+import { affected, changes } from '../replay.mjs';
 
 const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url)));
 const both = ['api', 'dashboard'];

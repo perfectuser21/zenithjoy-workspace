@@ -34,8 +34,8 @@ const stagingEvidence = new Set([
 ]);
 const stagingTools = new Set([
   ...stagingEvidence,
-  'scripts/pstack-delivery.mjs',
-  'scripts/release-gate/__tests__/pstack-delivery.test.mjs',
+  'scripts/release-gate/replay.mjs',
+  'scripts/release-gate/__tests__/replay.test.mjs',
   'scripts/release-gate/staging-task.md',
   ...['business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke'].flatMap(name => [
     `scripts/release-gate/${name}.mjs`,
@@ -214,10 +214,7 @@ function registrationOnly({ oldBlob, newBlob, status }, files) {
 }
 
 function isolatedOperations(eventName, event, base, head, rows, groups = operations) {
-  // Only the root delivery instructions can accompany a P-Stack CLI change.
-  const delivery = rows.some(row => row.path === 'scripts/pstack-delivery.mjs');
-  const files = rows.filter(row => row.path !== 'test-registry.yaml' &&
-    !(delivery && row.path === 'AGENTS.md' && row.status === 'M'));
+  const files = rows.filter(row => row.path !== 'test-registry.yaml');
   if (!files.length || !groups.some(group => files.every(row => group.has(row.path)))) return false;
   if (rows.some(row => row.newMode !== '100644' || !['000000', '100644'].includes(row.oldMode))) return false;
   if (eventName === 'push') {

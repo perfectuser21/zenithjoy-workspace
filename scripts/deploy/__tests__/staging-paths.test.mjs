@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { matchesGlob } from 'node:path';
 import test from 'node:test';
-import { affected } from '../../pstack-delivery.mjs';
+import { affected } from '../../release-gate/replay.mjs';
 
 const workflows = ['deploy-staging-hk', 'deploy-dashboard-staging'].map(name => {
   const file = `.github/workflows/${name}.yml`;
@@ -50,7 +50,7 @@ const cases = [
     'scripts/deploy/hk-dashboard-staging.sh', '.github/workflows/scripts/smoke/staging-smoke.sh',
   ]],
   [[], [
-    'apps/geoai/src/components/Comments.astro', 'README.md', 'apps/geoai/nested/package.json', 'scripts/pstack-delivery.mjs',
+    'apps/geoai/src/components/Comments.astro', 'README.md', 'apps/geoai/nested/package.json', 'scripts/release-gate/replay.mjs',
     `${packages}/picomatch-4.0.7.upstream.tgz`, 'product-map/product-map.yaml',
     'product-map/generated/product-map.json', 'product-map/generated/contracts.json', 'product-map/generated/product-map.md',
   ]],

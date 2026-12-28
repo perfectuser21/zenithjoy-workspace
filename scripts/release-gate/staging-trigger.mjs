@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { changes } from '../pstack-delivery.mjs';
+import { changes } from './replay.mjs';
 import { REPO } from './acceptance-record.mjs';
 import { validateStagingRun, latestStagingRuns, deploymentJobSucceeded, stagingQuery } from './staging-evidence.mjs';
 
