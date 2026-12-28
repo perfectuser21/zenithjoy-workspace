@@ -92,9 +92,9 @@ test('历史工件不替代正式验收，预发前移后仍分别报告缺键�
     assert.equal(api.live.sha, 'a'.repeat(40));
     assert.equal(api.formal.verified, false);
     assert.equal(api.formal.run_key, refs.api ? 'provided' : 'missing');
-    assert.match(api.formal.reason, /端点不可用/);
+    assert.match(api.formal.reason, refs.api ? /端点不可用/ : /缺 Brain 验收 run_key/);
   }
-  assert.deepEqual(calls, ['/api/brain/acceptance/runs/_replay_route_probe', '/api/brain/acceptance/runs/original']);
+  assert.deepEqual(calls, ['/api/brain/acceptance/runs/original']);
 });
 
 test('普通回放只展示同次 API、Dashboard 及配套后端的业务工件', async () => {
@@ -139,10 +139,11 @@ test('普通回放只展示同次 API、Dashboard 及配套后端的业务工件
 });
 
 test('缺少历史工件或验收原件时不伪造检查，不将缺键报告为路由失效', async () => {
+  const calls = [];
   const report = await replay(sha, ['dashboard'], { dashboard: '../bad' }, {
     fetchImpl: async () => new Response(null, { status: 503 }),
     request: async path => {
-      assert.equal(path, '/api/brain/acceptance/runs/_replay_route_probe');
+      calls.push(path);
       throw Error('Brain HTTP 404');
     },
     discover: async () => { throw Error('缺可信业务工件'); },
@@ -151,7 +152,8 @@ test('缺少历史工件或验收原件时不伪造检查，不将缺键报告�
   assert.deepEqual(report.pending, ['dashboard']);
   assert.deepEqual(dashboard.history, { pending: '缺可信业务工件' });
   assert.equal(dashboard.formal.run_key, 'invalid');
-  assert.equal(dashboard.formal.reason, 'Brain HTTP 404');
+  assert.deepEqual(calls, []);
+  assert.match(dashboard.formal.reason, /run_key 无效/);
   assert.equal(dashboard.formal.original, 'not_requested');
 });
 

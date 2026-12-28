@@ -331,12 +331,17 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
       run_key: valid ? 'provided' : key == null ? 'missing' : 'invalid',
       verified: evidence.stage === 'business_verified',
     };
-    try {
-      await read('/api/brain/acceptance/runs/' + (valid ? key : '_replay_route_probe'));
-      formal.original = valid ? 'received' : 'not_requested';
-    } catch (error) {
-      formal.original = valid ? 'unavailable' : 'not_requested';
-      formal.reason = error.message;
+    if (!valid) {
+      formal.original = 'not_requested';
+      formal.reason = key == null ? '缺 Brain 验收 run_key' : 'Brain 验收 run_key 无效';
+    } else {
+      try {
+        await read('/api/brain/acceptance/runs/' + key);
+        formal.original = 'received';
+      } catch (error) {
+        formal.original = 'unavailable';
+        formal.reason = error.message;
+      }
     }
     try {
       const record = await discover(sha, target);
