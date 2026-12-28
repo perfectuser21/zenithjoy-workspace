@@ -78,13 +78,13 @@ async function phone(sha, refs, request, evidence, root) {
   need(evidence.business.runs.every(run => run.release_id === evidence.deployments[run.target].id), '运行不属于本次安装');
 }
 
-export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), { task, discover = history } = {}) {
+export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), { task, discover = history, phoneRequest = request } = {}) {
   const result = { merge_sha: sha, targets: {}, pending: [] };
   for (const name of names) {
     const evidence = result.targets[name] = { stage: 'merged' };
     try {
       if (name === 'phone') {
-        await phone(sha, refs, request, evidence, root);
+        await phone(sha, refs, phoneRequest, evidence, root);
       } else if (task) {
         await stagingTaskEvidence({ task, names, target: name, sha, id: refs.staging_acceptance_task_ids?.[name],
           request, deploy: staging[name], discover, evidence });
@@ -266,6 +266,19 @@ export function reserve(task, names, facts, mode) {
   return reserved;
 }
 
+export function isPhoneReadPath(path) {
+  const release = /^\/api\/brain\/releases\/[a-f0-9-]{36}(\/gate)?$/;
+  const run = /^\/api\/brain\/runs\/[A-Za-z0-9](?:[A-Za-z0-9_.-]|%3A){0,199}(\/definition|\/reconciliation|\?include=spans)$/;
+  const task = /^\/api\/brain\/tasks\/[a-f0-9-]{36}$/;
+  return release.test(path) || run.test(path) || task.test(path);
+}
+
+function localPhoneRead(path) {
+  need(/^http:\/\/(localhost|127\.0\.0\.1):5221\/?$/.test(brain), '手机回放仅支持本机 Brain 5221');
+  need(isPhoneReadPath(path), '超出手机回放读取范围');
+  return get(path);
+}
+
 async function publicBrain(path) {
   need(/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+\/?$/.test(brain), '需要本机 Brain 端口');
   const response = await fetch(new URL(path, brain), { redirect: 'error', signal: AbortSignal.timeout(20000) });
@@ -282,7 +295,7 @@ function readPr(number) {
     'number,state,headRefOid,headRefName,baseRefName,baseRefOid,mergeCommit,isCrossRepository'));
 }
 
-export async function replay(sha, names, refs, { request = publicBrain, discover = history, fetchImpl = fetch, prReader = readPr, stagingApi } = {}) {
+export async function replay(sha, names, refs, { request = publicBrain, localPhone = false, discover = history, fetchImpl = fetch, prReader = readPr, stagingApi } = {}) {
   const reads = new Map();
   function read(path) {
     if (!path.startsWith('/api/brain/acceptance/runs/')) return request(path);
@@ -307,7 +320,9 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
     reserve(task, names, null, 'replay');
     verifyOrigin(task, await prReader(task.result.ship_candidate?.pr_number), sha);
   }
-  const report = await inspect(sha, names, refs, read, staging, process.cwd(), { task, discover });
+  const report = await inspect(sha, names, refs, read, staging, process.cwd(), {
+    task, discover, phoneRequest: localPhone ? localPhoneRead : read,
+  });
   for (const [target, evidence] of Object.entries(report.targets)) {
     if (target === 'phone') {
       try {
@@ -351,8 +366,10 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
 
 async function main([mode, number, factsPath, refsPath]) {
   if (mode === 'replay') {
+    const localPhone = number === '--local-phone';
+    if (localPhone) [number, factsPath] = [factsPath, refsPath];
     const names = changes(number);
-    const report = await replay(number, names, factsPath ? json(factsPath) : {});
+    const report = await replay(number, names, factsPath ? json(factsPath) : {}, { localPhone });
     console.log(JSON.stringify(report));
     process.exitCode = report.pending.length ? 1 : 0;
     return;
