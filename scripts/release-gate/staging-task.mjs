@@ -24,11 +24,19 @@ export async function readTask(id, request) {
   return task;
 }
 
+export function requireTaskActor(task, role) {
+  const actor = task?.claimed_by;
+  need(typeof actor === 'string' && actor.trim(),
+    role + '身份缺证（任务 ' + task?.id + '），需由 Brain 提供绑定该任务与本次运行的受保护身份回执');
+  return actor;
+}
+
 export function verifyOrigin(task, pr, sha) {
+  const owner = requireTaskActor(task, '原单执行者');
   const candidate = task.result?.ship_candidate;
   need(uuid(task.id) && candidate?.task_id === task.id && candidate.repo === REPO &&
     typeof candidate.actor === 'string' && candidate.actor.trim() &&
-    candidate.actor === task.result.coding_pathway_selection.actor && candidate.actor === task.claimed_by &&
+    candidate.actor === task.result.coding_pathway_selection.actor && candidate.actor === owner &&
     Number.isSafeInteger(candidate.pr_number) && candidate.pr_number > 0 &&
     pr.number === candidate.pr_number && pr.headRefOid === candidate.head_sha && pr.state === 'MERGED' &&
     pr.headRefName === task.payload?.branch && pr.isCrossRepository === false && pr.baseRefName === 'main' &&

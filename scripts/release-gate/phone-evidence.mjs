@@ -1,4 +1,4 @@
-import { readTask } from './staging-task.mjs';
+import { readTask, requireTaskActor } from './staging-task.mjs';
 import { requiresSkillAcceptance, verifyIndependentTask } from '../../services/phone-adb-controller/deployment-skill-acceptance.mjs';
 
 function need(ok, reason) {
@@ -37,6 +37,7 @@ async function inspectTrials(task, sha, deployments, request, collection) {
 
 // 只在已核对的原单下找指针。最终判定仍由 verifyBusinessAdmission 逐项核验。
 export async function collectPhoneEvidence({ task, sha, request, deployments, targets, collection }) {
+  const owner = requireTaskActor(task, '原单执行者');
   const { ship_candidate: candidate, ship_terminal: terminal } = task.result;
   need(['in_progress', 'completed'].includes(task.status) && candidate.branch === task.payload.branch &&
     (candidate.current_run_id ?? null) === (task.payload.current_run_id ?? null), '原单执行身份不符');
@@ -67,16 +68,16 @@ export async function collectPhoneEvidence({ task, sha, request, deployments, ta
     need(expected && expected.workflow_id === binding.workflow_id && binding.snapshot_sha256 === expected.payload_sha256,
       '工作流版本不符');
     need(!workflows.has(expected.workflow_id) && !accepted.has(binding.run_id), '同一流程或运行存在多份验收');
-    const actor = child.claimed_by?.trim();
-    need(actor && actor !== task.claimed_by.trim(), '验收人未独立于原单');
+    const actor = requireTaskActor(child, '验收人').trim();
+    need(actor !== owner.trim(), '验收人与原单执行者相同');
     verifyIndependentTask(child, { runId: binding.run_id, expected, release: { id: binding.release_id }, binding });
     const rec = await request('/api/brain/runs/' + encodeURIComponent(binding.run_id) + '/reconciliation');
     need(rec?.run_id === binding.run_id && rec.run_binding_id === binding.id && rec.release_id === binding.release_id,
       '运行对账身份不符');
     if (requiresSkillAcceptance(expected.payload.key)) {
       const execution = children.get(v.execution_task_id);
-      need(execution && execution.id === rec.links?.task_id && execution.id !== child.id && execution.claimed_by?.trim() &&
-        execution.claimed_by.trim() !== actor, '缺同原单独立执行任务');
+      need(execution && execution.id === rec.links?.task_id && execution.id !== child.id, '缺同原单独立执行任务');
+      need(requireTaskActor(execution, '业务执行者').trim() !== actor, '验收人与业务执行者相同');
     } else {
       need(rec?.links?.task_id === child.id, '独立验收与运行任务不符');
     }

@@ -68,8 +68,8 @@ for (const [reason, mutate, expected] of [
   ['非原单任务链', f => f.chain.root.id = uuid('6'), /任务链/],
   ['外部子单', f => f.report.parent_task_id = uuid('7'), /跨原单/],
   ['不同租户', f => f.execution.tenant_id = 'b', /跨原单/],
-  ['代码作者自验', f => f.report.claimed_by = 'owner', /未独立/],
-  ['原执行者自验', f => f.report.claimed_by = 'executor', /独立执行/],
+  ['代码作者自验', f => f.report.claimed_by = 'owner', /验收人与原单执行者相同/],
+  ['原执行者自验', f => f.report.claimed_by = 'executor', /验收人与业务执行者相同/],
   ['发布漂移', f => f.binding.release_id = uuid('8'), /部署观测/],
   ['观测漂移', f => f.binding.observation_id = uuid('8'), /部署观测/],
   ['冻结版本漂移', f => f.binding.snapshot_sha256 = 'old', /版本不符/],
@@ -103,4 +103,45 @@ test('手机归集前对照 GitHub 核对原单的完整合并 SHA', async () =>
   await assert.rejects(replay(sha, ['phone'], { origin_task_id: taskId }, {
     localPhone: true, request: f.args.request, prReader: () => pr,
   }), /合并版本/);
+});
+
+// Brain 的 buildTerminalUpdate 在 completed 时清空领取字段。
+for (const [field, role] of [['owner', '原单执行者'], ['report', '验收人'], ['execution', '业务执行者']]) {
+  test(role + '终态身份缺证时要求可信回执，不把自报字段当身份', async () => {
+    for (const value of [null, undefined, '  ', 7, {}]) {
+      const f = fixture();
+      const task = f[field];
+      Object.assign(task, { status: 'completed', claimed_by: value, claimed_at: null });
+      task.result.actor = 'self-reported';
+      task.result.lease_receipt = { claimer: 'other' };
+      await assert.rejects(collectPhoneEvidence(f.args), error => {
+        assert.match(error.message, new RegExp(role + '身份缺证'));
+        assert.ok(error.message.includes(task.id));
+        assert.match(error.message, /Brain.*运行.*回执/);
+        return true;
+      });
+      assert.equal(f.args.collection.independent_runs, undefined);
+    }
+  });
+}
+
+test('已结原单缺领取人时回放明确报缺证，保留执行权校验', async () => {
+  const f = fixture();
+  Object.assign(f.owner, { status: 'completed', claimed_by: null, claimed_at: null });
+  const pr = { number: 10, headRefOid: head, state: 'MERGED', headRefName: branch,
+    baseRefName: 'main', isCrossRepository: false, mergeCommit: { oid: sha } };
+  await assert.rejects(replay(sha, ['phone'], { origin_task_id: taskId }, {
+    localPhone: true, request: f.args.request, prReader: () => pr,
+  }), /原单执行者身份缺证/);
+});
+
+test('已知同人不报缺证，执行任务错配优先于身份检查', async () => {
+  const f = fixture();
+  f.report.claimed_by = ' owner ';
+  await assert.rejects(collectPhoneEvidence(f.args), /验收人与原单执行者相同/);
+  f.report.claimed_by = ' executor ';
+  await assert.rejects(collectPhoneEvidence(f.args), /验收人与业务执行者相同/);
+  f.execution.claimed_by = null;
+  f.rec.links.task_id = uuid('c');
+  await assert.rejects(collectPhoneEvidence(f.args), /缺同原单独立执行任务/);
 });
