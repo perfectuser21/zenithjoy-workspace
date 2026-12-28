@@ -6,7 +6,7 @@ from threading import Thread
 from time import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 from ownership import Ownership, PROTOCOL
 from service import Request, guard_owner
@@ -102,6 +102,157 @@ class ControlContract(unittest.TestCase):
             reply=lambda status, result:replies.append((status,result)))
         Request.do_POST(handler)
         self.assertEqual(replies,[(403,{'code':'RUN_NOT_OWNED'})])
+
+class PhaseControlContract(unittest.TestCase):
+    def setUp(self):
+        self.kernel = KernelFixture()
+        self.kernel.peers = {22: (11, '1010', '2020')}
+        self.packet = dict(object='fixture', order={'id': 'order'}, delivery={'ref': 'delivery'},
+                           readback={'ref': 'source'})
+        self.read = Mock(return_value=self.packet)
+        self.owners = Ownership('host', self.kernel, phase_readback=self.read)
+        self.registration = dict(protocol=PROTOCOL, request_id=uid(), op='register',
+                                 task_id=uid(), run_id=uid(), tenant_id=uid(), machine_id='host',
+                                 native_host_pid=11, native_host_birth='1010', root_pid=22, root_birth='2020')
+        self.owners.control(self.registration)
+        self.run = self.owners.authorize(22)
+        self.query = dict(protocol=PROTOCOL, request_id=uid(), op='phase_readback', task_id=self.run.task_id,
+                          run_id=self.run.run_id, generation=self.run.generation, phase='verify_stage', observations={})
+
+    def revoke(self):
+        result = self.owners.control(dict(protocol=PROTOCOL, request_id=uid(), op='revoke',
+                                          run_id=self.run.run_id, generation=self.run.generation))
+        self.assertTrue(result['ok'])
+
+    def assert_denied(self, **changes):
+        result = self.owners.control(dict(self.query, **changes))
+        self.assertFalse(result['ok'])
+        self.assertNotIn('data', result)
+
+    def test_phase_readback_is_not_a_model_operation(self):
+        body = json.dumps({'operation': 'phase_readback', 'input': self.packet}).encode()
+        handler = SimpleNamespace(path='/business', headers={'Content-Length': str(len(body))},
+                                  connection=Mock(), rfile=BytesIO(body), owners=Mock(), execute=Mock(), reply=Mock())
+        Request.do_POST(handler)
+        handler.reply.assert_called_once_with(400, {'code': 'INVALID_BODY'})
+        handler.execute.assert_not_called()
+
+    def test_private_channel_phase_and_disconnect(self):
+        server, client = socket.socketpair()
+        with server, client:
+            thread = Thread(target=self.owners.serve_control, args=(server,))
+            thread.start()
+            client.sendall(json.dumps(self.query).encode() + b'\n')
+            client.shutdown(socket.SHUT_WR)
+            with client.makefile('rb') as reader:
+                result = json.loads(reader.readline())
+            thread.join(3)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result, dict(protocol=PROTOCOL, request_id=self.query['request_id'],
+                                      ok=True, data=self.packet))
+        self.read.assert_called_once_with(self.run, 'verify_stage', {})
+        self.assert_denied()
+
+    def test_mismatched_identity_unknown_fields_and_revoked_run(self):
+        for change in (dict(task_id=uid()), dict(run_id=uid()), dict(generation=uid()),
+                       dict(phase='Verify_stage'), dict(phase='../review'), dict(phase=''),
+                       dict(order={}), dict(data=self.packet)):
+            self.assert_denied(**change)
+        self.revoke()
+        self.assert_denied()
+        self.read.assert_not_called()
+
+    def test_kernel_identity_checked_before_and_after_fetch(self):
+        def expire(*_):
+            self.kernel.peers.clear()
+            return self.packet
+        self.read.side_effect = expire
+        self.assert_denied()
+        self.assert_denied()
+        self.read.assert_called_once()
+
+    def test_replaced_generation_during_fetch(self):
+        def replace(*_):
+            self.revoke()
+            self.assertTrue(self.owners.control(self.registration)['ok'])
+            return self.packet
+        self.read.side_effect = replace
+        self.assert_denied()
+        self.assertNotEqual(self.owners.authorize(22).generation, self.run.generation)
+
+    def test_missing_original_and_size_including_envelope(self):
+        for result in (None, {}, dict(self.packet, readback=None), dict(self.packet, extra=True),
+                       dict(self.packet, order={'ref': 'a' * 32600})):
+            self.read.return_value = result
+            self.assert_denied()
+        self.read.return_value = dict(self.packet, review={'ref': 'review'})
+        self.assertEqual(self.owners.control(self.query)['data'], self.read.return_value)
+
+
+class PhaseEvidenceContract(unittest.TestCase):
+    def setUp(self):
+        from phase_evidence import read_phase
+        self.read = read_phase
+        self.owner = SimpleNamespace(task_id=uid(), run_id=uid(), tenant_id=uid(), machine_id='unit')
+        self.now = 1767225602000
+        fields = dict(task_id=self.owner.task_id, run_id=self.owner.run_id)
+        binding = dict(binding_key='yuesheng_cloud_5045', business={'private':'not-released'})
+        data = dict(binding, run_tag=self.owner.run_id)
+        wf = 'douyin_video_processing'
+        run = dict(fields, deadline_ms=self.now+10000, input=data, definition_sha256='b'*64,
+                   contract=dict(workflow=wf, activities=[dict(key=k) for k in
+                       ['preflight','dedup','qualification','collection','cleanup']]))
+        job = dict(fields, run=run, input=data, machine_id='unit', tenant_id=self.owner.tenant_id,
+                   managed_binding=dict(key=binding['binding_key'],tenant_id=self.owner.tenant_id),
+                   completion_mode='skill-deliveries-v1', execution_mode='native-parent',
+                   release=dict(target='unit/'+wf), deadline_ms=run['deadline_ms'],
+                   runtime=dict(profile_ref=dict(revision='a'*40)))
+        self.task = dict(id=self.owner.task_id, tenant_id=self.owner.tenant_id, started_at='2026-01-01T00:00:00Z', status='in_progress',
+                         claimed_by='foundation:unit', result=dict(foundation_runner=job),
+                         payload=dict(tenant_id=self.owner.tenant_id, managed_binding_key=binding['binding_key'], source='notion_foundation',
+                                      requires_native_agent=True, workflow_key=wf, workflow_input=binding,
+                                      foundation_request=dict(machine_id='unit')))
+        checks = [str(i)*64 for i in range(3)]
+        self.observed = dict(definition_sha256='b'*64, delivery=dict(thread=uid(),at=self.now-10,checks=checks),
+                             readback=dict(thread=uid(),at=self.now-5,checks=checks.copy(),query='c'*64,proof='d'*64))
+
+    def packet(self, phase='verify_stage'):
+        return self.read(self.owner, phase, self.observed, fetch=lambda _:self.task, clock=lambda:self.now/1000)
+
+    def test_bound_phase_proof_excludes_business_content(self):
+        packet = self.packet()
+        self.assertEqual(packet['readback']['scope'], ['preflight','dedup','qualification'])
+        self.assertNotIn('not-released', json.dumps(packet))
+        self.assertEqual(packet['object']['refs']['delivery'],packet['delivery']['ref'])
+        self.assertEqual(self.packet(), packet)
+        self.assertIsNone(self.packet('verify_final'))
+        for row in (self.observed['delivery'], self.observed['readback']):
+            row['checks'].extend(['3'*64,'4'*64])
+        self.assertIsNone(self.packet())
+        self.assertNotEqual(self.packet('verify_final')['object']['object_id'],packet['object']['object_id'])
+
+    def test_refuse_expired_unrelated_or_inferred_claims(self):
+        original = self.observed['readback']
+        for change in [dict(proof=''),dict(thread=self.observed['delivery']['thread']),dict(at=self.now+1),
+                       dict(at=self.now-20),dict(checks=['9'*64]),dict(body='raw'),dict(query='d'*64)]:
+            self.observed['readback'] = dict(original,**change)
+            self.assertIsNone(self.packet())
+        self.observed['readback'] = original
+        for key,value in [('run_id',uid()),('tenant_id',uid()),('task_id',uid()),('machine_id','other')]:
+            saved = getattr(self.owner,key)
+            setattr(self.owner,key,value)
+            self.assertIsNone(self.packet())
+            setattr(self.owner,key,saved)
+        for obj,key,value in [(self.task,'tenant_id',uid()),(self.task['payload'],'managed_binding_key','other'),
+                              (self.task['result']['foundation_runner']['run'],'definition_sha256','a'*64),
+                              (self.task['result']['foundation_runner']['run'],'definition_sha256','')]:
+            saved = obj[key]
+            obj[key] = value
+            self.assertIsNone(self.packet())
+            obj[key] = saved
+        self.task['status']='completed'
+        self.assertIsNone(self.packet())
+
 
 class BusinessReceiptContract(unittest.TestCase):
     def setUp(self):
