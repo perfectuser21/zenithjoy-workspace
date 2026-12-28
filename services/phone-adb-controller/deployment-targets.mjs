@@ -115,7 +115,10 @@ export function verifyTargetRelease(release,target,sha,expected,environment='pro
  const rows=release.payload.workflows,bili=rows.filter(w=>w.payload.key===BILIBILI_WORKFLOW);
  need(bili.length<=1&&(!bili.length||target==='xian-m4'),'只读B站不属于该目标闭包');
  if(bili.length)assertBilibiliFrozenWorkflow(bili[0],release.payload.activities,sha);
- const ids=deploymentWorkflowIds(rows,sha,{archiveFoundation:environment===`staging:${sha}`,root});
+ // 创建预发时已按固定来源选齐工作流。验收生产范围的候选时必须与其冻结目标完全一致。
+ const ids=deploymentWorkflowIds(expected?.definitions.workflows??rows,sha,{
+  archiveFoundation:environment===`staging:${sha}`,root:expected?undefined:root,
+ });
  need(ids.every(id=>rows.filter(w=>w.workflow_id===id).length===1)&&rows.length===ids.length+(target==='mmv'?extraKeys.length:bili.length),'release缺完整目标闭包');
  if(target==='mmv')for(const key of extraKeys)need(rows.filter(w=>w.payload.key===key).length===1,'release缺Commander身份');
  if(expected)need(same([...rows].sort((a,b)=>a.id.localeCompare(b.id)),[...expected.definitions.workflows].sort((a,b)=>a.id.localeCompare(b.id)))&&same([...release.payload.activities].sort((a,b)=>a.id.localeCompare(b.id)),[...expected.definitions.activities].sort((a,b)=>a.id.localeCompare(b.id))),'Brain回了其它冻结版本');return release;
