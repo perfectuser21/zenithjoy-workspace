@@ -10,7 +10,7 @@ import { verifyBusinessAdmission } from '../services/phone-adb-controller/deploy
 import { DEPLOY_HOSTS, WORKFLOWS, brainRequest, readDeploymentToken } from '../services/phone-adb-controller/deployment-preflight.mjs';
 import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../services/phone-adb-controller/deployment-fixed-source.mjs';
 import { BILIBILI_WORKFLOW } from '../services/phone-adb-controller/bilibili-verify-release.mjs';
-import { usesTaskContract, readTask, verifyOrigin, matchDeployment, stagingTaskEvidence } from './release-gate/staging-task.mjs';
+import { usesTaskContract, readTask, verifyOrigin, stagingTaskEvidence, readStagingHistory, missingAdjudication, verifyStagingOrigin } from './release-gate/staging-task.mjs';
 import { history } from './release-gate/replay-history.mjs';
 import { REPO, validateAcceptance } from './release-gate/acceptance-record.mjs';
 import { hzApiStagingEvidence } from './release-gate/hz-api-staging-evidence.mjs';
@@ -78,7 +78,7 @@ async function phone(sha, refs, request, evidence, root) {
   need(evidence.business.runs.every(run => run.release_id === evidence.deployments[run.target].id), '运行不属于本次安装');
 }
 
-export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), { task, discover = history, phoneRequest = request } = {}) {
+export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), { task, origin, discover = history, phoneRequest = request } = {}) {
   const result = { merge_sha: sha, targets: {}, pending: [] };
   for (const name of names) {
     const evidence = result.targets[name] = { stage: 'merged' };
@@ -89,10 +89,19 @@ export async function inspect(sha, names, refs, request, staging = { api: hzApiS
         await stagingTaskEvidence({ task, names, target: name, sha, id: refs.staging_acceptance_task_ids?.[name],
           request, deploy: staging[name], discover, evidence });
       } else {
+        const key = refs[name];
+        if (typeof key !== 'string' || !/^[\w.:-]{1,180}$/.test(key) || /^\.+$/.test(key)) {
+          evidence.formal = missingAdjudication(origin, names, name, key);
+          try {
+            evidence.deployment = await staging[name]({ sha });
+            evidence.stage = 'deployed';
+          } finally {
+            await readStagingHistory(evidence, sha, name, discover);
+          }
+          throw Error(evidence.history.pending || evidence.formal.reason);
+        }
         const deployment = evidence.deployment = await staging[name]({ sha });
         evidence.stage = 'deployed';
-        const key = refs[name];
-        need(typeof key === 'string' && /^[\w.:-]{1,180}$/.test(key) && !/^\.+$/.test(key), '缺 Brain 验收 run_key');
         const record = await request('/api/brain/acceptance/runs/' + key);
         evidence.business = validateAcceptance(record, {
           sha, targets: [name], runKey: key,
@@ -314,14 +323,19 @@ export async function replay(sha, names, refs, { request = publicBrain, localPho
       return response;
     } });
   }
-  let task;
-  if (refs.staging_task_id !== undefined || refs.staging_acceptance_task_ids !== undefined) {
+  let task, origin;
+  if (refs.origin_task_id !== undefined) {
+    need(refs.staging_task_id === undefined && refs.staging_acceptance_task_ids === undefined, '普通原单与历史验收任务不能混用');
+    origin = await readTask(refs.origin_task_id, read);
+    reserve(origin, names, null, 'terminal');
+    verifyStagingOrigin(origin, await prReader(origin.result.ship_candidate?.pr_number), sha);
+  } else if (refs.staging_task_id !== undefined || refs.staging_acceptance_task_ids !== undefined) {
     task = await readTask(refs.staging_task_id, read);
     reserve(task, names, null, 'replay');
     verifyOrigin(task, await prReader(task.result.ship_candidate?.pr_number), sha);
   }
   const report = await inspect(sha, names, refs, read, staging, process.cwd(), {
-    task, discover, phoneRequest: localPhone ? localPhoneRead : read,
+    task, origin, discover, phoneRequest: localPhone ? localPhoneRead : read,
   });
   for (const [target, evidence] of Object.entries(report.targets)) {
     if (target === 'phone') {
@@ -339,27 +353,16 @@ export async function replay(sha, names, refs, { request = publicBrain, localPho
       const advanced = observed !== sha && spawnSync('git', ['merge-base', '--is-ancestor', sha, observed]).status === 0;
       evidence.live = { sha: observed, version: observed === sha ? 'same' : advanced ? 'advanced' : 'different' };
     }
-    if (task) continue;
-    const key = refs[target];
-    const valid = typeof key === 'string' && /^[\w.:-]{1,180}$/.test(key) && !/^\.+$/.test(key);
-    const formal = evidence.formal = {
-      run_key: valid ? 'provided' : key == null ? 'missing' : 'invalid',
-      verified: evidence.stage === 'business_verified',
-    };
+    if (evidence.formal) continue;
+    const formal = evidence.formal = { run_key: 'provided', verified: evidence.stage === 'business_verified' };
     try {
-      await read('/api/brain/acceptance/runs/' + (valid ? key : '_replay_route_probe'));
-      formal.original = valid ? 'received' : 'not_requested';
+      await read('/api/brain/acceptance/runs/' + refs[target]);
+      formal.original = 'received';
     } catch (error) {
-      formal.original = valid ? 'unavailable' : 'not_requested';
+      formal.original = 'unavailable';
       formal.reason = error.message;
     }
-    try {
-      const record = await discover(sha, target);
-      if (evidence.deployment) matchDeployment(target, sha, evidence.deployment, record);
-      evidence.history = record;
-    } catch (error) {
-      evidence.history = { pending: error.message };
-    }
+    await readStagingHistory(evidence, sha, target, discover);
   }
   return report;
 }
@@ -397,7 +400,12 @@ async function main([mode, number, factsPath, refsPath]) {
   if (pr.state === 'MERGED' && reserved) {
     const saved = task.result.ship_candidate;
     need(saved?.head_sha === head && saved.pr_number === pr.number && saved.task_id === id && saved.repo === REPO, '原候选身份不符');
-    const report = await inspect(pr.mergeCommit.oid, names, refsPath ? json(refsPath) : {}, get);
+    const refs = refsPath ? json(refsPath) : {};
+    if (names.some(name => name === 'api' || name === 'dashboard')) {
+      need(refs.origin_task_id === undefined || refs.origin_task_id === id, '预发原单 UUID 不符');
+      verifyStagingOrigin(task, pr, pr.mergeCommit.oid);
+    }
+    const report = await inspect(pr.mergeCommit.oid, names, refs, get, undefined, process.cwd(), { origin: task });
     Object.assign(report, { task: id, pr: pr.number, head });
     console.error(JSON.stringify(report));
     const prior = saved.dod_evidence[criterion];
