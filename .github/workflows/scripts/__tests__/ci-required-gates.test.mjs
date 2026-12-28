@@ -374,7 +374,7 @@ for (const [scenario, change, eligible = false, omitDoc] of [...docsEligible, ..
         assert.notEqual(gate(code, { outputs: output.outputs, jobs, absentJobs: [job] }).status, 0, job + ' missing');
       }
       for (const eventName of ['push', 'merge_group']) {
-        assert.notEqual(gate(code, { outputs: output.outputs, jobs, eventName }).status, 0);
+        assert.notEqual(gate(code, { outputs: output.outputs, jobs, eventName, ref: 'refs/heads/other' }).status, 0);
       }
       const incompatible = { ...output.outputs, ci: 'true' };
       assert.notEqual(gate(code, { outputs: incompatible, jobs }).status, 0);
@@ -384,6 +384,43 @@ for (const [scenario, change, eligible = false, omitDoc] of [...docsEligible, ..
     }
   }));
 }
+
+const stagingDoc = 'scripts/release-gate/staging-task.md';
+for (const files of [['AGENTS.md'], [stagingDoc], ['AGENTS.md', stagingDoc], [docsPath]]) {
+  test('code routing: reviewed prose only on PR and main push ' + files.join(', '), () => temp(dir => {
+    const diff = fixture(dir, files[0], () => {
+      for (const file of files) write(dir, file, 'before');
+    }, () => {
+      for (const file of files) write(dir, file, 'after');
+    });
+    for (const eventName of ['pull_request', 'push']) {
+      const outputs = routeDiff(dir, diff, eventName, code);
+      assert.deepEqual(code.routes.filter(key => outputs[key] === 'true'), ['docs_only']);
+      const jobs = selectedJobs(code, outputs);
+      for (const job of code.always) {
+        assert.equal(jobs[job], ['security', 'api-scripts-test'].includes(job) ? 'success' : 'skipped', job);
+      }
+      const options = { outputs, jobs, eventName };
+      assert.equal(gate(code, options).status, 0);
+      if (eventName === 'push') {
+        assert.notEqual(gate(code, { ...options, ref: 'refs/heads/other' }).status, 0);
+        assert.notEqual(gate(code, { ...options, absentJobs: ['phone-workflow-test'] }).status, 0);
+        assert.notEqual(gate(code, { ...options, jobs: { ...jobs, 'native-103-darwin-test': 'failure' } }).status, 0);
+      }
+    }
+  }));
+}
+
+test('code routing: #2980 instructions retain coverage on unexpected push and checkout drift', () => temp(dir => {
+  const { base, head } = fixture(dir, 'AGENTS.md', () => write(dir, 'AGENTS.md', 'before'));
+  const event = { ref: 'refs/heads/main', before: base, after: head };
+  for (const invalid of [{ forced: true }, { ref: 'refs/heads/other' }, { ref: undefined }]) {
+    assert.equal(detect(code, dir, 'push', { ...event, ...invalid }).outputs.docs_only, 'false');
+  }
+  const other = git(dir, ['commit-tree', git(dir, ['rev-parse', head + '^{tree}']), '-p', base, '-m', 'other']);
+  git(dir, ['update-ref', 'refs/heads/change', other]);
+  assert.equal(detect(code, dir, 'push', event).outputs.docs_only, 'false');
+}));
 
 test('code routing: other event types and PR checkout drift retain full coverage', () => temp(dir => {
   const { base, head } = fixture(dir, docsPath, () => write(dir, docsPath, 'old prose\n'));
@@ -556,7 +593,8 @@ test('staging evidence keeps release admission and rejects conflicting skip sign
 }));
 
 for (const [label, path, extra] of [
-  ['only repository instructions', 'AGENTS.md'],
+  ['unknown prose', 'AGENTS.md', 'docs/unreviewed.md'],
+  ['controller code', 'AGENTS.md', 'services/phone-adb-controller/index.js'],
   ['replay and repository instructions', 'scripts/release-gate/replay.mjs', 'AGENTS.md'],
   ['controller instructions', dashboardEvidence, 'services/phone-adb-controller/commander/AGENTS.md'],
   ['Darwin code', dashboardEvidence, 'services/phone-adb-controller/runtime-definition.mjs'],
