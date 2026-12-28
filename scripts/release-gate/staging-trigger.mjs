@@ -4,11 +4,11 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { changes } from '../pstack-delivery.mjs';
 import { REPO } from './acceptance-record.mjs';
-import { validateStagingRun, latestStagingRuns, deploymentJobSucceeded } from './staging-evidence.mjs';
+import { validateStagingRun, latestStagingRuns, deploymentJobSucceeded, stagingQuery } from './staging-evidence.mjs';
 
 const sources = { api: 'deploy-staging-hk.yml', dashboard: 'deploy-dashboard-staging.yml' };
 function api(path) {
-  return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', timeout: 30_000 }));
+  return JSON.parse(execFileSync('gh', stagingQuery(path), { encoding: 'utf8', timeout: 30_000 }));
 }
 const actions = `repos/${REPO}/actions`;
 

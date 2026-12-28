@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { validateObservations } from './business-observations.mjs';
 import { REPO } from './acceptance-record.mjs';
-import { validateStagingRun } from './staging-evidence.mjs';
+import { validateStagingRun, stagingQuery } from './staging-evidence.mjs';
 
 const targets = {
   api: {
@@ -22,7 +22,7 @@ const fullSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(valu
 function github(path) {
   try {
     const zip = path.endsWith('/zip');
-    const bytes = execFileSync('gh', ['api', 'repos/' + REPO + '/' + path], {
+    const bytes = execFileSync('gh', stagingQuery('repos/' + REPO + '/' + path), {
       stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, maxBuffer: zip ? 1_000_000 : 8_000_000,
     });
     return zip ? bytes : JSON.parse(bytes);
