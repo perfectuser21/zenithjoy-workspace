@@ -51,19 +51,46 @@ class Kernel:
 
 
 class Ownership:
-    def __init__(self, machine_id, kernel, readback=None):
+    def __init__(self, machine_id, kernel, readback=None, *, phase_readback=None):
         self.machine_id = machine_id
         self.kernel = kernel
         self.readback = readback
+        self.phase_readback = phase_readback
         self.revoked = None
         self.active = {}
         self.lock = RLock()
+
+    def _phase(self, req, reply):
+        if (not self.phase_readback or
+                set(req) != {'protocol', 'op', 'request_id', 'task_id', 'run_id', 'generation', 'phase', 'observations'} or
+                not re.fullmatch(r'[a-z][a-z0-9_]{0,63}', req['phase'])):
+            return reply
+        with self.lock:
+            run = self.active.get(req['run_id'])
+            if (not run or req['generation'] != run.generation or req['task_id'] != run.task_id
+                    or not self.kernel.alive(run)):
+                return reply
+        result = self.phase_readback(run, req['phase'], req['observations'])
+        with self.lock:
+            if self.active.get(run.run_id) != run or not self.kernel.alive(run):
+                return reply
+        required = {'object', 'order', 'delivery', 'readback'}
+        if (not isinstance(result, dict) or not required <= set(result) <= required | {'review'}
+                or not result['object'] or any(not isinstance(result[k], dict) or not result[k]
+                                              for k in result if k != 'object')):
+            return reply
+        response = dict(reply, ok=True, data=result)
+        if len(json.dumps(response, allow_nan=False).encode()) + 1 > 32768:
+            return reply
+        return response
 
     def control(self, req):
         reply = dict(protocol=PROTOCOL, request_id=req.get('request_id'), ok=False)
         try:
             if req.get('protocol') != PROTOCOL or not canonical_uuid(req['request_id']):
                 return reply
+            if req.get('op') == 'phase_readback':
+                return self._phase(req, reply)
             with self.lock:
                 if req.get('op') == 'register':
                     fields = set(Run.__annotations__) - {'generation'}

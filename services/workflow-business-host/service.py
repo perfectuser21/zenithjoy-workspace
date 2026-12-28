@@ -41,7 +41,8 @@ class Request(BaseHTTPRequestHandler):
             self.owners.authorize(self.connection)
             req = json.loads(self.rfile.read(size))
             if (not isinstance(req,dict) or set(req) != {'operation','input'} or
-                    not isinstance(req['operation'],str) or not isinstance(req['input'],dict)):
+                    not isinstance(req['operation'],str) or req['operation'] == 'phase_readback' or
+                    not isinstance(req['input'],dict)):
                 return self.reply(400, {'code':'INVALID_BODY'})
             # 仅受管业务实现能读取绑定与数据库连接。模型提交的输入不能覆盖主体。
             principal = self.owners.authorize(self.connection)
@@ -139,6 +140,8 @@ def serve(address,control,owners,handler):
 
 
 if __name__ == '__main__':
+    from phase_evidence import read_phase
+
     p = argparse.ArgumentParser()
     p.add_argument('--socket',required=True)
     p.add_argument('--control-fd',required=True,type=int)
@@ -183,6 +186,8 @@ if __name__ == '__main__':
                 if child.returncode:
                     raise OSError('BUSINESS_RESULT_UNKNOWN')
             return receipts.output(owner,request,json.loads(data),authorized)
+    owners = Ownership(args.machine_id, Kernel(args.identity_helper), readback if args.readback_backend else None,
+                       phase_readback=read_phase)
     with socket.socket(fileno=args.control_fd) as control:
         signal.signal(signal.SIGTERM,lambda *_:control.shutdown(socket.SHUT_RDWR))
-        start(address=args.socket,control=control,owners=Ownership(args.machine_id,Kernel(args.identity_helper),readback if args.readback_backend else None),execute=execute)
+        start(address=args.socket,control=control,owners=owners,execute=execute)
