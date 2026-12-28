@@ -3,6 +3,7 @@ import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import {checkDeploymentCompanyReadiness} from './company-config-readiness.mjs';
+import {workflowPins} from './deployment-fixed-source.mjs';
 import {archivedMethods,verifiedRevision} from './deployment-archived-method.mjs';
 import {digest} from './runtime-definition.mjs';
 export const DEPLOY_REPO='perfectuser21/zenithjoy-workspace';
@@ -33,10 +34,26 @@ function validateResolvedSource(binding,verifySupport,archived){
   &&(raw.resolved_source?equal(raw.resolved_source,source):archived?.has(binding)&&!Object.hasOwn(raw,'resolved_source')),'中央Skill支持文件缺少固定声明');
  if(verifySupport)verifySupport(binding);
 }
-function deploymentDefinitions(full,sha){
+// 已登记的独立预发工作流使用 Brain 身份，不能从业务编号推算 UUID。
+const candidateWorkflows={douyin_inbox_review:'e74c953e-9f91-4a79-862d-05ae48f435b5'};
+export function deploymentWorkflowIds(rows,sha,{archiveFoundation,root}={}){
+ if(!archiveFoundation)return WORKFLOWS;
+ requireThat(Array.isArray(rows),'缺固定定义');
+ const pins=root&&workflowPins(root,sha);
+ const ids=[...WORKFLOWS];
+ for(const [name,id] of Object.entries(candidateWorkflows)){
+  const matches=rows.filter(w=>w.workflow_id===id||w.payload?.key===name);
+  if(!matches.length&&!pins?.[name])continue;
+  requireThat((!pins||pins[name])&&matches.length===1&&matches[0].workflow_id===id&&matches[0].payload?.key===name,
+   '缺少或不匹配的固定预发工作流 '+name);
+  ids.push(id);
+ }
+ return ids;
+}
+function deploymentDefinitions(full,sha,ids){
  requireThat(Array.isArray(full?.workflows)&&Array.isArray(full?.activities),'缺固定定义');
- const workflows=full.workflows.filter(w=>WORKFLOWS.includes(w.workflow_id));
- requireThat(workflows.length===WORKFLOWS.length&&WORKFLOWS.every(id=>workflows.filter(w=>w.workflow_id===id).length===1),'缺四流程唯一Workflow');
+ const workflows=full.workflows.filter(w=>ids.includes(w.workflow_id));
+ requireThat(workflows.length===ids.length&&ids.every(id=>workflows.filter(w=>w.workflow_id===id).length===1),'缺四流程唯一Workflow或预发登记不完整');
  for(const kind of ['workflows','activities']){
   requireThat(new Set(full[kind].map(r=>r.id)).size===full[kind].length,'固定定义版本重复');
   for(const r of full[kind]){
@@ -49,9 +66,9 @@ function deploymentDefinitions(full,sha){
  const activities=full.activities.filter(a=>referenced.has(a.id));
  return {workflows,activities};
 }
-function componentsFor(definitions,sha,{archiveFoundation,methods}={}){
+function componentsFor(definitions,sha,{archiveFoundation,methods,ids=WORKFLOWS}={}){
  requireThat(Array.isArray(definitions?.workflows)&&Array.isArray(definitions?.activities),'缺固定定义');
- requireThat(definitions.workflows.length===WORKFLOWS.length&&WORKFLOWS.every(id=>definitions.workflows.filter(w=>w.workflow_id===id&&w.payload?.workflow_id===id).length===1),'缺四流程唯一Workflow');
+ requireThat(definitions.workflows.length===ids.length&&ids.every(id=>definitions.workflows.filter(w=>w.workflow_id===id&&w.payload?.workflow_id===id).length===1),'缺四流程唯一Workflow或预发登记不完整');
  const all=[...definitions.workflows,...definitions.activities],components=new Map();
  const add=c=>{const old=components.get(key(c));requireThat(!old||equal(old,c),'组件身份冲突');components.set(key(c),c);};
  for(const row of all){
@@ -116,9 +133,10 @@ export function validateDeploymentEvidence(bundle,sha,readFile,{archiveFoundatio
  const {snapshot,report,receipt}=bundle||{};
  requireThat(snapshot?.schema_version===1&&snapshot.scope==='zenithjoy'&&snapshot.repo===DEPLOY_REPO&&snapshot.revision===sha&&snapshot.status==='verified'&&Array.isArray(snapshot.gaps)&&snapshot.gaps.length===0,'快照来源/状态不符');
  const {snapshot_sha256,...body}=snapshot;requireThat(snapshot_sha256===digest(body),'快照摘要不符');
- const definitions=deploymentDefinitions(snapshot.definitions,sha);
+ const ids=deploymentWorkflowIds(snapshot.definitions?.workflows,sha,{archiveFoundation,root});
+ const definitions=deploymentDefinitions(snapshot.definitions,sha,ids);
  const methods=archivedMethods(snapshot.definitions,sha,root);
- const components=componentsFor(definitions,sha,{archiveFoundation,methods});
+ const components=componentsFor(definitions,sha,{archiveFoundation,methods,ids});
  requireThat(report?.protocol==='pilot_release_verification_v1'&&report.purpose==='release_verification'&&report.scope==='zenithjoy'&&report.source?.repo===DEPLOY_REPO&&report.source.head_revision===sha&&report.verification_status==='verified'&&Array.isArray(report.gaps)&&report.gaps.length===0,'CI来源或状态未核验');
  requireThat(equal(Object.keys(report.source).sort(),['head_revision','repo'])&&report.snapshot_sha256===snapshot_sha256&&report.assertion_source==='current_registration','CI不是本次完整试点发布证据');
  const plan=assertionPlan(report,snapshot,methods,archiveFoundation,verifySupport);

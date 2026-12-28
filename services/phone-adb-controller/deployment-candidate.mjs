@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import {tmpdir,homedir} from 'node:os';
 import {createInterface} from 'node:readline';
 import {digest} from './runtime-definition.mjs';
-import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
+import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment,skillOwner,workflowPins} from './deployment-fixed-source.mjs';
+import {validateLeadgenVerification,verificationFiles} from '../../scripts/product-map/leadgen-verification.mjs';
 import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
 import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
 import {commanderMap,verifyPreflightPgBindings} from './deployment-targets.mjs';
@@ -122,7 +123,7 @@ export function materializeCandidate({root,sha,destination,release}){
  }
  const legacy=legacyHostSource(root,sha);
  const historicalOnly=new Set([...legacy.selected].filter(path=>!paths.has(path)&&(protocol!==V2||!retiredCandidateFile(path))));
- const files=[];
+ const files=[],verificationArchives=new Map();
  for(const path of [...paths,...historicalOnly].sort()){
   need(!path.startsWith('/')&&!path.split('/').some(p=>['','..','.'].includes(p)),'非法固定源路径');
   const deployed_path=path.startsWith(prefix)?path.slice(prefix.length):`_components/${path}`;
@@ -134,8 +135,27 @@ export function materializeCandidate({root,sha,destination,release}){
  for(const [deployed_path,component] of [...archived].sort(([a],[b])=>a.localeCompare(b))){
   const {path,revision}=component,bytes=readArchivedDeploymentSource(root,revision,path),content_sha256=digest(bytes);
   need(component.digest===`sha256:${content_sha256}`,'归档组件字节不符');
+  if(component.kind==='skill'&&skillOwner(path)&&path.endsWith('/references/activity-methods.json')){
+   const manifest=JSON.parse(bytes);
+   if(validateLeadgenVerification(manifest).length){
+    const owner=skillOwner(path),pin=workflowPins(root,revision)[owner];
+    const lock=JSON.parse(readArchivedDeploymentSource(root,revision,'.skills-source.json'));
+    need(manifest.workflow_key===owner&&pin&&pin===lock.revision&&lock.repository==='perfectuser21/zenithjoy-skills','核验归档来源不符');
+    verificationArchives.set(revision,pin);
+   }
+  }
   const target=join(destination,deployed_path);mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o600,flag:'wx'});
   files.push({path,deployed_path,source_revision:revision,content_sha256});
+ }
+ // 多个工作流可共享同一份归档。核验依赖随索引安装，保留其中央来源，不扩大发布绑定。
+ for(const [revision,pin] of verificationArchives)for(const path of verificationFiles){
+  const deployed_path=candidateArchivePath(revision,path);
+  const bytes=execFileSync('git',['-C',join(root,'.skills-source'),'cat-file','blob',pin+':'+path],
+   {env:fixedSourceEnvironment(),maxBuffer:1024*1024,timeout:15000});
+  const target=join(destination,deployed_path);
+  mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o600,flag:'wx'});
+  files.push({path,deployed_path,source_revision:revision,content_sha256:digest(bytes),
+   resolved_source:{repo:'perfectuser21/zenithjoy-skills',revision:pin,path}});
  }
  need(files.some(f=>f.deployed_path==='leadgen-run.sh')&&files.some(f=>f.deployed_path==='leadgen-rpc.mjs'),'缺候选执行入口');
  return {schema_version:1,...(protocol===V2?{protocol}:{}),source_repo:'perfectuser21/zenithjoy-workspace',source_commit:sha,files};

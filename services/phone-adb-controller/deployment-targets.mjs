@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {archivedMethods,verifiedRevision} from './deployment-archived-method.mjs';
 import {digest} from './runtime-definition.mjs';
 import {assertBilibiliFrozenWorkflow,BILIBILI_PILOT_SCOPE,BILIBILI_WORKFLOW} from './bilibili-verify-release.mjs';
-import {DEPLOY_REPO,WORKFLOWS,validateDeploymentEvidence,missingSkillCatalog,deploymentAssertionPlan,brainRequest,unifiedReleaseKey} from './deployment-preflight.mjs';
+import {DEPLOY_REPO,deploymentWorkflowIds,validateDeploymentEvidence,missingSkillCatalog,deploymentAssertionPlan,brainRequest,unifiedReleaseKey} from './deployment-preflight.mjs';
 import {execFileSync} from 'node:child_process';
 import {readDeploymentSource,fixedSourceEnvironment} from './deployment-fixed-source.mjs';
 import {verifyBusinessAdmission} from './deployment-business-admission.mjs';
@@ -81,8 +81,8 @@ function subset(definitions,workflows){
  need(ids.size&&activities.length===ids.size&&refs.every(r=>activities.some(a=>a.id===r.activity_version_id&&a.activity_id===r.activity_id&&a.payload.activity_id===r.activity_id)),'活动依赖闭包缺失');return{workflows,activities};
 }
 export function targetDefinitions(bundle,sha,readFile,{preflightPgLock,archiveFoundation=false,bilibiliRequired=false,verifySupport,root}={}){
- validateDeploymentEvidence(bundle,sha,readFile,{archiveFoundation,verifySupport,root});
- // 第三scope是whole-Pilot门禁，不进入M4/MMV的7/4流程安装闭包。
+ const {definitions:leadgen}=validateDeploymentEvidence(bundle,sha,readFile,{archiveFoundation,verifySupport,root});
+ // 第三scope是whole-Pilot门禁，不进入双机安装闭包。
  checkScope(bundle.patrol,'cecelia-device-patrol-definitions',sha,{verifySupport});
  const scopes=[checkScope(bundle,'zenithjoy',sha,{archiveFoundation,verifySupport,root}),checkScope(bundle.commander,'commander-generic',sha,{archiveFoundation,verifySupport,root})],all={workflows:[],activities:[]};
  need(bilibiliRequired===Boolean(bundle.bilibili),'B站独立Pilot证据与候选源码不匹配');
@@ -93,14 +93,15 @@ export function targetDefinitions(bundle,sha,readFile,{preflightPgLock,archiveFo
   scopes.push(bili);
  }
  for(const kind of ['workflows','activities']){const rows=new Map();for(const defs of scopes)for(const row of defs[kind]){need(!rows.has(row.id)||same(rows.get(row.id),row),'同ID跨scope冻结冲突');rows.set(row.id,row);}all[kind]=[...rows.values()];}
- const legacy=all.workflows.filter(w=>WORKFLOWS.includes(w.workflow_id));need(legacy.length===4,'缺旧四流程');
+ const selected=leadgen.workflows;
+ need(all.workflows.filter(w=>selected.some(s=>s.workflow_id===w.workflow_id)).length===selected.length,'跨范围重复Workflow');
  const extras=extraKeys.map(key=>{const found=all.workflows.filter(w=>w.payload.key===key);need(found.length===1,'缺或重复Commander workflow: '+key);return found[0];});
  const bili=all.workflows.filter(w=>w.payload.key===BILIBILI_WORKFLOW);
  need(bili.length===Number(bilibiliRequired),'小白只读B站workflow身份与独立Pilot不符');
  if(bili.length)assertBilibiliFrozenWorkflow(bili[0],all.activities,sha);
- const mmv=subset(all,[...legacy,...extras]);need(new Set(mmv.workflows.map(w=>w.workflow_id)).size===7,'MMV七流程身份冲突');
+ const mmv=subset(all,[...selected,...extras]);need(new Set(mmv.workflows.map(w=>w.workflow_id)).size===selected.length+extras.length,'MMV流程身份冲突');
  const hostDescriptorSha256=preflightPgLock?digest(readFile(pgLockPath,sha)):undefined;
- const result={};for(const [target,definitions]of [['xian-m4',subset(all,[...legacy,...bili])],['mmv',mmv]]){
+ const result={};for(const [target,definitions]of [['xian-m4',subset(all,[...selected,...bili])],['mmv',mmv]]){
   const components=bindingComponents(definitions,sha,{preflightPgLock,archiveFoundation,hostDescriptorSha256,root});for(const c of components.filter(c=>c.kind!=='repo'))need('sha256:'+digest(readFile(c.path,c.revision))===c.digest,'实际源码binding漂移');result[target]={definitions,components};
  }return result;
 }
@@ -114,7 +115,11 @@ export function verifyTargetRelease(release,target,sha,expected,environment='pro
  const rows=release.payload.workflows,bili=rows.filter(w=>w.payload.key===BILIBILI_WORKFLOW);
  need(bili.length<=1&&(!bili.length||target==='xian-m4'),'只读B站不属于该目标闭包');
  if(bili.length)assertBilibiliFrozenWorkflow(bili[0],release.payload.activities,sha);
- need(rows.filter(w=>WORKFLOWS.includes(w.workflow_id)).length===4&&rows.length===(target==='mmv'?7:4+bili.length),'release缺完整目标闭包');
+ // 创建预发时已按固定来源选齐工作流。验收生产范围的候选时必须与其冻结目标完全一致。
+ const ids=deploymentWorkflowIds(expected?.definitions.workflows??rows,sha,{
+  archiveFoundation:environment===`staging:${sha}`,root:expected?undefined:root,
+ });
+ need(ids.every(id=>rows.filter(w=>w.workflow_id===id).length===1)&&rows.length===ids.length+(target==='mmv'?extraKeys.length:bili.length),'release缺完整目标闭包');
  if(target==='mmv')for(const key of extraKeys)need(rows.filter(w=>w.payload.key===key).length===1,'release缺Commander身份');
  if(expected)need(same([...rows].sort((a,b)=>a.id.localeCompare(b.id)),[...expected.definitions.workflows].sort((a,b)=>a.id.localeCompare(b.id)))&&same([...release.payload.activities].sort((a,b)=>a.id.localeCompare(b.id)),[...expected.definitions.activities].sort((a,b)=>a.id.localeCompare(b.id))),'Brain回了其它冻结版本');return release;
 }

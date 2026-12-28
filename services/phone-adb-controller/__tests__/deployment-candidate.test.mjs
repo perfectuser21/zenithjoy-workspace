@@ -161,3 +161,57 @@ test('新版实际候选经隔离双机安装和回读，禁止再发布旧入�
  const retry=fixture.run('normal');assert.equal(retry.ok,false);assert.match(retry.error,/mmv\/presence/);
  assert.equal(readFileSync(join(fixture.top,'brain.jsonl'),'utf8'),before);
 });
+
+test('双机预发按归档索引同一中央提交安装共享核验依赖并逐文件读回',async t=>{
+ const temp=mkdtempSync(join(tmpdir(),'candidate-verification-'));
+ t.after(()=>rmSync(temp,{recursive:true,force:true}));
+ const root=join(temp,'repo'),cache=join(root,'.skills-source');
+ const git=(dir,...args)=>execFileSync('git',['-C',dir,'-c','core.hooksPath=/dev/null','-c','user.name=test','-c','user.email=test@example.invalid',...args],{encoding:'utf8'}).trim();
+ const commit=dir=>{git(dir,'add','.');git(dir,'commit','-qm','fixture');return git(dir,'rev-parse','HEAD');};
+ const put=(dir,file,bytes)=>{mkdirSync(join(dir,file,'..'),{recursive:true});writeFileSync(join(dir,file),bytes);};
+ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ mkdirSync(cache,{recursive:true});git(root,'init','-q');git(cache,'init','-q');
+ const prefix='services/phone-adb-controller/',key='douyin_inbox_review';
+ const index=prefix+'skills/douyin-leadgen-105/references/activity-methods.json';
+ const entry='workflow-verification/scripts/local.mjs';
+ const sources={
+  [entry]:"export {runActivity} from './originals.mjs';",
+  'workflow-verification/scripts/originals.mjs':"export {runActivity} from '../../activity-authoring/scripts/definition.mjs';",
+  'activity-authoring/scripts/definition.mjs':"export {runActivity} from './activity.mjs';",
+  'activity-authoring/scripts/activity.mjs':"export const runActivity=()=>42;",
+ };
+ const manifest=JSON.stringify({workflow_key:key,activities:[{activity_ref:key+'.review'}],
+  verification:{key:'verification',skill:'workflow-verification',entry:entry+'#runActivity',instances:[
+   {key:'verify_final',activity_key:'verification',after:'review',scope:['review'],criteria:'范围',evidence:'原件',
+    input_mapping:Object.fromEntries(['order','delivery','readback','review'].map(role=>[role,'$input.verify_final_'+role]))}]}});
+ const source='business-skills/zenithjoy/'+index;
+ const central='perfectuser21/zenithjoy-skills';
+ for(const [file,bytes] of Object.entries(sources))put(cache,file,bytes);
+ put(cache,source,manifest);
+ put(cache,'distribution/skills_source.py','fixed');
+ put(cache,'distribution/catalog.json',JSON.stringify({version:1,profiles:{zenithjoy:{origin:'perfectuser21/zenithjoy-workspace',
+  files:[{path:index,source,sha256:hash(manifest),mode:'100644'}]}}}));
+ const pin=commit(cache);
+ put(root,'.gitignore','.skills-source/\n');
+ put(root,'.skills-source.json',JSON.stringify({version:1,repository:central,revision:pin,profile:'zenithjoy',loader_sha256:hash('fixed')}));
+ put(root,'product-map/workflow-skill-sources.json',JSON.stringify({[key]:pin}));
+ const revision=commit(root);
+ for(const file of ['leadgen-run.sh','leadgen-rpc.mjs'])put(root,prefix+file,file);
+ const sha=commit(root);
+ put(cache,entry,'uncommitted');
+ const release={environment:'staging:'+sha,payload:{components:[{kind:'skill',path:index,revision,digest:'sha256:'+hash(manifest)}]}};
+ for(const host of ['mmv','xian-m4']){
+  const destination=join(temp,host),result=materializeCandidate({root,sha,destination,release});
+  const observed=collectDeployment(destination,result);
+  for(const [file,bytes] of Object.entries(sources)){
+   const matches=observed.files.filter(f=>f.deployed_path==='_foundation_sources/'+revision+'/'+file);
+   assert.equal(matches.length,1,host+' 缺少固定核验文件 '+file);
+   assert.equal(matches[0].content_sha256,hash(bytes));
+   assert.deepEqual(matches[0].resolved_source,{repo:central,revision:pin,path:file});
+  }
+  const module=join(destination,'_foundation_sources',revision,entry);
+  assert.equal((await import(module)).runActivity(),42);
+  writeFileSync(module,'changed');
+  assert.throws(()=>collectDeployment(destination,result),/digest/);
+ }
+});
