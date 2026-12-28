@@ -28,7 +28,11 @@ const stagingTools = new Set([
   'scripts/release-gate/__tests__/pstack-delivery.test.mjs',
   'scripts/release-gate/staging-task.mjs',
   'scripts/release-gate/staging-task.md',
-  ...['business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke', 'replay-history'].flatMap(name => [
+  'scripts/release-gate/staging-evidence.mjs',
+  ...[
+    'business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke', 'replay-history',
+    'dashboard-staging-evidence', 'hz-api-staging-evidence', 'phone-evidence', 'staging-trigger',
+  ].flatMap(name => [
     `scripts/release-gate/${name}.mjs`,
     `scripts/release-gate/__tests__/${name}.test.mjs`,
   ]),
@@ -36,6 +40,7 @@ const stagingTools = new Set([
 const operations = [stagingTools, deliveryAudit, sessionHealth, qrNotification];
 const registrations = [
   ['release-business-observations', 'scripts/release-gate/__tests__/business-observations.test.mjs', 'contract', 'L1', 'CI治理'],
+  ['phone-origin-evidence', 'scripts/release-gate/__tests__/phone-evidence.test.mjs', 'contract', 'L1', 'CI治理'],
   ['session-health-report-path', 'scripts/sessions/report-path.test.mjs', 'unit', 'L3', '基础设施'],
 ];
 const videoOnly = new Set([
@@ -201,7 +206,10 @@ function registrationOnly({ oldBlob, newBlob, status }, files) {
 }
 
 function isolatedOperations(eventName, event, base, head, rows) {
-  const files = rows.filter(row => row.path !== 'test-registry.yaml');
+  // Only the root delivery instructions can accompany a P-Stack CLI change.
+  const delivery = rows.some(row => row.path === 'scripts/pstack-delivery.mjs');
+  const files = rows.filter(row => row.path !== 'test-registry.yaml' &&
+    !(delivery && row.path === 'AGENTS.md' && row.status === 'M'));
   if (!files.length || !operations.some(group => files.every(row => group.has(row.path)))) return false;
   if (rows.some(row => row.newMode !== '100644' || !['000000', '100644'].includes(row.oldMode))) return false;
   if (eventName === 'push') {
