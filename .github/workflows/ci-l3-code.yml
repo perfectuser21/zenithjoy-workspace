@@ -267,13 +267,14 @@ jobs:
             phone_tests+=("$path")
           done
           node --test --test-shard=${{ matrix.shard }}/3 "${phone_tests[@]}" .github/workflows/scripts/__tests__/*.test.mjs scripts/product-map/__tests__/leadgen-workflow-skill.test.js scripts/ci/__tests__/native-103-ci-contract.test.mjs scripts/delivery-audit.test.mjs scripts/sessions/report-path.test.mjs
+      # 首片的共享测试最慢。另两片分别承担一套独立回归，三片都受同一门禁约束。
       - name: Agent 主执行与 Commander 无设备 smoke
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         run: bash .github/workflows/scripts/smoke/agent-first-leadgen-smoke.sh
       # Independent full recovery suite: one matrix leg is sufficient; its failure
       # still fails phone-workflow-test and the required L3 aggregate.
       - name: Durable publish recovery core
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: node --test services/listing-workflow/__tests__/*.test.mjs
 
   native-103-darwin-test:
