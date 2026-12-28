@@ -2,11 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { REPO } from './acceptance-record.mjs';
-import { verifyStaging } from './staging-evidence.mjs';
+import { verifyStaging, stagingQuery } from './staging-evidence.mjs';
 
 const versionUrl = 'https://staging-autopilot.zenjoymedia.media/api/version';
 const fullSha = /^[a-f0-9]{40}$/;
-const github = path => JSON.parse(execFileSync('gh', ['api', path], {
+const github = path => JSON.parse(execFileSync('gh', stagingQuery(path), {
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000,
 }));
 

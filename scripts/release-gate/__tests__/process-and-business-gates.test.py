@@ -138,20 +138,26 @@ class ReleaseToolingConsolidationTest(unittest.TestCase):
     def step(self, name):
         return next(s for s in self.job["steps"] if s.get("name") == name)
 
-    def test_both_release_guards_run_without_skips_in_required_l1(self):
+    def desktop_step(self, name):
+        manual = yaml.safe_load((ROOT / ".github/workflows/agent-qr-windows-verify.yml").read_text())
+        self.assertEqual(set(manual.get("on", manual.get(True))), {"workflow_dispatch"})
+        return next(s for s in manual["jobs"]["desktop-contracts"]["steps"] if s.get("name") == name)
+
+    def test_deploy_remains_required_and_windows_pack_is_manual(self):
         self.assertNotIn("test-install-pack-ascii", self.jobs)
+        self.assertNotIn("install-pack-ascii", str(self.jobs))
+        self.assertNotIn("embedded-pip-bootstrap", str(self.jobs))
         self.assertIn("test-deploy-lib", self.jobs["l1-passed"]["needs"])
         self.assertNotIn("if", self.job)
-        for name in ("shellcheck deploy-lib", "Run current deployment library regressions (atomic/frontend/manual rollback)",
-                     "shellcheck install-pack-ascii test", "Run install-pack-ascii guard (start.bat 含中文必报红)"):
+        for name in ("shellcheck deploy-lib", "Run current deployment library regressions (atomic/frontend/manual rollback)"):
             step = self.step(name)
             self.assertNotIn("if", step)
             self.assertFalse(step.get("continue-on-error", False))
         self.assertEqual(self.step("Run current deployment library regressions (atomic/frontend/manual rollback)")["timeout-minutes"], 10)
-        self.assertEqual(self.step("Run install-pack-ascii guard (start.bat 含中文必报红)")["timeout-minutes"], 5)
+        self.assertEqual(self.desktop_step("Run install-pack-ascii guard (start.bat 含中文必报红)")["timeout-minutes"], 5)
 
     def test_actual_install_pack_step_rejects_bom_and_non_ascii(self):
-        command = self.step("Run install-pack-ascii guard (start.bat 含中文必报红)")["run"]
+        command = self.desktop_step("Run install-pack-ascii guard (start.bat 含中文必报红)")["run"]
         with tempfile.TemporaryDirectory(prefix="installpack-gate-") as directory:
             root = Path(directory)
             subprocess.run(["git", "init", "-q", directory], check=True)
@@ -174,7 +180,7 @@ class ReleaseToolingConsolidationTest(unittest.TestCase):
 
     def test_actual_shell_steps_propagate_failure(self):
         commands = [self.step("shellcheck deploy-lib")["run"],
-                    self.step("shellcheck install-pack-ascii test")["run"],
+                    self.desktop_step("shellcheck install-pack-ascii test")["run"],
                     self.step("Run current deployment library regressions (atomic/frontend/manual rollback)")["run"]]
         with tempfile.TemporaryDirectory(prefix="release-gate-failure-") as directory:
             root = Path(directory)

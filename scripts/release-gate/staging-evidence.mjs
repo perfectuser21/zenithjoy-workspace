@@ -26,7 +26,11 @@ export function deploymentJobSucceeded(run, target, request) {
   return true;
 }
 
-const github = path => JSON.parse(execFileSync('gh',['api',path],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
+export function stagingQuery(path) {
+  return path.startsWith(`repos/${REPO}/compare/`) ? ['api', path, '--jq', '{status}'] : ['api', path];
+}
+
+const github = path => JSON.parse(execFileSync('gh',stagingQuery(path),{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
 
 export function latestStagingRuns({sha, targets, api}) {
   need(/^[a-f0-9]{40}$/.test(sha), '必须指定完整候选SHA');
