@@ -277,3 +277,41 @@ test('历史合同不允许缺原单回退旧路由，不允许提前绑定部�
   task.result.coding_pathway_selection.acceptance = [];
   assert.throws(() => reserve(task, ['api'], null, 'candidate'), /缺冻结部署/);
 });
+
+test('手机回放显式选择本机授权，公开回放、异机和错版不使用凭据', async t => {
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const home = mkdtempSync(join(tmpdir(), 'phone-replay-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, '.credentials'));
+  writeFileSync(join(home, '.credentials/cecelia-internal.env'), 'CECELIA_INTERNAL_TOKEN=test-only-value', { mode: 0o600 });
+  const probe = (base, localPhone, source = sha) => {
+    const output = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { replay } from ${JSON.stringify(new URL('../../pstack-delivery.mjs', import.meta.url).href)};
+      const calls = [];
+      globalThis.fetch = async (url, options) => {
+        const headers = new Headers(options.headers);
+        calls.push([url.href, options.method || 'GET', options.redirect, headers.get('authorization') === 'Bearer test-only-value']);
+        return new Response('', { status: 401 });
+      };
+      const report = await replay('${sha}', ['phone'], {
+        source_commit: '${source}', environment: 'staging:${sha}', release_ids: { mmv: 'a'.repeat(36), 'xian-m4': 'a'.repeat(36) },
+      }, { localPhone: ${localPhone} });
+      console.log(JSON.stringify({ calls, report }));
+    `], { env: { ...process.env, HOME: home, BRAIN_API_URL: base }, encoding: 'utf8' });
+    assert.doesNotMatch(output, /test-only-value/);
+    const { calls, report } = JSON.parse(output);
+    assert.deepEqual(report.pending, ['phone']);
+    return calls;
+  };
+  const base = 'http://127.0.0.1:5221';
+  const get = [base + '/api/brain/releases/' + 'a'.repeat(36), 'GET', 'error'];
+  assert.deepEqual(probe(base, false), [[...get, false]]);
+  assert.deepEqual(probe(base, true), [[...get, true]]);
+  assert.deepEqual(probe(base, true, '0'.repeat(40)), []);
+  for (const host of ['http://localhost:5222', 'http://example.org:5221', 'http://localhost:5221@evil.test']) {
+    assert.deepEqual(probe(host, true), []);
+  }
+});
