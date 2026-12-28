@@ -1,11 +1,17 @@
 // Offline packaging of the profile revisions actually declared by registered workflow sources.
 import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {parse} from 'yaml';
 import {hash,canonical,need} from './context.mjs';import {relative} from './freeze.mjs';
+import {validateLeadgenVerification} from '../../../scripts/product-map/leadgen-verification.mjs';
 import {contractsDigest} from '../../../scripts/product-map/contracts-lib.mjs';
 import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
 import {workflowPins,skillOwner,resolvePinnedSkill} from '../deployment-fixed-source.mjs';
 import {verifyAgentProfile} from './profile-contract.mjs';
 import {registeredProfilePath, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
+// definition.mjs 计算自身校验值时还会读取 activity.mjs。
+const verificationFiles=[
+ 'workflow-verification/scripts/local.mjs','workflow-verification/scripts/originals.mjs',
+ 'activity-authoring/scripts/definition.mjs','activity-authoring/scripts/activity.mjs',
+];
 const PREFIX='services/phone-adb-controller/leadgen-foundation';
 const REPO='perfectuser21/zenithjoy-workspace',SKILLS='perfectuser21/zenithjoy-skills',SKILL_PREFIX='services/phone-adb-controller/skills/';
 export const WORKFLOWS={'101':'douyin_video_discovery','102':'douyin_video_processing','103':'douyin_comment_scoring','104':'douyin_lead_outreach'};
@@ -150,6 +156,20 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
    const owner=skillOwner(name);
    if(registered&&!pinned&&owner&&owner!==key&&pins[owner]!==current.pins[owner])
     need(hash(skillFile(revision,name).bytes)===digest,'BUILD_SHARED_SKILL_DRIFT');
+  }
+  const index=registered&&profile.workflow_agent?.support_files?.find(name=>name.endsWith('/references/activity-methods.json'));
+  if(index){
+   const id=profileRevision+':'+index;
+   const manifest=JSON.parse(files.get(id).bytes);
+   if(validateLeadgenVerification(manifest).length){
+    const origin=origins[id];
+    need(manifest.workflow_key===key&&origin.repo===SKILLS&&origin.revision===method.revision,'BUILD_VERIFICATION_SOURCE');
+    for(const name of verificationFiles){
+     const source=read(skillsRepo,origin.revision,name);
+     add(profileRevision,name,source,{repo:SKILLS,revision:origin.revision,path:name,digest:'sha256:'+hash(source)});
+     size+=source.length;
+    }
+   }
   }
   need(size<=8*1024*1024,'BUILD_BYTES_LIMIT');add(profileRevision,profilePath,bytes,{repo:REPO,revision:profileRevision,path:profilePath,digest:ref.digest});
   const schemaPath=registered?contract.input_schema?.$ref:`${PREFIX}/schemas/${workflow}.json`;
