@@ -9842,14 +9842,6 @@ tests:
     execution: ci-l3-code.yml / phone-workflow-test / .github/workflows/scripts/__tests__/*.test.mjs
     note: Actual Python discovery fixtures reject empty, skip, expected failure, assertion failure and import failure; offline contracts do not prove phone delivery.
 
-  - id: ci-review-release-admission-consumer
-    path: .github/workflows/scripts/__tests__/release-admission-consumer.test.mjs
-    type: contract
-    ci: L3
-    status: active
-    product: unclassified
-    execution: ci-l3-code.yml / phone-workflow-test / .github/workflows/scripts/__tests__/*.test.mjs
-    note: Parses actual required release-admission workflow and runs real mandatory same-SHA S2/S3 step with isolated SSH/HTTP; keeps dependency-free Core/L1 admission unit tests independent of YAML/node_modules.
   - id: wan-remake-workflow-api
     path: apps/api/src/services/__tests__/wan-remake-workflow.test.ts
     type: integration
