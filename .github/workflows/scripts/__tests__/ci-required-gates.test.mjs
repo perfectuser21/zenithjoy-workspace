@@ -493,6 +493,7 @@ const healthEntry = `  - id: session-health-report-path
     status: active
     product: 基础设施
 `;
+const l2Workflow = '.github/workflows/ci-l2-consistency.yml';
 const stagingPaths = [
   'scripts/release-gate/staging-task.md',
   ...['business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke', 'replay-history'].flatMap(name => [
@@ -500,6 +501,7 @@ const stagingPaths = [
   ]),
 ];
 for (const [label, paths, entry] of [
+  ['#2982', [l2Workflow]],
   ['#2930', stagingPaths, stagingEntry],
   ['#2946', [
     'scripts/release-gate/replay.mjs',
@@ -524,6 +526,7 @@ for (const [label, paths, entry] of [
     const diff = fixture(dir, paths[0], () => {
       write(dir, registry, registryBefore);
       if (paths.includes('AGENTS.md')) write(dir, 'AGENTS.md', 'before');
+      if (paths.includes(l2Workflow)) write(dir, l2Workflow, 'before');
     }, () => {
       for (const path of paths.slice(1)) write(dir, path, 'changed');
       if (entry) write(dir, registry, registryBefore + entry);
@@ -547,6 +550,15 @@ for (const [label, paths, entry] of [
         }
         assert.equal(jobs[job], 'success', job);
         assert.notEqual(gate(p, { outputs, jobs: { ...jobs, [job]: 'skipped' }, eventName }).status, 0, job);
+      }
+    }
+    if (paths.includes(l2Workflow)) {
+      for (const eventName of ['pull_request', 'push']) {
+        assert.equal(routeDiff(dir, diff, eventName, orphan).orphan, 'false');
+      }
+      const event = { before: diff.base, after: diff.head, ref: 'refs/heads/main' };
+      for (const invalid of [{ forced: true }, { ref: 'refs/heads/other' }]) {
+        assert.equal(detect(code, dir, 'push', { ...event, ...invalid }).outputs.ci, 'true');
       }
     }
     const group = routeDiff(dir, diff, 'merge_group', code);
@@ -591,6 +603,23 @@ test('staging evidence keeps release admission and rejects conflicting skip sign
   git(dir, ['update-ref', 'refs/heads/change', diff.base]);
   assert.equal(routeDiff(dir, diff, 'pull_request', code).staging_only, 'false');
 }));
+
+for (const [change, edit] of [
+  ['added', () => {}],
+  ['deleted', dir => rmSync(join(dir, l2Workflow))],
+  ['executable', dir => chmodSync(join(dir, l2Workflow), 0o755)],
+  ['mixed', dir => write(dir, 'services/phone-adb-controller/index.js', 'changed')],
+]) {
+  test('#2982 full coverage for L2 workflow ' + change, () => temp(dir => {
+    const diff = fixture(dir, l2Workflow, () => {
+      if (change !== 'added') write(dir, l2Workflow, 'before');
+    }, () => edit(dir));
+    for (const eventName of ['pull_request', 'push']) {
+      assert.equal(routeDiff(dir, diff, eventName, code).ci, 'true');
+      assert.equal(routeDiff(dir, diff, eventName, orphan).orphan, 'true');
+    }
+  }));
+}
 
 for (const [label, path, extra] of [
   ['unknown prose', 'AGENTS.md', 'docs/unreviewed.md'],
