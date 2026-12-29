@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"cef10686860865f3bf1fba8154fe09d8a872a2b1","digest":"sha256:b3f8deb8a259aed1f834f3d981d682650ec6f93969d70ae61987b6e6cdfb705e"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}],"if":{"properties":{"search_filters":{"type":"object","properties":{"pool":true},"required":["pool"]}}},"then":{"properties":{"max_attempts":true,"search_filters":{"type":"object","required":["sort","scope","duration","location","time_layer","pool"],"properties":{"sort":{"const":"most_liked"},"scope":{"const":"unlimited"},"duration":{"const":"unlimited"},"location":{"const":"unlimited"},"time_layer":{"enum":["one_day","one_week","thirty_days","six_months"]},"pool":{"type":"object","additionalProperties":false,"required":["target_new","max_screens"],"properties":{"target_new":{"type":"integer","minimum":1,"maximum":100},"max_screens":{"type":"integer","minimum":1,"maximum":100}}}}}},"required":["max_attempts"]}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json","revision":"20d744f3f2943e51389ed4259169aa57fcb52cac","digest":"sha256:1d431e114d64cebef3b09a04ac1021dcfbb18eccc40b4b92b817bc4c73bbfa6a"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["keyword","search_filters"],"properties":{"keyword":{"type":"string","minLength":1,"maxLength":100},"search_filters":{"type":"object"},"max_candidates":{"type":"integer","minimum":1,"maximum":100},"max_attempts":{"type":"integer","minimum":1,"maximum":100},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"}},"oneOf":[{"properties":{"max_candidates":true},"required":["max_candidates"]},{"properties":{"max_attempts":true},"required":["max_attempts"]}],"if":{"properties":{"search_filters":{"type":"object","properties":{"pool":true},"required":["pool"]}}},"then":{"properties":{"max_attempts":true,"search_filters":{"type":"object","required":["sort","scope","duration","location","time_layer","pool"],"properties":{"sort":{"const":"most_liked"},"scope":{"const":"unlimited"},"duration":{"const":"unlimited"},"location":{"const":"unlimited"},"time_layer":{"enum":["one_day","one_week","thirty_days","six_months"]},"pool":{"type":"object","additionalProperties":false,"required":["target_new","max_screens"],"properties":{"target_new":{"type":"integer","minimum":1,"maximum":100},"max_screens":{"type":"integer","minimum":1,"maximum":100}}}}}},"required":["max_attempts"]}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
 implementation:
@@ -67,7 +67,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_discovery
 commander_skill:
   name: wf-douyin_video_discovery
-  version: 0.15.9
+  version: 0.15.10
 name: 抖音视频发现
 workflow: douyin-video-discovery
 brain_workflow_key: douyin_video_discovery
@@ -106,7 +106,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 5.7.1
+    version: 5.7.2
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -381,10 +381,10 @@ activities:
       - asserts: 每个实际 VID 通过原生卡片作者、打开、同次取链及原始指标绑定本轮 Task/run、活动与公司；按现场 ADB 动作回执和对应时间、设备、页面 XML 或 PNG 原件交叉核对。缺失指标保留 null。
       - asserts: 用本轮原始搜索和筛选回执、选中及结果页面证明搜索词和筛选参数与冻结输入一致。旧单视频页签或补池综合单列的已选视频选项与筛选后首屏卡片可用同一轮原生截图成对交付，主 Agent 核对前台抖音、搜索词、对应选中项及本轮实际卡片，证据必须支持原槽位和业务结论；只显示加载、缺关键词或看不清选中项均不得通过。真实no_cards可empty，须保存同一搜索范围的原生空结果与停止原因；未加载不能当空。
       - asserts: 在正式 outputs.Video 的每个对象中逐VID交齐全部合同字段，不能用附件代替字段。comment_count保留原PG实采值，author由原生卡片证实。discovery_metrics包含同VID持久指标的全部业务与来源字段和evidence.kind及evidence.sha256，仅原始XML evidence.xml可由原件引用交付。proposal.evidence逐VID指向本run的原XML或PNG及实际动作回执，主 Agent 独立以原件、SHA256、同次取链、原提交回执、真实读回和持久行核对。逐步取链时，读取本轮明确复制成功的原始截图、无提交的聚焦输入框 XML、对应的抖音短链与解析身份，以及同一身份重新打开的原始回执。仅有打开回执、历史剪贴板值或相同标题均不能单独作为取链证明。提交集合以本轮回执和数据库为准。
-      - asserts: 按本轮原生 PG 客户端参数化写入的原始回执逐 VID 核对新增或更新、公司和业务线、受影响行及事务提交结果，再用独立读回确认同一对象及证据摘要。重复发现对照写前和写后原件，保留原处理状态、转写、实采 comment_count 和既有 harvest_batch；本轮发现来源记录在 discovery_metrics.run_id。仅已恢复的读回不证明发生了新提交。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
+      - asserts: 按本轮原生 PG 客户端参数化写入的原始回执逐 VID 核对新增或更新、公司和业务线、受影响行及事务提交结果，再用独立读回确认同一对象及证据摘要。仅对实际写入要求提交回执并对照写前和写后原件，刷新时保留原处理状态、转写、实采 comment_count 和既有 harvest_batch；本轮发现来源记录在 discovery_metrics.run_id。已发起的写入结果未决时只对账，不得改判为只读跳过或重放。仅已恢复的读回不证明发生了新提交。用原生搜索事实和完成数量核对 stop_reason/all_results_scanned；达上限不证明穷尽。
       - asserts: 本批每个实际持久化VID的line_key与本次业务线一致，未知或缺行不能交接。
       - asserts: 取链和写入前须有同一作品详情的可靠正数或经评论面板核实的真实评论正文，明确为零或仍有疑义不得入库。补池逐屏核对筛选、卡片原件、槽位、累计计数和末卡锚点，恢复时核清未知写入及原筛选和锚点，不重置预算。滚动保留重叠，连续两屏无新卡先核加载及滚动，恢复无进展交断点。
-      - asserts: 补池按公司、业务线和 VID 去重，仅新增且提交并独立读回的 VID 计入 target_new。核对实际屏数、尝试、重复、排除、未核实、新增和停止原因。达到新增目标、尝试或屏数上限、截止或真实到底即停。仅从头连续覆盖、末屏处理完且有明确到底证据才可报穷尽，否则 all_results_scanned=false。
+      - asserts: 补池按公司、业务线和 VID 去重。确认本轮未发起写入后，命中历史 VID 只读跳过，保留原槽位、同片证据和原行读回，不刷新指标，不进 outputs.Video，不计新增。新槽位仍耗一次尝试，有剩余额度且安全时继续下一槽位。仅新增且提交并独立读回的 VID 计入 target_new。核对实际屏数、尝试、重复、排除、未核实、新增和停止原因。达到新增目标、尝试或屏数上限、截止或真实到底即停。仅从头连续覆盖、末屏处理完且有明确到底证据才可报穷尽，否则 all_results_scanned=false。
     execution:
       primary_kind: agent
       location: phone
@@ -420,7 +420,7 @@ activities:
     side_effects:
       - kind: internal_write
         target: pg zenithjoy.leadgen_videos
-        description: 实际ID和有效链接验证后落库，收到pending/matched/rejected且完整指标读回才计成功。同VID相同观测幂等，仅较新observed_at替换discovery_metrics，旧观测拒绝本次成功回执且不改旧行；写入表为 zenithjoy.leadgen_videos。根据同VID的提交和写前后回执，核对该视频原有102状态、转写和实采comment_count保留。写前 process_status 为“评论已采”时保留视频原harvest_batch，其余状态允许更新到本次发现批次。
+        description: 实际ID和有效链接验证后按公司、业务线和 VID 查重。补池命中历史行只读跳过。无原行时新增，唯一键冲突先核原动作和同一行，不转为刷新。仅非补池、冻结合同允许且本单明确授权时可条件刷新历史行，其余历史命中只读。写入表为 zenithjoy.leadgen_videos。实际写入收到pending/matched/rejected且完整指标读回才计成功。同VID相同观测幂等，仅较新observed_at替换discovery_metrics，旧观测拒绝本次成功回执且不改旧行。刷新保留原有102状态、资格、转写和实采comment_count。无论写前 process_status 为“评论已采”还是其他状态，均保留原 harvest_batch。
     invokers:
       - agent
     runtime:
@@ -432,43 +432,43 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
+        revision: 20d744f3f2943e51389ed4259169aa57fcb52cac
         name: douyin-leadgen-activity-101-collect-videos
-        version: 0.16.7
+        version: 0.16.8
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
-        digest: sha256:b3f8deb8a259aed1f834f3d981d682650ec6f93969d70ae61987b6e6cdfb705e
+        revision: 20d744f3f2943e51389ed4259169aa57fcb52cac
+        digest: sha256:1d431e114d64cebef3b09a04ac1021dcfbb18eccc40b4b92b817bc4c73bbfa6a
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
-        digest: sha256:b551a1ca535e517d0b12d8d3cc0269c6c1c9e880dac4391c933f72f16e6fb5e7
+        revision: 20d744f3f2943e51389ed4259169aa57fcb52cac
+        digest: sha256:3bb071e291e2acedc12ac717ef4b7e9093b630051e4a10c8285544007dad9eb9
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
-        digest: sha256:c6226258da813b9f05cf8bf4595e6d7a46223be3686f643b32a7a9286741bdab
+        revision: 20d744f3f2943e51389ed4259169aa57fcb52cac
+        digest: sha256:59bbde6312242a3dee7628332b2bd5fa98c5f488b8f4f7769e34639fe2b6cbf0
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
-        digest: sha256:34a550d5ab50b750998dcf7dccccd35445ec859fbfc8be274ef994c3d1c80589
+        revision: 20d744f3f2943e51389ed4259169aa57fcb52cac
+        digest: sha256:ad849ec1d9bad54302fa99eaaa3ec96bf739480046bfab4a86997de07f66a9df
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
+        revision: 20d744f3f2943e51389ed4259169aa57fcb52cac
         digest: sha256:a6d5477c96011ca8a2f731ec9e24f7d59e970e710f02ba410a99e9a33a80fb4f
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
+        revision: 20d744f3f2943e51389ed4259169aa57fcb52cac
         digest: sha256:563b0342917c2b0110d996f2d2864988ded6d7f00d9de014f1df9c1477e72874
         purpose: foundation_host
     model:
@@ -605,7 +605,7 @@ activities:
           - Video.keyword
           - Video.line_key
           - Video.discovery_metrics
-        check: PG逐实际VID读回原始观察与本次来源；新增和重复写入结果分别保存。
+        check: 先核本轮写入是否未决，未决只对账。补池历史 VID 只读保留原行，不刷新。新增和获授权的非补池刷新分别保存写入结果。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
@@ -623,7 +623,7 @@ activities:
           - Video.harvest_batch
         writes:
           - Video.line_key
-        check: 新增VID和已存在VID分别读回，既有102进度、comment_count及历史批次不得覆盖。
+        check: 只读命中核对原行和同片证据。仅对实际写入核对写前状态、提交回执和写后独立读回，既有102进度、comment_count及历史批次不得覆盖。
         implementation:
           status: implemented
           ref: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md

@@ -81,6 +81,23 @@ test('101 按原Video字段交接指标结构并核对原始证据', () => {
   assert.doesNotMatch(collect.side_effects[0].description, /评论行的历史来源/);
 });
 
+test('101 补池历史 VID 只读跳过，已发起未决只对账，非补池刷新须单独授权', () => {
+  const doc = parse(current('product-map/contracts/douyin_video_discovery.yaml'));
+  const collect = doc.activities.find(activity => activity.key === 'collect_videos');
+  const checks = Object.fromEntries(collect.steps.map(step => [step.key, step.check]));
+  const assertions = collect.postconditions.map(condition => condition.asserts);
+  const pool = assertions.find(text => text.startsWith('补池按公司'));
+  assert.match(pool, /历史 VID 只读跳过.*不刷新.*不进 outputs\.Video.*不计新增/);
+  assert.match(pool, /原槽位.*同片证据.*原行读回/);
+  const receipt = assertions.find(text => text.startsWith('按本轮原生 PG'));
+  assert.match(receipt, /仅对实际写入.*写前和写后原件/);
+  assert.match(receipt, /已发起.*未决.*只对账.*不得.*重放/);
+  assert.match(collect.side_effects[0].description, /补池.*历史.*只读.*仅非补池.*冻结合同允许.*本单明确授权.*刷新/);
+  assert.match(checks.persist_candidates, /补池.*历史.*只读.*不刷新/);
+  assert.doesNotMatch(checks.persist_candidates, /新增和重复写入结果分别保存/);
+  assert.match(checks.push_videos, /只读.*原行.*仅对实际写入.*写前.*写后/);
+});
+
 test('101 和 102 的通用预检复用同一合同并交接账号', () => {
   const discovery = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_discovery.yaml'), 'utf8'));
   const authority = parse(readFileSync(resolve(root, 'product-map/contracts/douyin_video_processing.yaml'), 'utf8'));
