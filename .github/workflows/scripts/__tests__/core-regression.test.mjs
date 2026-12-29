@@ -35,8 +35,6 @@ test('default core contract executes real regressions and catches a broken publi
  const dir=fixture(t);
  cpSync(join(root,'regression-contract.yaml'),join(dir,'regression-contract.yaml'));
  for(const path of ['services/listing-workflow','scripts/release-gate']){mkdirSync(resolve(dir,path,'..'),{recursive:true});cpSync(join(root,path),join(dir,path),{recursive:true});}
- mkdirSync(join(dir,'.github/workflows'),{recursive:true});
- cpSync(join(root,'.github/workflows/release-admission.yml'),join(dir,'.github/workflows/release-admission.yml'));
  const bin=join(dir,'bin');mkdirSync(bin);const marker=join(dir,'executed-tests');
  writeFileSync(join(bin,'node'),`#!/bin/sh\nif [ "$1" = --test ]; then echo "$*" >> '${marker}'; fi\nexec '${process.execPath}' "$@"\n`,{mode:0o755});
  const invoke=tier=>spawnSync('bash',[runner,'--tier',tier],{cwd:dir,env:standaloneEnv({PATH:bin+':'+process.env.PATH}),encoding:'utf8',timeout:30000});

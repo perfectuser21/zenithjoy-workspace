@@ -375,7 +375,7 @@ export function filterNavGroups(
       ...group,
       items: group.items.filter(item => {
         // 员工内部工具不依赖客户套餐中的 feature flag，仍需通过下方员工权限检查。
-        if (!['staff-skill-eval', 'staff-video-tools', 'staff-aidge'].includes(item.featureKey) && !isFeatureEnabled(item.featureKey)) return false;
+        if (!['staff-video-tools', 'staff-aidge'].includes(item.featureKey) && !isFeatureEnabled(item.featureKey)) return false;
         // 检查超级管理员权限
         if (item.requireSuperAdmin && !isSuperAdmin) return false;
         // 检查员工权限
