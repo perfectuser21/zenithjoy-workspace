@@ -24,7 +24,12 @@
           "maxLength": 100
         },
         "search_filters": {
-          "type": "object"
+          "type": "object",
+          "allOf": [
+            {
+              "$ref": "#/definitions/filterValue"
+            }
+          ]
         },
         "max_candidates": {
           "type": "integer",
@@ -43,6 +48,50 @@
             "vision_only"
           ],
           "default": "tree_first"
+        },
+        "link_check": {
+          "description": "仅声明本 Task/run 原生自复制、原生粘贴和无凭据 HTTPS HEAD 的核验范围。decision_ref 仅索引受管决策，须独立核实本单原始授权，缺证不执行。",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "native_copy",
+            "native_paste",
+            "method",
+            "entry_hosts",
+            "redirect_hosts",
+            "max_hops",
+            "decision_ref"
+          ],
+          "properties": {
+            "native_copy": {
+              "const": true
+            },
+            "native_paste": {
+              "const": true
+            },
+            "method": {
+              "const": "HEAD"
+            },
+            "entry_hosts": {
+              "const": [
+                "v.douyin.com"
+              ]
+            },
+            "redirect_hosts": {
+              "const": [
+                "v.douyin.com",
+                "www.douyin.com",
+                "www.iesdouyin.com"
+              ]
+            },
+            "max_hops": {
+              "const": 2
+            },
+            "decision_ref": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}(?![\\s\\S])"
+            }
+          }
         }
       },
       "oneOf": [
@@ -136,6 +185,46 @@
         "required": [
           "max_attempts"
         ]
+      },
+      "dependencies": {
+        "link_check": {
+          "properties": {
+            "max_attempts": {
+              "type": "integer",
+              "maximum": 20
+            },
+            "search_filters": {
+              "type": "object",
+              "required": [
+                "pool"
+              ],
+              "properties": {
+                "pool": {
+                  "type": "object",
+                  "properties": {
+                    "target_new": {
+                      "const": 1
+                    },
+                    "max_screens": {
+                      "type": "integer",
+                      "maximum": 3
+                    }
+                  }
+                }
+              },
+              "propertyNames": {
+                "enum": [
+                  "sort",
+                  "scope",
+                  "duration",
+                  "location",
+                  "time_layer",
+                  "pool"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "device_binding": {
@@ -161,6 +250,52 @@
             5037,
             5045
           ]
+        }
+      }
+    }
+  },
+  "definitions": {
+    "filterValue": {
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "type": "object",
+        "propertyNames": {
+          "not": {
+            "enum": [
+              "link_check",
+              "native_copy",
+              "native_paste",
+              "method",
+              "entry_hosts",
+              "redirect_hosts",
+              "max_hops",
+              "decision_ref",
+              "authorized",
+              "authorization",
+              "credentials",
+              "headers",
+              "cookie",
+              "token",
+              "redirect",
+              "follow_redirects"
+            ]
+          }
+        },
+        "additionalProperties": {
+          "$ref": "#/definitions/filterValue"
+        }
+      },
+      "else": {
+        "if": {
+          "type": "array"
+        },
+        "then": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/filterValue"
+          }
         }
       }
     }
