@@ -25,7 +25,7 @@ REPOSITORY_ROOT=$(cd "$(dirname "$0")/../../.." && pwd -P) || exit 1
 # 改动引入；fix 不 backport 4.x，需 js-yaml@5 semver major（传递依赖声明 ^4.1.1）。
 # 已建 issue 366d671d 跟踪，升级合并后删除 js-yaml 这一项。
 # 2026-09-09：@tiptap/core high 当天新公布（同批 multer/svgo 已 npm audit fix 就地修掉），
-# fix 需 tiptap 全家桶 semver major（staff-hub 协同笔记在用）。已建 issue ad98e258 跟踪，
+# fix 需 tiptap 全家桶 semver major（Dashboard 仍在用）。已建 issue ad98e258 跟踪，
 # 升级合并后删除 @tiptap/core 这一项。
 # 2026-09-19：批量混剪 S3 语义检索引擎选用 @xenova/transformers 跑本地 embedding（决策
 # 98d1fab1，Gate0 实测 TOAPIS/Gemini 代理零 embedding 权限后的选型）。其传递依赖

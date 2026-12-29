@@ -108,11 +108,8 @@ jobs:
           cache-dependency-path: package-lock.json
 
       # media-contracts-smoke executes API/provider and Dashboard interaction suites once.
-      # Staff's environment-badge smoke builds the current editor, including its
-      # collaboration dependencies. Install all four together: a later workspace
-      # npm ci would remove dependencies installed for the previous consumers.
-      - name: Install API, Agent Panel, Dashboard and Staff Hub deps together
-        run: npm ci --workspace=apps/api --workspace=apps/agent-panel --include-workspace-root --workspace=apps/dashboard --workspace=apps/staff-hub
+      - name: Install API, Agent Panel and Dashboard deps together
+        run: npm ci --workspace=apps/api --workspace=apps/agent-panel --include-workspace-root --workspace=apps/dashboard
 
       - name: Install Agent event bus and watchdog dependencies
         run: npm ci --no-audit --no-fund

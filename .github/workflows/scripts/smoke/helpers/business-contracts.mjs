@@ -7,8 +7,8 @@ import {verifyReport} from './media-contracts.mjs';
 const root=fileURLToPath(new URL('../../../../../',import.meta.url));
 const results=JSON.parse(readFileSync(path.join(root,'docs/ci/round3-business-results.json'),'utf8'));
 const paths=[...new Set(results.units.flatMap(u=>u.canonical_test_paths))];
-const groups={api:'apps/api',dashboard:'apps/dashboard',staff:'apps/staff-hub',voice:'apps/api'};
-const requested=process.argv.slice(2);if(!requested.length)requested.push('api','dashboard','staff');
+const groups={api:'apps/api',dashboard:'apps/dashboard',voice:'apps/api'};
+const requested=process.argv.slice(2);if(!requested.length)requested.push('api','dashboard');
 const temp=mkdtempSync('/tmp/zj-business-unit-');
 try{
  for(const group of requested){

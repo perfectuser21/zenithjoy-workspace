@@ -64,9 +64,8 @@ async function ready(port, child, logs) {
   throw new Error(`Nginx startup timed out: ${logs.join('')}`);
 }
 
-for (const [configName, stage, shared] of [
-  ['nginx.conf', 'prod', false], ['nginx.staging.conf', 'staging', false],
-  ['staff-hub/common.conf', 'prod', true], ['staff-hub/common-staging.conf', 'staging', true],
+for (const [configName, stage] of [
+  ['nginx.conf', 'prod'], ['nginx.staging.conf', 'staging'],
 ]) {
   test(`${configName}: video upload reaches the correct API, excess body is rejected, general API limit remains`, async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'video-tools-nginx-'));
@@ -85,7 +84,7 @@ for (const [configName, stage, shared] of [
       const reservation = net.createServer();
       const port = await listen(reservation); await close(reservation);
       const source = await fs.readFile(path.join(root, 'deploy', configName), 'utf8');
-      let server = shared ? `server { listen 127.0.0.1:${port}; ${source} }` : source.replace(/listen 80;/, `listen 127.0.0.1:${port};`);
+      let server = source.replace(/listen 80;/, `listen 127.0.0.1:${port};`);
       // Keep the actual location rules and distinct environment routing; only replace Docker DNS with local test APIs.
       for (const name of ['prod', 'staging']) server = server.replaceAll(`http://zenithjoy-api-${name}:5200`, `http://127.0.0.1:${ports[name]}`);
       const config = `pid ${dir}/nginx.pid; error_log ${dir}/error.log; events {} http { access_log off; client_body_temp_path ${dir}/body; proxy_temp_path ${dir}/proxy; ${server} }`;

@@ -46,13 +46,6 @@ const registrations = [
   ['release-business-observations', 'scripts/release-gate/__tests__/business-observations.test.mjs', 'contract', 'L1', 'CI治理'],
   ['session-health-report-path', 'scripts/sessions/report-path.test.mjs', 'unit', 'L3', '基础设施'],
 ];
-const videoOnly = new Set([
-  'apps/api/src/services/ali-video-provider.ts',
-  'apps/api/src/services/wan-remake-workflow.ts',
-  'apps/api/src/services/__tests__/ali-video-provider.test.ts',
-  'apps/api/src/services/__tests__/ali-video-provider-boundaries.test.ts',
-  'apps/api/src/services/__tests__/wan-remake-workflow.test.ts',
-]);
 const authoring = new Set(AUTHORING_FILES);
 const dashboardSource = /^apps\/dashboard\/src\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+\.(?:css|ts|tsx)$/;
 const dodMetadata = /^\.dod-cp-[a-zA-Z0-9_.-]+\.md$/;
@@ -71,7 +64,6 @@ const githubConsumers = new Map([
   ['.github/workflows/e2e-line02-lead-human-handoff.yml', ['lead']],
   ['.github/workflows/e2e-orphan-consolidation.yml', ['orphan']],
   ['.github/workflows/e2e-dashboard-operations.yml', ['runtime.dashboard']],
-  ['.github/workflows/e2e-staff-skill-eval.yml', ['runtime.staff_hub']],
   ['.github/workflows/scripts/prepare-api-media-tools.sh', ['runtime.api']],
   ['.github/workflows/scripts/android-agent-contracts.sh', ['android']],
   ['.github/workflows/scripts/smoke/helpers/android-agent-contracts.py', ['android']],
@@ -248,8 +240,6 @@ export function detectChanges(profile, eventName, event) {
   const rows = diffRows(range);
   const paths = rows.map(row => row.path);
   const has = pattern => paths.some(path => pattern.test(path));
-  const onlyChanged = files => eventName === 'pull_request' && rows.length > 0 &&
-    rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesCheckout(base, head);
   const docsOnly = profile === 'code' && isDocsOnly(eventName, event, base, head, rows);
   const l2Only = rows.length === 1 && rows[0].path === '.github/workflows/ci-l2-consistency.yml' &&
     rows[0].status === 'M' && rows[0].oldMode === '100644' && rows[0].newMode === '100644' &&
@@ -281,7 +271,6 @@ export function detectChanges(profile, eventName, event) {
     dashboard: ci || rootDependencies || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
     agent_modules: ci || has(/^services\/agent\//),
-    staff_hub: ci || rootDependencies || has(/^apps\/staff-hub\//),
     cs_backend: wechatCs,
     android_cs: wechatCs,
     lead: ci || rootDependencies || apiOrDashboard || has(/^services\/agent\/src\/line02\/reply-poller\.ts$/) || has(/^sprints\/07032333-line02-lead-human-handoff\//),
@@ -290,9 +279,6 @@ export function detectChanges(profile, eventName, event) {
     ci,
   };
   const enabled = route => selected[route] || consumers.has(`${profile}.${route}`);
-  if (profile === 'runtime') {
-    selected.staff_eval = enabled('staff_hub') || (enabled('api') && !onlyChanged(videoOnly));
-  }
   return Object.fromEntries(contract.routes.map(route => [route, String(enabled(route))]));
 }
 

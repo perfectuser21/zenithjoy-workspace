@@ -36,7 +36,6 @@ ROUTE_FILE="apps/api/src/routes/workbench.ts"
 SERVICE_FILE="apps/api/src/services/workbench.service.ts"
 ROWS_SERVICE_FILE="apps/api/src/services/workbench-rows.service.ts"
 VIEWS_SERVICE_FILE="apps/api/src/services/workbench-views.service.ts"
-KANBAN_FILE="apps/staff-hub/src/lib/workbenchKanban.ts"
 SELFCHECK_FILE="apps/api/src/startup/single-org-selfcheck.ts"
 EXCLUSIONS_FILE="apps/api/src/knowledge/retrieval-exclusions.ts"
 E2E_WORKFLOW=".github/workflows/e2e-knowledge-hub-path3.yml"
@@ -95,7 +94,7 @@ run_a2() {
 
   # 兜底②：本分支新增的路③ 源文件必须全在域内，漏一个即 FAIL 并打印文件名
   local changed
-  changed=$(git diff --name-only origin/main...HEAD -- apps/api/src apps/staff-hub/src 2>/dev/null | grep -E '\.(ts|tsx)$' || true)
+  changed=$(git diff --name-only origin/main...HEAD -- apps/api/src 2>/dev/null | grep -E '\.(ts|tsx)$' || true)
   while IFS= read -r f; do
     [ -n "$f" ] && [ -f "$f" ] || continue
     grep -qE '/api/knowledge/db|[Ww]orkbench' "$f" || continue
@@ -168,9 +167,9 @@ if (browserEntries.length === 0) { console.error('  ❌ A33(b) 无 runs-on: Ubun
 else console.log(`  ✅ A33(b) Ubuntu 浏览器 job: ${browserEntries.map(([n]) => n).join(', ')}`);
 
 for (const [name, j] of browserEntries) {
-  const steps = JSON.stringify(j?.steps ?? []);
-  if (!/structured-workbench\.spec\.ts/.test(steps)) {
-    console.error(`  ❌ A33(b) job ${name} 没有跑路③ 真浏览器全链`); bad = 1;
+  const steps = (j.steps ?? []).filter(step => !step.if).map(step => step.run).join('\n');
+  if (!/^\s*npx playwright test fields-auth-regression\.spec\.ts(?:\s|$)/m.test(steps)) {
+    console.error(`  ❌ A33(b) job ${name} 未运行 Dashboard 字段权限浏览器测试`); bad = 1;
   }
   // (c) job 级 if 门 —— 静态形状为真、job 却从不运行，spec 照样是孤儿
   if (j?.if !== undefined) {
@@ -187,11 +186,11 @@ for (const [name, j] of browserEntries) {
 
 const paths = on?.pull_request?.paths ?? [];
 const joined = paths.join(' ');
-const needSpec = /structured-workbench\.spec\.ts|apps\/staff-hub/.test(joined);
+const needSpec = paths.includes('apps/dashboard/e2e/fields-auth-regression.spec.ts');
 const needSrc = /apps\/api\/src/.test(joined);
 if (paths.length === 0) { console.log('  ✅ A33(d) 未设 paths（等于全量触发，比 paths 漏配更安全）'); }
-else if (!needSpec || !needSrc) { console.error(`  ❌ A33(d) paths 未同时覆盖路③ spec 与源码: ${joined}`); bad = 1; }
-else console.log('  ✅ A33(d) paths 覆盖路③ spec 与源码');
+else if (!needSpec || !needSrc) { console.error(`  ❌ A33(d) paths 未同时覆盖Dashboard spec 与源码: ${joined}`); bad = 1; }
+else console.log('  ✅ A33(d) paths 覆盖Dashboard spec 与源码');
 
 process.exit(bad);
 NODEEOF
@@ -273,11 +272,9 @@ A1R-row-org-bypass	2
 A15-limit-off	1
 A25-field-whitelist-off	1
 A20-group-type-nocheck	1
-A20-ungrouped-null-only	1
 A1V-view-org-bypass	1
 A1V-view-member-bypass	1
 VIEW-lastview-off	1
-A24-drag-wrong-row	1
 A27-rel-org-bypass	1
 A30R-rel-dangling-leak	1
 A28-rel-enum-leak	1
@@ -430,14 +427,6 @@ mutation_apply() {
       [ -f "$DIST_VIEWS_SERVICE" ] && perl -0pi -e "s/!== 'single_select'/!== 'single_select' && false/g" "$DIST_VIEWS_SERVICE"
       echo "$VIEWS_SERVICE_FILE" > "$MUTATION_TARGET_FILE"
       ;;
-    A20-ungrouped-null-only)
-      save_file "$KANBAN_FILE"
-      # 未分组三态判据改成只判 null：缺键/空串的卡片凭空消失，--a20-only 的三态纯函数用例当场红。
-      # 把「缺键」与「空串」两条 return true 摘掉（只留 null 那条）。
-      perl -0pi -e "s/if \(!\(groupFieldId in row\.data\)\) return true; \/\/ 缺键/\/\/ 缺键判据被摘（变异）/g" "$KANBAN_FILE"
-      perl -0pi -e "s/if \(typeof v === 'string' && v\.length === 0\) return true; \/\/ 空串/\/\/ 空串判据被摘（变异）/g" "$KANBAN_FILE"
-      echo "$KANBAN_FILE" > "$MUTATION_TARGET_FILE"
-      ;;
     A1V-view-org-bypass)
       save_file "$VIEWS_SERVICE_FILE"; save_file "$DIST_VIEWS_SERVICE"
       # 视图归属的 org 维条件改成恒真（读路径 resolveViewRow/listViews 的 v.org_id + 写路径 UPDATE/DELETE 的
@@ -467,12 +456,6 @@ mutation_apply() {
       perl -0pi -e 's/Number\(c\.rows\[0\]\.n\) <= 1/Number(c.rows[0].n) <= 0/g' "$VIEWS_SERVICE_FILE"
       [ -f "$DIST_VIEWS_SERVICE" ] && perl -0pi -e 's/Number\(c\.rows\[0\]\.n\) <= 1/Number(c.rows[0].n) <= 0/g' "$DIST_VIEWS_SERVICE"
       echo "$VIEWS_SERVICE_FILE" > "$MUTATION_TARGET_FILE"
-      ;;
-    A24-drag-wrong-row)
-      save_file "$KANBAN_FILE"
-      # 拖卡落库映射恒返 rows[0]：拖到哪张卡都改第一行，--a24-pure-only 的「映射被拖那一行」单测当场红。
-      perl -0pi -e "s/const row = rows\.find\(\(r\) => r\.row_id === activeCardId\);/const row = rows[0];/g" "$KANBAN_FILE"
-      echo "$KANBAN_FILE" > "$MUTATION_TARGET_FILE"
       ;;
     # ── Sprint D / S4 关联七条 ──────────────────────────────────────────────
     A27-rel-org-bypass)
@@ -605,11 +588,9 @@ mutation_revert() {
     A15-limit-off)        restore_file "$ROWS_SERVICE_FILE"; restore_file "$DIST_ROWS_SERVICE";;
     A25-field-whitelist-off) restore_file "$ROWS_SERVICE_FILE"; restore_file "$DIST_ROWS_SERVICE";;
     A20-group-type-nocheck)  restore_file "$VIEWS_SERVICE_FILE"; restore_file "$DIST_VIEWS_SERVICE";;
-    A20-ungrouped-null-only) restore_file "$KANBAN_FILE";;
     A1V-view-org-bypass)     restore_file "$VIEWS_SERVICE_FILE"; restore_file "$DIST_VIEWS_SERVICE";;
     A1V-view-member-bypass)  restore_file "$VIEWS_SERVICE_FILE"; restore_file "$DIST_VIEWS_SERVICE";;
     VIEW-lastview-off)       restore_file "$VIEWS_SERVICE_FILE"; restore_file "$DIST_VIEWS_SERVICE";;
-    A24-drag-wrong-row)      restore_file "$KANBAN_FILE";;
     A27-rel-org-bypass)      restore_file "$RELATIONS_SERVICE_FILE"; restore_file "$DIST_RELATIONS_SERVICE";;
     A30R-rel-dangling-leak)  restore_file "$RELATIONS_SERVICE_FILE"; restore_file "$DIST_RELATIONS_SERVICE";;
     A28-rel-enum-leak)       restore_file "$SERVICE_FILE"; restore_file "$DIST_SERVICE";;
@@ -1535,14 +1516,13 @@ run_a1_a3_rows() {
 # ═══════════════════════════════════════════════════════════════════════════
 # 段3（Sprint C / S3）视图层业务判定
 #
-# 六段各自 section_up（变异证明单独调它们）；--a24-pure-only 是纯前端单测，不碰 DB/服务。
 # ═══════════════════════════════════════════════════════════════════════════
 
 # $1=cookie $2=表名 → 建视图并返回 view_id（body 直接给 JSON）
 create_view_as() { curl -sf -b "$1" -H 'Content-Type: application/json' -X POST "$API/tables/$2/views" -d "$3" | jq -r '.data.view_id'; }
 
 run_a20() {
-  echo "== A20 分组字段类型闸（七类 400 + single_select 200）+ 未分组三态纯函数 =="
+  echo "== A20 分组字段类型闸（七类 400 + single_select 200） =="
   section_up
   local tid fld vid before after fid c fs
   tid=$(create_table_as "$COOKIE_A" "WB-C-A20-$SFX" 'org' | jq -r '.data.table_id')
@@ -1567,11 +1547,6 @@ run_a20() {
     | jq -e --arg fs "$fs" '.data.group_field_id == $fs' >/dev/null || fail "A20 single_select 正向未 200（一律 400 假绿）"
   ok "七类 400 + prefs 逐字未变 + single_select 正向 200"
 
-  # 未分组三态纯函数（A20-ungrouped-null-only 应让它红）
-  export E2E_DATABASE_URL="$PGURL"
-  ( cd apps/api && npx vitest run --config vitest.workbench-views.config.ts -t "未分组三态" --reporter=dot ) \
-    >/tmp/wb-c-a20-vitest.log 2>&1 || { tail -20 /tmp/wb-c-a20-vitest.log; fail "groupRowsByField 未分组三态用例未通过"; }
-  ok "groupRowsByField 未分组三态纯函数用例通过"
   section_down
   echo "✅ A20 通过"
 }
@@ -1748,21 +1723,6 @@ run_view_delete() {
   ok "删一个 200 三表 md5 前后全等；删最后一个 400 LAST_VIEW_PROTECTED 且行仍在"
   section_down
   echo "✅ 删视图段通过"
-}
-
-run_a24_pure() {
-  echo "== A24 拖卡纯函数 + 视图偏好组件回归（deferred mock patchView，不碰 DB/服务）=="
-  (
-    cd apps/staff-hub &&
-    npx vitest run \
-      src/lib/workbenchKanban.test.ts \
-      src/pages/WorkbenchTablePage.test.tsx \
-      --reporter=dot
-  ) >/tmp/wb-c-a24.log 2>&1 || {
-    tail -20 /tmp/wb-c-a24.log
-    fail "拖卡纯函数或视图偏好保存回归未过"
-  }
-  echo "✅ A24 拖卡纯函数和视图偏好保存回归通过"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2157,7 +2117,6 @@ case "${1:-}" in
   --mutation-revert) mutation_revert "${2:?缺变异名}"; exit 0;;
   --fixture-up)      fixture_up; exit 0;;
   --fixture-down)    fixture_down; exit 0;;
-  --a24-pure-only)   run_a24_pure; exit 0;;
 esac
 
 # 以下都需要 DB

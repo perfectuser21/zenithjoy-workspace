@@ -11,17 +11,13 @@ const releaseChecks = {
     ['S4-c1', '预发Dashboard真实登录、页面导航与权限正常'],
     ['S5-c1', '通过界面提交本次受影响业务，列表和详情独立显示真实结果'],
   ],
-  'staff-hub': [
-    ['S6-c1', '预发Staff Hub员工真实登录与权限正常'],
-    ['S7-c1', '本次受影响知识或工作台操作真实写入并刷新后独立读回'],
-  ],
 };
 export function releaseContract(targets) {
   targets=parseTargets(targets).slice().sort();
   const checks=targets.flatMap(t=>releaseChecks[t].map(([check_key,name])=>({check_key,name,kind:'FR'})));
   return {checks, spec_sha:'sha256:'+createHash('sha256').update(JSON.stringify({version:1,targets,checks})).digest('hex')};
 }
-const knownTargets = new Set(['api', 'dashboard', 'staff-hub']);
+const knownTargets = new Set(Object.keys(releaseChecks));
 function need(ok, message) { if (!ok) throw new Error(message); }
 export function parseTargets(value) {
   const targets = Array.isArray(value) ? value : String(value).split(',');

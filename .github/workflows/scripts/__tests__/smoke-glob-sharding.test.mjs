@@ -203,8 +203,7 @@ test('Android native suites execute once in their required producer, outside Nod
 
 test('Staff验收API启动失败必须带原始诊断，不进入业务断言', t => {
   const {root}=fixture(t);
-  for(const file of ['apps/api/src/services/acceptance.ts','apps/api/src/routes/staff.ts',
-    ...['AcceptancePage','AcceptanceDetailPage','AcceptanceHistoryPage'].map(n=>'apps/staff-hub/src/pages/'+n+'.tsx')]){
+  for(const file of ['apps/api/src/services/acceptance.ts','apps/api/src/routes/staff.ts']){
     mkdirSync(join(root,file,'..'),{recursive:true});writeFileSync(join(root,file),'');
   }
   const bin=join(root,'fixture-bin');mkdirSync(bin);
@@ -343,7 +342,7 @@ test('纯汇总离线执行正式ownership步骤：无key普通仓通过，mixed
 });
 for(const mode of ['exited','exited-before-first-probe','not-ready'])test('workbench启动诊断保预算且脱敏，不进入业务断言：'+mode,t=>{
  const root=mkdtempSync(join(tmpdir(),'workbench-startup-diagnostic-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
- for(const file of ['apps/api/src/services/workbench.ts','apps/api/src/routes/staff.ts','apps/staff-hub/src/pages/HomePage.tsx']){mkdirSync(join(root,file,'..'),{recursive:true});writeFileSync(join(root,file),'');}
+ for(const file of ['apps/api/src/services/workbench.ts','apps/api/src/routes/staff.ts']){mkdirSync(join(root,file,'..'),{recursive:true});writeFileSync(join(root,file),'');}
  const bin=join(root,'fixture-bin');mkdirSync(bin);
  writeFileSync(join(root,'curl.trace'),'',{flag:'wx',mode:0o600});
  const noise='for i in $(seq 1 180); do echo "STARTUP_NOISE_$i" >&2; done; echo STARTUP_FIXTURE_REFUSED >&2; echo "Authorization: Bearer fixture-bearer" >&2; echo "postgres://user:fixture-password@db.invalid/db" >&2; echo "API_KEY=fixture-api-key" >&2; echo "https://service.invalid/path?token=fixture-query-token" >&2;';
