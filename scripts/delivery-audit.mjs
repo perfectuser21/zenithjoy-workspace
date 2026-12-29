@@ -144,7 +144,7 @@ function mergedCandidate(pr, c, branch) {
 async function nativeDelivery(task, gh, note, missing, fail) {
   const { payload: p, result: r } = task;
   const text = value => typeof value === 'string' && Boolean(value.trim());
-  const prior = ['ship_candidate', 'ship_terminal', 'handoff', 'coding_pathway_verification',
+  const prior = ['ship_candidate', 'ship_terminal', 'coding_pathway_verification',
     'coding_pathway_stage_verification', 'qa_stage_seal', 'independent_e2e', 'coding_pathway_qa_failure',
     'workspace_protected_delivery_failure'];
   if (task.status !== 'completed' || task.task_type !== 'dev' || task.executor_kind !== 'headed-session' ||
@@ -183,11 +183,11 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   const { ship_candidate: c, ship_terminal: t, handoff: h, coding_pathway_selection: selection } = task.result ?? {};
   note(id, task.status === 'completed' ? '已完成' : '未完成');
   if (task.status === 'failed' || h?.verdict === 'FAIL' || t?.pr_state === 'CLOSED') fail('原单或交付失败');
-  if (['head_sha', 'facts', 'evidence'].some(key => Object.hasOwn(task.result ?? {}, key))) {
-    return nativeDelivery(task, gh, note, missing, fail);
-  }
-  if (task.status !== 'completed' || h?.task_id !== id || h.verdict !== 'PASS' ||
-      !Array.isArray(h.not_done) || h.not_done.length) missing('未读回完成交接');
+  const native = ['head_sha', 'facts', 'evidence'].some(key => Object.hasOwn(task.result ?? {}, key));
+  if ((!native || Object.hasOwn(task.result, 'handoff')) &&
+      (task.status !== 'completed' || h?.task_id !== id || h.verdict !== 'PASS' ||
+       !Array.isArray(h.not_done) || h.not_done.length)) missing('未读回完成交接');
+  if (native) return nativeDelivery(task, gh, note, missing, fail);
   const branch = task.payload?.branch;
   if (![repo, repo.split('/')[1]].includes(task.payload?.repo) || (task.payload.base_repo ?? repo) !== repo ||
       typeof c?.actor !== 'string' || !c.actor.trim() || c.actor !== selection?.actor ||

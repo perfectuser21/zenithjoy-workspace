@@ -190,6 +190,14 @@ test('原生有头原单按同版独立报告和实际合并记录核对代码�
       path === 'git/commits/' + pr.merge_commit_sha ? { parents: [{ sha: report.base_sha }] } : null,
   }))).checks[0].status;
   assert.equal(await check(), '通过');
+  const handoff = { task_id: task, verdict: 'PASS', not_done: [] };
+  assert.equal(await check({ result: { ...result, handoff } }), '通过');
+  for (const invalid of [null, {}, { ...handoff, task_id: 'other' }, { ...handoff, verdict: 'UNKNOWN' },
+    { ...handoff, not_done: undefined }, { ...handoff, not_done: ['待验'] }]) {
+    assert.equal(await check({ result: { ...result, handoff: invalid } }), '缺证');
+  }
+  assert.equal(await check({ result: { ...result, handoff: { ...handoff, verdict: 'FAIL' } } }), '失败');
+  assert.equal(await check({ result: { ...result, handoff, ship_candidate: null } }), '缺证');
   assert.equal(await check({ claimed_by: 'owner', result: { ...result, coding_pathway_selection: { actor: 'owner' } } }), '通过');
   for (const patch of [{ status: 'in_progress' }, { claimed_by: 'other' }, { pr_url: 'other' },
     { executor_kind: 'bridge' }, { payload: { ...payload, director_request: true } },
