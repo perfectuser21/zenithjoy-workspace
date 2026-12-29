@@ -2,7 +2,7 @@
 
 ## 编程入口
 
-收到编程请求时，按 [AGENTS.md](../AGENTS.md) 的「P-Stack 编程入口」加载团队 `/dev` 和固定剧本。产品规则用于确定验收条件，PR 按同一文件的「P-Stack 候选交付」核验。
+收到编程请求时，按 [AGENTS.md](../AGENTS.md) 的「P-Stack 编程入口」用团队 `/dev` 的读取器加载固定版 Poteto Mode 和原版剧本。产品规则用于确定验收条件，PR 按同一文件的「P-Stack 候选交付」核验。
 
 ## 产品验收
 
