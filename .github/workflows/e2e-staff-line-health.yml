@@ -1,8 +1,6 @@
 name: E2E — Staff Hub 业务线健康看板
 
-# 双 job：
 #   - e2e（ubuntu-latest）：PR 快反馈，起真实 apps/api + staff-hub Vite dev server，跑 Playwright
-#   - e2e-windows（windows-latest）：workflow_dispatch 深验，复用 sprint 目录 e2e-verify.ps1
 # 变体C 死规则：spec 打真实后端，禁 page.route()（脚本内二次校验）。
 
 on:
@@ -16,7 +14,7 @@ on:
       - 'apps/staff-hub/src/pages/LineHealthDetailPage.tsx'
       - 'apps/staff-hub/e2e/line-health.spec.ts'
       - 'apps/staff-hub/playwright.config.ts'
-      - '.github/workflows/e2e-staff-line-health-windows.yml'
+      - '.github/workflows/e2e-staff-line-health.yml'
       - 'sprints/07281207-staff-line-health-dashboard/**'
   workflow_dispatch:
 
@@ -109,42 +107,4 @@ jobs:
         with:
           name: staff-line-health-screenshots-ubuntu
           path: apps/staff-hub/screenshots/
-          if-no-files-found: warn
-
-  e2e-windows:
-    name: Playwright — 业务线健康看板（windows-latest 深验）
-    runs-on: windows-latest
-    timeout-minutes: 30
-    if: github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: read
-
-    defaults:
-      run:
-        shell: pwsh
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install deps
-        run: npm ci
-
-      - name: Install Playwright Chromium
-        working-directory: apps/staff-hub
-        run: npx playwright install chromium --with-deps
-
-      - name: Run e2e-verify.ps1（起 apps/api + Vite preview + Playwright）
-        working-directory: sprints/07281207-staff-line-health-dashboard
-        run: ./e2e-verify.ps1
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: staff-line-health-screenshots-windows
-          path: sprints/07281207-staff-line-health-dashboard/screenshots/
           if-no-files-found: warn

@@ -1,4 +1,4 @@
-name: E2E Orphan Specs Consolidation (Windows)
+name: E2E Orphan Specs Consolidation
 run-name: ${{ inputs.attempt_marker || github.workflow }}
 
 # ci-patrol 2026-07-12 巡检发现 12 个 spec 零 workflow 引用，收编到此 workflow。
@@ -17,8 +17,8 @@ run-name: ${{ inputs.attempt_marker || github.workflow }}
 #
 # ── gate 模式(用户 2026-07-13 拍板「焊死进 required」)────────────────────────
 # 本 workflow【无条件触发】(on 无 paths 过滤),内部 changes job 用 git diff 决定
-# 是否真跑重活(windows playwright)。不碰 dashboard 的 PR → changes 短路 → 重 job skip
-# → orphan-e2e-gate 秒过 N/A,不烧 windows runner。碰了 → 8 spec 全绿才让 gate 过。
+
+
 # gate job(Orphan E2E Gate Passed)因 always() 恒上报状态,故可安全加进 main required checks
 # 而不会让非 dashboard PR 永久 pending(避开「required + paths 冲突」陷阱)。
 # 回归守卫 lint-orphan-gate-alwayson.sh 在 gate job 里跑,防有人塞回 paths 过滤。
@@ -65,10 +65,20 @@ jobs:
 
   # ── 重活:8 spec 全绿(仅在 orphan=true 时跑)────────────────────────────────
   playwright-orphan-consolidation:
-    name: Playwright — Orphan Specs Consolidation (Windows Chrome)
+    name: Playwright — Orphan Specs Consolidation (Chromium)
     needs: changes
     if: needs.changes.outputs.orphan == 'true'
-    runs-on: windows-latest
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: zenithjoy_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     timeout-minutes: 45
 
     defaults:
@@ -103,36 +113,19 @@ jobs:
       - name: Install deps
         run: npm ci
 
-      - name: Install Windows rollup native binding
-        # package-lock.json 由 macOS/Linux 生成，不含 @rollup/rollup-win32-x64-msvc。
-        run: npm install @rollup/rollup-win32-x64-msvc --no-save
-
       - name: Install Playwright Chromium
         working-directory: apps/dashboard
         run: npx playwright install chromium --with-deps
 
-      - name: Start runner PostgreSQL service
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $services = @(Get-Service postgresql* -ErrorAction SilentlyContinue)
-          if ($services.Count -ne 1) { throw "Expected one runner PostgreSQL service, found $($services.Count)" }
-          $svc = $services[0]
-          Set-Service -Name $svc.Name -StartupType Manual
-          Start-Service $svc.Name
-          $env:PGPASSWORD = 'root'
-          & "$env:PGBIN\psql.exe" -X -v ON_ERROR_STOP=1 -U postgres -h localhost -d postgres -c "ALTER USER postgres WITH PASSWORD 'postgres';"
-          if ($LASTEXITCODE -ne 0) { throw "PostgreSQL password setup failed: $LASTEXITCODE" }
-          $env:PGPASSWORD = 'postgres'
-          & "$env:PGBIN\createdb.exe" -U postgres -h localhost zenithjoy_test
-          if ($LASTEXITCODE -ne 0) { throw "PostgreSQL database creation failed: $LASTEXITCODE" }
+      - name: Prepare disposable database
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS zenithjoy; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
 
       - name: Start apps/api with real Postgres
         run: |
           npm run migrate --workspace apps/api
           npm run build --workspace apps/api
           npm run dev --workspace apps/api &
-          for i in $(seq 1 60); do curl -fs http://localhost:3000/health >/dev/null 2>&1 && break; sleep 1; done
+          for _ in $(seq 1 60); do curl -fs http://localhost:3000/health >/dev/null 2>&1 && break; sleep 1; done
           curl -fs http://localhost:3000/health
 
       - name: Start Vite dev server (VITE_SKIP_AUTH=true)
@@ -172,20 +165,20 @@ jobs:
           rm -rf test-results/acquisition-cancel-repeat-1 test-results/acquisition-cancel-repeat-2
           npx playwright test e2e/acquisition-cancel.spec.ts --reporter=list --trace=on --output=test-results/acquisition-cancel-repeat-1
           npx playwright test e2e/acquisition-cancel.spec.ts --reporter=list --trace=on --output=test-results/acquisition-cancel-repeat-2
-          mkdir -p ../../sprints/07310943-kernel-0e82adad/evidence/windows
-          node -e "require('fs').writeFileSync('../../sprints/07310943-kernel-0e82adad/evidence/windows/run.json', JSON.stringify({github_run_id:Number(process.env.GITHUB_RUN_ID),github_run_attempt:Number(process.env.GITHUB_RUN_ATTEMPT),head_sha:process.env.PR_HEAD_SHA,repeat_count:2}, null, 2))"
+          mkdir -p ../../sprints/07310943-kernel-0e82adad/evidence/linux
+          node -e "require('fs').writeFileSync('../../sprints/07310943-kernel-0e82adad/evidence/linux/run.json', JSON.stringify({github_run_id:Number(process.env.GITHUB_RUN_ID),github_run_attempt:Number(process.env.GITHUB_RUN_ATTEMPT),head_sha:process.env.PR_HEAD_SHA,repeat_count:2}, null, 2))"
 
-      - name: Upload Windows cancel evidence
+      - name: Upload Linux cancel evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-cancel-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          name: linux-cancel-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             sprints/07310943-kernel-0e82adad/screenshots/cancel-requested.png
             sprints/07310943-kernel-0e82adad/screenshots/cancel-sent.png
             sprints/07310943-kernel-0e82adad/screenshots/cancel-confirmed.png
             sprints/07310943-kernel-0e82adad/screenshots/cancel-cooldown.png
-            sprints/07310943-kernel-0e82adad/evidence/windows/run.json
+            sprints/07310943-kernel-0e82adad/evidence/linux/run.json
             apps/dashboard/test-results/acquisition-cancel-repeat-1/
             apps/dashboard/test-results/acquisition-cancel-repeat-2/
           if-no-files-found: error

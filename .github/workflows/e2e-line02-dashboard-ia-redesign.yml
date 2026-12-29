@@ -1,4 +1,4 @@
-name: E2E Line02 Dashboard IA 重做 (Windows)
+name: E2E Line02 Dashboard IA 重做
 
 # Line02 Dashboard IA 重做 — Hub GP 顺序 + 触达记录视图
 # VITE_SKIP_AUTH=true 跳过前端路由鉴权；禁 page.route() — spec 只测 DOM 结构
@@ -30,9 +30,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  playwright-windows:
-    name: Playwright — Line02 Dashboard IA 重做 (Windows Chrome)
-    runs-on: windows-latest
+  playwright:
+    name: Playwright — Line02 Dashboard IA 重做 (Chromium)
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
 
     defaults:
@@ -45,15 +45,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          # 不缓存：npm cache 是 macOS 生成的，缺 Windows optional deps（@rollup/rollup-win32-x64-msvc）
+
 
       - name: Install deps
         run: npm ci
-
-      - name: Install Windows rollup native binding
-        # package-lock.json 由 macOS 生成，不含 @rollup/rollup-win32-x64-msvc
-        # Vite dev server 启动时无条件加载 rollup native，不装就 crash
-        run: npm install @rollup/rollup-win32-x64-msvc --no-save
 
       - name: Install Playwright Chromium
         working-directory: apps/dashboard

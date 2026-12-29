@@ -50,7 +50,7 @@ export function checkRegistry(root = process.cwd()) {
       ids.add(entry.id);
     }
     if (!['unit', 'integration', 'e2e', 'smoke', 'contract', 'unclassified'].includes(entry.type)) errors.push(`${label}: invalid type ${entry.type}`);
-    if (!['L1', 'L2', 'L3', 'L4', 'L4-INT', 'manual', 'windows_cloud', 'ubuntu_chromium', 'e2e-content-clipper-windows', 'e2e-machine-events-windows', 'e2e-machines-windows', 'e2e-acquisition-config-windows', 'unverified'].includes(entry.ci)) errors.push(`${label}: invalid ci ${entry.ci}`);
+    if (!['L1', 'L2', 'L3', 'L4', 'L4-INT', 'manual', 'ubuntu_chromium', 'unverified'].includes(entry.ci)) errors.push(`${label}: invalid ci ${entry.ci}`);
     if (!['active', 'deprecated', 'pending-ci'].includes(entry.status)) errors.push(`${label}: invalid status ${entry.status}`);
     if ((entry.ci === 'unverified' || entry.type === 'unclassified') && !['pending-ci', 'deprecated'].includes(entry.status)) errors.push(`${label}: unverified inventory must have pending-ci status`);
     const path = entry.path;

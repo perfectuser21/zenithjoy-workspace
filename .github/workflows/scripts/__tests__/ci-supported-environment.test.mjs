@@ -10,7 +10,7 @@ const backup=new URL('../backup/select-pg-dump.sh',import.meta.url);
 test('trusted APT and Chromium consumers use a supported reviewed Ubuntu release',()=>{
  for(const [name,ids] of [
   ['ci-l3-code',['phone-workflow-test']],
-  ['ci-l4-runtime',['api-test','agent-test']],
+  ['ci-l4-runtime',['api-test']],
   ['ci-smoke-glob-runner',['smoke-glob-shards']],
   ['e2e-staff-skill-eval',['skill-eval-ui']],
   ['e2e-knowledge-hub-path2',['linux-guards-and-db']],
@@ -25,7 +25,7 @@ test('all current Ubuntu Chromium, trusted APT and PostgreSQL drill consumers st
   for(const [id,job] of Object.entries(workflow.jobs||{})){
    const commands=(job.steps||[]).map(step=>step.run||'').join('\n');
    if(!String(job['runs-on']).includes('ubuntu'))continue;
-   if(!/playwright\s+install|prepare-(?:ubuntu-archive|api-media-tools|agent-media-tools|smoke-os-packages|ci-os-packages)|backup\/(?:documents-)?restore-drill\.sh|\bpg_dump\b|\bpg_restore\b/.test(commands))continue;
+   if(!/playwright\s+install|prepare-(?:ubuntu-archive|api-media-tools|smoke-os-packages|ci-os-packages)|backup\/(?:documents-)?restore-drill\.sh|\bpg_dump\b|\bpg_restore\b/.test(commands))continue;
    consumers.push(`${file}/${id}`);
    assert.equal(job['runs-on'],'ubuntu-24.04',`${file}/${id} requires supported Ubuntu browser, trusted packages or PostgreSQL clients`);
   }

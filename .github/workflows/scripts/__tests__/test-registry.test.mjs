@@ -66,7 +66,7 @@ test('L2 workflow and acceptance commands collect their previously orphaned regr
   assert.ok(scripts['test:acceptance-spec'].split(/\s+/).includes('scripts/acceptance-spec/ai-run/__tests__/capture-invariants.test.js'));
 });
 test('existing contract and smoke records preserve their named CI declarations', () => {
-  const tests = [{ ...entry('guard.test.mjs'), type: 'contract', ci: 'L4-INT' }, { ...entry('live-smoke.sh'), type: 'smoke', ci: 'windows_cloud' }];
+  const tests = [{ ...entry('guard.test.mjs'), type: 'contract', ci: 'L4-INT' }, { ...entry('live-smoke.sh'), type: 'smoke', ci: 'ubuntu_chromium' }];
   const result = run(tests.map(test => test.path), { tests });
   assert.equal(result.status, 0, output(result));
 });

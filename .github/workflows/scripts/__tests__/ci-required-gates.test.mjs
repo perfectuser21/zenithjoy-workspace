@@ -11,7 +11,7 @@ import { AUTHORING_FILES } from '../../../../scripts/ci/authoring-source-version
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const profiles = [
   { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'], always: ['security', 'phone-workflow-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
-  { name: 'runtime', file: 'ci-l4-runtime.yml', gate: 'l4-passed', routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub', 'staff_eval'], always: [] },
+  { name: 'runtime', file: 'ci-l4-runtime.yml', gate: 'l4-passed', routes: ['dashboard', 'api', 'ci', 'staff_hub', 'staff_eval'], always: [] },
   { name: 'integration', file: 'ci-l4-integration.yml', gate: 'integration-gate', routes: ['api'], always: [] },
 ];
 function workflow(p) {
@@ -126,12 +126,7 @@ for (const p of profiles) {
     ['apps/api/src/a.ts', 'api'], ['package-lock.json', 'api'], ['package.json', 'api'], ['.npmrc', 'api'], ['.skills-source.json', 'api'], ['apps/creator/package.json', 'api'], ['.github/workflows/' + p.file, 'api'], ['scripts/ci/detect-changes.mjs', 'api'],
     ...(p.name !== 'integration' ? [['package-lock.json', 'dashboard'], ['apps/creator/package.json', 'dashboard']] : []),
     ...(p.name === 'code' ? [['services/agent/package-lock.json', 'agent_modules'], ['services/agent/package.json', 'agent_modules'], ['services/agent/tsconfig.build.json', 'agent_modules']] : []),
-    ...(p.name === 'runtime' ? [
-      ['sprints/07032332-line02-account-role-unify/e2e-verify.ps1', 'dashboard'],
-      ['sprints/07032333-line02-lead-human-handoff/e2e-verify.ps1', 'dashboard'],
-      ['sprints/07281207-staff-line-health-dashboard/e2e-verify.ps1', 'dashboard'],
-    ] : []),
-    ...(p.name === 'runtime' ? [['apps/staff-hub/src/pages/HomePage.tsx', 'staff_hub'], ['package-lock.json', 'staff_hub'], ['services/agent/package-lock.json', 'agent'], ['apps/api/src/services/walking-skeleton.service.ts', 'agent']] : []),
+    ...(p.name === 'runtime' ? [['apps/staff-hub/src/pages/HomePage.tsx', 'staff_hub'], ['package-lock.json', 'staff_hub']] : []),
   ]) {
     for (const eventName of ['push', 'pull_request', 'merge_group']) {
       test(`${p.name}: ${eventName} routes real diff ${path} -> ${route}`, () => temp(dir => {
@@ -228,7 +223,7 @@ test('runtime consumers have reusable workflows and required needs edges, retain
   const w=workflow(runtime);
   assert.equal(w.jobs.changes.outputs.staff_eval, '${{ steps.filter.outputs.staff_eval }}');
   const files={
-    'dashboard-operations-ui':'e2e-dashboard-operations-windows.yml',
+    'dashboard-operations-ui':'e2e-dashboard-operations.yml',
     'staff-skill-eval-ui':'e2e-staff-skill-eval.yml',
   };
   for(const [job,file] of Object.entries(files)){
@@ -254,38 +249,6 @@ for (const [job,routes] of Object.entries(runtimeContracts)) {
   });
 }
 
-
-test('Windows agent verification is manual and candidate downloads need a version', () => {
-  const called=parse(readFileSync(join(root,'.github/workflows/agent-qr-windows-verify.yml'),'utf8'));
-  assert.deepEqual(Object.keys(called.on),['workflow_dispatch']);
-  assert.equal(called.jobs['unit-tests-windows'].if,undefined);
-  assert.equal(called.on.workflow_dispatch.inputs.version.required,false);
-  assert.equal(called.on.workflow_dispatch.inputs.version.type,'string');
-  const condition=called.jobs['sandbox-install'].if;
-  const selected=(event,inputs={})=>Boolean(Function('github','inputs','return ('+condition+')')({event_name:event},inputs));
-  for(const event of ['pull_request','push','merge_group','workflow_call']){
-    assert.equal(selected(event),false,event+' must not download candidate files');
-    assert.equal(selected(event,{version:'1.2.3'}),false,event+' must stay files-only manual');
-  }
-  assert.equal(selected('workflow_dispatch'),false,'manual checks without a version must not download');
-  assert.equal(selected('workflow_dispatch',{version:'1.2.3'}),true);
-  const jobs = workflow(runtime).jobs;
-  for(const job of ['agent-windows-contracts','windows-process-cleanup']){
-    assert.ok(!(job in jobs));
-    assert.ok(!jobs[runtime.gate].needs.includes(job));
-  }
-  const cleanup = called.jobs['windows-process-cleanup'];
-  assert.equal(cleanup['runs-on'],'windows-latest');
-  assert.ok(cleanup.steps.some(step=>step.run?.includes('line02-process-job.test.ps1')));
-  const desktop = called.jobs['desktop-contracts'].steps.map(step=>step.run).join('\n');
-  for(const name of ['agent-client-encapsulation','agent-core-self-upgrade','agent-form']){
-    const file = name+'-smoke.sh';
-    assert.ok(desktop.includes('scripts/manual/'+file));
-    assert.ok(existsSync(join(root,'.github/workflows/scripts/manual',file)));
-    assert.ok(!existsSync(join(root,'.github/workflows/scripts/smoke',file)));
-    assert.ok(!JSON.stringify(jobs).includes(file));
-  }
-});
 
 test('epoch native Darwin required gate拒绝missing/skipped/failure/cancelled，成功才可准入',async()=>{const {checkGate,gates}=await import('../../../../scripts/ci/required-gate.mjs');const needs={changes:{result:'success',outputs:Object.fromEntries(gates.code.routes.map(k=>[k,'false']))},...Object.fromEntries(gates.code.always.map(k=>[k,{result:'success'}])),'epoch-resume-darwin-test':{result:'success'}};assert.doesNotThrow(()=>checkGate('code',needs));for(const state of [undefined,'skipped','failure','cancelled']){const bad=structuredClone(needs);if(state===undefined)delete bad['epoch-resume-darwin-test'];else bad['epoch-resume-darwin-test'].result=state;assert.throws(()=>checkGate('code',bad),/epoch-resume-darwin-test/);}});
 
@@ -936,11 +899,7 @@ for (const eventName of ['pull_request', 'push', 'merge_group']) {
 for (const [path, expected] of [
   ['ci-l4-integration.yml', [[], [], ['api']]],
   ['wechat-cs-e2e.yml', [[], [], ['api']]],
-  ['agent-installpack.yml', [[], [], []]],
-  ['agent-qr-windows-verify.yml', [[], [], []]],
-  ['scripts/manual/installer-env-reset-smoke.sh', [[], [], []]],
-  ['scripts/line02-process-job.cs', [[], [], []]],
-  ['e2e-dashboard-operations-windows.yml', [[], ['dashboard'], []]],
+  ['e2e-dashboard-operations.yml', [[], ['dashboard'], []]],
   ['e2e-staff-skill-eval.yml', [[], ['staff_hub', 'staff_eval'], []]],
   ['skills-source-check.yml', [[], [], []]],
 ]) {
@@ -979,7 +938,6 @@ test('a pin cannot mask native and service changes', () => temp(dir => {
   assert.equal(outputs.agent_modules, 'true');
   const runtime = profiles.find(p => p.name === 'runtime');
   const selected = routeDiff(dir, diff, 'pull_request', runtime);
-  assert.equal(selected.agent, 'true');
   assert.equal(selected.staff_hub, 'false');
 }));
 
@@ -994,17 +952,17 @@ test('leadgen contract and profile updates keep Linux and native phone coverage'
   assert.equal(routeDiff(dir, diff, 'pull_request', code).epoch_unrelated, 'false');
 }));
 
-const orphan = { name: 'orphan', file: 'e2e-orphan-consolidation-windows.yml', gate: 'orphan-e2e-gate', always: [], routes: ['orphan'] };
-const windowsJob = 'playwright-orphan-consolidation';
+const orphan = { name: 'orphan', file: 'e2e-orphan-consolidation.yml', gate: 'orphan-e2e-gate', always: [], routes: ['orphan'] };
+const orphanJob = 'playwright-orphan-consolidation';
 const phoneShardTest = '.github/workflows/scripts/__tests__/phone-workflow-ci-sharding.test.mjs';
-test('orphan skips Windows only for verified phone sharding changes', () => temp(dir => {
+test('orphan skips Chromium only for verified phone sharding changes', () => temp(dir => {
   const diff = fixture(dir, phoneShardTest, () => {}, () =>
     write(dir, '.github/workflows/ci-l3-code.yml', 'changed'));
   for (const eventName of ['pull_request', 'push']) {
     const outputs = routeDiff(dir, diff, eventName, orphan);
     assert.equal(outputs.orphan, 'false');
     const jobs = selectedJobs(orphan, outputs);
-    assert.equal(jobs[windowsJob], 'skipped');
+    assert.equal(jobs[orphanJob], 'skipped');
     assert.equal(gate(orphan, { outputs, jobs, eventName }).status, 0);
     assert.equal(routeDiff(dir, diff, eventName, code).ci, 'true');
   }
@@ -1030,19 +988,19 @@ test('orphan still runs for mixed changes and rejects skipped, missing and faile
     });
   }
   const outputs = { orphan: 'true' };
-  assert.equal(selectedJobs(orphan, outputs)[windowsJob], 'success');
-  assert.equal(gate(orphan, { outputs, jobs: { [windowsJob]: 'success' } }).status, 0);
+  assert.equal(selectedJobs(orphan, outputs)[orphanJob], 'success');
+  assert.equal(gate(orphan, { outputs, jobs: { [orphanJob]: 'success' } }).status, 0);
   for (const result of ['skipped', 'failure', 'cancelled']) {
-    assert.notEqual(gate(orphan, { outputs, jobs: { [windowsJob]: result } }).status, 0);
+    assert.notEqual(gate(orphan, { outputs, jobs: { [orphanJob]: result } }).status, 0);
     assert.notEqual(gate(orphan, { result }).status, 0);
   }
-  assert.notEqual(gate(orphan, { outputs, absentJobs: [windowsJob] }).status, 0);
+  assert.notEqual(gate(orphan, { outputs, absentJobs: [orphanJob] }).status, 0);
 });
 
 test('each business workflow selects its own checks and ignores a standalone revision bump', () => temp(dir => {
   const business = [
     { name: 'wechat', file: 'wechat-cs-e2e.yml', selected: ['cs_backend', 'android_cs'] },
-    { name: 'lead', file: 'e2e-line02-lead-human-handoff-windows.yml', selected: ['lead'] },
+    { name: 'lead', file: 'e2e-line02-lead-human-handoff.yml', selected: ['lead'] },
     { ...orphan, selected: ['orphan'] },
     { name: 'android', file: 'android-agent-ci.yml', selected: ['android'] },
   ];

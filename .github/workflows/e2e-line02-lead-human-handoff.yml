@@ -9,10 +9,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      e2e_database_url:
-        description: 'E2E_DATABASE_URL (evaluator manual dispatch only)'
-        required: false
 
 concurrency:
   group: e2e-line02-lead-human-handoff-${{ github.ref }}
@@ -25,7 +21,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       lead: ${{ steps.filter.outputs.lead }}
-      lead_windows: ${{ steps.filter.outputs.lead_windows }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,7 +96,7 @@ jobs:
             psql -h localhost -U cecelia -d cecelia -v ON_ERROR_STOP=1 -f "$f"
           done
 
-      - name: Check Windows tenant smoke against migrated PostgreSQL
+      - name: Check Linux tenant smoke against migrated PostgreSQL
         env:
           PGPASSWORD: cecelia
           PGHOST: localhost
@@ -173,53 +168,10 @@ jobs:
             apps/dashboard/screenshots/
           retention-days: 7
 
-  # Evaluator job: windows-latest + 真实后端（仅 workflow_dispatch 手动触发）
-  e2e-windows:
-    name: Playwright — Line02 LeadsTable 统一（windows-latest evaluator）
-    runs-on: windows-latest
-    if: github.event_name == 'workflow_dispatch'
-    timeout-minutes: 30
 
-    defaults:
-      run:
-        shell: pwsh
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install deps
-        run: npm ci
-
-      - name: Install Playwright Chromium
-        working-directory: apps/dashboard
-        run: npx playwright install chromium --with-deps
-
-      - name: Run E2E verify script
-        working-directory: sprints/07032333-line02-lead-human-handoff
-        env:
-          E2E_DATABASE_URL: ${{ secrets.E2E_DATABASE_URL || inputs.e2e_database_url }}
-        run: ./e2e-verify.ps1
-
-      - name: Upload artifacts on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-line02-lead-human-handoff-windows-artifacts
-          path: |
-            apps/dashboard/test-results/
-            apps/dashboard/screenshots/
-          retention-days: 7
-
-  # ─── 聚合 gate（required context）───────────────────────────────────────────
-  # 每 PR 都跑；真 e2e job 跳过（不相关 PR）视为通过，失败才红。required 挂这个。
-  # e2e-windows 保持 dispatch-only；仅手动执行时纳入本次 gate。
   lead-gate:
     name: Line02 Lead Gate Passed
-    needs: [changes, e2e, e2e-windows]
+    needs: [changes, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

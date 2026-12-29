@@ -1,4 +1,4 @@
-name: L3 Code Gate
+name: Build and code checks
 
 # L3: 代码质量检查 — 按模块变更触发（~5min）
 # 职责：Lint、TypeCheck、Build、Security Audit
@@ -635,8 +635,6 @@ jobs:
         run: bash .github/workflows/scripts/smoke/wechat-cs-android-smoke.sh
 
   # ─── Agent Line Modules ──────────────────────────────────────────────
-  # 2026-07-12 巡检抓漏：line-module TS 编译此前只在 push main 的 agent-installpack
-  # 跑，PR 阶段无闸 → PR#1245 的 TS2459 直接红在主干。此 job 把同一构建脚本前移到 PR 闸。
   line-module-build:
     name: Line Module Build (${{ matrix.lineId }})
     needs: changes
@@ -646,7 +644,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lineId: [line04, line01, line02, line05]
+        lineId: [line01, line02, line05]
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned skill sources

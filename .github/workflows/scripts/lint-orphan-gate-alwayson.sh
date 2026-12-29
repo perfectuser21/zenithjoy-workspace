@@ -10,11 +10,11 @@
 # 随 gate 一起进 required 被真卡），任何塞回 paths 的改动会在引入它的那个 PR 当场报红。
 #
 # 用法：bash lint-orphan-gate-alwayson.sh [workflow文件路径]
-# 默认检查 .github/workflows/e2e-orphan-consolidation-windows.yml
+# 默认检查 .github/workflows/e2e-orphan-consolidation.yml
 
 set -euo pipefail
 
-WF="${1:-.github/workflows/e2e-orphan-consolidation-windows.yml}"
+WF="${1:-.github/workflows/e2e-orphan-consolidation.yml}"
 
 if [ ! -f "$WF" ]; then
   echo "::error::守卫目标 workflow 不存在: $WF"

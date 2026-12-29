@@ -1,8 +1,7 @@
-name: L4 Integration Tests
+name: PostgreSQL integration
 
 # L4-INT: 真实 DB integration tests — 按 apps/api 变更触发（~5min）
 # 职责：4 critical chains（tenant onboarding / works CRUD / publish-logs / snapshots）
-# 与 ci-l4-runtime.yml 并行运行，共同构成 L4 Runtime Gate
 
 on:
   push:

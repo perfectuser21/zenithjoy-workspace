@@ -1,9 +1,7 @@
 name: E2E Knowledge Hub Path3 (structured workbench)
 
 # A33 接线：独立 workflow，on: pull_request 触发。
-# 判据不是"文件存在"，是那个 windows-latest job 的 conclusion == success ——
 # 静态形状为真、job 却被条件门跳过时，spec 就是个孤儿，UI 面的断言全部假绿。
-# 所以本文件里的 windows job **不带任何 job 级 if 门**（见 A33(c)）。
 on:
   pull_request:
     paths:
@@ -45,7 +43,6 @@ permissions:
   contents: read
 
 jobs:
-  # 段1+段2：Linux 上跑静态守卫 + 真 Postgres 全链（真浏览器在下面的 windows job）
   linux-guards-and-db:
     runs-on: ubuntu-24.04
     services:
@@ -166,137 +163,168 @@ jobs:
       - name: 段2b G2 恢复演练（真 pg_dump + 真还原 + 五表逐条全等）
         run: bash .github/workflows/scripts/backup/restore-drill.sh
 
-  # 段3：windows-latest 干净 VM 真浏览器。
   # **不许加 job 级 if** —— 那正是 A33(c) 要堵的孤儿 spec 形态。
-  windows-real-browser:
-    runs-on: windows-latest
+
+  real-browser:
+    runs-on: ubuntu-24.04
     needs: linux-guards-and-db
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: zenithjoy_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
     env:
       E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zenithjoy_e2e
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zenithjoy_e2e
+      DATABASE_HOST: localhost
+      DATABASE_PORT: '5432'
+      DATABASE_NAME: zenithjoy_e2e
+      DATABASE_USER: postgres
+      DATABASE_PASSWORD: postgres
+      PORT: '5200'
+      DASHBOARD_PORT: '5174'
+      STAFF_HUB_API_TARGET: http://localhost:5200
+      E2E_BASE_URL: http://localhost:5175
+      VITE_SKIP_AUTH: 'true'
+      FEISHU_API_BASE: http://localhost:5200/api/_smoke/fake-feishu
+      FEISHU_APP_ID: ci-test-app
+      FEISHU_APP_SECRET: ci-test-secret
+      BETTER_AUTH_SECRET: local-only-ci-session-secret-32-characters
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: 起本地 Postgres（windows runner 自带，默认 Disabled 必须先改 StartupType）
-        shell: pwsh
+      - run: npm ci
+      - run: npx playwright install chromium --with-deps
+        working-directory: apps/staff-hub
+      - name: Prepare disposable PostgreSQL and API
         run: |
-          $ErrorActionPreference = 'Stop'
-          $svc = Get-Service postgresql* -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($null -eq $svc) { throw "FAIL: windows runner 上找不到 PostgreSQL 服务" }
-          # runner 镜像里这个服务的启动类型是 Disabled，直接 Start-Service 会报
-          # "cannot be started due to the following error"，先改成 Manual 才起得来
-          Set-Service -Name $svc.Name -StartupType Manual
-          Start-Service $svc.Name
-          $env:PGPASSWORD = 'root'
-          & "$env:PGBIN\psql" -U postgres -c "ALTER USER postgres WITH PASSWORD 'postgres';"
-          $env:PGPASSWORD = 'postgres'
-          & "$env:PGBIN\psql" -U postgres -c "CREATE DATABASE zenithjoy_e2e;"
-          & "$env:PGBIN\psql" -U postgres -d zenithjoy_e2e -c "CREATE SCHEMA IF NOT EXISTS zenithjoy; CREATE EXTENSION IF NOT EXISTS pgcrypto;"
-          # PGBIN 里的 psql 得进 PATH，e2e-verify.ps1 直接调 psql
-          "$env:PGBIN" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: 路③ 真浏览器全链（建表 → 8 类字段 → 可见性 → 删表 → 回收站还原）
-        shell: pwsh
-        run: pwsh -File "sprints/08201151-员工知识中枢-路-结构化工作台-c86e37ff/e2e-verify.ps1"
-      - name: 上传截图（Golden Path 五张）
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS zenithjoy; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
+          npm run migrate --workspace apps/api
+          bash sprints/08221200-line11-path2-collab-notes/ensure-test-db.sh "$DATABASE_URL"
+          npm run build --workspace apps/api
+      - name: Run browser contracts against the local API
+        env:
+          NODE_ENV: development
+        run: |
+          set -euo pipefail
+          wait_http() {
+            curl -fsS --retry 45 --retry-delay 1 --retry-connrefused "$1" >/dev/null
+          }
+          tenant() {
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atq -c "INSERT INTO zenithjoy.tenants (name, license_key, plan) VALUES ('ci-$1', 'fixture-$1', 'free') RETURNING id"
+          }
+          (cd apps/staff-hub && exec npx vite --port 5175 --strictPort) &
+          wait_http "$E2E_BASE_URL"
+          session_cookie() {
+            node --input-type=module - "$1" <<'JS'
+          const res = await fetch(process.env.STAFF_HUB_API_TARGET + '/api/staff/feishu-login', {
+            method: 'POST', headers: {'content-type':'application/json'},
+            body: JSON.stringify({code: 'wb-code-' + process.argv[2]})
+          });
+          const cookies = res.headers.getSetCookie();
+          if (!res.ok || !cookies.length) throw Error('Staff login failed');
+          console.log(cookies.map(value => value.split(';')[0]).join('; '));
+          JS
+          }
+          (cd apps/dashboard && VITE_API_BASE_URL="$STAFF_HUB_API_TARGET/api" exec npx vite --port "$DASHBOARD_PORT" --strictPort) &
+          wait_http "http://localhost:$DASHBOARD_PORT"
+          run_case() (
+            suffix=$(date +%s%N)
+            alice="ou_wb_alice_$suffix"
+            bob="ou_wb_bob_$suffix"
+            org_a=$(tenant "a-$suffix")
+            org_b=$(tenant "b-$suffix")
+            export STAFF_ORG_MAP="ORGA:$org_a,ORGB:$org_b"
+            export STAFF_FEISHU_OPENIDS="$alice,$bob"
+            export STAFF_FEISHU_OPENIDS__ORGB="ou_wb_carol_$suffix"
+            if [[ "$1" == org-context-switch.spec.ts ]]; then
+              dave="ou_wb_dave_$suffix"
+              export STAFF_FEISHU_OPENIDS="$STAFF_FEISHU_OPENIDS,$dave"
+              psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO zenithjoy.tenant_members (tenant_id, feishu_user_id, role) VALUES ('$org_a','$dave','member'), ('$org_b','$dave','member')"
+            fi
+            if [[ "${3:-}" == @rows-limit ]]; then export WORKBENCH_ROW_LIMIT=3; fi
+            export STAFF_FEISHU_OPENIDS__ORGA="$STAFF_FEISHU_OPENIDS"
+            (cd apps/api && exec node -r dotenv/config dist/index.js) &
+            api_pid=$!
+            trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+            wait_http "$STAFF_HUB_API_TARGET/health"
+            cookie=$(session_cookie "$alice")
+            export E2E_WORKBENCH_COOKIE="$cookie" E2E_ROWS_COOKIE="$cookie" E2E_VIEWS_COOKIE="$cookie"
+            export E2E_RELATIONS_COOKIE="$cookie" E2E_ROLLUP_COOKIE="$cookie" E2E_ORG_ALICE_COOKIE="$cookie"
+            if [[ "$1" == org-context-switch.spec.ts ]]; then
+              E2E_ORG_DAVE_COOKIE=$(session_cookie "$dave")
+              export E2E_ORG_DAVE_COOKIE
+            else
+              second=$(session_cookie "$bob")
+              export E2E_ROWS_COOKIE2="$second" E2E_VIEWS_COOKIE2="$second"
+            fi
+            (cd apps/staff-hub && npx playwright test "$@" --reporter=list)
+            if [[ "$1" == structured-workbench.spec.ts ]]; then
+              cd apps/dashboard
+              export BASE_URL="http://localhost:$DASHBOARD_PORT" E2E_BASE_URL="http://localhost:$DASHBOARD_PORT"
+              export E2E_FIELDS_MEMBER_ID="$alice" VITE_API_BASE_URL="$STAFF_HUB_API_TARGET/api"
+              npx playwright test fields-auth-regression.spec.ts --reporter=list
+            fi
+          )
+          run_case structured-workbench.spec.ts
+          run_case structured-workbench-rows.spec.ts --grep @rows-offline
+          run_case structured-workbench-rows.spec.ts --grep @rows-detail
+          run_case structured-workbench-rows.spec.ts --grep @rows-limit
+          run_case structured-workbench-views.spec.ts --grep @views-kanban
+          run_case structured-workbench-views.spec.ts --grep @views-prefs
+          run_case structured-workbench-relations.spec.ts --grep @relation-build
+          run_case structured-workbench-relations.spec.ts --grep @relation-jump
+          run_case structured-workbench-relations.spec.ts --grep @relation-backref
+          run_case structured-workbench-relations.spec.ts --grep @relation-stale
+          run_case structured-workbench-rollup.spec.ts --grep @rollup-build
+          run_case structured-workbench-rollup.spec.ts --grep @rollup-lookup
+          run_case structured-workbench-rollup.spec.ts --grep @rollup-degrade
+          run_case org-context-switch.spec.ts --grep @org-
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: path3-screenshots
           path: sprints/08201151-员工知识中枢-路-结构化工作台-c86e37ff/screenshots/
           if-no-files-found: warn
-
-      # ── Sprint B（S2 数据进得来）行链三段 ────────────────────────────────
-      # 三个 step 各自 seed / 起服务 / 跑完停：谁都不指望上一个 step 留下的后台进程还活着。
-      - name: 路③ S2 行链 E2E 准备（依赖 / chromium / migration / apps-api 构建）
-        shell: pwsh
-        run: pwsh -File "sprints/08201850-workbench-sprintB-rows/e2e-rows-prepare.ps1"
-      - name: 路③ S2 行链真浏览器（行内编辑 / 冲突提示 / 断网保留输入 / 粘贴 / 回收站还原）
-        shell: pwsh
-        run: pwsh -File "sprints/08201850-workbench-sprintB-rows/e2e-rows-run.ps1" -Spec "structured-workbench-rows.spec.ts" -Grep "@rows-offline"
-      - name: 路③ S2 行详情面板（字段全集 / 多行编辑区 / 面板开着时该行被删）
-        shell: pwsh
-        run: pwsh -File "sprints/08201850-workbench-sprintB-rows/e2e-rows-run.ps1" -Spec "structured-workbench-rows.spec.ts" -Grep "@rows-detail"
-      - name: 路③ S2 UI 上限硬拦（以小 WORKBENCH_ROW_LIMIT 起服务）
-        shell: pwsh
-        run: pwsh -File "sprints/08201850-workbench-sprintB-rows/e2e-rows-run.ps1" -Spec "structured-workbench-rows.spec.ts" -Grep "@rows-limit" -RowLimit 3
-      - name: 上传本刀截图（S2 行链六张）
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: path3-rows-screenshots
           path: sprints/08201850-workbench-sprintB-rows/screenshots/
-          if-no-files-found: error
-
-      # ── Sprint C（S3 视图切得开）视图链两段 ────────────────────────────────
-      # 同一 windows job：npm ci / chromium / migration / apps-api 构建由前面 Sprint B 的 prepare 做过一次，
-      # 这两个 step 各自 seed / 起服务 / 跑完停（e2e-views-run.ps1 复用 Sprint B 的 e2e-rows-lib.ps1）。
-      - name: 路③ S3 看板拖卡（换列落库 / 409 冲突弹回 / 断网弹回）
-        shell: pwsh
-        run: pwsh -File "sprints/08210012-workbench-sprintC-views/e2e-views-run.ps1" -Grep "@views-kanban"
-      - name: 路③ S3 视图偏好（表格筛排隐藏列 / 断网保存失败可见）
-        shell: pwsh
-        run: pwsh -File "sprints/08210012-workbench-sprintC-views/e2e-views-run.ps1" -Grep "@views-prefs"
-      - name: 上传本刀截图（S3 视图链六张）
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: path3-views-screenshots
           path: sprints/08210012-workbench-sprintC-views/screenshots/
-          if-no-files-found: error
-
-      # ── Sprint D（S4 关联连得上）关联链三段 ────────────────────────────────
-      # 同一 windows job：npm ci / chromium / migration / apps-api 构建由前面 Sprint B 的 prepare 做过一次，
-      # 这三个 step 各自 seed / 起服务 / 跑完停（e2e-relations-run.ps1 复用 Sprint B 的 e2e-rows-lib.ps1）。
-      - name: 路③ S4 关联链真浏览器（建关联字段 → 挑记录 → 单元格显示目标标题）
-        shell: pwsh
-        run: pwsh -File "sprints/08220300-workbench-sprintD-relations/e2e-relations-run.ps1" -Grep "@relation-build"
-      - name: 路③ S4 点关联项跳转目标记录详情
-        shell: pwsh
-        run: pwsh -File "sprints/08220300-workbench-sprintD-relations/e2e-relations-run.ps1" -Grep "@relation-jump"
-      - name: 路③ S4 反向面板列出引用来源
-        shell: pwsh
-        run: pwsh -File "sprints/08220300-workbench-sprintD-relations/e2e-relations-run.ps1" -Grep "@relation-backref"
-      - name: 路③ S4 删被引用记录后单元格失效标记（不显示旧标题·点击不跳 404）
-        shell: pwsh
-        run: pwsh -File "sprints/08220300-workbench-sprintD-relations/e2e-relations-run.ps1" -Grep "@relation-stale"
-      - name: 上传本刀截图（S4 关联链四张）
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: path3-relations-screenshots
           path: sprints/08220300-workbench-sprintD-relations/screenshots/
-          if-no-files-found: error
-
-      # ── Sprint E（S4 加厚 rollup/lookup 聚合）rollup 链三段 ────────────────────
-      # 同一 windows job：npm ci / chromium / migration / apps-api 构建由前面 Sprint B 的 prepare 做过一次，
-      # 这三个 step 各自 seed / 起服务 / 跑完停（e2e-rollup-run.ps1 复用 Sprint B 的 e2e-rows-lib.ps1）。
-      - name: 路③ S4 rollup 建字段配聚合真浏览器（配 sum/count → 单元格显示聚合值）
-        shell: pwsh
-        run: pwsh -File "sprints/08222228-workbench-rollup-sprintE/e2e-rollup-run.ps1" -Grep "@rollup-build"
-      - name: 路③ S4 rollup lookup 多值逗号拼接
-        shell: pwsh
-        run: pwsh -File "sprints/08222228-workbench-rollup-sprintE/e2e-rollup-run.ps1" -Grep "@rollup-lookup"
-      - name: 路③ S4 rollup 删依赖字段后单元格降级占位（不白屏）
-        shell: pwsh
-        run: pwsh -File "sprints/08222228-workbench-rollup-sprintE/e2e-rollup-run.ps1" -Grep "@rollup-degrade"
-      - name: 上传本刀截图（S4 加厚 rollup 链三张）
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: path3-rollup-screenshots
           path: sprints/08222228-workbench-rollup-sprintE/screenshots/
-      # ── 多组织切换第一刀 组织切换链一段 ────────────────────────────────
-      # 同一 windows job：npm ci / chromium / migration / apps-api 构建由前面 Sprint B 的 prepare 做过一次
-      # （migration 含本刀 20260823 session.activeOrg + org_audit）。本 step 自己 seed（含跨两企业成员 dave）、
-      # 起真 apps/api + 真 hub（**不走 VITE_SKIP_AUTH**，验真 AuthContext 会话恢复→拉企业→切换器）、跑完停。
-      - name: 多组织切换链真浏览器（dave 未选阻断 → 选定A → 切到B / alice 单企业透明）
-        shell: pwsh
-        run: pwsh -File "sprints/08221800-org-context-switch-core/e2e-org-switch-run.ps1" -Grep "@org-"
-      - name: 上传本刀截图（org 切换链四张）
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: org-switch-screenshots
           path: sprints/08221800-org-context-switch-core/screenshots/
-          if-no-files-found: error
+          if-no-files-found: warn

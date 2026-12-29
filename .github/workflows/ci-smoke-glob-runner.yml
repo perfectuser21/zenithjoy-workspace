@@ -207,12 +207,10 @@ jobs:
 
           in_baseline() { grep -qxF "$1" "$BASELINE"; }
 
-          # wechat-rpa-real-agent 内含 npm install + build，90s 偶发超时，单独放宽
           script_timeout() {
             case "$1" in
               # 全量部署运输桩逐文件执行；原成功84秒，新增嵌套目录后两次触发90秒上限。
               phone-adb-controller-smoke.sh) echo 180 ;;
-              wechat-rpa-real-agent-smoke.sh) echo 240 ;;
               # 路③ 全跑要真起一次 apps/api 再跑十几段真库判定；90s 光等就绪就烧掉大半
               structured-workbench-smoke.sh) echo 180 ;;
               # 全目录 phone-adb-controller 回归由独立必需L3执行；本脚本验证五个字段合同文件及API映射。

@@ -26,7 +26,7 @@ concurrency:
 jobs:
   e2e-line02:
     name: Line02 Company Profile & Collect E2E
-    runs-on: windows-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     defaults:
@@ -39,14 +39,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          # 不缓存：npm cache 是 macOS 生成的，缺 Windows optional deps
+
 
       - name: Install deps
         run: npm ci
-
-      - name: Install Windows rollup native binding
-        # package-lock.json 由 macOS 生成，不含 @rollup/rollup-win32-x64-msvc
-        run: npm install @rollup/rollup-win32-x64-msvc --no-save
 
       - name: Install Playwright Chromium
         working-directory: apps/dashboard

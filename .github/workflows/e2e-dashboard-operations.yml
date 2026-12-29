@@ -1,4 +1,4 @@
-name: Dashboard Operations UI (Windows)
+name: Dashboard Operations UI
 # One npm/Vite/Chromium preparation for current machine/events/workers/CRM contracts.
 # These specs isolate API responses; real device/tenant API contracts remain separate.
 on:
@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   operations-ui:
-    name: Machines, Events, Workers and CRM (Windows Chromium)
-    runs-on: windows-latest
+    name: Machines, Events, Workers and CRM (Chromium)
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:
@@ -24,11 +24,9 @@ jobs:
           node-version: '20'
       - name: Install dependencies once
         run: npm ci
-      - name: Check Windows evaluator test selection and API build
-        run: node --test scripts/ci/__tests__/windows-evaluator.test.mjs
       - name: Install Chromium once
         working-directory: apps/dashboard
-        run: npx playwright install chromium
+        run: npx playwright install chromium --with-deps
       - name: Start shared Dashboard
         working-directory: apps/dashboard
         env:

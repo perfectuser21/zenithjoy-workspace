@@ -1,4 +1,4 @@
-name: L4 E2E Smoke
+name: Content pipeline and API smoke
 
 # PR-e/5：端到端冒烟
 # 3 个 job：
@@ -630,7 +630,6 @@ jobs:
     name: Topic → Pipeline → Worker E2E
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [python-creator-tests, smoke-api-contract]
 
     services:
       postgres:

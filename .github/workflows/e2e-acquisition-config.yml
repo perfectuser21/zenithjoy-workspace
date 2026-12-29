@@ -1,36 +1,34 @@
-name: E2E Content Clipper (Windows)
+name: E2E Acquisition Config
 
-# Content Clipper 内容采集功能 Playwright E2E
-# 在 windows-latest 上起真实 Chrome 浏览器走完 /clips 页面全路径。
+# 智能获客「分析+指派」配置页 Playwright E2E
+
 # API 全部 stub（page.route），不依赖外部服务。
 
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/dashboard/src/pages/ContentClipperPage.tsx'
-      - 'apps/dashboard/src/pages/ContentClipDetailPage.tsx'
-      - 'apps/dashboard/src/api/content-clipper.api.ts'
-      - 'apps/dashboard/e2e/content-clipper.spec.ts'
-      - '.github/workflows/e2e-content-clipper-windows.yml'
+      - 'apps/dashboard/src/pages/AcquisitionConfigPage.tsx'
+      - 'apps/dashboard/src/api/acquisition-dispatch.api.ts'
+      - 'apps/dashboard/e2e/acquisition-config.spec.ts'
+      - '.github/workflows/e2e-acquisition-config.yml'
   pull_request:
     branches: [main]
     paths:
-      - 'apps/dashboard/src/pages/ContentClipperPage.tsx'
-      - 'apps/dashboard/src/pages/ContentClipDetailPage.tsx'
-      - 'apps/dashboard/src/api/content-clipper.api.ts'
-      - 'apps/dashboard/e2e/content-clipper.spec.ts'
-      - '.github/workflows/e2e-content-clipper-windows.yml'
+      - 'apps/dashboard/src/pages/AcquisitionConfigPage.tsx'
+      - 'apps/dashboard/src/api/acquisition-dispatch.api.ts'
+      - 'apps/dashboard/e2e/acquisition-config.spec.ts'
+      - '.github/workflows/e2e-acquisition-config.yml'
   workflow_dispatch:
 
 concurrency:
-  group: e2e-clips-windows-${{ github.ref }}
+  group: e2e-acquisition-config-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  playwright-windows:
-    name: Playwright — Content Clipper (Windows Chrome)
-    runs-on: windows-latest
+  playwright:
+    name: Playwright — Acquisition Config (Chromium)
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     defaults:
@@ -43,16 +41,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          # 不缓存：npm cache 是 macOS 生成的，缺 Windows optional deps（@rollup/rollup-win32-x64-msvc）
+
 
       - name: Install deps
         run: npm ci
-
-      - name: Install Windows rollup native binding
-        # package-lock.json 由 macOS 生成，不含 @rollup/rollup-win32-x64-msvc。
-        # Vite dev server 启动时无条件加载 rollup native，不装就 crash。
-        # --no-save 避免修改 package.json / lock。
-        run: npm install @rollup/rollup-win32-x64-msvc --no-save
 
       - name: Install Playwright Chromium
         working-directory: apps/dashboard
@@ -77,17 +69,17 @@ jobs:
           done
           curl -fs http://localhost:5173 || (echo "Vite failed to start"; exit 1)
 
-      - name: Run Playwright E2E — Content Clipper
+      - name: Run Playwright E2E — Acquisition Config
         working-directory: apps/dashboard
         env:
           E2E_BASE_URL: 'http://localhost:5173'
-        run: npx playwright test e2e/content-clipper.spec.ts --reporter=list
+        run: npx playwright test e2e/acquisition-config.spec.ts --reporter=list
 
       - name: Upload Playwright artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-clips-artifacts
+          name: playwright-acquisition-config-artifacts
           path: |
             apps/dashboard/test-results/
             apps/dashboard/playwright-report/

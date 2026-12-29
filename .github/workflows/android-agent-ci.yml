@@ -1,6 +1,6 @@
 name: Android CI — agent-android
 
-# 可 required 设计（同 e2e-line02-lead-human-handoff-windows.yml 已验证过的模式）：
+# 可 required 设计（同 e2e-line02-lead-human-handoff.yml 已验证过的模式）：
 # pull_request 不带原生 on.pull_request.paths 门——否则不相关 PR 整条 workflow 不跑，
 # 若把 test-and-build 直接设成 required check，required 会永远等不到这个从未触发的
 # check 上报，导致所有不碰 services/agent-android/** 的 PR 被无限期卡死在 merge

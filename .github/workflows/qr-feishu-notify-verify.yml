@@ -1,6 +1,5 @@
-name: QR Notification API Acceptance (Windows)
+name: QR Notification API Acceptance
 
-# 验证 qr-bind-operator.cjs 在 Windows 上：
 #   1. 启动浏览器 → 打开抖音登录页
 #   2. 等待 QR 元素出现
 #   3. 只截 QR 元素（非全屏）
@@ -21,7 +20,7 @@ on:
 jobs:
   qr-feishu-notify:
     name: QR element crop + provider API acceptance
-    runs-on: windows-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
 
     steps:
@@ -43,7 +42,7 @@ jobs:
 
       - name: Bind attempt and strict provider acceptance receipt
         working-directory: services/agent
-        shell: pwsh
+        shell: bash
         env:
           PLATFORM: ${{ inputs.platform || 'douyin' }}
           QR_NOTIFICATION_EVIDENCE: ${{ github.workspace }}/qr-notification-evidence.json
@@ -51,11 +50,9 @@ jobs:
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           ZENITHJOY_FEISHU_WEBHOOK: ${{ secrets.ZENITHJOY_FEISHU_WEBHOOK }}
         run: |
-          node publishers/qr-bind-operator.cjs $env:PLATFORM "" "ci-verify" 150000 > "$env:GITHUB_WORKSPACE/qr-bind-result.jsonl"
-          $bindingExit = $LASTEXITCODE
-          node ../../scripts/sessions/validate-qr-notification.mjs $env:QR_NOTIFICATION_EVIDENCE "$env:GITHUB_WORKSPACE/qr-bind-result.jsonl" "$bindingExit" $env:GITHUB_RUN_ID $env:PLATFORM
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "API acceptance verified. External message delivery and QR readability remain NOT_VERIFIED."
+          bindingExit=0
+          xvfb-run -a node publishers/qr-bind-operator.cjs "$PLATFORM" "" "ci-verify" 150000 > "$GITHUB_WORKSPACE/qr-bind-result.jsonl" || bindingExit=$?
+          node ../../scripts/sessions/validate-qr-notification.mjs "$QR_NOTIFICATION_EVIDENCE" "$GITHUB_WORKSPACE/qr-bind-result.jsonl" "$bindingExit" "$GITHUB_RUN_ID" "$PLATFORM"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

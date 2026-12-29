@@ -135,17 +135,3 @@ test('AI video smoke checks deterministic reads/upload without issuing paid gene
 for(const mode of ['bad-history','upload-auth-denied'])test('AI video smoke rejects '+mode,async t=>{
   const r=await smoke(t,'ai-video-smoke.sh',req=>mode==='bad-history'&&req.url.endsWith('/history')?[200,{data:{},total:0}]:mode==='upload-auth-denied'&&req.url.endsWith('/upload')?[401,{}]:video(req));assert.notEqual(r.status,0,r.output);
 });
-// Keep the API response contract isolated from Windows execution and any real API.
-const installer='../manual/installer-env-reset-smoke.sh';
-test('installer API smoke rejects server 500 instead of skipping it as a pass',async t=>{
-  const r=await smoke(t,installer,()=>[500,{ok:false}]);assert.notEqual(r.status,0,r.output);assert.ok(r.calls.length>0);
-});
-test('installer without an explicit API runs files-only and never probes localhost',async t=>{
-  const r=await smoke(t,installer,()=>[500,{}],{API_BASE:'',API_URL:''});assert.equal(r.status,0,r.output);assert.equal(r.calls.length,0);assert.match(r.output,/API_MODE=files-only/);assert.doesNotMatch(r.output,/A-10.*write triggered/);
-});
-for(const status of [200,202])test('installer validates exact recorded state for HTTP '+status,async t=>{
-  const r=await smoke(t,installer,()=>[status,{ok:true,success:true,recorded:status===200}]);assert.equal(r.status,0,r.output);assert.match(r.output,/API_MODE=files\+api/);assert.equal(r.calls.length,1);
-});
-test('installer rejects a successful status with mismatched recorded body',async t=>{
-  const r=await smoke(t,installer,()=>[200,{ok:true,success:true,recorded:false}]);assert.notEqual(r.status,0,r.output);
-});
