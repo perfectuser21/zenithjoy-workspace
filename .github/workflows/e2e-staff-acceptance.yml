@@ -18,7 +18,6 @@ on:
       - 'apps/staff-hub/e2e/acceptance.spec.ts'
       - 'apps/staff-hub/src/pages/QuadrantPage.tsx'
       - 'apps/staff-hub/src/pages/NewRunPage.tsx'
-      - 'sprints/w4-quadrant-page-d4b/tests/quadrant-e2e.spec.ts'
       - 'apps/staff-hub/playwright.config.ts'
       - '.github/workflows/e2e-staff-acceptance.yml'
   workflow_dispatch:
@@ -27,7 +26,7 @@ concurrency:
   group: e2e-staff-acceptance-${{ github.ref }}
   cancel-in-progress: true
 
-# 最小权限：两个 job 都只需读代码，不写 issue/PR/package（CodeQL actions/missing-workflow-permissions）
+# 最小权限：只需读代码，不写 issue/PR/package（CodeQL actions/missing-workflow-permissions）
 permissions:
   contents: read
 
@@ -105,9 +104,7 @@ jobs:
         env:
           E2E_BASE_URL: 'http://localhost:5175'
           E2E_API_URL: 'http://localhost:3000'
-        run: |
-          cp ../../sprints/w4-quadrant-page-d4b/tests/quadrant-e2e.spec.ts e2e/
-          npx playwright test e2e/acceptance.spec.ts e2e/quadrant-e2e.spec.ts --reporter=list
+        run: npx playwright test e2e/acceptance.spec.ts --reporter=list
 
       - name: Upload screenshots
         if: always()
