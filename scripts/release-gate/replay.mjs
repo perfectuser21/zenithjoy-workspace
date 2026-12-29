@@ -9,13 +9,12 @@ import { verifyBusinessAdmission } from '../../services/phone-adb-controller/dep
 import { DEPLOY_HOSTS, WORKFLOWS } from '../../services/phone-adb-controller/deployment-preflight.mjs';
 import { hasBilibiliPilotSource, readArchivedDeploymentSource } from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
 import { BILIBILI_WORKFLOW } from '../../services/phone-adb-controller/bilibili-verify-release.mjs';
-import { usesTaskContract, readTask, verifyOrigin, matchDeployment, stagingTaskEvidence } from './staging-task.mjs';
+import { matchDeployment } from './staging-task.mjs';
 import { history } from './replay-history.mjs';
-import { REPO, validateAcceptance } from './acceptance-record.mjs';
+import { validateAcceptance } from './acceptance-record.mjs';
 import { hzApiStagingEvidence } from './hz-api-staging-evidence.mjs';
 import { dashboardStagingEvidence } from './dashboard-staging-evidence.mjs';
 
-const criterion = '读回本次 main 合并版本的预发部署与真实业务验收';
 const sharedBuildInput = /^(package(-lock)?\.json|tsconfig\.base\.json|apps\/[^/]+\/package\.json|scripts\/security\/picomatch-remediation\/packages\/[^/]*\.patched\.tgz)$/;
 const routes = {
   phone: /^(services\/phone-adb-controller\/|product-map\/workflow-skill-sources\.json$|\.skills-source\.json$)/,
@@ -77,16 +76,15 @@ async function phone(sha, refs, request, evidence, root) {
   need(evidence.business.runs.every(run => run.release_id === evidence.deployments[run.target].id), '运行不属于本次安装');
 }
 
-export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), { task, discover = history } = {}) {
+export async function inspect(sha, names, refs, request, staging = { api: hzApiStagingEvidence, dashboard: dashboardStagingEvidence }, root = process.cwd(), options = {}) {
+  need(!Object.hasOwn(refs, 'staging_task_id') && !Object.hasOwn(refs, 'staging_acceptance_task_ids') &&
+    !Object.hasOwn(options, 'task'), '预发任务回放已退役，不支持 staging_task_id 或 staging_acceptance_task_ids');
   const result = { merge_sha: sha, targets: {}, pending: [] };
   for (const name of names) {
     const evidence = result.targets[name] = { stage: 'merged' };
     try {
       if (name === 'phone') {
         await phone(sha, refs, request, evidence, root);
-      } else if (task) {
-        await stagingTaskEvidence({ task, names, target: name, sha, id: refs.staging_acceptance_task_ids?.[name],
-          request, deploy: staging[name], discover, evidence });
       } else {
         const deployment = evidence.deployment = await staging[name]({ sha });
         evidence.stage = 'deployed';
@@ -231,13 +229,7 @@ async function publicBrain(path) {
   return response.json();
 }
 
-function readPr(number) {
-  need(/^[1-9]\d*$/.test(number), 'PR 编号无效');
-  return JSON.parse(run('gh', 'pr', 'view', String(number), '--repo', REPO, '--json',
-    'number,state,headRefOid,headRefName,baseRefName,baseRefOid,mergeCommit,isCrossRepository'));
-}
-
-export async function replay(sha, names, refs, { request = publicBrain, discover = history, fetchImpl = fetch, prReader = readPr, stagingApi } = {}) {
+export async function replay(sha, names, refs, { request = publicBrain, discover = history, fetchImpl = fetch, stagingApi } = {}) {
   const reads = new Map();
   function read(path) {
     if (!path.startsWith('/api/brain/acceptance/runs/')) return request(path);
@@ -256,16 +248,7 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
       return response;
     } });
   }
-  let task;
-  if (refs.staging_task_id !== undefined || refs.staging_acceptance_task_ids !== undefined) {
-    task = await readTask(refs.staging_task_id, read);
-    const selection = task.result.coding_pathway_selection;
-    need(usesTaskContract(selection, names), '原单未选择 Brain tasks 合同');
-    need(selection.acceptance.includes(criterion), '缺冻结部署验收项');
-    need(!Object.hasOwn(task.result.ship_candidate?.dod_evidence || {}, criterion), '后验项已被提前绑定');
-    verifyOrigin(task, await prReader(task.result.ship_candidate?.pr_number), sha);
-  }
-  const report = await inspect(sha, names, refs, read, staging, process.cwd(), { task, discover });
+  const report = await inspect(sha, names, refs, read, staging);
   for (const [target, evidence] of Object.entries(report.targets)) {
     if (target === 'phone') {
       try {
@@ -282,7 +265,6 @@ export async function replay(sha, names, refs, { request = publicBrain, discover
       const advanced = observed !== sha && spawnSync('git', ['merge-base', '--is-ancestor', sha, observed]).status === 0;
       evidence.live = { sha: observed, version: observed === sha ? 'same' : advanced ? 'advanced' : 'different' };
     }
-    if (task) continue;
     const key = refs[target];
     const valid = typeof key === 'string' && /^[\w.:-]{1,180}$/.test(key) && !/^\.+$/.test(key);
     const formal = evidence.formal = {
