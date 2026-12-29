@@ -1016,6 +1016,28 @@
       "evidence_paths": [
         ".github/workflows/e2e-orphan-consolidation.yml"
       ]
+    },
+    {
+      "path": "sprints/08210012-workbench-sprintC-views/tests/views-group-type.test.ts",
+      "source_commit": "775e686d5a20f2f12f88feec1dd9fd9c141b0844",
+      "source_blob": "0a1f039ed14161fea03d73a4dfba1f2fc4d1c498",
+      "source_sha256": "0a40af045504687fc7b0823731d464e744f1c959b9cfa19075eee27f72aff9ec",
+      "reason": "Staff Hub 已下线。拆除依赖前端看板的混合测试并保留分组接口回归。",
+      "dimensions": {
+        "current_value": "视图 API 仍要求按单选字段分组。",
+        "active_status": "原测试直接导入退役的 workbenchKanban。",
+        "real_effect": "保留七类非法输入、成功分组及逐字不变验证。",
+        "test_and_blocking": "通过现有知识库 PostgreSQL 工作流执行四个视图测试文件。",
+        "duplication_and_obsolescence": "未分组三态为被删前端的纯函数行为。",
+        "runtime_and_maintenance_cost": "去掉前端依赖，复用现有数据库种子。",
+        "retirement_and_dependencies": "新测试直接验证保存结果和失败后的数据。"
+      },
+      "replacement_test_paths": [
+        "sprints/08210012-workbench-sprintC-views/tests/views-group-api.test.ts"
+      ],
+      "evidence_paths": [
+        ".github/workflows/e2e-knowledge-hub-path3.yml"
+      ]
     }
   ]
 }

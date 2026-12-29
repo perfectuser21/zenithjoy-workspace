@@ -46,7 +46,6 @@ require-core-2023-smoke.sh
 rpa-failure-scene-snapshot-smoke.sh
 smoke-selfcheck-smoke.sh
 staff-acceptance-smoke.sh
-staff-hub-smoke.sh
 staff-workbench-smoke.sh
 staging-smoke.sh
 structured-workbench-smoke.sh

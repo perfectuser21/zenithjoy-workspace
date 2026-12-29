@@ -6,14 +6,13 @@ on:
   pull_request:
     paths:
       - 'apps/api/src/**'
-      - 'apps/staff-hub/**'
-      - 'apps/staff-hub/e2e/structured-workbench.spec.ts'
-      - 'apps/staff-hub/e2e/structured-workbench-rows.spec.ts'
-      - 'apps/staff-hub/e2e/structured-workbench-views.spec.ts'
-      - 'apps/staff-hub/e2e/structured-workbench-relations.spec.ts'
-      - 'apps/staff-hub/e2e/structured-workbench-rollup.spec.ts'
-      - 'apps/staff-hub/e2e/org-context-switch.spec.ts'
       - 'apps/dashboard/e2e/fields-auth-regression.spec.ts'
+      - 'apps/dashboard/playwright.config.ts'
+      - 'apps/dashboard/src/api/fields.api.ts'
+      - 'apps/dashboard/src/components/fields/**'
+      - 'apps/dashboard/src/pages/FieldManagementPage.tsx'
+      - 'apps/api/package.json'
+      - 'sprints/08221200-line11-path2-collab-notes/ensure-test-db.sh'
       - 'apps/api/db/migrations/**'
       - 'apps/api/vitest.workbench-rows.config.ts'
       - 'apps/api/vitest.workbench-views.config.ts'
@@ -22,6 +21,7 @@ on:
       - 'apps/api/vitest.org-context.config.ts'
       - '.github/workflows/e2e-knowledge-hub-path3.yml'
       - '.github/workflows/scripts/smoke/structured-workbench-smoke.sh'
+      - '.github/workflows/scripts/smoke/lib/workbench-a2-scope.mjs'
       - '.github/workflows/scripts/smoke/org-context-switch-smoke.sh'
       - '.github/workflows/scripts/smoke/knowledge-hub-path1-smoke.sh'
       - '.github/workflows/scripts/backup/restore-drill.sh'
@@ -38,7 +38,7 @@ concurrency:
   group: e2e-path3-${{ github.ref }}
   cancel-in-progress: true
 
-# 最小权限：这条 workflow 只读代码、跑测试、传截图 artifact，不写任何仓库状态
+# 最小权限：这条 workflow 只读代码、跑测试、不写任何仓库状态
 permissions:
   contents: read
 
@@ -102,7 +102,7 @@ jobs:
           bash "$S" --a1-a3-rows-only
       - name: 段1c S3 视图合同测试真被 vitest 收集执行（4 文件 / >=20 用例 / 真 Postgres）
         run: npm run test:workbench-views --workspace apps/api
-      - name: 段2c S3 视图链六段 + 拖卡纯函数（A20 / A21 / A22 / A25 / 视图 A1-A3 / 删视图）
+      - name: 段2c S3 视图链六段（A20 / A21 / A22 / A25 / 视图 A1-A3 / 删视图）
         run: |
           S=.github/workflows/scripts/smoke/structured-workbench-smoke.sh
           # 六段各自 fixture-up；变异证明也各自显式调用它们（判据见 contract-dod.md）
@@ -112,7 +112,6 @@ jobs:
           bash "$S" --a25-only
           bash "$S" --a1-a3-views-only
           bash "$S" --view-delete-only
-          bash "$S" --a24-pure-only
       - name: 段1d S4 关联合同测试真被 vitest 收集执行（4 文件 / >=18 用例 / 真 Postgres）
         run: npm run test:workbench-relations --workspace apps/api
       - name: 段2d S4 关联链七段（A27 / A28 / A29② / A30①②③ / A31）
@@ -190,9 +189,7 @@ jobs:
       DATABASE_PASSWORD: postgres
       PORT: '5200'
       DASHBOARD_PORT: '5174'
-      STAFF_HUB_API_TARGET: http://localhost:5200
-      E2E_BASE_URL: http://localhost:5175
-      ORG_HUB_PORT: '5188'
+      API_ORIGIN: http://localhost:5200
       FEISHU_API_BASE: http://localhost:5200/api/_smoke/fake-feishu
       FEISHU_APP_ID: ci-test-app
       FEISHU_APP_SECRET: ci-test-secret
@@ -207,7 +204,7 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npx playwright install chromium --with-deps
-        working-directory: apps/staff-hub
+        working-directory: apps/dashboard
       - name: Prepare disposable PostgreSQL and API
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS zenithjoy; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
@@ -225,110 +222,35 @@ jobs:
           tenant() {
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atq -c "INSERT INTO zenithjoy.tenants (name, license_key, plan) VALUES ('ci-$1', 'fixture-$1', 'free') RETURNING id"
           }
-          (cd apps/staff-hub && VITE_SKIP_AUTH=true exec npx vite --port 5175 --strictPort) &
-          wait_http "$E2E_BASE_URL"
-          session_cookie() {
-            node --input-type=module - "$1" <<'JS'
-          const res = await fetch(process.env.STAFF_HUB_API_TARGET + '/api/staff/feishu-login', {
+
+          suffix=$(date +%s%N)
+          export E2E_FIELDS_MEMBER_ID="ou_wb_alice_$suffix"
+          org_a=$(tenant "a-$suffix")
+          org_b=$(tenant "b-$suffix")
+          export STAFF_ORG_MAP="ORGA:$org_a,ORGB:$org_b"
+          export STAFF_FEISHU_OPENIDS="$E2E_FIELDS_MEMBER_ID"
+          export STAFF_FEISHU_OPENIDS__ORGA="$E2E_FIELDS_MEMBER_ID"
+          export STAFF_FEISHU_OPENIDS__ORGB="ou_wb_carol_$suffix"
+          (cd apps/api && exec node -r dotenv/config dist/index.js) &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          wait_http "$API_ORIGIN/health"
+          E2E_WORKBENCH_COOKIE=$(node --input-type=module <<'JS'
+          const res = await fetch(process.env.API_ORIGIN + '/api/staff/feishu-login', {
             method: 'POST', headers: {'content-type':'application/json'},
-            body: JSON.stringify({code: 'wb-code-' + process.argv[2]})
+            body: JSON.stringify({code: 'wb-code-' + process.env.E2E_FIELDS_MEMBER_ID})
           });
           const cookies = res.headers.getSetCookie();
-          if (!res.ok || !cookies.length) throw Error('Staff login failed');
+          if (!res.ok || !cookies.length) throw Error('Login failed');
           console.log(cookies.map(value => value.split(';')[0]).join('; '));
           JS
-          }
-          (cd apps/dashboard && VITE_SKIP_AUTH=true VITE_API_BASE_URL="$STAFF_HUB_API_TARGET/api" exec npx vite --port "$DASHBOARD_PORT" --strictPort) &
-          wait_http "http://localhost:$DASHBOARD_PORT"
-          run_case() (
-            suffix=$(date +%s%N)
-            alice="ou_wb_alice_$suffix"
-            bob="ou_wb_bob_$suffix"
-            org_a=$(tenant "a-$suffix")
-            org_b=$(tenant "b-$suffix")
-            export STAFF_ORG_MAP="ORGA:$org_a,ORGB:$org_b"
-            export STAFF_FEISHU_OPENIDS="$alice,$bob"
-            export STAFF_FEISHU_OPENIDS__ORGB="ou_wb_carol_$suffix"
-            if [[ "$1" == org-context-switch.spec.ts ]]; then
-              dave="ou_wb_dave_$suffix"
-              export STAFF_FEISHU_OPENIDS="$STAFF_FEISHU_OPENIDS,$dave"
-              psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO zenithjoy.tenant_members (tenant_id, feishu_user_id, role) VALUES ('$org_a','$dave','member'), ('$org_b','$dave','member')"
-            fi
-            if [[ "${3:-}" == @rows-limit ]]; then export WORKBENCH_ROW_LIMIT=3; fi
-            export STAFF_FEISHU_OPENIDS__ORGA="$STAFF_FEISHU_OPENIDS"
-            (cd apps/api && exec node -r dotenv/config dist/index.js) &
-            api_pid=$!
-            trap 'kill "$api_pid" 2>/dev/null || true' EXIT
-            wait_http "$STAFF_HUB_API_TARGET/health"
-            cookie=$(session_cookie "$alice")
-            export E2E_WORKBENCH_COOKIE="$cookie" E2E_ROWS_COOKIE="$cookie" E2E_VIEWS_COOKIE="$cookie"
-            export E2E_RELATIONS_COOKIE="$cookie" E2E_ROLLUP_COOKIE="$cookie" E2E_ORG_ALICE_COOKIE="$cookie"
-            if [[ "$1" == org-context-switch.spec.ts ]]; then
-              E2E_ORG_DAVE_COOKIE=$(session_cookie "$dave")
-              export E2E_ORG_DAVE_COOKIE
-            else
-              second=$(session_cookie "$bob")
-              export E2E_ROWS_COOKIE2="$second" E2E_VIEWS_COOKIE2="$second"
-            fi
-            (cd apps/staff-hub && npx playwright test "$@" --reporter=list)
-            if [[ "$1" == structured-workbench.spec.ts ]]; then
-              cd apps/dashboard
-              export BASE_URL="http://localhost:$DASHBOARD_PORT" E2E_BASE_URL="http://localhost:$DASHBOARD_PORT"
-              export E2E_FIELDS_MEMBER_ID="$alice" VITE_API_BASE_URL="$STAFF_HUB_API_TARGET/api"
-              npx playwright test fields-auth-regression.spec.ts --reporter=list
-            fi
           )
-          run_case structured-workbench.spec.ts
-          run_case structured-workbench-rows.spec.ts --grep @rows-offline
-          run_case structured-workbench-rows.spec.ts --grep @rows-detail
-          run_case structured-workbench-rows.spec.ts --grep @rows-limit
-          run_case structured-workbench-views.spec.ts --grep @views-kanban
-          run_case structured-workbench-views.spec.ts --grep @views-prefs
-          run_case structured-workbench-relations.spec.ts --grep @relation-build
-          run_case structured-workbench-relations.spec.ts --grep @relation-jump
-          run_case structured-workbench-relations.spec.ts --grep @relation-backref
-          run_case structured-workbench-relations.spec.ts --grep @relation-stale
-          run_case structured-workbench-rollup.spec.ts --grep @rollup-build
-          run_case structured-workbench-rollup.spec.ts --grep @rollup-lookup
-          run_case structured-workbench-rollup.spec.ts --grep @rollup-degrade
-          # 企业切换依赖真实会话恢复。复用跳过登录的工作台会隐藏选择器。
-          org_url="http://localhost:$ORG_HUB_PORT"
-          (cd apps/staff-hub && VITE_SKIP_AUTH=false exec npx vite --port "$ORG_HUB_PORT" --strictPort) &
-          wait_http "$org_url"
-          E2E_BASE_URL="$org_url" run_case org-context-switch.spec.ts --grep @org-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: path3-screenshots
-          path: sprints/08201151-员工知识中枢-路-结构化工作台-c86e37ff/screenshots/
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: path3-rows-screenshots
-          path: sprints/08201850-workbench-sprintB-rows/screenshots/
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: path3-views-screenshots
-          path: sprints/08210012-workbench-sprintC-views/screenshots/
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: path3-relations-screenshots
-          path: sprints/08220300-workbench-sprintD-relations/screenshots/
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: path3-rollup-screenshots
-          path: sprints/08222228-workbench-rollup-sprintE/screenshots/
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: org-switch-screenshots
-          path: sprints/08221800-org-context-switch-core/screenshots/
-          if-no-files-found: warn
+          export E2E_WORKBENCH_COOKIE
+          export VITE_API_BASE_URL="$API_ORIGIN/api" VITE_SKIP_AUTH=true
+          export BASE_URL="http://localhost:$DASHBOARD_PORT" E2E_BASE_URL="http://localhost:$DASHBOARD_PORT"
+          cd apps/dashboard
+          npx vite --port "$DASHBOARD_PORT" --strictPort &
+          ui_pid=$!
+          trap 'kill "$ui_pid" "$api_pid" 2>/dev/null || true' EXIT
+          wait_http "$BASE_URL"
+          npx playwright test fields-auth-regression.spec.ts --reporter=list

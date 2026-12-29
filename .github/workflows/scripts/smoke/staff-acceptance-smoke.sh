@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# staff-acceptance smoke —— Staff Hub 验收模块（Staff Hub 直连 Brain，决策 fc7b5dc0）
+# staff-acceptance smoke —— 员工验收 API
 #
 # 起真实 apps/api 进程，用真实 curl 打三个新端点，验证：
 #   1. 三个端点无认证头 → 403（staffGuard 不遗漏）
@@ -15,9 +15,6 @@ echo "== staff-acceptance smoke =="
 
 test -f apps/api/src/services/acceptance.ts
 test -f apps/api/src/routes/staff.ts
-test -f apps/staff-hub/src/pages/AcceptancePage.tsx
-test -f apps/staff-hub/src/pages/AcceptanceDetailPage.tsx
-test -f apps/staff-hub/src/pages/AcceptanceHistoryPage.tsx
 
 cd apps/api
 npm run build >/dev/null 2>&1
@@ -51,6 +48,11 @@ if [ "$READY" != true ]; then
 fi
 
 fail() { echo "FAIL: $1"; exit 1; }
+
+CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${API}/api/staff/feishu-login" -H "Content-Type: application/json" -d '{}')
+[ "$CODE" = "400" ] || fail "feishu-login 缺 code 应 400，实得 $CODE"
+CODE=$(curl -s -o /dev/null -w "%{http_code}" "${API}/api/staff/line-health" -H "X-User-Email: not-in-whitelist@example.com")
+[ "$CODE" = "403" ] || fail "line-health 非白名单应 403，实得 $CODE"
 
 echo "-- 1. 三个验收端点无认证头一律 403 --"
 CODE=$(curl -s -o /dev/null -w "%{http_code}" "${API}/api/staff/acceptance/pending")

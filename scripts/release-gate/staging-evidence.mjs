@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { REPO, parseTargets } from './acceptance-record.mjs';
-const workflows = {api:'deploy-staging-hk.yml',dashboard:'deploy-dashboard-staging.yml','staff-hub':'deploy-staff-hub-staging.yml'};
+const workflows = {api:'deploy-staging-hk.yml',dashboard:'deploy-dashboard-staging.yml'};
 function need(ok, message) { if (!ok) throw new Error(message); }
 export function validateStagingRun(run, {sha, workflow}) {
   need(/^[a-f0-9]{40}$/.test(sha), '必须指定完整候选SHA');
@@ -49,7 +49,7 @@ export function latestStagingRuns({sha, targets, api}) {
 
 export function verifyStaging({sha, targets, api = github}) {
   return latestStagingRuns({sha, targets, api}).map(({target, run}) => {
-    if (Object.hasOwn(jobs, target)) need(deploymentJobSucceeded(run, target, api), 'Skipped staging deployment');
+    need(deploymentJobSucceeded(run, target, api), 'Skipped staging deployment');
     return {target,run_id:run.id,run_attempt:run.run_attempt,sha};
   });
 }

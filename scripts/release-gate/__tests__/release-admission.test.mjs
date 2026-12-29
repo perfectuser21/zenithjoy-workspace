@@ -10,7 +10,7 @@ for (const [name,mutate] of [
  ['未完成',x=>x.run.status='in_review'],['旧版本',x=>x.run.detail.backend_sha='b'.repeat(40)],
  ['前端不是同一候选',x=>x.run.detail.frontend_sha='c'.repeat(40)],['版本双源不符',x=>x.run.detail.backend_sha_src2='b'.repeat(40)],
  ['生产环境冒充staging',x=>x.run.detail.environment='production'],['其它仓',x=>x.run.detail.source_repo='someone/else'],
- ['错误目标',x=>x.run.detail.release_targets=['staff-hub']],['缺验收格',x=>x.checks=[]],
+ ['错误目标',x=>x.run.detail.release_targets=['dashboard']],['缺验收格',x=>x.checks=[]],
  ['伪绿但格红',x=>x.checks[0].result='不通过'],['无法验证',x=>x.checks[0].result='无法验证'],
  ['无业务证据',x=>x.checks[0].note=''],['重复格',x=>x.checks.push(x.checks[0])],
  ['其它验收单',x=>x.run.run_key='different'],['跨run混入格',x=>x.checks[0].run_id='different'],
@@ -21,7 +21,13 @@ test('同版本香港staging成功可作为部署证据',()=>assert.doesNotThrow
 for(const [key,value] of Object.entries({head_sha:'b'.repeat(40),head_branch:'feature/fake',event:'pull_request',conclusion:'failure',status:'in_progress',path:'.github/workflows/deploy-us-vps.yml'}))test(`staging ${key}不符拒绝`,()=>assert.throws(()=>validateStagingRun({...run(),[key]:value},{sha,workflow:'deploy-staging-hk.yml'})));
 test('固定发布规程包含每个组件的业务最小集合',()=>{
  assert.deepEqual(releaseContract(['api','dashboard']).checks.map(c=>c.check_key),['S1-c1','S2-c1','S3-c1','S4-c1','S5-c1']);
- assert.deepEqual(releaseContract(['staff-hub']).checks.map(c=>c.check_key),['S6-c1','S7-c1']);
+});
+test('拒绝已下线的单独或混合发布目标，不回落到其他服务',async()=>{
+ const {verifyStaging}=await import('../staging-evidence.mjs');
+ for(const targets of ['staff-hub','api,staff-hub',['staff-hub','dashboard']]){
+  assert.throws(()=>releaseContract(targets),/发布目标无效/);
+  assert.throws(()=>verifyStaging({sha,targets,api:()=>assert.fail('不应查询部署记录')}),/发布目标无效/);
+ }
 });
 test('Brain正常终态默认读取不请求被禁止的review视图',async()=>{
  const {readAcceptance}=await import('../acceptance-record.mjs');

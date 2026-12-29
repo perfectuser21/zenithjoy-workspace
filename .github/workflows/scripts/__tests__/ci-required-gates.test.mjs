@@ -11,7 +11,7 @@ import { AUTHORING_FILES } from '../../../../scripts/ci/authoring-source-version
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const profiles = [
   { name: 'code', file: 'ci-l3-code.yml', gate: 'l3-passed', routes: ['dashboard', 'api', 'ci', 'agent_modules', 'docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'], always: ['security', 'phone-workflow-test', 'collection-phone-darwin-test', 'public-code-phone-darwin-test', 'epoch-resume-darwin-test', 'epoch-continuation-darwin-test', 'epoch-private-recovery-darwin-test', 'native-103-darwin-test', 'api-scripts-test'] },
-  { name: 'runtime', file: 'ci-l4-runtime.yml', gate: 'l4-passed', routes: ['dashboard', 'api', 'ci', 'staff_hub', 'staff_eval'], always: [] },
+  { name: 'runtime', file: 'ci-l4-runtime.yml', gate: 'l4-passed', routes: ['dashboard', 'api', 'ci'], always: [] },
   { name: 'integration', file: 'ci-l4-integration.yml', gate: 'integration-gate', routes: ['api'], always: [] },
 ];
 function workflow(p) {
@@ -105,7 +105,6 @@ for (const p of profiles) {
   for (const route of p.routes.filter(route => !['docs_only', 'darwin_unrelated', 'epoch_unrelated', 'staging_only'].includes(route))) {
     test(`${p.name}: ${route} selection agrees with real workflow job conditions`, () => {
       const outputs = Object.fromEntries(p.routes.map(k => [k, k === route ? 'true' : 'false']));
-      if (p.name === 'runtime' && ['ci', 'staff_hub'].includes(route)) outputs.staff_eval = 'true';
       const jobs = selectedJobs(p, outputs);
       assert.equal(gate(p, { outputs, jobs }).status, 0, JSON.stringify(jobs));
       for (const [key, result] of Object.entries(jobs)) {
@@ -126,7 +125,6 @@ for (const p of profiles) {
     ['apps/api/src/a.ts', 'api'], ['package-lock.json', 'api'], ['package.json', 'api'], ['.npmrc', 'api'], ['.skills-source.json', 'api'], ['apps/creator/package.json', 'api'], ['.github/workflows/' + p.file, 'api'], ['scripts/ci/detect-changes.mjs', 'api'],
     ...(p.name !== 'integration' ? [['package-lock.json', 'dashboard'], ['apps/creator/package.json', 'dashboard']] : []),
     ...(p.name === 'code' ? [['services/agent/package-lock.json', 'agent_modules'], ['services/agent/package.json', 'agent_modules'], ['services/agent/tsconfig.build.json', 'agent_modules']] : []),
-    ...(p.name === 'runtime' ? [['apps/staff-hub/src/pages/HomePage.tsx', 'staff_hub'], ['package-lock.json', 'staff_hub']] : []),
   ]) {
     for (const eventName of ['push', 'pull_request', 'merge_group']) {
       test(`${p.name}: ${eventName} routes real diff ${path} -> ${route}`, () => temp(dir => {
@@ -135,7 +133,6 @@ for (const p of profiles) {
         const result = detect(p, dir, eventName, event, eventName === 'merge_group' ? '' : 'main');
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.outputs[route], 'true', `${JSON.stringify(result.outputs)}\n${result.stderr}`);
-        if (p.name === 'runtime' && ['staff_hub', 'api'].includes(route)) assert.equal(result.outputs.staff_eval, 'true');
         for (const routeName of p.routes) assert.match(result.outputs[routeName] ?? '', /^(true|false)$/);
       }));
     }
@@ -190,7 +187,6 @@ for (const p of profiles) {
 const runtime = profiles.find(p => p.name === 'runtime');
 const runtimeContracts = {
   'dashboard-operations-ui': ['dashboard', 'ci'],
-  'staff-skill-eval-ui': ['staff_eval'],
 };
 function selectedJobs(profile, outputs) {
   const w = workflow(profile), needs = { changes: { outputs } };
@@ -203,7 +199,6 @@ for (const [job, routes] of Object.entries(runtimeContracts)) {
   for (const route of routes) {
     test('runtime consumer: '+route+' requires '+job+' success through actual YAML', () => {
       const outputs = Object.fromEntries(runtime.routes.map(k => [k, k === route ? 'true' : 'false']));
-      if (route === 'ci') outputs.staff_eval = 'true';
       const jobs = {...selectedJobs(runtime, outputs), [job]:'success'};
       assert.equal(gate(runtime,{outputs,jobs}).status,0);
       for (const result of ['skipped','failure','cancelled','']) {
@@ -221,10 +216,8 @@ for (const [job, routes] of Object.entries(runtimeContracts)) {
 }
 test('runtime consumers have reusable workflows and required needs edges, retaining manual entry', () => {
   const w=workflow(runtime);
-  assert.equal(w.jobs.changes.outputs.staff_eval, '${{ steps.filter.outputs.staff_eval }}');
   const files={
     'dashboard-operations-ui':'e2e-dashboard-operations.yml',
-    'staff-skill-eval-ui':'e2e-staff-skill-eval.yml',
   };
   for(const [job,file] of Object.entries(files)){
     assert.ok(w.jobs[runtime.gate].needs.includes(job),job);
@@ -670,18 +663,14 @@ test('test registry alone still runs Darwin', () => temp(dir => {
 }));
 
 const videoProvider = 'apps/api/src/services/ali-video-provider.ts';
-test('video API PR keeps API tests while Staff UI still runs on push and merge group', () => temp(dir => {
+test('video API changes keep API tests on PR, push and merge group', () => temp(dir => {
   const diff = fixture(dir, videoProvider, undefined, () =>
     write(dir, 'apps/api/src/services/__tests__/ali-video-provider-boundaries.test.ts', 'test'));
   for (const eventName of ['pull_request', 'push', 'merge_group']) {
     const outputs = routeDiff(dir, diff, eventName, runtime);
     const jobs = selectedJobs(runtime, outputs);
     assert.equal(jobs['api-test'], 'success');
-    assert.equal(jobs['staff-skill-eval-ui'], eventName === 'pull_request' ? 'skipped' : 'success');
     assert.equal(gate(runtime, { outputs, jobs, eventName }).status, 0);
-    if (eventName !== 'pull_request') {
-      assert.notEqual(gate(runtime, { outputs: { ...outputs, staff_eval: 'false' }, jobs, eventName }).status, 0);
-    }
   }
 }));
 
@@ -692,8 +681,6 @@ for (const [profile, path, route, expected, extras] of [
     ['services/phone-adb-controller/index.js', 'scripts/release-gate/unknown.mjs', 'package.json']],
   [code, 'scripts/sessions/report-path.test.mjs', 'darwin_unrelated', 'true',
     ['scripts/unknown.mjs', 'services/phone-adb-controller/index.js', 'apps/dashboard/src/page.tsx']],
-  [runtime, videoProvider, 'staff_eval', 'false',
-    ['apps/api/src/unknown.ts', 'apps/api/src/routes/staff.ts', 'apps/api/tests/fixtures/staff-skill-eval-server.ts']],
 ]) {
   test(profile.name + ': unrelated selection requires the matching checkout', () => temp(dir => {
     const diff = fixture(dir, path);
@@ -715,7 +702,6 @@ for (const [profile, path, route, expected, extras] of [
         const jobs = { ...selectedJobs(code, outputs), 'api-lint': 'skipped' };
         assert.notEqual(gate(code, { outputs, jobs }).status, 0);
       }
-      if (profile === runtime) assert.equal(selectedJobs(runtime, outputs)['staff-skill-eval-ui'], 'success');
     }));
   }
 }
@@ -900,7 +886,6 @@ for (const [path, expected] of [
   ['ci-l4-integration.yml', [[], [], ['api']]],
   ['wechat-cs-e2e.yml', [[], [], ['api']]],
   ['e2e-dashboard-operations.yml', [[], ['dashboard'], []]],
-  ['e2e-staff-skill-eval.yml', [[], ['staff_hub', 'staff_eval'], []]],
   ['skills-source-check.yml', [[], [], []]],
 ]) {
   test('workflow consumers for ' + path, () => temp(dir => {
@@ -936,9 +921,6 @@ test('a pin cannot mask native and service changes', () => temp(dir => {
   assert.equal(outputs.darwin_unrelated, 'false');
   assert.equal(outputs.epoch_unrelated, 'false');
   assert.equal(outputs.agent_modules, 'true');
-  const runtime = profiles.find(p => p.name === 'runtime');
-  const selected = routeDiff(dir, diff, 'pull_request', runtime);
-  assert.equal(selected.staff_hub, 'false');
 }));
 
 test('leadgen contract and profile updates keep Linux and native phone coverage', () => temp(dir => {

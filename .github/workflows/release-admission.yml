@@ -73,7 +73,7 @@ jobs:
           set -euo pipefail
           # SSH joins remote arguments into a shell command: validate every data token first.
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$TARGETS" =~ ^(api|dashboard|staff-hub)(,(api|dashboard|staff-hub))*$ ]]
+          [[ "$TARGETS" =~ ^(api|dashboard)(,(api|dashboard))*$ ]]
           [[ "$RUN_KEY" =~ ^[a-zA-Z0-9_.:-]{1,180}$ ]]
           set -- "$SHA" "$TARGETS" "$RUN_KEY"
           if [[ "${BIND_API_ARTIFACT:-false}" == true ]]; then
