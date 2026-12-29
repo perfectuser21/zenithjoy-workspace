@@ -157,12 +157,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -241,22 +235,15 @@ jobs:
   acceptance-spec-contract:
     name: Line02 Acceptance Spec Contract
     runs-on: ubuntu-latest
-    # 同上：npm ci 冷缓存下 5 分钟不够
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install locked acceptance spec dependencies
+        run: npm ci --ignore-scripts --workspaces=false
 
       - name: Run acceptance-spec unit tests
         run: npm run test:acceptance-spec
