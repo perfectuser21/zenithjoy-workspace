@@ -6,11 +6,6 @@ import { AUTHORING_FILES, greaterVersion } from './authoring-source-version.mjs'
 
 const androidDoc = 'docs/android-rpa-execution-modes.md';
 const standaloneDocs = new Set([androidDoc, 'AGENTS.md', 'scripts/release-gate/staging-task.md']);
-const deliveryAudit = new Set([
-  'scripts/delivery-audit.mjs',
-  'scripts/delivery-audit.test.mjs',
-  'scripts/delivery-checks.md',
-]);
 const sessionHealth = new Set([
   '.github/workflows/session-health-check.yml',
   '.github/workflows/scripts/__tests__/session-health.test.mjs',
@@ -42,7 +37,7 @@ const stagingTools = new Set([
     `scripts/release-gate/__tests__/${name}.test.mjs`,
   ]),
 ]);
-const operations = [stagingTools, deliveryAudit, sessionHealth, qrNotification];
+const operations = [stagingTools, sessionHealth, qrNotification];
 const phoneSharding = new Set([
   '.github/workflows/ci-l3-code.yml',
   '.github/workflows/scripts/__tests__/phone-workflow-ci-sharding.test.mjs',
