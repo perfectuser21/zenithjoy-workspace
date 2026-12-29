@@ -25,7 +25,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.15.2
+  version: 0.15.3
 name: 抖音线索只读选单
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach
@@ -48,7 +48,7 @@ activities:
     name: 只读筛选候选
     promise: 仅核对绑定公司最早三单，未决与排除均占名额，不补位。历史只读订单编号、尝试时间、状态和回执有无，不读正文。历史未知不作未发送，最多交一张候选。
     order: 1
-    version: 5.3.11
+    version: 5.3.12
     delivery:
       schema:
         type: object
@@ -173,7 +173,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         revision: ed7d4a891cd5956a1ef40b7516ffec01bb0286a1
         name: douyin-leadgen-activity-104-preflight
-        version: 1.10.1
+        version: 1.10.2
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json

@@ -67,7 +67,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_discovery
 commander_skill:
   name: wf-douyin_video_discovery
-  version: 0.15.10
+  version: 0.15.11
 name: 抖音视频发现
 workflow: douyin-video-discovery
 brain_workflow_key: douyin_video_discovery
@@ -106,7 +106,7 @@ activities:
       owner_labeled: false
       current_skill_verified: false
     order: 2
-    version: 5.7.2
+    version: 5.7.3
     agent_recovery:
       max_additional_turns: 1
     compatibility: backward
@@ -434,7 +434,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-101-collect-videos/SKILL.md
         revision: ed7d4a891cd5956a1ef40b7516ffec01bb0286a1
         name: douyin-leadgen-activity-101-collect-videos
-        version: 0.16.8
+        version: 0.16.9
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
