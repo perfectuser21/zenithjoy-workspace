@@ -171,6 +171,47 @@ test('CI 按工作流和提交查重，报告运行窗口与失败编号', async
   assert.ok(report.issues.some(i => /异常运行 56/.test(i.reason)));
 });
 
+test('原生有头原单按同版独立报告和实际合并记录核对代码交付', async () => {
+  const pr_url = 'https://github.com/' + repo + '/pull/7';
+  const head_sha = run.head_sha;
+  const report = { verifier: 'reviewer', path: '/report.md', command: 'node --test',
+    head_sha, base_sha: 'b'.repeat(40), result: 'PASS+NOTES' };
+  const payload = { repo: 'zenithjoy-workspace', branch: 'cp-one', base_sha: 'd'.repeat(40),
+    work_kind: 'coding_mutation', headed_manual: 'true', routing_receipt_id: task };
+  const result = { actor: 'owner', pr_url, head_sha, facts: ['复现并修复'], evidence: [report] };
+  const record = { id: task, status: 'completed', claimed_by: null, task_type: 'dev',
+    executor_kind: 'headed-session', payload, result };
+  const pr = { number: 7, html_url: pr_url, merged: true, merge_commit_sha: 'c'.repeat(40),
+    base: { ref: 'main', repo: { full_name: repo }, sha: report.base_sha },
+    head: { ref: payload.branch, repo: { full_name: repo }, sha: head_sha } };
+  const check = async (patch = {}, pull = {}) => (await audit(['--only', 'A', '--task', task], () => ({
+    brain: async () => ({ ...record, ...patch }),
+    gh: async path => path === 'pulls/7' ? { ...pr, ...pull } :
+      path === 'git/commits/' + pr.merge_commit_sha ? { parents: [{ sha: report.base_sha }] } : null,
+  }))).checks[0].status;
+  assert.equal(await check(), '通过');
+  assert.equal(await check({ claimed_by: 'owner', result: { ...result, coding_pathway_selection: { actor: 'owner' } } }), '通过');
+  for (const patch of [{ status: 'in_progress' }, { claimed_by: 'other' }, { pr_url: 'other' },
+    { executor_kind: 'bridge' }, { payload: { ...payload, director_request: true } },
+    { payload: { ...payload, registered_coding: true } }, { payload: { ...payload, routing_receipt_id: null } }]) {
+    assert.equal(await check(patch), '缺证');
+  }
+  for (const patch of [{ ship_candidate: null }, { ship_terminal: { pending_criteria: ['缺'] } },
+    { coding_pathway_verification: {} }, { coding_pathway_selection: { actor: 'other' } },
+    { facts: [] }, { facts: [' '] }, { evidence: [] }, { pr_url: pr_url + '?other' }]) {
+    assert.equal(await check({ result: { ...result, ...patch } }), '缺证');
+  }
+  for (const patch of [{ verifier: ' owner ' }, { path: '' }, { command: ' ' },
+    { base_sha: payload.base_sha }, { head_sha: report.base_sha }, { result: 'UNKNOWN' }]) {
+    assert.equal(await check({ result: { ...result, evidence: [{ ...report, ...patch }] } }), '缺证');
+  }
+  for (const pull of [{ merged: false }, { head: { ...pr.head, ref: 'other' } },
+    { head: { ...pr.head, repo: { full_name: 'fork' } } }, { base: { ...pr.base, ref: 'other' } }]) {
+    assert.equal(await check({}, pull), '缺证');
+  }
+  assert.equal(await check({ result: { ...result, evidence: [report, { ...report, result: 'FAIL' }] } }), '失败');
+});
+
 test('原单交接必须与同一候选及空待验清单对应', async t => {
   const identity = { actor: 'owner', task_id: task, repo, pr_url: 'https://github.com/' + repo + '/pull/7', pr_number: 7, head_sha: run.head_sha };
   const result = {
