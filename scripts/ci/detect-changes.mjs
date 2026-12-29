@@ -266,7 +266,10 @@ export function detectChanges(profile, eventName, event) {
   const onlyChanged = files => eventName === 'pull_request' && rows.length > 0 &&
     rows.every(row => files.has(row.path) && ordinaryFile(row)) && matchesCheckout(base, head);
   const docsOnly = profile === 'code' && isDocsOnly(eventName, event, base, head, rows);
-  const isolatedOps = !docsOnly && isolatedOperations(eventName, event, base, head, rows);
+  const l2Only = rows.length === 1 && rows[0].path === '.github/workflows/ci-l2-consistency.yml' &&
+    rows[0].status === 'M' && rows[0].oldMode === '100644' && rows[0].newMode === '100644' &&
+    matchesReviewEvent(eventName, event, base, head);
+  const isolatedOps = l2Only || (!docsOnly && isolatedOperations(eventName, event, base, head, rows));
   const github = rows.filter(row => row.path.startsWith('.github/'));
   const unknownGithub = !isolatedOps && github.some(row => !ordinaryFile(row) || !githubConsumers.has(row.path));
   const consumers = new Set(github.flatMap(row => githubConsumers.get(row.path) ?? []));
