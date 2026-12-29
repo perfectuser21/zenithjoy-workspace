@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json","revision":"cef10686860865f3bf1fba8154fe09d8a872a2b1","digest":"sha256:c1f31d05f91999e4a16a0f8058a7bbe5c99c4f51b92155299469868011ad5f48"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["company_id","sender_id","conversation_id","source_order_id","send_status","sent_at","message_version","confirmed_watermark","sample_until","read_only","draft_only"],"properties":{"company_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"sender_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"conversation_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"source_order_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"send_status":{"const":"sent"},"sent_at":{"type":"string","pattern":"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?Z$"},"message_version":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"confirmed_watermark":{"type":"string","pattern":"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?Z$","description":"上次确认水位，首次核查用获准起点。"},"sample_until":{"type":"string","pattern":"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?Z$"},"read_only":{"const":true},"draft_only":{"const":true}}}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json","revision":"206341d15e046ef518db995fdc65036e06773963","digest":"sha256:c02383b1772aebe6826d7c6969fbc72b39988ada1b1400e006b01e2e281f4200"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"object","additionalProperties":false,"required":["company_id","sender_id","conversation_id","source_order_id","send_status","sent_at","message_version","confirmed_watermark","sample_until","read_only","draft_only"],"properties":{"company_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"sender_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"conversation_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"source_order_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"send_status":{"const":"sent"},"sent_at":{"type":"string","pattern":"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?Z$"},"message_version":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},"confirmed_watermark":{"type":"string","pattern":"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?Z$","description":"上次确认水位，首次核查用获准起点。"},"sample_until":{"type":"string","pattern":"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?Z$"},"read_only":{"const":true},"draft_only":{"const":true}}}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_inbox_review.json
 implementation:
@@ -223,32 +223,32 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
+        revision: 206341d15e046ef518db995fdc65036e06773963
         name: douyin-leadgen-activity-105-review
-        version: 0.3.0
+        version: 0.3.1
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
-        digest: sha256:c1f31d05f91999e4a16a0f8058a7bbe5c99c4f51b92155299469868011ad5f48
+        revision: 206341d15e046ef518db995fdc65036e06773963
+        digest: sha256:c02383b1772aebe6826d7c6969fbc72b39988ada1b1400e006b01e2e281f4200
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
-        digest: sha256:1a36f174527cf075d7ce4fdc30e6b4bc7ac9c78094d4e23f4c6667e77c29f983
+        revision: 206341d15e046ef518db995fdc65036e06773963
+        digest: sha256:256cf98d302a53a2f3a2e7c800d8ec12a229361b4089d94cc3c0d39829553bdf
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-105/references/activity-methods.json
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
-        digest: sha256:eeddc99bd88e3a1d4d2f7eb55c3d73728d0bcc61d96c546246dec48e22d6d2c2
+        revision: 206341d15e046ef518db995fdc65036e06773963
+        digest: sha256:116d7f67b7e559795814dff3da3ccb5156afed0cd057055c107a6c6fcf255a87
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md
-        revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
-        digest: sha256:30bbca2664f4aee5cb557092bc1315c620e873e8a67c9f7420a98e36d5c5621b
+        revision: 206341d15e046ef518db995fdc65036e06773963
+        digest: sha256:dfa09d511914d4bf42f821ced50d340f19720c5721473c8ade510c2fb2e4eac1
         purpose: foundation_host
     model:
       - provider: codex

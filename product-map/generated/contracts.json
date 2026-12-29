@@ -32,9 +32,9 @@
       }
     },
     "douyin_inbox_review": {
-      "sha256": "37ac167bebf57b711a14a29d744e8e3ad7175eb5bb7cb42555b8ff48e4646857",
+      "sha256": "f1ec6137531219cc497fb7eebeaed1c10e00ab3b46803cff172f7cb917c4e17b",
       "activities": {
-        "review": "174929dbdb50132ab952cea9b9b3f888d29427d6ad193ef704e09da29aef01cf"
+        "review": "21b9c947c01bac0f4bdfe666ae21f4a841dc06814b5e5fb731cddc28661b3e25"
       }
     },
     "douyin_lead_outreach": {
@@ -45,10 +45,10 @@
       }
     },
     "douyin_video_discovery": {
-      "sha256": "3fabcdbdfad4c54967429d028527f0d54706c1496b4d4a54ae36ed761fe268c0",
+      "sha256": "0e5112ee3273a1d809de93f1b372af03d66b45f51e0efdcd4975196f605ff99d",
       "activities": {
         "preflight": "b06d2522d7c5a215cd9d8ccacd0a7632d502e8e20f8433dc3d17062fde1c433c",
-        "collect_videos": "41d5d2f0d1d1b3d4a025fa42d2aaa9888ca75bcdd6c7ad46453b9164e6ae31be",
+        "collect_videos": "4c78d2b30e5c1ccb73c43dc4f161bc0d96675978d439c85a3addc75cb10fb6c9",
         "cleanup": "748f11037f22c7360567f843efb6f05201650ab1c4131fd4edaa437b70000044"
       }
     },
