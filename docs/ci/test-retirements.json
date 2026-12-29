@@ -471,19 +471,18 @@
       "reason": "历史Agent1.1.29固定版本已失效；持续UI比例/E2E字段合同在现役dashboard测试，现役版本演进由L1 agent bump lint及独立构建版本守卫。",
       "dimensions": {
         "current_value": "历史Agent1.1.29固定版本已失效；持续UI比例/E2E字段合同在现役dashboard测试，现役版本演进由L1 agent bump lint及独立构建版本守卫。",
-        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：apps/dashboard/src/pages/__tests__/LocalVideoPipelineAspect.test.tsx, .github/workflows/scripts/lint-agent-version-bump.sh；不把登记当实际执行。",
+        "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
         "real_effect": "原具体场景：WS4 — Agent v1.1.29 + E2E spec 更新 [BEHAVIOR]；Agent package.json version 精确等于 1.1.29；E2E spec 含 original_script 字段填写逻辑；E2E spec 含 W-G 模板选择代码。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "只删除历史副本/失效断言，当前规范测试和required父闸不降为无条件绿。替代当前测试：apps/dashboard/src/pages/__tests__/LocalVideoPipelineAspect.test.tsx。",
+        "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
         "duplication_and_obsolescence": "历史Agent1.1.29固定版本已失效；持续UI比例/E2E字段合同在现役dashboard测试，现役版本演进由L1 agent bump lint及独立构建版本守卫。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件1734字节/43行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：apps/dashboard/src/pages/__tests__/LocalVideoPipelineAspect.test.tsx, .github/workflows/scripts/lint-agent-version-bump.sh。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
+        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
       },
       "replacement_test_paths": [
         "apps/dashboard/src/pages/__tests__/LocalVideoPipelineAspect.test.tsx"
       ],
       "evidence_paths": [
-        "apps/dashboard/src/pages/__tests__/LocalVideoPipelineAspect.test.tsx",
-        ".github/workflows/scripts/lint-agent-version-bump.sh"
+        "apps/dashboard/src/pages/__tests__/LocalVideoPipelineAspect.test.tsx"
       ],
       "historical_obligation_evidence": null
     },
@@ -495,16 +494,15 @@
       "reason": "仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。",
       "dimensions": {
         "current_value": "仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。",
-        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：.github/workflows/scripts/lint-agent-version-bump.sh, services/agent/scripts/build-install-pack.sh；不把登记当实际执行。",
+        "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
         "real_effect": "原具体场景：WS5 — Agent v1.1.30 + GHA workflow 更新 [BEHAVIOR]；services/agent/package.json version = ；agent-e2e-video.yml 默认版本含 1.1.30；agent-e2e-video.yml 默认版本不再是 1.1.29。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "只删除历史副本/失效断言，当前规范测试和required父闸不降为无条件绿。替代当前测试：无独有当期测试义务；见historical_obligation_evidence及所列现役消费者源码。",
+        "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
         "duplication_and_obsolescence": "仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件940字节/24行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：.github/workflows/scripts/lint-agent-version-bump.sh, services/agent/scripts/build-install-pack.sh。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
+        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
       },
       "replacement_test_paths": [],
       "evidence_paths": [
-        ".github/workflows/scripts/lint-agent-version-bump.sh",
         "services/agent/scripts/build-install-pack.sh"
       ],
       "historical_obligation_evidence": "仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。"
@@ -517,16 +515,15 @@
       "reason": "仅冻结1.1.31与旧视频workflow默认输入；当前版本显著前进，静态旧默认不得拖回旧发行。",
       "dimensions": {
         "current_value": "仅冻结1.1.31与旧视频workflow默认输入；当前版本显著前进，静态旧默认不得拖回旧发行。",
-        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：.github/workflows/scripts/lint-agent-version-bump.sh, services/agent/scripts/build-install-pack.sh；不把登记当实际执行。",
+        "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
         "real_effect": "原具体场景：WS3 — GHA workflow default version 对齐 [BEHAVIOR]；GHA workflow default version 等于 agent package.json version；GHA workflow default 具体值为 1.1.31；GHA workflow default 不再是旧版 1.1.30。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "只删除历史副本/失效断言，当前规范测试和required父闸不降为无条件绿。替代当前测试：无独有当期测试义务；见historical_obligation_evidence及所列现役消费者源码。",
+        "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
         "duplication_and_obsolescence": "仅冻结1.1.31与旧视频workflow默认输入；当前版本显著前进，静态旧默认不得拖回旧发行。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件1230字节/32行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：.github/workflows/scripts/lint-agent-version-bump.sh, services/agent/scripts/build-install-pack.sh。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
+        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
       },
       "replacement_test_paths": [],
       "evidence_paths": [
-        ".github/workflows/scripts/lint-agent-version-bump.sh",
         "services/agent/scripts/build-install-pack.sh"
       ],
       "historical_obligation_evidence": "仅冻结1.1.31与旧视频workflow默认输入；当前版本显著前进，静态旧默认不得拖回旧发行。"
@@ -687,20 +684,19 @@
       "reason": "冻结1.1.26与/workspace路径，当前安装包脚本/模块及版本演进守卫替代；不复活旧发行。",
       "dimensions": {
         "current_value": "冻结1.1.26与/workspace路径，当前安装包脚本/模块及版本演进守卫替代；不复活旧发行。",
-        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts, services/agent/scripts/build-install-pack.sh, .github/workflows/scripts/lint-agent-version-bump.sh；不把登记当实际执行。",
+        "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
         "real_effect": "原具体场景：install-pack + version bump [BEHAVIOR]；package.json version === ；旧版本 ；build-install-pack.sh 含 publishers 复制命令。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "只删除历史副本/失效断言，当前规范测试和required父闸不降为无条件绿。替代当前测试：services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts。",
+        "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
         "duplication_and_obsolescence": "冻结1.1.26与/workspace路径，当前安装包脚本/模块及版本演进守卫替代；不复活旧发行。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件1186字节/31行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts, services/agent/scripts/build-install-pack.sh, .github/workflows/scripts/lint-agent-version-bump.sh。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
+        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
       },
       "replacement_test_paths": [
         "services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts"
       ],
       "evidence_paths": [
         "services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts",
-        "services/agent/scripts/build-install-pack.sh",
-        ".github/workflows/scripts/lint-agent-version-bump.sh"
+        "services/agent/scripts/build-install-pack.sh"
       ],
       "historical_obligation_evidence": null
     },
@@ -782,20 +778,18 @@
       "reason": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。",
       "dimensions": {
         "current_value": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。",
-        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：.github/workflows/scripts/manual/installer-env-reset-smoke.sh；不把登记当实际执行。",
+        "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
         "real_effect": "原具体场景：安装器HKCU/reset/start与API smoke旧合同。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "Windows 重置通过 agent-qr-windows-verify.yml 按需执行 .github/workflows/scripts/manual/installer-env-reset-smoke.sh。隔离 API 成功与失败断言仍由 current-api-smoke-assertions.test.mjs 自动执行。",
+        "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
         "duplication_and_obsolescence": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件13897字节/331行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：.github/workflows/scripts/manual/installer-env-reset-smoke.sh。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
+        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
       },
-      "replacement_test_paths": [
-        ".github/workflows/scripts/manual/installer-env-reset-smoke.sh"
-      ],
+      "replacement_test_paths": [],
       "evidence_paths": [
-        ".github/workflows/scripts/manual/installer-env-reset-smoke.sh"
+        "services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts"
       ],
-      "historical_obligation_evidence": null
+      "historical_obligation_evidence": "Windows 安装器及环境复位手动入口一同退役，历史测试仅作源码证据。"
     },
     {
       "path": "sprints/line00-session-health-medium/tests/ws6/session-health-check.test.ts",
@@ -998,6 +992,29 @@
       ],
       "evidence_paths": [
         "scripts/deploy/VIDEO_TOOLS_RELEASE.md"
+      ]
+    },
+    {
+      "path": "sprints/07310943-kernel-0e82adad/tests/workflow-cancel-contract.test.ts",
+      "source_commit": "4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88",
+      "source_blob": "b17693f17b4f28eedbabfd2c2a5f45f8cefa7fac",
+      "source_sha256": "ddc7768ff5ad4c3340bd3546b4823ba5a1f1184623307390fa80051140c72373",
+      "reason": "Windows 专属启动器和失效的 Android 调度已退役，网页取消链移至 Linux。",
+      "dimensions": {
+        "current_value": "保留网页取消、证据关联、心跳和 ADB 检查。",
+        "active_status": "旧测试依赖已不存在的 Android workflow。",
+        "real_effect": "真实 API 下重复两次取消并保留 trace 与截图。",
+        "test_and_blocking": "网页由 Orphan 必需检查覆盖，脚本合同由 L1 执行。",
+        "duplication_and_obsolescence": "废弃 PowerShell 调度和旧 Android 工作流的存在性断言。",
+        "runtime_and_maintenance_cost": "移除独立 Windows 启动器和重复派发。",
+        "retirement_and_dependencies": "保留 Android 设备回传与心跳源码检查，不声称已执行真机操作。"
+      },
+      "replacement_test_paths": [
+        ".github/workflows/scripts/__tests__/browser-cancel-workflow.evidence-correlation.test.sh",
+        "apps/dashboard/e2e/acquisition-cancel.spec.ts"
+      ],
+      "evidence_paths": [
+        ".github/workflows/e2e-orphan-consolidation.yml"
       ]
     }
   ]

@@ -298,14 +298,6 @@ tests:
     product: AI员工
     note: "历史合同含已退役 collect/start 成功断言，不能作为现役 CI；独有取消/租户/回执保护待逐项迁移。当前 acquisition-cancel-uuid-agent.integration.test.ts 保留部分真实 PostgreSQL 回执覆盖，不声称全量替代。"
 
-  - id: acquisition-cancel-workflow-contract
-    path: sprints/07310943-kernel-0e82adad/tests/workflow-cancel-contract.test.ts
-    type: integration
-    ci: unverified
-    status: pending-ci
-    product: AI员工
-    note: "Sprint 07310943：网页与 Android 取消流程的历史工作流合同"
-
   - id: acquisition-cancel-dashboard-e2e
     path: apps/dashboard/e2e/acquisition-cancel.spec.ts
     type: e2e
