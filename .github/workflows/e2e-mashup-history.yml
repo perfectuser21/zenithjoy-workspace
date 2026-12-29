@@ -1,8 +1,8 @@
-name: E2E Mashup History + Material Video (Windows)
+name: E2E Mashup History + Material Video
 
 # 批量混剪历史记录 + 素材视频在线预览的 Final E2E（GP line05/batch_mashup，PR #1912）。
 #
-# 为什么是 windows-latest：ZenithJoy 的任何 UI/Dashboard E2E 都走 windows_cloud
+
 # 干净 sandbox（环境路由死规则），不用本地 mac。
 #
 # 为什么起真 Postgres + 真 apps/api：这四条验收里有三条问的是"库里的事实有没有如实
@@ -26,7 +26,7 @@ on:
       - 'apps/dashboard/src/api/materials.api.ts'
       - 'apps/dashboard/e2e/mashup-history-video-preview.spec.ts'
       - 'apps/dashboard/e2e/seed-mashup-history.sql'
-      - '.github/workflows/e2e-mashup-history-windows.yml'
+      - '.github/workflows/e2e-mashup-history.yml'
   pull_request:
     paths:
       - 'apps/api/src/routes/mashup.ts'
@@ -37,7 +37,7 @@ on:
       - 'apps/dashboard/src/api/materials.api.ts'
       - 'apps/dashboard/e2e/mashup-history-video-preview.spec.ts'
       - 'apps/dashboard/e2e/seed-mashup-history.sql'
-      - '.github/workflows/e2e-mashup-history-windows.yml'
+      - '.github/workflows/e2e-mashup-history.yml'
   workflow_dispatch:
 
 concurrency:
@@ -48,9 +48,19 @@ permissions:
   contents: read
 
 jobs:
-  playwright-windows:
-    name: Playwright — Mashup History + Material Video (Windows Chrome)
-    runs-on: windows-latest
+  playwright:
+    name: Playwright — Mashup History + Material Video (Chromium)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: zenithjoy_e2e
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     timeout-minutes: 30
     defaults:
       run:
@@ -75,30 +85,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          # 不缓存：npm cache 由 macOS 生成，缺 Windows optional deps
 
-      - name: 起本地 Postgres（runner 自带，默认 Disabled 须先改 StartupType）
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $svc = Get-Service postgresql* -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($null -eq $svc) { throw "FAIL: windows runner 上找不到 PostgreSQL 服务" }
-          Set-Service -Name $svc.Name -StartupType Manual
-          Start-Service $svc.Name
-          $env:PGPASSWORD = 'root'
-          & "$env:PGBIN\psql" -U postgres -c "ALTER USER postgres WITH PASSWORD 'postgres';"
-          $env:PGPASSWORD = 'postgres'
-          & "$env:PGBIN\psql" -U postgres -c "CREATE DATABASE zenithjoy_e2e;"
-          & "$env:PGBIN\psql" -U postgres -d zenithjoy_e2e -c "CREATE SCHEMA IF NOT EXISTS zenithjoy; CREATE EXTENSION IF NOT EXISTS pgcrypto;"
-          "$env:PGBIN" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Prepare disposable database
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS zenithjoy; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
 
       - name: Install deps
         run: npm ci
-
-      - name: Install Windows rollup native binding
-        # package-lock.json 由 macOS 生成，不含 @rollup/rollup-win32-x64-msvc；
-        # Vite dev server 启动时无条件加载 rollup native，不装就 crash。
-        run: npm install @rollup/rollup-win32-x64-msvc --no-save
 
       - name: Build apps/api
         run: npm run build --workspace apps/api

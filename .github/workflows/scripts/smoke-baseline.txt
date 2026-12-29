@@ -1,6 +1,5 @@
 acquisition-config-validation-smoke.sh
 agent-first-leadgen-smoke.sh
-agent-self-heal-smoke.sh
 brain-tasks-page-smoke.sh
 business-contracts-smoke.sh
 capability-phone-regression-smoke.sh
@@ -19,7 +18,6 @@ device-type-ui-gate-smoke.sh
 ding-workbench-smoke.sh
 fields-smoke.sh
 find-adb-lib-smoke.sh
-golden-path-4-smoke.sh
 gp-anchor-contracts-smoke.sh
 gpa-voice-outreach-smoke.sh
 gpa-voice-rtc-smoke.sh
@@ -31,9 +29,6 @@ leadgen-queue-input-smoke.sh
 line04-crm-analysis-smoke.sh
 line04-cs-autosend-no-feishu-smoke.sh
 line04-cs-memory-smoke.sh
-line04-phase0-observability-smoke.sh
-line04-ship-version-sync-smoke.sh
-line04-version-lock-closure-smoke.sh
 mashup-candidate-generation-smoke.sh
 mashup-history-smoke.sh
 mashup-slot-assignment-smoke.sh
@@ -42,11 +37,6 @@ material-tagging-smoke.sh
 media-contracts-smoke.sh
 media-extra-contracts-smoke.sh
 nginx-materials-redirect-smoke.sh
-path4-sprint-1-ws1-smoke.sh
-path4-sprint-1-ws2-smoke.sh
-path4-sprint-1-ws3-smoke.sh
-path4-sprint-1-ws4-smoke.sh
-path4-sprint-1-ws5-smoke.sh
 payment-smoke.sh
 product-delivery-contracts-smoke.sh
 product-mix-smoke.sh
@@ -64,7 +54,6 @@ trim-json-lib-smoke.sh
 wechat-cs-android-smoke.sh
 wechat-cs-hardening-smoke.sh
 wechat-moments-controller-smoke.sh
-wechat-rpa-real-agent-smoke.sh
 worker-activity-smoke.sh
 phone-account-patrol-smoke.sh
 simple-video-workflow-smoke.sh

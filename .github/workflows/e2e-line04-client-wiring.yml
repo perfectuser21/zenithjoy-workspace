@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - 'apps/api/**'
-      - 'services/agent/build-modules/line04/**'
       - 'sprints/06230819-line04-client-wiring/**'
       - '.github/workflows/e2e-line04-client-wiring.yml'
 

@@ -68,21 +68,11 @@ const githubConsumers = new Map([
   ['.github/workflows/ci-l4-integration.yml', ['integration']],
   ['.github/workflows/wechat-cs-e2e.yml', ['wechat', 'integration']],
   ['.github/workflows/android-agent-ci.yml', ['android']],
-  ['.github/workflows/e2e-line02-lead-human-handoff-windows.yml', ['lead']],
-  ['.github/workflows/e2e-orphan-consolidation-windows.yml', ['orphan']],
-  ['.github/workflows/e2e-dashboard-operations-windows.yml', ['runtime.dashboard']],
+  ['.github/workflows/e2e-line02-lead-human-handoff.yml', ['lead']],
+  ['.github/workflows/e2e-orphan-consolidation.yml', ['orphan']],
+  ['.github/workflows/e2e-dashboard-operations.yml', ['runtime.dashboard']],
   ['.github/workflows/e2e-staff-skill-eval.yml', ['runtime.staff_hub']],
-  ['.github/workflows/agent-installpack.yml', []],
-  ['.github/workflows/agent-qr-windows-verify.yml', []],
-  ['.github/workflows/scripts/manual/agent-client-encapsulation-smoke.sh', []],
-  ['.github/workflows/scripts/manual/agent-core-self-upgrade-smoke.sh', []],
-  ['.github/workflows/scripts/manual/agent-form-smoke.sh', []],
-  ['.github/workflows/scripts/manual/installer-env-reset-smoke.sh', []],
-  ['.github/workflows/scripts/line02-process-job.cs', []],
-  ['.github/workflows/scripts/__tests__/line02-process-job.test.ps1', []],
   ['.github/workflows/scripts/prepare-api-media-tools.sh', ['runtime.api']],
-  ['.github/workflows/scripts/prepare-agent-media-tools.sh', ['runtime.agent']],
-  ['.github/workflows/scripts/line04-package-sync.py', ['runtime.agent']],
   ['.github/workflows/scripts/android-agent-contracts.sh', ['android']],
   ['.github/workflows/scripts/smoke/helpers/android-agent-contracts.py', ['android']],
   ['.github/workflows/scripts/smoke/wechat-cs-hardening-smoke.sh', ['wechat']],
@@ -281,9 +271,6 @@ export function detectChanges(profile, eventName, event) {
   const skipOrphan = profile === 'orphan' && ci &&
     isolatedOperations(eventName, event, base, head, rows, [phoneSharding]);
   const apiOrDashboard = has(/^apps\/(?:api|dashboard)\//);
-  const windowsEvaluator = profile === 'runtime' && has(
-    /^sprints\/(?:07032332-line02-account-role-unify|07032333-line02-lead-human-handoff|07281207-staff-line-health-dashboard)\/e2e-verify\.ps1$/,
-  );
   const skipEpoch = profile === 'code' && eventName === 'pull_request' && !ci && isEpochUnrelatedPr(base, head, paths, rows);
   const requiresPhoneDarwin = paths.some(path => path === skillPin || leadgenMetadata.has(path));
   const selected = {
@@ -291,15 +278,13 @@ export function detectChanges(profile, eventName, event) {
     darwin_unrelated: (skipEpoch && !requiresPhoneDarwin) || (profile === 'code' && isolatedOps),
     staging_only: profile === 'code' && isolatedOps && paths.every(path => stagingEvidence.has(path)),
     epoch_unrelated: skipEpoch && requiresPhoneDarwin,
-    dashboard: ci || rootDependencies || windowsEvaluator || has(/^apps\/dashboard\//),
+    dashboard: ci || rootDependencies || has(/^apps\/dashboard\//),
     api: ci || rootDependencies || companyPostgres || has(/^apps\/api\//),
-    agent: ci || has(/^services\/agent\//) || has(/^apps\/api\/src\/services\/walking-skeleton\.service\.ts$/),
     agent_modules: ci || has(/^services\/agent\//),
     staff_hub: ci || rootDependencies || has(/^apps\/staff-hub\//),
     cs_backend: wechatCs,
     android_cs: wechatCs,
     lead: ci || rootDependencies || apiOrDashboard || has(/^services\/agent\/src\/line02\/reply-poller\.ts$/) || has(/^sprints\/07032333-line02-lead-human-handoff\//),
-    lead_windows: false, // The existing Windows evaluator is dispatch-only.
     orphan: (ci && !skipOrphan) || rootDependencies || apiOrDashboard,
     android: ci || has(/^services\/agent-android\//),
     ci,

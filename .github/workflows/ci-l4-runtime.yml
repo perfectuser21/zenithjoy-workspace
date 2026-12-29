@@ -1,4 +1,4 @@
-name: L4 Runtime Gate
+name: Application and browser tests
 
 # L4: 运行时测试 — 按模块变更触发（~10min）
 # 职责：单元测试 + Coverage 报告
@@ -26,7 +26,6 @@ jobs:
     outputs:
       dashboard: ${{ steps.filter.outputs.dashboard }}
       api: ${{ steps.filter.outputs.api }}
-      agent: ${{ steps.filter.outputs.agent }}
       staff_hub: ${{ steps.filter.outputs.staff_hub }}
       staff_eval: ${{ steps.filter.outputs.staff_eval }}
       ci: ${{ steps.filter.outputs.ci }}
@@ -126,102 +125,13 @@ jobs:
       - run: npm ci --workspace=apps/staff-hub --ignore-scripts
       - run: npm test --workspace=apps/staff-hub
 
-  # ─── Agent Tests ─────────────────────────────────────────────────────
-  agent-test:
-    name: Agent Test
-    needs: changes
-    if: needs.changes.outputs.agent == 'true' || needs.changes.outputs.ci == 'true'
-    runs-on: ubuntu-24.04
-    # Cold-runner package acquisition gets 180s; the rest of the job keeps its budget.
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore pinned skill sources
-        if: hashFiles('.skills-source.json') != ''
-        uses: ./.github/actions/skills-source
-        with:
-          ssh-key: ${{ secrets.SKILLS_SOURCE_SSH_KEY }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.22.2'
-      - run: npm ci
-        working-directory: services/agent
-      - name: Install real media tools for agent runtime contracts
-        timeout-minutes: 8
-        run: timeout --signal=KILL 420s bash .github/workflows/scripts/prepare-agent-media-tools.sh
-      - name: Run tests (vitest config：src/ + modules/ + publishers/ 全覆盖，publishers 用 mock 不依赖 Chrome CDP)
-        working-directory: services/agent
-        run: npx vitest run
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: wechat-rpa 纯函数单测（顶层零 pywinauto，clean CI 可跑）
-        working-directory: services/agent/wechat-rpa
-        run: |
-          python -m pip install --quiet pytest
-          # CRM 重做 agent 侧纯逻辑：好友扫描解析 / ingest 上报 / 黑名单 should_reply 翻转
-          # 这些测试用 stub 注入 pywinauto，CI 无真机也能跑（修 a4699d21：smoke 必须真接 CI）。
-          python -m pytest tests/test_scan_recent_contacts.py \
-                           tests/test_friend_scan_ingest.py \
-                           tests/test_friend_scan_pending.py \
-                           tests/test_cs_config_gate.py \
-                           tests/test_scan_unread.py \
-                           tests/test_scan_unread_n_msgs.py \
-                           tests/test_bubble_anchor.py \
-                           tests/test_read_chat_bubbles.py \
-                           tests/test_scan_trigger.py \
-                           tests/test_msg_direction.py \
-                           tests/test_mainloop_wiring.py \
-                           tests/test_reply_loop_purity.py \
-                           tests/test_desktop_yield.py \
-                           tests/test_phase0_observability.py -q
-      - name: line04 Phase 0 观测 smoke（版本三面一致 + build_diag 含 module_version/skip_reasons）
-        run: bash .github/workflows/scripts/smoke/line04-phase0-observability-smoke.sh
-      - name: Check build-modules/line04/wechat-rpa in sync with source
-        run: python3 .github/workflows/scripts/line04-package-sync.py
-
-      # 防漂移守卫（修 #817 部署 gap 的根）：line04 三个版本面必须完全一致。
-      # build-line-module.sh 真读 modules/line04/manifest.json 决定 COS 包版本；
-      # build-modules manifest 是打包基线；中台心跳 required_version 告诉客户机要哪个版本。
-      # 任一面落后 → 客户机被告知已最新永不重下 → 拿不到新代码（#817 就是只 bump 了 build-modules）。
-      - name: Check line04 三个版本面一致（modules / build-modules / 中台心跳）
-        run: |
-          V_MOD=$(node -e "process.stdout.write(require('./services/agent/modules/line04/manifest.json').version)")
-          V_BUILD=$(node -e "process.stdout.write(require('./services/agent/build-modules/line04/manifest.json').version)")
-          V_HB=$(grep -oE "'line04-wechat-cs': \{ status: 'active', required_version: '[0-9.]+' \}" \
-                 apps/api/src/services/walking-skeleton.service.ts | grep -oE "[0-9]+\.[0-9]+\.[0-9]+")
-          echo "modules=$V_MOD build-modules=$V_BUILD heartbeat=$V_HB"
-          if [ "$V_MOD" != "$V_BUILD" ] || [ "$V_MOD" != "$V_HB" ]; then
-            echo "FAIL: line04 三个版本面不一致 — 三者必须相等，否则客户机永不真升级。"
-            echo "  改 line04 版本时必须同步：services/agent/modules/line04/manifest.json"
-            echo "                          services/agent/build-modules/line04/manifest.json"
-            echo "                          apps/api/src/services/walking-skeleton.service.ts HEARTBEAT_MODULES"
-            exit 1
-          fi
-          echo "OK: line04 三个版本面一致 = $V_MOD"
-
-      - name: Smoke — line04 发货版本面 + 自动回复闭环（修 #817 部署 gap）
-        run: |
-          chmod +x .github/workflows/scripts/smoke/line04-ship-version-sync-smoke.sh
-          bash .github/workflows/scripts/smoke/line04-ship-version-sync-smoke.sh
-
-      - name: Smoke — line04 版本锁闭环（PR-A：4.1.10 锁成 false + 装完关更新接线，Path4）
-        run: |
-          chmod +x .github/workflows/scripts/smoke/line04-version-lock-closure-smoke.sh
-          bash .github/workflows/scripts/smoke/line04-version-lock-closure-smoke.sh
-
-      - name: Smoke — 客户机 Agent 自愈四件（#822 保活/统一身份/统一真发/自检上报）
-        run: |
-          chmod +x .github/workflows/scripts/smoke/agent-self-heal-smoke.sh
-          bash .github/workflows/scripts/smoke/agent-self-heal-smoke.sh
-
   # UI contracts are called here so failures participate in the required gate.
   dashboard-operations-ui:
     needs: changes
     if: needs.changes.outputs.dashboard == 'true' || needs.changes.outputs.ci == 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/e2e-dashboard-operations-windows.yml
+    uses: ./.github/workflows/e2e-dashboard-operations.yml
 
   staff-skill-eval-ui:
     needs: changes
@@ -233,7 +143,7 @@ jobs:
   # ─── L4 Gate ──────────────────────────────────────────────────────────
   l4-passed:
     name: L4 Runtime Gate Passed
-    needs: [changes, dashboard-test, api-test, agent-test, staff-hub-test, dashboard-operations-ui, staff-skill-eval-ui]
+    needs: [changes, dashboard-test, api-test, staff-hub-test, dashboard-operations-ui, staff-skill-eval-ui]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

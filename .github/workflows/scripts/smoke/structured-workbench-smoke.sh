@@ -148,11 +148,11 @@ run_a33() {
   [ -f "$E2E_WORKFLOW" ] || fail "A33 workflow 不存在：$E2E_WORKFLOW"
   node - "$E2E_WORKFLOW" <<'NODEEOF' || fail "A33 四段未全绿"
 const fs = require('fs');
-const yaml = require('js-yaml');
+const yaml = require('yaml');
 const file = process.argv[2];
 let doc;
 try {
-  doc = yaml.load(fs.readFileSync(file, 'utf8'));
+  doc = yaml.parse(fs.readFileSync(file, 'utf8'));
 } catch (e) {
   console.error('  ❌ YAML 解析失败:', e.message);
   process.exit(1);
@@ -163,13 +163,13 @@ if (!on || !('pull_request' in on)) { console.error('  ❌ A33(a) on: 不含 pul
 else console.log('  ✅ A33(a) on: 含 pull_request');
 
 const jobs = doc?.jobs ?? {};
-const winEntries = Object.entries(jobs).filter(([, j]) => String(j?.['runs-on'] ?? '').includes('windows-latest'));
-if (winEntries.length === 0) { console.error('  ❌ A33(b) 无 runs-on: windows-latest 的 job'); bad = 1; }
-else console.log(`  ✅ A33(b) windows-latest job: ${winEntries.map(([n]) => n).join(', ')}`);
+const browserEntries = Object.entries(jobs).filter(([id, j]) => id === 'real-browser' && String(j?.['runs-on'] ?? '').startsWith('ubuntu-'));
+if (browserEntries.length === 0) { console.error('  ❌ A33(b) 无 runs-on: Ubuntu 浏览器 的 job'); bad = 1; }
+else console.log(`  ✅ A33(b) Ubuntu 浏览器 job: ${browserEntries.map(([n]) => n).join(', ')}`);
 
-for (const [name, j] of winEntries) {
+for (const [name, j] of browserEntries) {
   const steps = JSON.stringify(j?.steps ?? []);
-  if (!/structured-workbench\.spec\.ts|e2e-verify\.ps1/.test(steps)) {
+  if (!/structured-workbench\.spec\.ts/.test(steps)) {
     console.error(`  ❌ A33(b) job ${name} 没有跑路③ 真浏览器全链`); bad = 1;
   }
   // (c) job 级 if 门 —— 静态形状为真、job 却从不运行，spec 照样是孤儿
@@ -203,9 +203,18 @@ run_static_inv() {
   node .github/workflows/scripts/smoke/lib/scan-hardcoded-secrets.mjs \
     "$SPRINT_DIR" apps/api/src/knowledge "$GUARD_FILE" "$BACKUP_WORKFLOW" "$E2E_WORKFLOW" \
     || fail "INV-4 硬编码凭据扫描未过"
-  node .github/workflows/scripts/smoke/lib/scan-hardcoded-env.mjs \
-    "${BASH_SOURCE[0]}" "$DRILL" "$SPRINT_DIR/e2e-verify.ps1" \
-    || fail "INV-7 写死环境假设值扫描未过"
+  # 浏览器脚本已内联在工作流中。扫描其执行命令，连接信息由作业环境提供。
+  (
+    browser=$(mktemp) || exit 1
+    trap 'rm -f "$browser"' EXIT
+    node -e '
+      const jobs = require("yaml").parse(require("fs").readFileSync(process.argv[1], "utf8")).jobs;
+      const runs = jobs["real-browser"].steps.map(step => step.run).filter(Boolean);
+      if (!runs.length) process.exit(1);
+      console.log(runs.join("\n"));
+    ' "$E2E_WORKFLOW" > "$browser" || exit 1
+    node .github/workflows/scripts/smoke/lib/scan-hardcoded-env.mjs "${BASH_SOURCE[0]}" "$DRILL" "$browser"
+  ) || fail "INV-7 写死环境假设值扫描未过"
   grep -q 'structured-workbench-smoke.sh' .github/workflows/scripts/smoke-baseline.txt \
     || fail "路③ smoke 未进 smoke-baseline.txt（nightly 不跑 = 死了没人知道）"
   grep -qE '^\s{2}schedule:' "$BACKUP_WORKFLOW" || fail "G2 备份 workflow 缺 schedule 持久载体"

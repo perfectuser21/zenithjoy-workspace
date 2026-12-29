@@ -1,11 +1,8 @@
 """运行发布闸与 L1 汇总原文，防止失败检查被漏掉或当作业务成功。"""
-from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path
 import re
-import runpy
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -138,12 +135,8 @@ class ReleaseToolingConsolidationTest(unittest.TestCase):
     def step(self, name):
         return next(s for s in self.job["steps"] if s.get("name") == name)
 
-    def desktop_step(self, name):
-        manual = yaml.safe_load((ROOT / ".github/workflows/agent-qr-windows-verify.yml").read_text())
-        self.assertEqual(set(manual.get("on", manual.get(True))), {"workflow_dispatch"})
-        return next(s for s in manual["jobs"]["desktop-contracts"]["steps"] if s.get("name") == name)
 
-    def test_deploy_remains_required_and_windows_pack_is_manual(self):
+    def test_deploy_remains_required(self):
         self.assertNotIn("test-install-pack-ascii", self.jobs)
         self.assertNotIn("install-pack-ascii", str(self.jobs))
         self.assertNotIn("embedded-pip-bootstrap", str(self.jobs))
@@ -154,33 +147,9 @@ class ReleaseToolingConsolidationTest(unittest.TestCase):
             self.assertNotIn("if", step)
             self.assertFalse(step.get("continue-on-error", False))
         self.assertEqual(self.step("Run current deployment library regressions (atomic/frontend/manual rollback)")["timeout-minutes"], 10)
-        self.assertEqual(self.desktop_step("Run install-pack-ascii guard (start.bat 含中文必报红)")["timeout-minutes"], 5)
-
-    def test_actual_install_pack_step_rejects_bom_and_non_ascii(self):
-        command = self.desktop_step("Run install-pack-ascii guard (start.bat 含中文必报红)")["run"]
-        with tempfile.TemporaryDirectory(prefix="installpack-gate-") as directory:
-            root = Path(directory)
-            subprocess.run(["git", "init", "-q", directory], check=True)
-            pack = root / "services/agent/install-pack"
-            (pack / "__tests__").mkdir(parents=True)
-            shutil.copy2(ROOT / "services/agent/install-pack/__tests__/install-pack-ascii.test.sh",
-                         pack / "__tests__/install-pack-ascii.test.sh")
-            (pack / "README.txt").write_text("readme\n")
-            bat = pack / "start.bat"
-            run = lambda: subprocess.run(["bash", "-e", "-c", command], cwd=root, capture_output=True, text=True)
-            bat.write_bytes(b"@echo off\r\n")
-            self.assertEqual(run().returncode, 0)
-            bat.write_bytes(b"\xef\xbb\xbf@echo off\r\n")
-            self.assertNotEqual(run().returncode, 0)
-            bat.write_text("@echo off\necho 中文\n")
-            self.assertNotEqual(run().returncode, 0)
-            bat.write_bytes(b"@echo off\r\n")
-            (pack / "中文.txt").write_text("fixture")
-            self.assertNotEqual(run().returncode, 0)
 
     def test_actual_shell_steps_propagate_failure(self):
         commands = [self.step("shellcheck deploy-lib")["run"],
-                    self.desktop_step("shellcheck install-pack-ascii test")["run"],
                     self.step("Run current deployment library regressions (atomic/frontend/manual rollback)")["run"]]
         with tempfile.TemporaryDirectory(prefix="release-gate-failure-") as directory:
             root = Path(directory)
@@ -195,12 +164,11 @@ class ReleaseToolingConsolidationTest(unittest.TestCase):
             env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"]}
             for target, command in [("scripts/deploy-lib.sh", commands[0]),
                                     ("scripts/__tests__/deploy-lib.test.sh", commands[0]),
-                                    ("rollback.sh", commands[0]),
-                                    ("install-pack-ascii.test.sh", commands[1])]:
+                                    ("rollback.sh", commands[0])]:
                 result = subprocess.run(["bash", "-e", "-c", command], cwd=root,
                                         env={**env, "FAIL_TARGET": target}, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
-            result = subprocess.run(["bash", "-e", "-c", commands[2]], cwd=root, env=env,
+            result = subprocess.run(["bash", "-e", "-c", commands[1]], cwd=root, env=env,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 43, result.stdout + result.stderr)
 
@@ -254,39 +222,6 @@ class StaticPrChecksTest(unittest.TestCase):
                         else:
                             self.assertIn("No CI workflow files changed", result.stdout)
 
-    def test_line04_only_runs_for_dedicated_inputs_or_manual_dispatch(self):
-        workflow_path = ".github/workflows/golden-path-4-smoke.yml"
-        workflow = yaml.safe_load((ROOT / workflow_path).read_text())
-        triggers = workflow.get("on", workflow.get(True))
-        self.assertIn("workflow_dispatch", triggers)
-        scripts = {f"ws{i}": f"path4-sprint-1-ws{i}-smoke.sh" for i in range(1, 6)}
-        scripts["agent-real-script"] = "wechat-rpa-real-agent-smoke.sh"
-        scripts["golden-path-4-smoke"] = "golden-path-4-smoke.sh"
-        smoke = ".github/workflows/scripts/smoke/"
-        for event in ("push", "pull_request"):
-            self.assertEqual(triggers[event]["branches"], ["main"])
-            paths = triggers[event].get("paths", ["**"])
-            for path in (".skills-source.json", "product-map/generated/contracts.json",
-                         smoke + "golden-path-2-smoke.sh", "README.md"):
-                self.assertFalse(any(fnmatchcase(path, p) for p in paths), (event, path))
-            for path in (workflow_path, "apps/api/db/migrations/new.sql",
-                         "services/agent/wechat-rpa/qr_bind.py", "scripts/wechat_rpa_dryrun.py",
-                         *(smoke + name for name in scripts.values())):
-                self.assertTrue(any(fnmatchcase(path, p) for p in paths), (event, path))
-
-        directory = ROOT / ".github/workflows/scripts"
-        inventory = runpy.run_path(str(directory / "smoke-selection.py"))["select"](ROOT)["inventory"]
-        baseline = (directory / "smoke-baseline.txt").read_text().splitlines()
-        for job_id, name in scripts.items():
-            self.assertIn(name, inventory)
-            self.assertIn(name, baseline)
-            job = workflow["jobs"][job_id]
-            self.assertFalse(job.get("continue-on-error"))
-            steps = [s for s in job["steps"] if s.get("run") == "bash " + smoke + name]
-            self.assertEqual(len(steps), 1, name)
-            self.assertFalse(steps[0].get("continue-on-error"))
-        self.assertEqual(set(workflow["jobs"]["golden-path-4-smoke"]["needs"]),
-                         {"ws1", "ws2", "ws3", "ws4", "ws5"})
 
     def test_static_lints_share_one_checkout_and_keep_every_command(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/ci-l1-process.yml").read_text())["jobs"]
@@ -296,7 +231,6 @@ class StaticPrChecksTest(unittest.TestCase):
         commands = "\n".join(s.get("run", "") for s in job["steps"])
         for name in ("test-quality", "no-fake-test",
                      "smoke-mock-honesty", "rpa-failure-scene",
-                     "agent-version-bump", "line04-manifest-version-bump",
                      "contract-test-immutability"):
             self.assertEqual(commands.count("scripts/lint-" + name + ".sh"), 1, name)
         self.assertNotIn("Detect frontend changes and check browser DoD", [s.get("name") for s in job["steps"]])

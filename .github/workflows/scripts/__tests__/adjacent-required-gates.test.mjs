@@ -9,8 +9,8 @@ import {parse} from 'yaml';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
 const profiles=[
  {name:'wechat',file:'wechat-cs-e2e.yml',gate:'wechat-cs-gate',routes:['cs_backend','android_cs'],paths:[['apps/api/src/routes/wechat.ts','cs_backend'],['apps/api/src/routes/wechat-config.ts','android_cs'],['services/wechat-cs-android/watcher.py','android_cs'],['services/wechat-cs-android/backend_cli.py','cs_backend'],['services/wechat-cs-android/tests/test_bridge.py','android_cs'],['services/wechat-cs-android/workflows/wechat_cs_reply_delivery.android.json','android_cs'],['package-lock.json','cs_backend'],['apps/creator/package.json','cs_backend'],['scripts/ci/detect-changes.mjs','android_cs'],['.github/workflows/wechat-cs-e2e.yml','android_cs']],neighbor:'services/agent-android/app/build.gradle.kts',manual:true},
- {name:'lead',file:'e2e-line02-lead-human-handoff-windows.yml',gate:'lead-gate',routes:['lead','lead_windows'],paths:[['apps/api/src/routes/acquisition.ts','lead'],['apps/api/src/services/tenant.service.ts','lead'],['apps/dashboard/src/components/LeadsTable.tsx','lead'],['apps/dashboard/vite.config.ts','lead'],['services/agent/src/line02/reply-poller.ts','lead'],['package-lock.json','lead'],['scripts/ci/detect-changes.mjs','lead']],neighbor:'apps/dashboard-old/src/page.tsx',manual:true},
- {name:'orphan',file:'e2e-orphan-consolidation-windows.yml',gate:'orphan-e2e-gate',routes:['orphan'],paths:[['apps/dashboard/e2e/module-health.spec.ts','orphan'],['apps/dashboard/src/pages/Page.tsx','orphan'],['apps/dashboard/playwright.config.ts','orphan'],['apps/api/src/routes/agent.ts','orphan'],['package-lock.json','orphan'],['scripts/ci/detect-changes.mjs','orphan']],neighbor:'apps/dashboard-old/src/page.tsx',manual:true},
+ {name:'lead',file:'e2e-line02-lead-human-handoff.yml',gate:'lead-gate',routes:['lead'],paths:[['apps/api/src/routes/acquisition.ts','lead'],['apps/api/src/services/tenant.service.ts','lead'],['apps/dashboard/src/components/LeadsTable.tsx','lead'],['apps/dashboard/vite.config.ts','lead'],['services/agent/src/line02/reply-poller.ts','lead'],['package-lock.json','lead'],['scripts/ci/detect-changes.mjs','lead']],neighbor:'apps/dashboard-old/src/page.tsx',manual:true},
+ {name:'orphan',file:'e2e-orphan-consolidation.yml',gate:'orphan-e2e-gate',routes:['orphan'],paths:[['apps/dashboard/e2e/module-health.spec.ts','orphan'],['apps/dashboard/src/pages/Page.tsx','orphan'],['apps/dashboard/playwright.config.ts','orphan'],['apps/api/src/routes/agent.ts','orphan'],['package-lock.json','orphan'],['scripts/ci/detect-changes.mjs','orphan']],neighbor:'apps/dashboard-old/src/page.tsx',manual:true},
  {name:'android',file:'android-agent-ci.yml',gate:'android-ci-gate',routes:['android'],paths:[['services/agent-android/app/build.gradle.kts','android'],['services/agent-android/gradle.properties','android'],['.skills-source.json','android'],['scripts/ci/detect-changes.mjs','android']],neighbor:'services/agent-android-old/app/build.gradle.kts'},
 ];
 function git(cwd,args){const r=spawnSync('git',args,{cwd,encoding:'utf8',env:{...process.env,GIT_AUTHOR_NAME:'CI fixture',GIT_AUTHOR_EMAIL:'ci@example.test',GIT_COMMITTER_NAME:'CI fixture',GIT_COMMITTER_EMAIL:'ci@example.test'}});assert.equal(r.status,0,r.stderr);return r.stdout.trim();}
@@ -36,7 +36,7 @@ for(const p of profiles){
   for(const result of ['failure','cancelled'])test(`${p.name}: unselected ${job} ${result} cannot hide behind false route`,()=>assert.notEqual(aggregate(p,{jobs:{[job]:result}}).status,0));
  }
  for(const route of p.routes)test(`${p.name}: ${route} selects actual job conditions and rejects selected skips`,()=>{
-  const w=workflow(p),outputs=Object.fromEntries(p.routes.map(key=>[key,key===route?'true':'false'])),needs={changes:{outputs}},jobs=Object.fromEntries(w.jobs[p.gate].needs.filter(key=>key!=='changes').map(key=>[key,Function('needs','github',`return (${w.jobs[key].if})`)(needs,{event_name:route==='lead_windows'?'workflow_dispatch':'pull_request'})?'success':'skipped']));
+  const w=workflow(p),outputs=Object.fromEntries(p.routes.map(key=>[key,key===route?'true':'false'])),needs={changes:{outputs}},jobs=Object.fromEntries(w.jobs[p.gate].needs.filter(key=>key!=='changes').map(key=>[key,Function('needs','github',`return (${w.jobs[key].if})`)(needs,{event_name:'pull_request'})?'success':'skipped']));
   assert.equal(aggregate(p,{outputs,jobs}).status,0);
   for(const[key,result]of Object.entries(jobs))if(result==='success'){for(const invalid of ['failure','cancelled','skipped',''])assert.notEqual(aggregate(p,{outputs,jobs:{...jobs,[key]:invalid}}).status,0,`${key}=${invalid}`);assert.notEqual(aggregate(p,{outputs,jobs,absent:[key]}).status,0,`${key}=missing`);}
  });
@@ -49,13 +49,6 @@ for(const p of profiles){
   for(const invalid of ['', '0'.repeat(40), 'f'.repeat(40)])test(`${p.name}: ${name} missing/unreadable head ${invalid} fails instead of empty diff`,()=>temp(dir=>{const{base,head}=fixture(dir,p.paths[0][0]),r=detect(p,dir,name,event(base,invalid),head);assert.notEqual(r.status,0,r.stdout+r.stderr);}));
  }
  test(`${p.name}: neighboring path stays unselected`,()=>temp(dir=>{const{base,head}=fixture(dir,p.neighbor),r=detect(p,dir,'pull_request',event(base,head),head);assert.equal(r.status,0,r.stderr);for(const key of p.routes)assert.equal(r.outputs[key],'false');}));
- if(p.name==='lead')test('lead: manual Windows evaluator must succeed only when dispatched',()=>{
-  const outputs={lead:'true',lead_windows:'true'};
-  assert.equal(aggregate(p,{outputs,jobs:{e2e:'success','e2e-windows':'success'}}).status,0);
-  for(const result of ['failure','cancelled','skipped',''])assert.notEqual(aggregate(p,{outputs,jobs:{e2e:'success','e2e-windows':result}}).status,0,result);
-  assert.equal(workflow(p).jobs['e2e-windows'].if,"github.event_name == 'workflow_dispatch'");
-  assert.equal(aggregate(p,{outputs:{lead:'true',lead_windows:'false'},jobs:{e2e:'success','e2e-windows':'skipped'}}).status,0);
- });
  if(p.manual)test(`${p.name}: manual dispatch explicitly runs all checks`,()=>temp(dir=>{const{head}=fixture(dir,'docs/unrelated.md'),r=detect(p,dir,'workflow_dispatch',{},head);assert.equal(r.status,0,r.stderr);for(const key of p.routes)assert.equal(r.outputs[key],'true');}));
 }
 
@@ -71,19 +64,4 @@ test('wechat: current Android service command runs all offline safety contracts 
 });
 for(const path of ['services/agent/modules/line04/index.ts','services/agent-android/app/src/main/MainActivity.kt'])test(`wechat: obsolete Windows CS and generic APK paths do not impersonate Android CS: ${path}`,()=>temp(dir=>{
  const{base,head}=fixture(dir,path),r=detect(wechat,dir,'pull_request',event(base,head),head);assert.equal(r.status,0,r.stderr);assert.deepEqual(r.outputs,{cs_backend:'false',android_cs:'false'});
-}));
-
-for (const scenario of [
-  {name:'source without tests fails', paths:['voice_call/call_rpa.py'], status:1},
-  {name:'top level test alone is not source', paths:['tests/test_reset_stage.py'], status:0},
-  {name:'nested test alone is not source', paths:['voice_call/tests/test_call_rpa.py'], status:0},
-  {name:'nested source and nested tests satisfy coverage gate', paths:['voice_call/call_rpa.py','voice_call/tests/test_call_rpa.py'], status:0},
-]) test(`RPA coverage gate: ${scenario.name}`,()=>temp(dir=>{
-  fixture(dir,`services/agent/wechat-rpa/${scenario.paths[0]}`);
-  for(const path of scenario.paths.slice(1)){const full=join(dir,'services/agent/wechat-rpa',path);mkdirSync(dirname(full),{recursive:true});writeFileSync(full,'test fixture');}
-  if(scenario.paths.length>1){git(dir,['add','.']);const head=git(dir,['commit-tree',git(dir,['write-tree']),'-p',git(dir,['rev-parse','HEAD']),'-m','include tests']);git(dir,['update-ref','refs/heads/change',head]);}
-  const w=parse(readFileSync(join(root,'.github/workflows/e2e-rpa-reset-stage.yml'),'utf8'));
-  const step=w.jobs['rpa-logic-test-gate'].steps.find(step=>step.run);
-  const result=runStep(step,{github:{base_ref:'main'}},dir);
-  assert.equal(result.status,scenario.status,result.stdout+result.stderr);
 }));

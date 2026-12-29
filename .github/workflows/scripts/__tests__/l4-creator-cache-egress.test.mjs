@@ -15,10 +15,11 @@ test('L4 Creator 使用固定 Python 而不请求可选 pip 缓存，完整安�
  assert.ok(creator.steps.some(step=>step['working-directory']==='services/content-pipeline'&&step.run==='python3 -m pytest tests/ -v'));
 });
 
-test('L4 Worker 和汇总仍以 Creator 真实成功为必需依赖',()=>{
+test('Worker 与 Creator、API 并行，汇总要求三项成功',()=>{
  const worker=workflow.jobs['smoke-e2e-worker'];
  const gate=workflow.jobs['l4-e2e-passed'];
- assert.deepEqual(worker.needs,['python-creator-tests','smoke-api-contract']);
+ assert.equal(worker.needs,undefined);
+ assert.ok(gate.needs.includes('smoke-api-contract'));
  assert.ok(gate.needs.includes('python-creator-tests'));
  assert.ok(gate.needs.includes('smoke-e2e-worker'));
  assert.equal(gate.if,'always()');

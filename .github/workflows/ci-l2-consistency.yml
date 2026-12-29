@@ -1,4 +1,4 @@
-name: L2 Consistency Gate
+name: Contracts and consistency
 
 # L2: 一致性检查 — 每次 push/PR 必跑（~5min）
 # 职责：TypeScript 配置继承、敏感文件扫描、engines 一致性

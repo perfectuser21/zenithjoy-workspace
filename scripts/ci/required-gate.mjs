@@ -14,7 +14,7 @@ export const gates = {
     conditional: { 'middleware-chain': 'cs_backend', 'android-cs': 'android_cs' },
     always: [], manual: true,
   },
-  lead: { routes: ['lead', 'lead_windows'], conditional: { e2e: 'lead', 'e2e-windows': 'lead_windows' }, always: [], manual: true },
+  lead: { routes: ['lead'], conditional: { e2e: 'lead' }, always: [], manual: true },
   orphan: { routes: ['orphan'], conditional: { 'playwright-orphan-consolidation': 'orphan' }, always: [], manual: true },
   android: { routes: ['android'], conditional: { 'test-and-build': 'android' }, always: [] },
   code: {
@@ -26,8 +26,8 @@ export const gates = {
     always: ['security', 'api-scripts-test', ...codeFullJobs],
   },
   runtime: {
-    routes: ['dashboard', 'api', 'agent', 'ci', 'staff_hub', 'staff_eval'],
-    conditional: { 'dashboard-test': 'dashboard', 'api-test': 'api', 'agent-test': 'agent', 'staff-hub-test': 'staff_hub' },
+    routes: ['dashboard', 'api', 'ci', 'staff_hub', 'staff_eval'],
+    conditional: { 'dashboard-test': 'dashboard', 'api-test': 'api', 'staff-hub-test': 'staff_hub' },
     always: [],
   },
   integration: {

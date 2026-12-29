@@ -21,7 +21,7 @@
 #   e2e         — full workflow from external perspective. Runs in L4.
 
 version: "1.0.0"
-updated: "2026-11-04"
+updated: "2026-12-29"
 
 # ─── Legacy suite descriptors (counts are historical, not execution evidence) ──
 
@@ -40,13 +40,6 @@ api_suite:
   note: "API 服务层单元测试，覆盖率目标 65%"
 
 # ─── 逐文件注册 ────────────────────────────────────────────────────────────────
-
-agent_suite:
-  managed_by: services/agent/src/__tests__ + services/agent/publishers
-  ci: L4
-  type: unit
-  count: 19
-  note: "Agent 服务单元测试（handlers/publishers/load-config），services/agent npm test"
 
 tests:
   - id: disk-guard-retirement
@@ -305,18 +298,11 @@ tests:
     product: AI员工
     note: "历史合同含已退役 collect/start 成功断言，不能作为现役 CI；独有取消/租户/回执保护待逐项迁移。当前 acquisition-cancel-uuid-agent.integration.test.ts 保留部分真实 PostgreSQL 回执覆盖，不声称全量替代。"
 
-  - id: acquisition-cancel-workflow-contract
-    path: sprints/07310943-kernel-0e82adad/tests/workflow-cancel-contract.test.ts
-    type: integration
-    ci: L4
-    status: active
-    product: AI员工
-    note: "Sprint 07310943：Windows 与 Android 真链 workflow 合同"
-
   - id: acquisition-cancel-dashboard-e2e
     path: apps/dashboard/e2e/acquisition-cancel.spec.ts
     type: e2e
-    ci: L4
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: AI员工
     note: "Sprint 07310943：真 API/Postgres Dashboard 取消三态与冷却"
@@ -762,8 +748,8 @@ tests:
   - id: agent-line04-module-preflight
     path: services/agent/modules/line04/__tests__/preflight.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06081700 — line04 独立模块 preflight：微信版本比较/注册表解析/fixGuide 含 COS 旧版直链/非 Windows 不崩溃"
 
@@ -815,10 +801,11 @@ tests:
   - id: line04-cs-oneclick-setup-whitescreen-e2e
     path: apps/dashboard/e2e/cs-oneclick-setup.spec.ts
     type: e2e
-    ci: L4
+    ci: ubuntu_chromium
+    execution: e2e-cs-oneclick-setup.yml / playwright
     status: active
     product: AI员工
-    note: "回归 P0：「我的客服机/一键配置」点设置完毕遇 403（写接口安全闸 #838 的 error 是对象 {code,message}）→ 旧前端渲染对象崩 React 整页白屏。断言遇 403 不白屏且显示可读提示，200 成功提示。整合(2026-06-25) 白名单字段已删，改填人设名验证。windows Playwright，page.route 拦 cs/machines 与 cs/setup。"
+    note: "回归 P0：「我的客服机/一键配置」点设置完毕遇 403（写接口安全闸 #838 的 error 是对象 {code,message}）→ 旧前端渲染对象崩 React 整页白屏。断言遇 403 不白屏且显示可读提示，200 成功提示。整合(2026-06-25) 白名单字段已删，改填人设名验证。Playwright，page.route 拦 cs/machines 与 cs/setup。"
 
   - id: line04-cs-tenant-isolation-sprint-archive
     path: sprints/06181315-line04-cs-tenant-isolation/tests/tenant-isolation.test.ts
@@ -836,68 +823,59 @@ tests:
     product: AI员工
     note: "Sprint 06220821 无审批自动回复闭环：自动代理 5 配置键 getAutoAgentConfig/saveAutoAgentConfig oracle（vi.mock db/connection，默认关 + partial 合并 upsert）。"
 
-  - id: line04-ship-version-sync
-    path: .github/workflows/scripts/smoke/line04-ship-version-sync-smoke.sh
-    type: smoke
-    ci: L4
-    status: active
-    product: AI员工
-    note: "Sprint 06221415 修 #817 部署 gap：line04 三个版本面（modules manifest / build-modules manifest / 中台心跳 required_version）必须三面一致且 >=1.0.52，否则客户机被告知已最新永不重下，拿不到自动回复闭环代码。同时断言发货 Python 源 services/agent/wechat-rpa 含 auto_reply.py + listen_chat.process_outbound_once/fetch_outbound_tasks + 决策层 decide_reply_route/is_duplicate/alert_on_failure。"
-
   - id: agent-line04-python-path-fix
     path: services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06091055 — getPythonExeForTest 读 ZENITHJOY_CORE_DIR 找 core python-embedded（line04 模块无自带 python 时回退到 core Agent 目录）"
 
   - id: agent-line04-preflight-cli
     path: services/agent/modules/line04/__tests__/preflight-cli.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06081700 — line04 preflight 作为 CLI 被 core ModuleManager `node preflight.js` 执行：stdout 最后一行 JSON + 退出码与 ok 对应"
-    execution: ci-l4-runtime.yml / agent-test / services/agent npm test; the Windows handler suite also executes this real CLI contract with the service lockfile.
 
   - id: agent-line04-listener-stdout-pipe
     path: services/agent/modules/line04/__tests__/wechat-rpa-listener-stdout.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06161122 — startWechatListener() 必须注册 child.stdout.on('data') 消费 pipe，防止 64KB buffer 满后 Python 进程冻结（listen_chat 机子二没反应根因回归保护）"
 
   - id: agent-sanitize-env
     path: services/agent/src/utils/__tests__/sanitize-env.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "CRLF regression — ZENITHJOY_API_BASE 带 \\r 时 sanitizeApiBase 必须剥除"
 
   - id: agent-start-bat-single-instance
     path: services/agent/src/__tests__/start-bat-single-instance.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "单实例守卫 regression — start.bat 必须在启动前杀掉旧 zenithjoy-agent.exe，防双实例 WS 踢腿（'又掉了'）"
 
   - id: agent-start-bat-listener-and-env
     path: services/agent/src/__tests__/start-bat-listener-and-env.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "hand-off B/F/G regression — start.bat 单实例守卫杀孤儿 listen_chat（Get-CimInstance 按命令行匹配）+ ZENITHJOY_ENV=staging 指向 staging-autopilot，默认仍 prod + 清遗留 zj-start-listen.bat / 按签名清 Downloads 旧 agent 残留（core 2.0.43）"
 
   - id: line02-report-videos-protocol
     path: services/agent/modules/line02/__tests__/report-videos-protocol.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "node agent 两阶段协议 PR2a：report-videos payload 三分支/video_id 正则提取/retry 分级/爬失败跳过/collect-loop 回归守卫"
 
@@ -922,56 +900,56 @@ tests:
   - id: agent-module-manager-cleanup
     path: services/agent/src/__tests__/module-manager-cleanup.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "hand-off B/C/D regression — OTA 升级 killModuleTree 杀整棵进程树（含 python listen_chat 孙进程）+ preflight 并发跳过保留上次状态不报假未安装 + OTA 切版后清旧版本目录只留 required_version（core 2.0.43）"
 
   - id: agent-listener-watchdog-crlf
     path: services/agent/src/__tests__/listener-watchdog-crlf.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "watchdog CRLF regression — listener-watchdog.bat 读 .env 前必须剥 \\r，防 ZENITHJOY_API_BASE 污染"
 
   - id: agent-tray-fallback-icon
     path: services/agent/src/__tests__/tray-fallback-icon.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06240003 形态收口 — 托盘兜底图标必须是悦升云端 logo（32x32），绝不是 1x1 透明空白（Issue 5c770b55）"
 
   - id: agent-tray-icon-platform
     path: services/agent/src/__tests__/tray-icon-platform.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06261816 — 托盘图标按平台选格式：win32 用 .ico（systray2 文档要求，喂 PNG 渲染失败=用户长期看到的错 logo），非 win32 用 .png；修 trayIconCandidates"
 
   - id: agent-module-manager
     path: services/agent/src/__tests__/module-manager.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06081700 — Core 模块管理器：syncModules / runModulePreflight / fork 激活 + IPC / forwardMessage；v2.0.16 回归：execFile 传 ZENITHJOY_CORE_DIR，修复客户机无系统 python 时 exit 9009 卡死"
 
   - id: agent-core-upgrader
     path: services/agent/src/__tests__/core-upgrader.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06222100 — 核心自升级 CoreUpgrader：compareSemver 版本比较 / needsUpgrade(required>current 触发) / buildCosUrl(install-pack/zenithjoy-agent-v<ver>.tar.gz) / upgradeIfNeeded(下载→sha 校验→解压 extracted/zenithjoy-agent-v<ver>→拷 .env→写 .active-core 指针→优雅退出) / 校验失败/下载抛错回滚不切换 / 并发去重 / verifyFile 真实 sha+size 校验。根治客户机核心不自升级。"
 
   - id: agent-start-bat-active-core-pointer
     path: services/agent/src/__tests__/start-bat-active-core-pointer.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06222100 — 核心自换+重启接缝：start.bat 读 .active-core 指针选 extracted/zenithjoy-agent-v<ver> 最新核心目录启动，指针缺失/损坏回退本地核心（防自换把客户机搞挂）。计划任务 ONLOGON 始终拉起启动器，启动器据指针拉起新核心。"
 
@@ -983,15 +961,6 @@ tests:
     product: 中台认证
     note: "Sprint 06222100 — 心跳响应下发 required_agent_version(version/sha256/size)，核心自升级单一信号；单一来源 getRequiredAgentVersion=install pack manifest.version，回退 DEFAULT_REQUIRED_AGENT_VERSION。"
 
-  - id: agent-core-self-upgrade-smoke
-    path: .github/workflows/scripts/manual/agent-core-self-upgrade-smoke.sh
-    type: e2e
-    ci: manual
-    status: active
-    product: AI员工
-    note: "Sprint 06222100 (#824) — 客户机 Agent 核心自升级端到端 smoke：A 真编译 install-pack-manifest 读取器(单一来源 version/sha256/size)+ service/route 源码接线断言(required_agent_version 真挂心跳响应) / B 真编译 core-upgrader 跑 upgradeIfNeeded(semver 触发→sha 不符回滚不切换→sha 一致写 .active-core 指针+解压 extracted/zenithjoy-agent-v<ver>+优雅退出) / C start.bat 读 .active-core 指针选最新核心+回退本地核心。按需执行。"
-    execution: "agent-qr-windows-verify.yml / desktop-contracts (workflow_dispatch)"
-
   - id: agent-identity-dedup-smoke
     path: .github/workflows/scripts/smoke/agent-identity-dedup-smoke.sh
     type: e2e
@@ -1000,75 +969,67 @@ tests:
     product: 中台认证
     note: "身份统一 E2E — 同 (tenant_id, hostname) 两个不同 agent_id_text upsert 后 agents 只剩 1 行且 agent_uuid 收敛一致；hostname/tenant 双向隔离不误并；qr-bind 派单 agent_id = license.pinned_agent_id（投递落到同一去重行→任务不卡 queued）。复用 /api/_smoke/mock-agent（已改走 upsertAgent 去重逻辑）。"
 
-  - id: agent-self-heal-smoke
-    path: .github/workflows/scripts/smoke/agent-self-heal-smoke.sh
-    type: e2e
-    ci: L4
-    status: active
-    product: AI员工
-    note: "Sprint 06221906 (#822) — 客户机 Agent 自愈四件端到端 smoke：真编译 ModuleManager + line04 handler，断言 件1 进程退出自动重启(指数退避)+超上限告警 / 件2 ZENITHJOY_AGENT_REAL_PUBLISH→REAL_PUBLISH 注入 / 件3 config.agentId 用稳定 UUID / 件4 collectListenerHealth+buildHealthStatusMessage 含 listener_alive/found_window/last_delivery_ts。"
-
   - id: agent-module-supervise
     path: services/agent/src/__tests__/module-supervise.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06221906 自愈件1 — 长驻模块（line04 listen_chat 宿主）进程保活：子进程退出自动重启（指数退避 base*2^n + 上限 restartMaxDelayMs）+ 超 restartMaxRetries 上报 onModuleAlert；升级 intentional kill 不触发自愈；非监管模块保持原行为"
 
   - id: agent-module-identity-health
     path: services/agent/src/__tests__/module-identity-health.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06221906 自愈件3+4 — activateModule 下发的 config.agentId 用注册得到的稳定 UUID（身份一处定，配合中台 #820）；模块 IPC {type:status,...} 上报 listen_chat 真实健康（listener_alive/found_window/last_delivery_ts）纳入 getModuleStatusReport 随心跳上报；draft_reply 等非健康消息仍透传不污染报告"
 
   - id: agent-line04-listener-real-publish-env
     path: services/agent/modules/line04/__tests__/listener-real-publish-env.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06221906 自愈件2 — 真发开关一处传：startWechatListener spawn listen_chat 时把 agent 配置 ZENITHJOY_AGENT_REAL_PUBLISH 显式注入成 REAL_PUBLISH（配合 #821 兼容两名），长驻 listener 与按需 handler 一样能真发"
 
   - id: agent-line04-listener-module-version-env
     path: services/agent/modules/line04/__tests__/listener-module-version-env.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Phase 0 观测埋点 — startWechatListener spawn listen_chat 时经 env ZENITHJOY_MODULE_VERSION 注入模块版本（getModuleVersion 读 manifest），供心跳 diag 上报中台，同事机器无 SSH 也能看跑的是哪版 line04"
 
   - id: agent-line04-listener-health-report
     path: services/agent/modules/line04/__tests__/listener-health-report.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06221906 自愈件4 — line04 模块侧：collectListenerHealth 读 listen_chat 健康文件（found_window/last_delivery_ts）+ child 存活态合成真实健康；buildHealthStatusMessage 产出 IPC status 消息上报 core"
 
   - id: agent-line-stub-modules
     path: services/agent/modules/line01/__tests__/stub.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06081700 — line01/02/05 stub 模块结构契约：manifest 必填字段 + preflight 返回 {ok:true}"
 
   - id: agent-tray-module-hot-rebuild
     path: services/agent/src/__tests__/tray-module-hot-rebuild.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06090945 — updateTrayModules 首次出现模块时（0→N）热重建托盘：触发 rebuild hook / 已有模块不重建 / headless 不崩溃"
 
   - id: agent-tray-show-module-error-degrade
     path: services/agent/src/__tests__/tray-show-module-error-degrade.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Sprint 06220836（PR #815 review 跟进）— Agent 客户端封装 去黑窗：showModuleError 降级红点分支真验。node-notifier 不可用（注入必失败 _notifierHook）时记录 lastModuleError + 触发 _trayRebuildHook 渲染 🔴 + 绝不 spawn 任何子进程（尤其 powershell）；含 headless(handlers=null) 分支。"
 
@@ -1076,8 +1037,8 @@ tests:
   - id: agent-ws1-heartbeat-loop
     path: services/agent/src/handlers/__tests__/heartbeat-loop.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Walking Skeleton #1 — Agent heartbeat 循环 + queued_tasks 派发"
 
@@ -1457,67 +1418,64 @@ tests:
   - id: agent-ws1-qr-bind-douyin
     path: services/agent/src/handlers/__tests__/qr-bind-douyin.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
-    execution: "ci-l4-runtime.yml / agent-test / npm test (Linux), optional Windows run via agent-qr-windows-verify.yml"
     note: "真实 getSessionPath 与注入浏览器依赖路径的 storageState 存盘合同；不证明生产外部扫码进程、真人登录或发布成功。"
 
   - id: agent-qr-bind-operator-spa-wait
     path: services/agent/src/handlers/__tests__/qr-bind-operator.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Line 00 — operator QR 深路径防 SPA 误判 + 3s 等待单元测试"
 
   - id: agent-ws1-folder-watch
     path: services/agent/src/handlers/__tests__/folder-watch.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
-    execution: ci-l4-runtime.yml / agent-test + agent-windows-contracts / services/agent npm test
     note: "真实目录/文件筛选及manager回调/关闭合同；fsWatch是隔离边界，六例不声明原生事件已送达。Mac独立原生探针未收事件的缺证据另记。"
 
   - id: agent-ws1-douyin-publish
     path: services/agent/src/handlers/__tests__/douyin-publish.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
-    execution: "ci-l4-runtime.yml / agent-test / npm test (Linux), optional Windows run via agent-qr-windows-verify.yml"
     note: "真实 publish handler 的 session 文件读取、子进程环境注入、旧错误路径拒读及发布回执合同；外部子进程/HTTP 为隔离边界，不证明 publisher 登录或真实发布。"
 
   - id: agent-ws1-wechat-image-dryrun
     path: services/agent/publishers/wechat-publisher/__tests__/wechat-image-dryrun.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Walking Skeleton #1 — wechat-publisher 图文 dryrun（成功/CDP断/风控）"
 
   - id: agent-ws1-wechat-image
     path: services/agent/publishers/wechat-publisher/__tests__/wechat-image.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Walking Skeleton #1 — wechat-publisher 图文真发（成功/CDP断/风控）"
 
   - id: agent-ws1-wechat-video
     path: services/agent/publishers/wechat-publisher/__tests__/wechat-video.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Walking Skeleton #1 — wechat-publisher 视频消息（成功/CDP断/风控）"
 
   - id: agent-ws1-wechat-article
     path: services/agent/publishers/wechat-publisher/__tests__/wechat-article.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "Walking Skeleton #1 — wechat-publisher 长文 markdown→HTML（成功/CDP断/风控）"
 
@@ -1707,10 +1665,10 @@ tests:
   - id: agent-e2e-video-pipeline
     path: e2e/agent-video-pipeline.spec.js
     type: e2e
-    ci: manual
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
-    note: "Agent 全链路 E2E — windows-latest runner：下载安装包→Agent 上线→提交口播视频→等待处理完成"
+    note: "Agent 全链路 E2E — 历史用例：下载安装包→Agent 上线→提交口播视频→等待处理完成"
 
   - id: api-skills-route
     path: apps/api/src/routes/__tests__/skills.test.ts
@@ -2050,8 +2008,8 @@ tests:
   - id: ws2-douyin-type-route
     path: services/agent/src/handlers/__tests__/ws2-douyin-route.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 内容发布
     note: "Sprint 2.1a WS2 — Agent handler 按 type 选脚本（修硬编码 image P0 bug）"
 
@@ -2108,8 +2066,8 @@ tests:
   - id: agent-douyin-publisher-video-selectors
     path: services/agent/publishers/douyin-publisher/__tests__/publish-douyin-video.test.cjs
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 内容发布
     note: "Sprint 2.1b — 抖音视频真发 5 个 selector 函数（uploadVideoFile/waitForUploadProcessed/fillTitle/clickPublishButton/extractPublishedUrl）通用化契约 unit test"
 
@@ -2177,8 +2135,8 @@ tests:
   - id: agent-build-install-pack-script
     path: services/agent/scripts/__tests__/build-install-pack.test.sh
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 内容发布
     note: "Sprint 2.1e — build-install-pack.sh 产物结构 + reproducible build"
 
@@ -2287,13 +2245,14 @@ tests:
     product: 内容采集
     note: "Content Clipper — ContentClipDetailPage OUTPUT_STATUS_LABEL + transcript 截断测试"
 
-  - id: content-clipper-e2e-windows
+  - id: content-clipper-e2e
     path: apps/dashboard/e2e/content-clipper.spec.ts
     type: e2e
-    ci: e2e-content-clipper-windows
+    ci: ubuntu_chromium
+    execution: e2e-content-clipper.yml / playwright
     status: active
     product: 内容采集
-    note: "Content Clipper — Playwright Windows E2E，3条路径：空列表→提交→pending / 点详情 / 设置保存"
+    note: "Content Clipper — Playwright E2E，3条路径：空列表→提交→pending / 点详情 / 设置保存"
 
   - id: content-clipper-integration
     path: apps/api/tests/clips.test.ts
@@ -2303,14 +2262,14 @@ tests:
     product: 内容采集
     note: "Content Clipper — Unit（detectPlatform 5例）+ Integration（POST/GET/callback 9例）全套测试"
 
-  - id: machine-events-e2e-windows
+  - id: machine-events-e2e
     path: apps/dashboard/e2e/machine-events.spec.ts
     type: e2e
-    ci: "windows_cloud"
+    ci: ubuntu_chromium
+    execution: e2e-dashboard-operations.yml / operations-ui
     status: active
     product: 智能获客
-    note: "机器详情「模块与日志」块 — Playwright Windows E2E：升级进度条(按 percent)/错误日志(error级)/空态。events 端点 page.route stub。"
-    execution: "e2e-dashboard-operations-windows.yml / operations-ui / shared Vite+Chromium, all five distinct specs"
+    note: "机器详情「模块与日志」块 — Playwright E2E：升级进度条(按 percent)/错误日志(error级)/空态。events 端点 page.route stub。"
 
   - id: p2-sprint-a-ws3-bitable-mt-unit
     path: apps/api/tests/ws3/feishu-bitable-mt.test.ts
@@ -2428,7 +2387,7 @@ tests:
     ci: L3
     status: pending-ci
     product: 私域运营
-    note: "Path 2 Sprint B-1 合同 SSOT — TDD RED 来源（不实跑，CI 落点在 services/agent/src/handlers/__tests__/）"
+    note: "Path 2 Sprint B-1 合同 SSOT — TDD RED 来源（不实跑，对应测试保留在 services/agent/src/handlers/__tests__/）"
 
   - id: p2-sprint-b1-contract-ws2b-douyin-comment-crawl
     path: sprints/path-2-sprint-b1-douyin-burner-crawl/tests/ws2/douyin-comment-crawl.test.ts
@@ -2436,7 +2395,7 @@ tests:
     ci: L3
     status: "deprecated"
     product: 私域运营
-    note: "Path 2 Sprint B-1 合同 SSOT — TDD RED 来源（不实跑，CI 落点在 services/agent/scripts/__tests__/.cjs）"
+    note: "Path 2 Sprint B-1 合同 SSOT — TDD RED 来源（不实跑，对应测试保留在 services/agent/scripts/__tests__/.cjs）"
     retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:sprints/path-2-sprint-b1-douyin-burner-crawl/tests/ws2/douyin-comment-crawl.test.ts. 逐段diff复核：同名场景完整包含于现行规范测试；差异仅加载路径/fixture修复或新增更强回归。旧副本无独有当前合同，原文Git历史保留。 Current replacement: \"services/agent/scripts/__tests__/douyin-comment-crawl.test.cjs\""
 
   - id: p2-sprint-b1-contract-ws3a-agent-burner-routes
@@ -2502,8 +2461,8 @@ tests:
   - id: p2-sprint-b1-ws2a-qr-bind-burner
     path: services/agent/src/handlers/__tests__/qr-bind-douyin-burner.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: Path 2 Sprint B-1 WS2a 落点 — burner handler 物理隔离 Path 1 | burner handler 改 spawn 外部 publishers/qr-bind-douyin-burner.cjs（绕过 pkg+playwright 'Invalid host defined options' 崩溃）；断言 resolveBurnerScript 指向 .cjs + spawn argv 构造(accountLabel/sessionDir/userDataDirRoot/timeout) + 末行 JSON 解析 + 不再 loadChromium
     aliases:
@@ -2513,8 +2472,8 @@ tests:
   - id: p2-sprint-b1-ws2b-douyin-comment-crawl
     path: services/agent/scripts/__tests__/douyin-comment-crawl.test.cjs
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "Path 2 Sprint B-1 WS2b 落点 — crawl 脚本静态结构（msedge / comment-item / 0 评论 / BURNER_SESSION_EXPIRED）"
 
@@ -2778,8 +2737,8 @@ tests:
   - id: h2-bug9-agent-uuid-hello
     path: services/agent/src/__tests__/agent-uuid-hello.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: Agent 客户端
     note: H-2 Bug 9 — Agent client buildHelloPayload 含 agentUuid (向后兼容老 agent)
     historical_status: passed
@@ -2861,24 +2820,24 @@ tests:
   - id: p4-ws1-wechat-rpa-handler
     path: services/agent/src/handlers/__tests__/wechat-rpa.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "P4 WS1 — Agent wechat-rpa handler spawn python3 + JSON stdio receipt"
 
   - id: agent-dev-quick-verify-handler
     path: services/agent/src/handlers/__tests__/dev-quick-verify.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: RPA开发快验通道
     note: "T1 dev_quick_verify handler — 白名单红线+研发机闸+同步超时(合同点 Alex 07-13 拍板)"
 
   - id: agent-dev-verify-http-layer
     path: services/agent/src/handlers/__tests__/dev-verify-http.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: RPA开发快验通道
     note: "T1 HTTP 层 — 内网闸(loopback/RFC1918/Tailscale)+设计稿字段契约 exit_code/elapsed_ms+超时上限截断"
 
@@ -2986,16 +2945,16 @@ tests:
   - id: ai-video-pipeline-agent-handler
     path: services/agent/src/handlers/__tests__/video-pipeline.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI视频本地流水线
     note: "fetchWithTimeout/fireProgress/reportComplete 离线执行单测（v1.1.0）"
 
   - id: agent-ensure-hyperframes
     path: services/agent/src/handlers/__tests__/ensure-hyperframes.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: Agent安装包
     note: "ensureHyperframes/getHyperframesCmd 本地 Node.js + CLI 路径解析单测（v1.1.6）"
 
@@ -3034,23 +2993,23 @@ tests:
   - id: video-pipeline-overlay
     path: services/agent/src/__tests__/video-pipeline-overlay.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI视频本地流水线
 
   - id: ensure-ffmpeg
     path: services/agent/src/__tests__/ensure-ffmpeg.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI视频本地流水线
     note: "HyperFrames render pipeline overlay — compose-html + Chrome headless shell 渲染链路单测"
 
   - id: ensure-hyperframes
     path: services/agent/src/__tests__/ensure-hyperframes.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI视频本地流水线
     note: "ensure-hyperframes auto-install 单测 — 已安装/未安装/npm失败 3 场景"
 
@@ -3153,8 +3112,8 @@ tests:
   - id: agent-video-pipeline-template-branch
     path: services/agent/src/handlers/__tests__/video-pipeline-template.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI视频本地流水线
     note: "Agent video-pipeline template_id 分支 — compose-template + HyperFrames 渲染路径单测"
 
@@ -3169,18 +3128,10 @@ tests:
   - id: template-audio-fix
     path: services/agent/src/handlers/__tests__/template-audio-fix.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI视频本地流水线
     note: "template 路径三 bug 修复验证：-map 1:a 音频合并 / tl.to hold 时长 / console.warn 日志"
-
-  - id: lint-agent-version-bump
-    path: .github/workflows/scripts/__tests__/lint-agent-version-bump.test.sh
-    type: unit
-    ci: L1
-    status: active
-    product: CI治理
-    note: "lint-agent-version-bump.sh 4 case：src 变动+bump通过/src 变动无bump失败/无变动跳过/版本不变失败"
 
   - id: step6-dispatch-chain-ws1-migration
     path: sprints/step6-dispatch-chain/tests/ws1/dispatch-migration.test.ts
@@ -3594,13 +3545,13 @@ tests:
     note: Path 4 Sprint 1 ws5 — feishu-poll.ts 静态契约：pollOnce/startFeishuPoll/stopFeishuPoll + 30s 周期 + UPDATE approval_source='feishu_user' + 调用 dispatchTask（合同 RED）
     product: unclassified
     retirement: "c3cc89d6a [CONFIG] feat(line04): 去飞书 + 个人私聊 AI 自动直发（第一刀） (#994). No current path consumer in .github, scripts, product-map, apps or services (2026-11-03)."
-  # ── Path 4 Sprint 1 ws6 — golden-path-4-smoke + evidence + CI 防作弊 ────────────
+  # ── Path 4 Sprint 1 ws6 历史验收合同 ────────────
   - id: path4-sprint-1-ws6-smoke-shape
     path: apps/api/tests/ws6/smoke-shape.test.ts
     type: integration
     ci: L4
     status: "deprecated"
-    note: Path 4 Sprint 1 ws6 — golden-path-4-smoke.sh 文件形态契约：6 step 标记 + 真调 binary ≥ 6 次 + echo 占位 ≤ 12 行（合同 RED）
+    note: Path 4 Sprint 1 ws6 — 已退役冒烟脚本的文件形态契约：6 step 标记 + 真调 binary ≥ 6 次 + echo 占位 ≤ 12 行（合同 RED）
     product: unclassified
     retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:apps/api/tests/ws6/smoke-shape.test.ts. Completed Path4 sprint source-shape snapshots retired; current wechat-draft actual service and active smoke preserve chat safety and moments pending-review/profile-missing/daily dedup behavior, 37 real service cases verified."
 
@@ -3618,7 +3569,7 @@ tests:
     type: integration
     ci: L4
     status: "deprecated"
-    note: Path 4 Sprint 1 ws6 — golden-path-4-smoke.yml needs:[ws1..ws5] + test-registry ws1-ws6 注册 + lint-feature-has-smoke.yml Path 4 关键字（合同 RED）
+    note: Path 4 Sprint 1 ws6 — 已退役工作流的 needs:[ws1..ws5] + test-registry ws1-ws6 注册 + lint-feature-has-smoke.yml Path 4 关键字（合同 RED）
     product: unclassified
   # ── Line 01 智能发布 — 快手三模式 Publisher Sprint ──────────────────────────────
     retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:apps/api/tests/ws6/ci-workflow.test.ts. Completed Path4 sprint source-shape snapshots retired; current wechat-draft actual service and active smoke preserve chat safety and moments pending-review/profile-missing/daily dedup behavior, 37 real service cases verified."
@@ -3626,8 +3577,8 @@ tests:
   - id: line01-kuaishou-publish-handler
     path: services/agent/src/handlers/__tests__/kuaishou-publish.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 新媒体运营
     note: "Line 01 — resolveKuaishouScriptPath: image/video dryrun 路由 + unknown type 抛错 + ZENITHJOY_AGENT_REAL_PUBLISH 开关（unit，无浏览器）"
   - id: line01-kuaishou-sprint-ws1
@@ -3753,7 +3704,7 @@ tests:
     note: "Line 05 Sprint run-20260527-2037 WS5 — Agent v1.1.30 + GHA workflow 更新"
 
   # ── Line 05 AI 视频 Pipeline — zj-ai-video-ws1-ws3-ws4 ───────────────────────
-    retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:sprints/run-20260527-2037/tests/ws5/agent-version.test.ts. 仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。 Current replacement: [\".github/workflows/scripts/lint-agent-version-bump.sh\",\"services/agent/scripts/build-install-pack.sh\"]"
+    retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:sprints/run-20260527-2037/tests/ws5/agent-version.test.ts. 仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；原 L1 版本检查已随安装包工作流退役。"
 
   - id: line05-zj-ai-video-ws1-original-script
     path: sprints/zj-ai-video-ws1-ws3-ws4/tests/ws1/original-script.test.ts
@@ -3870,8 +3821,8 @@ tests:
   - id: video-pipeline-aspect-handler-unit
     path: services/agent/src/handlers/__tests__/video-pipeline-aspect.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI视频本地流水线
     note: "AI视频Pipeline WS2/WS3 — aspect 检测 handler 单元测试"
 
@@ -4065,10 +4016,11 @@ tests:
   - id: path4-wechat-cs-config-page-e2e
     path: apps/dashboard/e2e/wechat-cs-config.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: 客户私域AI接管
-    note: "Path 4 Step 3 Sprint B — 中台配置页 Playwright（加载/编辑/保存/AI帮填，windows_cloud runner）。收编入 e2e-orphan-consolidation-windows.yml（2026-07-12 ci-patrol 巡检）"
+    note: "Path 4 Step 3 Sprint B — 中台配置页 Playwright（加载/编辑/保存/AI帮填，Ubuntu）。"
 
   - id: path4-wechat-cs-config-route-unit
     path: apps/api/src/routes/__tests__/wechat-config.test.ts
@@ -4169,14 +4121,6 @@ tests:
   # path4-crm-config-e2e (crm-config.spec.ts) 已删除:CrmConfigPage 组件已删(navigation.config.test.ts
   # 断言其路由映射=undefined),2026-07-12 ci-patrol 收编 triage 判过时删除。
 
-  - id: agent-wechat-rpa-real-v1177
-    path: .github/workflows/scripts/smoke/wechat-rpa-real-agent-smoke.sh
-    type: smoke
-    ci: L3
-    status: active
-    product: 客户私域AI接管
-    note: "Agent v1.1.77 wechat-rpa 真实脚本接入验证（现场 build dist + 7 项静态检查，CI Linux 可跑）"
-
   - id: agent-python-embedded-tests-v1178
     path: sprints/06031608-agent-python-embedded/tests/agent-python-embedded.test.ts
     type: unit
@@ -4207,56 +4151,56 @@ tests:
   - id: wechat-cs-reply-in-chat
     path: services/agent/wechat-rpa/tests/test_reply_in_chat.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "reply_in_chat 纯 UIA：iface_invoke.Invoke 开会话 + iface_value.SetValue 填字 + Invoke 发送（不碰鼠标键盘，微信最小化也能跑）"
 
   - id: wechat-cs-post-heartbeat
     path: services/agent/wechat-rpa/tests/test_post_heartbeat.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "listen_chat 每60s 上报中台心跳，失败不抛（进程守护断线告警数据源）"
 
   - id: wechat-cs-outbound-keycontact
     path: services/agent/wechat-rpa/tests/test_outbound_keycontact.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "Sprint 06220821 — line04 关键人出站任务接线 process_outbound_once：拉取→send_chat 真发→回执 auto_sent/send_failed→自身失败再报告警（真机 UIA 发送是接缝，mock send 验链路接通无 orphan）"
 
   - id: wechat-cs-real-publish-env-compat
     path: services/agent/wechat-rpa/tests/test_real_publish_env_compat.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "Sprint 06221839 修出站播报假发(#818)：_resolve_real_publish 必须同认 REAL_PUBLISH 和 ZENITHJOY_AGENT_REAL_PUBLISH（prod 长驻 listener 注入的是后者，旧代码只认前者→real_publish=False→出站走 mock 假发标 auto_sent）。listen_chat 主循环 + send_chat.main 两处都验。"
 
   - id: wechat-cs-outbound-readback
     path: services/agent/wechat-rpa/tests/test_outbound_readback.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "Sprint 06221839 修出站播报假发(#818)：出站 REAL 路径 send_chat→reply_in_chat 必须传 sender=target 激活真送达读回 gate。_uia_send 自报成功但读回未现原文→ok=false/send_failed，绝不在没真送达时标 auto_sent。"
 
   - id: wechat-cs-uia-interaction
     path: services/agent/wechat-rpa/tests/test_uia_interaction.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "回归守卫：listen_chat/send_chat 必须纯 UIA（禁 click_input/send_keys/type_keys/SetCursorPos，须含 iface_invoke/iface_value）+ dryrun mock 不依赖真微信"
 
   - id: wechat-cs-version-guard
     path: services/agent/wechat-rpa/tests/test_version_guard.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "find_weixin 版本守卫：微信≥4.1.9 抛错（mmui控件树被移除需降级），≤4.1.8放行，读不到不阻断"
 
@@ -4271,41 +4215,40 @@ tests:
   - id: wechat-cs-middleware-retry
     path: services/agent/wechat-rpa/tests/test_retry.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "监听调中台 HTTP 指数退避重试：网络异常/5xx/429 重试、4xx 不重试、max_total 封顶（扛国内跨境抖动，回复发稳）"
 
   - id: wechat-cs-preflight-elevation
     path: services/agent/wechat-rpa/tests/test_elevation.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "preflight 提权检测：管理员/提权身份运行→warn(讲述人/UIA激活被挡致登录识别不到，提示用普通用户跑)"
 
   - id: wechat-cs-build-pywinauto
     path: services/agent/scripts/__tests__/build-install-pack-pywinauto.test.sh
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "build-install-pack 跨平台预装 pywinauto 契约（get-pip + --platform win_amd64 + 去重）"
 
   - id: wechat-cs-install-pack-ascii
     path: services/agent/install-pack/__tests__/install-pack-ascii.test.sh
     type: unit
-    ci: manual
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "防打包坑：install-pack 无非ASCII文件名(中文名致Windows tar解压中断) + start.bat 纯ASCII无BOM(BOM破坏@echo off)"
-    execution: "agent-qr-windows-verify.yml / desktop-contracts (workflow_dispatch)"
 
   - id: wechat-cs-process-guardian
     path: services/agent/install-pack/__tests__/process-guardian.test.sh
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "进程守护脚本契约：listener-watchdog.bat 30s 自愈 + install-autostart.ps1 ONLOGON 注册/注销"
 
@@ -4336,10 +4279,11 @@ tests:
   - id: module-health-page-e2e
     path: apps/dashboard/e2e/module-health.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: 客户私域AI接管
-    note: "Sprint 06081603 — 模块健康看板 Playwright（stub 超管 + module-health API，三态渲染 + 错误态）。收编入 e2e-orphan-consolidation-windows.yml（2026-07-12 ci-patrol 巡检）"
+    note: "Sprint 06081603 — 模块健康看板 Playwright（stub 超管 + module-health API，三态渲染 + 错误态）。"
 
   - id: agent-module-e2e-verify-preflight
     path: sprints/06081800-agent-module-e2e-verify/tests/agent-module-e2e.test.ts
@@ -4353,18 +4297,20 @@ tests:
   - id: line04-preflight-card-e2e
     path: apps/dashboard/e2e/line04-preflight-card.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: 客户私域AI接管
-    note: "Sprint 06091001 — Line04PreflightCard Playwright E2E（preflight 状态卡片渲染 + ok/reason 展示）。收编入 e2e-orphan-consolidation-windows.yml（2026-07-12 ci-patrol 巡检）"
+    note: "Sprint 06091001 — Line04PreflightCard Playwright E2E（preflight 状态卡片渲染 + ok/reason 展示）。"
 
   - id: module-health-access-e2e
     path: apps/dashboard/e2e/module-health-access.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: 客户私域AI接管
-    note: "Sprint 06091001 — /module-health 权限开放 E2E（普通账号可访问，不跳 403）。收编入 e2e-orphan-consolidation-windows.yml（2026-07-12 ci-patrol 巡检）"
+    note: "Sprint 06091001 — /module-health 权限开放 E2E（普通账号可访问，不跳 403）。"
 
   - id: line04-preflight-card-unit
     path: sprints/06091001-agent-module-preflight-blocking/tests/line04-preflight-card.test.tsx
@@ -4393,10 +4339,11 @@ tests:
   - id: line07-video-remake-e2e
     path: apps/dashboard/e2e/video-remake.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: AI爆款视频翻拍
-    note: "Sprint 06100919 — Line07 Dashboard /video-remake 9节点流水线 Playwright E2E（N03/N04/N05/N09 + 100MB拒绝）。收编入 e2e-orphan-consolidation-windows.yml（2026-07-12 ci-patrol 巡检）"
+    note: "Sprint 06100919 — Line07 Dashboard /video-remake 9节点流水线 Playwright E2E（N03/N04/N05/N09 + 100MB拒绝）。"
 
   - id: p2-dm-outreach-contract-handler
     path: sprints/06131229-path2-douyin-dm-outreach/tests/dm-outreach.test.ts
@@ -4404,21 +4351,21 @@ tests:
     ci: L3
     status: pending-ci
     product: 私域运营
-    note: "Path 2 抖音私信主动触达 thin v1 合同 SSOT — TDD RED 来源（mapDmStatusToFeishu 三态 + handler sent/limited/failed；CI 落点在 services/agent，BEHAVIOR 实跑在 golden-path-2-dm-smoke.sh）"
+    note: "Path 2 抖音私信主动触达 thin v1 合同 SSOT — TDD RED 来源（mapDmStatusToFeishu 三态 + handler sent/limited/failed；对应测试保留在 services/agent，BEHAVIOR 实跑在 golden-path-2-dm-smoke.sh）"
 
   - id: agent-line04-preflight-exe-first
     path: services/agent/src/__tests__/preflight-line04-exe-first.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "v1.0.35 回归测试 — checkWechatVersion() exe-first 路径（MOCK_WECHAT_VERSION 跨平台）+ isWechatVersionSupported/parseWechatVersionFromRegOutput 纯函数；防止注册表污染误判再次引发 autoRepair 杀微信死循环"
 
   - id: wechat-cs-uia-flag-autoset
     path: services/agent/wechat-rpa/tests/test_uia_flag_autoset.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "v1.0.36 回归测试 — _ensure_uia_flag()/_is_uia_flag_set() 每轮轮询检测 SPI_GETSCREENREADER；标志被 Windows 清除后立即补设，不等 45s 冷却；防止后台回复因 UIA 标志丢失停止响应"
 
@@ -4496,7 +4443,7 @@ tests:
     ci: L4
     status: deprecated
     product: 客户智能获客
-    note: "Sprint 06181904: 获客页采集 UI Playwright — 扩词→派单→7 态/计数/失败原因→抖音号跳主页/残缺标记（windows_cloud）。"
+    note: "Sprint 06181904: 获客页采集 UI Playwright — 扩词→派单→7 态/计数/失败原因→抖音号跳主页/残缺标记。"
     retirement: "0c8ea472d feat(acquisition): Line02获客工作台IA重设计 — 4模块Hub+账号/任务两级页 (#1035). No current path consumer in .github, scripts, product-map, apps or services (2026-11-03)."
 
   - id: acquisition-collect-sprint-archive
@@ -4562,18 +4509,19 @@ tests:
   - id: customer-admin-backend-e2e
     path: apps/dashboard/e2e/customer-admin-backend.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: 客户管理
-    note: "#816 合并: 客户管理后台 Golden Path Playwright（公司名→成员→绑 1 成员 1 PC→诊断）+ 截图（windows_cloud）。收编入 e2e-orphan-consolidation-windows.yml（2026-07-12 ci-patrol 巡检）"
+    note: "#816 合并: 客户管理后台 Golden Path Playwright（公司名→成员→绑 1 成员 1 PC→诊断）+ 截图。"
 
   - id: agent-client-encapsulation-contract
     path: sprints/06220836-agent-client-encapsulation/tests/agent-client-encapsulation.test.ts
     type: unit
-    ci: windows_cloud
+    ci: unverified
     status: pending-ci
     product: 中台认证
-    note: "Sprint 06220836 — Agent 客户端封装 去黑窗+托盘静默通知合同 SSOT（TDD RED 来源）：start.vbs windowStyle=0/单实例/launch.log 轮转、tray.ts 去 powershell 走 node-notifier、自启指 start.vbs、打包含 vbs、node-notifier 依赖、start.bat ZJ_LAUNCH_PROBE 守卫。机制层在 e2e-verify.ps1(GHA windows-latest) 真验；视觉/重启接缝 S1/S2/S3 logic-done-pending(xian-pc)。"
+    note: "Sprint 06220836 — Agent 客户端封装 去黑窗+托盘静默通知合同 SSOT（TDD RED 来源）：start.vbs windowStyle=0/单实例/launch.log 轮转、tray.ts 去 powershell 走 node-notifier、自启指 start.vbs、打包含 vbs、node-notifier 依赖、start.bat ZJ_LAUNCH_PROBE 守卫。历史脚本 e2e-verify.ps1 已无 CI 调度；视觉/重启接缝 S1/S2/S3 logic-done-pending(xian-pc)。"
 
   - id: deploy-build-info
     path: apps/api/src/__tests__/build-info.test.ts
@@ -4681,10 +4629,11 @@ tests:
   - id: line04-cs-work-stats-ui-e2e
     path: apps/dashboard/e2e/cs-work-stats.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-line04-cs-stats.yml / dashboard-ui
     status: active
     product: AI员工
-    note: "前台客服工作汇总页（page.route 拦 /cs/stats，验每客服卡片 4 数 + 真发/演练标 + 切昨天数字变化 + 无数据全 0）；整合(2026-06-25) 加「历史」Tab 验拉 /cs/daily-report 看任意一天 4 数 + 小结（并入旧 S4 客服日报）。windows-latest 跑。"
+    note: "前台客服工作汇总页（page.route 拦 /cs/stats，验每客服卡片 4 数 + 真发/演练标 + 切昨天数字变化 + 无数据全 0）；整合(2026-06-25) 加「历史」Tab 验拉 /cs/daily-report 看任意一天 4 数 + 小结（并入旧 S4 客服日报）。"
 
   # line04-cs-daily-report-ui-e2e 已删（整合 2026-06-25）：CsDailyReportPage 与 e2e/cs-daily-report.spec.ts 删除
   # （历史日期 + 小结能力并进客服工作汇总「历史」Tab，旧路由 /wechat/cs-daily-report 重定向）。
@@ -4733,28 +4682,29 @@ tests:
   - id: line04-crm-customer-list-ui-e2e
     path: apps/dashboard/e2e/crm-customer-list.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-dashboard-operations.yml / operations-ui
     status: active
     product: 客户私域AI接管
-    note: "中台 CRM 客户列表页 Golden Path（page.route stub UI 层）：列表行 + 状态下拉 + 接管开关 + 「保存成功」文案；整合(2026-06-25) 补客服机下拉默认第一台 + 「立即扫好友」调 trigger 端点回显，windows-latest 跑。"
-    execution: "e2e-dashboard-operations-windows.yml / operations-ui / shared Vite+Chromium, all five distinct specs"
+    note: "中台 CRM 客户列表页 Golden Path（page.route stub UI 层）：列表行 + 状态下拉 + 接管开关 + 「保存成功」文案；整合(2026-06-25) 补客服机下拉默认第一台 + 「立即扫好友」调 trigger 端点回显。"
 
   - id: line04-crm-aggrid-grid-ui-e2e
     path: apps/dashboard/e2e/crm-aggrid.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-dashboard-operations.yml / operations-ui
     status: active
     product: 客户私域AI接管
-    note: "AG Grid DOM 渲染 CRM 运营台 E2E（windows Playwright，VITE_SKIP_AUTH）：客户名直接 DOM 断言（ag-cell）+ 搜索 quickFilterText 计数变化 + A4 chip 过滤 + 双击意向行内编辑 PUT /status + 点姓名导航到画像页 + 画像页 AI 三段论卡片字段断言；修复 Glide canvas 点击错位问题。"
-    execution: "e2e-dashboard-operations-windows.yml / operations-ui / shared Vite+Chromium, all five distinct specs"
+    note: "AG Grid DOM 渲染 CRM 运营台 E2E（Playwright，VITE_SKIP_AUTH）：客户名直接 DOM 断言（ag-cell）+ 搜索 quickFilterText 计数变化 + A4 chip 过滤 + 双击意向行内编辑 PUT /status + 点姓名导航到画像页 + 画像页 AI 三段论卡片字段断言；修复 Glide canvas 点击错位问题。"
 
   - id: cs-account-workbench-ia-e2e
     path: apps/dashboard/e2e/cs-account-workbench.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-cs-account-workbench.yml / dashboard-ui
     status: active
     product: 客户私域AI接管
-    note: "以号为中心 IA 重设计刀2（2026-06-28）E2E（windows Playwright，VITE_SKIP_AUTH）：多号→/area/wechat 客服号总览表→点号下钻进单号工作台(顶部状态条+5 Tab，复用现有页面 embedded)+切 Tab；运营单号直进工作台；URL 直敲别人号→无权访问兜底。取代旧 area-hub-wechat-consolidation（私域客服区已从 5 卡 hub 改以号为中心）。"
+    note: "以号为中心 IA 重设计刀2（2026-06-28）E2E（Playwright，VITE_SKIP_AUTH）：多号→/area/wechat 客服号总览表→点号下钻进单号工作台(顶部状态条+5 Tab，复用现有页面 embedded)+切 Tab；运营单号直进工作台；URL 直敲别人号→无权访问兜底。取代旧 area-hub-wechat-consolidation（私域客服区已从 5 卡 hub 改以号为中心）。"
 
   - id: line04-crm-cookie-seam-e2e
     path: apps/dashboard/e2e/crm-cookie-seam.spec.ts
@@ -4848,13 +4798,13 @@ tests:
   - id: line02-machine-management-e2e
     path: apps/dashboard/e2e/agent-machines.spec.ts
     type: e2e
-    ci: "windows_cloud"
+    ci: ubuntu_chromium
+    execution: e2e-dashboard-operations.yml / operations-ui
     status: active
     product: 私域运营
-    note: "Line02 机器管理页 Playwright Windows E2E：机器列表+N个号 / 点进显示抖音号 / 添加抖音号派qr-bind / 重命名+设主副PUT持久化。page.route stub 三端点。"
+    note: "Line02 机器管理页 Playwright E2E：机器列表+N个号 / 点进显示抖音号 / 添加抖音号派qr-bind / 重命名+设主副PUT持久化。page.route stub 三端点。"
 
   # ─── Line02 智能获客「分析+指派」中台大脑（刀1, Sprint 06262145）─────────────
-    execution: "e2e-dashboard-operations-windows.yml / operations-ui / shared Vite+Chromium, all five distinct specs"
 
   - id: line02-acquisition-dispatch-api-client-endpoints-unit
     path: apps/dashboard/src/api/acquisition-dispatch.api.test.ts
@@ -4867,10 +4817,11 @@ tests:
   - id: line02-acquisition-config-e2e
     path: apps/dashboard/e2e/acquisition-config.spec.ts
     type: e2e
-    ci: e2e-acquisition-config-windows
+    ci: ubuntu_chromium
+    execution: e2e-acquisition-config.yml / playwright
     status: active
     product: 私域运营
-    note: "Line02 获客「分析+指派」配置页 Playwright Windows E2E：配置表单渲染+改值保存调PUT / 指派计划表(客户nickname+relevance_score×小号×排期×状态) / 跑分析指派调build / Cookie健康三态healthy绿stale黄expired红+需重扫。page.route stub config+plan+cookie-health。"
+    note: "Line02 获客「分析+指派」配置页 Playwright E2E：配置表单渲染+改值保存调PUT / 指派计划表(客户nickname+relevance_score×小号×排期×状态) / 跑分析指派调build / Cookie健康三态healthy绿stale黄expired红+需重扫。page.route stub config+plan+cookie-health。"
 
   # ─── Line02/Agent 观测端点（Sprint 06261900）─────────────────────────────────
   - id: line02-agent-events-api
@@ -4884,24 +4835,24 @@ tests:
   - id: agent-playwright-launcher
     path: services/agent/src/shared/__tests__/playwright-launcher.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "Sprint cp-06261900 Playwright 共享底座 — loadChromium 优先 playwright-core（包里打进的那个）失败回退 playwright；注入 chromiumLoader/Launcher；源码用动态 import 防 pkg VFS 崩溃。修三个掉队 handler 真机报「playwright 未安装」。"
 
   - id: agent-event-reporter
     path: services/agent/src/shared/__tests__/event-reporter.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "Sprint cp-06261900 观测上报 — reportEvent POST /api/agent/events 带 x-license-key；失败静默吞不崩 agent；无 apiBase/license 跳过。接 T2 端点。"
 
   - id: agent-task-event-reporter
     path: services/agent/src/shared/__tests__/task-event-reporter.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "Sprint cp-06262240 任务观测上报 — 把任务 handler 开始/失败/成功接进 reportEvent 管子；失败时 message 原样含 handler error（qr-bind 为什么失败：playwright 未安装/Edge 启动失败/profile 锁）；上报失败静默吞绝不崩任务；platform→line module 映射。接 onTask + keyword loop。"
 
@@ -4917,8 +4868,8 @@ tests:
   - id: agent-douyin-dm-outreach-shared-launcher
     path: services/agent/src/handlers/__tests__/douyin-dm-outreach.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "Sprint cp-06261900 — douyin-dm-outreach 改走共享 loadChromium，不再内联 import(playwright)；sent/limited/failed 三态走注入 DmPage 验证。"
   - id: line02-machine-events-api-client-unit
@@ -4981,7 +4932,8 @@ tests:
   - id: line02-company-profile-collect-e2e
     path: apps/dashboard/e2e/line02-company-profile-collect.spec.ts
     type: e2e
-    ci: L2
+    ci: ubuntu_chromium
+    execution: e2e-line02-company-profile-collect.yml / e2e-line02
     status: active
     product: 智能获客
     note: "Line02 公司信息页 + 采集任务 Table E2E：CompanyProfilePage 加载/保存/Toast + AcquisitionConfigPage 账号状态块（PR #949）。"
@@ -5087,8 +5039,8 @@ tests:
   - id: agent-write-env-var-unit
     path: services/agent/src/utils/__tests__/write-env-var.test.ts
     type: unit
-    ci: L1
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 智能获客
     note: "writeEnvVar 工具函数单测：新建/追加/替换/不存在文件 4 场景，保证 bind 后 ZJ_MAIN_DATA_DIR 正确写入 .env。"
   - id: agent-acquisition-keyword-extract
@@ -5119,40 +5071,40 @@ tests:
   - id: agent-start-bat-supervise-relaunch
     path: services/agent/src/__tests__/start-bat-supervise-relaunch.test.ts
     type: unit
-    ci: L1
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "regression(2026-07-01, P1⑤保活): start.bat 必须有 :AGENT_SUPERVISE_LOOP 监督循环——core 退出后自动重启(自升级/崩溃)，不用 pause 卡死。治自升级后核心死到下次登录。"
 
   - id: agent-single-instance-lock-liveness
     path: services/agent/src/__tests__/single-instance-lock-liveness.test.ts
     type: unit
-    ci: L1
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "regression(2026-07-04, decision 72740815 根因④): agent.lock 存 PID+镜像名，PID 存活且镜像名=zenithjoy-agent 才判已运行——治 PID 被系统复用后新实例集体秒退（07-03/07-04 两晚停机实锤）。"
 
   - id: agent-start-bat-launcher-mutex
     path: services/agent/src/__tests__/start-bat-launcher-mutex.test.ts
     type: unit
-    ci: L1
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "regression(2026-07-04, decision 72740815 根因③): start.bat launcher 级 .launcher.lock last-writer-wins 互斥+每轮 owner 重验+ZJ_SUPERVISED=1——治多版本 supervise 循环并存互杀 core（v2.0.52/v2.0.69×3 僵尸实锤）。"
 
   - id: agent-start-bat-env-append-encoding
     path: services/agent/src/__tests__/start-bat-env-append-encoding.test.ts
     type: unit
-    ci: L1
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "regression(2026-07-16, 多台真实客户机复现): start.bat 三处 .env 幂等追加检查(ZENITHJOY_AGENT_DRYRUN_BROWSER/ZENITHJOY_AGENT_REAL_PUBLISH/ZENITHJOY_ENV)显式指定 -Encoding utf8——治 PowerShell 5.1 编码探测歧义导致同一字段被反复追加（真机实锤 ZENITHJOY_ENV=prod 追加 9 次）。"
 
   - id: agent-core-upgrader-unsupervised-handoff
     path: services/agent/src/__tests__/core-upgrader-unsupervised-handoff.test.ts
     type: unit
-    ci: L1
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "regression(2026-07-04, decision 72740815 根因①): 非 supervise 环境核心升级先立后破——退出前自 spawn 新核心，spawn 失败回滚 .active-core 指针且不退出。治裸启动升级后退出无人拉起（07-04 08:46 停机 3.5h 实锤）。"
 
@@ -5168,8 +5120,8 @@ tests:
   - id: agent-bootstrap-convergence-no-selfkill
     path: services/agent/src/__tests__/bootstrap-convergence-no-selfkill.test.ts
     type: unit
-    ci: L1
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "regression(2026-07-04 14:00, 2.0.75 生产自杀): 收敛绝不杀 selfAncestorPids 祖先启动链——旧版 bat 循环重读指针供养新核心不是僵尸，taskkill /t 杀它=连树带自己杀（rog 13:31 停机 45min 实锤）；祖先链采集失败保守不杀。"
 
@@ -5177,16 +5129,16 @@ tests:
   - id: agent-bootstrap-convergence
     path: services/agent/src/__tests__/bootstrap-convergence.test.ts
     type: unit
-    ci: L1
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "启动纪律(2026-07-04, decision 72740815): 启动第零阶段幂等环境收敛 planConvergence 纯函数——杀重复实例(绝不杀自己)/杀非活跃版本僵尸启动循环/计划任务缺失或指向已删目录重注册/缺 license 上报缺口；干净状态空动作。"
 
   - id: agent-line02-stage2-comment-crawl
     path: services/agent/src/__tests__/line02-stage2-comment-crawl.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "line02 Stage 2 评论采集结构守卫：验证 Stage 1 末尾用 terminal=stage_1（不是 done），Stage 2 末尾用 terminal=done；commenters 非空时写 acquisition_leads（1.0.7 新增 Stage 2）"
 
@@ -5202,29 +5154,29 @@ tests:
   - id: desktop-lease-broker-unit
     path: sprints/0703-line04-desktop-lease-broker/tests/desktop-lease-broker.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "Sprint 0703-line04-desktop-lease-broker: DesktopLeaseBroker 状态机单元测试（acquire/renew/release/watchdog/优先级/幂等/抢占）"
   - id: desktop-lease-broker-wireup
     path: services/agent/src/handlers/__tests__/desktop-lease-broker-wireup.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "补线 PR：registerLeaseBrokerRoutes 真实挂到 http.Server 上可收发请求 + index.ts startLocalDiscoveryServer 必须调用它（防回归）"
   - id: desktop-lease-broker-log-observability
     path: services/agent/src/handlers/__tests__/wechat-rpa-log.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "listen_chat stderr 落盘可观测性：写入/轮转/写入失败静默降级三条 [BEHAVIOR] 单测"
   - id: desktop-lease-broker-module-deploy-fix
     path: services/agent/modules/line04/__tests__/wechat-rpa-desktop-lease-log.test.ts
     type: unit
-    ci: L2
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户私域AI接管
     note: "部署缺口修复：日志落盘补进真实被编译进客户机安装包的 modules/line04/handlers/wechat-rpa.ts（此前误改了 @deprecated 的 core 文件），含 stderr 接线 ARTIFACT 防回归测试"
   - id: line02-account-role-unify
@@ -5237,10 +5189,10 @@ tests:
   - id: line02-account-role-unify-e2e
     path: apps/dashboard/e2e/line02-account-role-unify.spec.ts
     type: e2e
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
-    note: "Sprint 07032332: Playwright E2E — 账号管理页绑定机器列 + 旧路由下线验证（windows_cloud）"
+    note: "Sprint 07032332: Playwright E2E — 账号管理页绑定机器列 + 旧路由下线验证"
 
   - id: line02-leads-api-new-fields
     path: sprints/07032333-line02-lead-human-handoff/tests/leads-api-new-fields.test.ts
@@ -5286,7 +5238,8 @@ tests:
   - id: line02-dashboard-ia-redesign-e2e
     path: apps/dashboard/e2e/acquisition-ia-redesign.spec.ts
     type: e2e
-    ci: L4
+    ci: ubuntu_chromium
+    execution: e2e-line02-dashboard-ia-redesign.yml / playwright
     status: active
     product: AI员工
     note: "Playwright E2E：旧获客退役提示及历史入口；保留账号、线索、触达历史与共享设置页导航检查。"
@@ -5334,8 +5287,8 @@ tests:
   - id: line04-listener-respawn-backoff
     path: services/agent/modules/line04/__tests__/listener-respawn-backoff.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: AI员工
     note: "sprint(07041958): 监听 watchdog error 重拉+退避+双事件防重入 guard（Line04 bug6 修复守卫）"
 
@@ -5477,7 +5430,7 @@ tests:
   - id: staff-tools-skill-eval-e2e
     path: apps/dashboard/e2e/staff-skill-eval.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: unverified
     status: "deprecated"
     product: 员工工具
     note: "sprint(07090821): 员工工具中心 + Skill Evaluator E2E Playwright——staff 账号侧边栏可见、路由守卫、上传轮询报告、错误处理"
@@ -5530,7 +5483,7 @@ tests:
   - id: skill-create-e2e
     path: apps/dashboard/e2e/skill-create.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: unverified
     status: "deprecated"
     product: 员工工具
     note: "sprint(07091721): 对话式创建Skill E2E Playwright——Golden Path（Tab→聊天→生成吧→报告页）+ 断点续聊"
@@ -5549,7 +5502,7 @@ tests:
   - id: skill-create-longrun-e2e
     path: apps/dashboard/e2e/skill-create-longrun.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: unverified
     status: "deprecated"
     product: 员工工具
     note: "sprint(07101942): 后台长跑生成改造 E2E Playwright——B-17~B-20 前端状态展示（running/needs_input/done/error + 轮询 + answer 提交）"
@@ -5558,7 +5511,8 @@ tests:
   - id: line02-acquisition-hub-android-entry-e2e
     path: apps/dashboard/e2e/acquisition-android-entry.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: AI员工
     note: "Playwright E2E：旧获客不再暴露旧手机采集入口；通用安卓客户端下载页仍可访问。"
@@ -5583,16 +5537,17 @@ tests:
   - id: line02-content-judgment-gate-e2e
     path: apps/dashboard/e2e/content-judgment-gate.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-orphan-consolidation.yml / playwright-orphan-consolidation
     status: active
     product: AI员工
-    note: "sprint(07120952): Line02 内容判定门槛 E2E Playwright——获客配置画像描述填写、线索outreach_eligible状态列展示。收编入 e2e-orphan-consolidation-windows.yml（2026-07-12 ci-patrol 巡检；原为 TDD commit-1 Red，UI 实现后回验确认绿态）"
+    note: "sprint(07120952): Line02 内容判定门槛 E2E Playwright——获客配置画像描述填写、线索outreach_eligible状态列展示。"
 
   - id: line04-overlay-handler-unit
     path: services/agent/modules/line04/__tests__/overlay-handler.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 微信AI客服
     note: "sprint(07121132): 第二刀 node OverlayHandler——preflight 软检测/熔断/用户关闭不重拉/diag 落盘"
 
@@ -5705,8 +5660,8 @@ tests:
   - id: line04-desktop-lease-broker-status-unit
     path: services/agent/src/__tests__/desktop-lease-broker-status.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 微信AI客服
     note: "sprint(07190622): CI×常驻监听桌面互斥——DesktopLeaseBroker.status()只读窥视端点单测，供监听主循环顶部判断CI是否持租→让位"
 
@@ -5746,8 +5701,8 @@ tests:
   - id: agent-line04-report-health-once-overlay-branch
     path: services/agent/modules/line04/__tests__/report-health-once.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 微信AI客服
     note: "sprint(0720101623): 刀A审查发现#4补测——reportHealthOnce（index.ts）win32三元分支零覆盖，直接调用本体验证 overlay 字段只在 win32 上透传（取自 getOverlayHandler().getStatus()），非 win32 必须 undefined 且不读取 overlay handler"
 
@@ -5772,8 +5727,8 @@ tests:
   - id: installer-env-reset-setup-reset-ps1-impl-unit
     path: services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 智能获客
     note: "sprint(07201700): 刀B M1 安装器清环境——setup-reset.ps1 实现层单测（services/agent 下运行版），覆盖与 sprint 合同测试相同的静态断言"
 
@@ -5940,56 +5895,56 @@ tests:
   - id: agent-panel-event-bus-unit
     path: services/agent/src/__tests__/panel-event-bus.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "PanelEventBus单测：6种事件(task_started/step/waiting/stuck/done/failed)+看门狗90s(可调)+多task灯态max()聚合+最近完成列表50条上限"
 
   - id: agent-panel-launcher-unit
     path: services/agent/src/__tests__/agent-panel-launcher.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "xian-rog真机验证发现核心进程从未拉起过agent-panel-host WPF壳，PrepPRD Step1首次装机仪式在生产环境不成立。launchAgentPanelHost单测：win32且exe存在才拉起/detached+unref/进程生命周期内只拉一次"
 
   - id: agent-panel-line-labels-unit
     path: services/agent/src/__tests__/panel-line-labels.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "客户视图业务语言映射：line02→智能获客/line04→智能回复/publish→智能发布，防内部代号泄露断言"
 
   - id: agent-panel-rpa-guard-unit
     path: services/agent/src/__tests__/panel-rpa-guard.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "desktop-lease-broker查询fail-closed守卫：超时/异常/不可解析一律视为RPA进行中"
 
   - id: agent-panel-events-tail-unit
     path: services/agent/src/__tests__/panel-events-tail.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "panel-events.jsonl文件tail桥接：坏行跳过/offset续读/文件不存在不抛异常/stop()后不再消费"
 
   - id: agent-panel-events-route-behavior
     path: services/agent/src/handlers/__tests__/panel-events-route.test.ts
     type: integration
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "registerPanelEventRoutes挂到真实http.Server验证：/state快照+/events/stream SSE首帧+index.ts真接线AST校验"
 
   - id: agent-panel-events-py-unit
     path: services/agent/wechat-rpa/tests/test_panel_events.py
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "panel_events.py写入单测+listen_chat.py三处打点(task_started/done/failed)AST接线校验，与现有events.jsonl单写者隔离断言"
 
@@ -6012,96 +5967,96 @@ tests:
   - id: agent-panel-ui-light-state-color-unit
     path: apps/agent-panel/src/shared/light-state-color.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "灯态→实际颜色映射，decision e0f59dfa：绿=工作中/黄=等待/红=卡住/灰=空闲"
 
   - id: agent-panel-ui-collapsed-strip-unit
     path: apps/agent-panel/src/components/CollapsedStrip.test.tsx
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "收起态边缘灯带组件：只为connected线上灯，占位线不上灯带，灯色由lightState决定"
 
   - id: agent-panel-ui-expanded-panel-unit
     path: apps/agent-panel/src/components/ExpandedPanel.test.tsx
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "展开态全屏看板组件：业务语言正向断言+内部代号负向断言+未接入占位文案+空状态兜底文案"
 
   - id: agent-panel-ui-rpa-mini-unit
     path: apps/agent-panel/src/components/RpaMiniView.test.tsx
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "RPA贴边只读缩略视图：只读无交互元素断言+异常态天然可见"
 
   - id: agent-panel-ui-app-unit
     path: apps/agent-panel/src/components/AgentPanelApp.test.tsx
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "三态编排+首次装机仪式：本地标记位仅触发一次+RPA抢占式收起+挂载时通知原生宿主初始态"
 
   - id: agent-panel-ui-line-labels-unit
     path: apps/agent-panel/src/shared/line-labels.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "客户端业务语言映射，与services/agent同款判定点独立小实现"
 
   - id: agent-panel-ui-native-bridge-unit
     path: apps/agent-panel/src/shared/native-bridge.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "WebView2 JS↔原生宿主桥接：window.chrome.webview.postMessage转发/非宿主环境安全no-op"
 
   - id: agent-panel-ui-types-unit
     path: apps/agent-panel/src/shared/types.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "面板类型契约构造验证：LightState/TaskState取值+TaskSnapshot必填/可选字段+LineState.connected语义"
 
   - id: agent-panel-ui-setup-unit
     path: apps/agent-panel/src/test/setup.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "验证vitest setupFiles加载的@testing-library/jest-dom自定义matcher真实挂载生效"
 
   - id: agent-panel-ui-use-agent-panel-state-unit
     path: apps/agent-panel/src/hooks/useAgentPanelState.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "本地SSE订阅hook：连接端点/snapshot解析/error断线态/坏帧不崩/卸载关闭连接"
 
   - id: agent-panel-ui-vite-config-base-unit
     path: apps/agent-panel/src/vite-config.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "xian-rog真机验证实测：base必须是相对路径，否则WebView2虚拟host/file://下打包产物script src解析失败，页面空白"
 
   - id: agent-panel-ui-use-rpa-guard-unit
     path: apps/agent-panel/src/hooks/useRpaGuard.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 私域运营
     note: "fail-closed轮询desktop-lease-broker hook：网络异常/非200状态一律fail-closed"
   # ── Path 2 Android Agent 信号上报 ────────────────────────────────────────────
@@ -6165,10 +6120,11 @@ tests:
   - id: staff-line-health-e2e
     path: apps/staff-hub/e2e/line-health.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-staff-line-health.yml / e2e
     status: active
     product: 中台认证
-    note: "Sprint 07281207 业务线健康看板 Playwright E2E（总览三卡片/详情部署 tab/能力 tab/未接入空态/product-map 缺失 banner）。变体C：真实后端，禁 page.route()。workflow: e2e-staff-line-health-windows.yml"
+    note: "Sprint 07281207 业务线健康看板 Playwright E2E（总览三卡片/详情部署 tab/能力 tab/未接入空态/product-map 缺失 banner）。变体C：真实后端，禁 page.route()。"
 
   - id: staff-hub-env-badge-unit
     path: apps/staff-hub/src/components/EnvBadge.test.tsx
@@ -6207,8 +6163,8 @@ tests:
   - id: agent-panel-line02-bridge-unit
     path: services/agent/src/shared/__tests__/panel-line02-bridge.test.ts
     type: unit
-    ci: L3
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 客户智能获客
     note: "PanelLine02Bridge单测：轮询中台panel-active-tasks真实调用PanelEventBus.ingest()（真bus，mock fetch边界）/fetch失败静默降级不清空已知状态/done状态映射进recentCompleted"
 
@@ -6304,10 +6260,11 @@ tests:
   - id: staff-acceptance-e2e
     path: apps/staff-hub/e2e/acceptance.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-staff-acceptance.yml / e2e
     status: active
     product: 中台认证
-    note: "验收模块 Playwright E2E（列表/详情矩阵/历史页）。变体C：真实后端，禁page.route()，降级/正常路径用.or()二选一断言。workflow: e2e-staff-acceptance-windows.yml"
+    note: "验收模块 Playwright E2E（列表/详情矩阵/历史页）。变体C：真实后端，禁page.route()，降级/正常路径用.or()二选一断言。"
 
   - id: ai-acceptance-capture-invariants-unit
     path: scripts/acceptance-spec/ai-run/__tests__/capture-invariants.test.js
@@ -6333,10 +6290,10 @@ tests:
   - id: w4-quadrant-page-e2e
     path: sprints/w4-quadrant-page-d4b/tests/quadrant-e2e.spec.ts
     type: e2e
-    ci: ubuntu_chromium
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 中台认证
-    note: "W4 四象限合看页+建单页+lib.mjs只读模式 E2E（mac_web，Playwright）。合看页三态断言(matrix/locked/degraded)、建单页7字段+mandatory场景码强制校验、lib.mjs只读规范。workflow: e2e-staff-acceptance-windows.yml"
+    note: "历史脚本位于 Playwright testDir 外。显式收集后 BEHAVIOR-9 请求 GET /api/staff/acceptance/quadrant 返回 404，当前 API 无此路由。见 Actions 52544486782。现役 QuadrantPage.test.tsx 仅证明组件行为，不能证明接口字段裁剪。"
 
   - id: knowledge-hub-staff-directory-selfcheck
     path: sprints/08192114-员工知识中枢-路-经验沉淀与问答-ade79e4e/tests/staff-directory-selfcheck.test.ts
@@ -6373,10 +6330,10 @@ tests:
   - id: knowledge-hub-path1-e2e
     path: apps/staff-hub/e2e/knowledge-hub-path1.spec.ts
     type: e2e
-    ci: windows_cloud
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 员工知识中枢
-    note: "路① 第一刀 UI E2E：登录 → 录入 → 「最近沉淀」看到本人这条带证据链接，并把 entry_id 落盘供 ps1 回读账本交叉验证。变体C：真实后端、禁请求拦截。workflow: e2e-windows.yml + sprints/08192114-*/e2e-verify.ps1"
+    note: "路① 第一刀 UI E2E：登录 → 录入 → 「最近沉淀」看到本人这条带证据链接，并把 entry_id 落盘供 ps1 回读账本交叉验证。变体C：真实后端、禁请求拦截。原手动工作流已退役。"
 
   - id: api-fields-route-pairing
     path: apps/api/tests/routes/fields.test.ts
@@ -6430,15 +6387,17 @@ tests:
   - id: workbench-e2e-golden-path
     path: apps/staff-hub/e2e/structured-workbench.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-knowledge-hub-path3.yml / real-browser
     status: active
     product: 员工知识中枢
-    note: "路③ Golden Path 真浏览器全链：空工作台≥2模板 → 建表8类字段+可见性 → 列表字段数8 → 删表二次确认（输错名按钮禁用）→ 回收站还原逐字回归，五张截图。变体C：真实后端、禁请求拦截。workflow: e2e-knowledge-hub-path3.yml"
+    note: "路③ Golden Path 真浏览器全链：空工作台≥2模板 → 建表8类字段+可见性 → 列表字段数8 → 删表二次确认（输错名按钮禁用）→ 回收站还原逐字回归，五张截图。变体C：真实后端、禁请求拦截。"
 
   - id: fields-auth-regression-e2e
     path: apps/dashboard/e2e/fields-auth-regression.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-knowledge-hub-path3.yml / real-browser
     status: active
     product: 私域运营
     note: "A4④：给 /api/fields 挂鉴权后 dashboard /works/fields 列表/新建/编辑/删除必须照旧可用。PR#1675→#1676 那次往返的唯一防线，dashboard 业务代码零改动。"
@@ -6568,10 +6527,11 @@ tests:
   - id: workbench-rows-e2e-golden-path
     path: apps/staff-hub/e2e/structured-workbench-rows.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-knowledge-hub-path3.yml / real-browser
     status: active
     product: 员工知识中枢
-    note: "S2 真浏览器行链三段(@rows-offline / @rows-detail / @rows-limit)：行内编辑即存 → 同事改同格看到冲突提示且自己打的内容仍在 → 真断网(setOffline)错误态可见且输入不丢、恢复网络就地重试 → 粘贴导入 → 回收站还原；行详情面板 8 字段 + 长文本多行编辑区 + 面板开着时该行被删有可见提示；达上限「新增行」禁用。六张截图。变体C：真实后端、禁请求拦截。workflow: e2e-knowledge-hub-path3.yml (windows job)"
+    note: "S2 真浏览器行链三段(@rows-offline / @rows-detail / @rows-limit)：行内编辑即存 → 同事改同格看到冲突提示且自己打的内容仍在 → 真断网(setOffline)错误态可见且输入不丢、恢复网络就地重试 → 粘贴导入 → 回收站还原；行详情面板 8 字段 + 长文本多行编辑区 + 面板开着时该行被删有可见提示；达上限「新增行」禁用。六张截图。变体C：真实后端、禁请求拦截。"
 
   # ── 路③ Sprint C（S3 视图切得开）────────────────────────────────────────
   - id: workbench-views-contract-crud
@@ -6633,10 +6593,11 @@ tests:
   - id: workbench-views-e2e-golden-path
     path: apps/staff-hub/e2e/structured-workbench-views.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-knowledge-hub-path3.yml / real-browser
     status: active
     product: 员工知识中枢
-    note: "S3 真浏览器视图链两段(@views-kanban / @views-prefs)：看板分列(单选 options + 未分组三态列 toHaveCount(3)) → 真指针拖卡换列落库 version+1 → 同事先改后拖同卡 409 弹回原列 + 冲突提示 → 真断网(setOffline)拖卡弹回 + kanban-drop-error；表格筛/排/隐藏列 → 断网改视图配置 view-prefs-error 可见且不白屏、恢复就地重试。六张截图。变体C：真实后端、禁请求拦截。workflow: e2e-knowledge-hub-path3.yml (windows job)"
+    note: "S3 真浏览器视图链两段(@views-kanban / @views-prefs)：看板分列(单选 options + 未分组三态列 toHaveCount(3)) → 真指针拖卡换列落库 version+1 → 同事先改后拖同卡 409 弹回原列 + 冲突提示 → 真断网(setOffline)拖卡弹回 + kanban-drop-error；表格筛/排/隐藏列 → 断网改视图配置 view-prefs-error 可见且不白屏、恢复就地重试。六张截图。变体C：真实后端、禁请求拦截。"
 
   # ── 路③ Sprint D（S4 关联连得上 / 跨表 Relation）────────────────────────────
   - id: workbench-relations-contract-field-and-build
@@ -6682,10 +6643,11 @@ tests:
   - id: workbench-relations-e2e-golden-path
     path: apps/staff-hub/e2e/structured-workbench-relations.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-knowledge-hub-path3.yml / real-browser
     status: active
     product: 员工知识中枢
-    note: "S4 真浏览器关联链三段(@relation-build / @relation-jump / @relation-backref)：建 relation 字段配目标表 → 行选择器挑记录 → 单元格显示目标标题；点关联项 chip 跳转到目标表该记录详情面板；打开被引用记录详情反向面板列出引用来源(表名+行标题)。三张截图。变体C：真实后端、禁请求拦截。workflow: e2e-knowledge-hub-path3.yml (windows job, e2e-relations-run.ps1)"
+    note: "S4 真浏览器关联链三段(@relation-build / @relation-jump / @relation-backref)：建 relation 字段配目标表 → 行选择器挑记录 → 单元格显示目标标题；点关联项 chip 跳转到目标表该记录详情面板；打开被引用记录详情反向面板列出引用来源(表名+行标题)。三张截图。变体C：真实后端、禁请求拦截。"
 
   - id: workbench-rollup-contract-aggregate
     path: sprints/08222228-workbench-rollup-sprintE/tests/rollup-aggregate.test.ts
@@ -6722,10 +6684,11 @@ tests:
   - id: workbench-rollup-e2e-golden-path
     path: apps/staff-hub/e2e/structured-workbench-rollup.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-knowledge-hub-path3.yml / real-browser
     status: active
     product: 员工知识中枢
-    note: "S4 加厚真浏览器 rollup 链三段(@rollup-build / @rollup-lookup / @rollup-degrade)：建 relation 字段 → 配 rollup 字段(sum/count) → 单元格显示聚合值(40/2)；配 lookup 字段单元格显示多值逗号拼接(甲, 乙)；删 rollup 依赖字段单元格显示可见降级占位(不显示旧值、不白屏)。三张截图。变体C：真实后端、禁请求拦截。workflow: e2e-knowledge-hub-path3.yml (windows job, e2e-rollup-run.ps1)"
+    note: "S4 加厚真浏览器 rollup 链三段(@rollup-build / @rollup-lookup / @rollup-degrade)：建 relation 字段 → 配 rollup 字段(sum/count) → 单元格显示聚合值(40/2)；配 lookup 字段单元格显示多值逗号拼接(甲, 乙)；删 rollup 依赖字段单元格显示可见降级占位(不显示旧值、不白屏)。三张截图。变体C：真实后端、禁请求拦截。"
 
   - id: workbench-rollup-service-pairing
     path: apps/api/src/services/workbench-rollup.service.test.ts
@@ -6846,15 +6809,16 @@ tests:
     ci: L3
     status: active
     product: 员工知识中枢
-    note: "RemoteCursors 扩展(test-pairing)：扩展名、configure 合并选项、缺省安全兜底。真多人光标渲染由 windows E2E 覆盖。"
+    note: "RemoteCursors 扩展(test-pairing)：扩展名、configure 合并选项、缺省安全兜底。真多人光标渲染由协同笔记浏览器测试覆盖。"
 
   - id: collab-notes-e2e-crdt
     path: apps/staff-hub/e2e/collab-notes-crdt.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-knowledge-hub-path2.yml / real-browser
     status: active
     product: 员工知识中枢
-    note: "路② 协同笔记 CRDT 双人同编真浏览器：字符级合并、多人光标、断连 resync 零丢字 α/β、设仅自己后第三 context 404。变体C 禁请求拦截。workflow: e2e-knowledge-hub-path2.yml"
+    note: "路② 协同笔记 CRDT 双人同编真浏览器：字符级合并、多人光标、断连 resync 零丢字 α/β、设仅自己后第三 context 404。变体C 禁请求拦截。"
 
   - id: worker-control-tower-app-mount
     path: apps/api/src/__tests__/app-workers-mount.test.ts
@@ -6971,11 +6935,11 @@ tests:
   - id: worker-control-tower-e2e
     path: apps/dashboard/e2e/workers.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-dashboard-operations.yml / operations-ui
     status: active
     product: 工作机控制塔
-    note: "/dashboard/workers 总览 + /dashboard/workers/:id 实时详情 Playwright E2E（windows-latest runner，API 全 stub）。workflow: e2e-workers-windows.yml"
-    execution: "e2e-dashboard-operations-windows.yml / operations-ui / shared Vite+Chromium, all five distinct specs"
+    note: "/dashboard/workers 总览 + /dashboard/workers/:id 实时详情 Playwright E2E（API 全 stub）。"
 
   - id: worker-control-tower-live-page-unit
     path: apps/dashboard/src/pages/__tests__/WorkerLivePage.test.tsx
@@ -7275,10 +7239,11 @@ tests:
   - id: mashup-history-material-video-e2e
     path: apps/dashboard/e2e/mashup-history-video-preview.spec.ts
     type: e2e
-    ci: L4
+    ci: ubuntu_chromium
+    execution: e2e-mashup-history.yml / playwright
     status: active
     product: 批量混剪
-    note: "Final E2E（GP line05/batch_mashup，PR#1912 的验收）：windows-latest 真 Postgres+真 apps/api+真 Chrome。五条——①素材弹窗内联播放，判据是 readyState>=2 且 duration>0（元素在但黑屏正是要防的假绿）②mime=octet-stream 的 .MOV 照样播，先用 page.request 直接证明后端 previewAvailable=false，再证界面照播（播放只看签出了地址，不看 previewAvailable）③历史三态与库里事实一致，重点锁 status=completed 但 contents.export_url 为 NULL 的 run 必须报 rendering 不报已完成 ④点候选待选定走 listCandidates(GET)，POST 生成接口一次都不调 ⑤点已完成直接看成片+下载。两处替身写在文件头：/account/me 短路登录态换凭据（返回种子里真实存在的 license_key，鉴权链没绕）、memory:// 签名地址换成真 mp4 的 data URI（CI 无 COS 凭据）。三个守卫均 proven-to-fire。"
+    note: "Final E2E（GP line05/batch_mashup，PR#1912 的验收）：Ubuntu 真 Postgres+真 apps/api+真 Chrome。五条——①素材弹窗内联播放，判据是 readyState>=2 且 duration>0（元素在但黑屏正是要防的假绿）②mime=octet-stream 的 .MOV 照样播，先用 page.request 直接证明后端 previewAvailable=false，再证界面照播（播放只看签出了地址，不看 previewAvailable）③历史三态与库里事实一致，重点锁 status=completed 但 contents.export_url 为 NULL 的 run 必须报 rendering 不报已完成 ④点候选待选定走 listCandidates(GET)，POST 生成接口一次都不调 ⑤点已完成直接看成片+下载。两处替身写在文件头：/account/me 短路登录态换凭据（返回种子里真实存在的 license_key，鉴权链没绕）、memory:// 签名地址换成真 mp4 的 data URI（CI 无 COS 凭据）。三个守卫均 proven-to-fire。"
 
   - id: job-catalog
     path: apps/dashboard/src/api/__tests__/job-catalog.test.ts
@@ -9053,18 +9018,13 @@ tests:
   - {"id":"inventory-0f1f51d7e17c59fd","path":".github/workflows/scripts/__tests__/dm-send-realmachine-smoke.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-b61e77c53e2b1ef9","path":".github/workflows/scripts/__tests__/l4-creator-cache-egress.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-d8630f677375b977","path":".github/workflows/scripts/__tests__/leadgen-field-cleanup-smoke.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-457545ac1e0b6ff5","path":".github/workflows/scripts/__tests__/line02-candidate-gate.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-6af223734c6b32a1","path":".github/workflows/scripts/__tests__/line02-interactive-contract.test.mjs","type":"contract","ci":"L3","status":"active","product":"unclassified","execution":"ci-l3-code.yml / phone-workflow-test / .github/workflows/scripts/__tests__/*.test.mjs","note":"Retired Windows and Kotlin workflows absent; remaining interactive process safety tested with isolated fixtures."}
-  - {"id":"inventory-0709ac11b1cbb0ec","path":".github/workflows/scripts/__tests__/line02-keyword-comment-smoke.diagnostics.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-c1435ddec957616b","path":".github/workflows/scripts/__tests__/line02-process-job.test.ps1","type":"contract","ci":"manual","status":"active","execution":"agent-qr-windows-verify.yml / windows-process-cleanup (workflow_dispatch)","product":"unclassified"}
-  - {"id":"inventory-6cda68e9cc513b96","path":".github/workflows/scripts/__tests__/lint-line04-manifest-version-bump.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-09906a6fcb4ddea6","path":".github/workflows/scripts/__tests__/lint-nightly-sparse-checkout-deps.test.sh","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"Retired sole old Windows CS wechat-bubble sparse dependency guard; no current Android obligation. Source4dce62432 and hashes/consumers: docs/ci/retired-workflows/windows-cs-nightly-retirement.json; shared broker/Line02 tests and mandatory frozen Brain S2/S3 retained."}
   - {"id":"inventory-f987896598b31b8b","path":".github/workflows/scripts/__tests__/lint-no-fake-test.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-29ca1d1edd5bd07f","path":".github/workflows/scripts/__tests__/lint-realmachine-unverified-ratchet.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-9d0ca6c1e05ab91a","path":".github/workflows/scripts/__tests__/lint-shell-var-brace.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-c8aab1fe94abb3e9","path":".github/workflows/scripts/__tests__/lint-smoke-mock-honesty.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-ac3709525992b8ae","path":".github/workflows/scripts/__tests__/lint-test-quality.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"agent-media-dependency-preflight","path":".github/workflows/scripts/__tests__/agent-media-dependency-preflight.test.mjs","type":"contract","ci":"L3","status":"active","product":"CI infrastructure","execution":"ci-l3-code.yml / phone-workflow-test / .github/workflows/scripts/__tests__/*.test.mjs","note":"Verifies bounded media tool preparation and failure propagation using isolated subprocess fixtures."}
   - {"id":"inventory-a50a129262b04957","path":".github/workflows/scripts/__tests__/phone-workflow-ci-dependency-preflight.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-7cd6dbe5962bc687","path":".github/workflows/scripts/__tests__/phone-workflow-ci-official-apt.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-64b913a03c6a34f0","path":".github/workflows/scripts/__tests__/phone-workflow-ci-sharding.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9078,7 +9038,7 @@ tests:
   - {"id":"inventory-88d13406734aeac5","path":".github/workflows/scripts/__tests__/test-registry.test.mjs","type":"integration","ci":"L2","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-l2-consistency.yml","job":"orphan-test-check","command":"node --test .github/workflows/scripts/__tests__/test-registry.test.mjs scripts/ci/__tests__/orphan-cache-filter.test.mjs scripts/ci/__tests__/orphan-test-workflow.test.mjs"}}
   - {"id":"l2-shared-runner-failure-paths","path":".github/workflows/scripts/__tests__/l2-shared-runner.test.mjs","type":"integration","ci":"L2","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-l2-consistency.yml","job":"orphan-test-check","command":"node --test .github/workflows/scripts/__tests__/l2-shared-runner.test.mjs"}}
   - {"id":"inventory-3bcc3108b4f8b446","path":".github/workflows/scripts/__tests__/wechat-checkout-reuse.test.mjs","type":"integration","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"2026-11-05: obsolete Windows customer-service preflight job retired; restore source from 9784012af142f8095dc11cf162bf3f60576f1706 if needed. Android customer-service gate remains independent."}
-  - {"id":"inventory-0578a32eddbac0e5","path":".github/workflows/scripts/__tests__/windows-cancel-workflow.evidence-correlation.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
+  - {"id":"inventory-0578a32eddbac0e5","path":".github/workflows/scripts/__tests__/browser-cancel-workflow.evidence-correlation.test.sh","type":"contract","ci":"L1","status":"active","product":"unclassified","execution":"ci-l1-process.yml / test-realmachine-verify-lane / bash"}
   - {"id":"inventory-ab23e8525b384dfc","path":".github/workflows/scripts/__tests__/workbench-port-isolation.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-a9dc4f751c5a36b7","path":".github/workflows/scripts/__tests__/workbench-process-ownership.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-e40e6077f3579522","path":".github/workflows/scripts/smoke/lib/ensure-device-online.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9419,7 +9379,7 @@ tests:
   - {"id":"inventory-f030dd1be4c48624","path":"services/agent/wechat-rpa/tests/test_offscreen.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-4c4e847927bf3ddb","path":"services/agent/wechat-rpa/tests/test_offscreen_scan_fixes.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-a612bafe15068da0","path":"services/agent/wechat-rpa/tests/test_operator_foreground_skip_and_anim_symmetry.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-4a81cc14fe92bf94","path":"services/agent/wechat-rpa/tests/test_overlay_window.py","type":"unit","ci":"L4","status":"active","product":"unclassified","execution":{"workflow":".github/workflows/ci-smoke-glob-runner.yml","job":"smoke-glob-shards","command":"wechat-listener-telemetry-smoke.sh -> python3 -m pytest services/agent/wechat-rpa/tests/ -q"},"note":"Legacy Windows SDK overlay compatibility only; no current Android CS or foreground-focus proof. Win32/webview boundaries isolated."}
+  - {"id":"inventory-4a81cc14fe92bf94","path":"services/agent/wechat-rpa/tests/test_overlay_window.py","type":"unit","ci":"unverified","status":"pending-ci","product":"unclassified","note":"Legacy Windows SDK overlay compatibility only; no current Android CS or foreground-focus proof. Win32/webview boundaries isolated."}
   - {"id":"inventory-88c6f1441149542f","path":"services/agent/wechat-rpa/tests/test_phase0_observability.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-0ed13a14786fba87","path":"services/agent/wechat-rpa/tests/test_pixel_direction.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-306bf125cbb79ff3","path":"services/agent/wechat-rpa/tests/test_preflight_hotkey_summon.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9847,15 +9807,6 @@ tests:
     product: AI员工
     note: 真实Android15同HOME包重复字段可归一，畸形或混包与非HOME focus拒绝。
 
-  - id: ci-review--github-workflows-scripts-tests-line04-package-sync-test-py
-    path: .github/workflows/scripts/__tests__/line04-package-sync.test.py
-    type: unit
-    ci: L1
-    status: active
-    product: unclassified
-    execution: "ci-l1-process.yml / release-admission-regression / explicit Python 3.12 + PyYAML 6.0.3, isolated Line04 package sync"
-    note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
-
   - id: ci-collection-darwin-dedup
     path: .github/workflows/scripts/__tests__/collection-darwin-dedup.test.mjs
     type: contract
@@ -9873,15 +9824,6 @@ tests:
     product: CI infrastructure
     execution: ci-l3-code.yml / phone-workflow-test / .github/workflows/scripts/__tests__/*.test.mjs
     note: Isolated fake processes verify default repository path, explicit override, missing profile and fail-closed subprocess exit; no real account or network.
-
-  - id: ci-review--github-workflows-scripts-tests-manual-e2e-inputs-test-mjs
-    path: .github/workflows/scripts/__tests__/manual-e2e-inputs.test.mjs
-    type: unit
-    ci: L3
-    status: active
-    product: unclassified
-    execution: ci-l3-code.yml / phone-workflow-test (three shards) / node --test .github/workflows/scripts/__tests__/*.test.mjs
-    note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
   - id: ci-review--github-workflows-scripts-tests-publisher-registry-current-source-test-mjs
     path: .github/workflows/scripts/__tests__/publisher-registry-current-source.test.mjs
@@ -9904,19 +9846,9 @@ tests:
   - id: ci-review-services-agent-scripts-tests-embedded-pip-bootstrap-test-py
     path: services/agent/scripts/__tests__/embedded-pip-bootstrap.test.py
     type: unit
-    ci: manual
-    status: active
+    ci: unverified
+    status: pending-ci
     product: unclassified
-    note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
-    execution: "agent-qr-windows-verify.yml / desktop-contracts (workflow_dispatch)"
-
-  - id: ci-review-services-agent-scripts-tests-installpack-build-only-test-py
-    path: services/agent/scripts/__tests__/installpack-build-only.test.py
-    type: unit
-    ci: L1
-    status: active
-    product: unclassified
-    execution: "ci-l1-process.yml / release-admission-regression / explicit Python 3.12 + PyYAML 6.0.3, candidate-only release policy and E2E gate contracts"
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
   - id: ci-review--github-workflows-scripts-tests-current-api-smoke-assertions-test-mjs
@@ -9963,10 +9895,9 @@ tests:
   - id: ci-review-services-agent-modules-line02-tests-ipc-collection-routing-test-ts
     path: services/agent/modules/line02/__tests__/ipc-collection-routing.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: unclassified
-    execution: ci-l4-runtime.yml / agent-test / npx vitest run, current modules included
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
   - id: ci-review--github-workflows-scripts-tests-contract-test-retirements-test-mjs
@@ -10698,40 +10629,40 @@ tests:
   - id: ci-closeout-5333cac608ba
     path: services/agent/modules/line02/__tests__/report-videos-runtime.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 基础设施
     note: Current contracts; required execution recorded in docs/ci/round3-central-wiring.json.
 
   - id: ci-closeout-6ceea23575da
     path: services/agent/modules/line04/__tests__/cs-config-gate.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 基础设施
     note: Current contracts; required execution recorded in docs/ci/round3-central-wiring.json.
 
   - id: ci-closeout-6962fdbe6aea
     path: services/agent/publishers/__tests__/douyin-cookie-admission.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 基础设施
     note: Current contracts; required execution recorded in docs/ci/round3-central-wiring.json.
 
   - id: ci-closeout-f3218e6807c9
     path: services/agent/src/handlers/__tests__/media-rotation-runtime.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 基础设施
     note: Current contracts; required execution recorded in docs/ci/round3-central-wiring.json.
 
   - id: ci-closeout-5733ff18671d
     path: services/agent/src/handlers/__tests__/video-pipeline-process.test.ts
     type: unit
-    ci: L4
-    status: active
+    ci: unverified
+    status: pending-ci
     product: 基础设施
     note: Current contracts; required execution recorded in docs/ci/round3-central-wiring.json.
 
@@ -11035,7 +10966,8 @@ tests:
   - id: retired-acquisition-account-history-browser
     path: apps/dashboard/e2e/retired-acquisition-account-history.spec.ts
     type: e2e
-    ci: L4
+    ci: ubuntu_chromium
+    execution: e2e-line02-account-role-unify.yml / e2e
     status: active
     product: 智能获客历史
     note: "专用 PR 浏览器作业：隔离 HTTP 响应验证历史账号、绑定机器与读取错误；不是线上后端、设备或真实账号验收。"
@@ -11043,7 +10975,8 @@ tests:
   - id: retired-acquisition-leads-history-real-api
     path: apps/dashboard/e2e/leads-history-real-api.spec.ts
     type: e2e
-    ci: L4
+    ci: ubuntu_chromium
+    execution: e2e-line02-lead-human-handoff.yml / e2e
     status: active
     product: 智能获客历史
     note: "独立测试数据库、真实 API 与登录会话验证历史线索页面和租户隔离；不代表生产或设备验收。"
@@ -13534,10 +13467,11 @@ tests:
   - id: org-context-e2e-golden-path
     path: apps/staff-hub/e2e/org-context-switch.spec.ts
     type: e2e
-    ci: windows_cloud
+    ci: ubuntu_chromium
+    execution: e2e-knowledge-hub-path3.yml / real-browser
     status: active
     product: 员工知识中枢
-    note: "多组织切换真浏览器：dave 未选阻断选择→选定A(顶部标识变A)→切到B(标识变B) / alice 单企业透明不弹选择器(A8)。四张截图。变体C：真实后端、禁请求拦截、不走 VITE_SKIP_AUTH。workflow: e2e-knowledge-hub-path3.yml (windows job, e2e-org-switch-run.ps1)"
+    note: "多组织切换真浏览器：dave 未选阻断选择→选定A(顶部标识变A)→切到B(标识变B) / alice 单企业透明不弹选择器(A8)。四张截图。变体C：真实后端、禁请求拦截、不走 VITE_SKIP_AUTH。"
   - id: org-context-active-org-unit
     path: apps/api/src/middleware/active-org.test.ts
     type: unit
@@ -13704,13 +13638,6 @@ tests:
     status: active
     product: 支付
     note: 隔离 HTTP 模拟校验支付网关响应与异常
-  - id: windows-evaluator
-    path: scripts/ci/__tests__/windows-evaluator.test.mjs
-    type: contract
-    ci: L4
-    execution: "e2e-dashboard-operations-windows.yml / operations-ui / node --test scripts/ci/__tests__/windows-evaluator.test.mjs"
-    status: active
-    product: unclassified
   - id: staging-replay
     path: scripts/release-gate/__tests__/replay.test.mjs
     type: contract
