@@ -189,8 +189,8 @@ const joined = paths.join(' ');
 const needSpec = paths.includes('apps/dashboard/e2e/fields-auth-regression.spec.ts');
 const needSrc = /apps\/api\/src/.test(joined);
 if (paths.length === 0) { console.log('  ✅ A33(d) 未设 paths（等于全量触发，比 paths 漏配更安全）'); }
-else if (!needSpec || !needSrc) { console.error(`  ❌ A33(d) paths 未同时覆盖Dashboard spec 与源码: ${joined}`); bad = 1; }
-else console.log('  ✅ A33(d) paths 覆盖Dashboard spec 与源码');
+else if (!needSpec || !needSrc) { console.error(`  ❌ A33(d) paths 未同时覆盖 Dashboard spec 与源码: ${joined}`); bad = 1; }
+else console.log('  ✅ A33(d) paths 覆盖 Dashboard spec 与源码');
 
 process.exit(bad);
 NODEEOF
