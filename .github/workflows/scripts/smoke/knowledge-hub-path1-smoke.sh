@@ -21,18 +21,17 @@ cd "$REPO_ROOT"
 
 KA="apps/api/src/middleware/knowledge-auth.ts"
 KROUTE="apps/api/src/routes/knowledge.ts"
-KFETCH="apps/staff-hub/src/lib/knowledgeFetch.ts"
 
 fail() { echo "❌ FAIL: $*"; exit 1; }
 ok()   { echo "  ✅ $*"; }
 
-# ── A27：知识面三个文件里出现身份头名字面量即报红 ─────────────────────────────
+# ── A27：知识面 API 文件里出现身份头名字面量即报红 ─────────────────────────────
 # 判据放在源码层而不是行为层，是因为行为测试可以被"忘记补"，而源码里一旦出现这两个名字
 # 就说明有人在知识面重新引入了可伪造的身份来源，那正是本条 GP 的命门。
 run_a27() {
   echo "== A27 静态守卫：知识面源码零身份头名 =="
   local hit=0
-  for f in "$KA" "$KROUTE" "$KFETCH"; do
+  for f in "$KA" "$KROUTE"; do
     [ -f "$f" ] || fail "A27 扫描目标不存在：$f"
     if grep -qiE 'x-user-email|x-feishu-user-id' "$f"; then
       echo "  ❌ $f 出现身份头名："
@@ -294,10 +293,8 @@ grep -q 'LEDGER_UNREACHABLE' /tmp/kh-smoke-degraded.json || fail "降级错误�
 ok "账本不可达回 503 LEDGER_UNREACHABLE，不冒充空列表"
 
 echo "== 9. A31 前置保护：既有 16 端点未被误伤 =="
-grep -q "X-User-Email" apps/staff-hub/src/lib/adminFetch.ts     || fail "adminFetch 摘除了 X-User-Email"
-grep -q "X-Feishu-User-Id" apps/staff-hub/src/lib/adminFetch.ts || fail "adminFetch 摘除了 X-Feishu-User-Id"
 N=$(node .github/workflows/scripts/count-staffguard-endpoints.mjs)
 [ "$N" = "16" ] || fail "staffGuard 端点计数 $N != 16"
-ok "adminFetch 两个头都在，端点计数 = 16"
+ok "staffGuard 端点计数 = 16"
 
 echo "✅ knowledge-hub 路① 第一刀 smoke 全绿（A27 + A30 四变异 + 业务全链 + INV-5/12 + A31）"

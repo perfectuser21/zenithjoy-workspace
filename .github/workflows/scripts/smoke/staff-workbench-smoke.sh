@@ -13,7 +13,6 @@ echo "== staff-workbench smoke =="
 
 test -f apps/api/src/services/workbench.ts
 test -f apps/api/src/routes/staff.ts
-test -f apps/staff-hub/src/pages/HomePage.tsx
 
 cd apps/api
 npm run build >/dev/null 2>&1

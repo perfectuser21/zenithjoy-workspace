@@ -2046,14 +2046,6 @@ tests:
     product: 中台认证
     retirement: "Manual validator behavior moved to lead-acceptance-manual.test.mjs; obsolete missing-smoke string check is covered by current video routing and dispatch behavior tests. See docs/ci/test-retirements.json."
 
-  - id: staff-hub-llm-import-guard
-    path: .github/workflows/scripts/__tests__/check-staff-hub-llm-imports.test.mjs
-    type: unit
-    ci: L3
-    status: active
-    product: CI治理
-    note: "验证 staff-hub 导入守卫覆盖 mjs、cjs 及既有扩展名。"
-
   - id: lead-acceptance-manual-validator
     path: .github/workflows/scripts/__tests__/lead-acceptance-manual.test.mjs
     type: unit
@@ -5403,30 +5395,6 @@ tests:
     product: 员工工具
     note: "sprint(07090821): staff 路由集成测试——staffGuard HTTP 层 403 验证（FR9/FR10/FR11）"
 
-  - id: staff-hub-better-auth-api-unit
-    path: apps/staff-hub/src/api/betterAuth.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工工具
-    note: "sprint(07211256): Staff Hub betterAuth API 客户端单测——后端 session 返回 null/user 时透传"
-
-  - id: staff-hub-admin-fetch-unit
-    path: apps/staff-hub/src/lib/adminFetch.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工工具
-    note: "sprint(07211256): Staff Hub adminFetch 单测——附带 X-User-Email 头和 credentials include"
-
-  - id: staff-hub-feishu-login-endpoint-unit
-    path: apps/staff-hub/src/api/feishuLogin.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工工具
-    note: "补记: FeishuLogin.tsx 原打裸 /api/feishu-login 会被 nginx 代理到 hk-vps 上无白名单概念的通用飞书登录服务(任何飞书账号都能登入)，改打 /api/staff/feishu-login 走 STAFF_EMAILS 白名单校验"
-
   - id: staff-tools-skill-eval-e2e
     path: apps/dashboard/e2e/staff-skill-eval.spec.ts
     type: e2e
@@ -5435,15 +5403,6 @@ tests:
     product: 员工工具
     note: "sprint(07090821): 员工工具中心 + Skill Evaluator E2E Playwright——staff 账号侧边栏可见、路由守卫、上传轮询报告、错误处理"
     retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:apps/dashboard/e2e/staff-skill-eval.spec.ts. Old unused Dashboard page and contradictory bypass tests replaced by Staff Hub real route/guard browser tests, independent staff/nonstaff sessions, anonymous denial and evaluator failure recovery."
-
-  - id: staff-tools-skill-eval-page-unit
-    path: "apps/staff-hub/src/pages/SkillEvalPage.test.tsx"
-    type: unit
-    ci: "L4"
-    status: active
-    product: 员工工具
-    note: "Same seven real component contracts moved to current Staff Hub /skill-eval consumer; obsolete Dashboard page removed."
-    execution: "ci-l4-runtime.yml / staff-hub-test / npm test --workspace=apps/staff-hub"
 
   - id: staff-tools-full-bleed-routes-unit
     path: apps/dashboard/src/lib/__tests__/full-bleed-routes.test.ts
@@ -6117,23 +6076,6 @@ tests:
     product: 中台认证
     note: "Sprint 07281207 业务线健康看板（GP3/line_health）合同测试：三个端点的 not_connected/degraded/product-map fallback/陈旧分支 stale/GitHub 缓存 TTL/recent_commit 一致性/禁用字段反查。Brain 打桩、GitHub 走真实网络（仅陈旧阈值一条局部覆盖）。用根 vitest.config.cjs 跑。"
 
-  - id: staff-line-health-e2e
-    path: apps/staff-hub/e2e/line-health.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-staff-line-health.yml / e2e
-    status: active
-    product: 中台认证
-    note: "Sprint 07281207 业务线健康看板 Playwright E2E（总览三卡片/详情部署 tab/能力 tab/未接入空态/product-map 缺失 banner）。变体C：真实后端，禁 page.route()。"
-
-  - id: staff-hub-env-badge-unit
-    path: apps/staff-hub/src/components/EnvBadge.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 中台认证
-    note: "员工反馈 staging(:9444)/生产(:9443) 两个端口太容易混淆，照搬 apps/dashboard 已验证过的 EnvBadge 模式：staging=橙色角标/production=不显示/本地dev=蓝色角标。跑法：cd apps/staff-hub && npx vitest run --config vitest.config.ts（新增本地 vitest.config.ts，此前 staff-hub 无 React 渲染类测试）。"
-
   - id: staff-health-shared-sources-unit
     path: apps/api/src/services/__tests__/staff-health.test.ts
     type: unit
@@ -6233,39 +6175,6 @@ tests:
     product: 中台认证
     note: "验收模块路由层HTTP语义：pending/history 200含availability字段、history缺gp_id 400、results空数组400、service抛错502、无认证头403、submitted_by读staffGuard校验通过的身份（防伪造header污染审计记录）。"
 
-  - id: staff-acceptance-list-unit
-    path: apps/staff-hub/src/pages/AcceptancePage.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 中台认证
-    note: "验收列表页：待验收run渲染+待处理数角标、Brain降级态展示提示不崩溃。"
-
-  - id: staff-acceptance-detail-unit
-    path: apps/staff-hub/src/pages/AcceptanceDetailPage.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 中台认证
-    note: "验收详情页：矩阵总览+按Step分组判定项渲染、工作卡展开、提交调用结果端点、stepOf纯函数归一化(Step1/Step 1/step1统一成Step N)。"
-
-  - id: staff-acceptance-history-unit
-    path: apps/staff-hub/src/pages/AcceptanceHistoryPage.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 中台认证
-    note: "验收历史页：按GP查询历史run+展开看判定项结果意见，查询失败清空陈旧结果避免与降级提示同屏。"
-
-  - id: staff-acceptance-e2e
-    path: apps/staff-hub/e2e/acceptance.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-staff-acceptance.yml / e2e
-    status: active
-    product: 中台认证
-    note: "验收模块 Playwright E2E（列表/详情矩阵/历史页）。变体C：真实后端，禁page.route()，降级/正常路径用.or()二选一断言。"
-
   - id: ai-acceptance-capture-invariants-unit
     path: scripts/acceptance-spec/ai-run/__tests__/capture-invariants.test.js
     type: unit
@@ -6322,18 +6231,10 @@ tests:
   - id: knowledge-hub-staffguard-endpoints-invariant
     path: sprints/08192114-员工知识中枢-路-经验沉淀与问答-ade79e4e/tests/staffguard-endpoints-invariant.test.ts
     type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "A31 前置保护：staffGuard 端点计数字面等于 16、adminFetch 仍拼两个身份头、staffGuard 源码未被改动、知识面用独立 knowledgeFetch 且零身份头名。防实现期为了知识面不拼头而全局摘头（摘头=既有 16 端点对全体用户 403）。"
-
-  - id: knowledge-hub-path1-e2e
-    path: apps/staff-hub/e2e/knowledge-hub-path1.spec.ts
-    type: e2e
     ci: unverified
     status: pending-ci
     product: 员工知识中枢
-    note: "路① 第一刀 UI E2E：登录 → 录入 → 「最近沉淀」看到本人这条带证据链接，并把 entry_id 落盘供 ps1 回读账本交叉验证。变体C：真实后端、禁请求拦截。原手动工作流已退役。"
+    note: "历史混合测试依赖已删除的员工端页面。现役知识库 API 冒烟继续核对 staffGuard 端点数量及会话边界。"
 
   - id: api-fields-route-pairing
     path: apps/api/tests/routes/fields.test.ts
@@ -6383,15 +6284,6 @@ tests:
     status: active
     product: 私域运营
     note: "G1/J7：旧 /api/fields 四端点无身份 401、跨企业读改被拒且 B 行未变、正向能读能改且 field_name 真落库、field_definitions.tenant_id 已回填。"
-
-  - id: workbench-e2e-golden-path
-    path: apps/staff-hub/e2e/structured-workbench.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-knowledge-hub-path3.yml / real-browser
-    status: active
-    product: 员工知识中枢
-    note: "路③ Golden Path 真浏览器全链：空工作台≥2模板 → 建表8类字段+可见性 → 列表字段数8 → 删表二次确认（输错名按钮禁用）→ 回收站还原逐字回归，五张截图。变体C：真实后端、禁请求拦截。"
 
   - id: fields-auth-regression-e2e
     path: apps/dashboard/e2e/fields-auth-regression.spec.ts
@@ -6475,15 +6367,6 @@ tests:
     product: 私域运营
     note: "G1 段② fail-closed(test-pairing)：租户为空时五个方法在碰 DB 之前就抛 403 NO_TENANT，绝不退化成查全表。跨租户隔离本身在合同真库测试里。"
 
-  - id: workbench-fetch-pairing
-    path: apps/staff-hub/src/lib/workbenchFetch.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "路③ 前端常量(test-pairing)：端点前缀是 /api/knowledge/db 且不在 /api/staff 之下、八类字段与服务端逐字对齐、标签两两不同。"
-
-  # ── 路③ Sprint B（S2 数据进得来）────────────────────────────────────────
   - id: workbench-rows-contract-crud
     path: sprints/08201850-workbench-sprintB-rows/tests/rows-crud.test.ts
     type: integration
@@ -6524,16 +6407,6 @@ tests:
     product: 员工知识中枢
     note: "路③ 行 service 纯逻辑(test-pairing)：上限默认值逐字 5000、每请求重读 env（固化成模块常量会让 A15 变异证明整条失效）、非法 env 回落不退化成 0、超限判定边界。落库语义在合同真库测试里。"
 
-  - id: workbench-rows-e2e-golden-path
-    path: apps/staff-hub/e2e/structured-workbench-rows.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-knowledge-hub-path3.yml / real-browser
-    status: active
-    product: 员工知识中枢
-    note: "S2 真浏览器行链三段(@rows-offline / @rows-detail / @rows-limit)：行内编辑即存 → 同事改同格看到冲突提示且自己打的内容仍在 → 真断网(setOffline)错误态可见且输入不丢、恢复网络就地重试 → 粘贴导入 → 回收站还原；行详情面板 8 字段 + 长文本多行编辑区 + 面板开着时该行被删有可见提示；达上限「新增行」禁用。六张截图。变体C：真实后端、禁请求拦截。"
-
-  # ── 路③ Sprint C（S3 视图切得开）────────────────────────────────────────
   - id: workbench-views-contract-crud
     path: sprints/08210012-workbench-sprintC-views/tests/views-crud.test.ts
     type: integration
@@ -6551,12 +6424,12 @@ tests:
     note: "S3 筛/排 + field_id 白名单（A20 前两件 / A25）：文本 contains 返回集合完全一致 / 数字字段数值序而非字典序([2,9,10]) / 不传参数响应与 Sprint B 逐字同形 / SQL 片段 + 坏 dir + 畸形参数 + 非法 op 全 400 且表清单未变 / 跨表 field_id 404 同形。真 Postgres 照数值序 vs 字典序。"
 
   - id: workbench-views-contract-group-type
-    path: sprints/08210012-workbench-sprintC-views/tests/views-group-type.test.ts
+    path: sprints/08210012-workbench-sprintC-views/tests/views-group-api.test.ts
     type: integration
     ci: L4
     status: active
     product: 员工知识中枢
-    note: "S3 分组字段类型闸（controller C2：仅 single_select）：七类非单选(含 multi_select)一律 400 GROUP_FIELD_TYPE_INVALID 且 prefs 逐字未变 / single_select 正向 200 堵一律 400 假绿 / groupRowsByField 未分组三态(null/缺键/空串)纯函数用例逐字断言分列(判定点 JC3)。"
+    note: "七类非单选字段拒绝且逐字核对数据库未变，单选字段成功并验证持久化。执行位置为 e2e-knowledge-hub-path3 的 PostgreSQL 回归。"
 
   - id: workbench-views-contract-isolation-degrade
     path: sprints/08210012-workbench-sprintC-views/tests/views-isolation-degrade.test.ts
@@ -6574,32 +6447,6 @@ tests:
     product: 员工知识中枢
     note: "路③ 视图 service 纯逻辑(test-pairing)：resolveGroupField 的 404优先于400 死顺序(不属本表 FieldNotFound / 类型不符 GroupFieldType / 形态非法 Validation)、错误分类具名。落库/隔离在合同真库测试里。"
 
-  - id: workbench-kanban-pure-pairing
-    path: apps/staff-hub/src/lib/workbenchKanban.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "路③ 看板纯逻辑(test-pairing)：resolveDropPatch 映射被拖那一行(非 rows[0]，变异 A24-drag-wrong-row 注入点)、拖到未分组列清空该格、groupRowsByField 三态未分组。smoke --a24-pure-only 也跑本文件。"
-
-  - id: workbench-view-prefs-save-ordering
-    path: apps/staff-hub/src/pages/WorkbenchTablePage.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "真实页面组件 + deferred mock patchView：跨字段旧响应不覆盖后改隐藏列；同字段连续操作串行发出并保最后选择；失败不能被无关成功清提示、明确重试发送完整未保存配置；切视图读回保留原视图pending/failed输入；跨表路由拒绝旧activation/view/row响应倒灌，同view activation也串行真实保存。CI .github/workflows/e2e-knowledge-hub-path3.yml 段2c实际调用 .github/workflows/scripts/smoke/structured-workbench-smoke.sh --a24-pure-only，显式Vitest执行本文件与原workbenchKanban.test.ts；真实 API/PG 响应顺序另外由隔离浏览器验收。"
-
-  - id: workbench-views-e2e-golden-path
-    path: apps/staff-hub/e2e/structured-workbench-views.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-knowledge-hub-path3.yml / real-browser
-    status: active
-    product: 员工知识中枢
-    note: "S3 真浏览器视图链两段(@views-kanban / @views-prefs)：看板分列(单选 options + 未分组三态列 toHaveCount(3)) → 真指针拖卡换列落库 version+1 → 同事先改后拖同卡 409 弹回原列 + 冲突提示 → 真断网(setOffline)拖卡弹回 + kanban-drop-error；表格筛/排/隐藏列 → 断网改视图配置 view-prefs-error 可见且不白屏、恢复就地重试。六张截图。变体C：真实后端、禁请求拦截。"
-
-  # ── 路③ Sprint D（S4 关联连得上 / 跨表 Relation）────────────────────────────
   - id: workbench-relations-contract-field-and-build
     path: sprints/08220300-workbench-sprintD-relations/tests/relations-field-and-build.test.ts
     type: integration
@@ -6640,15 +6487,6 @@ tests:
     product: 员工知识中枢
     note: "路③ 关联 service 纯逻辑(test-pairing)：titleFieldOf 取首个活字段/空集回落 undefined、rowTitle 无值/null/空串一律回落 row_id、非字符串值转字符串。候选/反查/隔离落库语义在合同真库测试里。"
 
-  - id: workbench-relations-e2e-golden-path
-    path: apps/staff-hub/e2e/structured-workbench-relations.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-knowledge-hub-path3.yml / real-browser
-    status: active
-    product: 员工知识中枢
-    note: "S4 真浏览器关联链三段(@relation-build / @relation-jump / @relation-backref)：建 relation 字段配目标表 → 行选择器挑记录 → 单元格显示目标标题；点关联项 chip 跳转到目标表该记录详情面板；打开被引用记录详情反向面板列出引用来源(表名+行标题)。三张截图。变体C：真实后端、禁请求拦截。"
-
   - id: workbench-rollup-contract-aggregate
     path: sprints/08222228-workbench-rollup-sprintE/tests/rollup-aggregate.test.ts
     type: integration
@@ -6680,15 +6518,6 @@ tests:
     status: active
     product: 员工知识中枢
     note: "S4 加厚 A40 类型×函数校验 + 零运行时 DDL：sum/min/max 配 text 目标字段 → 400 VALIDATION_FAILED+文案(非静默 NaN)、非法 fn(avg) → 400、relation_field_id 非本表 relation → 400；count 无需目标字段/concat/lookup 配任意 → 201；配置以三元组落 db_fields.options 读回逐字；建 rollup 字段+读聚合全程 information_schema 前后全等、零 %rollup% 物理表。真 Postgres。"
-
-  - id: workbench-rollup-e2e-golden-path
-    path: apps/staff-hub/e2e/structured-workbench-rollup.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-knowledge-hub-path3.yml / real-browser
-    status: active
-    product: 员工知识中枢
-    note: "S4 加厚真浏览器 rollup 链三段(@rollup-build / @rollup-lookup / @rollup-degrade)：建 relation 字段 → 配 rollup 字段(sum/count) → 单元格显示聚合值(40/2)；配 lookup 字段单元格显示多值逗号拼接(甲, 乙)；删 rollup 依赖字段单元格显示可见降级占位(不显示旧值、不白屏)。三张截图。变体C：真实后端、禁请求拦截。"
 
   - id: workbench-rollup-service-pairing
     path: apps/api/src/services/workbench-rollup.service.test.ts
@@ -6794,31 +6623,6 @@ tests:
     status: active
     product: 员工知识中枢
     note: "保留挂载2例并新增真实HTTP/WS/Yjs/CV首帧/shared-seed/断连队列4例；deferred无sleep，SQL/授权隔离，原真PG与浏览器强合同不变。"
-
-  - id: collab-notes-provider-pairing
-    path: apps/staff-hub/src/lib/collabProvider.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "RawWsProvider(test-pairing，jsdom 假 WebSocket)：构造回调 connecting、本地 doc update 经 ws.send 发裸 update、destroy 关闭并停发。"
-
-  - id: collab-notes-remote-cursors-pairing
-    path: apps/staff-hub/src/lib/remoteCursors.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "RemoteCursors 扩展(test-pairing)：扩展名、configure 合并选项、缺省安全兜底。真多人光标渲染由协同笔记浏览器测试覆盖。"
-
-  - id: collab-notes-e2e-crdt
-    path: apps/staff-hub/e2e/collab-notes-crdt.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-knowledge-hub-path2.yml / real-browser
-    status: active
-    product: 员工知识中枢
-    note: "路② 协同笔记 CRDT 双人同编真浏览器：字符级合并、多人光标、断连 resync 零丢字 α/β、设仅自己后第三 context 404。变体C 禁请求拦截。"
 
   - id: worker-control-tower-app-mount
     path: apps/api/src/__tests__/app-workers-mount.test.ts
@@ -9073,7 +8877,6 @@ tests:
   - {"id":"inventory-50112f6769a93c25","path":"scripts/release-gate/__tests__/production-backup.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-b1da779048d91a09","path":"scripts/release-gate/__tests__/release-admission.test.mjs","type":"contract","ci":"L1","status":"active","product":"unclassified","execution":"ci-l1-process.yml / release-admission-regression / node --test scripts/release-gate/__tests__/*.test.mjs","note":"Actual mandatory Brain workflow shell and stdin validation module run with SSH/fetch transports isolated; frozen same-SHA S2/S3 required. No real Brain/network/credentials/device/message operations."}
   - {"id":"production-release-entrypoints","path":"scripts/release-gate/__tests__/retired-entrypoints.test.mjs","type":"contract","ci":"L1","status":"active","product":"CI治理","execution":"ci-l1-process.yml / release-admission-regression / node --test scripts/release-gate/__tests__/*.test.mjs","note":"拦截已退役入口回流，执行杭州 API 和双域 Dashboard 的真实请求校验脚本。"}
-  - {"id":"inventory-72ea866ce3cd0d07","path":"scripts/release-gate/__tests__/staff-staging-project.test.mjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-52c5a89611ead670","path":"scripts/test_skill_source_ownership.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-7a16de0d19215de1","path":"services/agent/build-modules/line04/wechat-rpa/tests/test_always_double_read.py","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:services/agent/build-modules/line04/wechat-rpa/tests/test_always_double_read.py. Runtime/package mirror duplicated authoring tests; single source services/agent/wechat-rpa retains current assertions. Package byte comparator and build exclusions reject regenerated duplicate tests. Overlay subset and obsolete recovery field compared separately; current source 51 cases verified."}
   - {"id":"inventory-3f753cde91676847","path":"services/agent/build-modules/line04/wechat-rpa/tests/test_auto_reply_route.py","type":"unclassified","ci":"unverified","status":"deprecated","product":"unclassified","retirement":"2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:services/agent/build-modules/line04/wechat-rpa/tests/test_auto_reply_route.py. Runtime/package mirror duplicated authoring tests; single source services/agent/wechat-rpa retains current assertions. Package byte comparator and build exclusions reject regenerated duplicate tests. Overlay subset and obsolete recovery field compared separately; current source 51 cases verified."}
@@ -9834,15 +9637,6 @@ tests:
     execution: ci-l3-code.yml / phone-workflow-test (three shards) / node --test .github/workflows/scripts/__tests__/*.test.mjs
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
-  - id: ci-review-apps-staff-hub-e2e-skill-eval-spec-ts
-    path: apps/staff-hub/e2e/skill-eval.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    status: active
-    product: unclassified
-    execution: e2e-staff-skill-eval.yml / skill-eval-ui / npx playwright test --config playwright.skill-eval.config.ts
-    note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
-
   - id: ci-review-services-agent-scripts-tests-embedded-pip-bootstrap-test-py
     path: services/agent/scripts/__tests__/embedded-pip-bootstrap.test.py
     type: unit
@@ -10572,14 +10366,6 @@ tests:
 
   - id: ci-closeout-3502458f272b
     path: apps/realtime-voice-mvp/server-local-contract.test.mjs
-    type: unit
-    ci: L4
-    status: active
-    product: 基础设施
-    note: Current contracts; required execution recorded in docs/ci/round3-central-wiring.json.
-
-  - id: ci-closeout-0c61c0a64882
-    path: apps/staff-hub/src/pages/QuadrantPage.test.tsx
     type: unit
     ci: L4
     status: active
@@ -13464,14 +13250,6 @@ tests:
     status: active
     product: 员工知识中枢
     note: "A12 双向维度自检：多组织成员+维度齐备（真 session 有 activeOrg 列）→ 正常通过；多组织成员+维度缺失（指向无列表）→ 拒绝启动抛 A12-DIMENSION-MISSING。真 PG。"
-  - id: org-context-e2e-golden-path
-    path: apps/staff-hub/e2e/org-context-switch.spec.ts
-    type: e2e
-    ci: ubuntu_chromium
-    execution: e2e-knowledge-hub-path3.yml / real-browser
-    status: active
-    product: 员工知识中枢
-    note: "多组织切换真浏览器：dave 未选阻断选择→选定A(顶部标识变A)→切到B(标识变B) / alice 单企业透明不弹选择器(A8)。四张截图。变体C：真实后端、禁请求拦截、不走 VITE_SKIP_AUTH。"
   - id: org-context-active-org-unit
     path: apps/api/src/middleware/active-org.test.ts
     type: unit
@@ -13507,41 +13285,6 @@ tests:
     status: active
     product: 员工知识中枢
     note: "A30-2 归属唯一退役：A30_CHECKS 只剩三项、同一身份出现在多个分组不再报违规；resolveStaffOrg 命中/无归属。fake db 无 PG。"
-  - id: org-context-frontend-orgcontext-api
-    path: apps/staff-hub/src/api/orgContext.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "fetchOrgs→GET /api/knowledge/org、switchOrg→POST /api/knowledge/org/switch 带 org_id、只带 cookie 不拼身份头。mock fetch，jsdom。"
-  - id: org-context-frontend-draftguard
-    path: apps/staff-hub/src/lib/draftGuard.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "全局草稿哨兵 markDraftDirty/hasUnsavedDraft/clearAllDrafts（切企业前判断是否有未提交草稿要拦截）。纯逻辑。"
-  - id: org-context-frontend-knowledgefetch
-    path: apps/staff-hub/src/lib/knowledgeFetch.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "knowledgeJson 组织态错误哨兵：409 ORG_SELECTION_REQUIRED / 403 ORG_FORBIDDEN 集中上报 AuthContext 逼选/重选，其余码不误触发。mock fetch。"
-  - id: org-context-frontend-orgswitcher
-    path: apps/staff-hub/src/components/OrgSwitcher.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "企业切换器组件：单企业只显当前企业名不出下拉(A8)、≥2未选阻断选择、切换调 switchOrg 更新标识。testing-library+mock useAuth。"
-  - id: org-context-frontend-authcontext
-    path: apps/staff-hub/src/contexts/AuthContext.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "AuthContext org 维度：登录/会话恢复拉归属、switchOrg 更新 currentOrgId+广播、needs_selection 阻断、单企业零回归。真 AuthProvider+mock orgContext/betterAuth。"
   - id: org-context-work-ownership
     path: apps/api/src/services/works-isolation.test.ts
     type: unit
@@ -13549,13 +13292,6 @@ tests:
     status: active
     product: 员工知识中枢
     note: "作品归属和派发回执的事务约束"
-  - id: org-context-draft-drift
-    path: apps/staff-hub/src/contexts/OrgDrift.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "切换企业后标签页和草稿的组织一致性"
   - id: org-context-creation-publish
     path: sprints/08221800-org-context-switch-core/tests/org-context-creation.test.ts
     type: integration
@@ -13563,13 +13299,6 @@ tests:
     status: active
     product: 员工知识中枢
     note: "双组织真实会话创作发布及队列隔离"
-  - id: org-context-inline-rename
-    path: apps/staff-hub/src/contexts/OrgRename.test.tsx
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "切企与会话漂移时保留工作台表名和字段名草稿"
   - id: org-context-startup
     path: apps/api/src/index.test.ts
     type: unit
@@ -13591,14 +13320,6 @@ tests:
     status: active
     product: 员工知识中枢
     note: "流水线事件按许可分流与撤权检查"
-  - id: org-context-rename-hook
-    path: apps/staff-hub/src/lib/useRenameDraft.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 员工知识中枢
-    note: "改名编辑器各自登记与解绑草稿"
-
   - id: device-resource-lease-tick
     path: services/phone-adb-controller/__tests__/resource-lease-tick.test.mjs
     type: integration

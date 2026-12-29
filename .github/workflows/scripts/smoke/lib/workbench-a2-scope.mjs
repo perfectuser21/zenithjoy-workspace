@@ -11,7 +11,7 @@
  *      → 得到路③ 路由源文件；再从它做**相对 import 传递闭包**（中间件与 service 自动进域）
  *   ② app.ts 自身（挂载点本身也是路③ 的一部分，它要是写了身份头名同样是命门破口）
  *   ③ `git diff --name-only origin/main...HEAD` 里含 `/api/knowledge/db` 或 workbench 字面量的
- *      apps/api/src / apps/staff-hub/src 下的 .ts/.tsx —— 兜住"新文件还没被谁 import"的窗口期
+ *      apps/api/src 下的 .ts/.tsx —— 兜住"新文件还没被谁 import"的窗口期
  *
  * 显式排除（不排除的话守卫会扫到自己，或把负向测试当成违规）：
  *   - `structured-workbench-smoke.sh`：它必须写出这七个字面量才能去查
@@ -103,7 +103,7 @@ function importClosure(entry) {
 function changedPathThreeFiles() {
   let out = '';
   try {
-    out = execSync('git diff --name-only origin/main...HEAD -- apps/api/src apps/staff-hub/src', {
+    out = execSync('git diff --name-only origin/main...HEAD -- apps/api/src', {
       encoding: 'utf8',
     });
   } catch {

@@ -12,7 +12,7 @@ test('trusted APT and Chromium consumers use a supported reviewed Ubuntu release
   ['ci-l3-code',['phone-workflow-test']],
   ['ci-l4-runtime',['api-test']],
   ['ci-smoke-glob-runner',['smoke-glob-shards']],
-  ['e2e-staff-skill-eval',['skill-eval-ui']],
+  ['e2e-knowledge-hub-path3',['real-browser']],
   ['e2e-knowledge-hub-path2',['linux-guards-and-db']],
   ['db-backup',['backup-and-drill']],
  ]) for(const id of ids) assert.equal(wf(name).jobs[id]['runs-on'],'ubuntu-24.04',`${name}/${id}`);
