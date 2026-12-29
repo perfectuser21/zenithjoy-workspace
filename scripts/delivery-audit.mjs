@@ -135,6 +135,47 @@ async function verifyMergeReceipt(gh, pr, candidate, criteria) {
   });
 }
 
+function mergedCandidate(pr, c, branch) {
+  return pr.number === c.pr_number && pr.html_url === c.pr_url && pr.base?.repo?.full_name === repo &&
+    pr.base.ref === 'main' && pr.head?.repo?.full_name === repo && pr.head.ref === branch &&
+    pr.head.sha === c.head_sha && pr.merged === true && sha(pr.merge_commit_sha);
+}
+
+async function nativeDelivery(task, gh, note, missing, fail) {
+  const { payload: p, result: r } = task;
+  const text = value => typeof value === 'string' && Boolean(value.trim());
+  const prior = ['ship_candidate', 'ship_terminal', 'handoff', 'coding_pathway_verification',
+    'coding_pathway_stage_verification', 'qa_stage_seal', 'independent_e2e', 'coding_pathway_qa_failure',
+    'workspace_protected_delivery_failure'];
+  if (task.status !== 'completed' || task.task_type !== 'dev' || task.executor_kind !== 'headed-session' ||
+      p?.work_kind !== 'coding_mutation' || p.headed_manual !== 'true' || p.current_run_id != null ||
+      (p.mode != null && p.mode !== 'headed') || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.routing_receipt_id) ||
+      (p.director_request ?? false) !== false || p.director_read_policy != null || (p.registered_coding ?? false) !== false ||
+      p.map_scope?.includes?.('toonflow_managed_coding') || prior.some(key => Object.hasOwn(r, key))) {
+    return missing('缺普通有头原单或混用历史交付记录');
+  }
+  const number = Number(r.pr_url?.split('/').at(-1));
+  if (p.repo !== repo.split('/')[1] || (p.base_repo ?? repo) !== repo || !text(p.branch) ||
+      (p.base_ref ?? 'refs/heads/main') !== 'refs/heads/main' || !positive(number) ||
+      r.pr_url !== `https://github.com/${repo}/pull/${number}` || (task.pr_url ?? r.pr_url) !== r.pr_url ||
+      (p.pr_url ?? r.pr_url) !== r.pr_url || !sha(r.head_sha) || !sha(p.base_sha) || r.head_sha === p.base_sha ||
+      !text(r.actor) || (task.claimed_by != null && task.claimed_by !== r.actor) ||
+      (Object.hasOwn(r, 'coding_pathway_selection') && r.coding_pathway_selection?.actor !== r.actor)) {
+    return missing('原单执行者、仓库或候选身份不符');
+  }
+  if (!Array.isArray(r.facts) || !r.facts.length || !r.facts.every(text) || !Array.isArray(r.evidence)) return missing('缺交付事实或证据');
+  if (r.evidence.some(e => /^\s*(FAIL|FAILED|FAILURE|ERROR)\s*$/i.test(e?.result))) return fail('交付证据失败');
+  const report = r.evidence.find(e => text(e?.verifier) && e.verifier.trim() !== r.actor.trim() &&
+    e.head_sha === r.head_sha && sha(e.base_sha) && e.base_sha !== r.head_sha &&
+    text(e.path) && text(e.command) && ['PASS', 'PASS+NOTES'].includes(e.result));
+  if (!report) return missing('缺同版独立报告');
+  const pr = await gh('pulls/' + number);
+  if (!mergedCandidate(pr, { ...r, pr_number: number }, p.branch)) return missing('GitHub PR 身份、HEAD 或合并未确认');
+  const commit = await gh('git/commits/' + pr.merge_commit_sha);
+  if (commit?.parents?.[0]?.sha !== report.base_sha) return missing('独立报告与合并基线不符');
+  note('代码交付 PR', number, r.head_sha, 'GitHub 已合并', pr.merge_commit_sha);
+}
+
 async function delivery({ id, brain, gh, note, missing, fail }) {
   if (!id) return missing('请用 --task 指定原单');
   const task = await brain('tasks/' + id);
@@ -142,6 +183,9 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   const { ship_candidate: c, ship_terminal: t, handoff: h, coding_pathway_selection: selection } = task.result ?? {};
   note(id, task.status === 'completed' ? '已完成' : '未完成');
   if (task.status === 'failed' || h?.verdict === 'FAIL' || t?.pr_state === 'CLOSED') fail('原单或交付失败');
+  if (['head_sha', 'facts', 'evidence'].some(key => Object.hasOwn(task.result ?? {}, key))) {
+    return nativeDelivery(task, gh, note, missing, fail);
+  }
   if (task.status !== 'completed' || h?.task_id !== id || h.verdict !== 'PASS' ||
       !Array.isArray(h.not_done) || h.not_done.length) missing('未读回完成交接');
   const branch = task.payload?.branch;
@@ -154,9 +198,7 @@ async function delivery({ id, brain, gh, note, missing, fail }) {
   }
   note('候选 PR', c.pr_number, c.head_sha);
   const pr = await gh('pulls/' + c.pr_number);
-  const merged = pr.number === c.pr_number && pr.html_url === c.pr_url && pr.base?.repo?.full_name === repo &&
-    pr.base.ref === 'main' && pr.head?.repo?.full_name === repo && pr.head.ref === branch &&
-    pr.head.sha === c.head_sha && pr.merged === true && sha(pr.merge_commit_sha) &&
+  const merged = mergedCandidate(pr, c, branch) &&
     t?.repo === repo && t.actor === c.actor && t.pr_number === c.pr_number && t.pr_url === c.pr_url && t.task_id === id &&
     t.head_sha === c.head_sha && t.pr_state === 'MERGED' && t.merge_sha === pr.merge_commit_sha;
   if (merged) note('GitHub 已合并', t.merge_sha);
@@ -590,7 +632,7 @@ async function business(ctx) {
   }
   for (const target of deployments) {
     const runKey = opt[target + '-run'];
-    if (!runKey) { missing(target + ' 正式裁定待验，请用 --' + target + '-run 提供 Brain 业务验收原件 run_key'); continue; }
+    if (!runKey) { missing(target + ' 历史正式裁定缺证，已有 run_key 可用 --' + target + '-run 回放。当前业务按原单实测核对'); continue; }
     const record = await read(target + ' Brain', 'brain', 'acceptance/runs/' + encodeURIComponent(runKey));
     const source = latest[target], backend = latest.api;
     if (record === undefined) continue;
@@ -666,7 +708,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       console.log(`node scripts/delivery-audit.mjs [--task UUID]... [--only A,B,C,D,E] [--json]
   --task UUID 可重复，去重后并行核对原单 A，B 至 E 各运行一次
   --concurrency 1..5 默认 3，--timeout-ms 1..300000 默认每项 20000，含短暂读取故障的两次退避重试
-  --api-run KEY 和 --dashboard-run KEY 指定 E 的 Brain 预发验收原件`);
+  --api-run KEY 和 --dashboard-run KEY 回放 E 的历史 Brain 预发验收原件，不能代替原单业务实测`);
       process.exit(0);
     }
     const result = await audit(process.argv.slice(2));

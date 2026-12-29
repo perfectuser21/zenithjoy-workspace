@@ -186,7 +186,8 @@ test('原生有头原单按同版独立报告和实际合并记录核对代码�
     head: { ref: payload.branch, repo: { full_name: repo }, sha: head_sha } };
   const check = async (patch = {}, pull = {}) => (await audit(['--only', 'A', '--task', task], () => ({
     brain: async () => ({ ...record, ...patch }),
-    gh: async path => path === 'pulls/7' ? { ...pr, ...pull } : null,
+    gh: async path => path === 'pulls/7' ? { ...pr, ...pull } :
+      path === 'git/commits/' + pr.merge_commit_sha ? { parents: [{ sha: report.base_sha }] } : null,
   }))).checks[0].status;
   assert.equal(await check(), '通过');
   assert.equal(await check({ claimed_by: 'owner', result: { ...result, coding_pathway_selection: { actor: 'owner' } } }), '通过');
