@@ -4,7 +4,7 @@
 
 原负责人按[原单部署验收](../../AGENTS.md#原单部署验收)确定新任务的验收范围。逐项核对原单要求的同版部署、真实业务结果和独立验收证据。已冻结的验收项仍然有效。缺证、版本不符或读取返回 HTTP 401 时，对应项保留待验。
 
-`node scripts/release-gate/replay.mjs "$MERGE_SHA" "$REFS"` 按 main 合并差异只读回放，不写原单。REFS 是可省略的仓外 JSON。回放的检查范围不改变原单验收范围。
+`node scripts/release-gate/replay.mjs "$MERGE_SHA" "$REFS"` 按 main 合并差异只读回放，不写原单。REFS 是可省略的仓外 JSON。回放的检查范围不改变原单验收范围。待验时退出码为 1。已退役的预发任务 v1 参数会被拒绝，不会自动改用其他验收记录。
 
 - 手机控制器从 `~/.config/zenithjoy/candidate-observations/<合并SHA>/candidate.json` 读取双机部署标识。跨机时在 REFS 提供 `release_ids` 和 `observation_ids`。`deployed` 只证明同版双机部署观测匹配。回放还会用 `business_run_ids` 数组和 `business_acceptance_task_ids` 映射核对整包业务准入。局部改动按受影响路径核对真实运行和独立验收，整包准入仅在原单要求或生产晋级时适用。
 - 普通 P-Stack 原单从 `result.pr_url`、`head_sha`、`facts` 和 `evidence` 核对交付。API 和 Dashboard 还要核对同一部署尝试中的实际请求、预期结果及独立读回。比如修改员工草稿接口时，其他草稿接口的成功记录无法证明员工接口可用。
@@ -26,16 +26,6 @@ git merge-base --is-ancestor "$revision" origin/main
 ```
 
 若只有候选分支包含该提交，压缩合并后 104 将无法构建。应先解决来源可达性，再按实际合并结果验证只读包与历史回退。保留原合同的摘要和来源校验。
-
-## 只读诊断历史 v1
-
-保留原单的冻结目标、规程摘要和独立验收项。在仓外 REFS 顶层填写 staging_task_id 原单 UUID。已有验收任务可在 staging_acceptance_task_ids 中按 api、dashboard 填写 UUID。用实际 main 合并 SHA 回放。
-
-```sh
-node scripts/release-gate/replay.mjs "$MERGE_SHA" "$REFS"
-```
-
-回放不写任务。待验时退出码为 1。查看 targets 下各目标的 history（GitHub 运行、工件归属、摘要与自动检查）、deployment（当前预发版本及尝试）和 formal（规程、缺失格及任务关联问题）。Dashboard 同时核对配套 API。保留原单和工作树，不要切换合同重试。
 
 ## 复核自动观测
 
