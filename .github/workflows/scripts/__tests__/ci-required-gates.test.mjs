@@ -450,10 +450,10 @@ test('code routing: other event types and PR checkout drift retain full coverage
 }));
 
 
-test('delivery-audit PRs and main pushes skip only the eight macOS runs', () => temp(dir => {
-  const diff = fixture(dir, 'scripts/delivery-audit.mjs', undefined, () => {
-    write(dir, 'scripts/delivery-audit.test.mjs', 'test');
-    write(dir, 'scripts/delivery-checks.md', 'docs');
+test('session health PRs and main pushes skip only the eight macOS runs', () => temp(dir => {
+  const diff = fixture(dir, healthScript, undefined, () => {
+    write(dir, 'scripts/sessions/report-path.test.mjs', 'test');
+    write(dir, healthTest, 'test');
   });
   const w = workflow(code);
   for (const eventName of ['pull_request', 'push', 'merge_group']) {
@@ -727,7 +727,7 @@ for (const [profile, path, route, expected, extras] of [
     ['scripts/sessions/unknown.js', 'scripts/ci/required-gate.mjs', '.github/workflows/unknown.yml', 'services/agent/package.json']],
   [code, 'scripts/release-gate/replay.mjs', 'darwin_unrelated', 'true',
     ['services/phone-adb-controller/index.js', 'scripts/release-gate/unknown.mjs', 'package.json']],
-  [code, 'scripts/delivery-audit.test.mjs', 'darwin_unrelated', 'true',
+  [code, 'scripts/sessions/report-path.test.mjs', 'darwin_unrelated', 'true',
     ['scripts/unknown.mjs', 'services/phone-adb-controller/index.js', 'apps/dashboard/src/page.tsx']],
   [runtime, videoProvider, 'staff_eval', 'false',
     ['apps/api/src/unknown.ts', 'apps/api/src/routes/staff.ts', 'apps/api/tests/fixtures/staff-skill-eval-server.ts']],

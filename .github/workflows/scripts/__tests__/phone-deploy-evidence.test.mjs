@@ -262,7 +262,7 @@ test('自动候选按成功 SSH 的实际版本跨提交判断，跳过和非同
  const {automaticCandidate}=await implementation();
  const {root,commit,base}=history(t);
  const check=options=>automaticCandidate('42',automaticGithub({base,...options}),'1',root);
- const pilot=commit('scripts/delivery-audit.mjs');
+ const pilot=commit('scripts/sessions/check-health.js');
  const main=commit('scripts/release-gate/staging-task.md');
  for(const legacy of [true,false]){
   const stale=await check({pilot,main,legacy});

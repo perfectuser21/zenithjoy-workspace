@@ -10,12 +10,11 @@ import {phoneWorkflowStep,captureNodeArgs} from './helpers/phone-workflow-select
 import {isPhoneDarwinTest} from '../../../../scripts/ci/native-phone-ci-selection.mjs';
 
 const workflow = YAML.parse(readFileSync(new URL('../../ci-l3-code.yml', import.meta.url), 'utf8'));
-const standaloneTests = ['scripts/delivery-audit.test.mjs', 'scripts/sessions/report-path.test.mjs'];
+const standaloneTests = ['scripts/ci/__tests__/native-103-ci-contract.test.mjs', 'scripts/sessions/report-path.test.mjs'];
 const globs = [
   'services/phone-adb-controller/__tests__/*.test.mjs',
   '.github/workflows/scripts/__tests__/*.test.mjs',
   'scripts/product-map/__tests__/leadgen-workflow-skill.test.js',
-  'scripts/ci/__tests__/native-103-ci-contract.test.mjs',
   ...standaloneTests,
 ];
 const original = 'node --test ' + globs.join(' ');
@@ -73,7 +72,6 @@ function fixture(t) {
     '.github/workflows/scripts/__tests__/one.test.mjs',
     '.github/workflows/scripts/__tests__/two.test.mjs',
     'scripts/product-map/__tests__/leadgen-workflow-skill.test.js',
-    'scripts/ci/__tests__/native-103-ci-contract.test.mjs',
     ...standaloneTests,
   ];
   for (const file of files) {
