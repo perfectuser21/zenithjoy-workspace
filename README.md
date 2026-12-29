@@ -46,7 +46,7 @@ npm run dev
 ### 分支管理
 
 - `main` - 唯一合并目标
-- `cp-*` - 与原 Brain 任务绑定的隔离开发分支
+- `cp-*` - 与原任务绑定的隔离开发分支
 
 ### 提交规范
 
@@ -62,13 +62,7 @@ npm run dev
 
 ### 开发流程
 
-1. 原 Brain 任务保存 Intent 和验收条款。
-2. 在与原任务绑定的隔离 `cp-*` 分支开发，并提交面向 `main` 的 Pull Request。
-3. Pull Request 运行真实 CI。
-4. 已登记候选在 L3 通过后进行独立签名验收。
-5. 从原 Brain 任务查询同一候选的独立签名回执。
-6. 签名验收结果与当前 PR 基线核对一致后，合并到 `main`。
-7. 读回原 Brain 任务，并清理远端分支收尾。
+按 [P-Stack 编程入口](AGENTS.md#p-stack-编程入口) 从隔离分支提交面向 `main` 的 PR。按 [P-Stack 候选交付](AGENTS.md#p-stack-候选交付) 跟进 CI、独立验证和授权范围内的交付。
 
 ## 📚 文档
 
