@@ -48,8 +48,8 @@
     "@typescript-eslint/eslint-plugin": "^8.57.2",
     "@typescript-eslint/parser": "^8.57.2",
     "@vitejs/plugin-react": "^4.2.1",
-    "@vitest/coverage-v8": "^4.1.0",
-    "@vitest/ui": "^4.0.18",
+    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/ui": "^4.1.12",
     "autoprefixer": "^10.4.16",
     "esbuild": "^0.28.1",
     "eslint": "10.7.0",
@@ -62,12 +62,13 @@
     "typescript": "^5.3.3",
     "vite": "^7.3.2",
     "vite-plugin-pwa": "^1.2.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "lodash": "^4.18.1",
     "esbuild": "^0.28.1",
-    "cross-spawn": "^7.1.0"
+    "cross-spawn": "^7.1.0",
+    "minimatch@>=9 <11.0.25": "^11.0.31"
   },
   "prettier": {
     "semi": true,
