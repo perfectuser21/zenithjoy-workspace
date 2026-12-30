@@ -2124,14 +2124,6 @@ tests:
     product: 内容发布
     note: "Sprint 2.1e — /api/agent/install-pack manifest + download endpoints; PUT /manifest CI deploy endpoint added in fix #356"
 
-  - id: agent-build-install-pack-script
-    path: services/agent/scripts/__tests__/build-install-pack.test.sh
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: 内容发布
-    note: "Sprint 2.1e — build-install-pack.sh 产物结构 + reproducible build"
-
   - id: api-install-pack-manifest
     path: apps/api/src/services/__tests__/install-pack-manifest.test.ts
     type: unit
@@ -4220,14 +4212,6 @@ tests:
     product: 客户私域AI接管
     note: "preflight 提权检测：管理员/提权身份运行→warn(讲述人/UIA激活被挡致登录识别不到，提示用普通用户跑)"
 
-  - id: wechat-cs-build-pywinauto
-    path: services/agent/scripts/__tests__/build-install-pack-pywinauto.test.sh
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: 客户私域AI接管
-    note: "build-install-pack 跨平台预装 pywinauto 契约（get-pip + --platform win_amd64 + 去重）"
-
   - id: wechat-cs-install-pack-ascii
     path: services/agent/install-pack/__tests__/install-pack-ascii.test.sh
     type: unit
@@ -4511,9 +4495,9 @@ tests:
     path: sprints/06220836-agent-client-encapsulation/tests/agent-client-encapsulation.test.ts
     type: unit
     ci: unverified
-    status: pending-ci
+    status: deprecated
     product: 中台认证
-    note: "Sprint 06220836 — Agent 客户端封装 去黑窗+托盘静默通知合同 SSOT（TDD RED 来源）：start.vbs windowStyle=0/单实例/launch.log 轮转、tray.ts 去 powershell 走 node-notifier、自启指 start.vbs、打包含 vbs、node-notifier 依赖、start.bat ZJ_LAUNCH_PROBE 守卫。历史脚本 e2e-verify.ps1 已无 CI 调度；视觉/重启接缝 S1/S2/S3 logic-done-pending(xian-pc)。"
+    retirement: "2026-12-30 Agent 独立打包入口下线。启动、单实例及通知断言迁入 services/agent/src/__tests__/start-bat-single-instance.test.ts 和 tray-show-module-error-degrade.test.ts。原件见 docs/ci/test-retirements.json。"
 
   - id: deploy-build-info
     path: apps/api/src/__tests__/build-info.test.ts
@@ -9129,7 +9113,6 @@ tests:
   - {"id":"inventory-366f9d95a954aaf0","path":"services/agent/publishers/xiaohongshu-publisher/__tests__/utils.test.cjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-22f79d05dc98b5f0","path":"services/agent/publishers/zhihu-publisher/__tests__/publish-zhihu-api.test.cjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-3229bff3cc2269e9","path":"services/agent/publishers/zhihu-publisher/__tests__/publish-zhihu-article.test.cjs","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
-  - {"id":"inventory-b4ba36b49ab9b64a","path":"services/agent/scripts/__tests__/build-install-pack-agent-panel.test.sh","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-7c966d11ca7ffcea","path":"services/agent/wechat-rpa/tests/test_always_double_read.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-9baed542fa1ea3ad","path":"services/agent/wechat-rpa/tests/test_auto_reply_route.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
   - {"id":"inventory-66bb5af8f5c1be45","path":"services/agent/wechat-rpa/tests/test_badge_miss_observability.py","type":"unclassified","ci":"unverified","status":"pending-ci","product":"unclassified"}
@@ -9635,14 +9618,6 @@ tests:
     status: active
     product: unclassified
     execution: ci-l3-code.yml / phone-workflow-test (three shards) / node --test .github/workflows/scripts/__tests__/*.test.mjs
-    note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
-
-  - id: ci-review-services-agent-scripts-tests-embedded-pip-bootstrap-test-py
-    path: services/agent/scripts/__tests__/embedded-pip-bootstrap.test.py
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: unclassified
     note: Added during 2026-11-04 current-consumer CI review; registration is inventory, actual run evidence is separate.
 
   - id: ci-review--github-workflows-scripts-tests-current-api-smoke-assertions-test-mjs

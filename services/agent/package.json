@@ -8,9 +8,6 @@
     "start": "tsx src/index.ts",
     "build": "tsc -p tsconfig.build.json",
     "build:bundle": "esbuild src/index.ts --bundle --platform=node --target=node18 --format=cjs --outfile=dist/index.js --external:systray2",
-    "package:win": "npm run build && node scripts/prepare-base-icon.js build/icon.ico && pkg . --targets node18-win-x64 --output zenithjoy-agent.exe",
-    "package:mac": "npm run build && pkg . --targets node18-macos-x64 --output zenithjoy-agent-mac",
-    "package:linux": "npm run build && pkg . --targets node18-linux-x64 --output zenithjoy-agent-linux",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
@@ -26,29 +23,10 @@
     "@types/node": "^22.20.8",
     "@types/ws": "^8.5.0",
     "esbuild": "^0.28.2",
-    "pkg": "^5.8.1",
-    "rcedit": "^3.1.0",
     "tsx": "^4.20.0",
     "typescript": "^5.0.0",
     "vite": "^7.3.8",
     "vitest": "^5.0.3"
-  },
-  "pkg": {
-    "scripts": [],
-    "assets": [
-      "build/tray-icon.png",
-      "build/icon.png",
-      "build/icon.ico",
-      "node_modules/systray2/traybin/**/*",
-      "node_modules/playwright-core/browsers.json",
-      "node_modules/playwright-core/**/*.json",
-      "node_modules/playwright-core/index.js",
-      "node_modules/playwright-core/lib/**/*"
-    ],
-    "targets": [
-      "node18-win-x64"
-    ],
-    "outputPath": "dist-pkg"
   },
   "overrides": {
     "node-notifier": {

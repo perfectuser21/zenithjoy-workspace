@@ -18,10 +18,24 @@ test('obsolete root version PR writer and duplicate gate workflow stay retired',
     assert.equal(existsSync(new URL('.github/workflows/' + file, root)), false, file);
   const workflow = readFileSync(new URL('.github/workflows/ci-l1-process.yml', root), 'utf8');
   assert.match(workflow, /run: python3 scripts\/release-gate\/__tests__\/process-and-business-gates\.test\.py/);
-  // Build identity is scoped to the artifact: the API embeds its own package
-  // version and git SHA; Agent packaging reads services/agent/package.json.
   assert.match(readFileSync(new URL('apps/api/scripts/write-build-info.sh', root), 'utf8'), /API_DIR.*package\.json/);
-  assert.match(readFileSync(new URL('services/agent/scripts/build-install-pack.sh', root), 'utf8'), /VERSION=.*package\.json.*version/);
+});
+
+test('Agent 独立二进制打包命令和专属依赖已退役', () => {
+  const manifest = JSON.parse(readFileSync(new URL('services/agent/package.json', root), 'utf8'));
+  const { packages } = JSON.parse(readFileSync(new URL('services/agent/package-lock.json', root), 'utf8'));
+  for (const target of ['win', 'mac', 'linux']) {
+    assert.equal(manifest.scripts['package:' + target], undefined, target);
+  }
+  assert.equal(manifest.pkg, undefined);
+  for (const script of ['build-install-pack.sh', 'prepare-base-icon.js', 'extract-pack-zip.py', 'write-installpack-candidate.cjs']) {
+    assert.equal(existsSync(new URL('services/agent/scripts/' + script, root)), false, script);
+  }
+  for (const name of ['pkg', 'rcedit']) {
+    assert.equal(manifest.devDependencies[name], undefined, name);
+    assert.equal(manifest.dependencies[name], undefined, name);
+    assert.equal(packages['node_modules/' + name], undefined, name);
+  }
 });
 
 test('旧香港生产发布、回滚和联合晋级入口已退役', () => {

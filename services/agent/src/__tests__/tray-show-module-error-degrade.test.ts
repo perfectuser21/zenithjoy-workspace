@@ -11,6 +11,8 @@
 //
 // 关键：CJS 下 vi.mock 拦不到源码内的 require('node-notifier')，故源码把通知发送抽成可注入的
 // _notifierHook，测试注入 throw 实现来确定性触发降级分支。
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // 用 mock 模块替换 node:child_process，所有子进程入口换成可断言的 spy。
@@ -114,5 +116,23 @@ describe('showModuleError — node-notifier 不可用时的降级红点路径', 
     expect(_trayRebuildHook.invoke).not.toHaveBeenCalled();
     // 任何子进程入口都未被触碰
     expectNoSubprocess();
+  });
+});
+
+describe('托盘通知入口与运行依赖', () => {
+  const tray = readFileSync(resolve(__dirname, '../tray.ts'), 'utf-8');
+
+  it('托盘通知不调用 PowerShell', () => {
+    expect(tray).not.toContain('powershell');
+  });
+
+  it('showModuleError 使用 node-notifier', () => {
+    expect(tray).toContain('node-notifier');
+    expect(tray).toContain('showModuleError');
+  });
+
+  it('node-notifier 是运行依赖', () => {
+    const pkg = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8'));
+    expect(pkg.dependencies?.['node-notifier']).toBeTruthy();
   });
 });

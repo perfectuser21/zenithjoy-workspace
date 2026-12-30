@@ -17,7 +17,6 @@ import { resolve } from 'path';
 const REPO_ROOT = resolve(__dirname, '../../../..');
 const SETUP_RESET_PS1 = resolve(REPO_ROOT, 'services/agent/install-pack/setup-reset.ps1');
 const START_BAT = resolve(REPO_ROOT, 'services/agent/install-pack/start.bat');
-const BUILD_INSTALL_PACK_SH = resolve(REPO_ROOT, 'services/agent/scripts/build-install-pack.sh');
 
 describe('[CONTRACT] setup-reset.ps1 -- BEHAVIOR-1 static assertions', () => {
 
@@ -154,25 +153,6 @@ describe('[CONTRACT] setup-reset.ps1 -- BEHAVIOR-1 static assertions', () => {
                         /try\s*\{/i.test(content) ||
                         /-TimeoutSec\b/i.test(content);
     expect(hasSafeExec).toBe(true);
-  });
-
-  // -----------------------------------------------------------------------
-  // SR-8: build-install-pack.sh copies setup-reset.ps1 into the pack output
-  // (both the --dry-run stub block and the real release block).
-  // Root cause of issue 73a75417: the script had 6-8 other install-pack/*
-  // cp lines in each block but never copied setup-reset.ps1, so the built
-  // installer never shipped the file even though it exists in the repo.
-  // -----------------------------------------------------------------------
-  it('SR-8: build-install-pack.sh copies setup-reset.ps1 into PACK_DIR in both build blocks', () => {
-    expect(existsSync(BUILD_INSTALL_PACK_SH)).toBe(true);
-    const content = readFileSync(BUILD_INSTALL_PACK_SH, 'utf8');
-
-    const copyLines = content
-      .split('\n')
-      .filter(line => /^\s*cp\s+install-pack\/setup-reset\.ps1\b/.test(line));
-
-    // One cp line in the --dry-run stub block, one in the real release block.
-    expect(copyLines.length).toBeGreaterThanOrEqual(2);
   });
 });
 
