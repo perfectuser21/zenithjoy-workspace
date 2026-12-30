@@ -491,57 +491,59 @@
       "source_commit": "5d272bb40d6962e19c4cd7d9a9181d1b8889a225",
       "source_blob": "3f2fd5be4e0528107b24a06be431d07b13ea0075",
       "source_sha256": "a0651c7dc28f04adb026a4bfaad2ee45bcb3c2f49de4e5a96b7d2e694809bb17",
-      "reason": "仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。",
+      "reason": "旧测试固定 1.1.30 和视频工作流默认值。该工作流已退役，Agent 版本以自身 package.json 为准。",
       "dimensions": {
-        "current_value": "仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。",
+        "current_value": "旧测试固定 1.1.30 和视频工作流默认值。该工作流已退役，Agent 版本以自身 package.json 为准。",
         "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
         "real_effect": "原具体场景：WS5 — Agent v1.1.30 + GHA workflow 更新 [BEHAVIOR]；services/agent/package.json version = ；agent-e2e-video.yml 默认版本含 1.1.30；agent-e2e-video.yml 默认版本不再是 1.1.29。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
         "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
-        "duplication_and_obsolescence": "仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
+        "duplication_and_obsolescence": "旧测试固定 1.1.30 和视频工作流默认值。该工作流已退役，Agent 版本以自身 package.json 为准。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件940字节/24行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
+        "retirement_and_dependencies": "退役时 services/agent/package.json 版本为 2.0.97。退役负测检查打包命令和依赖未恢复，旧安装包源码可在 5d6dc5c356718c946a802754d1b7ace1f6db4e15 查阅。"
       },
       "replacement_test_paths": [],
       "evidence_paths": [
-        "services/agent/scripts/build-install-pack.sh"
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
+        "services/agent/package.json"
       ],
-      "historical_obligation_evidence": "仅冻结1.1.30及旧默认版本/类型检查，不是当前发行/兼容合同；现役独立Agent包读取自身版本，L1真实版本演进检查接替。"
+      "historical_obligation_evidence": "旧测试固定 1.1.30 和视频工作流默认值。该工作流已退役，Agent 版本以自身 package.json 为准。"
     },
     {
       "path": "sprints/zj-ai-video-ws3-ws4/tests/ws3/gha-version.test.ts",
       "source_commit": "5d272bb40d6962e19c4cd7d9a9181d1b8889a225",
       "source_blob": "9bcc046ca98b1dd1e5fb3ca25ff3068987ae66c6",
       "source_sha256": "92355d78dc6b5f1bc6ceec86d27f9e8d128771dbd818197f02b89b8e77b9dbd7",
-      "reason": "仅冻结1.1.31与旧视频workflow默认输入；当前版本显著前进，静态旧默认不得拖回旧发行。",
+      "reason": "旧测试要求视频工作流默认输入等于 1.1.31。该入口已退役，当前版本由 Agent 自身清单记录。",
       "dimensions": {
-        "current_value": "仅冻结1.1.31与旧视频workflow默认输入；当前版本显著前进，静态旧默认不得拖回旧发行。",
+        "current_value": "旧测试要求视频工作流默认输入等于 1.1.31。该入口已退役，当前版本由 Agent 自身清单记录。",
         "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
         "real_effect": "原具体场景：WS3 — GHA workflow default version 对齐 [BEHAVIOR]；GHA workflow default version 等于 agent package.json version；GHA workflow default 具体值为 1.1.31；GHA workflow default 不再是旧版 1.1.30。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
         "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
-        "duplication_and_obsolescence": "仅冻结1.1.31与旧视频workflow默认输入；当前版本显著前进，静态旧默认不得拖回旧发行。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
+        "duplication_and_obsolescence": "旧测试要求视频工作流默认输入等于 1.1.31。该入口已退役，当前版本由 Agent 自身清单记录。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件1230字节/32行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
+        "retirement_and_dependencies": "退役时 services/agent/package.json 版本为 2.0.97。退役负测检查打包命令和依赖未恢复，旧安装包源码可在 5d6dc5c356718c946a802754d1b7ace1f6db4e15 查阅。"
       },
       "replacement_test_paths": [],
       "evidence_paths": [
-        "services/agent/scripts/build-install-pack.sh"
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
+        "services/agent/package.json"
       ],
-      "historical_obligation_evidence": "仅冻结1.1.31与旧视频workflow默认输入；当前版本显著前进，静态旧默认不得拖回旧发行。"
+      "historical_obligation_evidence": "旧测试要求视频工作流默认输入等于 1.1.31。该入口已退役，当前版本由 Agent 自身清单记录。"
     },
     {
       "path": "sprints/06031608-agent-python-embedded/tests/agent-python-embedded.test.ts",
       "source_commit": "5d272bb40d6962e19c4cd7d9a9181d1b8889a225",
       "source_blob": "c9005d73ddae13c99fe8714b3fea44fb8d7de6ac",
       "source_sha256": "ab24b4a3b9dcbc4487bf61d445abb919211321c2e9335c36c33b71c7a43307f8",
-      "reason": "现役vitest配置明确退役的1.1.79/Narrator旧路径冻结合同；Python选择机制已有当前模块/handler单测，构建bootstrap由当前安装包回归验证。",
+      "reason": "旧测试冻结 1.1.79、Narrator 和安装包内嵌 Python 下载。安装包构建已退役，保留模块和处理器的 Python 路径选择测试。",
       "dimensions": {
-        "current_value": "现役vitest配置明确退役的1.1.79/Narrator旧路径冻结合同；Python选择机制已有当前模块/handler单测，构建bootstrap由当前安装包回归验证。",
+        "current_value": "旧测试冻结 1.1.79、Narrator 和安装包内嵌 Python 下载。安装包构建已退役，保留模块和处理器的 Python 路径选择测试。",
         "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts, services/agent/src/handlers/__tests__/wechat-rpa.test.ts；不把登记当实际执行。",
         "real_effect": "原具体场景：agent-python-embedded [BEHAVIOR] — TDD Red Phase；build-install-pack.sh 含 python-embedded 下载步骤；start.bat 含讲述人解锁命令 Start-Process Narrator；wechat-rpa.ts handler 含 python-embedded 路径优先 + python3 回退。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
         "test_and_blocking": "只删除历史副本/失效断言，当前规范测试和required父闸不降为无条件绿。替代当前测试：services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts, services/agent/src/handlers/__tests__/wechat-rpa.test.ts。",
-        "duplication_and_obsolescence": "现役vitest配置明确退役的1.1.79/Narrator旧路径冻结合同；Python选择机制已有当前模块/handler单测，构建bootstrap由当前安装包回归验证。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
+        "duplication_and_obsolescence": "旧测试冻结 1.1.79、Narrator 和安装包内嵌 Python 下载。安装包构建已退役，保留模块和处理器的 Python 路径选择测试。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件2681字节/76行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts, services/agent/src/handlers/__tests__/wechat-rpa.test.ts。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
+        "retirement_and_dependencies": "退役时 services/agent/package.json 版本为 2.0.97。退役负测检查打包命令和依赖未恢复，旧安装包源码可在 5d6dc5c356718c946a802754d1b7ace1f6db4e15 查阅。"
       },
       "replacement_test_paths": [
         "services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts",
@@ -549,7 +551,9 @@
       ],
       "evidence_paths": [
         "services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts",
-        "services/agent/src/handlers/__tests__/wechat-rpa.test.ts"
+        "services/agent/src/handlers/__tests__/wechat-rpa.test.ts",
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
+        "services/agent/package.json"
       ],
       "historical_obligation_evidence": null
     },
@@ -681,22 +685,22 @@
       "source_commit": "5d272bb40d6962e19c4cd7d9a9181d1b8889a225",
       "source_blob": "95f36732caedb38384a24ce171f1c982c1c99ae8",
       "source_sha256": "fb11ad23e24d3422332a431ae9bafd5545e1396bdf723ee811fbbd7f99bf27cb",
-      "reason": "冻结1.1.26与/workspace路径，当前安装包脚本/模块及版本演进守卫替代；不复活旧发行。",
+      "reason": "旧测试固定 1.1.26、/workspace 和安装包复制 publishers 的命令。独立打包已退役，保留对打包命令和专属依赖的负向检查。",
       "dimensions": {
-        "current_value": "冻结1.1.26与/workspace路径，当前安装包脚本/模块及版本演进守卫替代；不复活旧发行。",
+        "current_value": "旧测试固定 1.1.26、/workspace 和安装包复制 publishers 的命令。独立打包已退役，保留对打包命令和专属依赖的负向检查。",
         "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
         "real_effect": "原具体场景：install-pack + version bump [BEHAVIOR]；package.json version === ；旧版本 ；build-install-pack.sh 含 publishers 复制命令。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
         "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
-        "duplication_and_obsolescence": "冻结1.1.26与/workspace路径，当前安装包脚本/模块及版本演进守卫替代；不复活旧发行。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
+        "duplication_and_obsolescence": "旧测试固定 1.1.26、/workspace 和安装包复制 publishers 的命令。独立打包已退役，保留对打包命令和专属依赖的负向检查。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
         "runtime_and_maintenance_cost": "删除原文件1186字节/31行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
+        "retirement_and_dependencies": "退役时 services/agent/package.json 版本为 2.0.97。退役负测检查打包命令和依赖未恢复，旧安装包源码可在 5d6dc5c356718c946a802754d1b7ace1f6db4e15 查阅。"
       },
       "replacement_test_paths": [
-        "services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts"
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs"
       ],
       "evidence_paths": [
-        "services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts",
-        "services/agent/scripts/build-install-pack.sh"
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
+        "services/agent/package.json"
       ],
       "historical_obligation_evidence": null
     },
@@ -1037,6 +1041,29 @@
       ],
       "evidence_paths": [
         ".github/workflows/e2e-knowledge-hub-path3.yml"
+      ]
+    },
+    {
+      "path": "sprints/06220836-agent-client-encapsulation/tests/agent-client-encapsulation.test.ts",
+      "source_commit": "5d6dc5c356718c946a802754d1b7ace1f6db4e15",
+      "source_blob": "2f98c2180c8d56e6127edd23a57dfa69b6af45c9",
+      "source_sha256": "e8c9c142d0fec8ef1e4d8c98cf7e96ebfce0b03f4f371dc93a573d9883292ee5",
+      "reason": "退役 Windows 安装包构建，仅移除打包脚本复制 start.vbs 的检查。其余十项迁到启动器与托盘测试，原文保留在 Git 历史。",
+      "dimensions": {
+        "current_value": "保留启动、单实例、日志、自启、探针和托盘通知的静态约束。",
+        "active_status": "现有启动文件与 tray.ts 仍在仓内，旧打包入口退役。",
+        "real_effect": "启动器七项、托盘通知和依赖三项分别由现有测试覆盖。",
+        "test_and_blocking": "两份测试都由 Agent Vitest 的 src 路径收集，不依赖历史 sprint 入口。",
+        "duplication_and_obsolescence": "仅打包脚本复制启动文件的断言失去对象。",
+        "runtime_and_maintenance_cost": "复用现有用例文件，移除单独的 sprint 测试匹配。",
+        "retirement_and_dependencies": "保留 start.vbs、start.bat、install-autostart.ps1 与 node-notifier 的检查。"
+      },
+      "replacement_test_paths": [
+        "services/agent/src/__tests__/start-bat-single-instance.test.ts",
+        "services/agent/src/__tests__/tray-show-module-error-degrade.test.ts"
+      ],
+      "evidence_paths": [
+        "services/agent/vitest.config.ts"
       ]
     }
   ]

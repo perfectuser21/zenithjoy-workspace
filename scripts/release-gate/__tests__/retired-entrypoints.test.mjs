@@ -28,6 +28,9 @@ test('Agent 独立二进制打包命令和专属依赖已退役', () => {
     assert.equal(manifest.scripts['package:' + target], undefined, target);
   }
   assert.equal(manifest.pkg, undefined);
+  for (const script of ['build-install-pack.sh', 'prepare-base-icon.js', 'extract-pack-zip.py', 'write-installpack-candidate.cjs']) {
+    assert.equal(existsSync(new URL('services/agent/scripts/' + script, root)), false, script);
+  }
   for (const name of ['pkg', 'rcedit']) {
     assert.equal(manifest.devDependencies[name], undefined, name);
     assert.equal(manifest.dependencies[name], undefined, name);
