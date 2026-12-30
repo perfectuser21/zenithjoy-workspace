@@ -267,7 +267,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.16.2
+  version: 0.16.3
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -978,7 +978,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
         revision: cef10686860865f3bf1fba8154fe09d8a872a2b1
         name: douyin-leadgen-activity-102-qualification
-        version: 0.12.7
+        version: 0.12.8
   - key: collection
     name: 采集评论
     promise: 先核销本单视频资格。全部拒绝时只交独立读回的判定，否则仅采集合格视频的评论并按实际覆盖交付。
