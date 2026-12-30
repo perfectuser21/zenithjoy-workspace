@@ -90,10 +90,10 @@ for (const fallback of [false, true]) test(`Bark ${fallback ? "连接兜底" : "
       cat "$SOURCE"
     }
     git() { [[ $* == "-C $REPO show $TOOL_SHA:${file}" ]] && source_file; }
-    gh() { [[ $* == "api "*"repos/$GITHUB_REPOSITORY/contents/${file}?ref=$GITHUB_SHA" ]] && source_file; }
+    gh() { [[ $GH_TOKEN == local-only && $* == "api "*"repos/$GITHUB_REPOSITORY/contents/${file}?ref=$GITHUB_SHA" ]] && source_file; }
     ssh() {
       while [[ $# -gt 0 && $1 != tester@offline ]]; do shift; done; shift || return 1
-      unset GH_TOKEN
+      [[ -z "\${GH_TOKEN:-}" && $FAIL != ssh ]] || return 1
       bash -c "$*"
     }
   `;
@@ -107,7 +107,7 @@ for (const fallback of [false, true]) test(`Bark ${fallback ? "连接兜底" : "
       return {ok:true};
     };
   `);
-  for (const FAIL of ["", "source", "send"]) {
+  for (const FAIL of ["", "source", "send", ...(fallback ? ["ssh"] : [])]) {
     const result = spawnSync("bash", ["-euo", "pipefail", "-c", mocks + script], {
       env: {...env, FAIL, NODE_OPTIONS: "--require=" + path.join(dir, "offline.cjs")}, encoding: "utf8",
     });

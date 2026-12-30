@@ -148,12 +148,19 @@ jobs:
           printf '%s' "$CI_BUNDLE_B64" | node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],Buffer.from(fs.readFileSync(0,"utf8"),"base64"),{mode:0o600})' "$CI_BUNDLE"
           unset CI_BUNDLE_B64
           REPO="$HOME/perfect21/zenithjoy-workspace"
-          BARK="$HOME/.local/share/zenithjoy/leadgen-scripts/notify-bark.js"
 
           b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
           notify() {
-            # notify TITLE BODY [level]
-            node "$BARK" "$(b64 "$1")" "$(b64 "$2")" "${3:-timeSensitive}" || true
+            local result
+            if ! result=$(
+              exec 2>/dev/null
+              dir=$(mktemp -d) || exit 1
+              trap 'rm -rf -- "$dir"' EXIT
+              git -C "$REPO" show "$TOOL_SHA:services/phone-adb-controller/notify-bark.js" > "$dir/notify.cjs" &&
+                node "$dir/notify.cjs" "$(b64 "$1")" "$(b64 "$2")" "${3:-timeSensitive}" </dev/null
+            ) || [[ "$result" != BARK_OK ]]; then
+              echo "::warning::Bark 部署通知未确认" >&2
+            fi
           }
 
           echo "=== [0/4] git fetch(只更新引用,不碰工作区) ==="
@@ -243,16 +250,28 @@ jobs:
           version: latest
       - name: SSH 到 mmv 发送 Bark 告警（deploy job 内部因连不上/超时而没机会自己发通知时兜底）
         env:
+          GH_TOKEN: ${{ github.token }}
           SSH_KEY: ${{ secrets.US_MAC_SSH_KEY }}
           SSH_HOST: ${{ secrets.US_MAC_TAILSCALE_IP }}
           SSH_USER: ${{ secrets.US_MAC_USER }}
         run: |
-          KEY_FILE=$(mktemp)
-          printf '%s\n' "$SSH_KEY" > "$KEY_FILE"
-          chmod 600 "$KEY_FILE"
-          TITLE_B64=$(printf '%s' "phone-adb自动部署workflow失败" | base64 | tr -d '\n')
-          BODY_B64=$(printf '%s' "deploy job本身失败(可能是tailnet/SSH连不上),见GitHub Actions run日志" | base64 | tr -d '\n')
-          ssh -o StrictHostKeyChecking=no -o ConnectTimeout=15 -i "$KEY_FILE" \
-              "${SSH_USER}@${SSH_HOST}" \
-              "node \$HOME/.local/share/zenithjoy/leadgen-scripts/notify-bark.js '$TITLE_B64' '$BODY_B64'" || true
-          rm -f "$KEY_FILE"
+          if ! result=$(
+            exec 2>/dev/null
+            dir=$(mktemp -d) || exit 1
+            trap 'rm -rf -- "$dir"' EXIT
+            printf '%s\n' "$SSH_KEY" > "$dir/key" && chmod 600 "$dir/key" || exit 1
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GITHUB_REPOSITORY/contents/services/phone-adb-controller/notify-bark.js?ref=$GITHUB_SHA" > "$dir/notify.cjs" || exit 1
+            unset GH_TOKEN
+            TITLE_B64=$(printf '%s' "phone-adb自动部署workflow失败" | base64 | tr -d '\n')
+            BODY_B64=$(printf '%s' "deploy job本身失败(可能是tailnet/SSH连不上),见GitHub Actions run日志" | base64 | tr -d '\n')
+            ssh -o StrictHostKeyChecking=no -o ConnectTimeout=15 -i "$dir/key" \
+                "${SSH_USER}@${SSH_HOST}" '
+                  set -e
+                  dir=$(mktemp -d)
+                  trap "rm -rf -- \"\$dir\"" EXIT
+                  cat > "$dir/notify.cjs"
+                  node "$dir/notify.cjs"' "$TITLE_B64" "$BODY_B64" < "$dir/notify.cjs"
+          ) || [[ "$result" != BARK_OK ]]; then
+            echo "::warning::Bark 连接失败兜底通知未确认" >&2
+          fi
