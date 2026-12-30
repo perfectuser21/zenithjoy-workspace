@@ -13,7 +13,7 @@ finally:
  if child.poll() is None:child.kill();child.wait()
 `));
 const fixture=`
-def fixture(d):
+def fixture(d, *, argv_only=False):
  r=pathlib.Path(d).resolve();(r/'config').mkdir();home=r/'home';home.mkdir();base=home/'.config/zenithjoy';base.mkdir(parents=True,mode=0o700)
  client=r/'adb';code='#include <sys/socket.h>\\n#include <netinet/in.h>\\n#include <stdlib.h>\\n#include <unistd.h>\\nint main(int c,char**v){int s=socket(AF_INET,SOCK_STREAM,0);struct sockaddr_in a={0};a.sin_family=AF_INET;a.sin_addr.s_addr=htonl(0x7f000001);a.sin_port=htons(atoi(v[2]+4));if(bind(s,(void*)&a,sizeof(a))||listen(s,2))return 2;for(;;)pause();}\\n'
  subprocess.run(['cc','-x','c','-o',str(client),'-'],input=code,text=True,capture_output=True,check=True)
@@ -22,6 +22,9 @@ def fixture(d):
  registry={'schema_version':1,'startup_verifier':{'module':'device-epoch-fence-review.mjs','node':{'path':'/fixed/node','sha256':'b'*64}},'instances':[{'instance_id':policy['instance_id'],'kind':'managed','policy_path':str(path),'policy':policy,'coexists_with':[]}]};(r/'config/adb-host-instances.json').write_text(json.dumps(registry))
  for name in ['adb-host-instance-policy.py','adb-existing-route.py','adb-managed-client.py','adb-process-observation.py','adb-private-supervisor.py']:shutil.copyfile(ROOT/name,r/name)
  service=r/'adb-host-service.py';service.write_text("import os,sys,json,subprocess,signal,fcntl,pathlib\\np=json.load(open(sys.argv[3]));base=pathlib.Path(os.environ['HOME'])/'.config/zenithjoy';port=int(p['endpoint'].rsplit(':',1)[1]);fds=[]\\nfor n in ['adb-host.instance-'+p['instance_id']+'.lock','adb-host.port-'+str(port)+'.lock']:\\n f=os.open(base/n,os.O_RDWR|os.O_CREAT,0o600);fcntl.flock(f,fcntl.LOCK_EX);fds.append(f)\\nc=subprocess.Popen([p['adb_realpath'],'-L','tcp:'+str(port),'server','nodaemon']);os.write(fds[0],json.dumps({'supervisor_pid':os.getpid(),'child_pid':c.pid}).encode());os.fsync(fds[0])\\ndef stop(*a):\\n c.terminate()\\nsignal.signal(signal.SIGTERM,stop);c.wait()\\n")
+ if argv_only:
+  # Keep the real interpreter alive without launching a listener or contending for locks.
+  service.write_text("import os;os.write(1,b'R');os.read(0,1)")
  files=[{'path':'services/phone-adb-controller/'+str(f.relative_to(r)),'deployed_path':str(f.relative_to(r)),'content_sha256':hashlib.sha256(f.read_bytes()).hexdigest()} for f in r.rglob('*') if f.is_file()];(r/'deployment-manifest.json').write_text(json.dumps({'source_repo':'perfectuser21/zenithjoy-workspace','source_commit':'f'*40,'target':'mmv','files':files}))
  g=types.ModuleType('fixture_supervisor');g.__file__=str(r/'adb-private-supervisor.py');exec(compile((r/'adb-private-supervisor.py').read_bytes(),g.__file__,'exec'),g.__dict__);g.pwd.getpwuid=lambda uid:types.SimpleNamespace(pw_dir=str(home))
  document={'action':'inspect','instance_id':policy['instance_id'],'endpoint':policy['endpoint'],'source_commit':'f'*40,'policy_path':str(path),'policy_sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'supervisor_source':{'runtime_root':str(r),'source_commit':'f'*40,'service_sha256':hashlib.sha256(service.read_bytes()).hexdigest()}}
@@ -43,10 +46,13 @@ test('真实本人supervisor→held child→loopback listener：独验双源/锁
   if owned.poll() is None:owned.terminate();owned.wait(timeout=3)
 `));
 test('真实held隔离Python argv：仅已核48b语法接纳exact -I -B -S，其他前缀或新源拒绝',()=>py(fixture+`with tempfile.TemporaryDirectory() as d:
- r,home,path,receipt,service,g,document=fixture(d)
+ import select
+ r,home,path,receipt,service,g,document=fixture(d,argv_only=True)
  for flags in [['-I','-B','-S'],['-B','-I','-S'],['-I','-S','-B'],['-I','-B','-S','-u'],['-I','-B'],['-I','-B','-S','-S']]:
-  owned=subprocess.Popen([str(pathlib.Path(sys.executable).resolve()),*flags,str(service),'run','--config',str(path),'--maintenance-receipt',str(receipt)],env={**os.environ,'HOME':str(home)},stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+  owned=subprocess.Popen([str(pathlib.Path(sys.executable).resolve()),*flags,str(service),'run','--config',str(path),'--maintenance-receipt',str(receipt)],env={**os.environ,'HOME':str(home)},stdin=subprocess.PIPE,stdout=subprocess.PIPE)
   try:
+   ready,_,_=select.select([owned.stdout],[],[],3)
+   assert ready and owned.stdout.read(1)==b'R','fixture interpreter did not signal readiness'
    # Observe the real interpreter argv, not a fixture's self-reported receipt.
    row=g.process_identity(owned.pid);assert row is not None;argv=g.shlex.split(row['_argv']);assert argv[1:1+len(flags)]==flags;original_hash=row['argv_sha256']
    # The grammar runs only after inspect's source context. The fixture does not
@@ -60,8 +66,12 @@ test('真实held隔离Python argv：仅已核48b语法接纳exact -I -B -S，其
    else:rejected(lambda:g.supervisor_argv(row,service.parent,str(path),g.OLD_SOURCE))
    assert row['argv_sha256']==original_hash and hashlib.sha256(row['_argv'].encode()).hexdigest()==original_hash
   finally:
-   if owned.poll() is None:owned.terminate()
-   owned.wait(timeout=3)
+   owned.stdin.close()
+   owned.stdout.close()
+   try:owned.wait(timeout=3)
+   except subprocess.TimeoutExpired:
+    owned.kill();owned.wait();raise
+  assert owned.returncode==0
 `));
 
 test('新source仅可终态核已审d7c私有service，旧manifest/servicehash不可自报',()=>py(fixture+`with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as old:
