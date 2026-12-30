@@ -75,21 +75,22 @@
       "source_commit": "5d272bb40d6962e19c4cd7d9a9181d1b8889a225",
       "source_blob": "bf4c0dcf01ed5539ad8a86761223f1a3490a55f0",
       "source_sha256": "68eb19d26a814d33409a00959863ba27570b3ca5832a83ae109a48e1c652bcd8",
-      "reason": "逐段diff复核：同名场景完整包含于现行规范测试；差异仅加载路径/fixture修复或新增更强回归。旧副本无独有当前合同，原文Git历史保留。",
+      "reason": "Windows 安装器及启动脚本已退役，配置下载与连接状态仍在 Dashboard 验证。",
       "dimensions": {
-        "current_value": "逐段diff复核：同名场景完整包含于现行规范测试；差异仅加载路径/fixture修复或新增更强回归。旧副本无独有当前合同，原文Git历史保留。",
-        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts；不把登记当实际执行。",
+        "current_value": "验证旧入口不再存在，保留当前客户端配置与连接状态检查。",
+        "active_status": "不再分发 Windows 安装器或启动命令。",
         "real_effect": "原具体场景：[CONTRACT] setup-reset.ps1 -- BEHAVIOR-1 static assertions；SR-1: setup-reset.ps1 exists at services/agent/install-pack/setup-reset.ps1；SR-2: setup-reset.ps1 is pure ASCII (I-2 PS5.1 ASCII rule)；SR-3: setup-reset.ps1 has no warning-downgrade pattern (I-1 no-warn-and-continue)。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "只删除历史副本/失效断言，当前规范测试和required父闸不降为无条件绿。替代当前测试：services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts。",
-        "duplication_and_obsolescence": "逐段diff复核：同名场景完整包含于现行规范测试；差异仅加载路径/fixture修复或新增更强回归。旧副本无独有当前合同，原文Git历史保留。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
+        "test_and_blocking": "发布回归验证旧启动入口不存在。",
+        "duplication_and_obsolescence": "原 Windows 启动和环境重置场景已随对应脚本退役。",
         "runtime_and_maintenance_cost": "删除原文件11407字节/254行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "依赖/替代已逐路径存在性与源码场景复核：services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts。不删除生产数据、运行ledger、回执或安装包；重现旧文件或失去替代会由本通道拒绝。"
+        "retirement_and_dependencies": "仅移除仓内启动文件，已安装客户端兼容代码和 Android 接口保留。"
       },
       "replacement_test_paths": [
-        "services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts"
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs"
       ],
       "evidence_paths": [
-        "services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts"
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
+        "apps/dashboard/src/pages/__tests__/AgentDownloadPage.test.tsx"
       ],
       "historical_obligation_evidence": null
     },
@@ -779,21 +780,24 @@
       "source_commit": "5d272bb40d6962e19c4cd7d9a9181d1b8889a225",
       "source_blob": "ccb70e605a00a45a65e7840ca5291d566a904549",
       "source_sha256": "930b140a38d87e0b34bf422b4f527552a4288eb5f31bd040abbf4c8156f5d722",
-      "reason": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。",
+      "reason": "Windows 安装器及启动脚本已退役，配置下载与连接状态仍在 Dashboard 验证。",
       "dimensions": {
-        "current_value": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。",
-        "active_status": "Windows 安装包与客户端版本检查已从 CI 退役。",
+        "current_value": "验证旧入口不再存在，保留当前客户端配置与连接状态检查。",
+        "active_status": "不再分发 Windows 安装器或启动命令。",
         "real_effect": "原具体场景：安装器HKCU/reset/start与API smoke旧合同。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "无 Windows 候选构建或手动验收，不再要求安装器检查。",
-        "duplication_and_obsolescence": "旧sprint安装器smoke已由规范路径调用且更强Windows原生/reset/start与严格隔离API检查接替；无独有现役入口，历史A7/A10可把500/000当绿的副本不得留作保障。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
+        "test_and_blocking": "发布回归验证旧启动入口不存在。",
+        "duplication_and_obsolescence": "原 Windows 启动和环境重置场景已随对应脚本退役。",
         "runtime_and_maintenance_cost": "删除原文件13897字节/331行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
-        "retirement_and_dependencies": "历史源码证据见 evidence_paths。安装器相关 CI 可从 4aaf356dbf0f58d3c9ce39c4c7a5e3f47aa83f88 复核。"
+        "retirement_and_dependencies": "仅移除仓内启动文件，已安装客户端兼容代码和 Android 接口保留。"
       },
-      "replacement_test_paths": [],
-      "evidence_paths": [
-        "services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts"
+      "replacement_test_paths": [
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs"
       ],
-      "historical_obligation_evidence": "Windows 安装器及环境复位手动入口一同退役，历史测试仅作源码证据。"
+      "evidence_paths": [
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
+        "apps/dashboard/src/pages/__tests__/AgentDownloadPage.test.tsx"
+      ],
+      "historical_obligation_evidence": null
     },
     {
       "path": "sprints/line00-session-health-medium/tests/ws6/session-health-check.test.ts",
@@ -1048,23 +1052,25 @@
       "source_commit": "5d6dc5c356718c946a802754d1b7ace1f6db4e15",
       "source_blob": "2f98c2180c8d56e6127edd23a57dfa69b6af45c9",
       "source_sha256": "e8c9c142d0fec8ef1e4d8c98cf7e96ebfce0b03f4f371dc93a573d9883292ee5",
-      "reason": "退役 Windows 安装包构建，仅移除打包脚本复制 start.vbs 的检查。其余十项迁到启动器与托盘测试，原文保留在 Git 历史。",
+      "reason": "Windows 安装器及启动脚本已退役，配置下载与连接状态仍在 Dashboard 验证。托盘通知继续单独验证。",
       "dimensions": {
-        "current_value": "保留启动、单实例、日志、自启、探针和托盘通知的静态约束。",
-        "active_status": "现有启动文件与 tray.ts 仍在仓内，旧打包入口退役。",
+        "current_value": "验证旧入口不再存在，保留当前客户端配置与连接状态检查。",
+        "active_status": "不再分发 Windows 安装器或启动命令。",
         "real_effect": "启动器七项、托盘通知和依赖三项分别由现有测试覆盖。",
-        "test_and_blocking": "两份测试都由 Agent Vitest 的 src 路径收集，不依赖历史 sprint 入口。",
-        "duplication_and_obsolescence": "仅打包脚本复制启动文件的断言失去对象。",
+        "test_and_blocking": "发布回归验证旧启动入口不存在。托盘降级和依赖由现行 Agent 回归验证。",
+        "duplication_and_obsolescence": "原 Windows 启动和环境重置场景已随对应脚本退役。",
         "runtime_and_maintenance_cost": "复用现有用例文件，移除单独的 sprint 测试匹配。",
-        "retirement_and_dependencies": "保留 start.vbs、start.bat、install-autostart.ps1 与 node-notifier 的检查。"
+        "retirement_and_dependencies": "仅移除仓内启动文件，已安装客户端兼容代码和 Android 接口保留。"
       },
       "replacement_test_paths": [
-        "services/agent/src/__tests__/start-bat-single-instance.test.ts",
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
         "services/agent/src/__tests__/tray-show-module-error-degrade.test.ts"
       ],
       "evidence_paths": [
-        "services/agent/vitest.config.ts"
-      ]
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
+        "apps/dashboard/src/pages/__tests__/AgentDownloadPage.test.tsx"
+      ],
+      "historical_obligation_evidence": null
     }
   ]
 }

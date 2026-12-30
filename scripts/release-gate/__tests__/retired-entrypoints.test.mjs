@@ -21,6 +21,12 @@ test('obsolete root version PR writer and duplicate gate workflow stay retired',
   assert.match(readFileSync(new URL('apps/api/scripts/write-build-info.sh', root), 'utf8'), /API_DIR.*package\.json/);
 });
 
+test('Windows 安装器和旧启动入口保持退役', () => {
+  for (const path of ['services/agent/install-pack', 'services/agent/scripts/customer-start.bat']) {
+    assert.equal(existsSync(new URL(path, root)), false, path);
+  }
+});
+
 test('Agent 独立二进制打包命令和专属依赖已退役', () => {
   const manifest = JSON.parse(readFileSync(new URL('services/agent/package.json', root), 'utf8'));
   const { packages } = JSON.parse(readFileSync(new URL('services/agent/package-lock.json', root), 'utf8'));

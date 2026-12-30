@@ -855,22 +855,6 @@ tests:
     product: AI员工
     note: "CRLF regression — ZENITHJOY_API_BASE 带 \\r 时 sanitizeApiBase 必须剥除"
 
-  - id: agent-start-bat-single-instance
-    path: services/agent/src/__tests__/start-bat-single-instance.test.ts
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: AI员工
-    note: "单实例守卫 regression — start.bat 必须在启动前杀掉旧 zenithjoy-agent.exe，防双实例 WS 踢腿（'又掉了'）"
-
-  - id: agent-start-bat-listener-and-env
-    path: services/agent/src/__tests__/start-bat-listener-and-env.test.ts
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: AI员工
-    note: "hand-off B/F/G regression — start.bat 单实例守卫杀孤儿 listen_chat（Get-CimInstance 按命令行匹配）+ ZENITHJOY_ENV=staging 指向 staging-autopilot，默认仍 prod + 清遗留 zj-start-listen.bat / 按签名清 Downloads 旧 agent 残留（core 2.0.43）"
-
   - id: line02-report-videos-protocol
     path: services/agent/modules/line02/__tests__/report-videos-protocol.test.ts
     type: unit
@@ -905,14 +889,6 @@ tests:
     product: AI员工
     note: "hand-off B/C/D regression — OTA 升级 killModuleTree 杀整棵进程树（含 python listen_chat 孙进程）+ preflight 并发跳过保留上次状态不报假未安装 + OTA 切版后清旧版本目录只留 required_version（core 2.0.43）"
 
-  - id: agent-listener-watchdog-crlf
-    path: services/agent/src/__tests__/listener-watchdog-crlf.test.ts
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: AI员工
-    note: "watchdog CRLF regression — listener-watchdog.bat 读 .env 前必须剥 \\r，防 ZENITHJOY_API_BASE 污染"
-
   - id: agent-tray-fallback-icon
     path: services/agent/src/__tests__/tray-fallback-icon.test.ts
     type: unit
@@ -944,14 +920,6 @@ tests:
     status: pending-ci
     product: AI员工
     note: "Sprint 06222100 — 核心自升级 CoreUpgrader：compareSemver 版本比较 / needsUpgrade(required>current 触发) / buildCosUrl(install-pack/zenithjoy-agent-v<ver>.tar.gz) / upgradeIfNeeded(下载→sha 校验→解压 extracted/zenithjoy-agent-v<ver>→拷 .env→写 .active-core 指针→优雅退出) / 校验失败/下载抛错回滚不切换 / 并发去重 / verifyFile 真实 sha+size 校验。根治客户机核心不自升级。"
-
-  - id: agent-start-bat-active-core-pointer
-    path: services/agent/src/__tests__/start-bat-active-core-pointer.test.ts
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: AI员工
-    note: "Sprint 06222100 — 核心自换+重启接缝：start.bat 读 .active-core 指针选 extracted/zenithjoy-agent-v<ver> 最新核心目录启动，指针缺失/损坏回退本地核心（防自换把客户机搞挂）。计划任务 ONLOGON 始终拉起启动器，启动器据指针拉起新核心。"
 
   - id: api-heartbeat-required-agent-version
     path: apps/api/src/routes/__tests__/heartbeat-required-agent-version.test.ts
@@ -1561,7 +1529,7 @@ tests:
     ci: L3
     status: active
     product: AI员工
-    note: "Walking Skeleton #1 — Agent 下载页 component test"
+    note: "Agent 个人配置下载、macOS 启动和连接状态"
 
   - id: dashboard-ws1-account-api
     path: apps/dashboard/src/api/__tests__/account.api.test.ts
@@ -2131,14 +2099,6 @@ tests:
     status: active
     product: 内容发布
     note: "Sprint 2.1e — install-pack-manifest service 读 manifest.json (4 case: missing/valid/corrupt/incomplete)"
-
-  - id: dashboard-api-install-pack-manifest
-    path: apps/dashboard/src/api/__tests__/install-pack-manifest.test.ts
-    type: unit
-    ci: L3
-    status: active
-    product: 新媒体运营
-    note: Walking Skeleton 1 — install-pack manifest API 单元测试
 
   # ============ Content Clipper =====
   - id: content-clipper-routes
@@ -4212,22 +4172,6 @@ tests:
     product: 客户私域AI接管
     note: "preflight 提权检测：管理员/提权身份运行→warn(讲述人/UIA激活被挡致登录识别不到，提示用普通用户跑)"
 
-  - id: wechat-cs-install-pack-ascii
-    path: services/agent/install-pack/__tests__/install-pack-ascii.test.sh
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: 客户私域AI接管
-    note: "防打包坑：install-pack 无非ASCII文件名(中文名致Windows tar解压中断) + start.bat 纯ASCII无BOM(BOM破坏@echo off)"
-
-  - id: wechat-cs-process-guardian
-    path: services/agent/install-pack/__tests__/process-guardian.test.sh
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: 客户私域AI接管
-    note: "进程守护脚本契约：listener-watchdog.bat 30s 自愈 + install-autostart.ps1 ONLOGON 注册/注销"
-
   - id: wechat-cs-hardening-smoke
     path: .github/workflows/scripts/smoke/wechat-cs-hardening-smoke.sh
     type: smoke
@@ -4497,7 +4441,7 @@ tests:
     ci: unverified
     status: deprecated
     product: 中台认证
-    retirement: "2026-12-30 Agent 独立打包入口下线。启动、单实例及通知断言迁入 services/agent/src/__tests__/start-bat-single-instance.test.ts 和 tray-show-module-error-degrade.test.ts。原件见 docs/ci/test-retirements.json。"
+    retirement: "2026-12-30 Agent 独立打包入口下线。Windows 启动器退役，保留通知断言于 services/agent/src/__tests__/tray-show-module-error-degrade.test.ts。原件见 docs/ci/test-retirements.json。"
 
   - id: deploy-build-info
     path: apps/api/src/__tests__/build-info.test.ts
@@ -5044,14 +4988,6 @@ tests:
     product: 客户私域AI接管
     note: "regression(2026-07-01, P0②): NO_TENANT_CONTEXT 根治——按 agents/service_agents.machine_id/license_machines(machine_id|env-agent_id) 四源稳健反查租户，deny-by-default，DB 异常吞掉返空不回退全量。"
 
-  - id: agent-start-bat-supervise-relaunch
-    path: services/agent/src/__tests__/start-bat-supervise-relaunch.test.ts
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: 客户私域AI接管
-    note: "regression(2026-07-01, P1⑤保活): start.bat 必须有 :AGENT_SUPERVISE_LOOP 监督循环——core 退出后自动重启(自升级/崩溃)，不用 pause 卡死。治自升级后核心死到下次登录。"
-
   - id: agent-single-instance-lock-liveness
     path: services/agent/src/__tests__/single-instance-lock-liveness.test.ts
     type: unit
@@ -5059,22 +4995,6 @@ tests:
     status: pending-ci
     product: 客户私域AI接管
     note: "regression(2026-07-04, decision 72740815 根因④): agent.lock 存 PID+镜像名，PID 存活且镜像名=zenithjoy-agent 才判已运行——治 PID 被系统复用后新实例集体秒退（07-03/07-04 两晚停机实锤）。"
-
-  - id: agent-start-bat-launcher-mutex
-    path: services/agent/src/__tests__/start-bat-launcher-mutex.test.ts
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: 客户私域AI接管
-    note: "regression(2026-07-04, decision 72740815 根因③): start.bat launcher 级 .launcher.lock last-writer-wins 互斥+每轮 owner 重验+ZJ_SUPERVISED=1——治多版本 supervise 循环并存互杀 core（v2.0.52/v2.0.69×3 僵尸实锤）。"
-
-  - id: agent-start-bat-env-append-encoding
-    path: services/agent/src/__tests__/start-bat-env-append-encoding.test.ts
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: 客户私域AI接管
-    note: "regression(2026-07-16, 多台真实客户机复现): start.bat 三处 .env 幂等追加检查(ZENITHJOY_AGENT_DRYRUN_BROWSER/ZENITHJOY_AGENT_REAL_PUBLISH/ZENITHJOY_ENV)显式指定 -Encoding utf8——治 PowerShell 5.1 编码探测歧义导致同一字段被反复追加（真机实锤 ZENITHJOY_ENV=prod 追加 9 次）。"
 
   - id: agent-core-upgrader-unsupervised-handoff
     path: services/agent/src/__tests__/core-upgrader-unsupervised-handoff.test.ts
@@ -5666,14 +5586,6 @@ tests:
     product: 智能获客
     note: "sprint(07201700): 刀B M1 安装器清环境——setup-reset.ps1 静态合同断言（ASCII/无 pause/无 warn 降级/DryRun 切换），含 Windows 真机执行断言（BEHAVIOR-1）"
     retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:sprints/07201700-installer-env-reset-m1/tests/setup-reset-ps1-contract.test.ts. 逐段diff复核：同名场景完整包含于现行规范测试；差异仅加载路径/fixture修复或新增更强回归。旧副本无独有当前合同，原文Git历史保留。 Current replacement: \"services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts\""
-
-  - id: installer-env-reset-setup-reset-ps1-impl-unit
-    path: services/agent/install-pack/__tests__/setup-reset-ps1-contract.test.ts
-    type: unit
-    ci: unverified
-    status: pending-ci
-    product: 智能获客
-    note: "sprint(07201700): 刀B M1 安装器清环境——setup-reset.ps1 实现层单测（services/agent 下运行版），覆盖与 sprint 合同测试相同的静态断言"
 
   - id: installer-env-reset-boot-fail-api-impl-unit
     path: apps/api/src/routes/__tests__/boot-fail-api-contract.test.ts

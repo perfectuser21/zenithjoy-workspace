@@ -25,7 +25,7 @@ try/except 包裹；**顶层 import 在 mac/linux 也能成功**（供 CI 单测
 CLI：
   python preflight.py [--middleware-url URL] [--dry-run]
   --dry-run：只检测不自愈、不下载、不卸载（给 CI / mac 跑）。
-  退出码：全 ok 或仅 warn → 0；有 failed → 非0（start.bat 可自行决定是否仍继续）。
+  退出码：全 ok 或仅 warn → 0；有 failed → 非0。
 """
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ def classify_elevation(is_admin: bool) -> Tuple[str, str]:
         return (
             "warn",
             "检测到以管理员/提权身份运行 → 屏幕阅读器标志/UIA 激活会被系统挡(Access denied) → "
-            "微信登录后仍识别不到。请改用 **普通用户身份** 双击 start.bat 运行"
+            "微信登录后仍识别不到。请改用 **普通用户身份** 运行 Agent"
             "（不要右键'以管理员身份运行'）。",
         )
     return ("ok", "普通用户身份运行，UIA 可正常激活。")

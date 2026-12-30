@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, RefreshCw, Download } from 'lucide-react';
+import { Loader2, RefreshCw, Monitor } from 'lucide-react';
 import { listCSMachines, type CSMachine } from '../api/wechat-cs-config.api';
 import { wechatCsStatsApi } from '../api/wechat-cs-stats.api';
 
@@ -58,7 +58,7 @@ export default function CsAccountOverviewPage() {
             to="/dashboard/agent"
             className="inline-flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400 hover:underline"
           >
-            <Download className="w-4 h-4" /> 下载客户机
+            <Monitor className="w-4 h-4" /> 客户端配置与状态
           </Link>
           <button
             onClick={() => void load()}

@@ -33,8 +33,6 @@ yarn-error.log*
 .pnpm-debug.log*
 package-lock.json
 yarn.lock
-# Portable Node.js zip — downloaded at build time, not committed
-services/agent/install-pack/node-v*-win-x64.zip
 
 # Python
 __pycache__/
@@ -189,18 +187,12 @@ services/creator/scripts/publishers/sph-*.cjs
 services/creator/scripts/publishers/sph-*.js
 
 # v1.0 Agent build artifacts (太大，不进 git)
-services/agent/zenithjoy-agent.exe
-services/agent/zenithjoy-agent.exe.gz
 services/agent/dist/
-services/agent/install-pack/ffmpeg.exe
-services/agent/install-pack/ffprobe.exe
 services/agent/publishers/*/node_modules/
 services/agent/publishers/node_modules/
-services/agent/dist-installpack/
 .cookie-backups/
 services/content-pipeline/scripts/publishers/.cookie-backups/
 services/agent/dist-modules/*.tar.gz
-services/agent/dist-installpack/*.tar.gz
 
 apps/agent-panel-host/AgentPanelHost.Tests/bin/
 apps/agent-panel-host/AgentPanelHost.Tests/obj/

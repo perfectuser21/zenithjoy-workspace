@@ -286,8 +286,7 @@ export function appendListenChatLog(
 }
 
 // Windows only：Agent 启动时自动拉起 listen_chat.py 持续监听微信消息。
-// 持久（timeout 86400）+ 崩溃自愈（退出后 30s 自动重启），随 Agent 生命周期常驻，
-// 客户只需双击 start.bat 一次，无需任何手动操作 / 计划任务。
+// 持久（timeout 86400）+ 崩溃自愈（退出后 30s 自动重启），随 Agent 生命周期常驻。
 export function startWechatListener(apiBase: string, agentId?: string): void {
   if (process.platform !== 'win32') {
     console.log('[wechat-rpa] 非 Windows，跳过 listen_chat 自启');

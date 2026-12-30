@@ -45,7 +45,7 @@ export async function reportEvent(cfg: EventReporterConfig, event: AgentEvent): 
       // 身份统一（cp-06270030）：不再静默 return —— 真机上"事件不浮现"难诊断，
       // 缺 apiBase/license 时打一行 warn 指明真因（仍不 fetch、不抛、不崩 agent）。
       console.warn(
-        `[event-reporter] 跳过上报：${!apiBase ? '缺 apiBase' : '缺 license'}（事件无法上报中台，请检查 config.json/start.bat 注入）`,
+        `[event-reporter] 跳过上报：${!apiBase ? '缺 apiBase' : '缺 license'}（事件无法上报中台，请检查 config.json 和环境变量）`,
       );
       return;
     }
