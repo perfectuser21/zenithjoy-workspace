@@ -118,6 +118,7 @@ jobs:
         timeout-minutes: 30
         run: |
           KEY_FILE=$(mktemp)
+          trap 'rm -f "$KEY_FILE"' EXIT
           printf '%s\n' "$SSH_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
 
@@ -234,8 +235,6 @@ jobs:
           } | ssh -o StrictHostKeyChecking=no -o ConnectTimeout=30 -o ServerAliveInterval=60 \
               -i "$KEY_FILE" -p 22 "${SSH_USER}@${SSH_HOST}" \
               bash -s -- "$DEPLOY_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$DEPLOY_MODE" "$(git rev-parse HEAD)" "$IMPLEMENTATION_RUN_ID"
-
-          rm -f "$KEY_FILE"
 
   notify-connect-failure:
     name: SSH/Tailscale 连接失败兜底通知
