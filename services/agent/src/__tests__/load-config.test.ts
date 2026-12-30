@@ -64,9 +64,9 @@ describe('agent loadOrInitConfig — Sprint 2.1f Fix 6 envOrConfig', () => {
     expect(cfg.licenseKey).toBe('ZJ-F-FROMCONF');
   });
 
-  it('env 和 config 都没 → 抛错告知去检查 .env / 重装 install pack', async () => {
+  it('环境和配置文件都缺少许可时提示检查许可配置', async () => {
     const mod = await import('../config-loader');
-    expect(() => mod.loadOrInitConfig()).toThrowError(/ZENITHJOY_LICENSE|install pack|.env/i);
+    expect(() => mod.loadOrInitConfig()).toThrowError(/ZENITHJOY_LICENSE.*config\.json/);
   });
 
   // ── 身份统一（cp-06270030）：有 license 但无 apiBase 配置时绝不静默回落生产 ──

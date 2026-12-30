@@ -1,20 +1,11 @@
-# ZenithJoy Agent — 客户快速上手
+# ZenithJoy Agent 本地开发
 
-> Sprint 2.1e 起改用 install pack 一键体验。本文件保留为 backstage doc。
-
-## 启动方式（推荐）
-
-下载 install pack（dashboard https://autopilot.zenjoymedia.media/dashboard/agent 的"下载完整安装包"按钮）→ 解压 → 编辑 .env 填 license → 双击 `start.bat`。
-
-详见 install pack 内的 `README.txt`。
-
-## 高级（开发者本地跑）
+在 `services/agent` 目录使用 Node.js 20 或更高版本。启动前设置 `ZENITHJOY_LICENSE`，并用 `ZENITHJOY_API_URL` 或 `ZENITHJOY_API_BASE` 指定获准连接的中台地址。
 
 ```bash
-git clone <repo> && cd services/agent
-npm install
+npm ci --workspaces=false
 npm run build
 node dist/index.js
 ```
 
-需要 Node 20+，环境变量同 install pack 的 .env.template。
+macOS 上的 `scripts/customer-start.sh` 会启动 Chrome 调试模式，默认连接生产环境并启用真实发布。仅在获准后使用。

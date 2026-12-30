@@ -3,7 +3,7 @@
 // Sprint 2.1f Fix 6 — envOrConfig loader (单独抽出，可单测)
 //
 // 优先级：
-//   1. 环境变量 ZENITHJOY_LICENSE（start.bat 用 for /f 注入）
+//   1. 环境变量 ZENITHJOY_LICENSE
 //   2. %APPDATA%/zenithjoy-agent/config.json（兼容旧 v1.0.0 / v1.1 客户）
 //   3. 两者都没 → throw Error 提示去检查 .env 或重装 install pack
 
@@ -40,7 +40,7 @@ export function getConfigDir(): string {
 }
 
 export function loadOrInitConfig(): AgentConfig {
-  // Priority 1: environment variable (injected by start.bat via for /f .env parsing)
+  // Priority 1: environment variable
   const envLicense = process.env.ZENITHJOY_LICENSE;
   if (envLicense && envLicense.trim()) {
     // 复用已有 agentId，防止每次重启生成新 ID → Dashboard 出现多客户端条目。
@@ -111,6 +111,6 @@ export function loadOrInitConfig(): AgentConfig {
 
   // Neither env nor config.json — cannot start
   throw new Error(
-    'No ZENITHJOY_LICENSE found. Please check .env ZENITHJOY_LICENSE or re-download install pack from dashboard.'
+    '未找到 ZENITHJOY_LICENSE。请检查环境变量或 config.json 中的 licenseKey。'
   );
 }

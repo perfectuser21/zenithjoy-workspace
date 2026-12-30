@@ -1,31 +1,9 @@
-/**
- * Walking Skeleton #1 — Agent 下载页 BEHAVIOR
- * 路由：/dashboard/agent
- *
- * 覆盖：
- *  - 渲染真实下载链接（指向 /download/zenithjoy-agent-v0.1.8.tar.gz）
- *  - 渲染解压后启动指引（含 customer-start.sh）
- *  - 渲染"已连接 Agent" 状态徽标（依赖 GET /api/agent/status）
- *  - last_heartbeat_at < 60s → 显示"已连接"绿色
- *  - last_heartbeat_at > 60s 或 null → 显示"未连接"灰色
- */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AgentDownloadPage from '../AgentDownloadPage';
-import * as ws1Api from '../../api/walking-skeleton-1.api';
 import * as accountApi from '../../api/account.api';
 
-vi.mock('../../api/walking-skeleton-1.api', () => ({
-  getAgentStatus: vi.fn(),
-  getInstallPackManifest: vi.fn().mockResolvedValue({
-    version: '1.0.0',
-    sha256: 'a'.repeat(64),
-    download_url: '/download/zenithjoy-agent-v1.0.0.tar.gz',
-    size: 22637557,
-    build_time: '2026-05-09T03:01:22Z',
-  }),
-}));
 vi.mock('../../api/account.api', () => ({
   fetchAccountMe: vi.fn(),
 }));
@@ -67,72 +45,29 @@ describe('AgentDownloadPage [BEHAVIOR]', () => {
     vi.mocked(accountApi.fetchAccountMe).mockResolvedValue(ACCOUNT_WITHOUT_LICENSE);
   });
 
-  it('渲染真实下载链接（指向 /download/zenithjoy-agent-v0.1.8.tar.gz）', async () => {
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
-    render(<AgentDownloadPage />, { wrapper: createWrapper() });
-
-    expect(screen.getByRole('heading', { name: /Agent.*客户端/i })).toBeInTheDocument();
-
-    // Sprint 2.1e: 真实下载链接走 endpoint redirect (302 → nginx 静态)
-    const downloadLink = await screen.findByRole('link', { name: /下载.*Agent/i });
-    expect(downloadLink).toHaveAttribute('href', '/api/agent/install-pack/download');
-    expect(downloadLink).toHaveAttribute('download');
-
-    // "敬请期待" 不应再出现（已有真 release）
-    expect(screen.queryByText(/敬请期待/)).not.toBeInTheDocument();
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
   });
 
-  it('渲染 Windows 启动指引（主流程，含 customer-start.bat + set ZENITHJOY_LICENSE）', async () => {
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
+  it('只提供个人配置，不请求旧包清单或显示 Windows 启动命令', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
     render(<AgentDownloadPage />, { wrapper: createWrapper() });
-
-    // Windows 主标题
-    await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: /Windows.*主流程|Windows.*启动/i }),
-      ).toBeInTheDocument();
-    });
-    // Windows 关键命令：customer-start.bat 与 cmd 风格 set 命令
-    expect(screen.getByText(/customer-start\.bat/)).toBeInTheDocument();
-    expect(screen.getByText(/set ZENITHJOY_LICENSE/)).toBeInTheDocument();
-    expect(screen.getAllByText(/npm install/).length).toBeGreaterThanOrEqual(1);
+    const link = await screen.findByRole('link', { name: /下载 Agent 配置/ });
+    expect(link).toHaveAttribute('href', '/api/agent/install-pack/dotenv');
+    expect(link).toHaveAttribute('download', '.env');
+    expect(screen.queryByText(/Windows|\.bat|完整安装包/i)).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('渲染 macOS 启动指引（开发者备用，含 customer-start.sh）', async () => {
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
+  it('显示 macOS 源码启动指引', () => {
     render(<AgentDownloadPage />, { wrapper: createWrapper() });
-
-    // macOS 标题（带"开发者"或"备用"字样以区别于 Windows 主流程）
-    await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: /macOS.*开发者|macOS.*备用/i }),
-      ).toBeInTheDocument();
-    });
-    // macOS 关键命令：bash + customer-start.sh
+    expect(screen.getByRole('heading', { name: /macOS/ })).toBeInTheDocument();
     expect(screen.getByText(/customer-start\.sh/)).toBeInTheDocument();
     expect(screen.getByText(/export ZENITHJOY_LICENSE/)).toBeInTheDocument();
   });
 
   it('已登录 + 有 license → 命令片段嵌入真 license_key（不再是占位）', async () => {
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue(STATUS_OFFLINE);
     vi.mocked(accountApi.fetchAccountMe).mockResolvedValue(ACCOUNT_WITH_LICENSE);
     render(<AgentDownloadPage />, { wrapper: createWrapper() });
 
@@ -145,7 +80,6 @@ describe('AgentDownloadPage [BEHAVIOR]', () => {
   });
 
   it('已登录 + 无 license → 显示占位 + 提示注册', async () => {
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue(STATUS_OFFLINE);
     vi.mocked(accountApi.fetchAccountMe).mockResolvedValue(ACCOUNT_WITHOUT_LICENSE);
     render(<AgentDownloadPage />, { wrapper: createWrapper() });
 
@@ -155,24 +89,10 @@ describe('AgentDownloadPage [BEHAVIOR]', () => {
     });
   });
 
-  it('渲染 install-and-start.bat 双击启动指引（thin 极限的 1-click）', async () => {
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue(STATUS_OFFLINE);
-    render(<AgentDownloadPage />, { wrapper: createWrapper() });
-
-    await waitFor(() => {
-      expect(screen.getByText(/install-and-start\.bat/)).toBeInTheDocument();
-    });
-    // 双击 / 一键 / 双击启动 等关键提示词其一应出现
-    expect(
-      screen.queryAllByText(/双击|一键|双击启动/).length,
-    ).toBeGreaterThanOrEqual(1);
-  });
-
   it('agent 已连接 → 状态显示"已连接"', async () => {
     // 需要有 license 才能启用 agent status query（enabled: !!effectiveLicense）
     vi.mocked(accountApi.fetchAccountMe).mockResolvedValue(ACCOUNT_WITH_LICENSE);
-    // 组件直接 fetch，不经过 ws1Api.getAgentStatus
-    const mockFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         connected: true,
@@ -187,117 +107,15 @@ describe('AgentDownloadPage [BEHAVIOR]', () => {
       expect(screen.getByText(/已连接/)).toBeInTheDocument();
     });
     expect(screen.getByText(/mac-mini-01/)).toBeInTheDocument();
-    mockFetch.mockRestore();
   });
 
-  it('agent 离线 → 状态显示"未连接"', async () => {
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
+  it('离线状态取自当前账号的 Agent', async () => {
+    vi.mocked(accountApi.fetchAccountMe).mockResolvedValue(ACCOUNT_WITH_LICENSE);
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(STATUS_OFFLINE)));
     render(<AgentDownloadPage />, { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(screen.getByText(/未连接/)).toBeInTheDocument();
-    });
-  });
-
-  // ===== 版本信息增强展示（commit-1 失败测试） =====
-
-  it('manifest 加载中 → 版本徽章显示 loading 占位，不报错', async () => {
-    vi.mocked(ws1Api.getInstallPackManifest).mockReturnValue(new Promise(() => {}));
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
-    render(<AgentDownloadPage />, { wrapper: createWrapper() });
-    expect(screen.getByTestId('agent-version-badge')).toBeInTheDocument();
-    expect(screen.getByTestId('agent-version-badge')).toHaveTextContent(/加载中|loading|\.\.\./i);
-  });
-
-  it('manifest 加载成功 → 版本号显示 v1.0.0', async () => {
-    vi.mocked(ws1Api.getInstallPackManifest).mockResolvedValue({
-      version: '1.0.0',
-      sha256: 'a'.repeat(64),
-      download_url: '/download/zenithjoy-agent-v1.0.0.tar.gz',
-      size: 22637557,
-      build_time: '2026-05-09T03:01:22Z',
-    });
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
-    render(<AgentDownloadPage />, { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(screen.getByTestId('agent-version-badge')).toHaveTextContent('v1.0.0');
-    });
-  });
-
-  it('manifest 加载成功 → 发布时间显示格式为"YYYY-MM-DD 发布"', async () => {
-    vi.mocked(ws1Api.getInstallPackManifest).mockResolvedValue({
-      version: '1.0.1',
-      sha256: 'b'.repeat(64),
-      download_url: '/download/zenithjoy-agent-v1.0.1.tar.gz',
-      size: 169171709,
-      build_time: '2026-05-17T16:05:19Z',
-    });
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
-    render(<AgentDownloadPage />, { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(screen.getByTestId('agent-build-time')).toHaveTextContent('2026-05-17 发布');
-    });
-  });
-
-  it('manifest 加载成功 → 文件大小以 MB 显示（169171709 字节 ≈ 161 MB）', async () => {
-    vi.mocked(ws1Api.getInstallPackManifest).mockResolvedValue({
-      version: '1.0.1',
-      sha256: 'b'.repeat(64),
-      download_url: '/download/zenithjoy-agent-v1.0.1.tar.gz',
-      size: 169171709,
-      build_time: '2026-05-17T16:05:19Z',
-    });
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
-    render(<AgentDownloadPage />, { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(screen.getByTestId('agent-file-size')).toHaveTextContent('161 MB');
-    });
-  });
-
-  it('manifest 请求失败 → 版本区域静默隐藏，页面不崩溃', async () => {
-    vi.mocked(ws1Api.getInstallPackManifest).mockRejectedValue(new Error('network error'));
-    vi.mocked(ws1Api.getAgentStatus).mockResolvedValue({
-      connected: false,
-      agent_id: null,
-      hostname: null,
-      version: null,
-      last_heartbeat_at: null,
-    });
-    render(<AgentDownloadPage />, { wrapper: createWrapper() });
-    // 等待 manifest query settle（失败后 badge 应消失）
-    await waitFor(() => {
-      expect(screen.queryByTestId('agent-version-badge')).not.toBeInTheDocument();
-    });
-    // 页面其他内容仍正常渲染
-    expect(screen.getByRole('heading', { name: /Agent.*客户端/i })).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/agent/me/status', {
+      headers: { Authorization: 'Bearer ZJ-F-ABC123' },
+    }));
+    expect(await screen.findByText(/未连接/)).toBeInTheDocument();
   });
 });

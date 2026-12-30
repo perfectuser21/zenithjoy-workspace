@@ -38,7 +38,7 @@
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "pg": "8.18.0",
-    "vitest": "^4.1.11",
+    "vitest": "^4.1.12",
     "ws": "8.23.1",
     "yaml": "^2.9.0",
     "cross-spawn": "7.1.2"
@@ -48,11 +48,12 @@
     "defu": "^6.1.6",
     "esbuild": "^0.28.1",
     "@xenova/transformers": {
-      "sharp": "^0.34.5"
+      "sharp": "^0.35.6"
     },
     "cross-spawn": "$cross-spawn",
     "miniflare": {
-      "ws": "$ws"
+      "ws": "$ws",
+      "sharp": "^0.35.6"
     },
     "astro": {
       "vite": "^8.0.13",
@@ -63,7 +64,8 @@
     "svgo": {
       "css-select": "7.0.0",
       "domutils": "4.1.2"
-    }
+    },
+    "minimatch@>=9 <11.0.25": "^11.0.31"
   },
   "optionalDependencies": {
     "@rollup/rollup-linux-arm64-gnu": "^4.60.4"
