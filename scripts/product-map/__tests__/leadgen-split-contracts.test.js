@@ -76,8 +76,16 @@ function checkWorkflowDelivery(key,text) {
    /冻结输入文件路径、两条绝对截止、上一步回执|冻结输入路径、业务与清理截止/,
    /`run\.deadline_ms` 和 `run\.cleanup_deadline_ms` 为限/,
    /由获授权的子 Agent 执行业务写入/,/要求提交回执与独立读回/,
-   /主 Agent 等待交件事件[^。]*按原件和同租户正本独立核验/,
   ]);
+  if(key==='douyin_lead_outreach'||text.includes('主 Agent 等待交件事件')){
+   assert.match(text,/主 Agent 等待交件事件[^。]*按原件和同租户正本独立核验/);
+  }else{
+   const section=text.split(/^## /m).find(part=>part.includes('委派后等交件事件'));
+   declares(section??'',[
+    /委派后等交件事件或异常通知/,/交件后按原件和同租户正本独立核验/,
+    /主 Agent 核实际返回和原件再启动下一项/,
+   ]);
+  }
  }
 }
 
@@ -92,12 +100,15 @@ test('四条发行缺任一交件证据或截止时均拒绝，其他段落不�
   const deliveryClauses=key==='douyin_lead_outreach'
    ?['每个已完成的 Activity']
    :['且有非空输出','空 `outputs` 不进入 `deliveries`'];
-  for(const clause of [...deliveryClauses,'实际交回','主 Agent 已核实的对象','run.deadline_ms','run.cleanup_deadline_ms',
+  const verificationClauses=processing
+   ?['主 Agent 独立核验权限与交件','逐条核实提交回执']
+   :text.includes('委派后等交件事件')
+    ?['委派后等交件事件','交件后按原件和同租户正本独立核验','主 Agent 核实际返回和原件']
+    :['主 Agent 等待交件事件','按原件和同租户正本独立核验'];
+  for(const clause of [...deliveryClauses,...verificationClauses,'实际交回','主 Agent 已核实的对象','run.deadline_ms','run.cleanup_deadline_ms',
    processing?'业务读写只交获授权的子 Agent':'由获授权的子 Agent 执行业务写入',
    processing?'条件提交回执':'要求提交回执',
-   processing?'同租户正本的独立读回':'与独立读回',
-   processing?'主 Agent 独立核验权限与交件':'按原件和同租户正本独立核验',
-   processing?'逐条核实提交回执':'主 Agent 等待交件事件']){
+   processing?'同租户正本的独立读回':'与独立读回']){
    const incomplete=text.replace(clause,'');
    assert.notEqual(incomplete,text,key+' '+clause);
    assert.throws(()=>checkWorkflowDelivery(key,incomplete),assert.AssertionError,key+' '+clause);
