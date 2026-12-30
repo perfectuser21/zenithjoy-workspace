@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { assertSafeDraft, matchesOwnerChange, runDraftProbe, smokeInputs } from '../dashboard-business-smoke.mjs';
 
 const tenantId = 'bdb664fa-d38e-495a-90b9-09762d91b31e';
@@ -21,8 +25,8 @@ test('rejects an unrelated tenant and an enabled profile before a write', () => 
   assert.throws(() => assertSafeDraft({...draft, runtime_config: {binding: 'reserved'}}, tenantId), /fixture/);
 });
 
-test('validates the dedicated account, version stamps, attempt and output shape', () => {
-  const env = {
+function fixtureEnv() {
+  return {
     STAGING_ACCEPTANCE_EMAIL: 'ai-acceptance@zenithjoy.test',
     STAGING_ACCEPTANCE_PASSWORD: 'fixture',
     STAGING_ACCEPTANCE_TENANT_ID: tenantId,
@@ -34,6 +38,10 @@ test('validates the dedicated account, version stamps, attempt and output shape'
     API_STAGING_RUN_ID: '12346',
     API_STAGING_RUN_ATTEMPT: '4',
   };
+}
+
+test('validates the dedicated account, version stamps, attempt and output shape', () => {
+  const env = fixtureEnv();
   assert.deepEqual(smokeInputs(env).staging.api, {sha: 'b'.repeat(40), run_id: 12346, run_attempt: 4});
   assert.throws(() => smokeInputs({...env, STAGING_ACCEPTANCE_EMAIL: 'regular@example.com'}), /dedicated staging account/);
   assert.throws(() => smokeInputs({...env, DASHBOARD_STAGING_RUN_ATTEMPT: '0'}), /staging run and attempt/);
@@ -135,4 +143,48 @@ test('refuses restoration with uncertain API identity and does not submit a seco
   const profile = fakeDraft({apiDrift: true});
   await assert.rejects(runDraftProbe(profile, tenantId, marker), /draft cleanup write/);
   assert.deepEqual(profile.writes, [marker]);
+});
+
+test('browser failures exit without a receipt and report only a fixed stage and category', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dashboard-smoke-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const file of ['dashboard-business-smoke.mjs', 'business-observations.mjs']) {
+    copyFileSync(new URL('../' + file, import.meta.url), join(dir, file));
+  }
+  writeFileSync(join(dir, 'offline.mjs'), `
+    globalThis.fetch = async url => ({ ok: true, json: async () => ({
+      sha: url.includes('/api/version') ? process.env.EXPECTED_API_SHA : process.env.EXPECTED_DASHBOARD_SHA
+    }) });
+  `);
+  const stub = join(dir, 'node_modules', 'playwright');
+  mkdirSync(stub, { recursive: true });
+  writeFileSync(join(stub, 'index.js'), `
+    function fail(name) {
+      const error = new Error('https://example.invalid/?key=' + process.env.STAGING_ACCEPTANCE_PASSWORD + ' private payload');
+      error.name = name;
+      throw error;
+    }
+    exports.chromium = { launch: async () => {
+      if (process.env.FAIL_LAUNCH) fail('untrusted secret name');
+      return {
+        close: async () => {},
+        newContext: async () => ({
+          request: { get: async () => ({ status: () => 401 }) },
+          route: async () => {},
+          newPage: async () => ({ goto: async () => fail('TimeoutError') }),
+        }),
+      };
+    }};
+  `);
+  const output = join(dir, 'receipt.json');
+  for (const [launch, expected] of [['', 'login-navigation (timeout)'], ['1', 'browser-launch (unexpected)']]) {
+    const result = spawnSync(process.execPath, ['--import', './offline.mjs', 'dashboard-business-smoke.mjs'], {
+      cwd: dir, encoding: 'utf8', timeout: 10_000,
+      env: { ...fixtureEnv(), DASHBOARD_ACCEPTANCE_OUTPUT: output, FAIL_LAUNCH: launch },
+    });
+    assert.equal(result.status, 1);
+    assert.equal(existsSync(output), false);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr.trim(), 'staging browser acceptance failed at ' + expected);
+  }
 });
