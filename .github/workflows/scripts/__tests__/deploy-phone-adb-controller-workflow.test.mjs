@@ -1,14 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKFLOW_PATH = path.join(__dirname, "..", "..", "deploy-phone-adb-controller.yml");
 
-// 注意：这份测试故意不依赖 `yaml` 包（不做结构化解析），只对文件原始文本做正则/字符串匹配。
+// 注意：这份测试故意不依赖 `yaml` 包（不做结构化解析），抽取原始文本并离线执行 shell 片段。
 // 原因：本文件由 ci-l3-code.yml 的 phone-workflow-test job 直接 node --test，
 // 那个 job 的设计原则是"无需装依赖，几秒钟跑完"（不跑 npm ci）。引入 `import YAML from "yaml"`
 // 会让这个 job 在 import 阶段就失败——修法是把测试改成不依赖 yaml，而不是给这个 job 加 npm ci。
@@ -70,11 +71,55 @@ test("远程执行块 source 固定SHA lib并使用独立checkout，原仓不res
   assert.ok(yamlText.indexOf('rev-parse origin/main')<yamlText.indexOf('source "$LIB_TMP"'));
 });
 
-test("成功和失败都调用 notify-bark.js 通知", () => {
-  const yamlText = fs.readFileSync(WORKFLOW_PATH, "utf8");
-  const matches = yamlText.match(/\.local\/share\/zenithjoy\/leadgen-scripts\/notify-bark\.js/g) || [];
-  assert.doesNotMatch(yamlText, /\.openclaw\//);
-  assert.ok(matches.length >= 2, `notify-bark.js 至少要出现2次(成功路径+失败路径)，实际: ${matches.length}`);
+for (const fallback of [false, true]) test(`Bark ${fallback ? "连接兜底" : "主流程"}只运行固定版本 CLI，通知失败不改变结果`, t => {
+  const [deploy, rescue] = fs.readFileSync(WORKFLOW_PATH, "utf8").split("\n  notify-connect-failure:");
+  const dir = fs.mkdtempSync(path.join(tmpdir(), "phone-bark-"));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const file = "services/phone-adb-controller/notify-bark.js";
+  const env = {
+    PATH: process.env.PATH, HOME: dir, TMPDIR: dir, REPO: dir,
+    TOOL_SHA: "a".repeat(40), DEPLOY_SHA: "b".repeat(40), GITHUB_SHA: "c".repeat(40),
+    GITHUB_REPOSITORY: "perfectuser21/zenithjoy-workspace", SOURCE: path.resolve(__dirname, "../../../..", file),
+    SSH_USER: "tester", SSH_HOST: "offline", SSH_KEY: "fixture", GH_TOKEN: "local-only",
+  };
+  const script = fallback ? rescue.split("        run: |\n").at(-1).replace(/^          /gm, "")
+    : deploy.slice(deploy.indexOf('REPO="$HOME/'), deploy.indexOf('echo "=== [0/4]')) + '\nnotify "成功" "完成" active';
+  const mocks = `
+    source_file() {
+      if [[ $FAIL == source ]]; then echo private-detail >&2; return 1; fi
+      cat "$SOURCE"
+    }
+    git() { [[ $* == "-C $REPO show $TOOL_SHA:${file}" ]] && source_file; }
+    gh() { [[ $* == "api "*"repos/$GITHUB_REPOSITORY/contents/${file}?ref=$GITHUB_SHA" ]] && source_file; }
+    ssh() {
+      while [[ $# -gt 0 && $1 != tester@offline ]]; do shift; done; shift || return 1
+      unset GH_TOKEN
+      bash -c "$*"
+    }
+  `;
+  fs.writeFileSync(path.join(dir, "offline.cjs"), `
+    const fs = require("node:fs"), read = fs.readFileSync;
+    fs.readFileSync = (file, ...args) => String(file).endsWith("/.credentials/bark.env") ? "BARK_TOKEN=fixture" : read(file, ...args);
+    global.fetch = async url => {
+      if (process.env.FAIL === "send") return {ok:false, status:503};
+      const u = new URL(url);
+      fs.writeFileSync(process.env.HOME + "/sent", decodeURIComponent(u.pathname.split("/")[2]) + ":" + u.searchParams.get("level"));
+      return {ok:true};
+    };
+  `);
+  for (const FAIL of ["", "source", "send"]) {
+    const result = spawnSync("bash", ["-euo", "pipefail", "-c", mocks + script], {
+      env: {...env, FAIL, NODE_OPTIONS: "--require=" + path.join(dir, "offline.cjs")}, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stderr + result.stdout, /private-detail|local-only/);
+    if (FAIL) assert.match(result.stderr, /Bark/);
+    else {
+      assert.equal(fs.readFileSync(path.join(dir, "sent"), "utf8"), fallback ? "phone-adb自动部署workflow失败:timeSensitive" : "成功:active");
+      fs.unlinkSync(path.join(dir, "sent"));
+    }
+    assert.deepEqual(fs.readdirSync(dir), ["offline.cjs"]);
+  }
 });
 
 test("失败兜底 job 存在（if: failure()）", () => {
