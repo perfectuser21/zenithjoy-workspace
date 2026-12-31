@@ -450,6 +450,16 @@ const healthEntry = `  - id: session-health-report-path
     product: 基础设施
 `;
 const l2Workflow = '.github/workflows/ci-l2-consistency.yml';
+const callback = 'services/wechat-official-callback';
+const callbackFiles = ['README.md', 'bailian.py', 'ingress.example.yml', 'requirements.txt', 'server.py', 'test_callback.py']
+  .map(name => `${callback}/${name}`);
+const callbackEntry = `  - id: wechat-official-callback
+    path: ${callback}/test_callback.py
+    type: integration
+    ci: L3
+    status: active
+    product: 智能客服
+`;
 const stagingPaths = [
   'scripts/release-gate/staging-task.md',
   ...['business-observations', 'dashboard-business-smoke', 'hz-api-business-smoke', 'replay-history'].flatMap(name => [
@@ -457,6 +467,8 @@ const stagingPaths = [
   ]),
 ];
 for (const [label, paths, entry] of [
+  ['#3011 callback files', callbackFiles],
+  ['callback registration', callbackFiles, callbackEntry],
   ['#2982', [l2Workflow]],
   ['#2930', stagingPaths, stagingEntry],
   ['#2946', [
@@ -654,6 +666,19 @@ for (const path of ['scripts/ci/detect-changes.mjs', 'services/phone-adb-control
       assert.equal(outputs.darwin_unrelated, 'false');
       if (path.startsWith('scripts/ci/')) assert.equal(outputs.ci, 'true');
     }
+  }));
+}
+
+for (const [label, change] of [
+  ['unknown file', dir => write(dir, callback + '/other.py', 'unknown')],
+  ['phone change', dir => write(dir, 'services/phone-adb-controller/index.js', 'changed')],
+  ['executable', dir => chmodSync(join(dir, callback, 'test_callback.py'), 0o755)],
+  ['pending test', dir => write(dir, registry, registryBefore + callbackEntry.replace('L3', 'unverified').replace('active', 'pending-ci'))],
+  ['extra entry', dir => write(dir, registry, registryBefore + callbackEntry + healthEntry)],
+]) {
+  test('callback keeps Darwin with ' + label, () => temp(dir => {
+    const diff = fixture(dir, callback + '/test_callback.py', () => write(dir, registry, registryBefore), () => change(dir));
+    for (const event of ['pull_request', 'push']) assert.equal(routeDiff(dir, diff, event, code).darwin_unrelated, 'false');
   }));
 }
 
