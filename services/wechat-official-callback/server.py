@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import NamedTuple
 from urllib.parse import parse_qsl
 
+from defusedxml import ElementTree as SafeET
+
 from bailian import make_answer
 
 MODES = ("rehearsal", "verify", "live")
@@ -31,10 +33,7 @@ class Message(NamedTuple):
 
 
 def parse_message(body: bytes) -> Message:
-    text = body.decode("utf-8")
-    if "<!DOCTYPE" in text or "\x00" in text:
-        raise ValueError
-    root = ET.fromstring(text)
+    root = SafeET.fromstring(body.decode("utf-8"), forbid_dtd=True)
     if root.tag != "xml" or root.find("Encrypt") is not None:
         raise ValueError
 
@@ -44,13 +43,15 @@ def parse_message(body: bytes) -> Message:
             raise ValueError
         return node.text
 
-    message = Message(field("FromUserName"), field("ToUserName"), field("MsgType"))
+    message_id = field("MsgId") if root.find("MsgId") is not None else ""
+    if len(message_id) > 64:
+        raise ValueError
+    message = Message(field("FromUserName"), field("ToUserName"), field("MsgType"), message_id=message_id)
     if message.kind == "text":
         content = field("Content")
-        message_id = field("MsgId") if root.find("MsgId") is not None else ""
-        if len(content) > 2048 or len(message_id) > 64:
+        if len(content) > 2048:
             raise ValueError
-        return message._replace(content=content, message_id=message_id)
+        return message._replace(content=content)
     if message.kind not in {"image", "voice", "video", "shortvideo", "location", "link", "event"}:
         raise ValueError
     return message
@@ -66,6 +67,12 @@ def reply(message: Message, content: str) -> bytes:
     return ET.tostring(root, encoding="utf-8")
 
 
+class Reservation(NamedTuple):
+    expires: float
+    digest: bytes
+    response: Future
+
+
 class LiveReplies:
     def __init__(self, answer):
         self.answer = answer
@@ -75,26 +82,42 @@ class LiveReplies:
         self.signatures = {}
         self.messages = {}
 
-    def reserve(self, signature, message_id):
+    def handle(self, signature, message, body, deadline):
+        digest = hashlib.sha256(body).digest()
         with self.lock:
             now = time.monotonic()
             for seen in (self.signatures, self.messages):
-                while seen and next(iter(seen.values())) <= now:
+                while seen and next(iter(seen.values())).expires <= now:
                     del seen[next(iter(seen))]
             while self.recent and self.recent[0] <= now - 60:
                 self.recent.popleft()
-            if signature in self.signatures:
-                return 200 if message_id in self.messages else 403
-            if len(self.signatures) >= 2048:
-                return 429
-            self.signatures[signature] = now + 601
-            if message_id in self.messages:
-                return 200
-            if len(self.recent) >= 60:
-                return 429
-            self.recent.append(now)
-            self.messages[message_id] = now + 601
-            return None
+            by_signature = self.signatures.get(signature)
+            by_message = self.messages.get(message.message_id)
+            if any(entry and entry.digest != digest for entry in (by_signature, by_message)):
+                return 403, b""
+            if not by_signature and len(self.signatures) >= 2048:
+                return 429, b""
+            pending = by_signature or by_message
+            if not pending and message.kind == "text":
+                if len(self.recent) >= 60:
+                    return 429, b""
+                self.recent.append(now)
+            response = pending.response if pending else Future()
+            if not by_signature:
+                reservation = Reservation(now + 601, digest, response)
+                self.signatures[signature] = reservation
+                if not pending and message.message_id:
+                    self.messages[message.message_id] = reservation
+
+        if not pending:
+            if message.kind == "text":
+                response.set_result(reply(message, self.respond(message.content, deadline)))
+            else:
+                response.set_result(b"success")
+        try:
+            return 200, response.result(timeout=max(0, deadline - time.monotonic()))
+        except FutureTimeout:
+            return 503, b""
 
     def respond(self, content, deadline):
         if time.monotonic() >= deadline or not self.slots.acquire(blocking=False):
@@ -199,17 +222,15 @@ class Callback(BaseHTTPRequestHandler):
             message = parse_message(body)
         except (KeyError, ValueError, ET.ParseError):
             return self.respond(400)
+        if live:
+            if message.kind == "text" and not message.message_id:
+                return self.respond(400)
+            status, result = live.handle(expected, message, body, deadline)
+            mime = "application/xml" if status == 200 and message.kind == "text" else "text/plain"
+            return self.respond(status, result, mime)
         if message.kind != "text":
             return self.respond(200, b"success")
-        content = REHEARSAL
-        if live:
-            if not message.message_id:
-                return self.respond(400)
-            status = live.reserve(expected, message.message_id)
-            if status:
-                return self.respond(status, b"success" if status == 200 else b"")
-            content = live.respond(message.content, deadline)
-        self.respond(200, reply(message, content), "application/xml")
+        self.respond(200, reply(message, REHEARSAL), "application/xml")
 
     do_GET = do_POST = handle_callback
 

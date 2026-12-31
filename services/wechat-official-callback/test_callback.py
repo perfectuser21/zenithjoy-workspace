@@ -9,6 +9,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.parse import urlencode
 
 from server import FALLBACK, make_server
@@ -88,7 +89,8 @@ class CallbackTest(LocalServer):
         self.assertEqual(self.request(self.callback(), body.replace(b"text", b"image")), (200, b"success"))
 
     def test_invalid_input(self):
-        for payload in (b"<xml>", b"<!DOCTYPE xml><xml/>", b"<xml><Encrypt>x</Encrypt></xml>", b"x" * 65537):
+        for payload in (b"<xml>", b"<!DOCTYPE xml><xml/>",
+                        b'<!DOCTYPE xml [<!ENTITY a "bad">]><xml>&a;</xml>', b"<xml><Encrypt>x</Encrypt></xml>", b"x" * 65537):
             with self.subTest(size=len(payload)):
                 self.assertIn(self.request(self.callback(), payload)[0], (400, 403, 413, 415, 422))
 
@@ -110,12 +112,17 @@ class LiveTest(LocalServer):
     mode = "live"
 
     def test_retry_and_replay(self):
+        model = Mock(side_effect=self.answer)
+        self.server.live.answer = model
+        self.addCleanup(setattr, self.server.live, "answer", self.answer)
         path = self.callback()
         status, body = self.request(path, self.message(42))
         self.assertEqual(status, 200)
         self.assertEqual(ET.fromstring(body).findtext("Content"), "您好 & 欢迎")
         self.assertEqual(self.request(path, self.message(43))[0], 403)
-        self.assertEqual(self.request(self.callback(), self.message(42)), (200, b"success"))
+        self.assertEqual(self.request(self.callback(), self.message(42)), (200, body))
+        self.assertEqual(self.request(self.callback(), self.message(42, "changed"))[0], 403)
+        model.assert_called_once_with("hello")
 
     def test_expired(self):
         self.assertEqual(self.request(self.callback(age=400), self.message(44))[0], 403)
