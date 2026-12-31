@@ -23,7 +23,8 @@ const routes = {
 };
 export function affected(paths, { push = false, legacyApi = false } = {}) {
   const shared = paths.some(path => sharedBuildInput.test(path));
-  const runtime = paths.filter(path => (push && /^apps\/(api|dashboard)\//.test(path)) ||
+  // apps/api/Dockerfile copies src and scripts, but never the top-level tests directory.
+  const runtime = paths.filter(path => (push && !path.startsWith('apps/api/tests/') && /^apps\/(api|dashboard)\//.test(path)) ||
     /^services\/phone-adb-controller\/((commander\/)?skills\/|commander\/AGENTS\.md$|config\/native-phone-reviews\/)/.test(path) ||
     !/(^|\/)(__tests__|tests|docs|__fixtures__)\/|\.(test|spec)\.[^/]+$|\.(md|rst)$/i.test(path));
   return Object.keys(routes).filter(name => (legacyApi && name === 'api') || (shared && name !== 'phone') || runtime.some(path => routes[name].test(path)));
