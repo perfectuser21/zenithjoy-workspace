@@ -70,6 +70,7 @@ function run(ctx, args, extraEnv = {}) {
     const p = spawn("zsh", [SCRIPT, "--profile", PROFILE, ...args], {
       env: {
         ...process.env, ...fixturePythonEnv(),
+        HOME: ctx.dir, ZJ_ADB_HOST_CONFIG: undefined,
         ...phoneLockFixtureEnv(ctx.reg, ctx.root),
         DOUYIN_ADB_BIN: fixtureAdb(ctx.adb),
         DOUYIN_SIPS_BIN: ctx.sips,

@@ -4,7 +4,7 @@ import net from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
-import {mkdtempSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync,existsSync,renameSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {phoneLockFixtureEnv} from './helpers/phone-lock-fixture.mjs';
 import {createHash} from 'node:crypto';
@@ -16,7 +16,12 @@ const s=net.createServer(c=>{let b=Buffer.alloc(0);c.on('error',()=>{});c.on('da
  const q=b.subarray(4,4+n).toString(),v=q==='host:version'?'0029':q==='host:devices'?'SER1\tdevice\n47.100.213.173:10001\tdevice\n':null;
  if(v===null){c.end('FAIL0007invalid');return;}const data=Buffer.from(v);c.end(Buffer.concat([Buffer.from('OKAY'+data.length.toString(16).padStart(4,'0')),data]));
 });});
-s.listen(0,'127.0.0.1',()=>writeFileSync(file,String(s.address().port)));
+s.listen(0,'127.0.0.1',()=>{
+ // The parent treats file existence as readiness. Publish only the complete port.
+ const pending=file+'.tmp';
+ writeFileSync(pending,String(s.address().port));
+ renameSync(pending,file);
+});
 setInterval(()=>{try{process.kill(Number(parent),0);}catch{process.exit(0);}},500).unref();
 
 
