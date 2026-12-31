@@ -536,23 +536,24 @@
       "source_commit": "5d272bb40d6962e19c4cd7d9a9181d1b8889a225",
       "source_blob": "c9005d73ddae13c99fe8714b3fea44fb8d7de6ac",
       "source_sha256": "ab24b4a3b9dcbc4487bf61d445abb919211321c2e9335c36c33b71c7a43307f8",
-      "reason": "旧测试冻结 1.1.79、Narrator 和安装包内嵌 Python 下载。安装包构建已退役，保留模块和处理器的 Python 路径选择测试。",
+      "reason": "Windows 安装包和 Core 旧微信处理器已退役。Line04 仍负责微信脚本和监听进程的 Python 路径选择。",
       "dimensions": {
-        "current_value": "旧测试冻结 1.1.79、Narrator 和安装包内嵌 Python 下载。安装包构建已退役，保留模块和处理器的 Python 路径选择测试。",
-        "active_status": "旧文件在本候选已实际删除。当前替代或历史无独有义务证据来自：services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts, services/agent/src/handlers/__tests__/wechat-rpa.test.ts；不把登记当实际执行。",
-        "real_effect": "原具体场景：agent-python-embedded [BEHAVIOR] — TDD Red Phase；build-install-pack.sh 含 python-embedded 下载步骤；start.bat 含讲述人解锁命令 Start-Process Narrator；wechat-rpa.ts handler 含 python-embedded 路径优先 + python3 回退。当前替代保留持久安全/兼容断言；固定时点或已撤销界面不作为今天业务成功要求。",
-        "test_and_blocking": "只删除历史副本/失效断言，当前规范测试和required父闸不降为无条件绿。替代当前测试：services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts, services/agent/src/handlers/__tests__/wechat-rpa.test.ts。",
-        "duplication_and_obsolescence": "旧测试冻结 1.1.79、Narrator 和安装包内嵌 Python 下载。安装包构建已退役，保留模块和处理器的 Python 路径选择测试。 原文以固定Git commit/blob/SHA256留档，禁止通过修改现役合同复绿。",
+        "current_value": "Windows 安装包和 Core 旧微信处理器已退役。Line04 仍负责微信脚本和监听进程的 Python 路径选择。",
+        "active_status": "Line04 的任务分发和监听启动均调用 getPythonExe()。旧 Core 处理器只保留桌面租约。",
+        "real_effect": "Line04 优先使用模块内嵌 Python，再查找 ZENITHJOY_CORE_DIR，均缺失时在 Windows 回退到 python，其他平台回退到 python3。",
+        "test_and_blocking": "Line04 在临时目录验证解释器优先级和当前平台回退。退役入口测试核对安装包目录、启动脚本、构建命令及专用依赖未恢复。",
+        "duplication_and_obsolescence": "旧版 1.1.79、Narrator、安装包下载步骤和 Windows 安装烟测随安装器退役。历史验收脚本留档，原合同保留 Git 提交、blob 和 SHA256。",
         "runtime_and_maintenance_cost": "删除原文件2681字节/76行重复或腐烂维护面；不声称单文件RSS或共享job时间已经独立测量。",
         "retirement_and_dependencies": "退役时 services/agent/package.json 版本为 2.0.97。退役负测检查打包命令和依赖未恢复，旧安装包源码可在 5d6dc5c356718c946a802754d1b7ace1f6db4e15 查阅。"
       },
       "replacement_test_paths": [
         "services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts",
-        "services/agent/src/handlers/__tests__/wechat-rpa.test.ts"
+        "scripts/release-gate/__tests__/retired-entrypoints.test.mjs"
       ],
       "evidence_paths": [
         "services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts",
-        "services/agent/src/handlers/__tests__/wechat-rpa.test.ts",
+        "services/agent/modules/line04/handlers/wechat-rpa.ts",
+        "services/agent/src/handlers/wechat-rpa.ts",
         "scripts/release-gate/__tests__/retired-entrypoints.test.mjs",
         "services/agent/package.json"
       ],

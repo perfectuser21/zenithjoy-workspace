@@ -2774,7 +2774,8 @@ tests:
     path: services/agent/src/handlers/__tests__/wechat-rpa.test.ts
     type: unit
     ci: unverified
-    status: pending-ci
+    status: deprecated
+    retirement: "Agent Core 的旧 Windows 微信脚本分发、启动监听和专用 dryrun 桩已移除。原件见 947bb2a390af4b428d88a5f38d4e80c0e5e4ff95:services/agent/src/handlers/__tests__/wechat-rpa.test.ts"
     product: 私域运营
     note: "P4 WS1 — Agent wechat-rpa handler spawn python3 + JSON stdio receipt"
 
@@ -3386,7 +3387,8 @@ tests:
     note: Path 4 Sprint 1 ws1 — wechat-rpa.ts handler spawn Python 子进程 + dryrun receipt
     type: unclassified
     ci: unverified
-    status: pending-ci
+    status: deprecated
+    retirement: "旧 Core 微信任务处理器已移除。qr_bind.py 的文件及 dryrun 回执断言保留在 apps/api/tests/ws2/qr-bind.test.ts。原件见 947bb2a390af4b428d88a5f38d4e80c0e5e4ff95:apps/api/tests/ws1/wechat-rpa-handler.test.ts"
     product: unclassified
   # ── Path 4 Sprint 1 ws2 — qr_bind 完整版 + 飞书 4 表 + Dashboard 入口 + 8 fixture ──
   - id: path4-sprint-1-ws2-qr-bind
@@ -4083,7 +4085,7 @@ tests:
     note: "Agent v1.1.78 Python-embedded + wechat-rpa 零依赖安装包验证（build脚本/start.bat/handler 静态检查）"
 
   # ── 微信 AI 客服稳定性加固（wechat-cs-hardening sprint）────────────────────────
-    retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:sprints/06031608-agent-python-embedded/tests/agent-python-embedded.test.ts. 现役vitest配置明确退役的1.1.79/Narrator旧路径冻结合同；Python选择机制已有当前模块/handler单测，构建bootstrap由当前安装包回归验证。 Current replacement: [\"services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts\",\"services/agent/src/handlers/__tests__/wechat-rpa.test.ts\"]"
+    retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:sprints/06031608-agent-python-embedded/tests/agent-python-embedded.test.ts. Windows 安装包和旧 Core 微信处理器已退役，Line04 验证 Python 选择和回退，退役入口测试检查安装器未恢复。 Current replacement: [\"services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts\",\"scripts/release-gate/__tests__/retired-entrypoints.test.mjs\"]"
 
   - id: wechat-cs-heartbeat-service
     path: apps/api/src/services/__tests__/wechat-heartbeat.test.ts
@@ -5074,7 +5076,8 @@ tests:
     path: services/agent/src/handlers/__tests__/wechat-rpa-log.test.ts
     type: unit
     ci: unverified
-    status: pending-ci
+    status: deprecated
+    retirement: "旧 Core 监听日志实现已移除。Line04 的写入、轮转及失败降级由 services/agent/modules/line04/__tests__/wechat-rpa-desktop-lease-log.test.ts 覆盖。原件见 947bb2a390af4b428d88a5f38d4e80c0e5e4ff95:services/agent/src/handlers/__tests__/wechat-rpa-log.test.ts"
     product: 客户私域AI接管
     note: "listen_chat stderr 落盘可观测性：写入/轮转/写入失败静默降级三条 [BEHAVIOR] 单测"
   - id: desktop-lease-broker-module-deploy-fix
