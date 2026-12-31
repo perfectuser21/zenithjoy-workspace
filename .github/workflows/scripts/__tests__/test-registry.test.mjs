@@ -11,13 +11,17 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const workflow = YAML.parse(readFileSync(join(repo, '.github/workflows/ci-l2-consistency.yml'), 'utf8'));
 const command = workflow.jobs['orphan-test-check'].steps.find(step => step.name === 'Check all test files are registered in test-registry.yaml').run;
 const entry = path => ({ id: path.replace(/[^a-z0-9]+/gi, '-').toLowerCase(), path, type: 'unit', ci: 'L3', status: 'active', product: 'test-fixture' });
-function run(files, registry, links = {}) {
+function run(files, registry, links = {}, workflows = {}) {
   const root = mkdtempSync(join(tmpdir(), 'test-registry-gate-'));
   try {
     symlinkSync(join(repo, 'scripts'), join(root, 'scripts'), 'dir');
     for (const file of files) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), 'fixture');
+    }
+    for (const [name, jobs] of Object.entries(workflows)) {
+      mkdirSync(join(root, '.github/workflows'), { recursive: true });
+      writeFileSync(join(root, '.github/workflows', name), YAML.stringify({ jobs }));
     }
     for (const [path, target] of Object.entries(links)) symlinkSync(target, join(root, path));
     if (registry !== undefined) writeFileSync(join(root, 'test-registry.yaml'), typeof registry === 'string' ? registry : YAML.stringify(registry));
@@ -94,3 +98,16 @@ test('a dangling named test symlink fails even before registration', () => {
 for (const path of ['test_publish_by_content_id.sh', 'test_sync_scraper_to_works.sh', 'test_002_migration.sh']) {
   test(`native shell executor naming ${path} cannot escape inventory`, () => reject(run([path], { tests: [] }), /Unregistered/));
 }
+
+test('workflow registration checks the named job without a historical tier', () => {
+  const check = execution => run(['a.test.ts'], {
+    tests: [{ ...entry('a.test.ts'), ci: 'workflow', execution }],
+  }, {}, { 'verify.yml': { contracts: { 'runs-on': 'ubuntu-latest' } } });
+  const valid = check('verify.yml / contracts / node --test');
+  assert.equal(valid.status, 0, output(valid));
+  reject(check(undefined), /expected workflow filename/);
+  reject(check('../verify.yml / contracts'), /expected workflow filename/);
+  reject(check('absent.yml / contracts'), /cannot load workflow/);
+  reject(check('verify.yml / absent'), /unknown workflow job/);
+  reject(check('verify.yml / constructor'), /unknown workflow job/);
+});
