@@ -174,7 +174,7 @@ tests:
     path: services/wechat-official-callback/test_callback.py
     type: integration
     ci: unverified
-    status: active
+    status: pending-ci
     product: 智能客服
     note: 验证公众号明文验签、模拟百炼回复、消息去重与异常输入。
 
