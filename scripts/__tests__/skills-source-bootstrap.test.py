@@ -39,6 +39,8 @@ class BootstrapFetchTests(unittest.TestCase):
         wrapper.write_text('''#!'''+sys.executable+'''
 import hashlib,json,os,pathlib,shlex,stat,subprocess,sys,time
 args=sys.argv[1:]
+if 'index-pack' in args and os.environ.get('FIXTURE_SLOW_IMPORT'):
+ time.sleep(0.75)
 if 'index-pack' in args and os.environ.get('FIXTURE_INDEX_FAILURE'):
  print('cache import failed', file=sys.stderr);sys.exit(1)
 if os.environ.get('FIXTURE_ONLY_SSH') and os.environ.get('GIT_ALLOW_PROTOCOL') != 'ssh':
@@ -150,9 +152,27 @@ os.execv(os.environ['FIXTURE_REAL_GIT'],['git',*args])
 
     def run_short_deadline(self):
         launcher=self.root/'deadline-test.py'
-        # Override only the duration in this isolated process; execute the actual
-        # production timeout and retry code against real sleeping child processes.
-        launcher.write_text("import importlib.util\ns=importlib.util.spec_from_file_location('candidate',"+repr(str(BOOTSTRAP))+" )\nm=importlib.util.module_from_spec(s);s.loader.exec_module(m)\nm.FETCH_TIMEOUT_SECONDS=0.5;m.FETCH_RETRY_DELAYS=(0,0)\nm.main()\n")
+        # Only the fetch that sleeps should have a short deadline. The healthy
+        # retry and local pack import still use the production process limits.
+        launcher.write_text(f"""import importlib.util
+import os
+from pathlib import Path
+import subprocess
+
+spec = importlib.util.spec_from_file_location('candidate', {str(BOOTSTRAP)!r})
+candidate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(candidate)
+candidate.FETCH_RETRY_DELAYS = (0, 0)
+run = subprocess.run
+
+def run_with_deadline(args, **options):
+    if 'fetch' in args and (os.getenv('FIXTURE_FETCH_SLEEP') or not Path(os.environ['FIXTURE_FETCH_LOG']).exists()):
+        options['timeout'] = min(options['timeout'], 0.5)
+    return run(args, **options)
+
+subprocess.run = run_with_deadline
+candidate.main()
+""")
         return subprocess.run([sys.executable,str(launcher),'install','--workspace',str(self.workspace)],env=self.env,capture_output=True,text=True,timeout=8)
 
     def test_process_deadline_retries_are_bounded_and_remain_fatal(self):
@@ -191,7 +211,9 @@ assert 'git@github.com' in sys.argv
 os.execv(os.environ['FIXTURE_REAL_GIT'], ['git', 'upload-pack', os.environ['FIXTURE_SOURCE']])
 """)
         ssh.chmod(0o755)
-        self.env.update(GIT_ALLOW_PROTOCOL='ssh', FIXTURE_ONLY_SSH='1', FIXTURE_STALE_LOCK='1')
+        # Local pack import can take longer than the injected fetch deadline.
+        self.env.update(GIT_ALLOW_PROTOCOL='ssh', FIXTURE_ONLY_SSH='1',
+                        FIXTURE_STALE_LOCK='1', FIXTURE_SLOW_IMPORT='1')
         cache = self.workspace / '.skills-source'
         revisions = []
         for n in range(2):
