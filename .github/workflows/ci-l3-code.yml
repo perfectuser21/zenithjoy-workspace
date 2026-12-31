@@ -606,11 +606,6 @@ jobs:
           retention-days: 7
 
 
-  # ─── apps/api/scripts ────────────────────────────────────────────────
-  # apps/api/scripts/ 下的独立 Python 脚本（如 wechat-mp-freepublish.py）不属于任何
-  # npm workspace，不会被 apps/api 的 vitest 捡到——同 phone-workflow-test 的教训
-  # （PR#1769：孤儿回归测试写了半年从未跑过，同一类误判复发 4 次）。无条件跑（纯
-  # stdlib unittest，无需装依赖，几秒钟），不按变更路径过滤。
   api-scripts-test:
     name: API Scripts Test (Python)
     runs-on: ubuntu-latest
@@ -631,6 +626,12 @@ jobs:
         run: python3 scripts/__tests__/skills-source-bootstrap.test.py
       - name: unittest apps/api/scripts/tests
         run: python3 -m unittest discover -s apps/api/scripts/tests -p 'test_*.py' -v
+      - name: WeChat official account callback (local HTTP, offline replies)
+        working-directory: services/wechat-official-callback
+        run: |
+          python3 -m venv "$RUNNER_TEMP/callback"
+          "$RUNNER_TEMP/callback/bin/python" -m pip install -r requirements.txt
+          "$RUNNER_TEMP/callback/bin/python" -m unittest -v test_callback
       - name: Android WeChat reception safety contracts (offline)
         run: bash .github/workflows/scripts/smoke/wechat-cs-android-smoke.sh
 
