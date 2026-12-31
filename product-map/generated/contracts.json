@@ -45,10 +45,10 @@
       }
     },
     "douyin_video_discovery": {
-      "sha256": "6d197585928ff1c23351fe14148e6d480c7ad04f7b6822795c49aa6b8f1a56b2",
+      "sha256": "bcf9b98508887e4e77febd92d2f6854448265d41b2e8fb8e6ea6716621c5820a",
       "activities": {
         "preflight": "fd027b07d07ca0471ab47e42642a5119cc6af1adb8922b7ae93fbc930a519646",
-        "collect_videos": "8cea8c44693eba5ee79437fdebb815f6ef46425bc401f5feb03cc280cf3d088e",
+        "collect_videos": "3cd9ab27ad4f14ec868d1da87bda7ac5a532f49d96e9674cb3e8638e2b717bf9",
         "cleanup": "52ff4fa518112ab830edd9d0c0973733868270503cf123f708c69c7be2d3c6b8"
       }
     },
