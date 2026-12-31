@@ -4085,7 +4085,7 @@ tests:
     note: "Agent v1.1.78 Python-embedded + wechat-rpa 零依赖安装包验证（build脚本/start.bat/handler 静态检查）"
 
   # ── 微信 AI 客服稳定性加固（wechat-cs-hardening sprint）────────────────────────
-    retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:sprints/06031608-agent-python-embedded/tests/agent-python-embedded.test.ts. 现役vitest配置明确退役的1.1.79/Narrator旧路径冻结合同；Python选择机制已有当前模块/handler单测，构建bootstrap由当前安装包回归验证。 Current replacement: [\"services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts\",\"services/agent/src/handlers/__tests__/wechat-rpa.test.ts\"]"
+    retirement: "2026-11-04 full CI review; restore source at 5d272bb40d6962e19c4cd7d9a9181d1b8889a225:sprints/06031608-agent-python-embedded/tests/agent-python-embedded.test.ts. Windows 安装包和旧 Core 微信处理器已退役，Line04 验证 Python 选择和回退，退役入口测试检查安装器未恢复。 Current replacement: [\"services/agent/modules/line04/__tests__/wechat-rpa-python-path.test.ts\",\"scripts/release-gate/__tests__/retired-entrypoints.test.mjs\"]"
 
   - id: wechat-cs-heartbeat-service
     path: apps/api/src/services/__tests__/wechat-heartbeat.test.ts
