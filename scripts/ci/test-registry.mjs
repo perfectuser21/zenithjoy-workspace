@@ -38,6 +38,7 @@ export function checkRegistry(root = process.cwd()) {
   try { data = YAML.parse(readFileSync(resolve(root, 'test-registry.yaml'), 'utf8')); }
   catch (error) { return { errors: [`Cannot parse test-registry.yaml: ${error.message}`], discovered: [], registered: 0 }; }
   if (!data || !Array.isArray(data.tests)) return { errors: ['test-registry.yaml must contain a tests array'], discovered: [], registered: 0 };
+  const workflows = new Map();
   const ids = new Set(), paths = new Set(), registered = new Set(), historical = new Set();
   for (const [index, entry] of data.tests.entries()) {
     const label = `tests[${index}]`;
@@ -50,7 +51,23 @@ export function checkRegistry(root = process.cwd()) {
       ids.add(entry.id);
     }
     if (!['unit', 'integration', 'e2e', 'smoke', 'contract', 'unclassified'].includes(entry.type)) errors.push(`${label}: invalid type ${entry.type}`);
-    if (!['L1', 'L2', 'L3', 'L4', 'L4-INT', 'manual', 'ubuntu_chromium', 'unverified'].includes(entry.ci)) errors.push(`${label}: invalid ci ${entry.ci}`);
+    if (entry.ci === 'workflow') {
+      const [file, job] = typeof entry.execution === 'string' ? entry.execution.split(' / ') : [];
+      if (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ya?ml$/.test(file) || !job) {
+        errors.push(`${label}: expected workflow filename / job in execution`);
+      } else {
+        if (!workflows.has(file)) {
+          try {
+            const source = readFileSync(resolve(root, '.github/workflows', file), 'utf8');
+            workflows.set(file, YAML.parse(source)?.jobs);
+          } catch (error) {
+            errors.push(`${label}: cannot load workflow ${file}: ${error.message}`);
+            workflows.set(file, null);
+          }
+        }
+        if (!Object.hasOwn(workflows.get(file) ?? {}, job)) errors.push(`${label}: unknown workflow job ${file} / ${job}`);
+      }
+    } else if (!['L1', 'L2', 'L3', 'L4', 'L4-INT', 'manual', 'ubuntu_chromium', 'unverified'].includes(entry.ci)) errors.push(`${label}: invalid ci ${entry.ci}`);
     if (!['active', 'deprecated', 'pending-ci'].includes(entry.status)) errors.push(`${label}: invalid status ${entry.status}`);
     if ((entry.ci === 'unverified' || entry.type === 'unclassified') && !['pending-ci', 'deprecated'].includes(entry.status)) errors.push(`${label}: unverified inventory must have pending-ci status`);
     const path = entry.path;
