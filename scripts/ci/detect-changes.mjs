@@ -37,12 +37,15 @@ const stagingTools = new Set([
     `scripts/release-gate/__tests__/${name}.test.mjs`,
   ]),
 ]);
-const operations = [stagingTools, sessionHealth, qrNotification];
+const wechatCallback = new Set(['README.md', 'bailian.py', 'ingress.example.yml', 'requirements.txt', 'server.py', 'test_callback.py']
+  .map(name => `services/wechat-official-callback/${name}`));
+const operations = [stagingTools, sessionHealth, qrNotification, wechatCallback];
 const phoneSharding = new Set([
   '.github/workflows/ci-l3-code.yml',
   '.github/workflows/scripts/__tests__/phone-workflow-ci-sharding.test.mjs',
 ]);
 const registrations = [
+  ['wechat-official-callback', 'services/wechat-official-callback/test_callback.py', 'integration', 'L3', '智能客服'],
   ['release-business-observations', 'scripts/release-gate/__tests__/business-observations.test.mjs', 'contract', 'L1', 'CI治理'],
   ['session-health-report-path', 'scripts/sessions/report-path.test.mjs', 'unit', 'L3', '基础设施'],
 ];
