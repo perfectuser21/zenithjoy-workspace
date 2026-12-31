@@ -39,6 +39,8 @@ class BootstrapFetchTests(unittest.TestCase):
         wrapper.write_text('''#!'''+sys.executable+'''
 import hashlib,json,os,pathlib,shlex,stat,subprocess,sys,time
 args=sys.argv[1:]
+if 'index-pack' in args and os.environ.get('FIXTURE_SLOW_IMPORT'):
+ time.sleep(0.75)
 if 'index-pack' in args and os.environ.get('FIXTURE_INDEX_FAILURE'):
  print('cache import failed', file=sys.stderr);sys.exit(1)
 if os.environ.get('FIXTURE_ONLY_SSH') and os.environ.get('GIT_ALLOW_PROTOCOL') != 'ssh':
@@ -191,7 +193,9 @@ assert 'git@github.com' in sys.argv
 os.execv(os.environ['FIXTURE_REAL_GIT'], ['git', 'upload-pack', os.environ['FIXTURE_SOURCE']])
 """)
         ssh.chmod(0o755)
-        self.env.update(GIT_ALLOW_PROTOCOL='ssh', FIXTURE_ONLY_SSH='1', FIXTURE_STALE_LOCK='1')
+        # Local pack import can take longer than the injected fetch deadline.
+        self.env.update(GIT_ALLOW_PROTOCOL='ssh', FIXTURE_ONLY_SSH='1',
+                        FIXTURE_STALE_LOCK='1', FIXTURE_SLOW_IMPORT='1')
         cache = self.workspace / '.skills-source'
         revisions = []
         for n in range(2):
