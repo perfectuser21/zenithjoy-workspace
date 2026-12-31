@@ -152,9 +152,27 @@ os.execv(os.environ['FIXTURE_REAL_GIT'],['git',*args])
 
     def run_short_deadline(self):
         launcher=self.root/'deadline-test.py'
-        # Override only the duration in this isolated process; execute the actual
-        # production timeout and retry code against real sleeping child processes.
-        launcher.write_text("import importlib.util\ns=importlib.util.spec_from_file_location('candidate',"+repr(str(BOOTSTRAP))+" )\nm=importlib.util.module_from_spec(s);s.loader.exec_module(m)\nm.FETCH_TIMEOUT_SECONDS=0.5;m.FETCH_RETRY_DELAYS=(0,0)\nm.main()\n")
+        # Only the fetch that sleeps should have a short deadline. The healthy
+        # retry and local pack import still use the production process limits.
+        launcher.write_text(f"""import importlib.util
+import os
+from pathlib import Path
+import subprocess
+
+spec = importlib.util.spec_from_file_location('candidate', {str(BOOTSTRAP)!r})
+candidate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(candidate)
+candidate.FETCH_RETRY_DELAYS = (0, 0)
+run = subprocess.run
+
+def run_with_deadline(args, **options):
+    if 'fetch' in args and (os.getenv('FIXTURE_FETCH_SLEEP') or not Path(os.environ['FIXTURE_FETCH_LOG']).exists()):
+        options['timeout'] = min(options['timeout'], 0.5)
+    return run(args, **options)
+
+subprocess.run = run_with_deadline
+candidate.main()
+""")
         return subprocess.run([sys.executable,str(launcher),'install','--workspace',str(self.workspace)],env=self.env,capture_output=True,text=True,timeout=8)
 
     def test_process_deadline_retries_are_bounded_and_remain_fatal(self):
