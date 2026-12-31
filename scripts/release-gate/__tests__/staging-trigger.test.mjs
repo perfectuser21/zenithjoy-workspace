@@ -284,3 +284,20 @@ test('Dashboard publishes only the impact marker for push attempts', () => {
   assert.equal(upload.if, record.if);
   assert.equal(upload.with.path, '${{ runner.temp }}/staging-impact.txt');
 });
+
+test('API tests outside the image skip staging only for a verified push without build inputs', t => {
+  const { commit, invoke } = fixture(t);
+  const start = commit('README.md');
+  const tests = commit('apps/api/tests/ws1/wechat-rpa-handler.test.ts');
+  assert.equal(invoke('api', start, tests), 'deploy=false');
+  assert.equal(invoke('api', start, tests, { payload: { forced: true } }), 'deploy=true');
+  assert.equal(invoke('api', start, tests, { env: { GITHUB_EVENT_NAME: 'workflow_dispatch' } }), 'deploy=true');
+  const dashboardChange = commit('apps/dashboard/src/main.ts');
+  assert.equal(invoke('dashboard', start, dashboardChange, { mode: 'impact' }),
+    `name=staging-impact-123-2-${start}-${dashboardChange}-solo`);
+  const source = commit('apps/api/src/index.ts');
+  const last = commit('apps/api/tests/another.test.ts');
+  assert.equal(invoke('api', dashboardChange, last), 'deploy=true');
+  assert.equal(invoke('api', source, last), 'deploy=false');
+  assert.equal(invoke('api', source, commit('package-lock.json')), 'deploy=true');
+});
