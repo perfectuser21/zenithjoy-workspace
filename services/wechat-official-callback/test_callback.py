@@ -11,14 +11,21 @@ from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlencode
 
-from server import make_server
+from server import FALLBACK, make_server
 
 
-class CallbackTest(unittest.TestCase):
+class LocalServer(unittest.TestCase):
+    mode = 'rehearsal'
+    @staticmethod
+    def answer(text):
+        if text == "timeout":
+            raise TimeoutError
+        return "您好 & 欢迎"
+
     @classmethod
     def setUpClass(cls):
         cls.token = secrets.token_hex(16)
-        cls.server = make_server(cls.token)
+        cls.server = make_server(cls.token, mode=cls.mode, answer=cls.answer)
         cls.worker = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.worker.start()
 
@@ -37,12 +44,19 @@ class CallbackTest(unittest.TestCase):
         finally:
             connection.close()
 
-    def callback(self, **extra):
-        timestamp, nonce = str(int(time.time())), secrets.token_hex(8)
+    def callback(self, age=0, **extra):
+        timestamp, nonce = str(int(time.time()) - age), secrets.token_hex(8)
         raw = "".join(sorted([self.token, timestamp, nonce])).encode()
         fields = dict(timestamp=timestamp, nonce=nonce, signature=hashlib.sha1(raw).hexdigest())
         return "/wechat?" + urlencode(fields | extra)
 
+    def message(self, message_id, text="hello"):
+        return (f"<xml><ToUserName>account</ToUserName><FromUserName>visitor</FromUserName>"
+                f"<MsgType>text</MsgType><Content>{text}</Content>"
+                f"<MsgId>{message_id}</MsgId></xml>").encode()
+
+
+class CallbackTest(LocalServer):
     def test_local_only(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         status, body = self.request("/healthz")
@@ -82,6 +96,38 @@ class CallbackTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(Path(__file__).with_name("server.py"))],
                                 env={}, capture_output=True, timeout=3)
         self.assertNotEqual(result.returncode, 0)
+
+
+class VerifyTest(LocalServer):
+    mode = "verify"
+
+    def test_verify_only(self):
+        self.assertEqual(self.request(self.callback(echostr="yes")), (200, b"yes"))
+        self.assertEqual(self.request(self.callback(), self.message(1))[0], 405)
+
+
+class LiveTest(LocalServer):
+    mode = "live"
+
+    def test_retry_and_replay(self):
+        path = self.callback()
+        status, body = self.request(path, self.message(42))
+        self.assertEqual(status, 200)
+        self.assertEqual(ET.fromstring(body).findtext("Content"), "您好 & 欢迎")
+        self.assertEqual(self.request(path, self.message(43))[0], 403)
+        self.assertEqual(self.request(self.callback(), self.message(42)), (200, b"success"))
+
+    def test_expired(self):
+        self.assertEqual(self.request(self.callback(age=400), self.message(44))[0], 403)
+
+    def test_unavailable(self):
+        status, body = self.request(self.callback(), self.message(45, "timeout"))
+        self.assertEqual(status, 200)
+        self.assertEqual(ET.fromstring(body).findtext("Content"), FALLBACK)
+
+    def test_missing_id(self):
+        payload = self.message(46).replace(b"<MsgId>46</MsgId>", b"")
+        self.assertEqual(self.request(self.callback(), payload)[0], 400)
 
 
 if __name__ == "__main__":
