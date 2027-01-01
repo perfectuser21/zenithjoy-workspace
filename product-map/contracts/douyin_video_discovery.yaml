@@ -28,7 +28,7 @@ implementation:
           formats: {xml: 本次原生控件树, png: 本次原生截图}
           kinds: {xml: android_ui_xml, png: android_screenshot}
   foundation_registration:
-    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json"]}
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-101/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-101/references/activity-methods.json","services/phone-adb-controller/skills/douyin-leadgen-101/references/authorization.md","services/phone-adb-controller/skills/douyin-leadgen-101/references/exceptions.md","services/phone-adb-controller/skills/douyin-leadgen-101/references/cleanup.md","services/phone-adb-controller/skills/douyin-leadgen-101/references/verification.md"]}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_video_discovery.json
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_video_discovery.json
@@ -68,7 +68,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_discovery
 commander_skill:
   name: wf-douyin_video_discovery
-  version: 0.15.28
+  version: 0.16.0
 name: 抖音视频发现
 workflow: douyin-video-discovery
 brain_workflow_key: douyin_video_discovery
