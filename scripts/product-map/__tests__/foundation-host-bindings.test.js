@@ -231,11 +231,9 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  });
  edit('/douyin-leadgen-104/SKILL.md',bump);
  const revision=commitFixture(), output=path.join(temp,'output');
- const marker=path.join(workspace,'.dev-mode.'+branch);
  const id='d77110f5-fb14-48ea-984b-cf760c7222b4';
  const task={id,task_type:'dev',status:'in_progress',claimed_by:'owner',claimed_at:'2026-12-27T11:00:00Z',
-   payload:{repo:'zenithjoy-workspace',branch,base_sha:git(workspace,'rev-parse','HEAD')},
-   result:{coding_pathway_selection:{actor:'owner',playbook:'feature',source_revision:'a'.repeat(40),intent:'测试离线导出',acceptance:['核对来源']}}};
+   payload:{repo:'zenithjoy-workspace',branch,base_sha:git(workspace,'rev-parse','HEAD')}};
  const stub=path.join(temp,'brain.mjs');
  fs.writeFileSync(stub,`let calls=0;
    globalThis.fetch=async url=>{
@@ -246,7 +244,7 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
    };`);
  const runAs=(owner,reclaim,sha,...args)=>spawnSync(process.execPath,['--import',stub,'scripts/product-map/cli.mjs','skill-candidate',
    '--source',source,'--workflow',key,'--revision',sha,...args],{cwd:workspace,encoding:'utf8',env:{...process.env,
-   DEV_MODE_FILE:'',BRAIN_API_URL:'http://localhost:5221',FIXTURE_TASK:JSON.stringify(owner),FIXTURE_RECLAIM:reclaim?'1':''}});
+   TASK_ID:owner?id:'',DEV_CLAIM_JSON:JSON.stringify({claimer:'owner'}),BRAIN_API_URL:'http://localhost:5221',FIXTURE_TASK:JSON.stringify(owner),FIXTURE_RECLAIM:reclaim?'1':''}});
  const run=(...args)=>runAs(task,false,...args);
  const rejected=(pattern,...args)=>{
    const result=run(revision,'--output',output,...args);
@@ -254,14 +252,16 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
    assert.match(result.stderr,pattern);
    assert.equal(fs.existsSync(output),false);
  };
- rejected(/缺仓内原单标记.*\n.*P-Stack \/dev/);
- fs.writeFileSync(marker,'task_id: '+id+'\nbranch: '+branch+'\n');
- for(const wrong of [{claimed_by:'other'},{lease_until:'2001-01-01T00:00:00Z'},{status:'completed'},{task_type:'ops'},{result:{}},
+ const unidentified=runAs(null,false,revision,'--output',output);
+ assert.equal(unidentified.status,1);
+ assert.match(unidentified.stderr,/缺有效 Brain 任务 UUID/);
+ assert.equal(fs.existsSync(output),false);
+ for(const wrong of [{claimed_by:'other'},{lease_until:'2001-01-01T00:00:00Z'},{status:'completed'},{task_type:'ops'},{claimed_at:null},
    {payload:{...task.payload,repo:'cecelia'}},{payload:{...task.payload,branch:'cp-other'}},
    {payload:{...task.payload,base_sha:'0'.repeat(40)}}]) {
    const denied=runAs({...task,...wrong},false,revision,'--output',output);
    assert.equal(denied.status,1,denied.stderr);
-   assert.match(denied.stderr,/P-Stack \/dev/);
+   assert.match(denied.stderr,/原单|merge-base/);
    assert.equal(fs.existsSync(output),false);
  }
  git(source,'update-ref','refs/remotes/origin/main',pins[key]);
@@ -278,9 +278,7 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  assert.match(conflict.stderr,/目标不是目录/);
  assert.equal(fs.readFileSync(output,'utf8'),'保留原文件');
  fs.unlinkSync(output);
- fs.unlinkSync(marker);
  const preview=runAs(null,false,revision);
- fs.writeFileSync(marker,'task_id: '+id+'\nbranch: '+branch+'\n');
  assert.equal(preview.status,0,preview.stderr);
  const plan=JSON.parse(preview.stdout);
  assert.equal(plan.status,'review_required');
@@ -309,7 +307,7 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  }
  const lost=runAs(task,true,revision,'--method-compatibility',evidence,'--output',output);
  assert.equal(lost.status,1,lost.stderr);
- assert.match(lost.stderr,/生成期间原单执行权或冻结选择已改变/);
+ assert.match(lost.stderr,/生成期间原单执行权已改变/);
  assert.equal(fs.existsSync(output),false);
  const result=run(revision,'--method-compatibility',evidence,'--output',output);
  assert.equal(result.status,0,result.stderr);
