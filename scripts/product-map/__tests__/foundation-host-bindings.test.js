@@ -215,7 +215,13 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
    version=updated.match(/\bversion:\s*["']?(\d+\.\d+\.\d+)/)[1];
    return updated.replace('\n## ', '\n隔离方法样本。\n\n## ');
  });
+ const support='services/phone-adb-controller/skills/douyin-leadgen-102/references/criteria.md';
+ const entry={path:support,source:'business-skills/zenithjoy/'+support,mode:'100644',sha256:hash('复核标准')};
+ catalog.profiles.zenithjoy.files.push(entry);
+ fs.writeFileSync(path.join(source,entry.source),'复核标准');
+ git(source,'add',entry.source);
  edit('/douyin-leadgen-102/SKILL.md',text=>bump(text).replace(
+   'activity-methods.json\n','activity-methods.json\n    - '+support+'\n').replace(
    /^(\| `collection` \| .* \| `)\d+\.\d+\.\d+(` \|)$/m,(_,prefix,suffix)=>prefix+version+suffix));
  edit('/wf-'+key+'/SKILL.md',bump);
  edit('/douyin-leadgen-102/references/activity-methods.json',text=>{
@@ -278,6 +284,8 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  assert.equal(preview.status,0,preview.stderr);
  const plan=JSON.parse(preview.stdout);
  assert.equal(plan.status,'review_required');
+ assert.ok(plan.changed.includes(support),'新增主编排交接必须进入候选');
+ assert.ok(!plan.excluded.includes(support));
  assert.deepEqual(plan.missing,[key+'.collection']);
  assert.equal(plan.files.length,5);
  assert.deepEqual(plan.derivedReferences,[{workflow:other,activities:['preflight','cleanup']}]);
@@ -315,6 +323,10 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  git(workspace,'fetch','-q',path.join(output,'candidate.bundle'),'refs/heads/'+report.branch);
  assert.equal(git(workspace,'rev-parse','FETCH_HEAD'),report.candidate);
  assert.equal(git(workspace,'diff',plan.base,report.candidate,'--','.skills-source.json'),'');
+ const profileAt=sha=>JSON.parse(git(workspace,'show',sha+':services/phone-adb-controller/registered-activity/profiles/'+key+'.json')).profile;
+ const candidateProfile=profileAt(report.candidate);
+ assert.ok(candidateProfile.workflow_agent.support_files.includes(support));
+ assert.ok(Object.hasOwn(candidateProfile.files,support));
  const after=JSON.parse(git(workspace,'show',report.candidate+':product-map/workflow-skill-sources.json'));
  assert.deepEqual(after,{...pins,[key]:revision});
  git(workspace,'merge','--ff-only','--quiet',report.candidate);
@@ -334,6 +346,8 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  assert.deepEqual(back.rollback,{workflow:key,workspace:plan.base});
  git(workspace,'fetch','-q',path.join(rollbackDir,'candidate.bundle'),back.branch);
  assert.deepEqual(JSON.parse(git(workspace,'show',back.candidate+':product-map/workflow-skill-sources.json')),pins);
+ assert.deepEqual(profileAt(back.candidate).workflow_agent,profileAt(plan.base).workflow_agent);
+ assert.ok(!Object.hasOwn(profileAt(back.candidate).files,support));
  assert.equal(git(workspace,'diff',plan.base,back.candidate,'--','.skills-source.json',
    ...Object.keys(pins).filter(k=>k!==key).flatMap(k=>['product-map/contracts/'+k+'.yaml',
     'services/phone-adb-controller/registered-activity/profiles/'+k+'.json'])), '');
