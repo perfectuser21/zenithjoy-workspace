@@ -137,7 +137,18 @@ test('正式发行器、固定 Git 包和发布绑定均只包含五条 Workflow
     assert.equal(profile.skill_source.revision, pins[workflow]);
     const archived = execFileSync('git', ['--no-replace-objects', '-C', root, 'show', ref.revision + ':.skills-source.json']);
     assert.deepEqual(JSON.parse(archived), {...lock,revision:pins[workflow]});
-    assert.match(readPinned(profile.workflow_agent.workflow_skill).toString(), /workflow-verification/);
+    const main = readPinned(profile.workflow_agent.workflow_skill).toString();
+    if (workflow === 'douyin_video_discovery') {
+      const [indexPath] = profile.workflow_agent.support_files;
+      const {verification} = JSON.parse(readPinned(indexPath));
+      assert.equal(verification.skill, 'workflow-verification');
+      assert.equal(verification.entry, 'workflow-verification/scripts/local.mjs#runActivity');
+      assert.equal(verification.instances[0].key, 'verify_final');
+      assert.match(main, /verify_final.*cleanup.*references\/verification\.md/);
+      assert.match(readPinned(indexPath.replace('activity-methods.json', 'verification.md')).toString(), /004.*verification/);
+    } else {
+      assert.match(main, /workflow-verification/);
+    }
     assert.equal(profile.commander.provider, 'codex');
     assert.deepEqual(Object.keys(profile.workflow_agent).sort(), ['support_files', 'workflow_skill']);
     const hostBindings = source.activities.flatMap(activity => activity.implementation_bindings ?? [])

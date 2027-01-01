@@ -49,6 +49,22 @@ function inspectSource(source, lock, revision, pinned=false) {
   return files;
 }
 
+function workflowSupport(source, lock, key, agent) {
+  const skill=agent.workflow_skill;
+  const body=readPinnedSkill(source,lock,skill).toString('utf8');
+  const header=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(body);
+  const metadata=header && parse(header[1])?.metadata;
+  const support=metadata?.support_files;
+  const prefix=skill.slice(0,-'SKILL.md'.length)+'references/';
+  need(metadata?.document_role==='workflow-index' && Array.isArray(support)
+    && support[0]===prefix+'activity-methods.json' && support[0]===agent.support_files[0]
+    && new Set(support).size===support.length && support.every(file=>
+      typeof file==='string' && file.startsWith(prefix) && skillOwner(file)===key &&
+      /^(?:[\w-]+\/)*[\w-]+\.(?:md|json)$/.test(file.slice(prefix.length))),
+    '工作流交接文件声明不符 '+key);
+  return support;
+}
+
 function inputs(root, source, workflows, revision, rollback) {
   const pins = workflowPins(root);
   need(workflows.length && workflows.every(key=>Object.hasOwn(pins,key)), '未知或未独立固定的工作流');
@@ -65,18 +81,26 @@ function inputs(root, source, workflows, revision, rollback) {
     try { git(source,'merge-base','--is-ancestor',prior,revision); }
     catch { throw Error(key+' 的目标提交必须包含当前固定版本，请核对中央仓历史'); }
   }
-  const uses = new Map();
+  const uses = new Map(), support = new Map();
   for (const key of Object.keys(pins)) {
     const path=registeredProfilePath(key);
     const bytes=read(root,path);
     const {profile}=JSON.parse(bytes);
-    const files = Object.keys(profile.files);
+    const files = new Set(Object.keys(profile.files));
+    if(workflows.includes(key)) {
+      const declared=workflowSupport(source,{...lock,revision},key,profile.workflow_agent);
+      support.set(key,declared);
+      for(const file of declared) files.add(file);
+    }
     const {commander_skill,runtime} = parse(read(root, contractFile(key)));
     need(runtime.profile_ref.digest==='sha256:'+sha256(bytes),'工作流档案漂移 '+key);
-    if (commander_skill) files.push(COMMANDER_SKILLS_DIR+'/'+commander_skill.name+'/SKILL.md');
+    if (commander_skill) files.add(COMMANDER_SKILLS_DIR+'/'+commander_skill.name+'/SKILL.md');
     for (const file of files) {
       if (!uses.has(file)) uses.set(file, []);
       uses.get(file).push(key);
+      // 回退时旧版可能没有新增交接。仅按目标声明取件，原使用方仍参与共享冲突检查。
+      if(workflows.includes(key) && (!profile.workflow_agent.support_files.includes(file) || support.get(key).includes(file)))
+        readPinnedSkill(source,{...lock,revision},file);
     }
   }
   const changed = [], excluded = [], blocked = [];
@@ -88,9 +112,7 @@ function inputs(root, source, workflows, revision, rollback) {
   }
   for(const key of Object.keys(pins)) before(key);
   before();
-  for (const [file,consumers] of uses) {
-    if(consumers.some(key=>workflows.includes(key))) readPinnedSkill(source,{...lock,revision},file);
-  }
+
   const paths = new Set([...after.keys(), ...[...catalogs.values()].flatMap(c=>[...c.keys()])]);
   for (const path of [...paths].sort()) {
     const owner = skillOwner(path);
@@ -109,10 +131,10 @@ function inputs(root, source, workflows, revision, rollback) {
   for(const key of workflows.filter(requiresSkillAcceptance)) {
     skillAcceptanceDefinition(key,path=>readPinnedSkill(source,{...lock,revision},path));
   }
-  return {lock, pins, changed, excluded, previous};
+  return {lock, pins, changed, excluded, previous, support};
 }
 
-function bindMethods(root, source, workflow, lock, revision, archive, rollback) {
+function bindMethods(root, source, workflow, lock, revision, archive, rollback, support) {
   const file = join(root,contractFile(workflow));
   const original = readFileSync(file,'utf8');
   const yaml = parseDocument(original);
@@ -169,6 +191,11 @@ function bindMethods(root, source, workflow, lock, revision, archive, rollback) 
   for(const [start,end,value] of changes.sort((a,b)=>b[0]-a[0])) {
     need(/^(?:contract|[a-f0-9]{40}|[0-9]+\.[0-9]+\.[0-9]+)$/.test(value),'非法绑定值');
     text=text.slice(0,start)+value+text.slice(end);
+  }
+  if(support && !isDeepStrictEqual(agent.support_files,support)) {
+    const list=parseDocument(text).getIn(['implementation','foundation_registration','workflow_agent','support_files'],true);
+    const [start,end]=list.range;
+    text=text.slice(0,start)+JSON.stringify(support)+text.slice(end);
   }
   writeFileSync(file,text);
 }
@@ -241,7 +268,7 @@ function verifyDerived(root, baseline, workflows) {
 async function plan(root, source, workflows, revision, evidence, temp, rollback) {
   const base=git(root,'rev-parse','HEAD');
   need(!git(root,'status','--porcelain','--untracked-files=normal'),'需要干净的 Workspace');
-  const {lock,pins,changed,excluded,previous}=inputs(root,source,workflows,revision,rollback);
+  const {lock,pins,changed,excluded,previous,support}=inputs(root,source,workflows,revision,rollback);
   const stage=join(temp,'workspace'), cache=join(stage,'.skills-source');
   isolatedClone(root,stage);
   git(stage,'checkout','-q','--detach',base);
@@ -270,7 +297,7 @@ async function plan(root, source, workflows, revision, evidence, temp, rollback)
   const rootBytes=read(stage,lockFile);
   for(const key of selected) {
     pins[key]=revision;
-    bindMethods(stage,cache,key,lock,revision,undefined,rollback);
+    bindMethods(stage,cache,key,lock,revision,undefined,rollback,support.get(key));
   }
   writeFileSync(join(stage,pinsFile),encode(pins));
   writeFileSync(join(stage,lockFile),encode({...lock,revision}));

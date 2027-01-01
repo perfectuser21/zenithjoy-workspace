@@ -46,6 +46,54 @@ function frozenWorkflow(doc,read=readFileSync) {
 function declares(text,requirements) {
  for(const requirement of requirements)assert.match(text,requirement);
 }
+const discoveryRefs=['activity-methods.json','authorization.md','exceptions.md','cleanup.md','verification.md'];
+function checkDiscoveryDelivery(profile,read,checkOmissions=false) {
+ const {workflow_skill,support_files}=profile.workflow_agent;
+ const files=discoveryRefs.map(name=>workflow_skill.replace('SKILL.md','references/'+name));
+ assert.deepEqual(support_files,files);
+ const text=read(workflow_skill).toString();
+ assert.deepEqual(parse(text.split('---\n')[1]).metadata.support_files,files);
+ for(const file of files){
+  assert.ok(text.includes(']('+file.slice(workflow_skill.lastIndexOf('/')+1)+')'),file);
+  assert.equal(profile.files[file],sha256(read(file)),file);
+ }
+ const reference=name=>read(files[discoveryRefs.indexOf(name)]).toString();
+ const verification=reference('verification.md');
+ const exceptions=reference('exceptions.md');
+ const mainClauses=[
+  '从 `workflow-run-input.json` 核 Task、run、业务输入、`deadline_ms`、`cleanup_deadline_ms`',
+  '`fork_turns=none` 逐项启动子 Agent，传该活动的 Skill 绝对路径、冻结输入路径、两条截止、权限、前序真实交件与原件引用',
+  '等交件事件或异常，在最早租约到期或截止前介入','每步按原件核交件再推进',
+  '仅授权子线程在租户、公司、业务线和目标范围内参数化读写',
+  '只计本轮提交且独立读回的新增','核实三份定稿，把本版核验标准和报告规则交独立读回线程',
+  '在工作目录写 `workflow-result.json`，用原 `task_id`、`run_id` 及 `status`、`summary`、`evidence`、`deliveries`',
+  '只有全部活动交件、业务和收尾均通过且宿主对本版返回 PASS 才报 `completed`',
+  '`deliveries[].activity_key` 逐字取 `activities[].key` 短名',
+  '每项只交已核实的真实输出','空 `outputs` 不进入 `deliveries`',
+ ];
+ const proofClauses=[
+  '主 Agent 从本任务受管回执','接收时按该定义逐份核对原件',
+  '三份交件均符合合同且 `outputs` 非空，主 Agent 按 `scope` 顺序读回预检、采集、收尾定稿原件',
+  '子线程独立重读本版全部交件，重新只读查询获准上游',
+ ];
+ const actionClauses=[
+  '由获授权的子 Agent 执行业务写入','核验参数化读写范围绑定租户、公司、业务线及目标，要求提交回执与独立读回',
+ ];
+ const sections=[[text,mainClauses],[verification,proofClauses],[exceptions,actionClauses]];
+ const check=content=>{
+  for(const [i,[,clauses]] of sections.entries())
+   for(const clause of clauses)assert.ok(content[i].includes(clause),clause);
+ };
+ const originals=sections.map(([body])=>body);
+ check(originals);
+ if(checkOmissions)for(const [i,[,clauses]] of sections.entries()){
+  for(const clause of clauses){
+   const misplaced=originals.map((body,j)=>i===j?body.replace(clause,''):body+clause);
+   assert.throws(()=>check(misplaced),assert.AssertionError,clause);
+  }
+ }
+}
+
 function checkWorkflowDelivery(key,text) {
  declares(text,[
   /fork_turns=none`.*(?:Activity (?:的 )?|对应 )Skill 绝对路径.*前序真实交件/,
@@ -94,6 +142,10 @@ test('四条发行缺任一交件证据或截止时均拒绝，其他段落不�
  for(const key of keys){
   const {doc,read}=source(key);
   const {profile}=frozenWorkflow(doc,read);
+  if(key==='douyin_video_discovery'){
+   checkDiscoveryDelivery(profile,read,true);
+   continue;
+  }
   const text=read(profile.workflow_agent.workflow_skill).toString();
   checkWorkflowDelivery(key,text);
   const processing=key==='douyin_video_processing';
@@ -153,12 +205,13 @@ test('四条发行保留原四步回退，默认 104 仅按只读目录交接预
    declares(workflowSkill,[/workflow-run-input\.json.*检查上限和截止时间/,/不启动 send_dm 或 write_back/,
     /指定单均退回/,/委派 preflight/,/即使预检中断也委派 cleanup/,/缺证、未决或非 PASS 不得报成功/,
     /workflow-result\.json.*task_id.*run_id.*deliveries.*activity_key.*outputs.*evidence.*summary/]);
-  }else checkWorkflowDelivery(key,workflowSkill);
+  }else if(key==='douyin_video_discovery')checkDiscoveryDelivery(profile,read);
+  else checkWorkflowDelivery(key,workflowSkill);
   for(const [path,digest] of Object.entries(profile.files)){
    assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(read(path)),digest,path);
   }
-  assert.equal(profile.workflow_agent.support_files.length,1);
+  assert.equal(profile.workflow_agent.support_files.length,key==='douyin_video_discovery'?discoveryRefs.length:1);
   const methodsPath=profile.workflow_agent.support_files.find(path=>path.endsWith('/activity-methods.json'));
   assert.ok(methodsPath && profile.files[methodsPath],methodsPath);
   assert.doesNotMatch(workflowSkill,/foundation-managed-resources|witness_audio_original|capture_audio_original/);
