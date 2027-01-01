@@ -29,8 +29,15 @@ test('the four workflows freeze only central Skill files and data contracts', ()
     assert.equal(profile.registered_activity, undefined, key);
     assert.ok(Object.hasOwn(profile.files, profile.workflow_agent.workflow_skill), key);
     const methods = profile.workflow_agent.workflow_skill.replace(/SKILL\.md$/, 'references/activity-methods.json');
-    assert.deepEqual(profile.workflow_agent.support_files, [methods], key);
-    const expected = [methods, profile.workflow_agent.workflow_skill,
+    const support = [methods];
+    if (key === 'douyin_video_discovery') {
+      for (const role of ['authorization', 'exceptions', 'cleanup', 'verification']) {
+        support.push(methods.replace('activity-methods.json', role + '.md'));
+      }
+    }
+    assert.deepEqual(profile.workflow_agent.support_files, support, key);
+    assert.deepEqual(contractFor(key).implementation.foundation_registration.workflow_agent.support_files, support, key);
+    const expected = [...support, profile.workflow_agent.workflow_skill,
       ...Object.values(profile.skill_runtime.activities).map(activity => activity.skill)];
     assert.deepEqual(Object.keys(profile.files).sort(), [...new Set(expected)].sort(), key);
     assert.ok(Object.keys(profile.files).every(file => /\.(?:md|json)$/.test(file)), key);
