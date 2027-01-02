@@ -50,7 +50,7 @@
           "default": "tree_first"
         },
         "link_check": {
-          "description": "仅声明本 Task/run 原生自复制、原生粘贴和无凭据 HTTPS HEAD 的核验范围。decision_ref 仅索引受管决策，须独立核实本单原始授权，缺证不执行。",
+          "description": "仅声明本 Task/run 原生自复制、原生粘贴和无凭据 HTTPS HEAD 的核验范围。decision_ref 可省略，旧值仅供追溯。按用户原单或受信派单核实授权，缺证不执行。",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -59,8 +59,7 @@
             "method",
             "entry_hosts",
             "redirect_hosts",
-            "max_hops",
-            "decision_ref"
+            "max_hops"
           ],
           "properties": {
             "native_copy": {
