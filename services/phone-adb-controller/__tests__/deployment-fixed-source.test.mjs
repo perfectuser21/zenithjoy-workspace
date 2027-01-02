@@ -130,7 +130,7 @@ test('cold bootstrap timeout/error object cannot leak output or leave its owned 
  assert.ok(temporary&&!existsSync(temporary));
 });
 
-test('仅有主锁的缓存补齐 105 提交，保持原 checkout 且不向公开仓传递密钥', async t => {
+test('仅有主锁的缓存补齐 105 和独立 004 提交，保持原 checkout 且不向公开仓传递密钥', async t => {
  const {root, git} = fixture(t);
  const cache = join(root, '.skills-source'), remote = join(root, '..', 'central');
  const commit = dir => {
@@ -144,6 +144,15 @@ test('仅有主锁的缓存补齐 105 提交，保持原 checkout 且不向公�
  git(root, 'clone', '-q', cache, remote);
  git(remote, 'config', 'core.hooksPath', '/dev/null');
  const skill = 'services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md';
+ const {verificationFiles} = await import('../../../scripts/product-map/leadgen-verification.mjs');
+ for (const file of verificationFiles) {
+  mkdirSync(join(remote,file,'..'),{recursive:true});
+  writeFileSync(join(remote,file),'004');
+ }
+ const shared = commit(remote);
+ writeFileSync(join(remote,'distribution/verification-source.json'),JSON.stringify({
+  revision:shared,files:Object.fromEntries(verificationFiles.map(file=>[file,digest(Buffer.from('004'))])),
+ }));
  const bytes = Buffer.from('新版核查');
  writeFileSync(join(remote, 'manual.md'), bytes);
  writeFileSync(join(remote, 'distribution/catalog.json'), JSON.stringify({version:1, profiles:{zenithjoy:{
@@ -163,7 +172,7 @@ test('仅有主锁的缓存补齐 105 提交，保持原 checkout 且不向公�
  const errors = ['ETIMEDOUT', 'ETIMEDOUT', 'EACCES', 'ETIMEDOUT'];
  t.mock.method(cp, 'execFileSync', (cmd, args, opts) => {
   if (cmd !== 'git' || !args.includes(url)) return run(cmd, args, opts);
-  assert.ok(args.includes(upgraded));
+  assert.ok(args.includes(attempts.length < 5 ? upgraded : shared));
   assert.equal(opts.env.SKILLS_SOURCE_SSH_KEY, undefined);
   const scratch = args[args.indexOf('-C') + 1];
   attempts.push(scratch);
@@ -183,8 +192,9 @@ test('仅有主锁的缓存补齐 105 提交，保持原 checkout 且不向公�
  assert.equal(attempts.length, 3, '权限失败不重试');
  prepare();
  prepare();
- assert.equal(attempts.length, 5, '单次超时后拉取成功，随后命中缓存');
- assert.equal(new Set(attempts).size, 5);
+ assert.equal(attempts.length, 6, '单次超时后拉取成功，再补齐一个独立提交，随后均命中缓存');
+ assert.equal(new Set(attempts).size, 6);
+ assert.equal(git(cache,'show',shared+':'+verificationFiles[0]),'004');
  for (const scratch of attempts) assert.equal(existsSync(scratch), false);
  assert.equal(git(cache, 'rev-parse', 'HEAD'), original);
  assert.deepEqual(readDeploymentSource(root, head, skill), bytes);

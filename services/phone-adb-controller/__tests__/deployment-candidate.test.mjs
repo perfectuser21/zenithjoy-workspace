@@ -227,7 +227,11 @@ test('双机预发按归档索引的独立固定版本安装共享核验依赖�
   const next=commit(cache);
   put(root,'.skills-source.json',JSON.stringify({version:1,repository:central,revision:next,profile:'zenithjoy',loader_sha256:hash('fixed')}));
   put(root,'product-map/workflow-skill-sources.json',JSON.stringify({[key]:next}));
-  release.payload.components[0].revision=commit(root);
-  assert.throws(()=>materializeCandidate({root,sha,destination:join(temp,name),release}),/VERIFICATION_SOURCE/);
+  const archive=commit(root);
+  release.payload.components[0].revision=archive;
+  put(root,prefix+'leadgen-run.sh',name);
+  const candidate=commit(root);
+  release.environment='staging:'+candidate;
+  assert.throws(()=>materializeCandidate({root,sha:candidate,destination:join(temp,name),release}),/VERIFICATION_SOURCE/);
  }
 });
