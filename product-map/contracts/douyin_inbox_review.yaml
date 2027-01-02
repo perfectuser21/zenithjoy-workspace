@@ -225,7 +225,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md
         revision: ec6fb307f4f605a17ef0b48ec82e55f3c66ca2ca
         name: douyin-leadgen-activity-105-review
-        version: 0.3.2
+        version: 0.3.3
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json
