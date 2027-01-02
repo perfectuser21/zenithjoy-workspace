@@ -94,17 +94,50 @@ function checkDiscoveryDelivery(profile,read,checkOmissions=false) {
  }
 }
 
-function checkWorkflowDelivery(key,text) {
+const deliveryRefs={
+ douyin_video_processing:['inputs','leases','verification','qualification','handoff','receipt'],
+ douyin_comment_scoring:['inputs','sources','receipt','verification','handoff'],
+};
+function deliveryFiles(key,text,profile,read,checkOmissions=false){
+ const {workflow_skill,support_files}=profile.workflow_agent;
+ const roles=deliveryRefs[key]??[];
+ const names=['activity-methods.json',...roles.map(role=>role+'.md')];
+ const paths=names.map(name=>workflow_skill.replace('SKILL.md','references/'+name));
+ assert.deepEqual(support_files,paths);
+ if(!roles.length)return {main:text};
+ assert.deepEqual(parse(text.split('---\n')[1]).metadata.support_files,paths);
+ const links=body=>Array.from(body.matchAll(/\[[^\]\n]+\]\(references\/([a-z-]+\.(?:json|md))\)/g),m=>m[1]).sort();
+ const checkLinks=body=>assert.deepEqual(links(body),[...names].sort(),key);
+ checkLinks(text);
+ const files={main:text};
+ for(const [i,path] of paths.entries()){
+  const bytes=read(path);
+  assert.equal(sha256(bytes),profile.files[path],path);
+  if(i)files[roles[i-1]]=bytes.toString();
+  if(checkOmissions){
+   const link='](references/'+names[i]+')';
+   assert.throws(()=>checkLinks(text.replace(link,']')),assert.AssertionError);
+   assert.throws(()=>checkLinks(text.replace(link,'](references/'+names[(i+1)%names.length]+')')),assert.AssertionError);
+  }
+ }
+ return files;
+}
+
+function checkWorkflowDelivery(key,files) {
+ const text=files.main;
+ const scoring=key==='douyin_comment_scoring';
+ const sources=scoring?files.sources:text;
+ const receipt=scoring?files.receipt:text;
+ assert.match(sources,/fork_turns=none`.*(?:Activity (?:的 )?|对应 )Skill 绝对路径.*前序真实交件/);
+ assert.match(receipt,/`outputs` 为该 Activity Skill 实际交回、主 Agent 已核实的对象/);
  declares(text,[
-  /fork_turns=none`.*(?:Activity (?:的 )?|对应 )Skill 绝对路径.*前序真实交件/,
-  /`outputs` 为该 Activity Skill 实际交回、主 Agent 已核实的对象/,
   /主 Agent 在(?:全部)?必要 Activity 和收尾完成后提交/,
   /workflow-result\.json.*task_id.*run_id.*status.*summary.*evidence.*deliveries/,
  ]);
  if(key==='douyin_lead_outreach'){
   assert.match(text,/每个已完成的 Activity 在 `deliveries` 中交一项/);
  }else{
-  declares(text,[
+  declares(receipt,[
    /每个已完成且有非空输出的 Activity 在 `deliveries` 中交一项/,
    /空 `outputs` 不进入 `deliveries`/,
   ]);
@@ -116,23 +149,23 @@ function checkWorkflowDelivery(key,text) {
    /workflow-run-input\.json` 绝对路径、`run\.deadline_ms`、`run\.cleanup_deadline_ms`/,
    /主 Agent 独立核验权限与交件/,/业务读写只交获授权的子 Agent/,
    /条件提交回执与同租户正本的独立读回/,
-   /主 Agent 逐条核实提交回执、PG 独立读回和身份原件/,
   ]);
+  assert.match(files.handoff,/主 Agent 逐条核实提交回执、PG 独立读回和身份原件/);
  }else{
-  declares(text,[
+  declares(sources,[
    /workflow-run-input\.json.*(?:本次任务、运行编号、输入和截止|原 Task、run、业务入参和截止|本次 Task\/run、冻结输入、截止)/,
    /冻结输入文件路径、两条绝对截止、上一步回执|冻结输入路径、业务与清理截止/,
+  ]);
+  declares(text,[
    /`run\.deadline_ms` 和 `run\.cleanup_deadline_ms` 为限/,
    /由获授权的子 Agent 执行业务写入/,/要求提交回执与独立读回/,
   ]);
-  if(key==='douyin_lead_outreach'||text.includes('主 Agent 等待交件事件')){
-   assert.match(text,/主 Agent 等待交件事件[^。]*按原件和同租户正本独立核验/);
+  if(scoring){
+   assert.match(files.inputs,/委派后等交件事件或异常通知/);
+   assert.match(text,/交件后按原件和同租户正本独立核验/);
+   assert.match(sources,/主 Agent 核实际返回和原件再启动下一项/);
   }else{
-   const section=text.split(/^## /m).find(part=>part.includes('委派后等交件事件'));
-   declares(section??'',[
-    /委派后等交件事件或异常通知/,/交件后按原件和同租户正本独立核验/,
-    /主 Agent 核实际返回和原件再启动下一项/,
-   ]);
+   assert.match(text,/主 Agent 等待交件事件[^。]*按原件和同租户正本独立核验/);
   }
  }
 }
@@ -147,24 +180,33 @@ test('四条发行缺任一交件证据或截止时均拒绝，其他段落不�
    continue;
   }
   const text=read(profile.workflow_agent.workflow_skill).toString();
-  checkWorkflowDelivery(key,text);
-  const processing=key==='douyin_video_processing';
+  const files=deliveryFiles(key,text,profile,read,true);
+  checkWorkflowDelivery(key,files);
   const deliveryClauses=key==='douyin_lead_outreach'
    ?['每个已完成的 Activity']
    :['且有非空输出','空 `outputs` 不进入 `deliveries`'];
-  const verificationClauses=processing
-   ?['主 Agent 独立核验权限与交件','逐条核实提交回执']
-   :text.includes('委派后等交件事件')
-    ?['委派后等交件事件','交件后按原件和同租户正本独立核验','主 Agent 核实际返回和原件']
-    :['主 Agent 等待交件事件','按原件和同租户正本独立核验'];
-  for(const clause of [...deliveryClauses,...verificationClauses,'实际交回','主 Agent 已核实的对象','run.deadline_ms','run.cleanup_deadline_ms',
-   processing?'业务读写只交获授权的子 Agent':'由获授权的子 Agent 执行业务写入',
-   processing?'条件提交回执':'要求提交回执',
-   processing?'同租户正本的独立读回':'与独立读回']){
-   const incomplete=text.replace(clause,'');
-   assert.notEqual(incomplete,text,key+' '+clause);
-   assert.throws(()=>checkWorkflowDelivery(key,incomplete),assert.AssertionError,key+' '+clause);
+  deliveryClauses.push('实际交回','主 Agent 已核实的对象');
+  const required={main:['run.deadline_ms','run.cleanup_deadline_ms']};
+  if(key==='douyin_video_processing'){
+   required.main.push(...deliveryClauses,'主 Agent 独立核验权限与交件','业务读写只交获授权的子 Agent','条件提交回执','同租户正本的独立读回');
+   required.handoff=['逐条核实提交回执'];
+  }else{
+   required.main.push('由获授权的子 Agent 执行业务写入','要求提交回执','与独立读回');
+   if(key==='douyin_comment_scoring'){
+    required.receipt=deliveryClauses;
+    required.inputs=['委派后等交件事件'];
+    required.sources=['主 Agent 核实际返回和原件','冻结输入文件路径'];
+    required.main.push('交件后按原件和同租户正本独立核验');
+   }else required.main.push(...deliveryClauses,'主 Agent 等待交件事件','按原件和同租户正本独立核验');
   }
+  for(const [role,clauses] of Object.entries(required))for(const clause of clauses){
+   const incomplete=files[role].replace(clause,'');
+   assert.notEqual(incomplete,files[role],key+' '+clause);
+   const misplaced={...files,[role]:incomplete};
+   if(role!=='main')misplaced.main+='\n'+clause;
+   assert.throws(()=>checkWorkflowDelivery(key,misplaced),assert.AssertionError,key+' '+clause);
+  }
+
  }
 });
 
@@ -206,12 +248,12 @@ test('四条发行保留原四步回退，默认 104 仅按只读目录交接预
     /指定单均退回/,/委派 preflight/,/即使预检中断也委派 cleanup/,/缺证、未决或非 PASS 不得报成功/,
     /workflow-result\.json.*task_id.*run_id.*deliveries.*activity_key.*outputs.*evidence.*summary/]);
   }else if(key==='douyin_video_discovery')checkDiscoveryDelivery(profile,read);
-  else checkWorkflowDelivery(key,workflowSkill);
+  else checkWorkflowDelivery(key,deliveryFiles(key,workflowSkill,profile,read));
   for(const [path,digest] of Object.entries(profile.files)){
    assert.match(path,/^services\/phone-adb-controller\/skills\/[^/]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.(?:md|json))$/);
    assert.equal(sha256(read(path)),digest,path);
   }
-  assert.equal(profile.workflow_agent.support_files.length,key==='douyin_video_discovery'?discoveryRefs.length:1);
+  if(source===ctx&&key===keys[3])assert.deepEqual(profile.workflow_agent.support_files,[profile.workflow_agent.workflow_skill.replace('SKILL.md','references/activity-methods.json')]);
   const methodsPath=profile.workflow_agent.support_files.find(path=>path.endsWith('/activity-methods.json'));
   assert.ok(methodsPath && profile.files[methodsPath],methodsPath);
   assert.doesNotMatch(workflowSkill,/foundation-managed-resources|witness_audio_original|capture_audio_original/);
