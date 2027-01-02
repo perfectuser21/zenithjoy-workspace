@@ -267,7 +267,7 @@ capability: keyword_acquisition
 contract_key: douyin_video_processing
 commander_skill:
   name: wf-douyin_video_processing
-  version: 0.16.18
+  version: 0.16.19
 name: 抖音视频处理
 workflow: douyin-video-processing
 brain_workflow_key: douyin_video_processing
@@ -668,7 +668,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
         revision: 9998121e3c0d64ebad44b8ecdea82cf367787d92
         name: douyin-leadgen-activity-102-dedup
-        version: 0.11.4
+        version: 0.11.5
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
