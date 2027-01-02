@@ -38,28 +38,28 @@
       }
     },
     "douyin_lead_outreach": {
-      "sha256": "d6d44c1d90699262fa400041b8899f71f16e437037c15298eda1fdf32af4ee2f",
+      "sha256": "724861af4c9bfa5a6a12c1fb5c2dcfd887fbdb0a549e1fe0046f2f3094a845af",
       "activities": {
-        "preflight": "28f7d21f47d1cb4f6c381c970755a8725db88d2effea2efc057930d249c517a4",
-        "cleanup": "2461c326c2fd4cdc94895a7e595eb10c3bc6f59f2bdecda928e8042f52d8a9eb"
+        "preflight": "8d29775a359cde303c85a23ae333b68dfaa8c235efbf9156e4185cb52862d414",
+        "cleanup": "09eeb6ca12c4dfe6c34a83c91b261d3e8766467faace7334bed0a5bba9289898"
       }
     },
     "douyin_video_discovery": {
-      "sha256": "bbcb532b85c1831dc2911e93ebc9969c0ee234b77c911ac6ab8d3924da12749c",
+      "sha256": "e134da5a3c751d0a3526176c6fb262604281fc0fccd9028844d5a849f260cc59",
       "activities": {
-        "preflight": "c9861dff9aa81a2b390b0ac69f40e0124427fa96888fc3b03ddde87685b5a2bc",
-        "collect_videos": "39b03fb4a081cf1068ebdbd9a2c4593049c4e4f7893cb692041b2fd1090fbdbf",
-        "cleanup": "dd6268d48b155f7589f97ad0f4d92d4108a58797b77a6e30122d165e7e97f855"
+        "preflight": "9546d513e894f000c6e48f85c88e8343b508f8b412cedb4dc376925632762f86",
+        "collect_videos": "4469e84f4198cbddb170859eb935ad10647f3db972abcdb63889086b66c42eed",
+        "cleanup": "1ba555ad3e00f28a3096162f9b34b1f0181c97249789c0e5c2b32c101d116832"
       }
     },
     "douyin_video_processing": {
-      "sha256": "1c883ee3c472ef243110bdc641da361dff0947a986e888df1cfb294bc91871e2",
+      "sha256": "50c100a6d799255b3a9f4e7a4cc97f94b500733426e38be4be3b23b1cff29033",
       "activities": {
-        "preflight": "c9861dff9aa81a2b390b0ac69f40e0124427fa96888fc3b03ddde87685b5a2bc",
-        "dedup": "b96c66352dc8aa779ec4591b1b8a368e2d5c60ae5b5e1a5a989273ae8d0a1333",
-        "qualification": "a2171f2cedfadf537cc6c3ae2d80322a5a093e2e13ec87ca0234161c0486ddc7",
-        "collection": "50dab1af3ecf1508c8e707b2607c430816ece44401ea26ba8777965213a922fa",
-        "cleanup": "dd6268d48b155f7589f97ad0f4d92d4108a58797b77a6e30122d165e7e97f855"
+        "preflight": "9546d513e894f000c6e48f85c88e8343b508f8b412cedb4dc376925632762f86",
+        "dedup": "b6287a6f7ffdebaa290914b868ff4d607b7faa7f0a2a0d3b6bd2110e150c7e61",
+        "qualification": "8f3466bd275083ad3a3d0c7313b9ecd0d8a12e913c1e5c35e10d674fa7a2bc36",
+        "collection": "cc68dec60ddc22afc599c33285b79bfdc20625c2a84549dc56c3eb84672cd4f3",
+        "cleanup": "1ba555ad3e00f28a3096162f9b34b1f0181c97249789c0e5c2b32c101d116832"
       }
     },
     "douyin_video_publish": {
