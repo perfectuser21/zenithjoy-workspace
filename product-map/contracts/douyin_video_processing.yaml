@@ -146,10 +146,9 @@ implementation:
               relation: zenithjoy.leadgen_comments
               scope: {line_key: line}
               key: [dedup_key]
-              fields: [source_video, comment_body, nickname, douyin_id, profile_url, account_type, comment_time, profile_ip, region, recipient_evidence]
+              fields: [source_video, comment_body, nickname, douyin_id, profile_url, account_type, comment_time, profile_ip, region, recipient_evidence, source_video_url]
               fixed_fields:
                 harvest_batch: {context: run_id}
-                source_video_url: {path: [scope, video_ids, '0'], prefix: 'https://www.douyin.com/video/'}
               read_only_fields: [id, process_status]
               string_fields:
                 nickname: {min: 1, max: 200}
@@ -163,6 +162,7 @@ implementation:
                   line_key: {context: line}
                   video_id: {path: [scope, video_ids, '0']}
                   title: {path: [proposed, source_video]}
+                  video_url: {path: [proposed, source_video_url]}
                   harvest_batch: {context: run_id}
                   process_status: {context: run_id, prefix: '处理中:'}
                   judgment_status: {value: matched}
