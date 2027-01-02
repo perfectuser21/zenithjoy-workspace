@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import Ajv from 'ajv';
 import {parse} from 'yaml';
+import {createScopedRecordStore} from '../registered-activity/scoped-record-store.mjs';
 import { archivedRecordContract } from './fixtures/historical-leadgen-contract.mjs';
 
 const contractFor = key => parse(fs.readFileSync(new URL('../../../product-map/contracts/'+key+'.yaml', import.meta.url), 'utf8'));
@@ -62,6 +63,41 @@ test('102 retains source and record policies without per-Activity tool lists', (
   for (const key of ['dedup','qualification','collection','cleanup']) {
     assert.equal(policy[key].upstream.activity,'collect_videos');
     assert.ok(policy[key].operations.includes('read'));
+  }
+});
+
+test('102 retains the locked source URL in comments, including verified share links', async () => {
+  const {policy} = policyFor('douyin_video_processing').collection.per_operation.insert;
+  const vid = '7770000000000000001';
+  const context = {line:'test', run_id:'sample', comment_limit:1, scope:{video_ids:[vid]}};
+  for (const url of ['https://www.douyin.com/video/' + vid,
+    'https://www.iesdouyin.com/share/video/' + vid + '/', 'https://v.douyin.com/short1/']) {
+    let locked, inserted;
+    const connection = {
+      release() {},
+      async query(sql, params) {
+        if (sql.endsWith('FOR SHARE')) {
+          const match = /"video_url" IS NOT DISTINCT FROM \$(\d+)/.exec(sql);
+          locked = match && params[Number(match[1])-1];
+          return {rows:[{}]};
+        }
+        if (sql.startsWith('SELECT count')) return {rows:[{count:0}]};
+        if (sql.startsWith('INSERT')) {
+          const columns = sql.split('(')[1].split(')')[0].split(', ');
+          inserted = params[columns.indexOf('"source_video_url"')];
+          return {rows:[{id:'one'}]};
+        }
+        return {rows:[]};
+      },
+    };
+    const store = createScopedRecordStore({connect:async () => connection}, policy, context);
+    const record = {dedup_key:'nick|user1|example', nickname:'nick', douyin_id:'user1',
+      profile_url:'https://www.douyin.com/user/profile1', source_video:'title', comment_body:'example',
+      account_type:null, comment_time:null, profile_ip:null, region:null, recipient_evidence:{}};
+    if (policy.fields.includes('source_video_url')) record.source_video_url = url;
+    await store.insert(record);
+    assert.equal(locked, url, 'the original source must be checked with the video lock');
+    assert.equal(inserted, url, 'a comment must join its source by the persisted URL');
   }
 });
 
@@ -181,6 +217,12 @@ test('新数据策略保留旧合同全部授权、原子条件、审计字段�
       return value;
     }));
     if (key === 'douyin_video_processing') {
+      const insert = expected.collection.per_operation.insert.policy;
+      assert.deepEqual(insert.fixed_fields.source_video_url,
+        {path:['scope', 'video_ids', '0'], prefix:'https://www.douyin.com/video/'});
+      delete insert.fixed_fields.source_video_url;
+      insert.fields.push('source_video_url');
+      insert.prerequisite.match.video_url = {path:['proposed', 'source_video_url']};
       expected.dedup.upstream.direct_record.link_identity = {
         canonical_prefix:'https://www.douyin.com/video/',
         share_prefix:'https://www.iesdouyin.com/share/video/',
