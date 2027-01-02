@@ -265,7 +265,7 @@ capability: keyword_acquisition
 contract_key: douyin_comment_scoring
 commander_skill:
   name: wf-douyin_comment_scoring
-  version: 0.25.8
+  version: 0.25.9
 name: 抖音评论评分
 workflow: douyin-comment-scoring
 brain_workflow_key: douyin_comment_scoring
@@ -382,7 +382,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         revision: 64d226a19d8592491ddb0e57511bed917d563c2f
         name: douyin-leadgen-activity-103-scoring
-        version: 0.23.5
+        version: 0.23.6
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
@@ -639,7 +639,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         revision: 64d226a19d8592491ddb0e57511bed917d563c2f
         name: douyin-leadgen-activity-103-mark-leads
-        version: 0.22.4
+        version: 0.22.5
     steps:
       - key: upsert_lead
         name: 合格行进线索表
