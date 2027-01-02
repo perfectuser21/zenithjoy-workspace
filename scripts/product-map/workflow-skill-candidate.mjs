@@ -134,6 +134,13 @@ function inputs(root, source, workflows, revision, rollback) {
   return {lock, pins, changed, excluded, previous, support};
 }
 
+export function replaceSupportFiles(text,support) {
+  const list=parseDocument(text).getIn(['implementation','foundation_registration','workflow_agent','support_files'],true);
+  // 块式列表的 range 包含末行换行，替换到最后一个文件名即可。
+  const start=list.range[0],end=list.flow?list.range[1]:list.items.at(-1).range[1];
+  return text.slice(0,start)+JSON.stringify(support)+text.slice(end);
+}
+
 function bindMethods(root, source, workflow, lock, revision, archive, rollback, support) {
   const file = join(root,contractFile(workflow));
   const original = readFileSync(file,'utf8');
@@ -193,9 +200,7 @@ function bindMethods(root, source, workflow, lock, revision, archive, rollback, 
     text=text.slice(0,start)+value+text.slice(end);
   }
   if(support && !isDeepStrictEqual(agent.support_files,support)) {
-    const list=parseDocument(text).getIn(['implementation','foundation_registration','workflow_agent','support_files'],true);
-    const [start,end]=list.range;
-    text=text.slice(0,start)+JSON.stringify(support)+text.slice(end);
+    text=replaceSupportFiles(text,support);
   }
   writeFileSync(file,text);
 }

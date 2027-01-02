@@ -168,6 +168,23 @@ test('Commander 只随所属工作流的独立来源读取，缺少固定提交�
  assert.throws(() => workflowSources(workspace.root, workspace.read, undefined, workspace.root).read(commander));
 });
 
+test('候选扩充块式和行内附件时保留下一行宿主协议',async()=>{
+ const {replaceSupportFiles}=await import('../workflow-skill-candidate.mjs');
+ const {parse}=await import('yaml');
+ for(const files of ['\n        - index.json\n        - lease.md', ' [index.json, lease.md]']){
+   const text=`implementation:
+  foundation_registration:
+    workflow_agent:
+      support_files:${files}
+    protocol: commander-foundation-v1
+`;
+   const support=['index.json','lease.md','receipt.md'];
+   const expected=parse(text);
+   expected.implementation.foundation_registration.workflow_agent.support_files=support;
+   assert.deepEqual(parse(replaceSupportFiles(text,support)),expected);
+ }
+});
+
 test('真实候选入口按文件闭包处理独有、跨流程、未绑定和共享方法，恢复到原始树', async t => {
  const {spawnSync}=await import('node:child_process');
  const {fileURLToPath}=await import('node:url');

@@ -138,17 +138,31 @@ test('正式发行器、固定 Git 包和发布绑定均只包含五条 Workflow
     const archived = execFileSync('git', ['--no-replace-objects', '-C', root, 'show', ref.revision + ':.skills-source.json']);
     assert.deepEqual(JSON.parse(archived), {...lock,revision:pins[workflow]});
     const main = readPinned(profile.workflow_agent.workflow_skill).toString();
-    if (workflow === 'douyin_video_discovery') {
-      const [indexPath] = profile.workflow_agent.support_files;
-      const {verification} = JSON.parse(readPinned(indexPath));
-      assert.equal(verification.skill, 'workflow-verification');
-      assert.equal(verification.entry, 'workflow-verification/scripts/local.mjs#runActivity');
-      assert.equal(verification.instances[0].key, 'verify_final');
-      assert.match(main, /verify_final.*cleanup.*references\/verification\.md/);
-      assert.match(readPinned(indexPath.replace('activity-methods.json', 'verification.md')).toString(), /004.*verification/);
-    } else {
-      assert.match(main, /workflow-verification/);
+    const {workflow_skill, support_files} = profile.workflow_agent;
+    const indexPath = workflow_skill.replace(/SKILL\.md$/, 'references/activity-methods.json');
+    assert.equal(support_files[0], indexPath);
+    assert.ok(profile.files[indexPath]);
+    const {workflow_key, verification} = JSON.parse(readPinned(indexPath));
+    assert.equal(workflow_key, workflow);
+    assert.equal(verification.skill, 'workflow-verification');
+    assert.equal(verification.entry, 'workflow-verification/scripts/local.mjs#runActivity');
+    const expected = [['verify_final', 'verification', contract.activities.at(-1).key]];
+    if (workflow === 'douyin_video_processing') expected.unshift(['verify_stage', 'verification', 'qualification']);
+    assert.deepEqual(verification.instances.map(({key, activity_key, after}) => [key, activity_key, after]), expected, workflow);
+
+    let instructions = main;
+    if (workflow !== 'douyin_lead_outreach') {
+      assert.match(main, /\[[^\]\n]+\]\(references\/verification\.md\)/);
+      const file = indexPath.replace('activity-methods.json', 'verification.md');
+      assert.ok(support_files.includes(file), file);
+      assert.ok(profile.files[file], file);
+      instructions = readPinned(file).toString();
     }
+    if (workflow === 'douyin_video_discovery') {
+      assert.match(main, /verify_final.*cleanup.*references\/verification\.md/);
+    }
+    assert.match(instructions, /004.*`verification`/);
+    assert.ok(instructions.includes('`' + verification.entry + '`'), workflow);
     assert.equal(profile.commander.provider, 'codex');
     assert.deepEqual(Object.keys(profile.workflow_agent).sort(), ['support_files', 'workflow_skill']);
     const hostBindings = source.activities.flatMap(activity => activity.implementation_bindings ?? [])
