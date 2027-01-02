@@ -4,7 +4,7 @@ import {hash,canonical,need} from './context.mjs';import {relative} from './free
 import {validateLeadgenVerification,verificationFiles} from '../../../scripts/product-map/leadgen-verification.mjs';
 import {contractsDigest} from '../../../scripts/product-map/contracts-lib.mjs';
 import {partitionFoundationBindings} from '../../../scripts/product-map/foundation-host-bindings.mjs';
-import {workflowPins,skillOwner,resolvePinnedSkill} from '../deployment-fixed-source.mjs';
+import {workflowPins,skillOwner,resolvePinnedSkill,resolveVerificationFiles} from '../deployment-fixed-source.mjs';
 import {verifyAgentProfile} from './profile-contract.mjs';
 import {registeredProfilePath, verifyRegisteredProfile} from '../registered-activity/profile-definition.mjs';
 const PREFIX='services/phone-adb-controller/leadgen-foundation';
@@ -159,10 +159,9 @@ export function buildFoundationBundle({repoRoot,skillsRepo,outputRoot,lightweigh
    if(validateLeadgenVerification(manifest).length){
     const origin=origins[id];
     need(manifest.workflow_key===key&&origin.repo===SKILLS&&origin.revision===method.revision,'BUILD_VERIFICATION_SOURCE');
-    for(const name of verificationFiles){
-     const source=read(skillsRepo,origin.revision,name);
-     add(profileRevision,name,source,{repo:SKILLS,revision:origin.revision,path:name,digest:'sha256:'+hash(source)});
-     size+=source.length;
+    for(const {path:name,bytes,revision} of resolveVerificationFiles(skillsRepo,origin.revision,verificationFiles)){
+     add(profileRevision,name,bytes,{repo:SKILLS,revision,path:name,digest:'sha256:'+hash(bytes)});
+     size+=bytes.length;
     }
    }
   }

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {tmpdir,homedir} from 'node:os';
 import {createInterface} from 'node:readline';
 import {digest} from './runtime-definition.mjs';
-import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment,skillOwner,workflowPins} from './deployment-fixed-source.mjs';
+import {readDeploymentSource,readArchivedDeploymentSource,fixedSourceEnvironment,skillOwner,workflowPins,resolveVerificationFiles} from './deployment-fixed-source.mjs';
 import {validateLeadgenVerification,verificationFiles} from '../../scripts/product-map/leadgen-verification.mjs';
 import {legacyHostSource} from './deployment-legacy-host-skills.mjs';
 import {observeDeployment,candidateArchivePath} from './deployment-release.mjs';
@@ -148,14 +148,12 @@ export function materializeCandidate({root,sha,destination,release}){
   files.push({path,deployed_path,source_revision:revision,content_sha256});
  }
  // 多个工作流可共享同一份归档。核验依赖随索引安装，保留其中央来源，不扩大发布绑定。
- for(const [revision,pin] of verificationArchives)for(const path of verificationFiles){
+ for(const [revision,pin] of verificationArchives)for(const {path,bytes,revision:source} of resolveVerificationFiles(join(root,'.skills-source'),pin,verificationFiles)){
   const deployed_path=candidateArchivePath(revision,path);
-  const bytes=execFileSync('git',['-C',join(root,'.skills-source'),'cat-file','blob',pin+':'+path],
-   {env:fixedSourceEnvironment(),maxBuffer:1024*1024,timeout:15000});
   const target=join(destination,deployed_path);
   mkdirSync(join(target,'..'),{recursive:true});writeFileSync(target,bytes,{mode:0o600,flag:'wx'});
   files.push({path,deployed_path,source_revision:revision,content_sha256:digest(bytes),
-   resolved_source:{repo:'perfectuser21/zenithjoy-skills',revision:pin,path}});
+   resolved_source:{repo:'perfectuser21/zenithjoy-skills',revision:source,path}});
  }
  need(files.some(f=>f.deployed_path==='leadgen-run.sh')&&files.some(f=>f.deployed_path==='leadgen-rpc.mjs'),'缺候选执行入口');
  return {schema_version:1,...(protocol===V2?{protocol}:{}),source_repo:'perfectuser21/zenithjoy-workspace',source_commit:sha,files};

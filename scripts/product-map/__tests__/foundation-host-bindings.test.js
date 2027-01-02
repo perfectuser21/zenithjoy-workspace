@@ -199,11 +199,15 @@ test('真实候选入口按文件闭包处理独有、跨流程、未绑定和�
  const pins=read(repo,'product-map/workflow-skill-sources.json');
  const cache=process.env.SKILLS_SOURCE_DIR||path.join(repo,'.skills-source');
  for(const [from,to,name,revision] of [[repo,workspace,'perfectuser21/zenithjoy-workspace','HEAD'],[cache,source,lock.repository,pins[key]]]){
-   git(repo,'clone','-q','--no-checkout','--shared',from,to);
-   git(to,'remote','set-url','origin','https://github.com/'+name+'.git');
-   if(to===source && git(from,'rev-parse','--is-shallow-repository')==='true'){
+   if(to===source)git(repo,'init','-q',to);
+   else git(repo,'clone','-q','--no-checkout','--shared',from,to);
+   git(to,'remote',to===source?'add':'set-url','origin','https://github.com/'+name+'.git');
+   if(to===source){
      const commits=new Set([lock.revision,...Object.values(pins)]);
      git(to,'fetch','-q','--no-tags','--depth=1',from,...[...commits].map(sha=>sha+':refs/heads/pinned-'+sha));
+     // 与实际 CI 相同，共享核验对象已缓存但没有可克隆的本地分支。
+     const verifier=JSON.parse(git(from,'show',pins[key]+':distribution/verification-source.json'));
+     git(to,'fetch','-q','--no-tags','--depth=1',from,verifier.revision);
    }
    git(to,'checkout','-q','--detach',revision);
  }

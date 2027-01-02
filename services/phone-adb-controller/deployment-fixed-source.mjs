@@ -208,6 +208,31 @@ function fetchWorkflowCommit(cache,pin){
   }finally{rmSync(temp,{recursive:true,force:true});}
  }
 }
+export function verificationSource(cache,pin){
+ const path='distribution/verification-source.json';
+ const entry=git(cache,'ls-tree',pin,'--',path).toString();
+ // 早期中央提交尚无独立核验清单，随业务提交冻结。存在清单时不得回落。
+ if(!entry)return {revision:pin,files:null};
+ if(!entry.startsWith('100644 blob '))throw Error('VERIFICATION_SOURCE_LOCK');
+ const lock=JSON.parse(git(cache,'cat-file','blob',pin+':'+path));
+ if(!commit(lock?.revision)||Object.keys(lock).length!==2||!lock.files||typeof lock.files!=='object'||Array.isArray(lock.files))
+  throw Error('VERIFICATION_SOURCE_LOCK');
+ return lock;
+}
+export function resolveVerificationFiles(cache,pin,names){
+ const {revision,files}=verificationSource(cache,pin);
+ if(files&&(Object.keys(files).length!==names.length||names.some(name=>!Object.hasOwn(files,name))))
+  throw Error('VERIFICATION_SOURCE_FILES');
+ try{if(git(cache,'cat-file','-t',revision).toString().trim()!=='commit')throw Error();}
+ catch{throw Error('VERIFICATION_SOURCE_COMMIT');}
+ return names.map(path=>{
+  let bytes;
+  try{bytes=git(cache,'cat-file','blob',revision+':'+path);}
+  catch{throw Error('VERIFICATION_SOURCE_MISSING');}
+  if(bytes.length>1024*1024||files&&sha256(bytes)!==files[path])throw Error('VERIFICATION_SOURCE_DIGEST');
+  return {path,bytes,revision};
+ });
+}
 export function prepareWorkflowSkillSources(root,revision,cache=resolve(root,'.skills-source')){
  const pins=new Set(Object.values(workflowPins(root,revision)));
  if(!pins.size)return;
@@ -216,6 +241,10 @@ export function prepareWorkflowSkillSources(root,revision,cache=resolve(root,'.s
  for(const pin of pins){
   try{git(cache,'cat-file','-e',pin);}catch{fetchWorkflowCommit(cache,pin);}
   verifySkillRevision(cache,{...lock,revision:pin});
+  const source=verificationSource(cache,pin);
+  if(source.files){
+   try{git(cache,'cat-file','-e',source.revision);}catch{fetchWorkflowCommit(cache,source.revision);}
+  }
  }
 }
 export function prepareDeploymentSkillSources(root,revision){
