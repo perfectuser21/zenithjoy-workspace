@@ -474,19 +474,21 @@ test('101 仅在受限补池输入冻结取链请求，拒绝自授权、嵌套�
   const pool = {target_new:1,max_screens:3};
   const filters = {sort:'most_liked',duration:'unlimited',location:'unlimited',scope:'unlimited',time_layer:'one_week',pool};
   const check = {native_copy:true,native_paste:true,method:'HEAD',max_hops:2,entry_hosts:['v.douyin.com'],
-    redirect_hosts:['v.douyin.com','www.douyin.com','www.iesdouyin.com'],decision_ref:'1e14563a-99ad-4f54-8217-008136a206d8'};
+    redirect_hosts:['v.douyin.com','www.douyin.com','www.iesdouyin.com']};
+  const legacyRef = '1e14563a-99ad-4f54-8217-008136a206d8';
   const original = {keyword:'AI办公',max_attempts:20,search_filters:filters};
   const accepts = business => validate({binding_key:'test',business});
   const request = {...original,link_check:check};
   assert.ok(accepts(original) && !Object.hasOwn(original,'link_check'));
   assert.ok(accepts(request), JSON.stringify(validate.errors));
+  assert.ok(accepts({...request,link_check:{...check,decision_ref:legacyRef}}), JSON.stringify(validate.errors));
   assert.ok(accepts({...request,max_attempts:1,search_filters:{...filters,pool:{...pool,max_screens:1}}}));
   for (const key of Object.keys(check)) assert.ok(!accepts({...request,link_check:Object.fromEntries(Object.entries(check).filter(([k])=>k!==key))}),key);
   for (const patch of [{native_copy:false},{native_paste:false},{method:'GET'},{max_hops:3},{entry_hosts:['www.douyin.com']},
     {redirect_hosts:[...check.redirect_hosts,'other.example']},{headers:{cookie:'fixture'}},{authorized:true},{redirect:'follow'},
-    {decision_ref:'approved'},{decision_ref:check.decision_ref+'\n'},{decision_ref:'00000000-0000-0000-0000-000000000000'}])
+    {decision_ref:'approved'},{decision_ref:legacyRef+'\n'},{decision_ref:'00000000-0000-0000-0000-000000000000'}])
     assert.ok(!accepts({...request,link_check:{...check,...patch}}),JSON.stringify(patch));
-  for (const extra of [{link_check:check},{extra:[{nested:{link_check:check}}]},{decision_ref:check.decision_ref},{authorized:true}])
+  for (const extra of [{link_check:check},{extra:[{nested:{link_check:check}}]},{decision_ref:legacyRef},{authorized:true}])
     for (const input of [original,request]) assert.ok(!accepts({...input,search_filters:{...filters,...extra}}),JSON.stringify(extra));
   assert.ok(!accepts({...request,max_attempts:21}));
   assert.ok(!accepts({...request,search_filters:{}}));
