@@ -1,5 +1,5 @@
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"92001d3f28ede586dddc1021c666472e5af55858","digest":"sha256:8684361ee5b3e0f5d84309cb82d2e4c1fab9ebfa7e6eb649195604f7c2db775e"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope","comment_limit"],"properties":{"scope":{"type":"object","required":["video_ids","qualification_input"],"properties":{"video_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[0-9]{16,24}$"}},"upstream":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","minLength":1}},"description":"填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}},"qualification_input":{"type":"object"},"video_url":{"type":"string","pattern":"^https://(?:www\\.douyin\\.com/video/[0-9]{16,24}|www\\.iesdouyin\\.com/share/video/[0-9]{16,24}/?|v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?)(?![\\s\\S])"},"link_check":false}},"comment_limit":{"type":"integer","minimum":1,"maximum":100},"qualification_coverage_seconds":{"type":"integer","minimum":1,"maximum":300},"input_provenance":{"type":"object"},"producer_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$","description":"填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"},"source_mode":{"type":"string","enum":["tenant_record"]},"link_check":{"description":"仅声明本次独立单现场复制短链的核验范围。须另核本 Task/run 的原始派单授权、独立决策及同归属同 VID 原件，参数本身不授予访问权。","const":{"method":"HEAD","entry_hosts":["v.douyin.com"],"redirect_hosts":["v.douyin.com","www.douyin.com","www.iesdouyin.com"],"max_hops":2}}},"oneOf":[{"type":"object","properties":{"producer_key":{},"source_mode":{},"scope":{"type":"object","properties":{"upstream":{},"video_url":{}},"required":["upstream"],"not":{"type":"object","properties":{"video_url":{}},"required":["video_url"]}}},"required":["producer_key"],"not":{"type":"object","properties":{"source_mode":{}},"required":["source_mode"]}},{"type":"object","properties":{"source_mode":{},"producer_key":{},"scope":{"type":"object","properties":{"video_url":{},"upstream":{}},"required":["video_url"],"not":{"type":"object","properties":{"upstream":{}},"required":["upstream"]}}},"required":["source_mode"],"not":{"type":"object","properties":{"producer_key":{}},"required":["producer_key"]}}],"if":{"required":["link_check"],"properties":{"link_check":{}}},"then":{"required":["source_mode"],"properties":{"comment_limit":{"const":1},"source_mode":{}}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json","revision":"56d3a91d854511b547103dfc665e42437c220cf4","digest":"sha256:e3ffb9ece707a884455e791d81bd9a01df80947ffe7e4bb88db9cca8cf04b639"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope","comment_limit"],"properties":{"scope":{"type":"object","required":["video_ids","qualification_input"],"properties":{"video_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[0-9]{16,24}$"}},"upstream":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","minLength":1}},"description":"填写上游 101 的 run UUID；历史来源可用已批准的 run_tag。"}},"qualification_input":{"type":"object"},"video_url":{"type":"string","pattern":"^https://(?:www\\.douyin\\.com/video/[0-9]{16,24}|www\\.iesdouyin\\.com/share/video/[0-9]{16,24}/?|v\\.douyin\\.com/[A-Za-z0-9_-]{1,64}/?)(?![\\s\\S])"},"link_check":false}},"comment_limit":{"type":"integer","minimum":1,"maximum":100},"qualification_coverage_seconds":{"type":"integer","minimum":1,"maximum":300},"input_provenance":{"type":"object"},"producer_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$","description":"填写已完成的 101 Brain 任务 UUID。Worker 核对原运行验收、公司和视频入库记录。现有宿主来源别名仍可使用。"},"observation_mode":{"type":"string","enum":["tree_first","vision_only"],"default":"tree_first"},"source_mode":{"type":"string","enum":["tenant_record"]},"link_check":{"description":"仅声明本次独立单现场复制短链的核验范围。须另核本 Task/run 的原始派单授权、独立决策及同归属同 VID 原件，参数本身不授予访问权。","const":{"method":"HEAD","entry_hosts":["v.douyin.com"],"redirect_hosts":["v.douyin.com","www.douyin.com","www.iesdouyin.com"],"max_hops":2}}},"oneOf":[{"type":"object","properties":{"producer_key":{},"source_mode":{},"scope":{"type":"object","properties":{"upstream":{},"video_url":{}},"required":["upstream"],"not":{"type":"object","properties":{"video_url":{}},"required":["video_url"]}}},"required":["producer_key"],"not":{"type":"object","properties":{"source_mode":{}},"required":["source_mode"]}},{"type":"object","properties":{"source_mode":{},"producer_key":{},"scope":{"type":"object","properties":{"video_url":{},"upstream":{}},"required":["video_url"],"not":{"type":"object","properties":{"upstream":{}},"required":["upstream"]}}},"required":["source_mode"],"not":{"type":"object","properties":{"producer_key":{}},"required":["producer_key"]}}],"if":{"required":["link_check"],"properties":{"link_check":{}}},"then":{"required":["source_mode"],"properties":{"comment_limit":{"const":1},"source_mode":{}}}},"device_binding":{"type":"object","additionalProperties":false,"required":["device_name","adb_serial","adb_port"],"properties":{"device_name":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_serial":{"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,160}$"},"adb_port":{"type":"integer","enum":[5037,5045]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/registered-activity/schemas/douyin_video_processing.json
 implementation:
@@ -408,7 +408,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         name: douyin-leadgen-activity-102-preflight
         version: 0.14.4
     steps:
@@ -666,91 +666,91 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         name: douyin-leadgen-activity-102-dedup
         version: 0.11.6
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_video_processing.json
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
-        digest: sha256:8684361ee5b3e0f5d84309cb82d2e4c1fab9ebfa7e6eb649195604f7c2db775e
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
+        digest: sha256:e3ffb9ece707a884455e791d81bd9a01df80947ffe7e4bb88db9cca8cf04b639
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
-        digest: sha256:f898e0c89ba4c32188490fe8108d28cbd85cd86f76abd3f73ee9631cdbc6d0f5
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
+        digest: sha256:ce53c1e47186a31d9a02db5d8a67224b16faa071339c77352af41ecf3623012f
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
-        digest: sha256:453f31da185d2a435a25a61fe3afa414f5bc36d7d4734129c6858da0ffca894f
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
+        digest: sha256:fe637317a2b0f80125f86367b07bf127aa5c5a6a3674e91a81171aedd37199d6
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/handoff.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         digest: sha256:e47f5807867abf2fb49da5a23c3a24dcb13845610097283984b7aa6472f1799f
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/inputs.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         digest: sha256:52b3a5f8bee3024072007067f1729fedc0773b5d124ea4f0e1785a7a28feff15
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/leases.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         digest: sha256:5b4e0aee0e929bb7937b816f2108447f94199aa72fc8e3e4b2d2920c786f2f8e
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/qualification.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         digest: sha256:6cfbc3387cbfe688a27cc22bd00fa2e8d00f1ff1a6f6753916885e116b245c44
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/receipt.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         digest: sha256:c5e736c67c5661f3abc9664cbf1170fc0251d53963e3b028d626a5dc5d50acad
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-102/references/verification.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         digest: sha256:e0e80432c13600b1c0082d9113a4b4f5def70e9164a7a0687848e946d1c30e04
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
-        digest: sha256:c114909087eeb864cb0746ff7883219563dd0783d219ab0e303d33b11e06be7e
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
+        digest: sha256:654a75926f5fddd8322e51b3902e791140542a98318d6436a7fff3c2a86d7750
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
-        digest: sha256:69ea94ad69392b0516c53b7e605ac880d20053de29fa8ddf0a863ce72e84c274
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
+        digest: sha256:c994a5d93411a0a15595a71ab1805411ff098c346f1a821e3aa09596961f2f32
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         digest: sha256:1fcaa5074308d7218f5bb459a64e2cdddadb86694ad6bb3568bdb0106d014182
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-preflight/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
-        digest: sha256:df4015a3ee892d8aca66f3d5d14739e56ef1487ba5a0586729606852e8a5b1c1
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
+        digest: sha256:35a54a3ad41c1308f1cafb92651c84408bd8f9cac5e1eee3511f20d9b7f6d502
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         digest: sha256:c26c9c56d6ae446b7f175b04a8d100c25280894a9e3c012689da852788c81b96
         purpose: foundation_host
     model:
@@ -1012,7 +1012,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         name: douyin-leadgen-activity-102-qualification
         version: 0.12.19
   - key: collection
@@ -1232,7 +1232,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-collection/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         name: douyin-leadgen-activity-102-collection
         version: 0.14.3
     model:
@@ -1468,7 +1468,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-102-cleanup/SKILL.md
-        revision: 92001d3f28ede586dddc1021c666472e5af55858
+        revision: 56d3a91d854511b547103dfc665e42437c220cf4
         name: douyin-leadgen-activity-102-cleanup
         version: 0.13.5
     steps:
