@@ -208,7 +208,7 @@ function fetchWorkflowCommit(cache,pin){
   }finally{rmSync(temp,{recursive:true,force:true});}
  }
 }
-function verificationSource(cache,pin){
+export function verificationSource(cache,pin){
  const path='distribution/verification-source.json';
  const entry=git(cache,'ls-tree',pin,'--',path).toString();
  // 早期中央提交尚无独立核验清单，随业务提交冻结。存在清单时不得回落。

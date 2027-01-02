@@ -17,7 +17,7 @@ import {businessSkillRevision} from './foundation-host-bindings.mjs';
 import {requiresSkillAcceptance, skillAcceptanceDefinition} from '../../services/phone-adb-controller/deployment-skill-acceptance.mjs';
 import {buildFoundationBundle} from '../../services/phone-adb-controller/leadgen-foundation/build.mjs';
 import {registeredProfilePath} from '../../services/phone-adb-controller/registered-activity/profile-definition.mjs';
-import {fixedSourceEnvironment, readPinnedSkill, skillOwner, workflowPins} from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
+import {fixedSourceEnvironment, readPinnedSkill, skillOwner, verificationSource, workflowPins} from '../../services/phone-adb-controller/deployment-fixed-source.mjs';
 
 const pinsFile = 'product-map/workflow-skill-sources.json';
 const lockFile = '.skills-source.json';
@@ -279,6 +279,13 @@ async function plan(root, source, workflows, revision, evidence, temp, rollback)
   git(stage,'checkout','-q','--detach',base);
   symlinkSync(realpathSync(join(root,'node_modules')),join(stage,'node_modules'),'dir');
   isolatedClone(source,cache);
+  if(git(source,'rev-parse','--is-shallow-repository')==='true'){
+    // 浅克隆不携带仅按 SHA 缓存的对象。从同一个本地中央仓补齐，不访问远端。
+    const commits=new Set([revision,...Object.values(pins)]);
+    for(const pin of [...commits])commits.add(verificationSource(source,pin).revision);
+    commits.add(lock.revision);
+    git(cache,'fetch','-q','--no-tags','--depth=1',source,...commits);
+  }
   const build=(name,keys)=>buildFoundationBundle({
     repoRoot:stage,skillsRepo:cache,outputRoot:join(temp,name),workflowKeys:keys,
   });
