@@ -34,7 +34,7 @@
           "executor_kind": "agent",
           "on_status": {
             "done": "next",
-            "empty": "stop",
+            "empty": "next",
             "needs_review": "pause",
             "failed": "stop",
             "partial": "stop",
@@ -74,7 +74,7 @@
           "executor_kind": "agent",
           "on_status": {
             "done": "next",
-            "empty": "stop",
+            "empty": "next",
             "needs_review": "pause",
             "failed": "stop",
             "partial": "stop",
@@ -102,7 +102,7 @@
     },
     "skill_source": {
       "repository": "perfectuser21/zenithjoy-skills",
-      "revision": "aa0c91f31bec3c5ce2a2f2271648588da76dac6e"
+      "revision": "22f37fd6d56a4afa0751586d1594c7be9702d8b2"
     },
     "skill_runtime": {
       "activities": {
@@ -115,7 +115,7 @@
       }
     },
     "files": {
-      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "cd179449b2ce6f753d38c0cdc4e578e327eb869e8f10af8fd21d5c638b87057b",
+      "services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md": "08dca5fce9ae896985869de2e0735f377f00ae123ca2b6660dbf135a0c767936",
       "services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json": "c89201094cd9a2f5a27b8306e0eddbe02a865ffea5b4e16779fab00bd0bdaa0c",
       "services/phone-adb-controller/skills/douyin-leadgen-103/references/handoff.md": "2d6dc19cb7917b62826490b1f2c90c536aab7a7fbc5273e2f0440b39200d2805",
       "services/phone-adb-controller/skills/douyin-leadgen-103/references/inputs.md": "f4e98579026af4ab60b188aa21410a684965b8f9b78b51c1aca54dc6d459f4d5",
