@@ -1,6 +1,6 @@
 # 四流程独立契约：同一智能获客能力，每活动Commander，PG交接。
 version: 1
-runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"64d226a19d8592491ddb0e57511bed917d563c2f","digest":"sha256:5787c55fe29f4fec428791460ff9988daf270d18e11eaa81e693e7ad1a7dbcd8"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"oneOf":[{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"prior_scoring_task_id":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$","description":"恢复用原评分任务引用。只读核验同一评论及真实终态。"},"delivery_decision_id":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$","description":"本次配送决定的引用。须从 Brain 独立核对主理人批准的原文、公司、评论、目标、次数和有效状态。编号本身不构成授权。"}},"dependencies":{"prior_scoring_task_id":["delivery_decision_id"],"delivery_decision_id":["prior_scoring_task_id"]}},{"type":"object","additionalProperties":false,"required":["input_mode","company_scope","check_limit","order"],"properties":{"input_mode":{"const":"company_queue"},"company_scope":{"const":"binding_key","description":"仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。"},"check_limit":{"type":"integer","minimum":1,"maximum":50,"description":"本单最多检查的候选数，跳过及未决项均计入。"},"order":{"const":"oldest_first","description":"按入队时间升序，同一时间按候选唯一标识升序。"}}}]}}}}}}
+runtime: {"kind":"commander-foundation-v1","profile_ref":{"repo":"perfectuser21/zenithjoy-workspace","path":"services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json","revision":"37724945dd0c0ddd4b48131ecd80b979765af98f","digest":"sha256:7cab2eb20901dd71ce96512786393bef079b3f615b56e737ac9ba9096edadab9"},"timeout_ms":2400000,"cleanup_timeout_ms":600000,"commander_timeout_ms":60000,"input_schema":{"type":"object","additionalProperties":false,"required":["binding_key","business"],"properties":{"binding_key":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$"},"business":{"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"oneOf":[{"type":"object","additionalProperties":false,"required":["input_mode","comment_ids","sources"],"properties":{"input_mode":{"const":"committed_partial_ids"},"comment_ids":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"sources":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","minLength":1}},"source_tasks":{"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}},"prior_scoring_task_id":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$","description":"恢复用原评分任务引用。只读核验同一评论及真实终态。"},"delivery_decision_id":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$","description":"本次配送决定的引用。须从 Brain 独立核对主理人批准的原文、公司、评论、目标、次数和有效状态。编号本身不构成授权。"}},"dependencies":{"prior_scoring_task_id":["delivery_decision_id"],"delivery_decision_id":["prior_scoring_task_id"]}},{"type":"object","additionalProperties":false,"required":["input_mode","company_scope","check_limit","order"],"properties":{"input_mode":{"const":"company_queue"},"company_scope":{"const":"binding_key","description":"仅限本单 binding_key 已绑定且获授权的公司，无法确认绑定时停止。"},"check_limit":{"type":"integer","minimum":1,"maximum":50,"description":"本单最多检查的候选数，跳过及未决项均计入。"},"order":{"const":"oldest_first","description":"按入队时间升序，同一时间按候选唯一标识升序。"}}}]}}}}}}
 input_schema:
   $ref: services/phone-adb-controller/leadgen-foundation/schemas/103.json
 implementation:
@@ -380,68 +380,68 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
         name: douyin-leadgen-activity-103-scoring
         version: 0.23.6
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
-        digest: sha256:5787c55fe29f4fec428791460ff9988daf270d18e11eaa81e693e7ad1a7dbcd8
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
+        digest: sha256:7cab2eb20901dd71ce96512786393bef079b3f615b56e737ac9ba9096edadab9
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
-        digest: sha256:08dca5fce9ae896985869de2e0735f377f00ae123ca2b6660dbf135a0c767936
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
+        digest: sha256:7a863e1d6ccfe45c9a1351d456028702c4d14905ed5539d5669496e535769013
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
-        digest: sha256:c89201094cd9a2f5a27b8306e0eddbe02a865ffea5b4e16779fab00bd0bdaa0c
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
+        digest: sha256:1b6f78defe955f216c9dae5d40f4b91bb1178c6f6064036514ba6e160f502a72
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/handoff.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
         digest: sha256:2d6dc19cb7917b62826490b1f2c90c536aab7a7fbc5273e2f0440b39200d2805
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/inputs.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
         digest: sha256:f4e98579026af4ab60b188aa21410a684965b8f9b78b51c1aca54dc6d459f4d5
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/receipt.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
         digest: sha256:b3ac65e56d87df5cffb213877f0811422373cf166c4c93dd5bd08e08a97147e3
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/sources.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
         digest: sha256:1d187de3e253245871d67c1f465d76b895750b88cc514e9fad3600bd230abcf1
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-103/references/verification.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
         digest: sha256:239a243a9eac90ca60b728d54a44e720f28058d1a8fcc1052809013d5168e708
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
-        digest: sha256:0259398e837c8e599bc975faf14f745db1787fb5de38c1913e2e31cb1e03297d
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
+        digest: sha256:2ad4468bf28bcfd1c8dac106ab083583ab1e1567ec65bdd94d464e6b9d4c88f5
         purpose: foundation_host
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
-        digest: sha256:cdb50074f7a969b7cd9a581964da48a2e34787351d7554430f802c32441d0e2b
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
+        digest: sha256:d00df4805e9fa2f1b555b8bc114e4d4f1de0b2c25b0aca3010d9d8f7bc831f23
         purpose: foundation_host
     model:
       - provider: codex
@@ -637,7 +637,7 @@ activities:
       - kind: skill
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
-        revision: 64d226a19d8592491ddb0e57511bed917d563c2f
+        revision: 37724945dd0c0ddd4b48131ecd80b979765af98f
         name: douyin-leadgen-activity-103-mark-leads
         version: 0.22.5
     steps:
