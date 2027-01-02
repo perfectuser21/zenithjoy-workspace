@@ -28,16 +28,23 @@ test('104 只读包沿用原工作流，只收最早三单并仅交预检和清�
   execFileSync('git', ['init','--quiet',skills], {env});
   execFileSync('git', ['-C',skills,'remote','add','origin','https://github.com/perfectuser21/zenithjoy-skills.git']);
   execFileSync('git', ['-C',skills,'fetch','--quiet','--no-tags','--depth=1',cache,...new Set([lock.revision,pins[workflow]])], {env});
+  const verifier = JSON.parse(execFileSync('git',['-C',skills,'show',pins[workflow]+':distribution/verification-source.json'],{env}));
+  execFileSync('git', ['-C',skills,'fetch','--quiet','--no-tags','--depth=1',cache,verifier.revision], {env});
   const build = (name, ...args) => {
     const out = join(dir, name);
     execFileSync(process.execPath, [cli, repo, skills, out, ...args], {env});
-    const {workflows, components, revision} = JSON.parse(readFileSync(join(out, 'bundle.json')));
+    const {workflows, components, revision, source_origins} = JSON.parse(readFileSync(join(out, 'bundle.json')));
     assert.deepEqual(workflows.map(item => item.key), [workflow]);
     const {runtime, contract_source} = workflows[0];
     const ref = runtime.profile_ref;
     const {contract, profile} = JSON.parse(readFileSync(join(out,ref.repo,ref.revision,ref.path)));
     assert.deepEqual(contract.activities.map(a => a.key), Object.keys(profile.skill_runtime.activities));
     if (name !== 'exact') {
+      for (const [file, hash] of Object.entries(verifier.files)) {
+        assert.deepEqual(source_origins[ref.revision+':'+file], {
+          repo:'perfectuser21/zenithjoy-skills', revision:verifier.revision, path:file, digest:'sha256:'+hash,
+        }, file);
+      }
       const method = 'services/phone-adb-controller/skills/douyin-leadgen-104-readonly/';
       assert.equal(profile.workflow_agent.workflow_skill, method + 'SKILL.md');
       const index = method + 'references/activity-methods.json';

@@ -162,7 +162,7 @@ test('新版实际候选经隔离双机安装和回读，禁止再发布旧入�
  assert.equal(readFileSync(join(fixture.top,'brain.jsonl'),'utf8'),before);
 });
 
-test('双机预发按归档索引同一中央提交安装共享核验依赖并逐文件读回',async t=>{
+test('双机预发按归档索引的独立固定版本安装共享核验依赖并逐文件读回',async t=>{
  const temp=mkdtempSync(join(tmpdir(),'candidate-verification-'));
  t.after(()=>rmSync(temp,{recursive:true,force:true}));
  const root=join(temp,'repo'),cache=join(root,'.skills-source');
@@ -187,6 +187,10 @@ test('双机预发按归档索引同一中央提交安装共享核验依赖并�
  const source='business-skills/zenithjoy/'+index;
  const central='perfectuser21/zenithjoy-skills';
  for(const [file,bytes] of Object.entries(sources))put(cache,file,bytes);
+ const verificationRevision=commit(cache);
+ const files=Object.fromEntries(Object.entries(sources).map(([file,bytes])=>[file,hash(bytes)]));
+ put(cache,'distribution/verification-source.json',JSON.stringify({revision:verificationRevision,files}));
+ put(cache,entry,"export const runActivity=()=>99;");
  put(cache,source,manifest);
  put(cache,'distribution/skills_source.py','fixed');
  put(cache,'distribution/catalog.json',JSON.stringify({version:1,profiles:{zenithjoy:{origin:'perfectuser21/zenithjoy-workspace',
@@ -207,11 +211,23 @@ test('双机预发按归档索引同一中央提交安装共享核验依赖并�
    const matches=observed.files.filter(f=>f.deployed_path==='_foundation_sources/'+revision+'/'+file);
    assert.equal(matches.length,1,host+' 缺少固定核验文件 '+file);
    assert.equal(matches[0].content_sha256,hash(bytes));
-   assert.deepEqual(matches[0].resolved_source,{repo:central,revision:pin,path:file});
+   assert.deepEqual(matches[0].resolved_source,{repo:central,revision:verificationRevision,path:file});
   }
   const module=join(destination,'_foundation_sources',revision,entry);
   assert.equal((await import(module)).runActivity(),42);
   writeFileSync(module,'changed');
   assert.throws(()=>collectDeployment(destination,result),/digest/);
+ }
+ for(const [name,verification] of Object.entries({
+  missing:{revision:'0'.repeat(40),files},
+  drift:{revision:verificationRevision,files:{...files,[entry]:hash('wrong')}},
+  partial:{revision:verificationRevision,files:{[entry]:files[entry]}},
+ })){
+  put(cache,'distribution/verification-source.json',JSON.stringify(verification));
+  const next=commit(cache);
+  put(root,'.skills-source.json',JSON.stringify({version:1,repository:central,revision:next,profile:'zenithjoy',loader_sha256:hash('fixed')}));
+  put(root,'product-map/workflow-skill-sources.json',JSON.stringify({[key]:next}));
+  release.payload.components[0].revision=commit(root);
+  assert.throws(()=>materializeCandidate({root,sha,destination:join(temp,name),release}),/VERIFICATION_SOURCE/);
  }
 });
