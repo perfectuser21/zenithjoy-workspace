@@ -7,7 +7,7 @@ implementation:
     workflow_agent:
       workflow_skill: services/phone-adb-controller/skills/douyin-leadgen-105/SKILL.md
       support_files:
-        - services/phone-adb-controller/skills/douyin-leadgen-105/references/activity-methods.json
+        ["services/phone-adb-controller/skills/douyin-leadgen-105/references/activity-methods.json","services/phone-adb-controller/skills/douyin-leadgen-105/references/inputs.md","services/phone-adb-controller/skills/douyin-leadgen-105/references/verification.md","services/phone-adb-controller/skills/douyin-leadgen-105/references/authorization.md","services/phone-adb-controller/skills/douyin-leadgen-105/references/devices.md","services/phone-adb-controller/skills/douyin-leadgen-105/references/cleanup.md","services/phone-adb-controller/skills/douyin-leadgen-105/references/receipt.md"]
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json
     input_schema: services/phone-adb-controller/registered-activity/schemas/douyin_inbox_review.json
@@ -225,7 +225,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-105-review/SKILL.md
         revision: c11903e79eec91cd6db6b1a1b464c5afc0b36228
         name: douyin-leadgen-activity-105-review
-        version: 0.3.1
+        version: 0.3.2
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_inbox_review.json

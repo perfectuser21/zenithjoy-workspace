@@ -247,7 +247,7 @@ implementation:
           id_field: feishu_record_id
           attempt_field: attempted_at
   foundation_registration:
-    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json"]}
+    workflow_agent: {"workflow_skill":"services/phone-adb-controller/skills/douyin-leadgen-103/SKILL.md","support_files":["services/phone-adb-controller/skills/douyin-leadgen-103/references/activity-methods.json","services/phone-adb-controller/skills/douyin-leadgen-103/references/inputs.md","services/phone-adb-controller/skills/douyin-leadgen-103/references/sources.md","services/phone-adb-controller/skills/douyin-leadgen-103/references/receipt.md","services/phone-adb-controller/skills/douyin-leadgen-103/references/verification.md","services/phone-adb-controller/skills/douyin-leadgen-103/references/handoff.md"]}
     protocol: commander-foundation-v1
     profile: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
     input_schema: services/phone-adb-controller/leadgen-foundation/schemas/103.json
@@ -265,7 +265,7 @@ capability: keyword_acquisition
 contract_key: douyin_comment_scoring
 commander_skill:
   name: wf-douyin_comment_scoring
-  version: 0.25.6
+  version: 0.25.7
 name: 抖音评论评分
 workflow: douyin-comment-scoring
 brain_workflow_key: douyin_comment_scoring
@@ -382,7 +382,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-scoring/SKILL.md
         revision: c11903e79eec91cd6db6b1a1b464c5afc0b36228
         name: douyin-leadgen-activity-103-scoring
-        version: 0.23.4
+        version: 0.23.5
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_comment_scoring.json
@@ -609,7 +609,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-103-mark-leads/SKILL.md
         revision: c11903e79eec91cd6db6b1a1b464c5afc0b36228
         name: douyin-leadgen-activity-103-mark-leads
-        version: 0.22.3
+        version: 0.22.4
     steps:
       - key: upsert_lead
         name: 合格行进线索表

@@ -25,7 +25,7 @@ capability: keyword_acquisition
 contract_key: douyin_lead_outreach
 commander_skill:
   name: wf-douyin_lead_outreach
-  version: 0.15.3
+  version: 0.15.4
 name: 抖音线索只读选单
 workflow: douyin-lead-outreach
 brain_workflow_key: douyin_lead_outreach
@@ -173,7 +173,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-preflight/SKILL.md
         revision: c11903e79eec91cd6db6b1a1b464c5afc0b36228
         name: douyin-leadgen-activity-104-preflight
-        version: 1.10.2
+        version: 1.10.3
       - kind: code
         repo: perfectuser21/zenithjoy-workspace
         path: services/phone-adb-controller/registered-activity/profiles/douyin_lead_outreach.json
@@ -331,7 +331,7 @@ activities:
         path: services/phone-adb-controller/skills/douyin-leadgen-activity-104-cleanup/SKILL.md
         revision: c11903e79eec91cd6db6b1a1b464c5afc0b36228
         name: douyin-leadgen-activity-104-cleanup
-        version: 0.11.0
+        version: 0.11.1
     steps:
       - key: audit_read_only
         name: 核销只读操作
