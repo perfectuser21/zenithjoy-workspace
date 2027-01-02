@@ -256,7 +256,7 @@ implementation:
     goal: 独立消费持久评论评分并配送合格线索
     on_status:
       done: next
-      empty: stop
+      empty: next
       needs_review: pause
       failed: stop
       partial: stop
