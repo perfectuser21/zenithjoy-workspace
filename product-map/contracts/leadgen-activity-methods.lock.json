@@ -50,47 +50,47 @@
     "douyin_video_processing.dedup": {
       "activity_version": "3.3.20",
       "contract_digest": "89c904b824b37b737e9ae84edd415f906055c9214f939d4d9ae4ddda8b6e1efd",
-      "method_version": "0.11.5",
+      "method_version": "0.11.6",
       "skill": {
         "name": "douyin-leadgen-activity-102-dedup",
-        "version": "0.11.5",
+        "version": "0.11.6",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md",
-        "sha256": "616048415b7c52d30a35c12061040de35c8c5eb5dea43a612954cdcf8ea3984c",
+        "sha256": "1fcaa5074308d7218f5bb459a64e2cdddadb86694ad6bb3568bdb0106d014182",
         "support_files": [],
-        "content_digest": "d6332c8b35d9ef734cffab9845141cedd8768ac8e08ad756822ee49853a92d61"
+        "content_digest": "b58f798119e8361f000f0f991901e3db2f028903eebbc30a4180a722b66b90dd"
       },
       "code_bindings": [],
       "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "method_compatibility": {
         "kind": "contract_preserving",
-        "previous_skill_digest": "6a1cc181d6eca1380e27bdff1f9b6d08709aed1575559db89a9c82610f3a59b2",
-        "current_skill_digest": "d6332c8b35d9ef734cffab9845141cedd8768ac8e08ad756822ee49853a92d61",
+        "previous_skill_digest": "d6332c8b35d9ef734cffab9845141cedd8768ac8e08ad756822ee49853a92d61",
+        "current_skill_digest": "b58f798119e8361f000f0f991901e3db2f028903eebbc30a4180a722b66b90dd",
         "contract_digest": "89c904b824b37b737e9ae84edd415f906055c9214f939d4d9ae4ddda8b6e1efd",
-        "reviewed_by": "Codex 102 实单及隔离库复核",
-        "reason": "实际认领参数和权限不变，写入前只读规划，按列投影及独立读回，未决不重放。"
+        "reviewed_by": "Codex /root/skillreview",
+        "reason": "沿用 Video 与两层 evidence 合同，领取读回放入 claim.readback。两组交件通过实际归档和资格消费核对，历史全排除分支不变。"
       }
     },
     "douyin_video_processing.qualification": {
       "activity_version": "3.6.22",
       "contract_digest": "24935744b195fe8a1b92eae1db7db79475a9830f10b246b31ca751e2cb50323d",
-      "method_version": "0.12.18",
+      "method_version": "0.12.19",
       "skill": {
         "name": "douyin-leadgen-activity-102-qualification",
-        "version": "0.12.18",
+        "version": "0.12.19",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md",
-        "sha256": "8e892c0f0678d3ae7dd169579c9bcfc091ac395a2f44fcd8a352c321d787bb54",
+        "sha256": "c26c9c56d6ae446b7f175b04a8d100c25280894a9e3c012689da852788c81b96",
         "support_files": [],
-        "content_digest": "97c5fa938018322190e41d1f829853126cf1dbe63fb74160a163d82ecc8f6fed"
+        "content_digest": "c5d2b51b6d5060c67adf19fc590d76b97230664b3aeeed6fb9ba87e45a0e9940"
       },
       "code_bindings": [],
       "code_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
       "method_compatibility": {
         "kind": "contract_preserving",
-        "previous_skill_digest": "5f440f54ca3ce2b2b8294a6b2b024fd5e17fdad4939fabb3ae76618ab85c4ad7",
-        "current_skill_digest": "97c5fa938018322190e41d1f829853126cf1dbe63fb74160a163d82ecc8f6fed",
+        "previous_skill_digest": "97c5fa938018322190e41d1f829853126cf1dbe63fb74160a163d82ecc8f6fed",
+        "current_skill_digest": "c5d2b51b6d5060c67adf19fc590d76b97230664b3aeeed6fb9ba87e45a0e9940",
         "contract_digest": "24935744b195fe8a1b92eae1db7db79475a9830f10b246b31ca751e2cb50323d",
-        "reviewed_by": "Codex 102 交接复核",
-        "reason": "资格接收本轮判重交件引用并逐项核对领取原件。活动身份、输出、权限、预算、核验标准和收尾条件不变。"
+        "reviewed_by": "Codex /root/skillreview",
+        "reason": "按原合同读同批领取原件并只交已核资格字段及分组路径。两组离线样例通过归档及五步回执，批次、行或视频不符及缺引用均停交。"
       }
     },
     "douyin_video_processing.collection": {
@@ -299,13 +299,13 @@
     "douyin_video_processing": {
       "workflow_skill": {
         "name": "douyin-leadgen-102",
-        "version": "0.18.23",
+        "version": "0.18.24",
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/SKILL.md",
-        "sha256": "2e8d4bccd94cf59e521f1534737a5dff67bcf9444b65529c0a2dcb9d6b2a4bcd",
+        "sha256": "f898e0c89ba4c32188490fe8108d28cbd85cd86f76abd3f73ee9631cdbc6d0f5",
         "support_files": [
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
-            "sha256": "ceb494b604e635f88e766da26bd8369703e7325fca6b5709ca13f02de10a908f"
+            "sha256": "453f31da185d2a435a25a61fe3afa414f5bc36d7d4734129c6858da0ffca894f"
           },
           {
             "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/handoff.md",
@@ -332,19 +332,19 @@
             "sha256": "e0e80432c13600b1c0082d9113a4b4f5def70e9164a7a0687848e946d1c30e04"
           }
         ],
-        "content_digest": "9d91657debbbc7abce8fb2bc6c33304de87905e3e44c5bfcdc235cc053d283bc"
+        "content_digest": "1e14d624cdfd1239d727d61978d488522a2ba503c5d765f408b89667300c3dfd"
       },
       "commander_skill": {
         "name": "wf-douyin_video_processing",
-        "version": "0.16.21",
+        "version": "0.16.22",
         "path": "services/phone-adb-controller/commander/skills/wf-douyin_video_processing/SKILL.md",
-        "sha256": "4eb8bb753a5b9367a33f56f6357b30b6401f6455329020c405e2313d4b0140da",
+        "sha256": "5410ec52976e5263e2d8b38c901b113c7a4b0cb812dce9a449fab07a92aa216c",
         "support_files": [],
-        "content_digest": "310cbf013d0c6ca8d68ac1e2e859c8332e0edecda4b8a5e4a5849d862cec8097"
+        "content_digest": "35d3ed2e88245a298515634588c10e5cd629fbf4c97c79a6085b6f606454a641"
       },
       "dependency_file": {
         "path": "services/phone-adb-controller/skills/douyin-leadgen-102/references/activity-methods.json",
-        "sha256": "ceb494b604e635f88e766da26bd8369703e7325fca6b5709ca13f02de10a908f"
+        "sha256": "453f31da185d2a435a25a61fe3afa414f5bc36d7d4734129c6858da0ffca894f"
       },
       "activities": [
         {
@@ -356,13 +356,13 @@
         {
           "activity_ref": "douyin_video_processing.dedup",
           "skill_name": "douyin-leadgen-activity-102-dedup",
-          "skill_version": "0.11.5",
+          "skill_version": "0.11.6",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-dedup/SKILL.md"
         },
         {
           "activity_ref": "douyin_video_processing.qualification",
           "skill_name": "douyin-leadgen-activity-102-qualification",
-          "skill_version": "0.12.18",
+          "skill_version": "0.12.19",
           "skill_path": "services/phone-adb-controller/skills/douyin-leadgen-activity-102-qualification/SKILL.md"
         },
         {
